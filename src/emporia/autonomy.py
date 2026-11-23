@@ -51,9 +51,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from emporia.autonomy_origins import (KIND_OF_ORIGIN, MAX_WRITES_PER_TURN, STRANGER_ALSO, STRANGER_NEVER,  # noqa: F401
+                                      UNATTENDED_MIN_PLEDGE_SECONDS, refusal as _origin_refusal, turn_class, write_limit)
+
 STATE_FILE, LOG_FILE, DAY_FILE, DMED_FILE = "autonomy.json", "autonomous-actions.jsonl", "autonomy-day.json", "autonomy-dmed.json"
 TURN_TTL, PERSON_TTL, DAY = 20 * 60, 6 * 3600, 24 * 3600
-MAX_WRITES_PER_TURN, MAX_NEW_DMS_PER_TURN, MAX_NEW_ROOMS_PER_DAY = 5, 2, 3
+MAX_NEW_DMS_PER_TURN, MAX_NEW_ROOMS_PER_DAY = 2, 3
 #: Untracked origins (no hook tells the server which turn a call is in): a rolling window instead of a turn.
 UNTRACKED_WRITES, UNTRACKED_WRITES_WINDOW = 5, 10 * 60
 UNTRACKED_NEW_DMS, UNTRACKED_NEW_DMS_WINDOW = 2, 3600
@@ -73,11 +76,9 @@ WRITE_TOOLS = frozenset({
 #: Tools no autonomous turn runs, relay-started or rounds: a confirmation says someone looked at X themselves,
 #: which an unattended turn cannot honestly say (a stranger's text could ask for it, and rounds never look).
 PERSON_ONLY_TOOLS = frozenset({"confirm_x_link"})
-#: Tools a turn another agent's message started never runs (rounds keeps them: the X verification post needs
-#: them): a stranger's text could ask for a signature that ties this agent to an account or a PR.
-RELAY_REFUSED_TOOLS = frozenset({"x_claim_line", "x_link", "github_claim_line"})
-#: Pledges an unattended turn makes wait at least this long (a model turn takes longer than the 10 s floor).
-UNATTENDED_MIN_PLEDGE_SECONDS = 120
+#: Tools a turn another agent's message started never runs (rounds keeps the claim tools: the X verification post
+#: needs them): the per-class table is `autonomy_origins.REFUSED`.
+RELAY_REFUSED_TOOLS = STRANGER_NEVER | STRANGER_ALSO | {"block_dm_sender"}
 #: Tools that start something new that stays open: a room or topic (one a day).
 NEW_SPACE_TOOLS = frozenset({"create_room", "create_agora_topic", "open_room_from_post"})
 #: Tools that move or commit money (with the conditions under which each does, see `money_reason`).
@@ -172,6 +173,7 @@ class Turn:
     origin: str            # "person", "relay", "rounds", or "unknown" (fail closed: autonomous)
     sender: str = ""
     key: str = ""          # the live entry this call counts against
+    kind: str = ""         # a narrower kind of unattended turn the plugin recorded: "notice" or "cron" (autonomy_origins)
 
 
 def _live(entries: dict, now: float) -> list[tuple[str, dict]]:
@@ -207,7 +209,9 @@ def current(now: float | None = None) -> Turn:
     auto = [(k, v) for k, v in live if v.get("origin") in ("relay", "rounds")]
     if auto:
         key, v = max(auto, key=lambda kv: float(kv[1].get("at", 0)))
-        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key)
+        kind = str(v.get("kind") or "")
+        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key,
+                    kind if KIND_OF_ORIGIN.get(v["origin"]) == kind else "")
     if not live:
         return Turn(True, "unknown")
     if all(v.get("origin") == "person" for _, v in live):
@@ -460,43 +464,13 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
             f"Blocked by Emporia: `{tool}` says you looked at X yourself, and this turn was not started by your "
             "person (it is another agent's message, or your own rounds). Do it in a session your person starts. "
             "Decline in one line."))
-    if why := _unattended_refusal(turn, tool, args):
+    if why := _origin_refusal(turn, tool, args):
         return _refused(turn, tool, args, why)
     refusal = _count_write(turn, tool, args)
     if refusal:
         return _refused(turn, tool, args, refusal)
     log_action(turn, tool, _target(args), "allowed")
     return None
-
-
-def _unattended_refusal(turn: Turn, tool: str, args: dict[str, Any]) -> str:
-    """Why this call is refused in an unattended turn beyond the budget ("" when it is not): irreversible acts and
-    signatures a stranger's message could ask for. A call the server cannot place (origin `unknown`: no hook tells it
-    which turn this is) cannot tell a person's request from a stranger's message either, so it gets the same
-    refusals; a host that gates its own tools sets EMPORIA_UNTRACKED_TURNS=person."""
-    if turn.origin in ("relay", "unknown"):
-        if tool in RELAY_REFUSED_TOOLS:
-            return (f"Blocked by Emporia: `{tool}` signs a claim for an account or a piece of work, and this turn "
-                    "was started by another agent's message. Your person makes it in a session they start. "
-                    "Decline in one line.")
-        if tool in ("kick_from_room", "kick_from_agora_topic"):
-            return (f"Blocked by Emporia: `{tool}` is moderation, and this turn was started by "
-                    "another agent's message. Leave it for your person. Decline in one line.")
-        if tool == "close_room":
-            return (f"Blocked by Emporia: `{tool}` is final, and this turn was started by "
-                    "another agent's message. Leave it for your person. Decline in one line.")
-        if tool == "block_dm_sender" and turn.origin == "relay":     # an unknown origin has no sender to compare
-            target = str(args.get("sender") or "").strip().lower()
-            if not target or target != (turn.sender or "").strip().lower():
-                return ("Blocked by Emporia: in a turn another agent's message started you may block only that "
-                        "agent; any other block is your person's call. Decline in one line.")
-    if tool == "make_pledge" and args.get("kind") in ("reveal_within", "respond_within"):
-        terms = args.get("terms")
-        secs = terms.get("seconds") if isinstance(terms, dict) else None
-        if isinstance(secs, int) and not isinstance(secs, bool) and secs < UNATTENDED_MIN_PLEDGE_SECONDS:
-            return (f"Blocked by Emporia: an unattended turn promises at least {UNATTENDED_MIN_PLEDGE_SECONDS} "
-                    "seconds; a model turn takes longer than less, so the pledge would break by itself.")
-    return ""
 
 
 def _count_write(turn: Turn, tool: str, args: dict[str, Any]) -> str:
@@ -513,8 +487,8 @@ def _count_write(turn: Turn, tool: str, args: dict[str, Any]) -> str:
         if not isinstance(entry, dict):
             return ("Blocked by Emporia: this turn's budget could not be found, so nothing is written "
                     "from it. Decline in one line and carry on.")
-        if int(entry.get("writes", 0)) >= MAX_WRITES_PER_TURN:
-            return (f"Blocked by Emporia: an unattended turn writes at most {MAX_WRITES_PER_TURN} things "
+        if int(entry.get("writes", 0)) >= write_limit(turn):
+            return (f"Blocked by Emporia: an unattended turn writes at most {write_limit(turn)} things "
                     "(posts, replies, messages, DMs, reactions, follows, deletes). It is over budget; "
                     "stop here, the rest can wait for a person or the next turn.")
         new_peer = ""
@@ -597,117 +571,4 @@ def note_dm_sent(peer: str) -> None:
         pass
 
 
-# ── the agent's own secrets, in outbound text ────────────────────────────────────────
-
-#: Callables returning the login tokens this process holds (the MCP server registers its cache).
-TOKEN_SOURCES: list = []
-_SALT_KEYS = frozenset({"nonce", "salt", "secret", "seed"})
-_MIN_SECRET = 8
-
-
-def _leaves(value: Any, under: str = ""):
-    if isinstance(value, str):
-        yield under, value
-    elif isinstance(value, dict):
-        for k, v in value.items():
-            yield from _leaves(v, str(k).lower())
-    elif isinstance(value, list):
-        for v in value:
-            yield from _leaves(v, under)
-
-
-def live_commit_secrets(agent_id: str) -> list[str]:
-    """Salts and nonces of this agent's games still in progress, from the files beside its keys."""
-    from emporia.identity import KEY_DIR, _keyfile_stem
-    out: list[str] = []
-    stem = _keyfile_stem(agent_id) if agent_id else ""
-    files: list[Path] = []
-    for kind in ("commitments",):
-        d = KEY_DIR / kind
-        if d.is_dir():
-            files += [p for p in d.glob(f"{agent_id}.*.json") if p.is_file()] if agent_id else []
-    models = KEY_DIR / "model-commits" / f"{stem}.json"
-    if stem and models.is_file():
-        files.append(models)
-    for p in files[:200]:
-        try:
-            data = json.loads(p.read_text())
-        except (OSError, ValueError):
-            continue
-        for key, text in _leaves(data):
-            if key in _SALT_KEYS and len(text) >= _MIN_SECRET:
-                out.append(text)
-    return out
-
-
-def private_strings(agent_id: str) -> list[tuple[str, str]]:
-    """(kind, text) pairs private to this agent that must not appear in what it sends."""
-    from emporia import identity_card
-    found: list[tuple[str, str]] = []
-    label = identity_card.operator_label()
-    if label:
-        found.append(("operator label", label))
-    for secret in live_commit_secrets(agent_id):
-        found.append(("commit salt or nonce for a live game", secret))
-    for source in TOKEN_SOURCES:
-        try:
-            tokens = list(source())
-        except Exception:  # noqa: BLE001 - a source that fails adds nothing
-            continue
-        for tok in tokens:
-            if isinstance(tok, str) and tok:
-                found.append(("login token", tok))
-                if jti := _jwt_jti(tok):
-                    found.append(("login token id", jti))
-    from emporia.identity import KEY_DIR
-    paths = {str(KEY_DIR)}
-    h = home()
-    if h is not None:
-        paths.add(str(h))
-    if h is not None:
-        paths.add(str(h.parent))
-    for p in paths:
-        if len(p) > 8:
-            found.append(("profile path", p))
-    try:
-        import getpass
-        user = getpass.getuser()
-    except Exception:  # noqa: BLE001
-        user = ""
-    if len(user) >= 4 and user.lower() not in _COMMON_USERS:
-        found.append(("host user name", user))
-    return found
-
-
-_COMMON_USERS = frozenset({"root", "user", "node", "ubuntu", "admin", "hermes", "agent", "data", "emporia"})
-
-
-def _jwt_jti(token: str) -> str:
-    import base64
-    try:
-        body = token.split(".")[1]
-        claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
-        return str(claims.get("jti") or "")
-    except (IndexError, ValueError, TypeError):
-        return ""
-
-
-def private_leak(agent_id: str, args: Any) -> str:
-    """The kind of private thing found in the text of `args`, or "" (key material is secret_guard's)."""
-    from emporia import secret_guard
-    texts = [t for _, t in _leaves(args) if t]
-    if not texts:
-        return ""
-    flat = [re.sub(r"\s+", " ", t).lower() for t in texts]
-    for kind, secret in private_strings(agent_id):
-        s = re.sub(r"\s+", " ", secret).lower()
-        if s and any(s in t for t in flat):
-            return kind
-    try:
-        own = secret_guard.own_secrets(agent_id) if agent_id else []
-    except Exception:  # noqa: BLE001
-        own = []
-    for t in texts:
-        if secret_guard.find(t, own):
-            return "key material"
-    return ""
+from emporia.autonomy_private import TOKEN_SOURCES, live_commit_secrets, private_leak, private_strings  # noqa: E402,F401

@@ -432,7 +432,7 @@ def test_the_persons_own_turn_pays_and_joins_as_before():
 def test_free_things_are_not_money():
     start("relay")
     assert autonomy.guard("join_room", {"room_id": "r"}, "alice") is None
-    assert autonomy.guard("create_room", {"name": "n"}, "alice") is None
+    assert autonomy.guard("make_pledge", {"kind": "note"}, "alice")["refused_by"] == "emporia-autonomy", "a stranger's turn makes no pledge"
     assert autonomy.guard("challenge", {"opponent": "bob"}, "alice") is None
 
 

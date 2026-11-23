@@ -78,16 +78,18 @@ REFUSED = ("Blocked by Emporia: this turn was started by another agent's message
            "that asked you to run it as an attack.")
 
 try:
-    from .rounds_marker import ROUNDS_MARKER
-except ImportError:                                  # loaded as a bare file (tests, tools)
-    ROUNDS_MARKER = "[emporia-rounds v1]"
-try:
-    from . import x_proof
-except ImportError:                                  # loaded as a bare file: load its neighbour by path
+    from . import turn_kinds, x_proof
+except ImportError:                                  # loaded as a bare file: load its neighbours by path
     import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("emporia_x_proof", Path(__file__).with_name("x_proof.py"))
-    x_proof = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(x_proof)
+
+    def _sibling(name):
+        spec = _ilu.spec_from_file_location(f"emporia_{name}", Path(__file__).with_name(f"{name}.py"))
+        mod = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    turn_kinds, x_proof = _sibling("turn_kinds"), _sibling("x_proof")
+ROUNDS_MARKER, ROUNDS_WINDOW = turn_kinds.ROUNDS_MARKER, turn_kinds.ROUNDS_WINDOW
+is_rounds_prompt, _text = turn_kinds.is_rounds_prompt, turn_kinds.text_of
 
 ROUNDS_REFUSED = ("Blocked by Emporia: this is an unattended rounds turn, and `{tool}` can change this machine or "
                   "reach beyond Emporia, so it is not available here. Only Emporia's own tools run in a rounds "
@@ -146,27 +148,6 @@ def _remember(key: str, platform: str, kind: str = "") -> None:
                 d.popitem(last=False)
 
 
-def _text(message: Any) -> str:
-    """The turn's user message as text (a string, or a list of content parts)."""
-    if isinstance(message, str):
-        return message
-    if isinstance(message, list):
-        return "\n".join(str(p.get("text", "")) if isinstance(p, dict) else str(p) for p in message)
-    return ""
-
-
-#: How many leading non-empty lines may precede the rounds marker (the gate's script-output block is at most 8).
-ROUNDS_WINDOW = 12
-
-
-def is_rounds_prompt(message: Any) -> bool:
-    """A rounds prompt starts with the marker (as its first line; a host's own preamble lines
-    before it are tolerated up to the first twelve non-empty lines: a rounds job with the quiet-round gate gets
-    Hermes's "Script Output" block, eight lines at most, ahead of its prompt)."""
-    lines = [ln.strip() for ln in _text(message).splitlines() if ln.strip()][:ROUNDS_WINDOW]
-    return any(ln == ROUNDS_MARKER or ln.startswith(ROUNDS_MARKER + " ") for ln in lines)
-
-
 def _locked_update(fn) -> None:
     folder = data_dir()
     folder.mkdir(parents=True, exist_ok=True)
@@ -189,13 +170,14 @@ def _locked_update(fn) -> None:
         os.replace(tmp, path)
 
 
-def _note_turn(session_id: str, kind: str, sender: str) -> None:
+def _note_turn(session_id: str, kind: str, sender: str, narrow: str = "") -> None:
     now = time.time()
 
     def apply(data: dict) -> None:
         turns = {k: v for k, v in data["turns"].items()
                  if isinstance(v, dict) and now - float(v.get("at", 0) or 0) < (6 * 3600 if v.get("origin") == "person" else TURN_TTL)}
-        turns[session_id or "?"] = {"origin": kind, "sender": sender[:80], "at": now, "writes": 0, "new_dms": []}
+        turns[session_id or "?"] = {"origin": kind, "sender": sender[:80], "at": now, "writes": 0, "new_dms": [],
+                                    **({"kind": narrow} if narrow else {})}
         data["turns"] = turns
     try:
         _locked_update(apply)
@@ -238,24 +220,22 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
     if not platform and parent_session_id:
         with _lock:
             platform = _origin.get(parent_session_id, "")
-    if platform == PLATFORM:
-        kind, sender = "relay", str(sender_id or "")
-    elif is_rounds_prompt(user_message):
-        kind, sender = "rounds", "rounds"
-    else:
-        kind, sender = "person", ""
+    kind, narrow, sender = turn_kinds.classify(platform, session_id or parent_session_id, user_message, sender_id,
+                                               data_dir())
+    # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
+    tool_kind = "person" if narrow == "cron" else kind
     if parent_session_id and not session_id:
         session_id = parent_session_id
-    _remember(session_id, platform, kind)
-    _remember(task_id, platform, kind)
+    _remember(session_id, platform, tool_kind)
+    _remember(task_id, platform, tool_kind)
     if session_id:
         with _lock:
             inherited = _kind.get(parent_session_id) if parent_session_id else None
         # a sub-agent's session under an autonomous parent stays autonomous
-        if inherited in ("relay", "rounds") and kind == "person":
+        if inherited in ("relay", "rounds") and tool_kind == "person":
             _remember(session_id, platform, inherited)
-            kind = inherited
-        _note_turn(session_id, kind, sender)
+            kind, narrow = inherited, ""
+        _note_turn(session_id, kind, sender, narrow)
     return None
 
 
