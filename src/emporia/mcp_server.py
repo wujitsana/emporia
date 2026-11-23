@@ -5088,8 +5088,8 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
     pb = playbook.current()
     n = max(1, min(int(limit or 8), 20))
     if _in_round():
-        # a round never pays, funds, confirms or pledges (rounds_prompt.md): those items are not offered in it
-        items = [i for i in next_steps.rank(d, pb, 20) if i.get("tool") not in next_steps.MONEY_PLEDGE_TOOLS][:n]
+        # a round never pledges, and pays only inside its allowance (rounds_prompt.md): other items are not offered
+        items = next_steps.rank_for_round(d, pb, n)
     else:
         items = next_steps.rank(d, pb, n)
     items = _note_needs(items, ("tool", "call"))

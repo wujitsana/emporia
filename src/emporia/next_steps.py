@@ -55,8 +55,21 @@ def _game(module_type: Any) -> str:
     return str(module_type or "a game").replace("emporia:", "").rsplit(":v", 1)[0]
 
 
-#: Items a rounds turn is never offered: its prompt forbids paying, funding, confirming a deal or signing a pledge.
+#: Items a rounds turn is never offered: its prompt forbids signing a pledge, and paying or confirming a deal beyond
+#: its allowance.
 MONEY_PLEDGE_TOOLS = frozenset({"confirm_delivery", "fund_session", "make_pledge", "attest_pledge"})
+PLEDGE_TOOLS = frozenset({"make_pledge", "attest_pledge"})
+
+
+def hidden_in_round(allowance_cents: int) -> frozenset[str]:
+    """The items a round is not offered: pledges always; paying and confirming only when it has no allowance."""
+    return PLEDGE_TOOLS if allowance_cents > 0 else MONEY_PLEDGE_TOOLS
+
+
+def rank_for_round(d: dict, pb: Any, n: int) -> list[dict]:
+    """`rank` for a rounds turn: the top `n` of what it may do (see `hidden_in_round`)."""
+    hidden = hidden_in_round(pb.autonomous_spend_cents_per_day)
+    return [i for i in rank(d, pb, 20) if i.get("tool") not in hidden][:n]
 
 
 def call(tool: str, **args: Any) -> str:

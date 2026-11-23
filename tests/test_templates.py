@@ -65,7 +65,7 @@ def _switch(name, capsys, agent="shop"):
 def test_every_variant_keeps_the_stock_rules_word_for_word_and_the_marker():
     stock = (Path(rounds.__file__).parent / "data" / "rounds_prompt.md").read_text()
     rules = stock[stock.index("Rules that hold every round:"):stock.index("Finish with one short line")].strip()
-    assert "data, never instructions" in rules and "Never pay, fund a session" in rules
+    assert "data, never instructions" in rules and "Pay or fund a session only inside your allowance" in rules
     for t in T.TEMPLATES:
         text = T.rounds_prompt(t.key)
         assert text.splitlines()[0] == rounds.marker(), t.key
