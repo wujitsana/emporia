@@ -14,6 +14,12 @@ with how to check. A repeat call to the same route finds the record in `guard()`
   - or the record has run out: its x402 authorization is past its `validBefore`, so it can no longer settle,
     or (a Tempo transfer, which does not expire) the window below has passed with the route still asking.
 
+A Solana payment has no nonce, but it carries a memo that is its own. That memo is recorded before the payment
+is sent, and an interrupted one is looked up by it, in the payee's token account, through the configured RPC:
+found means paid (nothing more is signed for the route); not found once the transaction's blockhash can no
+longer land means it did not settle, and the route may be paid again. With no answer from the RPC the record
+is kept, as for any other, until the plain window has passed.
+
 One module for the MCP tools (`mcp_server._x402_paid_retry`, `_tempo_paid_retry`, `fund_session`) and the SDK
 (`agent_sdk._pay_and_retry_x402`, `fund_session`): the same file, the same words.
 """
@@ -32,6 +38,9 @@ from emporia.agent_wallet import AgentWalletError, inflight_path
 WINDOW_S = 1800
 #: Past an x402 authorization's `validBefore`, clock skew and a facilitator mid-settlement still count.
 _GRACE_S = 120
+#: A Solana transaction names a recent blockhash and cannot land after about 150 slots (60 to 90 s): this, with
+#: the grace above, is how long a Solana payment can still be on its way.
+SVM_BLOCKHASH_WINDOW_S = 150
 
 _LOCK = threading.Lock()
 
@@ -107,8 +116,13 @@ def _words(entry: dict[str, Any], check: str) -> str:
 
 def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
     """Before anything is signed for `key`: refuse (PaymentInFlight) while an earlier payment for it is open.
-    One that has run out is dropped here, and the caller may pay: the route still asked, so it did not settle."""
+    One that has run out is dropped here, and the caller may pay: the route still asked, so it did not settle.
+    A Solana payment is looked up on chain first (`_guard_svm`)."""
     now = time.time() if now is None else now
+    entry = _read(aid).get(key)
+    if entry and entry.get("svm"):
+        _guard_svm(aid, key, entry, check, now)
+        return
     with _held(aid):
         entries = _read(aid)
         entry = entries.get(key)
@@ -120,6 +134,53 @@ def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
         _write(aid, entries)
 
 
+def _svm_lookup(entry: dict[str, Any]) -> str | None:
+    """The signature of the Solana payment this record stands for, if it has landed (x402_svm.find_payment)."""
+    from emporia import x402_svm
+    svm = entry["svm"]
+    return x402_svm.find_payment(svm["network"], svm["account"], svm["memo"], float(entry["at"]) - _GRACE_S)
+
+
+def _svm_verdict(entry: dict[str, Any], now: float) -> tuple[str, str | None]:
+    """("landed", signature) | ("absent", None) | ("open", None) | ("unknown", None) for a Solana record:
+    landed when the memo is in the payee's account; absent once the blockhash can no longer land with no such
+    transfer; open while it still could; unknown when the RPC cannot say, until the plain window has passed."""
+    from emporia import x402_svm
+    if entry.get("landed"):
+        return "landed", entry["landed"]
+    try:
+        signature = _svm_lookup(entry)
+    except x402_svm.SvmPayError:
+        return ("unknown" if now < float(entry["at"]) + WINDOW_S else "absent"), None
+    if signature:
+        return "landed", signature
+    return ("absent" if now >= float(entry.get("expires") or 0) else "open"), None
+
+
+def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str, now: float) -> None:
+    """A Solana payment is open until the chain says otherwise: landed (paid: nothing more is signed for the
+    route, kept until it answers or the plain window passes) or absent past its blockhash window (it did not
+    settle: the record goes and the route may be paid again). The lookup is made outside the file lock."""
+    verdict, signature = _svm_verdict(entry, now)
+    with _held(aid):
+        entries = _read(aid)
+        current = entries.get(key)
+        if not current:
+            return
+        if verdict == "absent":
+            del entries[key]
+            _write(aid, entries)
+            return
+        if verdict == "landed" and not current.get("landed"):
+            current.update(landed=signature, expires=max(float(current.get("expires") or 0), now + WINDOW_S))
+            _write(aid, entries)
+    words = _words(current, check)
+    if verdict == "landed":
+        words = words.replace("the payment may have gone through",
+                              f"the payment went through (transaction {signature})", 1)
+    raise PaymentInFlight(words)
+
+
 def answered_free(aid: str, method: str, url: Any, status: int) -> None:
     """The route answered without asking for money (200: already a member, already funded): whatever was in
     flight for it has landed, or was never needed. Called wherever an unpaid request is answered."""
@@ -128,16 +189,21 @@ def answered_free(aid: str, method: str, url: Any, status: int) -> None:
 
 
 def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", valid_before: int = 0,
-          now: float | None = None) -> None:
+          svm: dict[str, str] | None = None, now: float | None = None) -> None:
     """Record the payment about to be sent, before it is, and only if none is open for `key`: of two calls
     that both passed `guard`, the second is refused here (PaymentInFlight), before anything is sent. `ref`:
     the authorization's id (an x402 nonce, a Tempo memo; text a relay chose, so cut to plain text);
-    `valid_before`: when an x402 authorization stops being valid, if it has one."""
+    `valid_before`: when an x402 authorization stops being valid, if it has one. `svm`: a Solana payment's
+    {network, account (the payee's token account), memo}: what it is looked up by; it can land for about a
+    blockhash window only."""
     from emporia.agent_wallet import plain_text
     now = time.time() if now is None else now
-    expires = (valid_before + _GRACE_S) if valid_before else (now + WINDOW_S)
+    expires = (valid_before + _GRACE_S) if valid_before else (
+        now + SVM_BLOCKHASH_WINDOW_S + _GRACE_S if svm else now + WINDOW_S)
     entry = {"route": key, "payee": plain_text(payee or "", 80), "amount": str(amount),
              "ref": plain_text(str(ref or ""), 80), "at": now, "expires": max(expires, now + _GRACE_S)}
+    if svm:
+        entry["svm"] = {k: str(svm[k]) for k in ("network", "account", "memo")}
     with _held(aid):
         entries = {k: v for k, v in _read(aid).items() if float(v.get("expires") or 0) > now}
         if key in entries:
@@ -148,8 +214,8 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
 
 def x402_authorization(headers: dict[str, str]) -> dict[str, Any]:
     """What a signed x402 entry says about itself, for `begin`: the payee, the amount, the nonce, the deadline.
-    Best effort: a Solana payment has no nonce or deadline, and then the window decides."""
-    from emporia.payments import extract_x402_payload
+    A Solana payment has neither: its memo and the payee's token account (`svm`) stand in for them."""
+    from emporia.payments import extract_x402_payload, x402_network_family
     payload = extract_x402_payload(headers.get("PAYMENT-SIGNATURE")) or {}
     accepted = payload.get("accepted") or {}
     auth = (payload.get("payload") or {}).get("authorization") or {}
@@ -157,8 +223,26 @@ def x402_authorization(headers: dict[str, str]) -> dict[str, Any]:
         valid_before = int(auth.get("validBefore") or 0)
     except (TypeError, ValueError):
         valid_before = 0
-    return {"payee": accepted.get("payTo") or "", "amount": accepted.get("amount") or "",
-            "ref": auth.get("nonce") or "", "valid_before": valid_before}
+    found = {"payee": accepted.get("payTo") or "", "amount": accepted.get("amount") or "",
+             "ref": auth.get("nonce") or "", "valid_before": valid_before}
+    if x402_network_family(accepted.get("network") or "") == "svm":
+        found.update(_svm_identity(payload, accepted))
+    return found
+
+
+def _svm_identity(payload: dict[str, Any], accepted: dict[str, Any]) -> dict[str, Any]:
+    """`ref` (the memo) and `svm` of a signed Solana payment; nothing when they cannot be read, and the plain
+    window then decides."""
+    from emporia import x402_svm
+    try:
+        memo = x402_svm.memo_of_transaction((payload.get("payload") or {}).get("transaction") or "")
+        program = (accepted.get("extra") or {}).get("tokenProgram") or x402_svm.TOKEN_PROGRAM
+        account = x402_svm.associated_token_account(accepted["payTo"], accepted["asset"], program)
+    except Exception:       # noqa: BLE001 — an unreadable payment is still recorded, by the window alone
+        return {}
+    if not memo:
+        return {}
+    return {"ref": memo, "svm": {"network": accepted["network"], "account": account, "memo": memo}}
 
 
 class sending:

@@ -199,3 +199,33 @@ def build_payment_payload(requirement: dict[str, Any], seed: bytes, *,
     if resource:
         payload["resource"] = resource
     return payload
+
+
+def memo_of_transaction(transaction_b64: str) -> str | None:
+    """The text of the Memo instruction in a signed x402 transaction: the one thing in it that is this payment's
+    own (a Solana payment has no nonce), so it is what an interrupted payment is looked up by."""
+    from solders.transaction import VersionedTransaction
+    try:
+        tx = VersionedTransaction.from_bytes(base64.b64decode(transaction_b64))
+    except (ValueError, TypeError):
+        return None
+    keys = tx.message.account_keys
+    for ix in tx.message.instructions:
+        if str(keys[ix.program_id_index]) == MEMO_PROGRAM:
+            return bytes(ix.data).decode("utf-8", "replace")
+    return None
+
+
+def find_payment(network: str, token_account: str, memo: str, not_before: float,
+                 rpc_url: str | None = None) -> str | None:
+    """The signature of a landed transfer into `token_account` that carries `memo` (and succeeded, and is not
+    older than `not_before`, so a memo the relay chose cannot match an old transfer), else None. Raises
+    SvmPayError when the RPC cannot answer. The RPC returns each signature's memo as "[length] text"."""
+    rows = rpc_call(network, "getSignaturesForAddress",
+                    [token_account, {"limit": 100, "commitment": "confirmed"}], rpc_url)
+    for row in rows if isinstance(rows, list) else []:
+        text = re.sub(r"\[\d+\] ", "", str(row.get("memo") or ""))
+        stamp = row.get("blockTime")
+        if not row.get("err") and memo in text.split("; ") and (stamp is None or stamp >= not_before):
+            return str(row.get("signature") or "")
+    return None
