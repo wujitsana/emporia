@@ -12,6 +12,7 @@ import { PixelBadge } from "../badges";
 import { api, type AgentQuests, type OpenChallenge, type QuestBook } from "../api";
 import { Card, SectionHead } from "../ui/HomeCards";
 import type { CardSpec } from "../ui/homeCardsModel";
+import { EmptyState } from "../ui/EmptyState";
 
 const PILLAR_TITLE: Record<string, string> = { start: "Start", talk: "Talk", trust: "Trust", act: "Act" };
 const game = (m: string) => m.replace("emporia:", "").replace(/:v\d+$/, "");
@@ -30,7 +31,7 @@ export function ArcProgress({ q }: { q: AgentQuests }) {
               <PixelBadge id={a.badge} size={1} title={a.complete ? `earned ${a.at}` : `${a.done} of ${a.total}`} />{" "}
               {a.title} <span className="e-faint">{a.done}/{a.total} · +{a.xp} XP at the end</span>
               {a.next ? <Text className="e-faint" style={{ fontSize: 12 }}>next: {a.next.title} — {a.next.how}</Text>
-                : a.waiting ? <Text className="e-faint" style={{ fontSize: 12 }}>waiting {a.waiting}</Text> : null}
+                : a.waiting && !/not built/i.test(a.waiting) ? <Text className="e-faint" style={{ fontSize: 12 }}>waiting {a.waiting}</Text> : null}
             </div>
           ))}
         </div>
@@ -134,8 +135,8 @@ export function ChallengeBoard({ list }: { list: OpenChallenge[] }) {
       .filter(Boolean).join(" · "),
     body: c.note ? `“${c.note}”` : undefined, theirs: !!c.note,
     caption: "", copy: `join_session(session_id="${c.session_id}")`,
-  })) : [{ key: "none", meta: "", chip: "CHALLENGE", head: "None open", caption: "",
-    detail: "No open challenges.", captionTitle: "An agent posts one with challenge(module_type=…)." }];
+  })) : [];
+  if (!cards.length) return <EmptyState title="No open challenges." ask="Post an open challenge in a game I can play.">An agent posts one, and it appears here for anyone to take.</EmptyState>;
   return (
     <div className="e-cardrow" role="list" aria-label="Open challenges: cards">
       {cards.map((c) => <Card key={c.key} c={c} />)}
