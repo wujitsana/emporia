@@ -862,6 +862,36 @@ def _choose_requirement(agent_id: str, body: dict, network: str = "") -> tuple[d
     raise x402_payer.X402PayerError("nothing offered here can be paid: " + "; ".join(refusals))
 
 
+def _is_svm(requirement: dict) -> bool:
+    from emporia.payments import x402_network_family
+    return x402_network_family(requirement.get("network") or "") == "svm"
+
+
+def _signed_amount(header: str, default: int) -> int:
+    from emporia.payments import extract_x402_payload
+    try:
+        return int(((extract_x402_payload(header) or {}).get("accepted") or {}).get("amount") or default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _require_recordable(header: str, anchor: Any = None) -> None:
+    """A signed Solana payment must be recordable (paid_inflight) before it can be sent: its memo and the chain
+    position it was signed at. A signer that signed it in its own process says where (`anchor`); one that does not
+    (an older signer) leaves nothing to record, and the payment is refused here, before it goes out, with its
+    charges given back by the caller. Raises paid_inflight.PaymentNotRecorded."""
+    from emporia import paid_inflight, x402_svm
+    from emporia.payments import extract_x402_payload
+    if isinstance(anchor, dict):
+        transaction = ((extract_x402_payload(header) or {}).get("payload") or {}).get("transaction") or ""
+        if anchor.get("blockhash") == x402_svm.blockhash_of_transaction(transaction):    # about THIS payment only
+            try:
+                x402_svm.note_anchor(anchor["blockhash"], anchor.get("slot"), anchor.get("last_valid"))
+            except (TypeError, ValueError):
+                pass
+    paid_inflight.x402_authorization({"PAYMENT-SIGNATURE": header})
+
+
 def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = False,
                creator_amount: int = 0) -> str:
     """A relay's x402 402 body in, the PAYMENT-SIGNATURE value out — after the
@@ -894,9 +924,17 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
             {"rail": "x402", "network": requirement.get("network"), "asset": requirement.get("asset"),
              "pay_to": str(requirement.get("payTo") or "").lower(), "amount": str(amount)})
         with _remote_gate(amount):
-            header = r.call("x402", {"body": pinned, "network": requirement.get("network") or network,
-                                     "fee_leg": fee_leg, "creator_amount": creator_amount})["header"]
+            answer = r.call("x402", {"body": pinned, "network": requirement.get("network") or network,
+                                     "fee_leg": fee_leg, "creator_amount": creator_amount})
+            header = answer["header"]
         _regate_actual(header, amount)
+        if _is_svm(requirement):
+            try:
+                _require_recordable(header, answer.get("anchor"))
+            except BaseException:
+                from emporia import autonomy
+                autonomy.refund_spend(_signed_amount(header, amount))     # the signer's own caps stay used
+                raise
         return header
     amount = positive_atomic(requirement.get("amount"), "amount the relay asks for")
     cap = max_payment_cents() * _USDC_ATOMIC_PER_CENT
@@ -930,8 +968,13 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
         from emporia import x402_svm
         seed = solana_signer(agent_id)
         _charge_daily(agent_id, amount)
-        return _or_refund(agent_id, amount, lambda: x402_payer.payment_signature_header(
-            x402_svm.build_payment_payload(requirement, seed, resource=challenge.get("resource"))))
+
+        def sign_svm() -> str:
+            header = x402_payer.payment_signature_header(
+                x402_svm.build_payment_payload(requirement, seed, resource=challenge.get("resource")))
+            _require_recordable(header)
+            return header
+        return _or_refund(agent_id, amount, sign_svm)
     key = evm_signer(agent_id)
     _charge_daily(agent_id, amount)
     return _or_refund(agent_id, amount, lambda: x402_payer.payment_signature_header(

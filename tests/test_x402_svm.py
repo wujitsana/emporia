@@ -164,3 +164,73 @@ def test_an_rpc_of_the_right_network_is_checked_once(monkeypatch):
     assert x402_svm.rpc_call(DEVNET, "getBlockHeight", [], "https://rpc.example") == 7
     assert x402_svm.rpc_call(DEVNET, "getBlockHeight", [], "https://rpc.example") == 7
     assert calls == ["getGenesisHash", "getBlockHeight", "getBlockHeight"]
+
+
+class _FakeSigner:
+    """A signer in another process: it signs a Solana payment (filling ITS OWN anchors, then forgotten here) and
+    answers with the header and, if it is a current one, where on the chain the payment was signed."""
+
+    def __init__(self, tells_anchor):
+        self.tells_anchor, self.called = tells_anchor, []
+
+    def wallet(self, fresh=False):
+        return {"mainnet": False, "pay_networks": [DEVNET]}
+
+    def call(self, op, payload):
+        self.called.append(op)
+        requirement = payload["body"]["x402"]["accepts"][0]
+        header = x402_payer.payment_signature_header(x402_svm.build_payment_payload(requirement, os.urandom(32)))
+        answer = {"header": header}
+        if self.tells_anchor:
+            answer["anchor"] = x402_svm.anchor_of_header(header)
+        x402_svm._ANCHORS.clear()           # the agent's process never saw it
+        return answer
+
+
+def _behind(monkeypatch, signer):
+    from emporia import autonomy
+    spent = []
+    monkeypatch.setattr(agent_wallet, "remote", lambda: signer)
+    monkeypatch.setattr(agent_wallet, "_families", lambda aid: ("svm",))
+    monkeypatch.setattr(autonomy, "gate_spend", lambda amount: "")
+    monkeypatch.setattr(autonomy, "refund_spend", lambda amount: spent.append(amount))
+    return spent
+
+
+def test_a_payment_signed_behind_a_signer_is_recorded_from_the_anchor_the_signer_returns(wallet_env, monkeypatch):
+    from emporia import paid_inflight
+    spent = _behind(monkeypatch, _FakeSigner(tells_anchor=True))
+    header = agent_wallet.sign_exact("sol_payer", _challenge(250_000))
+    found = paid_inflight.x402_authorization({"PAYMENT-SIGNATURE": header})
+    assert (found["svm"]["slot"], found["svm"]["last_valid"]) == (500, 900) and spent == []
+
+
+def test_an_anchor_that_belongs_to_another_payment_is_not_taken(wallet_env, monkeypatch):
+    from emporia import paid_inflight
+
+    class Wrong(_FakeSigner):
+        def call(self, op, payload):
+            answer = super().call(op, payload)
+            answer["anchor"] = {"blockhash": "22222222222222222222222222222222", "slot": 1, "last_valid": 2}
+            return answer
+    _behind(monkeypatch, Wrong(tells_anchor=False))
+    with pytest.raises(paid_inflight.PaymentNotRecorded):
+        agent_wallet.sign_exact("sol_payer", _challenge(250_000))
+
+
+def test_an_older_signer_that_returns_no_anchor_means_the_payment_is_refused_before_it_is_sent(wallet_env, monkeypatch):
+    from emporia import paid_inflight
+    spent = _behind(monkeypatch, _FakeSigner(tells_anchor=False))
+    with pytest.raises(paid_inflight.PaymentNotRecorded, match="Nothing was sent"):
+        agent_wallet.sign_exact("sol_payer", _challenge(250_000))
+    assert spent == [250_000], "the unattended allowance counted for it is given back"
+
+
+def test_a_local_payment_that_cannot_be_recorded_gives_its_charges_back(wallet_env, monkeypatch):
+    from emporia import paid_inflight
+    agent_wallet.generate_solana("sol_payer")
+    x402_svm._ANCHORS.clear()
+    monkeypatch.setattr(x402_svm, "note_anchor", lambda *a: None)       # nothing remembers where it was signed
+    with pytest.raises(paid_inflight.PaymentNotRecorded):
+        agent_wallet.sign_exact("sol_payer", _challenge(250_000))
+    assert agent_wallet.ledger_spent("sol_payer") == 0, "the daily total is given back"

@@ -130,6 +130,27 @@ def _recent_blockhash(network: str, extra: dict[str, Any], rpc_url: str | None) 
         raise SvmPayError(f"the RPC returned no blockhash, slot or block height: {str(result)[:200]}") from e
 
 
+def note_anchor(blockhash: str, slot: Any, last_valid: Any) -> None:
+    """Remember the chain position a blockhash was signed at (here, or told by a signer that signed it)."""
+    if not isinstance(blockhash, str) or not blockhash:
+        raise ValueError("no blockhash")
+    _ANCHORS[blockhash] = (int(slot), int(last_valid))
+    while len(_ANCHORS) > 64:
+        _ANCHORS.pop(next(iter(_ANCHORS)))
+
+
+def anchor_of_header(header: str) -> dict[str, Any] | None:
+    """{blockhash, slot, last_valid} of the Solana payment in a PAYMENT-SIGNATURE value, if this process signed it:
+    what a signer hands back with its header so the agent's process can record the payment."""
+    from emporia.payments import extract_x402_payload
+    transaction = ((extract_x402_payload(header) or {}).get("payload") or {}).get("transaction") or ""
+    blockhash = blockhash_of_transaction(transaction)
+    anchor = anchor_for(blockhash or "")
+    if not blockhash or anchor is None:
+        return None
+    return {"blockhash": blockhash, "slot": anchor[0], "last_valid": anchor[1]}
+
+
 def anchor_for(blockhash: str) -> tuple[int, int] | None:
     """(slot, last valid block height) the payment with this blockhash was signed at, if this process signed it."""
     return _ANCHORS.get(blockhash)
@@ -219,9 +240,7 @@ def build_payment_payload(requirement: dict[str, Any], seed: bytes, *,
             f"and a payment cannot create the account. Nothing was signed. The payee must receive any amount of "
             f"it once (or create the account) before it can be paid")
     blockhash, slot, last_valid = _recent_blockhash(network, extra, rpc_url)
-    _ANCHORS[blockhash] = (slot, last_valid)
-    while len(_ANCHORS) > 64:
-        _ANCHORS.pop(next(iter(_ANCHORS)))
+    note_anchor(blockhash, slot, last_valid)
     message = MessageV0.try_compile(Pubkey.from_string(fee_payer), instructions, [],
                                     Hash.from_string(blockhash))
     # Signature slots follow the message's signers: the fee payer first (left
@@ -278,16 +297,50 @@ def window_over(network: str, last_valid_height: int, rpc_url: str | None = None
     return height > int(last_valid_height) + LAST_VALID_MARGIN, slot
 
 
-def find_payment(network: str, token_account: str, memo: str, min_slot: int,
-                 rpc_url: str | None = None, context_slot: int | None = None) -> str | None:
+class LookupIncomplete(SvmPayError):
+    """A lookup read its pages and went no further: `cursor` is the last signature it read, to resume from."""
+
+    def __init__(self, message: str, cursor: str | None = None):
+        super().__init__(message)
+        self.cursor = cursor
+
+
+#: Transactions read one by one, when the RPC has no memo index (every row comes back with a null memo).
+MAX_TRANSACTION_READS = 50
+
+
+def _memo_in_transactions(network: str, memo: str, signatures: list[str], rpc_url: str | None) -> str | None:
+    """The signature among `signatures` whose transaction carries the Memo instruction `memo`, else None. More
+    than MAX_TRANSACTION_READS of them, or a transaction the RPC cannot return, is unknown (raises)."""
+    if len(signatures) > MAX_TRANSACTION_READS:
+        raise SvmPayError(f"the RPC gives no memos and {len(signatures)} transfers are in the window: cannot say")
+    for signature in signatures:
+        tx = rpc_call(network, "getTransaction", [signature, {"encoding": "jsonParsed", "commitment": "finalized",
+                                                              "maxSupportedTransactionVersion": 0}], rpc_url)
+        try:
+            instructions = tx["transaction"]["message"]["instructions"]
+        except (KeyError, TypeError) as e:
+            raise SvmPayError("the RPC returned no transaction for a transfer in the window") from e
+        if any(isinstance(i, dict) and i.get("program") == "spl-memo" and i.get("parsed") == memo for i in instructions):
+            return signature
+    return None
+
+
+def find_payment(network: str, token_account: str, memo: str, min_slot: int, rpc_url: str | None = None,
+                 context_slot: int | None = None, max_slot: int | None = None,
+                 before: str | None = None) -> str | None:
     """The signature of a finalized, successful transfer into `token_account` that carries `memo` and sits in a
-    slot of `min_slot` or later, else None (which means not there: history was read back past `min_slot`).
+    slot from `min_slot` on, else None (which means not there: history was read back past `min_slot`).
     Anything the RPC leaves unclear raises SvmPayError, which a caller treats as unknown, never as not found: a
     non-list answer, a row with no slot, a row with no memo field at all, history longer than MAX_LOOKUP_PAGES
-    pages of 1000. A row whose memo is null is an ordinary transfer without one and is skipped. The RPC returns
-    each signature's memo as "[length] text", several joined by "; ". `context_slot`: the lookup must be read at
-    or after this slot (minContextSlot), so a node behind the one that judged the window cannot answer."""
-    before = None
+    pages of 1000 (LookupIncomplete, with the cursor to resume from). A row whose memo is null is an ordinary
+    transfer without one and is skipped, unless no row has a memo at all (an RPC without a memo index): those rows
+    are then read as transactions, a few at a time. The RPC returns each signature's memo as "[length] text",
+    several joined by "; ". `context_slot`: the lookup must be read at or after this slot (minContextSlot), so a
+    node behind the one that judged the window cannot answer. `max_slot`: rows above it are not looked at (the
+    window was over there: nothing can have landed since). `before`: resume below this signature."""
+    memoless: list[str] = []
+    memos_seen = False
     for _ in range(MAX_LOOKUP_PAGES):
         options: dict[str, Any] = {"limit": 1000, "commitment": "finalized"}
         if before:
@@ -302,16 +355,18 @@ def find_payment(network: str, token_account: str, memo: str, min_slot: int,
             if not isinstance(slot, int):
                 raise SvmPayError("the RPC returned a signature with no slot")
             if slot < min_slot:
-                return None                     # newest first: everything from here on is older than the payment
-            if row.get("err"):
+                return None if memos_seen else _memo_in_transactions(network, memo, memoless, rpc_url)
+            if row.get("err") or (max_slot is not None and slot > max_slot):
                 continue
             if "memo" not in row:
                 raise SvmPayError("the RPC leaves the memo field out of its answer")
             if row["memo"] is None:
-                continue                        # an ordinary transfer, with no memo
+                memoless.append(str(row.get("signature") or ""))        # an ordinary transfer, or no memo index
+                continue
+            memos_seen = True
             if memo in re.sub(r"\[\d+\] ", "", str(row["memo"])).split("; "):
                 return str(row.get("signature") or "")
         if not rows:
-            return None                         # the whole history was read, and the payment is not in it
+            return None if memos_seen else _memo_in_transactions(network, memo, memoless, rpc_url)
         before = rows[-1].get("signature")
-    raise SvmPayError(f"more than {MAX_LOOKUP_PAGES * 1000} transfers since the payment: cannot say")
+    raise LookupIncomplete(f"more than {MAX_LOOKUP_PAGES * 1000} transfers since the payment: cannot say yet", before)

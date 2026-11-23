@@ -35,7 +35,7 @@ def chain(monkeypatch):
     monkeypatch.setattr(x402_svm, "_recent_blockhash",
                         lambda network, extra, rpc_url: ("11111111111111111111111111111111", SLOT, LAST_VALID))
     monkeypatch.setattr(x402_svm, "_account_exists", lambda network, address, rpc_url: True)
-    state = {"over": False, "found": {}, "down": False}
+    state = {"over": False, "found": {}, "down": False, "incomplete": False, "calls": []}
 
     def window_over(network, last_valid, rpc_url=None):
         if state["down"]:
@@ -43,9 +43,12 @@ def chain(monkeypatch):
         assert last_valid == LAST_VALID
         return state["over"], CONTEXT_SLOT
 
-    def find_payment(network, account, memo, min_slot, rpc_url=None, context_slot=None):
+    def find_payment(network, account, memo, min_slot, rpc_url=None, context_slot=None, max_slot=None, before=None):
         assert min_slot == SLOT, "only transfers from the slot the payment was signed at on"
         assert context_slot == CONTEXT_SLOT, "read at or after the slot the window was judged at"
+        state["calls"].append({"account": account, "max_slot": max_slot, "before": before})
+        if state["incomplete"] and before is None:
+            raise x402_svm.LookupIncomplete("spam", cursor="cursorA")
         return state["found"].get((account, memo))
 
     monkeypatch.setattr(x402_svm, "window_over", window_over)
@@ -172,8 +175,13 @@ def test_one_leg_landed_while_the_other_still_could_is_open_and_when_it_cannot_i
     with pytest.raises(PaymentInFlight, match="only part of the payment .*relay's fee landed.*feeSig") as e:
         paid_inflight.guard(AID, KEY, "check")
     assert "pays again" not in str(e.value) and paid_inflight.pending(AID), "held, never dropped"
+
+
+def test_the_creators_leg_landing_alone_is_partial_too(wallet_env, chain):  # noqa: F811
+    svm = _split()
+    chain["over"] = True
     chain["found"] = {(svm["account"], svm["memo"]): "creatorSig"}
-    with pytest.raises(PaymentInFlight, match="payment to the payee landed"):
+    with pytest.raises(PaymentInFlight, match="payment to the payee landed .*creatorSig"):
         paid_inflight.guard(AID, KEY, "check")
 
 
@@ -198,3 +206,31 @@ def test_a_payment_with_a_memo_a_lookup_cannot_match_is_not_sent(wallet_env):  #
     with pytest.raises(paid_inflight.PaymentNotRecorded):
         paid_inflight._svm_identity({}, {"accepted": {"network": DEVNET}, "payload": {"transaction": "bad"}},
                                     {"network": DEVNET})
+
+
+def test_a_lookup_buried_in_spam_resumes_where_it_got_to_and_skips_what_cannot_matter(wallet_env, signed, chain):  # noqa: F811
+    _begin(signed)
+    chain["incomplete"] = True
+    path = paid_inflight.inflight_path(AID)
+    with pytest.raises(PaymentInFlight, match="no clear answer"):
+        paid_inflight.guard(AID, KEY, "check")                  # window not over: nothing is kept
+    assert "scan" not in json.loads(path.read_text())[KEY]
+    chain["over"] = True
+    with pytest.raises(PaymentInFlight, match="no clear answer"):
+        paid_inflight.guard(AID, KEY, "check")                  # over: the slot it was first seen over at, and how far it read
+    record = json.loads(path.read_text())[KEY]
+    account = record["svm"]["account"]
+    assert record["over_slot"] == CONTEXT_SLOT and record["scan"] == {account: "cursorA"}
+    chain["calls"].clear()
+    paid_inflight.guard(AID, KEY, "check")                      # the next call resumes below the cursor and finishes
+    assert chain["calls"] == [{"account": account, "max_slot": CONTEXT_SLOT, "before": "cursorA"}]
+    assert paid_inflight.pending(AID) == [], "nothing found in the whole window: absent"
+
+
+def test_an_agent_cannot_release_its_own_hold(wallet_env, signed, monkeypatch):  # noqa: F811
+    from emporia import autonomy
+    _begin(signed)
+    monkeypatch.setattr(autonomy, "unattended_live", lambda *a, **k: "rounds")
+    with pytest.raises(paid_inflight.AgentWalletError, match="only a person releases"):
+        paid_inflight.release(AID, KEY)
+    assert [e["route"] for e in paid_inflight.pending(AID)] == [KEY]

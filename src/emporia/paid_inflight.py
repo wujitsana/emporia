@@ -166,39 +166,64 @@ def _svm_legs(svm: dict[str, str]) -> list[tuple[str, str]]:
     return legs
 
 
-def _svm_verdict(entry: dict[str, Any]) -> tuple[str, str | None]:
-    """(state, detail) for a Solana record, from the chain.
+def _svm_verdict(entry: dict[str, Any]) -> tuple[str, str | None, dict[str, Any]]:
+    """(state, detail, updates to keep on the record) for a Solana record, from the chain.
     landed: every leg's memo is in its token account, finalized (detail: the signature).
     partial: some leg is there, the others cannot land any more (detail: which leg landed).
     absent: no leg is there and the finalized chain is well past the last block height (the height is read first,
     so nothing can land between the two reads, and the lookup is read at that finalized slot or later).
-    open: it still could land. unknown: the RPC cannot say, or the record is unreadable: held, never dropped."""
+    open: it still could land. unknown: the RPC cannot say, or the record is unreadable: held, never dropped.
+    Once the window is over nothing new can land, so the slot it was first seen over at (`over_slot`) is kept and
+    transfers above it are skipped, and a lookup that read its pages without finishing keeps where it got to
+    (`scan`: per token account, the signature to resume below, or "done"), so spam into the payee's account
+    after the payment cannot keep the answer unknown for ever."""
     from emporia import x402_svm
     if entry.get("landed"):
-        return "landed", entry["landed"]
+        return "landed", entry["landed"], {}
     svm = entry["svm"]
+    updates: dict[str, Any] = {}
+    scan = dict(entry.get("scan") or {})
+    found: list[str | None] = []
     try:
         legs = _svm_legs(svm)
         over, context_slot = x402_svm.window_over(svm["network"], int(svm["last_valid"]))
-        found = [x402_svm.find_payment(svm["network"], account, memo, int(svm["slot"]), context_slot=context_slot)
-                 for account, memo in legs]
+        over_slot = entry.get("over_slot")
+        if over and over_slot is None:
+            over_slot = updates["over_slot"] = context_slot
+        for account, memo in legs:
+            if over and scan.get(account) == "done":
+                found.append(None)
+                continue
+            after_window = {"max_slot": int(over_slot), "before": scan.get(account)} if over else {}
+            try:
+                found.append(x402_svm.find_payment(svm["network"], account, memo, int(svm["slot"]),
+                                                   context_slot=context_slot, **after_window))
+            except x402_svm.LookupIncomplete as e:
+                if over:
+                    scan[account] = e.cursor
+                    updates["scan"] = scan
+                raise
+            if over and not found[-1]:
+                scan[account] = "done"
+                updates["scan"] = scan
     except (x402_svm.SvmPayError, KeyError, ValueError, TypeError):
-        return "unknown", None
+        return "unknown", None, updates
     hits = [f for f in found if f]
     if len(hits) == len(legs):
-        return "landed", hits[0]
+        return "landed", hits[0], updates
     if hits:
-        which = "the payment to the payee landed" if found[0] else "the relay's fee landed, but the payment to the payee did not"
-        return ("partial" if over else "open"), (which + f" (transaction {hits[0]})")
-    return ("absent" if over else "open"), None
+        which = ("the payment to the payee landed" if found[0]
+                 else "the relay's fee landed, but the payment to the payee did not")
+        return ("partial" if over else "open"), f"{which} (transaction {hits[0]})", updates
+    return ("absent" if over else "open"), None, updates
 
 
 def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
     """A Solana payment is held until the chain says it did not settle (absent: the record goes and the route may
     be paid again). Landed, partial, open and unknown all refuse, and a landed one is kept, fail closed, until the
     route answers 200 and `answered_free` drops it or its person releases it. The lookup is made outside the file
-    lock; the record is removed only if it is still the one that was looked up (same memo, same start)."""
-    state, detail = _svm_verdict(entry)
+    lock; the record is changed or removed only if it is still the one that was looked up (same memo, same start)."""
+    state, detail, updates = _svm_verdict(entry)
     with _held(aid):
         entries = _read(aid)
         current = entries.get(key)
@@ -209,8 +234,10 @@ def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
             del entries[key]
             _write(aid, entries)
             return
-        if same and state == "landed" and not current.get("landed"):
-            current["landed"] = detail
+        if same and (updates or (state == "landed" and not current.get("landed"))):
+            current.update(updates)
+            if state == "landed":
+                current["landed"] = detail
             _write(aid, entries)
     if not same:                    # a newer payment took the route meanwhile: it is what is held now
         state, detail = "open", None
@@ -224,7 +251,12 @@ def pending(aid: str) -> list[dict[str, Any]]:
 
 def release(aid: str, route: str) -> bool:
     """Drop the record for `route`, so that it may be paid again: only for its person, who has checked that the
-    payment did not go through (`emporia wallet release`). True when there was one."""
+    payment did not go through (`emporia wallet release`). Refused (AgentWalletError) while a turn nobody at the
+    keyboard started is live, so the agent cannot release its own hold. True when there was one."""
+    from emporia import autonomy
+    if origin := autonomy.unattended_live():
+        raise AgentWalletError(f"not released: a turn nobody at the keyboard started ({origin}) is running, and only "
+                               f"a person releases a held payment, in their own terminal, when none is")
     with _held(aid):
         entries = _read(aid)
         if entries.pop(route, None) is None:

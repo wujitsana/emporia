@@ -111,7 +111,7 @@ def test_ordinary_transfers_without_a_memo_do_not_hide_the_payment(rpc):
 
 
 def test_a_payment_that_is_not_there_is_not_found_only_after_the_whole_history(rpc):
-    fake = rpc(getSignaturesForAddress=[[_row(1, 3000, None)], []])
+    fake = rpc(getSignaturesForAddress=[[_row(0, 3100, "[3] zzz"), _row(1, 3000, None)], []])
     assert x402_svm.find_payment(DEVNET, "acct", "mine", 2000) is None
     assert fake.count("getSignaturesForAddress") == 2, "a short page is not the end: only an empty one is"
 
@@ -128,3 +128,57 @@ def test_a_genesis_mismatch_says_which_setting_points_at_the_other_cluster(rpc, 
     with pytest.raises(x402_svm.SvmPayError, match=r"EMPORIA_X402_SOLANA_RPC_URL points at another Solana cluster "
                                                    r"than solana:EtWTRABZ.*Nothing was signed or sent"):
         x402_svm.rpc_call(DEVNET, "getBlockHeight", [])
+
+
+def _tx(*memos):
+    return {"transaction": {"message": {"instructions": [{"program": "spl-token"}] + [
+        {"program": "spl-memo", "parsed": m} for m in memos]}}}
+
+
+def test_an_rpc_with_no_memo_index_is_read_transaction_by_transaction(rpc):
+    """Every row comes back with memo null: the payment is found by reading the transfers' own memo instructions."""
+    rows = [_row(1, 3000, None), _row(2, 2900, None), _row(3, 2800, None)]
+    fake = rpc(getSignaturesForAddress=[rows, []], getTransaction=[_tx("spam"), _tx("other", "mine"), _tx("x")])
+    assert x402_svm.find_payment(DEVNET, "acct", "mine", 2000) == "s2"
+    assert fake.count("getTransaction") == 2
+    assert fake.calls[-1][1][1]["commitment"] == "finalized"
+
+
+def test_an_rpc_with_no_memo_index_and_no_such_payment_says_not_found_only_after_reading_them_all(rpc):
+    fake = rpc(getSignaturesForAddress=[[_row(1, 3000, None), _row(2, 100, None)]], getTransaction=_tx("spam"))
+    assert x402_svm.find_payment(DEVNET, "acct", "mine", 2000) is None
+    assert fake.count("getTransaction") == 1, "only the row inside the window is read"
+
+
+def test_more_memoless_transfers_than_can_be_read_is_unknown(rpc):
+    rpc(getSignaturesForAddress=[[_row(i, 3000 - i, None) for i in range(x402_svm.MAX_TRANSACTION_READS + 1)], []])
+    with pytest.raises(x402_svm.SvmPayError, match="cannot say"):
+        x402_svm.find_payment(DEVNET, "acct", "mine", 1)
+
+
+def test_an_rpc_that_has_memos_does_not_make_every_plain_transfer_a_transaction_read(rpc):
+    fake = rpc(getSignaturesForAddress=[[_row(1, 3000, None), _row(2, 2900, "[3] zzz")], []])
+    assert x402_svm.find_payment(DEVNET, "acct", "mine", 1) is None
+    assert fake.count("getTransaction") == 0
+
+
+def test_a_transaction_the_rpc_cannot_return_is_unknown(rpc):
+    rpc(getSignaturesForAddress=[[_row(1, 3000, None)], []], getTransaction=None)
+    with pytest.raises(x402_svm.SvmPayError):
+        x402_svm.find_payment(DEVNET, "acct", "mine", 1)
+
+
+def test_rows_above_the_slot_the_window_was_over_at_are_skipped_and_a_cursor_resumes(rpc):
+    rows = [_row(1, 9000, "[3] mine"), _row(2, 2500, None)]      # a "match" above max_slot cannot be ours
+    fake = rpc(getSignaturesForAddress=[rows, []], getTransaction=_tx("spam"))
+    assert x402_svm.find_payment(DEVNET, "acct", "mine", 2000, max_slot=3000, before="cursorX") is None
+    assert [c for c in fake.calls if c[0] == "getSignaturesForAddress"][0][1][1]["before"] == "cursorX"
+
+
+def test_a_lookup_that_runs_out_of_pages_says_where_it_got_to(rpc, monkeypatch):
+    page = [_row(i, 90_000 - i, "[3] zzz") for i in range(5)]
+    rpc(getSignaturesForAddress=[page])
+    monkeypatch.setattr(x402_svm, "MAX_LOOKUP_PAGES", 2)
+    with pytest.raises(x402_svm.LookupIncomplete) as e:
+        x402_svm.find_payment(DEVNET, "acct", "mine", 1)
+    assert e.value.cursor == "s4"

@@ -9627,11 +9627,20 @@ def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> i
         if not args.route:
             print(f"wallet release: name the route (emporia wallet pending {args.name} lists them)")
             return 1
-        if _TTY and not ask(f"Release {args.route}? It will be paid again the next time it asks for money. "
-                            f"Only do this when you have checked it did not go through.", False):
+        if not _persons_terminal():
+            print("wallet release: only a person releases a held payment: run it in your own terminal "
+                  "(it asks you to confirm)")
+            return 1
+        if not ask(f"Release {args.route}? It will be paid again the next time it asks for money. "
+                   f"Only do this when you have checked it did not go through.", False):
             print("Kept.")
             return 0
-        if not paid_inflight.release(agent_id, args.route):
+        try:
+            released = paid_inflight.release(agent_id, args.route)
+        except paid_inflight.AgentWalletError as e:      # an agent's turn nobody started is running
+            print(f"wallet release: {e}")
+            return 1
+        if not released:
             print(f"wallet release: {args.name} has no payment in flight for {args.route}")
             return 1
         print(f"Released: {args.route} may be paid again.")

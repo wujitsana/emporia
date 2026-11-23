@@ -1027,7 +1027,13 @@ def _x402(body: dict):
 @app.post("/v1/x402")
 async def sign_x402(request: Request) -> dict:
     body = await request.json()
-    return {"header": await run_in_threadpool(_run, request, _x402(body))}
+    header = await run_in_threadpool(_run, request, _x402(body))
+    # A Solana payment is recorded (paid_inflight) by the process that sends it: the chain position it was signed
+    # at goes back with it. Additive: a signer without it works as before, and a payment that cannot be recorded
+    # is not sent.
+    from emporia import x402_svm
+    anchor = x402_svm.anchor_of_header(header)
+    return {"header": header, **({"anchor": anchor} if anchor else {})}
 
 
 @app.post("/v1/tempo")
