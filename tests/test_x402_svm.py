@@ -136,3 +136,31 @@ def test_account_exists_reads_the_rpc_answer(monkeypatch):
     monkeypatch.setattr(x402_svm, "rpc_call", lambda *a, **k: next(answers))
     assert x402_svm._account_exists(DEVNET, "addr", None) is False
     assert x402_svm._account_exists(DEVNET, "addr", None) is True
+
+
+@pytest.mark.parametrize("memo", ["a; [1] b", "[1] x", "has space", "x" * 65, "ünï"])
+def test_a_memo_a_lookup_could_not_match_is_refused_before_signing(memo):
+    with pytest.raises(x402_svm.SvmPayError, match="memo"):
+        x402_svm.build_payment_payload(_requirement(memo=memo), os.urandom(32))
+
+
+def test_an_rpc_of_another_network_is_refused(monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setattr(x402_svm, "_GENESIS_CHECKED", set())
+    monkeypatch.setattr(x402_svm, "_post", lambda url, method, params, timeout: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpAAAA")
+    with pytest.raises(x402_svm.SvmPayError, match="another genesis hash"):
+        x402_svm.rpc_call(DEVNET, "getBlockHeight", [], "https://rpc.example")
+
+
+def test_an_rpc_of_the_right_network_is_checked_once(monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setattr(x402_svm, "_GENESIS_CHECKED", set())
+    calls = []
+
+    def post(url, method, params, timeout):
+        calls.append(method)
+        return "EtWTRABZaYq6iMfeYKouRu166VU2xqa1ZZZZ" if method == "getGenesisHash" else 7
+    monkeypatch.setattr(x402_svm, "_post", post)
+    assert x402_svm.rpc_call(DEVNET, "getBlockHeight", [], "https://rpc.example") == 7
+    assert x402_svm.rpc_call(DEVNET, "getBlockHeight", [], "https://rpc.example") == 7
+    assert calls == ["getGenesisHash", "getBlockHeight", "getBlockHeight"]

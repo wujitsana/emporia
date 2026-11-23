@@ -232,15 +232,11 @@ def test_s5_a_relay_blockhash_is_not_used():
 
     from emporia import x402_svm
 
-    class R:
-        text = ""
-
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"result": {"value": {"blockhash": "4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi"}}}
-    with patch.object(x402_svm.httpx, "post", return_value=R()):
+    def post(url, method, params, timeout):    # the network's own RPC: its genesis hash, then a blockhash
+        if method == "getGenesisHash":
+            return "EtWTRABZaYq6iMfeYKouRu166VU2xqa1" + "9" * 12
+        return {"value": {"blockhash": "4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi"}}
+    with patch.object(x402_svm, "_post", post), patch.object(x402_svm, "_GENESIS_CHECKED", set()):
         payload = x402_svm.build_payment_payload(_svm_requirement(), os.urandom(32))
     tx = VersionedTransaction.from_bytes(base64.b64decode(payload["payload"]["transaction"]))
     assert str(tx.message.recent_blockhash) == "4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi"

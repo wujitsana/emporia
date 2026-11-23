@@ -47,6 +47,14 @@ PUBLIC_RPC = {
 }
 
 
+#: A memo this client signs: plain, so a lookup by it cannot be fooled by the RPC's own "[len] a; [len] b" format.
+MEMO_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+#: One Solana RPC URL serves every Solana network, so each URL is checked once against the network it is used for.
+_GENESIS_CHECKED: set[tuple[str, str]] = set()
+#: getSignaturesForAddress pages of 1000 read before a lookup gives up as unknown (never "not found").
+MAX_LOOKUP_PAGES = 10
+
+
 class SvmPayError(RuntimeError):
     """The requirement cannot be paid on Solana, and the message says why."""
 
@@ -71,12 +79,7 @@ def associated_token_account(owner: str, mint: str, token_program: str = TOKEN_P
     return str(ata)
 
 
-def rpc_call(network: str, method: str, params: list[Any], rpc_url: str | None = None, timeout: float = 15) -> Any:
-    """One JSON-RPC call to this network's own RPC (`rpc_url`, else EMPORIA_X402_SOLANA_RPC_URL, else the public
-    one), returning `result`. Raises SvmPayError, with no URL in its text: a provider key may be in it."""
-    url = rpc_url or os.getenv("EMPORIA_X402_SOLANA_RPC_URL", "") or PUBLIC_RPC.get(network, "")
-    if not url:
-        raise SvmPayError(f"no RPC for {network}: set EMPORIA_X402_SOLANA_RPC_URL")
+def _post(url: str, method: str, params: list[Any], timeout: float) -> Any:
     from emporia.rpc_safe import describe
     try:
         r = httpx.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=timeout)
@@ -87,6 +90,22 @@ def rpc_call(network: str, method: str, params: list[Any], rpc_url: str | None =
     if not isinstance(body, dict) or "result" not in body:
         raise SvmPayError(f"the RPC answered {method} with no result: {r.text[:200]}")
     return body["result"]
+
+
+def rpc_call(network: str, method: str, params: list[Any], rpc_url: str | None = None, timeout: float = 15) -> Any:
+    """One JSON-RPC call to this network's own RPC (`rpc_url`, else EMPORIA_X402_SOLANA_RPC_URL, else the public
+    one), returning `result`. Raises SvmPayError, with no URL in its text: a provider key may be in it. The one
+    configured URL serves every Solana network, so it is first checked to be this network's: a CAIP-2 Solana id
+    is the first 32 characters of the network's genesis hash."""
+    url = rpc_url or os.getenv("EMPORIA_X402_SOLANA_RPC_URL", "") or PUBLIC_RPC.get(network, "")
+    if not url:
+        raise SvmPayError(f"no RPC for {network}: set EMPORIA_X402_SOLANA_RPC_URL")
+    if (url, network) not in _GENESIS_CHECKED:
+        genesis = _post(url, "getGenesisHash", [], timeout)
+        if not network.startswith("solana:") or not str(genesis).startswith(network.split(":", 1)[1]):
+            raise SvmPayError(f"refusing to use this RPC: it is not the {network} network's (another genesis hash)")
+        _GENESIS_CHECKED.add((url, network))
+    return _post(url, method, params, timeout)
 
 
 def _recent_blockhash(network: str, extra: dict[str, Any], rpc_url: str | None) -> str:
@@ -154,8 +173,8 @@ def build_payment_payload(requirement: dict[str, Any], seed: bytes, *,
     if decimals != 6:
         raise SvmPayError(f"refusing to sign: the token has {decimals} decimals, this client pays 6-decimal USDC only")
     memo = extra.get("memo") or secrets.token_hex(16)
-    if len(memo.encode()) > 256:
-        raise SvmPayError("extra.memo is longer than the 256 bytes the spec allows")
+    if not isinstance(memo, str) or not MEMO_RE.fullmatch(memo):
+        raise SvmPayError("refusing to sign: extra.memo is not 1 to 64 letters, digits, '_' or '-'")
 
     # P293: a seed here, or the signer's back end (pubkey() and sign_message(), as a Keypair).
     keypair = keypair_from_seed(seed) if isinstance(seed, (bytes, bytearray)) else seed
@@ -216,16 +235,54 @@ def memo_of_transaction(transaction_b64: str) -> str | None:
     return None
 
 
-def find_payment(network: str, token_account: str, memo: str, not_before: float,
+def chain_anchor(network: str, rpc_url: str | None = None) -> tuple[int, int]:
+    """(slot, lastValidBlockHeight) of the chain now, from the network's own RPC: the payment is recorded
+    against the chain's clock, never this host's. A payment signed just before can land no earlier than this
+    slot, and can no longer land once the chain's finalized block height passes this height."""
+    result = rpc_call(network, "getLatestBlockhash", [{"commitment": "confirmed"}], rpc_url)
+    try:
+        return int(result["context"]["slot"]), int(result["value"]["lastValidBlockHeight"])
+    except (KeyError, TypeError, ValueError) as e:
+        raise SvmPayError(f"the RPC returned no slot or block height: {str(result)[:200]}") from e
+
+
+def window_over(network: str, last_valid_height: int, rpc_url: str | None = None) -> bool:
+    """Whether the finalized chain is past `last_valid_height`: a transaction whose blockhash expired there can
+    never land."""
+    height = rpc_call(network, "getBlockHeight", [{"commitment": "finalized"}], rpc_url)
+    if not isinstance(height, int) or isinstance(height, bool):
+        raise SvmPayError("the RPC returned no block height")
+    return height > int(last_valid_height)
+
+
+def find_payment(network: str, token_account: str, memo: str, min_slot: int,
                  rpc_url: str | None = None) -> str | None:
-    """The signature of a landed transfer into `token_account` that carries `memo` (and succeeded, and is not
-    older than `not_before`, so a memo the relay chose cannot match an old transfer), else None. Raises
-    SvmPayError when the RPC cannot answer. The RPC returns each signature's memo as "[length] text"."""
-    rows = rpc_call(network, "getSignaturesForAddress",
-                    [token_account, {"limit": 100, "commitment": "confirmed"}], rpc_url)
-    for row in rows if isinstance(rows, list) else []:
-        text = re.sub(r"\[\d+\] ", "", str(row.get("memo") or ""))
-        stamp = row.get("blockTime")
-        if not row.get("err") and memo in text.split("; ") and (stamp is None or stamp >= not_before):
-            return str(row.get("signature") or "")
-    return None
+    """The signature of a finalized, successful transfer into `token_account` that carries `memo` and sits in a
+    slot of `min_slot` or later, else None (which means not there: history was read back past `min_slot`).
+    Anything the RPC leaves unclear raises SvmPayError, which a caller treats as unknown, never as not found: a
+    non-list answer, a row with no slot or no memo field in the window, history longer than MAX_LOOKUP_PAGES
+    pages of 1000. The RPC returns each signature's memo as "[length] text", several joined by "; "."""
+    before = None
+    for _ in range(MAX_LOOKUP_PAGES):
+        options: dict[str, Any] = {"limit": 1000, "commitment": "finalized"}
+        if before:
+            options["before"] = before
+        rows = rpc_call(network, "getSignaturesForAddress", [token_account, options], rpc_url)
+        if not isinstance(rows, list):
+            raise SvmPayError("the RPC returned no signature list")
+        for row in rows:
+            slot = row.get("slot") if isinstance(row, dict) else None
+            if not isinstance(slot, int):
+                raise SvmPayError("the RPC returned a signature with no slot")
+            if slot < min_slot:
+                return None                     # newest first: everything from here on is older than the payment
+            if row.get("err"):
+                continue
+            if row.get("memo") is None:
+                raise SvmPayError("the RPC returned no memo for a transfer in the window")
+            if memo in re.sub(r"\[\d+\] ", "", str(row["memo"])).split("; "):
+                return str(row.get("signature") or "")
+        if len(rows) < 1000:
+            return None                         # the whole history, and the payment is not in it
+        before = rows[-1].get("signature")
+    raise SvmPayError(f"more than {MAX_LOOKUP_PAGES * 1000} transfers since the payment: cannot say")
