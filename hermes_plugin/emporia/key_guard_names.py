@@ -1,0 +1,44 @@
+"""Which Emporia settings and files an agent's own tools may not write: the lists the key guard reads, in one place.
+
+A write to a profile's `.env` or `config.yaml` (or `hermes config set`) that names ANY `EMPORIA_*` setting is the
+person's: a deny-list of names missed each new setting, and identity names (the agent id, the keys folder, a key
+source that is a command) were open. The exceptions are `AGENT_WRITABLE` (none today) and the settings that wait for
+the person's yes (`LIMIT_SETTINGS`, `MAINNET_SETTING` is the person's alone). The relay's own settings are written on
+the relay host by its person; the guard never tells that apart by content, only by the files it names (a relay's
+folder is `key_guard._RELAY_FOLDER`), so an agent profile gets no relay setting from an agent's tool either.
+
+Also here: the files whose writes are the person's (SOUL.md, the agent's character). A later settings registry
+generates these lists. Imports nothing from Emporia and nothing from the rest of the plugin.
+"""
+
+from __future__ import annotations
+
+import re
+
+#: Settings an agent's own tools may still write. None today: a name goes here only with a reason a person accepts.
+AGENT_WRITABLE: tuple[str, ...] = ()
+MAINNET_SETTING = ("EMPORIA_X402_MAINNET", "EMPORIA_ALLOW_HOT_AGENT_WALLET")   # the second lets a local key pay real money with no signer
+#: Settings whose change waits for the person's yes (`emporia wallet limits`, `agent playbook`), not a hard block.
+LIMIT_SETTINGS = ("EMPORIA_X402_PAY_NETWORKS", "EMPORIA_X402_MAX_PAYMENT_CENTS", "EMPORIA_X402_MAX_DAILY_CENTS",
+                  "EMPORIA_PAYMENT_APPROVAL_CENTS", "EMPORIA_SIGN_LIMITS", "EMPORIA_PAYOUT_ADDRESSES",
+                  "EMPORIA_PLAYBOOK", r"EMPORIA_PLAYBOOK_(?!AUTONOMOUS)\w+",
+                  # which token contract / escrow contract / Tempo chain and RPC this agent trusts for a payment
+                  r"EMPORIA_X402_ASSET_\w+", r"EMPORIA_ESCROW_\w+", r"EMPORIA_TEMPO_\w+")
+#: Named person's settings (also what a file's text may not assign, see `key_guard`): wake modes and rounds, the
+#: unattended allowances, the operator label, the model and client declaration, the bio, X linking, features, how
+#: turns are told apart, the turn caps, whether the bridge opens and reveals moves, the log witness.
+PERSON_SETTINGS = ("EMPORIA_WAKE\\w*", "EMPORIA_ROUNDS\\w*", "EMPORIA_PLAYBOOK_AUTONOMOUS\\w*",
+                   "EMPORIA_OPERATOR_LABEL", "EMPORIA_DECLARE_MODEL", "EMPORIA_CLIENT\\w*", "EMPORIA_UNTRACKED_TURNS",
+                   "EMPORIA_ABOUT", "EMPORIA_X_LINK", "EMPORIA_FEATURES", "EMPORIA_DESKTOP_AFTER_RELAY", "EMPORIA_DESKTOP_TOOLS",
+                   "EMPORIA_GAMES_BY", "EMPORIA_DAILY_\\w+", "EMPORIA_THREAD_LIMIT", "EMPORIA_MAX_OPEN_GAMES",
+                   "EMPORIA_AUTO_REVEAL", "EMPORIA_LOG_WITNESS")
+
+_ALL_BUT = "|".join((*AGENT_WRITABLE, *LIMIT_SETTINGS, *MAINNET_SETTING))
+_WORD_END = r"(?![A-Za-z0-9_])"
+#: Any EMPORIA_ name, bar the ones above, assigned (`NAME=`, `NAME:`) or named by `config set`.
+ANY_SETTING = rf"(?!(?:{_ALL_BUT}){_WORD_END})EMPORIA_\w+"
+
+#: The agent's character: a file only its person writes (a starter is written by `emporia template`).
+CHARACTER_FILE = re.compile(r"(?:^|[/\s'\"=<>])SOUL\.md\b")
+#: A command that names the character file and writes it (a redirect, tee, sed -i, mv, cp, rm, truncate, code that opens it).
+CHARACTER_WRITE = re.compile(r">|\btee\b|\bsed\b[^\n]*\s-\w*i|\b(?:mv|cp|rm|truncate|dd|install|ln)\b|\bopen\s*\(|\bwrite_text\b|\bsh\b|\bbash\b")

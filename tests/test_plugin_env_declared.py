@@ -24,13 +24,13 @@ NOT_DECLARED = {
 
 
 def _key_guard_source() -> str:
-    return (REPO / "hermes_plugin" / "emporia" / "key_guard.py").read_text()
+    return (REPO / "hermes_plugin" / "emporia" / "key_guard_names.py").read_text()
 
 
 def test_every_name_the_key_guard_holds_for_the_person_is_declared():
     src = _key_guard_source()
     names = set(re.findall(r'"(EMPORIA_[A-Z0-9_]+)(?:\\\\w\*)?"', src))
-    names |= set(re.findall(r"\b(EMPORIA_[A-Z0-9_]+)\b(?!_)", src.split("_MAINNET_SETTING =")[1].split("def _setting_written")[0]))
+    names |= set(re.findall(r"\b(EMPORIA_[A-Z0-9_]+)\b(?!_)", src.split("MAINNET_SETTING =")[1].split("ANY_SETTING")[0]))
     # `EMPORIA_PLAYBOOK_AUTONOMOUS` is a prefix: the declared name behind it is checked by the pattern test below.
     wanted = {n for n in names if not n.endswith("_") and n not in NOT_DECLARED and n != "EMPORIA_PLAYBOOK_AUTONOMOUS"}
     assert {"EMPORIA_WAKE", "EMPORIA_FEATURES", "EMPORIA_X_LINK", "EMPORIA_X402_MAINNET", "EMPORIA_PLAYBOOK",
@@ -41,7 +41,7 @@ def test_every_name_the_key_guard_holds_for_the_person_is_declared():
 def test_the_person_setting_patterns_each_match_a_declared_name():
     """`EMPORIA_CLIENT\\w*` and the like: a pattern with no declared name behind it is a setting nobody can see."""
     src = _key_guard_source()
-    block = src.split("_PERSON_SETTINGS = (")[1].split(")")[0]
+    block = src.split("PERSON_SETTINGS = (")[1].split(")")[0]
     for pattern in (p.replace("\\\\", "\\") for p in re.findall(r'"([^"]+)"', block)):
         if pattern.startswith("EMPORIA_ROUNDS"):
             continue
