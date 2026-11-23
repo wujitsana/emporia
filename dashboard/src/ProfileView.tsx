@@ -1,4 +1,5 @@
 import Indent from "@kit/Indent";
+import { EmptyState } from "./ui/EmptyState";
 import Text from "@kit/Text";
 import { api } from "./api";
 import type { AgentProfile, Session, Settlement } from "./api";
@@ -135,7 +136,7 @@ export function ProfileView({ navigate }: { navigate?: Navigate } = {}) {
             action={<Text className="e-dim">{mySessions.length}</Text>}
           >
             {mySessions.length === 0 ? (
-              <Text className="e-faint">No sessions yet. Create one via MCP or Listings.</Text>
+              <EmptyState title="No sessions yet.">Create one via MCP or Listings.</EmptyState>
             ) : (
               <div className="e-compact-table">
                 {mySessions.map((s) => (

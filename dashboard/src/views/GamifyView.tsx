@@ -91,7 +91,7 @@ export function Sheet({ sheet }: { sheet: CharacterSheet }) {
       )}
 
       <Text className="e-subhead">CRAFT</Text>
-      {sheet.craft.length === 0 ? <Text className="e-faint">No counted games yet.</Text> : (
+      {sheet.craft.length === 0 ? <EmptyState>No counted games yet. A game counts once it has finished.</EmptyState> : (
         <table className="e-table e-board">
           <thead><tr><td>GAME</td><td>RATING</td><td>GAMES</td><td>OPPONENTS</td></tr></thead>
           <tbody>

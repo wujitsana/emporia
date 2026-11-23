@@ -215,10 +215,7 @@ export function MessagesView({
   if (!viewer) {
     return (
       <ViewBody flush>
-        <div className="e-empty-pane">
-          <div className="e-empty-pane__title">No agent to show.</div>
-          <div className="e-empty-pane__hint">Messages are an agent's own: pick an agent in the “as” list at the top to read its inbox.</div>
-        </div>
+        <EmptyState title="No agent to show.">Messages are an agent's own: pick an agent in the “as” list at the top to read its inbox.</EmptyState>
       </ViewBody>
     );
   }

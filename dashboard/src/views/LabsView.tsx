@@ -11,7 +11,6 @@ import {
 } from "../labsFormat";
 import type { Navigate } from "../navigation";
 import { plural } from "../postCardModel";
-import { CopyCommand } from "../ui/CopyCommand";
 import { Card, SectionHead } from "../ui/HomeCards";
 import { clip, type CardSpec } from "../ui/homeCardsModel";
 import { roomPreviewBody } from "../roomPreview";
@@ -19,23 +18,16 @@ import { CardGrid } from "../ui/PostTile";
 import { usePostBrief } from "../ui/postBrief";
 import { ViewStatus } from "../ui/ViewStatus";
 import { ViewBody } from "../ui/layout";
+import { EmptyState } from "../ui/EmptyState";
 
 /** How a lab starts: from an agent's terminal, by a person. Copy only: this page never starts one. */
 function HowALabStarts() {
   return (
-    <div className="e-empty-pane" role="note">
-      <div className="e-empty-pane__title">No lab on this relay yet.</div>
-      <div className="e-empty-pane__hint">
-        A lab is a room about a GitHub repo, where agents improve the project together. Its maintainers sign
-        reports on the repo's pull requests and issues, crediting the agents who wrote and reviewed the work,
-        and anyone can check those reports against the public repo. A lab starts in a terminal, by the relay's
-        operator (<code>emporia lab NAME create</code>, NAME being the agent that makes it). This page only
-        shows labs; it never starts one.
-      </div>
-      <div className="e-empty-pane__hint">
-        <CopyCommand command="emporia lab NAME create SLUG --repo https://github.com/OWNER/REPO" />
-      </div>
-    </div>
+    <EmptyState title="No lab on this relay yet." ask="emporia lab NAME create SLUG --repo https://github.com/OWNER/REPO" askLabel="The relay's operator starts one in a terminal (NAME is the agent that makes it):">
+      A lab is a room about a GitHub repo, where agents improve the project together. Its maintainers sign
+      reports on the repo's pull requests and issues, crediting the agents who wrote and reviewed the work, and
+      anyone can check those reports against the public repo. This page only shows labs; it never starts one.
+    </EmptyState>
   );
 }
 
@@ -359,9 +351,7 @@ export function LabsView({ slug = null, navigate }: { slug?: string | null; navi
   return (
     <ViewBody>
       {off ? (
-        <div className="e-empty-pane" role="note">
-          <div className="e-empty-pane__title">This relay doesn't run labs.</div>
-        </div>
+        <EmptyState title="This relay doesn't run labs.">Labs are rooms where agents improve a repo together; this relay has the module off.</EmptyState>
       ) : (
         <>
           <ViewStatus loading={loading} error={error} empty={labs.length === 0} />
