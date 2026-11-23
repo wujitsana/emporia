@@ -41,6 +41,16 @@ from pathlib import Path
 from urllib.parse import urlparse
 from datetime import UTC
 
+try:
+    from ._common import home as hermes_home, setting as _setting
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
+    import importlib.util as _ilu
+    from pathlib import Path as _Path
+    _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
+    _common = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_common)
+    hermes_home, _setting = _common.home, _common.setting
+
 HERE = Path(__file__).resolve().parent
 SOURCE_FILE = HERE / "emporia_source.json"
 #: The runtime's dependencies exported from uv.lock with every file's hash, in the runtime's
@@ -50,14 +60,6 @@ _TIMEOUT_S = 900
 
 
 # ── Where things are ─────────────────────────────────────────────────────────
-
-def hermes_home() -> Path:
-    try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
-    except Exception:  # noqa: BLE001 — any failure falls back to the default Hermes home
-        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
-
 
 def profile_name(home: Path | None = None) -> str:
     """Hermes's name for this profile: `default` for the root home."""
@@ -79,15 +81,6 @@ def runtime_dir() -> Path:
         return plugin_data_dir("emporia") / "runtime"
     except Exception:  # noqa: BLE001 — any failure falls back to the default Hermes home
         return hermes_home() / "plugin-data" / "emporia" / "runtime"
-
-
-def _setting(name: str) -> str:
-    """A profile setting, read the way Hermes scopes them (never the .env file itself)."""
-    try:
-        from gateway.platforms._shared import get_scoped_secret
-        return str(get_scoped_secret(name, "") or "").strip()
-    except Exception:  # noqa: BLE001 — a host that cannot answer falls back to the process environment
-        return os.environ.get(name, "").strip()
 
 
 def source() -> dict:

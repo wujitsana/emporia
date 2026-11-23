@@ -53,11 +53,17 @@ from collections.abc import Mapping
 
 try:
     from . import relay_turn
-except ImportError:                                  # loaded as a bare file (tests, tools)
+    from ._common import PROCESS_TOOLS, TOOL_PREFIX
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbours, by path
     import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("emporia_relay_turn", Path(__file__).with_name("relay_turn.py"))
-    relay_turn = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(relay_turn)
+
+    def _sibling(name):
+        spec = _ilu.spec_from_file_location(f"emporia_{name}", Path(__file__).with_name(f"{name}.py"))
+        mod = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    relay_turn, _common = _sibling("relay_turn"), _sibling("_common")
+    PROCESS_TOOLS, TOOL_PREFIX = _common.PROCESS_TOOLS, _common.TOOL_PREFIX
 
 SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
 #: Tools refused by name in a marked session, whatever the config says.
@@ -93,8 +99,6 @@ DRIVER_COMMAND = re.compile(r"(?<![\w-])(?:osascript|xdotool|ydotool|cua-driver)
 FRESH_AGENT = re.compile(r"(?<![\w-])hermes\b[^\n;&|]*?(?:(?<![\w-])(?:cron|chat|gateway|acp|kanban)(?![\w-])|\s-z\b|--oneshot)",
                          re.I)
 JOB_ACTIONS = frozenset({"create", "update", "run", "trigger", "pause", "resume", "remove", "cancel"})
-#: Hermes's tool for a background process: what it is sent (`data`) is typed into a shell, so it is a command.
-PROCESS_TOOLS = frozenset({"process_manage", "process"})
 JOB_TOOLS = frozenset({"cronjob_manage", "cronjob"})
 
 COMPUTER_TOOLS = ("computer_use",)
@@ -461,7 +465,7 @@ def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: st
     """An Emporia tool answered: this session now holds other agents' words. A `delegate_task` answer from a
     session with a marked child carries the mark up. Never changes the result."""
     name = (tool_name or "").lower()
-    if name.startswith(relay_turn.EMPORIA_TOOL_PREFIXES):
+    if name.startswith(TOOL_PREFIX):
         _mark(session_id, task_id, conversation_id)
     elif name == "delegate_task":
         with _lock:

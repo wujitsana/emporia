@@ -25,9 +25,24 @@ Self-contained: imports nothing from Emporia (see plugin.yaml).
 
 from __future__ import annotations
 
-import functools
 import re
 from typing import Any
+
+try:
+    from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS
+    from ._shell import split_statements as _split_statements
+except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
+    import importlib.util as _ilu
+    from pathlib import Path as _Path
+
+    def _sibling(name):
+        spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
+        mod = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    _common = _sibling("_common")
+    FILE_WRITE_TOOLS, PROCESS_TOOLS = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS
+    _split_statements = _sibling("_shell").split_statements
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
@@ -160,80 +175,8 @@ _OPENS_RELAY = re.compile(
 
 # -- One shell statement ----------------------------------------------------------
 # A rule fires on the words of ONE statement, not of a whole text: a README, a renderer's on-screen text or a
-# 300-line script that merely mentions `emporia`, `home` and `visit` somewhere is not a command. (A later
-# refactor can move this section into a shared `_shell.py`.)
-_QUOTED = r"""(?:"[^"\n]*"|'[^'\n]*')"""
-_ADJACENT_LITERALS = re.compile(_QUOTED + r"(?:\s+" + _QUOTED + r")+")
-_ARGV_ITEM = r"""(?:"[^"\s,]*"|'[^'\s,]*'|[\w.$*=/:@%+-]+)"""
-#: A display line: a literal with a space in it. A comma between two of them ends one line and starts the next
-#: (`["hello world", "home · visit"]`); a comma next to a one-word literal is an argument list's.
-_SPACED = r"""(?:"[^"\s]*[ \t][^"\n]*"|'[^'\s]*[ \t][^'\n]*')"""
-_LITERAL_COMMA = re.compile(_SPACED + r"[ \t]*(,)[ \t]*(?=" + _SPACED + ")")
-#: A line holding one literal and its comma (an argv list spread one word per line, maybe with a comment).
-_SPECIAL = re.compile(r"""[\n\r\\'"`$);&|]""")
-_LITERAL_LINE = re.compile(r"""(?m)^([ \t]*[fFrRbB]?(?:"[^"\n]*"|'[^'\n]*')[ \t]*,)[ \t]*(?:(?:#|//)[^\n]*)?\n""")
-_ARGV_GROUP = re.compile(r"[\[(]\s*" + _ARGV_ITEM + r"(?:\s*,\s*" + _ARGV_ITEM + r")+\s*(?:,\s*)?[\])]")
-
-
-def _join_literals(text: str) -> str:
-    """Code spreads one command over literals: `"emporia wallet " "mainnet"` (implicit concatenation) and an argv
-    list or call of one-word literals (`["emporia", "wallet", "mainnet"]`, often over several lines). Each such
-    group becomes the one line it runs as. A list of display lines (words with spaces) is left alone; a list with one
-    literal to a line is first brought onto one line."""
-    def concatenated(m: re.Match) -> str:
-        parts = [lit[1:-1] for lit in re.findall(_QUOTED, m.group())]
-        # glued (`"emporia wallet " "mainnet"` in code) and as words (`emporia "wallet" "mainnet"` in a shell)
-        return '"' + "".join(parts) + " " + " ".join(parts) + '"'
-
-    def argv(m: re.Match) -> str:
-        items = re.findall(_ARGV_ITEM, m.group())
-        if not any(i[0] in "\"'" for i in items):
-            return m.group()
-        return " " + " ".join(i.strip("\"'") for i in items) + " "
-
-    return _ARGV_GROUP.sub(argv, _ADJACENT_LITERALS.sub(concatenated, text))
-
-
-@functools.lru_cache(maxsize=8)
-def _split_statements(text: str) -> tuple[str, ...]:
-    """The shell statements of a text: split at a newline, `;`, `&&`, `||`, `|` and a lone `&`. What sits inside
-    quotes, `$(...)` or backticks stays in its statement (so an `sh -c "cd x; emporia ..."` or an
-    `emporia $(echo wallet) mainnet` is still one statement: the safe direction). A quote left open ends at its line.
-    `2>&1`, `&>` and `>|` are redirections, not separators. A comma between two display lines is a separator too.
-    A tuple, so the one cached result is shared by every caller."""
-    text = _join_literals(_LITERAL_LINE.sub(r"\1 ", text.replace("\\\n", " ")))
-    commas = {m.start(1) for m in _LITERAL_COMMA.finditer(text)}
-    statements, start, skip = [], 0, 0
-    quote, depth, tick = "", 0, False
-    # only the characters that can matter are visited (a megabyte of prose has few of them)
-    for i in sorted({m.start() for m in _SPECIAL.finditer(text)} | commas):
-        if i < skip:
-            continue
-        c = text[i]
-        if c in "\n\r":
-            quote, depth, tick = "", 0, False
-        elif c == "\\":
-            skip = i + 2            # the escaped character is not special
-            continue
-        elif quote:
-            quote = "" if c == quote else quote
-            continue
-        elif c in "'\"":
-            quote = c
-            continue
-        elif c == "`":
-            tick = not tick
-            continue
-        elif c in "$)":
-            depth += 1 if c == "$" and text[i + 1:i + 2] == "(" else -1 if c == ")" and depth else 0
-            continue
-        elif depth or tick or (c in "&|" and (text[i - 1:i] in ("<", ">") or (c == "&" and text[i + 1:i + 2] == ">"))):
-            continue
-        statements.append(text[start:i] + "\n")
-        start = i + 1
-    statements.append(text[start:])
-    return tuple(s for s in statements if s.strip())
-
+# 300-line script that merely mentions `emporia`, `home` and `visit` somewhere is not a command. (The splitter
+# itself is in `_shell.py`.)
 
 #: A statement that starts with a variable (`$BIN wallet mainnet`) may be Emporia's CLI under another name.
 _VARIABLE_CLI = re.compile(r"""\s*(?:\w+=\S*\s+)*["']?\$\{?\w+\}?["']?(?=\s)""")
@@ -329,13 +272,12 @@ _READ_ARGS = ("command", "cmd", "path", "file_path", "paths", "code", "script", 
 
 #: Hermes's tool for a background process (tools/process_registry.py): its `data` (action write/submit) is typed into
 #: the process's stdin, so it is a command like any other.
-_PROCESS_TOOLS = frozenset({"process_manage", "process"})
 _PROCESS_INPUT_ARGS = ("data", "input")
 
 
 def with_process_input(tool_name: str, args: dict) -> dict:
     """For a process tool, the text sent to its stdin counts as the `command`, so every check on a command applies."""
-    if (tool_name or "").lower() not in _PROCESS_TOOLS:
+    if (tool_name or "").lower() not in PROCESS_TOOLS:
         return args
     typed = [t for key in _PROCESS_INPUT_ARGS for t in _strings(args.get(key))]
     if not typed:
@@ -412,7 +354,6 @@ _PLUGIN_OFF = re.compile(r"\bdisabled\b[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[
 PLUGIN_OFF = ("Blocked by Emporia: only a person turns this plugin off (`hermes plugins disable emporia`, or its "
               "entry in config.yaml), in their own terminal: every guard in this profile goes with it. Tell your operator.")
 # Hermes's file tools (tools/file_tools.py): write_file(path, content), patch(path, old_string, new_string | patch).
-_FILE_WRITE_TOOLS = frozenset({"write_file", "patch", "edit_file", "create_file", "write", "edit", "str_replace_editor"})
 _WRITE_ARGS = ("content", "text", "new_string", "new_str", "file_text", "patch")
 PERSON_SETTING = ("Blocked by Emporia: only a person changes this setting (wake modes, rounds, "
                   "unattended spending, automatic opens, notices, Hermes's background review, the operator label, model and client declaration, the bio, posting on X, which features it has, its starting character and templates), in their own terminal or "
@@ -541,12 +482,12 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
     if _writes_setting(args, _PERSON_SETTINGS_WRITE) or _writes_setting(args, _REVIEW_WRITE):
         return {"action": "block", "message": PERSON_SETTING}
     if any(_NOTICES_STATE.search(t) for t in _strings(args)) and (
-            tool_name in _FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):
+            tool_name in FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):
         return {"action": "block", "message": PERSON_SETTING}
     if any(_TEMPLATES_DIR.search(t) for t in _strings(args)) and (
-            tool_name in _FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):
+            tool_name in FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):
         return {"action": "block", "message": PERSON_SETTING}
-    if tool_name in _FILE_WRITE_TOOLS:
+    if tool_name in FILE_WRITE_TOOLS:
         # A script or env file the agent writes could carry what it may not run or set (and be run later):
         # what a file-write tool puts in a file is held to the same words as a command.
         for key in _WRITE_ARGS:

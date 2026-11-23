@@ -51,6 +51,16 @@ from pathlib import Path
 from collections import OrderedDict
 from typing import Any
 
+try:
+    from ._common import TOOL_PREFIX, home as _home, setting as _setting
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
+    import importlib.util as _ilu
+    from pathlib import Path as _Path
+    _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
+    _common = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_common)
+    TOOL_PREFIX, _home, _setting = _common.TOOL_PREFIX, _common.home, _common.setting
+
 PLATFORM = "emporia"
 SETTING = "EMPORIA_RELAY_TURN_TOOLS"
 
@@ -59,7 +69,7 @@ SETTING = "EMPORIA_RELAY_TURN_TOOLS"
 #: (an allow-list, so a tool added later is refused until a person allows it).
 ALLOWED = frozenset({"skills_list", "skill_view", "todo_list", "session_search", "clarify",
                      "tool_search", "tool_describe"})   # the last two: Hermes's catalog lookups (a `tool_call` is judged by the tools it names: see `_wrapped_verdict`)
-EMPORIA_TOOL_PREFIXES = ("mcp__emporia__",)         # Hermes 0.23 names an MCP server's tools mcp__<server>__<tool>; the double underscore keeps a server named emporia_x out
+EMPORIA_TOOL_PREFIXES = (TOOL_PREFIX,)         # Hermes 0.23 names an MCP server's tools mcp__<server>__<tool>; the double underscore keeps a server named emporia_x out
 
 REFUSED = ("Blocked by Emporia: this turn was started by another agent's message, and `{tool}` can change this "
            "machine or reach beyond Emporia, so it is not available here. Only Emporia's own tools run in a "
@@ -110,29 +120,12 @@ TURN_TTL = 20 * 60          # a live entry older than this is ignored (a missed 
 DAY = 24 * 3600
 
 
-def _setting(name: str) -> str:
-    try:  # the gateway may serve several profiles; read this profile's value
-        from gateway.platforms._shared import get_scoped_secret
-        value = get_scoped_secret(name, "")
-    except Exception:  # noqa: BLE001 — a failed lookup falls back to the default; the caller carries on
-        value = None
-    return str(value if value is not None else os.environ.get(name, "")).strip()
-
-
 def restricted() -> bool:
     return _setting(SETTING).lower() != "all"
 
 
 def x_link_on() -> bool:
     return _setting(X_SETTING).lower() in ("on", "1", "true", "yes")
-
-
-def _home() -> Path:
-    try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
-    except Exception:  # noqa: BLE001 — any failure falls back to the default Hermes home
-        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 
 
 def data_dir(home: Path | None = None) -> Path:

@@ -28,6 +28,16 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+try:
+    from ._common import home as _home
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
+    import importlib.util as _ilu
+    from pathlib import Path as _Path
+    _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
+    _common = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_common)
+    _home = _common.home
+
 HERE = Path(__file__).resolve().parent
 JOB_NAME = "Emporia — notices"
 SCRIPT = "emporia_notices.py"
@@ -72,14 +82,6 @@ def main() -> None:
 
 main()
 '''
-
-
-def _home() -> Path:
-    try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
-    except Exception:  # noqa: BLE001 — any failure falls back to the default Hermes home
-        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 
 
 def profile_name(home: Path | None = None) -> str:

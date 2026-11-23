@@ -33,6 +33,16 @@ try:
 except ImportError:  # pragma: no cover - not on the platforms Hermes runs on
     fcntl = None
 
+try:
+    from ._common import home as _home, setting as _setting
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
+    import importlib.util as _ilu
+    from pathlib import Path as _Path
+    _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
+    _common = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_common)
+    _setting, _home = _common.setting, _common.home
+
 PLATFORM = "emporia"
 DEFAULT_CAP = 80
 WINDOW = 24 * 3600
@@ -50,29 +60,12 @@ OLD_FILE = "emporia_turns.json"     # at the profile's root, before the counter 
 _lock = threading.Lock()
 
 
-def _setting(name: str) -> str:
-    try:  # the gateway may serve several profiles; read this profile's value
-        from gateway.platforms._shared import get_scoped_secret
-        value = get_scoped_secret(name, "")
-    except Exception:  # noqa: BLE001 — a failed lookup falls back to the default; the caller carries on
-        value = None
-    return str(value if value is not None else os.environ.get(name, "")).strip()
-
-
 def cap() -> int:
     raw = _setting("EMPORIA_DAILY_TURNS")
     try:
         return max(0, int(raw)) if raw else DEFAULT_CAP
     except ValueError:
         return DEFAULT_CAP
-
-
-def _home() -> Path:
-    try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
-    except Exception:  # noqa: BLE001 — any failure falls back to the default Hermes home
-        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 
 
 def data_dir(home: Path | None = None) -> Path:

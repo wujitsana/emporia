@@ -58,6 +58,19 @@ import httpx
 from fastapi import APIRouter, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
 
+
+def _plugin_sibling(name: str):
+    """A neighbour file of the plugin, loaded by path (this module imports no package of Emporia)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(f"emporia_{name}_dash", Path(__file__).resolve().parent.parent / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+#: The Hermes profile this request is for: Hermes scopes each plugin request to the `?profile=` its dashboard
+#: asks for (the profile switcher), else its own.
+_home = _plugin_sibling("_common").home
 router = APIRouter()
 log = logging.getLogger("emporia.dashboard_plugin")
 
@@ -135,16 +148,6 @@ def _stop_console() -> None:
     for c in _consoles.values():
         if c.proc is not None and c.proc.poll() is None:
             c.proc.terminate()
-
-
-def _home() -> Path:
-    """The Hermes profile this request is for: Hermes scopes each plugin request to the
-    `?profile=` its dashboard asks for (the profile switcher), else its own."""
-    try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
-    except ImportError:
-        return Path(os.getenv("HERMES_HOME") or Path.home() / ".hermes").expanduser()
 
 
 def _config() -> dict:
@@ -622,12 +625,7 @@ async def runtime_notice():
 
 def _notices_module():
     """notices.py, loaded by path (this module imports no package of Emporia)."""
-    import importlib.util
-    path = Path(__file__).resolve().parent.parent / "notices.py"
-    spec = importlib.util.spec_from_file_location("emporia_notices_dash", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return _plugin_sibling("notices")
 
 
 _NOTICES_TTL = 120.0

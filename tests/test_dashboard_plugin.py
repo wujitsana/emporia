@@ -2,6 +2,7 @@
 interpreter, in front of a console on a Unix socket."""
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -17,6 +18,7 @@ def test_the_plugin_forwards_to_the_console_and_never_its_hermes_credentials(tmp
     runtime = tmp_path / "rt"
     plugin = tmp_path / "plugin"
     subprocess.run(["cp", "-r", str(PLUGIN), str(plugin)], check=True)
+    shutil.copy(PLUGIN.parent / "_common.py", tmp_path)       # the plugin loads its neighbour file by path (F-E): install shape
     # The "console" the plugin starts: a stand-in that, like the real one, reads its per-start
     # secret on stdin and answers only requests carrying it (console scope).
     stub = tmp_path / "stub_console.py"
