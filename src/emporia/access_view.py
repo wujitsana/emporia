@@ -79,7 +79,7 @@ def rows(env: dict[str, str], *, role: str = "marketplace", host: bool = False, 
     unattended = ("rounds", "relay", "notice")
     terminal = {"person": "yes" if role != "marketplace" else "off (role)",
                 **{c: "never" for c in unattended}, "cron": "as set", "unknown": "the host's own"}
-    memory = {"person": "yes", "rounds": "lessons only", "notice": "lessons only", "relay": "no", "cron": "as set",
+    memory = {"person": "yes", "rounds": "lessons only", "notice": "no", "relay": "no", "cron": "as set",
               "unknown": "the host's own"}
     spend = {c: (_usd(spend_cents(c, env)) + " a day" if spend_cents(c, env) else "none") for c in origins.CLASSES}
     spend["person"] = _wallet(env)
