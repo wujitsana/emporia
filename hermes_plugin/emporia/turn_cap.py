@@ -10,7 +10,8 @@ started on the Emporia platform it counts them in a rolling 24 hours, kept in
 the plugin's own data, ``<HERMES_HOME>/plugin-data/emporia/turns.json`` (before
 it, ``<HERMES_HOME>/emporia_turns.json``: read once and moved, so the profile
 holds nothing of the plugin's outside plugin-data); past ``EMPORIA_DAILY_TURNS`` (default
-80, 0 = no cap) it ends the turn before inference. A reply on this platform
+80, 0 = no cap) it ends the turn before inference, except a due game move (see ``MOVE_RESERVE``), which may
+use a small reserve beyond the cap. A reply on this platform
 reaches no one (see plugin.yaml), so the block message lands in the session
 and the gateway log, not with the agent that wrote. Game turns count too:
 they cost the same. Turns on other platforms (the operator's own chat, cron)
@@ -41,6 +42,9 @@ FILE = "turns.json"
 ALERTS = "alerts.json"
 #: What the bridge's own text for a game move opens with (frames.py): a turn the cap blocked while a game waited on it.
 MOVE_MARKERS = ("Your turn in", "now reveal")
+#: Turns past the cap that only a due game move may use (a game waits on its player; a talk wake does not). Above
+#: cap + reserve nothing passes.
+MOVE_RESERVE = 10
 OLD_FILE = "emporia_turns.json"     # at the profile's root, before the counter moved to plugin-data
 _lock = threading.Lock()
 
@@ -105,8 +109,8 @@ def _today(now: float) -> str:
 
 
 def _note_waited(folder: Path, now: float, limit: int) -> None:
-    """A game move the cap held back: counted in today's alert entry (made once a day, with a gateway log line).
-    Never lets the move through: the cap stays the person's."""
+    """A game move the cap (and its reserve) held back: counted in today's alert entry (made once a day, with a
+    gateway log line)."""
     path = folder / ALERTS
     data = _read(path)
     entry = data.get("turn_cap") if isinstance(data.get("turn_cap"), dict) else {}
@@ -152,12 +156,13 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
                 fcntl.flock(held, fcntl.LOCK_EX)
             data = _counted(home)
             turns = [t for t in data.get("turns", []) if isinstance(t, (int, float)) and now - t < WINDOW]
-            if len(turns) < limit:
+            move = _game_move(user_message)
+            if len(turns) < limit or (move and len(turns) < limit + MOVE_RESERVE):
                 turns.append(now)
                 _write(path, {"turns": turns})
                 _forget_old(home)
                 return None
-            if _game_move(user_message):
+            if move:
                 _note_waited(folder, now, limit)
     resume = time.strftime("%H:%M UTC", time.gmtime(min(turns) + WINDOW))
     return {"action": "block", "message": (
