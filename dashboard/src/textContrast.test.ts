@@ -18,6 +18,7 @@ type Fs = { readFileSync(p: string, enc: "utf8"): string };
 const proc = (globalThis as unknown as { process: { cwd(): string; getBuiltinModule(m: string): unknown } }).process;
 const fs = proc.getBuiltinModule("node:fs") as Fs;
 const CSS = fs.readFileSync(`${proc.cwd()}/src/dashboard.css`, "utf8");
+const GENERATED = fs.readFileSync(`${proc.cwd()}/src/theme/theme.generated.css`, "utf8");   // the theme rules (theme/tokens.ts)
 const CHAT = fs.readFileSync(`${proc.cwd()}/src/chat/ChatDrawer.module.css`, "utf8");
 
 const AA = 4.5;
@@ -51,9 +52,9 @@ describe("the look's text tokens", () => {
 const LINE_L = { light: 0.58, dark: 0.72 } as const;   // vivid: the line is the ink (checked below)
 
 describe("the look's graphics line (P10)", () => {
-  it("is written in dashboard.css with the lightness checked here", () => {
+  it("is written in the generated theme CSS with the lightness checked here", () => {
     const decls: string[] = [];
-    postcss.parse(CSS).walkDecls("--anim-line", (d) => { decls.push(d.value.trim()); });
+    postcss.parse(GENERATED).walkDecls("--anim-line", (d) => { decls.push(d.value.trim()); });
     expect(decls).toContain(`oklch(from var(--anim-tint) ${LINE_L.light} c h)`);
     expect(decls).toContain(`oklch(from var(--anim-tint) ${LINE_L.dark} c h)`);
   });

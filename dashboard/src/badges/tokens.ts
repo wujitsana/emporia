@@ -9,16 +9,15 @@
  *   the retromod ramps stay here as history, and are no longer checked.
  * - The surfaces are what a badge can sit on: the canvas, a panel (`--theme-background-modal`)
  *   and the selected-row wash.
- * - Vivid and deep (the dark theme) come from ../themePalette.ts, the table the CSS is held to.
+ * - Vivid and deep (the dark theme) come from ../theme/tokens.ts, the table the CSS is generated from.
  *
  * The tests check ink and accent against every surface at ≥ 3:1 (WCAG non-text contrast),
  * for all three themes and all six tints, under both gamut treatments.
  */
 
-import { TINT_COLORS, TINT_LABELS, TINTS, DEFAULT_TINT, type Tint } from "../themeConfig.ts";
-import { type Gamut, type RGB, hexToRgb, mixOver, relativeOklch } from "./color.ts";
-import { COMPANIONS } from "../palette.ts";
-import { LIGHT_NEUTRAL, deepPalette, vividPalette } from "../themePalette.ts";
+import { DEFAULT_TINT, TINT_LABELS } from "../theme/themes.ts";
+import { COMPANIONS, TINT_COLORS, TINTS, WASH, deepPalette, lightPalette, vividPalette, type Tint } from "../theme/tokens.ts";
+import { type Gamut, type RGB, hexToRgb, mixOver } from "./color.ts";
 
 export type StyleName = "animatic";
 export type ThemeName = "light" | "vivid" | "dark";
@@ -54,21 +53,13 @@ export interface ThemeColors {
   fill: { bg: RGB; ink: RGB };
 }
 
-/** The selected-row wash: light lays this share of the fill over the canvas (dashboard.css § 30), vivid this share of the ink; dark's wash is the panel. */
-export const WASH = { light: 0.45, vivid: 0.12, vividCharcoal: 0.3 } as const;
-
 export function themeColors(style: StyleName, theme: ThemeName, tint: Tint, gamut: Gamut = "css"): ThemeColors {
   const hex = TINT_COLORS[tint] || DEFAULT_TINT_HEX;
   const base = { style, theme, tint, label: TINT_LABELS[tint], tintHex: hex };
   if (theme === "light") {
-    const rel = (L: number | ((v: number) => number), C: number | ((v: number) => number)) => relativeOklch(hex, L, C, gamut);
-    const fill = rel((l) => Math.max(l, 0.86), (c) => c);
-    const neutral = LIGHT_NEUTRAL[tint];
-    const bg = neutral ? relativeOklch(neutral.bg, (l) => l, (c) => c, gamut) : rel(0.97, (c) => c * 0.1);
-    return { ...base, accent: accentFor(theme, tint, gamut), ink: rel(0.18, (c) => c * 0.4),
-      fill: { bg: fill, ink: rel(0.18, (c) => c * 0.4) }, surfaces: [
-        { name: "canvas", rgb: bg }, { name: "panel", rgb: neutral ? relativeOklch(neutral.panel, (l) => l, (c) => c, gamut) : rel(0.92, (c) => c * 0.18) },
-        { name: "wash", rgb: mixOver(fill, WASH.light, bg) }] };
+    const p = lightPalette(tint, gamut);
+    return { ...base, accent: p.accent, ink: p.text, fill: { bg: p.fill, ink: p.fillInk }, surfaces: [
+      { name: "canvas", rgb: p.bg }, { name: "panel", rgb: p.panel }, { name: "wash", rgb: mixOver(p.fill, WASH.light, p.bg) }] };
   }
   const p = theme === "vivid" ? vividPalette(tint, gamut) : deepPalette(tint, gamut);
   return { ...base, accent: p.accent, ink: p.text, fill: { bg: p.fill, ink: p.fillInk }, surfaces: [

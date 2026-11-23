@@ -1,5 +1,5 @@
-import { nextTint, TINT_COLORS, TINT_LABELS, toggleTheme, toggleVivid, type BaseTheme, type Theme, type Tint } from "./themeConfig";
-import { rgbHex, vividPalette } from "./themePalette";
+import { nextTint, TINT_LABELS, toggleTheme, toggleVivid, type BaseTheme, type Theme } from "./theme/themes.ts";
+import { TINT_COLORS, rgbHex, vividPalette, type Tint } from "./theme/tokens.ts";
 
 export function ThemePanelBody({
   theme,

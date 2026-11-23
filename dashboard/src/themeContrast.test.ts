@@ -16,8 +16,9 @@ type Fs = { readFileSync(p: string, enc: "utf8"): string };
 const proc = (globalThis as unknown as { process: { cwd(): string; getBuiltinModule(m: string): unknown } }).process;
 const fs = proc.getBuiltinModule("node:fs") as Fs;
 const read = (f: string) => fs.readFileSync(`${proc.cwd()}/src/${f}`, "utf8");
-const DASH = read("dashboard.css");
-const KIT = read("ui/kit/global.css");
+// The theme rules (the look's and the kit's) are generated: theme/theme.generated.css, from theme/tokens.ts.
+const DASH = read("theme/theme.generated.css");
+const KIT = DASH;
 
 const AA = 4.5;
 const THEMES: ThemeName[] = ["light", "vivid", "dark"];
@@ -97,7 +98,7 @@ describe("the CSS carries the palette", () => {
   });
 
   it("no amber is left as a color in the look, the kit, the badges or the theme config", () => {
-    for (const f of ["dashboard.css", "ui/kit/global.css", "badges/badges.css", "badges/tokens.ts", "themeConfig.ts"]) {
+    for (const f of ["dashboard.css", "ui/kit/global.css", "theme/theme.generated.css", "badges/badges.css", "badges/tokens.ts", "theme/themes.ts", "theme/tokens.ts"]) {
       expect(read(f), f).not.toMatch(/#f0a832|#f5b84a/i);
     }
     expect(read("badges/tokens.ts")).not.toMatch(/\bAMBER\b/);

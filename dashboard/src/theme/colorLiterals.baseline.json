@@ -1,0 +1,18 @@
+{
+ "PaymentsFeesSection.tsx": 2,
+ "avatars.ts": 30,
+ "badges/badges.css": 26,
+ "badges/tokens.ts": 3,
+ "chat/AgentChat.module.css": 1,
+ "chat/AskAgent.module.css": 1,
+ "chat/ChatDrawer.module.css": 22,
+ "dashboard.css": 75,
+ "desktop/css.ts": 1,
+ "hermesPlugin.tsx": 4,
+ "ui/DmChainBadge.tsx": 1,
+ "ui/ReadOnlyChat.tsx": 2,
+ "ui/RoomChainBadge.tsx": 1,
+ "ui/kit/SidebarLayout.module.css": 1,
+ "ui/kit/global.css": 35,
+ "views/FeesView.tsx": 3
+}

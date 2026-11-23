@@ -28,10 +28,6 @@
 
 /* ─── 1. VARIABLES & TOKENS ─────────────────────────────────────────────── */
 
-body.theme-dark {
-  --theme-focused-foreground: #2ae13f;
-}
-
 body.theme-dark,
 body.theme-vivid,
 body.theme-light {
@@ -2680,146 +2676,20 @@ body.theme-light {
 
 /* ─── 1. TOKENS ─────────────────────────────────────────────────────────── */
 
+/* The look's color tokens (--anim-tint, ink, fill, line) and the theme / tint rules are generated:
+   src/theme/tokens.ts -> theme/theme.generated.css (`npm run build:theme`, imported by ui/kit/global.css). */
 .e-look {
-  --anim-tint: var(--tint, #2ae13f);                                   /* green when no tint is set */
-  --anim-ink: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);       /* text on a fill, both themes */
-  --anim-fill: oklch(from var(--anim-tint) max(l, 0.86) c h);         /* caption bands, chips, the won cells */
-  /* brackets, rules, ticks: graphics only. P10: L 0.58, not 0.62, so it clears 3:1 on the light
-     canvas in every tint (green measured 2.89:1); textContrast.test.ts holds it there. */
-  --anim-line: oklch(from var(--anim-tint) 0.58 c h);
   --anim-pixel: "EmporiaPixel", var(--font-family-mono, monospace);
   --anim-bracket: 12px;
   --anim-bracket-w: 2px;
   --anim-ease: cubic-bezier(0.33, 1, 0.68, 1);                          /* power2.out */
 }
 
-/* The light canvas for every tint : white with a breath of the tint, near-black ink.
-   The accent used AS TEXT is darker than the graphics accent so it reads
-   (≥ 4.5:1 on the canvas). */
-body.e-look.theme-light {
-  --theme-background: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);
-  --theme-background-modal: oklch(from var(--anim-tint) 0.92 calc(c * 0.18) h);
-  --theme-background-input: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);
-  --theme-border: oklch(from var(--anim-tint) 0.84 calc(c * 0.28) h);
-  --theme-border-subdued: oklch(from var(--anim-tint) 0.88 calc(c * 0.22) h);
-  --theme-text: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);
-  --theme-button: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);
-  --theme-button-text: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);
-  --theme-focused-foreground: var(--tint-deep, #006c00);
-  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-deep, #006c00) 50%, transparent);
-}
-/* Green in light keeps its page from before the #2ae13f change (#39ff44's ramp; the user's call, 11-20).
-   Mirrored in ui/kit/global.css. */
-body.e-look.theme-light.tint-green {
-  --theme-background: #ebfaea;
-  --theme-background-modal: #d2eed0;
-  --theme-background-input: #ebfaea;
-  --theme-border: #aed8ab;
-  --theme-border-subdued: #c1e2bf;
-  --theme-button-text: #ebfaea;
-}
-/* Charcoal in light: a gray canvas and panel, not near-white (the user's call, 11-19). Mirrored in themePalette.ts. */
-body.e-look.theme-light.tint-charcoal {
-  --theme-background: #ececec;
-  --theme-background-modal: #e0e0e0;
-  --theme-background-input: #ececec;
-  --theme-border: #b8b8b8;
-  --theme-border-subdued: #c8c8c8;
-  --theme-button-text: #ececec;
-}
-
-/* The dark theme is the DEEP palette (the demo video's all-dark-green screens): the canvas is the tint at
-   L .192 with 24 % of its chroma, the panel a step up, the border and text likewise; green is pinned to the
-   video's exact colors. The accent as text is lifted to L .78 (chroma capped at .22) so blue, red and purple
-   read; a chip is the pure tint with the canvas on it (white on blue and purple).
-   Mirrored in themePalette.ts, which the contrast tests read; keep the two the same.
-   BEFORE (the previous dark, kept to compare; `git revert` of the deep commit restores it):
-     bg  oklch(from tint 0.14 calc(c * 0.18) h)      panel  oklch(from tint 0.24 calc(c * 0.22) h)
-     input 0.28 / c*0.2   border 0.4 / c*0.28   border-subdued 0.32 / c*0.26
-     text/button oklch(from tint 0.94 calc(c * 0.12) h)   button-text = bg   line 0.72 c
-     chip fill oklch(from tint max(l, 0.86) c h) with ink oklch(from tint 0.18 calc(c * 0.4) h) */
-body.e-look.theme-dark {
-  --e-panel: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);   /* the shell flattens --theme-background-modal; cards read this */
-  --theme-background: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);
-  --theme-background-modal: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);
-  --theme-background-input: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);
-  --theme-border: oklch(from var(--anim-tint) 0.366 calc(c * 0.328) h);
-  --theme-border-subdued: color-mix(in srgb, var(--theme-border) 60%, transparent);
-  --theme-text: oklch(from var(--anim-tint) 0.962 calc(c * 0.243) h);
-  --theme-button: oklch(from var(--anim-tint) 0.962 calc(c * 0.243) h);
-  --theme-button-text: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);
-  --theme-focused-foreground: var(--tint-light, #2ae13f);
-  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-light, #2ae13f) 50%, transparent);
-  --anim-line: oklch(from var(--anim-tint) 0.72 c h);
-  --anim-fill: var(--anim-tint);
-  --anim-ink: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);
-}
-body.e-look.theme-dark.tint-blue,
-body.e-look.theme-dark.tint-red,
-body.e-look.theme-dark.tint-purple { --anim-ink: #fff; }
-/* Green is the video's, exact. */
-body.e-look.theme-dark.tint-green {
-  --e-panel: #0b2a0b;
-  --theme-background: #001b00;
-  --theme-background-modal: #0b2a0b;
-  --theme-background-input: #0b2a0b;
-  --theme-border: #1d4a1d;
-  --theme-text: #d8ffd8;
-  --theme-button: #d8ffd8;
-  --theme-button-text: #001b00;
-  --theme-focused-foreground: #2ae13f;
-  --theme-focused-foreground-subdued: rgb(42 225 63 / 0.5);
-  --anim-ink: #001b00;
-}
-
-/* VIVID: the tint is the background, ink is the tint's deep dark (the video's "LIVE NOW" screen).
-   The panel is a step darker (lighter for orange); blue and purple take white ink. Ink is the
-   border, the accent-as-text, the focus ring and the chip fill (the tint written on it): no tint-on-tint
-   text. Green is exact: #2ae13f / #2ae13f / #001b00 (flat: panels are outlined in ink, as on the video's green screens). Mirrored in themePalette.ts. */
-body.e-look.theme-vivid {
-  --vv-ink: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);
-  --vv-panel: oklch(from var(--anim-tint) calc(l - 0.082) calc(c * 0.91) h);
-  --theme-background: var(--anim-tint);
-  --theme-background-modal: var(--vv-panel);
-  --theme-background-input: var(--vv-panel);
-  --theme-border: var(--vv-ink);
-  --theme-border-subdued: color-mix(in srgb, var(--vv-ink) 35%, transparent);
-  --theme-text: var(--vv-ink);
-  --theme-button: var(--vv-ink);
-  --theme-button-text: var(--anim-tint);
-  --theme-focused-foreground: var(--vv-ink);
-  --theme-focused-foreground-subdued: color-mix(in srgb, var(--vv-ink) 50%, transparent);
-  --anim-line: var(--vv-ink);
-  --anim-fill: var(--vv-ink);
-  --anim-ink: var(--anim-tint);
-  /* Faint and status text are the ink itself here: a mix toward a saturated tint falls under 4.5:1
-     on blue, red and purple. Every "text N %" mix above adds this and caps at 100 %. */
-  --e-ink-boost: 100%;
-  --anim-faint: var(--theme-text);
-}
-body.e-look.theme-vivid.tint-orange,
-body.e-look.theme-vivid.tint-charcoal { --vv-panel: color-mix(in srgb, var(--anim-tint) 80%, white); }
-body.e-look.theme-vivid.tint-blue,
-body.e-look.theme-vivid.tint-red,
-body.e-look.theme-vivid.tint-purple { --vv-ink: #fff; }
-body.e-look.theme-vivid.tint-green { --vv-ink: #001b00; --vv-panel: #2ae13f; }
-/* Green, like the video's green screens: no ink-filled bars; a chip is a soft wash of the ink with the ink on it. */
-body.e-look.theme-vivid.tint-green { --anim-fill: #26cd39; --anim-ink: #001b00; }
-
+/* --anim-wash (the hover / selected wash) is generated, per theme, with the theme rules. */
 .e-look .e-dashboard-shell {
   --e-rule: var(--theme-border-subdued);
-  --anim-wash: color-mix(in srgb, var(--anim-fill) 45%, transparent);
   --e-accent-wash: var(--anim-wash);
 }
-/* On the dark canvas a strong wash would sit under light text: keep it faint. */
-/* Dark cards and hover rows are the deep panel (the video's #0b2a0b in green), not a mix of the tint over the canvas. */
-.e-look.theme-dark .e-dashboard-shell { --anim-wash: var(--e-panel); }
-/* The hover / selected wash in vivid is the panel color: text on it clears 4.5:1 in every tint. */
-/* Vivid: the hover / selected wash is the ink at 12 % over the page (the panel is the page itself on green and one small
-   step off it elsewhere, so a panel wash barely showed). Mirrored in badges/tokens.ts (WASH.vivid). */
-.e-look.theme-vivid .e-dashboard-shell { --anim-wash: color-mix(in srgb, var(--theme-text) 12%, transparent); }
-/* Charcoal's ink is too close to a darkened gray (4.3:1): its wash goes lighter instead, like its panel. */
-.e-look.theme-vivid.tint-charcoal .e-dashboard-shell { --anim-wash: color-mix(in srgb, white 30%, transparent); }
 
 /* ─── 2. CORNER BRACKETS ─────────────────────────────────────────────────
    Four L-shaped corners drawn as background images, so no element and no
