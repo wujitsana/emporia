@@ -160,7 +160,10 @@ def pay(offer: dict[str, Any], private_key: str, *, rpc_url: str | None = None,
     it, and return the credential for the retry. The agent wallet applies its
     caps before calling this."""
     req = offer["request"]
-    chain_id = int(req["methodDetails"]["chainId"])
+    try:
+        chain_id = int(req["methodDetails"]["chainId"])
+    except (KeyError, TypeError, ValueError):
+        raise TempoNotSent("the offer names no readable chain id") from None
     network = str(offer.get("network") or "")
     if network:       # S-3: the chain is the network's, never the request's own word
         try:

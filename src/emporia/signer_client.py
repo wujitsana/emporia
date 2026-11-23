@@ -31,10 +31,13 @@ class Client:
     def _headers(self) -> dict:
         return {"authorization": f"Bearer {self.token}", "x-emporia-agent": self.agent_id}
 
-    def _fail(self, what: str, detail) -> None:
+    def _fail(self, what: str, detail, maybe_sent: bool = False) -> None:
+        """`maybe_sent`: a payment the signer may have made before this failed (paid_inflight keeps its record)."""
         from emporia.agent_wallet import AgentWalletError
         msg = detail.get("error") if isinstance(detail, dict) else str(detail)
-        raise AgentWalletError(f"the signer refused ({what}): {msg}")
+        err = AgentWalletError(f"the signer refused ({what}): {msg}")
+        err.maybe_sent = maybe_sent
+        raise err
 
     def health(self) -> dict:
         with self._http() as h:
@@ -59,10 +62,13 @@ class Client:
         try:
             with self._http() as h:
                 r = h.post(f"/v1/{op}", json=payload, headers=self._headers())
-        except httpx.HTTPError as e:
-            self._fail(op, f"not reachable at {self.url} — {e}")
+        except httpx.HTTPError as e:      # a Tempo transfer may be on chain while the signer waits for its receipt
+            self._fail(op, f"not reachable at {self.url} — {e}", maybe_sent=op == "tempo")
         if r.status_code != 200:
-            self._fail(op, r.json().get("detail", r.text))
+            # 403 and 409 are the signer's refusals before anything is broadcast; any other failure of a Tempo
+            # call (the 400 for a missing receipt) comes after the broadcast
+            self._fail(op, r.json().get("detail", r.text),
+                       maybe_sent=op == "tempo" and r.status_code not in (403, 409))
         _CACHE.pop((self.url, self.agent_id), None)     # spent today changed
         return r.json()
 

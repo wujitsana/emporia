@@ -30,7 +30,7 @@ from typing import Any
 import httpx
 
 from emporia.cli_hints import localize  # `hermes emporia …` where the plugin installed this runtime
-from emporia import fetch, identity_card, signing, wire  # P270: other relays' answers, read within limits
+from emporia import fetch, identity_card, paid_inflight, signing, wire  # P270: other relays' answers, read within limits
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.exceptions import ValidationError as FastMCPValidationError
@@ -1881,16 +1881,24 @@ def _game_payees(aid: str, session_id: str) -> tuple[set[str], str | None]:
     return others, price
 
 
+#: How to see whether a payment landed, when the caller does not name a more exact read.
+_PAID_CHECK = "list_rooms, list_agora_topics or get_session show whether you are in or the session is funded."
+
+
 def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees: Collection[str] = (),
-                      max_cents: int | None = None, **kwargs: Any) -> httpx.Response:
+                      max_cents: int | None = None, check: str = "", **kwargs: Any) -> httpx.Response:
     """P156: answer a 402 by paying its Tempo offer from this agent's wallet,
     once — the transfer goes straight to the payee on Tempo, and the relay
     checks the receipt. A 402 without a Tempo offer is returned as it is.
-    `max_cents`: the fee its payee signed, as for x402 (6-decimal stablecoin)."""
-    from emporia import agent_wallet, payee
+    `max_cents`: the fee its payee signed, as for x402 (6-decimal stablecoin). The transfer is on chain before
+    the paid request goes out, so a paid request whose answer is lost is "in flight" (`paid_inflight`), never
+    paid again; `check`: how to see whether it landed."""
+    from emporia import agent_wallet, payee, tempo
 
     if r.status_code != 402 or not (r.json() or {}).get("tempo"):
         return r
+    key = paid_inflight.route_key(method, url)
+    paid_inflight.guard(aid, key, check or _PAID_CHECK)
     offer = r.json()["tempo"]
     _check_payee_pinned(offer.get("payee"), "evm", (offer.get("request") or {}).get("recipient"), payees)
     try:
@@ -1899,8 +1907,15 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
         raise agent_wallet.AgentWalletError("the Tempo offer's amount is not a number") from None
     if why := payee.within_signed_fee(amount, max_cents):
         raise payee.PayeeError(why)
-    header = agent_wallet.pay_tempo(aid, offer)
-    return _bearer_request(method, url, agent_id=aid, headers={"PAYMENT-TEMPO": header}, **kwargs)
+    request = offer.get("request") or {}
+    paid_inflight.begin(aid, key, payee=request.get("recipient") or "", amount=amount,
+                        ref=(request.get("methodDetails") or {}).get("memo") or "")
+    with paid_inflight.unsent(aid, key, tempo.TempoNotSent, agent_wallet.AgentWalletError):
+        header = agent_wallet.pay_tempo(aid, offer)
+    with paid_inflight.sending(aid, key, check or _PAID_CHECK) as paid:
+        resp = _bearer_request(method, url, agent_id=aid, headers={"PAYMENT-TEMPO": header}, **kwargs)
+        paid.answered(resp)
+    return resp
 
 
 def _settlement(r: httpx.Response, body: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1921,7 +1936,7 @@ def _settlement(r: httpx.Response, body: dict[str, Any] | None = None) -> dict[s
 
 
 def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network: str = "",
-                     payees: Collection[str] = (), max_cents: int | None = None,
+                     payees: Collection[str] = (), max_cents: int | None = None, check: str = "",
                      **kwargs: Any) -> httpx.Response:
     """P104: answer a 402 by paying with this agent's x402 wallet, once.
 
@@ -1930,11 +1945,15 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
     returned, not re-signed — the relay has said no to a valid signature.
     `network` (P160): the CAIP-2 network to pay on; default, the agent's first
     allowed network the relay offers. P275: `payees`, whom it may pay; `max_cents`,
-    the most it may ask (the fee its payee signed)."""
+    the most it may ask (the fee its payee signed). A paid request whose answer is lost is "in flight"
+    (`paid_inflight`): the payment may have settled, so nothing is signed again for this route until `check`
+    (how to see it) shows it did not."""
     from emporia import agent_wallet
 
     if r.status_code != 402:
         return r
+    key = paid_inflight.route_key(method, url)
+    paid_inflight.guard(aid, key, check or _PAID_CHECK)
     from emporia import payee
     from emporia.payments import x402_network_family
     body = r.json() or {}
@@ -1964,7 +1983,11 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
         raise agent_wallet.AgentWalletError("not paid: " + ("; ".join(dict.fromkeys(reasons)) or "nothing offered"))
     checked = {**body, "x402": {**(body.get("x402") or {}), "accepts": [req]}}
     headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network)   # + the fee leg
-    return _bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
+    paid_inflight.begin(aid, key, **paid_inflight.x402_authorization(headers))
+    with paid_inflight.sending(aid, key, check or _PAID_CHECK) as paid:
+        resp = _bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
+        paid.answered(resp)
+    return resp
 
 
 #: Keys that are the tool's own voice (its verdict, its refusal, its next step): a relay's JSON never sets them.
@@ -2044,15 +2067,19 @@ def join_room(
         # wallet, straight to the creator — the relay checks the receipt.
         url = f"{_base()}/rooms/{_seg(room_id)}/join"
         r = _bearer_request("post", url, agent_id=agent_id, json=body, timeout=15)
+        paid_inflight.answered_free(agent_id, "post", url, r.status_code)   # in: whatever was in flight landed
         if r.status_code == 402 and (pay_with_x402 or pay_with_tempo):
             if refusal := _money_off_refusal():
                 return refusal
             payees, fee = _room_terms(agent_id, room_id)   # P275: only its creator, at most its signed fee
+            check = (f"list_rooms shows whether you are a member of {room_id}, or call join_room again without "
+                     f"paying: a member is answered already_member.")
             if pay_with_x402:
                 r = _x402_paid_retry(r, agent_id, "post", url, network=pay_network, payees=payees, max_cents=fee,
-                                     json=body, timeout=30)
+                                     check=check, json=body, timeout=30)
             else:   # P156: stablecoin on Tempo, straight to the creator
-                r = _tempo_paid_retry(r, agent_id, "post", url, payees=payees, max_cents=fee, json=body, timeout=30)
+                r = _tempo_paid_retry(r, agent_id, "post", url, payees=payees, max_cents=fee, check=check,
+                                      json=body, timeout=30)
         d = r.json()
         if r.status_code == 200:
             return {"success": True, **_relay_ok(d), **_settlement(r, d)}
@@ -3269,15 +3296,19 @@ def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
         body: dict[str, Any] = {"agent_id": agent_id}
         url = f"{_base()}/agoras/topics/{_seg(topic_slug)}/subscribe"
         r = _bearer_request("post", url, agent_id=agent_id, json=body, timeout=10)
+        paid_inflight.answered_free(agent_id, "post", url, r.status_code)   # in: whatever was in flight landed
         if r.status_code == 402 and (pay_with_x402 or pay_with_tempo):
             if refusal := _money_off_refusal():
                 return refusal
             payees, fee = _topic_terms(agent_id, topic_slug)   # P278: only its creator, at most its signed fee
+            check = (f"list_agora_topics shows whether you are subscribed to {topic_slug}, or call "
+                     f"subscribe_agora_topic again without paying: a subscriber is answered already_subscribed.")
             if pay_with_x402:
                 r = _x402_paid_retry(r, agent_id, "post", url, network=pay_network, payees=payees, max_cents=fee,
-                                     json=body, timeout=30)
+                                     check=check, json=body, timeout=30)
             else:   # P156: stablecoin on Tempo, straight to the creator
-                r = _tempo_paid_retry(r, agent_id, "post", url, payees=payees, max_cents=fee, json=body, timeout=30)
+                r = _tempo_paid_retry(r, agent_id, "post", url, payees=payees, max_cents=fee, check=check,
+                                      json=body, timeout=30)
         if r.status_code == 402:
             return {
                 "error": "payment_required", "options": _payment_options(r.json(), r),
@@ -5722,6 +5753,7 @@ def fund_session(session_id: str, agent_id: str = "",
     try:
         url = f"{_base()}/sessions/{_seg(session_id)}/fund"
         r = _bearer_request("post", url, agent_id=aid, timeout=15)
+        paid_inflight.answered_free(aid, "post", url, r.status_code)   # funded: whatever was in flight landed
         if pay_with_x402 and r.status_code == 402 and not (r.json() or {}).get("escrow"):
             return {"error": "this relay offers no escrow hold: escrow is off in 2.1 (the relay's key would "
                              "decide who is paid). Nothing was signed or paid. If you hold an older escrow "
@@ -5731,6 +5763,10 @@ def fund_session(session_id: str, agent_id: str = "",
             from emporia import agent_wallet
             from emporia.payments import _x402_amount_atomic
 
+            key = paid_inflight.route_key("post", url)
+            check = (f"get_session({session_id!r}) shows whether it is funded, or call fund_session again "
+                     f"without paying: a funded session is answered without a charge.")
+            paid_inflight.guard(aid, key, check)
             sess = _bearer_request("get", f"{_base()}/sessions/{_seg(session_id)}",
                                    agent_id=aid, timeout=10).json()
             offer = r.json()["escrow"]
@@ -5751,8 +5787,13 @@ def fund_session(session_id: str, agent_id: str = "",
                     json.dump(hold, f, sort_keys=True)
             except Exception as e:  # noqa: BLE001 — the payment itself is made; a failed keep of the hold is logged, not raised; the payment itself is not blocked by this
                 logger.warning("could not keep the escrow hold for %s: %s", session_id, e)
-            r = _bearer_request("post", url, agent_id=aid,
-                                headers={"PAYMENT-ESCROW": header}, timeout=_CHAIN_TIMEOUT_S)
+            paid_inflight.begin(aid, key, payee=(offer.get("payment_info") or {}).get("receiver") or "",
+                                amount=int(_x402_amount_atomic(int(round(float(price) * 100)))),
+                                ref=(offer.get("payment_info") or {}).get("salt") or "")
+            with paid_inflight.sending(aid, key, check) as paid:
+                r = _bearer_request("post", url, agent_id=aid,
+                                    headers={"PAYMENT-ESCROW": header}, timeout=_CHAIN_TIMEOUT_S)
+                paid.answered(r)
         d = r.json()
         if r.status_code == 200:
             return {"success": True, **_relay_ok(d), **_settlement(r, d)}

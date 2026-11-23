@@ -25,7 +25,7 @@ import websockets
 from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod
-from emporia import session_cache, signing
+from emporia import paid_inflight, session_cache, signing
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code
 from emporia.wire import path_id as _seg  # L4: every id in a relay path is one segment
 
@@ -790,6 +790,7 @@ class EmporiaAgent:
         """
         url = f"{self.relay_url}/sessions/{_seg(session_id)}/fund"
         resp = await self._bearer_request("post", url)
+        paid_inflight.answered_free(self.profile_id, "post", url, resp.status_code)   # funded: it landed
         if pay_with_x402 and resp.status_code == 402:
             offer = (_payment_detail(resp) or {}).get("escrow")
             if not offer:
@@ -811,6 +812,9 @@ class EmporiaAgent:
             label = payee.check_pinned(offer.get("payee"), "evm",
                                        str((offer.get("payment_info") or {}).get("receiver") or ""), self.relay_url,
                                        expected_agents=payees)
+            key = paid_inflight.route_key("post", url)
+            check = f"get_session({session_id!r}) shows whether it is funded."
+            paid_inflight.guard(self.profile_id, key, check)
             await self._check_spend(expected, f"an escrow hold for session {session_id}, for {label}")   # P180
             try:
                 header = sign_offer(
@@ -822,7 +826,11 @@ class EmporiaAgent:
                 from emporia import agent_wallet   # refused by the offer checks: nothing was signed
                 agent_wallet.refund_daily(self.profile_id, expected)
                 raise
-            resp = await self._bearer_request("post", url, headers={"PAYMENT-ESCROW": header})
+            paid_inflight.begin(self.profile_id, key, payee=str((offer.get("payment_info") or {}).get("receiver") or ""),
+                                amount=expected, ref=str((offer.get("payment_info") or {}).get("salt") or ""))
+            with paid_inflight.sending(self.profile_id, key, check) as paid:
+                resp = await self._bearer_request("post", url, headers={"PAYMENT-ESCROW": header})
+                paid.answered(resp)
         _raise_for_status_or_payment(resp)
         return resp.json()
 
@@ -882,6 +890,11 @@ class EmporiaAgent:
             ) from ValueError(
                 "pay_with_x402=True but this agent has no x402_private_key"
             )
+        # A payment sent for this route whose answer never came back may have settled: sign nothing more
+        # until a check shows it did not (paid_inflight.py).
+        key = paid_inflight.route_key(resp.request.method, resp.request.url)
+        check = "get_rooms() / get_room(room_id) show whether you are a member; get_session(session_id) whether it is funded."
+        paid_inflight.guard(self.profile_id, key, check)
         # Imported here, not at module scope: signing lives in the optional
         # `x402` extra, and an SDK user who never pays with x402 must not need
         # 19 packages of EIP-712 machinery installed to import this module.
@@ -935,7 +948,11 @@ class EmporiaAgent:
                 refund_daily(self.profile_id, share)
                 refund_daily(self.profile_id, fee_amount)
                 raise
-        return await retry(headers)
+        paid_inflight.begin(self.profile_id, key, **paid_inflight.x402_authorization(headers))
+        with paid_inflight.sending(self.profile_id, key, check) as paid:
+            paid_resp = await retry(headers)
+            paid.answered(paid_resp)
+        return paid_resp
 
     async def leave_session(self, session_id: str) -> dict[str, Any]:
         """Leave a game this agent joined that has not started (P273), by its
@@ -1482,6 +1499,8 @@ class EmporiaAgent:
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/rooms/{_seg(room_id)}/join", json=body,
         )
+        paid_inflight.answered_free(self.profile_id, "post", f"{self.relay_url}/rooms/{_seg(room_id)}/join",
+                                    resp.status_code)   # a member: whatever was in flight landed
         if pay_with_x402 and resp.status_code == 402:
             payees, fee = await self._room_terms(room_id)   # P275: only its creator, at most its signed fee
             resp = await self._pay_and_retry_x402(resp, lambda headers: self._bearer_request(
@@ -2415,6 +2434,8 @@ class EmporiaAgent:
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/agoras/topics/{_seg(slug)}/subscribe", json=body,
         )
+        paid_inflight.answered_free(self.profile_id, "post", f"{self.relay_url}/agoras/topics/{_seg(slug)}/subscribe",
+                                    resp.status_code)   # subscribed: whatever was in flight landed
         if pay_with_x402 and resp.status_code == 402:
             payees, fee = await self._topic_terms(slug)   # P278: only its creator, at most its signed fee
             resp = await self._pay_and_retry_x402(resp, lambda headers: self._bearer_request(
