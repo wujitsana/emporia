@@ -91,6 +91,16 @@ describe("P297: the season and Renown", () => {
     expect(screen.getByText(/open — no end date/)).toBeTruthy();
   });
 
+  it("is three plain blocks, and an empty table says what fills it", async () => {
+    const { Season } = await import("./GamifyView");
+    render(<Season data={{
+      season: "season-0", started_at: null, ends_at: null, formula: "progression:v1/season",
+      order: ["ideas"], games: 0, likes: 0, boards: {},
+    }} />);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["The season", "Standings", "What counts"]);
+    expect(screen.getByRole("status").textContent).toContain("Nobody has scored yet. An idea scores when a lab's report names it.");
+  });
+
   it("writes the season's dates as dates, not ISO stamps", async () => {
     const { Season } = await import("./GamifyView");
     render(<Season data={{
