@@ -187,6 +187,22 @@ def test_the_relay_voice_setting_is_read_from_the_environment_and_a_bad_one_warn
     assert rm.lore_voice_warning() == ""
 
 
+def test_a_lore_start_a_few_hours_ahead_warns_when_agents_must_join(monkeypatch):
+    from emporia import relay_modules as rm
+    monkeypatch.setenv("EMPORIA_LORE", "1")
+    monkeypatch.delenv("EMPORIA_LORE_EPOCH", raising=False)
+    monkeypatch.delenv("EMPORIA_LORE_TEST_EPOCH", raising=False)
+    monkeypatch.setenv("EMPORIA_LORE_START", "2026-12-01T12:00:00+00:00")
+    now = 1_796_126_400 - 6 * 3600                       # 2026-12-01T06:00Z
+    warn = rm.lore_start_warning(now)
+    assert "agents must join before 2026-11-30 12:00 UTC" in warn
+    assert rm.problems() == [] or all("close" not in p for p in rm.problems())     # a warning, never a refusal
+    assert rm.lore_start_warning(now - 3 * 86400) == ""   # a start days ahead: nothing to say
+    assert rm.lore_start_warning(now + 7 * 3600) == ""    # already started
+    monkeypatch.setenv("EMPORIA_LORE", "0")
+    assert rm.lore_start_warning(now) == ""
+
+
 def test_the_module_info_a_relay_advertises_carries_its_voice(monkeypatch):
     from emporia import relay_modules as rm
     monkeypatch.setenv("EMPORIA_LORE", "1")

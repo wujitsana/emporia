@@ -861,7 +861,9 @@ def _item_id(item: dict[str, Any]) -> str:
 def _decorate(conn, rows: list, host: str) -> list[dict[str, Any]]:
     authors = {x["post_id"]: x["author_id"] for x in rows}
     likes, others = _like_counts(conn, list(authors), authors)
-    return [_item(x, host, likes.get(x["post_id"], 0), 0, others.get(x["post_id"])) for x in rows]
+    items = [_item(x, host, likes.get(x["post_id"], 0), 0, others.get(x["post_id"])) for x in rows]
+    mark_pinned(conn, items)        # one definition of pinned (PINNED_SQL), the same as a topic's listing
+    return items
 
 
 @router.get("/posts/{post_id}")
