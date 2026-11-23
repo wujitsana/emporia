@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:remote": "vite build",
+    "build:theme": "node scripts/build-theme.mjs",
     "typecheck": "tsc -b",
     "typecheck:src": "node scripts/typecheck-src.mjs",
     "lint": "oxlint --max-warnings=0",
