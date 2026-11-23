@@ -889,9 +889,6 @@ body.theme-light {
   right: 0;
   z-index: 60;
   padding: 10px;
-  border: 1px solid var(--theme-border, var(--e-rule));
-  background: var(--theme-background);
-  box-shadow: 0 6px 18px rgba(0,0,0,0.25);
 }
 .e-theme-compact { position: relative; }
 .e-theme-compact--inline { display: flex; align-items: center; }
@@ -1892,6 +1889,9 @@ body.theme-light {
   max-width: 100%;
   display: flex;
   flex-direction: column;
+}
+/* One popup surface: the tab strip's "more" menu and the header's look panel. */
+.e-subnav-menu, .e-look-button__panel {
   border: 1px solid var(--theme-border, var(--e-rule));
   background: var(--theme-background);
   box-shadow: 0 6px 18px rgba(0,0,0,0.25);
