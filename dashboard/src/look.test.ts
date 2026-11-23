@@ -13,7 +13,8 @@ type Fs = { readFileSync(p: string, enc: "utf8"): string; readdirSync(p: string)
 const proc = (globalThis as unknown as { process: { cwd(): string; getBuiltinModule(m: string): unknown } }).process;
 const fs = proc.getBuiltinModule("node:fs") as Fs;
 const SRC = `${proc.cwd()}/src`;
-const CSS = fs.readFileSync(`${SRC}/dashboard.css`, "utf8");
+// The theme rules are generated (theme/theme.generated.css); the rest of the look is dashboard.css.
+const CSS = fs.readFileSync(`${SRC}/dashboard.css`, "utf8") + fs.readFileSync(`${SRC}/theme/theme.generated.css`, "utf8");
 
 afterEach(() => {
   document.body.className = "";

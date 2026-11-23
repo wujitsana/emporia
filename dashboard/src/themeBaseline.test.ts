@@ -117,11 +117,13 @@ export function themeTable(files: string[], extra: string[] = []): { table: Tabl
 
 const KIT = read("ui/kit/global.css");
 const DASH = read("dashboard.css");
+// F-B: the theme blocks moved out of both files into the generated one, which global.css imports first.
+const GEN = read("theme/theme.generated.css");
 
 /** The two bodies the CSS themes: the app's (`e-look`, both files) and the kit's own (global.css alone). */
 export function currentBaseline() {
-  const app = themeTable([KIT, DASH], ["e-look"]);
-  const kit = themeTable([KIT]);
+  const app = themeTable([GEN, KIT, DASH], ["e-look"]);
+  const kit = themeTable([GEN, KIT]);
   return { app: app.table, kit: kit.table, _setAside: { app: app.setAside, kit: kit.setAside } };
 }
 

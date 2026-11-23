@@ -234,7 +234,7 @@ describe("contrast: legible on every canvas", () => {
     // Vivid: the accent is the ink, set on the panel with its other tokens (white on blue and purple).
     expect(css).toMatch(/\.e-badge-panel\.theme-vivid \{[^}]*--p-ink: oklch\(from var\(--tint, #2ae13f\) 0\.192 calc\(c \* 0\.243\) h\);[^}]*--e-badge-accent: var\(--p-ink\);/);
     // The look sets that token to the same formula (with --anim-tint, which is --tint or green).
-    const look = readFileSync(`${cwd}/src/dashboard.css`, "utf8");
+    const look = readFileSync(`${cwd}/src/theme/theme.generated.css`, "utf8");   // the theme rules are generated
     const viaLook = (f: string) => f.replace("var(--tint, #2ae13f)", "var(--anim-tint)");
     expect(look).toContain(`--theme-focused-foreground: ${viaLook(ACCENT_CSS.light)};`);
     expect(look).toContain(`--theme-focused-foreground: ${viaLook(ACCENT_CSS.dark)};`);
