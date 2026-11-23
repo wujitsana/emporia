@@ -71,23 +71,43 @@ def associated_token_account(owner: str, mint: str, token_program: str = TOKEN_P
     return str(ata)
 
 
-def _recent_blockhash(network: str, extra: dict[str, Any], rpc_url: str | None) -> str:
-    # S-5: a blockhash the relay hands over is not used: a Solana transaction names no cluster, so a hint
-    # from another cluster would make this payment valid there. It comes from this network's own RPC.
+def rpc_call(network: str, method: str, params: list[Any], rpc_url: str | None = None, timeout: float = 15) -> Any:
+    """One JSON-RPC call to this network's own RPC (`rpc_url`, else EMPORIA_X402_SOLANA_RPC_URL, else the public
+    one), returning `result`. Raises SvmPayError, with no URL in its text: a provider key may be in it."""
     url = rpc_url or os.getenv("EMPORIA_X402_SOLANA_RPC_URL", "") or PUBLIC_RPC.get(network, "")
     if not url:
         raise SvmPayError(f"no RPC for {network}: set EMPORIA_X402_SOLANA_RPC_URL")
     from emporia.rpc_safe import describe
     try:
-        r = httpx.post(url, json={"jsonrpc": "2.0", "id": 1, "method": "getLatestBlockhash",
-                                  "params": [{"commitment": "confirmed"}]}, timeout=15)
+        r = httpx.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=timeout)
         r.raise_for_status()
-    except httpx.HTTPError as e:    # httpx's own text names the URL, which may carry a provider key
+        body = r.json()
+    except (httpx.HTTPError, ValueError) as e:    # httpx's own text names the URL, which may carry a provider key
         raise SvmPayError(describe(e)) from None
+    if not isinstance(body, dict) or "result" not in body:
+        raise SvmPayError(f"the RPC answered {method} with no result: {r.text[:200]}")
+    return body["result"]
+
+
+def _recent_blockhash(network: str, extra: dict[str, Any], rpc_url: str | None) -> str:
+    # S-5: a blockhash the relay hands over is not used: a Solana transaction names no cluster, so a hint
+    # from another cluster would make this payment valid there. It comes from this network's own RPC.
+    result = rpc_call(network, "getLatestBlockhash", [{"commitment": "confirmed"}], rpc_url)
     try:
-        return r.json()["result"]["value"]["blockhash"]
+        return result["value"]["blockhash"]
     except (KeyError, TypeError) as e:
-        raise SvmPayError(f"the RPC returned no blockhash: {r.text[:200]}") from e
+        raise SvmPayError(f"the RPC returned no blockhash: {str(result)[:200]}") from e
+
+
+def _account_exists(network: str, address: str, rpc_url: str | None) -> bool | None:
+    """Whether a token account exists on the network: None when the RPC cannot say (the payment is then left
+    to the blockhash call and the facilitator, which fail loudly on their own)."""
+    try:
+        result = rpc_call(network, "getAccountInfo", [address, {"encoding": "base64", "commitment": "confirmed"}],
+                          rpc_url)
+    except SvmPayError:
+        return None
+    return bool(isinstance(result, dict) and result.get("value"))
 
 
 def build_payment_payload(requirement: dict[str, Any], seed: bytes, *,
@@ -157,7 +177,12 @@ def build_payment_payload(requirement: dict[str, Any], seed: bytes, *,
                      AccountMeta(owner, is_signer=True, is_writable=False)]),
         Instruction(Pubkey.from_string(MEMO_PROGRAM), memo.encode(), []),
     ]
-    blockhash = _recent_blockhash(requirement.get("network") or "", extra, rpc_url)
+    if _account_exists(network, str(dest), rpc_url) is False:
+        raise SvmPayError(
+            f"the payee has no USDC token account on {network}: {pay_to} has never received this token there, "
+            f"and a payment cannot create the account. Nothing was signed. The payee must receive any amount of "
+            f"it once (or create the account) before it can be paid")
+    blockhash = _recent_blockhash(network, extra, rpc_url)
     message = MessageV0.try_compile(Pubkey.from_string(fee_payer), instructions, [],
                                     Hash.from_string(blockhash))
     # Signature slots follow the message's signers: the fee payer first (left

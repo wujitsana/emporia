@@ -26,6 +26,7 @@ PAY_TO = str(Keypair().pubkey())
 def _own_blockhash(monkeypatch):
     """The payer takes the blockhash from its own RPC, never from the relay's hint (money-safety S-5)."""
     monkeypatch.setattr(x402_svm, "_recent_blockhash", lambda network, extra, rpc_url: "11111111111111111111111111111111")
+    monkeypatch.setattr(x402_svm, "_account_exists", lambda network, address, rpc_url: True)
 
 
 def _requirement(amount=250_000, **extra):
@@ -110,3 +111,28 @@ def test_a_payer_without_a_solana_wallet_does_not_pick_solana():
     with pytest.raises(x402_payer.X402PayerError, match="no svm wallet"):
         x402_payer.select_requirement(challenge, networks=[DEVNET], families=("evm",))
     assert x402_payer.select_requirement(challenge, networks=[DEVNET], families=("evm", "svm"))
+
+
+def test_a_payee_with_no_token_account_is_named_before_anything_is_signed(monkeypatch):
+    asked = []
+    monkeypatch.setattr(x402_svm, "_account_exists", lambda network, address, rpc_url: asked.append(address) or False)
+    with pytest.raises(x402_svm.SvmPayError, match="no USDC token account") as e:
+        x402_svm.build_payment_payload(_requirement(), os.urandom(32))
+    assert PAY_TO in str(e.value) and "Nothing was signed" in str(e.value)
+    assert asked == [x402_svm.associated_token_account(PAY_TO, USDC_DEVNET)], "the payee's account for the mint"
+
+
+def test_an_rpc_that_cannot_say_does_not_block_the_payment(monkeypatch):
+    def down(network, method, params, rpc_url=None, timeout=15):
+        raise x402_svm.SvmPayError("down")
+    monkeypatch.undo()
+    monkeypatch.setattr(x402_svm, "rpc_call", down)
+    assert x402_svm._account_exists(DEVNET, "addr", None) is None
+
+
+def test_account_exists_reads_the_rpc_answer(monkeypatch):
+    monkeypatch.undo()
+    answers = iter([{"value": None}, {"value": {"lamports": 1}}])
+    monkeypatch.setattr(x402_svm, "rpc_call", lambda *a, **k: next(answers))
+    assert x402_svm._account_exists(DEVNET, "addr", None) is False
+    assert x402_svm._account_exists(DEVNET, "addr", None) is True
