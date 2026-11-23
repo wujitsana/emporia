@@ -135,8 +135,8 @@ describe("Home", () => {
     expect(now.querySelectorAll(".e-moire-avatar").length).toBeGreaterThanOrEqual(1);
     expect(heads).not.toContain("BOB");   // a post's author is at the top right with its picture, not repeated as the headline
     expect([...now.querySelectorAll(".e-hcard__byname")].map((e) => e.textContent)).toContain("bob");
-    const bodies = [...now.querySelectorAll(".e-hcard__body")].map((e) => e.textContent);
-    expect(bodies).toContain("a fresh idea");
+    // a post's first line is its headline (the head reads the text, uppercased by CSS only)
+    expect(heads.map((h) => h?.toLowerCase())).toContain("a fresh idea");
     const captions = [...now.querySelectorAll(".e-hcard__caption")].map((e) => e.textContent);
     expect(captions).toContain("ideas");
     expect(heads).toContain("GAME DONE");
@@ -144,7 +144,7 @@ describe("Home", () => {
     // the relay's cards are grouped under slim labels, empty groups are not drawn, and a topic name appears once on a post card
     const groups = [...now.querySelectorAll(".e-hgroup__label")].map((e) => e.textContent);
     expect(groups).toEqual(["Games", "Posts", "Topics & rooms"]);
-    const idea = [...now.querySelectorAll(".e-hcard")].find((c) => c.textContent?.includes("a fresh idea"))!;
+    const idea = [...now.querySelectorAll(".e-hcard")].find((c) => headOf(c.querySelector(".e-hcard__head")!)?.toLowerCase() === "a fresh idea")!;
     expect((idea.textContent?.match(/ideas/g) ?? []).length).toBe(1);
     const standing = screen.getByRole("group", { name: "Standing" });
     expect(standing.textContent).toContain("Level 2 · 40 XP · 60 XP to level 3");
@@ -192,7 +192,7 @@ describe("Home", () => {
     render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={() => {}} />));
     // Ideas: its newest post is already a post card, which says how many more the topic has; no second Ideas card
     const around = screen.getByRole("region", { name: "On this relay" });
-    expect(around.textContent).toContain("Rank cards by wins");
+    expect([...around.querySelectorAll(".e-hcard__head")].map((e) => headOf(e)?.toLowerCase())).toContain("rank cards by wins");
     expect(around.textContent).toContain("3 new in Ideas");
     const heads = [...around.querySelectorAll(".e-hcard__head")].map(headOf);
     expect(heads.filter((h) => h === "GAMES")).toHaveLength(1);   // Games once, though the followed-topic line names it too

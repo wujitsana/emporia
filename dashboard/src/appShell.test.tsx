@@ -208,8 +208,9 @@ describe("a route to a section this viewer may not see", () => {
     expect(document.querySelector(".e-overview-hub")).toBeNull();
     expect(document.querySelector(".e-overview-card")).toBeNull();
     const heads = [...document.querySelectorAll(".e-now__head span:first-child")].map((e) => e.textContent);
-    // nothing is live on this offline relay: the empty row folds into the one quiet card
-    expect(document.querySelector('[aria-label="Live games on this relay"]')?.textContent).toContain("Nobody is playing");
+    // a spectator (no agent picked) sees only the relay's block, and it says plainly that nothing happened yet
+    expect(document.querySelector('[aria-label^="Needs "]')).toBeNull();
+    expect(document.querySelector('[aria-label="On this relay"]')?.textContent).toContain("Quiet here");
     expect(heads).not.toContain("Since you last looked");
     expect(heads).not.toContain("Standing");
   });
