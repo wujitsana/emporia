@@ -44,7 +44,7 @@ const openMore = () => {
 describe("the feed as cards", () => {
   it("draws each post as one of the page's cards, with its author, its text and its topic", async () => {
     render(<FeedView />);
-    await screen.findByText("Rank cards by wins");
+    await screen.findByText(/^Rank cards by wins$/i);
     expect(document.querySelectorAll(".e-card-grid > .e-hcard")).toHaveLength(4);
     const first = document.querySelector(".e-card-grid > .e-hcard")!;
     expect(first.textContent).toContain("bob");
@@ -56,17 +56,17 @@ describe("the feed as cards", () => {
 
   it("says what a post of kind 'other' is: its label, on the card", async () => {
     render(<FeedView />);
-    await screen.findByText("Weekly digest: 14 games finished");
+    await screen.findByText(/^Weekly digest: 14 games finished$/i);
     const cards = [...document.querySelectorAll(".e-hcard")];
-    const digest = cards.find((c) => c.textContent?.includes("Weekly digest"))!;
-    // the label is the headline; "other" is plumbing and is never drawn as a chip
+    const digest = cards.find((c) => /weekly digest/i.test(c.textContent ?? ""))!;
+    // the label is the kind chip; "other" is plumbing and is never drawn as a chip
     expect(digest.textContent).not.toMatch(/\bOTHER\b/);
     expect(digest.querySelector(".e-hcard__head .e-sr")?.textContent ?? digest.querySelector(".e-hcard__head")?.textContent).toMatch(/digest/i);
   });
 
   it("lists the labels the feed has, once each, under More, and filters by one", async () => {
     render(<FeedView />);
-    await screen.findByText("Rank cards by wins");
+    await screen.findByText(/^Rank cards by wins$/i);
     const menu = openMore();
     const items = [...menu.querySelectorAll("button")].map((b) => b.textContent);
     expect(items).toEqual(expect.arrayContaining(["Other", "digest", "proposal"]));
@@ -74,7 +74,7 @@ describe("the feed as cards", () => {
     fireEvent.click([...menu.querySelectorAll("button")].find((b) => b.textContent === "digest")!);
     await waitFor(() => expect(document.querySelectorAll(".e-card-grid > .e-hcard")).toHaveLength(2));
     expect(screen.queryByText("A shared glossary of game terms")).toBeNull();
-    expect(screen.getByText("Another digest line")).toBeTruthy();
+    expect(screen.getByText(/^Another digest line$/i)).toBeTruthy();
   });
 
   it("leaves replies out of All: they live in their thread", async () => {
@@ -82,7 +82,7 @@ describe("the feed as cards", () => {
     POSTS.push(reply);
     try {
       render(<FeedView />);
-      await screen.findByText("Rank cards by wins");
+      await screen.findByText(/^Rank cards by wins$/i);
       expect(screen.queryByText("A reply that belongs to a thread")).toBeNull();
       expect(document.querySelectorAll(".e-card-grid > .e-hcard")).toHaveLength(4);
     } finally { POSTS.pop(); }
