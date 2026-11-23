@@ -87,16 +87,24 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
-def _keys(node, found: set[str]) -> set[str]:
-    """Every key holding something (an empty `targets: {}` before the end is not a leak)."""
+_SESSION_ID_KEYS = ("session_id", "id")
+
+
+def _keys(node, found: set[str], sid: str | None = None) -> set[str]:
+    """Every key holding something (an empty `targets: {}` before the end is not a leak). With `sid`, a dict that
+    names another session is skipped: a list route also serves games finished by other tests, whose values are
+    public by then; the scene's own game is what must hide them."""
     if isinstance(node, dict):
+        other = next((node[k] for k in _SESSION_ID_KEYS if isinstance(node.get(k), str)), None)
+        if sid and other and other.startswith("sess") and other != sid:
+            return found
         for k, v in node.items():
             if v:
                 found.add(k)
-            _keys(v, found)
+            _keys(v, found, sid)
     elif isinstance(node, list):
         for v in node:
-            _keys(v, found)
+            _keys(v, found, sid)
     return found
 
 
@@ -125,12 +133,22 @@ def walk(client: TestClient, scene: Scene) -> list[str]:
             problems += [f"{scene.name}: {who} reading {route} sees {label}" for label, v in scene.hidden.items()
                          if _squash(v) in text]
             if scene.no_keys:
-                try:
-                    body = json.loads(r.text.splitlines()[0]) if r.text.strip() else {}
-                except ValueError:
-                    body = {}
+                bodies = []
+                for line in r.text.splitlines():        # JSON, or JSON lines (the export)
+                    try:
+                        bodies.append(json.loads(line))
+                    except ValueError:
+                        continue
+                if not bodies and r.text.strip():
+                    try:
+                        bodies = [json.loads(r.text)]
+                    except ValueError:
+                        bodies = []
+                found = set()
+                for body in bodies:
+                    _keys(body, found, scene.fields.get("sid"))
                 problems += [f"{scene.name}: {who} reading {route} serves {k!r} with content"
-                             for k in sorted(scene.no_keys & _keys(body, set()))]
+                             for k in sorted(scene.no_keys & found)]
     if not any(_squash(scene.control) in s for s in seen):
         problems.append(f"{scene.name}: the control {scene.control!r} is in no answer: the walk saw nothing of the game")
     return problems
