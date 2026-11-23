@@ -1220,7 +1220,7 @@ async def _verify_x402_payment(
     """
     from emporia.payments import (
         RAIL_X402, PaymentRef, x402_verify_payment, x402_settle_payment,
-        x402_requirement, _x402_asset_for, _x402_extra_for, x402_network_family,
+        x402_requirement, _x402_asset_for, _x402_extra_for, _x402_networks, x402_network_family,
     )
 
     # P1br-1: unreachable via this function's one real call site as of that
@@ -1240,8 +1240,11 @@ async def _verify_x402_payment(
         AGENT_REGISTRY.get_x402_pay_to(creator_id, family)
         if creator_id and family and network and _payee_accepts(creator_id, network) else None
     )
-    asset = _x402_asset_for(network) if network else None
-    extra = _x402_extra_for(network) if network else None
+    # Only a network this relay is configured for has an asset or a signing domain: the client's word is never
+    # turned into a setting name (a case variant of a configured id would otherwise read the same setting).
+    configured = isinstance(network, str) and network in _x402_networks()
+    asset = _x402_asset_for(network) if configured else None
+    extra = _x402_extra_for(network) if configured else None
     # P1br-2: same x402_requirement() build_x402_challenge() uses to build
     # what this relay OFFERS — a single definition, so the two can never
     # compute two different `scheme`/`maxTimeoutSeconds` for the same
