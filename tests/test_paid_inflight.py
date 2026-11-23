@@ -125,21 +125,62 @@ def test_a_server_error_after_the_payment_is_in_flight_too(wallet_env):  # noqa:
     assert len(_signatures(relay)) == 1
 
 
-def test_a_refusal_from_the_relay_is_not_in_flight(wallet_env):  # noqa: F811
-    """The relay answered (a 402 again, a 403): it said no to the payment, so a retry is its own question."""
-    from emporia import agent_wallet as aw
-    relay = _creator_relay("pi_owner5", 100, 1_000_000)
-    aw.generate("pi_payer5")
-
-    class Refuses(type(relay)):
+def _answering(relay, status, body):
+    class Answers(type(relay)):
         def post(self, url, headers=None, **kw):
             if "PAYMENT-SIGNATURE" in (headers or {}):
                 self.calls.append({"url": url, "headers": dict(headers)})
-                return _Resp(403, {"detail": "Room is full"})
+                return _Resp(status, body)
             return super().post(url, headers=headers, **kw)
-    relay.__class__ = Refuses
+    relay.__class__ = Answers
+    return relay
+
+
+def test_a_refusal_from_the_relay_is_not_in_flight(wallet_env):  # noqa: F811
+    """The relay answered with a refusal (a 403): it said no to the payment, so a retry is its own question."""
+    from emporia import agent_wallet as aw
+    relay = _answering(_creator_relay("pi_owner5", 100, 1_000_000), 403, {"detail": "Room is full"})
+    aw.generate("pi_payer5")
     assert _join(relay, "pi_payer5", pay_with_x402=True)["error"] == "Relay 403"
     assert paid_inflight._read("pi_payer5") == {}
+
+
+def test_a_402_to_the_paid_request_is_returned_but_a_repeat_is_held(wallet_env):  # noqa: F811
+    """A 402 "settlement failed" can be a settle that timed out: the outcome is unknown."""
+    from emporia import agent_wallet as aw
+    relay = _answering(_creator_relay("pi_owner6", 100, 1_000_000), 402, {"error": "payment_required"})
+    aw.generate("pi_payer6")
+    assert _join(relay, "pi_payer6", pay_with_x402=True)["error"] == "payment_required"
+    assert len(paid_inflight._read("pi_payer6")) == 1
+    assert "in flight" in _join(relay, "pi_payer6", pay_with_x402=True)["error"]
+    assert len(_signatures(relay)) == 1
+
+
+def test_two_calls_cannot_both_sign_for_one_route(wallet_env):  # noqa: F811
+    import threading
+    results = []
+
+    def go():
+        try:
+            paid_inflight.begin("pi_race", "POST http://relay/rooms/r1/join", payee="0xa", amount=1)
+            results.append("sent")
+        except paid_inflight.PaymentInFlight:
+            results.append("held")
+    threads = [threading.Thread(target=go) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(results) == ["held"] * 7 + ["sent"]
+
+
+def test_a_route_is_one_key_with_or_without_a_trailing_slash():
+    assert paid_inflight.route_key("post", "http://relay/rooms/r1/join/") == \
+        paid_inflight.route_key("POST", "http://relay/rooms/r1/join")
+
+
+def test_the_relays_text_is_cut_to_plain_text_in_the_record(wallet_env):  # noqa: F811
+    paid_inflight.begin("pi_plain", "POST http://relay/x", payee="0xa", amount=1, ref="\x1b[31mred" + "x" * 200)
+    (entry,) = paid_inflight._read("pi_plain").values()
+    assert "\x1b" not in entry["ref"] and len(entry["ref"]) <= 80
 
 
 # --- Tempo: the transfer is on chain before the paid request goes out --------------------------------------
@@ -256,3 +297,50 @@ def test_the_sdk_says_in_flight_and_signs_nothing_on_a_repeat():
         sent.append(headers)
         return httpx.Response(200, json={})
     assert _sdk_pay(a, fine).status_code == 200 and len(sent) == 2
+
+
+# --- a remote signer (EMPORIA_SIGNER_URL): the transfer is made on its side --------------------------------
+
+def _signer_answers(monkeypatch, status=None, error=None):
+    from emporia import signer_client
+
+    class Conn:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def post(self, path, json=None, headers=None):
+            if error:
+                raise error
+            return httpx.Response(status, json={"detail": {"error": "no receipt for 0xabc within 60s"}})
+    monkeypatch.setattr(signer_client.Client, "_http", lambda self: Conn())
+    return signer_client.Client("http://signer", "t", "a")
+
+
+@pytest.mark.parametrize("status, error, kept", [
+    (None, httpx.ReadTimeout("waiting for the receipt"), 1),   # a timeout: the transfer may be on chain
+    (400, None, 1),                                             # "no receipt within 60s", after the broadcast
+    (403, None, 0),                                             # the signer refused: nothing was broadcast
+    (409, None, 0),
+])
+def test_a_tempo_call_to_a_remote_signer_that_fails_keeps_its_record_only_when_it_may_have_sent(
+        monkeypatch, wallet_env, status, error, kept):  # noqa: F811
+    client = _signer_answers(monkeypatch, status, error)
+    with patch.object(mcp_server, "_check_payee_pinned", lambda *a, **k: None), \
+         patch.object(agent_wallet, "remote", lambda: client), \
+         patch.object(agent_wallet, "_approve_before_signer", lambda *a, **k: None), \
+         pytest.raises(agent_wallet.AgentWalletError):
+        mcp_server._tempo_paid_retry(_Resp(402, {"tempo": _OFFER}), "pi_remote", "post", URL, max_cents=100)
+    assert len(paid_inflight._read("pi_remote")) == kept
+
+
+def test_a_signer_call_that_is_not_tempo_never_may_have_sent(monkeypatch):
+    client = _signer_answers(monkeypatch, 400)
+    with pytest.raises(agent_wallet.AgentWalletError) as e:
+        client.call("x402", {})
+    assert e.value.maybe_sent is False
+
+
+def test_a_malformed_chain_id_is_not_sent_so_nothing_is_in_flight():
+    bad = {"network": "", "request": {"amount": "1", "methodDetails": {"chainId": "not a number"}}}
+    with pytest.raises(tempo.TempoNotSent):
+        tempo.pay(bad, "0x" + "11" * 32)

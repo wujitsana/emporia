@@ -36,14 +36,39 @@ _GRACE_S = 120
 _LOCK = threading.Lock()
 
 
+@contextlib.contextmanager
+def _held(aid: str):
+    """The in-flight records, held against this process's threads and every other process paying for the same
+    agent (its MCP server and an SDK program): a flock on the key folder, as the spend log does."""
+    path = inflight_path(aid)
+    with _LOCK:
+        fd = None
+        try:
+            import fcntl
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd = os.open(path.parent, os.O_RDONLY)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except (ImportError, OSError):     # no flock here (Windows): this process only
+            if fd is not None:
+                os.close(fd)
+            fd = None
+        try:
+            yield
+        finally:
+            if fd is not None:
+                os.close(fd)               # closing the descriptor releases the lock
+
+
 class PaymentInFlight(AgentWalletError):
     """A payment was sent and its answer was lost, or one is still open for this route: do not pay again."""
 
 
 def route_key(method: str, url: Any) -> str:
-    """One name for a paid action, the same in the MCP server and the SDK: the method and the URL."""
+    """One name for a paid action, the same in the MCP server and the SDK: the method and the URL, without a
+    trailing slash or a query."""
     import httpx
-    return f"{method.upper()} {httpx.URL(str(url))}"
+    u = httpx.URL(str(url))
+    return f"{method.upper()} {u.copy_with(query=None, fragment=None)}".rstrip("/")
 
 
 def _read(aid: str) -> dict[str, dict[str, Any]]:
@@ -65,7 +90,7 @@ def _write(aid: str, entries: dict[str, dict[str, Any]]) -> None:
 
 
 def _forget(aid: str, key: str) -> None:
-    with _LOCK:
+    with _held(aid):
         entries = _read(aid)
         if entries.pop(key, None) is not None:
             _write(aid, entries)
@@ -84,7 +109,7 @@ def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
     """Before anything is signed for `key`: refuse (PaymentInFlight) while an earlier payment for it is open.
     One that has run out is dropped here, and the caller may pay: the route still asked, so it did not settle."""
     now = time.time() if now is None else now
-    with _LOCK:
+    with _held(aid):
         entries = _read(aid)
         entry = entries.get(key)
         if not entry:
@@ -104,14 +129,19 @@ def answered_free(aid: str, method: str, url: Any, status: int) -> None:
 
 def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", valid_before: int = 0,
           now: float | None = None) -> None:
-    """Record the payment about to be sent, before it is. `ref`: the authorization's id (an x402 nonce, a
-    Tempo memo); `valid_before`: when an x402 authorization stops being valid, if it has one."""
+    """Record the payment about to be sent, before it is, and only if none is open for `key`: of two calls
+    that both passed `guard`, the second is refused here (PaymentInFlight), before anything is sent. `ref`:
+    the authorization's id (an x402 nonce, a Tempo memo; text a relay chose, so cut to plain text);
+    `valid_before`: when an x402 authorization stops being valid, if it has one."""
+    from emporia.agent_wallet import plain_text
     now = time.time() if now is None else now
     expires = (valid_before + _GRACE_S) if valid_before else (now + WINDOW_S)
-    entry = {"route": key, "payee": str(payee or ""), "amount": str(amount), "ref": str(ref or ""),
-             "at": now, "expires": max(expires, now + _GRACE_S)}
-    with _LOCK:
+    entry = {"route": key, "payee": plain_text(payee or "", 80), "amount": str(amount),
+             "ref": plain_text(str(ref or ""), 80), "at": now, "expires": max(expires, now + _GRACE_S)}
+    with _held(aid):
         entries = {k: v for k, v in _read(aid).items() if float(v.get("expires") or 0) > now}
+        if key in entries:
+            raise PaymentInFlight(_words(entries[key], "read your membership or funding first."))
         entries[key] = entry
         _write(aid, entries)
 
@@ -143,9 +173,13 @@ class sending:
         return self
 
     def answered(self, resp: Any) -> None:
+        """A 402 or a 5xx may be a payment whose outcome the relay could not tell (a settle that timed out, a
+        receipt not yet seen): the record stays and only a repeat is held; the answer still goes back to the
+        caller. Raises for a 5xx. Anything else is the relay's own refusal, and closes the record."""
         if resp.status_code >= 500:
             raise PaymentInFlight(self._words())
-        _forget(self.aid, self.key)
+        if resp.status_code != 402:
+            _forget(self.aid, self.key)
 
     def _words(self) -> str:
         entry = _read(self.aid).get(self.key) or {"route": self.key, "payee": "", "amount": "?", "ref": "",
@@ -165,6 +199,7 @@ def unsent(aid: str, key: str, *refusals: type[BaseException]):
     on chain."""
     try:
         yield
-    except refusals:
-        _forget(aid, key)
+    except refusals as e:
+        if not getattr(e, "maybe_sent", False):     # a signer's timeout or failed answer may follow a broadcast
+            _forget(aid, key)
         raise
