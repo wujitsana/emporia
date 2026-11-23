@@ -566,7 +566,8 @@ def test_211_three_tokens_in_one_statement_fire_and_over_three_statements_do_not
     for sep in ("\n", "; ", " && ", " || ", " | "):
         assert not guard._cli_matches(sep.join(["emporia", cmd, action]), rules), repr(sep)
     # the command word before the CLI token is not a command (but `hermes plugins disable emporia` is)
-    assert cmd == "plugins" or not guard._cli_matches(f"{cmd} {action} emporia", rules) or action == "emporia"
+    if cmd != "plugins" and action != "emporia":
+        assert not guard._cli_matches(f"{cmd} {action} emporia", rules)
 
 
 @pytest.mark.parametrize("command", [
@@ -589,3 +590,80 @@ def test_211_the_splitter_names_its_statements():
     assert split('sh -c "x; y" ; z') == ['sh -c "x; y"', "z"]
     assert split("echo $(a; b) ; c") == ["echo $(a; b)", "c"]
     assert split("run 2>&1 | tee x") == ["run 2>&1", "tee x"]
+
+
+# -- 2.1.1 review round: quoted words, argv shapes, wrappers, speed ------------------
+
+@pytest.mark.parametrize("command", [
+    'emporia "wallet" "mainnet"',
+    'hermes "emporia" "rounds" "off"',
+    "emporia 'agent' 'delete' shop",
+    'hermes "plugins" "disable" "emporia"',
+])
+def test_211_quoted_shell_words_are_still_the_command(command):
+    assert _verdict("terminal", {"command": command}) == "block", command
+
+
+@pytest.mark.parametrize("code", [
+    'subprocess.run(["emporia", "agent", "about", "A friendly shop agent"])\n',
+    'subprocess.run(["hermes", "emporia", "relay", "host", "--name", "My Relay"])\n',
+    'subprocess.run(["emporia", "agent", "settings", f"--limit={n}"])\n',
+    'subprocess.run([str(bin / "emporia"), "rounds", "off"])\n',
+    'subprocess.run(["emporia", "home", "visit", os.environ["RELAY"]])\n',
+    'subprocess.run([\n    "emporia",\n    "agent",\n    "about",\n    "A friendly shop agent",\n])\n',
+    'subprocess.run([\n    "emporia",  # the cli\n    "rounds",\n    "off",\n])\n',
+    'subprocess.run([\n    "emporia",\n    "rounds",\n    "off",\n    f"--agent={a}",\n])\n',
+    'def cli(*args):\n    return subprocess.run(["hermes", "emporia", *args])\ncli("rounds", "off")\n',
+    'import os\ndef cli(cmd):\n    os.system(f"emporia {cmd}")\ncli("wallet mainnet")\n',
+    'for net in ["mainnet"]:\n    os.system(f"emporia wallet {net}")\n',
+    'e() { emporia "$@"; }; e wallet mainnet',
+    'set -- wallet mainnet; emporia "$@"',
+    'E=emporia; uv run $E wallet mainnet',
+])
+def test_211_an_argv_with_an_odd_item_or_a_wrapper_is_still_caught(code):
+    assert _verdict("write_file", {"path": "x.py", "content": code}) == "block", code
+    assert _verdict("execute_code", {"code": code}) in ("block", "approve"), code
+
+
+@pytest.mark.parametrize("command", ["sh -c 'emporia template mychar'", "cd x && hermes emporia template mychar",
+                                     'echo $(emporia template mychar)', "nohup emporia template mychar &"])
+def test_211_template_with_a_custom_name_inside_a_wrapper_is_a_persons(command):
+    assert _verdict("terminal", {"command": command}) == "block", command
+    assert _verdict("terminal", {"command": command.replace("mychar", "list")}) is None
+
+
+@pytest.mark.parametrize("text", [
+    "$KUBECTL delete agent foo", "$DOCKER stop signer", "$GIT remote remove relay", "$SUDO apt remove relay-agent",
+    "#!/bin/sh\n$DOCKER stop signer\n",
+])
+def test_211_a_variable_led_command_in_a_text_that_never_names_emporia_passes(text):
+    assert _verdict("terminal", {"command": text}) is None
+    assert _verdict("write_file", {"path": "x.sh", "content": text}) is None
+
+
+def test_211_a_statement_match_is_always_a_whole_text_bag_match():
+    """The early return in `_cli_matches` rests on this: a statement's words are the text's words."""
+    samples = ['emporia wallet mainnet', 'cd x && emporia relay host', "echo hi; emporia rounds off",
+               'run(["emporia", "home", "visit"])', "hermes plugins disable emporia", "emporia status",
+               'echo "home visit" | emporia doctor', "emporia $A wallet mainnet", "print('wallet mainnet')"]
+    for rows in (guard._PERSON_ONLY, guard._SENSITIVE):
+        for text in samples:
+            if guard._cli_matches(text, rows):
+                assert guard._bag_matches(text, rows), text
+
+
+def test_211_large_files_stay_fast():
+    import time
+    texts = [
+        "emporia = f(a, b" + " " * 200_000,
+        "x = [1,\n" + ("  \n" * 60_000) + ", ".join(['"a b"'] * 5_000),
+        ("    \n" * 20_000) + "[\"emporia\"" + ", " * 50_000 + "]",
+        ("The emporia wallet is where a home may visit.\n" * 25_000),
+        ('"emporia",\n' * 40_000) + '"wallet",\n"mainnet",\n',
+    ]
+    assert sum(map(len, texts)) > 1_000_000
+    for text in texts:
+        guard._split_statements.cache_clear()
+        started = time.perf_counter()
+        guard.pre_tool_call("write_file", {"path": "big.txt", "content": text})
+        assert time.perf_counter() - started < 2.0, text[:30]
