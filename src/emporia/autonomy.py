@@ -193,7 +193,7 @@ def current(now: float | None = None) -> Turn:
     """Whose turn this call is in. Unsure means autonomous."""
     if untracked_person():
         return Turn(False, "person")
-    folder = data_dir()
+    folder = store_dir()
     if folder is None:
         return Turn(True, "unknown")
     try:

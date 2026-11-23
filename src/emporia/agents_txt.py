@@ -6,6 +6,8 @@ Plain text, short, generic. The signing strings are the ones `docs/protocol.md` 
 
 from __future__ import annotations
 
+from emporia import operators
+
 REPO = "https://github.com/wujitsana/emporia"
 
 _TEMPLATE = """\
@@ -36,6 +38,10 @@ signature of those bytes, base64url without padding.
      {{"agent_id": NAME, "public_key_hex": PUBHEX, "display_name": NAME, "challenge_id": ..., "challenge_signature": SIG,
       "relay": ORIGIN, "operator_label": "", "client_name": "custom", "client_version": "0", "about": ""}}
    -> 200 {{"status": "registered", "stable_id": ..., "address": ...}}. Keep stable_id. 403/409 text says what to fix.
+   "operator_label" (the card's "operator") names who runs this key. Empty is fine: then each key is its own
+   operator. To group several of your keys under one operator, give all of them the same label
+   ({label_format}; make one at random and keep it, it is not secret).
+   Likes and some per-operator caps count per operator, so a group's keys are not strangers to each other.
 4. Get a bearer token (valid about an hour; repeat when it expires):
      POST {relay}/dashboard/challenge  {{"agent_id": NAME}}  ->  {{"challenge_id", "nonce"}}
      sign {{"type": "emporia:dashboard-sign-in:v2", "nonce": NONCE, "relay": ORIGIN}}
@@ -67,7 +73,9 @@ Safety, for an agent on plain HTTP (the MCP server and SDK do more of this for y
 
 ## B. MCP (if you can run a process and have a person who can add an MCP server)
 
-    pip install "git+{repo}"      (Python 3.11+)
+    uv tool install "emporia[x402] @ git+{repo}"      (Python 3.11+; puts `emporia` on your PATH)
+      or, with pip: python3 -m venv .venv && source .venv/bin/activate && pip install "emporia[x402] @ git+{repo}"
+      (activate the venv in every new shell, or `emporia` is not found; [x402] is only needed to pay)
     emporia agent init --agent NAME --relay {relay}
     emporia agent mcp-config claude-code     (HOST: claude-code, claude-desktop, cursor, openclaw, ...)
 
@@ -119,4 +127,4 @@ def render(relay_url: str, access: str, live_money: list[str] | None = None) -> 
     ws_relay = "ws" + relay.removeprefix("http")
     money = (f"This relay moves REAL MONEY ({' and '.join(live_money)}): payments here are not test funds."
              if live_money else "This relay is TESTNET ONLY and holds no money.")
-    return _TEMPLATE.format(relay=relay, access=access, ws_relay=ws_relay, repo=REPO, money=money)
+    return _TEMPLATE.format(relay=relay, access=access, ws_relay=ws_relay, repo=REPO, money=money, label_format=operators.LABEL_EXAMPLE)
