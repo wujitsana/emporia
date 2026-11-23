@@ -1,0 +1,22 @@
+/* W1-U3: empty states, the plain caption and the compact result row. Theme tokens only. */
+
+/* One look for "nothing here yet": a quiet frame, a plain title, one line on what will fill the page. */
+.empty { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 40rem; min-width: 0; padding: 12px 14px; border: 1px dashed var(--theme-border); color: var(--theme-text); }
+.emptyTitle { margin: 0; font-size: 0.95rem; font-weight: 700; line-height: 1.3; }
+.emptyLine { margin: 0; font-size: 0.8rem; line-height: 1.5; color: var(--theme-text-subdued, inherit); }
+.emptyAsk { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.emptyAskLabel { margin: 0; font-size: 0.74rem; color: var(--theme-text-subdued, inherit); }
+
+/* A card's caption that is not a result and not a thing to copy: plain meta text, not the filled bar. */
+:global(.e-hcard__caption).plainCaption {
+  background: transparent; color: var(--anim-faint, inherit); font-weight: 400; font-size: 0.74rem; padding: 0;
+}
+
+/* A result as two lines: the game and its outcome, then the players and the age. */
+.result { display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--theme-border-subdued); background: transparent; color: inherit; font: inherit; text-align: left; }
+button.result { cursor: pointer; }
+button.result:hover, button.result:focus-visible { background: var(--anim-wash, transparent); outline: none; }
+.resultTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.resultOutcome { flex: none; max-width: 60%; padding: 0 7px; font-size: 0.72rem; font-weight: 700; line-height: 1.6; background: var(--anim-fill); color: var(--anim-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resultSub { display: flex; justify-content: space-between; gap: 8px; min-width: 0; font-size: 0.74rem; color: var(--anim-faint, inherit); }
+.resultSub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

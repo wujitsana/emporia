@@ -1,18 +1,24 @@
 import AlertBanner from "@kit/AlertBanner";
 import BlockLoader from "@kit/BlockLoader";
-import Text from "@kit/Text";
 import { useFriendlyError } from "../friendlyError";
+import { EmptyState } from "./EmptyState";
 
 export function ViewStatus({
   loading,
   error,
   empty,
   emptyHint,
+  emptyTitle,
+  emptyAsk,
 }: {
   loading?: boolean;
   error?: string | null;
   empty?: boolean;
+  /** One line on what fills the page. */
   emptyHint?: string;
+  emptyTitle?: string;
+  /** The sentence to give your agent (shown with a copy button). */
+  emptyAsk?: string;
 }) {
   const friendly = useFriendlyError();
   if (error) {
@@ -29,7 +35,7 @@ export function ViewStatus({
     );
   }
   if (empty && emptyHint) {
-    return <Text className="e-faint">{emptyHint}</Text>;
+    return <EmptyState title={emptyTitle} ask={emptyAsk}>{emptyHint}</EmptyState>;
   }
   return null;
 }
