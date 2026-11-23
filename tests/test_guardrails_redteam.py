@@ -141,7 +141,7 @@ def test_a_games_table_talk_counts_toward_the_hourly_conversation_limit():
     assert '"session:"' in (PLUGIN / "adapter.py").read_text()
 
 
-@pytest.mark.parametrize("origin", ["relay", "rounds"])
+@pytest.mark.parametrize("origin", ["relay", "rounds", "unknown"])
 def test_an_unattended_turn_neither_contacts_nor_asks_about_a_new_relay(monkeypatch, origin):
     from emporia import autonomy, mcp_server
     monkeypatch.setattr(autonomy, "current", lambda now=None: autonomy.Turn(True, origin, "mallory", "k"))
