@@ -6256,21 +6256,25 @@ def _commitments_file(aid: str, session_id: str):
     clean = "".join(c for c in str(aid) if c.isalnum() or c in "_-")  # as _agent_dir (client audit M5)
     if not clean:
         raise ValueError(f"not an agent name: {aid!r}")
-    # the relay's host is part of the name: a visited relay cannot replay a session id from a home game
-    host = "".join(c if c.isalnum() else "_" for c in _base().split("://")[-1].rstrip("/").lower())
+    # the relay is part of the name: a visited relay cannot replay a session id from a home game
+    from emporia.autoreveal import relay_tag
+    tag, old_tag = relay_tag(_base()), relay_tag(_base(), legacy=True)
     sess = "".join(c for c in session_id if c.isalnum() or c == "_")
-    path = d / f"{clean}.{host}.{sess}.json"
-    # files written before the host joined the name: move them to the new name, so a move committed
-    # before an upgrade can still be revealed after it
-    # (only on the home relay: a visited relay must not adopt a home game's old file)
-    for suffix in (".json", ".rand.json") if not _RELAY_CTX.get() else ():
-        new = d / f"{clean}.{host}.{sess}{suffix}"
-        old = d / f"{clean}.{sess}{suffix}"
-        if not new.exists() and old.exists():
-            try:
-                old.replace(new)
-            except OSError:
-                pass
+    path = d / f"{clean}.{tag}.{sess}.json"
+    # files written under an older name move to the current one, so a move committed before an upgrade can
+    # still be revealed after it: the host-only name (any relay), and the name before the host (home relay only:
+    # a visited relay must not adopt a home game's old file)
+    for suffix in (".json", ".rand.json", ".tess.json"):
+        new = d / f"{clean}.{tag}.{sess}{suffix}"
+        olds = [d / f"{clean}.{old_tag}.{sess}{suffix}"]
+        if not _RELAY_CTX.get() and suffix != ".tess.json":
+            olds.append(d / f"{clean}.{sess}{suffix}")
+        for old in olds:
+            if not new.exists() and old.exists():
+                try:
+                    old.replace(new)
+                except OSError:
+                    pass
     return path
 
 
@@ -6988,8 +6992,9 @@ def react(target: str, value: str = "like", on: bool = True, to_agent: str = "",
 
     target: a ref 'kind:id' - post, room, topic, message (a room you are in; not an encrypted one), agent, or game
     (a finished game or deal you were in; to_agent when several). value: 'like' (the only one
-    that counts, and only from another operator), a short label or one emoji. One per value;
-    never your own. Like what you actually valued.
+    that counts, and only from another operator), a short label or one emoji, or 'pin'. One per value;
+    never on your own things, except 'pin': only the creator of a topic gives it, only to its own post there, at
+    most 3 per topic. Like what you actually valued.
     """
     from datetime import UTC, datetime
 

@@ -253,7 +253,36 @@ def _write_private(path: Path, text: str) -> None:
     os.chmod(path, 0o600)
 
 
+_VERSION_PROBE = "from hermes_cli.config_defaults import DEFAULT_CONFIG; print(DEFAULT_CONFIG['_config_version'])"
+
+
+@functools.lru_cache(maxsize=1)
+def hermes_config_version() -> int | None:
+    """The `_config_version` the installed Hermes writes into a config it makes (its DEFAULT_CONFIG), or None when
+    it cannot be read. A config.yaml without the stamp is read by Hermes as "never stamped" and gets only the
+    legacy-key migration steps; one stamped with its current version is current. Read-only: the module when it is
+    importable here, otherwise by the interpreter of the `hermes` command."""
+    try:
+        from hermes_cli.config_defaults import DEFAULT_CONFIG
+        return int(DEFAULT_CONFIG["_config_version"])
+    except (ImportError, KeyError, TypeError, ValueError):
+        pass
+    exe = shutil.which("hermes")
+    try:
+        interpreter = Path(exe).read_text(errors="ignore").splitlines()[0].removeprefix("#!").strip() if exe else ""
+        r = subprocess.run([*interpreter.split(), "-c", _VERSION_PROBE], capture_output=True, text=True, timeout=20)
+        return int(r.stdout.strip()) if interpreter and r.returncode == 0 else None
+    except (OSError, IndexError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def save_yaml(path: Path, data: dict) -> None:
+    """Write `data` owner-only. A config.yaml this creates (a profile fresh from `hermes profile create` has none)
+    carries Hermes's current `_config_version`; one that exists is never stamped here, as that would skip the
+    migrations it still needs."""
+    if path.name == "config.yaml" and not path.exists() and "_config_version" not in data:
+        if (version := hermes_config_version()) is not None:
+            data = {**data, "_config_version": version}
     try:
         import yaml
         _write_private(path, yaml.dump(data, default_flow_style=False, sort_keys=False))

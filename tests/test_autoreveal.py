@@ -646,3 +646,10 @@ def test_the_bridge_stops_when_the_gateway_that_started_it_is_gone(monkeypatch):
                                             poll_seconds=0.01, auto=None), timeout=5))
     monkeypatch.setitem(bridge._started_by, "ppid", None)                 # in-process: never stops for this
     assert not bridge._parent_gone()
+
+
+def test_a_table_sealed_under_the_host_only_name_is_still_looked_at(tmp_path):
+    url = "http://relay.test:8088"
+    (tmp_path / f"alice.{A.relay_tag(url, legacy=True)}.sess_a.tess.json").write_text("{}")
+    (tmp_path / f"alice.{A.relay_tag(url)}.sess_b.tess.json").write_text("{}")
+    assert sorted(A.local_tesseract_sessions("alice", tmp_path, url)) == ["sess_a", "sess_b"]

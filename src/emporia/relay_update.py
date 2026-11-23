@@ -74,6 +74,24 @@ def _sudo(argv: list[str], user: str = "") -> list[str]:
     return ["sudo", *(["-u", user] if user else []), *argv]
 
 
+#: A shell's "found but not executable" and "not found": the command did not run, which is not a refusal.
+NOT_RUN_RC = (126, 127)
+
+
+def _upgrade_cmd(io: IO, db: Path, repo: Path, user: str) -> list[str]:
+    """`emporia relay upgrade --db DB`, as the person who can write the database. When the caller cannot, it runs
+    as the service's user, with the service's own interpreter (the caller's may sit in a home folder that user cannot
+    enter), and never as root: without a `User=` line the update stops instead."""
+    if io.writable(db):
+        return [*io.schema_cmd, "relay", "upgrade", "--db", str(db)]
+    if not user:
+        raise Stop(f"the service unit has no User= line and you cannot write {db}; run this as the user that owns "
+                   f"the data (nothing was changed)")
+    service_python = repo / ".venv" / "bin" / "python"
+    interpreter = [str(service_python)] if io.exists(service_python) else [io.schema_cmd[0]]
+    return [*_sudo([], user), *interpreter, *io.schema_cmd[1:], "relay", "upgrade", "--db", str(db)]
+
+
 def update(o: Options, io: IO) -> int:
     say = io.say
     stamp = io.stamp()
@@ -173,10 +191,12 @@ def update(o: Options, io: IO) -> int:
             say("   fetched")
 
         step("4. does the database need an upgrade? (dry run with the new code; changes nothing)")
-        prefix = [] if io.writable(db) else _sudo([], user)
-        upgrade = [*prefix, *io.schema_cmd, "relay", "upgrade", "--db", str(db)]
+        upgrade = _upgrade_cmd(io, db, repo, user)
         rc, plan = io.run([*upgrade, "--dry-run"])
         say(plan.rstrip())
+        if rc in NOT_RUN_RC or "permission denied" in plan.lower():
+            raise Stop(f"could not run the new code as {user} (see above), so the database was not checked; "
+                       f"the relay was not stopped")
         if rc != 0:
             raise Stop("the new release refuses this database (see above); the relay was not stopped")
         need = NOTHING_TO_DO not in plan

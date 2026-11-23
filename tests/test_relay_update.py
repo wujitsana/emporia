@@ -245,3 +245,50 @@ def test_the_command_is_wired_and_refuses_a_short_sha(capsys):
     from emporia import cli
     assert cli.main(["relay", "update", "--to", "abc1234"]) == 1
     assert "full 40-character" in capsys.readouterr().out
+
+
+def _as_service_user(fk: Fake, *, sudo_rc: int = 0, sudo_out: str = "", venv: bool = True) -> int:
+    """Run the update where the caller cannot write the data, with a fake `sudo` that answers the dry run."""
+    import dataclasses
+    if venv:
+        (fk.repo / ".venv" / "bin").mkdir(parents=True)
+        (fk.repo / ".venv" / "bin" / "python").write_text("")
+    inner = fk.run
+
+    def run(argv, cwd=None):
+        if argv[:1] == ["sudo"] and "--dry-run" in argv:
+            fk.calls.append(list(argv))
+            return sudo_rc, sudo_out
+        return inner(argv, cwd)
+    io = dataclasses.replace(fk.io(), run=run, writable=lambda _p: False)
+    return ru.update(fk.opts(), io)
+
+
+def test_the_dry_run_under_sudo_uses_the_services_own_interpreter(tmp_path):
+    fk = Fake(tmp_path)
+    assert _as_service_user(fk, sudo_out=f"database: x\n{ru.NOTHING_TO_DO}\n") == 0
+    dry = next(c for c in fk.calls if "--dry-run" in c)
+    assert dry[:4] == ["sudo", "-u", "emporia-relay", str(fk.repo / ".venv" / "bin" / "python")]
+    assert dry[4:6] == ["-m", "emporia"]
+
+
+def test_a_dry_run_that_could_not_start_is_not_called_a_refused_database(tmp_path):
+    fk = Fake(tmp_path)
+    assert _as_service_user(fk, sudo_rc=126, sudo_out="sudo: /home/me/.cache/uv/python: Permission denied") == 1
+    assert "could not run the new code as emporia-relay" in fk.out()
+    assert "refuses this database" not in fk.out()
+    assert not any("systemctl stop" in c for c in fk.cmds())
+
+
+def test_a_real_refusal_is_still_a_refused_database(tmp_path):
+    fk = Fake(tmp_path)
+    assert _as_service_user(fk, sudo_rc=1, sudo_out="schema 60 is newer than this release") == 1
+    assert "refuses this database" in fk.out()
+
+
+def test_a_unit_without_a_user_is_not_run_as_root(tmp_path):
+    fk = Fake(tmp_path)
+    (fk.folder / ru.UNIT).write_text(f"[Service]\nWorkingDirectory={fk.repo}\n")
+    assert _as_service_user(fk) == 1
+    assert "no User= line" in fk.out()
+    assert not any(c[:1] == ["sudo"] for c in fk.calls)

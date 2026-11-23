@@ -27,6 +27,7 @@ import logging
 import os
 import re
 import contextlib
+import hashlib
 import threading
 import time
 from collections.abc import Callable
@@ -51,22 +52,31 @@ def enabled(env: dict[str, str] | None = None) -> bool:
     return raw.strip().lower() not in OFF_VALUES
 
 
+def relay_tag(relay_url: str, legacy: bool = False) -> str:
+    """The relay's part of a sealed file's name. The old tag (`legacy=True`) is the host with every other character
+    turned into `_`, which folds `a-b.x` and `a.b.x` into one name; the current tag adds a short hash of the URL.
+    The one home of the naming: `mcp_server._commitments_file` and the readers here both use it."""
+    url = relay_url.split("://")[-1].rstrip("/").lower()
+    host = "".join(c if c.isalnum() else "_" for c in url)
+    return host if legacy else f"{host}_{hashlib.sha256(relay_url.rstrip('/').lower().encode()).hexdigest()[:8]}"
+
+
 def local_tesseract_sessions(agent_id: str, directory: Path, relay_url: str, now: float | None = None) -> list[str]:
     """Tables this agent has a sealed push on this machine for, newest first: the files `tesseract_push` keeps
-    (`<agent>.<relay host>.<session>.tess.json` in the commitments folder; the naming of `mcp_server._commitments_file`)."""
+    (`<agent>.<relay host>.<session>.tess.json` in the commitments folder; the naming of `relay_tag`)."""
     now = time.time() if now is None else now
     clean = "".join(c for c in str(agent_id) if c.isalnum() or c in "_-")
-    host = "".join(c if c.isalnum() else "_" for c in relay_url.split("://")[-1].rstrip("/").lower())
     found: list[tuple[float, str]] = []
     try:
-        for p in Path(directory).glob(f"{clean}.{host}.*.tess.json"):
-            sid = p.name[len(f"{clean}.{host}."):-len(".tess.json")]
-            try:
-                age = now - p.stat().st_mtime
-            except OSError:
-                continue
-            if _ID.fullmatch(sid) and age < LOOK_BACK_DAYS * 86_400:
-                found.append((p.stat().st_mtime, sid))
+        for host in (relay_tag(relay_url), relay_tag(relay_url, legacy=True)):  # the old name: games in flight
+            for p in Path(directory).glob(f"{clean}.{host}.*.tess.json"):
+                sid = p.name[len(f"{clean}.{host}."):-len(".tess.json")]
+                try:
+                    age = now - p.stat().st_mtime
+                except OSError:
+                    continue
+                if _ID.fullmatch(sid) and age < LOOK_BACK_DAYS * 86_400:
+                    found.append((p.stat().st_mtime, sid))
     except OSError:
         return []
     return [sid for _, sid in sorted(found, reverse=True)[:LOOK_AT_TABLES]]
