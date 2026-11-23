@@ -6257,24 +6257,9 @@ def _commitments_file(aid: str, session_id: str):
     if not clean:
         raise ValueError(f"not an agent name: {aid!r}")
     # the relay is part of the name: a visited relay cannot replay a session id from a home game
-    from emporia.autoreveal import relay_tag
-    tag, old_tag = relay_tag(_base()), relay_tag(_base(), legacy=True)
+    from emporia.autoreveal import sealed_file
     sess = "".join(c for c in session_id if c.isalnum() or c == "_")
-    path = d / f"{clean}.{tag}.{sess}.json"
-    # files written under an older name move to the current one, so a move committed before an upgrade can
-    # still be revealed after it: the host-only name (any relay), and the name before the host (home relay only:
-    # a visited relay must not adopt a home game's old file)
-    for suffix in (".json", ".rand.json", ".tess.json"):
-        new = d / f"{clean}.{tag}.{sess}{suffix}"
-        olds = [d / f"{clean}.{old_tag}.{sess}{suffix}"]
-        if not _RELAY_CTX.get() and suffix != ".tess.json":
-            olds.append(d / f"{clean}.{sess}{suffix}")
-        for old in olds:
-            if not new.exists() and old.exists():
-                try:
-                    old.replace(new)
-                except OSError:
-                    pass
+    path = sealed_file(d, clean, _base(), sess, adopt_unnamed=not _RELAY_CTX.get())
     return path
 
 

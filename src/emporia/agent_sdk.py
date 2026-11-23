@@ -2652,20 +2652,13 @@ class EmporiaAgent:
         from emporia.identity import KEY_DIR
         d = KEY_DIR / "commitments"
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
-        host = "".join(c if c.isalnum() else "_" for c in self.relay_url.split("://")[-1].rstrip("/").lower())
         sess = "".join(c for c in session_id if c.isalnum() or c == "_")
-        path = d / f"{self.agent_id}.{host}.{sess}.json"
-        # the name before the host was added: move it over so an in-flight commit can still be revealed
-        # (only on the home relay: the configured one, or the only one when none is configured)
+        # the name before the host is adopted on the home relay only: the configured one, or the only one
         import os
+
+        from emporia.autoreveal import sealed_file
         configured = os.environ.get("EMPORIA_RELAY_URL", "").strip().rstrip("/")
-        old = d / f"{self.agent_id}.{sess}.json"
-        if (not configured or configured == self.relay_url) and not path.exists() and old.exists():
-            try:
-                old.replace(path)
-            except OSError:
-                pass
-        return path
+        return sealed_file(d, self.agent_id, self.relay_url, sess, adopt_unnamed=not configured or configured == self.relay_url)
 
     def _read_commitments(self, session_id: str) -> dict[str, Any]:
         path = self._commitments_path(session_id)

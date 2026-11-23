@@ -320,3 +320,20 @@ def test_a_game_in_flight_under_the_host_only_name_still_reveals(tmp_path, monke
         assert not (d / f"bob.{legacy}.sess_1.json").exists()
     finally:
         mcp_server._RELAY_CTX.reset(tok)
+
+
+def test_the_sdk_and_the_mcp_tools_resolve_the_same_sealed_file(tmp_path, monkeypatch):
+    from emporia import identity, mcp_server
+    from emporia.agent_sdk import EmporiaAgent
+    monkeypatch.setattr(identity, "KEY_DIR", tmp_path)
+    monkeypatch.setenv("EMPORIA_RELAY_URL", "https://one.example")
+    a = EmporiaAgent.__new__(EmporiaAgent)
+    a.agent_id, a.relay_url = "bob", "https://one.example/"
+    tok = mcp_server._RELAY_CTX.set("")
+    monkeypatch.setattr(mcp_server, "_base", lambda: "https://one.example")
+    try:
+        assert a._commitments_path("sess_1") == mcp_server._commitments_file("bob", "sess_1")
+        assert a._commitments_path("sess_1").with_suffix(".tess.json") == \
+            mcp_server._commitments_file("bob", "sess_1").with_suffix(".tess.json")
+    finally:
+        mcp_server._RELAY_CTX.reset(tok)

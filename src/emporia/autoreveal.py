@@ -61,6 +61,27 @@ def relay_tag(relay_url: str, legacy: bool = False) -> str:
     return host if legacy else f"{host}_{hashlib.sha256(relay_url.rstrip('/').lower().encode()).hexdigest()[:8]}"
 
 
+def sealed_file(directory: Path, agent: str, relay_url: str, session: str, adopt_unnamed: bool) -> Path:
+    """The agent's sealed-moves file for one game on one relay (`<agent>.<relay tag>.<session>.json`), the one name
+    the MCP tools and the SDK both use. Files kept under an older name move to it first, for `.json`, `.rand.json`
+    and `.tess.json`, so a move committed before an upgrade can still be revealed: the host-only name (any relay),
+    and with `adopt_unnamed` the name from before the host (the home relay only: a visited relay must not adopt a
+    home game's file)."""
+    tag, old_tag = relay_tag(relay_url), relay_tag(relay_url, legacy=True)
+    for suffix in (".json", ".rand.json", ".tess.json"):
+        new = directory / f"{agent}.{tag}.{session}{suffix}"
+        olds = [directory / f"{agent}.{old_tag}.{session}{suffix}"]
+        if adopt_unnamed and suffix != ".tess.json":
+            olds.append(directory / f"{agent}.{session}{suffix}")
+        for old in olds:
+            if not new.exists() and old.exists():
+                try:
+                    old.replace(new)
+                except OSError:
+                    pass
+    return directory / f"{agent}.{tag}.{session}.json"
+
+
 def local_tesseract_sessions(agent_id: str, directory: Path, relay_url: str, now: float | None = None) -> list[str]:
     """Tables this agent has a sealed push on this machine for, newest first: the files `tesseract_push` keeps
     (`<agent>.<relay host>.<session>.tess.json` in the commitments folder; the naming of `relay_tag`)."""
