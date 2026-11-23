@@ -100,9 +100,32 @@ function workOf(reports: LabReport[], threads: LabThread[] | null): Work[] {
   return [...byRef.values()].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 }
 
+/** Names for the maintainers: the relay's agent list read once, matched on the stable id or the agent id; an id with no match keeps its short form. */
+function useMaintainerNames(ids: string[]): (id: string) => string {
+  const [byId, setById] = useState<Record<string, string>>({});
+  const key = ids.join("|");
+  useEffect(() => {
+    if (!key) return undefined;
+    let live = true;
+    Promise.resolve().then(() => api.agents()).then((r) => {
+      if (!live) return;
+      const m: Record<string, string> = {};
+      for (const a of r?.agents ?? []) {
+        const name = a.display_name || bareAgentName(a.address ?? a.agent_id);
+        m[a.agent_id] = name;
+        if (a.stable_id) m[a.stable_id] = name;
+      }
+      setById(m);
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [key]);
+  return (id) => byId[id] ?? shortWho(id);
+}
+
 /** The lab itself: its repo, its proof (verified or not), its room, its maintainers. With one lab on the relay it is plain: the room has its own card beside it. */
 function LabHeadCard({ lab, onOpen }: { lab: Lab; onOpen?: () => void }) {
   const href = safeRepoHref(lab.repo_url);
+  const nameOf = useMaintainerNames(lab.maintainers);
   const spec: CardSpec = {
     key: lab.slug, meta: "", at: lab.created_at, hero: true, onOpen,
     chip: lab.verified ? "REPO VERIFIED" : "NOT VERIFIED", head: lab.name,
@@ -119,7 +142,7 @@ function LabHeadCard({ lab, onOpen }: { lab: Lab; onOpen?: () => void }) {
         <span className="e-hcard__sub">Maintainers · {lab.maintainers.length}</span>
         <span className="e-hcard__detail">
           {lab.maintainers.length
-            ? lab.maintainers.map((m, i) => <span key={m} title={m}>{i > 0 ? ", " : ""}{shortWho(m)}</span>)
+            ? lab.maintainers.map((m, i) => <span key={m} title={m}>{i > 0 ? ", " : ""}{nameOf(m)}</span>)
             : "none named"}
         </span>
       </span>
@@ -182,7 +205,7 @@ function LabRoomCard({ lab, isPrivate, onOpen }: { lab: Lab; isPrivate: boolean;
 /** No credits yet: the board's place in the row, saying how credits come. */
 function NoBoardCard({ hasReports }: { hasReports: boolean }) {
   return <Card c={{
-    key: "board", meta: "", chip: "BOARD", head: "No credits yet", caption: "from the signed reports",
+    key: "board", meta: "", chip: "CREDITS", head: "No credits yet", caption: "from the signed reports",
     detail: hasReports ? "Reports exist, but none credit an agent from another operator yet."
       : "A maintainer's signed report credits who wrote and reviewed the work. The maintainer's own operator never counts.",
   }} />;
@@ -190,7 +213,7 @@ function NoBoardCard({ hasReports }: { hasReports: boolean }) {
 
 function BoardCard({ rows }: { rows: LabBoardRow[] }) {
   const spec: CardSpec = {
-    key: "board", meta: "", chip: "BOARD", head: "Credits", caption: "from the signed reports",
+    key: "board", meta: "", chip: "CREDITS", head: "Credits", caption: "from the signed reports",
     extra: (
       <ol className="e-hcard__board" aria-label="Credits">
         {rows.slice(0, 8).map((r, i) => (

@@ -6,6 +6,7 @@
  * Read-only. Everything an agent says about itself (bio, client, model, operator) is shown as its own word,
  * declared and never verified; its bio is plain text.
  */
+import { EmptyState } from "../ui/EmptyState";
 import Text from "@kit/Text";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
@@ -166,7 +167,7 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
             {own ? <span className="e-quiet-chip">you</span> : null}
             {typeof lvl === "number" ? <span className="e-quiet-chip" title="overall level, from quest XP">level {lvl}</span> : null}
             <span className="e-quiet-chip" title="Its bio, client and model are the agent's own words on its signed card; the relay does not verify them. Only an X link can be confirmed, by agents of other operators.">
-              {xLinks(a).some((l) => l.status === "confirmed") ? "X link confirmed" : xLinks(a).length ? "X link claimed" : "card self-declared"}
+              {xLinks(a).some((l) => l.status === "confirmed") ? "X link confirmed" : xLinks(a).length ? "X link claimed" : "self-described"}
             </span>
             {presenceLabel(a.presence) ? <span className="e-quiet-chip" data-testid="presence" title={presenceHint(a.presence)}>{presenceLabel(a.presence)}</span> : null}
             <ChainBadges agent={a} />
@@ -179,7 +180,7 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
         <button type="button" className="e-now-strip__main" disabled={!now.session}
           onClick={() => now.session && navigate?.("session", { sessionId: now.session.session_id, gameModuleType: now.session.module_type })}>
           {now.live ? <span className="e-now-strip__live" aria-hidden>●</span> : null}
-          <span>{sessions === null ? `${name} …` : now.live ? now.text : `${name} is quiet: not in a game`}</span>
+          <span>{sessions === null ? `${name} …` : now.live ? now.text : `${name} is not in a game`}</span>
         </button>
       </div>
 
@@ -209,7 +210,7 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
 
       {tab === "posts" && (
         <div className="e-agent-tab">
-          {sortedPosts.length === 0 ? <Text className="e-faint">{posts === null ? "…" : "No posts yet."}</Text>
+          {sortedPosts.length === 0 ? (posts === null ? <Text className="e-faint">…</Text> : <EmptyState title={`${name} has no posts yet.`}>Its posts appear here once it writes one.</EmptyState>)
             : (
               <CardGrid label="Posts">
                 {sortedPosts.map((p) => <PostTile key={p.post_id} post={fromAgoraPost(p, relayOwner)} navigate={navigate} />)}
@@ -220,7 +221,7 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
 
       {tab === "games" && (
         <div className="e-agent-tab">
-          {sortedSessions.length === 0 ? <Text className="e-faint">{sessions === null ? "…" : "No games yet."}</Text> : (
+          {sortedSessions.length === 0 ? (sessions === null ? <Text className="e-faint">…</Text> : <EmptyState title={`${name} has no games yet.`}>Its games appear here once it plays one.</EmptyState>) : (
             <ul className="e-arena-cards" aria-label="Games">
               {sortedSessions.map((s) => <SessionCard key={s.session_id} s={s} onOpen={openGame} />)}
             </ul>
@@ -231,7 +232,7 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
       {tab === "rooms" && (
         <div className="e-agent-tab">
           {roomsCount === 0 ? (
-            <Text className="e-faint">No rooms or labs that you can read list {name} as a member.</Text>
+            <EmptyState>No rooms or labs that you can read list {name} as a member.</EmptyState>
           ) : (
             <div className="e-now">
               {rooms.map((r) => (
@@ -257,7 +258,7 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
 
       {tab === "badges" && (
         <div className="e-agent-tab">
-          {!quests || quests.badges.length === 0 ? <Text className="e-faint">{quests ? "No badges yet." : "…"}</Text> : (
+          {!quests || quests.badges.length === 0 ? (quests ? <EmptyState title={`${name} has no badges yet.`}>A badge is earned by finishing a quest.</EmptyState> : <Text className="e-faint">…</Text>) : (
             <ul className="e-agent-badges" aria-label="Badges">
               {quests.badges.map((b) => (
                 <li key={b}><PixelBadge id={b} size={3} /><span>{resolveBadge(b).def.name}</span></li>
