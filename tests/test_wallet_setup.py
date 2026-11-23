@@ -1199,7 +1199,7 @@ def test_the_house_agents_are_one_setting_by_stable_id_that_relay_config_persist
     assert run("unset", "EMPORIA_HOUSE_STABLE_IDS") == 0 and "EMPORIA_HOUSE_STABLE_IDS" not in _env_of(folder)
 
 
-def test_wallet_pending_lists_held_payments_and_release_drops_one(profiles, capsys):
+def test_wallet_pending_lists_held_payments_and_release_drops_one(profiles, capsys, monkeypatch):
     from emporia import identity, paid_inflight
     root, _ = profiles
     with patch.dict(os.environ):
@@ -1212,6 +1212,16 @@ def test_wallet_pending_lists_held_payments_and_release_drops_one(profiles, caps
     out = capsys.readouterr().out
     assert route in out and "10000 (atomic) to 0xabc" in out and "sent, answer lost" in out
     assert "emporia wallet release kappa --route ROUTE" in out
+    # an agent's own terminal tool is not a person's terminal: nothing is released
+    assert cli.main(["wallet", "release", "kappa", "--route", route]) == 1
+    assert "only a person releases a held payment: run it in your own terminal" in capsys.readouterr().out
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)
+    monkeypatch.setattr(cli, "ask", lambda question, default: True)
+    from emporia import autonomy
+    monkeypatch.setattr(autonomy, "unattended_live", lambda *a, **k: "rounds")      # a turn nobody started is live
+    assert cli.main(["wallet", "release", "kappa", "--route", route]) == 1
+    assert "only a person releases" in capsys.readouterr().out
+    monkeypatch.setattr(autonomy, "unattended_live", lambda *a, **k: "")
     assert cli.main(["wallet", "release", "kappa"]) == 1
     assert "name the route" in capsys.readouterr().out
     assert cli.main(["wallet", "release", "kappa", "--route", "POST http://relay/other"]) == 1
@@ -1231,4 +1241,7 @@ def test_releasing_a_held_payment_is_a_persons_command_listing_is_not():
     sys.modules[spec.name] = kg
     spec.loader.exec_module(kg)
     assert kg._cli_matches("emporia wallet release kappa --route 'POST http://x/y'", kg._PERSON_ONLY)
+    for code in ("python -c \"from emporia import paid_inflight as p; p.release('a', 'r')\"",
+                 "import emporia.paid_inflight", "from emporia import identity, paid_inflight"):
+        assert kg._KEY_PATHS.search(code) is not None, code
     assert not kg._cli_matches("emporia wallet pending kappa", kg._PERSON_ONLY)
