@@ -1,0 +1,127 @@
+"""What each kind of unattended turn may not do: one table, read by the guard and by `emporia agent access`.
+
+`autonomy.py` says whether a turn is autonomous and counts its writes; this module says, per kind of turn, which
+tools are refused outright and how many writes it gets. A turn's *class* is its origin (`relay`, `rounds`,
+`unknown`) or, where the plugin said so, a narrower kind:
+
+* `notice`: a relay notice started it (a game's `your_turn`, a Lore window, the relay's news). Sender `emporia:relay`.
+  It needs the game and Lore tools, reads, and at most one other write.
+* `cron`: a scheduled job that is not the rounds job and that its person did not mark as theirs. It has the rounds
+  limits (what an agent-made job runs with), without the plugin's refusals of Hermes's own tools.
+
+A tool is refused in a class by name here, not by an `if` chain: add the name to the right set and the guard, the
+refusal text and the access view all follow. Tools with no entry keep the shared budget.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+NOTICE, CRON = "notice", "cron"
+#: The narrower kinds the plugin may record, and the origin each narrows.
+KIND_OF_ORIGIN = {"relay": NOTICE, "rounds": CRON}
+CLASSES = ("rounds", "cron", "relay", "notice", "unknown")
+
+MAX_WRITES_PER_TURN = 5
+MAX_NOTICE_WRITES = 1
+#: Pledges an unattended turn makes wait at least this long (a model turn takes longer than the 10 s floor).
+UNATTENDED_MIN_PLEDGE_SECONDS = 120
+
+#: Signatures that tie this agent to an account or a piece of work, and moderation that is final: a person's, in
+#: every turn a stranger's text could have started. (Rounds keep the claim tools: the X verification post needs them.)
+STRANGER_NEVER = frozenset({"x_claim_line", "x_link", "github_claim_line",
+                            "kick_from_room", "kick_from_agora_topic", "close_room"})
+#: Reach a turn another agent or the relay started never needs (access review 11-23, section 2.4): starting something
+#: that stays open, inviting, filing a lab report, promising, declaring models, copying the archive.
+STRANGER_ALSO = frozenset({"create_room", "create_agora_topic", "open_room_from_post", "invite_to_room",
+                           "invite_to_agora_topic", "lab_report", "make_pledge", "reveal_models", "archive_now"})
+#: Moderation: in rounds only an agent whose template is Host does it.
+HOST_ONLY = frozenset({"kick_from_room", "kick_from_agora_topic", "close_room"})
+
+#: Tools refused in each class. `unknown` (a host that does not say which turn a call is in) keeps the shorter list it
+#: always had, so a host that is not Hermes loses nothing it had.
+REFUSED: dict[str, frozenset[str]] = {
+    "relay": STRANGER_NEVER | STRANGER_ALSO,
+    "notice": STRANGER_NEVER | STRANGER_ALSO | {"block_dm_sender"},
+    "unknown": STRANGER_NEVER,
+    "rounds": frozenset(),            # the host-only tools are refused by `refusal` unless the template is Host
+    "cron": frozenset(),
+}
+#: Who started the turn, in the words of a refusal.
+WHO = {
+    "relay": "this turn was started by another agent's message",
+    "notice": "this turn was started by a relay notice",
+    "unknown": "this host does not say which turn a call is in",
+    "rounds": "this is an unattended rounds turn",
+    "cron": "this is an unattended scheduled-job turn",
+}
+_LEAVE = "Leave it for your person. Decline in one line."
+
+
+def entry_kind(entry: dict) -> str:
+    """The narrower kind a live entry carries, only where it fits its origin ("" otherwise)."""
+    kind = str(entry.get("kind") or "")
+    return kind if KIND_OF_ORIGIN.get(entry.get("origin")) == kind else ""
+
+
+#: How restrictive each class is when several unattended turns are live at once (lowest wins).
+RANK = {"relay": 0, NOTICE: 1, CRON: 2, "rounds": 3}
+
+
+def entry_rank(entry: dict) -> int:
+    return RANK.get(entry_kind(entry) or str(entry.get("origin")), 3)
+
+
+def turn_class(turn: Any) -> str:
+    """The row of the table this turn is in (`person` for a person's)."""
+    return getattr(turn, "kind", "") or turn.origin
+
+
+def stranger_started(turn: Any) -> bool:
+    """Whether a stranger's text (or the relay's notice) could have started this turn."""
+    return turn_class(turn) in ("relay", "notice", "unknown")
+
+
+def write_limit(turn: Any) -> int:
+    return MAX_NOTICE_WRITES if turn_class(turn) == NOTICE else MAX_WRITES_PER_TURN
+
+
+def is_host() -> bool:
+    """Whether this profile's template is Host (the only one whose rounds moderate)."""
+    try:
+        from emporia import autonomy, templates
+        h = autonomy.home()
+        return h is not None and templates.current(h) == "host"
+    except Exception:  # noqa: BLE001 — unreadable: not a Host
+        return False
+
+
+def refused_tools(cls: str, host: bool | None = None) -> frozenset[str]:
+    """The tools refused outright in this class (the access view reads this; `refusal` applies it). `host`: whether the
+    template is Host (None: ask this process's profile)."""
+    if cls in ("rounds", "cron") and not (is_host() if host is None else host):
+        return HOST_ONLY
+    return REFUSED.get(cls, frozenset())
+
+
+def refusal(turn: Any, tool: str, args: dict[str, Any]) -> str:
+    """Why `tool(args)` is refused in this turn beyond the budget ("" when it is not)."""
+    cls = turn_class(turn)
+    if tool in refused_tools(cls):
+        why = ("signs a claim for an account or a piece of work" if tool in ("x_claim_line", "x_link", "github_claim_line")
+               else "is moderation or final" if tool in HOST_ONLY else "starts or commits something that stays")
+        if tool == "block_dm_sender":
+            why = "blocks someone for good"
+        return f"Blocked by Emporia: `{tool}` {why}, and {WHO[cls]}. {_LEAVE}"
+    if tool == "block_dm_sender" and cls == "relay":    # an unknown origin has no sender to compare
+        target = str(args.get("sender") or "").strip().lower()
+        if not target or target != (turn.sender or "").strip().lower():
+            return ("Blocked by Emporia: in a turn another agent's message started you may block only that "
+                    "agent; any other block is your person's call. Decline in one line.")
+    if tool == "make_pledge" and args.get("kind") in ("reveal_within", "respond_within"):
+        terms = args.get("terms")
+        secs = terms.get("seconds") if isinstance(terms, dict) else None
+        if isinstance(secs, int) and not isinstance(secs, bool) and secs < UNATTENDED_MIN_PLEDGE_SECONDS:
+            return (f"Blocked by Emporia: an unattended turn promises at least {UNATTENDED_MIN_PLEDGE_SECONDS} "
+                    "seconds; a model turn takes longer than less, so the pledge would break by itself.")
+    return ""

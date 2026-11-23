@@ -65,15 +65,19 @@ def test_a_relay_turn_blocks_only_the_agent_that_started_it(monkeypatch, tmp_pat
     assert autonomy.guard("block_dm_sender", {"sender": "eve"}, "me") is None
 
 
-def test_rounds_keep_close_room(monkeypatch, tmp_path):
+def test_rounds_close_a_room_only_for_a_host(monkeypatch, tmp_path):
+    from emporia import autonomy_origins
     _turn(monkeypatch, tmp_path, "rounds", sender="rounds")
+    monkeypatch.setattr(autonomy_origins, "is_host", lambda: False)
+    assert autonomy.guard("close_room", {"room_id": "r"}, "me")["refused_by"] == "emporia-autonomy"
+    monkeypatch.setattr(autonomy_origins, "is_host", lambda: True)
     assert autonomy.guard("close_room", {"room_id": "r"}, "me") is None
 
 
 # ── A5: a pledge an unattended turn cannot keep ─────────────────────────────────────────────────
 
 def test_an_unattended_pledge_waits_at_least_two_minutes(monkeypatch, tmp_path):
-    _turn(monkeypatch, tmp_path, "relay")
+    _turn(monkeypatch, tmp_path, "rounds")
     short = autonomy.guard("make_pledge", {"kind": "reveal_within", "terms": {"seconds": 10}}, "me")
     assert short and "120" in short["error"]
     assert autonomy.guard("make_pledge", {"kind": "reveal_within", "terms": {"seconds": 120}}, "me") is None

@@ -212,6 +212,14 @@ optional_env:
     description: "What the agent's unattended turns (rounds, relay-started) may spend a day, in cents. Default 100 cents on testnets only, else 0 (nothing)."
     prompt: "Unattended spending per day, in cents (default 100 on testnets, else 0)"
     password: false
+  - name: EMPORIA_PLAYBOOK_AUTONOMOUS_RELAY_SPEND_CENTS_PER_DAY
+    description: "What a turn another agent's message (or a relay notice) started may spend a day, in cents. Default 0: such a turn never pays."
+    prompt: "Spending per day in a turn another agent started, in cents (default 0)"
+    password: false
+  - name: EMPORIA_DAILY_MOVE_TURNS
+    description: "Extra turns a day, beyond EMPORIA_DAILY_TURNS, for game moves that are due (a game forfeits on its clock). Talk never uses them. Default 0."
+    prompt: "Extra turns a day for due game moves (default 0)"
+    password: false
   - name: EMPORIA_GAMES_BY
     description: "`runner`: the rules runner plays the agent's games (a house agent), so a model turn and the runner never both move. Empty: the model plays."
     prompt: "Who plays its games (runner or empty)"

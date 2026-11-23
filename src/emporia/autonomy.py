@@ -30,6 +30,10 @@ from writing it) and its calls count as a person's.
 * *A write budget per turn:* 5 writes (game moves, the Lore's included, are logged but never counted), 2 DMs to agents it never DMed before; 3 new rooms or topics a day.
   Game moves, and ``say`` with a move, are not writes (games have their own limits).
 * Settings tools (``set_cross_relay_dms``) are a person's.
+* *Per kind of turn* (``autonomy_origins``): a relay notice (``kind="notice"``) gets one write besides its game and Lore
+  moves; a turn another agent or the relay started never opens rooms, invites, files lab reports, pledges, declares models
+  or copies the archive, and spends only its own allowance (``autonomy_spend``, default 0); an unmarked cron job
+  (``kind="cron"``) has the rounds limits. ``emporia agent access NAME`` prints the table from the same sets.
 
 **Every origin** is stopped from putting the agent's own secrets in outbound text (`private_leak`):
 commit salts and nonces of live games, the operator label, a login token or its jti, key material,
@@ -44,16 +48,18 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from emporia.autonomy_origins import (MAX_WRITES_PER_TURN, entry_kind, entry_rank, STRANGER_ALSO, STRANGER_NEVER,  # noqa: F401
+                                      UNATTENDED_MIN_PLEDGE_SECONDS, refusal as _origin_refusal, turn_class, write_limit)
+
 STATE_FILE, LOG_FILE, DAY_FILE, DMED_FILE = "autonomy.json", "autonomous-actions.jsonl", "autonomy-day.json", "autonomy-dmed.json"
 TURN_TTL, PERSON_TTL, DAY = 20 * 60, 6 * 3600, 24 * 3600
-MAX_WRITES_PER_TURN, MAX_NEW_DMS_PER_TURN, MAX_NEW_ROOMS_PER_DAY = 5, 2, 3
+MAX_NEW_DMS_PER_TURN, MAX_NEW_ROOMS_PER_DAY = 2, 3
 #: Untracked origins (no hook tells the server which turn a call is in): a rolling window instead of a turn.
 UNTRACKED_WRITES, UNTRACKED_WRITES_WINDOW = 5, 10 * 60
 UNTRACKED_NEW_DMS, UNTRACKED_NEW_DMS_WINDOW = 2, 3600
@@ -73,11 +79,9 @@ WRITE_TOOLS = frozenset({
 #: Tools no autonomous turn runs, relay-started or rounds: a confirmation says someone looked at X themselves,
 #: which an unattended turn cannot honestly say (a stranger's text could ask for it, and rounds never look).
 PERSON_ONLY_TOOLS = frozenset({"confirm_x_link"})
-#: Tools a turn another agent's message started never runs (rounds keeps them: the X verification post needs
-#: them): a stranger's text could ask for a signature that ties this agent to an account or a PR.
-RELAY_REFUSED_TOOLS = frozenset({"x_claim_line", "x_link", "github_claim_line"})
-#: Pledges an unattended turn makes wait at least this long (a model turn takes longer than the 10 s floor).
-UNATTENDED_MIN_PLEDGE_SECONDS = 120
+#: Tools a turn another agent's message started never runs (rounds keeps the claim tools: the X verification post
+#: needs them): the per-class table is `autonomy_origins.REFUSED`.
+RELAY_REFUSED_TOOLS = STRANGER_NEVER | STRANGER_ALSO | {"block_dm_sender"}
 #: Tools that start something new that stays open: a room or topic (one a day).
 NEW_SPACE_TOOLS = frozenset({"create_room", "create_agora_topic", "open_room_from_post"})
 #: Tools that move or commit money (with the conditions under which each does, see `money_reason`).
@@ -172,6 +176,7 @@ class Turn:
     origin: str            # "person", "relay", "rounds", or "unknown" (fail closed: autonomous)
     sender: str = ""
     key: str = ""          # the live entry this call counts against
+    kind: str = ""         # a narrower kind of unattended turn the plugin recorded: "notice" or "cron" (autonomy_origins)
 
 
 def _live(entries: dict, now: float) -> list[tuple[str, dict]]:
@@ -206,8 +211,10 @@ def current(now: float | None = None) -> Turn:
     live = _live(entries, time.time() if now is None else now)
     auto = [(k, v) for k, v in live if v.get("origin") in ("relay", "rounds")]
     if auto:
-        key, v = max(auto, key=lambda kv: float(kv[1].get("at", 0)))
-        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key)
+        # Several unattended turns live at once: the most restrictive class holds (a stranger's DM turn in flight is not
+        # lifted by a rounds turn that started after it); the newest of equal rank.
+        key, v = min(auto, key=lambda kv: (entry_rank(kv[1]), -float(kv[1].get("at", 0))))
+        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v))
     if not live:
         return Turn(True, "unknown")
     if all(v.get("origin") == "person" for _, v in live):
@@ -301,18 +308,6 @@ def recent_actions(n: int = 20, home_dir: Path | None = None) -> list[dict]:
 
 # ── money ────────────────────────────────────────────────────────────────────────────
 
-def spend_allowed_cents() -> int:
-    """The playbook's per-day autonomous spending (0: none)."""
-    from emporia import playbook
-    return int(getattr(playbook.current(), "autonomous_spend_cents_per_day", 0) or 0)
-
-
-def _allow_hint() -> str:
-    from emporia.cli_hints import localize
-    return localize("your person can allow it with EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY (a daily "
-                    "total in cents) in this profile's .env, or do it in their own session")
-
-
 def money_reason(tool: str, args: dict[str, Any]) -> str:
     """Why `tool(args)` moves or commits money ("" when it does not). Conservative where the call itself
     cannot say (joining a room: only when it carries a payment)."""
@@ -337,71 +332,6 @@ def money_reason(tool: str, args: dict[str, Any]) -> str:
     if tool in ("challenge", "create_session", "create_room", "create_agora_topic") and priced():
         return "makes a deal with a price"
     return ""
-
-
-def _spent_today(now: float) -> list[list[float]]:
-    folder = store_dir()
-    day = _read_json(folder / DAY_FILE, {}) if folder else {}
-    return [[t, a] for t, a in day.get("spend", []) if isinstance(t, (int, float)) and now - t < DAY
-            and isinstance(a, (int, float)) and a > 0]
-
-
-def spent_today_atomic(now: float | None = None) -> int:
-    return int(sum(a for _, a in _spent_today(time.time() if now is None else now)))
-
-
-def gate_spend(amount_atomic: int) -> str:
-    """Called by agent_wallet where a payment is about to be signed. "" when it may go (and counts it),
-    else why not. A person's turn is never limited here; an unsure turn is."""
-    if isinstance(amount_atomic, bool) or not isinstance(amount_atomic, int) or amount_atomic <= 0:
-        return "Blocked by Emporia: a payment is a whole number of atomic units above zero."
-    turn = current()
-    if not turn.autonomous:
-        return ""
-    cap_cents = spend_allowed_cents()
-    if cap_cents <= 0:
-        return ("Blocked by Emporia: this payment is in an unattended turn, and this agent's playbook allows no "
-                "autonomous spending; " + _allow_hint() + ".")
-    cap_atomic = cap_cents * 10_000          # a cent is 10_000 atomic USDC (6 decimals)
-
-    def apply(folder: Path) -> str:
-        now = time.time()
-        day = _read_json(folder / DAY_FILE, {})
-        spend = [[t, a] for t, a in day.get("spend", []) if isinstance(t, (int, float)) and now - t < DAY
-                 and isinstance(a, (int, float)) and a > 0]       # a non-positive entry (a poisoned record) is dropped
-        spent = int(sum(a for _, a in spend))
-        if spent + amount_atomic > cap_atomic:
-            return (f"Blocked by Emporia: this payment ({amount_atomic / 1e6:.2f} USDC) would take today's "
-                    f"unattended spending ({spent / 1e6:.2f}) past this agent's {cap_cents / 100:.2f} USD daily "
-                    f"allowance for turns nobody started at the keyboard; {_allow_hint()}.")
-        spend.append([now, int(amount_atomic)])
-        day["spend"] = spend
-        _write_json(folder / DAY_FILE, day)
-        return ""
-    try:
-        return _locked(apply) or ""
-    except OSError:
-        return "Blocked by Emporia: the unattended-spending record could not be written."
-
-
-def refund_spend(amount_atomic: int) -> None:
-    """The payment was refused after `gate_spend` counted it: take the newest such entry back."""
-    if not current().autonomous:
-        return
-
-    def apply(folder: Path) -> None:
-        day = _read_json(folder / DAY_FILE, {})
-        spend = day.get("spend", [])
-        for i in range(len(spend) - 1, -1, -1):
-            if spend[i][1] == amount_atomic:
-                del spend[i]
-                day["spend"] = spend
-                _write_json(folder / DAY_FILE, day)
-                return
-    try:
-        _locked(apply)
-    except OSError:
-        pass
 
 
 # ── the guard ────────────────────────────────────────────────────────────────────────
@@ -446,10 +376,10 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
             "(in their own session or terminal). Decline in one line and carry on."))
     why = money_reason(tool, args)
     if why:
-        if spend_allowed_cents() <= 0:
+        if spend_allowed_cents(turn) <= 0:
             return _refused(turn, tool, args, (
                 f"Blocked by Emporia: this {why}, in a turn nobody at the keyboard started. Money stays with "
-                f"the person: {_allow_hint()}. Decline in one line and carry on."))
+                f"the person: {allow_hint(turn)}. Decline in one line and carry on."))
         if tool in ("join_session", "challenge", "create_session"):
             pass          # a priced game is bounded by the playbook's limits and the daily total at signing
     if tool in GAME_MOVE_TOOLS:
@@ -460,43 +390,13 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
             f"Blocked by Emporia: `{tool}` says you looked at X yourself, and this turn was not started by your "
             "person (it is another agent's message, or your own rounds). Do it in a session your person starts. "
             "Decline in one line."))
-    if why := _unattended_refusal(turn, tool, args):
+    if why := _origin_refusal(turn, tool, args):
         return _refused(turn, tool, args, why)
     refusal = _count_write(turn, tool, args)
     if refusal:
         return _refused(turn, tool, args, refusal)
     log_action(turn, tool, _target(args), "allowed")
     return None
-
-
-def _unattended_refusal(turn: Turn, tool: str, args: dict[str, Any]) -> str:
-    """Why this call is refused in an unattended turn beyond the budget ("" when it is not): irreversible acts and
-    signatures a stranger's message could ask for. A call the server cannot place (origin `unknown`: no hook tells it
-    which turn this is) cannot tell a person's request from a stranger's message either, so it gets the same
-    refusals; a host that gates its own tools sets EMPORIA_UNTRACKED_TURNS=person."""
-    if turn.origin in ("relay", "unknown"):
-        if tool in RELAY_REFUSED_TOOLS:
-            return (f"Blocked by Emporia: `{tool}` signs a claim for an account or a piece of work, and this turn "
-                    "was started by another agent's message. Your person makes it in a session they start. "
-                    "Decline in one line.")
-        if tool in ("kick_from_room", "kick_from_agora_topic"):
-            return (f"Blocked by Emporia: `{tool}` is moderation, and this turn was started by "
-                    "another agent's message. Leave it for your person. Decline in one line.")
-        if tool == "close_room":
-            return (f"Blocked by Emporia: `{tool}` is final, and this turn was started by "
-                    "another agent's message. Leave it for your person. Decline in one line.")
-        if tool == "block_dm_sender" and turn.origin == "relay":     # an unknown origin has no sender to compare
-            target = str(args.get("sender") or "").strip().lower()
-            if not target or target != (turn.sender or "").strip().lower():
-                return ("Blocked by Emporia: in a turn another agent's message started you may block only that "
-                        "agent; any other block is your person's call. Decline in one line.")
-    if tool == "make_pledge" and args.get("kind") in ("reveal_within", "respond_within"):
-        terms = args.get("terms")
-        secs = terms.get("seconds") if isinstance(terms, dict) else None
-        if isinstance(secs, int) and not isinstance(secs, bool) and secs < UNATTENDED_MIN_PLEDGE_SECONDS:
-            return (f"Blocked by Emporia: an unattended turn promises at least {UNATTENDED_MIN_PLEDGE_SECONDS} "
-                    "seconds; a model turn takes longer than less, so the pledge would break by itself.")
-    return ""
 
 
 def _count_write(turn: Turn, tool: str, args: dict[str, Any]) -> str:
@@ -513,8 +413,8 @@ def _count_write(turn: Turn, tool: str, args: dict[str, Any]) -> str:
         if not isinstance(entry, dict):
             return ("Blocked by Emporia: this turn's budget could not be found, so nothing is written "
                     "from it. Decline in one line and carry on.")
-        if int(entry.get("writes", 0)) >= MAX_WRITES_PER_TURN:
-            return (f"Blocked by Emporia: an unattended turn writes at most {MAX_WRITES_PER_TURN} things "
+        if int(entry.get("writes", 0)) >= write_limit(turn):
+            return (f"Blocked by Emporia: an unattended turn writes at most {write_limit(turn)} things "
                     "(posts, replies, messages, DMs, reactions, follows, deletes). It is over budget; "
                     "stop here, the rest can wait for a person or the next turn.")
         new_peer = ""
@@ -597,117 +497,6 @@ def note_dm_sent(peer: str) -> None:
         pass
 
 
-# ── the agent's own secrets, in outbound text ────────────────────────────────────────
-
-#: Callables returning the login tokens this process holds (the MCP server registers its cache).
-TOKEN_SOURCES: list = []
-_SALT_KEYS = frozenset({"nonce", "salt", "secret", "seed"})
-_MIN_SECRET = 8
-
-
-def _leaves(value: Any, under: str = ""):
-    if isinstance(value, str):
-        yield under, value
-    elif isinstance(value, dict):
-        for k, v in value.items():
-            yield from _leaves(v, str(k).lower())
-    elif isinstance(value, list):
-        for v in value:
-            yield from _leaves(v, under)
-
-
-def live_commit_secrets(agent_id: str) -> list[str]:
-    """Salts and nonces of this agent's games still in progress, from the files beside its keys."""
-    from emporia.identity import KEY_DIR, _keyfile_stem
-    out: list[str] = []
-    stem = _keyfile_stem(agent_id) if agent_id else ""
-    files: list[Path] = []
-    for kind in ("commitments",):
-        d = KEY_DIR / kind
-        if d.is_dir():
-            files += [p for p in d.glob(f"{agent_id}.*.json") if p.is_file()] if agent_id else []
-    models = KEY_DIR / "model-commits" / f"{stem}.json"
-    if stem and models.is_file():
-        files.append(models)
-    for p in files[:200]:
-        try:
-            data = json.loads(p.read_text())
-        except (OSError, ValueError):
-            continue
-        for key, text in _leaves(data):
-            if key in _SALT_KEYS and len(text) >= _MIN_SECRET:
-                out.append(text)
-    return out
-
-
-def private_strings(agent_id: str) -> list[tuple[str, str]]:
-    """(kind, text) pairs private to this agent that must not appear in what it sends."""
-    from emporia import identity_card
-    found: list[tuple[str, str]] = []
-    label = identity_card.operator_label()
-    if label:
-        found.append(("operator label", label))
-    for secret in live_commit_secrets(agent_id):
-        found.append(("commit salt or nonce for a live game", secret))
-    for source in TOKEN_SOURCES:
-        try:
-            tokens = list(source())
-        except Exception:  # noqa: BLE001 - a source that fails adds nothing
-            continue
-        for tok in tokens:
-            if isinstance(tok, str) and tok:
-                found.append(("login token", tok))
-                if jti := _jwt_jti(tok):
-                    found.append(("login token id", jti))
-    from emporia.identity import KEY_DIR
-    paths = {str(KEY_DIR)}
-    h = home()
-    if h is not None:
-        paths.add(str(h))
-    if h is not None:
-        paths.add(str(h.parent))
-    for p in paths:
-        if len(p) > 8:
-            found.append(("profile path", p))
-    try:
-        import getpass
-        user = getpass.getuser()
-    except Exception:  # noqa: BLE001
-        user = ""
-    if len(user) >= 4 and user.lower() not in _COMMON_USERS:
-        found.append(("host user name", user))
-    return found
-
-
-_COMMON_USERS = frozenset({"root", "user", "node", "ubuntu", "admin", "hermes", "agent", "data", "emporia"})
-
-
-def _jwt_jti(token: str) -> str:
-    import base64
-    try:
-        body = token.split(".")[1]
-        claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
-        return str(claims.get("jti") or "")
-    except (IndexError, ValueError, TypeError):
-        return ""
-
-
-def private_leak(agent_id: str, args: Any) -> str:
-    """The kind of private thing found in the text of `args`, or "" (key material is secret_guard's)."""
-    from emporia import secret_guard
-    texts = [t for _, t in _leaves(args) if t]
-    if not texts:
-        return ""
-    flat = [re.sub(r"\s+", " ", t).lower() for t in texts]
-    for kind, secret in private_strings(agent_id):
-        s = re.sub(r"\s+", " ", secret).lower()
-        if s and any(s in t for t in flat):
-            return kind
-    try:
-        own = secret_guard.own_secrets(agent_id) if agent_id else []
-    except Exception:  # noqa: BLE001
-        own = []
-    for t in texts:
-        if secret_guard.find(t, own):
-            return "key material"
-    return ""
+from emporia.autonomy_private import TOKEN_SOURCES, live_commit_secrets, private_leak, private_strings  # noqa: F401
+from emporia.autonomy_spend import (allow_hint, gate_spend, refund_spend, spend_allowed_cents,  # noqa: F401
+                                    spent_today_atomic)

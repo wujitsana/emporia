@@ -1124,12 +1124,12 @@ def visit_relay(relay: str, agent_id: str = "", home: str = "") -> dict[str, Any
         if needs_yes:
             from emporia import autonomy
             turn = autonomy.current()
-            if turn.origin in ("relay", "rounds"):
+            if turn.autonomous:       # relay, rounds, or a host that does not say which turn this is (unknown)
                 # A stranger's text may have named this URL: no request goes to it, and no approval prompt
                 # reaches the operator on its say-so. A relay the operator lists or links needs no yes at all.
                 autonomy.log_action(turn, "visit_relay", url[:80], "refused", "new relay in an unattended turn")
                 return {"error": (f"not visiting {url}: a relay this agent has not visited is for its person to "
-                                  "allow, not for a turn another agent's message (or the rounds) started. Decline in "
+                                  "allow, not for a turn another agent's message (or the rounds, or a call this host cannot place) started. Decline in "
                                   "one line; your person can allow it: " + localize(
                                       f"emporia visits {aid} --allow {url}")),
                         "success": False, "refused_by": "emporia-autonomy"}
@@ -5088,8 +5088,8 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
     pb = playbook.current()
     n = max(1, min(int(limit or 8), 20))
     if _in_round():
-        # a round never pays, funds, confirms or pledges (rounds_prompt.md): those items are not offered in it
-        items = [i for i in next_steps.rank(d, pb, 20) if i.get("tool") not in next_steps.MONEY_PLEDGE_TOOLS][:n]
+        # a round never pledges, and pays only inside its allowance (rounds_prompt.md): other items are not offered
+        items = next_steps.rank_for_round(d, pb, n)
     else:
         items = next_steps.rank(d, pb, n)
     items = _note_needs(items, ("tool", "call"))
@@ -7389,11 +7389,11 @@ def model_results(session_id: str = "", agent_id: str = "") -> dict[str, Any]:
 
 
 def _apply_agent_surface() -> None:
-    """MCP review: the model reads `mcp_surface.DESCRIPTIONS`, not these docstrings (which
-    stay as maintainer notes), and every answer goes out in one shape (`mcp_surface.shape`)."""
+    """The model reads `mcp_surface.DESCRIPTIONS`, not these docstrings; every answer goes out in one shape."""
     from fastmcp.tools import Tool
 
-    from emporia import mcp_surface
+    from emporia import lessons, mcp_surface
+    lessons.register(mcp)
     mcp_surface.apply(mcp, [c for c in mcp.local_provider._components.values() if isinstance(c, Tool)])
 
 

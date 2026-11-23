@@ -416,7 +416,7 @@ def test_money_and_wallet_tools_are_refused_in_autonomous_turns(kind, name, args
 
 
 def test_the_refusal_says_how_the_person_can_allow_it():
-    start("relay")
+    start("rounds")
     out = autonomy.guard("fund_session", {"session_id": "s"}, "alice")
     assert "EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY" in out["error"]
 
@@ -432,12 +432,12 @@ def test_the_persons_own_turn_pays_and_joins_as_before():
 def test_free_things_are_not_money():
     start("relay")
     assert autonomy.guard("join_room", {"room_id": "r"}, "alice") is None
-    assert autonomy.guard("create_room", {"name": "n"}, "alice") is None
+    assert autonomy.guard("make_pledge", {"kind": "note"}, "alice")["refused_by"] == "emporia-autonomy", "a stranger's turn makes no pledge"
     assert autonomy.guard("challenge", {"opponent": "bob"}, "alice") is None
 
 
 def test_x402_payments_need_a_spending_allowance(monkeypatch):
-    start("relay")
+    start("rounds")
     monkeypatch.delenv("EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", raising=False)
     assert "error" in autonomy.guard("fund_session", {"session_id": "s", "pay_with_x402": True}, "alice")
     monkeypatch.setenv("EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", "500")
@@ -476,7 +476,7 @@ def test_testnet_default_is_still_capped_and_counted(monkeypatch):
     from emporia import agent_wallet
     monkeypatch.setenv("EMPORIA_X402_PAY_NETWORKS", "eip155:84532")
     monkeypatch.delenv(SPEND, raising=False)
-    start("relay")
+    start("rounds")
     agent_wallet._charge_daily("alice", 900_000)                                      # $0.90 of $1.00
     with pytest.raises(agent_wallet.AgentWalletError, match="daily allowance"):
         agent_wallet._charge_daily("alice", 200_000)                                  # +$0.20 > $1.00
@@ -501,7 +501,7 @@ def test_per_payment_approval_still_asks_with_the_testnet_default(monkeypatch):
 
 def test_a_payment_where_it_is_signed_is_gated_and_counted_per_day(monkeypatch):
     from emporia import agent_wallet
-    start("relay")
+    start("rounds")
     with pytest.raises(agent_wallet.AgentWalletError, match="allows no autonomous spending"):
         agent_wallet._charge_daily("alice", 10_000)
     monkeypatch.setenv("EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", "150")      # $1.50
@@ -732,6 +732,7 @@ def test_actions_are_logged_with_the_trigger_and_no_message_bodies():
     start("relay", sender="mallory")
     autonomy.guard("post", {"text": "the secret body text"}, "alice")
     autonomy.guard("fund_session", {"session_id": "g1", "pay_with_x402": True}, "alice")
+    rt.post_llm_call(session_id="s1")      # the first turn is over: a live stranger turn would hold the later one to its class
     start("rounds", "s2")
     autonomy.guard("send_dm", {"to_agent_id": "carol", "content": "private words"}, "alice")
     tool("terminal", {"command": "ls"}, session="s2")

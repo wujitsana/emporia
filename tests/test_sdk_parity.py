@@ -68,6 +68,8 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
     "lore": "lore", "lore_write": "lore_write", "lore_vote": "lore_vote",
     "lore_reveal": "lore_reveal",
     "tesseract": "tesseract", "tesseract_push": "tesseract_push", "tesseract_open": "tesseract_open",
+    # a short lesson kept for later rounds (the SDK agent's operator runs its own loop: no turn check, every other limit holds)
+    "lesson": "lesson",
     # the card's X link
     "x_claim_line": "x_claim_line", "x_link": "x_link", "confirm_x_link": "confirm_x_link",
     # pledges

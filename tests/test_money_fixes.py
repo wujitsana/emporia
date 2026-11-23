@@ -254,7 +254,7 @@ def _turns(monkeypatch, *, agent_side_autonomous: bool, signer_side_autonomous: 
     def current(now=None):
         in_signer = agent_wallet._SCOPE.get() is not None
         auto = signer_side_autonomous if in_signer else agent_side_autonomous
-        return autonomy.Turn(auto, "relay" if auto else "person")
+        return autonomy.Turn(auto, "rounds" if auto else "person")
     monkeypatch.setattr(autonomy, "current", current)
 
 

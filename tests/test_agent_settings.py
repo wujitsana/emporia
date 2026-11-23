@@ -62,7 +62,7 @@ def test_the_testnet_default_for_unattended_spend_is_shown_as_the_default(shop, 
 
 def test_the_table_is_short_enough_for_a_chat_message(shop, capsys):
     run()
-    assert len(capsys.readouterr().out) < 3000
+    assert len(capsys.readouterr().out) < 3500
 
 
 def test_json_prints_the_table(shop, capsys):
