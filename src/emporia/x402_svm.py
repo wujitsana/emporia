@@ -53,6 +53,12 @@ MEMO_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _GENESIS_CHECKED: set[tuple[str, str]] = set()
 #: getSignaturesForAddress pages of 1000 read before a lookup gives up as unknown (never "not found").
 MAX_LOOKUP_PAGES = 10
+#: A payment is called gone only when the finalized chain is this many blocks past the last height its blockhash
+#: was good for: the RPC behind one URL may be several nodes, and one can be behind the one that answered.
+LAST_VALID_MARGIN = 150
+#: The (slot, last valid block height) each signed blockhash was fetched with, so the in-flight record is made
+#: from the very response the payment was signed against (see `anchor_for`). Small: only recent payments matter.
+_ANCHORS: dict[str, tuple[int, int]] = {}
 
 
 class SvmPayError(RuntimeError):
@@ -103,19 +109,30 @@ def rpc_call(network: str, method: str, params: list[Any], rpc_url: str | None =
     if (url, network) not in _GENESIS_CHECKED:
         genesis = _post(url, "getGenesisHash", [], timeout)
         if not network.startswith("solana:") or not str(genesis).startswith(network.split(":", 1)[1]):
-            raise SvmPayError(f"refusing to use this RPC: it is not the {network} network's (another genesis hash)")
+            where = ("EMPORIA_X402_SOLANA_RPC_URL" if not rpc_url and os.getenv("EMPORIA_X402_SOLANA_RPC_URL")
+                     else "the Solana RPC")
+            raise SvmPayError(f"refusing to use this RPC: {where} points at another Solana cluster than {network} "
+                              f"(its genesis hash is not this network's). Nothing was signed or sent")
         _GENESIS_CHECKED.add((url, network))
     return _post(url, method, params, timeout)
 
 
-def _recent_blockhash(network: str, extra: dict[str, Any], rpc_url: str | None) -> str:
+def _recent_blockhash(network: str, extra: dict[str, Any], rpc_url: str | None) -> tuple[str, int, int]:
+    """(blockhash, slot, last valid block height) of one getLatestBlockhash answer: the position on the chain
+    the payment is signed at, which is what an interrupted payment is later judged against."""
     # S-5: a blockhash the relay hands over is not used: a Solana transaction names no cluster, so a hint
     # from another cluster would make this payment valid there. It comes from this network's own RPC.
     result = rpc_call(network, "getLatestBlockhash", [{"commitment": "confirmed"}], rpc_url)
     try:
-        return result["value"]["blockhash"]
-    except (KeyError, TypeError) as e:
-        raise SvmPayError(f"the RPC returned no blockhash: {str(result)[:200]}") from e
+        return (result["value"]["blockhash"], int(result["context"]["slot"]),
+                int(result["value"]["lastValidBlockHeight"]))
+    except (KeyError, TypeError, ValueError) as e:
+        raise SvmPayError(f"the RPC returned no blockhash, slot or block height: {str(result)[:200]}") from e
+
+
+def anchor_for(blockhash: str) -> tuple[int, int] | None:
+    """(slot, last valid block height) the payment with this blockhash was signed at, if this process signed it."""
+    return _ANCHORS.get(blockhash)
 
 
 def _account_exists(network: str, address: str, rpc_url: str | None) -> bool | None:
@@ -201,7 +218,10 @@ def build_payment_payload(requirement: dict[str, Any], seed: bytes, *,
             f"the payee has no USDC token account on {network}: {pay_to} has never received this token there, "
             f"and a payment cannot create the account. Nothing was signed. The payee must receive any amount of "
             f"it once (or create the account) before it can be paid")
-    blockhash = _recent_blockhash(network, extra, rpc_url)
+    blockhash, slot, last_valid = _recent_blockhash(network, extra, rpc_url)
+    _ANCHORS[blockhash] = (slot, last_valid)
+    while len(_ANCHORS) > 64:
+        _ANCHORS.pop(next(iter(_ANCHORS)))
     message = MessageV0.try_compile(Pubkey.from_string(fee_payer), instructions, [],
                                     Hash.from_string(blockhash))
     # Signature slots follow the message's signers: the fee payer first (left
@@ -220,13 +240,19 @@ def build_payment_payload(requirement: dict[str, Any], seed: bytes, *,
     return payload
 
 
+def _transaction(transaction_b64: str):
+    from solders.transaction import VersionedTransaction
+    try:
+        return VersionedTransaction.from_bytes(base64.b64decode(transaction_b64))
+    except (ValueError, TypeError):
+        return None
+
+
 def memo_of_transaction(transaction_b64: str) -> str | None:
     """The text of the Memo instruction in a signed x402 transaction: the one thing in it that is this payment's
     own (a Solana payment has no nonce), so it is what an interrupted payment is looked up by."""
-    from solders.transaction import VersionedTransaction
-    try:
-        tx = VersionedTransaction.from_bytes(base64.b64decode(transaction_b64))
-    except (ValueError, TypeError):
+    tx = _transaction(transaction_b64)
+    if tx is None:
         return None
     keys = tx.message.account_keys
     for ix in tx.message.instructions:
@@ -235,38 +261,39 @@ def memo_of_transaction(transaction_b64: str) -> str | None:
     return None
 
 
-def chain_anchor(network: str, rpc_url: str | None = None) -> tuple[int, int]:
-    """(slot, lastValidBlockHeight) of the chain now, from the network's own RPC: the payment is recorded
-    against the chain's clock, never this host's. A payment signed just before can land no earlier than this
-    slot, and can no longer land once the chain's finalized block height passes this height."""
-    result = rpc_call(network, "getLatestBlockhash", [{"commitment": "confirmed"}], rpc_url)
+def blockhash_of_transaction(transaction_b64: str) -> str | None:
+    tx = _transaction(transaction_b64)
+    return None if tx is None else str(tx.message.recent_blockhash)
+
+
+def window_over(network: str, last_valid_height: int, rpc_url: str | None = None) -> tuple[bool, int]:
+    """(whether the finalized chain is LAST_VALID_MARGIN blocks past `last_valid_height`, the finalized slot that
+    answer was read at). A transaction whose blockhash expired can never land once that is true. The slot is
+    given to the lookup as its minimum context, so the lookup is never read from a node behind this one."""
+    epoch = rpc_call(network, "getEpochInfo", [{"commitment": "finalized"}], rpc_url)
     try:
-        return int(result["context"]["slot"]), int(result["value"]["lastValidBlockHeight"])
+        height, slot = int(epoch["blockHeight"]), int(epoch["absoluteSlot"])
     except (KeyError, TypeError, ValueError) as e:
-        raise SvmPayError(f"the RPC returned no slot or block height: {str(result)[:200]}") from e
-
-
-def window_over(network: str, last_valid_height: int, rpc_url: str | None = None) -> bool:
-    """Whether the finalized chain is past `last_valid_height`: a transaction whose blockhash expired there can
-    never land."""
-    height = rpc_call(network, "getBlockHeight", [{"commitment": "finalized"}], rpc_url)
-    if not isinstance(height, int) or isinstance(height, bool):
-        raise SvmPayError("the RPC returned no block height")
-    return height > int(last_valid_height)
+        raise SvmPayError("the RPC returned no finalized block height") from e
+    return height > int(last_valid_height) + LAST_VALID_MARGIN, slot
 
 
 def find_payment(network: str, token_account: str, memo: str, min_slot: int,
-                 rpc_url: str | None = None) -> str | None:
+                 rpc_url: str | None = None, context_slot: int | None = None) -> str | None:
     """The signature of a finalized, successful transfer into `token_account` that carries `memo` and sits in a
     slot of `min_slot` or later, else None (which means not there: history was read back past `min_slot`).
     Anything the RPC leaves unclear raises SvmPayError, which a caller treats as unknown, never as not found: a
-    non-list answer, a row with no slot or no memo field in the window, history longer than MAX_LOOKUP_PAGES
-    pages of 1000. The RPC returns each signature's memo as "[length] text", several joined by "; "."""
+    non-list answer, a row with no slot, a row with no memo field at all, history longer than MAX_LOOKUP_PAGES
+    pages of 1000. A row whose memo is null is an ordinary transfer without one and is skipped. The RPC returns
+    each signature's memo as "[length] text", several joined by "; ". `context_slot`: the lookup must be read at
+    or after this slot (minContextSlot), so a node behind the one that judged the window cannot answer."""
     before = None
     for _ in range(MAX_LOOKUP_PAGES):
         options: dict[str, Any] = {"limit": 1000, "commitment": "finalized"}
         if before:
             options["before"] = before
+        if context_slot is not None:
+            options["minContextSlot"] = context_slot
         rows = rpc_call(network, "getSignaturesForAddress", [token_account, options], rpc_url)
         if not isinstance(rows, list):
             raise SvmPayError("the RPC returned no signature list")
@@ -278,11 +305,13 @@ def find_payment(network: str, token_account: str, memo: str, min_slot: int,
                 return None                     # newest first: everything from here on is older than the payment
             if row.get("err"):
                 continue
-            if row.get("memo") is None:
-                raise SvmPayError("the RPC returned no memo for a transfer in the window")
+            if "memo" not in row:
+                raise SvmPayError("the RPC leaves the memo field out of its answer")
+            if row["memo"] is None:
+                continue                        # an ordinary transfer, with no memo
             if memo in re.sub(r"\[\d+\] ", "", str(row["memo"])).split("; "):
                 return str(row.get("signature") or "")
-        if len(rows) < 1000:
-            return None                         # the whole history, and the payment is not in it
+        if not rows:
+            return None                         # the whole history was read, and the payment is not in it
         before = rows[-1].get("signature")
     raise SvmPayError(f"more than {MAX_LOOKUP_PAGES * 1000} transfers since the payment: cannot say")

@@ -1197,3 +1197,38 @@ def test_the_house_agents_are_one_setting_by_stable_id_that_relay_config_persist
     assert run("set", "EMPORIA_HOUSE_STABLE_IDS", "nobody") == 1
     assert "not registered" in capsys.readouterr().out and _env_of(folder)["EMPORIA_HOUSE_STABLE_IDS"] == named
     assert run("unset", "EMPORIA_HOUSE_STABLE_IDS") == 0 and "EMPORIA_HOUSE_STABLE_IDS" not in _env_of(folder)
+
+
+def test_wallet_pending_lists_held_payments_and_release_drops_one(profiles, capsys):
+    from emporia import identity, paid_inflight
+    root, _ = profiles
+    with patch.dict(os.environ):
+        cli.main(["setup", "agent", "kappa", "--keys", "files", "--wallet"])
+    route = "POST http://relay/rooms/r1/join"
+    with patch.object(identity, "KEY_DIR", root / "kappa" / "home" / ".hermes" / "keys"):
+        paid_inflight.begin("kappa", route, payee="0xabc", amount=10000)
+    capsys.readouterr()
+    assert cli.main(["wallet", "pending", "kappa"]) == 0
+    out = capsys.readouterr().out
+    assert route in out and "10000 (atomic) to 0xabc" in out and "sent, answer lost" in out
+    assert "emporia wallet release kappa --route ROUTE" in out
+    assert cli.main(["wallet", "release", "kappa"]) == 1
+    assert "name the route" in capsys.readouterr().out
+    assert cli.main(["wallet", "release", "kappa", "--route", "POST http://relay/other"]) == 1
+    assert cli.main(["wallet", "release", "kappa", "--route", route]) == 0
+    assert f"Released: {route} may be paid again." in capsys.readouterr().out
+    assert cli.main(["wallet", "pending", "kappa"]) == 0
+    assert "kappa has no payment in flight." in capsys.readouterr().out
+
+
+def test_releasing_a_held_payment_is_a_persons_command_listing_is_not():
+    import importlib.util
+    import sys
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "emporia_key_guard_r", Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "key_guard.py")
+    kg = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = kg
+    spec.loader.exec_module(kg)
+    assert kg._cli_matches("emporia wallet release kappa --route 'POST http://x/y'", kg._PERSON_ONLY)
+    assert not kg._cli_matches("emporia wallet pending kappa", kg._PERSON_ONLY)

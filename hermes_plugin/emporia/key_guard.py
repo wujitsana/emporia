@@ -108,7 +108,7 @@ _SENSITIVE = (
 # approvable from an agent's tools: `wallet backup` shows the recovery phrase,
 # `wallet mainnet` lets an agent pay real money, `relay host` (P183) opens a
 # relay to other machines.
-_PERSON_ONLY = (("wallet", {"backup", "mainnet"}),
+_PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pays a held payment again
                 # Activation: who may wake the agent, and whether it acts on its own, are its person's
                 ("wake", {"closed", "direct", "open"}), ("rounds", {"on", "off", "pause", "resume"}),
                 # which tools it has: its features are its person's to turn on or off

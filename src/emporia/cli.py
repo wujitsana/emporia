@@ -9603,6 +9603,43 @@ def _pick_agent() -> str:
     return choose("Which agent?", [(n, n) for n in names])
 
 
+def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> int:
+    """`wallet pending NAME`: the payments this agent sent whose answer never came back, which are held (nothing
+    more is signed for their route). `wallet release NAME --route ROUTE`: drop one so the route may be paid
+    again; for its person, once they have checked that the payment did not go through."""
+    import time
+
+    from emporia import identity, paid_inflight
+    saved, identity.KEY_DIR = identity.KEY_DIR, _key_file(profile, agent_id, "identity").parent
+    try:
+        if args.action == "pending":
+            held = paid_inflight.pending(agent_id)
+            for e in held:
+                when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(e.get("at") or 0)))
+                state = "paid, not yet credited" if e.get("landed") else "sent, answer lost"
+                print(f"{e['route']}\n  {e['amount']} (atomic) to {e.get('payee') or 'the payee'}, {when}: {state}")
+            if not held:
+                print(f"{args.name} has no payment in flight.")
+            else:
+                print(f"To pay one again, once you have checked it did not go through: "
+                      f"emporia wallet release {args.name} --route ROUTE")
+            return 0
+        if not args.route:
+            print(f"wallet release: name the route (emporia wallet pending {args.name} lists them)")
+            return 1
+        if _TTY and not ask(f"Release {args.route}? It will be paid again the next time it asks for money. "
+                            f"Only do this when you have checked it did not go through.", False):
+            print("Kept.")
+            return 0
+        if not paid_inflight.release(agent_id, args.route):
+            print(f"wallet release: {args.name} has no payment in flight for {args.route}")
+            return 1
+        print(f"Released: {args.route} may be paid again.")
+        return 0
+    finally:
+        identity.KEY_DIR = saved
+
+
 def cmd_wallet(args: argparse.Namespace) -> int:
     from emporia.networks import NETWORKS, family, label, mainnet_unlocked, resolve_list, stablecoin_balance
 
@@ -9658,6 +9695,9 @@ def cmd_wallet(args: argparse.Namespace) -> int:
             _register_wallets(profile, agent_id, list(made))
         print(f"Next: `emporia wallet limits {args.name} --networks ...` to choose where it may pay.")
         return 0
+
+    if args.action in ("pending", "release"):
+        return _wallet_pending(profile, agent_id, args)
 
     if args.action == "import":
         return _import_wallet(args, profile, agent_id)
@@ -10801,7 +10841,8 @@ def build_parser() -> argparse.ArgumentParser:
     idp.set_defaults(func=cmd_identity)
     wl = sub.add_parser("wallet", help="an agent's wallets: show, create, register, limits")
     wl.add_argument("action", nargs="?", default="",
-                    choices=["", "show", "create", "import", "store", "backup", "mainnet", "register", "limits", "accept"])
+                    choices=["", "show", "create", "import", "store", "backup", "mainnet", "register", "limits", "accept",
+                             "pending", "release"])
     wl.add_argument("name", nargs="?", default="", help="the agent's Hermes profile")
     wl.add_argument("--evm", action="store_true", help="create: the EVM wallet (Base, Tempo) — the default")
     wl.add_argument("--solana", action="store_true", help="create: the Solana wallet")
@@ -10818,6 +10859,7 @@ def build_parser() -> argparse.ArgumentParser:
     wl.add_argument("--remove", default="", help="accept: remove these networks from that list")
     wl.add_argument("--clear", action="store_true",
                     help="accept: take the choice back (every relay network it has a receive address for)")
+    wl.add_argument("--route", default="", help="release: the route of the payment to release, as `pending` shows it")
     wl.add_argument("--max-payment-cents", type=int, default=None)
     wl.add_argument("--max-daily-cents", type=int, default=None)
     wl.add_argument("--approve-above-cents", type=int, default=None,

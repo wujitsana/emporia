@@ -25,7 +25,7 @@ PAY_TO = str(Keypair().pubkey())
 @pytest.fixture(autouse=True)
 def _own_blockhash(monkeypatch):
     """The payer takes the blockhash from its own RPC, never from the relay's hint (money-safety S-5)."""
-    monkeypatch.setattr(x402_svm, "_recent_blockhash", lambda network, extra, rpc_url: "11111111111111111111111111111111")
+    monkeypatch.setattr(x402_svm, "_recent_blockhash", lambda network, extra, rpc_url: ("11111111111111111111111111111111", 500, 900))
     monkeypatch.setattr(x402_svm, "_account_exists", lambda network, address, rpc_url: True)
 
 
@@ -148,7 +148,7 @@ def test_an_rpc_of_another_network_is_refused(monkeypatch):
     monkeypatch.undo()
     monkeypatch.setattr(x402_svm, "_GENESIS_CHECKED", set())
     monkeypatch.setattr(x402_svm, "_post", lambda url, method, params, timeout: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpAAAA")
-    with pytest.raises(x402_svm.SvmPayError, match="another genesis hash"):
+    with pytest.raises(x402_svm.SvmPayError, match="points at another Solana cluster"):
         x402_svm.rpc_call(DEVNET, "getBlockHeight", [], "https://rpc.example")
 
 

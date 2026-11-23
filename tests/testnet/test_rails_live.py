@@ -213,12 +213,13 @@ async def _scenario(rail: str, w: dict, relay: dict) -> dict:
         first = await post()
         assert first.status_code == 402, first.text
         headers = _sign(rail, w, first.json(), relay)
-        anchor = x402_svm.chain_anchor(SOLANA) if rail == "x402-svm" else None     # the chain, before the money moves
+        # What the in-flight record of a Solana payment would hold, made before the money moves (as in real use).
+        recorded = paid_inflight.x402_authorization(headers) if rail == "x402-svm" else None
         paid = await post(headers)
         again = await post()
         replay = await post(headers)
     return {"paid": paid.status_code, "again": again.status_code, "replay": replay.status_code,
-            "headers": headers, "payer_id": payer_id, "join": join, "anchor": anchor}
+            "headers": headers, "payer_id": payer_id, "join": join, "recorded": recorded}
 
 
 @pytest.mark.parametrize("rail", ["x402-evm", "x402-svm", "tempo"])
@@ -255,11 +256,8 @@ def test_one_cent_settles_on_chain_and_a_repeat_does_not_pay_twice(rail, request
 
 def _the_memo_resolves_the_payment_as_paid(result: dict, w: dict) -> None:
     """The in-flight record of the payment (as if its answer had been lost) finds it on devnet by its memo."""
-    found = paid_inflight.x402_authorization(result["headers"])
-    assert found.get("svm"), "a signed Solana payment names its memo and the payee's token account"
-    # The record of a real interrupted payment is made before the money moves; this one is made after, so it
-    # is given the chain position taken before the payment.
-    found["svm"]["slot"], found["svm"]["last_valid"] = (str(n) for n in result["anchor"])
+    found = result["recorded"]
+    assert found.get("svm"), "a signed Solana payment names its memo, its payee's token account and the chain position"
     key = paid_inflight.route_key("post", result["join"])
     paid_inflight.begin(result["payer_id"], key, **found)
     end = time.time() + 120      # the lookup reads finalized history, some seconds behind

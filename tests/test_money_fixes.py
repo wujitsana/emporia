@@ -214,7 +214,7 @@ def _svm_requirement(**over):
 
 def test_s5_only_the_networks_usdc_mint_with_six_decimals():
     from emporia import x402_svm
-    with patch.object(x402_svm, "_recent_blockhash", return_value="11111111111111111111111111111111"):
+    with patch.object(x402_svm, "_recent_blockhash", return_value=("11111111111111111111111111111111", 500, 900)):
         with pytest.raises(x402_svm.SvmPayError, match="mint"):
             x402_svm.build_payment_payload(_svm_requirement(asset=networks.NETWORKS["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"].usdc),
                                            os.urandom(32))
@@ -235,7 +235,7 @@ def test_s5_a_relay_blockhash_is_not_used():
     def post(url, method, params, timeout):    # the network's own RPC: its genesis hash, then a blockhash
         if method == "getGenesisHash":
             return "EtWTRABZaYq6iMfeYKouRu166VU2xqa1" + "9" * 12
-        return {"value": {"blockhash": "4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi"}}
+        return {"context": {"slot": 5}, "value": {"blockhash": "4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi", "lastValidBlockHeight": 9}}
     with patch.object(x402_svm, "_post", post), patch.object(x402_svm, "_GENESIS_CHECKED", set()):
         payload = x402_svm.build_payment_payload(_svm_requirement(), os.urandom(32))
     tx = VersionedTransaction.from_bytes(base64.b64decode(payload["payload"]["transaction"]))
