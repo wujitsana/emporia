@@ -558,104 +558,6 @@ body.theme-light {
 .e-kpi__lbl { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.65; }
 
 /* Chess session — board + controls share one centered column (board width) */
-.e-chess-main {
-  padding: 18px 20px 20px 9px;
-  box-sizing: border-box;
-}
-.e-chess-column {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  width: fit-content;
-  max-width: 100%;
-  gap: 12px;
-}
-.e-chess-stage {
-  display: grid;
-  justify-items: center;
-  width: 100%;
-  max-width: 100%;
-  vertical-align: top;
-  gap: 6px;
-  padding-top: 0;
-}
-.e-chess-stage > table {
-  display: inline-table;
-}
-.e-chess-moves-block {
-  width: 100%;
-}
-.e-chess-moves-label {
-  display: block;
-  font-size: 0.7rem;
-  margin-bottom: 6px;
-}
-
-.e-chess-players {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  width: 100%;
-  margin-top: 0;
-  margin-bottom: 0;
-  font-family: var(--font-family-mono);
-  box-sizing: border-box;
-}
-.e-chess-players__side {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.e-chess-players__piece {
-  font-size: 1.55rem;
-  line-height: 1;
-  flex-shrink: 0;
-}
-.e-chess-players__piece--dark { opacity: 0.88; }
-.e-chess-players__name {
-  font-size: 0.95rem;
-  font-weight: 600;
-  max-width: 14rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.e-chess-players__vs { opacity: 0.45; font-size: 0.72rem; }
-
-.e-chess-ctrl-move {
-  margin-left: 8px;
-  font-family: var(--font-family-mono);
-  font-size: 0.72rem;
-  opacity: 0.8;
-}
-
-.e-chess-movelist {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  margin-top: 0;
-  width: 100%;
-  max-width: 100%;
-  font-family: var(--font-family-mono);
-  font-size: 0.68rem;
-}
-.e-chess-movelist__btn {
-  border: none;
-  background: transparent;
-  color: inherit;
-  opacity: 0.72;
-  cursor: pointer;
-  padding: 2px 4px;
-  border-radius: 3px;
-}
-.e-chess-movelist__btn:hover { opacity: 1; background: var(--theme-border-subdued, rgba(255,255,255,0.06)); }
-.e-chess-movelist__btn--on {
-  opacity: 1;
-  font-weight: 600;
-  color: var(--theme-focused-foreground, inherit);
-}
 
 .e-chess-warn { font-size: 0.68rem; margin-top: 6px; }
 
@@ -728,28 +630,6 @@ body.theme-light {
 }
 .e-chess-icon-btn:focus-visible {
   outline: none;
-}
-.e-chess-move-idx,
-.e-chess-speed__lbl {
-  font-size: 0.792rem;
-  opacity: 0.55;
-}
-.e-chess-speed {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 auto;
-  padding: 6px 0 2px;
-  box-sizing: border-box;
-}
-.e-chess-speed__range {
-  width: min(9rem, 42vw);
-  max-width: 140px;
-  accent-color: var(--theme-focused-foreground);
 }
 
 /* Hero stats (overview) */
@@ -1292,8 +1172,7 @@ body.theme-light {
 .e-dashboard-shell [class*="SidebarLayout_content"] > .e-split-main {
   padding-left: 4px;
 }
-.e-dashboard-shell [class*="SidebarLayout_content"] > .e-split-main:has(.e-chess-main) {
-  padding-left: 0;}
+
 .e-agora-detail { overflow: hidden; }
 .e-agora-detail__scroll { flex: 1; overflow-y: auto; padding: 16px; }
 .e-agora-detail__title { font-size: 1.1rem; font-weight: 600; margin-bottom: 4px; display: block; }
@@ -2241,7 +2120,6 @@ body.theme-light {
   box-sizing: border-box;
 }
 .e-dashboard-shell [class*="SidebarLayout_content"] > .e-split-main { padding: 12px 16px 24px 20px; }
-.e-dashboard-shell [class*="SidebarLayout_content"] > .e-split-main:has(.e-chess-main) { padding-left: 8px;}
 
 /* What-you-are-looking-at box on the Overview. */
 .e-intro {
@@ -2356,36 +2234,7 @@ body.theme-light {
 /* ─── 26. SET PLAYS (blotto, ⅔, lowest unique) ─────────────────────────── */
 
 .e-setplay { padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.e-setplay__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.e-setplay__game {
-  margin: 0;
-  font-size: 0.78rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--theme-focused-foreground);
-}
-.e-setplay__players { margin: 2px 0 0; font-size: 1.05rem; }
-.e-setplay__status {
-  flex: none;
-  font-size: 0.68rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  padding: 3px 8px;
-  border: 1px solid var(--e-rule);
-  opacity: 0.75;
-}
-.e-setplay__status.is-live {
-  opacity: 1;
-  border-color: var(--theme-focused-foreground);
-  color: var(--theme-focused-foreground);
-}
-.e-setplay__status.is-live::before { content: "● "; }
-.e-setplay__verdict { margin: 0; font-size: 0.95rem; }
-.e-setplay__verdict.is-win { color: var(--theme-focused-foreground); font-weight: 600; }
-.e-setplay__why { color: var(--theme-text); opacity: 0.6; font-size: 0.82rem; font-weight: 400; }
-.e-setplay__wait { margin: 0; font-size: 0.82rem; line-height: 1.5; opacity: 0.7; max-width: 72ch; }
-.e-setplay__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-top: 8px; border-top: 1px solid var(--e-rule); }
-.e-setplay__badges { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+
 .e-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* commit → reveal → winner */
@@ -2891,31 +2740,8 @@ body.theme-light {
 /* ─── 6. SET PLAYS ───────────────────────────────────────────────────── */
 
 .e-look .e-setplay { padding: 18px 20px 22px; }
-.e-look .e-setplay__game {
-  font-family: var(--anim-pixel);
-  font-size: clamp(1.4rem, 1rem + 1.4vw, 2rem);
-  line-height: 1.05;
-  letter-spacing: 0.05em;
-  color: var(--theme-text);
-}
-.e-look .e-setplay__players { font-size: 1.05rem; margin-top: 6px; }
-.e-look .e-setplay__status { opacity: 1; border-color: var(--theme-border); font-weight: 700; }
-.e-look .e-setplay__status.is-live {
-  background: var(--anim-fill);
-  border-color: var(--anim-fill);
-  color: var(--anim-ink);
-}
+
 /* The verdict is the caption band. */
-.e-look .e-setplay__verdict.is-win {
-  padding: 8px 12px;
-  background: var(--anim-fill);
-  color: var(--anim-ink);
-  font-size: 1.1rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.e-look .e-setplay__verdict.is-win .e-setplay__why { color: var(--anim-ink); opacity: 0.85; }
-.e-look .e-setplay__wait { opacity: 0.86; font-size: 0.86rem; }
 
 /* commit → reveal → winner: square steps, the current one a filled pixel label. */
 .e-look .e-phase-strip__n { border-radius: 0; }
@@ -2984,10 +2810,7 @@ body.theme-light {
 .e-look .e-slim-card__foot,
 .e-look .e-hero-stat__label,
 .e-look .e-hero-stat__hint,
-.e-look .e-chess-players__vs,
-.e-look .e-chess-speed__lbl,
 .e-look .e-lowest__tag,
-.e-look .e-chess-move-idx,
 .e-look .e-role-pill--spectator,
 .e-look .e-entity-chip--inert,
 .e-look .e-inbox-event--read,
@@ -3041,7 +2864,7 @@ body.e-look.theme-vivid .e-chat-line__name { color: var(--theme-text); }
   .e-look .e-anim-hud { font-size: 0.7rem; }
   .e-look .e-anim-hud--top .e-anim-hud__where { flex-basis: 100%; }
   .e-look .e-anim-hud--foot { padding: 8px 16px 0; max-width: calc(100% - 16px); }
-  .e-look .e-setplay__game { font-size: 1.4rem; }}
+}
 
 /* ─── 11. HOME'S FIRST FRAME, THE MONEY CHIP, PLEDGES (review pass 2: P2, P3, P5, P6) ── */
 
@@ -3161,7 +2984,6 @@ body.e-look.theme-vivid .e-chat-line__name { color: var(--theme-text); }
 .e-brand-title--header { flex-shrink: 0; }
 .e-relay-status { flex-wrap: nowrap; }
 .e-feed-post { padding: 8px 0; overflow-wrap: anywhere; }
-
 
 /* The Arena: home (live, recent, boards) and a match with its step-through replay. Tokens only. */
 .e-arena { display: block; min-width: 0; padding: 0 12px 24px; }
@@ -3606,7 +3428,6 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 .e-app-top .e-status-chip__label--relay { min-width: 0; max-width: 24ch; }
 /* The agent's name shows whole up to 20 characters, then an ellipsis; the select gives way last. */
 .e-app-top .e-viewer-switch select { box-sizing: content-box; max-width: 24ch; text-overflow: ellipsis; }
-
 
 @container etop (max-width: 1760px) {
   .e-app-top .e-relay-status__meta { display: none; }
