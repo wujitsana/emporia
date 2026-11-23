@@ -87,7 +87,13 @@ def gate_spend(amount_atomic: int) -> str:
     if isinstance(amount_atomic, bool) or not isinstance(amount_atomic, int) or amount_atomic <= 0:
         return "Blocked by Emporia: a payment is a whole number of atomic units above zero."
     turn = au.current()
+    now = time.time()
+    for amount in list(_charged):                       # a payment is refunded within moments: older records are stale
+        _charged[amount] = [r for r in _charged[amount] if now - r[1] < CHARGE_MEMORY]
+        if not _charged[amount]:
+            del _charged[amount]
     if not turn.autonomous:
+        _charged.setdefault(int(amount_atomic), []).append(("", now))     # counted nowhere: a refund credits no ledger
         return ""
     cap_cents, hint, key = spend_allowed_cents(turn), allow_hint(turn), ledger_of(turn)
     if cap_cents <= 0:
@@ -125,6 +131,8 @@ def refund_spend(amount_atomic: int) -> None:
     key = recorded[-1][0] if recorded else ledger_of(turn)
     if recorded:
         _charged[amount_atomic].remove(recorded[-1])
+    if not key:
+        return                                          # it was a person's payment: nothing was counted
 
     def apply(folder: Path) -> None:
         day = au._read_json(folder / au.DAY_FILE, {})

@@ -88,7 +88,7 @@ def render(name: str, dotenv: dict[str, str], profile: Path, role: str, detail: 
 
 
 def run(args: argparse.Namespace) -> int:
-    from emporia import cli, lessons
+    from emporia import autonomy, cli, lessons
     name = args.url_or_name
     if not name:
         found = cli._own_profile(argparse.Namespace(agent=""))
@@ -98,6 +98,11 @@ def run(args: argparse.Namespace) -> int:
         print(f"agent access: {name or '(none)'} is not an Emporia agent profile")
         return 1
     folder = _folder(profile)
+    if (args.mark_job or args.unmark_job or args.clear_lessons) and (live := autonomy.unattended_live(folder)):
+        # Whatever way an agent's own shell spells this command, it runs inside the agent's unattended turn: refused.
+        print(f"agent access: marking a job or clearing lessons is yours to do, and a {live} turn of this agent is running "
+              "now. Run it in your own terminal when none is.")
+        return 1
     if args.mark_job or args.unmark_job:
         jobs = _change_marks(folder, args.mark_job.strip(), args.unmark_job.strip())
         print(f"Jobs you marked as yours: {', '.join(jobs) or 'none'}")

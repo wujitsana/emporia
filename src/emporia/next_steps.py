@@ -61,15 +61,19 @@ MONEY_PLEDGE_TOOLS = frozenset({"confirm_delivery", "fund_session", "make_pledge
 PLEDGE_TOOLS = frozenset({"make_pledge", "attest_pledge"})
 
 
-def hidden_in_round(allowance_cents: int) -> frozenset[str]:
-    """The items a round is not offered: pledges always; paying and confirming only when it has no allowance."""
-    return PLEDGE_TOOLS if allowance_cents > 0 else MONEY_PLEDGE_TOOLS
-
-
 def rank_for_round(d: dict, pb: Any, n: int) -> list[dict]:
-    """`rank` for a rounds turn: the top `n` of what it may do (see `hidden_in_round`)."""
-    hidden = hidden_in_round(pb.autonomous_spend_cents_per_day)
-    return [i for i in rank(d, pb, 20) if i.get("tool") not in hidden][:n]
+    """`rank` for a rounds turn: the top `n` of what it may do. Pledges are never offered; paying and confirming only with an
+    allowance, and then only for a deal this agent started: an item says so with `started_by_you` (the relay's facts for the
+    session carry it), and one that does not say is hidden, since a stranger may have opened that session."""
+    allowed = pb.autonomous_spend_cents_per_day > 0
+
+    def offered(i: dict) -> bool:
+        if i.get("tool") in PLEDGE_TOOLS:
+            return False
+        if i.get("tool") in MONEY_PLEDGE_TOOLS:
+            return allowed and i.get("started_by_you") is True
+        return True
+    return [i for i in rank(d, pb, 20) if offered(i)][:n]
 
 
 def call(tool: str, **args: Any) -> str:
@@ -83,6 +87,13 @@ def _item(kind: str, why: str, tool: str, clock: int | None = None, /, **args: A
 
 
 def _session_item(s: Mapping) -> dict | None:
+    item = _session_item_of(s)
+    if item is not None and "started_by_you" in s:       # the relay's fact: this agent opened the session
+        item["started_by_you"] = bool(s["started_by_you"])
+    return item
+
+
+def _session_item_of(s: Mapping) -> dict | None:
     sid, move, clock = s["session_id"], s.get("move"), s.get("clock_left_s")
     left = f" ({_clock(clock)} left)" if clock is not None else ""
     game = str(s.get("module_type") or "").replace("emporia:", "").rsplit(":v", 1)[0]

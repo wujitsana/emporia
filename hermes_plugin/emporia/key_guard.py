@@ -331,14 +331,18 @@ _PERSON_SETTINGS_WRITE = _setting_written(_names.PERSON_SETTINGS)
 # A setting the guard does not name is the person's too: any other EMPORIA_ name written to a config (see key_guard_names).
 _ANY_SETTING_WRITE = _setting_written((_names.ANY_SETTING,))
 _EMPORIA_NAME = re.compile(r"\bEMPORIA_\w+")
+# The quotes a shell drops: empty pairs and backslashes inside a word (`acc''ess`, `main\\net`), and a quote pair around a
+# single word (`'agent'`). Quoted text with spaces (display text, a message) keeps its quotes, so it is not read as a command.
+_INSIDE_WORD = re.compile(r"""(?<=\w)(?:''|""|\\)(?=\w)""")
+_ONE_WORD = re.compile(r"""(['"])([\w./-]+)\1""")
 # Hermes's own `auxiliary.background_review` (setup turns it off so strangers' text never reaches memory or skills):
 # written in config.yaml, or by `hermes config set auxiliary.background_review.…`, it is the person's to change.
 _REVIEW_WRITE = re.compile(r"\bbackground_review\b(?:\.\w+)*['\"]?\s*[=:]|\bconfig\s+set\b[^\n]*\bbackground_review\b")
 # The notices on/off choice lives in this file; an agent's file tool or command must not write it either.
 # The plugin's other state files are the guards' own memory (the desktop marks, the live turns' origin, the turn counter
 # and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next restart.
-_NOTICES_STATE = re.compile(r"\b(?:notices_state|desktop-marks|autonomy|x-claims|x-proofs|person-jobs|template|lessons|autonomy-(?:day|dmed|untracked))\.json\b"
-                            r"|\bplugin-data/emporia/(?:emporia_)?(?:turns|alerts)\.json\b")
+_NOTICES_STATE = re.compile(r"\b(?:notices_state|desktop-marks|autonomy|x-claims|x-proofs|person-jobs|template|lessons|turns|alerts|autonomy-(?:day|dmed|untracked))\.json\b"
+                            r"|\bemporia_(?:turns|alerts)\.json\b")
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
 _PLUGIN_OFF = re.compile(r"\bdisabled\b[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[\s\S]{0,200}?-\s*['\"]?emporia\b(?![._/-])",
@@ -368,11 +372,44 @@ def _writes_character(tool_name: str, args: dict) -> bool:
                for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key)))
 
 
+def _spellings(texts):
+    """Each text as written and with its quotes and backslashes removed: `acc''ess` and `main\net` are the words the
+    shell reads (a word bag over the raw text is split by them)."""
+    for text in texts:
+        yield text
+        plain = _ONE_WORD.sub(r"\2", _INSIDE_WORD.sub("", text))
+        if plain != text:
+            yield plain
+
+
+def _calls_internals(args: dict) -> bool:
+    """Code or a command that calls the functions behind the person's acts (`python -c` into the job marks or the lessons)."""
+    return any(_names.INTERNALS.search(t) for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key)))
+
+
+UNATTENDED_CONFIG = ("Blocked by Emporia: a turn nobody at the keyboard started does not edit this profile's .env or "
+                     "config.yaml, whatever it names. Your person does that in their own session.")
+_PATCH_CONFIG = re.compile(r"\*\*\*\s*(?:Update|Add|Delete|Move(?:\s+to)?)\s*:?\s*(?:File:)?[^\n]*(?:\.env|config\.ya?ml)\b", re.I)
+
+
+def edits_config(tool_name: str, args: Any) -> bool:
+    """Whether this call edits the profile's .env or config.yaml in place, by any means (a file tool, a patch, a command
+    that rewrites or redirects, `config set`). Used for turns nobody at the keyboard started, which edit neither."""
+    if not isinstance(args, dict):
+        return False
+    if tool_name in FILE_WRITE_TOOLS:
+        return (any(_CONFIG_FILE.search(t) for key in ("path", "file_path") for t in _strings(args.get(key)))
+                or any(_PATCH_CONFIG.search(t) for t in _strings(args.get("patch"))))
+    texts = _spellings([t for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key))])
+    return any(_CONFIG_FILE.search(t) and (_names.DELETE_VERB.search(t) or _names.CHARACTER_WRITE.search(t)
+                                           or re.search(r"\bconfig\s+set\b", t)) for t in texts)
+
+
 def _deletes_setting(args: dict) -> bool:
     """A command that removes or rewrites lines of a profile's .env or config.yaml and names an EMPORIA_ setting
     (`sed -i '/EMPORIA_X/d' .env`): taking a line out restores its default, which is a change like any write."""
     texts = [t for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key))]
-    return any(_CONFIG_FILE.search(t) and _EMPORIA_NAME.search(t) and _names.DELETE_VERB.search(t) for t in texts)
+    return any(_CONFIG_FILE.search(t) and _EMPORIA_NAME.search(t) and _names.DELETE_VERB.search(t) for t in _spellings(texts))
 
 
 def _disables_plugin(args: dict) -> bool:
@@ -488,7 +525,8 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
         if any(_JOB_CHANGE.search(t) and re.search(r"\bemporia\b", t, re.I) for t in _strings(args.get(key))):
             return {"action": "block", "message": ROUNDS_SETTING}
     if (_writes_setting(args, _PERSON_SETTINGS_WRITE) or _writes_setting(args, _ANY_SETTING_WRITE)
-            or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)):
+            or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)
+            or _calls_internals(args)):
         return {"action": "block", "message": PERSON_SETTING}
     if any(_NOTICES_STATE.search(t) for t in _strings(args)) and (
             tool_name in FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):
@@ -500,7 +538,7 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
         # A script or env file the agent writes could carry what it may not run or set (and be run later):
         # what a file-write tool puts in a file is held to the same words as a command.
         for key in _WRITE_ARGS:
-            for text in _strings(args.get(key)):
+            for text in _spellings(_strings(args.get(key))):
                 if _person_only_cli(text):
                     return {"action": "block", "message": PERSON_ONLY}
                 if _PERSON_SETTINGS_WRITE.search(text):
@@ -510,7 +548,7 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
         digest = hashlib.sha256(repr(sorted((k, repr(v)) for k, v in args.items())).encode()).hexdigest()[:16]
         return {"action": "approve", "message": APPROVE, "rule_key": f"emporia-setting-{digest}"}
     for key in ("command", "cmd", "code", "script"):
-        for text in _strings(args.get(key)):
+        for text in _spellings(_strings(args.get(key))):
             if _OPENS_RELAY.search(text):
                 return {"action": "block", "message": RELAY_OPEN}
             if _person_only_cli(text):
