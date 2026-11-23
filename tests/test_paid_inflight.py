@@ -1,0 +1,258 @@
+"""A payment whose answer was lost is "in flight" and is never paid twice (paid_inflight.py).
+
+The relay here settles the payment and then times out the answer. The tools must say in flight, sign nothing
+on a second call, pay nothing once a check shows membership, and pay again only once a check shows it did not
+settle. Both rails (x402 and Tempo), the MCP tools and the SDK.
+"""
+import asyncio
+import base64
+import json
+import time
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from emporia import agent_wallet, mcp_server, paid_inflight, payee, tempo, x402_payer
+from emporia.agent_sdk import EmporiaAgent
+from tests.test_agent_wallet import _Resp, wallet_env  # noqa: F401  (fixture)
+from tests.test_payee_binding import _creator_relay
+
+URL = "http://relay/rooms/r1/join"
+
+
+@pytest.fixture(autouse=True)
+def _money_feature_on(monkeypatch):
+    monkeypatch.setenv("EMPORIA_FEATURES", "all")
+
+
+class _SettlesThenTimesOut:
+    """The relay as the payer sees it: a 402 until paid; a paid request settles (the member is in, the money
+    is gone) and then the answer never arrives; once in, an unpaid request is answered already_member."""
+
+    def __init__(self, relay):
+        self.relay, self.member, self.paid = relay, False, 0
+        self.calls = relay.calls
+
+    def post(self, url, headers=None, **kwargs):
+        headers = headers or {}
+        if self.member and not ({"PAYMENT-SIGNATURE", "PAYMENT-TEMPO"} & set(headers)):
+            return _Resp(200, {"status": "already_member"})
+        if {"PAYMENT-SIGNATURE", "PAYMENT-TEMPO"} & set(headers):
+            self.paid += 1
+            self.member = True
+            self.calls.append({"url": url, "headers": dict(headers)})
+            raise httpx.ReadTimeout("the answer never came")
+        return self.relay.post(url, headers=headers, **kwargs)
+
+    def get(self, *a, **k):
+        return self.relay.get(*a, **k)
+
+    def __getattr__(self, name):          # httpx.ReadTimeout, httpx.URL, … as mcp_server uses them
+        return getattr(httpx, name)
+
+    def forget_member(self):
+        self.member = False
+
+
+def _join(relay, payer, **how):
+    with patch.object(mcp_server, "httpx", relay), \
+         patch.object(mcp_server, "_dashboard_bearer_headers", return_value={"Authorization": "Bearer t"}):
+        return mcp_server.join_room(room_id="r1", agent_id=payer, **how)
+
+
+def _signatures(relay):
+    return [c for c in relay.calls if "PAYMENT-SIGNATURE" in c["headers"]]
+
+
+def test_a_timed_out_x402_entry_says_in_flight_and_a_repeat_signs_nothing(wallet_env):  # noqa: F811
+    from emporia import agent_wallet as aw
+    relay = _SettlesThenTimesOut(_creator_relay("pi_owner1", 100, 1_000_000))
+    aw.generate("pi_payer1")
+    first = _join(relay, "pi_payer1", pay_with_x402=True)
+    assert first["success"] is False and "in flight: the payment may have gone through" in first["error"]
+    assert "Check before paying again" in first["error"] and "list_rooms" in first["error"]
+    assert len(_signatures(relay)) == 1 and relay.paid == 1
+    spent = aw.ledger_spent("pi_payer1")
+
+    relay.forget_member()                      # the relay shows nothing yet (still settling): 402 again
+    second = _join(relay, "pi_payer1", pay_with_x402=True)
+    assert second["success"] is False and "in flight" in second["error"]
+    assert len(_signatures(relay)) == 1, "no second authorization was signed"
+    assert aw.ledger_spent("pi_payer1") == spent, "and nothing more was counted against the day's total"
+
+
+def test_after_a_check_shows_membership_nothing_is_paid(wallet_env):  # noqa: F811
+    from emporia import agent_wallet as aw
+    relay = _SettlesThenTimesOut(_creator_relay("pi_owner2", 100, 1_000_000))
+    aw.generate("pi_payer2")
+    _join(relay, "pi_payer2", pay_with_x402=True)
+    assert paid_inflight._read("pi_payer2"), "the payment is remembered"
+    out = _join(relay, "pi_payer2", pay_with_x402=True)          # the relay now answers already_member
+    assert out["success"] is True and out["status"] == "already_member"
+    assert len(_signatures(relay)) == 1 and relay.paid == 1
+    assert paid_inflight._read("pi_payer2") == {}, "and the record is closed"
+
+
+def test_after_the_authorization_ran_out_unsettled_a_payment_is_allowed_again(wallet_env):  # noqa: F811
+    from emporia import agent_wallet as aw
+    relay = _SettlesThenTimesOut(_creator_relay("pi_owner3", 100, 1_000_000))
+    aw.generate("pi_payer3")
+    _join(relay, "pi_payer3", pay_with_x402=True)
+    relay.forget_member()                      # it did not settle after all: the route still asks
+    entries = paid_inflight._read("pi_payer3")
+    (key,) = entries
+    entries[key]["expires"] = time.time() - 1   # the authorization's validBefore has passed
+    paid_inflight._write("pi_payer3", entries)
+    _join(relay, "pi_payer3", pay_with_x402=True)
+    assert len(_signatures(relay)) == 2, "a fresh payment was made"
+
+
+def test_a_server_error_after_the_payment_is_in_flight_too(wallet_env):  # noqa: F811
+    from emporia import agent_wallet as aw
+    relay = _creator_relay("pi_owner4", 100, 1_000_000)
+    aw.generate("pi_payer4")
+
+    class Broken(type(relay)):
+        def post(self, url, headers=None, **kw):
+            if "PAYMENT-SIGNATURE" in (headers or {}):
+                self.calls.append({"url": url, "headers": dict(headers)})
+                return _Resp(502, {})
+            return super().post(url, headers=headers, **kw)
+    relay.__class__ = Broken
+    assert "in flight" in _join(relay, "pi_payer4", pay_with_x402=True)["error"]
+    assert "in flight" in _join(relay, "pi_payer4", pay_with_x402=True)["error"]
+    assert len(_signatures(relay)) == 1
+
+
+def test_a_refusal_from_the_relay_is_not_in_flight(wallet_env):  # noqa: F811
+    """The relay answered (a 402 again, a 403): it said no to the payment, so a retry is its own question."""
+    from emporia import agent_wallet as aw
+    relay = _creator_relay("pi_owner5", 100, 1_000_000)
+    aw.generate("pi_payer5")
+
+    class Refuses(type(relay)):
+        def post(self, url, headers=None, **kw):
+            if "PAYMENT-SIGNATURE" in (headers or {}):
+                self.calls.append({"url": url, "headers": dict(headers)})
+                return _Resp(403, {"detail": "Room is full"})
+            return super().post(url, headers=headers, **kw)
+    relay.__class__ = Refuses
+    assert _join(relay, "pi_payer5", pay_with_x402=True)["error"] == "Relay 403"
+    assert paid_inflight._read("pi_payer5") == {}
+
+
+# --- Tempo: the transfer is on chain before the paid request goes out --------------------------------------
+
+_OFFER = {"network": "eip155:42431", "payee": {}, "request": {
+    "amount": "1000000", "recipient": "0x" + "ab" * 20, "currency": "0x" + "cd" * 20,
+    "methodDetails": {"chainId": 42431, "memo": "0x" + "11" * 32}}}
+
+
+def _tempo_retry(answer, transfers, aid="pi_tempo", check=""):
+    """`_tempo_paid_retry` on a 402 with a Tempo offer, the transfer counted, the paid request answered by `answer`."""
+    def pay(a, offer):
+        transfers.append(offer)
+        return "header"
+
+    def request(method, url, **kw):
+        return answer(kw["headers"])
+    with patch.object(mcp_server, "_check_payee_pinned", lambda *a, **k: None), \
+         patch.object(agent_wallet, "pay_tempo", pay), patch.object(mcp_server, "_bearer_request", request):
+        return mcp_server._tempo_paid_retry(_Resp(402, {"tempo": _OFFER}), aid, "post", URL, max_cents=100,
+                                            check=check)
+
+
+def _timeout(headers):
+    raise httpx.ReadTimeout("the answer never came")
+
+
+def test_a_timed_out_tempo_entry_is_in_flight_and_a_repeat_sends_no_second_transfer(wallet_env):  # noqa: F811
+    transfers: list = []
+    with pytest.raises(paid_inflight.PaymentInFlight, match="in flight: the payment may have gone through"):
+        _tempo_retry(_timeout, transfers, check="list_rooms shows it.")
+    with pytest.raises(paid_inflight.PaymentInFlight, match="list_rooms shows it"):
+        _tempo_retry(_timeout, transfers, check="list_rooms shows it.")
+    assert len(transfers) == 1
+
+
+def test_a_tempo_repeat_pays_nothing_once_a_check_shows_membership_and_pays_when_it_does_not_settle(wallet_env):  # noqa: F811
+    transfers: list = []
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        _tempo_retry(_timeout, transfers)
+    paid_inflight.answered_free("pi_tempo", "post", URL, 200)       # the check: the route answers already_member
+    assert paid_inflight._read("pi_tempo") == {}
+    assert _tempo_retry(lambda h: _Resp(200, {}), transfers).status_code == 200
+    assert len(transfers) == 2, "this is a new purchase, not a repeat of the lost one"
+    # and when the check shows it did not settle (the window has run out with the route still asking):
+    transfers.clear()
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        _tempo_retry(_timeout, transfers, aid="pi_tempo2")
+    entries = paid_inflight._read("pi_tempo2")
+    for e in entries.values():
+        e["expires"] = time.time() - 1
+    paid_inflight._write("pi_tempo2", entries)
+    assert _tempo_retry(lambda h: _Resp(200, {}), transfers, aid="pi_tempo2").status_code == 200
+    assert len(transfers) == 2, "the lost one, then the one made after the check showed it had not settled"
+
+
+def test_a_tempo_transfer_that_fails_after_it_was_sent_stays_in_flight_one_that_was_never_sent_does_not(wallet_env):  # noqa: F811
+    def broadcast_then_no_receipt(a, offer):
+        raise tempo.TempoError("no receipt for 0xabc within 60s")
+
+    def never_sent(a, offer):
+        raise tempo.TempoNotSent("no RPC")
+    with patch.object(mcp_server, "_check_payee_pinned", lambda *a, **k: None):
+        for fail, left in ((broadcast_then_no_receipt, 1), (never_sent, 0)):
+            with patch.object(agent_wallet, "pay_tempo", fail), pytest.raises(tempo.TempoError):
+                mcp_server._tempo_paid_retry(_Resp(402, {"tempo": _OFFER}), f"pi_t{left}", "post", URL, max_cents=100)
+            assert len(paid_inflight._read(f"pi_t{left}")) == left
+
+
+def test_the_guards_stay_the_refusals_of_an_unsigned_payment_leave_nothing_in_flight(wallet_env):  # noqa: F811
+    with patch.object(mcp_server, "_check_payee_pinned", lambda *a, **k: None), \
+         pytest.raises(payee.PayeeError, match="more than the 1.00"):
+        mcp_server._tempo_paid_retry(_Resp(402, {"tempo": {**_OFFER, "request": {**_OFFER["request"], "amount": "5000000"}}}),
+                                     "pi_guard", "post", URL, max_cents=100)
+    assert paid_inflight._read("pi_guard") == {}
+
+
+# --- the SDK -----------------------------------------------------------------------------------------------
+
+def _sdk_pay(agent, retry):
+    req = {"network": "eip155:84532", "amount": "2000000", "payTo": "0x" + "ab" * 20}
+    resp = httpx.Response(402, json={"x402": {"accepts": [req]}},
+                          request=httpx.Request("POST", "http://relay.test/rooms/r/join"))
+    payload = {"accepted": req, "payload": {"authorization": {"nonce": "0xn1", "validBefore": int(time.time()) + 300}}}
+    header = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+    with patch.object(x402_payer, "payment_required_from", lambda d: {"accepts": [req]}), \
+         patch.object(x402_payer, "select_requirement", lambda c, networks=None: req), \
+         patch.object(payee, "check_pinned", lambda *a, **k: "the payee"), \
+         patch.object(x402_payer, "build_payment_payload", lambda *a, **k: {}), \
+         patch.object(x402_payer, "payment_signature_header", lambda p: header):
+        return asyncio.run(agent._pay_and_retry_x402(resp, retry))
+
+
+def test_the_sdk_says_in_flight_and_signs_nothing_on_a_repeat():
+    import uuid
+    a = EmporiaAgent("http://relay.test", f"sdk_inflight_{uuid.uuid4().hex[:8]}", "00",
+                     x402_private_key="0x" + "11" * 32, max_daily_cents=800)
+    sent: list = []
+
+    async def lost(headers):
+        sent.append(headers)
+        raise httpx.ReadTimeout("the answer never came")
+
+    with pytest.raises(paid_inflight.PaymentInFlight, match="in flight: the payment may have gone through"):
+        _sdk_pay(a, lost)
+    spent = agent_wallet.ledger_spent(a.profile_id)
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        _sdk_pay(a, lost)
+    assert len(sent) == 1 and agent_wallet.ledger_spent(a.profile_id) == spent
+    # the check shows membership: nothing in flight any more, and a later purchase is its own
+    paid_inflight.answered_free(a.profile_id, "post", "http://relay.test/rooms/r/join", 200)
+
+    async def fine(headers):
+        sent.append(headers)
+        return httpx.Response(200, json={})
+    assert _sdk_pay(a, fine).status_code == 200 and len(sent) == 2

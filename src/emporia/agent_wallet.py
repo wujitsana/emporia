@@ -568,6 +568,12 @@ def _ledger_path(agent_id: str) -> Path:
     return path.with_name(path.name.removesuffix(".secp256k1") + ".spend.json")
 
 
+def inflight_path(agent_id: str) -> Path:
+    """Where the payments sent and not yet answered are kept (paid_inflight.py), next to the spend log."""
+    path = wallet_path(agent_id)
+    return path.with_name(path.name.removesuffix(".secp256k1") + ".inflight.json")
+
+
 # P166: above a threshold the operator decides, not the agent. The MCP server
 # sets APPROVER to a function that asks them (an MCP elicitation, which Hermes
 # routes to its approval prompts — Telegram, Slack, the CLI). It returns True
