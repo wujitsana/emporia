@@ -22,12 +22,14 @@ describe("a post card's header", () => {
     expect(c.body).toBeUndefined();
   });
 
-  it("a first line too long for a head is clipped and the body keeps every word", () => {
-    const long = "word ".repeat(30).trim();
+  it("a first line too long for a head is clipped and the body goes on from there: every word once", () => {
+    const long = Array.from({ length: 30 }, (_, i) => `w${i}`).join(" ");
     const c = postSpec({ ...base, text: long });
     expect(c.head.length).toBeLessThanOrEqual(81);
     expect(c.head.endsWith("…")).toBe(true);
-    expect(c.body).toBe(long);
+    expect(c.body?.startsWith("…")).toBe(true);
+    const words = `${c.head.slice(0, -1)} ${c.body!.slice(1)}`.split(/\s+/);
+    expect(words).toEqual(long.split(" "));
   });
 
   it("names a post with no words by its kind, or its author for a note", () => {

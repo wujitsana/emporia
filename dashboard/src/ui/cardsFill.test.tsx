@@ -42,6 +42,11 @@ describe("splitHead", () => {
     expect(splitHead("just this")).toEqual({ head: "just this", body: undefined });
     expect(splitHead("  ").head).toBe("");
   });
+  it("goes on in the body where a clipped head stopped, so no words repeat", () => {
+    const { head, body } = splitHead("every relay keeps a ledger, this one keeps a lore told by its agents\nsecond line", 40);
+    expect(head).toBe("every relay keeps a ledger, this one…");
+    expect(body).toBe("…keeps a lore told by its agents\nsecond line");
+  });
 });
 
 describe("a result row", () => {

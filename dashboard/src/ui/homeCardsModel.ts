@@ -116,7 +116,7 @@ const HEAD_MAX = 80;
 
 /**
  * A post's text as a card's head and body: the first line is the head (Markdown marks off); what follows is the body.
- * A first line too long for a head is clipped, and the body is then the whole text, so no word is lost.
+ * A first line too long for a head is clipped, and the body goes on from where the head stopped, so no word is lost or repeated.
  */
 export function splitHead(text: string, max = HEAD_MAX): { head: string; body?: string } {
   const raw = text.trim();
@@ -124,7 +124,15 @@ export function splitHead(text: string, max = HEAD_MAX): { head: string; body?: 
   const first = plainMarkdown(nl < 0 ? raw : raw.slice(0, nl)).replace(/\s+/g, " ").trim();
   if (!first) return { head: "", body: raw || undefined };
   // The body keeps its Markdown (it is drawn as the safe subset when opened); only the head is plain.
-  if (first.length > max) return { head: clip(first, max), body: raw };
+  if (first.length > max) {
+    // The head shows as much of the first line as fits; the body picks up where it stopped ("…the rest"), so the
+    // card never prints the same words twice. The first line's Markdown marks are dropped in the body; later lines keep theirs.
+    const head = clip(first, max);
+    const shown = head.endsWith("…") ? head.slice(0, -1) : head;
+    const tail = first.slice(shown.length).trim();
+    const rest = nl < 0 ? "" : raw.slice(nl + 1).trim();
+    return { head, body: [tail ? `…${tail}` : "", rest].filter(Boolean).join("\n") || undefined };
+  }
   const rest = nl < 0 ? "" : raw.slice(nl + 1).trim();
   return { head: first, body: rest || undefined };
 }

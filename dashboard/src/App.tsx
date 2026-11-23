@@ -512,7 +512,7 @@ function AppInner() {
               <div className="e-app-top__actions">
                 <ViewerSwitcher />
                 <HeaderLinks view={view} onGo={goToView} />
-                <ChatToggle compact={chatBeside} />
+                <ChatToggle compact={chatBeside || navLayout === "rail"} />
                 <LookButton
                   theme={theme}
                   base={base}

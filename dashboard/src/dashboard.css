@@ -3428,7 +3428,7 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
    header row's own width (a container query), so they hold in the Hermes tab as in a window. */
 .e-app-top__row { container-type: inline-size; container-name: etop; }
 .e-app-top__row > .e-section-tabs--horizontal { flex: 0 0 auto; }
-.e-app-top__actions { flex: 1 1 0; justify-content: flex-end; gap: 12px; }
+.e-app-top__actions { flex: 1 1 0; min-width: 0; justify-content: flex-end; gap: 12px; }  /* min-width 0: the actions may shrink, so the relay chip gives way instead of the row running past the edge */
 .e-app-top__actions > * { flex-shrink: 0; }
 .e-app-top__actions > .e-relay-status { flex-shrink: 1; min-width: 0; }
 .e-app-top .e-relay-status__chips { min-width: 0; }

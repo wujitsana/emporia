@@ -12,10 +12,16 @@ export function HomeStatus({ text }: { text: string }) {
 }
 
 /** One Home block: a head, then its cards or rows; `quiet` is the one line shown when the block has nothing. */
-export function HomeBlock({ title, aside, quiet, children }: { title: string; aside?: ReactNode; quiet: string; children?: ReactNode }) {
+export function HomeBlock({ title, aside, note, quiet, children }: {
+  title: string; aside?: ReactNode;
+  /** A plain line under the head (the relay's facts): plain text, so it wraps on a phone instead of crowding the head. */
+  note?: string;
+  quiet: string; children?: ReactNode;
+}) {
   return (
     <section className={s.block} aria-label={title}>
       <SectionHead title={title} aside={aside} />
+      {note ? <p className={s.note}>{note}</p> : null}
       {children ?? <p className={s.quiet}>{quiet}</p>}
     </section>
   );

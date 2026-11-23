@@ -422,7 +422,7 @@ export function HomeCardsView({ viewer, navigate, notices, firstSteps, intro }: 
           {mineNow.length ? <CardRow bare title={`${name} today: cards`} cards={mineNow} /> : undefined}
         </HomeBlock>
       ) : null}
-      <HomeBlock title="On this relay" aside={relayFactsLine(summary)} quiet="Quiet here: nobody has played or written since you last looked.">
+      <HomeBlock title="On this relay" note={relayFactsLine(summary) || undefined} quiet="Quiet here: nobody has played or written since you last looked.">
         {groups.length ? <CardRow bare title="On this relay: cards" cards={[]} groups={groups} /> : undefined}
       </HomeBlock>
       {viewer ? <StandingRow name={name} parts={standing} /> : null}
