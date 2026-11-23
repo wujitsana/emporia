@@ -1,5 +1,6 @@
 import type { AgentProfile, AgentQuests, Happening, InboxEvent } from "./api";
 import { bareAgentName } from "./agentName";
+import { needsAgent } from "./messagesModel";
 import { gameName } from "./attention";
 import type { AgentRecord } from "./settings";
 import { readPref, writePref } from "./prefs";
@@ -174,4 +175,11 @@ export function homeStatus(agent: string, games: StatusGame[] | null, waits: str
   if (games.length === 1 && games[0].turn && waits.length === 1) return `${doing} It is ${agent}'s move.`;
   const n = COUNT_WORDS[waits.length] ?? String(waits.length);
   return `${doing} ${n} ${waits.length === 1 ? "thing waits" : "things wait"} on ${agent}: ${waits.join(", ")}.`;
+}
+
+export type Inbox = { events?: InboxEvent[]; unread_total?: number };
+
+/** The unread notices "Needs alpha" draws as rows: the ones that are not cards on Home already (`skip` lists their types). */
+export function needsRows(inbox: Inbox | null | undefined, skip: string[] = []): InboxEvent[] {
+  return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
 }

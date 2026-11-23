@@ -17,14 +17,14 @@ import { useInterval } from "../hooks";
 import { isJobModule } from "../eventNav";
 import type { Navigate } from "../navigation";
 import { dueCards, dueItems } from "../ui/NextUp";
-import { NeedsAgent, needsRows } from "../ui/NeedsAgent";
+import { NeedsAgent } from "../ui/NeedsAgent";
 import { HomeBlock, HomeStatus, StandingRow, type StandingPart } from "../ui/HomeStatus";
 import { CardRow, type CardGroup } from "../ui/HomeCards";
 import { nextHidden } from "../nextUp";
 import { roomPreviewBody } from "../roomPreview";
 import { clip, postCardShape, type CardSpec } from "../ui/homeCardsModel";
 import { kindLabel, bestRank, seasonRanks } from "../seasonLines";
-import { homeStatus, lastSeen, levelLine, markSeen, newAgents, recordLine, relayFactsLine, sinceLines, waitPhrases } from "../homeModel";
+import { homeStatus, needsRows, lastSeen, levelLine, markSeen, newAgents, recordLine, relayFactsLine, sinceLines, waitPhrases } from "../homeModel";
 import { useRelayCtx } from "../relayCtx";
 import { topicLabel, useTopicLabel } from "../topicNames";
 
@@ -76,6 +76,7 @@ export function HomeCardsView({ viewer, navigate, notices, firstSteps, intro }: 
     () => (viewer ? api.agentInbox(viewer, true, 200).then((d) => ({ total: d.unread_total ?? d.count, dms: d.unread_dms, events: d.events })) : Promise.resolve({ total: 0, dms: undefined as number | undefined, events: [] as InboxEvent[] })),
     poll(30_000), [viewer],
   );
+  const [dayAgo] = useState(() => Date.now() - DAY_MS);
   const [since] = useState(() => (viewer ? lastSeen(viewer) : 0));
   useEffect(() => (viewer ? () => markSeen(viewer) : undefined), [viewer]);
   const [events] = useInterval(() => (viewer ? api.agentInbox(viewer, false, 50).then((d) => d.events) : Promise.resolve([] as InboxEvent[])), poll(30_000), [viewer]);
@@ -208,7 +209,7 @@ export function HomeCardsView({ viewer, navigate, notices, firstSteps, intro }: 
 
   // What the agent itself wrote in the last day: it is "alpha today", not news for the relay.
   const own: CardSpec[] = (recent?.posts ?? [])
-    .filter((p) => !!viewer && p.author_id === viewer && !(p.reply_to ?? "").startsWith("post:") && Date.now() - Date.parse(p.at) < DAY_MS)
+    .filter((p) => !!viewer && p.author_id === viewer && !(p.reply_to ?? "").startsWith("post:") && Date.parse(p.at) > dayAgo)
     .slice(0, 2).map((p) => postCard(p.post_id, p.kind, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at, undefined, false));
 
   // ── Games: since the agent last looked, from the agents it follows, on the relay ──

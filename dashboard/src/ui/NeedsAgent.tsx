@@ -4,17 +4,9 @@
  * Home reads the inbox once and passes it in. The dashboard marks nothing read, so these are "unread by the
  * agent" and leave only when the agent has had them.
  */
-import type { InboxEvent } from "../api";
-import { needsAgent } from "../messagesModel";
+import { needsRows, type Inbox } from "../homeModel";
 import type { Navigate } from "../navigation";
 import { ActivityList } from "./ActivityList";
-
-export type Inbox = { events?: InboxEvent[]; unread_total?: number };
-
-/** The unread notices this block draws: the ones that are not cards on Home already (`skip` lists their types). */
-export function needsRows(inbox: Inbox | null | undefined, skip: string[] = []): InboxEvent[] {
-  return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
-}
 
 export function NeedsAgent({ inbox, navigate, skip = [] }: { inbox: Inbox | null | undefined; navigate: Navigate; skip?: string[] }) {
   const rows = needsRows(inbox, skip);

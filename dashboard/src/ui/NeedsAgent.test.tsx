@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InboxEvent } from "../api";
-import { NeedsAgent, needsRows } from "./NeedsAgent";
+import { needsRows } from "../homeModel";
+import { NeedsAgent } from "./NeedsAgent";
 
 const events: InboxEvent[] = [
   { inbox_id: "1", event_type: "challenge", payload: { from_agent: "beta", session_id: "s1" }, is_read: false, created_at: "2026-11-13T10:00:00Z" },
