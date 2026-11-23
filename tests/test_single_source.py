@@ -46,6 +46,10 @@ REGISTRY: dict[str, tuple[str, str]] = {
     "_iso": (SRC, "modules"),
     "_setting": (PLUGIN, ""),
     "_home": (PLUGIN, ""),
+    "PROCESS_TOOLS": (PLUGIN, ""),
+    "FILE_WRITE_TOOLS": (PLUGIN, ""),
+    "TOOL_PREFIX": (PLUGIN, ""),
+    "split_statements": (PLUGIN, ""),
 }
 # registered by value: the same string defined in two modules is a second home
 BY_VALUE = {"FORMULA": (SRC, "")}
@@ -78,22 +82,8 @@ ALLOWED_FOR_NOW: dict[str, dict[str, str]] = {
         # modules/tesseract.py is the one not listed
     },
     "_iso": {"modules/spillway.py": "F-C: game_kit one iso()"},
-    "_setting": {
-        "relay_turn.py": "F-E: _common.py",
-        "setup_cli.py": "F-E: _common.py",
-        "model_declare.py": "F-E: _common.py",
-        "turn_cap.py": "F-E: _common.py",
-        "money_guard.py": "F-E: _common.py",
-        # adapter.py: a different function, _setting(extra, env, key, default); the stated exception (plan 9.3 item 3)
-        "adapter.py": "stated exception: a different signature (the self-contained adapter reads the extra dict)",
-    },
-    "_home": {
-        "notices.py": "F-E: _common.py",
-        "model_declare.py": "F-E: _common.py",
-        "turn_cap.py": "F-E: _common.py",
-        "money_guard.py": "F-E: _common.py",
-        "dashboard/plugin_api.py": "F-E: _common.py (the plugin_api copy is W0-E's)",
-    },
+    # `_setting`: adapter.py is the only definer left; its `_setting(extra, env, key, default)` is a different
+    # function (plan 9.3 item 3), and the plugin's `_common.setting` has another name, so nothing is listed.
 }
 ALLOWED_VALUE_DUPS: dict[str, dict[str, str]] = {
     "FORMULA": {"quest_book.py": "F-F sessions (W0-F4): one FORMULA for quests:v9 (quest_engine already imports it)"},

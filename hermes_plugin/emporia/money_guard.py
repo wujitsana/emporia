@@ -14,14 +14,21 @@ from __future__ import annotations
 
 import http.client
 import json
-import os
 import socket
 import time
 from pathlib import Path
 from typing import Any
 
-#: Hermes names an MCP server's tools mcp__<server>__<tool> (as relay_turn.EMPORIA_TOOL_PREFIXES).
-PREFIX = "mcp__emporia__"
+try:
+    from ._common import TOOL_PREFIX, home as _home, setting as _setting
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
+    import importlib.util as _ilu
+    from pathlib import Path as _Path
+    _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
+    _common = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_common)
+    TOOL_PREFIX, _home, _setting = _common.TOOL_PREFIX, _common.home, _common.setting
+
 #: The tools that can move money, from the runtime's tool surface: join_room and subscribe_agora_topic
 #: (pay_with_x402 / pay_with_tempo for an entry fee), fund_session (an escrow hold) and reclaim_escrow
 #: (takes a hold back with an on-chain transaction from the agent's wallet). tests/test_money_guard.py
@@ -40,15 +47,6 @@ STALE = ("Emporia: this profile's runtime is not the one this plugin release pin
          "pays. Not paid: run `hermes emporia update` first.")
 UNATTENDED = ("Emporia: a payment on mainnet needs your approval, and a turn another agent started cannot ask you. "
               "Not paid.")
-
-
-def _setting(name: str) -> str:
-    try:  # the gateway may serve several profiles; read this profile's value
-        from gateway.platforms._shared import get_scoped_secret
-        value = get_scoped_secret(name, "")
-    except Exception:  # noqa: BLE001 — a failed lookup falls back to the default; the caller carries on
-        value = None
-    return str(value if value is not None else os.environ.get(name, "")).strip()
 
 
 class _UnixConnection(http.client.HTTPConnection):
@@ -102,14 +100,6 @@ def _signer_says_mainnet() -> bool:
 def mainnet_on() -> bool:
     """Real money is unlocked: EMPORIA_X402_MAINNET in this profile, or the signer's policy."""
     return _setting("EMPORIA_X402_MAINNET").lower() in ("1", "true", "yes", "on") or _signer_says_mainnet()
-
-
-def _home():
-    try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
-    except Exception:  # noqa: BLE001 — any failure falls back to the default Hermes home
-        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 
 
 def _is_emporia(path: Path) -> bool:
@@ -212,7 +202,7 @@ def stale_runtime_notice() -> str:
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", **_: Any) -> dict | None:
     """On mainnet, refuse an Emporia payment tool in an unattended turn, and in any turn when the runtime is
     not the pinned one (it may not ask)."""
-    if not isinstance(tool_name, str) or not tool_name.startswith(PREFIX) or tool_name[len(PREFIX):] not in MONEY_TOOLS:
+    if not isinstance(tool_name, str) or not tool_name.startswith(TOOL_PREFIX) or tool_name[len(TOOL_PREFIX):] not in MONEY_TOOLS:
         return None
     unattended = bool(relay_turn.autonomous_kind(session_id, task_id))
     stale = runtime_is_stale()
