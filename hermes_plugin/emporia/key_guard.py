@@ -157,13 +157,118 @@ _OPENS_RELAY = re.compile(
     + r"|\b(?:docker|systemctl)\b[^\n]*\bemporia[-_]relay\b|\bemporia[-_]relay\b[^\n]*\b(?:docker|systemctl)\b")
 
 
-def _cli_matches(text: str, rules) -> bool:
-    if not _EMPORIA_CLI.search(text):
-        return False
+# -- One shell statement ----------------------------------------------------------
+# A rule fires on the words of ONE statement, not of a whole text: a README, a renderer's on-screen text or a
+# 300-line script that merely mentions `emporia`, `home` and `visit` somewhere is not a command. (A later
+# refactor can move this section into a shared `_shell.py`.)
+_QUOTED = r"""(?:"[^"\n]*"|'[^'\n]*')"""
+_ADJACENT_LITERALS = re.compile(_QUOTED + r"(?:\s+" + _QUOTED + r")+")
+_ARGV_ITEM = r"""(?:"[^"\s,]*"|'[^'\s,]*'|[\w.$*=/:@%+-]+)"""
+#: The comma between two literals of a list (`"a", "b"`) ends one display line and starts the next.
+_LITERAL_COMMA = re.compile(r"""(?<=["'])[ \t]*,[ \t]*(?=["'])""")
+_ARGV_GROUP = re.compile(r"[\[(]\s*" + _ARGV_ITEM + r"(?:\s*,\s*" + _ARGV_ITEM + r")+\s*,?\s*[\])]")
+
+
+def _join_literals(text: str) -> str:
+    """Code spreads one command over literals: `"emporia wallet " "mainnet"` (implicit concatenation) and an argv
+    list or call of one-word literals (`["emporia", "wallet", "mainnet"]`, often over several lines). Each such
+    group becomes the one line it runs as. A list of display lines (words with spaces) is left alone."""
+    def concatenated(m: re.Match) -> str:
+        return '"' + "".join(lit[1:-1] for lit in re.findall(_QUOTED, m.group())) + '"'
+
+    def argv(m: re.Match) -> str:
+        items = re.findall(_ARGV_ITEM, m.group())
+        if not any(i[0] in "\"'" for i in items):
+            return m.group()
+        return " " + " ".join(i.strip("\"'") for i in items) + " "
+
+    return _ARGV_GROUP.sub(argv, _ADJACENT_LITERALS.sub(concatenated, text))
+
+
+def _split_statements(text: str) -> list[str]:
+    """The shell statements of a text: split at a newline, `;`, `&&`, `||`, `|` and a lone `&`. What sits inside
+    quotes, `$(...)` or backticks stays in its statement (so an `sh -c "cd x; emporia ..."` or an
+    `emporia $(echo wallet) mainnet` is still one statement: the safe direction). A quote left open ends at its line.
+    `2>&1`, `&>` and `>|` are redirections, not separators. A comma between two literals is a separator too (the
+    list `["a b", "c d"]`; one-word argv lists were joined before)."""
+    text = _join_literals(text.replace("\\\n", " "))
+    commas = {m.start() + m.group().index(",") for m in _LITERAL_COMMA.finditer(text)}
+    statements, buf = [], []
+    quote, depth, tick, i = "", 0, False, 0
+    while i < len(text):
+        c, prev, nxt = text[i], text[i - 1] if i else "", text[i + 1:i + 2]
+        if c in "\n\r":
+            quote, depth, tick, c = "", 0, False, "\n"
+        elif c == "\\":
+            buf.append(text[i:i + 2])
+            i += 2
+            continue
+        elif quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c == "`":
+            tick = not tick
+        elif c == "$" and nxt == "(":
+            depth += 1
+        elif c == ")" and depth:
+            depth -= 1
+        elif not (depth or tick) and (i in commas or (
+                c in ";&|" and not (c in "&|" and (prev in "<>" or (c == "&" and nxt == ">"))))):
+            c = "\n"
+        buf.append(c)
+        if c == "\n":
+            statements.append("".join(buf))
+            buf = []
+        i += 1
+    statements.append("".join(buf))
+    return [s for s in statements if s.strip()]
+
+
+#: A statement that starts with a variable (`$BIN wallet mainnet`) may be Emporia's CLI under another name.
+_VARIABLE_CLI = re.compile(r"""\s*(?:\w+=\S*\s+)*["']?\$\{?\w+\}?["']?(?=\s)""")
+#: Words the shell fills in later (`emporia $CMD mainnet`): what a statement says is then unknown.
+_EXPANSION = re.compile(r"\$[\w{(]")
+
+
+def _emporia_statements(text: str):
+    """(statement, what follows the Emporia CLI token in it) for each statement that has Emporia's CLI token."""
+    if not (_EMPORIA_CLI.search(text) or "$" in text):
+        return
+    for stmt in _split_statements(text):
+        m = _EMPORIA_CLI.search(stmt) or _VARIABLE_CLI.match(stmt)
+        if m:
+            yield stmt, stmt[m.end():]
+
+
+def _words(text: str) -> set[str]:
     lowered = text.lower()
     # EMPORIA_RELAY_HOST is one word; so is a hyphenated command, besides the words it joins
-    words = set(re.findall(r"[a-z][a-z0-9_]*", lowered)) | set(re.findall(r"[a-z][a-z0-9_-]*", lowered))
-    return any(cmd in words and words & actions for cmd, actions in rules)
+    return set(re.findall(r"[a-z][a-z0-9_]*", lowered)) | set(re.findall(r"[a-z][a-z0-9_-]*", lowered))
+
+
+#: Commands that may come before the CLI token: `hermes plugins disable emporia` names Emporia last.
+_COMMAND_BEFORE_CLI = frozenset({"plugins"})
+
+
+def _bag_matches(text: str, rules, after_cli: str | None = None) -> bool:
+    """A rule's command word and one of its action words (anywhere in `text`); the command word must come after the
+    CLI token (be in `after_cli`) when that is given, unless it is one that may come before it."""
+    words, commands = _words(text), _words(text if after_cli is None else after_cli)
+    return any((cmd in commands or cmd in _COMMAND_BEFORE_CLI and cmd in words) and words & actions
+               for cmd, actions in rules)
+
+
+def _cli_matches(text: str, rules) -> bool:
+    """True when ONE statement has Emporia's CLI token, then a rule's command word, and one of its action words
+    (anywhere in the statement: argparse takes options in any order). Where a statement leaves the words to the
+    shell (`emporia $CMD`), the whole text is read as a bag of words, as it once always was."""
+    opaque = False
+    for stmt, tail in _emporia_statements(text):
+        if _bag_matches(stmt, rules, tail):
+            return True
+        opaque = opaque or bool(_EXPANSION.search(tail))
+    return opaque and bool(_EMPORIA_CLI.search(text)) and _bag_matches(text, rules)
 
 
 # `emporia template NAME` with any name (a person's own templates have names of their own) and `template save`: the
@@ -174,7 +279,7 @@ _TEMPLATES_DIR = re.compile(r"\bplugin-data/emporia/templates\b")
 
 
 def _person_only_cli(text: str) -> bool:
-    return _cli_matches(text, _PERSON_ONLY) or (bool(_EMPORIA_CLI.search(text)) and bool(_TEMPLATE_CMD.search(text)))
+    return _cli_matches(text, _PERSON_ONLY) or any(_TEMPLATE_CMD.search(tail) for _, tail in _emporia_statements(text))
 
 
 def _sensitive_cli(text: str) -> bool:
