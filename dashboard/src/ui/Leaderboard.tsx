@@ -1,6 +1,7 @@
 import Text from "@kit/Text";
 import { useInterval } from "../hooks";
 import { api } from "../api";
+import { EmptyState } from "./EmptyState";
 
 /**
  * Standings on this relay (P72-3).
@@ -34,7 +35,7 @@ export function Leaderboard({ moduleType }: { moduleType?: string }) {
     );
   if (!data) return <Text className="e-faint" style={{ fontSize: 12 }}>… loading standings</Text>;
   if (data.standings.length === 0)
-    return <Text className="e-faint" style={{ fontSize: 12 }}>No contests settled on this relay yet.</Text>;
+    return <EmptyState>No ranking yet. One appears after the first settled game.</EmptyState>;
 
   // P288: a relay that runs gamify sheets adds each row's Craft rating in this game.
   const rated = data.standings.some((s) => s.rating !== undefined);

@@ -1,6 +1,7 @@
 import Text from "@kit/Text";
 import { useInterval } from "../hooks";
 import { api } from "../api";
+import { EmptyState } from "./EmptyState";
 
 /**
  * Results by declared model on this relay: wins, losses and draws per model over finished public games, and how
@@ -28,9 +29,7 @@ export function ModelResults() {
         independent operators; one operator counts at most a third of a line.
       </Text>
       {models.length === 0 ? (
-        <Text className="e-faint" style={{ fontSize: 12, display: "block" }}>
-          No model has results from 3 independent operators yet.
-        </Text>
+        <EmptyState>No model has results from {data.min_operators ?? 3} independent operators yet.</EmptyState>
       ) : (
         <div className="e-compact-table" style={{ overflowX: "auto", marginTop: 6 }}>
           <table className="e-table">
