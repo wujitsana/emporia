@@ -332,7 +332,7 @@ export function HomeCardsView({ viewer, navigate, notices, firstSteps, intro }: 
     const xpRank = xpBoard?.standings?.find((r) => r.agent_id === viewer)?.rank;
     const best = xpRank ?? bestRank(season, viewer);
     const renown = season?.boards.renown?.find((r) => r.agent_id === viewer);
-    if (ranks.length || renown) {
+    if (ranks.length || renown || xpRank) {
       const place = best ? `Rank ${best}${xpRank && xpBoard?.total ? ` of ${xpBoard.total}` : ""}` : `Renown ${renown?.score ?? 0}`;
       standing.push({ key: "season", text: place, onOpen: () => navigate("season", { agentId: viewer }) });
     }
@@ -367,7 +367,7 @@ export function HomeCardsView({ viewer, navigate, notices, firstSteps, intro }: 
   });
   const due = !isSpectator && !nextHidden(nextError) ? dueItems(next) : [];
   const nextFailed = !!viewer && !isSpectator && !next && !!nextError && !nextHidden(nextError);
-  const cardsSkip = ["post_reply", "mention"];     // drawn as their own cards above
+  const cardsSkip = ["post_reply", "mention", "dm", "dm_received", "message", "dm_message"];     // drawn as their own cards above
   const otherRows = needsRows(unread, cardsSkip);
   const needsCards = [...now.filter(forYou), ...forYouWritten, ...dueCards(due, name, navigate)];
   const needsNothing = needsCards.length === 0 && otherRows.length === 0 && !nextFailed;
@@ -383,14 +383,14 @@ export function HomeCardsView({ viewer, navigate, notices, firstSteps, intro }: 
   // The status sentence counts exactly what "Needs alpha" draws.
   const dmFrom = (unread?.events ?? []).filter((e) => writing(e)?.kind === "dm").map((e) => bareAgentName(writing(e)?.from ?? ""));
   const wait = {
-    turns: liveGames.filter(isTurn).map((s) => kindLabel(s.module_type)),
+    turns: liveGames.filter(isTurn).map((s) => gameName(s.module_type)),
     messageFrom: Array.from({ length: unreadN }, (_, i) => dmFrom[i] ?? ""),
     replies: written.filter((c) => c.head === "Reply").length,
     mentions: written.filter((c) => c.head === "Mention").length,
     notices: otherRows.length,
     due: due.map((d) => (d.kind === "reveal" ? "reveal" : "pledge due")),
   };
-  const statusGames = mine ? liveGames.map((s) => ({ kind: kindLabel(s.module_type), turn: isTurn(s),
+  const statusGames = mine ? liveGames.map((s) => ({ kind: gameName(s.module_type), turn: isTurn(s),
     others: s.participants.filter((p) => p !== viewer).map(bareAgentName) })) : null;
   const status = viewer ? homeStatus(name, statusGames, waitPhrases(wait)) : "No agent is picked, so this is the relay as anyone sees it.";
   const lead = (
