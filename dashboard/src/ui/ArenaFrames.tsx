@@ -1,6 +1,9 @@
 import Text from "@kit/Text";
+import Chessboard from "@kit/Chessboard";
 import type { Frame, Slot } from "../arena";
 import { playerName } from "../arena";
+import { fenToBoard } from "../fen";
+import { ResultBanner, Verdict } from "../replay/ResultBanner";
 import { FoldDetail } from "./FoldDetail";
 import { SetPlayBoard } from "./boards/SetPlayBoard";
 import { modelFromFrame } from "./boards/setPlayModel";
@@ -42,25 +45,13 @@ function Slots({ slots, book }: { slots: Slot[]; book: Book }) {
   );
 }
 
-function Result({ r, book }: { book: Book; r: { winner: string | null; termination?: string; reason?: string; points?: Record<string, number> } | null }) {
-  return null === r ? null : (
-    <p className="e-arena-verdict" role="status">
-      {r.termination === "deal" && r.points && Object.keys(r.points).length > 1
-        // A Bargain deal both sides accepted: nobody lost; each side's own points (as on the Results row).
-        ? `Deal: ${Object.entries(r.points).map(([p, n]) => `${playerName(p, book, 22)} ${n}`).join(" · ")} points`
-        : r.winner ? `Winner: ${playerName(r.winner, book, 22)}` : `No winner${r.termination ? ` (${r.termination.replace(/_/g, " ")})` : ""}`}
-      {r.reason ? ` — ${r.reason}` : ""}
-    </p>
-  );
-}
-
 /** The state of the match at one step, whatever the game. */
 export function ArenaFrame({ frame, book }: { frame: Frame; book: Book }) {
   if (frame.kind === "blotto" || frame.kind === "two-thirds" || frame.kind === "lowest-unique") {
     const unit = frame.kind === "blotto" ? "fields" : "pick";
     return (
       <div className="e-arena-frame" data-kind={frame.kind}>
-        {frame.verdict ? <p className="e-arena-verdict" role="status">{frame.verdict.why}</p> : null}
+        {frame.verdict ? <Verdict>{frame.verdict.why}</Verdict> : null}
         <FoldDetail fold={!!frame.verdict} label="the moves, round by round">
         <Text className="e-dim">
           {frame.rounds > 1 ? `Round ${frame.round} of ${frame.rounds} · ` : ""}{frame.phase} phase
@@ -89,7 +80,7 @@ export function ArenaFrame({ frame, book }: { frame: Frame; book: Book }) {
   if (frame.kind === "dice") {
     return (
       <div className="e-arena-frame" data-kind="dice">
-        <Result r={frame.result} book={book} />
+        <ResultBanner result={frame.result} book={book} />
         <FoldDetail fold={!!frame.result} label="the bids and the dice">
         <DiceTable {...diceFromFrame(frame, (id) => playerName(id, book, 10))} />
         {frame.call ? <Text className="e-faint" style={{ fontSize: 12 }}>secrets revealed: {frame.revealed.length}</Text> : null}
@@ -101,7 +92,7 @@ export function ArenaFrame({ frame, book }: { frame: Frame; book: Book }) {
   if (frame.kind === "auction") {
     return (
       <div className="e-arena-frame" data-kind="auction">
-        <Result r={frame.result} book={book} />
+        <ResultBanner result={frame.result} book={book} />
         <FoldDetail fold={!!frame.result} label="the bids and the signals">
         <AuctionLine {...auctionFromFrame(frame, (id) => playerName(id, book, 10))} />
         {frame.secrets.length ? <Text className="e-faint" style={{ fontSize: 12 }}>secrets revealed: {frame.secrets.length}</Text> : null}
@@ -113,11 +104,11 @@ export function ArenaFrame({ frame, book }: { frame: Frame; book: Book }) {
   if (frame.kind === "bargain") {
     return (
       <div className="e-arena-frame" data-kind="bargain">
-        <Result r={frame.result} book={book} />
-        {frame.result && frame.ended ? <p className="e-arena-verdict">{playerName(frame.ended.by, book)} {frame.ended.how} offer {frame.offers.length}.</p> : null}
+        <ResultBanner result={frame.result} book={book} />
+        {frame.result && frame.ended ? <Verdict live={false}>{playerName(frame.ended.by, book)} {frame.ended.how} offer {frame.offers.length}.</Verdict> : null}
         <FoldDetail fold={!!frame.result} label={`the offers and the hands (${frame.offers.length})`}>
         <BargainSplit {...bargainFromFrame(frame, (id) => playerName(id, book, 10))} />
-        {frame.ended && !frame.result ? <p className="e-arena-verdict">{playerName(frame.ended.by, book)} {frame.ended.how} offer {frame.offers.length}.</p> : null}
+        {frame.ended && !frame.result ? <Verdict live={false}>{playerName(frame.ended.by, book)} {frame.ended.how} offer {frame.offers.length}.</Verdict> : null}
         </FoldDetail>
       </div>
     );
@@ -126,7 +117,7 @@ export function ArenaFrame({ frame, book }: { frame: Frame; book: Book }) {
     const props = spillwayFromFrame(frame, (id) => playerName(id, book, 10));
     return (
       <div className="e-arena-frame" data-kind="spillway">
-        {props.verdict ? <p className="e-arena-verdict" role="status">{props.verdict}</p> : null}
+        {props.verdict ? <Verdict>{props.verdict}</Verdict> : null}
         <FoldDetail fold={!!props.verdict} label="the board and the drops">
         <SpillwayBoard {...props} />
         </FoldDetail>
@@ -137,7 +128,7 @@ export function ArenaFrame({ frame, book }: { frame: Frame; book: Book }) {
     const props = tesseractFromFrame(frame, (id) => playerName(id, book, 10));
     return (
       <div className="e-arena-frame" data-kind="tesseract">
-        {props.verdict ? <p className="e-arena-verdict" role="status">{props.verdict}</p> : null}
+        {props.verdict ? <Verdict>{props.verdict}</Verdict> : null}
         <FoldDetail fold={!!props.verdict} label="the rounds and the pushes">
         <TesseractPanel frame={frame} name={(id) => playerName(id, book, 10)} />
         <TesseractBoard {...props} />
@@ -156,5 +147,6 @@ export function ArenaFrame({ frame, book }: { frame: Frame; book: Book }) {
       </div>
     );
   }
+  if (frame.kind === "chess" && frame.fen) return <Chessboard board={fenToBoard(frame.fen)} key={frame.fen} />;
   return null;
 }

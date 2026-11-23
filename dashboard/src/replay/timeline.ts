@@ -97,7 +97,7 @@ export type Frame =
     }
   | SpillwayFrame
   | TesseractFrame
-  | { kind: "chess" }
+  | { kind: "chess"; /** The position; `chessTimeline` sets it (the placeholder frame of `buildTimeline` has none). */ fen?: string }
   | { kind: "log"; rows: { n: number; agent: string; type: string; text: string }[] };
 
 export interface Timeline {
