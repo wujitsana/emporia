@@ -29,7 +29,7 @@ handshake". So ``/agents`` and ``/_hermes_profile`` say whether sockets are carr
 
 One route is answered here, not by the console: ``/_hermes_stats``, the Stats view's Hermes
 side — what the agent's Emporia conversations cost in model tokens, read read-only through
-Hermes's documented ``hermes_state.SessionDB``, and the turn cap's count from this plugin's
+Hermes's storage interface (``hermes_state.SessionDB`` on 0.23.0 to 0.23.2), and the turn cap's count from this plugin's
 own data. Aggregates only; the console's interpreter is not Hermes's, so it cannot read them.
 
 Nothing is logged except the console's start; request and response bodies —
@@ -389,34 +389,65 @@ _MAX_SESSIONS = 5000
 _DAY = 86400
 
 
+class _SessionRows:
+    """Read-only pages of Hermes's session records, whichever reader this Hermes has: the storage interface
+    (`persistence_assembly.open_persistence_reader`, Hermes 0.23.3 and later) or, for 0.23.0 to 0.23.2, the
+    `hermes_state.SessionDB` it replaced (a shim until 0.27). Raises ImportError when neither exists."""
+
+    def __init__(self) -> None:
+        try:
+            from hermes_constants import get_hermes_home
+            from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
+            from persistence_assembly import open_persistence_reader
+        except ImportError:
+            from hermes_state import SessionDB
+            db = SessionDB(read_only=True)
+            self._list = lambda source, limit, offset: db.list_sessions_rich(
+                source=source, limit=limit, offset=offset, include_children=True, include_archived=True,
+                include_hidden=True, project_compression_tips=False, compact_rows=True)
+            self.close = db.close
+            return
+        context = open_persistence_reader(get_hermes_home())
+        handle = context.__enter__()
+
+        def list_rows(source: str, limit: int, offset: int) -> list[dict]:
+            query = SessionQuery(sources=(source,), include_children=True, include_archived=True,
+                                 include_hidden=True, project_compression_tips=False,
+                                 order=SessionOrder.STARTED_AT)
+            entries = handle.sessions.list_sessions(query, SessionWindow(limit=limit, offset=offset),
+                                                    compact_rows=True)
+            return [entry.as_list_row() for entry in entries]
+        self._list = list_rows
+        self.close = lambda: context.__exit__(None, None, None)
+
+    def page(self, source: str, limit: int, offset: int) -> list[dict]:
+        return self._list(source, limit, offset)
+
+
 def _model_cost(agent: str, days: int, now: float) -> dict:
     """What `agent`'s Emporia conversations cost in model tokens over `days`, from this
-    profile's Hermes session records — read through Hermes's own `hermes_state.SessionDB`
-    (read-only), a module Hermes documents for plugins. Aggregates only: no title, preview or
+    profile's Hermes session records — read through Hermes's storage interface
+    (read-only; `hermes_state.SessionDB` on Hermes 0.23.0 to 0.23.2). Aggregates only: no title, preview or
     message leaves this function. The same figure as `standing(view="stats")` / `emporia stats NAME`."""
     out: dict = {"available": False, "usd": 0.0, "tokens": 0, "sessions": 0, "by_kind": {},
                  "included_sessions": 0, "included_tokens": 0, "included_providers": [],
                  "days": days, "source": "hermes"}
     providers: set[str] = set()
-    try:
-        from hermes_state import SessionDB
-    except ImportError:
-        out["reason"] = "Hermes's session records are not readable here"
-        return out
     since = now - days * _DAY
     prefix = f"emporia:{agent}"
     by_kind: dict[str, dict] = {}
     try:
-        db = SessionDB(read_only=True)
+        db = _SessionRows()
+    except ImportError:
+        out["reason"] = "Hermes's session records are not readable here"
+        return out
     except Exception:  # noqa: BLE001 — unreadable session records are reported as a reason in the result
         out["reason"] = "this profile has no Hermes session records yet"
         return out
     try:
         offset, done = 0, False
         while not done and offset < _MAX_SESSIONS:
-            rows = db.list_sessions_rich(source="emporia", limit=_PAGE, offset=offset, include_children=True,
-                                         include_archived=True, include_hidden=True,
-                                         project_compression_tips=False, compact_rows=True)
+            rows = db.page("emporia", _PAGE, offset)
             for row in rows:
                 started = float(row.get("started_at") or 0)
                 if started < since:            # newest first: the rest are older

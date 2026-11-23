@@ -88,22 +88,36 @@ def test_the_plugin_registers_the_hook_and_requires_the_hermes_that_has_it():
     assert 'requires_hermes: ">=0.23.0"' in (root / "emporia" / "plugin.yaml").read_text()
 
 
-def test_a_game_move_the_cap_holds_is_counted_once_a_day_and_never_let_through(home):
+def test_a_due_game_move_uses_the_reserve_inside_the_cap_then_waits_and_is_counted_once_a_day(home, monkeypatch):
+    monkeypatch.setattr(cap, "MOVE_RESERVE", 1)
+    monkeypatch.setattr(cap, "_setting", lambda name: "4")                  # talk stops at 3, moves go to 4
     for _ in range(3):
         assert cap.pre_llm_call(platform="emporia", user_message="talk") is None
     talk = cap.pre_llm_call(platform="emporia", user_message="[Emporia] a reply on your post")
-    assert talk["action"] == "block" and cap.moves_waited(home) == 0, "talk waits too, but is no game move"
+    assert talk["action"] == "block" and cap.moves_waited(home) == 0, "talk stops early, and is no game move"
     move = "[Emporia] Your turn in blotto game sess_1."
-    for n in (1, 2):
-        assert cap.pre_llm_call(platform="emporia", user_message=move)["action"] == "block", "never over the cap"
+    reveal = "Game sess_2 (blotto) is over: now reveal your call"
+    assert cap.pre_llm_call(platform="emporia", user_message=move) is None, "a due move uses the reserve"
+    assert cap.used(home) == 4, "the total never passes the cap"
+    for n, text in enumerate((reveal, move), start=1):
+        assert cap.pre_llm_call(platform="emporia", user_message=text)["action"] == "block", "at the cap all wait"
         assert cap.moves_waited(home) == n
-    assert cap.used(home) == 3
+    assert cap.used(home) == 4
     entry = json.loads((cap.data_dir(home) / cap.ALERTS).read_text())["turn_cap"]
-    assert entry["moves_waited"] == 2 and entry["cap"] == 3 and entry["day"] == cap._today(entry["first_at"])
+    assert entry["moves_waited"] == 2 and entry["cap"] == 4 and entry["day"] == cap._today(entry["first_at"])
     assert cap.moves_waited(home, now=entry["first_at"] + 2 * 86400) == 0, "a new day starts clean"
 
 
+def test_a_small_cap_keeps_at_most_a_quarter_for_moves(home):
+    assert [cap.reserve(n) for n in (1, 3, 4, 20, 80)] == [0, 0, 1, 5, 10]
+
+
+def test_the_reserve_is_one_named_small_constant():
+    assert isinstance(cap.MOVE_RESERVE, int) and 0 < cap.MOVE_RESERVE <= 20
+
+
 def test_the_waited_moves_reach_doctor_whats_next_and_limits(home, monkeypatch):
+    monkeypatch.setattr(cap, "MOVE_RESERVE", 0)           # the cap's 3 turns all go before a move waits
     from emporia import analytics, limits
     cap.pre_llm_call(platform="emporia", user_message="x")      # nothing yet
     for _ in range(3):
