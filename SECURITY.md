@@ -318,6 +318,12 @@ X link only when its exact claim line is in the text you read (never a degraded 
 A priced deal is bounded by the playbook's limits and the daily total at signing, not by a
 separate check. Where the host runs the terminal on the same disk as the keys, a disguised command is only
 as blocked as the key guard can see; a sandboxed terminal backend is the wall.
+Since 2.1.1 the key guard's command rules read one shell statement at a time, so a file that only mentions the
+words (a README, display text) is no longer refused. Commands, scripts and argv lists are still matched, including
+quoted words, wrappers and `$VAR` forms. A statement whose words the shell fills in later falls back to the
+whole-text match. Some forms it does not see, and a determined agent could always disguise a command: a list or
+string extended in a later statement (`cmd.append(...)`), an alias or `xargs`, a newline inside quotes that splits
+a command, or a file that is written now and run later with `sh FILE`.
 
 ## CI and tokens
 

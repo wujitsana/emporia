@@ -3520,6 +3520,8 @@ def _check_relay_modules() -> None:
     wrong = relay_modules.problems(FEDERATED_RELAYS)
     if note := relay_modules.lore_voice_warning():
         logger.warning(note)
+    if note := relay_modules.lore_start_warning():     # a start too close for agents to join first
+        logger.warning(note)
     from emporia import escrow_chain
     if note := escrow_chain.off_warning():      # 2.1: never refuse to start over it; say it once
         logger.warning(note)

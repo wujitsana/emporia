@@ -84,6 +84,7 @@ markers = [
     "smoke: the two-minute quickstart, end to end on this machine (a throwaway relay and agents; no model); runs by default",
     "testnet: opt-in integration test against real external payment infrastructure",
     "live: opt-in test across real relay processes on this machine (tests/live; pytest -m live tests/live)",
+    "wake_audit: opt-in audit that every game's hand-over wakes the next mover (pytest -m wake_audit tests/test_wake_audit.py)",
 ]
 
 [tool.ruff]
