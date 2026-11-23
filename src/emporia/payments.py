@@ -75,7 +75,15 @@ def platform_fee(amount_cents: int) -> int:
 RAIL_X402 = "x402"
 # P156: Tempo stablecoin, paid straight to the payee and checked on chain.
 RAIL_TEMPO = "tempo"
-KNOWN_RAILS = frozenset({RAIL_X402, RAIL_TEMPO})
+
+
+def __getattr__(name: str):
+    """`KNOWN_RAILS`: the record tags of the registered rails (`emporia.rails`), so a new rail needs no edit
+    here. Looked up on first use, not at import: the rails import this module for their helpers."""
+    if name == "KNOWN_RAILS":
+        from emporia import rails
+        return rails.tags()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass(frozen=True)
@@ -349,6 +357,11 @@ def build_x402_challenge(
         accepts.append(x402_requirement(network, amount_cents, asset, pay_to, extra))
     if not accepts:
         return None
+    return x402_payment_required(accepts, resource_url)
+
+
+def x402_payment_required(accepts: list[dict[str, Any]], resource_url: str) -> dict[str, Any]:
+    """The PaymentRequired object for `accepts` and the PAYMENT-REQUIRED header that carries it."""
     payment_required = {
         "x402Version": 2,
         "resource": {"url": resource_url},
