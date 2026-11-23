@@ -1,0 +1,30 @@
+Live rails check (tests/testnet/test_rails_live.py)
+
+One 1-cent payment on each rail, on real testnets, then a repeat that must not pay twice.
+Never runs by default (marked `testnet`). It starts a throwaway local relay; it never touches a real home or relay.
+
+Run:
+
+    EMPORIA_NO_DOTENV=1 uv run pytest -m testnet tests/testnet/test_rails_live.py -rs -v
+
+A rail whose variables are not set, or whose payer holds too little, is skipped and the reason is printed (-rs),
+e.g. "fund <address> on Base Sepolia". Key files are read from the PATHS below; key material is never printed.
+A key file holds 32 raw bytes, hex text, or (Solana) a keygen JSON array.
+
+Rail            Variables (all are paths to key files)                              Payer needs
+x402 Base       EMPORIA_TESTNET_PAYER_KEY_FILE, EMPORIA_TESTNET_PAYEE_KEY_FILE      0.05 test USDC (no ETH)
+Tempo Moderato  the same two EVM files                                              0.10 pathUSD (fees paid in it)
+x402 Solana     EMPORIA_TESTNET_SOL_PAYER_KEY_FILE, EMPORIA_TESTNET_SOL_PAYEE_KEY_FILE   0.05 devnet USDC (no SOL)
+
+Optional:
+  EMPORIA_TESTNET_FACILITATOR   x402 facilitator URL for both networks (default https://facilitator.payai.network);
+                                its /supported must list a fee payer for Solana devnet.
+
+The Solana payee needs a USDC token account on devnet (receive any USDC once): without it the payer says so and the
+rail is skipped ("fund <payee> on Solana devnet").
+Faucets: https://faucet.circle.com (USDC on Base Sepolia and Solana devnet); Tempo: the tempo_fundAddress RPC method.
+
+What it asserts per rail: the paid join answers 200; the payee's on-chain balance rose by exactly 1 cent; an unpaid
+repeat answers 200 (already a member); after replaying the same credential and waiting, the payee's balance has not
+moved again. On Solana it also records the payment's memo as an in-flight payment and requires the lookup on devnet
+to resolve it as paid.
