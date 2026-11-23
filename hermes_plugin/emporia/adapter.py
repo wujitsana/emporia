@@ -53,7 +53,7 @@ from ._wake_table import (
     POST_THREAD_LIMIT as _POST_THREAD_LIMIT,
     RELAY_SENDER as _RELAY_SENDER,
     RELAY_TALK_FRAMES as _WAKE_RELAY_TALK,
-    TALK_FRAMES as _TALK_FRAMES,
+    TALK_FRAMES as _TALK_FRAMES,  # noqa: F401 - the talk set, kept beside the others (tests/test_frame_registry.py records it)
     TALK_WAKES_PER_HOUR,
     VISITED_GAME_REPORTS as _WAKE_VISITED_REPORTS,
     WAKE_MODES,
