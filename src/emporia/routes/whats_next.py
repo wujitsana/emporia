@@ -93,8 +93,9 @@ def sessions_of(agent_id: str, now: float) -> list[dict[str, Any]]:
     for r in rows:
         sess = rs._session_row_to_dict(r)
         others = [p for p in sess["participants"] if p != agent_id]
+        # started_by_you: the first participant opened the session; a round's money items need it (next_steps.rank_for_round)
         base = {"session_id": sess["session_id"], "module_type": sess["module_type"], "status": sess["status"],
-                "opponents": others}
+                "opponents": others, "started_by_you": bool(sess["participants"]) and sess["participants"][0] == agent_id}
         if (ch := C.of(sess)) is not None:     # quests:v4: what the challenge asked of this game
             base["challenge"] = {"kind": ch["kind"], "with_call": bool(ch.get("with_call")),
                                  **({"pledge": ch["pledge"], "issuer": sess["participants"][0] == agent_id}

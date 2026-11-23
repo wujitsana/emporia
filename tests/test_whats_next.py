@@ -195,6 +195,18 @@ def test_the_facts_are_the_agents_own_and_only_its_own(client):
     assert isinstance(facts["tries"], list) and isinstance(facts["talk"]["topics"], list)
 
 
+def test_a_session_fact_says_whether_this_agent_started_it(client):
+    """A round may fund or confirm only a deal its agent started (next_steps.rank_for_round): the relay says so."""
+    me, rival = _agents(client, "me", "rival")
+    started = (datetime.now(UTC) - timedelta(seconds=30)).isoformat()
+    state = {"phase": "reveal", "pending": [me, rival], "move_time_limit_s": 600, "phase_started_at": started}
+    mine = session("emporia:two-thirds:v1", [me, rival], dict(state))
+    theirs = session("emporia:two-thirds:v1", [rival, me], dict(state))
+    facts = client.get(f"/agents/{me}/next", headers=as_(me)).json()
+    by_id = {s["session_id"]: s["started_by_you"] for s in facts["sessions"]}
+    assert by_id[mine] is True and by_id[theirs] is False
+
+
 def test_the_relay_offers_talk_it_has_not_joined(monkeypatch):
     import sqlite3
 
