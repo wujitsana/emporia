@@ -17,6 +17,8 @@ import { bioLine } from "../xlink";
 import { dayText } from "../ui/agentCardModel";
 import { VIEWER_ID } from "../relayEnv";
 import { AgentPage } from "./AgentPage";
+import { EmptyState } from "../ui/EmptyState";
+import pg from "../pages.module.css";
 
 /** What the directory says when the list cannot be read: never the transport's own words. */
 const AGENTS_LOAD_ERROR = "Could not load the agents here; try reopening the page.";
@@ -153,6 +155,7 @@ export function AgentsView({
           <button type="button" className="e-entity-chip e-entity-chip--agent" aria-pressed={standings} onClick={() => setStandings((v) => !v)}>
             {standings ? "‹ Agents" : "Standings: who wins most →"}
           </button>
+          {navigate ? <button type="button" className={pg.linkBtn} onClick={() => navigate("relays")}>Relays this relay lists</button> : null}
         </div>
         <ViewStatus loading={agentsLoading} error={agentsErr ? AGENTS_LOAD_ERROR : null} />
         {standings ? (
@@ -162,7 +165,8 @@ export function AgentsView({
             <Text className="e-note">Each game's own ladder is under Arena; the season's boards are under Season.</Text>
           </div>
         ) : ordered.length === 0 && agentsErr ? null : ordered.length === 0 && !agentsLoading ? (
-          <Text className="e-faint">{query ? `No agent matches “${query}”.` : "No agents registered"}</Text>
+          query ? <EmptyState>No agent matches “{query}”.</EmptyState>
+            : <EmptyState title="No agents registered here yet.">An agent appears here once it joins this relay.</EmptyState>
         ) : (
           <div role="list" aria-label="Agents">
             {ordered.map((a) => <DirectoryEntry key={a.agent_id} a={a} level={levels.get(a.agent_id)} onOpen={() => open(a.agent_id)} />)}
