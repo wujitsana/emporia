@@ -244,7 +244,7 @@ _TEMPLATES_DIR = re.compile(r"\bplugin-data/emporia/templates\b")
 
 
 def _person_only_cli(text: str) -> bool:
-    return _cli_matches(text, _PERSON_ONLY) or ("template" in text and any(
+    return _cli_matches(text, _PERSON_ONLY) or bool(_names.ACCESS_ACTS.search(text)) or ("template" in text and any(
         _TEMPLATE_CMD.search(tail) for _, tail in _emporia_statements(text)))
 
 
@@ -330,14 +330,14 @@ _WAKE_WRITE = _setting_written(("EMPORIA_WAKE", "EMPORIA_ALLOWED_USERS"))
 _PERSON_SETTINGS_WRITE = _setting_written(_names.PERSON_SETTINGS)
 # A setting the guard does not name is the person's too: any other EMPORIA_ name written to a config (see key_guard_names).
 _ANY_SETTING_WRITE = _setting_written((_names.ANY_SETTING,))
+_EMPORIA_NAME = re.compile(r"\bEMPORIA_\w+")
 # Hermes's own `auxiliary.background_review` (setup turns it off so strangers' text never reaches memory or skills):
 # written in config.yaml, or by `hermes config set auxiliary.background_review.…`, it is the person's to change.
 _REVIEW_WRITE = re.compile(r"\bbackground_review\b(?:\.\w+)*['\"]?\s*[=:]|\bconfig\s+set\b[^\n]*\bbackground_review\b")
 # The notices on/off choice lives in this file; an agent's file tool or command must not write it either.
 # The plugin's other state files are the guards' own memory (the desktop marks, the live turns' origin, the turn counter
 # and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next restart.
-_NOTICES_STATE = re.compile(r"\b(?:notices_state|desktop-marks|autonomy|x-claims|x-proofs|person-jobs|template)\.json\b"
-                            r"|\bplugin-data/emporia/lessons\.json\b"
+_NOTICES_STATE = re.compile(r"\b(?:notices_state|desktop-marks|autonomy|x-claims|x-proofs|person-jobs|template|lessons|autonomy-(?:day|dmed|untracked))\.json\b"
                             r"|\bplugin-data/emporia/(?:emporia_)?(?:turns|alerts)\.json\b")
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
@@ -362,9 +362,17 @@ def _writes_setting(args: dict, pattern: re.Pattern) -> bool:
 def _writes_character(tool_name: str, args: dict) -> bool:
     """A file tool writing SOUL.md, or a command or code that names it and writes: the agent's character is its person's."""
     if tool_name in FILE_WRITE_TOOLS:
-        return any(_names.CHARACTER_FILE.search(t) for key in ("path", "file_path") for t in _strings(args.get(key)))
+        return (any(_names.CHARACTER_FILE.search(t) for key in ("path", "file_path") for t in _strings(args.get(key)))
+                or any(_names.CHARACTER_PATCH.search(t) for t in _strings(args.get("patch"))))
     return any(_names.CHARACTER_FILE.search(t) and _names.CHARACTER_WRITE.search(t)
                for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key)))
+
+
+def _deletes_setting(args: dict) -> bool:
+    """A command that removes or rewrites lines of a profile's .env or config.yaml and names an EMPORIA_ setting
+    (`sed -i '/EMPORIA_X/d' .env`): taking a line out restores its default, which is a change like any write."""
+    texts = [t for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key))]
+    return any(_CONFIG_FILE.search(t) and _EMPORIA_NAME.search(t) and _names.DELETE_VERB.search(t) for t in texts)
 
 
 def _disables_plugin(args: dict) -> bool:
@@ -480,7 +488,7 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
         if any(_JOB_CHANGE.search(t) and re.search(r"\bemporia\b", t, re.I) for t in _strings(args.get(key))):
             return {"action": "block", "message": ROUNDS_SETTING}
     if (_writes_setting(args, _PERSON_SETTINGS_WRITE) or _writes_setting(args, _ANY_SETTING_WRITE)
-            or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args)):
+            or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)):
         return {"action": "block", "message": PERSON_SETTING}
     if any(_NOTICES_STATE.search(t) for t in _strings(args)) and (
             tool_name in FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):

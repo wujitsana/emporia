@@ -39,6 +39,12 @@ _WORD_END = r"(?![A-Za-z0-9_])"
 ANY_SETTING = rf"(?!(?:{_ALL_BUT}){_WORD_END})EMPORIA_\w+"
 
 #: The agent's character: a file only its person writes (a starter is written by `emporia template`).
-CHARACTER_FILE = re.compile(r"(?:^|[/\s'\"=<>])SOUL\.md\b")
+CHARACTER_FILE = re.compile(r"(?:^|[/\s'\"=<>])SOUL\.md\b", re.I)
+#: Hermes's patch mode (V4A) names its files in headers inside one `patch` argument.
+CHARACTER_PATCH = re.compile(r"\*\*\*\s*(?:Update|Add|Delete|Move)\s+File:[^\n]*soul\.md|\*\*\*\s*Move\s+to:[^\n]*soul\.md", re.I)
 #: A command that names the character file and writes it (a redirect, tee, sed -i, mv, cp, rm, truncate, code that opens it).
-CHARACTER_WRITE = re.compile(r">|\btee\b|\bsed\b[^\n]*\s-\w*i|\b(?:mv|cp|rm|truncate|dd|install|ln)\b|\bopen\s*\(|\bwrite_text\b|\bsh\b|\bbash\b")
+CHARACTER_WRITE = re.compile(r">|\btee\b|\bsed\b[^\n]*\s-\w*i|\b(?:mv|cp|rm|truncate|dd|install|ln)\b|\bopen\s*\(|\bwrite_text\b|\bwrite_bytes\b|\bpatch\b|\bperl\b|\bsh\b|\bbash\b")
+#: `emporia agent access NAME` options that are the person's, by any prefix argparse would accept (--m, --mar, --u, --c...).
+ACCESS_ACTS = re.compile(r"\bagent\s+access\b[^\n]*\s--[muc]", re.I)
+#: A command that removes or rewrites lines of a config file: dropping a setting's line restores its default.
+DELETE_VERB = re.compile(r"\bsed\b[^\n]*\s-\w*i|\bgrep\b[^\n]*\s-\w*v|\bperl\b[^\n]*\s-\w*i|\bawk\b|\b(?:rm|mv|truncate|shred)\b")

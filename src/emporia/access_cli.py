@@ -19,6 +19,7 @@ def register(parser: argparse.ArgumentParser) -> None:
     """Add `access` to `emporia agent` (called once from `cli.build_parser`, after its own defaults are set)."""
     action = next(a for a in parser._actions if a.dest == "action")
     action.choices = [*action.choices, "access"]
+    parser.allow_abbrev = False          # `--mar` must not slip past the key guard's words
     parser.add_argument("--detail", action="store_true", help="access: the full table, one column per kind of turn")
     parser.add_argument("--mark-job", default="", help="access: a scheduled Hermes job (its id) that is yours: its turns "
                                                        "run with your rights, not the unattended limits")
