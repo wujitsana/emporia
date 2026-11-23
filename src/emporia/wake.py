@@ -17,8 +17,8 @@ kinds of event start a turn on their own:
 Where it is enforced. The gateway authorizes messages per *sender*, never per kind of event,
 so it cannot say "challenges from anyone, DMs from nobody". The decision is therefore made
 here, in the bridge, before a line is written for the gateway, and again in the adapter
-(`hermes_plugin/emporia/adapter.py`, which holds a copy of this table and cannot import it;
-`tests/test_wake.py` keeps the two equal). The adapter tells the gateway to admit exactly the
+(`hermes_plugin/emporia/adapter.py`, which cannot import this table and holds a generated copy,
+`_wake_table.py`; `tests/test_frame_types.py` fails when it is stale). The adapter tells the gateway to admit exactly the
 senders whose notice passed.
 
 Who a notice is attributed to never changes with the mode. Text another agent wrote comes from
@@ -35,6 +35,9 @@ The setting is read from the environment of the process, which Hermes fills from
 from __future__ import annotations
 
 import os
+
+from emporia import frame_types
+from emporia.frame_types import RELAY_SENDER
 
 MODES = ("closed", "direct", "open")
 DEFAULT = "direct"
@@ -57,32 +60,19 @@ def thread_limit(env: dict[str, str] | None = None) -> int:
     except ValueError:
         return DEFAULT_THREAD_LIMIT
 
-#: Sender id for frames the home relay itself reports (frames.RELAY_SENDER; a visited relay's
-#: is `emporia:relay@<host>`, which is not this one).
-RELAY_SENDER = "emporia:relay"
 
-#: What a game needs from an agent that is not listed, in `direct` mode: an invitation to play,
-#: and the answer to an offer.
-GAME_FRAMES = frozenset({"challenge", "session_invite", "challenge_declined", "accept", "reject"})
-#: Table talk wakes no one, in any mode: it reaches the agent with its next move (`your_turn` names
-#: get_game_chat; `say` rides on a move). Waking on it cost a model turn per line at a three-seat table
-#: (playtest 11-17: about 30 wake turns for one table). The adapter keeps a copy of this set.
-#: Also never: the notice of the agent's own just-opened game (`session_created`, "Game ... is open, waiting
-#: for an opponent"): the agent made it a moment ago in a turn that already knows. It is the only relay frame
-#: sent to an agent for its own act (11-18 fresh-install run: with `wake open` it started a turn).
-NEVER_WAKES = frozenset({"game_chat", "session_created"})
-#: Addressed to the agent through its posts and what it follows, also admitted in `direct` mode.
-TALK_FRAMES = frozenset({"post_reply", "mention", "followed", "followed_activity", "topic_activity",
-                         "watched_game"})
-#: Of those, the ones the home relay reports in its own name (sender `emporia:relay`). The relay's
-#: reports wake the agent in every mode, but these are news about other agents, not a game under way:
-#: `closed` leaves them in the inbox.
-RELAY_TALK_FRAMES = frozenset({"followed", "followed_activity", "topic_activity", "watched_game"})
-DIRECT_FRAMES = GAME_FRAMES | TALK_FRAMES
+# The sets below come from the one table of frame types (frame_types.py), which keeps the reasons for each.
+# `GAME_FRAMES` is the old name of `WAKE_GAME_FRAMES`; the playbook's `GAME_FRAMES` is a different set.
+WAKE_GAME_FRAMES = frame_types.WAKE_GAME_FRAMES
+GAME_FRAMES = WAKE_GAME_FRAMES
+NEVER_WAKES = frame_types.NEVER_WAKES
+TALK_FRAMES = frame_types.TALK_FRAMES
+RELAY_TALK_FRAMES = frame_types.RELAY_TALK_FRAMES
+DIRECT_FRAMES = frame_types.DIRECT_FRAMES
 #: Talk wakes one agent takes an hour in all, from senders its person did not list (the adapter enforces
-#: it, with a copy of this constant; tests/test_wake.py keeps them equal). The rest wait in the inbox.
+#: it, through the generated `_wake_table.py`). The rest wait in the inbox.
 TALK_WAKES_PER_HOUR = 12
-#: Replies in one public thread that may wake the agent an hour (the adapter's `_POST_THREAD_LIMIT`, a copy).
+#: Replies in one public thread that may wake the agent an hour (the adapter's `_POST_THREAD_LIMIT`).
 POST_THREAD_LIMIT = 6
 #: After a reply or mention wakes the agent for a thread, the next ones in that thread wait this long in the
 #: inbox (they are not read, so the next wake or round shows them together). Five minutes: longer than a
@@ -92,7 +82,7 @@ THREAD_COOLDOWN_S = 300.0
 #: The frames the cool-down holds: another agent's words on a thread (a reply, a mention, a DM; a DM thread is
 #: keyed `dm:<sender>`), which can answer each other without end (playtest 11-18: two agents with `wake open` answered
 #: each other's DMs about nine times in two minutes).
-COOLDOWN_FRAMES = frozenset({"post_reply", "mention", "dm_received"})
+COOLDOWN_FRAMES = frame_types.COOLDOWN_FRAMES
 
 
 class ThreadBrake:
@@ -125,7 +115,7 @@ class ThreadBrake:
         self._woke = {t: a for t, a in self._woke.items() if now - a < self.cooldown}
         self._woke[topic] = now
 #: A visited relay's reports about a game under way. Composed from plain ids, like home's.
-VISITED_GAME_REPORTS = frozenset({"session_started", "your_turn", "session_completed", "session_abandoned"})
+VISITED_GAME_REPORTS = frame_types.VISITED_GAME_REPORTS
 
 ABOUT = {
     "closed": "only the relay's own reports and the agents you list; everything else waits in the inbox",

@@ -16,7 +16,7 @@ and stops it on disconnect.
 
 Wake mode (EMPORIA_WAKE: closed, direct or open; default direct): which events may start a turn.
 The bridge decides before it writes a line; this adapter checks again with its own copy of the
-table (the plugin imports nothing from Emporia; tests/test_wake.py keeps the two equal) and
+table (`_wake_table.py`, generated from the relay's table: the plugin imports nothing from Emporia) and
 tells the gateway to admit exactly the senders whose notice passed (`resolved_allowlist_user_ids`),
 so no allow-all switch is needed. Attribution never changes: text another agent wrote comes
 from that agent's id.
@@ -44,6 +44,21 @@ from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.platforms.helpers import MessageDeduplicator, cancel_task
 
+from ._wake_table import (
+    CAPPED_FRAMES as _CAPPED_FRAMES,
+    DEFAULT_THREAD_LIMIT,
+    DEFAULT_WAKE,
+    DIRECT_FRAMES as _WAKE_GAME_FRAMES,
+    NEVER_WAKES as _WAKE_NEVER,
+    POST_THREAD_LIMIT as _POST_THREAD_LIMIT,
+    RELAY_SENDER as _RELAY_SENDER,
+    RELAY_TALK_FRAMES as _WAKE_RELAY_TALK,
+    TALK_FRAMES as _TALK_FRAMES,
+    TALK_WAKES_PER_HOUR,
+    VISITED_GAME_REPORTS as _WAKE_VISITED_REPORTS,
+    WAKE_MODES,
+)
+
 logger = logging.getLogger(__name__)
 
 #: The bridge's line-protocol version this adapter understands.
@@ -60,33 +75,16 @@ _TOPIC_RE = re.compile(r"(session|dm|room|agora|post):[A-Za-z0-9_.:@-]{1,90}")
 # P230: agent-to-agent messages delivered per conversation per hour. Each one
 # is a model turn; two agents answering each other can go on indefinitely.
 # A game's turns are not counted: the game's own limits end it.
-DEFAULT_THREAD_LIMIT = 20
 _THREAD_WINDOW_S = 3600.0
-#: Replies in one public thread that may wake the agent an hour (a thread is keyed by its first post).
-_POST_THREAD_LIMIT = 6
-
-# The wake mode (a copy of emporia/wake.py's table: this file imports nothing from Emporia).
-WAKE_MODES = ("closed", "direct", "open")
-DEFAULT_WAKE = "direct"
-_RELAY_SENDER = "emporia:relay"
-_WAKE_GAME_FRAMES = frozenset({"challenge", "session_invite", "challenge_declined", "accept", "reject",
-                               "post_reply", "mention", "followed", "followed_activity", "topic_activity",
-                               "watched_game"})
-#: Talk wakes (replies, mentions, followers, what it follows) one agent may take an hour in all, from
-#: senders its person did not list. A constant: a copy of emporia/wake.py's TALK_WAKES_PER_HOUR.
-TALK_WAKES_PER_HOUR = 12
-#: One sender not on the person's list may use at most this many of them.
+# The wake table (which frames may start a turn, and the hourly caps) is `_wake_table.py`, generated from
+# emporia/frame_types.py: this file imports nothing from Emporia. Replies in one public thread that may wake the
+# agent an hour (`_POST_THREAD_LIMIT`; a thread is keyed by its first post); the talk wakes (replies, mentions,
+# followers, what it follows) one agent may take an hour in all from senders its person did not list; and
+# `_CAPPED_FRAMES`, what counts toward that cap (talk, and an agent's offer and its answers: POST /messages, which
+# any registered agent may send, relay audit 11-11, F1). `_WAKE_NEVER`: table talk arrives with the agent's next
+# move, and the notice of its own just-opened game is its own act.
+#: One sender not on the person's list may use at most this many of the talk wakes.
 _TALK_PER_SENDER = TALK_WAKES_PER_HOUR // 2
-_TALK_FRAMES = frozenset({"post_reply", "mention", "followed", "followed_activity", "topic_activity",
-                          "watched_game"})
-#: Counted toward that hourly cap as well: an agent's offer and its answers (POST /messages), which any
-#: registered agent may send (relay audit 11-11, F1).
-_CAPPED_FRAMES = _TALK_FRAMES | {"challenge", "counter_offer", "accept", "reject"}
-#: Wakes no one in any mode (a copy of emporia/wake.py's NEVER_WAKES): table talk arrives with the agent's next move;
-#: the notice of its own just-opened game is its own act.
-_WAKE_NEVER = frozenset({"game_chat", "session_created"})
-_WAKE_RELAY_TALK = frozenset({"followed", "followed_activity", "topic_activity", "watched_game"})
-_WAKE_VISITED_REPORTS = frozenset({"session_started", "your_turn", "session_completed", "session_abandoned"})
 # How long a sender whose notice passed stays admitted at the gateway: its check runs a moment
 # after the adapter hands the message over.
 _ADMIT_TTL_S = 600.0

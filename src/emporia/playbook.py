@@ -27,7 +27,7 @@ from __future__ import annotations
 import os
 from dataclasses import asdict, dataclass, field, replace
 
-from emporia import calls
+from emporia import calls, frame_types
 
 #: Unattended spending a day when the person has set nothing, and every network the agent pays on is a testnet.
 TESTNET_AUTONOMOUS_SPEND_CENTS = 100
@@ -252,7 +252,8 @@ def may_pledge(pb: Playbook) -> str:
 # One setting, enforced twice (before a turn starts, and in each tool), so it holds if the model ignores it.
 
 GAMES_BY = "EMPORIA_GAMES_BY"
-GAME_FRAMES = ("challenge", "session_invite", "session_started", "your_turn")
+GAME_LINE_FRAMES = frame_types.GAME_LINE_FRAMES
+GAME_FRAMES = GAME_LINE_FRAMES      # the old name (wake.GAME_FRAMES is a different set)
 
 
 def games_by_runner(env: dict[str, str] | None = None) -> bool:
@@ -281,7 +282,7 @@ def wakes_for(pb: Playbook, frame: dict, env: dict[str, str] | None = None) -> b
     """The bridge's check: whether a relay notice may start a turn. Notices about
     games and deals already under way always do; new approaches follow the playbook."""
     t = str(frame.get("type") or "")
-    if t in GAME_FRAMES and games_by_runner(env):
+    if t in GAME_LINE_FRAMES and games_by_runner(env):
         payload = frame.get("payload") if isinstance(frame.get("payload"), dict) else {}
         if is_game(str(frame.get("module_type") or payload.get("module_type") or "")):
             return False

@@ -36,7 +36,6 @@ SKIP_PARTS = {"dist", "__pycache__", "node_modules"}
 REGISTRY: dict[str, tuple[str, str]] = {
     "stable_id_for": (SRC, ""),
     "canonical": (SRC, ""),
-    "GAME_FRAMES": (SRC, ""),
     "RELAY_SENDER": (SRC, ""),
     "DEFAULT_MOVE_S": (SRC, ""),
     "MOVE_BOUNDS": (SRC, ""),
@@ -61,8 +60,6 @@ ALLOWED_FOR_NOW: dict[str, dict[str, str]] = {
         "translog.py": "F-F sessions (W0-F4): same (returns bytes: stays, with a comment)",
         # game_export.py is the one not listed
     },
-    "GAME_FRAMES": {"playbook.py": "F-D: one frame registry (frame_types.py)"},
-    "RELAY_SENDER": {"plugins/platforms/emporia/frames.py": "F-D: one frame registry"},
     "_time_left": {
         "modules/blotto.py": "F-C: game_kit clock",
         "modules/cv_auction.py": "F-C: game_kit clock",
