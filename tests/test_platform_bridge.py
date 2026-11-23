@@ -724,8 +724,9 @@ print(json.dumps({{"out": out, "relay": relay, "game": game, "chat": chat, "list
 
 def test_the_talk_cap_constant_is_the_same_in_the_adapter_and_wake():
     from emporia import wake
-    src = (REPO / "hermes_plugin" / "emporia" / "adapter.py").read_text()
-    assert f"TALK_WAKES_PER_HOUR = {wake.TALK_WAKES_PER_HOUR}\n" in src
+    plugin = REPO / "hermes_plugin" / "emporia"
+    assert "TALK_WAKES_PER_HOUR,\n" in (plugin / "adapter.py").read_text()      # imported, not restated
+    assert f"TALK_WAKES_PER_HOUR = {wake.TALK_WAKES_PER_HOUR}\n" in (plugin / "_wake_table.py").read_text()
 
 
 def test_the_bridge_brings_back_the_local_relay_and_waits_before_retrying_a_failed_start(monkeypatch):

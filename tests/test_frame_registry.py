@@ -67,8 +67,13 @@ def _adapter_values() -> dict:
     tree = ast.parse((ROOT / "hermes_plugin/emporia/adapter.py").read_text(encoding="utf-8"))
     ns: dict = {}
     for n in tree.body:
-        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ADAPTER for t in n.targets):
-            exec(compile(ast.Module([n], []), "adapter.py", "exec"), ns)  # noqa: S102 - literals from our own source
+        if isinstance(n, ast.ImportFrom) and n.module == "_wake_table":   # the generated table, read as a file
+            table = ast.parse((ROOT / "hermes_plugin/emporia/_wake_table.py").read_text(encoding="utf-8"))
+            src: dict = {}
+            exec(compile(table, "_wake_table.py", "exec"), src)
+            ns.update({a.asname or a.name: src[a.name] for a in n.names})
+        elif isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ADAPTER for t in n.targets):
+            exec(compile(ast.Module([n], []), "adapter.py", "exec"), ns)
     return {k: ns[k] for k in ADAPTER}
 
 
@@ -273,15 +278,8 @@ def test_format_frame_text_is_what_it_was():
 
 
 def test_every_branch_of_format_frame_has_a_fixture():
-    """Each `t == "..."` / `t in (...)` type the function names has at least one fixture frame."""
-    src = (ROOT / "src/emporia/plugins/platforms/emporia/frames.py").read_text(encoding="utf-8")
-    tree = ast.parse(src)
-    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "format_frame")
-    types: set[str] = set()
-    for node in ast.walk(fn):
-        if isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "t":
-            for c in node.comparators:
-                types.update(x.value for x in ast.walk(c) if isinstance(x, ast.Constant) and isinstance(x.value, str))
+    """Each type `format_frame` dispatches on (the keys of its builders table) has at least one fixture frame."""
+    from emporia.plugins.platforms.emporia import frames
+    types = set(frames._BUILDERS)
     have = {frame.get("type") for _, frame, _ in FRAMES}
-    types -= {"post_reply_never"}
     assert types - have == set(), f"no fixture for {sorted(types - have)}"

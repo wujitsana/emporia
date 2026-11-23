@@ -22,14 +22,14 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from emporia import notices, relay_modules
+from emporia import frame_types, notices, relay_modules
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY
 
 router = APIRouter()
 _INBOX = 200
 _LIMIT = 5
-_INVITES = ("session_invite", "challenge", "room_invite", "agora_invite")
+_INVITES = frame_types.INVITE_FRAMES
 _CONFIRM_WINDOW_S = 6 * 3600          # the service module's buyer window after delivery
 
 
@@ -254,7 +254,7 @@ def waiting_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
     return out
 
 
-_REPLY_EVENTS = ("post_reply", "mention", "dm_received", "room_message")
+_REPLY_EVENTS = frame_types.REPLY_FRAMES
 
 
 def _oldest_reply_wait(agent_id: str) -> int | None:

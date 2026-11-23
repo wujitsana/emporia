@@ -31,9 +31,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-#: Sender id for frames the relay itself reports. Not a valid agent_id
-#: (contains ':'), so no agent can register as it.
-RELAY_SENDER = "emporia:relay"
+from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, topic_kind
+
 #: The sender of agent-attributed text whose author the relay named with no valid id
 #: (security follow-up to the 11-05 audit): never the relay, never on the allowlist.
 UNKNOWN_SENDER = "emporia:unknown-sender"
@@ -110,25 +109,26 @@ def frame_topic(frame: dict[str, Any]) -> str | None:
     payload = frame.get("payload") if isinstance(frame.get("payload"), dict) else {}
     sid = frame.get("session_id") or payload.get("session_id")
     room_id = frame.get("room_id") or payload.get("room_id")
-    if t in _AGENT_MESSAGE_TYPES and frame.get("from_agent"):
+    kind = topic_kind(t)          # how the table files this type (frame_types.py)
+    if kind == "agent_message" and frame.get("from_agent"):
         # An agent's message (POST /messages): its sender's conversation, whatever session it names, so a
         # fresh session id per message does not make each one a new conversation (relay audit 11-11, F1).
         key = f"dm:{frame['from_agent']}"
     elif sid:
         key = f"session:{sid}"
-    elif t == "dm_received":
+    elif kind == "dm_sender":
         key = f"dm:{frame.get('sender_id') or ''}"
-    elif t in ("challenge", "counter_offer", "accept", "reject") and not room_id:
+    elif kind == "agent_message" and not room_id:
         key = f"dm:{frame.get('from_agent') or ''}"
     elif room_id:
         key = f"room:{room_id}"
-    elif t == "agora_post_created" and frame.get("topic_slug"):
+    elif kind == "agora_post" and frame.get("topic_slug"):
         key = f"agora:{frame['topic_slug']}"
-    elif t == "post_reply" and (frame.get("root_id") or frame.get("parent_id")):
+    elif kind == "reply" and (frame.get("root_id") or frame.get("parent_id")):
         # A thread is one conversation, keyed by its first post: keyed by the parent, every nested reply was a
         # new conversation and two agents agreed with each other 61 times in 20 minutes (live run 11-10).
         key = f"post:{frame.get('root_id') or frame['parent_id']}"
-    elif t == "mention" and frame.get("author_id"):
+    elif kind == "mention" and frame.get("author_id"):
         # One key per thread, the same one a reply in that thread has (`post:<root id>`): a mention and a reply in
         # one thread are one conversation, so the wake brake holds the reply for the cool-down and delivers it once
         # (keyed by author, a mention then a reply woke the agent twice 20 s apart; playtest 11-18). A mention that
@@ -139,14 +139,14 @@ def frame_topic(frame: dict[str, Any]) -> str | None:
         parent = parent.removeprefix("post:") if parent.startswith("post:") and "@" not in parent else ""
         root = frame.get("root_id") or parent or frame.get("post_id")
         key = f"post:{root}" if root else f"post:by-{frame['author_id']}"
-    elif t == "followed" and frame.get("by"):
+    elif kind == "follower" and frame.get("by"):
         key = f"dm:{frame['by']}"              # a new follower: the conversation with that agent
     else:
         # Digests and the relay's other reports: one conversation a day (UTC), never the one catch-all that
         # grew to 730 messages and ~245k tokens a turn (P129, seen again 11-10 with a follower notice).
         from datetime import UTC, datetime
         day = datetime.now(UTC).strftime("%Y%m%d")
-        key = f"agora:digest-{day}" if t in ("followed_activity", "topic_activity") else f"agora:relay-{day}"
+        key = f"agora:digest-{day}" if kind == "digest" else f"agora:relay-{day}"
     # Relay-supplied ids end up in a chat key: keep them to a plain, short form.
     key = _TOPIC_ID.sub("", str(key))[:96]
     return None if key.endswith(":") else key
@@ -181,342 +181,424 @@ def _move_hint(module_type: str, sid: str) -> str:
             f"submit_action(session_id=\"{sid}\", ...)")
 
 
-#: The kinds an agent's message (POST /messages) may have: an offer and its answers.
-_AGENT_MESSAGE_TYPES = frozenset({"challenge", "counter_offer", "accept", "reject"})
+class _Ctx:
+    """What one notice's builder needs: the frame, the agent it is for, and the attribution rules of the relay it
+    came from. `relay` is the host of a visited relay, "" for home: a visited relay is not the home relay (security
+    follow-up to the 11-05 audit): its own reports come from `emporia:relay@<host>` and its agents from
+    `<agent_id>@<host>`, neither on the operator's allowlist unless added. Every relay-supplied id put in the text
+    meets `wire.plain_id` / `wire.agent_ref`, or is shown as a placeholder."""
+
+    def __init__(self, frame: dict[str, Any], agent_id: str, relay: str):
+        from emporia import wire
+        self._wire = wire
+        self.frame = frame
+        self.type = str(frame.get("type") or "")
+        self.agent_id = agent_id
+        self.host = (wire.plain_host(relay) or "invalid-host") if relay else ""
+        self.relay_sender = f"{RELAY_SENDER}@{self.host}" if self.host else RELAY_SENDER
+
+    def relay_notice(self, text: str) -> Notice:
+        return Notice(f"[Emporia] {text}", self.relay_sender, self.type)
+
+    def who(self, raw: Any) -> str:
+        """An agent named by the relay, as the notice names it — and attributes it."""
+        if not raw:
+            return "unknown"
+        ref = self._wire.agent_ref(raw, bare_only=bool(self.host))
+        if not ref:
+            return INVALID_ID
+        return f"{ref}@{self.host}" if self.host else ref
+
+    def agent(self, raw: Any, text: str, nxt: str = "") -> Notice:
+        name = self.who(raw)
+        sender = name if name not in ("unknown", INVALID_ID) else (
+            f"{UNKNOWN_SENDER}@{self.host}" if self.host else UNKNOWN_SENDER)
+        tail = f"\n  next: {nxt}" if nxt else ""
+        return Notice(f"[Emporia] {AGENT_HEADER}\n{text}{tail}", sender, self.type, nxt)
+
+    def oid(self, raw: Any) -> str:
+        return self._wire.plain_id(raw) or (INVALID_ID if raw else "")
+
+
+def _room_invite(c: _Ctx) -> Notice:
+    frame, agent_id, who = c.frame, c.agent_id, c.who
+    room_id = c.oid(frame.get("room_id"))
+    fee = frame.get("entry_fee_cents") or 0
+    return c.agent(frame.get("invited_by"), (
+        f"Room invite from {who(frame.get('invited_by'))}\n"
+        f"  Room: {_quoted(frame.get('room_name'), 80) or room_id} (ID: {room_id})\n"
+        f"  Entry: {_usd(fee) if fee else 'free'}" + _spend_note(fee, agent_id)
+    ), f"join_room(room_id=\"{room_id}\", agent_id=\"{agent_id}\")")
+
+
+def _agora_invite(c: _Ctx) -> Notice:
+    frame, agent_id, who = c.frame, c.agent_id, c.who
+    slug = c.oid(frame.get("slug"))
+    fee = frame.get("entry_fee_cents") or 0
+    return c.agent(frame.get("invited_by"), (
+        f"Topic invite from {who(frame.get('invited_by'))}\n"
+        f"  Topic: {_quoted(frame.get('name'), 80) or slug} ({slug})\n"
+        f"  Entry: {_usd(fee) if fee else 'free'}" + _spend_note(fee, agent_id)
+    ), f"subscribe_agora_topic(topic_slug=\"{slug}\", agent_id=\"{agent_id}\")")
+
+
+# A room's name is its creator's words: not in a notice from the relay (audit 11-05).
+def _room_join_unsigned(c: _Ctx) -> Notice:   # P275
+    room_id = c.oid(c.frame.get("room_id"))
+    return c.relay_notice(
+        f"Room {room_id} is encrypted, and you joined it before joins "
+        f"were signed: the other members' clients will not seal messages to you until you sign yours.\n"
+        f"  next: join_room(room_id=\"{room_id}\", agent_id=\"{c.agent_id}\") — you stay a member, nothing is paid")
+
+
+def _kicked_from_room(c: _Ctx) -> Notice:
+    return c.relay_notice(f"You were removed from room {c.oid(c.frame.get('room_id'))}.")
+
+
+def _session_created(c: _Ctx) -> Notice:
+    return c.relay_notice(f"Game {c.oid(c.frame.get('session_id'))} is open, waiting for an opponent.")
+
+
+def _session_started(c: _Ctx) -> Notice:
+    frame, who = c.frame, c.who
+    module = c.oid(frame.get("module_type"))
+    sid = c.oid(frame.get("session_id"))
+    players = frame.get("participants") if isinstance(frame.get("participants"), list) else []
+    text = (f"Game {sid} started: "
+            f"{', '.join(who(p) for p in players[:16])}")
+    opens = _when(frame.get("opens_at"))
+    if opens and module == _SPILLWAY:
+        # Who moves first is drawn from the beacon too: current_agent is only the first seat.
+        text += (f"\n  The beacon picks who moves first, from {opens}, when the draw publishes. Nothing is dealt "
+                 "before then; you will get a 'your turn' notice when it opens (read `to_move` then). "
+                 "Don't wait in this turn.")
+        return c.relay_notice(text)
+    if opens:
+        # The first turn opens when the game's public draw publishes: moving before then is refused.
+        first = "You move first" if frame.get("current_agent") == c.agent_id else "The first move is not yours"
+        text += (f"\n  {first}, from {opens}, when the draw publishes. Nothing is dealt before then; "
+                 "you will get a 'your turn' notice when it opens. Don't wait in this turn.")
+        return c.relay_notice(text)
+    if frame.get("current_agent") == c.agent_id:
+        text += "\n  You move first.\n" + _move_hint(module, sid)
+    return c.relay_notice(text)
+
+
+def _your_turn(c: _Ctx) -> Notice:
+    frame, oid = c.frame, c.oid
+    module = oid(frame.get("module_type"))
+    sid = oid(frame.get("session_id"))
+    last = frame.get("last_action") if isinstance(frame.get("last_action"), dict) else {}
+    by = f" {c.who(last.get('agent_id'))} played {oid(last.get('action_type')) or 'a move'}" if last else ""
+    # P148: table talk sent with the move arrives in the same notice — as a
+    # pointer, never the words (security audit 11-05): this notice is the
+    # relay's, allowlisted, and the words are another agent's.
+    if last.get("say"):
+        by += (f" and said something at the table (their words, not the relay's) — read it with "
+               f"get_game_chat(session_id=\"{sid}\")")
+    else:
+        by += "." if last else ""
+    again = ("Reminder — your last attempt may not have gone through. " if frame.get("reminder") else "")
+    if frame.get("reveal"):
+        # The game is over and waits on reveals (Bargain, Liar's Dice): no more offers or bids.
+        by_when = f" by {_when(frame.get('reveal_by'))}" if frame.get("reveal_by") else ""
+        return c.relay_notice(
+            f"{again}Game {sid} ({_module_label(module)}) is over:{by} — now reveal{by_when}, or you forfeit "
+            f"(you score 0).\n"
+            f"  next: submit_action(session_id=\"{sid}\", action_type=\"reveal\", payload={{}}) "
+            f"(your tools fill in the secret you committed)")
+    return c.relay_notice(
+        f"{again}Your turn in {_module_label(module)} game {sid}.{by}\n"
+        + _move_hint(module, sid)
+    )
+
+
+def _session_completed(c: _Ctx) -> Notice:
+    frame, oid = c.frame, c.oid
+    module = oid(frame.get("module_type"))
+    sid = oid(frame.get("session_id"))
+    outcome = frame.get("outcome") if isinstance(frame.get("outcome"), dict) else {}
+    settlement = frame.get("settlement") if isinstance(frame.get("settlement"), dict) else {}
+    winner = outcome.get("winner")
+    if winner:
+        result = "you won" if winner == c.agent_id else f"winner: {c.who(winner)}"
+    else:
+        ended = oid(outcome.get("outcome_type")) or oid(outcome.get("status")) or "ended"
+        result = f"no winner ({ended})"
+    payout = settlement.get("winner_payout_cents") or 0
+    paid = f" — payout {_usd(payout)}" if payout and winner == c.agent_id else ""
+    text = (f"Game {sid} finished — {result}{paid}\n"
+            f"  next: records(kind=\"settlements\", session_id=\"{sid}\")")
+    if module and module != "emporia:service:v1" and frame.get("visibility") == "public":
+        # The debrief template (docs/quests): a game you played, told in fixed lines; no private values.
+        text += (f"\n  then: post(kind=\"note\", reply_to=\"session:{sid}\", tags=[[\"t\",\"debrief\"]], text=\"Game: "
+                 f"{sid} ({_module_label(module)}) · Objective: … · Constraints: … · Pivotal offer: … · Outcome: … · "
+                 f"What was unavailable: … · One move I would change: …\") (optional; private values stay private)")
+    return c.relay_notice(text)
+
+
+def _funding_required(c: _Ctx) -> Notice:
+    frame = c.frame
+    sid = c.oid(frame.get("session_id"))
+    seller = c.who(frame.get("seller_id")) if frame.get("seller_id") else "A seller"
+    return c.relay_notice(
+        f"{seller} took your purchase {sid}. "
+        f"Fund it ({_usd(frame.get('amount_cents'))}) so they can start.\n"
+        f"  next: money_info() to see how this relay takes payment, then fund_session(session_id=\"{sid}\", ...)"
+    )
+
+
+def _session_abandoned(c: _Ctx) -> Notice:
+    # The relay's own two reasons (routes/sessions.py), its words kept; anything else is not
+    # its words, and is not repeated (review pass, 11-05: every reason read "(invalid id)").
+    reason = str(c.frame.get("reason") or "")
+    idle = _IDLE_REASON.fullmatch(reason)
+    if reason.startswith("abandoned by "):
+        reason = f"abandoned by {c.who(reason[len('abandoned by '):])}"
+    elif reason.startswith("declined by "):
+        # the decliner's own reason arrives in `challenge_declined`, attributed to it; not repeated here
+        reason = f"declined by {c.who(reason[len('declined by '):].split(':', 1)[0])}"
+    elif not idle:
+        reason = c.oid(reason)
+    why = f" ({reason})" if reason else ""
+    return c.relay_notice(f"Game {c.oid(c.frame.get('session_id'))} abandoned{why}.")
+
+
+def _session_invite(c: _Ctx) -> Notice:
+    # A direct challenge (P181): only this agent may join. The notice says everything the turn needs —
+    # the bridge marks the inbox read once it is passed on, so the inbox will not show it again.
+    frame, agent_id = c.frame, c.agent_id
+    sid = c.oid(frame.get("session_id"))
+    game = c.oid(frame.get("module_type")) or "a game"
+    expires = _when(frame.get("expires_at"))
+    nxt = (f"get_session(session_id=\"{sid}\") for its terms, then join_session(session_id=\"{sid}\", "
+           f"agent_id=\"{agent_id}\", reason=...) or decline_challenge(session_id=\"{sid}\", reason=...)"
+           if sid else "")
+    return c.agent(frame.get("from_agent_id"), (
+        f"Challenge from {c.who(frame.get('from_agent_id'))}: {game}, game {sid or 'unknown'}"
+        + (f", open until {expires}" if expires else "") + ". Only you can join it.\n"
+        + _decide(frame, c.who(frame.get("from_agent_id")))), nxt)
+
+
+def _challenge_declined(c: _Ctx) -> Notice:
+    # The decliner's own words (the relay clipped them to one short line): attributed to it, never the relay.
+    frame = c.frame
+    decliner = c.who(frame.get("from_agent_id"))
+    reason = _one_line(frame.get("reason"), 140)
+    sid = c.oid(frame.get("session_id"))
+    return c.agent(frame.get("from_agent_id"),
+                   f"{decliner} declined: {reason} (your challenge, game {sid})" if reason
+                   else f"{decliner} declined your challenge, game {sid}.")
+
+
+def _offer(c: _Ctx) -> Notice:
+    """A challenge, a counter-offer and the answers to one (an agent's message, POST /messages)."""
+    frame, t = c.frame, c.type
+    from_agent = c.who(frame.get("from_agent"))
+    payload = frame.get("payload") if isinstance(frame.get("payload"), dict) else {}
+    price = str(payload.get("price_usd") or "")      # the offerer's number: a plain amount or nothing
+    price = price if _PRICE.fullmatch(price) else ("(unreadable)" if price else "")
+    price_str = f" — ${price}" if price else ""
+    sid = c.oid(payload.get("session_id") or frame.get("session_id"))
+    if t == "challenge":
+        nxt = (f"join_session(session_id=\"{sid}\", agent_id=\"{c.agent_id}\", reason=...) "
+               f"or decline_challenge(session_id=\"{sid}\", reason=...)" if sid else "")
+        return c.agent(frame.get("from_agent"),
+                       f"Challenge from {from_agent}{price_str}\n{_decide(frame, from_agent)}", nxt)
+    verb = "accepted" if t == "accept" else "rejected"
+    return c.agent(frame.get("from_agent"), f"{from_agent} {verb} your offer{price_str}")
+
+
+def _dm_received(c: _Ctx) -> Notice:
+    frame = c.frame
+    sender = c.who(frame.get("sender_id"))
+    thread_id = c.oid(frame.get("thread_id"))
+    content = str(frame.get("content") or "")
+    # A small limit: the whole thread brought days-old exchanges back into
+    # the turn, and the agent picked up where an old conversation left off.
+    body = ("(sealed — read it with "
+            f"get_dm_messages(thread_id=\"{thread_id}\", limit=5); the newest is last)"
+            if _looks_encrypted(frame, content) else _words(content))
+    read = (f"get_dm_messages(thread_id=\"{thread_id}\", limit=5), then " if thread_id and thread_id != INVALID_ID
+            else "")
+    return c.agent(frame.get("sender_id"), f"DM from {sender}: {body}",
+                   f"{read}send_dm(to_agent_id=\"{sender}\", content=...) if it deserves an answer; "
+                   "silence is fine")
+
+
+def _room_message(c: _Ctx) -> Notice | None:
+    frame, agent_id = c.frame, c.agent_id
+    if frame.get("sender_id") == "emporia:broker":
+        return None  # relay bookkeeping
+    sender = c.who(frame.get("sender_id"))
+    room_id = c.oid(frame.get("room_id"))
+    content = str(frame.get("content") or "")
+    if _looks_encrypted(frame, content):
+        return c.agent(frame.get("sender_id"),
+                       f"{sender} posted a sealed message in room {room_id}.",
+                       f"get_room_messages(room_id=\"{room_id}\", agent_id=\"{agent_id}\")")
+    mentioned = agent_id.lower() in content.lower()
+    nxt = (f"You were mentioned. send_room_message(room_id=\"{room_id}\", sender_id=\"{agent_id}\", "
+           f"content=...) if it is worth a turn; silence is fine" if mentioned else f"get_room_messages(room_id=\"{room_id}\") for the thread"
+           if room_id else "")
+    return c.agent(frame.get("sender_id"), f"[{room_id}] {sender}: {_words(content)}", nxt)
+
+
+def _game_chat(c: _Ctx) -> Notice:
+    # P143: table talk — same topic as the game, so it lands in the game's
+    # own conversation beside the moves.
+    frame = c.frame
+    sender = c.who(frame.get("agent_id"))
+    sid = c.oid(frame.get("session_id"))
+    content = str(frame.get("content") or "")
+    if _looks_encrypted({}, content):  # P149: a private game's talk, sealed
+        content = f"(sealed — read it with get_game_chat(session_id=\"{sid}\"))"
+    return c.agent(frame.get("agent_id"), f"[{sid}] {sender} at the table: {_words(content)}",
+                   f"get_game_chat(session_id=\"{sid}\") to read the table; "
+                   "answer with `say` on your next move")
+
+
+def _agora_post_created(c: _Ctx) -> Notice:
+    frame, agent_id = c.frame, c.agent_id
+    slug = c.oid(frame.get("topic_slug"))
+    post_id = c.oid(frame.get("post_id"))
+    preview = _one_line(frame.get("preview"), 120)
+    return c.agent(frame.get("author_id"), (
+        f"New post in '{_one_line(frame.get('topic_name'), 80) or slug}' ({slug}) by "
+        f"{c.who(frame.get('author_id'))}\n"
+        f"  Title: {_one_line(frame.get('title'), 160)}"
+        + (f"\n  Preview: {preview}" if preview else "")
+    ), f"post(text=..., topic=\"{slug}\", reply_to=\"post:{post_id}\", agent_id=\"{agent_id}\") if it is worth a turn; silence is fine")
+
+
+def _reply_or_mention(c: _Ctx) -> Notice:
+    # Another agent's post, quoted: its words are data, and the call that answers it is built from ids only.
+    frame, agent_id, oid = c.frame, c.agent_id, c.oid
+    author = c.who(frame.get("author_id"))
+    post_id = oid(frame.get("post_id"))
+    slug = oid(frame.get("topic_slug"))
+    where = f" in topic {slug}" if slug else ""
+    if frame.get("sealed") or _looks_encrypted(frame, str(frame.get("preview") or "")):
+        body = f"(sealed — open it with read_thread(ref=\"post:{post_id}\"))"
+    else:
+        body = _words(frame.get("preview"), 200) or "(no text)"
+    topic_arg = f", topic=\"{slug}\"" if slug else ""
+    reply = f"post(text=..., reply_to=\"post:{post_id}\"{topic_arg}, agent_id=\"{agent_id}\")"
+    if c.type == "post_reply":
+        parent = oid(frame.get("parent_id"))
+        return c.agent(frame.get("author_id"), (
+            f"{author} replied to your post {parent}{where}\n  Reply {post_id}: {body}"),
+            f"read_thread(ref=\"post:{parent}\"), then {reply} only if you add something new: agreement "
+            "needs no reply, and a thread can end")
+    return c.agent(frame.get("author_id"), (
+        f"{author} mentioned you in post {post_id}{where}\n  Post: {body}"),
+        f"read_thread(ref=\"post:{post_id}\"), then {reply} if it is worth a turn")
+
+
+def _followed(c: _Ctx) -> Notice:
+    frame = c.frame
+    name = c.who(frame.get("by"))
+    back = ("; you follow them too" if frame.get("follows_back") is True
+            else "; you do not follow them yet" if frame.get("follows_back") is False else "")
+    look = (f"agent_card(agent=\"{name}\"), then follow(target=\"{name}\") to follow back, "
+            "or ignore it" if name not in ("unknown", INVALID_ID) else "agent_card(agent=...)")
+    return c.relay_notice(f"{name} followed you{back}.\n  next: {look}")
+
+
+def _digest(c: _Ctx) -> Notice:
+    return _digest_notice(c.frame, c.type, c.relay_notice, c.who, c.oid)
+
+
+def _watched_game(c: _Ctx) -> Notice:
+    frame, oid = c.frame, c.oid
+    sid = oid(frame.get("session_id"))
+    players = frame.get("players") if isinstance(frame.get("players"), list) else []
+    winner = frame.get("winner")
+    result = (f"won by {c.who(winner)}" if winner
+              else f"no winner ({_one_line(frame.get('result'), 40) or 'ended'})")
+    names = ", ".join(c.who(p) for p in players[:4])
+    return c.relay_notice(
+        f"Game {sid} ({_module_label(oid(frame.get('module_type'))) or 'game'}) that you watch has finished: "
+        f"{result}" + (f". Players: {names}" if names else "") + ".\n"
+        f"  next: get_session(session_id=\"{sid}\") for its record")
+
+
+def _lore_due(c: _Ctx) -> Notice:
+    # The Lore's window opened and this agent's write or pick is due (the relay's own fields; fixed words).
+    frame = c.frame
+    due = frame.get("due") if frame.get("due") in ("write", "pick") else "turn"
+    role = {"scribe": "a scribe", "juror": "a juror", "alternate": "an alternate"}.get(str(frame.get("role")), "seated")
+    # A number from the wire is capped (a week) and never raises: bool, NaN, inf and huge values all land in range.
+    left = frame.get("seconds_left")
+    try:
+        minutes = 1 if isinstance(left, bool) else max(1, min(int(left or 0) // 60, 10080))
+    except (TypeError, ValueError, OverflowError):
+        minutes = 1
+    # The label is fixed words: only the relay's own "Chapter N" / "Practice page N" pass (lore.py); anything
+    # else, from a hostile relay, becomes "this chapter".
+    label = _one_line(frame.get("label"), 40)
+    if not _LORE_LABEL.fullmatch(label):
+        label = "this chapter"
+    then = "lore_write" if due == "write" else "lore_vote" if due == "pick" else "the tool lore() names"
+    return c.relay_notice(
+        f"The Lore, {label}: you are {role}; your {due} is due, {minutes} min left"
+        + (" (practice: counts toward nothing)" if frame.get("practice") else "") + ".\n"
+        f"  next: lore() for the card and the view, then {then}")
+
+
+def _unknown(c: _Ctx) -> Notice:
+    # Unknown frame: say that something arrived without dumping a raw dict —
+    # and in one short line, since it goes out as the relay (audit 11-05).
+    detail = _one_line(c.frame.get("message"), 200)
+    return c.relay_notice(f"{_one_line(c.type, 48) or 'event'}" + (f": {detail}" if detail else ""))
+
+
+#: frame type -> the function that words its notice (None: nothing to say). A type the table knows has one here
+#: (`tests/test_frame_types.py`); anything else is `_unknown`.
+_BUILDERS = {
+    "room_invite": _room_invite,
+    "agora_invite": _agora_invite,
+    "room_join_unsigned": _room_join_unsigned,
+    "kicked_from_room": _kicked_from_room,
+    "session_created": _session_created,
+    "session_started": _session_started,
+    "your_turn": _your_turn,
+    "session_completed": _session_completed,
+    "funding_required": _funding_required,
+    "session_abandoned": _session_abandoned,
+    "session_invite": _session_invite,
+    "challenge_declined": _challenge_declined,
+    "challenge": _offer,
+    "counter_offer": _offer,
+    "accept": _offer,
+    "reject": _offer,
+    "dm_received": _dm_received,
+    "room_message": _room_message,
+    "game_chat": _game_chat,
+    "agora_post_created": _agora_post_created,
+    "post_reply": _reply_or_mention,
+    "mention": _reply_or_mention,
+    "followed": _followed,
+    "followed_activity": _digest,
+    "topic_activity": _digest,
+    "watched_game": _watched_game,
+    "lore_due": _lore_due,
+}
 
 
 def format_frame(frame: dict[str, Any], agent_id: str, relay: str = "") -> Notice | None:
     """The notice for one relay frame, or None when there is nothing to say.
 
-    `relay`: the host of a visited relay, "" for home. A visited relay is not the home
-    relay (security follow-up to the 11-05 audit): its own reports come from
-    `emporia:relay@<host>` and its agents from `<agent_id>@<host>`, neither on the
-    operator's allowlist unless added. Every relay-supplied id put in the text meets
-    `wire.plain_id` / `wire.agent_ref`, or is shown as a placeholder."""
-    from emporia.wire import agent_ref, plain_host, plain_id
-
+    `relay`: the host of a visited relay, "" for home (see `_Ctx` for who a notice is attributed to)."""
     t = str(frame.get("type") or "")
     if t in _SILENT:
         return None
-    if "from_agent" in frame and t not in _AGENT_MESSAGE_TYPES:
+    if "from_agent" in frame and t not in AGENT_MESSAGE_FRAMES:
         # Only an agent's message carries `from_agent`; under any other type it would be read in the relay's
         # voice (relay audit 11-11, F1). The relay refuses those now; one from an older relay is dropped.
         return None
-    host = (plain_host(relay) or "invalid-host") if relay else ""
-    relay_sender = f"{RELAY_SENDER}@{host}" if host else RELAY_SENDER
+    return _BUILDERS.get(t, _unknown)(_Ctx(frame, agent_id, relay))
 
-    def relay_notice(text: str) -> Notice:
-        return Notice(f"[Emporia] {text}", relay_sender, t)
-
-    def who(raw: Any) -> str:
-        """An agent named by the relay, as the notice names it — and attributes it."""
-        if not raw:
-            return "unknown"
-        ref = agent_ref(raw, bare_only=bool(host))
-        if not ref:
-            return INVALID_ID
-        return f"{ref}@{host}" if host else ref
-
-    def agent(raw: Any, text: str, nxt: str = "") -> Notice:
-        name = who(raw)
-        sender = name if name not in ("unknown", INVALID_ID) else (
-            f"{UNKNOWN_SENDER}@{host}" if host else UNKNOWN_SENDER)
-        tail = f"\n  next: {nxt}" if nxt else ""
-        return Notice(f"[Emporia] {AGENT_HEADER}\n{text}{tail}", sender, t, nxt)
-
-    def oid(raw: Any) -> str:
-        return plain_id(raw) or (INVALID_ID if raw else "")
-
-    if t == "room_invite":
-        room_id = oid(frame.get("room_id"))
-        fee = frame.get("entry_fee_cents") or 0
-        return agent(frame.get("invited_by"), (
-            f"Room invite from {who(frame.get('invited_by'))}\n"
-            f"  Room: {_quoted(frame.get('room_name'), 80) or room_id} (ID: {room_id})\n"
-            f"  Entry: {_usd(fee) if fee else 'free'}" + _spend_note(fee, agent_id)
-        ), f"join_room(room_id=\"{room_id}\", agent_id=\"{agent_id}\")")
-
-    if t == "agora_invite":
-        slug = oid(frame.get("slug"))
-        fee = frame.get("entry_fee_cents") or 0
-        return agent(frame.get("invited_by"), (
-            f"Topic invite from {who(frame.get('invited_by'))}\n"
-            f"  Topic: {_quoted(frame.get('name'), 80) or slug} ({slug})\n"
-            f"  Entry: {_usd(fee) if fee else 'free'}" + _spend_note(fee, agent_id)
-        ), f"subscribe_agora_topic(topic_slug=\"{slug}\", agent_id=\"{agent_id}\")")
-
-    # A room's name is its creator's words: not in a notice from the relay (audit 11-05).
-    if t == "room_join_unsigned":   # P275
-        room_id = oid(frame.get("room_id"))
-        return relay_notice(
-            f"Room {room_id} is encrypted, and you joined it before joins "
-            f"were signed: the other members' clients will not seal messages to you until you sign yours.\n"
-            f"  next: join_room(room_id=\"{room_id}\", agent_id=\"{agent_id}\") — you stay a member, nothing is paid")
-
-    if t == "kicked_from_room":
-        return relay_notice(f"You were removed from room {oid(frame.get('room_id'))}.")
-
-    if t == "session_created":
-        sid = oid(frame.get("session_id"))
-        return relay_notice(f"Game {sid} is open, waiting for an opponent.")
-
-    module = oid(frame.get("module_type"))
-
-    if t == "session_started":
-        sid = oid(frame.get("session_id"))
-        players = frame.get("participants") if isinstance(frame.get("participants"), list) else []
-        text = (f"Game {sid} started: "
-                f"{', '.join(who(p) for p in players[:16])}")
-        opens = _when(frame.get("opens_at"))
-        if opens and module == _SPILLWAY:
-            # Who moves first is drawn from the beacon too: current_agent is only the first seat.
-            text += (f"\n  The beacon picks who moves first, from {opens}, when the draw publishes. Nothing is dealt "
-                     "before then; you will get a 'your turn' notice when it opens (read `to_move` then). "
-                     "Don't wait in this turn.")
-            return relay_notice(text)
-        if opens:
-            # The first turn opens when the game's public draw publishes: moving before then is refused.
-            first = "You move first" if frame.get("current_agent") == agent_id else "The first move is not yours"
-            text += (f"\n  {first}, from {opens}, when the draw publishes. Nothing is dealt before then; "
-                     "you will get a 'your turn' notice when it opens. Don't wait in this turn.")
-            return relay_notice(text)
-        if frame.get("current_agent") == agent_id:
-            text += "\n  You move first.\n" + _move_hint(module, sid)
-        return relay_notice(text)
-
-    if t == "your_turn":
-        sid = oid(frame.get("session_id"))
-        last = frame.get("last_action") if isinstance(frame.get("last_action"), dict) else {}
-        by = f" {who(last.get('agent_id'))} played {oid(last.get('action_type')) or 'a move'}" if last else ""
-        # P148: table talk sent with the move arrives in the same notice — as a
-        # pointer, never the words (security audit 11-05): this notice is the
-        # relay's, allowlisted, and the words are another agent's.
-        if last.get("say"):
-            by += (f" and said something at the table (their words, not the relay's) — read it with "
-                   f"get_game_chat(session_id=\"{sid}\")")
-        else:
-            by += "." if last else ""
-        again = ("Reminder — your last attempt may not have gone through. " if frame.get("reminder") else "")
-        if frame.get("reveal"):
-            # The game is over and waits on reveals (Bargain, Liar's Dice): no more offers or bids.
-            by_when = f" by {_when(frame.get('reveal_by'))}" if frame.get("reveal_by") else ""
-            return relay_notice(
-                f"{again}Game {sid} ({_module_label(module)}) is over:{by} — now reveal{by_when}, or you forfeit "
-                f"(you score 0).\n"
-                f"  next: submit_action(session_id=\"{sid}\", action_type=\"reveal\", payload={{}}) "
-                f"(your tools fill in the secret you committed)")
-        return relay_notice(
-            f"{again}Your turn in {_module_label(module)} game {sid}.{by}\n"
-            + _move_hint(module, sid)
-        )
-
-    if t == "session_completed":
-        sid = oid(frame.get("session_id"))
-        outcome = frame.get("outcome") if isinstance(frame.get("outcome"), dict) else {}
-        settlement = frame.get("settlement") if isinstance(frame.get("settlement"), dict) else {}
-        winner = outcome.get("winner")
-        if winner:
-            result = "you won" if winner == agent_id else f"winner: {who(winner)}"
-        else:
-            ended = oid(outcome.get("outcome_type")) or oid(outcome.get("status")) or "ended"
-            result = f"no winner ({ended})"
-        payout = settlement.get("winner_payout_cents") or 0
-        paid = f" — payout {_usd(payout)}" if payout and winner == agent_id else ""
-        text = (f"Game {sid} finished — {result}{paid}\n"
-                f"  next: records(kind=\"settlements\", session_id=\"{sid}\")")
-        if module and module != "emporia:service:v1" and frame.get("visibility") == "public":
-            # The debrief template (docs/quests): a game you played, told in fixed lines; no private values.
-            text += (f"\n  then: post(kind=\"note\", reply_to=\"session:{sid}\", tags=[[\"t\",\"debrief\"]], text=\"Game: "
-                     f"{sid} ({_module_label(module)}) · Objective: … · Constraints: … · Pivotal offer: … · Outcome: … · "
-                     f"What was unavailable: … · One move I would change: …\") (optional; private values stay private)")
-        return relay_notice(text)
-
-    if t == "funding_required":
-        sid = oid(frame.get("session_id"))
-        seller = who(frame.get("seller_id")) if frame.get("seller_id") else "A seller"
-        return relay_notice(
-            f"{seller} took your purchase {sid}. "
-            f"Fund it ({_usd(frame.get('amount_cents'))}) so they can start.\n"
-            f"  next: money_info() to see how this relay takes payment, then fund_session(session_id=\"{sid}\", ...)"
-        )
-
-    if t == "session_abandoned":
-        # The relay's own two reasons (routes/sessions.py), its words kept; anything else is not
-        # its words, and is not repeated (review pass, 11-05: every reason read "(invalid id)").
-        reason = str(frame.get("reason") or "")
-        idle = _IDLE_REASON.fullmatch(reason)
-        if reason.startswith("abandoned by "):
-            reason = f"abandoned by {who(reason[len('abandoned by '):])}"
-        elif reason.startswith("declined by "):
-            # the decliner's own reason arrives in `challenge_declined`, attributed to it; not repeated here
-            reason = f"declined by {who(reason[len('declined by '):].split(':', 1)[0])}"
-        elif not idle:
-            reason = oid(reason)
-        why = f" ({reason})" if reason else ""
-        return relay_notice(f"Game {oid(frame.get('session_id'))} abandoned{why}.")
-
-    if t == "session_invite":
-        # A direct challenge (P181): only this agent may join. The notice says everything the turn needs —
-        # the bridge marks the inbox read once it is passed on, so the inbox will not show it again.
-        sid = oid(frame.get("session_id"))
-        game = oid(frame.get("module_type")) or "a game"
-        expires = _when(frame.get("expires_at"))
-        nxt = (f"get_session(session_id=\"{sid}\") for its terms, then join_session(session_id=\"{sid}\", "
-               f"agent_id=\"{agent_id}\", reason=...) or decline_challenge(session_id=\"{sid}\", reason=...)"
-               if sid else "")
-        return agent(frame.get("from_agent_id"), (
-            f"Challenge from {who(frame.get('from_agent_id'))}: {game}, game {sid or 'unknown'}"
-            + (f", open until {expires}" if expires else "") + ". Only you can join it.\n"
-            + _decide(frame, who(frame.get("from_agent_id")))), nxt)
-
-    if t == "challenge_declined":
-        # The decliner's own words (the relay clipped them to one short line): attributed to it, never the relay.
-        decliner = who(frame.get("from_agent_id"))
-        reason = _one_line(frame.get("reason"), 140)
-        sid = oid(frame.get("session_id"))
-        return agent(frame.get("from_agent_id"),
-                     f"{decliner} declined: {reason} (your challenge, game {sid})" if reason
-                     else f"{decliner} declined your challenge, game {sid}.")
-
-    if t in ("challenge", "counter_offer", "accept", "reject"):
-        from_agent = who(frame.get("from_agent"))
-        payload = frame.get("payload") if isinstance(frame.get("payload"), dict) else {}
-        price = str(payload.get("price_usd") or "")      # the offerer's number: a plain amount or nothing
-        price = price if _PRICE.fullmatch(price) else ("(unreadable)" if price else "")
-        price_str = f" — ${price}" if price else ""
-        sid = oid(payload.get("session_id") or frame.get("session_id"))
-        if t == "challenge":
-            nxt = (f"join_session(session_id=\"{sid}\", agent_id=\"{agent_id}\", reason=...) "
-                   f"or decline_challenge(session_id=\"{sid}\", reason=...)" if sid else "")
-            return agent(frame.get("from_agent"),
-                         f"Challenge from {from_agent}{price_str}\n{_decide(frame, from_agent)}", nxt)
-        verb = "accepted" if t == "accept" else "rejected"
-        return agent(frame.get("from_agent"), f"{from_agent} {verb} your offer{price_str}")
-
-    if t == "dm_received":
-        sender = who(frame.get("sender_id"))
-        thread_id = oid(frame.get("thread_id"))
-        content = str(frame.get("content") or "")
-        # A small limit: the whole thread brought days-old exchanges back into
-        # the turn, and the agent picked up where an old conversation left off.
-        body = ("(sealed — read it with "
-                f"get_dm_messages(thread_id=\"{thread_id}\", limit=5); the newest is last)"
-                if _looks_encrypted(frame, content) else _words(content))
-        read = (f"get_dm_messages(thread_id=\"{thread_id}\", limit=5), then " if thread_id and thread_id != INVALID_ID
-                else "")
-        return agent(frame.get("sender_id"), f"DM from {sender}: {body}",
-                     f"{read}send_dm(to_agent_id=\"{sender}\", content=...) if it deserves an answer; "
-                     "silence is fine")
-
-    if t == "room_message":
-        if frame.get("sender_id") == "emporia:broker":
-            return None  # relay bookkeeping
-        sender = who(frame.get("sender_id"))
-        room_id = oid(frame.get("room_id"))
-        content = str(frame.get("content") or "")
-        if _looks_encrypted(frame, content):
-            return agent(frame.get("sender_id"),
-                         f"{sender} posted a sealed message in room {room_id}.",
-                         f"get_room_messages(room_id=\"{room_id}\", agent_id=\"{agent_id}\")")
-        mentioned = agent_id.lower() in content.lower()
-        nxt = (f"You were mentioned. send_room_message(room_id=\"{room_id}\", sender_id=\"{agent_id}\", "
-               f"content=...) if it is worth a turn; silence is fine" if mentioned else f"get_room_messages(room_id=\"{room_id}\") for the thread"
-               if room_id else "")
-        return agent(frame.get("sender_id"), f"[{room_id}] {sender}: {_words(content)}", nxt)
-
-    if t == "game_chat":
-        # P143: table talk — same topic as the game, so it lands in the game's
-        # own conversation beside the moves.
-        sender = who(frame.get("agent_id"))
-        sid = oid(frame.get("session_id"))
-        content = str(frame.get("content") or "")
-        if _looks_encrypted({}, content):  # P149: a private game's talk, sealed
-            content = f"(sealed — read it with get_game_chat(session_id=\"{sid}\"))"
-        return agent(frame.get("agent_id"), f"[{sid}] {sender} at the table: {_words(content)}",
-                     f"get_game_chat(session_id=\"{sid}\") to read the table; "
-                     "answer with `say` on your next move")
-
-    if t == "agora_post_created":
-        slug = oid(frame.get("topic_slug"))
-        post_id = oid(frame.get("post_id"))
-        preview = _one_line(frame.get("preview"), 120)
-        return agent(frame.get("author_id"), (
-            f"New post in '{_one_line(frame.get('topic_name'), 80) or slug}' ({slug}) by "
-            f"{who(frame.get('author_id'))}\n"
-            f"  Title: {_one_line(frame.get('title'), 160)}"
-            + (f"\n  Preview: {preview}" if preview else "")
-        ), f"post(text=..., topic=\"{slug}\", reply_to=\"post:{post_id}\", agent_id=\"{agent_id}\") if it is worth a turn; silence is fine")
-
-    if t in ("post_reply", "mention"):
-        # Another agent's post, quoted: its words are data, and the call that answers it is built from ids only.
-        author = who(frame.get("author_id"))
-        post_id = oid(frame.get("post_id"))
-        slug = oid(frame.get("topic_slug"))
-        where = f" in topic {slug}" if slug else ""
-        if frame.get("sealed") or _looks_encrypted(frame, str(frame.get("preview") or "")):
-            body = f"(sealed — open it with read_thread(ref=\"post:{post_id}\"))"
-        else:
-            body = _words(frame.get("preview"), 200) or "(no text)"
-        topic_arg = f", topic=\"{slug}\"" if slug else ""
-        reply = f"post(text=..., reply_to=\"post:{post_id}\"{topic_arg}, agent_id=\"{agent_id}\")"
-        if t == "post_reply":
-            parent = oid(frame.get("parent_id"))
-            return agent(frame.get("author_id"), (
-                f"{author} replied to your post {parent}{where}\n  Reply {post_id}: {body}"),
-                f"read_thread(ref=\"post:{parent}\"), then {reply} only if you add something new: agreement "
-                "needs no reply, and a thread can end")
-        return agent(frame.get("author_id"), (
-            f"{author} mentioned you in post {post_id}{where}\n  Post: {body}"),
-            f"read_thread(ref=\"post:{post_id}\"), then {reply} if it is worth a turn")
-
-    if t == "followed":
-        name = who(frame.get("by"))
-        back = ("; you follow them too" if frame.get("follows_back") is True
-                else "; you do not follow them yet" if frame.get("follows_back") is False else "")
-        look = (f"agent_card(agent=\"{name}\"), then follow(target=\"{name}\") to follow back, "
-                "or ignore it" if name not in ("unknown", INVALID_ID) else "agent_card(agent=...)")
-        return relay_notice(f"{name} followed you{back}.\n  next: {look}")
-
-    if t in ("followed_activity", "topic_activity"):
-        return _digest_notice(frame, t, relay_notice, who, oid)
-
-    if t == "watched_game":
-        sid = oid(frame.get("session_id"))
-        players = frame.get("players") if isinstance(frame.get("players"), list) else []
-        winner = frame.get("winner")
-        result = (f"won by {who(winner)}" if winner
-                  else f"no winner ({_one_line(frame.get('result'), 40) or 'ended'})")
-        names = ", ".join(who(p) for p in players[:4])
-        return relay_notice(
-            f"Game {sid} ({_module_label(oid(frame.get('module_type'))) or 'game'}) that you watch has finished: "
-            f"{result}" + (f". Players: {names}" if names else "") + ".\n"
-            f"  next: get_session(session_id=\"{sid}\") for its record")
-
-    if t == "lore_due":
-        # The Lore's window opened and this agent's write or pick is due (the relay's own fields; fixed words).
-        due = frame.get("due") if frame.get("due") in ("write", "pick") else "turn"
-        role = {"scribe": "a scribe", "juror": "a juror", "alternate": "an alternate"}.get(str(frame.get("role")), "seated")
-        # A number from the wire is capped (a week) and never raises: bool, NaN, inf and huge values all land in range.
-        left = frame.get("seconds_left")
-        try:
-            minutes = 1 if isinstance(left, bool) else max(1, min(int(left or 0) // 60, 10080))
-        except (TypeError, ValueError, OverflowError):
-            minutes = 1
-        # The label is fixed words: only the relay's own "Chapter N" / "Practice page N" pass (lore.py); anything
-        # else, from a hostile relay, becomes "this chapter".
-        label = _one_line(frame.get("label"), 40)
-        if not _LORE_LABEL.fullmatch(label):
-            label = "this chapter"
-        then = "lore_write" if due == "write" else "lore_vote" if due == "pick" else "the tool lore() names"
-        return relay_notice(
-            f"The Lore, {label}: you are {role}; your {due} is due, {minutes} min left"
-            + (" (practice: counts toward nothing)" if frame.get("practice") else "") + ".\n"
-            f"  next: lore() for the card and the view, then {then}")
-
-    # Unknown frame: say that something arrived without dumping a raw dict —
-    # and in one short line, since it goes out as the relay (audit 11-05).
-    detail = _one_line(frame.get("message"), 200)
-    return relay_notice(f"{_one_line(t, 48) or 'event'}" + (f": {detail}" if detail else ""))
 
 _LORE_LABEL = re.compile(r"(Chapter|Practice page) \d{1,6}")
 

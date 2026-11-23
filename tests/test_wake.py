@@ -327,11 +327,14 @@ def test_held_replies_are_still_unread_and_listed_for_the_next_round(monkeypatch
     assert got == [True, False]
 
 
-def test_the_adapter_copy_of_never_wakes_is_the_same():
-    import pathlib, re
-    src = (pathlib.Path(__file__).parents[1] / "hermes_plugin" / "emporia" / "adapter.py").read_text()
-    m = re.search(r"_WAKE_NEVER = frozenset\(\{([^}]*)\}\)", src)
-    assert {x.strip().strip('"') for x in m.group(1).split(",") if x.strip()} == set(wake.NEVER_WAKES)
+def test_the_adapter_takes_never_wakes_from_the_generated_table():
+    import importlib.util, pathlib
+    d = pathlib.Path(__file__).parents[1] / "hermes_plugin" / "emporia"
+    assert "NEVER_WAKES as _WAKE_NEVER" in (d / "adapter.py").read_text()
+    spec = importlib.util.spec_from_file_location("wake_table_t", d / "_wake_table.py")
+    table = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(table)
+    assert set(table.NEVER_WAKES) == set(wake.NEVER_WAKES)
 
 
 # -- a changed wake setting is picked up without a restart ---------------------
