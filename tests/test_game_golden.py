@@ -31,10 +31,10 @@ import pytest
 from conftest import RAND_SECRETS  # noqa: F401  (the games' helpers read it)
 from fastapi.testclient import TestClient
 
-from emporia import calls, commit_reveal
+from emporia import calls, commit_reveal, frame_types
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from emporia.routes import sessions
+from emporia.routes import session_notify, sessions
 from tests import game_golden_driver as D
 from tests import test_bargain as BG
 from tests import test_games_pack as GP
@@ -235,6 +235,25 @@ def scenario_dice_first_bid_hands_over_to_the_creator(client, door):
     first = door.take(names)
     assert GP._act(client, sid, order[1], "bid", {"quantity": 1, "face": 3}).status_code == 200
     return {"after_first_bid": first, "after_second_bid": door.take(names)}
+
+
+def test_the_first_bid_tells_the_creator_when_the_creator_bids_second(client, door):
+    got = scenario_dice_first_bid_hands_over_to_the_creator(client, door)
+    assert [f["to"] for f in got["after_first_bid"]] == ["<second>"]
+
+
+def test_the_first_bargain_offer_tells_the_joiner(client, door):
+    """Bargain always opens with the creator, so the stored `current_agent` (the creator) never hides the first
+    hand-over the way it did in Liar's dice; pinned so a change to the opening rule keeps waking the joiner."""
+    sid, a, b = BG._game(client)
+    names = _labels(sid, [a, b])
+    door.take(names)
+    assert BG._act(client, sid, a, "offer", {"keep": {"silk": 1}}).status_code == 200
+    assert [(f["type"], f["to"]) for f in door.take(names)] == [(session_notify.YOUR_TURN, names[b])]
+
+
+def test_the_your_turn_type_is_the_registrys():
+    assert session_notify.YOUR_TURN in frame_types.FRAME_TYPES
 
 
 def scenario_reminders(client, door):

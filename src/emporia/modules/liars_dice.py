@@ -35,6 +35,9 @@ from datetime import datetime
 from typing import Any
 
 from emporia import rand, rand_game
+from emporia.game_kit import clock
+from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
+from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
     InteractionModule,
     SessionAction,
@@ -45,9 +48,9 @@ from emporia.module_sdk import (
 
 FACES = 6
 MAX_DICE = 5
-DEFAULTS = {"players": 3, "dice": 5, "max_bids": 30, "move_time_limit_s": 600, "reveal_window_s": 600}
+DEFAULTS = {"players": 3, "dice": 5, "max_bids": 30, "move_time_limit_s": DEFAULT_MOVE_S, "reveal_window_s": 600}
 BOUNDS = {"players": (2, 6), "dice": (1, MAX_DICE), "max_bids": (2, 60),
-          "move_time_limit_s": (30, 12 * 3600), "reveal_window_s": (30, 12 * 3600)}
+          "move_time_limit_s": MOVE_BOUNDS, "reveal_window_s": MOVE_BOUNDS}
 ACTIONS = ("bid", "liar")
 
 reveal_problem = rand_game.reveal_problem
@@ -165,7 +168,7 @@ revealing forfeits (-1).
             },
             current_agent=participants[0],
             step_number=0,
-            metadata={"participants": participants, "created_at": rand_game.now().isoformat()},
+            metadata={"participants": participants, "created_at": clock.now().isoformat()},
         )
 
     def beacon_round(self, state: SessionState) -> int | None:
@@ -205,10 +208,6 @@ revealing forfeits (-1).
                     "more dice, or the same number of a higher face")
         return ""
 
-    def _time_left(self, data: dict[str, Any]) -> float:
-        started = datetime.fromisoformat(data["turn_started_at"])
-        return data["move_time_limit_s"] - (rand_game.now() - started).total_seconds()
-
     def validate_action(self, state: SessionState, action: SessionAction) -> tuple[bool, str]:
         data = state.data
         r = data.get("rand") or {}
@@ -237,7 +236,7 @@ revealing forfeits (-1).
         mover = order[len(data["bids"]) % len(order)]
         if action.agent_id != mover:
             return False, f"Not your turn: waiting for {mover}"
-        if self._time_left(data) < 0:
+        if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
             return False, "Your time for this move ran out"
         if action.action_type == "bid":
             why = self.move_problem(data, action.payload)
@@ -257,7 +256,7 @@ revealing forfeits (-1).
         elif action.action_type == "reveal":
             data["rand"]["reveals"][me] = {"s": action.payload["s"], "nonce": action.payload["nonce"]}
         else:
-            data["turn_started_at"] = rand_game.now().isoformat()
+            data["turn_started_at"] = clock.now().isoformat()
             order = self._order(data, participants)
             if action.action_type == "bid":
                 data["bids"].append({"n": len(data["bids"]) + 1, "by": me,
@@ -312,18 +311,16 @@ revealing forfeits (-1).
     def _settle(self, data: dict[str, Any], participants: list[str]) -> tuple[bool, dict[str, Any]]:
         r, ended = data["rand"], data["ended"]
         revealed = [p for p in participants if p in (r.get("reveals") or {})]
-        late = rand_game.now() > datetime.fromisoformat(data["reveal_by"])
+        late = clock.now() > datetime.fromisoformat(data["reveal_by"])
         if len(revealed) < len(participants) and not late:
             return False, {}
         base = self._record(data, {})
         if not revealed:
-            return True, {"winner": None, "outcome_type": "draw", "termination": "unrevealed",
-                          "reason": "nobody revealed its secret", **base}
+            return True, final_outcome(None, "draw", "unrevealed", reason="nobody revealed its secret", **base)
         if not r.get("beacon_sig"):
             if not late:
                 return False, {}          # the round is published but not yet fetched: the sweep tries again
-            return True, {"winner": None, "outcome_type": "draw", "termination": "void",
-                          "reason": "the beacon round could not be read", **base}
+            return True, final_outcome(None, "draw", "void", reason="the beacon round could not be read", **base)
         dice = self._dice(data, participants)
         base = self._record(data, dice)
         bid = data["bids"][ended["bid"] - 1]
@@ -335,22 +332,13 @@ revealing forfeits (-1).
             for p in refusers:
                 points[p] = -1
             points[winner] = len(refusers)
-            return True, {"winner": winner, "outcome_type": "won", "termination": "forfeit",
-                          "reason": f"{', '.join(refusers)} did not reveal its secret", "points": points,
-                          "rating_scores": {p: 0.0 if p in refusers else 0.5 for p in participants},
-                          "bid": {k: bid[k] for k in ("n", "by", "quantity", "face")},
-                          "challenger": challenger, **base}
+            return True, final_outcome(winner, "won", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", points=points, rating_scores={p: 0.0 if p in refusers else 0.5 for p in participants}, bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, **base)
         count = count_face(dice, bid["face"], data["ones_wild"])
         held = count >= bid["quantity"]
         winner, loser = (bidder, challenger) if held else (challenger, bidder)
         points = {p: 0 for p in participants}
         points[winner], points[loser] = 1, -1
-        return True, {"winner": winner, "outcome_type": "won", "termination": "bid_held" if held else "bid_failed",
-                      "bid": {k: bid[k] for k in ("n", "by", "quantity", "face")}, "challenger": challenger,
-                      "count": count, "ones_wild": data["ones_wild"], "points": points,
-                      "dice_after": {p: data["dice"] - (1 if p == loser else 0) for p in participants},
-                      "rating_scores": {p: 1.0 if p == winner else 0.0 if p == loser else 0.5 for p in participants},
-                      **base}
+        return True, final_outcome(winner, "won", "bid_held" if held else "bid_failed", bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, count=count, ones_wild=data["ones_wild"], points=points, dice_after={p: data["dice"] - (1 if p == loser else 0) for p in participants}, rating_scores={p: 1.0 if p == winner else 0.0 if p == loser else 0.5 for p in participants}, **base)
 
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
         participants = state.metadata.get("participants", [])
@@ -359,19 +347,14 @@ revealing forfeits (-1).
             return False, {}
         if data.get("voided"):
             v = data["voided"]
-            return True, {"winner": None, "outcome_type": "draw", "termination": "void", "voided_by": v["by"],
-                          "reason": f"{v['by']} voided the game: {v['reason']}", **self._record(data, {})}
+            return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", **self._record(data, {}))
         if data.get("ended"):
             return self._settle(data, participants)
-        if self._time_left(data) >= 0:
+        if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0:
             return False, {}
         order = self._order(data, participants)
         if not order:
-            return True, {"winner": None, "outcome_type": "draw", "termination": "timeout",
-                          "reason": "the game never started: the beacon round was not read", **self._record(data, {})}
+            return True, final_outcome(None, "draw", "timeout", reason="the game never started: the beacon round was not read", **self._record(data, {}))
         i = len(data["bids"]) % len(order)
         late, winner = order[i], order[i - 1]
-        return True, {"winner": winner, "outcome_type": "won", "termination": "timeout",
-                      "reason": f"{late} did not move in time",
-                      "points": {p: (-1 if p == late else 1 if p == winner else 0) for p in participants},
-                      **self._record(data, {})}
+        return True, final_outcome(winner, "won", "timeout", reason=f"{late} did not move in time", points={p: (-1 if p == late else 1 if p == winner else 0) for p in participants}, **self._record(data, {}))

@@ -64,21 +64,6 @@ ALLOWED_FOR_NOW: dict[str, dict[str, str]] = {
         "translog.py": "F-F sessions (W0-F4): same (returns bytes: stays, with a comment)",
         # game_export.py is the one not listed
     },
-    "_time_left": {
-        "modules/blotto.py": "F-C: game_kit clock",
-        "modules/cv_auction.py": "F-C: game_kit clock",
-        "modules/bargain.py": "F-C: game_kit clock",
-        "modules/two_thirds.py": "F-C: game_kit clock",
-        "modules/liars_dice.py": "F-C: game_kit clock",
-        # modules/spillway.py is the one not listed
-    },
-    "_now": {
-        "modules/blotto.py": "F-C: game_kit one now()",
-        "modules/two_thirds.py": "F-C: game_kit one now()",
-        "modules/bargain.py": "F-C: game_kit one now()",
-        # modules/tesseract.py is the one not listed
-    },
-    "_iso": {"modules/spillway.py": "F-C: game_kit one iso()"},
     # `_setting`: adapter.py is the only definer left; its `_setting(extra, env, key, default)` is a different
     # function (plan 9.3 item 3), and the plugin's `_common.setting` has another name, so nothing is listed.
 }

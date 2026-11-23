@@ -11,11 +11,13 @@ from collections import Counter
 from typing import Any
 
 from emporia import calls
+from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
+from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import register_module
 from emporia.modules.two_thirds import PickGame
 
-DEFAULTS = {"players": 4, "max_pick": 10, "move_time_limit_s": 600}
-BOUNDS = {"players": (3, 10), "max_pick": (3, 100), "move_time_limit_s": (30, 12 * 3600)}
+DEFAULTS = {"players": 4, "max_pick": 10, "move_time_limit_s": DEFAULT_MOVE_S}
+BOUNDS = {"players": (3, 10), "max_pick": (3, 100), "move_time_limit_s": MOVE_BOUNDS}
 
 
 def _verdict(picks: dict[str, int]) -> dict[str, Any]:
@@ -23,10 +25,9 @@ def _verdict(picks: dict[str, int]) -> dict[str, Any]:
     unique = sorted(n for n, c in counts.items() if c == 1)
     base = {"picks": dict(picks)}
     if not unique:
-        return {"winner": None, "outcome_type": "draw", "termination": "no_unique_pick", **base}
+        return final_outcome(None, "draw", "no_unique_pick", **base)
     [winner] = [p for p, n in picks.items() if n == unique[0]]
-    return {"winner": winner, "outcome_type": "won", "termination": "lowest_unique",
-            "winning_pick": unique[0], **base}
+    return final_outcome(winner, "won", "lowest_unique", winning_pick=unique[0], **base)
 
 
 @register_module

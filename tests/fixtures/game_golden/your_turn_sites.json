@@ -1,6 +1,18 @@
 {
 "dice_first_bid_hands_over_to_the_creator": {
-"after_first_bid": [],
+"after_first_bid": [
+{
+"last_action": {
+"action_type": "bid",
+"agent_id": "<first>"
+},
+"module_type": "emporia:liars-dice:v1",
+"session_id": "<sid>",
+"step_number": 1,
+"to": "<second>",
+"type": "your_turn"
+}
+],
 "after_second_bid": [
 {
 "last_action": {

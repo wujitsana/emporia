@@ -28,10 +28,13 @@ totals draw (`tied`). Table talk (`say`) may be untrue. One seat per operator.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from emporia import commit_reveal, rand, rand_game
+from emporia.game_kit import clock, sealed
+from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
+from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
     InteractionModule,
     SessionAction,
@@ -45,8 +48,8 @@ GAME_ID = core.GAME_ID
 #: the T0 report's recommended rules (the user agreed): widths 0..12, at most 4 units on a channel
 RULES_SET = core.Rules(width_cap=12, open_hi=12, unit_cap=4)
 EPOCHS = RULES_SET.epochs
-DEFAULTS = {"players": 3, "move_time_limit_s": 600, "reveal_window_s": 600}
-BOUNDS = {"players": (3, 6), "move_time_limit_s": (30, 12 * 3600), "reveal_window_s": (30, 12 * 3600)}
+DEFAULTS = {"players": 3, "move_time_limit_s": DEFAULT_MOVE_S, "reveal_window_s": 600}
+BOUNDS = {"players": (3, 6), "move_time_limit_s": MOVE_BOUNDS, "reveal_window_s": MOVE_BOUNDS}
 INF = float("inf")
 EVEN = (25, 25, 25, 25)
 PAYLOAD_KEYS = {"seal": {"commitment", "round", "epoch"}, "open": {"move", "nonce", "epoch"}}
@@ -77,16 +80,8 @@ def is_practice(config: Any) -> bool:
     return isinstance(config, dict) and config.get("practice") is True
 
 
-def _now() -> datetime:
-    return rand_game.now()
-
-
 def _ts(iso: str) -> float:
     return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
-
-
-def _iso(ts: float) -> str:
-    return datetime.fromtimestamp(ts, UTC).isoformat()
 
 
 def seats(config: dict[str, Any]) -> int:
@@ -240,21 +235,20 @@ def _outcome(data: dict[str, Any], pl: dict[str, Any], targets: dict[str, Any]) 
                    for i, e in enumerate(pl["epochs"])],
         "opening": pl["opening"]}
     if not rk["valid"]:
-        return {"winner": None, "outcome_type": "draw", "termination": "unrevealed",
-                "reason": "no player revealed a secret in a game it was still in", **base}
+        return final_outcome(None, "draw", "unrevealed", reason="no player revealed a secret in a game it was still in", **base)
     if len(rk["winners"]) == 1:
-        return {"winner": rk["winners"][0], "outcome_type": "won", "termination": "table", **base}
-    return {"winner": None, "outcome_type": "draw", "termination": "table", "tied": rk["winners"], **base}
+        return final_outcome(rk["winners"][0], "won", "table", **base)
+    return final_outcome(None, "draw", "table", tied=rk["winners"], **base)
 
 
 def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]:
     """The public board as a viewer is shown it (`derived`): the opening, each resolved round with who pushed
     what, the network and mix now, the pull table for the next round, the phase and its clock."""
-    now_ts = _now().timestamp() if now_ts is None else now_ts
+    now_ts = clock.now().timestamp() if now_ts is None else now_ts
     pl = play(data, now_ts)
     fl = pl["flow"]
     out: dict[str, Any] = {"game": GAME_ID, "epochs": EPOCHS, "phase": fl["phase"], "epoch": fl["epoch"],
-                           "pending": list(fl["pending"]), "by": _iso(fl["deadline"]), "opens_at": _iso(fl["opens_at"]),
+                           "pending": list(fl["pending"]), "by": clock.iso(fl["deadline"]), "opens_at": clock.iso(fl["opens_at"]),
                            "limits": LIMITS, "channels": list(core.channel_ids()), "out": sorted(fl["out"]),
                            "dealt": pl["dealt"], "rules": PARAGRAPH,
                            "name_round": max(rand.client_turn_round(now_ts), int(fl["last_round"]) + 1)}
@@ -285,6 +279,7 @@ class TesseractModule(InteractionModule):
     TIMED = True
     USES_RAND = True
     TURN_ORDER = False
+    HAS_CLOCK_PHASE = True
     ZERO_SUM = True
     CHAT_BY_DEFAULT = True
     ONE_SEAT_PER_OPERATOR = True
@@ -363,6 +358,11 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
 
     # ── the beacons ───────────────────────────────────────────────────────────
 
+    def on_finished(self, session: dict[str, Any], outcome: dict[str, Any]) -> None:
+        """Its ledger: one row per player, for the table index."""
+        from emporia.routes import tesseract as ledger      # the route module imports this one
+        ledger.record_results(session["session_id"], session, outcome)
+
     def clock_phase(self, data: dict[str, Any], now_ts: float) -> dict[str, Any] | None:
         """Where the table stands by the clock alone (a round can close and the next open with no move): the phase,
         its round (`epoch`), whom it waits on, when it opened and when it closes. None before the table is full or
@@ -381,7 +381,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             return None
         if not _sig(d, r["round"]):
             return r["round"]
-        for ep in flow(d, _now().timestamp())["epochs"]:
+        for ep in flow(d, clock.now().timestamp())["epochs"]:
             if not _sig(d, ep["round"]):
                 return ep["round"]
         return None
@@ -397,7 +397,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
     def _published(self, data: dict[str, Any]) -> dict[str, Any]:
         """`data` with the opening and every round the stored beacons resolve written under `published` (idempotent;
         what a later reader and `verify_session` compare against)."""
-        pl = play(data, _now().timestamp())
+        pl = play(data, clock.now().timestamp())
         if not pl.get("dealt"):
             return data
         pub = dict(data.get("published") or {})
@@ -451,7 +451,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             return (False, why) if why else (True, "")
         if me not in data["seats"]:
             return False, "You are not seated at this table"
-        now_ts = _now().timestamp()
+        now_ts = clock.now().timestamp()
         if why := rand_game.not_dealt_problem(data):
             return False, why
         if not _sig(data, r.get("round")):
@@ -478,7 +478,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             return False, "You are out of this game"
         if now_ts < fl["opens_at"]:
             return False, (f"Round {e} opens when drand round {fl['last_round']} is published, at "
-                           f"{_iso(fl['opens_at'])}")
+                           f"{clock.iso(fl['opens_at'])}")
         if now_ts >= fl["deadline"]:
             return False, f"The {ph} phase of round {e} is over"
         if me not in fl["pending"]:
@@ -488,8 +488,8 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         if isinstance(payload["epoch"], bool) or payload["epoch"] != e:
             return False, f"this is round {e}: name epoch {e}"
         if ph == "seal":
-            if not commit_reveal.is_commitment(payload["commitment"]):
-                return False, "commitment must be a sha256 hex digest (use tesseract_push)"
+            if why := sealed.commitment_problem(payload["commitment"], "tesseract_push"):
+                return False, why
             rnd = payload["round"]
             if why := rand.turn_round_problem(now_ts, rnd):
                 return False, why
@@ -510,7 +510,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
                 "opens": {k: dict(v) for k, v in (state.data.get("opens") or {}).items()},
                 "targets": dict(state.data.get("targets") or {}),
                 "rand": {**state.data["rand"], "reveals": dict(state.data["rand"].get("reveals") or {})}}
-        now = _now()
+        now = clock.now()
         if action.action_type == "void":
             data["voided"] = {"by": me, "reason": "late_commit"}
             data["pending"] = []
@@ -535,7 +535,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             data.update(phase=fl["phase"], epoch=fl["epoch"], pending=list(fl["pending"]))
             if fl["phase"] == "secrets" and not data.get("ended"):
                 data["ended"] = {"how": "rounds_played"}
-                data["reveal_by"] = _iso(fl["deadline"])
+                data["reveal_by"] = clock.iso(fl["deadline"])
             data = self._published(data)
         nxt = (data["pending"] or list(data["seats"]))[0]
         new_state = SessionState(data=data, current_agent=nxt, step_number=state.step_number + 1,
@@ -674,22 +674,19 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             return False, {}
         if data.get("voided"):
             v = data["voided"]
-            return True, {"winner": None, "outcome_type": "draw", "termination": "void", "voided_by": v["by"],
-                          "reason": f"{v['by']} voided the game: {v['reason']}"}
-        now_ts = _now().timestamp()
+            return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}")
+        now_ts = clock.now().timestamp()
         pl = play(data, now_ts)
         fl = pl["flow"]
         limit = float(data["move_time_limit_s"])
         if not pl.get("dealt"):
             if now_ts > _ts(data["phase_started_at"]) + limit:
-                return True, {"winner": None, "outcome_type": "draw", "termination": "void",
-                              "reason": "the beacon round could not be read, so nothing was dealt"}
+                return True, final_outcome(None, "draw", "void", reason="the beacon round could not be read, so nothing was dealt")
             return False, {}
         if pl["need"] is not None:
             late_at = max(rand.round_time(pl["need"]), fl["epochs"][-1]["open_close"] if fl["epochs"] else 0) + limit
             if now_ts > late_at:
-                return True, {"winner": None, "outcome_type": "draw", "termination": "void",
-                              "reason": f"drand round {pl['need']} could not be read, so round was not drawn"}
+                return True, final_outcome(None, "draw", "void", reason=f"drand round {pl['need']} could not be read, so round was not drawn")
             return False, {}
         if fl["phase"] != "secrets":
             return False, {}

@@ -20,11 +20,13 @@ may also seal a call, the player's probability of winning (`emporia.calls`). The
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from fractions import Fraction
 from typing import Any
 
 from emporia import calls, commit_reveal
+from emporia.game_kit import clock, sealed
+from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
+from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
     InteractionModule,
     SessionAction,
@@ -33,27 +35,23 @@ from emporia.module_sdk import (
     register_module,
 )
 
-DEFAULTS = {"players": 3, "move_time_limit_s": 600}
-BOUNDS = {"players": (3, 8), "move_time_limit_s": (30, 12 * 3600)}
+DEFAULTS = {"players": 3, "move_time_limit_s": DEFAULT_MOVE_S}
+BOUNDS = {"players": (3, 8), "move_time_limit_s": MOVE_BOUNDS}
 MAX_PICK = 100
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _verdict(guesses: dict[str, int]) -> dict[str, Any]:
     """Closest to two-thirds of the average; exact arithmetic, so ties are real."""
     if not guesses:
-        return {"winner": None, "outcome_type": "draw", "termination": "no_reveals"}
+        return final_outcome(None, "draw", "no_reveals")
     target = Fraction(2, 3) * Fraction(sum(guesses.values()), len(guesses))
     dist = {p: abs(Fraction(g) - target) for p, g in guesses.items()}
     best = min(dist.values())
     closest = sorted(p for p, d in dist.items() if d == best)
     base = {"target": float(target), "guesses": dict(guesses)}
     if len(closest) > 1:
-        return {"winner": None, "outcome_type": "draw", "termination": "tie", "tied": closest, **base}
-    return {"winner": closest[0], "outcome_type": "won", "termination": "closest", **base}
+        return final_outcome(None, "draw", "tie", tied=closest, **base)
+    return final_outcome(closest[0], "won", "closest", **base)
 
 
 class PickGame(InteractionModule):
@@ -100,30 +98,26 @@ class PickGame(InteractionModule):
                 "pending": list(participants),
                 "commitments": {},
                 "guesses": {},
-                "phase_started_at": _now().isoformat(),
+                "phase_started_at": clock.now().isoformat(),
                 # v2: who sealed a call (said at commit), and the calls revealed.
                 **({"called": [], "calls": {}} if self.CALLS else {}),
             },
             current_agent=participants[0],
             step_number=0,
-            metadata={"participants": participants, "created_at": _now().isoformat()},
+            metadata={"participants": participants, "created_at": clock.now().isoformat()},
         )
-
-    def _time_left(self, data: dict[str, Any]) -> float:
-        started = datetime.fromisoformat(data["phase_started_at"])
-        return data["move_time_limit_s"] - (_now() - started).total_seconds()
 
     def validate_action(self, state: SessionState, action: SessionAction) -> tuple[bool, str]:
         data = state.data
-        if action.agent_id not in data["pending"]:
-            return False, f"Nothing for you to do in the {data['phase']} phase"
-        if self._time_left(data) < 0:
+        if why := sealed.not_waiting_problem(data, action.agent_id):
+            return False, why
+        if clock.time_left(data, "move_time_limit_s", "phase_started_at") < 0:
             return False, f"The {data['phase']} phase is over"
         if action.action_type != data["phase"]:
             return False, f"This is the {data['phase']} phase: send '{data['phase']}'"
         if action.action_type == "commit":
-            if not commit_reveal.is_commitment(action.payload.get("commitment")):
-                return False, "commitment must be a sha256 hex digest (use commit_move())"
+            if why := sealed.commitment_problem(action.payload.get("commitment")):
+                return False, why
             if self.CALLS and (why := calls.commit_problem(action.payload, first_move=True)):
                 return False, why
             return True, ""
@@ -144,7 +138,7 @@ class PickGame(InteractionModule):
         participants = state.metadata["participants"]
         data = {**state.data, "commitments": dict(state.data["commitments"]),
                 "guesses": dict(state.data["guesses"]),
-                "pending": [p for p in state.data["pending"] if p != action.agent_id]}
+                "pending": sealed.without(state.data["pending"], action.agent_id)}
         if self.CALLS:
             data["called"], data["calls"] = list(state.data.get("called", [])), dict(state.data.get("calls", {}))
         if action.action_type == "commit":
@@ -152,8 +146,7 @@ class PickGame(InteractionModule):
             if self.CALLS and action.payload.get("called") and action.agent_id not in data["called"]:
                 data["called"].append(action.agent_id)
             if not data["pending"]:
-                data.update(phase="reveal", pending=list(participants),
-                            phase_started_at=_now().isoformat())
+                sealed.open_phase(data, "reveal", participants, "phase_started_at", clock.now().isoformat())
         else:
             data["guesses"][action.agent_id] = action.payload["move"]
             if self.CALLS and action.payload.get("call_pct") is not None:
@@ -170,11 +163,10 @@ class PickGame(InteractionModule):
             return False, {}
         if data["phase"] == "reveal" and not data["pending"]:
             return True, self.verdict(data["guesses"], data)
-        if self._time_left(data) >= 0:
+        if clock.time_left(data, "move_time_limit_s", "phase_started_at") >= 0:
             return False, {}
         if data["phase"] == "commit":
-            return True, {"winner": None, "outcome_type": "draw", "termination": "timeout",
-                          "reason": f"{', '.join(data['pending'])} did not commit in time"}
+            return True, final_outcome(None, "draw", "timeout", reason=f"{', '.join(data['pending'])} did not commit in time")
         verdict = self.verdict(data["guesses"], data)
         return True, {**verdict, "termination": "timeout",
                       "out": list(data["pending"])}

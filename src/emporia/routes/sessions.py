@@ -31,6 +31,7 @@ from emporia import translog
 from emporia.standing import is_practice_session
 from emporia import wire as _wire
 from emporia.routes import beacon as beacon_route
+from emporia.routes.session_notify import turn_notice
 from emporia.module_sdk import (
     how_to_play_for,
     PRICE_PURCHASE,
@@ -960,10 +961,9 @@ def _waiting_now(s: dict[str, Any], data: dict[str, Any]) -> list[str]:
     """Whom a game waits on now. A game whose rounds close on the clock (Tesseract) says so itself: its stored
     `pending` is the one of the last move, stale once a round closed with no move."""
     module = get_interaction_module(s["module_type"]) if s.get("module_type") else None
-    clock = getattr(module, "clock_phase", None)
-    if clock is not None:
+    if module is not None and module.HAS_CLOCK_PHASE:
         try:
-            cp = clock(data, datetime.now(UTC).timestamp())
+            cp = module.clock_phase(data, datetime.now(UTC).timestamp())
             if cp is not None:
                 return list(cp["pending"])
         except Exception:  # noqa: BLE001 — the stored answer then
@@ -1028,9 +1028,8 @@ async def _remind(session_id: str, agents: list[str], step: int, delay_s: float,
         due = [a for a in agents if a in waiting]
         step = int(s.get("step_number") or step)
     for agent in due:
-        await rs.broadcast_to_agent(agent, {"type": "your_turn", "session_id": session_id,
-                                            "module_type": s["module_type"], "step_number": step, "reminder": True,
-                                            **({"reveal": True, "reveal_by": data.get("reveal_by")} if reveal else {})})
+        extra = {"reminder": True, **({"reveal": True, "reveal_by": data.get("reveal_by")} if reveal else {})}
+        await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=step, reason="reminder", extra=extra))
 
 
 FIRST_MOVER_TRIES, FIRST_MOVER_WAIT_S = 15, 2.0
@@ -1077,9 +1076,8 @@ async def _tell_when_drawn(session_id: str, agents: list[str], step: int, extra:
     waiting = set(_waiting_now(s, data))
     due = [a for a in agents if a in waiting]
     for agent in due:
-        await rs.broadcast_to_agent(agent, {"type": "your_turn", "session_id": session_id,
-                                            "module_type": s["module_type"],
-                                            "step_number": int(s.get("step_number") or step), **extra})
+        await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=int(s.get("step_number") or step),
+                                                       reason="drawn", extra=extra))
 
 
 #: The phase each table last announced from the clock (game -> (phase, round)), so it is told once.
@@ -1098,13 +1096,12 @@ async def _announce_clock_phase(session_id: str, wait: bool = False) -> bool:
     if not s or s.get("status") != "active":
         return False
     module = get_interaction_module(s["module_type"])
-    clock = getattr(module, "clock_phase", None)
-    if clock is None:
+    if not module.HAS_CLOCK_PHASE:
         return False
     data = ((s.get("state") or {}).get("data") or {})
     now = datetime.now(UTC).timestamp()
     try:
-        cp = clock(data, now)
+        cp = module.clock_phase(data, now)
     except Exception:  # noqa: BLE001 — nothing to say then
         return False
     if not cp or not cp["pending"] or now >= float(cp["deadline"]):
@@ -1150,11 +1147,11 @@ async def _clock_tick(session_id: str) -> None:
     if not s or s.get("status") != "active":
         _CLOCK_TOLD.pop(session_id, None)
         return
-    clock = getattr(get_interaction_module(s["module_type"]), "clock_phase", None)
-    if clock is None:
+    module = get_interaction_module(s["module_type"])
+    if not module.HAS_CLOCK_PHASE:
         return
     try:
-        cp = clock(((s.get("state") or {}).get("data") or {}), datetime.now(UTC).timestamp())
+        cp = module.clock_phase(((s.get("state") or {}).get("data") or {}), datetime.now(UTC).timestamp())
     except Exception:  # noqa: BLE001 — the sweep is the backstop
         return
     if not cp:
@@ -1208,10 +1205,9 @@ async def _tell_when_open(session_id: str, opens_at: datetime) -> None:
         waiting = (_waiting_on(s, data) if ("pending" in data or s.get("current_agent"))
                    else list(s.get("participants") or []))
     for agent in waiting:
-        await rs.broadcast_to_agent(agent, {"type": "your_turn", "session_id": session_id,
-                                            "module_type": s["module_type"], "step_number": 0})
+        await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=0, reason="opening"))
     _remind_later(session_id, list(waiting), 0, data)
-    if getattr(module, "clock_phase", None) is not None:
+    if module.HAS_CLOCK_PHASE:
         _watch_clock(session_id)            # a first round nobody seals in still tells the next
 
 
@@ -1255,13 +1251,12 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
     if not module.TURN_ORDER:
         # P136: a simultaneous game waits on everyone from the first move.
         for p in state.data.get("pending") or participants:
-            await rs.broadcast_to_agent(p, {"type": "your_turn", "session_id": session_id,
-                                            "module_type": s["module_type"], "step_number": 0})
+            await rs.broadcast_to_agent(p, turn_notice(session_id, s, step=0, reason="start"))
     # the first mover(s) get the same half-clock reminder as any later mover
     first = (list(state.data.get("pending") or participants) if not module.TURN_ORDER
              else ([state.current_agent] if state.current_agent else []))
     _remind_later(session_id, first, 0, state.data)
-    if getattr(module, "clock_phase", None) is not None:
+    if module.HAS_CLOCK_PHASE:
         _watch_clock(session_id)
 
 
@@ -2075,8 +2070,12 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
                        and list(before.get("pending") or []) != [nxt])
         # On a phase the clock announced, the stored current_agent is from the round before: a change there is no
         # hand-over, and its player was told with the others.
-        if (nxt and nxt != req.agent_id and (nxt != s.get("current_agent") or newly_named) and nxt not in waiting
-                and not clock_told):
+        # Before the first move of a dealt game that bids in turn (Liar's Dice, Bargain), the stored current_agent is
+        # the creator, not a turn: when the beacon puts the creator second, the first move hands over to it all the same.
+        first_deal_move = (s["step_number"] == 0 and bool(getattr(module, "USES_RAND", False))
+                           and "pending" not in new_state.data)
+        if (nxt and nxt != req.agent_id and (nxt != s.get("current_agent") or newly_named or first_deal_move)
+                and nxt not in waiting and not clock_told):
             waiting.append(nxt)
         # A dealt game (Bargain, Liar's Dice) that this move ended now waits on every player's reveal, the
         # mover's too: the player who accepted had only its own tool result to go on and let the window pass
@@ -2100,25 +2099,18 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
             if agent in later:
                 continue
             told.add(agent)
-            await rs.broadcast_to_agent(agent, {
-                "type": "your_turn", "session_id": session_id,
-                "module_type": s["module_type"], "step_number": s["step_number"] + 1, **extra,
-            })
+            await rs.broadcast_to_agent(agent, turn_notice(
+                session_id, s, step=s["step_number"] + 1, reason="hand_over", extra=extra))
         _remind_later(session_id, waiting, s["step_number"] + 1, new_state.data, reveal=reveal_now)
-        if getattr(module, "clock_phase", None) is not None:
+        if module.HAS_CLOCK_PHASE:
             _watch_clock(session_id)        # the next deadline: a round that closes with no move is still told
     elif new_state.current_agent and new_state.current_agent != req.agent_id:
         # P92: nothing told an agent it was their move unless it was watching
         # the session socket, so an agent driven by its own channel waited on a
         # turn that had already come.
         told.add(new_state.current_agent)
-        await rs.broadcast_to_agent(new_state.current_agent, {
-            "type": "your_turn",
-            "session_id": session_id,
-            "module_type": s["module_type"],
-            "step_number": s["step_number"] + 1,
-            "last_action": last_action,
-        })
+        await rs.broadcast_to_agent(new_state.current_agent, turn_notice(
+            session_id, s, step=s["step_number"] + 1, reason="hand_over", extra={"last_action": last_action}))
         _remind_later(session_id, [new_state.current_agent], s["step_number"] + 1, new_state.data)
     if said:
         # P148: a player woken by the move hears the line inside its notice;
@@ -2168,7 +2160,7 @@ async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
                 counts["skipped"] = counts.get("skipped", 0) + 1
                 continue
             if not is_over:
-                if getattr(module, "clock_phase", None) is not None:
+                if module.HAS_CLOCK_PHASE:
                     # a timer lost to a restart: announce what the clock opened, and watch the next deadline
                     await _announce_clock_phase(s["session_id"])
                     if s["session_id"] not in _CLOCK_WATCH:
@@ -2312,9 +2304,7 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
         await _persist_beacon(session_id, module)
     if module.USES_RAND or ((rs.load_session(session_id) or {}).get("state") or {}).get("data", {}).get("dealt"):
         _record_rand_result(session_id, outcome)
-    if s["module_type"] == "emporia:tesseract:v1":    # its ledger: one row per player, for the table index
-        from emporia.routes import tesseract as _tess
-        _tess.record_results(session_id, s, outcome)
+    module.on_finished(s, outcome)
     settlement_record: dict[str, Any] | None = None
     winner_id = outcome.get("winner") if isinstance(outcome, dict) else None
     if is_practice_session(s):      # a practice table counts toward nothing: no settlement row, so no win
