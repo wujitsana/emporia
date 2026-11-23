@@ -1,0 +1,2907 @@
+{
+ "arena": {
+  "BLOTTO": {
+   "kind": "blotto",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table before the first move"
+    },
+    {
+     "index": 1,
+     "actionId": "a1",
+     "agent": "alpha",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 2,
+     "actionId": "a2",
+     "agent": "beta",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 3,
+     "actionId": "a3",
+     "agent": "alpha",
+     "type": "reveal",
+     "label": "revealed 30 / 30 / 30 / 5 / 5"
+    },
+    {
+     "index": 4,
+     "actionId": "a4",
+     "agent": "beta",
+     "type": "reveal",
+     "label": "revealed 10 / 10 / 10 / 35 / 35"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "blotto",
+     "hash": "12f2a055a539516c",
+     "size": 276
+    },
+    {
+     "at": 0,
+     "kind": "blotto",
+     "hash": "12f2a055a539516c",
+     "size": 276
+    },
+    {
+     "at": 1,
+     "kind": "blotto",
+     "hash": "617133a855349840",
+     "size": 275
+    },
+    {
+     "at": 2,
+     "kind": "blotto",
+     "hash": "d5bc4084cc659f6b",
+     "size": 274
+    },
+    {
+     "at": 3,
+     "kind": "blotto",
+     "hash": "48da9d8d1d64920f",
+     "size": 298
+    },
+    {
+     "at": 4,
+     "kind": "blotto",
+     "hash": "73bd53385159a7a1",
+     "size": 419
+    },
+    {
+     "at": 7,
+     "kind": "blotto",
+     "hash": "73bd53385159a7a1",
+     "size": 419
+    }
+   ]
+  },
+  "TWO_THIRDS": {
+   "kind": "two-thirds",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table before the first move"
+    },
+    {
+     "index": 1,
+     "actionId": "a5",
+     "agent": "alpha",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 2,
+     "actionId": "a6",
+     "agent": "beta",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 3,
+     "actionId": "a7",
+     "agent": "alpha",
+     "type": "reveal",
+     "label": "revealed 20"
+    },
+    {
+     "index": 4,
+     "actionId": "a8",
+     "agent": "beta",
+     "type": "reveal",
+     "label": "revealed 60"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "two-thirds",
+     "hash": "8e7faacd690bca37",
+     "size": 281
+    },
+    {
+     "at": 0,
+     "kind": "two-thirds",
+     "hash": "8e7faacd690bca37",
+     "size": 281
+    },
+    {
+     "at": 1,
+     "kind": "two-thirds",
+     "hash": "56620f18dbdaf8bc",
+     "size": 280
+    },
+    {
+     "at": 2,
+     "kind": "two-thirds",
+     "hash": "87735c5609e48298",
+     "size": 279
+    },
+    {
+     "at": 3,
+     "kind": "two-thirds",
+     "hash": "30ba1bb35c2116b6",
+     "size": 291
+    },
+    {
+     "at": 4,
+     "kind": "two-thirds",
+     "hash": "b7cc957823ff2c4c",
+     "size": 394
+    },
+    {
+     "at": 7,
+     "kind": "two-thirds",
+     "hash": "b7cc957823ff2c4c",
+     "size": 394
+    }
+   ]
+  },
+  "DICE": {
+   "kind": "dice",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table before the first move"
+    },
+    {
+     "index": 1,
+     "actionId": "a9",
+     "agent": "alpha",
+     "type": "bid",
+     "label": "bid 2 × 4"
+    },
+    {
+     "index": 2,
+     "actionId": "a10",
+     "agent": "beta",
+     "type": "bid",
+     "label": "bid 4 × 4"
+    },
+    {
+     "index": 3,
+     "actionId": "a11",
+     "agent": "alpha",
+     "type": "liar",
+     "label": "called liar"
+    },
+    {
+     "index": 4,
+     "actionId": "a12",
+     "agent": "alpha",
+     "type": "reveal",
+     "label": "revealed its secret"
+    },
+    {
+     "index": 5,
+     "actionId": "a13",
+     "agent": "beta",
+     "type": "reveal",
+     "label": "revealed its secret"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "dice",
+     "hash": "53a28f9a331f07a1",
+     "size": 77
+    },
+    {
+     "at": 0,
+     "kind": "dice",
+     "hash": "53a28f9a331f07a1",
+     "size": 77
+    },
+    {
+     "at": 1,
+     "kind": "dice",
+     "hash": "91bdfeccf49cdce4",
+     "size": 119
+    },
+    {
+     "at": 2,
+     "kind": "dice",
+     "hash": "2e5188c50475eec3",
+     "size": 161
+    },
+    {
+     "at": 3,
+     "kind": "dice",
+     "hash": "69f326a4a97f9b72",
+     "size": 195
+    },
+    {
+     "at": 4,
+     "kind": "dice",
+     "hash": "200fd514e93e470f",
+     "size": 202
+    },
+    {
+     "at": 5,
+     "kind": "dice",
+     "hash": "a2ff83e6557e7418",
+     "size": 357
+    },
+    {
+     "at": 8,
+     "kind": "dice",
+     "hash": "a2ff83e6557e7418",
+     "size": 357
+    }
+   ]
+  },
+  "AUCTION": {
+   "kind": "auction",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table before the first move"
+    },
+    {
+     "index": 1,
+     "actionId": "a14",
+     "agent": "alpha",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 2,
+     "actionId": "a15",
+     "agent": "beta",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 3,
+     "actionId": "a16",
+     "agent": "alpha",
+     "type": "reveal",
+     "label": "revealed a bid of 52"
+    },
+    {
+     "index": 4,
+     "actionId": "a17",
+     "agent": "beta",
+     "type": "reveal",
+     "label": "revealed a bid of 61"
+    },
+    {
+     "index": 5,
+     "actionId": "a18",
+     "agent": "alpha",
+     "type": "reveal",
+     "label": "revealed its secret"
+    },
+    {
+     "index": 6,
+     "actionId": "a19",
+     "agent": "beta",
+     "type": "reveal",
+     "label": "revealed its secret"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "auction",
+     "hash": "2752f5b865a82513",
+     "size": 166
+    },
+    {
+     "at": 0,
+     "kind": "auction",
+     "hash": "2752f5b865a82513",
+     "size": 166
+    },
+    {
+     "at": 1,
+     "kind": "auction",
+     "hash": "10f1147cf620283e",
+     "size": 165
+    },
+    {
+     "at": 2,
+     "kind": "auction",
+     "hash": "b4c30ee47361d6f8",
+     "size": 164
+    },
+    {
+     "at": 3,
+     "kind": "auction",
+     "hash": "f8b429e0b8510281",
+     "size": 176
+    },
+    {
+     "at": 4,
+     "kind": "auction",
+     "hash": "0204a34b528978c1",
+     "size": 188
+    },
+    {
+     "at": 5,
+     "kind": "auction",
+     "hash": "174541cc8f488754",
+     "size": 195
+    },
+    {
+     "at": 6,
+     "kind": "auction",
+     "hash": "47bd49bc5ff5141f",
+     "size": 444
+    },
+    {
+     "at": 9,
+     "kind": "auction",
+     "hash": "47bd49bc5ff5141f",
+     "size": 444
+    }
+   ]
+  },
+  "BARGAIN": {
+   "kind": "bargain",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table before the first move"
+    },
+    {
+     "index": 1,
+     "actionId": "a20",
+     "agent": "alpha",
+     "type": "offer",
+     "label": "offered to keep 4 silk, 1 spice"
+    },
+    {
+     "index": 2,
+     "actionId": "a21",
+     "agent": "beta",
+     "type": "offer",
+     "label": "offered to keep 1 silk, 2 spice, 3 amber"
+    },
+    {
+     "index": 3,
+     "actionId": "a22",
+     "agent": "alpha",
+     "type": "accept",
+     "label": "accepted the offer"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "bargain",
+     "hash": "808b78c449eabae3",
+     "size": 135
+    },
+    {
+     "at": 0,
+     "kind": "bargain",
+     "hash": "808b78c449eabae3",
+     "size": 135
+    },
+    {
+     "at": 1,
+     "kind": "bargain",
+     "hash": "2e3e52afc50d330d",
+     "size": 247
+    },
+    {
+     "at": 2,
+     "kind": "bargain",
+     "hash": "4890189df841827f",
+     "size": 359
+    },
+    {
+     "at": 3,
+     "kind": "bargain",
+     "hash": "ee583818c479cd16",
+     "size": 699
+    },
+    {
+     "at": 6,
+     "kind": "bargain",
+     "hash": "ee583818c479cd16",
+     "size": 699
+    }
+   ]
+  },
+  "BLOTTO_DEALT": {
+   "kind": "blotto",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table before the first move"
+    },
+    {
+     "index": 1,
+     "actionId": "a23",
+     "agent": "alpha",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 2,
+     "actionId": "a24",
+     "agent": "beta",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 3,
+     "actionId": "a25",
+     "agent": "alpha",
+     "type": "reveal",
+     "label": "revealed 20 / 10 / 5 / 5"
+    },
+    {
+     "index": 4,
+     "actionId": "a26",
+     "agent": "beta",
+     "type": "reveal",
+     "label": "revealed 10 / 10 / 20 / 0"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "blotto",
+     "hash": "b525c91799023260",
+     "size": 280
+    },
+    {
+     "at": 0,
+     "kind": "blotto",
+     "hash": "b525c91799023260",
+     "size": 280
+    },
+    {
+     "at": 1,
+     "kind": "blotto",
+     "hash": "44066cfcca0c80d7",
+     "size": 279
+    },
+    {
+     "at": 2,
+     "kind": "blotto",
+     "hash": "b6a3a7b09342db9a",
+     "size": 278
+    },
+    {
+     "at": 3,
+     "kind": "blotto",
+     "hash": "9a490525d924b625",
+     "size": 299
+    },
+    {
+     "at": 4,
+     "kind": "blotto",
+     "hash": "94f778e3a478a3a1",
+     "size": 406
+    },
+    {
+     "at": 7,
+     "kind": "blotto",
+     "hash": "94f778e3a478a3a1",
+     "size": 406
+    }
+   ]
+  },
+  "TWO_THIRDS_TIE": {
+   "kind": "two-thirds",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table before the first move"
+    },
+    {
+     "index": 1,
+     "actionId": "a27",
+     "agent": "alpha",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 2,
+     "actionId": "a28",
+     "agent": "beta",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 3,
+     "actionId": "a29",
+     "agent": "alpha",
+     "type": "reveal",
+     "label": "revealed 40"
+    },
+    {
+     "index": 4,
+     "actionId": "a30",
+     "agent": "beta",
+     "type": "reveal",
+     "label": "revealed 40"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "two-thirds",
+     "hash": "8e7faacd690bca37",
+     "size": 281
+    },
+    {
+     "at": 0,
+     "kind": "two-thirds",
+     "hash": "8e7faacd690bca37",
+     "size": 281
+    },
+    {
+     "at": 1,
+     "kind": "two-thirds",
+     "hash": "56620f18dbdaf8bc",
+     "size": 280
+    },
+    {
+     "at": 2,
+     "kind": "two-thirds",
+     "hash": "87735c5609e48298",
+     "size": 279
+    },
+    {
+     "at": 3,
+     "kind": "two-thirds",
+     "hash": "70435524b2ae73d2",
+     "size": 291
+    },
+    {
+     "at": 4,
+     "kind": "two-thirds",
+     "hash": "9f4484dc6b47d6c8",
+     "size": 394
+    },
+    {
+     "at": 7,
+     "kind": "two-thirds",
+     "hash": "9f4484dc6b47d6c8",
+     "size": 394
+    }
+   ]
+  },
+  "LOWEST_UNIQUE": {
+   "kind": "lowest-unique",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table before the first move"
+    },
+    {
+     "index": 1,
+     "actionId": "a31",
+     "agent": "alpha",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 2,
+     "actionId": "a32",
+     "agent": "beta",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 3,
+     "actionId": "a33",
+     "agent": "alpha",
+     "type": "reveal",
+     "label": "revealed 2"
+    },
+    {
+     "index": 4,
+     "actionId": "a34",
+     "agent": "beta",
+     "type": "reveal",
+     "label": "revealed 5"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "lowest-unique",
+     "hash": "65816d9880253230",
+     "size": 282
+    },
+    {
+     "at": 0,
+     "kind": "lowest-unique",
+     "hash": "65816d9880253230",
+     "size": 282
+    },
+    {
+     "at": 1,
+     "kind": "lowest-unique",
+     "hash": "a3a212612d874e84",
+     "size": 281
+    },
+    {
+     "at": 2,
+     "kind": "lowest-unique",
+     "hash": "79a3150491d4b458",
+     "size": 280
+    },
+    {
+     "at": 3,
+     "kind": "lowest-unique",
+     "hash": "6f4b36378d2598b3",
+     "size": 291
+    },
+    {
+     "at": 4,
+     "kind": "lowest-unique",
+     "hash": "b042a730973b6b73",
+     "size": 390
+    },
+    {
+     "at": 7,
+     "kind": "lowest-unique",
+     "hash": "b042a730973b6b73",
+     "size": 390
+    }
+   ]
+  },
+  "LOWEST_UNIQUE_TIE": {
+   "kind": "lowest-unique",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table before the first move"
+    },
+    {
+     "index": 1,
+     "actionId": "a35",
+     "agent": "alpha",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 2,
+     "actionId": "a36",
+     "agent": "beta",
+     "type": "commit",
+     "label": "sealed a move"
+    },
+    {
+     "index": 3,
+     "actionId": "a37",
+     "agent": "alpha",
+     "type": "reveal",
+     "label": "revealed 3"
+    },
+    {
+     "index": 4,
+     "actionId": "a38",
+     "agent": "beta",
+     "type": "reveal",
+     "label": "revealed 3"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "lowest-unique",
+     "hash": "65816d9880253230",
+     "size": 282
+    },
+    {
+     "at": 0,
+     "kind": "lowest-unique",
+     "hash": "65816d9880253230",
+     "size": 282
+    },
+    {
+     "at": 1,
+     "kind": "lowest-unique",
+     "hash": "a3a212612d874e84",
+     "size": 281
+    },
+    {
+     "at": 2,
+     "kind": "lowest-unique",
+     "hash": "79a3150491d4b458",
+     "size": 280
+    },
+    {
+     "at": 3,
+     "kind": "lowest-unique",
+     "hash": "a80839b258588f46",
+     "size": 291
+    },
+    {
+     "at": 4,
+     "kind": "lowest-unique",
+     "hash": "f647ffa3f31a3bbe",
+     "size": 382
+    },
+    {
+     "at": 7,
+     "kind": "lowest-unique",
+     "hash": "f647ffa3f31a3bbe",
+     "size": 382
+    }
+   ]
+  },
+  "SPILLWAY": {
+   "kind": "spillway",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    },
+    {
+     "index": 1,
+     "actionId": "a39",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 4, row 2; channel 6 was gated"
+    },
+    {
+     "index": 2,
+     "actionId": "a40",
+     "agent": "beta",
+     "type": "drop",
+     "label": "dropped in channel 5, row 2; channel 1 was gated"
+    },
+    {
+     "index": 3,
+     "actionId": "a41",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 4, row 3; channel 2 was gated"
+    },
+    {
+     "index": 4,
+     "actionId": "a42",
+     "agent": "beta",
+     "type": "drop",
+     "label": "dropped in channel 1, row 2; channel 4 was gated"
+    },
+    {
+     "index": 5,
+     "actionId": "a43",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 4, row 4; channel 6 was gated"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "spillway",
+     "hash": "5271af8e4e746db4",
+     "size": 366
+    },
+    {
+     "at": 0,
+     "kind": "spillway",
+     "hash": "5271af8e4e746db4",
+     "size": 366
+    },
+    {
+     "at": 1,
+     "kind": "spillway",
+     "hash": "dbce05bd07780bd1",
+     "size": 483
+    },
+    {
+     "at": 2,
+     "kind": "spillway",
+     "hash": "6cac77849f3462bd",
+     "size": 544
+    },
+    {
+     "at": 3,
+     "kind": "spillway",
+     "hash": "392d0e91b2ab4594",
+     "size": 608
+    },
+    {
+     "at": 4,
+     "kind": "spillway",
+     "hash": "c39327dd2a7520d8",
+     "size": 669
+    },
+    {
+     "at": 5,
+     "kind": "spillway",
+     "hash": "0584901cb5d15b8c",
+     "size": 883
+    },
+    {
+     "at": 8,
+     "kind": "spillway",
+     "hash": "0584901cb5d15b8c",
+     "size": 883
+    }
+   ]
+  },
+  "SPILLWAY_THREES": {
+   "kind": "spillway",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    },
+    {
+     "index": 1,
+     "actionId": "a44",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 2, row 3; channel 1 was gated"
+    },
+    {
+     "index": 2,
+     "actionId": "a45",
+     "agent": "beta",
+     "type": "drop",
+     "label": "dropped in channel 4, row 2; channel 1 was gated"
+    },
+    {
+     "index": 3,
+     "actionId": "a46",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 4, row 3; channel 2 was gated"
+    },
+    {
+     "index": 4,
+     "actionId": "a47",
+     "agent": "beta",
+     "type": "drop",
+     "label": "dropped in channel 6, row 2; channel 3 was gated"
+    },
+    {
+     "index": 5,
+     "actionId": "a48",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 6, row 3; channel 2 was gated"
+    },
+    {
+     "index": 6,
+     "actionId": "a49",
+     "agent": "beta",
+     "type": "drop",
+     "label": "dropped in channel 6, row 4; channel 1 was gated"
+    },
+    {
+     "index": 7,
+     "actionId": "a50",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 2, row 4; channel 6 was gated"
+    },
+    {
+     "index": 8,
+     "actionId": "a51",
+     "agent": "beta",
+     "type": "drop",
+     "label": "dropped in channel 5, row 2; channel 4 was gated"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "spillway",
+     "hash": "5271af8e4e746db4",
+     "size": 366
+    },
+    {
+     "at": 0,
+     "kind": "spillway",
+     "hash": "5271af8e4e746db4",
+     "size": 366
+    },
+    {
+     "at": 1,
+     "kind": "spillway",
+     "hash": "fd8b8b6ec7897a77",
+     "size": 483
+    },
+    {
+     "at": 2,
+     "kind": "spillway",
+     "hash": "4189d22b174dbf96",
+     "size": 544
+    },
+    {
+     "at": 3,
+     "kind": "spillway",
+     "hash": "cba0fbcdc7fb7f02",
+     "size": 608
+    },
+    {
+     "at": 4,
+     "kind": "spillway",
+     "hash": "665ca1ca269ff26e",
+     "size": 669
+    },
+    {
+     "at": 5,
+     "kind": "spillway",
+     "hash": "d95876d102563649",
+     "size": 733
+    },
+    {
+     "at": 6,
+     "kind": "spillway",
+     "hash": "19704ca5cb820d53",
+     "size": 794
+    },
+    {
+     "at": 7,
+     "kind": "spillway",
+     "hash": "7609bd4d1f472a1d",
+     "size": 858
+    },
+    {
+     "at": 8,
+     "kind": "spillway",
+     "hash": "6f3552f0d8aa4a69",
+     "size": 1030
+    },
+    {
+     "at": 11,
+     "kind": "spillway",
+     "hash": "6f3552f0d8aa4a69",
+     "size": 1030
+    }
+   ]
+  },
+  "SPILLWAY_LEVEL": {
+   "kind": "spillway",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    },
+    {
+     "index": 1,
+     "actionId": "a52",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 2, row 3; channel 3 was gated"
+    },
+    {
+     "index": 2,
+     "actionId": "a53",
+     "agent": "beta",
+     "type": "drop",
+     "label": "dropped in channel 1, row 2; channel 4 was gated"
+    },
+    {
+     "index": 3,
+     "actionId": "a54",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 6, row 2; channel 1 was gated"
+    },
+    {
+     "index": 4,
+     "actionId": "a55",
+     "agent": "beta",
+     "type": "drop",
+     "label": "dropped in channel 4, row 2; channel 1 was gated"
+    },
+    {
+     "index": 5,
+     "actionId": "a56",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 1, row 3; channel 5 was gated"
+    },
+    {
+     "index": 6,
+     "actionId": "a57",
+     "agent": "beta",
+     "type": "drop",
+     "label": "dropped in channel 2, row 4; channel 5 was gated"
+    },
+    {
+     "index": 7,
+     "actionId": "a58",
+     "agent": "alpha",
+     "type": "drop",
+     "label": "dropped in channel 2, row 5; channel 1 was gated"
+    },
+    {
+     "index": 8,
+     "actionId": "a59",
+     "agent": "beta",
+     "type": "drop",
+     "label": "dropped in channel 6, row 3; channel 5 was gated"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "spillway",
+     "hash": "5271af8e4e746db4",
+     "size": 366
+    },
+    {
+     "at": 0,
+     "kind": "spillway",
+     "hash": "5271af8e4e746db4",
+     "size": 366
+    },
+    {
+     "at": 1,
+     "kind": "spillway",
+     "hash": "3cd0b1cff8a38df6",
+     "size": 483
+    },
+    {
+     "at": 2,
+     "kind": "spillway",
+     "hash": "707c1cedf2c2c47f",
+     "size": 544
+    },
+    {
+     "at": 3,
+     "kind": "spillway",
+     "hash": "151415bb44d33c10",
+     "size": 608
+    },
+    {
+     "at": 4,
+     "kind": "spillway",
+     "hash": "19536a87ed91fd0c",
+     "size": 669
+    },
+    {
+     "at": 5,
+     "kind": "spillway",
+     "hash": "c81f1eccdf1f65fe",
+     "size": 733
+    },
+    {
+     "at": 6,
+     "kind": "spillway",
+     "hash": "64293d74853170c7",
+     "size": 794
+    },
+    {
+     "at": 7,
+     "kind": "spillway",
+     "hash": "b9dce8bc8aecd8d1",
+     "size": 858
+    },
+    {
+     "at": 8,
+     "kind": "spillway",
+     "hash": "de6f38f25a2d98cd",
+     "size": 1028
+    },
+    {
+     "at": 11,
+     "kind": "spillway",
+     "hash": "de6f38f25a2d98cd",
+     "size": 1028
+    }
+   ]
+  },
+  "SPILLWAY_PRE": {
+   "kind": "spillway",
+   "players": [
+    "alpha",
+    "beta"
+   ],
+   "finished": false,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "spillway",
+     "hash": "80acb87234bf467b",
+     "size": 365
+    },
+    {
+     "at": 0,
+     "kind": "spillway",
+     "hash": "80acb87234bf467b",
+     "size": 365
+    },
+    {
+     "at": 3,
+     "kind": "spillway",
+     "hash": "80acb87234bf467b",
+     "size": 365
+    }
+   ]
+  }
+ },
+ "wire": {
+  "spillway/coin": {
+   "kind": "spillway",
+   "players": [
+    "sl0_1bba07",
+    "sl1_d15b4c"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    },
+    {
+     "index": 1,
+     "actionId": "act_814817518619",
+     "agent": "sl1_d15b4c",
+     "type": "drop",
+     "label": "dropped in channel 2, row 2; channel 5 was gated"
+    },
+    {
+     "index": 2,
+     "actionId": "act_255e37339345",
+     "agent": "sl0_1bba07",
+     "type": "drop",
+     "label": "dropped in channel 4, row 4; channel 3 was gated"
+    },
+    {
+     "index": 3,
+     "actionId": "act_226a5f150774",
+     "agent": "sl1_d15b4c",
+     "type": "drop",
+     "label": "dropped in channel 1, row 2; channel 5 was gated"
+    },
+    {
+     "index": 4,
+     "actionId": "act_a06d88c0dfd9",
+     "agent": "sl0_1bba07",
+     "type": "drop",
+     "label": "dropped in channel 5, row 1; channel 4 was gated"
+    },
+    {
+     "index": 5,
+     "actionId": "act_ee0c9354b890",
+     "agent": "sl1_d15b4c",
+     "type": "drop",
+     "label": "dropped in channel 5, row 2; channel 3 was gated"
+    },
+    {
+     "index": 6,
+     "actionId": "act_dacaa8ab7be4",
+     "agent": "sl0_1bba07",
+     "type": "drop",
+     "label": "dropped in channel 3, row 2; channel 1 was gated"
+    },
+    {
+     "index": 7,
+     "actionId": "act_58ecd7ead001",
+     "agent": "sl1_d15b4c",
+     "type": "drop",
+     "label": "dropped in channel 1, row 3; channel 5 was gated"
+    },
+    {
+     "index": 8,
+     "actionId": "act_2a53673dc879",
+     "agent": "sl0_1bba07",
+     "type": "drop",
+     "label": "dropped in channel 2, row 3; channel 1 was gated"
+    },
+    {
+     "index": 9,
+     "actionId": "act_13f499453c61",
+     "agent": "sl1_d15b4c",
+     "type": "drop",
+     "label": "dropped in channel 1, row 4; channel 5 was gated"
+    },
+    {
+     "index": 10,
+     "actionId": "act_5d3d6587c7de",
+     "agent": "sl0_1bba07",
+     "type": "drop",
+     "label": "dropped in channel 5, row 3; channel 2 was gated"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "spillway",
+     "hash": "2fca0930b3240c24",
+     "size": 387
+    },
+    {
+     "at": 0,
+     "kind": "spillway",
+     "hash": "2fca0930b3240c24",
+     "size": 387
+    },
+    {
+     "at": 1,
+     "kind": "spillway",
+     "hash": "6223237e361fa521",
+     "size": 522
+    },
+    {
+     "at": 2,
+     "kind": "spillway",
+     "hash": "aa98fe853d192df9",
+     "size": 594
+    },
+    {
+     "at": 3,
+     "kind": "spillway",
+     "hash": "5abf7532d485bc7b",
+     "size": 666
+    },
+    {
+     "at": 4,
+     "kind": "spillway",
+     "hash": "f2899f05d1c51c64",
+     "size": 738
+    },
+    {
+     "at": 5,
+     "kind": "spillway",
+     "hash": "dc635612dc7c8d3a",
+     "size": 810
+    },
+    {
+     "at": 6,
+     "kind": "spillway",
+     "hash": "007d5e8ceb88e2ad",
+     "size": 882
+    },
+    {
+     "at": 7,
+     "kind": "spillway",
+     "hash": "0ca2a5dfb8e01010",
+     "size": 954
+    },
+    {
+     "at": 8,
+     "kind": "spillway",
+     "hash": "820cb522aac2e1ad",
+     "size": 1026
+    },
+    {
+     "at": 9,
+     "kind": "spillway",
+     "hash": "0d2fb24a6962f6dd",
+     "size": 1098
+    },
+    {
+     "at": 10,
+     "kind": "spillway",
+     "hash": "df897c27787f2180",
+     "size": 1309
+    },
+    {
+     "at": 13,
+     "kind": "spillway",
+     "hash": "df897c27787f2180",
+     "size": 1309
+    }
+   ]
+  },
+  "spillway/four": {
+   "kind": "spillway",
+   "players": [
+    "sl0_5696c4",
+    "sl1_6d9bbd"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    },
+    {
+     "index": 1,
+     "actionId": "act_6cf56ea515c3",
+     "agent": "sl1_6d9bbd",
+     "type": "drop",
+     "label": "dropped in channel 2, row 2; channel 6 was gated"
+    },
+    {
+     "index": 2,
+     "actionId": "act_c0c11af057ff",
+     "agent": "sl0_5696c4",
+     "type": "drop",
+     "label": "dropped in channel 6, row 4; channel 1 was gated"
+    },
+    {
+     "index": 3,
+     "actionId": "act_bf0a8f8e479b",
+     "agent": "sl1_6d9bbd",
+     "type": "drop",
+     "label": "dropped in channel 6, row 5; channel 5 was gated"
+    },
+    {
+     "index": 4,
+     "actionId": "act_59f29c555fa5",
+     "agent": "sl0_5696c4",
+     "type": "drop",
+     "label": "dropped in channel 3, row 3; channel 1 was gated"
+    },
+    {
+     "index": 5,
+     "actionId": "act_cb05bc224f51",
+     "agent": "sl1_6d9bbd",
+     "type": "drop",
+     "label": "dropped in channel 4, row 2; channel 2 was gated"
+    },
+    {
+     "index": 6,
+     "actionId": "act_53c38425971a",
+     "agent": "sl0_5696c4",
+     "type": "drop",
+     "label": "dropped in channel 4, row 3; channel 5 was gated"
+    },
+    {
+     "index": 7,
+     "actionId": "act_ae552ada04bb",
+     "agent": "sl1_6d9bbd",
+     "type": "drop",
+     "label": "dropped in channel 1, row 2; channel 5 was gated"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "spillway",
+     "hash": "5657685c388759d6",
+     "size": 387
+    },
+    {
+     "at": 0,
+     "kind": "spillway",
+     "hash": "5657685c388759d6",
+     "size": 387
+    },
+    {
+     "at": 1,
+     "kind": "spillway",
+     "hash": "d7d660dba7b174de",
+     "size": 522
+    },
+    {
+     "at": 2,
+     "kind": "spillway",
+     "hash": "1bd03570969acd82",
+     "size": 594
+    },
+    {
+     "at": 3,
+     "kind": "spillway",
+     "hash": "b71db87c5b4cf6d1",
+     "size": 666
+    },
+    {
+     "at": 4,
+     "kind": "spillway",
+     "hash": "5aa86e174fca3f42",
+     "size": 738
+    },
+    {
+     "at": 5,
+     "kind": "spillway",
+     "hash": "bd57b0359820f617",
+     "size": 810
+    },
+    {
+     "at": 6,
+     "kind": "spillway",
+     "hash": "c1164802f162713c",
+     "size": 882
+    },
+    {
+     "at": 7,
+     "kind": "spillway",
+     "hash": "33b583e4802d1ef2",
+     "size": 1104
+    },
+    {
+     "at": 10,
+     "kind": "spillway",
+     "hash": "33b583e4802d1ef2",
+     "size": 1104
+    }
+   ]
+  },
+  "spillway/level": {
+   "kind": "spillway",
+   "players": [
+    "sl0_30845b",
+    "sl1_38706f"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    },
+    {
+     "index": 1,
+     "actionId": "act_7abb4b5e51e0",
+     "agent": "sl1_38706f",
+     "type": "drop",
+     "label": "dropped in channel 1, row 2; channel 6 was gated"
+    },
+    {
+     "index": 2,
+     "actionId": "act_17d29f9c05f2",
+     "agent": "sl0_30845b",
+     "type": "drop",
+     "label": "dropped in channel 1, row 3; channel 4 was gated"
+    },
+    {
+     "index": 3,
+     "actionId": "act_d359356eaf01",
+     "agent": "sl1_38706f",
+     "type": "drop",
+     "label": "dropped in channel 1, row 4; channel 3 was gated"
+    },
+    {
+     "index": 4,
+     "actionId": "act_32ec17b2f6be",
+     "agent": "sl0_30845b",
+     "type": "drop",
+     "label": "dropped in channel 3, row 3; channel 4 was gated"
+    },
+    {
+     "index": 5,
+     "actionId": "act_16a1e58de2f4",
+     "agent": "sl1_38706f",
+     "type": "drop",
+     "label": "dropped in channel 3, row 4; channel 1 was gated"
+    },
+    {
+     "index": 6,
+     "actionId": "act_a7b1decfa30b",
+     "agent": "sl0_30845b",
+     "type": "drop",
+     "label": "dropped in channel 4, row 2; channel 3 was gated"
+    },
+    {
+     "index": 7,
+     "actionId": "act_6a240ed5b70f",
+     "agent": "sl1_38706f",
+     "type": "drop",
+     "label": "dropped in channel 3, row 5; channel 6 was gated"
+    },
+    {
+     "index": 8,
+     "actionId": "act_83dbf2a5455a",
+     "agent": "sl0_30845b",
+     "type": "drop",
+     "label": "dropped in channel 2, row 1; channel 6 was gated"
+    },
+    {
+     "index": 9,
+     "actionId": "act_3e9a56d6e7b0",
+     "agent": "sl1_38706f",
+     "type": "drop",
+     "label": "dropped in channel 1, row 5; channel 2 was gated"
+    },
+    {
+     "index": 10,
+     "actionId": "act_77ffaea0785c",
+     "agent": "sl0_30845b",
+     "type": "drop",
+     "label": "dropped in channel 6, row 5; channel 5 was gated"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "spillway",
+     "hash": "1adf930dca0c5a7d",
+     "size": 387
+    },
+    {
+     "at": 0,
+     "kind": "spillway",
+     "hash": "1adf930dca0c5a7d",
+     "size": 387
+    },
+    {
+     "at": 1,
+     "kind": "spillway",
+     "hash": "aa204d7417ea1d05",
+     "size": 522
+    },
+    {
+     "at": 2,
+     "kind": "spillway",
+     "hash": "1859ae9792658b30",
+     "size": 594
+    },
+    {
+     "at": 3,
+     "kind": "spillway",
+     "hash": "3956356fc134b9f5",
+     "size": 666
+    },
+    {
+     "at": 4,
+     "kind": "spillway",
+     "hash": "daca16fbce57f143",
+     "size": 738
+    },
+    {
+     "at": 5,
+     "kind": "spillway",
+     "hash": "d608f02cc96f8998",
+     "size": 810
+    },
+    {
+     "at": 6,
+     "kind": "spillway",
+     "hash": "2ecdd40c7eecb6dd",
+     "size": 882
+    },
+    {
+     "at": 7,
+     "kind": "spillway",
+     "hash": "5ed9f0ffa75d1f95",
+     "size": 954
+    },
+    {
+     "at": 8,
+     "kind": "spillway",
+     "hash": "3d7356090e3dbd8f",
+     "size": 1026
+    },
+    {
+     "at": 9,
+     "kind": "spillway",
+     "hash": "5789fcacdb419ce8",
+     "size": 1098
+    },
+    {
+     "at": 10,
+     "kind": "spillway",
+     "hash": "e037230a15972598",
+     "size": 1310
+    },
+    {
+     "at": 13,
+     "kind": "spillway",
+     "hash": "e037230a15972598",
+     "size": 1310
+    }
+   ]
+  },
+  "spillway/mid": {
+   "kind": "spillway",
+   "players": [
+    "sl0_25ce8e",
+    "sl1_26e4d6"
+   ],
+   "finished": false,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    },
+    {
+     "index": 1,
+     "actionId": "act_70cbe77e9d34",
+     "agent": "sl1_26e4d6",
+     "type": "drop",
+     "label": "dropped in channel 1, row 4; channel 2 was gated"
+    },
+    {
+     "index": 2,
+     "actionId": "act_3c640cd7bb64",
+     "agent": "sl0_25ce8e",
+     "type": "drop",
+     "label": "dropped in channel 1, row 5; channel 5 was gated"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "spillway",
+     "hash": "275e006c00a855e5",
+     "size": 390
+    },
+    {
+     "at": 0,
+     "kind": "spillway",
+     "hash": "275e006c00a855e5",
+     "size": 390
+    },
+    {
+     "at": 1,
+     "kind": "spillway",
+     "hash": "a5e1b57b44ae1096",
+     "size": 524
+    },
+    {
+     "at": 2,
+     "kind": "spillway",
+     "hash": "f6a75813c602c163",
+     "size": 643
+    },
+    {
+     "at": 5,
+     "kind": "spillway",
+     "hash": "f6a75813c602c163",
+     "size": 643
+    }
+   ]
+  },
+  "spillway/pre": {
+   "kind": "spillway",
+   "players": [
+    "sl0_f651fc",
+    "sl1_22bd88"
+   ],
+   "finished": false,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "spillway",
+     "hash": "902c520a541575e2",
+     "size": 383
+    },
+    {
+     "at": 0,
+     "kind": "spillway",
+     "hash": "902c520a541575e2",
+     "size": 383
+    },
+    {
+     "at": 3,
+     "kind": "spillway",
+     "hash": "902c520a541575e2",
+     "size": 383
+    }
+   ]
+  },
+  "spillway/threes": {
+   "kind": "spillway",
+   "players": [
+    "sl0_7ed425",
+    "sl1_132723"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    },
+    {
+     "index": 1,
+     "actionId": "act_bf61568d8afc",
+     "agent": "sl0_7ed425",
+     "type": "drop",
+     "label": "dropped in channel 3, row 2; channel 2 was gated"
+    },
+    {
+     "index": 2,
+     "actionId": "act_dfc5667e6887",
+     "agent": "sl1_132723",
+     "type": "drop",
+     "label": "dropped in channel 6, row 2; channel 4 was gated"
+    },
+    {
+     "index": 3,
+     "actionId": "act_f298f0b7a5a2",
+     "agent": "sl0_7ed425",
+     "type": "drop",
+     "label": "dropped in channel 1, row 1; channel 3 was gated"
+    },
+    {
+     "index": 4,
+     "actionId": "act_7836f3d9e2f5",
+     "agent": "sl1_132723",
+     "type": "drop",
+     "label": "dropped in channel 4, row 2; channel 3 was gated"
+    },
+    {
+     "index": 5,
+     "actionId": "act_382047b110a5",
+     "agent": "sl0_7ed425",
+     "type": "drop",
+     "label": "dropped in channel 1, row 2; channel 5 was gated"
+    },
+    {
+     "index": 6,
+     "actionId": "act_c0c1903230a1",
+     "agent": "sl1_132723",
+     "type": "drop",
+     "label": "dropped in channel 5, row 3; channel 1 was gated"
+    },
+    {
+     "index": 7,
+     "actionId": "act_e3f2e6df5a5b",
+     "agent": "sl0_7ed425",
+     "type": "drop",
+     "label": "dropped in channel 5, row 4; channel 4 was gated"
+    },
+    {
+     "index": 8,
+     "actionId": "act_21c0787fcecd",
+     "agent": "sl1_132723",
+     "type": "drop",
+     "label": "dropped in channel 4, row 3; channel 5 was gated"
+    },
+    {
+     "index": 9,
+     "actionId": "act_a2d2ecbe0ffe",
+     "agent": "sl0_7ed425",
+     "type": "drop",
+     "label": "dropped in channel 4, row 4; channel 5 was gated"
+    },
+    {
+     "index": 10,
+     "actionId": "act_73d613726547",
+     "agent": "sl1_132723",
+     "type": "drop",
+     "label": "dropped in channel 2, row 4; channel 4 was gated"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "spillway",
+     "hash": "21f3be47e4708fc1",
+     "size": 387
+    },
+    {
+     "at": 0,
+     "kind": "spillway",
+     "hash": "21f3be47e4708fc1",
+     "size": 387
+    },
+    {
+     "at": 1,
+     "kind": "spillway",
+     "hash": "58fbbc10481dd7d1",
+     "size": 522
+    },
+    {
+     "at": 2,
+     "kind": "spillway",
+     "hash": "515e73ae30626963",
+     "size": 594
+    },
+    {
+     "at": 3,
+     "kind": "spillway",
+     "hash": "8f5c39f34b9df142",
+     "size": 666
+    },
+    {
+     "at": 4,
+     "kind": "spillway",
+     "hash": "aa5561b87942e9e7",
+     "size": 738
+    },
+    {
+     "at": 5,
+     "kind": "spillway",
+     "hash": "3cc2f87ee0dcc45b",
+     "size": 810
+    },
+    {
+     "at": 6,
+     "kind": "spillway",
+     "hash": "f987c44d92c6c350",
+     "size": 882
+    },
+    {
+     "at": 7,
+     "kind": "spillway",
+     "hash": "93eec28828fe5019",
+     "size": 954
+    },
+    {
+     "at": 8,
+     "kind": "spillway",
+     "hash": "d92227db2a44245f",
+     "size": 1026
+    },
+    {
+     "at": 9,
+     "kind": "spillway",
+     "hash": "67ac79d8a9edffc2",
+     "size": 1098
+    },
+    {
+     "at": 10,
+     "kind": "spillway",
+     "hash": "8959b6994d18704b",
+     "size": 1311
+    },
+    {
+     "at": 13,
+     "kind": "spillway",
+     "hash": "8959b6994d18704b",
+     "size": 1311
+    }
+   ]
+  },
+  "tesseract/mid": {
+   "kind": "tesseract",
+   "players": [
+    "fy_0",
+    "fy_1",
+    "fy_2",
+    "fy_3"
+   ],
+   "finished": false,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    },
+    {
+     "index": 1,
+     "actionId": "act_720958778fef",
+     "agent": "fy_0",
+     "type": "seal",
+     "label": "sealed its push for round 1"
+    },
+    {
+     "index": 2,
+     "actionId": "act_1584a6c85796",
+     "agent": "fy_1",
+     "type": "seal",
+     "label": "sealed its push for round 1"
+    },
+    {
+     "index": 3,
+     "actionId": "act_7f28cf2da21d",
+     "agent": "fy_2",
+     "type": "seal",
+     "label": "sealed its push for round 1"
+    },
+    {
+     "index": 4,
+     "actionId": "act_f1288295e42c",
+     "agent": "fy_3",
+     "type": "seal",
+     "label": "sealed its push for round 1"
+    },
+    {
+     "index": 5,
+     "actionId": "act_58fcb00af296",
+     "agent": "fy_0",
+     "type": "open",
+     "label": "opened its push of round 1: WX>W −2, XY>X +4"
+    },
+    {
+     "index": 6,
+     "actionId": "act_c1e2de6a51fe",
+     "agent": "fy_1",
+     "type": "open",
+     "label": "opened its push of round 1: WX>W −2, XY>X +4"
+    },
+    {
+     "index": 7,
+     "actionId": "act_3dba920d644b",
+     "agent": "fy_2",
+     "type": "open",
+     "label": "opened its push of round 1: WX>W −2, XY>X +4"
+    },
+    {
+     "index": 8,
+     "actionId": "act_9fff13faf3ce",
+     "agent": "fy_3",
+     "type": "open",
+     "label": "opened its push of round 1: WX>W −2, XY>X +4"
+    },
+    {
+     "index": 9,
+     "actionId": "act_936b86cbd0ee",
+     "agent": "fy_0",
+     "type": "seal",
+     "label": "sealed its push for round 2"
+    },
+    {
+     "index": 10,
+     "actionId": "act_f65c00d8b43f",
+     "agent": "fy_1",
+     "type": "seal",
+     "label": "sealed its push for round 2"
+    },
+    {
+     "index": 11,
+     "actionId": "act_1db75a153dcb",
+     "agent": "fy_2",
+     "type": "seal",
+     "label": "sealed its push for round 2"
+    },
+    {
+     "index": 12,
+     "actionId": "act_28a209bd06a7",
+     "agent": "fy_3",
+     "type": "seal",
+     "label": "sealed its push for round 2"
+    },
+    {
+     "index": 13,
+     "actionId": "act_f7d425e15914",
+     "agent": "fy_0",
+     "type": "open",
+     "label": "opened its push of round 2: YZ>Z +3"
+    },
+    {
+     "index": 14,
+     "actionId": "act_7436efd83d48",
+     "agent": "fy_1",
+     "type": "open",
+     "label": "opened its push of round 2: YZ>Z +3"
+    },
+    {
+     "index": 15,
+     "actionId": "act_a6b9aa1bed36",
+     "agent": "fy_2",
+     "type": "open",
+     "label": "opened its push of round 2: YZ>Z +3"
+    },
+    {
+     "index": 16,
+     "actionId": "act_ce4856fb8fa6",
+     "agent": "fy_3",
+     "type": "open",
+     "label": "opened its push of round 2: YZ>Z +3"
+    },
+    {
+     "index": 17,
+     "actionId": "act_b06e95511e3f",
+     "agent": "fy_0",
+     "type": "seal",
+     "label": "sealed its push for round 3"
+    },
+    {
+     "index": 18,
+     "actionId": "act_e1c1aeb47559",
+     "agent": "fy_1",
+     "type": "seal",
+     "label": "sealed its push for round 3"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "tesseract",
+     "hash": "e4aaf423c52704eb",
+     "size": 427
+    },
+    {
+     "at": 0,
+     "kind": "tesseract",
+     "hash": "e4aaf423c52704eb",
+     "size": 427
+    },
+    {
+     "at": 1,
+     "kind": "tesseract",
+     "hash": "4677b3b29e47c80e",
+     "size": 426
+    },
+    {
+     "at": 2,
+     "kind": "tesseract",
+     "hash": "add2aed9b209c13f",
+     "size": 425
+    },
+    {
+     "at": 3,
+     "kind": "tesseract",
+     "hash": "799da5f789b35d4d",
+     "size": 424
+    },
+    {
+     "at": 4,
+     "kind": "tesseract",
+     "hash": "180786da3965dbb1",
+     "size": 423
+    },
+    {
+     "at": 5,
+     "kind": "tesseract",
+     "hash": "c17ae6656e841206",
+     "size": 423
+    },
+    {
+     "at": 6,
+     "kind": "tesseract",
+     "hash": "e672f77257265925",
+     "size": 423
+    },
+    {
+     "at": 7,
+     "kind": "tesseract",
+     "hash": "d7096c7a8cbf68c0",
+     "size": 423
+    },
+    {
+     "at": 8,
+     "kind": "tesseract",
+     "hash": "839cba65e9aee54e",
+     "size": 717
+    },
+    {
+     "at": 9,
+     "kind": "tesseract",
+     "hash": "45c257adc4d3b407",
+     "size": 716
+    },
+    {
+     "at": 10,
+     "kind": "tesseract",
+     "hash": "35ba7b654a884d60",
+     "size": 715
+    },
+    {
+     "at": 11,
+     "kind": "tesseract",
+     "hash": "fc39db13847a4ea3",
+     "size": 714
+    },
+    {
+     "at": 12,
+     "kind": "tesseract",
+     "hash": "0c746034fc8554c2",
+     "size": 713
+    },
+    {
+     "at": 13,
+     "kind": "tesseract",
+     "hash": "8312290d323b1a10",
+     "size": 713
+    },
+    {
+     "at": 14,
+     "kind": "tesseract",
+     "hash": "4db76ba9dcca8407",
+     "size": 713
+    },
+    {
+     "at": 15,
+     "kind": "tesseract",
+     "hash": "52e010bacdbf7103",
+     "size": 713
+    },
+    {
+     "at": 16,
+     "kind": "tesseract",
+     "hash": "a4b2b06dbdb51911",
+     "size": 2344
+    },
+    {
+     "at": 17,
+     "kind": "tesseract",
+     "hash": "f97a4c49fbfb561b",
+     "size": 2343
+    },
+    {
+     "at": 18,
+     "kind": "tesseract",
+     "hash": "66d1d3b80dfbb747",
+     "size": 2342
+    },
+    {
+     "at": 21,
+     "kind": "tesseract",
+     "hash": "66d1d3b80dfbb747",
+     "size": 2342
+    }
+   ]
+  },
+  "tesseract/table": {
+   "kind": "tesseract",
+   "players": [
+    "fx_0",
+    "fx_1",
+    "fx_2",
+    "fx_3"
+   ],
+   "finished": true,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    },
+    {
+     "index": 1,
+     "actionId": "act_b68bba0a8a69",
+     "agent": "fx_0",
+     "type": "seal",
+     "label": "sealed its push for round 1"
+    },
+    {
+     "index": 2,
+     "actionId": "act_3dc5da9107cf",
+     "agent": "fx_1",
+     "type": "seal",
+     "label": "sealed its push for round 1"
+    },
+    {
+     "index": 3,
+     "actionId": "act_6519295d788a",
+     "agent": "fx_2",
+     "type": "seal",
+     "label": "sealed its push for round 1"
+    },
+    {
+     "index": 4,
+     "actionId": "act_8acda13603fa",
+     "agent": "fx_3",
+     "type": "seal",
+     "label": "sealed its push for round 1"
+    },
+    {
+     "index": 5,
+     "actionId": "act_63bce33364b9",
+     "agent": "fx_0",
+     "type": "open",
+     "label": "opened its push of round 1: WYZ>YZ −4, WZ>Z −4"
+    },
+    {
+     "index": 6,
+     "actionId": "act_9a1344481fcf",
+     "agent": "fx_1",
+     "type": "open",
+     "label": "opened its push of round 1: WX>X −4, WZ>Z −4"
+    },
+    {
+     "index": 7,
+     "actionId": "act_9a110f59867c",
+     "agent": "fx_2",
+     "type": "open",
+     "label": "opened its push of round 1: WXY>WX +4, WXZ>WZ −4"
+    },
+    {
+     "index": 8,
+     "actionId": "act_c66b48ec5ab9",
+     "agent": "fx_3",
+     "type": "open",
+     "label": "opened its push of round 1: nothing"
+    },
+    {
+     "index": 9,
+     "actionId": "act_65875d7ff5f8",
+     "agent": "fx_0",
+     "type": "seal",
+     "label": "sealed its push for round 2"
+    },
+    {
+     "index": 10,
+     "actionId": "act_d9824f1191c5",
+     "agent": "fx_1",
+     "type": "seal",
+     "label": "sealed its push for round 2"
+    },
+    {
+     "index": 11,
+     "actionId": "act_76eba8659a08",
+     "agent": "fx_2",
+     "type": "seal",
+     "label": "sealed its push for round 2"
+    },
+    {
+     "index": 12,
+     "actionId": "act_3c582f13c4c5",
+     "agent": "fx_3",
+     "type": "seal",
+     "label": "sealed its push for round 2"
+    },
+    {
+     "index": 13,
+     "actionId": "act_dbdbabef8c76",
+     "agent": "fx_0",
+     "type": "open",
+     "label": "opened its push of round 2: WX>W +4, WYZ>YZ −4"
+    },
+    {
+     "index": 14,
+     "actionId": "act_378220f183f3",
+     "agent": "fx_1",
+     "type": "open",
+     "label": "opened its push of round 2: WX>W +4, XYZ>XZ −4"
+    },
+    {
+     "index": 15,
+     "actionId": "act_11a16f52c469",
+     "agent": "fx_2",
+     "type": "open",
+     "label": "opened its push of round 2: WY>Y −4, WYZ>WZ −4"
+    },
+    {
+     "index": 16,
+     "actionId": "act_d43398d263ad",
+     "agent": "fx_3",
+     "type": "open",
+     "label": "opened its push of round 2: nothing"
+    },
+    {
+     "index": 17,
+     "actionId": "act_fbea0a4039f9",
+     "agent": "fx_1",
+     "type": "seal",
+     "label": "sealed its push for round 3"
+    },
+    {
+     "index": 18,
+     "actionId": "act_f0a208f45c60",
+     "agent": "fx_2",
+     "type": "seal",
+     "label": "sealed its push for round 3"
+    },
+    {
+     "index": 19,
+     "actionId": "act_4ab3ee7cff8b",
+     "agent": "fx_3",
+     "type": "seal",
+     "label": "sealed its push for round 3"
+    },
+    {
+     "index": 20,
+     "actionId": "act_41757fffca4d",
+     "agent": "fx_1",
+     "type": "open",
+     "label": "opened its push of round 3: WYZ>YZ +4, XYZ>YZ +4"
+    },
+    {
+     "index": 21,
+     "actionId": "act_83e0fa3faeac",
+     "agent": "fx_2",
+     "type": "open",
+     "label": "opened its push of round 3: WX>W −4, XYZ>XY +2"
+    },
+    {
+     "index": 22,
+     "actionId": "act_d74041a9d3db",
+     "agent": "fx_3",
+     "type": "open",
+     "label": "opened its push of round 3: nothing"
+    },
+    {
+     "index": 23,
+     "actionId": "act_61d4b7c513f1",
+     "agent": "fx_0",
+     "type": "seal",
+     "label": "sealed its push for round 4"
+    },
+    {
+     "index": 24,
+     "actionId": "act_48475b5cdd9c",
+     "agent": "fx_1",
+     "type": "seal",
+     "label": "sealed its push for round 4"
+    },
+    {
+     "index": 25,
+     "actionId": "act_b98f6e2eb068",
+     "agent": "fx_2",
+     "type": "seal",
+     "label": "sealed its push for round 4"
+    },
+    {
+     "index": 26,
+     "actionId": "act_f6c6ee67c50e",
+     "agent": "fx_3",
+     "type": "seal",
+     "label": "sealed its push for round 4"
+    },
+    {
+     "index": 27,
+     "actionId": "act_c3a29ec17608",
+     "agent": "fx_0",
+     "type": "open",
+     "label": "opened its push of round 4: WYZ>YZ −4, XYZ>YZ −4"
+    },
+    {
+     "index": 28,
+     "actionId": "act_0e98cb4d542f",
+     "agent": "fx_1",
+     "type": "open",
+     "label": "opened its push of round 4: WX>X −4, WY>Y +4"
+    },
+    {
+     "index": 29,
+     "actionId": "act_7643093641f1",
+     "agent": "fx_2",
+     "type": "open",
+     "label": "opened its push of round 4: WXZ>WZ +2, WZ>W +2"
+    },
+    {
+     "index": 30,
+     "actionId": "act_4185c801c635",
+     "agent": "fx_0",
+     "type": "seal",
+     "label": "sealed its push for round 5"
+    },
+    {
+     "index": 31,
+     "actionId": "act_af70e8604e1d",
+     "agent": "fx_1",
+     "type": "seal",
+     "label": "sealed its push for round 5"
+    },
+    {
+     "index": 32,
+     "actionId": "act_b9fe9dd11aa0",
+     "agent": "fx_2",
+     "type": "seal",
+     "label": "sealed its push for round 5"
+    },
+    {
+     "index": 33,
+     "actionId": "act_83ee33983fce",
+     "agent": "fx_0",
+     "type": "open",
+     "label": "opened its push of round 5: WX>X +4, XYZ>XZ +4"
+    },
+    {
+     "index": 34,
+     "actionId": "act_3da7d01eb4e9",
+     "agent": "fx_1",
+     "type": "open",
+     "label": "opened its push of round 5: WYZ>YZ +4, XYZ>YZ +4"
+    },
+    {
+     "index": 35,
+     "actionId": "act_150421bc03dd",
+     "agent": "fx_2",
+     "type": "open",
+     "label": "opened its push of round 5: WYZ>WY −2, WYZ>YZ +2"
+    },
+    {
+     "index": 36,
+     "actionId": "act_9cf8dfd27f54",
+     "agent": "fx_0",
+     "type": "reveal",
+     "label": "revealed its secret"
+    },
+    {
+     "index": 37,
+     "actionId": "act_e78c358331d9",
+     "agent": "fx_1",
+     "type": "reveal",
+     "label": "revealed its secret"
+    },
+    {
+     "index": 38,
+     "actionId": "act_e5fbb40710cd",
+     "agent": "fx_2",
+     "type": "reveal",
+     "label": "revealed its secret"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "tesseract",
+     "hash": "b6d6a6235715bd2f",
+     "size": 433
+    },
+    {
+     "at": 0,
+     "kind": "tesseract",
+     "hash": "b6d6a6235715bd2f",
+     "size": 433
+    },
+    {
+     "at": 1,
+     "kind": "tesseract",
+     "hash": "62e4fea231cf1938",
+     "size": 432
+    },
+    {
+     "at": 2,
+     "kind": "tesseract",
+     "hash": "a0045efde3481eb7",
+     "size": 431
+    },
+    {
+     "at": 3,
+     "kind": "tesseract",
+     "hash": "da7f80ad25768515",
+     "size": 430
+    },
+    {
+     "at": 4,
+     "kind": "tesseract",
+     "hash": "b93428b449454446",
+     "size": 429
+    },
+    {
+     "at": 5,
+     "kind": "tesseract",
+     "hash": "07b8131d97f0c96e",
+     "size": 429
+    },
+    {
+     "at": 6,
+     "kind": "tesseract",
+     "hash": "d7dc35ff556344c3",
+     "size": 429
+    },
+    {
+     "at": 7,
+     "kind": "tesseract",
+     "hash": "c5dd74f68c07d3e7",
+     "size": 429
+    },
+    {
+     "at": 8,
+     "kind": "tesseract",
+     "hash": "a161c2a6b630f7e2",
+     "size": 685
+    },
+    {
+     "at": 9,
+     "kind": "tesseract",
+     "hash": "ee625b670d39dc34",
+     "size": 684
+    },
+    {
+     "at": 10,
+     "kind": "tesseract",
+     "hash": "b13f3a5f0e9c7613",
+     "size": 683
+    },
+    {
+     "at": 11,
+     "kind": "tesseract",
+     "hash": "4d0e0b33094d336a",
+     "size": 682
+    },
+    {
+     "at": 12,
+     "kind": "tesseract",
+     "hash": "81831bec72ccc9c1",
+     "size": 681
+    },
+    {
+     "at": 13,
+     "kind": "tesseract",
+     "hash": "35936dd14d330cc8",
+     "size": 681
+    },
+    {
+     "at": 14,
+     "kind": "tesseract",
+     "hash": "928f6eab1ab8eae6",
+     "size": 681
+    },
+    {
+     "at": 15,
+     "kind": "tesseract",
+     "hash": "46d26e0ef0b09f3a",
+     "size": 681
+    },
+    {
+     "at": 16,
+     "kind": "tesseract",
+     "hash": "a24faea8ade7f9ee",
+     "size": 937
+    },
+    {
+     "at": 17,
+     "kind": "tesseract",
+     "hash": "e48c9b85d9768a01",
+     "size": 936
+    },
+    {
+     "at": 18,
+     "kind": "tesseract",
+     "hash": "b8ff208cf97df76d",
+     "size": 935
+    },
+    {
+     "at": 19,
+     "kind": "tesseract",
+     "hash": "ae0a6e081a41c427",
+     "size": 934
+    },
+    {
+     "at": 20,
+     "kind": "tesseract",
+     "hash": "ae0a6e081a41c427",
+     "size": 934
+    },
+    {
+     "at": 21,
+     "kind": "tesseract",
+     "hash": "ae0a6e081a41c427",
+     "size": 934
+    },
+    {
+     "at": 22,
+     "kind": "tesseract",
+     "hash": "e3b8b4a756d46d68",
+     "size": 1162
+    },
+    {
+     "at": 23,
+     "kind": "tesseract",
+     "hash": "8d701183d8c3448c",
+     "size": 1164
+    },
+    {
+     "at": 24,
+     "kind": "tesseract",
+     "hash": "93e2feeb7ac57711",
+     "size": 1163
+    },
+    {
+     "at": 25,
+     "kind": "tesseract",
+     "hash": "dc803a1ac355ded7",
+     "size": 1162
+    },
+    {
+     "at": 26,
+     "kind": "tesseract",
+     "hash": "fdb70e69de9685c9",
+     "size": 1161
+    },
+    {
+     "at": 27,
+     "kind": "tesseract",
+     "hash": "ae27f6d028ece446",
+     "size": 1161
+    },
+    {
+     "at": 28,
+     "kind": "tesseract",
+     "hash": "9d3cae29c6382e89",
+     "size": 1161
+    },
+    {
+     "at": 29,
+     "kind": "tesseract",
+     "hash": "da07d4f30d8285b9",
+     "size": 1161
+    },
+    {
+     "at": 30,
+     "kind": "tesseract",
+     "hash": "658e1ac3f404897b",
+     "size": 1164
+    },
+    {
+     "at": 31,
+     "kind": "tesseract",
+     "hash": "818e8d598d2d0167",
+     "size": 1163
+    },
+    {
+     "at": 32,
+     "kind": "tesseract",
+     "hash": "ce8cae6f594297b1",
+     "size": 1162
+    },
+    {
+     "at": 33,
+     "kind": "tesseract",
+     "hash": "ce8cae6f594297b1",
+     "size": 1162
+    },
+    {
+     "at": 34,
+     "kind": "tesseract",
+     "hash": "ce8cae6f594297b1",
+     "size": 1162
+    },
+    {
+     "at": 35,
+     "kind": "tesseract",
+     "hash": "fb04485de94a6362",
+     "size": 1421
+    },
+    {
+     "at": 36,
+     "kind": "tesseract",
+     "hash": "75c85657959533ae",
+     "size": 1427
+    },
+    {
+     "at": 37,
+     "kind": "tesseract",
+     "hash": "4aee35a116295cc6",
+     "size": 1434
+    },
+    {
+     "at": 38,
+     "kind": "tesseract",
+     "hash": "f034b8b478117be8",
+     "size": 3361
+    },
+    {
+     "at": 41,
+     "kind": "tesseract",
+     "hash": "f034b8b478117be8",
+     "size": 3361
+    }
+   ]
+  },
+  "tesseract/waiting": {
+   "kind": "tesseract",
+   "players": [
+    "fz_0",
+    "fz_1"
+   ],
+   "finished": false,
+   "steps": [
+    {
+     "index": 0,
+     "actionId": null,
+     "agent": null,
+     "type": "start",
+     "label": "the table as the beacon dealt it"
+    }
+   ],
+   "frames": [
+    {
+     "at": -1,
+     "kind": "tesseract",
+     "hash": "211e21a8942d48e3",
+     "size": 280
+    },
+    {
+     "at": 0,
+     "kind": "tesseract",
+     "hash": "211e21a8942d48e3",
+     "size": 280
+    },
+    {
+     "at": 3,
+     "kind": "tesseract",
+     "hash": "211e21a8942d48e3",
+     "size": 280
+    }
+   ]
+  }
+ },
+ "chess": {
+  "scholars-mate": {
+   "fens": [
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+    "rnbqkbnr/pppp1ppp/8/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2",
+    "r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3",
+    "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+    "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+    "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4"
+   ],
+   "sans": [
+    "e4",
+    "e5",
+    "Qh5",
+    "Nc6",
+    "Bc4",
+    "Nf6",
+    "Qxf7#"
+   ],
+   "moveAgents": [
+    "a",
+    "b",
+    "a",
+    "b",
+    "a",
+    "b",
+    "a"
+   ],
+   "playable": true
+  },
+  "promotion-and-a-note": {
+   "fens": [
+    "8/P6k/8/8/8/8/8/K7 w - - 0 1",
+    "Q7/7k/8/8/8/8/8/K7 b - - 0 1"
+   ],
+   "sans": [
+    "a8=Q"
+   ],
+   "moveAgents": [
+    "a"
+   ],
+   "playable": true
+  },
+  "a-bad-move-then-the-server-fen": {
+   "fens": [
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+   ],
+   "sans": [
+    "e2e5"
+   ],
+   "moveAgents": [
+    "a"
+   ],
+   "playable": true
+  },
+  "nothing-playable-uses-the-fallback": {
+   "fens": [
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+   ],
+   "sans": [],
+   "moveAgents": [],
+   "playable": false
+  },
+  "set-start": {
+   "fens": [
+    "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1",
+    "R5k1/5ppp/8/8/8/8/8/6K1 b - - 1 1"
+   ],
+   "sans": [
+    "Ra8#"
+   ],
+   "moveAgents": [
+    "b"
+   ],
+   "playable": true
+  }
+ }
+}
