@@ -3161,6 +3161,8 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 /* A post's or message's whole text: mono, about ten lines, "more" opens it in place. */
 
 .e-hcard--post .e-hcard__head { flex: none; }
+/* A post's head is already cut to whole words (splitHead) and its body goes on from there: no second, visual cut. */
+.e-hcard--post .e-hcard__head { display: block; -webkit-line-clamp: unset; overflow: visible; }
 /* A post's byline: the author's name, then its picture (8px between), on one line; a long name wraps inside its own box. */
 .e-hcard__byline { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
 .e-hcard__byname { font-weight: 700; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; min-width: 0;
@@ -3432,10 +3434,14 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 .e-app-top__actions > * { flex-shrink: 0; }
 .e-app-top__actions > .e-relay-status { flex-shrink: 1; min-width: 0; }
 .e-app-top .e-relay-status__chips { min-width: 0; }
-.e-app-top .e-status-chip:has(.e-status-chip__label--relay) { min-width: 0; flex-shrink: 1; }
+.e-app-top .e-status-chip:has(.e-status-chip__label--relay) { min-width: 2em; flex-shrink: 1; }  /* the dot always stays */
 .e-app-top .e-status-chip__label--relay { min-width: 0; max-width: 24ch; }
 /* The agent's name shows whole up to 20 characters, then an ellipsis; the select gives way last. */
 .e-app-top .e-viewer-switch select { box-sizing: content-box; max-width: 24ch; text-overflow: ellipsis; }
+/* The rail layout (about 600-900 px) has the least header room: the agent picker gives way first, then the relay chip. */
+.e-app-shell[data-nav="rail"] .e-app-top .e-viewer-switch select { max-width: 9ch; }
+.e-app-shell[data-nav="rail"] .e-app-top__actions { gap: 4px; }
+.e-app-shell[data-nav="rail"] .e-app-top__row { padding-right: 8px; gap: 8px; }
 
 @container etop (max-width: 1760px) {
   .e-app-top .e-relay-status__meta { display: none; }

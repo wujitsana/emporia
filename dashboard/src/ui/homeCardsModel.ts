@@ -112,7 +112,8 @@ export function kindChip(kind: string, label?: string): string | undefined {
 }
 
 /** The longest first line a card's head carries before the whole text is the body instead. */
-const HEAD_MAX = 80;
+/** About three lines of the pixel face on a card: a longer first line goes on in the body. */
+const HEAD_MAX = 60;
 
 /**
  * A post's text as a card's head and body: the first line is the head (Markdown marks off); what follows is the body.
