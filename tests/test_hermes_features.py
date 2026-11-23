@@ -352,7 +352,7 @@ def test_model_and_effort_pass_through_only_when_given(fake, prof):
 
 def test_the_gate_is_refused_while_the_installed_plugin_would_not_recognise_the_round(fake, prof):
     from emporia import rounds
-    path = prof / "plugins" / "emporia" / "relay_turn.py"
+    path = prof / "plugins" / "emporia" / "turn_kinds.py"
     path.write_text(path.read_text().replace("ROUNDS_WINDOW = 12", "ROUNDS_WINDOW = 5"))
     with pytest.raises(rounds.RoundsError, match="older than this option needs"):
         rounds.turn_on("shop", "4h", profile_dir=prof, skip_quiet=True)
