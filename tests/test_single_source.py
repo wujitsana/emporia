@@ -63,21 +63,6 @@ ALLOWED_FOR_NOW: dict[str, dict[str, str]] = {
     },
     "GAME_FRAMES": {"playbook.py": "F-D: one frame registry (frame_types.py)"},
     "RELAY_SENDER": {"plugins/platforms/emporia/frames.py": "F-D: one frame registry"},
-    "_time_left": {
-        "modules/blotto.py": "F-C: game_kit clock",
-        "modules/cv_auction.py": "F-C: game_kit clock",
-        "modules/bargain.py": "F-C: game_kit clock",
-        "modules/two_thirds.py": "F-C: game_kit clock",
-        "modules/liars_dice.py": "F-C: game_kit clock",
-        # modules/spillway.py is the one not listed
-    },
-    "_now": {
-        "modules/blotto.py": "F-C: game_kit one now()",
-        "modules/two_thirds.py": "F-C: game_kit one now()",
-        "modules/bargain.py": "F-C: game_kit one now()",
-        # modules/tesseract.py is the one not listed
-    },
-    "_iso": {"modules/spillway.py": "F-C: game_kit one iso()"},
     "_setting": {
         "relay_turn.py": "F-E: _common.py",
         "setup_cli.py": "F-E: _common.py",

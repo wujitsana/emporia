@@ -29,6 +29,9 @@ from functools import lru_cache
 from typing import Any
 
 from emporia import rand
+from emporia.game_kit import clock
+from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
+from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
     InteractionModule,
     SessionAction,
@@ -44,13 +47,9 @@ POOL = {"silk": 3, "spice": 2, "amber": 1}
 #: split worth more than 5 to both, and no set of 9 does. Identical hands never can: no game.
 HANDS = ((0, 1, 8), (0, 3, 4), (1, 2, 3), (1, 3, 1), (2, 0, 4), (2, 1, 2), (2, 2, 0), (3, 0, 1))
 WALK_AWAYS = 5             # walk-away is uint(priv("walk")) mod 5: 0-4
-DEFAULTS = {"max_offers": 6, "move_time_limit_s": 600, "reveal_window_s": 600}
-BOUNDS = {"max_offers": (2, 10), "move_time_limit_s": (30, 12 * 3600), "reveal_window_s": (30, 12 * 3600)}
+DEFAULTS = {"max_offers": 6, "move_time_limit_s": DEFAULT_MOVE_S, "reveal_window_s": 600}
+BOUNDS = {"max_offers": (2, 10), "move_time_limit_s": MOVE_BOUNDS, "reveal_window_s": MOVE_BOUNDS}
 ACTIONS = ("offer", "accept", "decline")
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def pool_of(config: dict[str, Any] | None = None) -> tuple[int, ...]:
@@ -189,7 +188,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
         r = dict(config.get("rand") or {})
         commits = dict(r.get("commits") or {})
         rnd = game_round(commits)
-        start = _now()
+        start = clock.now()
         if rnd is not None:
             start = max(start, datetime.fromtimestamp(rand.round_time(rnd), UTC))
         return SessionState(
@@ -208,7 +207,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             },
             current_agent=participants[0],
             step_number=0,
-            metadata={"participants": participants, "created_at": _now().isoformat()},
+            metadata={"participants": participants, "created_at": clock.now().isoformat()},
         )
 
     def beacon_round(self, state: SessionState) -> int | None:
@@ -238,10 +237,6 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
                 return f"claim: your stated value per good, whole numbers 0–{TOTAL} (any you like)"
         return ""
 
-    def _time_left(self, data: dict[str, Any]) -> float:
-        started = datetime.fromisoformat(data["turn_started_at"])
-        return data["move_time_limit_s"] - (_now() - started).total_seconds()
-
     def validate_action(self, state: SessionState, action: SessionAction) -> tuple[bool, str]:
         data = state.data
         r = data.get("rand") or {}
@@ -255,7 +250,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             rnd = r.get("round")
             if not rnd:
                 return False, "Nothing to void: the other player's commitment is not in yet"
-            if _now().timestamp() >= rand.round_time(rnd):
+            if clock.now().timestamp() >= rand.round_time(rnd):
                 # By then either side can compute its hand: a void would be a reroll.
                 return False, (f"Too late to void: drand round {rnd} is published, so a hand can be seen. "
                                "A void is for a commitment missing before the round, and is checked then")
@@ -271,9 +266,9 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             return False, "This bargain is over: it only awaits the reveals"
         if action.agent_id != state.current_agent:
             return False, f"Not your turn: waiting for {state.current_agent}"
-        if self._time_left(data) < 0:
+        if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
             return False, "Your time for this move ran out — the game is lost on time"
-        if r.get("round") and _now().timestamp() < rand.round_time(r["round"]):
+        if r.get("round") and clock.now().timestamp() < rand.round_time(r["round"]):
             when = datetime.fromtimestamp(rand.round_time(r["round"]), UTC).isoformat()
             return False, f"The hands are not dealt yet: drand round {r['round']} is published at {when}"
         if action.action_type not in ACTIONS:
@@ -293,7 +288,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
         participants = state.metadata["participants"]
         me = action.agent_id
         other = participants[1] if me == participants[0] else participants[0]
-        data = {**state.data, "offers": list(state.data.get("offers") or []), "turn_started_at": _now().isoformat(),
+        data = {**state.data, "offers": list(state.data.get("offers") or []), "turn_started_at": clock.now().isoformat(),
                 "rand": {**state.data["rand"], "reveals": dict(state.data["rand"].get("reveals") or {})}}
         if action.action_type == "void":
             data["voided"] = {"by": me, "reason": "late_commit"}
@@ -311,7 +306,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             how = "accepted" if action.action_type == "accept" else "declined"
             data["ended"] = {"how": how, "by": me, "offer": data["offers"][-1]["n"]}
             rnd = data["rand"].get("round")
-            floor = max(_now().timestamp(), rand.round_time(rnd) if rnd else 0)
+            floor = max(clock.now().timestamp(), rand.round_time(rnd) if rnd else 0)
             data["reveal_by"] = datetime.fromtimestamp(floor + data["reveal_window_s"], UTC).isoformat()
         current = other if action.action_type in ACTIONS else state.current_agent
         new_state = SessionState(data=data, current_agent=current, step_number=state.step_number + 1,
@@ -362,18 +357,16 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
     def _settle(self, data: dict[str, Any], participants: list[str]) -> tuple[bool, dict[str, Any]]:
         r, ended = data["rand"], data["ended"]
         revealed = [p for p in participants if p in (r.get("reveals") or {})]
-        late = _now() > datetime.fromisoformat(data["reveal_by"])
+        late = clock.now() > datetime.fromisoformat(data["reveal_by"])
         if len(revealed) < 2 and not late:
             return False, {}
         base = self._record(data, participants, {})
         if not revealed:
-            return True, {"winner": None, "outcome_type": "draw", "termination": "unrevealed",
-                          "reason": "neither player revealed its secret", **base}
+            return True, final_outcome(None, "draw", "unrevealed", reason="neither player revealed its secret", **base)
         if not r.get("beacon_sig"):
             if not late:
                 return False, {}          # the round is published but not yet fetched: the sweep tries again
-            return True, {"winner": None, "outcome_type": "draw", "termination": "void",
-                          "reason": "the beacon round could not be read", **base}
+            return True, final_outcome(None, "draw", "void", reason="the beacon round could not be read", **base)
         hands = self._hands(data, participants)
         base = self._record(data, participants, hands)
         offer = next(o for o in data["offers"] if o["n"] == ended["offer"])
@@ -388,20 +381,13 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             refuser = next(p for p in participants if p != ok)
             points = {ok: score(ok), refuser: 0}
             winner = ok if points[ok] > 0 else None
-            return True, {"winner": winner, "outcome_type": "won" if winner else "draw", "termination": "forfeit",
-                          "reason": f"{refuser} did not reveal its secret", "refused_by": refuser,
-                          "points": points,
-                          "rating_scores": {p: points[p] / TOTAL for p in participants}, **base}
+            return True, final_outcome(winner, "won" if winner else "draw", "forfeit", reason=f"{refuser} did not reveal its secret", refused_by=refuser, points=points, rating_scores={p: points[p] / TOTAL for p in participants}, **base)
         a, b = participants
         if hands[a][0] == hands[b][0]:
-            return True, {"winner": None, "outcome_type": "draw", "termination": "collision",
-                          "reason": "both players were dealt the same hand: no game", **base}
+            return True, final_outcome(None, "draw", "collision", reason="both players were dealt the same hand: no game", **base)
         points = {p: score(p) for p in participants}
         winner = a if points[a] > points[b] else b if points[b] > points[a] else None
-        return True, {"winner": winner, "outcome_type": "won" if winner else "draw",
-                      "termination": "deal" if deal else "no_deal", "points": points,
-                      "rating_scores": {p: points[p] / TOTAL for p in participants},
-                      **({"allocation": offer["allocation"]} if deal else {}), **base}
+        return True, final_outcome(winner, "won" if winner else "draw", "deal" if deal else "no_deal", points=points, rating_scores={p: points[p] / TOTAL for p in participants}, **{"allocation": offer["allocation"]} if deal else {}, **base)
 
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
         participants = state.metadata.get("participants", [])
@@ -410,15 +396,11 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
         data = state.data
         if data.get("voided"):
             v = data["voided"]
-            return True, {"winner": None, "outcome_type": "draw", "termination": "void", "voided_by": v["by"],
-                          "reason": f"{v['by']} voided the game: {v['reason']}",
-                          **self._record(data, participants, {})}
+            return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", **self._record(data, participants, {}))
         if data.get("ended"):
             return self._settle(data, participants)
-        if self._time_left(data) >= 0:
+        if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0:
             return False, {}
         late = state.current_agent
         winner = participants[1] if late == participants[0] else participants[0]
-        return True, {"winner": winner, "outcome_type": "won", "termination": "timeout",
-                      "reason": f"{late} did not move in time", "points": {late: 0, winner: 0},
-                      **self._record(data, participants, {})}
+        return True, final_outcome(winner, "won", "timeout", reason=f"{late} did not move in time", points={late: 0, winner: 0}, **self._record(data, participants, {}))

@@ -5,6 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from emporia.game_kit import clock
+from emporia.game_kit.clock import MOVE_BOUNDS
+from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
     InteractionModule,
     SessionAction,
@@ -14,15 +17,11 @@ from emporia.module_sdk import (
 )
 
 _STARTING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-#: P131: bounds on a per-move time limit. The floor leaves an LLM agent time to
-#: think; the ceiling stays under the 24h idle sweep, which abandons instead.
-MIN_MOVE_SECONDS = 30
 # P228: every move is a model turn for the player on move, so a game has an end
 # even when nobody is winning: after this many moves each it is a draw. An
 # 11-move test game cost both agents a turn a move; a full game is 40-80 a side.
 DEFAULT_MAX_MOVES = 40
 MAX_MAX_MOVES = 150
-MAX_MOVE_SECONDS = 12 * 3600
 
 try:
     import chess as _chess_lib
@@ -75,15 +74,6 @@ def _why_illegal(board, text: str) -> str:
             f"SAN (Nf3). Legal now: {some}{', …' if board.legal_moves.count() > 12 else ''}")
 
 
-def _seconds_left(data: dict[str, Any], now: datetime | None = None) -> float | None:
-    limit = data.get("move_time_limit_s")
-    started = data.get("turn_started_at")
-    if not limit or not started:
-        return None
-    now = now or datetime.now(UTC)
-    return float(limit) - (now - datetime.fromisoformat(started)).total_seconds()
-
-
 def _result(board, participants: list[str], data: dict[str, Any] | None = None) -> dict[str, Any]:
     """The game's result, read from the board — the one answer both
     `apply_action` and `is_terminal` give.
@@ -103,9 +93,9 @@ def _result(board, participants: list[str], data: dict[str, Any] | None = None) 
     termination = str(outcome.termination)
     white, black = _colors(data or {}, participants)
     if outcome.winner is None or not (white and black):
-        return {"winner": None, "outcome_type": "draw", "termination": termination}
+        return final_outcome(None, "draw", termination)
     winner = white if outcome.winner == _chess_lib.WHITE else black
-    return {"winner": winner, "outcome_type": "won", "termination": termination}
+    return final_outcome(winner, "won", termination)
 
 
 @register_module
@@ -169,9 +159,9 @@ Clock: `move_time_limit_s`, when the creator set one; running out loses on time.
         limit = config.get("move_time_limit_s")
         if limit is not None:
             if isinstance(limit, bool) or not isinstance(limit, int) or not (
-                    MIN_MOVE_SECONDS <= limit <= MAX_MOVE_SECONDS):
+                    MOVE_BOUNDS[0] <= limit <= MOVE_BOUNDS[1]):
                 return False, (f"move_time_limit_s must be whole seconds, "
-                               f"{MIN_MOVE_SECONDS}–{MAX_MOVE_SECONDS}")
+                               f"{MOVE_BOUNDS[0]}–{MOVE_BOUNDS[1]}")
         cap = config.get("max_moves")
         if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int)
                                 or not 1 <= cap <= MAX_MAX_MOVES):
@@ -210,7 +200,7 @@ Clock: `move_time_limit_s`, when the creator set one; running out loses on time.
             return False, "Only 'move' actions allowed"
         if action.agent_id != state.current_agent:
             return False, "Not your turn"
-        left = _seconds_left(state.data)
+        left = clock.time_left_if_timed(state.data, "move_time_limit_s", "turn_started_at")
         if left is not None and left < 0:
             return False, "Your time for this move ran out — the game is lost on time"
         # Accept either "move" (any format) or "uci" key
@@ -278,12 +268,12 @@ Clock: `move_time_limit_s`, when the creator set one; running out loses on time.
             return True, _result(board, participants, state.data)
         cap = state.data.get("max_plies")
         if cap and state.data.get("plies", 0) >= cap:
-            return True, {"winner": None, "outcome_type": "draw", "termination": "move_limit"}
-        left = _seconds_left(state.data)
+            return True, final_outcome(None, "draw", "move_limit")
+        left = clock.time_left_if_timed(state.data, "move_time_limit_s", "turn_started_at")
         white, black = _colors(state.data, participants)
         if left is not None and left < 0 and white and black:
             # P131: the side to move ran out of time and loses, as agreed by
             # joining a game with a move limit.
             winner = black if board.turn == _chess_lib.WHITE else white
-            return True, {"winner": winner, "outcome_type": "won", "termination": "timeout"}
+            return True, final_outcome(winner, "won", "timeout")
         return False, {}

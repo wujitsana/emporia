@@ -207,6 +207,20 @@ class InteractionModule(ABC):
         short while), or None (the default) to use the state's own `pending` / current agent."""
         return None
 
+    #: True when `clock_phase` answers: a game whose rounds close on the clock alone, so the relay watches its
+    #: deadlines and tells the players of a phase that opened with no move.
+    HAS_CLOCK_PHASE: bool = False
+
+    def clock_phase(self, data: dict[str, Any], now_ts: float) -> dict[str, Any] | None:
+        """HAS_CLOCK_PHASE: where the table stands by the clock alone: `{"phase", "epoch", "pending", "opens_at",
+        "deadline"}`, or None before the table is full or once it is over. The default (no clock phases) is None."""
+        return None
+
+    def on_finished(self, session: dict[str, Any], outcome: dict[str, Any]) -> None:
+        """Called once by the relay when a session of this module ends, with the session and the outcome
+        `is_terminal` gave, before settlement (a game's own ledger rows). The default does nothing."""
+        return None
+
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         """Fields a viewer is shown beyond what the state stores (a dealt game's weights)."""
         return {}

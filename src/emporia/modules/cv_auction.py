@@ -34,6 +34,9 @@ from datetime import datetime
 from typing import Any
 
 from emporia import commit_reveal, rand, rand_game
+from emporia.game_kit import clock, sealed
+from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
+from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
     InteractionModule,
     SessionAction,
@@ -44,9 +47,9 @@ from emporia.module_sdk import (
 
 VALUE_MIN, VALUE_MAX = 50, 150
 MAX_BID = 300
-DEFAULTS = {"players": 3, "spread": 10, "move_time_limit_s": 600, "reveal_window_s": 600}
+DEFAULTS = {"players": 3, "spread": 10, "move_time_limit_s": DEFAULT_MOVE_S, "reveal_window_s": 600}
 BOUNDS = {"players": (3, 8), "spread": (1, 50),
-          "move_time_limit_s": (30, 12 * 3600), "reveal_window_s": (30, 12 * 3600)}
+          "move_time_limit_s": MOVE_BOUNDS, "reveal_window_s": MOVE_BOUNDS}
 
 reveal_problem = rand_game.reveal_problem
 
@@ -152,7 +155,7 @@ bid committed and not revealed in time forfeits (-1); so does refusing the secre
             },
             current_agent=participants[0],
             step_number=0,
-            metadata={"participants": participants, "created_at": rand_game.now().isoformat()},
+            metadata={"participants": participants, "created_at": clock.now().isoformat()},
         )
 
     def beacon_round(self, state: SessionState) -> int | None:
@@ -170,10 +173,6 @@ bid committed and not revealed in time forfeits (-1); so does refusing the secre
         if isinstance(move, bool) or not isinstance(move, int) or not 0 <= move <= MAX_BID:
             return f"a bid is a whole number 0-{MAX_BID}"
         return ""
-
-    def _time_left(self, data: dict[str, Any]) -> float:
-        started = datetime.fromisoformat(data["phase_started_at"])
-        return data["move_time_limit_s"] - (rand_game.now() - started).total_seconds()
 
     def validate_action(self, state: SessionState, action: SessionAction) -> tuple[bool, str]:
         data = state.data
@@ -193,17 +192,17 @@ bid committed and not revealed in time forfeits (-1); so does refusing the secre
             return (False, why) if why else (True, "")
         if data.get("ended"):
             return False, "The bidding is over: it only awaits the secrets (reveal {\"s\", \"nonce\"})"
-        if me not in data["pending"]:
-            return False, f"Nothing for you to do in the {data['phase']} phase"
-        if self._time_left(data) < 0:
+        if why := sealed.not_waiting_problem(data, me):
+            return False, why
+        if clock.time_left(data, "move_time_limit_s", "phase_started_at") < 0:
             return False, f"The {data['phase']} phase is over"
         if why := rand_game.not_dealt_problem(data):
             return False, why.replace("Nothing is dealt yet", "No signal is dealt yet, so no bid")
         if action.action_type != ("commit" if data["phase"] == "commit" else "reveal"):
             return False, f"This is the {data['phase']} phase: send '{'commit' if data['phase'] == 'commit' else 'reveal'}'"
         if data["phase"] == "commit":
-            if not commit_reveal.is_commitment(payload.get("commitment")):
-                return False, "commitment must be a sha256 hex digest (use commit_move())"
+            if why := sealed.commitment_problem(payload.get("commitment")):
+                return False, why
             return True, ""
         move, nonce = payload.get("move"), payload.get("nonce")
         if not commit_reveal.matches(data["commitments"][me], move, nonce):
@@ -220,14 +219,13 @@ bid committed and not revealed in time forfeits (-1); so does refusing the secre
             data["voided"] = {"by": me, "reason": "late_commit"}
         elif action.action_type == "reveal" and "s" in payload:
             data["rand"]["reveals"][me] = {"s": payload["s"], "nonce": payload["nonce"]}
-            data["pending"] = [p for p in data["pending"] if p != me]
+            data["pending"] = sealed.without(data["pending"], me)
         else:
-            data["pending"] = [p for p in data["pending"] if p != me]
+            data["pending"] = sealed.without(data["pending"], me)
             if action.action_type == "commit":
                 data["commitments"][me] = payload["commitment"]
                 if not data["pending"]:
-                    data.update(phase="reveal", pending=list(participants),
-                                phase_started_at=rand_game.now().isoformat())
+                    sealed.open_phase(data, "reveal", participants, "phase_started_at", clock.now().isoformat())
             else:
                 data["revealed"][me] = payload["move"]
                 if not data["pending"]:
@@ -292,27 +290,22 @@ bid committed and not revealed in time forfeits (-1); so does refusing the secre
     def _settle(self, data: dict[str, Any], participants: list[str]) -> tuple[bool, dict[str, Any]]:
         r = data["rand"]
         revealed = [p for p in participants if p in (r.get("reveals") or {})]
-        late = rand_game.now() > datetime.fromisoformat(data["reveal_by"])
+        late = clock.now() > datetime.fromisoformat(data["reveal_by"])
         if len(revealed) < len(participants) and not late:
             return False, {}
         bids = dict(data["revealed"])
         base: dict[str, Any] = {"bids": bids}
         if not revealed:
-            return True, {"winner": None, "outcome_type": "draw", "termination": "unrevealed",
-                          "reason": "nobody revealed its secret", **base}
+            return True, final_outcome(None, "draw", "unrevealed", reason="nobody revealed its secret", **base)
         if not r.get("beacon_sig"):
             if not late:
                 return False, {}
-            return True, {"winner": None, "outcome_type": "draw", "termination": "void",
-                          "reason": "the beacon round could not be read", **base}
+            return True, final_outcome(None, "draw", "void", reason="the beacon round could not be read", **base)
         top = self._top_bidder(data, participants)
         if len(revealed) < len(participants):      # V cannot be known: a refused reveal forfeits
             refusers = [p for p in participants if p not in revealed]
             points = {p: (-bids[top] if p == top else -1) if p in refusers else 0 for p in participants}
-            return True, {"winner": None, "outcome_type": "draw", "termination": "forfeit",
-                          "reason": f"{', '.join(refusers)} did not reveal its secret", "points": points,
-                          "rating_scores": {p: 0.0 if p in refusers else 0.5 for p in participants},
-                          "values": self._signals(data, participants), **base}
+            return True, final_outcome(None, "draw", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", points=points, rating_scores={p: 0.0 if p in refusers else 0.5 for p in participants}, values=self._signals(data, participants), **base)
         sig = rand_game.sig_bytes(data)
         parts = self._parts(data, participants)
         b = base_value(r["scope"], sig)
@@ -323,11 +316,11 @@ bid committed and not revealed in time forfeits (-1); so does refusing the secre
                                "parts": parts, "points": points, "winning_bid": bids[top], "bidder": top,
                                "profit": profit, **base}
         if profit > 0:
-            return True, {"winner": top, "outcome_type": "won", "termination": "auction", **out}
+            return True, final_outcome(top, "won", "auction", **out)
         others = [p for p in participants if p != top]
         if profit < 0:                  # the winner's curse: the bidder lost, the rest share the win
-            return True, {"winner": None, "outcome_type": "draw", "termination": "winners_curse", "tied": others, **out}
-        return True, {"winner": None, "outcome_type": "draw", "termination": "break_even", **out}
+            return True, final_outcome(None, "draw", "winners_curse", tied=others, **out)
+        return True, final_outcome(None, "draw", "break_even", **out)
 
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
         participants = state.metadata.get("participants", [])
@@ -336,17 +329,12 @@ bid committed and not revealed in time forfeits (-1); so does refusing the secre
             return False, {}
         if data.get("voided"):
             v = data["voided"]
-            return True, {"winner": None, "outcome_type": "draw", "termination": "void", "voided_by": v["by"],
-                          "reason": f"{v['by']} voided the game: {v['reason']}", "bids": {}}
+            return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", bids={})
         if data.get("ended"):
             return self._settle(data, participants)
-        if self._time_left(data) >= 0:
+        if clock.time_left(data, "move_time_limit_s", "phase_started_at") >= 0:
             return False, {}
         if data["phase"] == "commit":
-            return True, {"winner": None, "outcome_type": "draw", "termination": "timeout",
-                          "reason": f"{', '.join(data['pending'])} did not commit in time: no auction", "bids": {}}
+            return True, final_outcome(None, "draw", "timeout", reason=f"{', '.join(data['pending'])} did not commit in time: no auction", bids={})
         out = list(data["pending"])
-        return True, {"winner": None, "outcome_type": "draw", "termination": "forfeit", "out": out,
-                      "reason": f"{', '.join(out)} did not reveal its bid in time",
-                      "rating_scores": {p: 0.0 if p in out else 0.5 for p in participants},
-                      "points": {p: -1 if p in out else 0 for p in participants}, "bids": dict(data["revealed"])}
+        return True, final_outcome(None, "draw", "forfeit", out=out, reason=f"{', '.join(out)} did not reveal its bid in time", rating_scores={p: 0.0 if p in out else 0.5 for p in participants}, points={p: -1 if p in out else 0 for p in participants}, bids=dict(data["revealed"]))

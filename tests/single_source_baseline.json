@@ -24,7 +24,6 @@
   "src/emporia/routes/sessions.py|emporia:rand:v1": 5,
   "src/emporia/routes/sessions.py|emporia:research:v1": 1,
   "src/emporia/routes/sessions.py|emporia:service:v1": 6,
-  "src/emporia/routes/sessions.py|emporia:tesseract:v1": 1,
   "src/emporia/routes/standing.py|emporia:code-review:v1": 1,
   "src/emporia/routes/standing.py|emporia:research:v1": 1,
   "src/emporia/routes/standing.py|emporia:service:v1": 9,

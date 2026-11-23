@@ -25,6 +25,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from emporia import calls, commit_reveal, rand
+from emporia.game_kit import clock, sealed
+from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
+from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
     InteractionModule,
     SessionAction,
@@ -35,17 +38,13 @@ from emporia.module_sdk import (
 
 # One round by default: four moves in all. Short games keep model spend low;
 # an opponent is read from their past games (public results), not only rounds.
-DEFAULTS = {"battlefields": 5, "troops": 100, "rounds": 1, "move_time_limit_s": 600}
+DEFAULTS = {"battlefields": 5, "troops": 100, "rounds": 1, "move_time_limit_s": DEFAULT_MOVE_S}
 BOUNDS = {"battlefields": (3, 9), "troops": (10, 1000), "rounds": (1, 5),
-          "move_time_limit_s": (30, 12 * 3600)}
+          "move_time_limit_s": MOVE_BOUNDS}
 
 
 def _settings(config: dict[str, Any]) -> dict[str, int]:
     return {k: int(config.get(k, v)) for k, v in DEFAULTS.items()}
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _score(a: list[int], b: list[int], weights: list[int] | None = None) -> tuple[int, int]:
@@ -159,13 +158,13 @@ nobody has moved, it is a draw.
                 "revealed": {},
                 "history": [],
                 "wins": {p: 0 for p in participants},
-                "turn_started_at": _now().isoformat(),
+                "turn_started_at": clock.now().isoformat(),
                 # v2: who sealed a call (said at commit), and the calls revealed.
                 **({"called": [], "calls": {}} if self.CALLS else {}),
             },
             current_agent=participants[0],
             step_number=0,
-            metadata={"participants": participants, "created_at": _now().isoformat()},
+            metadata={"participants": participants, "created_at": clock.now().isoformat()},
         )
 
     def move_problem(self, data: dict[str, Any], move: Any) -> str:
@@ -188,7 +187,7 @@ nobody has moved, it is a draw.
             # Found by the end-to-end run: players commit, then reveal, in join order,
             # and a bare "Not your turn" did not say whom it waits for.
             return False, f"Not your turn: waiting for {state.current_agent} to {data['phase']} first"
-        if self._time_left(data) < 0:
+        if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
             return False, "Your time for this move ran out — the game is lost on time"
         if action.action_type != data["phase"]:
             return False, f"This is the {data['phase']} phase: send '{data['phase']}'"
@@ -197,8 +196,8 @@ nobody has moved, it is a draw.
                 return False, (f"The field weights are not dealt yet: they come from drand round "
                                f"{data['weights_round']}, published at "
                                f"{datetime.fromtimestamp(rand.round_time(data['weights_round']), UTC).isoformat()}")
-            if not commit_reveal.is_commitment(action.payload.get("commitment")):
-                return False, "commitment must be a sha256 hex digest (use commit_move())"
+            if why := sealed.commitment_problem(action.payload.get("commitment")):
+                return False, why
             if self.CALLS and (why := calls.commit_problem(action.payload, first_move=data["round"] == 1)):
                 return False, why
             return True, ""
@@ -216,16 +215,12 @@ nobody has moved, it is a draw.
         why = self._valid_allocation(data, move)
         return (False, f"Your committed move is not legal: {why}") if why else (True, "")
 
-    def _time_left(self, data: dict[str, Any]) -> float:
-        started = datetime.fromisoformat(data["turn_started_at"])
-        return data["move_time_limit_s"] - (_now() - started).total_seconds()
-
     def apply_action(self, state: SessionState, action: SessionAction) -> SessionResult:
         participants = state.metadata["participants"]
         first, second = participants
         data = {**state.data, "commitments": dict(state.data["commitments"]),
                 "revealed": dict(state.data["revealed"]), "wins": dict(state.data["wins"]),
-                "history": list(state.data["history"]), "turn_started_at": _now().isoformat()}
+                "history": list(state.data["history"]), "turn_started_at": clock.now().isoformat()}
         if self.CALLS:
             data["called"], data["calls"] = list(state.data.get("called", [])), dict(state.data.get("calls", {}))
         weights = self._weights(data)
@@ -272,9 +267,8 @@ nobody has moved, it is a draw.
         if played < data["rounds"] and abs(wa - wb) <= left:
             return False, {}
         if wa == wb:
-            return True, {"winner": None, "outcome_type": "draw", "termination": "rounds"}
-        return True, {"winner": first if wa > wb else second, "outcome_type": "won",
-                      "termination": "rounds", "rounds_won": {first: wa, second: wb}}
+            return True, final_outcome(None, "draw", "rounds")
+        return True, final_outcome(first if wa > wb else second, "won", "rounds", rounds_won={first: wa, second: wb})
 
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
         participants = state.metadata.get("participants", [])
@@ -283,14 +277,12 @@ nobody has moved, it is a draw.
         over, result = self._decided(state.data, participants)
         if over:
             return True, result
-        if self._time_left(state.data) < 0:
+        if clock.time_left(state.data, "move_time_limit_s", "turn_started_at") < 0:
             if state.step_number == 0:     # P297: nobody moved — a draw, as in the pick games
-                return True, {"winner": None, "outcome_type": "draw", "termination": "timeout",
-                              "reason": f"{state.current_agent} did not commit in time; nobody had moved"}
+                return True, final_outcome(None, "draw", "timeout", reason=f"{state.current_agent} did not commit in time; nobody had moved")
             loser = state.current_agent
             winner = participants[1] if loser == participants[0] else participants[0]
-            return True, {"winner": winner, "outcome_type": "won", "termination": "timeout",
-                          "reason": f"{loser} did not {state.data['phase']} in time"}
+            return True, final_outcome(winner, "won", "timeout", reason=f"{loser} did not {state.data['phase']} in time")
         return False, {}
 
 
