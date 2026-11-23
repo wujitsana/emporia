@@ -1,7 +1,6 @@
 /* Home's lead: the status sentence, the three blocks and the standing row. Theme tokens only. */
 .status {
-  margin: 0 0 10px; padding: 8px 12px; min-width: 0;
-  border-left: 3px solid var(--anim-line, var(--theme-focused-foreground));
+  margin: 0 0 10px; padding: 10px 14px; min-width: 0;
   color: var(--theme-text); font-size: 1rem; line-height: 1.45; overflow-wrap: anywhere;
 }
 
@@ -12,8 +11,7 @@
 .quiet { margin: 4px 4px 10px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.85rem; line-height: 1.45; }
 
 .standing {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 0 0 10px; padding: 6px 4px;
-  border-top: 1px solid var(--theme-border-subdued); border-bottom: 1px solid var(--theme-border-subdued);
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 4px 0 10px; padding: 8px 14px;
   font-size: 0.85rem; color: var(--theme-text);
 }
 .standingLabel { color: var(--anim-faint, var(--theme-text-subdued)); letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.75rem; }
@@ -23,5 +21,6 @@
 .standingPart:hover { text-decoration: underline; }
 .standingPart:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
 
-.fold > summary { cursor: pointer; padding: 6px 4px; color: var(--theme-text); }
+.fold { margin: 0 0 10px; }
+.fold > summary { cursor: pointer; padding: 8px 14px; color: var(--theme-text); }
 .fold > summary:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }

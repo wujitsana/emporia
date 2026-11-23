@@ -57,7 +57,7 @@ export function NoticesArea() {
   return (
     <div className="e-start">
       {phone ? (
-        <details className={s.fold}>
+        <details className={`${s.fold} e-home-framed`}>
           <summary>{notices.length} {notices.length === 1 ? "notice" : "notices"}</summary>
           {block}
         </details>

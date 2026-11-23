@@ -8,7 +8,7 @@ import { SectionHead } from "./HomeCards";
 
 /** What the agent is doing, or that nothing waits on it: one sentence, so a quiet page is not read as a broken one. */
 export function HomeStatus({ text }: { text: string }) {
-  return <p className={s.status} role="status" data-home-status>{text}</p>;
+  return <p className={`${s.status} e-home-framed`} role="status" data-home-status>{text}</p>;
 }
 
 /** One Home block: a head, then its cards or rows; `quiet` is the one line shown when the block has nothing. */
@@ -34,7 +34,7 @@ export interface StandingPart { key: string; text: string; onOpen: () => void }
 export function StandingRow({ name, parts }: { name: string; parts: StandingPart[] }) {
   if (parts.length === 0) return null;
   return (
-    <div className={s.standing} role="group" aria-label="Standing">
+    <div className={`${s.standing} e-home-framed`} role="group" aria-label="Standing">
       <span className={s.standingLabel}>Standing · {name}</span>
       {parts.map((p) => (
         <button key={p.key} type="button" className={s.standingPart} onClick={p.onOpen}>{p.text}</button>
