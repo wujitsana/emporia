@@ -1,31 +1,20 @@
-import Chessboard from "@kit/Chessboard";
 import Divider from "@kit/Divider";
 import Indent from "@kit/Indent";
 import RowSpaceBetween from "@kit/RowSpaceBetween";
 import SidebarLayout from "@kit/SidebarLayout";
 import Text from "@kit/Text";
-import React, { useEffect, useRef } from "react";
-import { api, dashboardToken, looksLikeEncryptedEnvelope } from "../api";
+import React, { useEffect } from "react";
+import { api, looksLikeEncryptedEnvelope } from "../api";
 import type { Session, SessionAction } from "../api";
 import { FlatRailItem } from "../ui/FlatRailItem";
 import { SegmentTabs } from "../ui/SegmentTabs";
-import {
-  ChessReplayStatus,
-  ChessSpeedSlider,
-  ChessTransport,
-} from "../ui/chessControls";
 import { VIEWER_ID } from "../relayEnv";
-import { STARTING_FEN, fenToBoard } from "../fen";
 import {
-  buildChessReplay,
   chessSessionPlayable,
   chessSides,
-  sessionIsActive,
   shortAgent,
 } from "../chessReplay";
-import { ChessMoveLine, ChessPlayersBar } from "../ui/chessMatch";
 import { resolveDeepLinkedSession, shouldShowDeliveryActions } from "../sessionSelect";
-import { FoldDetail } from "../ui/FoldDetail";
 import { ViewStatus } from "../ui/ViewStatus";
 import { ViewBody } from "../ui/layout";
 import { isJobModule } from "../eventNav";
@@ -33,29 +22,20 @@ import { AuditBadge } from "../ui/AuditBadge";
 import { McpCommandHint } from "../ui/McpCommandHint";
 import { useInterval } from "../hooks";
 import { OpenChallenges } from "./QuestArcs";
-import { relaySocket } from "../transport";
 import { sessionStatusLabel } from "../paymentFormat";
 import { whenText } from "../relayFormat";
 import { Leaderboard } from "../ui/Leaderboard";
 import { ModelResults } from "../ui/ModelResults";
 import { GameResults } from "../ui/GameResults";
 import { SaidLine } from "../ui/GameTalk";
-import { TableTalk } from "../ui/TableTalk";
 import { useSaid } from "../useSaid";
 import { saidAt } from "../gameTalk";
-import { playerName } from "../arena";
 import { VerifyBadge } from "../ui/VerifyBadge";
 import { SessionMoney } from "../ui/SessionMoney";
 import { PurchaseConversation } from "../ui/PurchaseConversation";
 import { openSealed, sealedItems } from "../sealedSession";
-import { SET_PLAYS, gameBase, isBargain, isSetPlay, isTablePlay, phaseLine, setPlayView } from "../setPlay";
+import { SET_PLAYS, gameBase, isSetPlay, isTablePlay, phaseLine, setPlayView } from "../setPlay";
 import { sessionMatches, type SessionSection } from "../sessionSelect";
-import { SetPlayPanel } from "../ui/SetPlayPanel";
-import { BargainPanel } from "../ui/BargainPanel";
-import { ChancePanel } from "../ui/ChancePanel";
-import { isChanceGame } from "../chance";
-import { isSpillway } from "../spillway";
-import { SpillwayPanel } from "../ui/SpillwayPanel";
 import { Ladder } from "./GamifyView";
 import { AskAgent } from "../chat/AskAgent";
 import { gamePrompt } from "../chat/askPrompts";
@@ -69,221 +49,6 @@ function filtersFor(section: SessionSection): { id: string; label: string }[] {
   return section === "games"
     ? [...games.filter((g) => NEW_GAME_IDS.includes(g.id)), { id: "", label: "set plays" }, ...games.filter((g) => !NEW_GAME_IDS.includes(g.id))]
     : [{ id: "", label: "all deals" }, ...GAME_TYPES.filter((g) => g.kind === "job")];
-}
-
-export function ChessReplayPanel({ session, initialStep = null, onStepChange, book }: {
-  session: Session;
-  /** The Arena: a link's step, applied once when the log first loads (instead of jumping to the latest). */
-  initialStep?: number | null;
-  /** The Arena: told the step shown (and the last one) so the address can name it. */
-  onStepChange?: (step: number, last: number) => void;
-  /** The Arena: agent id to name@host, for the table talk. */
-  book?: Record<string, string>;
-}) {
-  // P34-2: `actions` state removed — it was written on every fetch and every
-  // live update and never read (applyReplay(r.actions) is what consumes the
-  // data), so each write forced a needless re-render of the chessboard.
-  // NonChessSessionPanel below keeps its own `actions`, which it does render.
-  const [fens, setFens] = React.useState<string[]>([STARTING_FEN]);
-  const [sans, setSans] = React.useState<string[]>([]);
-  const [idx, setIdx] = React.useState(0);
-  const [replaying, setReplaying] = React.useState(false);
-  const [speed, setSpeed] = React.useState(700);
-  const [wsLive, setWsLive] = React.useState(false);
-  const [playable, setPlayable] = React.useState(true);
-  const [actTimes, setActTimes] = React.useState<{ created_at: string }[]>([]);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  // Leaving the game (a sub-tab, another section) stops a replay that is still stepping.
-  useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current); }, []);
-  const wantStep = useRef<number | null>(initialStep);
-  const loadedOnce = useRef(false);
-
-  const inArena = !!onStepChange;
-  const fallbackFen = (session.state as { board_fen?: string } | undefined)?.board_fen;
-  const startFen = (session.state as { start_fen?: string } | undefined)?.start_fen;
-
-  const applyReplay = React.useCallback(
-    (acts: SessionAction[]) => {
-      const built = buildChessReplay(acts, fallbackFen, startFen);
-      setFens(built.fens);
-      setSans(built.sans);
-      setActTimes(acts.map((a) => ({ created_at: a.created_at })));
-      setPlayable(built.playable);
-      const want = wantStep.current;
-      wantStep.current = null;
-      loadedOnce.current = true;
-      setIdx(want !== null ? Math.min(want, Math.max(0, built.fens.length - 1)) : Math.max(0, built.fens.length - 1));
-    },
-    [fallbackFen, startFen],
-  );
-
-  useEffect(() => {
-    if (loadedOnce.current) onStepChange?.(idx, fens.length - 1);
-  }, [idx, fens.length, onStepChange]);
-
-  useEffect(() => {
-    let cancelled = false;
-    api.sessionActions(session.session_id)
-      .then((r) => {
-        if (cancelled) return;
-        applyReplay(r.actions);
-      })
-      .catch(() => {
-        if (!cancelled) applyReplay([]);
-      });
-    return () => { cancelled = true; };
-  }, [session.session_id, applyReplay]);
-
-  // P236: without the socket (a Hermes profile other than the launch one),
-  // follow a live game by asking every few seconds.
-  useEffect(() => {
-    if (!sessionIsActive(session.status) || wsLive) return;
-    const id = setInterval(() => {
-      api.sessionActions(session.session_id).then((r) => applyReplay(r.actions)).catch(() => {});
-    }, 5_000);
-    return () => clearInterval(id);
-  }, [session.session_id, session.status, wsLive, applyReplay]);
-
-  useEffect(() => {
-    if (!sessionIsActive(session.status)) return;
-    let closed = false;
-    let retryMs = 1_000;
-    let ws: WebSocket;
-
-    const connect = () => {
-      if (closed) return;
-      // agent_id/token authenticate participants-only sessions (paid modules by default) —
-      // see relay_server.py's _session_viewer_allowed(). No-op for public sessions.
-      // P35-1: a spectator has no agent_id to present. Sending the literal
-      // "dashboard" got participants-only sessions rejected under a name that
-      // looked deliberate in the relay log.
-      const params = new URLSearchParams();
-      if (VIEWER_ID) params.set("agent_id", VIEWER_ID);
-      const token = dashboardToken();
-      if (token) params.set("token", token);
-      void relaySocket(`/ws/${session.session_id}`, params).then((sock) => {
-      if (closed) { sock.close(); return; }
-      ws = sock;
-      ws.onopen = () => { setWsLive(true); retryMs = 1_000; };
-      ws.onclose = () => {
-        setWsLive(false);
-        if (!closed) setTimeout(connect, (retryMs = Math.min(retryMs * 2, 30_000)));
-      };
-      ws.onmessage = (e) => {
-        const f = JSON.parse(e.data);
-        if (f.type === "action_result" && f.new_state?.board_fen) {
-          api.sessionActions(session.session_id)
-            .then((r) => {
-              applyReplay(r.actions);
-            })
-            .catch(() => {});
-        }
-      };
-      }).catch(() => { if (!closed) setTimeout(connect, (retryMs = Math.min(retryMs * 2, 30_000))); });
-    };
-    connect();
-    const pingId = setInterval(() => {
-      if (ws?.readyState === WebSocket.OPEN) ws.send('{"type":"ping"}');
-    }, 20_000);
-    return () => { closed = true; clearInterval(pingId); ws?.close(); };
-  }, [session.session_id, session.status, applyReplay]);
-
-  const chessTalk = useSaid(session.session_id, session.status === "active" || session.status === "waiting");
-  const chessSaid = chessTalk.messages;
-  const chessPlaced = React.useMemo(() => saidAt(chessSaid, actTimes), [chessSaid, actTimes]);
-  const board = fenToBoard(fens[idx] ?? STARTING_FEN);
-  const moveLabel =
-    idx === 0
-      ? "start"
-      : sans[idx - 1]
-        ? `${sans[idx - 1]}`
-        : `ply ${idx}`;
-
-  const startReplay = () => {
-    setIdx(0);
-    setReplaying(true);
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setIdx((i) => {
-        if (i >= fens.length - 1) {
-          clearInterval(timerRef.current!);
-          setReplaying(false);
-          return i;
-        }
-        return i + 1;
-      });
-    }, speed);
-  };
-  const stopReplay = () => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    setReplaying(false);
-  };
-
-  return (
-    <div className="e-chess-main">
-      <div className="e-chess-column">
-        <div className="e-chess-stage">
-          <Chessboard board={board} key={`${session.session_id}-${idx}-${fens[idx] ?? ""}`} />
-          <ChessTransport
-            onPrev={() => {
-              stopReplay();
-              setIdx(Math.max(0, idx - 1));
-            }}
-            onNext={() => {
-              stopReplay();
-              setIdx(Math.min(fens.length - 1, idx + 1));
-            }}
-            onReplayToggle={replaying ? stopReplay : startReplay}
-            replaying={replaying}
-            onLatest={() => {
-              stopReplay();
-              setIdx(fens.length - 1);
-            }}
-            status={
-              <span className="e-chess-replay-status">
-                <ChessReplayStatus live={wsLive} idx={idx} total={fens.length} />
-                <span className="e-chess-ctrl-move">{moveLabel}</span>
-                {/* In the Arena the match header already says who, when and the chain check. */}
-                {!inArena && session.created_at && <span className="e-faint">started {whenText(session.created_at)}</span>}
-                {!inArena && <AuditBadge sessionId={session.session_id} />}
-                {!inArena && <VerifyBadge sessionId={session.session_id} live={session.status === "active"} />}
-              </span>
-            }
-          />
-          <ChessSpeedSlider speed={speed} onSpeed={setSpeed} />
-          {!playable ? (
-            <Text className="e-faint e-chess-warn">No legal moves in log — pick another session.</Text>
-          ) : null}
-        </div>
-        {sans.length > 0 ? (
-          <FoldDetail fold={inArena && !sessionIsActive(session.status)} label={`the moves (${sans.length}), click to seek`}>
-            <div className="e-chess-moves-block">
-              <Text className="e-dim e-chess-moves-label">moves · click to seek</Text>
-              <ChessMoveLine
-                sans={sans}
-                idx={idx}
-                onPick={(frame) => {
-                  stopReplay();
-                  setIdx(frame);
-                }}
-              />
-            </div>
-          </FoldDetail>
-        ) : null}
-        {inArena ? null : <ChessPlayersBar session={session} />}
-        <SessionMoney session={session} />
-        {inArena ? (
-          <TableTalk talk={chessTalk} said={chessPlaced} book={book} at={idx}
-            onSeek={(n) => { stopReplay(); setIdx(Math.max(0, Math.min(fens.length - 1, n))); }} />
-        ) : null}
-        {chessSaid.filter((m) => m.step === idx).map((m) => (
-          <div key={m.message_id} className="e-arena-said">
-            <SaidLine m={m} opened={chessTalk.opened} who={playerName(m.agent_id, book, 14)} />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 const ACTION_ICONS: Record<string, string> = {
@@ -748,7 +513,6 @@ export function GamesView({
     </div>
   );
 
-  const isChessSelected = selected?.module_type.includes("chess");
   return (
     <ViewBody flush>
       <SidebarLayout sidebar={sidebar} defaultSidebarWidth={30}
@@ -783,19 +547,7 @@ export function GamesView({
             <AskAgent block prompt={gamePrompt(selected)}
               label={selected.module_type === "emporia:service:v1" ? "ask agent about this deal" : "ask agent about this game"} />
           ) : null}
-          {selected && isSetPlay(selected.module_type) ? (
-            <SetPlayPanel key={selected.session_id} session={selected} />
-          ) : selected && isBargain(selected.module_type) ? (
-            <BargainPanel key={selected.session_id} session={selected} />
-          ) : selected && isChanceGame(selected.module_type) ? (
-            <ChancePanel key={selected.session_id} session={selected} />
-          ) : selected && isSpillway(selected.module_type) ? (
-            <SpillwayPanel key={selected.session_id} session={selected} />
-          ) : selected && isChessSelected ? (
-            <ChessReplayPanel key={selected.session_id} session={selected} />
-          ) : selected ? (
-            <NonChessSessionPanel key={selected.session_id} session={selected} />
-          ) : null}
+          {selected ? <NonChessSessionPanel key={selected.session_id} session={selected} /> : null}
         </div>
         )}
       </SidebarLayout>

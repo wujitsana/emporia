@@ -68,7 +68,7 @@ describe("ladders", () => {
   });
 });
 
-const opened = (id: string) => screen.queryByText(new RegExp(`^…${id.slice(-10)}`));
+const opened = (id: string) => screen.queryByText(new RegExp(`^…${id.slice(-16)}$`));
 
 describe("games view, deep-linked session", () => {
   it("opens the linked session once and lets a click on another one stick across polls", async () => {
@@ -88,18 +88,11 @@ describe("games view, deep-linked session", () => {
   });
 });
 
-describe("a live set play", () => {
-  it("shows the phase, the revealed move, and the one still hidden — not a chessboard", () => {
+describe("a game opened here (only a hand-made link gets one: games open in the Arena)", () => {
+  it("shows the action log, not a table panel and not a chessboard", () => {
     render(<GamesView initialSessionId={SECOND} initialGameModule={null} refreshTrigger={0} />);
-    const now = document.querySelector(".e-phase-strip__step.is-now");
-    expect(now?.textContent).toContain("reveal");
-    // The blotto board's text alternative: a row per field, a column per player.
-    const table = screen.getByRole("table", { hidden: true, name: /blotto/i });
-    const head = [...table.querySelectorAll("thead th")].map((c) => c.textContent);
-    const first = [...table.querySelectorAll("tbody tr")[0].querySelectorAll("td")].map((c) => c.textContent);
-    expect(head).toEqual(["field", "alpha", "beta", "taken by"]);
-    expect(first.slice(0, 2)).toEqual(["30", "sealed"]);
-    expect(screen.getByRole("status").textContent).toContain("waiting on beta");
+    expect(screen.getByText(/Discover · action log/)).toBeTruthy();
+    expect(document.querySelector(".e-phase-strip__step")).toBeNull();
     expect(document.querySelector("[class*='Chessboard']")).toBeNull();
   });
 
