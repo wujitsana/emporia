@@ -158,6 +158,9 @@ def _check_session_subject(conn, req: PledgeIn, caller: str, kind: PL.Kind) -> t
     if sess["status"] in ("completed", "abandoned"):
         raise HTTPException(409, "that session has ended: a pledge is made before it is known")
     data = (sess.get("state") or {}).get("data") or {}
+    if kind.name == "tell" and data.get("phase") not in (None, "commit"):
+        raise HTTPException(409, "that game is past its commit phase: a tell is made before the move it declares "
+                                 "(pledge again when the next commit phase opens)")
     if kind.maker in ("seller", "buyer"):
         if sess["module_type"] not in PL.DEALS:
             raise HTTPException(409, f"{kind.name} is a pledge on a deal")

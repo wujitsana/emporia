@@ -316,6 +316,27 @@ def test_unlinking_keeps_the_marker_and_the_link_leaves_the_card(relay):
     assert kept["status"] == "removed", "the signed record stays; only the card forgets it"
 
 
+def test_an_unlinked_wallet_signature_cannot_be_posted_again_but_a_new_one_can(relay):
+    key, addr = keypair()
+    owned_by(relay, addr)
+    old = int(time.time()) - 100
+
+    async def go():
+        a = agent(relay)
+        await a.register()
+        assert (await link(a, key, addr, issued=old)).status_code == 200
+        stable = await stable_of(a)
+        item = wire.chain_link_item(stable, f"{SEPOLIA}:{ERC8004_REGISTRIES[SEPOLIA].lower()}", str(AGENT))
+        await a.delete_item("chain-link", item)
+        replay = await link(a, key, addr, issued=old)
+        fresh = await link(a, key, addr, issued=old + 50)
+        return replay, fresh
+
+    replay, fresh = run(go())
+    assert replay.status_code == 409 and "sign a new one" in replay.text
+    assert fresh.status_code == 200, fresh.text
+
+
 def test_another_agent_cannot_unlink_yours(relay):
     key, addr = keypair()
     owned_by(relay, addr)

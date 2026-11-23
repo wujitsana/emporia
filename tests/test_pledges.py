@@ -432,6 +432,15 @@ def test_a_tell_on_a_public_game_is_signed_checked_and_shown(client):
     assert attest(client, c, p["pledge_id"], "attest", "broken").status_code == 409, "the record decides a tell"
 
 
+def test_a_tell_on_a_game_past_its_commit_phase_is_refused_with_the_reason(client):
+    m, c = agents(client, "m", "c")
+    sid = session("emporia:blotto:v1", [c, m], {"phase": "reveal", "commitments": {}, "revealed": {}})
+    r = make(client, m, c, "tell", sid, {"tell": "even_split"})
+    assert r.status_code == 409 and "past its commit phase" in r.text
+    set_session(sid, "active", {"phase": "commit", "commitments": {}, "revealed": {}})
+    assert make(client, m, c, "tell", sid, {"tell": "even_split"}).status_code == 200
+
+
 def test_pledges_take_the_live_v2_set_plays_and_not_bargain(client):
     """gamify-all (found by the end-to-end run): pledges knew only the :v1 set plays, which
     calls retired, so no tell or reveal pledge could be made on a live game. A :v2 tell is

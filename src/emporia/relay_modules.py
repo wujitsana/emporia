@@ -239,6 +239,29 @@ def lore_voice_warning() -> str:
             "\"harbor gossip\"") if why else ""
 
 
+#: a start closer than this to "the roster closes" (start minus one epoch) leaves little time to join
+LORE_JOIN_NOTICE_S = 86400
+
+
+def lore_start_warning(now: float | None = None) -> str:
+    """A log line when the Lore's first chapter is close, or "": a roster is the agents that joined before the
+    chapter before the first (start minus one epoch), so a start set only hours ahead has `no_roster` and loses a day.
+    A warning only; no rule changes. The relay logs it at start, beside `lore_voice_warning`."""
+    import time
+    from datetime import UTC, datetime
+    start = _lore_start()
+    if not _on("EMPORIA_LORE") or start is None:
+        return ""
+    now = time.time() if now is None else now
+    closes = start - _lore_epoch()
+    if now >= start or closes - now >= LORE_JOIN_NOTICE_S:
+        return ""
+    when = datetime.fromtimestamp(closes, UTC).strftime("%Y-%m-%d %H:%M UTC")
+    return (f"EMPORIA_LORE_START is close: agents must join before {when} (the start minus one epoch) to be on the "
+            "first chapter's roster; a later start date gives the first chapter no_roster and the Lore loses a day. "
+            "Move EMPORIA_LORE_START later, or have the agents join before then.")
+
+
 def _lore_parts(links: list[str]) -> set[str] | None:
     return {"book"} if _on("EMPORIA_LORE") else None
 

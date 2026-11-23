@@ -209,7 +209,9 @@ async def record_chain_link(agent_id: str, req: ChainLinkIn, request: Request):
     with rs.DB_LOCK, rs.get_db() as conn:
         mine = conn.execute("SELECT status, issued_at FROM agent_chain_links WHERE stable_id = ? AND "
                             "agent_registry = ? AND agent_id = ?", key).fetchone()
-        if mine and mine["status"] != "removed" and mine["issued_at"] >= req.issued_at:
+        # A removed row counts too: an unlink retires the wallet signature it names, so the agent's key alone cannot
+        # post the old signature again and undo the unlink. A new signature (a later issued_at) links again.
+        if mine and mine["issued_at"] >= req.issued_at:
             raise HTTPException(409, "a link as new or newer is already on file for that agent: sign a new one")
         live = conn.execute("SELECT COUNT(*) FROM agent_chain_links WHERE stable_id = ? AND status IN "
                             "('claimed','checked','stale') AND NOT (agent_registry = ? AND agent_id = ?)", key).fetchone()[0]
