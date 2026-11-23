@@ -112,7 +112,7 @@ def _names_of(stmt: ast.stmt) -> list[str]:
     return []
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def definitions(root: str, sub: str = "") -> dict[str, list[tuple[str, str | None]]]:
     """name -> [(file relative to root, literal string value or None)] for every definition in the package."""
     out: dict[str, list[tuple[str, str | None]]] = {}

@@ -23,8 +23,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from emporia import calls, commit_reveal, rand  # noqa: E402
-from emporia.module_sdk import (  # noqa: E402
+from emporia import calls, commit_reveal, rand
+from emporia.module_sdk import (
     SessionAction,
     SessionState,
     get_interaction_module,
@@ -265,7 +265,6 @@ def next_liars_dice(t: Table, rng: random.Random):
         return who, "reveal", t.secret_payload(who)
     order = _order_of(t)
     mover = order[len(d["bids"]) % len(order)]
-    total = d["players"] * d["dice"]
     bids = d["bids"]
     if bids and (rng.random() < 0.3 or len(bids) >= d["max_bids"]):
         return mover, "liar", {}
@@ -378,7 +377,7 @@ def _names(n: int) -> list[str]:
 def setup(module_type: str, seed: int, rng: random.Random, clock: Clock) -> tuple[Table, Any]:
     """The table and its bot for a module type. Settings are drawn from the seed."""
     short = module_type.split(":")[1]
-    mk = lambda players, cfg, **kw: Table(module_type, players, cfg, seed, rng, clock, **kw)  # noqa: E731
+    mk = lambda players, cfg, **kw: Table(module_type, players, cfg, seed, rng, clock, **kw)
     if short == "chess":
         cfg = {"max_moves": rng.randint(3, 12), "move_time_limit_s": 300, "creator_plays": rng.choice(["white", "black"])}
         return mk(_names(2), cfg), next_chess

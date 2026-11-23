@@ -893,7 +893,7 @@ FACADES = {
 }
 
 CASES = [(mod, kind, name) for mod, lists in FACADES.items()
-         for kind, names in zip(("public", "patched", "used"), lists) for name in names]
+         for kind, names in zip(("public", "patched", "used"), lists, strict=False) for name in names]
 
 
 @pytest.mark.parametrize("module", sorted(FACADES))
