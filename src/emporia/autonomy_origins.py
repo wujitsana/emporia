@@ -58,6 +58,20 @@ WHO = {
 _LEAVE = "Leave it for your person. Decline in one line."
 
 
+def entry_kind(entry: dict) -> str:
+    """The narrower kind a live entry carries, only where it fits its origin ("" otherwise)."""
+    kind = str(entry.get("kind") or "")
+    return kind if KIND_OF_ORIGIN.get(entry.get("origin")) == kind else ""
+
+
+#: How restrictive each class is when several unattended turns are live at once (lowest wins).
+RANK = {"relay": 0, NOTICE: 1, CRON: 2, "rounds": 3}
+
+
+def entry_rank(entry: dict) -> int:
+    return RANK.get(entry_kind(entry) or str(entry.get("origin")), 3)
+
+
 def turn_class(turn: Any) -> str:
     """The row of the table this turn is in (`person` for a person's)."""
     return getattr(turn, "kind", "") or turn.origin

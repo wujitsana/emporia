@@ -54,7 +54,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from emporia.autonomy_origins import (KIND_OF_ORIGIN, MAX_WRITES_PER_TURN, STRANGER_ALSO, STRANGER_NEVER,  # noqa: F401
+from emporia.autonomy_origins import (MAX_WRITES_PER_TURN, entry_kind, entry_rank, STRANGER_ALSO, STRANGER_NEVER,  # noqa: F401
                                       UNATTENDED_MIN_PLEDGE_SECONDS, refusal as _origin_refusal, turn_class, write_limit)
 
 STATE_FILE, LOG_FILE, DAY_FILE, DMED_FILE = "autonomy.json", "autonomous-actions.jsonl", "autonomy-day.json", "autonomy-dmed.json"
@@ -211,10 +211,10 @@ def current(now: float | None = None) -> Turn:
     live = _live(entries, time.time() if now is None else now)
     auto = [(k, v) for k, v in live if v.get("origin") in ("relay", "rounds")]
     if auto:
-        key, v = max(auto, key=lambda kv: float(kv[1].get("at", 0)))
-        kind = str(v.get("kind") or "")
-        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key,
-                    kind if KIND_OF_ORIGIN.get(v["origin"]) == kind else "")
+        # Several unattended turns live at once: the most restrictive class holds (a stranger's DM turn in flight is not
+        # lifted by a rounds turn that started after it); the newest of equal rank.
+        key, v = min(auto, key=lambda kv: (entry_rank(kv[1]), -float(kv[1].get("at", 0))))
+        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v))
     if not live:
         return Turn(True, "unknown")
     if all(v.get("origin") == "person" for _, v in live):
