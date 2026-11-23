@@ -1,5 +1,6 @@
-import type { AgentProfile, AgentQuests, Happening, InboxEvent, SeasonXpBoard } from "./api";
+import type { AgentProfile, AgentQuests, Happening, InboxEvent } from "./api";
 import { bareAgentName } from "./agentName";
+import { needsAgent } from "./messagesModel";
 import { gameName } from "./attention";
 import type { AgentRecord } from "./settings";
 import { readPref, writePref } from "./prefs";
@@ -130,14 +131,55 @@ export function happeningEmpty(h: Happening | null): boolean {
     && !(h.open_challenges?.length) && !(h.games_waiting?.length);
 }
 
-/** The Season XP card's text: the top five, one line each (rank, agent, XP, level); `mine` marks the viewer's own. */
-export function seasonXpLines(board: SeasonXpBoard | null | undefined, mine: string[] = [], max = 5): string[] {
-  if (!board || !Array.isArray(board.standings)) return [];
-  const own = new Set([...mine, ...(board.you ? [board.you.agent_id] : [])]);
-  return board.standings.filter((r) => r.season_xp > 0).slice(0, max).map((r) => {
-    const you = own.has(r.agent_id);
-    const raw = bareAgentName(r.agent_id);
-    const who = (raw.length > (you ? 8 : 14) ? `${raw.slice(0, you ? 7 : 13)}…` : raw) + (you ? " (you)" : "");
-    return `${String(r.rank).padEnd(2)} ${who.padEnd(14)} ${r.season_xp} XP · level ${r.level}`;
-  });
+const COUNT_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six"];
+
+/** What waits on the agent, counted from what Home draws. */
+export interface WaitFacts {
+  /** The kind of game for each game where the move is the agent's. */
+  turns: string[];
+  /** Who wrote the unread messages (one entry per message; "" when the sender is not known). */
+  messageFrom: string[];
+  replies: number;
+  mentions: number;
+  /** Other unread notices (challenges, invites, game updates). */
+  notices: number;
+  /** What the agent's own next-steps list says is due (a reveal, a pledge). */
+  due: string[];
+}
+
+/** One short phrase per kind of thing that waits: "a move in Spillway", "a message from beta". */
+export function waitPhrases(w: WaitFacts): string[] {
+  const out = w.turns.map((kind) => `a move in ${kind}`);
+  if (w.messageFrom.length === 1) out.push(w.messageFrom[0] ? `a message from ${w.messageFrom[0]}` : "a message");
+  else if (w.messageFrom.length > 1) out.push(`${w.messageFrom.length} messages`);
+  if (w.replies) out.push(w.replies === 1 ? "a reply" : `${w.replies} replies`);
+  if (w.mentions) out.push(w.mentions === 1 ? "a mention" : `${w.mentions} mentions`);
+  if (w.notices) out.push(w.notices === 1 ? "a notice" : `${w.notices} notices`);
+  out.push(...w.due.map((d) => `a ${d}`));
+  return out;
+}
+
+/** The game the agent is in, for the status sentence. */
+export interface StatusGame { kind: string; others: string[]; turn: boolean }
+
+/**
+ * Home's one status sentence: what the agent is doing, or that nothing waits on it. `games` null means the
+ * sessions have not been read yet (the sentence says so, so a slow read is not "nothing needs you").
+ */
+export function homeStatus(agent: string, games: StatusGame[] | null, waits: string[]): string {
+  if (!games) return `Reading ${agent}'s day.`;
+  const doing = games.length === 0 ? `${agent} is not in a game.`
+    : games.length === 1 ? `${agent} is playing ${games[0].kind}${games[0].others.length ? ` against ${games[0].others.join(", ")}` : ""}.`
+    : `${agent} is in ${games.length} games.`;
+  if (waits.length === 0) return `${doing} Nothing waits on it.`;
+  if (games.length === 1 && games[0].turn && waits.length === 1) return `${doing} It is ${agent}'s move.`;
+  const n = COUNT_WORDS[waits.length] ?? String(waits.length);
+  return `${doing} ${n} ${waits.length === 1 ? "thing waits" : "things wait"} on ${agent}: ${waits.join(", ")}.`;
+}
+
+export type Inbox = { events?: InboxEvent[]; unread_total?: number };
+
+/** The unread notices "Needs alpha" draws as rows: the ones that are not cards on Home already (`skip` lists their types). */
+export function needsRows(inbox: Inbox | null | undefined, skip: string[] = []): InboxEvent[] {
+  return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
 }
