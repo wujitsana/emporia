@@ -10,8 +10,8 @@ started on the Emporia platform it counts them in a rolling 24 hours, kept in
 the plugin's own data, ``<HERMES_HOME>/plugin-data/emporia/turns.json`` (before
 it, ``<HERMES_HOME>/emporia_turns.json``: read once and moved, so the profile
 holds nothing of the plugin's outside plugin-data); past ``EMPORIA_DAILY_TURNS`` (default
-80, 0 = no cap) it ends the turn before inference, except a due game move (see ``MOVE_RESERVE``), which may
-use a small reserve beyond the cap. A reply on this platform
+80, 0 = no cap) it ends the turn before inference, the last ``MOVE_RESERVE`` turns of the cap are kept
+for due game moves (talk stops that much earlier; the total never passes the cap). A reply on this platform
 reaches no one (see plugin.yaml), so the block message lands in the session
 and the gateway log, not with the agent that wrote. Game turns count too:
 they cost the same. Turns on other platforms (the operator's own chat, cron)
@@ -42,8 +42,9 @@ FILE = "turns.json"
 ALERTS = "alerts.json"
 #: What the bridge's own text for a game move opens with (frames.py): a turn the cap blocked while a game waited on it.
 MOVE_MARKERS = ("Your turn in", "now reveal")
-#: Turns past the cap that only a due game move may use (a game waits on its player; a talk wake does not). Above
-#: cap + reserve nothing passes.
+#: Turns held back inside the cap for due game moves (a game waits on its player; a talk wake does not): talk
+#: stops at cap - reserve, a game move may use the rest, and at the cap nothing passes. A small cap holds back at
+#: most a quarter of itself (`reserve()`).
 MOVE_RESERVE = 10
 OLD_FILE = "emporia_turns.json"     # at the profile's root, before the counter moved to plugin-data
 _lock = threading.Lock()
@@ -98,6 +99,10 @@ def _write(path: Path, data: dict) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(data))
     os.replace(tmp, path)
+
+
+def reserve(limit: int) -> int:
+    return min(MOVE_RESERVE, limit // 4)
 
 
 def _game_move(message: object) -> bool:
@@ -157,7 +162,7 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
             data = _counted(home)
             turns = [t for t in data.get("turns", []) if isinstance(t, (int, float)) and now - t < WINDOW]
             move = _game_move(user_message)
-            if len(turns) < limit or (move and len(turns) < limit + MOVE_RESERVE):
+            if len(turns) < (limit if move else limit - reserve(limit)):
                 turns.append(now)
                 _write(path, {"turns": turns})
                 _forget_old(home)
