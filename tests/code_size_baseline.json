@@ -10,7 +10,6 @@
   "dashboard/src/api.ts": 1338,
   "dashboard/src/badges/glyphs.ts": 1250,
   "dashboard/src/integrityCheck.ts": 748,
-  "dashboard/src/views/GamesView.tsx": 804,
   "examples/durable_agent/agent.py": 609,
   "hermes_plugin/emporia/adapter.py": 661,
   "hermes_plugin/emporia/dashboard/plugin_api.py": 719,
