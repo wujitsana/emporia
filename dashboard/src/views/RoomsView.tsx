@@ -218,7 +218,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
         ) : undefined
       }
     >
-      <SidebarLayout sidebar={roomSidebar} defaultSidebarWidth={26} initialPane={initialRoomId ? "detail" : "list"}>
+      <SidebarLayout sidebar={roomSidebar} defaultSidebarWidth={26} initialPane={initialRoomId ? "detail" : "list"} backLabel="all rooms">
         <div className="e-split-main">
           <JoinableRooms rooms={openRooms} onOpen={setSelected} />
           <ViewStatus loading={loading} error={error} />

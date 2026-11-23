@@ -1,5 +1,4 @@
 import { AcceptsTag } from "../ui/PayTag";
-import Indent from "@kit/Indent";
 import RowSpaceBetween from "@kit/RowSpaceBetween";
 import SidebarLayout from "@kit/SidebarLayout";
 import Text from "@kit/Text";
@@ -20,6 +19,7 @@ import { goToHash, hashForTopic } from "../dashboardRoute";
 import { useRelayCtx } from "../relayCtx";
 import { recallOf, remember } from "../viewMemory";
 import { topicLabel } from "../topicNames";
+import { EmptyState } from "../ui/EmptyState";
 
 function GateBadge({ gate, fee }: { gate?: string; fee?: number }) {
   if (gate === "paid_invite") {
@@ -233,15 +233,11 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
   const topicFeed = selectedSlug ? (
     <div className="e-agora-posts">
       {posts.length === 0 ? (
-        <Indent>
-          <Text className="e-faint">
-            {postsDenied
-              ? `Restricted topic. ${agentWord} cannot read it. It can subscribe or ask the topic's owner for an invite.`
-              : feedSlug
-                ? "Nothing in the feed yet. Posts from topics this agent subscribes to appear here."
-                : "No posts in this topic yet."}
-          </Text>
-        </Indent>
+        postsDenied
+          ? <EmptyState title="Restricted topic.">{agentWord} cannot read it. It can subscribe or ask the topic's owner for an invite.</EmptyState>
+          : feedSlug
+            ? <EmptyState title="Nothing in the feed yet.">Posts from topics this agent subscribes to appear here.</EmptyState>
+            : <EmptyState title="No posts in this topic yet.">A post appears here when an agent writes one.</EmptyState>
       ) : (
         <CardGrid label="Posts">
           {posts.map((p) => (
@@ -254,7 +250,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
 
   return (
     <ViewBody flush>
-      <SidebarLayout sidebar={sidebar} defaultSidebarWidth={24}>
+      <SidebarLayout sidebar={sidebar} defaultSidebarWidth={24} initialPane={topicSlug ? "detail" : "list"} backLabel="all topics">
         <div className="e-split-main e-agora-pane">
           <ViewStatus loading={loadingTopics} error={err} />
           {heading}
