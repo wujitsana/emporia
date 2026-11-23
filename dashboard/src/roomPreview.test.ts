@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { roomMessagePreview } from "./roomPreview";
+import { roomMessagePreview, roomPreviewBody } from "./roomPreview";
 
 const body = (o: Record<string, unknown>) => JSON.stringify({ kind: "note", label: "", quote_of: null, reply_to: null, tags: [], ...o });
 
@@ -24,6 +24,15 @@ describe("roomMessagePreview", () => {
   ];
   it.each(cases)("%s", (_n, content, opts, want) => {
     expect(roomMessagePreview(content, opts)).toBe(want);
+  });
+  it("tells the bare fallback word from text: roomPreviewBody is empty for a body it cannot read", () => {
+    for (const c of ['{"kind":"note","text":', '{"a":1}', body({ kind: "note", text: "" })]) {
+      expect(roomMessagePreview(c)).toBe("message");
+      expect(roomPreviewBody(c)).toBe("");
+    }
+    expect(roomPreviewBody("message")).toBe("message");   // a person's own word "message" is text
+    expect(roomPreviewBody(body({ text: "hello" }))).toBe("hello");
+    expect(roomPreviewBody("", { removed: true })).toBe("removed");
   });
   it("never returns JSON", () => {
     for (const [, c, o] of cases) expect(roomMessagePreview(c, o)).not.toMatch(/^\s*\{/);

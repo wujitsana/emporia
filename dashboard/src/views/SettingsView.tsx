@@ -16,6 +16,8 @@ import SidebarLayout from "@kit/SidebarLayout";
 import { FlatRailItem } from "../ui/FlatRailItem";
 import { CopyCommand } from "../ui/CopyCommand";
 import { ViewBody } from "../ui/layout";
+import { ViewStatus } from "../ui/ViewStatus";
+import { settingsReadError } from "../friendlyError";
 import { useInterval } from "../hooks";
 import { consoleUrl, httpFetch, VIA_CONSOLE } from "../transport";
 import { VIEWER_ID } from "../relayEnv";
@@ -215,7 +217,7 @@ export function SettingsView() {
             </p>
           )}
           {title && <h2 className="e-settings-heading">{title}</h2>}
-          {error && !report && <Text className="e-status-txt">Could not read the settings: {error}</Text>}
+          {error && !report && <ViewStatus error={settingsReadError(error)} />}
           {loading && !report && <Text className="e-faint">Reading the settings…</Text>}
           <SettingsSections items={items} profile={agent?.profile ?? ""} />
         </div>

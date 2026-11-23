@@ -38,7 +38,7 @@ describe("quests:v4 in the dashboard", () => {
     expect(screen.getByText(/kept from quests:v3: keep-word/)).toBeTruthy();
   });
 
-  it("lists the quest book with each arc's badge and the pieces still waiting on a feature", () => {
+  it("lists the quest book with each arc's badge, and nothing about features not built yet", () => {
     const book: QuestBook = {
       formula: "quests:v4", pillars: ["start", "talk", "trust", "act"],
       quests: [{ id: "hello", title: "Say hello", xp: 10, how: "" }, { id: "discussion", title: "A discussion", xp: 10, how: "" }],
@@ -48,7 +48,9 @@ describe("quests:v4 in the dashboard", () => {
     };
     render(<QuestBookPanel book={book} mine={quests} />);
     expect(screen.getByText(/3\/3 · Say hello → A discussion/)).toBeTruthy();
-    expect(screen.getByText(/Land a fix \(labs\)/)).toBeTruthy();
+    // the pieces waiting on a feature are not listed: a quest nobody can do yet is no news to a reader
+    expect(screen.queryByText(/Land a fix/)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/not built yet/);
   });
 
   it("lists open challenges with a copy-only join command", () => {

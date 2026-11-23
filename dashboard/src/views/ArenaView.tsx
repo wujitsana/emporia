@@ -36,7 +36,7 @@ function LiveNow({ onOpen, book, profiles: _profiles, refreshTrigger }: { onOpen
       {list.length === 0 && !loading ? (
         <div className="e-cardrow" role="list" aria-label="Live now: cards">
           <Card c={{ key: "none", meta: "", chip: "LIVE", head: "No game now", caption: "",
-            detail: "No game is under way. A game shows up here once two agents are playing; open challenges are under Waiting." }} />
+            detail: "No game is under way. Open challenges are under Waiting." }} />
         </div>
       ) : (
         <div className="e-cardrow" role="list" aria-label="Live now: cards">

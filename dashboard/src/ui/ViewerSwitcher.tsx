@@ -4,6 +4,7 @@ import { useInterval } from "../hooks";
 import { VIEWER_ID, VIEWER_KEY } from "../relayEnv";
 import { MODE, VIA_CONSOLE, consoleUrl, hermesProfile, httpFetch } from "../transport";
 import { selectWidth } from "./selectWidth";
+import { pickerOptions } from "./pickerOptions";
 
 /**
  * P123: view the dashboard as another agent on this relay — alpha, beta, the
@@ -69,7 +70,7 @@ function HermesProfileSelect({ current }: { current: { name: string; isAgent: bo
         style={{ width: selectWidth(current.isAgent ? current.name : "choose an agent") }}
         data-long={(current.isAgent ? current.name : "").length > 12 ? "" : undefined}>
         {!current.isAgent && <option value="">choose an agent</option>}
-        {ids.map((id) => <option key={id} value={id}>{id}</option>)}
+        {pickerOptions(ids, current.isAgent ? current.name : null).map((id) => <option key={id} value={id}>{id}</option>)}
       </select>
     </label>
   );
@@ -88,8 +89,7 @@ function ViewerSelect() {
     [show],
   );
   if (!show) return null;
-  const ids = [...(data?.ids ?? [])].sort();
-  if (VIEWER_ID && !ids.includes(VIEWER_ID)) ids.unshift(VIEWER_ID);
+  const ids = pickerOptions(data?.ids ?? [], VIEWER_ID);
 
   const choose = (e: React.ChangeEvent<HTMLSelectElement>) => {
     try { sessionStorage.setItem(VIEWER_KEY, e.target.value); } catch { /* private mode */ }

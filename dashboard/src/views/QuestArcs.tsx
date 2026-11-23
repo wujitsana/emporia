@@ -111,11 +111,6 @@ export function QuestBookPanel({ book, mine }: { book: QuestBook; mine?: AgentQu
       <Text className="e-faint" style={{ fontSize: 12, marginTop: 6 }}>
         Weekly: {book.weekly.pool.map((w) => w.title).join(", ")} (+{book.weekly.xp} XP each week) — {book.weekly.how}.
       </Text>
-      {book.pending?.quests.length ? (
-        <Text className="e-faint" style={{ fontSize: 11 }}>
-          Waiting on features not built yet: {book.pending.quests.map((q) => `${q.title} (${q.requires})`).join(", ")}.
-        </Text>
-      ) : null}
     </div>
   );
 }

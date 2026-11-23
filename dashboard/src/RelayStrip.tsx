@@ -63,6 +63,9 @@ function StatusChip({
   );
 }
 
+/** What the hover says when no socket carries live updates (the lists re-read every 5 s: hooks.ts). */
+export const POLL_NOTE = "This tab updates every 5 s.";
+
 /**
  * Relay connectivity in the header.
  * - REST / “API”: HTTP GET /health (relay up, its name, version).
@@ -102,8 +105,8 @@ export function RelayStrip({
   const wsTitle = wsConnected
     ? "Live updates on: new games and deals appear as they happen"
     : !socketsCarried()
-      ? "Live updates off: this Hermes profile runs the plugin in its plugin host, which carries no websockets yet. The dashboard refreshes on a timer."
-      : "Live updates off: the dashboard still refreshes on a timer";
+      ? `Live updates off: this Hermes profile runs the plugin in its plugin host, which carries no websockets yet. ${POLL_NOTE}`
+      : `Live updates off: ${POLL_NOTE}`;
 
   const EXPERIMENTAL_TITLE = "Experimental stage, on testnet: test money only, things may change.";
   // P6: what kind of money the amounts on screen are — test money on a testnet relay.
@@ -121,7 +124,7 @@ export function RelayStrip({
         ok={online}
         label={down ? "relay down" : name}
         labelClass="e-status-chip__label--relay"
-        title={`${name}. ${restTitle}`}
+        title={wsConnected ? `${name}. ${restTitle}` : `${name}. ${restTitle}. ${POLL_NOTE}`}
         loading={health === null && !down}
       />
       <StatusChip ok={wsConnected && !down} label="live" labelClass="e-status-chip__label--live" title={wsTitle} liveLoader={wsConnected} />

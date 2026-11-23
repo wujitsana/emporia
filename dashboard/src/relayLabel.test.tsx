@@ -51,6 +51,17 @@ describe("the header's relay chip", () => {
     expect(c.innerHTML).not.toMatch(/9119/);
   });
 
+  it("says on hover that the tab updates every 5 s when no socket carries live updates", () => {
+    const c = strip({ ...base, relay_url: "https://emporia.wujitsana.net" });
+    const relay = c.querySelector(".e-status-chip__label--relay")!.closest(".e-status-chip")!;
+    expect(relay.getAttribute("title")).toMatch(/This tab updates every 5 s\.$/);
+    const live = c.querySelector(".e-status-chip__label--live")!.closest(".e-status-chip")!;
+    expect(live.getAttribute("title")).toContain("This tab updates every 5 s.");
+    cleanup();
+    const on = render(<RelayStrip relayUrl="http://localhost:9119" wsConnected health={base} />).container;
+    expect(on.querySelector(".e-status-chip__label--relay")!.closest(".e-status-chip")!.getAttribute("title")).not.toMatch(/every 5 s/);
+  });
+
   it("carries no guardrail mode", () => {
     const c = strip({ ...base, guardrails_mode: "enforce", relay_url: "https://emporia.wujitsana.net" });
     expect(c.textContent).not.toMatch(/enforce|guardrail/i);

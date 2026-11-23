@@ -4,9 +4,9 @@
  * layout, and each layout draws all five places without scrolling them.
  */
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { SectionTabs, BottomBar } from "../AppNav";
-import { NAV_MIN_WIDTH, navLayoutFor, type NavLayout } from "./navLayout";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SectionTabs, BottomBar, SubNav } from "../AppNav";
+import { NAV_MIN_WIDTH, navLayoutFor, watchSubEdges, type NavLayout } from "./navLayout";
 import { readSubEdges } from "./navLayout";
 
 afterEach(cleanup);
@@ -83,6 +83,44 @@ describe("the width to layout mapping", () => {
     expect(readSubEdges(nav)).toEqual({ left: false, right: false, hidden: [] });
   });
 
+  it("reads the strip again when the web font arrives, and when a tab's own width changes", () => {
+    const listeners = new Map<string, () => void>();
+    let fontsReady: () => void = () => {};
+    const observed: Element[] = [];
+    let fire: () => void = () => {};
+    class FakeRO {
+      constructor(cb: () => void) { fire = cb; }
+      observe(el: Element) { observed.push(el); }
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeRO);
+    Object.defineProperty(document, "fonts", { configurable: true, value: {
+      ready: new Promise<void>((res) => { fontsReady = res; }),
+      addEventListener: (n: string, fn: () => void) => listeners.set(n, fn),
+      removeEventListener: (n: string) => listeners.delete(n),
+    } });
+    const nav = document.createElement("nav");
+    const tab = document.createElement("button");
+    tab.className = "e-subnav__tab";
+    nav.appendChild(tab);
+    const read = vi.fn();
+    const stop = watchSubEdges(nav, read);
+    // the strip itself and each tab are watched: a tab that widens with the font moves no edge of the strip
+    expect(observed).toEqual([nav, tab]);
+    fire();
+    expect(read).toHaveBeenCalledTimes(1);
+    listeners.get("loadingdone")?.();
+    expect(read).toHaveBeenCalledTimes(2);
+    fontsReady();
+    return Promise.resolve().then(() => Promise.resolve()).then(() => {
+      expect(read).toHaveBeenCalledTimes(3);
+      stop();
+      expect(listeners.has("loadingdone")).toBe(false);
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(document, "fonts");
+    });
+  });
+
   it("draws the places as words in the rail, with the key and blurb as a hover hint and no number or icon", () => {
     const { container } = render(<SectionTabs view="games" onGoDest={() => {}} variant="rail" />);
     const nav = container.querySelector("nav")!;
@@ -93,6 +131,23 @@ describe("the width to layout mapping", () => {
     expect(tab.getAttribute("title")).toMatch(/^Arena — key 3\. /);
     const tip = tab.getAttribute("aria-describedby")!;
     expect(container.querySelector(`[id="${tip}"]`)?.textContent).toBe(tab.getAttribute("title"));
+  });
+
+  it("labels the strip's overflow button 'more', not a bare number", () => {
+    const geometry: Record<string, (el: HTMLElement) => number> = {
+      clientWidth: () => 150, scrollWidth: () => 300, scrollLeft: () => 0, offsetWidth: () => 100,
+      offsetLeft: (el) => [...(el.parentElement?.children ?? [])].indexOf(el) * 100,
+    };
+    for (const [k, f] of Object.entries(geometry)) {
+      Object.defineProperty(HTMLElement.prototype, k, { configurable: true, get() { return f(this as HTMLElement); }, set() {} });
+    }
+    const items = ["a", "b", "c"].map((key, i) => ({ key, label: key, title: key, go: () => {}, active: i === 0 }));
+    const { container } = render(<SubNav label="Arena" note={null} items={items} />);
+    // the second and third tabs are cut off: the button names what it holds, not "2 ▾"
+    const more = container.querySelector<HTMLElement>(".e-subnav-more");
+    for (const k of Object.keys(geometry)) Reflect.deleteProperty(HTMLElement.prototype, k);
+    expect(more?.textContent).toBe("more ▾");
+    expect(more?.getAttribute("aria-label")).toBe("2 more sections");
   });
 
   it("draws the phone bar as words only, the unread count kept on Messages", () => {

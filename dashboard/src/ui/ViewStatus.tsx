@@ -1,7 +1,7 @@
 import AlertBanner from "@kit/AlertBanner";
 import BlockLoader from "@kit/BlockLoader";
 import Text from "@kit/Text";
-import { friendlyError } from "../friendlyError";
+import { useFriendlyError } from "../friendlyError";
 
 export function ViewStatus({
   loading,
@@ -14,13 +14,10 @@ export function ViewStatus({
   empty?: boolean;
   emptyHint?: string;
 }) {
+  const friendly = useFriendlyError();
   if (error) {
     return (
-      <>
-        <AlertBanner>{friendlyError(error)}</AlertBanner>
-        {/* the banner's shadow hangs below it: leave room so the row under it is not covered */}
-        <div style={{ height: 14 }} aria-hidden />
-      </>
+      <AlertBanner>{friendly(error)}</AlertBanner>
     );
   }
   if (loading && empty) {
