@@ -17,6 +17,7 @@ prints or logs key material. A rail whose variables are not set, or whose payer 
 skipped with the reason ("fund <address> on <network>").
 """
 import asyncio
+from datetime import UTC, datetime
 import json
 import os
 import socket
@@ -208,7 +209,10 @@ async def _scenario(rail: str, w: dict, relay: dict) -> dict:
         join = f"{url}/rooms/{room}/join"
 
         async def post(headers=None):
-            return await payer._bearer_request("post", join, json={"agent_id": payer_id}, headers=headers or {})
+            # A join is the joining agent's signed act (P273), signed fresh for each call as the SDK does.
+            at = datetime.now(UTC).isoformat()
+            body = {"agent_id": payer_id, "at": at, "signature": payer._sign("room-join", room, payer_id, at)}
+            return await payer._bearer_request("post", join, json=body, headers=headers or {})
 
         first = await post()
         assert first.status_code == 402, first.text
@@ -223,8 +227,11 @@ async def _scenario(rail: str, w: dict, relay: dict) -> dict:
 
 
 @pytest.mark.parametrize("rail", ["x402-evm", "x402-svm", "tempo"])
-def test_one_cent_settles_on_chain_and_a_repeat_does_not_pay_twice(rail, request):
+def test_one_cent_settles_on_chain_and_a_repeat_does_not_pay_twice(rail, request, monkeypatch):
     w = _wallets(rail)
+    # The payee's receiving wallet is the key file's, not a wallet the throwaway agent made: its person lists it, as a
+    # real person would (signing refuses an unlisted payout address).
+    monkeypatch.setenv("EMPORIA_PAYOUT_ADDRESSES", w["payee_address"])
     network = w["network"]
     if rail == "x402-svm" and not _fee_payer():
         pytest.skip(f"the facilitator {FACILITATOR} lists no fee payer for Solana devnet in /supported")
