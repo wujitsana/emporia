@@ -732,6 +732,7 @@ def test_actions_are_logged_with_the_trigger_and_no_message_bodies():
     start("relay", sender="mallory")
     autonomy.guard("post", {"text": "the secret body text"}, "alice")
     autonomy.guard("fund_session", {"session_id": "g1", "pay_with_x402": True}, "alice")
+    rt.post_llm_call(session_id="s1")      # the first turn is over: a live stranger turn would hold the later one to its class
     start("rounds", "s2")
     autonomy.guard("send_dm", {"to_agent_id": "carol", "content": "private words"}, "alice")
     tool("terminal", {"command": "ls"}, session="s2")

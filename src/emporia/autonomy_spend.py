@@ -26,6 +26,12 @@ DAY = 24 * 3600
 STRANGER_CLASSES = ("relay", "notice")
 
 
+#: The ledger each payment `gate_spend` counted went to, by amount (newest last): `refund_spend` gives it back to that
+#: ledger, whatever turn is live by then (a stranger's turn may have ended and a rounds turn begun).
+_charged: dict[int, list[tuple[str, float]]] = {}
+CHARGE_MEMORY = 10 * 60      # a payment is refunded within moments of being counted; an older record is stale
+
+
 def _a():
     from emporia import autonomy
     return autonomy
@@ -100,6 +106,7 @@ def gate_spend(amount_atomic: int) -> str:
                     f"allowance for turns nobody started at the keyboard; {hint}.")
         day[key] = [*spend, [now, int(amount_atomic)]]
         au._write_json(folder / au.DAY_FILE, day)
+        _charged.setdefault(int(amount_atomic), []).append((key, now))
         return ""
     try:
         return au._locked(apply) or ""
@@ -111,9 +118,13 @@ def refund_spend(amount_atomic: int) -> None:
     """The payment was refused after `gate_spend` counted it: take the newest such entry back."""
     au = _a()
     turn = au.current()
-    if not turn.autonomous:
+    recorded = [r for r in _charged.get(amount_atomic, []) if time.time() - r[1] < CHARGE_MEMORY] \
+        if isinstance(amount_atomic, int) else []
+    if not recorded and not turn.autonomous:
         return
-    key = ledger_of(turn)
+    key = recorded[-1][0] if recorded else ledger_of(turn)
+    if recorded:
+        _charged[amount_atomic].remove(recorded[-1])
 
     def apply(folder: Path) -> None:
         day = au._read_json(folder / au.DAY_FILE, {})
