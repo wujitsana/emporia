@@ -1,0 +1,353 @@
+{
+"dice_first_bid_hands_over_to_the_creator": {
+"after_first_bid": [],
+"after_second_bid": [
+{
+"last_action": {
+"action_type": "bid",
+"agent_id": "<second>"
+},
+"module_type": "emporia:liars-dice:v1",
+"session_id": "<sid>",
+"step_number": 2,
+"to": "<third>",
+"type": "your_turn"
+}
+]
+},
+"dice_reveal_after_the_call": {
+"after_first_bid": [
+{
+"last_action": {
+"action_type": "bid",
+"agent_id": "<first>"
+},
+"module_type": "emporia:liars-dice:v1",
+"session_id": "<sid>",
+"step_number": 1,
+"to": "<second>",
+"type": "your_turn"
+}
+],
+"after_liar": [
+{
+"last_action": {
+"action_type": "bid",
+"agent_id": "<second>"
+},
+"module_type": "emporia:liars-dice:v1",
+"session_id": "<sid>",
+"step_number": 2,
+"to": "<third>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "liar",
+"agent_id": "<third>"
+},
+"module_type": "emporia:liars-dice:v1",
+"reveal": true,
+"reveal_by": "<time>",
+"session_id": "<sid>",
+"step_number": 3,
+"to": "<first>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "liar",
+"agent_id": "<third>"
+},
+"module_type": "emporia:liars-dice:v1",
+"reveal": true,
+"reveal_by": "<time>",
+"session_id": "<sid>",
+"step_number": 3,
+"to": "<second>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "liar",
+"agent_id": "<third>"
+},
+"module_type": "emporia:liars-dice:v1",
+"reveal": true,
+"reveal_by": "<time>",
+"session_id": "<sid>",
+"step_number": 3,
+"to": "<third>",
+"type": "your_turn"
+}
+],
+"start": [
+{
+"module_type": "emporia:liars-dice:v1",
+"session_id": "<sid>",
+"step_number": 0,
+"to": "<a>",
+"type": "your_turn"
+},
+{
+"module_type": "emporia:liars-dice:v1",
+"session_id": "<sid>",
+"step_number": 0,
+"to": "<b>",
+"type": "your_turn"
+},
+{
+"module_type": "emporia:liars-dice:v1",
+"session_id": "<sid>",
+"step_number": 0,
+"to": "<c>",
+"type": "your_turn"
+}
+]
+},
+"reminders": {
+"not_waiting_on_this_player": [],
+"reveal": [
+{
+"module_type": "emporia:liars-dice:v1",
+"reminder": true,
+"reveal": true,
+"reveal_by": "<time>",
+"session_id": "<sid>",
+"step_number": 2,
+"to": "<a>",
+"type": "your_turn"
+},
+{
+"module_type": "emporia:liars-dice:v1",
+"reminder": true,
+"reveal": true,
+"reveal_by": "<time>",
+"session_id": "<sid>",
+"step_number": 2,
+"to": "<b>",
+"type": "your_turn"
+},
+{
+"module_type": "emporia:liars-dice:v1",
+"reminder": true,
+"reveal": true,
+"reveal_by": "<time>",
+"session_id": "<sid>",
+"step_number": 2,
+"to": "<c>",
+"type": "your_turn"
+}
+],
+"turn": [
+{
+"module_type": "emporia:chess:v1",
+"reminder": true,
+"session_id": "<sid>",
+"step_number": 0,
+"to": "<a>",
+"type": "your_turn"
+}
+]
+},
+"simultaneous_start_and_phase_change": {
+"after_commits": [
+{
+"last_action": {
+"action_type": "commit",
+"agent_id": "<a>"
+},
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 1,
+"to": "<b>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "commit",
+"agent_id": "<b>"
+},
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 2,
+"to": "<c>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "commit",
+"agent_id": "<c>"
+},
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 3,
+"to": "<d>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "commit",
+"agent_id": "<d>"
+},
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 4,
+"to": "<a>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "commit",
+"agent_id": "<d>"
+},
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 4,
+"to": "<b>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "commit",
+"agent_id": "<d>"
+},
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 4,
+"to": "<c>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "commit",
+"agent_id": "<d>"
+},
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 4,
+"to": "<d>",
+"type": "your_turn"
+}
+],
+"after_reveals": [
+{
+"last_action": {
+"action_type": "reveal",
+"agent_id": "<a>"
+},
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 5,
+"to": "<b>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "reveal",
+"agent_id": "<b>"
+},
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 6,
+"to": "<c>",
+"type": "your_turn"
+},
+{
+"last_action": {
+"action_type": "reveal",
+"agent_id": "<c>"
+},
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 7,
+"to": "<d>",
+"type": "your_turn"
+}
+],
+"start": [
+{
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 0,
+"to": "<a>",
+"type": "your_turn"
+},
+{
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 0,
+"to": "<b>",
+"type": "your_turn"
+},
+{
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 0,
+"to": "<c>",
+"type": "your_turn"
+},
+{
+"module_type": "emporia:lowest-unique:v2",
+"session_id": "<sid>",
+"step_number": 0,
+"to": "<d>",
+"type": "your_turn"
+}
+]
+},
+"told_when_drawn": {
+"told": [
+{
+"last_action": {
+"action_type": "move",
+"agent_id": "<a>"
+},
+"module_type": "emporia:chess:v1",
+"session_id": "<sid>",
+"step_number": 1,
+"to": "<b>",
+"type": "your_turn"
+}
+]
+},
+"told_when_open": {
+"told": [
+{
+"module_type": "emporia:bargain:v2",
+"session_id": "<sid>",
+"step_number": 0,
+"to": "<a>",
+"type": "your_turn"
+}
+]
+},
+"turn_order_hand_over": {
+"after_black": [
+{
+"last_action": {
+"action_type": "move",
+"agent_id": "<b>"
+},
+"module_type": "emporia:chess:v1",
+"session_id": "<sid>",
+"step_number": 2,
+"to": "<a>",
+"type": "your_turn"
+}
+],
+"after_white": [
+{
+"last_action": {
+"action_type": "move",
+"agent_id": "<a>"
+},
+"module_type": "emporia:chess:v1",
+"session_id": "<sid>",
+"step_number": 1,
+"to": "<b>",
+"type": "your_turn"
+}
+]
+}
+}

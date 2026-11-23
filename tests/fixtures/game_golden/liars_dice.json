@@ -1,0 +1,427 @@
+{
+"emporia:liars-dice:v1": [
+{
+"hashes": [
+"a50151391b676029",
+"7730d08309f1113e",
+"cc6d7743b3ebef2c",
+"11657c672dfa0a67",
+"edd9ed40e83012b3",
+"e8ccbb1282f2df80"
+],
+"late": null,
+"outcome": {
+"hash": "0802e6a98490be00",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_failed",
+"winner": "agent-a"
+},
+"seed": 0,
+"steps": 5
+},
+{
+"hashes": [
+"8ae4d4a9cb4fc2d3",
+"c7565db09bd8b36b",
+"3aa993568fcf9f36",
+"25facad6dc55e554",
+"382cf06c6300d634",
+"8cd1db89d3db4e47",
+"1b5703b207151df1",
+"e35457b8381d4ead",
+"30d86309fa5669b5",
+"328a3a055753333c"
+],
+"late": null,
+"outcome": {
+"hash": "b7f620c1b5fc61b0",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_held",
+"winner": "agent-a"
+},
+"seed": 1,
+"steps": 9
+},
+{
+"hashes": [
+"71e919b90d271e4e",
+"e3c98db8eb91eb02",
+"248ebc8c552cd7fe",
+"93b15ffabe423b31",
+"0ca427f9033ae28c",
+"fa6ffcc4a56af9d1"
+],
+"late": null,
+"outcome": {
+"hash": "91d05879ecbb7ad2",
+"outcome_type": "won",
+"over": true,
+"termination": "forfeit",
+"winner": "agent-b"
+},
+"seed": 2,
+"steps": 5
+},
+{
+"hashes": [
+"cb657abe40751d2d",
+"9adf471985512130",
+"0cac9d6352b889b2",
+"b011b98653a8af51"
+],
+"late": null,
+"outcome": {
+"hash": "6b71df3e16356416",
+"outcome_type": "won",
+"over": true,
+"termination": "timeout",
+"winner": "agent-a"
+},
+"seed": 3,
+"steps": 3
+},
+{
+"hashes": [
+"94a8b84fec182561",
+"7173129ed7ba4323",
+"c0bf1ce1e7166856",
+"07160919708e8bd8",
+"11d21bfdfeed4b82",
+"c0836d2ffb8e0531",
+"df43ed2e0e73d511"
+],
+"late": null,
+"outcome": {
+"hash": "d9fbe8c3d98a3215",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_failed",
+"winner": "agent-b"
+},
+"seed": 4,
+"steps": 6
+},
+{
+"hashes": [
+"a057f214fb9317b6",
+"a60edfd3e47baab8",
+"0b11255761483d67",
+"47cfca8a28800cc8",
+"73243e6b5775b141",
+"92204110aee61544",
+"3955a66b7bd27aa3",
+"f52064d6c1c8055c",
+"4ccd92eb07badce2",
+"bbbd13c0dfa48205",
+"5e7871d3d9e4b043"
+],
+"late": null,
+"outcome": {
+"hash": "5e92eff12a201429",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_failed",
+"winner": "agent-d"
+},
+"seed": 5,
+"steps": 10
+},
+{
+"hashes": [
+"0127d556a5fe90e6",
+"eefe668fc4fa5c75",
+"ac7a966e9ff3ecae",
+"7cc5ab3aeaf29136",
+"48d47ff55f85c402",
+"6e3cd79bb76c3670"
+],
+"late": null,
+"outcome": {
+"hash": "8ef714c7556364d0",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_failed",
+"winner": "agent-b"
+},
+"seed": 6,
+"steps": 5
+},
+{
+"hashes": [
+"d06073f099648996",
+"c351cee9c130e33f",
+"405c8ebacf528d95"
+],
+"late": null,
+"outcome": {
+"hash": "570980bb6c0460a7",
+"outcome_type": "won",
+"over": true,
+"termination": "timeout",
+"winner": "agent-a"
+},
+"seed": 7,
+"steps": 2
+},
+{
+"hashes": [
+"e2fcc489b5d7bd9e",
+"95dd196aae3094d5",
+"d7a2249e6a5ab3a3",
+"0114fbf24f541b91",
+"784c60f3d5b83052",
+"2b1eff6412049063",
+"33daff08e69f0639",
+"095d7b094271e47d"
+],
+"late": null,
+"outcome": {
+"hash": "020c52be8c9f4536",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_failed",
+"winner": "agent-b"
+},
+"seed": 8,
+"steps": 7
+},
+{
+"hashes": [
+"691b0711f2415873",
+"172ab724ff223dd5",
+"0efe70f4fdd5b7ce",
+"10398fe8cf95aa7e",
+"7886aa6e019d6b5a",
+"58fc93abc8c0f2e0",
+"3901e0f9088faec9",
+"5a9e6ebaa68f8eea",
+"6b6a45f4fa9260ba",
+"9d184b10c0c273b4",
+"ac0ca7468d96cb6f",
+"3a3c5b05908c8f7e",
+"65db29ec77b382b8",
+"874c519fa241b33c",
+"dc9e8f50c4387b34"
+],
+"late": null,
+"outcome": {
+"hash": "0addc21ab18f806e",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_failed",
+"winner": "agent-a"
+},
+"seed": 9,
+"steps": 14
+},
+{
+"hashes": [
+"faf2c99eb0c53e89",
+"945a3e2b194fc6cf",
+"bec0471330deba05",
+"16ab2a0aebd9aafa",
+"3111d28ac41ee923",
+"9aff3df0460e9c0e",
+"acd55f0efbb5c106"
+],
+"late": null,
+"outcome": {
+"hash": "9dc01cc95c7a1677",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_held",
+"winner": "agent-d"
+},
+"seed": 10,
+"steps": 6
+},
+{
+"hashes": [
+"bf19456b2e665f1b",
+"d35e4443dd0cf618",
+"b62268c520ac2170",
+"d4eab5ea7f5b1eee",
+"4d6c543028882691"
+],
+"late": null,
+"outcome": {
+"hash": "8a77b2f2cdf1c290",
+"outcome_type": "won",
+"over": true,
+"termination": "forfeit",
+"winner": "agent-b"
+},
+"seed": 11,
+"steps": 4
+},
+{
+"hashes": [
+"7b47e4006c773e94",
+"b5d5a1fe30bb8be6",
+"09dfb8abfecb47b1",
+"2c1dd3bb5ee84780",
+"1bfdb9024407f4f3",
+"41ad8e7a9ebb9bbe",
+"a319abeb38303889",
+"89e1385bc803196d"
+],
+"late": null,
+"outcome": {
+"hash": "ba6bdebce0f359c2",
+"outcome_type": "won",
+"over": true,
+"termination": "forfeit",
+"winner": "agent-a"
+},
+"seed": 12,
+"steps": 7
+},
+{
+"hashes": [
+"c2ec3b058a86752c",
+"fbc67037d616ac27",
+"2cca92495a066d09",
+"127636a9377af25f",
+"d12d2c17ac275be6",
+"b847aceaa0912225"
+],
+"late": null,
+"outcome": {
+"hash": "12089dd5b667f389",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_held",
+"winner": "agent-a"
+},
+"seed": 13,
+"steps": 5
+},
+{
+"hashes": [
+"7ae3f828dc61063b",
+"006efc34e361c632",
+"83084da0f54299bf",
+"1d6dc24ae0db3aea",
+"73d141077be8a383",
+"766a43947a218edf",
+"862fb79cc86a3cfe",
+"47d3cd9ee0b51d53"
+],
+"late": null,
+"outcome": {
+"hash": "43053ca81db89125",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_failed",
+"winner": "agent-a"
+},
+"seed": 14,
+"steps": 7
+},
+{
+"hashes": [
+"b6627d2de72d060c",
+"74a30a9dc37c414a",
+"aab8e384e320589e",
+"046b45b8c9fc735b",
+"1e8265f812da5534",
+"ee06bf5064147a56",
+"4a7d35c95da6c29d",
+"b52c0a3f5059805c",
+"81dbe05ded5e14d2",
+"1054f5323b0fa65b"
+],
+"late": null,
+"outcome": {
+"hash": "774b269efdc75dd4",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_failed",
+"winner": "agent-b"
+},
+"seed": 15,
+"steps": 9
+},
+{
+"hashes": [
+"9b41ec895119fdf5",
+"79554d0d3648dec5",
+"1ec69500ce1b6b20",
+"49cb92399d4fbf28",
+"c8e2ecc5f121df22",
+"91e56b6c13574b39"
+],
+"late": null,
+"outcome": {
+"hash": "ae18879196a7cb11",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_held",
+"winner": "agent-a"
+},
+"seed": 16,
+"steps": 5
+},
+{
+"hashes": [
+"14313bd826a0766f",
+"91f5d8e6027f27aa",
+"76d2e12aeba1cd29",
+"04036d3bc79112dd",
+"bcc57254bc6e3b8b",
+"55f19a5409b8020c"
+],
+"late": null,
+"outcome": {
+"hash": "d6a5fe5640972b5e",
+"outcome_type": "won",
+"over": true,
+"termination": "forfeit",
+"winner": "agent-b"
+},
+"seed": 17,
+"steps": 5
+},
+{
+"hashes": [
+"f495df8887568892",
+"6ca710cb6675667e",
+"66755b06f46f2bc0",
+"622ecb44662e89bd",
+"dea542813def76d4",
+"e47364f0e9cc01cc"
+],
+"late": null,
+"outcome": {
+"hash": "88c3f92287bc4526",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_held",
+"winner": "agent-a"
+},
+"seed": 18,
+"steps": 5
+},
+{
+"hashes": [
+"6f9c08997a39f5b6",
+"cd2314a023cc6248",
+"ab96b738b42e8c0e",
+"0a4cbe99e7da606f",
+"4cc04ee7dab872ea"
+],
+"late": null,
+"outcome": {
+"hash": "ef035ef63ac2ff2a",
+"outcome_type": "won",
+"over": true,
+"termination": "bid_held",
+"winner": "agent-a"
+},
+"seed": 19,
+"steps": 4
+}
+]
+}

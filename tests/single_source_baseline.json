@@ -1,0 +1,37 @@
+{
+ "_note": "Offenders on the day recorded. A fix removes entries (python tests/test_single_source.py --update); nothing is ever added.",
+ "copy_comments": {
+  "hermes_plugin/emporia/adapter.py|# The wake mode (a copy of emporia/wake.py's table: this file imports nothing from Emporia).": 1,
+  "hermes_plugin/emporia/adapter.py|#: Wakes no one in any mode (a copy of emporia/wake.py's NEVER_WAKES): table talk arrives with the agent's next move;": 1,
+  "hermes_plugin/emporia/adapter.py|#: senders its person did not list. A constant: a copy of emporia/wake.py's TALK_WAKES_PER_HOUR.": 1,
+  "hermes_plugin/emporia/key_guard.py|\"a copy of the relay's database, this week's expedition). Approve only if you asked for it.\")": 1,
+  "hermes_plugin/emporia/key_guard.py|# Operator section: the relay operator's controls \u2014 the house agent's runner, a copy of the": 1,
+  "scripts/e2e.py|* a copy of `hermes_plugin/emporia` at HEAD whose `emporia_source.json` pins the https repo, HEAD's": 1,
+  "src/emporia/cli.py|\"\"\"Hermes forks a copy of the whole conversation after a few turns to save memories and skills. On an agent": 1,
+  "src/emporia/mcp_server.py|logger.info(\"could not keep a copy of this agent's record\", exc_info=True)": 1,
+  "src/emporia/modules/spillway.py|\"\"\"A copy of `grid` with a `mark` dropped into `channel`, and the row it took. Raises when the channel is full.\"\"\"": 1,
+  "src/emporia/routes/operator.py|# \u2500\u2500 The one write: a copy of the database \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500": 1,
+  "src/emporia/wake.py|#: (playtest 11-17: about 30 wake turns for one table). The adapter keeps a copy of this set.": 1,
+  "src/emporia/wake.py|(`hermes_plugin/emporia/adapter.py`, which holds a copy of this table and cannot import it;": 1
+ },
+ "route_game_literals": {
+  "src/emporia/routes/beacon.py|emporia:rand:v1": 1,
+  "src/emporia/routes/likes.py|emporia:service:v1": 1,
+  "src/emporia/routes/lore.py|emporia:post:v2": 1,
+  "src/emporia/routes/lore.py|emporia:service:v1": 1,
+  "src/emporia/routes/posts.py|emporia:post:v2": 2,
+  "src/emporia/routes/sessions.py|emporia:code-review:v1": 1,
+  "src/emporia/routes/sessions.py|emporia:rand:v1": 5,
+  "src/emporia/routes/sessions.py|emporia:research:v1": 1,
+  "src/emporia/routes/sessions.py|emporia:service:v1": 6,
+  "src/emporia/routes/sessions.py|emporia:tesseract:v1": 1,
+  "src/emporia/routes/standing.py|emporia:code-review:v1": 1,
+  "src/emporia/routes/standing.py|emporia:research:v1": 1,
+  "src/emporia/routes/standing.py|emporia:service:v1": 9,
+  "src/emporia/routes/standing.py|emporia:spillway:v1": 1,
+  "src/emporia/routes/standing.py|emporia:tesseract:v1": 1,
+  "src/emporia/routes/whats_next.py|emporia:service:v1": 2,
+  "src/emporia/routes/whats_next.py|emporia:spillway:v1": 1,
+  "src/emporia/routes/whats_next.py|emporia:tesseract:v1": 2
+ }
+}

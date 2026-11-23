@@ -1,0 +1,934 @@
+{
+"emporia:lowest-unique:v1": [
+{
+"hashes": [
+"5e4f4299c1f52382",
+"55033d316af2958e",
+"e6aa099f81a999c9",
+"8e08b9f15848487f",
+"781783a8d5d9e783",
+"0830f4b8029cf3bb",
+"973379916ab41a47",
+"34618ebbf3bf0ebb",
+"fe46c79d1c9bd788",
+"ad6f70f0193f4056",
+"08e7cc7a6c753137"
+],
+"late": null,
+"outcome": {
+"hash": "42328e9be78e0731",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-e"
+},
+"seed": 0,
+"steps": 10
+},
+{
+"hashes": [
+"0f3b4486f3019b8f",
+"3716e172d851cf60",
+"1b47e9a7f1ee935d",
+"78873536dd0de19d",
+"aec20e088dc953df",
+"a14b61e727f66473",
+"23433ba987a8c8ec",
+"d5af7f1e9ebb32a3",
+"85bdb4f6c816a9fb"
+],
+"late": null,
+"outcome": {
+"hash": "a7c836ecad5ecb72",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-c"
+},
+"seed": 1,
+"steps": 8
+},
+{
+"hashes": [
+"97409be407451abe",
+"e47f3114dfe657df",
+"bed78f29398b6782",
+"2098db41fd3c1e56",
+"2f5e5ab1a39df7f0",
+"6a84c57972a2a44f",
+"76e424de4e1fc385",
+"b82c2b6b70e92c2f",
+"a19a28b165284f3a",
+"2b2cb873a2377122",
+"87da78980c0948b0",
+"e2f96c129ad426f5",
+"8e06f3112ba39126"
+],
+"late": null,
+"outcome": {
+"hash": "374cb896f462f38e",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-e"
+},
+"seed": 2,
+"steps": 12
+},
+{
+"hashes": [
+"e8af7e7b24b32255",
+"d27c8aa619534990",
+"9f9819c762f07fc7",
+"eb32dfaca7193f82",
+"6042bd5781bac880",
+"b21b06fda0eedff8",
+"7b09806dfe78b040",
+"e4fab3a4710a9728"
+],
+"late": null,
+"outcome": {
+"hash": "15a86b995fab7c0d",
+"outcome_type": "won",
+"over": true,
+"termination": "timeout",
+"winner": "agent-e"
+},
+"seed": 3,
+"steps": 7
+},
+{
+"hashes": [
+"48cc6a4212da02da",
+"a4403a9c6875158f",
+"c8dcba406ae74d62",
+"0edde33ebac7bfb8",
+"e45150ce886ef7b2",
+"598fe97eb0803dbd",
+"0c7a06ac602ee45e",
+"7963831c0c369be7",
+"6888cdfd3fd737b0",
+"fbd83c8f2f4d2219",
+"cb47dfb18278a94f",
+"da326fa5d089d8a5",
+"cbe7f24c0b44b4da"
+],
+"late": null,
+"outcome": {
+"hash": "f320542293ed5f0c",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-b"
+},
+"seed": 4,
+"steps": 12
+},
+{
+"hashes": [
+"646b0c102fc41440",
+"c43b92b4ad49ec44",
+"ab9ceb56c7d9e372",
+"20f444ab8edf234c",
+"290f10708dcc8c83",
+"f246a1d3c6ae8770",
+"985bac6253cd0adc",
+"42b011bc8779fad6",
+"3782adafa17178fa",
+"044b3ed556035501",
+"fdfd42067b73e6e7"
+],
+"late": null,
+"outcome": {
+"hash": "e6b9903a3f7e1c3a",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-c"
+},
+"seed": 5,
+"steps": 10
+},
+{
+"hashes": [
+"852e173aabcc3912",
+"5952d6ea3ec13678",
+"ce86fb545cae992a",
+"a155a55c0872ed2a",
+"00f2ed3b4bccf729",
+"6350f02da257eb18",
+"05066264e28a756c",
+"e8badb79ceb7d8be",
+"56576ea021d59495"
+],
+"late": null,
+"outcome": {
+"hash": "ee9fe337ef1c9d3a",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-c"
+},
+"seed": 6,
+"steps": 8
+},
+{
+"hashes": [
+"c9b420697118dd67",
+"c3fd3e6e29a2e800",
+"00636d111c5caf38",
+"423ddab27f643243",
+"db1442aee5fe9dac"
+],
+"late": null,
+"outcome": {
+"hash": "6aa19513887bc0c1",
+"outcome_type": "draw",
+"over": true,
+"termination": "timeout",
+"winner": null
+},
+"seed": 7,
+"steps": 4
+},
+{
+"hashes": [
+"25a6c886a3dfba7a",
+"94f7b0c2bfc6cc57",
+"b1f268485c301787",
+"8993aaea6b3f11ce",
+"a988817aabb46939",
+"0f184ad8ea2dbe99",
+"4e7c063a3f4f1594"
+],
+"late": null,
+"outcome": {
+"hash": "52e12db3a3f4d9ae",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-c"
+},
+"seed": 8,
+"steps": 6
+},
+{
+"hashes": [
+"e86313a20a264e8e",
+"9f8f4ffddebf7f2d",
+"c0d736c8e02a5e33",
+"f18af4dd9b09257c",
+"6c689e75dd88ff7b",
+"9ef8027775a0d09b",
+"a9534e4810324b85"
+],
+"late": null,
+"outcome": {
+"hash": "344c2460998f398e",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-c"
+},
+"seed": 9,
+"steps": 6
+},
+{
+"hashes": [
+"92bc88d2882e8546",
+"8a56a508188e3519",
+"499070a1530e1248",
+"3930844196acfaa7",
+"16b5a9a6c6862626",
+"5e0f652e89fbff29",
+"cad3e05f6d689b60"
+],
+"late": null,
+"outcome": {
+"hash": "1e8d73c6a59021bd",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-a"
+},
+"seed": 10,
+"steps": 6
+},
+{
+"hashes": [
+"5e4f4299c1f52382",
+"3b1d641b8f71e0f1",
+"0bb9a948de29c434",
+"8d46702c5603c477",
+"bba25dc223e0e0d9",
+"ff15b8acb339ba0c",
+"0f5ddd63dacced80",
+"ef96c418ed31903c",
+"59c756d6b6167409",
+"0ceb5a9cca12370a",
+"c5e98b6317d69028"
+],
+"late": null,
+"outcome": {
+"hash": "93ed9b402f07e023",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-b"
+},
+"seed": 11,
+"steps": 10
+},
+{
+"hashes": [
+"48cc6a4212da02da",
+"b2b1a79a5d571bc6",
+"35cac74e230c3fa4",
+"935ee4301c60e80d",
+"0c7a4352619aa2b2",
+"16c043819a0de1af",
+"41bd52bb0d2b645a",
+"b9f8ae8a815fa36b",
+"c66df3e75e8eb5c4",
+"3c0b99e7a4fffa53",
+"54b7fbd8855d763f",
+"9cea13c8836a520e",
+"dc6220a91a6f6789"
+],
+"late": null,
+"outcome": {
+"hash": "0ff82180f752e442",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-c"
+},
+"seed": 12,
+"steps": 12
+},
+{
+"hashes": [
+"7bc654d32bec757a",
+"fcdde825662b509e",
+"67e62b70664c7ad6",
+"fe214995800fac7b",
+"01c16cc1353a2c88",
+"1e6df68b25cfeea0",
+"1ddcc608ffa093be",
+"1e27ffb023f2834e",
+"13f6e43e43b26a8d",
+"c506a73303885e4c",
+"e94d0dcd21fabe61",
+"32f4d04032e3f0fd",
+"ceb01af0b2019cee"
+],
+"late": null,
+"outcome": {
+"hash": "24fbfd36980d3ce3",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-b"
+},
+"seed": 13,
+"steps": 12
+},
+{
+"hashes": [
+"5fc9f760a31cf91a",
+"3c08a7450632017a",
+"f9e3ed79a6feafe7",
+"59301c1b3c6ee0d1",
+"4a0aa7e7cf8f6ade",
+"fd629370f287e611",
+"7037348d33a7e469",
+"b7ad4c03048747f0",
+"f85d71601e86426d",
+"76e9ad8d30e45c46",
+"8359fe22fc1667db",
+"807997b3e4261570",
+"a7871b674a1fd7a4"
+],
+"late": null,
+"outcome": {
+"hash": "bd2a2266203b238f",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-e"
+},
+"seed": 14,
+"steps": 12
+},
+{
+"hashes": [
+"c4be946646cac070",
+"644bd289cc38f73d",
+"16f894dc39247cc3",
+"2601439b92c733cb",
+"3bcc335c4c762e7d"
+],
+"late": null,
+"outcome": {
+"hash": "10b92645e4fac7e1",
+"outcome_type": "draw",
+"over": true,
+"termination": "timeout",
+"winner": null
+},
+"seed": 15,
+"steps": 4
+},
+{
+"hashes": [
+"cfda8eccdaf4b440",
+"6b1faadc3ebb5afc",
+"1fc9c5e186bb3ecf",
+"e620944249b00c81",
+"c9d54af4e20b1c99",
+"bc18a803fd3aceac",
+"29b739e9a2a4aa66",
+"1f0a980be78e97e4",
+"1f334914b436e5ed"
+],
+"late": null,
+"outcome": {
+"hash": "0240a522154b4461",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-b"
+},
+"seed": 16,
+"steps": 8
+},
+{
+"hashes": [
+"8eb59a9504a2501e",
+"b8f1558c178e7b5e",
+"4b9e81153caf8dfe",
+"8e019039e6697298",
+"731ef1b87d691cba",
+"62a1748a1fe378cd",
+"1818f37d24c7b2c2",
+"71dd31db94840e38",
+"0cf8777ce9150330",
+"507867c6558f38bb",
+"66b0d81ab28b3cfc",
+"cc571665b36a40d1",
+"6f5f07cb68e6f597"
+],
+"late": null,
+"outcome": {
+"hash": "f97dfb6411cc5b29",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-b"
+},
+"seed": 17,
+"steps": 12
+},
+{
+"hashes": [
+"97409be407451abe",
+"fde6bb4eb7cf473b",
+"cc2e967ab9e88184",
+"582e36b90892a244",
+"6fbc20dd8ad0afd5",
+"783e74253677c493",
+"936a820e936f0b4a",
+"c86e68d60694fa6a",
+"4e4ac73d4b54bebe",
+"2f35ae3aba98c1c1",
+"3e76992577e26ef8",
+"10ff067b994e71e2",
+"67620a521e732a57"
+],
+"late": null,
+"outcome": {
+"hash": "110a96c6253e2f88",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-b"
+},
+"seed": 18,
+"steps": 12
+},
+{
+"hashes": [
+"e86313a20a264e8e",
+"dc25d19e69e02ec3",
+"38f07c70fea758b0",
+"1add38cd86442f55",
+"9337f0526cdef14b",
+"533b7f6c30aa5d53"
+],
+"late": null,
+"outcome": {
+"hash": "8593f5ad4c2c4cd4",
+"outcome_type": "won",
+"over": true,
+"termination": "timeout",
+"winner": "agent-a"
+},
+"seed": 19,
+"steps": 5
+}
+],
+"emporia:lowest-unique:v2": [
+{
+"hashes": [
+"77c66b7bdd997428",
+"7da63c781dff5e47",
+"640b922bb7a8011a",
+"030286095f2e8fc3",
+"f705621a90c550c8",
+"2e798cb7f3f0f73c",
+"c3e17eb636ce41a4",
+"cc57b99e24311134",
+"9e9ef0f574fdaf3b"
+],
+"late": null,
+"outcome": {
+"hash": "27fcc8bf7f9f19e4",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-d"
+},
+"seed": 0,
+"steps": 8
+},
+{
+"hashes": [
+"4554baabccf788be",
+"0d65053b6b1120a3",
+"b3c6ba471b2ec4c6",
+"6ac8c11c05bc6634",
+"2031003370c9656b",
+"17980daaafa51c5f",
+"c8bd75c49ae28ad8",
+"3a44b64b0e0f3f57",
+"dc81c08bd9476a66",
+"d323b2f25efcaca0",
+"fce1bf64821a8e0d",
+"acd71be9dda7e537",
+"91097e245e48f7d0"
+],
+"late": null,
+"outcome": {
+"hash": "7fd77b7009388200",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-c"
+},
+"seed": 1,
+"steps": 12
+},
+{
+"hashes": [
+"2d242f1bc17f98cf",
+"1e6fdc9ac9a3aa48",
+"438d1607a9846b5e",
+"e18d8645685320f2",
+"6691b7b0350054b2",
+"959dc6d1073ed173",
+"4cb762d7396eb043"
+],
+"late": null,
+"outcome": {
+"hash": "49758b4e95508ab7",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-b"
+},
+"seed": 2,
+"steps": 6
+},
+{
+"hashes": [
+"d708366f6c90d86a",
+"fabe757e47c544ae",
+"2bc52bacff1826b6",
+"433a44de80201bb9",
+"91a04c398827e6d7",
+"0370276401e5014b",
+"49069bbed4f6414e",
+"242866289e4ce3ec",
+"3125e325c89b1d0c",
+"22678ed7e041e7b7",
+"06ce55c0b5dcb26c"
+],
+"late": null,
+"outcome": {
+"hash": "68b944ca8a8a88be",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-a"
+},
+"seed": 3,
+"steps": 10
+},
+{
+"hashes": [
+"780d449b665bf53e",
+"23add9189e55c2d8",
+"1898e35794bbb553",
+"8e7ad8ea7e965337",
+"ad50e13019cc5c05",
+"c0fa2553f2271c3b",
+"2b3f4abc65b65c63",
+"9ddcfcfbed5bf170",
+"629337d8ba059222"
+],
+"late": null,
+"outcome": {
+"hash": "a69c63dfb11eee81",
+"outcome_type": "draw",
+"over": true,
+"termination": "no_unique_pick",
+"winner": null
+},
+"seed": 4,
+"steps": 8
+},
+{
+"hashes": [
+"9d7f38ed860b3269",
+"17ad1f973b444a7c",
+"2f64b0a4d9855cab",
+"afb501c5e3d3ccd0",
+"d23eec8fd6fccf74",
+"81c90438ef73679b",
+"cd47313fb72650c6"
+],
+"late": null,
+"outcome": {
+"hash": "86426b0faf4bf0ba",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-b"
+},
+"seed": 5,
+"steps": 6
+},
+{
+"hashes": [
+"bfe82737b9944a54",
+"c4921a695622b3d7",
+"e054fd3e34711ea0",
+"b49c5bd4d19da7f2",
+"49bdebba732a8782",
+"cd12b86ab60be58f",
+"dadb135f37aa0151",
+"8738c8cd689f04de",
+"f405ab22211ad10d",
+"8e00b7001a57bd02",
+"eabd69c7d10a082b",
+"e865e48820b3d63f",
+"678e17ffb85d0c3a"
+],
+"late": null,
+"outcome": {
+"hash": "c5eb3112eab08f18",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-a"
+},
+"seed": 6,
+"steps": 12
+},
+{
+"hashes": [
+"d708366f6c90d86a",
+"4f1e7af92146510f",
+"c5e2553a936de19c"
+],
+"late": null,
+"outcome": {
+"hash": "70cf10fff8a79d93",
+"outcome_type": "draw",
+"over": true,
+"termination": "timeout",
+"winner": null
+},
+"seed": 7,
+"steps": 2
+},
+{
+"hashes": [
+"8f0132f9c9c80a63",
+"6af7f40142a16b54",
+"a578109e6f749caf",
+"96441f0e3ebdd14a",
+"9fbe5ddc5e6b4962",
+"02817fa6cd8faaf4",
+"fa181adf7cb3f416",
+"206e494fbf17fd5c",
+"599587fc9e4eb44a",
+"658814bc8fc3aa68",
+"936ed004b5918222",
+"9f92287b8e4cb288",
+"e5baaa226c45857f"
+],
+"late": null,
+"outcome": {
+"hash": "f6f7b95089cc6600",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-f"
+},
+"seed": 8,
+"steps": 12
+},
+{
+"hashes": [
+"780d449b665bf53e",
+"df641c09b4a3ef7a",
+"5905a979c7ecdf10",
+"b9e7bd274b1e1c5a",
+"a89adfd3dcade0ac",
+"190f7f1d5595049c",
+"93145b7d14196f63",
+"9e50dab8981f60c1",
+"ccca390cbe225453"
+],
+"late": null,
+"outcome": {
+"hash": "944e9e89587a8128",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-d"
+},
+"seed": 9,
+"steps": 8
+},
+{
+"hashes": [
+"75e3146a34fb7e9d",
+"637d2606013b56c9",
+"b14995430c6324c5",
+"c6a7d0c7a26e590a",
+"fb959e445e7c4aa2",
+"80b472cec3d69577",
+"2581d9cec09d0d46"
+],
+"late": null,
+"outcome": {
+"hash": "ac2cadf5a53453b6",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-c"
+},
+"seed": 10,
+"steps": 6
+},
+{
+"hashes": [
+"314b16e1939cad2f",
+"d3a63f79911dfb0d",
+"5cb6a63bb2b5d32e",
+"0f5f07c159195905",
+"e1c0415de84d7d53",
+"c4654457e7c5fe9a"
+],
+"late": null,
+"outcome": {
+"hash": "8f2ca9359265d40f",
+"outcome_type": "won",
+"over": true,
+"termination": "timeout",
+"winner": "agent-c"
+},
+"seed": 11,
+"steps": 5
+},
+{
+"hashes": [
+"2d242f1bc17f98cf",
+"16ecac26acc7de78",
+"72180840df98befc",
+"9b820e89c9d49217",
+"e8270bad09e86288",
+"e9e1c1110d165598",
+"7ec7e0c86579c34f"
+],
+"late": null,
+"outcome": {
+"hash": "f303cc73c54326ca",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-b"
+},
+"seed": 12,
+"steps": 6
+},
+{
+"hashes": [
+"19c5bcfc098da94c",
+"5c44dee9e7dc740c",
+"d67046299baf2c99",
+"af1d266967158618",
+"27365f4d88d9635a",
+"fb9cd4ead08a9797",
+"0ea1c020a6fdaf47",
+"932234178452812f",
+"f5c0b52013cdbdbd",
+"e93e2ed458f2c3a4",
+"b9d6ce9e2960cb5f",
+"1b2790e7be6efb1c",
+"8031c2a84444047c"
+],
+"late": null,
+"outcome": {
+"hash": "036f3c8160fcd52b",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-c"
+},
+"seed": 13,
+"steps": 12
+},
+{
+"hashes": [
+"7082ee03d1fb9baf",
+"02dab6ecd2098dd1",
+"eebdf13f385b2637",
+"8da7932ade4314b7",
+"a3b50c128c7791fe",
+"4e5b73d48c8b5662",
+"7cb1abbb86e5a7cf",
+"c24ebcef528b8bab",
+"71806d413195b718"
+],
+"late": null,
+"outcome": {
+"hash": "b5999e6a0ad6c027",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-a"
+},
+"seed": 14,
+"steps": 8
+},
+{
+"hashes": [
+"9b6b953f6642a6a3",
+"f770ec7254c8527c"
+],
+"late": null,
+"outcome": {
+"hash": "7de015dff3bd6b92",
+"outcome_type": "draw",
+"over": true,
+"termination": "timeout",
+"winner": null
+},
+"seed": 15,
+"steps": 1
+},
+{
+"hashes": [
+"f762fe39129cefdd",
+"f1130545cf515e78",
+"ec0bacf125a1998a",
+"86336c44bb1975e6",
+"c39a456e26f792a6",
+"c8a066c8c11854cb",
+"594f1d8239f75903",
+"e5410b70eb8bd5dd",
+"901816c9a87d86d5",
+"81fca821d26b26ba",
+"74269568abf9bcf4",
+"8c24699d8c820756",
+"77df11872c37ca1b"
+],
+"late": null,
+"outcome": {
+"hash": "36cc4e0894c4723a",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-b"
+},
+"seed": 16,
+"steps": 12
+},
+{
+"hashes": [
+"9d7f38ed860b3269",
+"9a2abbd011465bae",
+"c96e43c22846f486",
+"a33601143351fddd",
+"77efcd76b77e86bc",
+"3366dd27eb5d2784",
+"9ff03ccfaca133a1"
+],
+"late": null,
+"outcome": {
+"hash": "d3a1df41727b4b64",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-a"
+},
+"seed": 17,
+"steps": 6
+},
+{
+"hashes": [
+"9b6b953f6642a6a3",
+"b4f7887b39400051",
+"96dc769cd2a8c701",
+"6cc2f54e3c7d1aa7",
+"1adacb0438970619",
+"a15522c61d36969c",
+"f7feee78c45d00d5",
+"a8cf4876695e3e35",
+"ea2543d6eb361e28",
+"bceb6a84a7cda5a3",
+"eac5f88e7802d305"
+],
+"late": null,
+"outcome": {
+"hash": "fe4d51ab18e7c870",
+"outcome_type": "won",
+"over": true,
+"termination": "lowest_unique",
+"winner": "agent-e"
+},
+"seed": 18,
+"steps": 10
+},
+{
+"hashes": [
+"7d132572e679906d",
+"be24121032b4fc2a",
+"fc466d91dfce1d81"
+],
+"late": null,
+"outcome": {
+"hash": "a0263a6a3edf2268",
+"outcome_type": "draw",
+"over": true,
+"termination": "timeout",
+"winner": null
+},
+"seed": 19,
+"steps": 2
+}
+]
+}

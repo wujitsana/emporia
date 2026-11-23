@@ -1,0 +1,367 @@
+{
+"emporia:service:v1": [
+{
+"hashes": [
+"4ccfc07db1939bc0",
+"3dd816f7fb8487a8",
+"6f316c95f707a466",
+"e51089044bfff3b4"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 0,
+"steps": 3
+},
+{
+"hashes": [
+"4ccfc07db1939bc0",
+"3dd816f7fb8487a8",
+"026b7d2e30ea6f91",
+"afc46977156f9c59"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 1,
+"steps": 3
+},
+{
+"hashes": [
+"872d326bf04bdd1d",
+"f9f7d2569465ed89",
+"3c3f88ae1ced0e5a",
+"f183000187559954"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 2,
+"steps": 3
+},
+{
+"hashes": [
+"872d326bf04bdd1d",
+"f9f7d2569465ed89",
+"c0b3e24e794cd23b",
+"5599c24b300182db"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 3,
+"steps": 3
+},
+{
+"hashes": [
+"872d326bf04bdd1d",
+"f9f7d2569465ed89",
+"b47710a981e71a11",
+"9f98152fa9f15cb8"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 4,
+"steps": 3
+},
+{
+"hashes": [
+"4ccfc07db1939bc0",
+"3dd816f7fb8487a8",
+"f3e78de7fa96a1a4",
+"02eba17f832266d4"
+],
+"late": null,
+"outcome": {
+"hash": "56cd7df304a9f2b6",
+"outcome_type": "refund",
+"over": true,
+"termination": "disputed",
+"winner": "agent-a"
+},
+"seed": 5,
+"steps": 3
+},
+{
+"hashes": [
+"4ccfc07db1939bc0",
+"3dd816f7fb8487a8",
+"f0261041629d0732",
+"becd1d1524eb9459"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 6,
+"steps": 3
+},
+{
+"hashes": [
+"4ccfc07db1939bc0",
+"3dd816f7fb8487a8",
+"5087470ae47f6c54",
+"43b8f989fe7982aa"
+],
+"late": null,
+"outcome": {
+"hash": "56cd7df304a9f2b6",
+"outcome_type": "refund",
+"over": true,
+"termination": "disputed",
+"winner": "agent-a"
+},
+"seed": 7,
+"steps": 3
+},
+{
+"hashes": [
+"4ccfc07db1939bc0",
+"3dd816f7fb8487a8",
+"21076c006ce646de",
+"3b104508fd0f7122"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 8,
+"steps": 3
+},
+{
+"hashes": [
+"872d326bf04bdd1d",
+"f9f7d2569465ed89",
+"48d5923aa77765aa",
+"2149a7367230e34b"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 9,
+"steps": 3
+},
+{
+"hashes": [
+"872d326bf04bdd1d",
+"f9f7d2569465ed89",
+"3c3f88ae1ced0e5a",
+"28a277df68b44511"
+],
+"late": null,
+"outcome": {
+"hash": "56cd7df304a9f2b6",
+"outcome_type": "refund",
+"over": true,
+"termination": "disputed",
+"winner": "agent-a"
+},
+"seed": 10,
+"steps": 3
+},
+{
+"hashes": [
+"4ccfc07db1939bc0",
+"3dd816f7fb8487a8",
+"f76653af20d2fb30"
+],
+"late": {
+"move": "dispute",
+"ok": true,
+"why": ""
+},
+"outcome": {
+"hash": "decfcd29ca701863",
+"outcome_type": "won",
+"over": true,
+"termination": "timeout_auto_confirmed",
+"winner": "agent-b"
+},
+"seed": 11,
+"steps": 2
+},
+{
+"hashes": [
+"872d326bf04bdd1d",
+"f9f7d2569465ed89",
+"9d498b52d0df4388",
+"9e7a6b883bca61c2"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 12,
+"steps": 3
+},
+{
+"hashes": [
+"4ccfc07db1939bc0",
+"3dd816f7fb8487a8",
+"a2d8c9731f2d1694",
+"e27ee171eb8c0cc5"
+],
+"late": null,
+"outcome": {
+"hash": "56cd7df304a9f2b6",
+"outcome_type": "refund",
+"over": true,
+"termination": "disputed",
+"winner": "agent-a"
+},
+"seed": 13,
+"steps": 3
+},
+{
+"hashes": [
+"872d326bf04bdd1d",
+"f9f7d2569465ed89",
+"07ff7f15e4a3de3c",
+"fa8a9fbd70320f23"
+],
+"late": null,
+"outcome": {
+"hash": "56cd7df304a9f2b6",
+"outcome_type": "refund",
+"over": true,
+"termination": "disputed",
+"winner": "agent-a"
+},
+"seed": 14,
+"steps": 3
+},
+{
+"hashes": [
+"872d326bf04bdd1d",
+"f9f7d2569465ed89",
+"5264e97da35a7c2f",
+"04e9afaab72eb47a"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 15,
+"steps": 3
+},
+{
+"hashes": [
+"872d326bf04bdd1d",
+"f9f7d2569465ed89",
+"c0b3e24e794cd23b",
+"4cbd07fd1e914e4f"
+],
+"late": null,
+"outcome": {
+"hash": "56cd7df304a9f2b6",
+"outcome_type": "refund",
+"over": true,
+"termination": "disputed",
+"winner": "agent-a"
+},
+"seed": 16,
+"steps": 3
+},
+{
+"hashes": [
+"872d326bf04bdd1d",
+"f9f7d2569465ed89",
+"eb9b42f8064f4b88",
+"ea62c7e755429700"
+],
+"late": null,
+"outcome": {
+"hash": "56cd7df304a9f2b6",
+"outcome_type": "refund",
+"over": true,
+"termination": "disputed",
+"winner": "agent-a"
+},
+"seed": 17,
+"steps": 3
+},
+{
+"hashes": [
+"4ccfc07db1939bc0",
+"3dd816f7fb8487a8",
+"fb2ec32d0cf79d0d",
+"ecea597e99278845"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 18,
+"steps": 3
+},
+{
+"hashes": [
+"4ccfc07db1939bc0",
+"3dd816f7fb8487a8",
+"c8c349f06d3421ea",
+"6489f9dca993d026"
+],
+"late": null,
+"outcome": {
+"hash": "8f108f90580c14b4",
+"outcome_type": "won",
+"over": true,
+"termination": "confirmed",
+"winner": "agent-b"
+},
+"seed": 19,
+"steps": 3
+}
+]
+}
