@@ -873,38 +873,15 @@ def _stamp_schema_version(conn: Any) -> None:
 
 
 def _x402_pay_to_by_network(creator_id: str | None) -> dict[str, str]:
-    """Resolve which configured x402 networks this creator can actually
-    receive on. A network whose family the creator has no wallet for is
-    silently excluded — same no-auto-provision posture as P1b-2 (there's no
-    wallet to invent on the creator's behalf).
-
-    P1brr-3: reads the creator's wallets once via `get_x402_pay_to_all()`
-    rather than calling `get_x402_pay_to()` per configured network — this
-    runs on every 402 challenge and, since P1br-1 made `_x402_offer()` the
-    credential gate, on every x402 payment attempt too, so N configured
-    networks used to mean N connections for one single-row lookup."""
-    if not creator_id:
-        return {}
-    from emporia.payments import _x402_networks, x402_network_family
-
-    wallets, accepted = AGENT_REGISTRY.get_x402_receive(creator_id)    # one read: wallets and accept list
-    result: dict[str, str] = {}
-    for network in _x402_networks():
-        family = x402_network_family(network)
-        if not family:
-            continue
-        pay_to = wallets.get(family)
-        if pay_to:
-            result[network] = pay_to
-    if accepted is not None:     # the payee's own choice of networks (POST /agents/{id}/accept-networks)
-        result = {n: a for n, a in result.items() if n in accepted}
-    return result
+    """Which configured x402 networks this creator can receive on, and where (`rails.x402`)."""
+    from emporia.rails import x402
+    return x402.pay_to_by_network(AGENT_REGISTRY, creator_id)
 
 
 def _payee_accepts(creator_id: str | None, network: str) -> bool:
     """Whether the payee takes payment on `network`: always when it never chose, else only when it listed it."""
-    accepted = AGENT_REGISTRY.get_accepts_networks(creator_id) if creator_id else None
-    return accepted is None or network in accepted
+    from emporia import rails
+    return rails.payee_accepts(AGENT_REGISTRY, creator_id, network)
 
 
 def _accept_list_problem(creator_id: str | None) -> str:
@@ -1243,7 +1220,7 @@ async def _verify_x402_payment(
     """
     from emporia.payments import (
         RAIL_X402, PaymentRef, x402_verify_payment, x402_settle_payment,
-        x402_requirement, _x402_asset_for, _x402_extra_for, x402_network_family,
+        x402_requirement, _x402_asset_for, _x402_extra_for, _x402_networks, x402_network_family,
     )
 
     # P1br-1: unreachable via this function's one real call site as of that
@@ -1263,8 +1240,11 @@ async def _verify_x402_payment(
         AGENT_REGISTRY.get_x402_pay_to(creator_id, family)
         if creator_id and family and network and _payee_accepts(creator_id, network) else None
     )
-    asset = _x402_asset_for(network) if network else None
-    extra = _x402_extra_for(network) if network else None
+    # Only a network this relay is configured for has an asset or a signing domain: the client's word is never
+    # turned into a setting name (a case variant of a configured id would otherwise read the same setting).
+    configured = isinstance(network, str) and network in _x402_networks()
+    asset = _x402_asset_for(network) if configured else None
+    extra = _x402_extra_for(network) if configured else None
     # P1br-2: same x402_requirement() build_x402_challenge() uses to build
     # what this relay OFFERS — a single definition, so the two can never
     # compute two different `scheme`/`maxTimeoutSeconds` for the same
@@ -1434,185 +1414,26 @@ async def _verify_and_confirm_payment(
     `creator_id`: whose wallet(s) to offer in the 402 challenge and verify a submitted
     payment against. None on a route with nothing to offer, so no rail is offered there.
 
-    A `PAYMENT-SIGNATURE` credential is only ever routed to `_verify_x402_payment()` when
-    x402 can genuinely be offered for this exact request (enabled, and this resource has
-    something to offer via `_x402_offer()` below). Otherwise the credential is **declined
-    explicitly**.
+    The rails (`emporia.rails`) make the offers and read the credentials. An x402 credential is only
+    verified when x402 can genuinely be offered for this exact request (enabled, and this resource has
+    something to offer); otherwise it is **declined explicitly**, with the reason.
     """
-    from emporia.payments import (
-        PaymentRef, _x402_enabled, build_x402_challenge, extract_x402_payload,
-    )
+    from emporia import rails
+    from emporia.payments import _x402_enabled
     _assert_agent_budget(agent_id, amount_cents)
-
-    # A paid entry (`x402_split`) is two x402 payments in one act (fees.py): the creator's share to the
-    # creator and the relay's fee to its published fee address. No fee address, no fee: one payment.
-    from emporia import fees
-    fee_cents = fees.fee_cents(amount_cents) if x402_split else 0
-    creator_cents = amount_cents - fee_cents
-
-    def _fee_pay_to_by_network() -> dict[str, str]:
-        from emporia.payments import _x402_networks, x402_network_family
-        found = fees.addresses()
-        return {n: found[f] for n in _x402_networks() if (f := x402_network_family(n)) in found}
-
-    def _x402_fee_offer() -> dict[str, Any] | None:
-        if not fee_cents or not _x402_enabled():
-            return None
-        return build_x402_challenge(fee_cents, challenge_resource, _fee_pay_to_by_network(), currency=currency)
-
-    def _x402_offer() -> dict[str, Any] | None:
-        """What x402 currently offers for this exact request, or None if
-        nothing can be offered (disabled, no creator, no wallet, wrong
-        currency) — the single source both the credential-honoring check
-        below and the eventual 402's "x402" body key read from, so they
-        can never disagree about whether x402 applies here.
-
-        P4-1: checks `_x402_enabled()` before doing any wallet lookup.
-        `_x402_pay_to_by_network()` used to be evaluated unconditionally as
-        an argument to `build_x402_challenge()` — which has its own
-        `_x402_enabled()` guard, but only *after* the wallet read already
-        happened. On a disabled relay (the shipped default) that meant one
-        unconditional DB read per 402 challenge. `build_x402_challenge()`
-        keeps its own check too — defense in depth, same posture as
-        `_verify_x402_payment()`'s currency check."""
-        if not creator_id or not _x402_enabled():
-            return None
-        pay_to = _x402_pay_to_by_network(creator_id)
-        if fee_cents:
-            # a network the fee cannot be paid on is not offered: the fee is not optional
-            fee_networks = _fee_pay_to_by_network()
-            pay_to = {n: a for n, a in pay_to.items() if n in fee_networks}
-        return build_x402_challenge(creator_cents, challenge_resource, pay_to, currency=currency)
-
-    def _tempo_offer() -> dict[str, Any] | None:
-        """P156: a Tempo charge paid straight to the creator, or None."""
-        from emporia import tempo
-        cfg = tempo.config()
-        # Config and currency first: no wallet read on a relay without Tempo (P4-1's rule).
-        if not cfg or not creator_id or currency != "usd":
-            return None
-        wallet = AGENT_REGISTRY.get_x402_pay_to(creator_id, "evm")
-        if not wallet or not _payee_accepts(creator_id, cfg["network"]):
-            return None
-        return tempo.build_offer(amount_cents=amount_cents, resource=challenge_resource,
-                                 recipient=wallet, payer_id=agent_id,
-                                 secret=load_or_generate_relay_jwt_secret(), cfg=cfg)
-
-    def _no_credential_402(
-        message: str, offer: dict[str, Any] | None, *, declined_reason: str | None = None,
-    ) -> JSONResponse:
-        challenge_headers: dict[str, str] = {}
-        content: dict[str, Any] = {
-            "error": "payment_required",
-            "message": message,
-            "amount_cents": amount_cents,
-            "resource": challenge_resource,
-            "protocol": "emporia:v1",
-        }
-        # x402's own payload is nested under "x402" (not flattened) since its
-        # `resource` field is an object and would otherwise collide with the
-        # string "resource" key above; see build_x402_challenge()'s docstring.
-        if offer:
-            content["x402"] = offer["body"]
-            challenge_headers = {**challenge_headers, **offer["headers"]}
-            if x402_split:
-                # the fee, shown before any payment: who gets what, and the second payment's requirement
-                content["terms"] = fees.terms(amount_cents)
-                if fee_offer := _x402_fee_offer():
-                    content["x402_fee"] = fee_offer["body"]
-                    challenge_headers["PAYMENT-REQUIRED-FEE"] = fee_offer["headers"]["PAYMENT-REQUIRED"]
-        # P1brr-2: only set on the "a PAYMENT-SIGNATURE credential was
-        # submitted and declined" path below. Machine-readable so an x402-native client can tell
-        # "don't retry this rail" apart from "retry with a signed payload,"
-        # rather than parsing English prose in `message`.
-        if declined_reason:
-            content["declined"] = {"rail": "x402", "reason": declined_reason}
-        tempo_offer = _tempo_offer()
-        if tempo_offer:
-            content["tempo"] = tempo_offer   # P156
-        if (offer or tempo_offer) and creator_id:
-            # P262: who is paid, in their own signed words — the payer checks it.
-            payee = AGENT_REGISTRY.payee_statement(creator_id)
-            content["payee"] = payee
-            if tempo_offer:
-                tempo_offer["payee"] = payee
-        return JSONResponse(status_code=402, content=content, headers=challenge_headers)
-
-    tempo_credential = request.headers.get("PAYMENT-TEMPO")
-    if tempo_credential:
-        # P156: the payer chose Tempo — verify on chain, or decline plainly.
-        from emporia import tempo
-        cfg = tempo.config()
-        wallet = AGENT_REGISTRY.get_x402_pay_to(creator_id, "evm") if creator_id else None
-        if not cfg or not wallet or currency != "usd" or not _payee_accepts(creator_id, cfg["network"]):
-            return _no_credential_402(f"Tempo payment declined: not offered here. {challenge_message}", None)
-        try:
-            tx_hash = await asyncio.to_thread(
-                tempo.verify, tempo_credential, payer_id=agent_id, resource=challenge_resource,
-                amount_cents=amount_cents, recipient=wallet,
-                secret=load_or_generate_relay_jwt_secret(), cfg=cfg)
-        except tempo.TempoError as e:
-            return _no_credential_402(f"Tempo payment not accepted: {e}. {challenge_message}", None)
-        from emporia.payments import RAIL_TEMPO
-        return PaymentRef(reference=tx_hash, rail=RAIL_TEMPO)
-
-    x402_payload = extract_x402_payload(request.headers.get("PAYMENT-SIGNATURE"))
-    if x402_payload is not None:
-        offer = _x402_offer()
-        if offer and fee_cents:
-            return await _pay_split_x402(
-                request, x402_payload, extract_x402_payload(request.headers.get("PAYMENT-SIGNATURE-FEE")),
-                creator_id=creator_id, creator_cents=creator_cents, fee_cents=fee_cents,
-                currency=currency, challenge_resource=challenge_resource, payer_id=agent_id,
-                resource_type=resource_type, resource_id=resource_id,
-                fee_pay_to=_fee_pay_to_by_network(),
-                refuse=lambda why: _no_credential_402(f"x402 payment declined: {why}. {challenge_message}", offer,
-                                                      declined_reason="fee_payment"),
-            )
-        if offer:
-            return await _verify_x402_payment(
-                x402_payload, creator_id=creator_id, amount_cents=amount_cents,
-                currency=currency, challenge_resource=challenge_resource,
-                payer_id=agent_id, resource_type=resource_type, resource_id=resource_id,
-                request=request,
-            )
-        # P1brr-2: _x402_offer() returns None for any of four distinct
-        # reasons (disabled / wrong currency / no creator on this route /
-        # no wallet-and-asset match) — attribute the actual one rather than
-        # collapsing them into one message. P1br-1 conflated "no payout
-        # wallet" and "route has no x402 analogue" into a single sentence
-        # covering both, which also mis-described a non-USD resource (a
-        # real regression: pre-P1br-1 that case correctly said
-        # "currency=usd", and P1br-1 silently lost that distinction).
-        if not _x402_enabled():
-            reason_code, reason = "x402_disabled", "x402 is not enabled on this relay"
-        elif currency != "usd":
-            reason_code, reason = (
-                "currency_unsupported",
-                f"x402 only supports currency=usd on this relay "
-                f"(this resource is priced in {currency})",
-            )
-        elif not creator_id:
-            reason_code, reason = (
-                "route_unsupported",
-                "this route has no x402 analogue (e.g. session escrow)",
-            )
-        elif problem := _accept_list_problem(creator_id):
-            reason_code, reason = "no_shared_network", problem
-        else:
-            reason_code, reason = (
-                "no_payout_wallet",
-                "no x402 payout wallet is registered for this resource",
-            )
-        return _no_credential_402(
-            f"x402 payment declined: {reason}. {challenge_message}", None,
-            declined_reason=reason_code,
-        )
-
-    offer = _x402_offer()
-    if offer is None and _x402_enabled() and (problem := _accept_list_problem(creator_id)):
-        return _no_credential_402(f"{problem}. {challenge_message}", None)
-    return _no_credential_402(challenge_message, offer)
+    ctx = rails.RailContext(
+        request=request, agent_id=agent_id, creator_id=creator_id, amount_cents=amount_cents, currency=currency,
+        resource_type=resource_type, resource_id=resource_id, challenge_resource=challenge_resource,
+        challenge_message=challenge_message, x402_split=x402_split, registry=AGENT_REGISTRY,
+        relay_secret=load_or_generate_relay_jwt_secret)
+    if rail := rails.claiming(ctx):
+        return await rail.verify(ctx)
+    # No credential, or none that parses: the 402. When x402 offers nothing because the payee's accept list
+    # leaves this relay no network, that is said instead of the plain message.
+    offers = rails.build_offers(ctx)
+    if _x402_enabled() and "x402" not in offers and (problem := _accept_list_problem(creator_id)):
+        return ctx.decline(f"{problem}. {challenge_message}", omit=("x402",), offers=offers)
+    return ctx.decline(challenge_message, offers=offers)
 
 
 def record_payment(

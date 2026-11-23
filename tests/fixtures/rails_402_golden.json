@@ -1,0 +1,1251 @@
+{
+  "offer_no_fee": {
+    "status": 402,
+    "keys": [
+      "error",
+      "message",
+      "amount_cents",
+      "resource",
+      "protocol",
+      "x402",
+      "terms",
+      "tempo",
+      "payee"
+    ],
+    "body": {
+      "error": "payment_required",
+      "message": "Room entry fee: 100 usd cents.",
+      "amount_cents": 100,
+      "resource": "emporia:room:<room>",
+      "protocol": "emporia:v1",
+      "x402": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "1000000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xabababababababababababababababababababab",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "1000000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111112",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      },
+      "terms": {
+        "total_cents": 100,
+        "creator_cents": 100,
+        "fee_cents": 0,
+        "fee_bps": 0,
+        "fee_address": null,
+        "fee_address_svm": null,
+        "note": "this relay takes no fee on entries; the whole price goes to the creator"
+      },
+      "tempo": {
+        "method": "tempo",
+        "intent": "charge",
+        "network": "eip155:42431",
+        "binding": {
+          "id": "abababababababababababababababab",
+          "payer": "<payer>",
+          "resource": "emporia:room:<room>",
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "chainId": 42431,
+          "expires": 1800000900
+        },
+        "mac": "<var>",
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "methodDetails": {
+            "chainId": 42431,
+            "memo": "<memo>",
+            "supportedModes": [
+              "push"
+            ]
+          }
+        },
+        "pay": "Send a TIP-20 transferWithMemo of `amount` of `currency` to `recipient` with `memo` on chain 42431, then retry with header PAYMENT-TEMPO: base64(JSON {offer, payload: {type: 'hash', hash}}).",
+        "payee": {
+          "agent_id": "<owner>",
+          "stable_id": "<var>",
+          "public_key_hex": "<var>",
+          "key_log": [],
+          "wallets": {
+            "evm": {
+              "address": "0xabababababababababababababababababababab",
+              "at": "<var>",
+              "signature": "<var>"
+            },
+            "svm": {
+              "address": "11111111111111111111111111111112",
+              "at": "<var>",
+              "signature": "<var>"
+            }
+          }
+        }
+      },
+      "payee": {
+        "agent_id": "<owner>",
+        "stable_id": "<var>",
+        "public_key_hex": "<var>",
+        "key_log": [],
+        "wallets": {
+          "evm": {
+            "address": "0xabababababababababababababababababababab",
+            "at": "<var>",
+            "signature": "<var>"
+          },
+          "svm": {
+            "address": "11111111111111111111111111111112",
+            "at": "<var>",
+            "signature": "<var>"
+          }
+        }
+      }
+    },
+    "payment_headers": {
+      "payment-required": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "1000000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xabababababababababababababababababababab",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "1000000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111112",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "tempo_garbage": {
+    "status": 402,
+    "keys": [
+      "error",
+      "message",
+      "amount_cents",
+      "resource",
+      "protocol",
+      "tempo",
+      "payee"
+    ],
+    "body": {
+      "error": "payment_required",
+      "message": "Tempo payment not accepted: PAYMENT-TEMPO must be base64(JSON {offer, payload}). Room entry fee: 100 usd cents.",
+      "amount_cents": 100,
+      "resource": "emporia:room:<room>",
+      "protocol": "emporia:v1",
+      "tempo": {
+        "method": "tempo",
+        "intent": "charge",
+        "network": "eip155:42431",
+        "binding": {
+          "id": "abababababababababababababababab",
+          "payer": "<payer>",
+          "resource": "emporia:room:<room>",
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "chainId": 42431,
+          "expires": 1800000900
+        },
+        "mac": "<var>",
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "methodDetails": {
+            "chainId": 42431,
+            "memo": "<memo>",
+            "supportedModes": [
+              "push"
+            ]
+          }
+        },
+        "pay": "Send a TIP-20 transferWithMemo of `amount` of `currency` to `recipient` with `memo` on chain 42431, then retry with header PAYMENT-TEMPO: base64(JSON {offer, payload: {type: 'hash', hash}}).",
+        "payee": {
+          "agent_id": "<owner>",
+          "stable_id": "<var>",
+          "public_key_hex": "<var>",
+          "key_log": [],
+          "wallets": {
+            "evm": {
+              "address": "0xabababababababababababababababababababab",
+              "at": "<var>",
+              "signature": "<var>"
+            },
+            "svm": {
+              "address": "11111111111111111111111111111112",
+              "at": "<var>",
+              "signature": "<var>"
+            }
+          }
+        }
+      },
+      "payee": {
+        "agent_id": "<owner>",
+        "stable_id": "<var>",
+        "public_key_hex": "<var>",
+        "key_log": [],
+        "wallets": {
+          "evm": {
+            "address": "0xabababababababababababababababababababab",
+            "at": "<var>",
+            "signature": "<var>"
+          },
+          "svm": {
+            "address": "11111111111111111111111111111112",
+            "at": "<var>",
+            "signature": "<var>"
+          }
+        }
+      }
+    },
+    "payment_headers": {}
+  },
+  "evm_paid": {
+    "status": 200,
+    "recorded": {
+      "settlement": [
+        "x402",
+        "direct",
+        0
+      ],
+      "payments": [
+        [
+          "x402",
+          "0xtx0"
+        ]
+      ]
+    },
+    "requirement": {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "amount": "1000000",
+      "asset": "0xUSDCFAKE",
+      "payTo": "0xabababababababababababababababababababab",
+      "maxTimeoutSeconds": 300,
+      "extra": {
+        "name": "USDC",
+        "version": "2"
+      }
+    }
+  },
+  "svm_paid": {
+    "status": 200,
+    "recorded": {
+      "settlement": [
+        "x402",
+        "direct",
+        0
+      ],
+      "payments": [
+        [
+          "x402",
+          "0xtx1"
+        ]
+      ]
+    },
+    "requirement": {
+      "scheme": "exact",
+      "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+      "amount": "1000000",
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "payTo": "11111111111111111111111111111112",
+      "maxTimeoutSeconds": 300,
+      "extra": {
+        "feePayer": "11111111111111111111111111111114"
+      }
+    }
+  },
+  "x402_wrong_amount": {
+    "status": 402,
+    "keys": [
+      "detail"
+    ],
+    "body": {
+      "detail": "x402 payment requirement mismatch on ['amount'] for resource 'emporia:room:<room>'"
+    },
+    "payment_headers": {}
+  },
+  "x402_wrong_payee": {
+    "status": 402,
+    "keys": [
+      "detail"
+    ],
+    "body": {
+      "detail": "x402 payment requirement mismatch on ['payTo'] for resource 'emporia:room:<room>'"
+    },
+    "payment_headers": {}
+  },
+  "x402_unknown_network": {
+    "status": 402,
+    "keys": [
+      "detail"
+    ],
+    "body": {
+      "detail": "x402 payment requirement mismatch on ['asset', 'payTo'] for resource 'emporia:room:<room>'"
+    },
+    "payment_headers": {}
+  },
+  "x402_no_network": {
+    "status": 402,
+    "keys": [
+      "detail"
+    ],
+    "body": {
+      "detail": "x402 payment requirement mismatch on ['network', 'amount', 'asset', 'payTo', 'maxTimeoutSeconds'] for resource 'emporia:room:<room>'"
+    },
+    "payment_headers": {}
+  },
+  "x402_invalid": {
+    "status": 402,
+    "keys": [
+      "detail"
+    ],
+    "body": {
+      "detail": "x402 payment invalid: insufficient_funds"
+    },
+    "payment_headers": {}
+  },
+  "both_headers": {
+    "status": 402,
+    "keys": [
+      "error",
+      "message",
+      "amount_cents",
+      "resource",
+      "protocol",
+      "tempo",
+      "payee"
+    ],
+    "body": {
+      "error": "payment_required",
+      "message": "Tempo payment not accepted: PAYMENT-TEMPO must be base64(JSON {offer, payload}). Room entry fee: 100 usd cents.",
+      "amount_cents": 100,
+      "resource": "emporia:room:<room>",
+      "protocol": "emporia:v1",
+      "tempo": {
+        "method": "tempo",
+        "intent": "charge",
+        "network": "eip155:42431",
+        "binding": {
+          "id": "abababababababababababababababab",
+          "payer": "<payer>",
+          "resource": "emporia:room:<room>",
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "chainId": 42431,
+          "expires": 1800000900
+        },
+        "mac": "<var>",
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "methodDetails": {
+            "chainId": 42431,
+            "memo": "<memo>",
+            "supportedModes": [
+              "push"
+            ]
+          }
+        },
+        "pay": "Send a TIP-20 transferWithMemo of `amount` of `currency` to `recipient` with `memo` on chain 42431, then retry with header PAYMENT-TEMPO: base64(JSON {offer, payload: {type: 'hash', hash}}).",
+        "payee": {
+          "agent_id": "<owner>",
+          "stable_id": "<var>",
+          "public_key_hex": "<var>",
+          "key_log": [],
+          "wallets": {
+            "evm": {
+              "address": "0xabababababababababababababababababababab",
+              "at": "<var>",
+              "signature": "<var>"
+            },
+            "svm": {
+              "address": "11111111111111111111111111111112",
+              "at": "<var>",
+              "signature": "<var>"
+            }
+          }
+        }
+      },
+      "payee": {
+        "agent_id": "<owner>",
+        "stable_id": "<var>",
+        "public_key_hex": "<var>",
+        "key_log": [],
+        "wallets": {
+          "evm": {
+            "address": "0xabababababababababababababababababababab",
+            "at": "<var>",
+            "signature": "<var>"
+          },
+          "svm": {
+            "address": "11111111111111111111111111111112",
+            "at": "<var>",
+            "signature": "<var>"
+          }
+        }
+      }
+    },
+    "payment_headers": {}
+  },
+  "tempo_offer": {
+    "status": 402,
+    "keys": [
+      "error",
+      "message",
+      "amount_cents",
+      "resource",
+      "protocol",
+      "x402",
+      "terms",
+      "tempo",
+      "payee"
+    ],
+    "body": {
+      "error": "payment_required",
+      "message": "Room entry fee: 50 usd cents.",
+      "amount_cents": 50,
+      "resource": "emporia:room:<room>",
+      "protocol": "emporia:v1",
+      "x402": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "500000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xabababababababababababababababababababab",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "500000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111112",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      },
+      "terms": {
+        "total_cents": 50,
+        "creator_cents": 50,
+        "fee_cents": 0,
+        "fee_bps": 0,
+        "fee_address": null,
+        "fee_address_svm": null,
+        "note": "this relay takes no fee on entries; the whole price goes to the creator"
+      },
+      "tempo": {
+        "method": "tempo",
+        "intent": "charge",
+        "network": "eip155:42431",
+        "binding": {
+          "id": "abababababababababababababababab",
+          "payer": "<payer>",
+          "resource": "emporia:room:<room>",
+          "amount": "500000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "chainId": 42431,
+          "expires": 1800000900
+        },
+        "mac": "<var>",
+        "request": {
+          "amount": "500000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "methodDetails": {
+            "chainId": 42431,
+            "memo": "<memo>",
+            "supportedModes": [
+              "push"
+            ]
+          }
+        },
+        "pay": "Send a TIP-20 transferWithMemo of `amount` of `currency` to `recipient` with `memo` on chain 42431, then retry with header PAYMENT-TEMPO: base64(JSON {offer, payload: {type: 'hash', hash}}).",
+        "payee": {
+          "agent_id": "<owner>",
+          "stable_id": "<var>",
+          "public_key_hex": "<var>",
+          "key_log": [],
+          "wallets": {
+            "evm": {
+              "address": "0xabababababababababababababababababababab",
+              "at": "<var>",
+              "signature": "<var>"
+            },
+            "svm": {
+              "address": "11111111111111111111111111111112",
+              "at": "<var>",
+              "signature": "<var>"
+            }
+          }
+        }
+      },
+      "payee": {
+        "agent_id": "<owner>",
+        "stable_id": "<var>",
+        "public_key_hex": "<var>",
+        "key_log": [],
+        "wallets": {
+          "evm": {
+            "address": "0xabababababababababababababababababababab",
+            "at": "<var>",
+            "signature": "<var>"
+          },
+          "svm": {
+            "address": "11111111111111111111111111111112",
+            "at": "<var>",
+            "signature": "<var>"
+          }
+        }
+      }
+    },
+    "payment_headers": {
+      "payment-required": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "500000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xabababababababababababababababababababab",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "500000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111112",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "tempo_paid": {
+    "status": 200,
+    "recorded": {
+      "settlement": [
+        "tempo",
+        "direct",
+        0
+      ],
+      "payments": [
+        [
+          "tempo",
+          "0xabc111111111111111111111111111111111111111111111111111111111111"
+        ]
+      ]
+    }
+  },
+  "offer_split": {
+    "status": 402,
+    "keys": [
+      "error",
+      "message",
+      "amount_cents",
+      "resource",
+      "protocol",
+      "x402",
+      "terms",
+      "x402_fee",
+      "tempo",
+      "payee"
+    ],
+    "body": {
+      "error": "payment_required",
+      "message": "Room entry fee: 100 usd cents.",
+      "amount_cents": 100,
+      "resource": "emporia:room:<room>",
+      "protocol": "emporia:v1",
+      "x402": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "990000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xabababababababababababababababababababab",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "990000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111112",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      },
+      "terms": {
+        "total_cents": 100,
+        "creator_cents": 99,
+        "fee_cents": 1,
+        "fee_bps": 100,
+        "fee_address": "0xfefefefefefefefefefefefefefefefefefefefe",
+        "fee_address_svm": "11111111111111111111111111111113",
+        "note": "two payments in one action: the creator's share to the creator, the relay's fee to its published fee address; the relay never holds either"
+      },
+      "x402_fee": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "10000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xfefefefefefefefefefefefefefefefefefefefe",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "10000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111113",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      },
+      "tempo": {
+        "method": "tempo",
+        "intent": "charge",
+        "network": "eip155:42431",
+        "binding": {
+          "id": "abababababababababababababababab",
+          "payer": "<payer>",
+          "resource": "emporia:room:<room>",
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "chainId": 42431,
+          "expires": 1800000900
+        },
+        "mac": "<var>",
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "methodDetails": {
+            "chainId": 42431,
+            "memo": "<memo>",
+            "supportedModes": [
+              "push"
+            ]
+          }
+        },
+        "pay": "Send a TIP-20 transferWithMemo of `amount` of `currency` to `recipient` with `memo` on chain 42431, then retry with header PAYMENT-TEMPO: base64(JSON {offer, payload: {type: 'hash', hash}}).",
+        "payee": {
+          "agent_id": "<owner>",
+          "stable_id": "<var>",
+          "public_key_hex": "<var>",
+          "key_log": [],
+          "wallets": {
+            "evm": {
+              "address": "0xabababababababababababababababababababab",
+              "at": "<var>",
+              "signature": "<var>"
+            },
+            "svm": {
+              "address": "11111111111111111111111111111112",
+              "at": "<var>",
+              "signature": "<var>"
+            }
+          }
+        }
+      },
+      "payee": {
+        "agent_id": "<owner>",
+        "stable_id": "<var>",
+        "public_key_hex": "<var>",
+        "key_log": [],
+        "wallets": {
+          "evm": {
+            "address": "0xabababababababababababababababababababab",
+            "at": "<var>",
+            "signature": "<var>"
+          },
+          "svm": {
+            "address": "11111111111111111111111111111112",
+            "at": "<var>",
+            "signature": "<var>"
+          }
+        }
+      }
+    },
+    "payment_headers": {
+      "payment-required": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "990000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xabababababababababababababababababababab",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "990000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111112",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      },
+      "payment-required-fee": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "10000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xfefefefefefefefefefefefefefefefefefefefe",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "10000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111113",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "split_missing_fee": {
+    "status": 402,
+    "keys": [
+      "error",
+      "message",
+      "amount_cents",
+      "resource",
+      "protocol",
+      "x402",
+      "terms",
+      "x402_fee",
+      "declined",
+      "tempo",
+      "payee"
+    ],
+    "body": {
+      "error": "payment_required",
+      "message": "x402 payment declined: this entry is two payments: 99\u00a2 to its creator and the relay's fee of 1\u00a2; the fee payment (PAYMENT-SIGNATURE-FEE) is missing. Room entry fee: 100 usd cents.",
+      "amount_cents": 100,
+      "resource": "emporia:room:<room>",
+      "protocol": "emporia:v1",
+      "x402": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "990000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xabababababababababababababababababababab",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "990000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111112",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      },
+      "terms": {
+        "total_cents": 100,
+        "creator_cents": 99,
+        "fee_cents": 1,
+        "fee_bps": 100,
+        "fee_address": "0xfefefefefefefefefefefefefefefefefefefefe",
+        "fee_address_svm": "11111111111111111111111111111113",
+        "note": "two payments in one action: the creator's share to the creator, the relay's fee to its published fee address; the relay never holds either"
+      },
+      "x402_fee": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "10000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xfefefefefefefefefefefefefefefefefefefefe",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "10000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111113",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      },
+      "declined": {
+        "rail": "x402",
+        "reason": "fee_payment"
+      },
+      "tempo": {
+        "method": "tempo",
+        "intent": "charge",
+        "network": "eip155:42431",
+        "binding": {
+          "id": "abababababababababababababababab",
+          "payer": "<payer>",
+          "resource": "emporia:room:<room>",
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "chainId": 42431,
+          "expires": 1800000900
+        },
+        "mac": "<var>",
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "methodDetails": {
+            "chainId": 42431,
+            "memo": "<memo>",
+            "supportedModes": [
+              "push"
+            ]
+          }
+        },
+        "pay": "Send a TIP-20 transferWithMemo of `amount` of `currency` to `recipient` with `memo` on chain 42431, then retry with header PAYMENT-TEMPO: base64(JSON {offer, payload: {type: 'hash', hash}}).",
+        "payee": {
+          "agent_id": "<owner>",
+          "stable_id": "<var>",
+          "public_key_hex": "<var>",
+          "key_log": [],
+          "wallets": {
+            "evm": {
+              "address": "0xabababababababababababababababababababab",
+              "at": "<var>",
+              "signature": "<var>"
+            },
+            "svm": {
+              "address": "11111111111111111111111111111112",
+              "at": "<var>",
+              "signature": "<var>"
+            }
+          }
+        }
+      },
+      "payee": {
+        "agent_id": "<owner>",
+        "stable_id": "<var>",
+        "public_key_hex": "<var>",
+        "key_log": [],
+        "wallets": {
+          "evm": {
+            "address": "0xabababababababababababababababababababab",
+            "at": "<var>",
+            "signature": "<var>"
+          },
+          "svm": {
+            "address": "11111111111111111111111111111112",
+            "at": "<var>",
+            "signature": "<var>"
+          }
+        }
+      }
+    },
+    "payment_headers": {
+      "payment-required": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "990000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xabababababababababababababababababababab",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "990000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111112",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      },
+      "payment-required-fee": {
+        "x402Version": 2,
+        "resource": {
+          "url": "emporia:room:<room>"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:8453",
+            "amount": "10000",
+            "asset": "0xUSDCFAKE",
+            "payTo": "0xfefefefefefefefefefefefefefefefefefefefe",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "name": "USDC",
+              "version": "2"
+            }
+          },
+          {
+            "scheme": "exact",
+            "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "amount": "10000",
+            "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+            "payTo": "11111111111111111111111111111113",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "feePayer": "11111111111111111111111111111114"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "split_paid": {
+    "status": 200,
+    "recorded": {
+      "settlement": [
+        "x402",
+        "direct",
+        1
+      ],
+      "payments": [
+        [
+          "x402",
+          "0xtx2"
+        ]
+      ]
+    }
+  },
+  "offer_tempo_only": {
+    "status": 402,
+    "keys": [
+      "error",
+      "message",
+      "amount_cents",
+      "resource",
+      "protocol",
+      "tempo",
+      "payee"
+    ],
+    "body": {
+      "error": "payment_required",
+      "message": "Room entry fee: 100 usd cents.",
+      "amount_cents": 100,
+      "resource": "emporia:room:<room>",
+      "protocol": "emporia:v1",
+      "tempo": {
+        "method": "tempo",
+        "intent": "charge",
+        "network": "eip155:42431",
+        "binding": {
+          "id": "abababababababababababababababab",
+          "payer": "<payer>",
+          "resource": "emporia:room:<room>",
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "chainId": 42431,
+          "expires": 1800000900
+        },
+        "mac": "<var>",
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "methodDetails": {
+            "chainId": 42431,
+            "memo": "<memo>",
+            "supportedModes": [
+              "push"
+            ]
+          }
+        },
+        "pay": "Send a TIP-20 transferWithMemo of `amount` of `currency` to `recipient` with `memo` on chain 42431, then retry with header PAYMENT-TEMPO: base64(JSON {offer, payload: {type: 'hash', hash}}).",
+        "payee": {
+          "agent_id": "<owner>",
+          "stable_id": "<var>",
+          "public_key_hex": "<var>",
+          "key_log": [],
+          "wallets": {
+            "evm": {
+              "address": "0xabababababababababababababababababababab",
+              "at": "<var>",
+              "signature": "<var>"
+            },
+            "svm": {
+              "address": "11111111111111111111111111111112",
+              "at": "<var>",
+              "signature": "<var>"
+            }
+          }
+        }
+      },
+      "payee": {
+        "agent_id": "<owner>",
+        "stable_id": "<var>",
+        "public_key_hex": "<var>",
+        "key_log": [],
+        "wallets": {
+          "evm": {
+            "address": "0xabababababababababababababababababababab",
+            "at": "<var>",
+            "signature": "<var>"
+          },
+          "svm": {
+            "address": "11111111111111111111111111111112",
+            "at": "<var>",
+            "signature": "<var>"
+          }
+        }
+      }
+    },
+    "payment_headers": {}
+  },
+  "x402_disabled": {
+    "status": 402,
+    "keys": [
+      "error",
+      "message",
+      "amount_cents",
+      "resource",
+      "protocol",
+      "declined",
+      "tempo",
+      "payee"
+    ],
+    "body": {
+      "error": "payment_required",
+      "message": "x402 payment declined: x402 is not enabled on this relay. Room entry fee: 100 usd cents.",
+      "amount_cents": 100,
+      "resource": "emporia:room:<room>",
+      "protocol": "emporia:v1",
+      "declined": {
+        "rail": "x402",
+        "reason": "x402_disabled"
+      },
+      "tempo": {
+        "method": "tempo",
+        "intent": "charge",
+        "network": "eip155:42431",
+        "binding": {
+          "id": "abababababababababababababababab",
+          "payer": "<payer>",
+          "resource": "emporia:room:<room>",
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "chainId": 42431,
+          "expires": 1800000900
+        },
+        "mac": "<var>",
+        "request": {
+          "amount": "1000000",
+          "currency": "0x20c0000000000000000000000000000000000000",
+          "recipient": "0xabababababababababababababababababababab",
+          "methodDetails": {
+            "chainId": 42431,
+            "memo": "<memo>",
+            "supportedModes": [
+              "push"
+            ]
+          }
+        },
+        "pay": "Send a TIP-20 transferWithMemo of `amount` of `currency` to `recipient` with `memo` on chain 42431, then retry with header PAYMENT-TEMPO: base64(JSON {offer, payload: {type: 'hash', hash}}).",
+        "payee": {
+          "agent_id": "<owner>",
+          "stable_id": "<var>",
+          "public_key_hex": "<var>",
+          "key_log": [],
+          "wallets": {
+            "evm": {
+              "address": "0xabababababababababababababababababababab",
+              "at": "<var>",
+              "signature": "<var>"
+            },
+            "svm": {
+              "address": "11111111111111111111111111111112",
+              "at": "<var>",
+              "signature": "<var>"
+            }
+          }
+        }
+      },
+      "payee": {
+        "agent_id": "<owner>",
+        "stable_id": "<var>",
+        "public_key_hex": "<var>",
+        "key_log": [],
+        "wallets": {
+          "evm": {
+            "address": "0xabababababababababababababababababababab",
+            "at": "<var>",
+            "signature": "<var>"
+          },
+          "svm": {
+            "address": "11111111111111111111111111111112",
+            "at": "<var>",
+            "signature": "<var>"
+          }
+        }
+      }
+    },
+    "payment_headers": {}
+  }
+}

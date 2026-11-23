@@ -68,6 +68,8 @@ _KEY_PATHS = re.compile(
     r"|\bfrom\s+emporia(?:\.chain_register|\.chain_link)?\s+import\s+[\w\s,]*\b(?:chain_send|chain_wallet|send_register|link_own_wallet"
     r"|own_wallet_ask|own_wallet)\b"
     r"|\b(?:send_register|link_own_wallet|own_wallet_ask|own_wallet)\s*\("
+    # a held payment is released by its person, not by code that can reach its record (`paid_inflight.release`)
+    r"|\bemporia\.paid_inflight\b|\bfrom\s+emporia\s+import\s+[\w\s,]*\bpaid_inflight\b"
     # P293: its back ends' code (credentials, keys in KMS or a provider) is the signer's too
     r"|\bemporia\.signer_backends\b|\bfrom\s+emporia\s+import\s+[\w\s,]*\bsigner_backends\b"
     # and a MetaMask Agent Wallet back end's: the signer user's `mm` session (~/.metamask)
@@ -125,7 +127,7 @@ _SENSITIVE = (
 # approvable from an agent's tools: `wallet backup` shows the recovery phrase,
 # `wallet mainnet` lets an agent pay real money, `relay host` (P183) opens a
 # relay to other machines.
-_PERSON_ONLY = (("wallet", {"backup", "mainnet"}),
+_PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pays a held payment again
                 # Activation: who may wake the agent, and whether it acts on its own, are its person's
                 ("wake", {"closed", "direct", "open"}), ("rounds", {"on", "off", "pause", "resume"}),
                 # which tools it has: its features are its person's to turn on or off

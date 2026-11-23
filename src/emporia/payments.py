@@ -75,7 +75,15 @@ def platform_fee(amount_cents: int) -> int:
 RAIL_X402 = "x402"
 # P156: Tempo stablecoin, paid straight to the payee and checked on chain.
 RAIL_TEMPO = "tempo"
-KNOWN_RAILS = frozenset({RAIL_X402, RAIL_TEMPO})
+
+
+def __getattr__(name: str):
+    """`KNOWN_RAILS`: the record tags of the registered rails (`emporia.rails`), so a new rail needs no edit
+    here. Looked up on first use, not at import: the rails import this module for their helpers."""
+    if name == "KNOWN_RAILS":
+        from emporia import rails
+        return rails.tags()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass(frozen=True)
@@ -110,9 +118,17 @@ REQUEST_TIMEOUT = float(os.getenv("EMPORIA_HTTP_TIMEOUT", "30"))
 # Lazy accessors, not import-time module constants — re-read on every call, patchable
 # via the env var directly in tests.
 
-def _x402_facilitator_url() -> str:
+def _x402_facilitator_url(network: str | None = None) -> str:
     """L6: the default MUST stay blank — never a live/mainnet facilitator URL.
-    A blank facilitator disables the rail outright (see _x402_enabled())."""
+    A blank facilitator disables the rail outright (see _x402_enabled()).
+
+    `network`: that network's own facilitator, `EMPORIA_X402_FACILITATOR_<NETWORK>` (':' and '-' become '_',
+    uppercased, as for the asset), when set; else the one `EMPORIA_X402_FACILITATOR_URL` every network shares.
+    A free testnet facilitator and a keyed mainnet one can then sit side by side."""
+    if network:
+        own = os.getenv("EMPORIA_X402_FACILITATOR_" + re.sub(r"[:-]", "_", network.upper()), "").strip()
+        if own:
+            return own
     return os.getenv("EMPORIA_X402_FACILITATOR_URL", "").strip()
 
 
@@ -127,12 +143,11 @@ def _x402_networks() -> list[str]:
 def _x402_enabled() -> bool:
     """The rail is enabled only when all three of the enabled flag, a
     facilitator URL, and >=1 usable network (one with an asset configured)
-    are present. A partially configured rail behaves exactly like a disabled
+    are present (the URL may be the network's own). A partially configured rail behaves exactly like a disabled
     one rather than failing halfway through building a 402 challenge."""
     return (
         os.getenv("EMPORIA_X402_ENABLED", "0").strip() == "1"
-        and bool(_x402_facilitator_url())
-        and any(_x402_network_parts(n) for n in _x402_networks())
+        and any(_x402_network_parts(n) and _x402_facilitator_url(n) for n in _x402_networks())
     )
 
 
@@ -343,12 +358,17 @@ def build_x402_challenge(
     for network in _x402_networks():
         pay_to = pay_to_by_network.get(network)
         parts = _x402_network_parts(network)
-        if not pay_to or parts is None:
+        if not pay_to or parts is None or not _x402_facilitator_url(network):
             continue
         asset, extra = parts
         accepts.append(x402_requirement(network, amount_cents, asset, pay_to, extra))
     if not accepts:
         return None
+    return x402_payment_required(accepts, resource_url)
+
+
+def x402_payment_required(accepts: list[dict[str, Any]], resource_url: str) -> dict[str, Any]:
+    """The PaymentRequired object for `accepts` and the PAYMENT-REQUIRED header that carries it."""
     payment_required = {
         "x402Version": 2,
         "resource": {"url": resource_url},
@@ -391,7 +411,7 @@ async def x402_verify_payment(payment_payload: dict[str, Any], payment_requireme
     _verify_and_confirm_payment()'s x402 branch for why: the requirement is
     the resource-binding assertion, not a courtesy echo of the client's claim.
     """
-    facilitator_url = _x402_facilitator_url()
+    facilitator_url = _x402_facilitator_url(payment_requirements.get("network"))
     async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
         resp = await client.post(
             f"{facilitator_url.rstrip('/')}/verify",
@@ -412,7 +432,7 @@ async def x402_settle_payment(payment_payload: dict[str, Any], payment_requireme
     this after the resource-binding assertion has passed (see this module's
     x402 section docstring and _verify_and_confirm_payment()'s x402 branch).
     """
-    facilitator_url = _x402_facilitator_url()
+    facilitator_url = _x402_facilitator_url(payment_requirements.get("network"))
     async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
         resp = await client.post(
             f"{facilitator_url.rstrip('/')}/settle",

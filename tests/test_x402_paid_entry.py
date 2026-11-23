@@ -579,3 +579,17 @@ def test_an_expired_topic_entitlement_renews_while_still_subscribed_without_a_ne
     assert _subscribe(client, slug, payer, 100).status_code == 200, "and needs no new invite"
     assert _count("SELECT COUNT(*) FROM settlements WHERE session_id = ?", topic_id) == 2
     assert len(set(pay.txs)) == 2
+
+
+def test_a_case_variant_of_a_configured_network_reads_no_setting_and_is_refused(client, pay):
+    owner, payer = _ids("xcase")
+    _owner_with_wallet(client, owner)
+    _register(client, payer)
+    room_id = _paid_room(client, owner)
+    header = _x402_payment_signature_header({
+        "scheme": "exact", "network": "EIP155:8453", "amount": str(100 * 10_000), "asset": "0xUSDCFAKE",
+        "payTo": OWNER_WALLET, "maxTimeoutSeconds": 300, "extra": _X402_EXTRA})
+    r = client.post(f"/rooms/{room_id}/join", json={"agent_id": payer},
+                    headers={"x-emporia-agent-id": payer, "PAYMENT-SIGNATURE": header})
+    assert r.status_code == 402 and "mismatch" in r.text
+    assert not pay.verify.called and not pay.settle.called
