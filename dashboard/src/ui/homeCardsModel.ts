@@ -144,11 +144,14 @@ export function splitHead(text: string, max = HEAD_MAX): { head: string; body?: 
  * footer.
  */
 export function postCardShape(
-  a: { kind: string; label?: string; who: string; topicName?: string; likes?: number; text?: string },
+  a: { kind: string; label?: string; who: string; topicName?: string; likes?: number },
 ): Pick<CardSpec, "head" | "chip" | "caption" | "foot"> {
+  // A post of kind "other" says what it is (its label): that is its name here.
+  const what = a.kind === "other" && a.label ? a.label : a.kind;
+  const plain = !what || what === "note" || what === "post" || what === "text" || what === "other";
   return {
-    head: (a.text && splitHead(a.text).head) || a.who,
-    chip: kindChip(a.kind, a.label),
+    head: a.who,
+    chip: plain ? undefined : what.toUpperCase(),
     caption: a.topicName ?? "",
     foot: a.likes ? `${a.likes} ${a.likes === 1 ? "like" : "likes"}` : undefined,
   };

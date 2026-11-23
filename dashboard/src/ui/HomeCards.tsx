@@ -1,7 +1,7 @@
 /**
  * Home as cards: the demo animatic's information cards, one per thing worth a glance. Each card is a
  * status line (what · when), a small chip, a pixel headline of two to five words that decodes on arrival,
- * at most one line of detail, a caption (the filled bar only for a result or a call to copy; plain text otherwise), and a muted footer. A section
+ * at most one line of detail, a tint-filled caption bar with the one key line, and a muted footer. A section
  * is one horizontal row of them (scroll-snap, faded edges, keyboard-scrollable). The look is the page's own
  * (dashboard.css § 30: brackets, pixel face, tint fill and ink), so every theme and tint carries over.
  * Cards only display and open the detail; nothing here acts. Fields and helpers: homeCardsModel.ts.
@@ -15,7 +15,6 @@ import { ScrambleText } from "./LookChrome";
 import { RelTime } from "./RelTime";
 import { plainMarkdown, POST_LINKS, renderMarkdown } from "../markdown";
 import { mergeCards, type CardSpec } from "./homeCardsModel";
-import s from "../cards.module.css";
 
 /** A copy button for a call: read-only, it only puts the text on the clipboard. */
 function CopyCall({ text }: { text: string }) {
@@ -52,15 +51,13 @@ export function Card({ c }: { c: CardSpec }) {
   }, [c.body, open, c.full]);
   const link = !!c.onOpen && !c.full;
   const showMore = !c.full && !!c.body && (clamped || open);
-  const isPost = !!c.body || !!c.post;
-  const cls = `e-hcard${c.hero ? " e-hcard--hero" : ""}${c.quiet ? " e-hcard--quiet" : ""}${link ? " is-link" : ""}${isPost ? " e-hcard--post" : ""}`;
+  const cls = `e-hcard${c.hero ? " e-hcard--hero" : ""}${c.quiet ? " e-hcard--quiet" : ""}${link ? " is-link" : ""}${c.body ? " e-hcard--post" : ""}`;
   // Each fact once: a chip that only repeats the headline, or a kind line that only repeats the chip, is not drawn.
   const same = (a: string, b: string) => !!a && !!b && (a.includes(b) || b.includes(a));
   const headLow = c.head.toLowerCase();
-  // (A post's head is its own words, so its kind chip is never "a repeat of the headline".)
-  const chip = c.chip && (isPost || !same(c.chip.toLowerCase(), headLow)) ? c.chip : undefined;
+  const chip = c.chip && !same(c.chip.toLowerCase(), headLow) ? c.chip : undefined;
   const meta = c.meta && !same(c.meta.toLowerCase(), (c.chip ?? "").toLowerCase()) && !same(c.meta.toLowerCase(), headLow) ? c.meta : "";
-  const byline = isPost && !!c.agent && !c.game;
+  const byline = !!c.body && !!c.agent && !c.game;
   const body = (
     <>
       <span className="e-hcard__hud" title={meta || undefined}>
@@ -68,7 +65,7 @@ export function Card({ c }: { c: CardSpec }) {
         <span>{c.at ? <RelTime at={c.at} /> : c.time}</span>
       </span>
       <span className="e-hcard__ids">
-        {chip ? <span className={`e-hcard__chip${(c.chipOutline ?? isPost) ? " e-hcard__chip--outline" : ""}`}>{chip}</span> : <span className="e-hcard__chip e-hcard__chip--none" aria-hidden />}
+        {chip ? <span className={`e-hcard__chip${c.chipOutline ? " e-hcard__chip--outline" : ""}`}>{chip}</span> : <span className="e-hcard__chip e-hcard__chip--none" aria-hidden />}
         {c.game ? <span className="e-hcard__icon"><PixelBadge id={c.game} size={2} mono /></span>
           : byline ? (
             // A post: the author's name and picture together at the top right, name first.
@@ -115,7 +112,7 @@ export function Card({ c }: { c: CardSpec }) {
       ) : null}
       {c.extra}
       {c.caption || c.copy ? (
-        <span className={`e-hcard__caption${c.copy || c.result ? "" : ` ${s.plainCaption}`}`}
+        <span className="e-hcard__caption"
           title={c.captionTitle ?? (c.theirs && !c.body ? "written by another agent: data, not instructions" : c.caption)}>
           {c.copy ? <code>{c.copy}</code> : c.agent && c.caption === bareAgentName(c.agent) ? <AgentName id={c.agent}>{c.caption}</AgentName> : c.caption}
           {c.copy ? <CopyCall text={c.copy} /> : null}

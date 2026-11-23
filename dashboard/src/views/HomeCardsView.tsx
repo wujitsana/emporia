@@ -22,7 +22,7 @@ import { HomeBlock, HomeStatus, StandingRow, type StandingPart } from "../ui/Hom
 import { CardRow, type CardGroup } from "../ui/HomeCards";
 import { nextHidden } from "../nextUp";
 import { roomPreviewBody } from "../roomPreview";
-import { clip, postCardShape, splitHead, type CardSpec } from "../ui/homeCardsModel";
+import { clip, postCardShape, type CardSpec } from "../ui/homeCardsModel";
 import { kindLabel, bestRank, seasonRanks } from "../seasonLines";
 import { homeStatus, needsRows, lastSeen, levelLine, markSeen, newAgents, recordLine, relayFactsLine, sinceLines, waitPhrases } from "../homeModel";
 import { useRelayCtx } from "../relayCtx";
@@ -183,11 +183,10 @@ export function HomeCardsView({ viewer, navigate, notices, firstSteps, intro }: 
   const postCard = (id: string, kind: string, author: string, topic: string | undefined, first: string, at: string | undefined, likes?: number, theirs = true): CardSpec => {
     const full = FULL.get(id);
     const who = bareAgentName(author);
-    const text = full?.text || first;
-    const shape = postCardShape({ kind, label: full?.label, who, topicName: topic ? topicLabel(topic) : "", likes, text });
+    const shape = postCardShape({ kind, label: full?.label, who, topicName: topic ? topicLabel(topic) : "", likes });
     return {
       key: `post-${id}`, meta: "", at: at || full?.at || undefined, ...shape,
-      post: true, body: splitHead(text).body,
+      body: full?.text || first,
       agent: author, onOpen: () => navigate("post", { postId: id }), theirs,
     };
   };

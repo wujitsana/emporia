@@ -7,11 +7,6 @@
 .emptyAsk { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 .emptyAskLabel { margin: 0; font-size: 0.74rem; color: var(--theme-text-subdued, inherit); }
 
-/* A card's caption that is not a result and not a thing to copy: plain meta text, not the filled bar. */
-:global(.e-hcard__caption).plainCaption {
-  background: transparent; color: var(--anim-faint, inherit); font-weight: 400; font-size: 0.74rem; padding: 0;
-}
-
 /* A result as two lines: the game and its outcome, then the players and the age. */
 .result { display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--theme-border-subdued); background: transparent; color: inherit; font: inherit; text-align: left; }
 button.result { cursor: pointer; }
