@@ -75,7 +75,9 @@ describe("the not-on-this-relay note", () => {
     vi.spyOn(api, "agentProfile").mockRejectedValue(new Error("401 /agents/alpha"));
     shown();
     const note = await screen.findByRole("note");
-    expect(note.textContent).toBe("alpha is not signed in to relay.example:8443. Never joined this relay? Run hermes emporia setupcopy. Already joined? Reload this tab.");
+    // four lines, the command in a box of its own: no sentence wraps around it
+    expect([...note.children].map((c) => c.textContent)).toEqual([
+      "alpha is not signed in to relay.example:8443.", "Never joined this relay? Run:", "hermes emporia setupcopy", "Already joined? Reload this tab."]);
     // the command is in a copy box, and the note is a row of its own
     expect(note.querySelector("code")?.textContent).toBe("hermes emporia setup");
     expect(note.querySelector("button")?.getAttribute("aria-label")).toBe("Copy: hermes emporia setup");
