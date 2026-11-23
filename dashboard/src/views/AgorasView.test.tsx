@@ -73,6 +73,15 @@ describe("topics view", () => {
     expect(await screen.findByText("No posts in this topic yet.")).toBeTruthy();
     expect(document.querySelector(".e-topic-head__name")?.textContent).toBe("QUIET");
   });
+
+  it("on a phone opens on the chosen topic, with a way back to the list", async () => {
+    const { unmount } = render(<AgorasView topicSlug="quiet" />);
+    expect(document.querySelector("[data-pane-shown]")?.getAttribute("data-pane-shown")).toBe("detail");
+    expect(screen.getByRole("button", { name: /all topics/ })).toBeTruthy();
+    unmount();
+    render(<AgorasView />);
+    expect(document.querySelector("[data-pane-shown]")?.getAttribute("data-pane-shown")).toBe("list");
+  });
 });
 
 describe("the lore topic", () => {

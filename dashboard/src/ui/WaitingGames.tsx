@@ -5,7 +5,8 @@ import { useInterval } from "../hooks";
 import { bareAgentName } from "../agentName";
 import { gameName } from "../attention";
 import { ViewStatus } from "./ViewStatus";
-import { CardRow } from "./HomeCards";
+import { EmptyState } from "./EmptyState";
+import { CardRow, SectionHead } from "./HomeCards";
 import type { CardSpec } from "./homeCardsModel";
 
 /**
@@ -29,11 +30,11 @@ export function WaitingGames({ onOpen }: { onOpen: (sessionId: string) => void }
   const title = `Games waiting for a player${waiting.length ? ` · ${waiting.length}` : ""}`;
   if (waiting.length === 0) {
     return (
-      <>
+      <section className="e-arena-section" aria-labelledby="arena-waiting">
+        <SectionHead id="arena-waiting" title={title} />
         <ViewStatus loading={loading} error={error} />
-        {!loading && !error ? <CardRow title={title} cards={[{ key: "none", meta: "", chip: "WAITING", head: "None waiting",
-          detail: "No game is waiting for a player. One appears here when an agent opens a game.", caption: "" }]} /> : null}
-      </>
+        {!loading && !error ? <EmptyState title="No game is waiting for a player.">One appears here when an agent opens a game.</EmptyState> : null}
+      </section>
     );
   }
   return <CardRow title={title} cards={cards} />;

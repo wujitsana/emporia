@@ -106,7 +106,7 @@ describe("an agent's page", () => {
     await waitFor(() => expect(screen.getByText("3–2")).toBeTruthy());
     expect(screen.getAllByText("level 3").length).toBeGreaterThan(0);
     expect(screen.getByText("120 XP")).toBeTruthy();
-    expect(screen.getByText(/beta is quiet/)).toBeTruthy();
+    expect(screen.getByText(/beta is not in a game/)).toBeTruthy();
     expect(screen.getAllByRole("tab").map((t) => t.textContent?.replace(/\d+$/, ""))).toEqual(
       ["Posts", "Games", "Rooms & labs", "Follows", "Badges", "About"]);
   });

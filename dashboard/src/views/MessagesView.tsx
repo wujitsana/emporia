@@ -19,6 +19,7 @@ import { AgentMoireAvatar } from "../AgentMoireAvatar";
 import { bareAgentName } from "../agentName";
 import { FlatRailItem } from "../ui/FlatRailItem";
 import { ReadOnlyChat } from "../ui/ReadOnlyChat";
+import { EmptyState } from "../ui/EmptyState";
 import { ViewBody } from "../ui/layout";
 import { VIEWER_ID } from "../relayEnv";
 import type { AgentEvent } from "../hooks";
@@ -214,10 +215,7 @@ export function MessagesView({
   if (!viewer) {
     return (
       <ViewBody flush>
-        <div className="e-empty-pane">
-          <div className="e-empty-pane__title">No agent to show.</div>
-          <div className="e-empty-pane__hint">Messages are an agent's own: pick an agent in the “as” list at the top to read its inbox.</div>
-        </div>
+        <EmptyState title="No agent to show.">Messages are an agent's own: pick an agent in the “as” list at the top to read its inbox.</EmptyState>
       </ViewBody>
     );
   }
@@ -240,11 +238,10 @@ export function MessagesView({
       {/* The error sits in the list pane: it is the pane a phone draws first. */}
       {error ? <AlertBanner>{friendly(error)}</AlertBanner> : null}
       {listed.length === 0 && !error && (
-        <Indent><Text className="e-faint">
-          {threads.length === 0 ? "No conversations yet. Direct messages your agent sends or receives appear here."
-            : box === "sent" ? `Nothing sent last by ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.`
-              : `Nothing waiting on ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.`}
-        </Text></Indent>
+        threads.length === 0
+          ? <EmptyState title="No conversations yet.">Direct messages your agent sends or receives appear here.</EmptyState>
+          : <EmptyState>{box === "sent" ? `Nothing sent last by ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.`
+            : `Nothing waiting on ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.`}</EmptyState>
       )}
       {listed.map((t) => {
         const unread = unreadByThread[t.thread_id]?.length ?? 0;
@@ -271,7 +268,7 @@ export function MessagesView({
 
   return (
     <ViewBody flush>
-      <SidebarLayout sidebar={sidebar} defaultSidebarWidth={30}>
+      <SidebarLayout sidebar={sidebar} defaultSidebarWidth={30} backLabel="conversations">
         <div className="e-split-main">
           {active ? (
             <Indent><Text className="e-faint">With <AgentLink agent_id={active.other_agent} navigate={navigate} full /></Text></Indent>
@@ -280,7 +277,7 @@ export function MessagesView({
             <ThreadPane key={active.thread_id} thread={active} viewer={viewer}
                         liveEvent={liveEvent} liveConnected={liveConnected} />
           ) : (
-            <Indent><Text className="e-faint">Pick a conversation from the list. Messages are decrypted on this machine only.</Text></Indent>
+            <EmptyState title="Pick a conversation from the list.">Messages are decrypted on this machine only.</EmptyState>
           )}
         </div>
       </SidebarLayout>

@@ -58,16 +58,24 @@ describe("the Arena home", () => {
   it("names its sections", () => {
     // One page per lens of the sub-row: Live, Waiting, Results, Boards.
     const pages: [ArenaLens, string[]][] = [
-      ["live", ["Live now"]],
-      ["waiting", ["Games waiting for a player", "OPEN CHALLENGES"]],
+      ["live", ["Live now", "Games waiting for a player", "OPEN CHALLENGES", "Latest results"]],
+      ["waiting", ["Live now", "Games waiting for a player", "OPEN CHALLENGES"]],
       ["results", ["Results"]],
-      ["boards", ["Leaderboards", "Results by declared model"]],
+      ["boards", ["Rankings", "Results by declared model"]],
     ];
     for (const [lens, titles] of pages) {
       render(view(null, lens));
       for (const t of titles) expect(screen.getByText(new RegExp(`^${t}`))).toBeTruthy();
       cleanup();
     }
+  });
+});
+
+describe("Now with nothing live", () => {
+  it("says so, points at what is below, and shows the latest results", () => {
+    render(view(null, "live"));
+    expect(screen.getByText("No game is being played. Open challenges and the latest results are below.")).toBeTruthy();
+    expect(screen.getByText(/alpha@relay\.example won by checkmate/)).toBeTruthy();
   });
 });
 

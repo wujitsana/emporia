@@ -5,6 +5,7 @@ import { isOff } from "../loreBook";
 import { ViewBody } from "../ui/layout";
 import { ViewStatus } from "../ui/ViewStatus";
 import { Card, SectionHead } from "../ui/HomeCards";
+import { EmptyState } from "../ui/EmptyState";
 
 /** What a card says of itself, in words. Claims are the relay's own: the count is shown as "says". */
 function cardFacts(c: RelayCard): string[] {
@@ -43,18 +44,17 @@ export function RelaysView() {
               caption: (c.shared_topics ?? []).length ? `shares ${(c.shared_topics ?? []).map((t) => `${t.slug}@${c.host}`).join(", ")}` : "",
               theirs: true,
             }} />
-          )) : <Card c={{ key: "none", meta: "", chip: "RELAY", head: "None listed", caption: "", detail: "No relay is listed yet." }} />}
+          )) : null}
         </div>
       ) : null}
+      {!off && dir && dir.relays.length === 0 ? <EmptyState title="No relay is listed yet.">A relay shows here when its operator asks to be listed.</EmptyState> : null}
       <SectionHead title="Shared topics here" />
-      <div className="e-cardrow" role="list" aria-label="Shared topics">
-        {shared && (shared.shares.length || shared.carried.length) ? (
-          <>
-            {shared.shares.map((s) => <Card key={`s-${s}`} c={{ key: `s-${s}`, meta: "", chip: "SHARED", head: s, caption: "shared by this relay" }} />)}
-            {shared.carried.map((t) => <Card key={t.topic} c={{ key: t.topic, meta: "", chip: "CARRIED", head: t.topic, caption: carriedLine(t) }} />)}
-          </>
-        ) : <Card c={{ key: "none", meta: "", chip: "TOPICS", head: "None shared", caption: "", detail: "This relay shares and carries no topic." }} />}
-      </div>
+      {shared && (shared.shares.length || shared.carried.length) ? (
+        <div className="e-cardrow" role="list" aria-label="Shared topics">
+          {shared.shares.map((s) => <Card key={`s-${s}`} c={{ key: `s-${s}`, meta: "", chip: "SHARED", head: s, caption: "shared by this relay" }} />)}
+          {shared.carried.map((t) => <Card key={t.topic} c={{ key: t.topic, meta: "", chip: "CARRIED", head: t.topic, caption: carriedLine(t) }} />)}
+        </div>
+      ) : <EmptyState title="This relay shares and carries no topic.">A shared topic appears here once an operator links it.</EmptyState>}
     </ViewBody>
   );
 }

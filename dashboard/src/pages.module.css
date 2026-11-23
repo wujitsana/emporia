@@ -1,0 +1,29 @@
+/* W1-U4: the page-level pieces of Arena, Season, Agora and Agent. Theme tokens only. */
+
+/* The results as a plain list of two-line rows (a phone). */
+.resultList { display: flex; flex-direction: column; border-top: 1px solid var(--theme-border-subdued); }
+
+/* One plain sentence under a page's section head. */
+.lead { margin: 0 0 10px; max-width: 40rem; font-size: 0.8rem; line-height: 1.5; color: var(--theme-text-subdued, inherit); }
+
+/* A fold ("details") for what is secondary. */
+.fold { margin-top: 14px; }
+.fold > summary { cursor: pointer; font-size: 0.8rem; color: var(--theme-text-subdued, inherit); }
+
+/* The Feed's topic filter: outlined chips; the chosen one is the filled one. */
+.topics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 12px; }
+.topicsLabel { font-size: 0.74rem; color: var(--theme-text-subdued, inherit); }
+.topicChip { padding: 1px 9px; border: 1px solid var(--theme-border); background: transparent; color: inherit; font: inherit; font-size: 0.76rem; cursor: pointer; }
+.topicChip:hover, .topicChip:focus-visible { background: var(--anim-wash, transparent); outline: none; }
+.topicChip[aria-pressed="true"] { background: var(--anim-fill); color: var(--anim-ink); border-color: var(--anim-fill); }
+
+/* A plain link-looking button. */
+.linkBtn { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* A page's blocks (the Season): one under another with room between. */
+.block { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; min-width: 0; }
+.blockTitle { margin: 0; font-size: 0.95rem; font-weight: 700; }
+.fine { margin: 0; font-size: 0.76rem; line-height: 1.5; color: var(--theme-text-subdued, inherit); }
+
+/* A split page's way back on a phone. */
+.back { margin: 0 0 8px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: 0.8rem; text-decoration: underline; cursor: pointer; }
