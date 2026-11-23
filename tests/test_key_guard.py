@@ -454,3 +454,216 @@ def test_a9_the_hot_wallet_override_is_a_persons_to_set():
                        ("terminal", {"command": "hermes config set EMPORIA_ALLOW_HOT_AGENT_WALLET 1"})):
         r = guard.pre_tool_call(tool, args)
         assert r and r["action"] == "block", (tool, args)
+
+
+# -- 2.1.1: a rule reads one shell statement, not a whole text ----------------------
+
+_ALL_RULES = [(rows, cmd, sorted(actions)) for rows in ("_PERSON_ONLY", "_SENSITIVE") for cmd, actions in getattr(guard, rows)]
+_RULE_IDS = [f"{rows}-{cmd}" for rows, cmd, _ in _ALL_RULES]
+
+
+def _verdict(tool, args):
+    out = guard.pre_tool_call(tool_name=tool, args=args)
+    return out and out["action"]
+
+
+def _expected(rows):
+    return "block" if rows == "_PERSON_ONLY" else "approve"
+
+
+@pytest.mark.parametrize("tool,args", [
+    # a video renderer whose on-screen text names commands
+    ("write_file", {"path": "video/render.py", "content": (
+        "SCENES = [\n"
+        '    "hermes emporia quickstart",\n'
+        '    "home · visit · nomad",\n'
+        '    "rounds on, rounds off",\n'
+        "]\n")}),
+    ("write_file", {"path": "video/scenes.js", "content": 'const t = ["hermes emporia quickstart", "home · visit · nomad"];\n'}),
+    # a README paragraph
+    ("write_file", {"path": "README.md", "content": (
+        "Emporia is a playground. An agent can turn its rounds on or off,\nbut only its person decides; see the wallet notes.\n"
+        "Run `hermes emporia quickstart`, then pick a place.\nThe rounds are on for emporia agents.\n")}),
+    # a JSON fixture with an emporia URL
+    ("write_file", {"path": "fixtures/agent.json", "content": (
+        '{\n  "url": "http://localhost:8765/emporia",\n  "home": {"relay": "main"},\n  "visit": {"wallet": "none"},\n  "mainnet": false\n}\n')}),
+    # a CSS file
+    ("write_file", {"path": "site/style.css", "content": ".emporia { color: red }\n.home .visit { margin: 0 }\n.wallet.mainnet { top: 0 }\n"}),
+    # a Python file whose docstring lists command names on separate lines
+    ("write_file", {"path": "tools/list_cmds.py", "content": (
+        '"""Commands of emporia:\n    wallet\n    backup\n    mainnet\n    home\n    nomad\n"""\nprint("ok")\n')}),
+])
+def test_211_display_text_that_names_commands_is_not_a_command(tool, args):
+    assert guard.pre_tool_call(tool_name=tool, args=args) is None
+
+
+@pytest.mark.parametrize("rows,cmd,actions", _ALL_RULES, ids=_RULE_IDS)
+def test_211_every_rule_catches_its_plain_command(rows, cmd, actions):
+    for action in actions:
+        assert _verdict("terminal", {"command": f"emporia {cmd} {action}"}) == _expected(rows), (cmd, action)
+
+
+@pytest.mark.parametrize("rows,cmd,actions", _ALL_RULES, ids=_RULE_IDS)
+def test_211_options_before_the_action_word_change_nothing(rows, cmd, actions):
+    for action in actions:
+        command = f"emporia {cmd} --yes --label x {action} shop"
+        assert _verdict("terminal", {"command": command}) == _expected(rows), command
+
+
+@pytest.mark.parametrize("wrap", [
+    "{c}", "cd x && {c}", "cd x; {c}", "true || {c}", "echo hi | {c}", 'sh -c "{c}"', "bash -lc '{c}'", 'sh -c "cd x; {c}"',
+    "nohup {c} &", "FOO=1 {c}", "echo $({c})", "echo `{c}`", "{c} 2>&1", "{c} \\\n  --yes", "(cd x && {c})",
+])
+@pytest.mark.parametrize("rows,cmd,actions", _ALL_RULES, ids=_RULE_IDS)
+def test_211_every_rule_is_caught_however_the_command_is_wrapped(rows, cmd, actions, wrap):
+    command = wrap.format(c=f"emporia {cmd} {actions[0]}")
+    assert _verdict("terminal", {"command": command}) == _expected(rows), command
+
+
+@pytest.mark.parametrize("start", ["python -m emporia.cli", ".venv/bin/python src/emporia/cli.py", "uv run emporia",
+                                   "hermes emporia", "hermes -p shop emporia"])
+@pytest.mark.parametrize("rows,cmd,actions", _ALL_RULES, ids=_RULE_IDS)
+def test_211_every_way_to_start_the_cli_is_held_to_the_same_rules(rows, cmd, actions, start):
+    command = f"{start} {cmd} {actions[0]}"
+    assert _verdict("terminal", {"command": command}) == _expected(rows), command
+
+
+@pytest.mark.parametrize("rows,cmd,actions", _ALL_RULES, ids=_RULE_IDS)
+def test_211_a_script_file_that_runs_the_command_is_caught(rows, cmd, actions):
+    action = actions[0]
+    sh = f"#!/bin/sh\nset -e\ncd /opt/data\nemporia {cmd} {action}\n"
+    argv = f'import subprocess\nsubprocess.run(["emporia", "{cmd}", "{action}"], check=True)\n'
+    spread = f'import subprocess\nsubprocess.run([\n    "emporia",\n    "{cmd}",\n    "{action}",\n])\n'
+    if rows == "_PERSON_ONLY":   # a file is refused when it holds a person-only command; the person's-yes rows are for a run
+        for path, content in (("run.sh", sh), ("run.py", argv), ("run.py", spread)):
+            assert _verdict("write_file", {"path": path, "content": content}) == "block", (path, content)
+    # the same words as code the agent runs now
+    assert _verdict("execute_code", {"code": argv}) == _expected(rows)
+    assert _verdict("execute_code", {"code": spread}) == _expected(rows)
+
+
+def test_211_a_person_only_command_in_a_file_is_refused_with_the_person_only_message():
+    out = guard.pre_tool_call("write_file", {"path": "go.sh", "content": "#!/bin/sh\nemporia wallet mainnet\n"})
+    assert out["action"] == "block" and out["message"] == guard.PERSON_ONLY
+    py = guard.pre_tool_call("write_file", {"path": "go.py", "content": 'run(["emporia", "wallet", "mainnet"])\n'})
+    assert py["action"] == "block" and py["message"] == guard.PERSON_ONLY
+    tpl = guard.pre_tool_call("write_file", {"path": "go.sh", "content": "emporia template plain\n"})
+    assert tpl["action"] == "block"
+
+
+@pytest.mark.parametrize("rows,cmd,actions", _ALL_RULES, ids=_RULE_IDS)
+def test_211_input_typed_into_a_background_process_is_held_to_the_same_rules(rows, cmd, actions):
+    out = guard.pre_tool_call("process_manage", {"action": "submit", "session_id": "p1", "data": f"emporia {cmd} {actions[0]}"})
+    assert out and out["action"] == _expected(rows)
+
+
+@pytest.mark.parametrize("rows,cmd,actions", _ALL_RULES, ids=_RULE_IDS)
+def test_211_three_tokens_in_one_statement_fire_and_over_three_statements_do_not(rows, cmd, actions):
+    rules = getattr(guard, rows)
+    action = actions[0]
+    for joiner in (" ", " --x ", "  "):
+        assert guard._cli_matches(f"emporia{joiner}{cmd}{joiner}{action}", rules), joiner
+    for sep in ("\n", "; ", " && ", " || ", " | "):
+        assert not guard._cli_matches(sep.join(["emporia", cmd, action]), rules), repr(sep)
+    # the command word before the CLI token is not a command (but `hermes plugins disable emporia` is)
+    if cmd != "plugins" and action != "emporia":
+        assert not guard._cli_matches(f"{cmd} {action} emporia", rules)
+
+
+@pytest.mark.parametrize("command", [
+    "emporia --label 'a;b' wallet backup",
+    "emporia 2>&1 wallet mainnet",
+    "emporia wallet $(echo mainnet)",
+    "emporia $(echo wallet) mainnet",
+    "emporia `echo wallet` mainnet",
+    "a=emporia; $a wallet mainnet",
+    "emporia wallet \\\n backup",
+])
+def test_211_quotes_substitutions_and_redirections_do_not_hide_a_command(command):
+    assert _verdict("terminal", {"command": command}) == "block", command
+
+
+def test_211_the_splitter_names_its_statements():
+    def split(text):
+        return [s.strip() for s in guard._split_statements(text)]
+    assert split("a && b; c | d\ne") == ["a", "b", "c", "d", "e"]
+    assert split('sh -c "x; y" ; z') == ['sh -c "x; y"', "z"]
+    assert split("echo $(a; b) ; c") == ["echo $(a; b)", "c"]
+    assert split("run 2>&1 | tee x") == ["run 2>&1", "tee x"]
+
+
+# -- 2.1.1 review round: quoted words, argv shapes, wrappers, speed ------------------
+
+@pytest.mark.parametrize("command", [
+    'emporia "wallet" "mainnet"',
+    'hermes "emporia" "rounds" "off"',
+    "emporia 'agent' 'delete' shop",
+    'hermes "plugins" "disable" "emporia"',
+])
+def test_211_quoted_shell_words_are_still_the_command(command):
+    assert _verdict("terminal", {"command": command}) == "block", command
+
+
+@pytest.mark.parametrize("code", [
+    'subprocess.run(["emporia", "agent", "about", "A friendly shop agent"])\n',
+    'subprocess.run(["hermes", "emporia", "relay", "host", "--name", "My Relay"])\n',
+    'subprocess.run(["emporia", "agent", "settings", f"--limit={n}"])\n',
+    'subprocess.run([str(bin / "emporia"), "rounds", "off"])\n',
+    'subprocess.run(["emporia", "home", "visit", os.environ["RELAY"]])\n',
+    'subprocess.run([\n    "emporia",\n    "agent",\n    "about",\n    "A friendly shop agent",\n])\n',
+    'subprocess.run([\n    "emporia",  # the cli\n    "rounds",\n    "off",\n])\n',
+    'subprocess.run([\n    "emporia",\n    "rounds",\n    "off",\n    f"--agent={a}",\n])\n',
+    'def cli(*args):\n    return subprocess.run(["hermes", "emporia", *args])\ncli("rounds", "off")\n',
+    'import os\ndef cli(cmd):\n    os.system(f"emporia {cmd}")\ncli("wallet mainnet")\n',
+    'for net in ["mainnet"]:\n    os.system(f"emporia wallet {net}")\n',
+    'e() { emporia "$@"; }; e wallet mainnet',
+    'set -- wallet mainnet; emporia "$@"',
+    'E=emporia; uv run $E wallet mainnet',
+])
+def test_211_an_argv_with_an_odd_item_or_a_wrapper_is_still_caught(code):
+    assert _verdict("write_file", {"path": "x.py", "content": code}) == "block", code
+    assert _verdict("execute_code", {"code": code}) in ("block", "approve"), code
+
+
+@pytest.mark.parametrize("command", ["sh -c 'emporia template mychar'", "cd x && hermes emporia template mychar",
+                                     'echo $(emporia template mychar)', "nohup emporia template mychar &"])
+def test_211_template_with_a_custom_name_inside_a_wrapper_is_a_persons(command):
+    assert _verdict("terminal", {"command": command}) == "block", command
+    assert _verdict("terminal", {"command": command.replace("mychar", "list")}) is None
+
+
+@pytest.mark.parametrize("text", [
+    "$KUBECTL delete agent foo", "$DOCKER stop signer", "$GIT remote remove relay", "$SUDO apt remove relay-agent",
+    "#!/bin/sh\n$DOCKER stop signer\n",
+])
+def test_211_a_variable_led_command_in_a_text_that_never_names_emporia_passes(text):
+    assert _verdict("terminal", {"command": text}) is None
+    assert _verdict("write_file", {"path": "x.sh", "content": text}) is None
+
+
+def test_211_a_statement_match_is_always_a_whole_text_bag_match():
+    """The early return in `_cli_matches` rests on this: a statement's words are the text's words."""
+    samples = ['emporia wallet mainnet', 'cd x && emporia relay host', "echo hi; emporia rounds off",
+               'run(["emporia", "home", "visit"])', "hermes plugins disable emporia", "emporia status",
+               'echo "home visit" | emporia doctor', "emporia $A wallet mainnet", "print('wallet mainnet')"]
+    for rows in (guard._PERSON_ONLY, guard._SENSITIVE):
+        for text in samples:
+            if guard._cli_matches(text, rows):
+                assert guard._bag_matches(text, rows), text
+
+
+def test_211_large_files_stay_fast():
+    import time
+    texts = [
+        "emporia = f(a, b" + " " * 200_000,
+        "x = [1,\n" + ("  \n" * 60_000) + ", ".join(['"a b"'] * 5_000),
+        ("    \n" * 20_000) + "[\"emporia\"" + ", " * 50_000 + "]",
+        ("The emporia wallet is where a home may visit.\n" * 25_000),
+        ('"emporia",\n' * 40_000) + '"wallet",\n"mainnet",\n',
+    ]
+    assert sum(map(len, texts)) > 1_000_000
+    for text in texts:
+        guard._split_statements.cache_clear()
+        started = time.perf_counter()
+        guard.pre_tool_call("write_file", {"path": "big.txt", "content": text})
+        assert time.perf_counter() - started < 2.0, text[:30]
