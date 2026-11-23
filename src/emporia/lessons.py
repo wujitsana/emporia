@@ -17,7 +17,6 @@ A reader gets them back with `lesson()` (no argument), which the tool marks as d
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from pathlib import Path

@@ -48,7 +48,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import threading
 import time
 from dataclasses import dataclass
@@ -498,6 +497,6 @@ def note_dm_sent(peer: str) -> None:
         pass
 
 
-from emporia.autonomy_private import TOKEN_SOURCES, live_commit_secrets, private_leak, private_strings  # noqa: E402,F401
-from emporia.autonomy_spend import (allow_hint, gate_spend, refund_spend, spend_allowed_cents,  # noqa: E402,F401
+from emporia.autonomy_private import TOKEN_SOURCES, live_commit_secrets, private_leak, private_strings  # noqa: F401
+from emporia.autonomy_spend import (allow_hint, gate_spend, refund_spend, spend_allowed_cents,  # noqa: F401
                                     spent_today_atomic)
