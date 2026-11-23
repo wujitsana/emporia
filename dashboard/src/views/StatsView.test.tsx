@@ -140,4 +140,13 @@ describe("Market › Stats", () => {
     const buttons = [...document.querySelectorAll("button")].map((b) => b.textContent);
     expect(new Set(buttons)).toEqual(new Set(["7 days", "30 days", "copy"]));
   });
+
+  it("on a free relay says so in one line, in place of the money tiles and notes", async () => {
+    h.settlements = [];
+    h.refuse = new Set(["payments"]);
+    render(<RelayHealthCtx.Provider value={{ payment_rails: [] } as Health}><StatsView /></RelayHealthCtx.Provider>);
+    expect(await screen.findByText("This relay is free: nothing earned, spent or owed.")).toBeTruthy();
+    expect(screen.queryByText(/Earned, 30 days/)).toBeNull();
+    expect(screen.queryByText(/All amounts are test money|does not report/)).toBeNull();
+  });
 });

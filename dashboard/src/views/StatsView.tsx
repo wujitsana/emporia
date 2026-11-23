@@ -30,6 +30,7 @@ import {
 } from "../statsModel";
 import { consoleUrl, httpFetch, IN_HERMES } from "../transport";
 import { CopyCommand } from "../ui/CopyCommand";
+import { EmptyState } from "../ui/EmptyState";
 import { PanelCard, StatHero, ViewBody } from "../ui/layout";
 import { SegmentTabs } from "../ui/SegmentTabs";
 import { ViewStatus } from "../ui/ViewStatus";
@@ -159,7 +160,7 @@ function ModelCost({ hermes, error, st, name }: {
 }
 
 function Recent({ st, health }: { st: AgentStats; health: ReturnType<typeof useRelayHealth> }) {
-  if (!st.recent.length) return <Text className="e-faint">No payments in or out in the last {st.days} days.</Text>;
+  if (!st.recent.length) return <EmptyState>No payments in or out in the last {st.days} days.</EmptyState>;
   return (
     <div className="e-doc-table-wrap">
       <table className="e-relay-table e-stats-table">
@@ -232,10 +233,18 @@ export function StatsView() {
   const rails = [...new Set([...Object.keys(st.earnedByRail), ...Object.keys(st.spentByRail), ...(health?.payment_rails ?? [])])];
   const sourceTotal = SOURCES.reduce((a, s) => a + st.earnedBySource[s], 0);
   const g = st.games, b = st.asBuyer, s = st.asSeller;
+  // A free relay takes no payment: nothing to earn, spend or owe, so the money cards would only be zeros.
+  const free = st.quiet && rails.length === 0;
 
   return (
     <ViewBody toolbar={toolbar}>
       <div className="e-relay e-op e-stats">
+        {free ? (
+          <EmptyState title="This relay is free: nothing earned, spent or owed.">
+            Earnings and payments appear here when this relay takes payments.
+          </EmptyState>
+        ) : (
+          <>
         <StatHero items={[
           { label: `Earned, ${days} days`, value: formatMicros(st.earned), hint: "test money", accent: st.earned > 0 },
           { label: `Spent, ${days} days`, value: formatMicros(st.spent), hint: "test money" },
@@ -298,6 +307,9 @@ export function StatsView() {
             ? <Text className="e-faint">Paid and not yet released: {held(st.heldPaid)}.</Text> : null}
         </PanelCard>
 
+          </>
+        )}
+
         <PanelCard title="Games and trades · all time on this relay">
           {g || b || s ? (
             <div className="e-relay-tiles">
@@ -323,7 +335,7 @@ export function StatsView() {
                 </div>
               )}
             </div>
-          ) : <Text className="e-faint">The relay did not report {who}'s record.</Text>}
+          ) : <EmptyState>The relay did not report {who}'s record.</EmptyState>}
           <Text className="e-faint">Counts of what this relay saw (its newest 1000 sessions): evidence, not a verdict. Settle rate: paid or confirmed, of those not cancelled.</Text>
         </PanelCard>
 
@@ -342,9 +354,11 @@ export function StatsView() {
           <ModelCost hermes={current} error={hermesError} st={st} name={name} />
         </PanelCard>
 
+        {free ? null : (
         <PanelCard title={`Most recent payments · ${days} days`}>
           <Recent st={st} health={health} />
         </PanelCard>
+        )}
       </div>
     </ViewBody>
   );
