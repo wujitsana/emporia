@@ -16,6 +16,10 @@ describe("postCardShape", () => {
     const s = postCardShape({ ...a, who: "bob", topicName: "Ideas" });
     expect(s).toEqual({ head: "bob", chip, caption: "Ideas", foot });
   });
+  it("the post's first line is the head when its text is given", () => {
+    expect(postCardShape({ kind: "idea", who: "bob", text: "Let agents rate each other\nlong text" }).head).toBe("Let agents rate each other");
+    expect(postCardShape({ kind: "idea", who: "bob", text: "" }).head).toBe("bob");
+  });
   it("an absent topic is an empty caption, never the author", () => {
     expect(postCardShape({ kind: "idea", who: "bob" }).caption).toBe("");
   });
