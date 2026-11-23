@@ -15,8 +15,11 @@ describe("friendlyError", () => {
     expect(friendlyError("GatewayReauthRequiredError: Run hermes webapp on this computer to sign this browser in.")).toBe("Something went wrong loading this. Try reopening the page.");
   });
   it("gives a script error a plain sentence, not its message", () => {
-    expect(friendlyError("TypeError: Cannot read properties of undefined (reading 'x')")).toBe("Something went wrong; try again.");
-    expect(friendlyError("Error: bad thing")).toBe("Something went wrong; try again.");
+    expect(friendlyError("TypeError: Cannot read properties of undefined (reading 'x')")).toBe("Something went wrong loading this. Try reopening the page.");
+    expect(friendlyError("Error: bad thing")).toBe("Something went wrong loading this. Try reopening the page.");
+  });
+  it("says a missing thing as not found, never 'try again'", () => {
+    expect(friendlyError("Error: 404 /agoras/posts/x")).toBe("This was not found on this relay. It may have been removed, or the link is wrong.");
   });
   it("says a 401 or 403 for an agent not signed in as what is true, never 'try again'", () => {
     const who = { viewerId: "alpha", notRegistered: true };
