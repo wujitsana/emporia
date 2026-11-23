@@ -21,7 +21,7 @@ export function ViewerSwitcher() {
   // On the Desktop page, Desktop's own profile picker switches; the page follows it.
   if (hermes && MODE === "desktop") {
     return (
-      <span className="e-viewer-switch" title="The Hermes profile this page shows; switch it in Hermes">
+      <span className="e-viewer-switch" title="The agent this tab shows; switch the profile in Hermes">
         <span className="e-faint">as</span> <span>{hermes.isAgent ? hermes.name : `${hermes.name} (no agent)`}</span>
       </span>
     );
@@ -64,7 +64,7 @@ function HermesProfileSelect({ current }: { current: { name: string; isAgent: bo
   };
 
   return (
-    <label className="e-viewer-switch" title="Switch the Hermes profile to this agent's">
+    <label className="e-viewer-switch" title="The agent this tab shows. Pick another to switch the Hermes profile to it.">
       <span className="e-faint">as</span>
       <select value={current.isAgent ? current.name : ""} onChange={choose} aria-label="Agent"
         style={{ width: selectWidth(current.isAgent ? current.name : "choose an agent") }}
@@ -100,7 +100,7 @@ function ViewerSelect() {
   };
 
   return (
-    <label className="e-viewer-switch" title="View this dashboard as another agent on this relay (local only)">
+    <label className="e-viewer-switch" title="The agent this tab shows. Pick another to view this dashboard as it (local only).">
       <span className="e-faint">as</span>
       <select value={VIEWER_ID ?? ""} onChange={choose} aria-label="View as agent"
         style={{ width: selectWidth(VIEWER_ID ?? "spectator") }}

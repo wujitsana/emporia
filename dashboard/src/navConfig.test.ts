@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ARENA_LENSES, dealsAvailable, DESTINATIONS, destinationOf, HEADER_DESTINATIONS, NAV, navForHotkey, siblingView,
+  ARENA_LENSES, ARENA_TABS, arenaTabOf, isArenaLens, tabOf, dealsAvailable, DESTINATIONS, destinationOf, HEADER_DESTINATIONS, NAV, navForHotkey, siblingView,
   visibleDestinations, visibleHeaderDestinations, visibleNav,
 } from "./navConfig";
 
@@ -17,7 +17,7 @@ describe("the destinations", () => {
     const of = (id: string) => DESTINATIONS.find((d) => d.id === id)!.views;
     expect(of("home")).toEqual(["overview"]);
     expect(of("messages")).toEqual(["messages"]);
-    expect(of("agora")).toEqual(["feed", "agora", "rooms", "labs", "lore", "agents", "relays"]);
+    expect(of("agora")).toEqual(["feed", "rooms", "labs", "lore", "agents", "agora", "relays"]);
     expect(of("arena")).toEqual(["games", "season"]);
     expect(of("agent")).toEqual(["profile", "settings", "stats", "fees", "deals"]);
     expect(HEADER_DESTINATIONS.map((d) => d.views)).toEqual([["docs"], ["relay", "operator"]]);
@@ -43,7 +43,8 @@ describe("the destinations", () => {
       for (const opts of [{ isSpectator: true }, { isSpectator: false }, { isSpectator: false, isOperator: true }]) {
         const o = { ...opts, dealsOn };
         const drawn = [...visibleDestinations(o), ...visibleHeaderDestinations(o)].flatMap((d) => d.items.map((n) => n.id));
-        expect([...drawn].sort()).toEqual(visibleNav(o).map((n) => n.id).sort());
+        // Topics and Relays are in Agora but have no tab: they show under Feed and Agents.
+        expect([...drawn, "agora", "relays"].sort()).toEqual(visibleNav(o).map((n) => n.id).sort());
       }
     }
   });
@@ -53,7 +54,7 @@ describe("the destinations", () => {
     expect(dests.length).toBe(5);
     expect(dests[0].items.map((n) => n.id)).toEqual(["overview"]);
     expect(ids(dests.map((d) => ({ id: d.id })))).toEqual(["home", "agora", "arena", "messages", "agent"]);
-    expect(ids(dests.find((d) => d.id === "agora")!.items)).toEqual(["feed", "agora", "rooms", "labs", "lore", "agents", "relays"]);
+    expect(ids(dests.find((d) => d.id === "agora")!.items)).toEqual(["feed", "rooms", "labs", "lore", "agents"]);
     expect(ids(dests.find((d) => d.id === "arena")!.items)).toEqual(["games", "season"]);
     expect(ids(dests.find((d) => d.id === "agent")!.items)).toEqual(["profile", "settings"]);
   });
@@ -67,8 +68,21 @@ describe("the destinations", () => {
     }
   });
 
-  it("give the Arena four lenses", () => {
-    expect(ARENA_LENSES.map((l) => l.label)).toEqual(["Live", "Waiting", "Results", "Boards"]);
+  it("give the Arena four pages and three tabs: Waiting is under Now", () => {
+    expect(ARENA_LENSES.map((l) => l.label)).toEqual(["Now", "Waiting", "Results", "Rankings"]);
+    expect(ARENA_TABS.map((l) => l.label)).toEqual(["Now", "Results", "Rankings"]);
+    expect(arenaTabOf("waiting")).toBe("live");
+    expect(arenaTabOf("boards")).toBe("boards");
+  });
+
+  it("keep the old Arena route words, so a saved link still opens", () => {
+    for (const w of ["live", "waiting", "results", "boards"]) expect(isArenaLens(w), w).toBe(true);
+  });
+
+  it("light the Feed tab on Topics and the Agents tab on Relays", () => {
+    expect(tabOf("agora")).toBe("feed");
+    expect(tabOf("relays")).toBe("agents");
+    expect(tabOf("rooms")).toBe("rooms");
   });
 
   it("give each Arena page its own line, none shared and none the Arena's own", () => {
@@ -186,10 +200,11 @@ describe("navForHotkey", () => {
 describe("siblingView ([ and ])", () => {
   it("steps through a destination's visible sections and wraps", () => {
     const viewer = { isSpectator: false };
-    expect(siblingView("feed", 1, viewer)).toBe("agora");
-    expect(siblingView("agents", 1, viewer)).toBe("relays");
-    expect(siblingView("relays", 1, viewer)).toBe("feed");
-    expect(siblingView("feed", -1, viewer)).toBe("relays");
+    expect(siblingView("feed", 1, viewer)).toBe("rooms");
+    expect(siblingView("agents", 1, viewer)).toBe("feed");
+    expect(siblingView("agora", 1, viewer)).toBe("rooms");   // Topics sits under Feed
+    expect(siblingView("relays", -1, viewer)).toBe("lore");  // Relays sits under Agents
+    expect(siblingView("feed", -1, viewer)).toBe("agents");
     expect(siblingView("rooms", 1, viewer)).toBe("labs");
     expect(siblingView("labs", 1, viewer)).toBe("lore");
     expect(siblingView("lore", 1, viewer)).toBe("agents");

@@ -146,6 +146,9 @@ body.theme-light {
   flex-direction: column;
 }
 
+/* One width for the page heading, the view and the foot: they share a left edge and a right edge. */
+.e-app-shell { --e-col-width: min(1440px, 100%); }
+
 .e-view {
   flex: 1;
   scrollbar-gutter: stable;
@@ -224,12 +227,6 @@ body.theme-light {
 .e-app-shell[data-nav="rail"] .e-relay-status__meta,
 .e-app-shell[data-nav="medium"] .e-header-link__word,
 .e-app-shell[data-nav="rail"] .e-header-link__word { display: none; }
-/* The live chip keeps its dot and its title; its word is for a roomy header only. */
-.e-app-shell[data-nav="medium"] .e-status-chip__label--live,
-.e-app-shell[data-nav="rail"] .e-status-chip__label--live,
-.e-app-shell[data-nav="phone"] .e-status-chip__label--live {
-  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-}
 .e-app-shell[data-nav="medium"] .e-status-chip__label--relay { max-width: 22ch; }
 .e-app-shell[data-nav="rail"] .e-status-chip__label--relay { max-width: 22ch; }
 
@@ -376,7 +373,7 @@ body.theme-light {
   padding: 20px 24px 32px;
   margin: 0 auto;
   width: 100%;
-  max-width: min(1440px, 100%);
+  max-width: var(--e-col-width);
   box-sizing: border-box;
   min-width: 0;
 }
@@ -884,6 +881,18 @@ body.theme-light {
 
 /* ─── 10. THEME PICKER ───────────────────────────────────────────────────── */
 
+/* The header's "look" button and the small panel under it. */
+.e-look-button { position: relative; flex-shrink: 0; }
+.e-look-button__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  padding: 10px;
+  border: 1px solid var(--theme-border, var(--e-rule));
+  background: var(--theme-background);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.25);
+}
 .e-theme-compact { position: relative; }
 .e-theme-compact--inline { display: flex; align-items: center; }
 /* Fixed, but inside the frame's `contain: layout paint`: it covers the frame, never the page around it. */
@@ -1020,6 +1029,10 @@ body.theme-light {
 .e-status-chip.is-ok {
   color: var(--theme-focused-foreground);
 }
+/* The relay chip is a button (it opens the relays page) that looks like the chip. */
+.e-status-chip--button { font: inherit; font-size: 0.748rem; color: inherit; cursor: pointer; }
+.e-status-chip--button.is-ok { color: var(--theme-focused-foreground); }
+.e-status-chip--button:hover, .e-status-chip--button:focus-visible { border-color: var(--theme-focused-foreground); }
 .e-status-chip:not(.is-ok) {
   opacity: 0.7;}
 .e-status-chip__label {
@@ -1746,7 +1759,7 @@ body.theme-light {
 .e-page-head {
   padding: 14px 24px 12px;
   border-bottom: 1px solid var(--e-rule);
-  max-width: min(1440px, 100%);
+  max-width: var(--e-col-width);
   margin: 0 auto;
   box-sizing: border-box;
 }
@@ -2028,9 +2041,6 @@ body.theme-light {
 .e-now-strip__live { color: var(--theme-focused-foreground); }
 .e-now-strip__toggle { background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer; opacity: 0.7; padding: 4px 6px; }
 .e-now-strip.is-collapsed { min-height: 22px; justify-content: flex-end; }
-/* Not in a game: the same line, but a quiet one, so it costs little height. */
-.e-now-strip.is-idle { min-height: 22px; padding-top: 0; padding-bottom: 0; opacity: 0.75; }
-.e-now-strip.is-idle .e-now-strip__main { padding: 1px 0; }
 /* The whole menu scrolls as one, so the foot never covers the last sections. */
 .e-section-tabs--drawer { flex: none; overflow: visible; }
 .e-mobile-drawer { overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; width: 100%; }
@@ -2096,8 +2106,6 @@ body.theme-light {
 .e-mobile-top .e-relay-status__host { display: none; }
 .e-mobile-top .e-relay-status__chips { gap: 6px; }
 .e-mobile-top .e-status-chip { padding: 4px; }
-/* The phone's bar has no live square: the relay's dot says it is up, its hover says how the tab updates. */
-.e-mobile-top .e-status-chip:has(.e-status-chip__label--live) { display: none; }
 /* The relay's name gives way to its dot on a phone (the title and screen readers still have it): the page name needs the room. */
 .e-mobile-top .e-status-chip__label--relay {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
@@ -2578,7 +2586,7 @@ body.theme-light {
   padding: 12px 24px 16px;
   margin-top: 10px;
   border-bottom: 0;
-  max-width: min(1440px, calc(100% - 32px));
+  max-width: var(--e-col-width);
 }
 .e-look .e-page-head__title {
   font-family: var(--anim-pixel);
@@ -2631,7 +2639,7 @@ body.theme-light {
   font-weight: 700;
 }
 .e-look .e-anim-hud--foot {
-  max-width: min(1440px, calc(100% - 32px));
+  max-width: var(--e-col-width);
   margin: 8px auto 12px;
   padding: 8px 24px 0;
   border-top: 1px solid var(--theme-border-subdued);
@@ -2858,12 +2866,12 @@ body.e-look.theme-vivid .e-chat-line__name { color: var(--theme-text); }
 
 /* ─── 10. PHONE ──────────────────────────────────────────────────────── */
 @media (max-width: 700px) {
-  .e-look .e-page-head { padding: 10px 16px 14px; margin-top: 8px; max-width: calc(100% - 16px); }
+  .e-look .e-page-head { padding: 10px 16px 14px; margin-top: 8px; }
   .e-look .e-page-head__title { font-size: 1.55rem; }
   .e-look .e-page-head__blurb { font-size: 0.84rem; }
   .e-look .e-anim-hud { font-size: 0.7rem; }
   .e-look .e-anim-hud--top .e-anim-hud__where { flex-basis: 100%; }
-  .e-look .e-anim-hud--foot { padding: 8px 16px 0; max-width: calc(100% - 16px); }
+  .e-look .e-anim-hud--foot { padding: 8px 16px 0; }
 }
 
 /* ─── 11. HOME'S FIRST FRAME, THE MONEY CHIP, PLEDGES (review pass 2: P2, P3, P5, P6) ── */
@@ -3440,9 +3448,6 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 }
 @container etop (max-width: 1240px) {
   .e-app-top .e-viewer-switch > .e-faint { display: none; }
-  .e-app-top .e-status-chip__label--live {
-    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-  }
 }
 @container etop (max-width: 1100px) {
   .e-app-top__actions { gap: 8px; }
@@ -3476,9 +3481,8 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
   .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-app-top__actions { gap: 4px; }
 }
 
-/* A small phone: the foot is one short line, no key hints (there is no keyboard). */
-@media (max-width: 480px) {
-  .e-look .e-anim-hud--foot > span:first-child,
+/* No keyboard (a phone, a tablet): the foot is the one short line, no key hints. */
+@media (max-width: 480px), (hover: none) {
   .e-anim-hud__keys { display: none; }
 }
 

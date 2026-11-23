@@ -1,5 +1,5 @@
 import {
-  ARENA_LENSES, canSee, dealsAvailable, destinationOf, navById, visibleDestinations, visibleHeaderDestinations,
+  ARENA_TABS, arenaTabOf, canSee, dealsAvailable, destinationOf, navById, tabOf, visibleDestinations, visibleHeaderDestinations,
   type ArenaLens, type View,
 } from "./navConfig";
 import { useRelayCtx } from "./relayCtx";
@@ -32,7 +32,7 @@ const shownTab = (i: SubItem) => !i.off || i.active;
 type Badges = Partial<Record<DashboardView, number>>;
 
 /**
- * The tabs of the current place's sub-row: its visible pages, or the Arena's four lenses. A page a link
+ * The tabs of the current place's sub-row: its visible pages, or the Arena's pages (Now, Results, Rankings) and the season. A page a link
  * names that this viewer may not see is drawn too, dimmed and active, so a deep link to a hidden tab never
  * shows a row with nothing selected. A place with one page (Home, Help) has no tabs, only a line saying
  * what the page is, so the row keeps its height.
@@ -47,11 +47,11 @@ export function useSubItems(
   const health = useRelayHealth();
   const dest = destinationOf(view);
   if (dest.id === "arena") {
-    // The four pages of the games, then the season (quests, ladders, badges).
+    // The pages of the games (Now, Results, Rankings), then the season (quests, ladders, badges).
     const seasonOff = !!health?.relay_modules && !health.relay_modules.gamify;
     const season = navById("season");
-    const items: SubItem[] = ARENA_LENSES.map((l) => ({
-      key: l.id, label: l.label, title: `Arena: ${l.label.toLowerCase()}`, active: view !== "season" && l.id === lens, go: () => go.lens(l.id),
+    const items: SubItem[] = ARENA_TABS.map((l) => ({
+      key: l.id, label: l.label, title: l.blurb, active: view !== "season" && l.id === arenaTabOf(lens), go: () => go.lens(l.id),
     }));
     if (season) {
       items.push({
@@ -68,7 +68,7 @@ export function useSubItems(
   const items: SubItem[] = visible.map((n) => {
     const off = offModule(n.id);
     return {
-      key: n.id, label: n.label, title: off ? "Off on this relay" : n.blurb, active: n.id === view, off, badge: badges[n.id],
+      key: n.id, label: n.label, title: off ? "Off on this relay" : n.blurb, active: n.id === tabOf(view), off, badge: badges[n.id],
       go: () => go.view(n.id),
     };
   });

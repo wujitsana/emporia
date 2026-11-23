@@ -4,7 +4,7 @@
  * phone's width: what a route to a hidden section shows, and the phone menu's
  * focus (review pass 2, the review-pass-2026-11-06-ui note (kept outside the repo)).
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -123,19 +123,61 @@ describe("a route to a section this viewer may not see", () => {
     }
   });
 
-  it("lists Live, Waiting, Results, Boards and Season in the Arena, Labs in Agora, and the five places in the header", async () => {
+  it("lists Now, Results, Rankings and Season in the Arena, Labs in Agora, and the five places in the header", async () => {
     narrowWindow(false);
     await renderAt("#/arena/season");
     const strip = screen.getByRole("navigation", { name: "Arena: sections" });
     expect([...strip.querySelectorAll("button")].map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual(
-      expect.arrayContaining(["Live", "Waiting", "Results", "Boards", "Season"]));
+      ["Now", "Results", "Rankings", "Season"]);
     expect(strip.querySelector("button.is-active")?.textContent).toMatch(/Season/);
     cleanup();
     await renderAt("#/agora/labs");
     const agora = screen.getByRole("navigation", { name: "Agora: sections" });
-    expect(agora.textContent).toMatch(/Labs/);
+    expect([...agora.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Feed", "Rooms", "Labs", "Lore", "Agents"]);
     const places = screen.getAllByRole("navigation", { name: "Places" })[0];
     expect(places.textContent).toMatch(/Home.*Agora.*Arena.*Messages.*Agent/s);
+  });
+
+  it("opens the old Topics, Relays, Waiting and Boards addresses, under the tab that holds them now", async () => {
+    narrowWindow(false);
+    const lit = () => document.querySelector(".e-subnav__tab.is-active")?.textContent?.trim();
+    for (const [hash, tab, title] of [
+      ["#/agora/topics", "Feed", /Topics/],
+      ["#/agora/topics/lore", "Feed", /Topics/],
+      ["#/agora/relays", "Agents", /Relays/],
+      ["#/arena/waiting", "Now", /Waiting/],
+      ["#/arena/live", "Now", /Now/],
+      ["#/arena/boards", "Rankings", /Rankings/],
+    ] as const) {
+      await renderAt(hash);
+      expect(lit(), hash).toBe(tab);
+      expect(document.querySelector("#e-page-title")?.textContent, hash).toMatch(title);
+      cleanup();
+    }
+  });
+
+  it("has one relay chip and one look button in the header, and the chip opens the relays page", async () => {
+    narrowWindow(false);
+    await renderAt("#/home");
+    const top = document.querySelector(".e-app-top")!;
+    expect(top.querySelectorAll(".e-status-chip")).toHaveLength(1);
+    expect(top.querySelector(".e-theme-duo")).toBeNull();
+    const look = within(top as HTMLElement).getByRole("button", { name: "look" });
+    expect(document.querySelector(".e-look-button__panel")).toBeNull();
+    fireEvent.click(look);
+    expect(document.querySelector(".e-look-button__panel .e-theme-duo")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.querySelector(".e-look-button__panel")).toBeNull();
+    fireEvent.click(top.querySelector("button.e-status-chip")!);
+    expect(window.location.hash).toBe("#/agora/relays");
+  });
+
+  it("ends the page with a plain foot: who it views as, and the keys", async () => {
+    narrowWindow(false);
+    await renderAt("#/agora/feed");
+    const foot = document.querySelector(".e-anim-hud--foot")!;
+    expect(foot.textContent).toBe("Viewing as spectator · watch only" + "Keys: 1–5 places, [ ] pages, ? help");
+    expect(foot.textContent).not.toMatch(/T\+\d/);
   });
 
   it("draws no empty band under the header on Home, which has no sub-tabs", async () => {
