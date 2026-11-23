@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The header names the relay (its public host, or "local relay"), never the Hermes dashboard's address, never a guardrail mode. */
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Health } from "./api";
 import { RelayStrip } from "./RelayStrip";
 import { relayLabel } from "./relayLabel";
@@ -54,12 +54,19 @@ describe("the header's relay chip", () => {
   it("says on hover that the tab updates every 5 s when no socket carries live updates", () => {
     const c = strip({ ...base, relay_url: "https://emporia.wujitsana.net" });
     const relay = c.querySelector(".e-status-chip__label--relay")!.closest(".e-status-chip")!;
-    expect(relay.getAttribute("title")).toMatch(/This tab updates every 5 s\.$/);
-    const live = c.querySelector(".e-status-chip__label--live")!.closest(".e-status-chip")!;
-    expect(live.getAttribute("title")).toContain("This tab updates every 5 s.");
+    expect(relay.getAttribute("title")).toContain("This tab updates every 5 s.");
     cleanup();
     const on = render(<RelayStrip relayUrl="http://localhost:9119" wsConnected health={base} />).container;
     expect(on.querySelector(".e-status-chip__label--relay")!.closest(".e-status-chip")!.getAttribute("title")).not.toMatch(/every 5 s/);
+  });
+
+  it("is one chip: no second 'live' chip, and a click opens the relays page", () => {
+    const onOpen = vi.fn();
+    const c = render(<RelayStrip relayUrl="http://localhost:9119" wsConnected={false} health={base} onOpenRelays={onOpen} />).container;
+    expect(c.querySelectorAll(".e-status-chip")).toHaveLength(1);
+    expect(c.querySelector(".e-status-chip__label--live")).toBeNull();
+    (c.querySelector("button.e-status-chip") as HTMLElement).click();
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   it("carries no guardrail mode", () => {

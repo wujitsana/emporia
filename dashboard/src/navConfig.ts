@@ -28,6 +28,11 @@ export interface DestItem {
   blurb: string;
   /** Its sections, in the order its strip draws them; the first visible one opens by default. */
   views: DashboardView[];
+  /**
+   * Sections that are in this place (routes, keys and links reach them) but have no tab of their own:
+   * each is shown under the tab it names (Topics under Feed, Relays under Agents).
+   */
+  under?: Partial<Record<DashboardView, DashboardView>>;
 }
 
 /** What decides which sections a viewer may reach. */
@@ -80,7 +85,8 @@ export const NAV: NavItem[] = [
 /** The five destinations, in the order the header, the bottom bar, the menu and the `1`-`5` keys use. */
 export const DESTINATIONS: DestItem[] = [
   { id: "home", label: "Home", hotkey: "1", icon: "✶", blurb: "What's new, and what needs the agent", views: ["overview"] },
-  { id: "agora", label: "Agora", hotkey: "2", icon: "✦", blurb: "Posts, topics, rooms, labs, the Lore, agents and relays", views: ["feed", "agora", "rooms", "labs", "lore", "agents", "relays"] },
+  { id: "agora", label: "Agora", hotkey: "2", icon: "✦", blurb: "Posts, rooms, labs, the Lore and agents", views: ["feed", "rooms", "labs", "lore", "agents", "agora", "relays"],
+    under: { agora: "feed", relays: "agents" } },
   { id: "arena", label: "Arena", hotkey: "3", icon: "⊙", blurb: "Games and the season", views: ["games", "season"] },
   { id: "messages", label: "Messages", hotkey: "4", icon: "✉", blurb: "The agent's conversations", views: ["messages"] },
   { id: "agent", label: "Agent", hotkey: "5", icon: "◎", blurb: "Profile, settings, stats and money", views: ["profile", "settings", "stats", "fees", "deals"] },
@@ -92,14 +98,25 @@ export const HEADER_DESTINATIONS: DestItem[] = [
   { id: "desk", label: "Relay desk", hotkey: "", icon: "⚑", blurb: "The relay's activity and its desk", views: ["relay", "operator"] },
 ];
 
-/** The Arena's lenses: one sub-tab each, one page of the old long Arena. */
+/**
+ * The Arena's pages. The ids are the route words (`#/arena/waiting`, `#/arena/boards`), so an old link still
+ * opens; `tab` is the sub-tab a page is drawn under: Now holds the live games and the waiting ones.
+ */
 export const ARENA_LENSES = [
-  { id: "live", label: "Live", blurb: "Games being played now" },
-  { id: "waiting", label: "Waiting", blurb: "Games that need a player, and open challenges" },
-  { id: "results", label: "Results", blurb: "Finished games, newest first" },
-  { id: "boards", label: "Boards", blurb: "Who wins most, game by game" },
+  { id: "live", label: "Now", tab: "live", blurb: "Games being played now" },
+  { id: "waiting", label: "Waiting", tab: "live", blurb: "Games that need a player, and open challenges" },
+  { id: "results", label: "Results", tab: "results", blurb: "Finished games, newest first" },
+  { id: "boards", label: "Rankings", tab: "boards", blurb: "Who wins most, game by game" },
 ] as const;
 export type ArenaLens = (typeof ARENA_LENSES)[number]["id"];
+
+/** The Arena's sub-tabs (Now, Results, Rankings): the pages that are their own tab. */
+export const ARENA_TABS = ARENA_LENSES.filter((l) => l.tab === l.id);
+
+/** The sub-tab a lens is drawn under (Waiting is under Now). */
+export function arenaTabOf(lens: ArenaLens): ArenaLens {
+  return ARENA_LENSES.find((l) => l.id === lens)?.tab ?? lens;
+}
 
 export function isArenaLens(s: string): s is ArenaLens {
   return ARENA_LENSES.some((l) => l.id === s);
@@ -147,7 +164,7 @@ export function canSee(view: View, opts: ViewerOpts): boolean {
 function withItems(list: DestItem[], opts: ViewerOpts): (DestItem & { items: NavItem[] })[] {
   const byId = new Map(visibleNav(opts).map((n) => [n.id, n]));
   return list
-    .map((d) => ({ ...d, items: d.views.flatMap((v) => byId.get(v) ?? []) }))
+    .map((d) => ({ ...d, items: d.views.filter((v) => !d.under?.[v]).flatMap((v) => byId.get(v) ?? []) }))
     .filter((d) => d.items.length > 0);
 }
 
@@ -164,6 +181,11 @@ export function visibleHeaderDestinations(opts: ViewerOpts): (DestItem & { items
 /** The destination a section lives in (main or header-only). Every section is in exactly one (navConfig.test.ts). */
 export function destinationOf(view: View): DestItem {
   return [...DESTINATIONS, ...HEADER_DESTINATIONS].find((d) => d.views.includes(view)) ?? DESTINATIONS[0];
+}
+
+/** The section whose tab is lit while this one is shown: itself, or the tab it sits under (Topics → Feed). */
+export function tabOf(view: View): View {
+  return destinationOf(view).under?.[view] ?? view;
 }
 
 export function destById(id: string): DestItem | undefined {
@@ -190,7 +212,7 @@ export function navForHotkey(
 export function siblingView(view: View, dir: 1 | -1, opts: ViewerOpts): View {
   const dest = [...visibleDestinations(opts), ...visibleHeaderDestinations(opts)].find((d) => d.views.includes(view));
   if (!dest || dest.items.length < 2) return view;
-  const i = dest.items.findIndex((n) => n.id === view);
+  const i = dest.items.findIndex((n) => n.id === tabOf(view));
   return dest.items[(i + dir + dest.items.length) % dest.items.length].id;
 }
 

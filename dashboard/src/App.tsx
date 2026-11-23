@@ -10,7 +10,7 @@ import { AgentNavCtx } from "./agentNavCtx";
 import { unreadDmCount } from "./messagesModel";
 import { BottomBar, HeaderLinks, MobileNavDrawer, SectionTabs, SubRow } from "./AppNav";
 import { NowStrip } from "./ui/NowStrip";
-import { ThemeCompact } from "./ThemeControls";
+import { LookButton } from "./ui/LookButton";
 import { ProfileView } from "./ProfileView";
 import { RELAY } from "./relayEnv";
 import { setOwnHost } from "./agentName";
@@ -106,7 +106,7 @@ function AppInner() {
   // P234: inside Hermes, a profile that is no agent shows nothing of the relay.
   const hermesNonAgent = hermesProfile()?.isAgent === false;
   const [view, setView] = useState<View>(() => routeFromHash().view);
-  // The Arena's page (Live, Waiting, Results, Boards): the route's, `#/arena/waiting`.
+  // The Arena's page (Now, Waiting, Results, Rankings): the route's, `#/arena/waiting`.
   const [lens, setLens] = useState<ArenaLens>(() => routeFromHash().lens ?? "live");
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [tint, setTint] = useState<Tint>(readTint);
@@ -289,7 +289,7 @@ function AppInner() {
     [applyView, leave],
   );
 
-  // A lens of the Arena (Live, Waiting, Results, Boards): its own page; an open match is left.
+  // A lens of the Arena (Now, Results, Rankings): its own page; an open match is left.
   const goToLens = useCallback((l: ArenaLens) => {
     leave();
     setView("games");
@@ -313,7 +313,7 @@ function AppInner() {
     (id: Destination) => {
       const found = navForHotkey(destById(id)?.hotkey ?? "", { isSpectator, isOperator: isRelayOperator, dealsOn }, lastInDest.current);
       if (!found) return;
-      // The Arena reopens on the page (Live, Waiting, Results, Boards) the person last had.
+      // The Arena reopens on the page (Now, Waiting, Results, Rankings) the person last had.
       if (found.id === "games") {
         const l = recallOf<ArenaLens>("arena.lens", ARENA_LENSES.map((x) => x.id), "live");
         if (l !== lens) { goToLens(l); return; }
@@ -432,7 +432,7 @@ function AppInner() {
     // setter is already on the context).
   }, [goToView, isSpectator, isRelayOperator, dealsOn, view, agentRoute]);
 
-  // Opened on a finished match, the Arena's sub-row marks Results, not Live.
+  // Opened on a finished match, the Arena's sub-row marks Results, not Now.
   const [matchLens, setMatchLens] = useState<ArenaLens | null>(null);
   const currentNav = navById(view);
   // An Arena page (not a game open in it) has its own title and line.
@@ -510,21 +510,22 @@ function AppInner() {
                 badges={inboxUnread > 0 ? { messages: inboxUnread } : undefined}
               />
               <div className="e-app-top__actions">
-                <ThemeCompact
+                <ViewerSwitcher />
+                <HeaderLinks view={view} onGo={goToView} />
+                <ChatToggle compact={chatBeside} />
+                <LookButton
                   theme={theme}
                   base={base}
                   tint={tint}
                   onTheme={setThemeAndApply}
                   onTint={setTintAndApply}
                 />
-                <ViewerSwitcher />
-                <HeaderLinks view={view} onGo={goToView} />
-                <ChatToggle compact={chatBeside} />
                 <RelayStrip
                   relayUrl={RELAY}
                   wsConnected={wsConnected}
                   health={relayHealth}
                   down={relayDown}
+                  onOpenRelays={() => goToView("relays")}
                 />
               </div>
             </div>
@@ -551,9 +552,10 @@ function AppInner() {
               health={relayHealth}
               down={relayDown}
               compact
+              onOpenRelays={() => goToView("relays")}
             />
           </div>
-          {/* The pages inside this place (Feed · Topics · Rooms · Agents), one strip, on every width and every place. */}
+          {/* The pages inside this place (Feed · Rooms · Labs · Lore · Agents), one strip, on every width and every place. */}
           <SubRow
             view={view}
             lens={view === "games" && selectedSessionId && matchLens ? matchLens : lens}
@@ -637,7 +639,7 @@ function AppInner() {
               </>
             )}
             </ViewBoundary>)}
-            <AnimaticHudFoot section={currentNav?.label.toLowerCase() ?? view} />
+            <AnimaticHudFoot />
           </div>
           <BottomBar view={view} onGoDest={goToDest} badges={inboxUnread > 0 ? { messages: inboxUnread } : undefined} />
           </div>

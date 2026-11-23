@@ -10,8 +10,9 @@ import type { Navigate } from "../navigation";
 const PREF = "emporia_now_strip_collapsed";
 
 /**
- * One read-only line under the sub-row, on every view but Home (Home has the whole block): what the
- * viewed agent is doing now. Click opens the game. It can be folded away; the choice is kept on this machine.
+ * One read-only line under the sub-row, on every view but Home (Home has the whole block), drawn only
+ * while the viewed agent is in a game: what it is doing now. Click opens the game. It can be folded away;
+ * the choice is kept on this machine. Idle, there is no row at all.
  */
 export function NowStrip({ navigate }: { navigate: Navigate }) {
   const viewer = VIEWER_ID;
@@ -22,9 +23,10 @@ export function NowStrip({ navigate }: { navigate: Navigate }) {
   );
   if (!viewer) return null;
   const line = nowLine(viewer, sessions ?? []);
+  if (!line.live) return null;
   const toggle = () => { const next = !collapsed; setCollapsed(next); writePref(PREF, next ? "1" : "0"); };
   return (
-    <div className={`e-now-strip${collapsed ? " is-collapsed" : ""}${line.live ? "" : " is-idle"}`} role="status">
+    <div className={`e-now-strip${collapsed ? " is-collapsed" : ""}`} role="status">
       {collapsed ? null : (
         <button
           type="button"
@@ -32,7 +34,7 @@ export function NowStrip({ navigate }: { navigate: Navigate }) {
           disabled={!line.session}
           onClick={() => line.session && navigate("session", { sessionId: line.session.session_id, gameModuleType: line.session.module_type })}
         >
-          {line.live ? <span className="e-now-strip__live" aria-hidden>●</span> : null}
+          <span className="e-now-strip__live" aria-hidden>●</span>
           <span>{line.text}</span>
         </button>
       )}

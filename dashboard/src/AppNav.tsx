@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   destinationOf, visibleDestinations, visibleHeaderDestinations,
   type ArenaLens, type Destination, type View,
@@ -8,6 +8,7 @@ import { readSubEdges, sameEdges, shortLabel, watchSubEdges, type SubEdges } fro
 import { useSubItems, useViewerOpts, type SubItem } from "./subNavItems";
 import { ThemePanelBody } from "./ThemeControls";
 import { ViewerSwitcher } from "./ui/ViewerSwitcher";
+import { useDismiss } from "./ui/useDismiss";
 import { BrandTitle } from "./ui/LookChrome";
 import type { BaseTheme, Theme, Tint } from "./themeConfig";
 import type { DashboardView } from "./eventNav";
@@ -138,20 +139,8 @@ export function SubNav({ label, items, note }: { label: string; items: SubItem[]
   }, [activeKey, anyHidden]);
 
   // The menu closes on Escape and on a press outside the strip.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    const onDown = (e: Event) => {
-      const wrap = wrapRef.current;
-      if (wrap && !e.composedPath().includes(wrap)) setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onDown);
-    };
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, wrapRef, close);
 
   const hiddenItems = items.filter((i) => edges.hidden.includes(i.key));
   const more = note === null && hiddenItems.length > 0;
