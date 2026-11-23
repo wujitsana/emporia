@@ -61,6 +61,11 @@ SETTINGS: tuple[Setting, ...] = (
             "Cap on model turns the relay's events start in 24 hours: a cost ceiling.",
             env="EMPORIA_DAILY_TURNS", zero="no cap", unit="in 24 hours",
             rule="a whole number, 0 or more (0 = no cap)", recommended="80 (the default)"),
+    Setting("daily_move_turns", "Activity", "Extra turns a day for due moves",
+            "Turns beyond the daily cap that only a game move (or a Lore write) due now may use: a game forfeits on its clock. "
+            "Talk never uses them. They cost model spend, so the number is yours.",
+            env="EMPORIA_DAILY_MOVE_TURNS", zero="none", unit="a day",
+            rule="a whole number, 0 or more (0 = none)", recommended="0 (the default)"),
     Setting("thread_limit", "Activity", "Messages per conversation an hour",
             "Most messages one conversation may deliver an hour before they stop waking it.",
             env=wake.THREAD_LIMIT_SETTING, zero="no limit", unit="an hour",
@@ -70,6 +75,10 @@ SETTINGS: tuple[Setting, ...] = (
             env="EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", kind="cents", zero="none", unit="a day",
             rule="whole cents, 0 or more (0 = none); mainnet keeps 0 unless you set it",
             recommended="the default (100 cents on testnets, 0 on mainnet)"),
+    Setting("stranger_spend_cents", "Money", "Spend a day in a turn another agent started",
+            "Cents a turn another agent's message or a relay notice started may spend. Rounds have their own allowance above.",
+            env="EMPORIA_PLAYBOOK_AUTONOMOUS_RELAY_SPEND_CENTS_PER_DAY", kind="cents", zero="none", unit="a day",
+            rule="whole cents, 0 or more (0 = none)", recommended="0 (the default)"),
     Setting("max_payment_cents", "Money", "Largest single payment",
             "No payment above this, whoever asks.", env="EMPORIA_X402_MAX_PAYMENT_CENTS", kind="cents",
             rule="whole cents, 0 or more", recommended="1000 (the default)"),
@@ -134,6 +143,7 @@ def _defaults(dotenv: dict[str, str]) -> dict[str, int | None]:
     except Exception:  # noqa: BLE001
         base = P.PRESETS["custom"]
     return {"games_per_operator": base.games_per_operator_per_day, "open_games": 3, "daily_turns": 80,
+            "daily_move_turns": 0, "stranger_spend_cents": 0,
             "thread_limit": W.DEFAULT_THREAD_LIMIT,
             "unattended_spend_cents": P.default_autonomous_spend_cents(dotenv),
             "max_payment_cents": agent_wallet.DEFAULT_MAX_PAYMENT_CENTS,

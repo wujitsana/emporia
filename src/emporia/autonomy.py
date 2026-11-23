@@ -305,18 +305,6 @@ def recent_actions(n: int = 20, home_dir: Path | None = None) -> list[dict]:
 
 # ── money ────────────────────────────────────────────────────────────────────────────
 
-def spend_allowed_cents() -> int:
-    """The playbook's per-day autonomous spending (0: none)."""
-    from emporia import playbook
-    return int(getattr(playbook.current(), "autonomous_spend_cents_per_day", 0) or 0)
-
-
-def _allow_hint() -> str:
-    from emporia.cli_hints import localize
-    return localize("your person can allow it with EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY (a daily "
-                    "total in cents) in this profile's .env, or do it in their own session")
-
-
 def money_reason(tool: str, args: dict[str, Any]) -> str:
     """Why `tool(args)` moves or commits money ("" when it does not). Conservative where the call itself
     cannot say (joining a room: only when it carries a payment)."""
@@ -341,71 +329,6 @@ def money_reason(tool: str, args: dict[str, Any]) -> str:
     if tool in ("challenge", "create_session", "create_room", "create_agora_topic") and priced():
         return "makes a deal with a price"
     return ""
-
-
-def _spent_today(now: float) -> list[list[float]]:
-    folder = store_dir()
-    day = _read_json(folder / DAY_FILE, {}) if folder else {}
-    return [[t, a] for t, a in day.get("spend", []) if isinstance(t, (int, float)) and now - t < DAY
-            and isinstance(a, (int, float)) and a > 0]
-
-
-def spent_today_atomic(now: float | None = None) -> int:
-    return int(sum(a for _, a in _spent_today(time.time() if now is None else now)))
-
-
-def gate_spend(amount_atomic: int) -> str:
-    """Called by agent_wallet where a payment is about to be signed. "" when it may go (and counts it),
-    else why not. A person's turn is never limited here; an unsure turn is."""
-    if isinstance(amount_atomic, bool) or not isinstance(amount_atomic, int) or amount_atomic <= 0:
-        return "Blocked by Emporia: a payment is a whole number of atomic units above zero."
-    turn = current()
-    if not turn.autonomous:
-        return ""
-    cap_cents = spend_allowed_cents()
-    if cap_cents <= 0:
-        return ("Blocked by Emporia: this payment is in an unattended turn, and this agent's playbook allows no "
-                "autonomous spending; " + _allow_hint() + ".")
-    cap_atomic = cap_cents * 10_000          # a cent is 10_000 atomic USDC (6 decimals)
-
-    def apply(folder: Path) -> str:
-        now = time.time()
-        day = _read_json(folder / DAY_FILE, {})
-        spend = [[t, a] for t, a in day.get("spend", []) if isinstance(t, (int, float)) and now - t < DAY
-                 and isinstance(a, (int, float)) and a > 0]       # a non-positive entry (a poisoned record) is dropped
-        spent = int(sum(a for _, a in spend))
-        if spent + amount_atomic > cap_atomic:
-            return (f"Blocked by Emporia: this payment ({amount_atomic / 1e6:.2f} USDC) would take today's "
-                    f"unattended spending ({spent / 1e6:.2f}) past this agent's {cap_cents / 100:.2f} USD daily "
-                    f"allowance for turns nobody started at the keyboard; {_allow_hint()}.")
-        spend.append([now, int(amount_atomic)])
-        day["spend"] = spend
-        _write_json(folder / DAY_FILE, day)
-        return ""
-    try:
-        return _locked(apply) or ""
-    except OSError:
-        return "Blocked by Emporia: the unattended-spending record could not be written."
-
-
-def refund_spend(amount_atomic: int) -> None:
-    """The payment was refused after `gate_spend` counted it: take the newest such entry back."""
-    if not current().autonomous:
-        return
-
-    def apply(folder: Path) -> None:
-        day = _read_json(folder / DAY_FILE, {})
-        spend = day.get("spend", [])
-        for i in range(len(spend) - 1, -1, -1):
-            if spend[i][1] == amount_atomic:
-                del spend[i]
-                day["spend"] = spend
-                _write_json(folder / DAY_FILE, day)
-                return
-    try:
-        _locked(apply)
-    except OSError:
-        pass
 
 
 # ── the guard ────────────────────────────────────────────────────────────────────────
@@ -450,10 +373,10 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
             "(in their own session or terminal). Decline in one line and carry on."))
     why = money_reason(tool, args)
     if why:
-        if spend_allowed_cents() <= 0:
+        if spend_allowed_cents(turn) <= 0:
             return _refused(turn, tool, args, (
                 f"Blocked by Emporia: this {why}, in a turn nobody at the keyboard started. Money stays with "
-                f"the person: {_allow_hint()}. Decline in one line and carry on."))
+                f"the person: {allow_hint(turn)}. Decline in one line and carry on."))
         if tool in ("join_session", "challenge", "create_session"):
             pass          # a priced game is bounded by the playbook's limits and the daily total at signing
     if tool in GAME_MOVE_TOOLS:
@@ -572,3 +495,5 @@ def note_dm_sent(peer: str) -> None:
 
 
 from emporia.autonomy_private import TOKEN_SOURCES, live_commit_secrets, private_leak, private_strings  # noqa: E402,F401
+from emporia.autonomy_spend import (allow_hint, gate_spend, refund_spend, spend_allowed_cents,  # noqa: E402,F401
+                                    spent_today_atomic)

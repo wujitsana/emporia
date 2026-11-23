@@ -416,7 +416,7 @@ def test_money_and_wallet_tools_are_refused_in_autonomous_turns(kind, name, args
 
 
 def test_the_refusal_says_how_the_person_can_allow_it():
-    start("relay")
+    start("rounds")
     out = autonomy.guard("fund_session", {"session_id": "s"}, "alice")
     assert "EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY" in out["error"]
 
@@ -437,7 +437,7 @@ def test_free_things_are_not_money():
 
 
 def test_x402_payments_need_a_spending_allowance(monkeypatch):
-    start("relay")
+    start("rounds")
     monkeypatch.delenv("EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", raising=False)
     assert "error" in autonomy.guard("fund_session", {"session_id": "s", "pay_with_x402": True}, "alice")
     monkeypatch.setenv("EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", "500")
@@ -476,7 +476,7 @@ def test_testnet_default_is_still_capped_and_counted(monkeypatch):
     from emporia import agent_wallet
     monkeypatch.setenv("EMPORIA_X402_PAY_NETWORKS", "eip155:84532")
     monkeypatch.delenv(SPEND, raising=False)
-    start("relay")
+    start("rounds")
     agent_wallet._charge_daily("alice", 900_000)                                      # $0.90 of $1.00
     with pytest.raises(agent_wallet.AgentWalletError, match="daily allowance"):
         agent_wallet._charge_daily("alice", 200_000)                                  # +$0.20 > $1.00
@@ -501,7 +501,7 @@ def test_per_payment_approval_still_asks_with_the_testnet_default(monkeypatch):
 
 def test_a_payment_where_it_is_signed_is_gated_and_counted_per_day(monkeypatch):
     from emporia import agent_wallet
-    start("relay")
+    start("rounds")
     with pytest.raises(agent_wallet.AgentWalletError, match="allows no autonomous spending"):
         agent_wallet._charge_daily("alice", 10_000)
     monkeypatch.setenv("EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", "150")      # $1.50
