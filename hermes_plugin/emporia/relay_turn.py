@@ -556,7 +556,7 @@ def _wrapped_calls(args: Any) -> list[tuple[str, Any]] | None:
     if not all(names) or WRAPPER in (n.lower() for n in names):
         return None
     out = []
-    for name, call in zip(names, raw):
+    for name, call in zip(names, raw, strict=True):
         inner = call.get("arguments")
         if isinstance(inner, str):
             try:
