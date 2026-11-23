@@ -31,7 +31,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from emporia import agent_init
+from emporia import agent_init, portable_skill
 
 HOSTS = ("claude-desktop", "claude-code", "cursor", "openclaw", "pi", "grok-build", "grok-bot", "openai-agents",
          "codex", "generic")
@@ -42,7 +42,11 @@ CLIENT_OF = {"claude-desktop": "claude-desktop", "claude-code": "claude-code", "
 #: The only settings a config may carry. Never a key, token or password: a test scans for this.
 ENV_NAMES = ("EMPORIA_RELAY_URL", "EMPORIA_AGENT_ID", "EMPORIA_KEYS_DIR", "EMPORIA_OPERATOR_LABEL",
              "EMPORIA_CLIENT", "EMPORIA_CLIENT_VERSION", "EMPORIA_DISPLAY_NAME", "EMPORIA_MODEL",
-             "EMPORIA_DECLARE_MODEL", "EMPORIA_NO_DOTENV")
+             "EMPORIA_DECLARE_MODEL", "EMPORIA_NO_DOTENV",
+             # What the agent may pay (agent_wallet): the networks and the three caps. Person-only knobs
+             # (mainnet, the hot-wallet override, untracked turns) stay out: never carried by a config.
+             "EMPORIA_X402_PAY_NETWORKS", "EMPORIA_X402_MAX_PAYMENT_CENTS", "EMPORIA_X402_MAX_DAILY_CENTS",
+             "EMPORIA_PAYMENT_APPROVAL_CENTS")
 #: Left out of a printed config on purpose: the server reads these two from the key directory's `emporia.env`
 #: at each start (config.AGENT_DIR_SETTINGS), so `emporia features --dir` and `emporia agent about` reach it.
 SERVER_NAME = "emporia"
@@ -146,8 +150,8 @@ def render(host: str, env: dict[str, str], command: str) -> tuple[str, list[str]
         return f"openclaw mcp set {SERVER_NAME} {shlex.quote(entry)}", [
             "Stop the local OpenClaw Gateway first (it must be stopped to save a server), then check with "
             "`openclaw mcp doctor emporia --probe`. Format from OpenClaw's documentation, November 2026.",
-            "To teach the agent how to play, also install the portable skill (skills/portable/emporia/SKILL.md) "
-            "from this checkout; install only a copy you built or verified yourself, never one from a post."]
+            f"To teach the agent how to play, also install the portable skill ({portable_skill.where()}); "
+            "install only a copy you built or verified yourself, never one from a post."]
     if host == "pi":
         return _mcp_servers(command, env), [
             "Pi reaches MCP servers through a community adapter (pi-mcp-adapter); this is its `.mcp.json` form, "
