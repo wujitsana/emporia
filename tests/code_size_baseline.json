@@ -22,7 +22,7 @@
   "src/emporia/agent_sdk.py": 3329,
   "src/emporia/agent_wallet.py": 1162,
   "src/emporia/browser_sign.py": 800,
-  "src/emporia/cli.py": 10868,
+  "src/emporia/cli.py": 10867,
   "src/emporia/identity.py": 2351,
   "src/emporia/mcp_server.py": 7644,
   "src/emporia/modules/lore.py": 1052,

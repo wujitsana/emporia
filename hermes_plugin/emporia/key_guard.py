@@ -140,6 +140,8 @@ _PERSON_ONLY = (("wallet", {"backup", "mainnet"}),
                 ("plugins", {"disable", "remove", "uninstall", "rm"}),
                 # where it lives (home, a visit, nowhere) is its person's choice, signed into its card
                 ("home", {"here", "nomad", "visit"}),
+                # `agent access`: marking a scheduled job as the person's own, and forgetting the lessons, are theirs
+                ("agent", {"mark-job", "unmark-job", "clear-lessons"}),
                 ("relay", {"host", "rotate", "remove", "seed"}), ("agent", {"delete", "rotate", "recovery", "recover", "about",
                                     "settings",
                                     # an ERC-8004 link publishes a wallet on the card: the person's, never --yes

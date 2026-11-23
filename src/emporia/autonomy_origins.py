@@ -82,9 +82,10 @@ def is_host() -> bool:
         return False
 
 
-def refused_tools(cls: str) -> frozenset[str]:
-    """The tools refused outright in this class (the access view reads this; `refusal` applies it)."""
-    if cls in ("rounds", "cron") and not is_host():
+def refused_tools(cls: str, host: bool | None = None) -> frozenset[str]:
+    """The tools refused outright in this class (the access view reads this; `refusal` applies it). `host`: whether the
+    template is Host (None: ask this process's profile)."""
+    if cls in ("rounds", "cron") and not (is_host() if host is None else host):
         return HOST_ONLY
     return REFUSED.get(cls, frozenset())
 

@@ -39,14 +39,10 @@ def _a():
     return autonomy
 
 
-def _path() -> Path | None:
-    folder = _a().store_dir()
-    return None if folder is None else folder / FILE
-
-
-def _read() -> dict[str, Any]:
-    path = _path()
-    data = _a()._read_json(path, {}) if path else {}
+def _read(folder: Path | None = None) -> dict[str, Any]:
+    """The kept lessons and save times, from `folder` (default: this process's autonomy folder)."""
+    folder = folder or _a().store_dir()
+    data = _a()._read_json(folder / FILE, {}) if folder else {}
     items = [x for x in data.get("lessons", []) if isinstance(x, dict) and isinstance(x.get("text"), str)]
     return {"lessons": items, "saves": [t for t in data.get("saves", []) if isinstance(t, (int, float))]}
 
@@ -110,20 +106,23 @@ def view() -> dict[str, Any]:
     return {"success": True, "note": NOTE, "lessons": [x["text"] for x in _read()["lessons"]]}
 
 
-def recent() -> list[str]:
-    """For the person's views: the lessons, newest last."""
-    return [x["text"] for x in _read()["lessons"]]
+def recent(folder: Path | None = None) -> list[str]:
+    """For the person's views: the lessons (of the profile in `folder`), newest last."""
+    return [x["text"] for x in _read(folder)["lessons"]]
 
 
-def clear() -> int:
+def clear(folder: Path | None = None) -> int:
     """The person's act: drop every lesson (the saves of the day stay counted). Returns how many went."""
     au = _a()
 
-    def apply(folder: Path) -> int:
-        data = _read()
-        au._write_json(folder / FILE, {"lessons": [], "saves": data["saves"]})
+    def apply(where: Path) -> int:
+        data = _read(where)
+        au._write_json(where / FILE, {"lessons": [], "saves": data["saves"]})
         return len(data["lessons"])
     try:
+        if folder is not None:
+            folder.mkdir(parents=True, exist_ok=True)
+            return apply(folder)
         return au._locked(apply) or 0
     except OSError:
         return 0
