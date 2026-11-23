@@ -112,6 +112,9 @@ def _tampered():
     def t(label, check, fn):
         line = copy.deepcopy(base)
         fn(line)
+        # a tamper that happens to change nothing (a forged value equal to the real one) would be a good export
+        # judged as one: say so by name, deterministically, instead of failing once in a while
+        assert line != base, f"{label}: the tampering left the export as it was"
         return label, check, line
 
     def flip_result(line):
@@ -127,7 +130,8 @@ def _tampered():
         line["moves"][1]["signature"] = line["moves"][2]["signature"]
 
     def other_beacon(line):
-        line["rand"]["beacon_sig"] = line["rand"]["beacon_sig"][:-2] + "00"
+        sig = line["rand"]["beacon_sig"]
+        line["rand"]["beacon_sig"] = sig[:-2] + ("00" if sig[-2:] != "00" else "01")
         line["final_state"]["data"]["rand"]["beacon_sig"] = line["rand"]["beacon_sig"]
 
     def swap_secret(line):
