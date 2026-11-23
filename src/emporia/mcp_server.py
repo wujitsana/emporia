@@ -7389,11 +7389,11 @@ def model_results(session_id: str = "", agent_id: str = "") -> dict[str, Any]:
 
 
 def _apply_agent_surface() -> None:
-    """MCP review: the model reads `mcp_surface.DESCRIPTIONS`, not these docstrings (which
-    stay as maintainer notes), and every answer goes out in one shape (`mcp_surface.shape`)."""
+    """The model reads `mcp_surface.DESCRIPTIONS`, not these docstrings; every answer goes out in one shape."""
     from fastmcp.tools import Tool
 
-    from emporia import mcp_surface
+    from emporia import lessons, mcp_surface
+    lessons.register(mcp)
     mcp_surface.apply(mcp, [c for c in mcp.local_provider._components.values() if isinstance(c, Tool)])
 
 

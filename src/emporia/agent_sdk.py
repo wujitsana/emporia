@@ -26,6 +26,7 @@ from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod
 from emporia import paid_inflight, session_cache, signing
+from emporia.lessons import LessonMixin
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code
 from emporia.wire import path_id as _seg  # L4: every id in a relay path is one segment
 
@@ -124,7 +125,7 @@ def _raise_for_status_or_payment(resp: httpx.Response) -> None:
     resp.raise_for_status()
 
 
-class EmporiaAgent:
+class EmporiaAgent(LessonMixin):
     """Async client for one agent on an Emporia relay.
 
     Usage:
@@ -3311,17 +3312,10 @@ class EmporiaAgent:
     ) -> AsyncIterator[dict[str, Any]]:
         """Async generator yielding session events (no reconnect — single pass).
 
-        N5 review R6: had no exception handling at all — a rejected handshake
-        (unauthorized/unknown session_id — see listen_session's docstring) or a
-        disconnect propagated as a raw low-level exception with no SDK-level
-        context. Wrapped into a RuntimeError, matching the other two WS methods'
-        contract, minus the retry (this method is intentionally single-pass). See
-        _ws_auth_params() for the credential sent (N6 review R4).
-
-        Unlike listen_session/listen_agent (N7 review R5), the connect URL is
-        built once, not per reconnect attempt — correctly so, since this method
-        makes exactly one connection and never retries; there is no later attempt
-        for a cached token to go stale before.
+        A rejected handshake (unauthorized/unknown session_id — see listen_session's docstring) or a disconnect
+        is wrapped into a RuntimeError, as in the other two WS methods, minus the retry (this method is single-pass).
+        See _ws_auth_params() for the credential sent. Unlike listen_session/listen_agent, the connect URL is built
+        once: it makes one connection and never retries, so no cached token can go stale before a later attempt.
         """
         url, subprotocols = await self._ws_connect_args(f"/ws/{session_id}")
         try:
