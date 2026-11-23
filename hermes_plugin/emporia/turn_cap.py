@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -51,8 +52,10 @@ FILE = "turns.json"
 #: What the cap leaves for the person to see (the dashboard, `hermes emporia status`, doctor, whats_next): one entry
 #: a UTC day, `{"turn_cap": {"day", "moves_waited", "first_at", "cap"}}`. No outbound message of its own.
 ALERTS = "alerts.json"
-#: What the bridge's own text for a game move opens with (frames.py): a turn the cap blocked while a game waited on it.
-MOVE_MARKERS = ("Your turn in", "now reveal", "The Lore, ")     # the last: a Lore write or pick is due (a move by the runtime's own count)
+#: What the relay's own notice for a game move opens with (frames.py, after its `[Emporia] ` prefix and an optional
+#: reminder): a turn the cap blocked while a game waited on it. Only a notice from the relay itself counts (see `_game_move`).
+MOVE_OPENING = re.compile(r"\[Emporia\] (?:Reminder[^.\n]*\. )?(?:Your turn in |The Lore, |Game \S+ \([^)\n]*\) is over:[^\n]*now reveal)")
+RELAY_SENDER = "emporia:relay"
 #: Turns held back inside the cap for due game moves (a game waits on its player; a talk wake does not): talk
 #: stops at cap - reserve, a game move may use the rest, and at the cap nothing passes. A small cap holds back at
 #: most a quarter of itself (`reserve()`). A person may add `EMPORIA_DAILY_MOVE_TURNS` extra turns a day that only a due move uses.
@@ -109,8 +112,10 @@ def reserve(limit: int) -> int:
     return min(MOVE_RESERVE, limit // 4)
 
 
-def _game_move(message: object) -> bool:
-    return isinstance(message, str) and any(m in message[:600] for m in MOVE_MARKERS)
+def _game_move(message: object, sender: object = "") -> bool:
+    """A due move: the relay's own notice (sender `emporia:relay`, which no agent can be) that opens as one. A DM that
+    quotes "Your turn in" or "The Lore, " is talk."""
+    return sender == RELAY_SENDER and isinstance(message, str) and bool(MOVE_OPENING.match(message))
 
 
 def _today(now: float) -> str:
@@ -147,7 +152,8 @@ def moves_waited(home: Path | None = None, now: float | None = None) -> int:
     return int(entry.get("moves_waited", 0)) if isinstance(entry, dict) and entry.get("day") == _today(now) else 0
 
 
-def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: object = "", **_ignored):
+def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: object = "", sender_id: str = "",
+                 **_ignored):
     """Count a relay-started turn; block it past the cap."""
     if (platform or "").lower() != PLATFORM:
         return None
@@ -165,7 +171,7 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
                 fcntl.flock(held, fcntl.LOCK_EX)
             data = _counted(home)
             turns = [t for t in data.get("turns", []) if isinstance(t, (int, float)) and now - t < WINDOW]
-            move = _game_move(user_message)
+            move = _game_move(user_message, sender_id)
             if len(turns) < (limit + extra_move_turns() if move else limit - reserve(limit)):
                 turns.append(now)
                 _write(path, {"turns": turns})

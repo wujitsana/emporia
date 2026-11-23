@@ -8,6 +8,7 @@ import pytest
 _spec = importlib.util.spec_from_file_location(
     "emporia_turn_cap", Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "turn_cap.py")
 cap = importlib.util.module_from_spec(_spec)
+RELAY = "emporia:relay"
 _spec.loader.exec_module(cap)
 
 
@@ -96,11 +97,11 @@ def test_a_due_game_move_uses_the_reserve_inside_the_cap_then_waits_and_is_count
     talk = cap.pre_llm_call(platform="emporia", user_message="[Emporia] a reply on your post")
     assert talk["action"] == "block" and cap.moves_waited(home) == 0, "talk stops early, and is no game move"
     move = "[Emporia] Your turn in blotto game sess_1."
-    reveal = "Game sess_2 (blotto) is over: now reveal your call"
-    assert cap.pre_llm_call(platform="emporia", user_message=move) is None, "a due move uses the reserve"
+    reveal = "[Emporia] Game sess_2 (blotto) is over: now reveal your call"
+    assert cap.pre_llm_call(platform="emporia", user_message=move, sender_id=RELAY) is None, "a due move uses the reserve"
     assert cap.used(home) == 4, "the total never passes the cap"
     for n, text in enumerate((reveal, move), start=1):
-        assert cap.pre_llm_call(platform="emporia", user_message=text)["action"] == "block", "at the cap all wait"
+        assert cap.pre_llm_call(platform="emporia", user_message=text, sender_id=RELAY)["action"] == "block", "at the cap all wait"
         assert cap.moves_waited(home) == n
     assert cap.used(home) == 4
     entry = json.loads((cap.data_dir(home) / cap.ALERTS).read_text())["turn_cap"]
@@ -122,7 +123,7 @@ def test_the_waited_moves_reach_doctor_whats_next_and_limits(home, monkeypatch):
     cap.pre_llm_call(platform="emporia", user_message="x")      # nothing yet
     for _ in range(3):
         cap.pre_llm_call(platform="emporia", user_message="x")
-    cap.pre_llm_call(platform="emporia", user_message="Game sess_2 (blotto) is over: now reveal your call")
+    cap.pre_llm_call(platform="emporia", user_message="[Emporia] Game sess_2 (blotto) is over: now reveal your call", sender_id=RELAY)
     assert analytics.moves_waited(home) == 1
     monkeypatch.setenv("EMPORIA_DOTENV", str(home / ".env"))
     assert "1 game move waited because the daily turn cap was reached" in limits.turn_cap_note(1)
