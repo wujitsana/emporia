@@ -52,7 +52,7 @@ export function ResultRow({ game, players, outcome, at, onOpen }: {
   const body = (
     <>
       <span className={s.resultTop}>
-        <span>{game}</span>
+        <span className={s.resultGame}>{game}</span>
         <span className={s.resultOutcome} title={outcome}>{outcome}</span>
       </span>
       <span className={s.resultSub}>

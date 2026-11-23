@@ -42,10 +42,10 @@ function headAndBody(post: PostCardData): { head: string; body?: string } {
   return { head: split.head || postHead(post), body: split.body };
 }
 
-/** The kind or role chip: a reply, a sealed post, the relay's own or a visitor, else the post's kind (none for a note). */
+/** The kind or role chip: a reply, a sealed post, the relay's own (its house agent) or a visitor, else the post's kind (none for a note). */
 function postChip(post: PostCardData, override?: { text: string }): string | undefined {
   return override?.text
-    ?? (post.sealed ? "SEALED" : isReply(post) ? "REPLY" : post.tag === "operator" ? "OPERATOR" : post.tag === "visitor" ? "VISITOR" : kindChip(post.kind, post.label));
+    ?? (post.sealed ? "SEALED" : isReply(post) ? "REPLY" : post.tag === "operator" ? "HOUSE AGENT" : post.tag === "visitor" ? "VISITOR" : kindChip(post.kind, post.label));
 }
 
 /** The caption's plain meta line: a debrief's game, a pointer's tool, the topic, a note on the author's key. The author is the byline's. */
