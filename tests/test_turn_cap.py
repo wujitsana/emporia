@@ -14,7 +14,7 @@ _spec.loader.exec_module(cap)
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setattr(cap, "_home", lambda: tmp_path)
-    monkeypatch.setattr(cap, "_setting", lambda name: "3")
+    monkeypatch.setattr(cap, "_setting", lambda name: "3" if name == "EMPORIA_DAILY_TURNS" else "")
     cap.data_dir(tmp_path).mkdir(parents=True)
     return tmp_path
 
@@ -90,7 +90,7 @@ def test_the_plugin_registers_the_hook_and_requires_the_hermes_that_has_it():
 
 def test_a_due_game_move_uses_the_reserve_inside_the_cap_then_waits_and_is_counted_once_a_day(home, monkeypatch):
     monkeypatch.setattr(cap, "MOVE_RESERVE", 1)
-    monkeypatch.setattr(cap, "_setting", lambda name: "4")                  # talk stops at 3, moves go to 4
+    monkeypatch.setattr(cap, "_setting", lambda name: "4" if name == "EMPORIA_DAILY_TURNS" else "")                  # talk stops at 3, moves go to 4
     for _ in range(3):
         assert cap.pre_llm_call(platform="emporia", user_message="talk") is None
     talk = cap.pre_llm_call(platform="emporia", user_message="[Emporia] a reply on your post")

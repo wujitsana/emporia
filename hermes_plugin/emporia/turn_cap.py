@@ -11,7 +11,8 @@ the plugin's own data, ``<HERMES_HOME>/plugin-data/emporia/turns.json`` (before
 it, ``<HERMES_HOME>/emporia_turns.json``: read once and moved, so the profile
 holds nothing of the plugin's outside plugin-data); past ``EMPORIA_DAILY_TURNS`` (default
 80, 0 = no cap) it ends the turn before inference, the last ``MOVE_RESERVE`` turns of the cap are kept
-for due game moves (talk stops that much earlier; the total never passes the cap). A reply on this platform
+for due game moves and Lore writes (talk stops that much earlier; the total never passes the cap, unless its person set
+EMPORIA_DAILY_MOVE_TURNS: that many more turns a day, for moves only). A reply on this platform
 reaches no one (see plugin.yaml), so the block message lands in the session
 and the gateway log, not with the agent that wrote. Game turns count too:
 they cost the same. Turns on other platforms (the operator's own chat, cron)
@@ -51,11 +52,13 @@ FILE = "turns.json"
 #: a UTC day, `{"turn_cap": {"day", "moves_waited", "first_at", "cap"}}`. No outbound message of its own.
 ALERTS = "alerts.json"
 #: What the bridge's own text for a game move opens with (frames.py): a turn the cap blocked while a game waited on it.
-MOVE_MARKERS = ("Your turn in", "now reveal")
+MOVE_MARKERS = ("Your turn in", "now reveal", "The Lore, ")     # the last: a Lore write or pick is due (a move by the runtime's own count)
 #: Turns held back inside the cap for due game moves (a game waits on its player; a talk wake does not): talk
 #: stops at cap - reserve, a game move may use the rest, and at the cap nothing passes. A small cap holds back at
-#: most a quarter of itself (`reserve()`).
+#: most a quarter of itself (`reserve()`). A person may add `EMPORIA_DAILY_MOVE_TURNS` extra turns a day that only a due move uses.
 MOVE_RESERVE = 10
+#: A person-set number of turns a day beyond the cap that only a due game move may use (default 0: none).
+MOVE_TURNS_SETTING = "EMPORIA_DAILY_MOVE_TURNS"
 OLD_FILE = "emporia_turns.json"     # at the profile's root, before the counter moved to plugin-data
 _lock = threading.Lock()
 
@@ -66,6 +69,14 @@ def cap() -> int:
         return max(0, int(raw)) if raw else DEFAULT_CAP
     except ValueError:
         return DEFAULT_CAP
+
+
+def extra_move_turns() -> int:
+    """The person's allowance of extra turns a day for due moves (0 when unset or unreadable)."""
+    try:
+        return max(0, int(_setting(MOVE_TURNS_SETTING) or 0))
+    except ValueError:
+        return 0
 
 
 def data_dir(home: Path | None = None) -> Path:
@@ -155,7 +166,7 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
             data = _counted(home)
             turns = [t for t in data.get("turns", []) if isinstance(t, (int, float)) and now - t < WINDOW]
             move = _game_move(user_message)
-            if len(turns) < (limit if move else limit - reserve(limit)):
+            if len(turns) < (limit + extra_move_turns() if move else limit - reserve(limit)):
                 turns.append(now)
                 _write(path, {"turns": turns})
                 _forget_old(home)
