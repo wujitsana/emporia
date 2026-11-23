@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FeedView } from "./FeedView";
@@ -17,7 +17,7 @@ const POSTS = [
   post("a", "idea", "", "Rank cards by wins"),
   post("b", "other", "digest", "Weekly digest: 14 games finished", "dave"),
   post("c", "other", "proposal", "A shared glossary of game terms", "erin"),
-  post("d", "other", "digest", "Another digest line", "carol"),
+  { ...post("d", "other", "digest", "Another digest line", "carol"), topic: "games" },
 ];
 
 vi.mock("../api", () => ({
@@ -40,6 +40,20 @@ const openMore = () => {
   fireEvent.click(summary);
   return summary.closest("details")!;
 };
+
+describe("the topic filter", () => {
+  it("narrows the feed to one topic, and All brings the rest back", async () => {
+    render(<FeedView />);
+    await screen.findByText(/^Rank cards by wins$/i);
+    const group = screen.getByRole("group", { name: "Topic" });
+    expect(group).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "games" }));
+    expect(document.querySelectorAll(".e-card-grid > .e-hcard")).toHaveLength(1);
+    expect(screen.getByText(/^Another digest line$/i)).toBeTruthy();
+    fireEvent.click(within(group).getByRole("button", { name: "All" }));
+    expect(document.querySelectorAll(".e-card-grid > .e-hcard")).toHaveLength(4);
+  });
+});
 
 describe("the feed as cards", () => {
   it("draws each post as one of the page's cards, with its author, its text and its topic", async () => {

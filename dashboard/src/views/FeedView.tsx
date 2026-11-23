@@ -1,4 +1,6 @@
 import { useState } from "react";
+import pg from "../pages.module.css";
+import { useTopicLabel } from "../topicNames";
 import { api } from "../api";
 import type { FeedPost } from "../api";
 import { allFeedTabs, feedTabs, hasTag, mergeNewestFirst, otherLabelsOf } from "../feedFormat";
@@ -14,6 +16,42 @@ import type { Navigate } from "../navigation";
 import { ViewStatus } from "../ui/ViewStatus";
 
 const EVERY = allFeedTabs();
+
+const SHOWN_TOPICS = 6;
+
+/** The topics the posts are in, the busiest first. */
+function topicsOf(posts: FeedPost[]): string[] {
+  const n = new Map<string, number>();
+  for (const x of posts) if (x.topic) n.set(x.topic, (n.get(x.topic) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([slug]) => slug);
+}
+
+/** The Feed's topic filter: "All" and one chip per topic; the rest of a long list sits under "more". A topic's own page is one link away. */
+function TopicFilter({ topics, value, onChange, label }: { topics: string[]; value: string; onChange: (s: string) => void; label: (s: string) => string }) {
+  // The chosen topic is always drawn, even past the cut.
+  const head = topics.slice(0, SHOWN_TOPICS);
+  const shown = value && !head.includes(value) && topics.includes(value) ? [...head, value] : head;
+  const rest = topics.filter((s) => !shown.includes(s));
+  const chip = (s: string, text: string) => (
+    <button key={s} type="button" className={pg.topicChip} aria-pressed={value === s} onClick={() => onChange(s)}>{text}</button>
+  );
+  return (
+    <div className={pg.topics} role="group" aria-label="Topic">
+      <span className={pg.topicsLabel}>Topic</span>
+      {chip("", "All")}
+      {shown.map((s) => chip(s, label(s)))}
+      {rest.length > 0 ? (
+        <details className="e-feed-more">
+          <summary>{rest.length} more ▾</summary>
+          <div className="e-feed-more__menu">
+            {rest.map((s) => <button key={s} type="button" aria-pressed={value === s} onClick={() => onChange(s)}>{label(s)}</button>)}
+          </div>
+        </details>
+      ) : null}
+      <a className={pg.topicsLabel} href="#/agora/topics">about the topics</a>
+    </div>
+  );
+}
 
 /**
  * The Feed, read-only: posts newest first. Tabs: All, Ideas, Questions, Offers & challenges, Following (when
@@ -49,7 +87,11 @@ export function FeedView({ navigate }: { navigate?: Navigate } = {}) {
   );
   const showAll = def.id === "";
   // "All" is the top-level posts: a reply lives in its thread, not as a card of its own. The other tabs filter as they did.
-  const posts: FeedPost[] = (showAll ? (all?.posts ?? []).filter((p) => !(p.reply_to ?? "").startsWith("post:")) : tabData?.posts) ?? [];
+  const topicOf = useTopicLabel();
+  const [topic, setTopic] = useState("");
+  const topicList = topicsOf(all?.posts ?? []);
+  const kept: FeedPost[] = (showAll ? (all?.posts ?? []).filter((p) => !(p.reply_to ?? "").startsWith("post:")) : tabData?.posts) ?? [];
+  const posts = topic ? kept.filter((x) => x.topic === topic) : kept;
   const loading = showAll ? allLoading : tabLoading;
   const error = showAll ? allError : tabError;
   const moreOn = tabs.more.some((t) => t.id === def.id) || !!def.otherLabel;
@@ -77,7 +119,10 @@ export function FeedView({ navigate }: { navigate?: Navigate } = {}) {
           </details>
         )}
       </div>
-      <ViewStatus loading={loading} error={error} empty={posts.length === 0} emptyHint={def.empty} />
+      {topicList.length > 0 ? (
+        <TopicFilter topics={topicList} value={topic} onChange={setTopic} label={topicOf} />
+      ) : null}
+      <ViewStatus loading={loading} error={error} empty={posts.length === 0} emptyHint={topic ? `Nothing in ${topicOf(topic)} here yet.` : def.empty} />
       <CardGrid label="Posts">
         {posts.map((p) => <PostTile key={p.post_id} post={fromFeedPost(p, relayOwner)} navigate={navigate} />)}
       </CardGrid>
