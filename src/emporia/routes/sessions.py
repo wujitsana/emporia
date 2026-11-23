@@ -2075,8 +2075,12 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
                        and list(before.get("pending") or []) != [nxt])
         # On a phase the clock announced, the stored current_agent is from the round before: a change there is no
         # hand-over, and its player was told with the others.
-        if (nxt and nxt != req.agent_id and (nxt != s.get("current_agent") or newly_named) and nxt not in waiting
-                and not clock_told):
+        # Before the first move of a dealt game that bids in turn (Liar's Dice, Bargain), the stored current_agent is
+        # the creator, not a turn: when the beacon puts the creator second, the first move hands over to it all the same.
+        first_deal_move = (s["step_number"] == 0 and bool(getattr(module, "USES_RAND", False))
+                           and "pending" not in new_state.data)
+        if (nxt and nxt != req.agent_id and (nxt != s.get("current_agent") or newly_named or first_deal_move)
+                and nxt not in waiting and not clock_told):
             waiting.append(nxt)
         # A dealt game (Bargain, Liar's Dice) that this move ended now waits on every player's reveal, the
         # mover's too: the player who accepted had only its own tool result to go on and let the window pass

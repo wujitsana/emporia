@@ -237,6 +237,11 @@ def scenario_dice_first_bid_hands_over_to_the_creator(client, door):
     return {"after_first_bid": first, "after_second_bid": door.take(names)}
 
 
+def test_the_first_bid_tells_the_creator_when_the_creator_bids_second(client, door):
+    got = scenario_dice_first_bid_hands_over_to_the_creator(client, door)
+    assert [f["to"] for f in got["after_first_bid"]] == ["<second>"]
+
+
 def scenario_reminders(client, door):
     """`_remind`: a turn-order game, a simultaneous phase, and a reveal."""
     sid, white, black = _chess(client)
