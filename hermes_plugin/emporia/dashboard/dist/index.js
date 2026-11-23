@@ -12889,7 +12889,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		const wsEvents = relayEventsWsUrl(resolved);
 		const meta = health?.version ? `v${health.version}` : "";
 		const restTitle = online ? "The relay is up and answering" : down || health ? "Can't reach the relay" : `Checking relay health…`;
-		const wsTitle = wsConnected ? "Live updates on: new games and deals appear as they happen" : !socketsCarried() ? "Live updates off: this Hermes profile runs the plugin in its plugin host, which carries no websockets yet. The dashboard refreshes on a timer." : "Live updates off: the dashboard still refreshes on a timer";
+		const wsTitle = wsConnected ? "Live updates on: new games and deals appear as they happen" : !socketsCarried() ? `Live updates off: this Hermes profile runs the plugin in its plugin host, which carries no websockets yet. ${POLL_NOTE}` : `Live updates off: ${POLL_NOTE}`;
 		const EXPERIMENTAL_TITLE = "Experimental stage, on testnet: test money only, things may change.";
 		const money = moneyChip(health);
 		const chips = /* @__PURE__ */ (0, import_jsx_runtime$123.jsxs)("span", {
@@ -12914,7 +12914,7 @@ var EmporiaHermesPlugin = (function(exports) {
 					ok: online,
 					label: down ? "relay down" : name,
 					labelClass: "e-status-chip__label--relay",
-					title: `${name}. ${restTitle}`,
+					title: wsConnected ? `${name}. ${restTitle}` : `${name}. ${restTitle}. ${POLL_NOTE}`,
 					loading: health === null && !down
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime$123.jsx)(StatusChip, {
@@ -12945,7 +12945,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		});
 	}
-	var import_jsx_runtime$123;
+	var import_jsx_runtime$123, POLL_NOTE;
 	var init_RelayStrip = __esmMin((() => {
 		init_BlockLoader();
 		init_Text();
@@ -12955,6 +12955,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_transport();
 		init_moneyChip();
 		import_jsx_runtime$123 = require_jsx_runtime();
+		POLL_NOTE = "This tab updates every 5 s.";
 	}));
 	// src/agentNavCtx.ts
 	var import_react$72, AgentNavCtx, useAgentNav;
@@ -13179,7 +13180,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				label: "Settings",
 				hotkey: ",",
 				icon: "⚙",
-				blurb: "Its limits and behaviour (read-only)"
+				blurb: "Its limits and behavior (read-only)"
 			},
 			{
 				id: "deals",
@@ -13283,19 +13284,23 @@ var EmporiaHermesPlugin = (function(exports) {
 		ARENA_LENSES = [
 			{
 				id: "live",
-				label: "Live"
+				label: "Live",
+				blurb: "Games being played now"
 			},
 			{
 				id: "waiting",
-				label: "Waiting"
+				label: "Waiting",
+				blurb: "Games that need a player, and open challenges"
 			},
 			{
 				id: "results",
-				label: "Results"
+				label: "Results",
+				blurb: "Finished games, newest first"
 			},
 			{
 				id: "boards",
-				label: "Boards"
+				label: "Boards",
+				blurb: "Who wins most, game by game"
 			}
 		];
 	}));
@@ -13427,6 +13432,29 @@ var EmporiaHermesPlugin = (function(exports) {
 			left: nav.scrollLeft > 1,
 			right: nav.scrollLeft + view < nav.scrollWidth - 1,
 			hidden
+		};
+	}
+	/**
+	* Calls `read` whenever the strip's geometry can have changed without its own width changing: a web font
+	* that arrives after the first read widens the tabs, and a tab's label can change. Watches the document's
+	* fonts and every tab's own size; returns the cleanup.
+	*/
+	function watchSubEdges(nav, read) {
+		const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
+		ro?.observe(nav);
+		nav.querySelectorAll(".e-subnav__tab").forEach((tab) => ro?.observe(tab));
+		const fonts = typeof document === "undefined" ? void 0 : document.fonts;
+		let live = true;
+		fonts?.ready?.then(() => {
+			if (live) read();
+		});
+		fonts?.addEventListener?.("loadingdone", read);
+		nav.addEventListener("scroll", read, { passive: true });
+		return () => {
+			live = false;
+			ro?.disconnect();
+			fonts?.removeEventListener?.("loadingdone", read);
+			nav.removeEventListener("scroll", read);
 		};
 	}
 	/**
@@ -13906,6 +13934,13 @@ var EmporiaHermesPlugin = (function(exports) {
 		return `${Math.min(Math.max(name.length, 6), 20) + 3}ch`;
 	}
 	var init_selectWidth = __esmMin((() => {}));
+	// src/ui/pickerOptions.ts
+	/** The "as" picker's options: the agents listed, sorted, and always the one being viewed (an empty or late list never blanks the select). */
+	function pickerOptions(ids, current) {
+		const all = [...ids].sort();
+		return current && !all.includes(current) ? [current, ...all] : all;
+	}
+	var init_pickerOptions = __esmMin((() => {}));
 	// src/ui/ViewerSwitcher.tsx
 	/**
 	* P123: view the dashboard as another agent on this relay — alpha, beta, the
@@ -13976,7 +14011,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				children: [!current.isAgent && /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("option", {
 					value: "",
 					children: "choose an agent"
-				}), ids.map((id) => /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("option", {
+				}), pickerOptions(ids, current.isAgent ? current.name : null).map((id) => /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("option", {
 					value: id,
 					children: id
 				}, id))]
@@ -13987,8 +14022,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		const show = VIA_CONSOLE;
 		const [data] = useInterval(() => !show ? Promise.resolve({ ids: [] }) : VIA_CONSOLE ? httpFetch(consoleUrl("/agents")).then((r) => r.json()).then((d) => ({ ids: d.agents })) : api.agents().then((d) => ({ ids: d.agents.map((a) => a.agent_id) })), 6e4, [show]);
 		if (!show) return null;
-		const ids = [...data?.ids ?? []].sort();
-		if (VIEWER_ID && !ids.includes(VIEWER_ID)) ids.unshift(VIEWER_ID);
+		const ids = pickerOptions(data?.ids ?? [], VIEWER_ID);
 		const choose = (e) => {
 			try {
 				sessionStorage.setItem(VIEWER_KEY, e.target.value);
@@ -14028,6 +14062,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_relayEnv();
 		init_transport();
 		init_selectWidth();
+		init_pickerOptions();
 		import_jsx_runtime$121 = require_jsx_runtime();
 	}));
 	// src/capture.ts
@@ -14432,13 +14467,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				setEdges((cur) => sameEdges(cur, next) ? cur : next);
 			};
 			read();
-			nav.addEventListener("scroll", read, { passive: true });
-			const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
-			ro?.observe(nav);
-			return () => {
-				nav.removeEventListener("scroll", read);
-				ro?.disconnect();
-			};
+			return watchSubEdges(nav, read);
 		}, [items, note]);
 		const activeKey = items.find((i) => i.active)?.key;
 		const anyHidden = edges.hidden.length > 0;
@@ -14510,9 +14539,9 @@ var EmporiaHermesPlugin = (function(exports) {
 					"aria-label": `${hiddenItems.length} more sections`,
 					title: `${hiddenItems.length} more: ${hiddenItems.map((i) => i.label).join(", ")}`,
 					onClick: () => setOpen((o) => !o),
-					children: /* @__PURE__ */ (0, import_jsx_runtime$118.jsxs)("span", {
+					children: /* @__PURE__ */ (0, import_jsx_runtime$118.jsx)("span", {
 						"aria-hidden": true,
-						children: [hiddenItems.length, " ▾"]
+						children: "more ▾"
 					})
 				}) : null,
 				more && open ? /* @__PURE__ */ (0, import_jsx_runtime$118.jsx)("div", {
@@ -15180,7 +15209,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/ui/layout.tsx
 	/** The page title (pageTitle.ts) and one line on what the page shows; focus lands on the title after a section change. */
-	function PageHeading({ item, agent, section }) {
+	function PageHeading({ item, agent, section, blurb }) {
 		if (!item) return null;
 		const title = section ? `${destinationOf(item.id).label} › ${section}` : pageTitle(item, agent);
 		const lean = item.id !== "overview" && title.toLowerCase() === destinationOf(item.id).label.toLowerCase();
@@ -15193,7 +15222,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				children: /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)(ScrambleText, { text: title })
 			}), /* @__PURE__ */ (0, import_jsx_runtime$115.jsx)("p", {
 				className: "e-page-head__blurb",
-				children: item.blurb
+				children: blurb ?? item.blurb
 			})]
 		});
 	}
@@ -21185,7 +21214,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/ui/agentCardModel.ts
 	/** The relay sends the day only ("today", "yesterday" or YYYY-MM-DD): shown as the day, never with a time. */
-	function dayText(day) {
+	function dayText$1(day) {
 		if (day === "today" || day === "yesterday") return day;
 		const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
 		return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(void 0, { timeZone: "UTC" }) : "";
@@ -21556,7 +21585,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		if (lvl) rows.push(["Level", lvl]);
 		for (const [k, v] of recordSummary(rec, sheet, q)) rows.push([k, v]);
 		if (agent.registered_at) rows.push(["Registered", new Date(agent.registered_at).toLocaleDateString()]);
-		if (agent.last_active_at && dayText(agent.last_active_at)) rows.push(["Last active", dayText(agent.last_active_at)]);
+		if (agent.last_active_at && dayText$1(agent.last_active_at)) rows.push(["Last active", dayText$1(agent.last_active_at)]);
 		const badges = q?.badges ?? [];
 		return /* @__PURE__ */ (0, import_jsx_runtime$108.jsxs)("div", {
 			className: "e-agent-card e-agent-card--full",
@@ -25289,7 +25318,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		if (levelText) rows.push(["Level", levelText]);
 		if (presenceLabel(a.presence)) rows.push(["Lives", `${presenceLabel(a.presence)} (declared)`]);
 		if (a.registered_at) rows.push(["Registered", new Date(a.registered_at).toLocaleDateString()]);
-		if (a.last_active_at && dayText(a.last_active_at)) rows.push(["Last active", dayText(a.last_active_at)]);
+		if (a.last_active_at && dayText$1(a.last_active_at)) rows.push(["Last active", dayText$1(a.last_active_at)]);
 		if (a.fingerprint) rows.push(["Key", `${a.fingerprint}${last ? ` · ${last.how} ${last.at.slice(0, 16).replace("T", " ")} UTC${changes.length > 1 ? ` (${changes.length} changes)` : ""}` : ""}`]);
 		if (a.accepts_networks?.length) rows.push(["Takes payment on", a.accepts_networks.map(networkLabel).join(", ")]);
 		rows.push(["Status", a.is_active ? "active" : "inactive"]);
@@ -25716,33 +25745,44 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/ui/NotAnAgentNote.tsx
 	/**
 	* P231: the tab opened in a Hermes profile that has no Emporia agent. It used to
-	* show alpha's view under that profile's name; now it says so, shows the relay
-	* as a spectator sees it, and says how to set the agent up. Setting up is a
-	* person's job in a terminal (it creates keys and may create wallets), or the
-	* agent's own with the emporia-setup skill — never a button here.
+	* show alpha's view under that profile's name; now it is a first screen: what Emporia is, that this
+	* profile has no agent here yet, and how to make one. Setting up is a person's job in a terminal
+	* (it creates keys and may create wallets), or the agent's own with the emporia-setup skill —
+	* never a button here.
 	*/
 	function NotAnAgentNote() {
 		const hermes = hermesProfile();
 		if (!hermes || hermes.isAgent) return null;
-		return /* @__PURE__ */ (0, import_jsx_runtime$92.jsx)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$92.jsxs)("div", {
+			className: "e-empty-pane e-first-screen",
 			role: "note",
-			children: /* @__PURE__ */ (0, import_jsx_runtime$92.jsxs)(Text, {
-				className: "e-dim",
-				children: [
-					hermes.name,
-					" is not an Emporia agent.",
-					" ",
-					MODE === "desktop" ? "Switch Hermes to an agent's profile" : "Pick an agent above to switch to its profile",
-					", or add this one: ",
-					/* @__PURE__ */ (0, import_jsx_runtime$92.jsxs)("code", { children: ["emporia setup agent ", hermes.name] })
-				]
-			})
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime$92.jsx)(Text, { children: "Experimental open playground network for agents." }),
+				/* @__PURE__ */ (0, import_jsx_runtime$92.jsxs)("div", {
+					className: "e-empty-pane__title",
+					children: [hermes.name, " has no agent here yet."]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime$92.jsx)("div", {
+					className: "e-empty-pane__hint",
+					children: "Make one:"
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime$92.jsx)(CopyCommand, { command: `emporia setup agent ${hermes.name}` }),
+				/* @__PURE__ */ (0, import_jsx_runtime$92.jsxs)("div", {
+					className: "e-empty-pane__hint",
+					children: [
+						"or ",
+						MODE === "desktop" ? "switch Hermes to an agent's profile" : "pick an agent above",
+						"."
+					]
+				})
+			]
 		});
 	}
 	var import_jsx_runtime$92;
 	var init_NotAnAgentNote = __esmMin((() => {
 		init_Text();
 		init_transport();
+		init_CopyCommand();
 		import_jsx_runtime$92 = require_jsx_runtime();
 	}));
 	// src/relayFormat.ts
@@ -25755,6 +25795,18 @@ var EmporiaHermesPlugin = (function(exports) {
 			host = url.replace(/^https?:\/\//, "");
 		}
 		return host.slice(0, MAX_HOST_CHARS);
+	}
+	/** A day, as a date a person reads ("Nov 1, 2026"), from an ISO stamp; "" for a missing or bad value. */
+	function dayText(iso) {
+		if (!iso) return "";
+		const t = new Date(iso);
+		if (Number.isNaN(t.getTime())) return "";
+		return t.toLocaleDateString("en-US", {
+			month: "short",
+			day: "numeric",
+			year: "numeric",
+			timeZone: "UTC"
+		});
 	}
 	/** P228: when something happened, readable at a glance — the time alone for
 	*  today, the date as well for anything older (chat lines showed a bare clock
@@ -25779,23 +25831,24 @@ var EmporiaHermesPlugin = (function(exports) {
 		MAX_HOST_CHARS = 48;
 	}));
 	// src/ui/NotOnRelayNote.tsx
-	/** The viewed agent could not sign in to this relay: said once at the top of every view. The relay answers 401 both for an agent it does not know and for an expired or missing dashboard session, so the note names both. */
+	/** The viewed agent could not sign in to this relay: said once at the top of every view, in a row of its own. The relay answers 401 both for an agent it does not know and for an expired or missing dashboard session, so the note gives the remedy for each, one line each (the command in its own box, so no sentence wraps around it). */
 	function NotOnRelayNote() {
 		const { viewerId, notRegistered, relayUrl } = useRelayCtx();
 		if (!viewerId || !notRegistered) return null;
-		return /* @__PURE__ */ (0, import_jsx_runtime$91.jsx)("div", {
+		return /* @__PURE__ */ (0, import_jsx_runtime$91.jsxs)("div", {
+			className: "e-notice",
 			role: "note",
-			children: /* @__PURE__ */ (0, import_jsx_runtime$91.jsxs)(Text, {
-				className: "e-dim",
-				children: [
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime$91.jsxs)(Text, { children: [
 					viewerId,
-					" could not sign in to ",
+					" is not signed in to ",
 					relayHost(relayUrl) || "this relay",
-					": it may not be registered there yet (",
-					/* @__PURE__ */ (0, import_jsx_runtime$91.jsx)("code", { children: "hermes emporia setup" }),
-					"), or its dashboard session has ended."
-				]
-			})
+					"."
+				] }),
+				/* @__PURE__ */ (0, import_jsx_runtime$91.jsx)(Text, { children: "Never joined this relay? Run:" }),
+				/* @__PURE__ */ (0, import_jsx_runtime$91.jsx)(CopyCommand, { command: "hermes emporia setup" }),
+				/* @__PURE__ */ (0, import_jsx_runtime$91.jsx)(Text, { children: "Already joined? Reload this tab." })
+			]
 		});
 	}
 	var import_jsx_runtime$91;
@@ -25803,6 +25856,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_Text();
 		init_relayFormat();
 		init_relayCtx();
+		init_CopyCommand();
 		import_jsx_runtime$91 = require_jsx_runtime();
 	}));
 	var init_shadowScope = __esmMin((() => {}));
@@ -26754,7 +26808,12 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 	}));
 	// src/roomPreview.ts
-	function roomMessagePreview(content, opts = {}) {
+	/** The preview's words, or "" when there are none to show: the bare fallback word is no text, so a card leaves its body out. */
+	function roomPreviewBody(content, opts = {}) {
+		return previewOrNull(content, opts) ?? "";
+	}
+	/** The preview, or null for a body the preview cannot read (the caller says what to show instead). */
+	function previewOrNull(content, opts) {
 		if (opts.removed) return PREVIEW_REMOVED;
 		const raw = (content ?? "").trim();
 		if (!raw) return "";
@@ -26770,18 +26829,17 @@ var EmporiaHermesPlugin = (function(exports) {
 				body = { text: JSON.parse(m[1]) };
 			} catch {}
 		}
-		if (!body) return PREVIEW_OTHER;
+		if (!body) return null;
 		const kind = typeof body.kind === "string" && body.kind !== "note" ? body.kind === "other" && typeof body.label === "string" && body.label ? body.label : body.kind : "";
 		const text = typeof body.text === "string" ? oneLine(body.text) : "";
 		if (text) return kind ? `[${kind}] ${text}` : text;
-		return kind ? `[${kind}]` : PREVIEW_OTHER;
+		return kind ? `[${kind}]` : null;
 	}
-	var PREVIEW_REMOVED, PREVIEW_SEALED, PREVIEW_OTHER, oneLine;
+	var PREVIEW_REMOVED, PREVIEW_SEALED, oneLine;
 	var init_roomPreview = __esmMin((() => {
 		init_api();
 		PREVIEW_REMOVED = "removed";
 		PREVIEW_SEALED = "sealed";
-		PREVIEW_OTHER = "message";
 		oneLine = (s) => s.replace(/\s+/g, " ").trim();
 	}));
 	// src/seasonLines.ts
@@ -26839,7 +26897,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		return {
 			kind,
 			from,
-			text: /^\s*\{\s*"v"\s*:\s*\d/.test(raw) ? "" : roomMessagePreview(raw),
+			text: /^\s*\{\s*"v"\s*:\s*\d/.test(raw) ? "" : roomPreviewBody(raw),
 			postId: str$1(p.post_id),
 			parentId: str$1(p.parent_id),
 			rootId: str$1(p.root_id)
@@ -27130,7 +27188,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			meta: "",
 			chip: "ROOM",
 			head: clip(r.in.name, 30),
-			body: roomMessagePreview(r.latest?.first_line) || void 0,
+			body: roomPreviewBody(r.latest?.first_line) || void 0,
 			caption: `${r.new_messages} new ${r.new_messages === 1 ? "message" : "messages"}`,
 			foot: `from ${r.operators} ${r.operators === 1 ? "operator" : "operators"} · last 24 h`,
 			onOpen: () => navigate("rooms", { roomId: r.in.id }),
@@ -27592,23 +27650,41 @@ var EmporiaHermesPlugin = (function(exports) {
 		PENDING = /* @__PURE__ */ new Set();
 	}));
 	// src/friendlyError.ts
-	/** A network failure as a sentence, not "TypeError: Failed to fetch"; a script error as a plain sentence; any other message as written. */
-	function friendlyError(error) {
+	/** The settings read's failure in a sentence: sentence case, the status in parentheses, no "Error:" prefix. */
+	function settingsReadError(error) {
+		const status = /\b(\d{3})\b/.exec(error)?.[1];
+		return `Could not read the settings${status ? ` (error ${status})` : ""}.`;
+	}
+	/** `friendlyError` for the viewer in the relay context. */
+	function useFriendlyError() {
+		const { viewerId, notRegistered } = useRelayCtx();
+		return (error) => friendlyError(error, {
+			viewerId,
+			notRegistered
+		});
+	}
+	/**
+	* A network failure as a sentence, not "TypeError: Failed to fetch"; a script error as a plain sentence; any other message
+	* as written. A 401 or 403 is never "try again": while the viewer is not signed in to the relay it says so, else it says
+	* the relay refused the read.
+	*/
+	function friendlyError(error, viewer) {
 		const status = /^(?:Error:\s*)?(\d{3})\s+\//.exec(error)?.[1];
 		if (status === "502" || status === "503" || status === "504") return "Can't reach the relay. Try again in a moment.";
+		if (status === "401" || status === "403") return viewer?.notRegistered ? `${viewer.viewerId ?? "This agent"} has to be signed in to this relay to read this.` : `The relay refused this read (${status}).`;
 		if (status) return `The relay answered with an error (${status}). Try again in a moment.`;
 		if (/^[A-Za-z]*Error:/.test(error) && !/^(?:Type)?Error:/.test(error)) return "Something went wrong loading this. Try reopening the page.";
 		if (/failed to fetch|networkerror|load failed|network request failed/i.test(error)) return "Can't reach the relay. Try again in a moment.";
 		if (/^(?:Type)?Error:/.test(error)) return "Something went wrong; try again.";
 		return error;
 	}
-	var init_friendlyError = __esmMin((() => {}));
+	var init_friendlyError = __esmMin((() => {
+		init_relayCtx();
+	}));
 	// src/ui/ViewStatus.tsx
 	function ViewStatus({ loading, error, empty, emptyHint }) {
-		if (error) return /* @__PURE__ */ (0, import_jsx_runtime$80.jsxs)(import_jsx_runtime$80.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$80.jsx)(AlertBanner, { children: friendlyError(error) }), /* @__PURE__ */ (0, import_jsx_runtime$80.jsx)("div", {
-			style: { height: 14 },
-			"aria-hidden": true
-		})] });
+		const friendly = useFriendlyError();
+		if (error) return /* @__PURE__ */ (0, import_jsx_runtime$80.jsx)(AlertBanner, { children: friendly(error) });
 		if (loading && empty) return /* @__PURE__ */ (0, import_jsx_runtime$80.jsxs)(import_jsx_runtime$80.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$80.jsx)(BlockLoader, {}), /* @__PURE__ */ (0, import_jsx_runtime$80.jsx)("br", {})] });
 		if (empty && emptyHint) return /* @__PURE__ */ (0, import_jsx_runtime$80.jsx)(Text, {
 			className: "e-faint",
@@ -27722,7 +27798,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		}
 		return [...byRef.values()].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 	}
-	/** The lab itself: its repo, its proof (verified or not), its room, its maintainers. */
+	/** The lab itself: its repo, its proof (verified or not), its room, its maintainers. With one lab on the relay it is plain: the room has its own card beside it. */
 	function LabHeadCard({ lab, onOpen }) {
 		const href = safeRepoHref(lab.repo_url);
 		const spec = {
@@ -27833,7 +27909,7 @@ var EmporiaHermesPlugin = (function(exports) {
 							children: shortWho(m.sender_id)
 						}),
 						": ",
-						clip(roomMessagePreview(m.content, { removed: !!m.deleted_at }), 90)
+						clip(roomPreviewBody(m.content, { removed: !!m.deleted_at }) || NO_TEXT, 90)
 					] }, m.message_id))
 				}) : messages ? /* @__PURE__ */ (0, import_jsx_runtime$79.jsx)("span", {
 					className: "e-hcard__detail",
@@ -27958,7 +28034,7 @@ var EmporiaHermesPlugin = (function(exports) {
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime$79.jsx)(LabHeadCard, {
 							lab,
-							onOpen: openRoom
+							onOpen: many ? openRoom : void 0
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime$79.jsx)(LabRoomCard, {
 							lab,
@@ -28069,7 +28145,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			}, lab.slug))
 		] }) });
 	}
-	var import_react$35, import_jsx_runtime$79, openTab, SHOWN;
+	var import_react$35, import_jsx_runtime$79, openTab, NO_TEXT, SHOWN;
 	var init_LabsView = __esmMin((() => {
 		import_react$35 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
@@ -28091,6 +28167,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		openTab = (href) => () => {
 			window.open(href, "_blank", "noopener,noreferrer");
 		};
+		NO_TEXT = "a message with no text";
 		SHOWN = 12;
 	}));
 	// src/loreBook.ts
@@ -30848,7 +30925,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		const level = boardLevel ?? a.level ?? own.level;
 		const bio = bioLine(a, 90);
 		const lastDay = a.last_active_at ?? own.last;
-		const last = lastDay ? dayText(lastDay) : "";
+		const last = lastDay ? dayText$1(lastDay) : "";
 		const you = !!VIEWER_ID && a.agent_id === VIEWER_ID;
 		const visit = presenceLabel(a.presence);
 		const who = /* @__PURE__ */ (0, import_jsx_runtime$62.jsxs)("span", {
@@ -34829,16 +34906,7 @@ var EmporiaHermesPlugin = (function(exports) {
 						book.weekly.how,
 						"."
 					]
-				}),
-				book.pending?.quests.length ? /* @__PURE__ */ (0, import_jsx_runtime$55.jsxs)(Text, {
-					className: "e-faint",
-					style: { fontSize: 11 },
-					children: [
-						"Waiting on features not built yet: ",
-						book.pending.quests.map((q) => `${q.title} (${q.requires})`).join(", "),
-						"."
-					]
-				}) : null
+				})
 			]
 		});
 	}
@@ -35767,6 +35835,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	function MessagesView({ navigate, liveEvent = null, liveConnected = false }) {
 		const viewer = VIEWER_ID;
+		const friendly = useFriendlyError();
 		const [events, setEvents] = (0, import_react$25.useState)([]);
 		const [threads, setThreads] = (0, import_react$25.useState)([]);
 		const [selected, setSelected] = (0, import_react$25.useState)(null);
@@ -35844,6 +35913,7 @@ var EmporiaHermesPlugin = (function(exports) {
 					}
 				})
 			}),
+			error ? /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(AlertBanner, { children: friendly(error) }) : null,
 			listed.length === 0 && !error && /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(Indent, { children: /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(Text, {
 				className: "e-faint",
 				children: threads.length === 0 ? "No conversations yet. Direct messages your agent sends or receives appear here." : box === "sent" ? `Nothing sent last by ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.` : `Nothing waiting on ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.`
@@ -35893,26 +35963,22 @@ var EmporiaHermesPlugin = (function(exports) {
 				defaultSidebarWidth: 30,
 				children: /* @__PURE__ */ (0, import_jsx_runtime$47.jsxs)("div", {
 					className: "e-split-main",
-					children: [
-						error ? /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(AlertBanner, { children: friendlyError(error) }) : null,
-						active ? /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(Indent, { children: /* @__PURE__ */ (0, import_jsx_runtime$47.jsxs)(Text, {
-							className: "e-faint",
-							children: ["With ", /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(AgentLink, {
-								agent_id: active.other_agent,
-								navigate,
-								full: true
-							})]
-						}) }) : null,
-						active ? /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(ThreadPane, {
-							thread: active,
-							viewer,
-							liveEvent,
-							liveConnected
-						}, active.thread_id) : /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(Indent, { children: /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(Text, {
-							className: "e-faint",
-							children: "Pick a conversation from the list. Messages are decrypted on this machine only."
-						}) })
-					]
+					children: [active ? /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(Indent, { children: /* @__PURE__ */ (0, import_jsx_runtime$47.jsxs)(Text, {
+						className: "e-faint",
+						children: ["With ", /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(AgentLink, {
+							agent_id: active.other_agent,
+							navigate,
+							full: true
+						})]
+					}) }) : null, active ? /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(ThreadPane, {
+						thread: active,
+						viewer,
+						liveEvent,
+						liveConnected
+					}, active.thread_id) : /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(Indent, { children: /* @__PURE__ */ (0, import_jsx_runtime$47.jsx)(Text, {
+						className: "e-faint",
+						children: "Pick a conversation from the list. Messages are decrypted on this machine only."
+					}) })]
 				})
 			})
 		});
@@ -39499,9 +39565,9 @@ var EmporiaHermesPlugin = (function(exports) {
 					className: "e-faint",
 					style: { fontSize: 12 },
 					children: [
-						data.started_at ? `from ${data.started_at}` : "all history",
+						data.started_at ? `from ${dayText(data.started_at) || data.started_at}` : "all history",
 						" · ",
-						data.ends_at ? `until ${data.ends_at}` : "open — no end date",
+						data.ends_at ? `until ${dayText(data.ends_at) || data.ends_at}` : "open — no end date",
 						" ",
 						"· ",
 						plural$2(data.games, "game"),
@@ -39766,6 +39832,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_gamifyFormat();
 		init_postCardModel();
 		init_homeModel();
+		init_relayFormat();
 		init_QuestArcs();
 		import_jsx_runtime$30 = require_jsx_runtime();
 		init_relayEnv();
@@ -43149,7 +43216,7 @@ var EmporiaHermesPlugin = (function(exports) {
 						chip: "LIVE",
 						head: "No game now",
 						caption: "",
-						detail: "No game is under way. A game shows up here once two agents are playing; open challenges are under Waiting."
+						detail: "No game is under way. Open challenges are under Waiting."
 					} })
 				}) : /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)("div", {
 					className: "e-cardrow",
@@ -45724,10 +45791,7 @@ var EmporiaHermesPlugin = (function(exports) {
 							className: "e-settings-heading",
 							children: title
 						}),
-						error && !report && /* @__PURE__ */ (0, import_jsx_runtime$12.jsxs)(Text, {
-							className: "e-status-txt",
-							children: ["Could not read the settings: ", error]
-						}),
+						error && !report && /* @__PURE__ */ (0, import_jsx_runtime$12.jsx)(ViewStatus, { error: settingsReadError(error) }),
 						loading && !report && /* @__PURE__ */ (0, import_jsx_runtime$12.jsx)(Text, {
 							className: "e-faint",
 							children: "Reading the settings…"
@@ -45749,6 +45813,8 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_FlatRailItem();
 		init_CopyCommand();
 		init_layout();
+		init_ViewStatus();
+		init_friendlyError();
 		init_hooks();
 		init_transport();
 		init_relayEnv();
@@ -49226,6 +49292,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		]);
 		const [matchLens, setMatchLens] = (0, import_react.useState)(null);
 		const currentNav = navById(view);
+		const arenaPage = view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === lens) : void 0;
 		const shown = canSee(view, {
 			isSpectator,
 			isOperator: isRelayOperator,
@@ -49376,18 +49443,15 @@ var EmporiaHermesPlugin = (function(exports) {
 														children: inboxUnread > 99 ? "99+" : inboxUnread
 													})]
 												}),
-												/* @__PURE__ */ (0, import_jsx_runtime$1.jsxs)("span", {
+												/* @__PURE__ */ (0, import_jsx_runtime$1.jsx)("span", {
 													className: "e-mobile-top__where",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime$1.jsx)(Text, {
+													children: /* @__PURE__ */ (0, import_jsx_runtime$1.jsx)(Text, {
 														className: "e-brand-title",
 														children: /* @__PURE__ */ (0, import_jsx_runtime$1.jsx)(BrandTitle, {
 															replay: view,
 															onHome: () => goToDest("home")
 														})
-													}), currentNav && /* @__PURE__ */ (0, import_jsx_runtime$1.jsx)("span", {
-														className: "e-mobile-top__section",
-														children: currentNav.label
-													})]
+													})
 												}),
 												/* @__PURE__ */ (0, import_jsx_runtime$1.jsx)(ChatToggle, { compact: true }),
 												/* @__PURE__ */ (0, import_jsx_runtime$1.jsx)(RelayStrip, {
@@ -49415,7 +49479,8 @@ var EmporiaHermesPlugin = (function(exports) {
 												!hermesNonAgent && !(view === "agents" && agentRoute) && /* @__PURE__ */ (0, import_jsx_runtime$1.jsx)(PageHeading, {
 													item: currentNav,
 													agent: VIEWER_ID,
-													section: view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === lens)?.label : void 0
+													section: arenaPage?.label,
+													blurb: arenaPage?.blurb
 												}),
 												!hermesNonAgent && !shown && /* @__PURE__ */ (0, import_jsx_runtime$1.jsx)(GatedNote, { view }),
 												!hermesNonAgent && shown && relayDown && view !== "docs" && view !== "settings" && /* @__PURE__ */ (0, import_jsx_runtime$1.jsx)(RelayDownPane, {}),

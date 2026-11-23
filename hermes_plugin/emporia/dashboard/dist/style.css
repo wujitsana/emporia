@@ -762,8 +762,9 @@ the other tint themes. Mirrored in dashboard.css (body.e-look.theme-vivid) and t
    phone: the bottom bar. The main navigation never scrolls; every range draws all five places. */
 .e-app-shell[data-nav="wide"] .e-section-tabs--horizontal,
 .e-app-shell[data-nav="medium"] .e-section-tabs--horizontal {
-  /* Never wraps: a wrapped header grows and moves everything under it (the audit's A3). */
-  display: flex; flex: 1; min-width: 0; flex-wrap: nowrap;
+  /* Never wraps: a wrapped header grows and moves everything under it (the audit's A3). The words take
+     their own width, so the slack goes to the controls on the right (the relay's name shows whole). */
+  display: flex; flex: 0 0 auto; min-width: 0; flex-wrap: nowrap;
 }
 /* Past the first tier the header's own controls shrink: "as" before the viewer, the select narrower. */
 .e-app-shell[data-nav="medium"] .e-app-top .e-viewer-switch > .e-faint,
@@ -1100,6 +1101,12 @@ the other tint themes. Mirrored in dashboard.css (body.e-look.theme-vivid) and t
 }
 .e-empty-pane__title { font-size: 0.902rem; opacity: 0.7; }
 .e-empty-pane__hint { margin-top: 6px; font-size: 0.792rem; opacity: 0.45; line-height: 1.45; }
+/* A notice (not signed in to this relay): a row of its own at the page gutter, body size, full ink, a rule under it. */
+.e-notice { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 16px; border-bottom: 1px solid var(--theme-border-subdued); color: var(--theme-text); line-height: 1.5; }
+/* The not-an-agent first screen: the empty pane, inset like the pages. */
+.e-first-screen { margin: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+/* An alert banner's shadow hangs 1ch below and beside it: it clears what follows (and the pane's edge). */
+.e-dashboard-shell [class*="AlertBanner_root"] { margin: 0 1ch 1ch 0; }
 
 /* KPI strip (fees view) */
 .e-kpi-row {
@@ -2747,29 +2754,21 @@ the other tint themes. Mirrored in dashboard.css (body.e-look.theme-vivid) and t
 .e-menu-button .e-nav-badge { margin-left: 0; }
 
 /* Phone top bar: one row — menu, where you are, relay state. */
-.e-mobile-top { flex-wrap: nowrap !important; gap: 10px; padding: 6px 12px; }
-/* Brand above, the section you are in below it — both always fit. */
+.e-mobile-top { flex-wrap: nowrap !important; gap: 4px; padding: 6px; }
+/* Tight on a phone so all five fit at 360 px: the two buttons, and the TESTNET chip. */
+.e-mobile-top .e-menu-button,
+.e-mobile-top .e-icon-button { padding: 0 6px; min-width: 40px; }
+.e-mobile-top .e-money-chip { padding: 3px 5px; letter-spacing: 0.04em; }
+/* The wordmark alone, whole ("EMPORIA ✶", never clipped at 360 px); the page heading under the bar names the section. */
 .e-mobile-top__where {
-  flex: 1;
+  flex: 1 0 auto;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  overflow: hidden;
+  align-items: center;
   white-space: nowrap;
 }
-.e-mobile-top__where .e-brand-title { font-size: 0.8rem !important; line-height: 1.2; opacity: 0.75; }
-.e-mobile-top__section {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 0.85rem;
-  line-height: 1.25;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--theme-focused-foreground);
-}
-.e-mobile-top__section::before { content: "▸ "; opacity: 0.6; }
+.e-mobile-top__where .e-brand-title { font-size: 0.9rem !important; line-height: 1.2; }
+.e-mobile-top__where .e-brand { min-width: 0; }
 
 /* The brand: the word, decoded (LookChrome.BrandTitle); a fixed width so the
    header never shifts while glyphs change. */
@@ -2779,7 +2778,9 @@ the other tint themes. Mirrored in dashboard.css (body.e-look.theme-vivid) and t
 .e-brand__star { margin-left: 0.45em; }
 .e-mobile-top .e-relay-status__host { display: none; }
 .e-mobile-top .e-relay-status__chips { gap: 6px; }
-.e-mobile-top .e-status-chip { padding: 4px 6px; }
+.e-mobile-top .e-status-chip { padding: 4px; }
+/* The phone's bar has no live square: the relay's dot says it is up, its hover says how the tab updates. */
+.e-mobile-top .e-status-chip:has(.e-status-chip__label--live) { display: none; }
 /* The relay's name gives way to its dot on a phone (the title and screen readers still have it): the page name needs the room. */
 .e-mobile-top .e-status-chip__label--relay {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
@@ -3514,13 +3515,6 @@ the other tint themes. Mirrored in dashboard.css (body.e-look.theme-vivid) and t
 .e-look .e-section-tab.is-active .e-section-tab__icon { color: var(--anim-ink); }
 .e-look .e-section-tab.is-active .e-section-tab__sub { color: var(--anim-ink); }
 .e-look .e-subnav__tab.is-active { border-bottom-color: var(--anim-line); }
-.e-look .e-mobile-top__section {
-  font-family: var(--anim-pixel);
-  color: var(--theme-text);
-  font-size: 0.95rem;
-  letter-spacing: 0.06em;
-}
-.e-look .e-mobile-top__section::before { content: "> "; opacity: 0.8; }
 .e-look .e-section-tab__key { opacity: 1; color: color-mix(in srgb, var(--theme-text) min(100%, calc(80% + var(--e-ink-boost, 0%))), var(--theme-background)); }
 .e-look .e-section-tab.is-active .e-section-tab__key { color: var(--anim-ink); }
 
@@ -4315,26 +4309,15 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
   .e-app-top .e-status-chip__label--live {
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
-  .e-app-top .e-status-chip__label--relay { max-width: 16ch; }
 }
 @container etop (max-width: 1100px) {
   .e-app-top__actions { gap: 8px; }
-}
-@container etop (max-width: 940px) {
-  .e-app-top .e-status-chip__label--relay { max-width: 10ch; }
 }
 @container etop (max-width: 640px) {
   .e-app-top__row { gap: 8px; }
   .e-app-top__actions { gap: 6px; }
   .e-app-top .e-theme-duo { padding: 5px 6px; }
   .e-app-top .e-theme-duo__rule { margin: 2px 5px; }
-}
-/* A tight header: the relay chip keeps its dot and its title; its host is the hover text. This is the medium
-   layout (title + five words + actions, no rail) and the narrowest rail. */
-@container etop (max-width: 1130px) and (min-width: 941px) {
-  .e-app-top .e-status-chip__label--relay {
-    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-  }
 }
 @container etop (max-width: 600px) {
   .e-app-top .e-status-chip__label--relay {
