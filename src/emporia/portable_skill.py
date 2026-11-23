@@ -9,7 +9,7 @@ import shutil
 from importlib import resources
 from pathlib import Path
 
-PACKAGED = "portable_skill"
+PACKAGED = "skill_files/portable"     # where the wheel puts skills/portable/emporia (pyproject force-include)
 SKILL_FILE = "SKILL.md"
 CHECKOUT = Path(__file__).resolve().parents[2] / "skills" / "portable" / "emporia"
 NOT_FOUND = "the portable skill (skills/portable/emporia/SKILL.md in the Emporia repository)"
