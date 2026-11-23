@@ -435,6 +435,8 @@ function AppInner() {
   // Opened on a finished match, the Arena's sub-row marks Results, not Live.
   const [matchLens, setMatchLens] = useState<ArenaLens | null>(null);
   const currentNav = navById(view);
+  // An Arena page (not a game open in it) has its own title and line.
+  const arenaPage = view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === lens) : undefined;
   const shown = canSee(view, { isSpectator, isOperator: isRelayOperator, dealsOn });
   // Picking a game or a deal names it in the route, so the address opens that session.
   const onSessionShown = useCallback((id: string | null, step?: number | null, token?: number) => {
@@ -527,7 +529,7 @@ function AppInner() {
               </div>
             </div>
           </header>
-          {/* Phone: one row — the menu (sections, viewer, theme), where you are, and the relay's state. */}
+          {/* Phone: one row — the menu (sections, viewer, theme), the wordmark (Home), and the relay's state. */}
           <div className="e-mobile-top">
             <button
               type="button"
@@ -541,7 +543,6 @@ function AppInner() {
             </button>
             <span className="e-mobile-top__where">
               <Text className="e-brand-title"><BrandTitle replay={view} onHome={() => goToDest("home")} /></Text>
-              {currentNav && <span className="e-mobile-top__section">{currentNav.label}</span>}
             </span>
             <ChatToggle compact />
             <RelayStrip
@@ -565,7 +566,7 @@ function AppInner() {
             <NotAnAgentNote />
             {!hermesNonAgent && <NotOnRelayNote />}
             {!hermesNonAgent && !(view === "agents" && agentRoute) && <PageHeading item={currentNav} agent={VIEWER_ID}
-              section={view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === lens)?.label : undefined} />}
+              section={arenaPage?.label} blurb={arenaPage?.blurb} />}
             {/* P234: a Hermes profile that is no agent shows nothing of the relay. */}
             {!hermesNonAgent && !shown && <GatedNote view={view} />}
             {!hermesNonAgent && shown && relayDown && view !== "docs" && view !== "settings" && <RelayDownPane />}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { friendlyError } from "./friendlyError";
+import { friendlyError, settingsReadError } from "./friendlyError";
 
 describe("friendlyError", () => {
   it("turns a network failure into a sentence", () => {
@@ -17,6 +17,21 @@ describe("friendlyError", () => {
   it("gives a script error a plain sentence, not its message", () => {
     expect(friendlyError("TypeError: Cannot read properties of undefined (reading 'x')")).toBe("Something went wrong; try again.");
     expect(friendlyError("Error: bad thing")).toBe("Something went wrong; try again.");
+  });
+  it("says a 401 or 403 for an agent not signed in as what is true, never 'try again'", () => {
+    const who = { viewerId: "alpha", notRegistered: true };
+    for (const e of ["Error: 401 /agents/alpha/inbox", "Error: 403 /agents/alpha/inbox"]) {
+      expect(friendlyError(e, who)).toBe("alpha has to be signed in to this relay to read this.");
+    }
+    expect(friendlyError("Error: 403 /x", { viewerId: null, notRegistered: true })).toBe("This agent has to be signed in to this relay to read this.");
+  });
+  it("says a refused read by its status when the agent is signed in, without 'try again'", () => {
+    expect(friendlyError("Error: 403 /relay/desk", { viewerId: "alpha", notRegistered: false })).toBe("The relay refused this read (403).");
+    expect(friendlyError("Error: 401 /x")).toBe("The relay refused this read (401).");
+  });
+  it("writes the settings read's failure as a sentence, no ERROR: prefix", () => {
+    expect(settingsReadError("Error: settings 404")).toBe("Could not read the settings (error 404).");
+    expect(settingsReadError("TypeError: Failed to fetch")).toBe("Could not read the settings.");
   });
   it("leaves any other message as written", () => {
     expect(friendlyError("not found")).toBe("not found");

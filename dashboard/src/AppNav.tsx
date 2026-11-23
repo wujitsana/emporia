@@ -4,7 +4,7 @@ import {
   type ArenaLens, type Destination, type View,
 } from "./navConfig";
 import { arrowKeys } from "./arrowKeys";
-import { readSubEdges, sameEdges, shortLabel, type SubEdges } from "./ui/navLayout";
+import { readSubEdges, sameEdges, shortLabel, watchSubEdges, type SubEdges } from "./ui/navLayout";
 import { useSubItems, useViewerOpts, type SubItem } from "./subNavItems";
 import { ThemePanelBody } from "./ThemeControls";
 import { ViewerSwitcher } from "./ui/ViewerSwitcher";
@@ -115,7 +115,7 @@ export function SubNav({ label, items, note }: { label: string; items: SubItem[]
   const [open, setOpen] = useState(false);
 
   // What the strip hides is measured, not guessed: the fades and the "more" menu follow the strip's
-  // own width (and the tabs' count), so nothing is cut off without a sign.
+  // own width, the tabs' own widths and the web font's arrival, so nothing is cut off without a sign.
   useLayoutEffect(() => {
     const nav = navRef.current;
     if (!nav) return;
@@ -124,13 +124,7 @@ export function SubNav({ label, items, note }: { label: string; items: SubItem[]
       setEdges((cur) => (sameEdges(cur, next) ? cur : next));
     };
     read();
-    nav.addEventListener("scroll", read, { passive: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
-    ro?.observe(nav);
-    return () => {
-      nav.removeEventListener("scroll", read);
-      ro?.disconnect();
-    };
+    return watchSubEdges(nav, read);
   }, [items, note]);
 
   // The tab you are on is brought into view when the page (or the strip's width) changes.
@@ -194,7 +188,7 @@ export function SubNav({ label, items, note }: { label: string; items: SubItem[]
           title={`${hiddenItems.length} more: ${hiddenItems.map((i) => i.label).join(", ")}`}
           onClick={() => setOpen((o) => !o)}
         >
-          <span aria-hidden>{hiddenItems.length} ▾</span>
+          <span aria-hidden>more ▾</span>
         </button>
       ) : null}
       {more && open ? (

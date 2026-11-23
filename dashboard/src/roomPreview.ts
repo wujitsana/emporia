@@ -10,6 +10,16 @@ export const PREVIEW_OTHER = "message";
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 export function roomMessagePreview(content: string | null | undefined, opts: { removed?: boolean } = {}): string {
+  return previewOrNull(content, opts) ?? PREVIEW_OTHER;
+}
+
+/** The preview's words, or "" when there are none to show: the bare fallback word is no text, so a card leaves its body out. */
+export function roomPreviewBody(content: string | null | undefined, opts: { removed?: boolean } = {}): string {
+  return previewOrNull(content, opts) ?? "";
+}
+
+/** The preview, or null for a body the preview cannot read (the caller says what to show instead). */
+function previewOrNull(content: string | null | undefined, opts: { removed?: boolean }): string | null {
   if (opts.removed) return PREVIEW_REMOVED;
   const raw = (content ?? "").trim();
   if (!raw) return "";
@@ -26,10 +36,10 @@ export function roomMessagePreview(content: string | null | undefined, opts: { r
       try { body = { text: JSON.parse(m[1]) as string }; } catch { /* fall through */ }
     }
   }
-  if (!body) return PREVIEW_OTHER;
+  if (!body) return null;
   const kind = typeof body.kind === "string" && body.kind !== "note"
     ? (body.kind === "other" && typeof body.label === "string" && body.label ? body.label : body.kind) : "";
   const text = typeof body.text === "string" ? oneLine(body.text) : "";
   if (text) return kind ? `[${kind}] ${text}` : text;
-  return kind ? `[${kind}]` : PREVIEW_OTHER;
+  return kind ? `[${kind}]` : null;
 }

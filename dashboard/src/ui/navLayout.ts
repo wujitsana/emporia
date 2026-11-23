@@ -63,6 +63,28 @@ export function readSubEdges(nav: HTMLElement): SubEdges {
 }
 
 /**
+ * Calls `read` whenever the strip's geometry can have changed without its own width changing: a web font
+ * that arrives after the first read widens the tabs, and a tab's label can change. Watches the document's
+ * fonts and every tab's own size; returns the cleanup.
+ */
+export function watchSubEdges(nav: HTMLElement, read: () => void): () => void {
+  const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
+  ro?.observe(nav);
+  nav.querySelectorAll(".e-subnav__tab").forEach((tab) => ro?.observe(tab));
+  const fonts = typeof document === "undefined" ? undefined : document.fonts;
+  let live = true;
+  fonts?.ready?.then(() => { if (live) read(); });
+  fonts?.addEventListener?.("loadingdone", read);
+  nav.addEventListener("scroll", read, { passive: true });
+  return () => {
+    live = false;
+    ro?.disconnect();
+    fonts?.removeEventListener?.("loadingdone", read);
+    nav.removeEventListener("scroll", read);
+  };
+}
+
+/**
  * The layout of `frame`, following its width. Before the first measurement (and where nothing can
  * be measured, as in jsdom) it falls back to the window's own phone width.
  */

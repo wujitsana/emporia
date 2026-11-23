@@ -84,6 +84,17 @@ describe("a route to a section this viewer may not see", () => {
     expect(screen.getByText("No agent to show.")).toBeTruthy();
   });
 
+  it("gives the phone's top bar the wordmark whole: no section line under it and no live square", async () => {
+    narrowWindow(true);
+    await renderAt("#/arena/results");
+    const bar = document.querySelector(".e-mobile-top")!;
+    expect(bar.querySelector(".e-mobile-top__where .e-brand-title")).toBeTruthy();
+    expect(bar.querySelector(".e-mobile-top__section")).toBeNull();
+    expect(bar.textContent).not.toMatch(/Arena|Results/);
+    // the page heading under the bar names the place, and the Arena page has its own line
+    expect(document.querySelector(".e-page-head__blurb")?.textContent).toBe("Finished games, newest first");
+  });
+
   it("shows a section the viewer may see as before", async () => {
     narrowWindow(false);
     await renderAt("#/labs/season");   // the earlier route: Season is in the Arena now

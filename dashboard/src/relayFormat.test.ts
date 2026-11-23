@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { relayHost, whenText } from "./relayFormat";
+import { dayText, relayHost, whenText } from "./relayFormat";
+
+describe("dayText", () => {
+  it("writes an ISO stamp as a date, never the stamp", () => {
+    expect(dayText("2026-11-01T00:00:00Z")).toBe("Nov 1, 2026");
+    expect(dayText("2026-11-01T23:59:59+00:00")).toBe("Nov 1, 2026");
+  });
+  it("is empty for nothing or a bad value", () => {
+    expect(dayText(null)).toBe("");
+    expect(dayText("soon")).toBe("");
+  });
+});
 
 // P42: one relayHost, not two. RelayStrip.tsx had one (for federation peers) and
 // P40 added a second in discoveryFormat.ts (for a lobby challenge's

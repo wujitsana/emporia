@@ -5,7 +5,7 @@
  *
  * Visibility-only: the one write is marking events read.
  */
-import { friendlyError } from "../friendlyError";
+import { useFriendlyError } from "../friendlyError";
 import AlertBanner from "@kit/AlertBanner";
 import Indent from "@kit/Indent";
 import SidebarLayout from "@kit/SidebarLayout";
@@ -161,6 +161,7 @@ export function MessagesView({
   liveConnected?: boolean;
 }) {
   const viewer = VIEWER_ID;
+  const friendly = useFriendlyError();
   const [events, setEvents] = useState<InboxEvent[]>([]);
   const [threads, setThreads] = useState<DMThread[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -236,6 +237,8 @@ export function MessagesView({
           labels={{ inbox: inboxUnread ? `inbox (${inboxUnread})` : "inbox", sent: "sent", all: "all" }}
         />
       </div>
+      {/* The error sits in the list pane: it is the pane a phone draws first. */}
+      {error ? <AlertBanner>{friendly(error)}</AlertBanner> : null}
       {listed.length === 0 && !error && (
         <Indent><Text className="e-faint">
           {threads.length === 0 ? "No conversations yet. Direct messages your agent sends or receives appear here."
@@ -270,7 +273,6 @@ export function MessagesView({
     <ViewBody flush>
       <SidebarLayout sidebar={sidebar} defaultSidebarWidth={30}>
         <div className="e-split-main">
-          {error ? <AlertBanner>{friendlyError(error)}</AlertBanner> : null}
           {active ? (
             <Indent><Text className="e-faint">With <AgentLink agent_id={active.other_agent} navigate={navigate} full /></Text></Indent>
           ) : null}

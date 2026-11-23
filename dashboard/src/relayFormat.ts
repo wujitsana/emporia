@@ -32,6 +32,14 @@ export function relayHost(url?: string | null): string {
   return host.slice(0, MAX_HOST_CHARS);
 }
 
+/** A day, as a date a person reads ("Nov 1, 2026"), from an ISO stamp; "" for a missing or bad value. */
+export function dayText(iso?: string | null): string {
+  if (!iso) return "";
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return "";
+  return t.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
 /** P228: when something happened, readable at a glance — the time alone for
  *  today, the date as well for anything older (chat lines showed a bare clock
  *  time, so yesterday's 21:04 read like today's). "" for a missing or bad value. */

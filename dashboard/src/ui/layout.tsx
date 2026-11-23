@@ -5,7 +5,7 @@ import { pageTitle } from "../pageTitle";
 import { ScrambleText } from "./LookChrome";
 
 /** The page title (pageTitle.ts) and one line on what the page shows; focus lands on the title after a section change. */
-export function PageHeading({ item, agent, section }: { item: NavItem | undefined; agent?: string | null; section?: string }) {
+export function PageHeading({ item, agent, section, blurb }: { item: NavItem | undefined; agent?: string | null; section?: string; blurb?: string }) {
   if (!item) return null;
   // `section`: the sub-tab of a one-view place (the Arena's lens), so its title reads "Arena › Live" like the others.
   const title = section ? `${destinationOf(item.id).label} › ${section}` : pageTitle(item, agent);
@@ -18,7 +18,7 @@ export function PageHeading({ item, agent, section }: { item: NavItem | undefine
       <h1 className="e-page-head__title" id="e-page-title" tabIndex={-1}>
         <ScrambleText text={title} />
       </h1>
-      <p className="e-page-head__blurb">{item.blurb}</p>
+      <p className="e-page-head__blurb">{blurb ?? item.blurb}</p>
     </header>
   );
 }

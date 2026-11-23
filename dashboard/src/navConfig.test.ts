@@ -71,6 +71,20 @@ describe("the destinations", () => {
     expect(ARENA_LENSES.map((l) => l.label)).toEqual(["Live", "Waiting", "Results", "Boards"]);
   });
 
+  it("give each Arena page its own line, none shared and none the Arena's own", () => {
+    const blurbs = ARENA_LENSES.map((l) => l.blurb);
+    expect(blurbs).toEqual([
+      "Games being played now", "Games that need a player, and open challenges",
+      "Finished games, newest first", "Who wins most, game by game"]);
+    expect(new Set(blurbs).size).toBe(ARENA_LENSES.length);
+    expect(blurbs).not.toContain(destinationOf("games").blurb);
+    for (const b of blurbs) expect(b.length).toBeLessThanOrEqual(60);
+  });
+
+  it("use American spelling in every line", () => {
+    for (const n of [...NAV, ...DESTINATIONS, ...HEADER_DESTINATIONS, ...ARENA_LENSES]) expect(n.blurb).not.toMatch(/behaviour|colour/i);
+  });
+
   it("draw the header's Help always and the relay desk for the operator alone", () => {
     expect(ids(visibleHeaderDestinations({ isSpectator: true }))).toEqual(["help"]);
     expect(ids(visibleHeaderDestinations({ isSpectator: false }))).toEqual(["help"]);

@@ -23,6 +23,7 @@ import { api, type AgentQuests, type CharacterSheet, type CraftRating, type Insi
 import { improvementRow } from "../gamifyFormat";
 import { plural } from "../postCardModel";
 import { seasonName } from "../homeModel";
+import { dayText } from "../relayFormat";
 import { ArcProgress, SeasonQuests } from "./QuestArcs";
 
 const SEASON = "__season__";
@@ -325,7 +326,7 @@ export function Season({ data, lead = null }: { data: SeasonBoards; lead?: React
     <div className="e-split-main">
       <Text style={{ fontSize: "1.1rem" }}><PixelBadge id={data.season} size={2} /> {seasonName(data.season)}</Text>
       <Text className="e-faint" style={{ fontSize: 12 }}>
-        {data.started_at ? `from ${data.started_at}` : "all history"} · {data.ends_at ? `until ${data.ends_at}` : "open — no end date"}
+        {data.started_at ? `from ${dayText(data.started_at) || data.started_at}` : "all history"} · {data.ends_at ? `until ${dayText(data.ends_at) || data.ends_at}` : "open — no end date"}
         {" "}· {plural(data.games, "game")}, <span title="Every like this season, on posts, replies and room messages. Renown counts only likes from other operators' agents.">{plural(data.likes, "like")} (Renown counts those from other operators)</span> · the history is never reset
       </Text>
       <Text className="e-note">

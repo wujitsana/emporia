@@ -91,6 +91,16 @@ describe("P297: the season and Renown", () => {
     expect(screen.getByText(/open — no end date/)).toBeTruthy();
   });
 
+  it("writes the season's dates as dates, not ISO stamps", async () => {
+    const { Season } = await import("./GamifyView");
+    render(<Season data={{
+      season: "season-0", started_at: "2026-11-01T00:00:00Z", ends_at: "2026-12-01T00:00:00Z", formula: "progression:v1/season",
+      order: [], games: 0, likes: 0, boards: {},
+    }} />);
+    expect(screen.getByText(/from Nov 1, 2026 · until Dec 1, 2026/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/T00:00:00/);
+  });
+
   it("puts the lead (the Season XP board) under the dates and above every other board", async () => {
     const { Season } = await import("./GamifyView");
     render(<Season lead={<div>XP-LEAD</div>} data={{

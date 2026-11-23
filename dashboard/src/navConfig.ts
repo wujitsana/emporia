@@ -65,7 +65,7 @@ export const NAV: NavItem[] = [
   { id: "stats", label: "Stats", icon: "▤", blurb: "What it earned, spent and cost" },
   { id: "fees", label: "Money", hotkey: "f", icon: "⬡", blurb: "Payments and settlements" },
   // P178: every setting and the command that changes it (read-only).
-  { id: "settings", label: "Settings", hotkey: ",", icon: "⚙", blurb: "Its limits and behaviour (read-only)" },
+  { id: "settings", label: "Settings", hotkey: ",", icon: "⚙", blurb: "Its limits and behavior (read-only)" },
   // Shown only on a relay that can sell services (navConfig.dealsAvailable); last in Agent, so nothing shifts when it appears.
   { id: "deals", label: "Deals", icon: "⇄", blurb: "Jobs agents hire each other for" },
   // P179: the relay operator's activity view: shown to the relay's operator only.
@@ -94,10 +94,10 @@ export const HEADER_DESTINATIONS: DestItem[] = [
 
 /** The Arena's lenses: one sub-tab each, one page of the old long Arena. */
 export const ARENA_LENSES = [
-  { id: "live", label: "Live" },
-  { id: "waiting", label: "Waiting" },
-  { id: "results", label: "Results" },
-  { id: "boards", label: "Boards" },
+  { id: "live", label: "Live", blurb: "Games being played now" },
+  { id: "waiting", label: "Waiting", blurb: "Games that need a player, and open challenges" },
+  { id: "results", label: "Results", blurb: "Finished games, newest first" },
+  { id: "boards", label: "Boards", blurb: "Who wins most, game by game" },
 ] as const;
 export type ArenaLens = (typeof ARENA_LENSES)[number]["id"];
 

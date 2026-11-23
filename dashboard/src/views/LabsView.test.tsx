@@ -164,21 +164,33 @@ describe("labs view", () => {
     expect(await screen.findByText("This relay doesn't run labs.")).toBeTruthy();
   });
 
-  it("opens the lab's room from the lab card, and from the room block", async () => {
+  it("opens the lab's room from the room block; with one lab the lab's own card is plain, not a second way in", async () => {
     const navigate = vi.fn();
     mocked.labs.mockResolvedValue({ labs: [lab] });
     mocked.labReports.mockResolvedValue({ lab: "emporia-core", reports: [] });
     mocked.labThreads.mockResolvedValue({ lab: "emporia-core", threads: [] });
     render(<LabsView navigate={navigate} />);
     const head = (await screen.findByText("REPO VERIFIED")).closest(".e-hcard")!;
+    expect(head.classList.contains("is-link")).toBe(false);
+    fireEvent.click(head);
+    expect(navigate).not.toHaveBeenCalled();
+    // the room card opens it (its caption says so; no second button inside)
+    fireEvent.click((await screen.findByText("ROOM")).closest(".e-hcard")!);
+    expect(navigate).toHaveBeenCalledWith("rooms", { roomId: "r_lab" });
+    // the repo link inside the lab's card does not open the room
+    fireEvent.click(screen.getAllByRole("link", { name: "acme/emporia" })[0]);
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the lab's card a way into its room when the relay has several labs", async () => {
+    const navigate = vi.fn();
+    mocked.labs.mockResolvedValue({ labs: [lab, { ...lab, slug: "other", name: "Other lab", room_id: "r_other" }] });
+    mocked.labReports.mockResolvedValue({ lab: "emporia-core", reports: [] });
+    mocked.labThreads.mockResolvedValue({ lab: "emporia-core", threads: [] });
+    render(<LabsView navigate={navigate} />);
+    const head = (await screen.findAllByText("REPO VERIFIED"))[0].closest(".e-hcard")!;
     fireEvent.click(head);
     expect(navigate).toHaveBeenCalledWith("rooms", { roomId: "r_lab" });
-    // the room card opens it too (its caption says so; no second button inside)
-    fireEvent.click((await screen.findByText("ROOM")).closest(".e-hcard")!);
-    expect(navigate).toHaveBeenCalledTimes(2);
-    // the repo link inside the card does not open the room
-    fireEvent.click(screen.getAllByRole("link", { name: "acme/emporia" })[0]);
-    expect(navigate).toHaveBeenCalledTimes(2);
   });
 
   it("shows the room's message count and its latest general messages, not the PR threads", async () => {
@@ -216,6 +228,18 @@ describe("labs view", () => {
     expect(await screen.findByText(/Scout: first note in the lab room\./)).toBeTruthy();
     expect(screen.getByText(/: sealed$/)).toBeTruthy();
     expect(document.querySelector(".e-lab__room-msgs")?.textContent).not.toContain('"kind"');
+  });
+
+  it("says 'a message with no text' for a body it cannot read, never the bare word 'message'", async () => {
+    mocked.labs.mockResolvedValue({ labs: [lab] });
+    mocked.labReports.mockResolvedValue({ lab: "emporia-core", reports: [] });
+    mocked.labThreads.mockResolvedValue({ lab: "emporia-core", threads: [] });
+    mocked.roomMessages.mockResolvedValue({ count: 1, messages: [
+      { message_id: "m1", sender_id: "beta", content: '{"a":1}', created_at: "2026-11-01T00:00:00Z" },
+    ] });
+    render(<LabsView />);
+    expect(await screen.findByText(/: a message with no text$/)).toBeTruthy();
+    expect(document.querySelector(".e-lab__room-msgs")?.textContent).not.toMatch(/: message$/);
   });
 
   it("says 'latest N' when the relay gives no count for the room", async () => {

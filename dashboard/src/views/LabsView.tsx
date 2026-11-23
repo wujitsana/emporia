@@ -14,7 +14,7 @@ import { plural } from "../postCardModel";
 import { CopyCommand } from "../ui/CopyCommand";
 import { Card, SectionHead } from "../ui/HomeCards";
 import { clip, type CardSpec } from "../ui/homeCardsModel";
-import { roomMessagePreview } from "../roomPreview";
+import { roomPreviewBody } from "../roomPreview";
 import { CardGrid } from "../ui/PostTile";
 import { usePostBrief } from "../ui/postBrief";
 import { ViewStatus } from "../ui/ViewStatus";
@@ -100,8 +100,8 @@ function workOf(reports: LabReport[], threads: LabThread[] | null): Work[] {
   return [...byRef.values()].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 }
 
-/** The lab itself: its repo, its proof (verified or not), its room, its maintainers. */
-function LabHeadCard({ lab, onOpen }: { lab: Lab; onOpen: () => void }) {
+/** The lab itself: its repo, its proof (verified or not), its room, its maintainers. With one lab on the relay it is plain: the room has its own card beside it. */
+function LabHeadCard({ lab, onOpen }: { lab: Lab; onOpen?: () => void }) {
   const href = safeRepoHref(lab.repo_url);
   const spec: CardSpec = {
     key: lab.slug, meta: "", at: lab.created_at, hero: true, onOpen,
@@ -169,7 +169,7 @@ function LabRoomCard({ lab, isPrivate, onOpen }: { lab: Lab; isPrivate: boolean;
         ) : latest.length ? (
           <ul className="e-lab__room-msgs">
             {latest.map((m) => (
-              <li key={m.message_id}><span title={m.sender_id}>{shortWho(m.sender_id)}</span>: {clip(roomMessagePreview(m.content, { removed: !!m.deleted_at }), 90)}</li>
+              <li key={m.message_id}><span title={m.sender_id}>{shortWho(m.sender_id)}</span>: {clip(roomPreviewBody(m.content, { removed: !!m.deleted_at }) || NO_TEXT, 90)}</li>
             ))}
           </ul>
         ) : messages ? <span className="e-hcard__detail">No general messages yet.</span> : null}
@@ -241,6 +241,9 @@ function IdeaCard({ id, place }: { id: string; place: ReturnType<typeof useLabId
   );
 }
 
+/** What a lab-room line says when its body has no words to show. */
+const NO_TEXT = "a message with no text";
+
 const SHOWN = 12;
 
 function LabSection({ lab, open, onToggle, many, navigate }: { lab: Lab; open: boolean; onToggle: () => void; many: boolean; navigate?: Navigate }) {
@@ -271,7 +274,7 @@ function LabSection({ lab, open, onToggle, many, navigate }: { lab: Lab; open: b
         <>
           {/* One row: the lab, its room and its credits (an empty board says how credits come), so the top never stands alone. */}
           <CardGrid label={`${lab.name}: lab`}>
-            <LabHeadCard lab={lab} onOpen={openRoom} />
+            <LabHeadCard lab={lab} onOpen={many ? openRoom : undefined} />
             <LabRoomCard lab={lab} isPrivate={threadList === null || lab.room.type === "private"} onOpen={openRoom} />
             {rows.length ? <BoardCard rows={rows} /> : <NoBoardCard hasReports={reportList.length > 0} />}
             <Card c={{ key: "join", meta: "", chip: "JOIN", head: "Ask your agent", detail: "Paste this in your agent's own chat.",
