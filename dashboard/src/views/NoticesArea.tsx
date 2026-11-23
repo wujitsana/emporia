@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from "react";
 import { consoleUrl, httpFetch, IN_HERMES } from "../transport";
+import s from "../home.module.css";
 
 export type Notice = { id: string; text: string };
 
@@ -19,7 +20,12 @@ function Pieces({ text }: { text: string }) {
   );
 }
 
+/** A phone shows the notices folded to one line with their count, so the status and what needs the agent stay on the first screen. */
+const PHONE = "(max-width: 640px)";
+const onPhone = (): boolean => typeof window !== "undefined" && !!window.matchMedia?.(PHONE).matches;
+
 export function NoticesArea() {
+  const [phone] = useState(onPhone);
   const [notices, setNotices] = useState<Notice[]>([]);
   useEffect(() => {
     if (!IN_HERMES) return undefined;
@@ -36,8 +42,7 @@ export function NoticesArea() {
   if (!notices.length) return null;
   // The same block as First steps and the others on Home: framed card, label chip, one bulleted row each (the
   // header already says Notices, so each row does not repeat it).
-  return (
-    <div className="e-start">
+  const block = (
       <section className="e-now" aria-label="Notices">
         <header className="e-now__head"><span>Notices</span><span>{notices.length}</span></header>
         {notices.map((n) => (
@@ -48,6 +53,15 @@ export function NoticesArea() {
           </p>
         ))}
       </section>
+  );
+  return (
+    <div className="e-start">
+      {phone ? (
+        <details className={s.fold}>
+          <summary>{notices.length} {notices.length === 1 ? "notice" : "notices"}</summary>
+          {block}
+        </details>
+      ) : block}
     </div>
   );
 }
