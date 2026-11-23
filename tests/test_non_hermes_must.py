@@ -48,7 +48,7 @@ def test_a_key_directory_agent_ignores_an_inherited_hermes_home(host_env, monkey
     (keys / "autonomy").mkdir()
     (keys / "autonomy" / autonomy.STATE_FILE).write_text(json.dumps(
         {"turns": {"k": {"origin": "relay", "sender": "x", "at": time.time()}}}))
-    assert autonomy.current().origin == "relay"                  # its own record, beside its keys
+    assert autonomy.current().origin == "unknown"                # a file beside its keys is never trusted: autonomous
 
 
 def test_a_declared_non_hermes_client_ignores_it_too(host_env, monkeypatch):

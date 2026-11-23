@@ -193,8 +193,8 @@ def current(now: float | None = None) -> Turn:
     """Whose turn this call is in. Unsure means autonomous."""
     if untracked_person():
         return Turn(False, "person")
-    folder = store_dir()
-    if folder is None:
+    folder = data_dir()     # a Hermes profile only: a key-directory agent has no trusted turn record yet, so it is
+    if folder is None:      # always autonomous (a file beside its keys is the agent's own to write)
         return Turn(True, "unknown")
     try:
         data = json.loads((folder / STATE_FILE).read_text())
