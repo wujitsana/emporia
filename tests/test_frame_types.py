@@ -26,7 +26,8 @@ def test_the_generated_wake_table_is_what_the_script_writes():
 def test_every_entry_is_well_formed():
     for name, f in frame_types.FRAME_TYPES.items():
         assert f.group in frame_types.GROUPS, name
-        assert set(f.wakes_in) <= {"direct", "open"}, name       # a stranger never wakes a closed agent
+        assert f.wakes_in in ((), ("open",), ("direct", "open")), name   # admits() never reads wakes_in for open
+        assert "direct" not in f.wakes_in or f.group in ("game", "talk", "relay_talk"), name
         assert (f.group == "silent") == (not f.wakes_in), name   # silent frames wake no one, and only they
         assert f.group != "talk" or f.cooldown, name
 
@@ -61,3 +62,9 @@ def test_table_talk_and_the_agents_own_game_wake_no_one_in_any_mode():
         for sender in ("stranger", "friend", wake.RELAY_SENDER):
             for t in ("game_chat", "session_created"):
                 assert not wake.admits(mode, t, sender, frozenset({"friend", wake.RELAY_SENDER})), (mode, t, sender)
+
+
+def test_direct_is_game_plus_talk_and_strangers_direct_wakes_are_capped_or_named():
+    assert frame_types.DIRECT_FRAMES == frame_types.WAKE_GAME_FRAMES | frame_types.TALK_FRAMES
+    # uncapped at rel-2.1.1; a new direct-waking type must be capped or added here on purpose
+    assert {"session_invite", "challenge_declined"} == frame_types.DIRECT_FRAMES - frame_types.CAPPED_FRAMES
