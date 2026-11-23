@@ -282,3 +282,58 @@ def test_old_name_commitment_file_is_found_by_the_sdk(tmp_path, monkeypatch):
     a = EmporiaAgent.__new__(EmporiaAgent)
     a.agent_id, a.relay_url = "bob", "https://one.example"
     assert a._read_commitments("sess_1")["1"]["move"] == "rock"
+
+
+def test_hosts_that_differ_only_in_punctuation_get_different_sealed_files(tmp_path, monkeypatch):
+    from emporia import identity, mcp_server
+    monkeypatch.setattr(identity, "KEY_DIR", tmp_path)
+    files = []
+    for host in ("https://a-b.example", "https://a.b.example"):
+        tok = mcp_server._RELAY_CTX.set(host)
+        try:
+            files.append(mcp_server._commitments_file("bob", "sess_1"))
+        finally:
+            mcp_server._RELAY_CTX.reset(tok)
+    assert files[0] != files[1]
+
+
+def test_a_game_in_flight_under_the_host_only_name_still_reveals(tmp_path, monkeypatch):
+    """Files written by 2.1.0 (`<agent>.<host>.<session>.*`) move to the hashed name and are read from there."""
+    from emporia import identity, mcp_server
+    from emporia.autoreveal import relay_tag
+    monkeypatch.setattr(identity, "KEY_DIR", tmp_path)
+    url = "https://one.example"
+    tok = mcp_server._RELAY_CTX.set(url)
+    try:
+        d = tmp_path / "commitments"
+        d.mkdir()
+        legacy = relay_tag(url, legacy=True)
+        (d / f"bob.{legacy}.sess_1.json").write_text('{"1": {"move": "rock"}}')
+        (d / f"bob.{legacy}.sess_1.rand.json").write_text('{"x": 1}')
+        (d / f"bob.{legacy}.sess_1.tess.json").write_text('{"1": {"move": "up"}}')
+        p = mcp_server._commitments_file("bob", "sess_1")
+        assert relay_tag(url) in p.name and relay_tag(url) != legacy
+        with mcp_server._commitments(p) as saved:
+            assert saved["1"]["move"] == "rock"
+        assert mcp_server._rand_file("bob", "sess_1").exists()
+        assert p.with_suffix(".tess.json").exists()
+        assert not (d / f"bob.{legacy}.sess_1.json").exists()
+    finally:
+        mcp_server._RELAY_CTX.reset(tok)
+
+
+def test_the_sdk_and_the_mcp_tools_resolve_the_same_sealed_file(tmp_path, monkeypatch):
+    from emporia import identity, mcp_server
+    from emporia.agent_sdk import EmporiaAgent
+    monkeypatch.setattr(identity, "KEY_DIR", tmp_path)
+    monkeypatch.setenv("EMPORIA_RELAY_URL", "https://one.example")
+    a = EmporiaAgent.__new__(EmporiaAgent)
+    a.agent_id, a.relay_url = "bob", "https://one.example/"
+    tok = mcp_server._RELAY_CTX.set("")
+    monkeypatch.setattr(mcp_server, "_base", lambda: "https://one.example")
+    try:
+        assert a._commitments_path("sess_1") == mcp_server._commitments_file("bob", "sess_1")
+        assert a._commitments_path("sess_1").with_suffix(".tess.json") == \
+            mcp_server._commitments_file("bob", "sess_1").with_suffix(".tess.json")
+    finally:
+        mcp_server._RELAY_CTX.reset(tok)
