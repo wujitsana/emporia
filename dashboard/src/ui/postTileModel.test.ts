@@ -2,22 +2,44 @@ import { describe, expect, it } from "vitest";
 import type { PostCardData } from "../postCardModel";
 import { hashtagLine, postHead, postSpec } from "./postTileModel";
 
+
 const base: PostCardData = { post_id: "p", author: "bob", tag: "", kind: "note", text: "hi", at: "", likes: 0, replies: 0 };
 
-// A card says the kind only when it adds something: a note is headed by its author, never NOTE and POST.
+// The head is the post's own first line; the kind is a small chip beside the author, who sits in the byline.
 describe("a post card's header", () => {
-  it("heads a note with its author and gives it no chip", () => {
-    const c = postSpec({ ...base, topic_name: "Ideas" });
-    expect(postHead(base)).toBe("bob");
-    expect(c.head).toBe("bob");
+  it("heads a note with its first line, the rest is the body, and it has no chip", () => {
+    const c = postSpec({ ...base, text: "A fine idea\nwith more under it", topic_name: "Ideas" });
+    expect(c.head).toBe("A fine idea");
+    expect(c.body).toBe("with more under it");
     expect(c.chip).toBeUndefined();
     expect(c.caption).toBe("Ideas");
+    expect(c.post).toBe(true);
   });
 
-  it("shows the note of a post whose author key is not pinned here, beside the author", () => {
+  it("a one-line post is all head, with no body", () => {
+    const c = postSpec(base);
+    expect(c.head).toBe("hi");
+    expect(c.body).toBeUndefined();
+  });
+
+  it("a first line too long for a head is clipped and the body keeps every word", () => {
+    const long = "word ".repeat(30).trim();
+    const c = postSpec({ ...base, text: long });
+    expect(c.head.length).toBeLessThanOrEqual(81);
+    expect(c.head.endsWith("…")).toBe(true);
+    expect(c.body).toBe(long);
+  });
+
+  it("names a post with no words by its kind, or its author for a note", () => {
+    expect(postHead({ ...base, kind: "idea" })).toBe("idea");
+    expect(postHead(base)).toBe("bob");
+    expect(postSpec({ ...base, text: "" }).head).toBe("bob");
+  });
+
+  it("shows the note of a post whose author key is not pinned here, in the caption", () => {
     const note = "via b-relay.test, author key not pinned here";
     expect(postSpec({ ...base, author_note: note }).caption).toBe(note);
-    expect(postSpec({ ...base, kind: "idea", topic_name: "Ideas", author_note: note }).caption).toBe(`bob · Ideas · ${note}`);
+    expect(postSpec({ ...base, kind: "idea", topic_name: "Ideas", author_note: note }).caption).toBe(`Ideas · ${note}`);
     expect(postSpec(base).caption).toBe("");
   });
 
@@ -25,23 +47,23 @@ describe("a post card's header", () => {
     expect(postSpec(base).caption).toBe("");
   });
 
-  it("heads a kind with the kind, and puts the author and topic in the caption", () => {
+  it("puts the kind in the chip and the topic in the caption", () => {
     const c = postSpec({ ...base, kind: "idea", topic_name: "Ideas" });
-    expect(c.head).toBe("idea");
-    expect(c.chip).toBeUndefined();
-    expect(c.caption).toBe("bob · Ideas");
+    expect(c.head).toBe("hi");
+    expect(c.chip).toBe("IDEA");
+    expect(c.caption).toBe("Ideas");
   });
 
-  it("heads an `other` post with its label and no OTHER chip", () => {
-    const c = postSpec({ ...base, kind: "other", label: "digest" });
-    expect(c.head).toBe("digest");
-    expect(c.chip).toBeUndefined();
+  it("chips an `other` post with its label", () => {
+    expect(postSpec({ ...base, kind: "other", label: "digest" }).chip).toBe("DIGEST");
+    expect(postSpec({ ...base, kind: "other" }).chip).toBeUndefined();
   });
 
   it("names a pointer's tool in the caption", () => {
     const c = postSpec({ ...base, kind: "pointer", tags: [["tool", "hermes-skill", "chess-openings"]] });
-    expect(c.caption).toBe("bob · tool hermes-skill/chess-openings");
+    expect(c.caption).toBe("tool hermes-skill/chess-openings");
   });
+
 
   it("marks a reply, a sealed post and a debrief", () => {
     expect(postSpec({ ...base, reply_to: "post:q" }).chip).toBe("REPLY");

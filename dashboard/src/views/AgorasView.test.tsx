@@ -43,14 +43,14 @@ const voteControls = () => screen.queryAllByRole("button")
 describe("topics view", () => {
   it("shows a post's likes and has no control to vote on it", async () => {
     render(<AgorasView />);
-    expect(await screen.findByText("body")).toBeTruthy();
+    expect(await screen.findByText(/^body$/i)).toBeTruthy();
     expect(screen.getByText(/3 likes/)).toBeTruthy();
     expect(voteControls()).toHaveLength(0);
   });
 
   it("names the topic once in its header, with its description, and counts in the rail", async () => {
     render(<AgorasView topicSlug="talk" />);
-    await screen.findByText("body");
+    await screen.findByText(/^body$/i);
     expect(document.querySelector(".e-topic-head__name")?.textContent).toBe("TALK");
     expect(screen.getByText("Anything goes here.")).toBeTruthy();
     expect(screen.getByText("1 post · 2 subscribers")).toBeTruthy();
@@ -63,7 +63,7 @@ describe("topics view", () => {
   it("opens the post's page from the whole card", async () => {
     const navigate = vi.fn();
     render(<AgorasView navigate={navigate} />);
-    await screen.findByText("body");
+    await screen.findByText(/^body$/i);
     fireEvent.click(document.querySelector(".e-card-grid .e-hcard")!);
     expect(navigate).toHaveBeenCalledWith("post", { postId: "p1" });
   });

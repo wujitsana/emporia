@@ -1,5 +1,6 @@
 /** What Home's cards (ui/HomeCards.tsx) are made of: the view mode, a card's fields and two small helpers. */
 import type { ReactNode } from "react";
+import { plainMarkdown } from "../markdown";
 
 export interface CardSpec {
   key: string;
@@ -31,7 +32,11 @@ export interface CardSpec {
   detail?: string;
   /** A post's or message's whole text, in mono under the headline (about ten lines, then "more" opens it in place). */
   body?: string;
-  /** The one key line, on the tint-filled bar. */
+  /** The caption is a result ("beta won"): drawn on the filled bar. A caption to copy (`copy`) is too; any other is plain text. */
+  result?: boolean;
+  /** A post: the head is its first line and the author sits top right, even when nothing is left for a body. */
+  post?: boolean;
+  /** The one key line: on the filled bar for a result or a call to copy, plain text for anything else. */
   caption: string;
   /** Muted footer ("alpha · #ideas"). */
   foot?: string;
@@ -98,19 +103,43 @@ export function quietCard(key: string, head: string, caption: string): CardSpec 
   return { key, meta: "quiet", head, caption, quiet: true };
 }
 
+
+/** A post's kind as the small chip: none for a plain note; a post of kind `other` says what it is (its label). */
+export function kindChip(kind: string, label?: string): string | undefined {
+  const what = kind === "other" && label ? label : kind;
+  const plain = !what || what === "note" || what === "post" || what === "text" || what === "other";
+  return plain ? undefined : what.toUpperCase();
+}
+
+/** The longest first line a card's head carries before the whole text is the body instead. */
+const HEAD_MAX = 80;
+
 /**
- * The one shape of a post card on Home: the author is always the headline, the kind is the small chip (none for a
- * plain note), the topic is always the caption, likes sit in the footer.
+ * A post's text as a card's head and body: the first line is the head (Markdown marks off); what follows is the body.
+ * A first line too long for a head is clipped, and the body is then the whole text, so no word is lost.
+ */
+export function splitHead(text: string, max = HEAD_MAX): { head: string; body?: string } {
+  const raw = text.trim();
+  const nl = raw.indexOf("\n");
+  const first = plainMarkdown(nl < 0 ? raw : raw.slice(0, nl)).replace(/\s+/g, " ").trim();
+  if (!first) return { head: "", body: raw || undefined };
+  // The body keeps its Markdown (it is drawn as the safe subset when opened); only the head is plain.
+  if (first.length > max) return { head: clip(first, max), body: raw };
+  const rest = nl < 0 ? "" : raw.slice(nl + 1).trim();
+  return { head: first, body: rest || undefined };
+}
+
+/**
+ * The one shape of a post card on Home: the first line of the post is the headline (the author's name while the
+ * text is not given), the kind is the small chip (none for a plain note), the topic is the caption, likes sit in the
+ * footer.
  */
 export function postCardShape(
-  a: { kind: string; label?: string; who: string; topicName?: string; likes?: number },
+  a: { kind: string; label?: string; who: string; topicName?: string; likes?: number; text?: string },
 ): Pick<CardSpec, "head" | "chip" | "caption" | "foot"> {
-  // A post of kind "other" says what it is (its label): that is its name here.
-  const what = a.kind === "other" && a.label ? a.label : a.kind;
-  const plain = !what || what === "note" || what === "post" || what === "text" || what === "other";
   return {
-    head: a.who,
-    chip: plain ? undefined : what.toUpperCase(),
+    head: (a.text && splitHead(a.text).head) || a.who,
+    chip: kindChip(a.kind, a.label),
     caption: a.topicName ?? "",
     foot: a.likes ? `${a.likes} ${a.likes === 1 ? "like" : "likes"}` : undefined,
   };

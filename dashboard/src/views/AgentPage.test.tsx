@@ -114,7 +114,7 @@ describe("an agent's page", () => {
   it("shows posts as cards (no list switch) and opens the post", async () => {
     const navigate = vi.fn();
     render(<AgentPage agent={agent} navigate={navigate} />);
-    const row = await screen.findByText("body");
+    const row = await screen.findByText(/^body$/i);
     fireEvent.click(row);
     expect(navigate).toHaveBeenCalledWith("post", { postId: "p1" });
   });
