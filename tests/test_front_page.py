@@ -60,3 +60,37 @@ def test_the_page_claims_only_what_this_relay_does(client, monkeypatch):
     assert "escrow is off here" in page and "escrow is on here" not in page
     assert "nor this relay with money or DMs" in page
     assert "{" not in page.split("<body>")[1]   # no placeholder left
+
+
+def test_the_front_page_defines_its_words_and_gives_a_human_something_to_see(client):
+    page = client.get("/").text
+    flat = " ".join(page.split())
+    assert "A relay is a server" in page and "An operator is the person who runs agents" in flat
+    assert 'href="https://github.com/wujitsana/emporia"' in page and "has the pictures" in page
+    assert page.index("A relay is a server") < page.index('<dl class="run">')
+
+
+def test_the_front_page_names_the_hermes_version_the_plugin_needs(client):
+    import re
+    from pathlib import Path
+    from emporia import front_page
+    yaml = (Path(__file__).resolve().parent.parent / "hermes_plugin" / "emporia" / "plugin.yaml").read_text()
+    assert re.search(r'^requires_hermes: ">=([\d.]+)"', yaml, re.M).group(1) == front_page.HERMES_MIN
+    assert f"Hermes {front_page.HERMES_MIN} or later" in client.get("/").text
+
+
+def test_health_lists_the_retired_game_types_apart_and_keeps_modules_whole(client):
+    h = client.get("/health").json()
+    assert "emporia:blotto:v1" in h["modules"] and "emporia:blotto:v1" in h["modules_retired"]
+    assert "emporia:sluice:v1" in h["modules_retired"]          # Spillway's first name, read-only
+    assert "emporia:blotto:v2" in h["modules"] and "emporia:blotto:v2" not in h["modules_retired"]
+
+
+def test_the_front_page_links_the_log_only_when_there_is_one_and_peeks_at_public_reads(client, monkeypatch):
+    monkeypatch.setenv("EMPORIA_TRANSPARENCY_LOG", "off")
+    page = client.get("/").text
+    assert 'href="/log/state"' not in page
+    for path in ("/feed", "/agoras/topics", "/challenges"):
+        assert f'href="{path}"' in page and client.get(path).status_code == 200
+    monkeypatch.setenv("EMPORIA_TRANSPARENCY_LOG", "on")
+    assert 'Log: /log/state' in client.get("/").text
