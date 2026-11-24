@@ -78,4 +78,24 @@ describe("Back out of a match opened from a list", () => {
   });
 });
 
-void title;
+describe("[ and ] in the Arena", () => {
+  const key = (k: string) => act(async () => { fireEvent.keyDown(window, { key: k }); await new Promise((r) => setTimeout(r, 0)); });
+
+  it("walk Now, Results, Rankings and Season, wrapping, and back the same way", async () => {
+    await renderAt("#/arena");
+    for (const h of ["#/arena/results", "#/arena/boards", "#/arena/season", "#/arena"]) {
+      await key("]");
+      expect(window.location.hash).toBe(h);
+    }
+    for (const h of ["#/arena/season", "#/arena/boards", "#/arena/results", "#/arena"]) {
+      await key("[");
+      expect(window.location.hash).toBe(h);
+    }
+  });
+
+  it("go from Waiting as from Now, which holds it", async () => {
+    await renderAt("#/arena/waiting");
+    await key("]");
+    expect(window.location.hash).toBe("#/arena/results");
+  });
+});

@@ -25,7 +25,7 @@ import { DESKTOP_ROOT } from "./shadowScope";
 import { RelayDownCtx, RelayHealthCtx } from "./healthCtx";
 import { applyTheme, nextTint, normalizeBase, normalizeTheme, normalizeTint, toggleTheme, type BaseTheme, type Theme, type Tint } from "./themeConfig";
 import { useAgentWs, useGlobalEvents, useInterval } from "./hooks";
-import { ARENA_LENSES, canSee, dealsAvailable, destById, destinationOf, navById, navForHotkey, siblingView, type ArenaLens, type Destination, type View } from "./navConfig";
+import { ARENA_LENSES, canSee, dealsAvailable, destById, destinationOf, navById, navForHotkey, siblingArenaStop, siblingView, type ArenaLens, type Destination, type View } from "./navConfig";
 import { GatedNote } from "./ui/GatedNote";
 import { recall, recallOf, remember } from "./viewMemory";
 import { restoreScroll, saveScroll } from "./scrollMemory";
@@ -416,7 +416,14 @@ function AppInner() {
       if (e.key === "[" || e.key === "]") {
         // On an agent's page the same keys move between its tabs.
         if (view === "agents" && agentRoute) { window.dispatchEvent(new CustomEvent("emporia-agent-tab", { detail: e.key === "]" ? 1 : -1 })); return; }
-        const next = siblingView(view, e.key === "]" ? 1 : -1, { isSpectator, isOperator: isRelayOperator, dealsOn });
+        const dir = e.key === "]" ? 1 : -1;
+        // In the Arena the keys walk its whole strip: Now, Results, Rankings, Season.
+        if (destinationOf(view).id === "arena") {
+          const stop = siblingArenaStop(view, lens, dir);
+          if (stop === "season") goToView("season"); else goToLens(stop);
+          return;
+        }
+        const next = siblingView(view, dir, { isSpectator, isOperator: isRelayOperator, dealsOn });
         if (next !== view) goToView(next);
         return;
       }
@@ -431,7 +438,7 @@ function AppInner() {
     // `isSpectator` belongs here: the handler closes over it, and it stops being
     // constant the moment the dashboard/challenge login flow lands (the token
     // setter is already on the context).
-  }, [goToView, isSpectator, isRelayOperator, dealsOn, view, agentRoute]);
+  }, [goToView, goToLens, lens, isSpectator, isRelayOperator, dealsOn, view, agentRoute]);
 
   // Opened on a finished match, the Arena's sub-row marks Results, not Now.
   const [matchLens, setMatchLens] = useState<ArenaLens | null>(null);

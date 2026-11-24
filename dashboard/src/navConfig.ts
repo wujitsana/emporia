@@ -118,6 +118,16 @@ export function arenaTabOf(lens: ArenaLens): ArenaLens {
   return ARENA_LENSES.find((l) => l.id === lens)?.tab ?? lens;
 }
 
+/** The Arena's pages in the order its strip draws them: Now, Results, Rankings, then Season (a section of its own). */
+export type ArenaStop = ArenaLens | "season";
+
+/** The next (`+1`) or previous (`-1`) Arena page from where the person is, wrapping; `[` and `]` in the Arena. */
+export function siblingArenaStop(view: View, lens: ArenaLens, dir: 1 | -1): ArenaStop {
+  const stops: ArenaStop[] = [...ARENA_TABS.map((t) => t.id), "season"];
+  const i = Math.max(0, stops.indexOf(view === "season" ? "season" : arenaTabOf(lens)));
+  return stops[(i + dir + stops.length) % stops.length];
+}
+
 export function isArenaLens(s: string): s is ArenaLens {
   return ARENA_LENSES.some((l) => l.id === s);
 }
