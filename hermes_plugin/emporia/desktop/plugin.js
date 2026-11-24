@@ -155,16 +155,20 @@ var DESTINATIONS = [
 		label: "Agora",
 		hotkey: "2",
 		icon: "✦",
-		blurb: "Posts, topics, rooms, labs, the Lore, agents and relays",
+		blurb: "Posts, rooms, labs, the Lore and agents",
 		views: [
 			"feed",
-			"agora",
 			"rooms",
 			"labs",
 			"lore",
 			"agents",
+			"agora",
 			"relays"
-		]
+		],
+		under: {
+			agora: "feed",
+			relays: "agents"
+		}
 	},
 	{
 		id: "arena",
@@ -213,29 +217,55 @@ var HEADER_DESTINATIONS = [{
 	blurb: "The relay's activity and its desk",
 	views: ["relay", "operator"]
 }];
-/** The Arena's lenses: one sub-tab each, one page of the old long Arena. */
+/**
+* The Arena's pages. The ids are the route words (`#/arena/waiting`, `#/arena/boards`), so an old link still
+* opens; `tab` is the sub-tab a page is drawn under: Now holds the live games and the waiting ones.
+*/
 var ARENA_LENSES = [
 	{
 		id: "live",
-		label: "Live",
+		label: "Now",
+		tab: "live",
 		blurb: "Games being played now"
 	},
 	{
 		id: "waiting",
 		label: "Waiting",
+		tab: "live",
 		blurb: "Games that need a player, and open challenges"
 	},
 	{
 		id: "results",
 		label: "Results",
+		tab: "results",
 		blurb: "Finished games, newest first"
 	},
 	{
 		id: "boards",
-		label: "Boards",
+		label: "Rankings",
+		tab: "boards",
 		blurb: "Who wins most, game by game"
 	}
 ];
+/** The Arena's sub-tabs (Now, Results, Rankings): the pages that are their own tab. */
+var ARENA_TABS = ARENA_LENSES.filter((l) => l.tab === l.id);
+/** The sub-tab a lens is drawn under (Waiting is under Now). */
+function arenaTabOf(lens) {
+	return ARENA_LENSES.find((l) => l.id === lens)?.tab ?? lens;
+}
+/** The next (`+1`) or previous (`-1`) Arena page from where the person is, wrapping; `[` and `]` in the Arena. */
+function siblingArenaStop(view, lens, dir) {
+	const stops = [...ARENA_TABS.map((t) => t.id), "season"];
+	return stops[(Math.max(0, stops.indexOf(view === "season" ? "season" : arenaTabOf(lens))) + dir + stops.length) % stops.length];
+}
+/**
+* The words under a place in the phone menu: its sub-row, as the desktop draws it. The Arena's sub-row is its
+* pages (Now, Results, Rankings) and Season, not the names of the two sections that hold them.
+*/
+function stripLabels(d) {
+	if (d.id !== "arena") return d.items.map((n) => n.label);
+	return [...ARENA_TABS.map((t) => t.label), ...d.items.filter((n) => n.id === "season").map((n) => n.label)];
+}
 function isArenaLens(s) {
 	return ARENA_LENSES.some((l) => l.id === s);
 }
@@ -273,7 +303,7 @@ function withItems(list, opts) {
 	const byId = new Map(visibleNav(opts).map((n) => [n.id, n]));
 	return list.map((d) => ({
 		...d,
-		items: d.views.flatMap((v) => byId.get(v) ?? [])
+		items: d.views.filter((v) => !d.under?.[v]).flatMap((v) => byId.get(v) ?? [])
 	})).filter((d) => d.items.length > 0);
 }
 /** The main destinations this viewer may reach, each with its visible sections; an empty one is dropped. */
@@ -288,6 +318,10 @@ function visibleHeaderDestinations(opts) {
 function destinationOf(view) {
 	return [...DESTINATIONS, ...HEADER_DESTINATIONS].find((d) => d.views.includes(view)) ?? DESTINATIONS[0];
 }
+/** The section whose tab is lit while this one is shown: itself, or the tab it sits under (Topics → Feed). */
+function tabOf(view) {
+	return destinationOf(view).under?.[view] ?? view;
+}
 function destById(id) {
 	return [...DESTINATIONS, ...HEADER_DESTINATIONS].find((d) => d.id === id);
 }
@@ -299,14 +333,17 @@ function destById(id) {
 */
 function navForHotkey(key, opts, last = {}) {
 	const dest = visibleDestinations(opts).find((d) => d.hotkey === key);
-	if (dest) return dest.items.find((n) => n.id === last[dest.id]) ?? dest.items[0];
+	if (dest) {
+		const seen = last[dest.id];
+		return dest.items.find((n) => n.id === (seen && tabOf(seen))) ?? dest.items[0];
+	}
 	return visibleNav(opts).find((n) => n.hotkey === key);
 }
 /** The next (`+1`) or previous (`-1`) section in the same destination, wrapping; `[` and `]`. */
 function siblingView(view, dir, opts) {
 	const dest = [...visibleDestinations(opts), ...visibleHeaderDestinations(opts)].find((d) => d.views.includes(view));
 	if (!dest || dest.items.length < 2) return view;
-	const i = dest.items.findIndex((n) => n.id === view);
+	const i = dest.items.findIndex((n) => n.id === tabOf(view));
 	return dest.items[(i + dir + dest.items.length) % dest.items.length].id;
 }
 function navById(id) {
@@ -1793,7 +1830,7 @@ function relayWsOrigin(httpRelay) {
 function relayEventsWsUrl(httpRelay) {
 	return `${relayWsOrigin(httpRelay)}/ws/events`;
 }
-function StatusChip$1({ ok, label, labelClass, title, loading, liveLoader }) {
+function StatusChip$1({ ok, label, labelClass, title, loading, liveLoader, onOpen }) {
 	let indicator;
 	if (loading) indicator = /* @__PURE__ */ jsx("span", {
 		className: "e-status-chip__loader",
@@ -1810,13 +1847,21 @@ function StatusChip$1({ ok, label, labelClass, title, loading, liveLoader }) {
 		"aria-hidden": true,
 		children: ok ? "●" : "○"
 	});
-	return /* @__PURE__ */ jsxs("span", {
-		className: `e-status-chip${ok ? " is-ok" : ""}`,
+	const body = /* @__PURE__ */ jsxs(Fragment, { children: [indicator, /* @__PURE__ */ jsx("span", {
+		className: `e-status-chip__label${labelClass ? ` ${labelClass}` : ""}`,
+		children: label
+	})] });
+	const cls = `e-status-chip${ok ? " is-ok" : ""}`;
+	return onOpen ? /* @__PURE__ */ jsx("button", {
+		type: "button",
+		className: `${cls} e-status-chip--button`,
 		title,
-		children: [indicator, /* @__PURE__ */ jsx("span", {
-			className: `e-status-chip__label${labelClass ? ` ${labelClass}` : ""}`,
-			children: label
-		})]
+		onClick: onOpen,
+		children: body
+	}) : /* @__PURE__ */ jsx("span", {
+		className: cls,
+		title,
+		children: body
 	});
 }
 /** What the hover says when no socket carries live updates (the lists re-read every 5 s: hooks.ts). */
@@ -1826,7 +1871,7 @@ var POLL_NOTE = "This tab updates every 5 s.";
 * - REST / “API”: HTTP GET /health (relay up, its name, version).
 * - events: WebSocket /ws/events (live session pushes to the dashboard).
 */
-function RelayStrip({ relayUrl, wsConnected, health, compact = false, showWs = false, down = false }) {
+function RelayStrip({ relayUrl, wsConnected, health, compact = false, showWs = false, down = false, onOpenRelays }) {
 	const online = !down && health?.status === "ok";
 	const resolved = relayUrl && relayUrl.length > 0 ? relayUrl : resolveRelayUrl();
 	const name = relayLabel(health);
@@ -1858,8 +1903,9 @@ function RelayStrip({ relayUrl, wsConnected, health, compact = false, showWs = f
 				ok: online,
 				label: down ? "relay down" : name,
 				labelClass: "e-status-chip__label--relay",
-				title: wsConnected ? `${name}. ${restTitle}` : `${name}. ${restTitle}. ${POLL_NOTE}`,
-				loading: health === null && !down
+				title: (wsConnected ? `${name}. ${restTitle}` : `${name}. ${restTitle}. ${POLL_NOTE}`) + (onOpenRelays ? " Click for other relays." : ""),
+				loading: health === null && !down,
+				onOpen: onOpenRelays
 			}),
 			/* @__PURE__ */ jsx(StatusChip$1, {
 				ok: wsConnected && !down,
@@ -1934,11 +1980,6 @@ function needsAgent(events) {
 	const finished = new Set(events.filter((e) => e.event_type === "session_completed").map((e) => e.payload.session_id).filter((s) => typeof s === "string"));
 	const stale = (e) => (e.event_type === "your_turn" || e.event_type === "session_update") && finished.has(e.payload.session_id ?? "");
 	return splitInbox(events).activity.filter((e) => !e.is_read && !stale(e)).sort((a, b) => b.created_at.localeCompare(a.created_at));
-}
-/** Home's one unread number: everything the agent has not read (messages and the rest), the relay's own total
-*  over the whole inbox. The list header and "Needs the agent" both say it, as "N for <agent> to read". */
-function unreadTotal(inbox) {
-	return typeof inbox.unread_total === "number" ? inbox.unread_total : (inbox.events ?? []).filter((e) => !e.is_read).length;
 }
 // src/arrowKeys.ts
 /**
@@ -2052,7 +2093,7 @@ function useOverlayFocus(open, container, initial) {
 *
 *   wide    five labels in the header row, the sub-tabs in the row below
 *   medium  the same five labels, tighter, in the header row (no icons beside words)
-*   rail    a vertical icon rail on the left; labels on hover and focus
+*   rail    a vertical rail on the left, the five words down it, each with its hover hint
 *   phone   the bottom bar, and the menu behind the burger
 *
 * Every layout draws all five destinations and none of them scrolls: there is no gap between the
@@ -2207,7 +2248,7 @@ function useViewerOpts() {
 /** A tab for something this relay does not run is not drawn at all; only the one a link opened stays (dimmed, active). */
 var shownTab = (i) => !i.off || i.active;
 /**
-* The tabs of the current place's sub-row: its visible pages, or the Arena's four lenses. A page a link
+* The tabs of the current place's sub-row: its visible pages, or the Arena's pages (Now, Results, Rankings) and the season. A page a link
 * names that this viewer may not see is drawn too, dimmed and active, so a deep link to a hidden tab never
 * shows a row with nothing selected. A place with one page (Home, Help) has no tabs, only a line saying
 * what the page is, so the row keeps its height.
@@ -2219,11 +2260,11 @@ function useSubItems(view, lens, badges, go) {
 	if (dest.id === "arena") {
 		const seasonOff = !!health?.relay_modules && !health.relay_modules.gamify;
 		const season = navById("season");
-		const items = ARENA_LENSES.map((l) => ({
+		const items = ARENA_TABS.map((l) => ({
 			key: l.id,
 			label: l.label,
-			title: `Arena: ${l.label.toLowerCase()}`,
-			active: view !== "season" && l.id === lens,
+			title: l.blurb,
+			active: view !== "season" && l.id === arenaTabOf(lens),
 			go: () => go.lens(l.id)
 		}));
 		if (season) items.push({
@@ -2248,7 +2289,7 @@ function useSubItems(view, lens, badges, go) {
 			key: n.id,
 			label: n.label,
 			title: off ? "Off on this relay" : n.blurb,
-			active: n.id === view,
+			active: n.id === tabOf(view),
 			off,
 			badge: badges[n.id],
 			go: () => go.view(n.id)
@@ -2268,97 +2309,6 @@ function useSubItems(view, lens, badges, go) {
 		items: shown,
 		note: shown.length < 2 ? dest.id === "home" || dest.id === "messages" ? "" : dest.blurb : null
 	};
-}
-// src/themeConfig.ts
-var THEMES = [
-	"theme-light",
-	"theme-vivid",
-	"theme-dark"
-];
-/** Green is the default tint (the no-tint fallback) and the first in the cycle. */
-var TINTS = [
-	"tint-green",
-	"tint-blue",
-	"tint-red",
-	"tint-orange",
-	"tint-purple",
-	"tint-charcoal"
-];
-var DEFAULT_TINT = "tint-green";
-var TINT_LABELS = {
-	"tint-green": "Green",
-	"tint-blue": "Blue",
-	"tint-red": "Crimson",
-	"tint-orange": "Orange",
-	"tint-purple": "Purple",
-	"tint-charcoal": "Charcoal"
-};
-var TINT_COLORS = {
-	"tint-green": "#2ae13f",
-	"tint-blue": "#0047ff",
-	"tint-red": "#b00331",
-	"tint-orange": "#ff7a12",
-	"tint-purple": "#7d3c98",
-	"tint-charcoal": "#888888"
-};
-/** A saved or typed tint → a tint. The old default (`""`, "amber") and anything unknown load as green. */
-function normalizeTint(v) {
-	return TINTS.includes(v ?? "") ? v : DEFAULT_TINT;
-}
-/** A saved theme → a theme; unknown reads as light. */
-function normalizeTheme(v) {
-	return THEMES.includes(v ?? "") ? v : "theme-light";
-}
-/** A saved base (light | dark) → one; unknown falls back to the theme's own base, else light. */
-function normalizeBase(v, theme) {
-	if (v === "theme-light" || v === "theme-dark") return v;
-	return theme === "theme-dark" ? "theme-dark" : "theme-light";
-}
-/** The mode circle: light ⇄ dark. From vivid it leaves vivid for the *other* of the two. */
-function toggleTheme(current, base = "theme-light") {
-	return (current === "theme-vivid" ? base : current) === "theme-dark" ? "theme-light" : "theme-dark";
-}
-/** The vivid circle: on, or off back to the last of light / dark. */
-function toggleVivid(current, base) {
-	return current === "theme-vivid" ? base : "theme-vivid";
-}
-function nextTint(current) {
-	const i = TINTS.indexOf(current);
-	return TINTS[i < 0 ? 0 : (i + 1) % TINTS.length];
-}
-var themeRoot = null;
-function setThemeRoot(el) {
-	themeRoot = el;
-}
-var fadeTimers = /* @__PURE__ */ new WeakMap();
-/**
-* Put the theme and tint on the app's root. When either *changes*, colors
-* cross-fade (dashboard.css § 28) for a moment; the first paint does not fade,
-* and `prefers-reduced-motion` turns the fade off in CSS. Back-to-back changes
-* (a run through the tints) keep the class on until the last one settles.
-* `fade: false` (the capture hotkeys, capture mode) switches instantly.
-*/
-function applyTheme(theme, tintIn, opts = {}) {
-	const tint = normalizeTint(tintIn);
-	const b = themeRoot ?? null;
-	if (!b) return;
-	b.classList.toggle("e-capture", !!opts.capture);
-	const changed = THEMES.some((t) => b.classList.contains(t)) && (!b.classList.contains(theme) || !b.classList.contains(tint));
-	if (opts.fade === false) {
-		clearTimeout(fadeTimers.get(b));
-		b.classList.remove("e-theme-anim");
-	} else if (changed) {
-		b.classList.add("e-theme-anim");
-		clearTimeout(fadeTimers.get(b));
-		fadeTimers.set(b, setTimeout(() => b.classList.remove("e-theme-anim"), 450));
-	}
-	THEMES.forEach((t) => b.classList.remove(t));
-	TINTS.forEach((t) => b.classList.remove(t));
-	b.classList.remove("tint-amber");
-	b.classList.add(theme);
-	b.classList.add("font-use-CommitMono");
-	b.classList.add("e-look");
-	b.classList.add(tint);
 }
 // src/badges/color.ts
 function hexToRgb(hex) {
@@ -2488,7 +2438,46 @@ function contrast(a, b) {
 	const lb = luminance(b);
 	return (Math.max(la, lb) + .05) / (Math.min(la, lb) + .05);
 }
-// src/palette.ts
+// src/theme/tokens.ts
+/**
+* The one source of the theme's colors. The tints, their companions, the three ramps (light, vivid, deep =
+* the dark theme) and the pins that override a ramp are written here once. Three things read them:
+*
+* - `emitCss.ts` writes the CSS (`theme.generated.css`, `npm run build:theme`);
+* - `lightPalette` / `vividPalette` / `deepPalette` compute the same colors as numbers, for the contrast
+*   tests, the badges and the theme control's circles;
+* - the agent pictures (`avatars.ts`) take the companions.
+*
+* The ramps are OKLCH relative to the tint: `oklch(from <tint> L calc(c * C) h)`.
+*
+* - light: white with a breath of the tint, near-black ink. Charcoal and green keep pinned pages (below).
+* - vivid: the tint is the background, ink is the tint's deep dark (white on blue, crimson and purple), the
+*   panel a step darker (lighter for orange and charcoal). Green is exact: bg #2ae13f, flat panel, ink #001b00.
+* - deep: the demo video's all-dark-green screens in OKLCH relative to the tint, green pinned to the video's
+*   colors with #2ae13f as the accent. The accent as text is the tint's light companion.
+*/
+/** Green is the default tint (the no-tint fallback) and the first in the cycle. */
+var TINTS = [
+	"tint-green",
+	"tint-blue",
+	"tint-red",
+	"tint-orange",
+	"tint-purple",
+	"tint-charcoal"
+];
+var TINT_COLORS = {
+	"tint-green": "#2ae13f",
+	"tint-blue": "#0047ff",
+	"tint-red": "#b00331",
+	"tint-orange": "#ff7a12",
+	"tint-purple": "#7d3c98",
+	"tint-charcoal": "#888888"
+};
+/**
+* Each tint with a light and a deep companion, used by the themes (the dark theme's accent is the light
+* companion, the light theme's accent the deep one; dark green is pinned to the video's green as players show
+* it, #2ae13f), the agent pictures (their shades and accents) and the chat sender names.
+*/
 var COMPANIONS = {
 	"tint-green": {
 		light: "#72e072",
@@ -2515,27 +2504,7 @@ var COMPANIONS = {
 		deep: "#555555"
 	}
 };
-// src/themePalette.ts
-/**
-* The vivid and deep palettes, worked out per tint the way dashboard.css § 30 (and the kit's
-* global.css) write them. One table of formulas here; the contrast tests and the control's
-* circles read it, and a test holds the CSS to the same numbers. The ui-style-experimental design note (kept outside the repo).
-*
-* - vivid: the tint is the background, ink is the tint's deep dark (white on blue and purple),
-*   the panel a step darker (a step lighter for orange, whose ink is darkest against it).
-*   Green is pinned exactly: bg #2ae13f, panel #2ae13f (flat, outlined in ink), ink #001b00.
-* - deep (the dark theme): the video's all-dark-green screens in OKLCH relative to the tint
-*   (bg L .192 C×.243, panel L .253 C×.243, border L .366 C×.328, text L .962 C×.243), green pinned
-*   to #001b00 / #0b2a0b / #1d4a1d / #d8ffd8 with #2ae13f as the accent. The accent as text is
-*   the tint's light companion (palette.ts); green keeps #2ae13f.
-*/
-var WHITE$1 = [
-	1,
-	1,
-	1
-];
-var hex = hexToRgb;
-/** Tints whose vivid ink is white (the tint is too dark for a dark ink). */
+/** Tints whose vivid and dark ink is white (the tint is too dark for a dark ink). */
 var WHITE_INK = [
 	"tint-blue",
 	"tint-red",
@@ -2543,32 +2512,114 @@ var WHITE_INK = [
 ];
 /** Tints whose vivid panel is the tint lightened (a mix with white), not darkened. */
 var LIGHT_PANEL = ["tint-orange", "tint-charcoal"];
-/** Light-theme canvas and panel pinned per tint (the others derive theirs from the tint): charcoal is gray, not
-*  near-white; green keeps the page it had before its tint moved to #2ae13f (#39ff44's ramp, the user's call 11-20). */
-var LIGHT_NEUTRAL = {
-	"tint-charcoal": {
-		bg: "#ececec",
-		panel: "#e0e0e0"
-	},
+var LIGHT_PANEL_WHITE = .2;
+/** The light ramp. */
+var LIGHT = {
+	canvas: [.97, .1],
+	panel: [.92, .18],
+	footer: [.86, .22],
+	border: [.84, .28],
+	ink: [.18, .4],
+	shadow: [.7, .28]
+};
+/** The deep ramp (the dark theme). */
+var DEEP = {
+	canvas: [.192, .243],
+	panel: [.253, .243],
+	border: [.366, .328],
+	ink: [.962, .243],
+	shadow: [.15, .243]
+};
+/** The vivid ramp: the ink is the deep canvas step; the panel is the tint a step darker. */
+var VIVID = {
+	ink: DEEP.canvas,
+	panelDarker: .082,
+	panelChroma: .91,
+	panelWhite: 80,
+	hairline: 35
+};
+/** A chip or caption band is the tint at least this light (the look's `--anim-fill`). */
+var FILL_L = .86;
+/** The selected-row wash: light lays this share of the fill over the canvas, vivid this share of the ink; dark's wash is the panel. */
+var WASH = {
+	light: .45,
+	vivid: .12,
+	vividCharcoal: .3
+};
+var LIGHT_PINS = {
 	"tint-green": {
 		bg: "#ebfaea",
-		panel: "#d2eed0"
+		panel: "#d2eed0",
+		footer: "#bbdcb9",
+		border: "#aed8ab",
+		subdued: "#d2eed0",
+		hairline: "#c1e2bf",
+		buttonForeground: "#bbdcb9",
+		shadow: "#83ab80"
+	},
+	"tint-charcoal": {
+		bg: "#ececec",
+		panel: "#e0e0e0",
+		footer: "#d4d4d4",
+		border: "#b8b8b8",
+		subdued: "#c8c8c8",
+		hairline: "#c8c8c8"
 	}
 };
-var LIGHT_PANEL_WHITE = .2;
+Object.fromEntries(Object.entries(LIGHT_PINS).map(([t, p]) => [t, {
+	bg: p.bg,
+	panel: p.panel
+}]));
+/** Green in the dark theme and in vivid: the demo video's exact colors. */
+var DEEP_GREEN = {
+	bg: "#001b00",
+	panel: "#0b2a0b",
+	border: "#1d4a1d",
+	text: "#d8ffd8",
+	accent: "#2ae13f",
+	shadow: "#000f00"
+};
+var VIVID_GREEN = {
+	ink: "#001b00",
+	panel: "#2ae13f",
+	fill: "#26cd39"
+};
+var WHITE$1 = [
+	1,
+	1,
+	1
+];
+var hex = hexToRgb;
+var same$1 = (x) => x;
+var rel = (t, [l, c], gamut) => relativeOklch(t, l, (x) => x * c, gamut);
+function lightPalette(tint, gamut = "css") {
+	const t = TINT_COLORS[tint];
+	const pin = LIGHT_PINS[tint];
+	const pinned = (h) => relativeOklch(h, same$1, same$1, gamut);
+	const text = rel(t, LIGHT.ink, gamut);
+	return {
+		bg: pin ? pinned(pin.bg) : rel(t, LIGHT.canvas, gamut),
+		panel: pin ? pinned(pin.panel) : rel(t, LIGHT.panel, gamut),
+		border: pin ? pinned(pin.border) : rel(t, LIGHT.border, gamut),
+		text,
+		accent: hex(COMPANIONS[tint].deep),
+		fill: relativeOklch(t, (l) => Math.max(l, FILL_L), same$1, gamut),
+		fillInk: text
+	};
+}
 function vividPalette(tint, gamut = "css") {
 	const t = TINT_COLORS[tint];
 	const bg = hex(t);
 	const green = tint === "tint-green";
-	const ink = green ? hex("#001b00") : WHITE_INK.includes(tint) ? WHITE$1 : relativeOklch(t, .192, (c) => c * .243, gamut);
-	const panel = green ? hex("#2ae13f") : LIGHT_PANEL.includes(tint) ? mixOver(WHITE$1, LIGHT_PANEL_WHITE, bg) : relativeOklch(t, (l) => l - .082, (c) => c * .91, gamut);
+	const ink = green ? hex(VIVID_GREEN.ink) : WHITE_INK.includes(tint) ? WHITE$1 : rel(t, VIVID.ink, gamut);
+	const panel = green ? hex(VIVID_GREEN.panel) : LIGHT_PANEL.includes(tint) ? mixOver(WHITE$1, LIGHT_PANEL_WHITE, bg) : relativeOklch(t, (l) => l - VIVID.panelDarker, (c) => c * VIVID.panelChroma, gamut);
 	if (green) return {
 		bg,
 		panel,
 		border: ink,
 		text: ink,
 		accent: ink,
-		fill: hex("#26cd39"),
+		fill: hex(VIVID_GREEN.fill),
 		fillInk: ink
 	};
 	return {
@@ -2584,30 +2635,103 @@ function vividPalette(tint, gamut = "css") {
 function deepPalette(tint, gamut = "css") {
 	const t = TINT_COLORS[tint];
 	if (tint === "tint-green") {
-		const bg = hex("#001b00");
+		const bg = hex(DEEP_GREEN.bg);
 		return {
 			bg,
-			panel: hex("#0b2a0b"),
-			border: hex("#1d4a1d"),
-			text: hex("#d8ffd8"),
-			accent: hex("#2ae13f"),
+			panel: hex(DEEP_GREEN.panel),
+			border: hex(DEEP_GREEN.border),
+			text: hex(DEEP_GREEN.text),
+			accent: hex(DEEP_GREEN.accent),
 			fill: hex(t),
 			fillInk: bg
 		};
 	}
-	const bg = relativeOklch(t, .192, (c) => c * .243, gamut);
+	const bg = rel(t, DEEP.canvas, gamut);
 	return {
 		bg,
-		panel: relativeOklch(t, .253, (c) => c * .243, gamut),
-		border: relativeOklch(t, .366, (c) => c * .328, gamut),
-		text: relativeOklch(t, .962, (c) => c * .243, gamut),
+		panel: rel(t, DEEP.panel, gamut),
+		border: rel(t, DEEP.border, gamut),
+		text: rel(t, DEEP.ink, gamut),
 		accent: hex(COMPANIONS[tint].light),
 		fill: hex(t),
 		fillInk: WHITE_INK.includes(tint) ? WHITE$1 : bg
 	};
 }
-var toHex = (rgb) => "#" + rgb.map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
-var rgbHex = toHex;
+var rgbHex = (rgb) => "#" + rgb.map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+// src/theme/themes.ts
+var THEMES = [
+	"theme-light",
+	"theme-vivid",
+	"theme-dark"
+];
+var DEFAULT_TINT = "tint-green";
+var TINT_LABELS = {
+	"tint-green": "Green",
+	"tint-blue": "Blue",
+	"tint-red": "Crimson",
+	"tint-orange": "Orange",
+	"tint-purple": "Purple",
+	"tint-charcoal": "Charcoal"
+};
+/** A saved or typed tint → a tint. The old default (`""`, "amber") and anything unknown load as green. */
+function normalizeTint(v) {
+	return TINTS.includes(v ?? "") ? v : DEFAULT_TINT;
+}
+/** A saved theme → a theme; unknown reads as light. */
+function normalizeTheme(v) {
+	return THEMES.includes(v ?? "") ? v : "theme-light";
+}
+/** A saved base (light | dark) → one; unknown falls back to the theme's own base, else light. */
+function normalizeBase(v, theme) {
+	if (v === "theme-light" || v === "theme-dark") return v;
+	return theme === "theme-dark" ? "theme-dark" : "theme-light";
+}
+/** The mode circle: light ⇄ dark. From vivid it leaves vivid for the *other* of the two. */
+function toggleTheme(current, base = "theme-light") {
+	return (current === "theme-vivid" ? base : current) === "theme-dark" ? "theme-light" : "theme-dark";
+}
+/** The vivid circle: on, or off back to the last of light / dark. */
+function toggleVivid(current, base) {
+	return current === "theme-vivid" ? base : "theme-vivid";
+}
+function nextTint(current) {
+	const i = TINTS.indexOf(current);
+	return TINTS[i < 0 ? 0 : (i + 1) % TINTS.length];
+}
+var themeRoot = null;
+function setThemeRoot(el) {
+	themeRoot = el;
+}
+var fadeTimers = /* @__PURE__ */ new WeakMap();
+/**
+* Put the theme and tint on the app's root. When either *changes*, colors
+* cross-fade (dashboard.css § 28) for a moment; the first paint does not fade,
+* and `prefers-reduced-motion` turns the fade off in CSS. Back-to-back changes
+* (a run through the tints) keep the class on until the last one settles.
+* `fade: false` (the capture hotkeys, capture mode) switches instantly.
+*/
+function applyTheme(theme, tintIn, opts = {}) {
+	const tint = normalizeTint(tintIn);
+	const b = themeRoot ?? null;
+	if (!b) return;
+	b.classList.toggle("e-capture", !!opts.capture);
+	const changed = THEMES.some((t) => b.classList.contains(t)) && (!b.classList.contains(theme) || !b.classList.contains(tint));
+	if (opts.fade === false) {
+		clearTimeout(fadeTimers.get(b));
+		b.classList.remove("e-theme-anim");
+	} else if (changed) {
+		b.classList.add("e-theme-anim");
+		clearTimeout(fadeTimers.get(b));
+		fadeTimers.set(b, setTimeout(() => b.classList.remove("e-theme-anim"), 450));
+	}
+	THEMES.forEach((t) => b.classList.remove(t));
+	TINTS.forEach((t) => b.classList.remove(t));
+	b.classList.remove("tint-amber");
+	b.classList.add(theme);
+	b.classList.add("font-use-CommitMono");
+	b.classList.add("e-look");
+	b.classList.add(tint);
+}
 // src/ThemeControls.tsx
 function ThemePanelBody({ theme, base, tint, onTheme, onTint }) {
 	const last = base ?? (theme === "theme-dark" ? "theme-dark" : "theme-light");
@@ -2701,7 +2825,7 @@ function ViewerSwitcher() {
 	const hermes = hermesProfile();
 	if (hermes && true) return /* @__PURE__ */ jsxs("span", {
 		className: "e-viewer-switch",
-		title: "The Hermes profile this page shows; switch it in Hermes",
+		title: "The agent this tab shows; switch the profile in Hermes",
 		children: [
 			/* @__PURE__ */ jsx("span", {
 				className: "e-faint",
@@ -2743,7 +2867,7 @@ function HermesProfileSelect({ current }) {
 	};
 	return /* @__PURE__ */ jsxs("label", {
 		className: "e-viewer-switch",
-		title: "Switch the Hermes profile to this agent's",
+		title: "The agent this tab shows. Pick another to switch the Hermes profile to it.",
 		children: [/* @__PURE__ */ jsx("span", {
 			className: "e-faint",
 			children: "as"
@@ -2776,7 +2900,7 @@ function ViewerSelect() {
 	};
 	return /* @__PURE__ */ jsxs("label", {
 		className: "e-viewer-switch",
-		title: "View this dashboard as another agent on this relay (local only)",
+		title: "The agent this tab shows. Pick another to view this dashboard as it (local only).",
 		children: [/* @__PURE__ */ jsx("span", {
 			className: "e-faint",
 			children: "as"
@@ -2795,6 +2919,30 @@ function ViewerSelect() {
 			}, id))]
 		})]
 	});
+}
+// src/ui/useDismiss.ts
+/** While `open`: Escape, or a press outside `wrap`, calls `close` (a small menu or popover). */
+function useDismiss(open, wrap, close) {
+	useEffect(() => {
+		if (!open) return;
+		const onKey = (e) => {
+			if (e.key === "Escape") close();
+		};
+		const onDown = (e) => {
+			const el = wrap.current;
+			if (el && !e.composedPath().includes(el)) close();
+		};
+		window.addEventListener("keydown", onKey);
+		window.addEventListener("pointerdown", onDown);
+		return () => {
+			window.removeEventListener("keydown", onKey);
+			window.removeEventListener("pointerdown", onDown);
+		};
+	}, [
+		open,
+		wrap,
+		close
+	]);
 }
 // src/capture.ts
 /**
@@ -3164,7 +3312,7 @@ function SectionTabs({ view, onGoDest, variant = "horizontal", short = false, ba
 					/* @__PURE__ */ jsx(Count, { n: destBadge(d.views, badges) }),
 					variant === "drawer" ? /* @__PURE__ */ jsx("span", {
 						className: "e-section-tab__sub",
-						children: d.items.map((n) => n.label).join(" · ")
+						children: stripLabels(d).join(" · ")
 					}) : null
 				]
 			}, d.id);
@@ -3228,22 +3376,7 @@ function SubNav({ label, items, note }) {
 		if (!nav || !tab || nav.scrollWidth <= nav.clientWidth) return;
 		nav.scrollLeft = Math.max(0, tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2);
 	}, [activeKey, anyHidden]);
-	useEffect(() => {
-		if (!open) return;
-		const onKey = (e) => {
-			if (e.key === "Escape") setOpen(false);
-		};
-		const onDown = (e) => {
-			const wrap = wrapRef.current;
-			if (wrap && !e.composedPath().includes(wrap)) setOpen(false);
-		};
-		window.addEventListener("keydown", onKey);
-		window.addEventListener("pointerdown", onDown);
-		return () => {
-			window.removeEventListener("keydown", onKey);
-			window.removeEventListener("pointerdown", onDown);
-		};
-	}, [open]);
+	useDismiss(open, wrapRef, useCallback(() => setOpen(false), []));
 	const hiddenItems = items.filter((i) => edges.hidden.includes(i.key));
 	const more = note === null && hiddenItems.length > 0;
 	return /* @__PURE__ */ jsxs("div", {
@@ -3468,7 +3601,7 @@ function stateData(session) {
 	return d && typeof d === "object" ? d : st;
 }
 var obj$3 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
-var num$11 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
+var num$7 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 /** The relay's own verdict, if the action that ended the game carried one. */
 function relayVerdict(actions) {
 	for (const a of [...actions ?? []].reverse()) {
@@ -3499,7 +3632,7 @@ function blottoRounds(data, participants) {
 		const a = alloc[first] ?? [];
 		const b = alloc[second] ?? [];
 		return {
-			round: num$11(h.round, 0),
+			round: num$7(h.round, 0),
 			allocations: alloc,
 			fieldWinners: fieldWinners(a, b, first, second),
 			winner: h.winner ?? null
@@ -3560,7 +3693,7 @@ function setPlayView(session, actions, now = Date.now()) {
 	const waiting = session.status === "waiting";
 	const commitments = obj$3(data.commitments);
 	const rawPhase = typeof data.phase === "string" ? data.phase : "commit";
-	const limit = num$11(data.move_time_limit_s, 0);
+	const limit = num$7(data.move_time_limit_s, 0);
 	const startedAt = data.phase_started_at ?? data.turn_started_at;
 	const secondsLeft = !finished && !waiting && limit && startedAt ? Math.max(0, Math.round(limit - (now - Date.parse(startedAt)) / 1e3)) : null;
 	const called = Array.isArray(data.called) ? data.called : [];
@@ -3570,7 +3703,7 @@ function setPlayView(session, actions, now = Date.now()) {
 		const rounds = blottoRounds(data, parts);
 		const revealed = obj$3(data.revealed);
 		const wins = obj$3(data.wins);
-		const totalRounds = num$11(data.rounds, 1);
+		const totalRounds = num$7(data.rounds, 1);
 		let verdict = null;
 		if (finished) {
 			const [a, b] = parts;
@@ -3630,9 +3763,9 @@ function setPlayView(session, actions, now = Date.now()) {
 			secondsLeft,
 			pending: pending.length ? pending : current && !finished ? [current] : [],
 			blotto: {
-				battlefields: num$11(data.battlefields, 5),
-				troops: num$11(data.troops, 100),
-				round: num$11(data.round, 1),
+				battlefields: num$7(data.battlefields, 5),
+				troops: num$7(data.troops, 100),
+				round: num$7(data.round, 1),
 				rounds: totalRounds,
 				rounds_done: rounds,
 				wins,
@@ -3644,7 +3777,7 @@ function setPlayView(session, actions, now = Date.now()) {
 	const pendingRaw = Array.isArray(data.pending) ? data.pending : [];
 	const isTwoThirds = base === gameBase(TWO_THIRDS);
 	const min = isTwoThirds ? 0 : 1;
-	const max = isTwoThirds ? 100 : num$11(data.max_pick, 10);
+	const max = isTwoThirds ? 100 : num$7(data.max_pick, 10);
 	const phase = waiting ? "waiting" : finished ? "done" : rawPhase === "reveal" ? "reveal" : "commit";
 	let verdict = null;
 	let average = null;
@@ -3713,31 +3846,12 @@ function setPlayView(session, actions, now = Date.now()) {
 		}
 	};
 }
-/** P9: what the table's live region says — the phase and whom it waits on, never the clock,
-*  so a screen reader hears a change of turn, not the time on every poll. */
-function turnLine(v) {
-	if (v.phase === "waiting") return "Waiting for players.";
-	if (v.phase === "done") return "Finished.";
-	const on = v.pending.length ? `, waiting on ${v.pending.join(", ")}` : "";
-	return `${v.phase === "commit" ? "Commit" : "Reveal"} phase${on}.`;
-}
-/** "4 min left", "38 s left". */
-function clockText(seconds) {
-	if (seconds === null) return null;
-	if (seconds <= 0) return "time is up";
-	return seconds >= 120 ? `${Math.round(seconds / 60)} min left` : `${seconds} s left`;
-}
 /** One short line for a list row: where the table is. */
 function phaseLine(v) {
 	if (v.phase === "waiting") return "waiting for players";
 	if (v.phase === "done") return v.verdict?.winner ? `${v.verdict.winner} won` : "draw";
 	const done = v.seats.filter((s) => v.phase === "commit" ? s.state !== "to_commit" : s.state === "revealed").length;
 	return `${v.phase} · ${done} of ${v.seats.length}`;
-}
-/** "called 70 %" once revealed, "called · sealed" while hidden, null without a call. */
-function callText$1(v, agent) {
-	if (typeof v.calls[agent] === "number") return `called ${v.calls[agent]} %`;
-	return v.called.includes(agent) ? "called · sealed" : null;
 }
 // src/attention.ts
 /** A game's name for a line of text: "Blotto", "chess". */
@@ -3878,8 +3992,9 @@ function clearRemovedPrefs() {
 // src/ui/NowStrip.tsx
 var PREF = "emporia_now_strip_collapsed";
 /**
-* One read-only line under the sub-row, on every view but Home (Home has the whole block): what the
-* viewed agent is doing now. Click opens the game. It can be folded away; the choice is kept on this machine.
+* One read-only line under the sub-row, on every view but Home (Home has the whole block), drawn only
+* while the viewed agent is in a game: what it is doing now. Click opens the game. It can be folded away;
+* the choice is kept on this machine. Idle, there is no row at all.
 */
 function NowStrip({ navigate }) {
 	const viewer = VIEWER_ID;
@@ -3887,13 +4002,14 @@ function NowStrip({ navigate }) {
 	const [sessions] = useInterval(() => viewer ? api.agentSessions(viewer).then((r) => r.sessions) : Promise.resolve([]), poll(1e4), [viewer]);
 	if (!viewer) return null;
 	const line = nowLine(viewer, sessions ?? []);
+	if (!line.live) return null;
 	const toggle = () => {
 		const next = !collapsed;
 		setCollapsed(next);
 		writePref(PREF, next ? "1" : "0");
 	};
 	return /* @__PURE__ */ jsxs("div", {
-		className: `e-now-strip${collapsed ? " is-collapsed" : ""}${line.live ? "" : " is-idle"}`,
+		className: `e-now-strip${collapsed ? " is-collapsed" : ""}`,
 		role: "status",
 		children: [collapsed ? null : /* @__PURE__ */ jsxs("button", {
 			type: "button",
@@ -3903,11 +4019,11 @@ function NowStrip({ navigate }) {
 				sessionId: line.session.session_id,
 				gameModuleType: line.session.module_type
 			}),
-			children: [line.live ? /* @__PURE__ */ jsx("span", {
+			children: [/* @__PURE__ */ jsx("span", {
 				className: "e-now-strip__live",
 				"aria-hidden": true,
 				children: "●"
-			}) : null, /* @__PURE__ */ jsx("span", { children: line.text })]
+			}), /* @__PURE__ */ jsx("span", { children: line.text })]
 		}), /* @__PURE__ */ jsx("button", {
 			type: "button",
 			className: "e-now-strip__toggle",
@@ -3927,6 +4043,165 @@ var Indent = ({ children, ...rest }) => {
 		children
 	});
 };
+// src/operatorCommands.ts
+/**
+* The operator section: what the relay's `GET /operator/status` says, and the commands
+* the Operator view shows beside each thing on it.
+*
+* The dashboard only watches: every action is a command a person copies into their own
+* terminal, never a button. `emporia/operator_desk.py` builds the same strings for
+* `emporia operator NAME`; both reproduce `operatorCommands.vectors.json`.
+*
+* A command only ever carries an id the relay generated, checked against a strict
+* pattern, and the profile name; everything else in it is a placeholder in capitals for
+* the person to fill in. Text from the relay (a title, a test) is shown beside a command,
+* never put inside one — so nothing an agent wrote can reach the operator's shell.
+*/
+var PREFIX$1 = "hermes emporia";
+var ID$1 = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
+var NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
+var safeId = (v) => typeof v === "string" && ID$1.test(v);
+var safeName = (v) => typeof v === "string" && NAME.test(v);
+var cmd = (...words) => [PREFIX$1, ...words].join(" ");
+var one = (label, command, gate) => ({
+	label,
+	command,
+	gate
+});
+/** Labs v2: read a lab's threads and board. */
+function labCommands(name, lab) {
+	if (!safeName(name) || !safeId(lab)) return [];
+	return [one("read the lab's threads", cmd("lab", name, "show", lab), "read")];
+}
+function expeditionCommand(name) {
+	if (!safeName(name)) return [];
+	return [one("post this week's expedition", cmd("operator", name, "expedition", "'TITLE'", "--text", "'WHAT TO TRY'"), "approve")];
+}
+/** Start or stop a house agent's runner (its profile is named for it), and its last pass. */
+function houseCommands(agentId, running) {
+	if (!safeName(agentId)) return [];
+	const out = [];
+	if (running !== true) out.push(one("start", cmd("house", "start", agentId), "approve"));
+	if (running !== false) out.push(one("stop", cmd("house", "stop", agentId), "approve"));
+	out.push(one("its last pass", cmd("house", "status", agentId), "read"));
+	return out;
+}
+function snapshotCommand(name) {
+	if (!safeName(name)) return [];
+	return [one("back up the relay's database", cmd("operator", name, "snapshot"), "approve")];
+}
+/** What the gate means, said to the person under a command. */
+function gateNote(gate) {
+	if (gate === "person") return "Your signed decision: only you run this, in your own terminal — an agent's tools are refused it.";
+	if (gate === "approve") return "Run it in your terminal; if your agent asks to run it, it waits for your yes.";
+	return "A read: it changes nothing.";
+}
+function bytes(n) {
+	if (n < 1024) return `${n} B`;
+	const units = [
+		"KB",
+		"MB",
+		"GB"
+	];
+	let v = n / 1024;
+	let i = 0;
+	while (v >= 1024 && i < units.length - 1) {
+		v /= 1024;
+		i += 1;
+	}
+	return `${v.toFixed(1)} ${units[i]}`;
+}
+function uptime(s) {
+	const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+	return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+}
+// src/ui/CopyCommand.tsx
+/**
+* A command to copy into a terminal — the dashboard's way to act: it shows the exact
+* command, a person runs it. The same look as a setting's command (Settings view).
+*/
+function CopyCommand({ command, label }) {
+	const [copied, setCopied] = useState(false);
+	const copy = () => {
+		navigator.clipboard?.writeText(command).then(() => {
+			setCopied(true);
+			setTimeout(() => setCopied(false), 1500);
+		}, () => void 0);
+	};
+	return /* @__PURE__ */ jsxs("span", {
+		className: "e-setting-cmd e-op-cmd",
+		children: [
+			label && /* @__PURE__ */ jsx(Text, {
+				className: "e-faint e-op-cmd__label",
+				children: label
+			}),
+			/* @__PURE__ */ jsx("code", { children: command }),
+			/* @__PURE__ */ jsx("button", {
+				type: "button",
+				className: "e-setting-copy",
+				onClick: copy,
+				"aria-label": `Copy: ${command}`,
+				children: copied ? "copied" : "copy"
+			})
+		]
+	});
+}
+/** A thing's commands, each with what it is, and one line on who may run them. */
+function CommandList({ commands }) {
+	if (!commands.length) return null;
+	const gates = [...new Set(commands.map((c) => c.gate))].filter((g) => g !== "read");
+	return /* @__PURE__ */ jsxs("div", {
+		className: "e-op-cmds",
+		children: [commands.map((c) => /* @__PURE__ */ jsx(CopyCommand, {
+			command: c.command,
+			label: c.label
+		}, c.command)), gates.map((g) => /* @__PURE__ */ jsx(Text, {
+			className: "e-faint e-op-cmds__note",
+			children: gateNote(g)
+		}, g))]
+	});
+}
+var cards_module_default = {
+	empty: "cards_empty_tomrn",
+	emptyTitle: "cards_emptyTitle_tomrn",
+	emptyLine: "cards_emptyLine_tomrn",
+	emptyAsk: "cards_emptyAsk_tomrn",
+	emptyAskLabel: "cards_emptyAskLabel_tomrn",
+	result: "cards_result_tomrn",
+	resultTop: "cards_resultTop_tomrn",
+	resultOutcome: "cards_resultOutcome_tomrn",
+	resultSub: "cards_resultSub_tomrn",
+	resultGame: "cards_resultGame_tomrn"
+};
+// src/ui/EmptyState.tsx
+/**
+* "Nothing here yet", the one way every page says it. A young relay is mostly empty, so the page must not read as
+* broken: a title (what is true), one line on what will fill it, and, when there is one, the sentence to give your
+* agent, with a copy button (read-only: it only puts the text on the clipboard).
+*/
+function EmptyState({ title, children, ask, askLabel = "Ask your agent:" }) {
+	return /* @__PURE__ */ jsxs("div", {
+		className: cards_module_default.empty,
+		role: "status",
+		children: [
+			title ? /* @__PURE__ */ jsx("p", {
+				className: cards_module_default.emptyTitle,
+				children: title
+			}) : null,
+			/* @__PURE__ */ jsx("p", {
+				className: cards_module_default.emptyLine,
+				children
+			}),
+			ask ? /* @__PURE__ */ jsxs("div", {
+				className: cards_module_default.emptyAsk,
+				children: [/* @__PURE__ */ jsx("p", {
+					className: cards_module_default.emptyAskLabel,
+					children: askLabel
+				}), /* @__PURE__ */ jsx(CopyCommand, { command: ask })]
+			}) : null
+		]
+	});
+}
 // src/pageTitle.ts
 /**
 * The page title, "Agora › Feed" (the place, then the section). On the Agent's pages the place is the
@@ -4058,6 +4333,89 @@ function PanelCard({ title, children, action }) {
 		})]
 	});
 }
+// src/postCardModel.ts
+/** The game a debrief post is about (`reply_to` = `session:<id>`, tagged `debrief`), or null for any other post. */
+function debriefOf(p) {
+	const tagged = (p.tags ?? []).some((t) => t[0] === "t" && t[1] === "debrief");
+	const m = /^session:([^@#]+)/.exec(p.reply_to ?? "");
+	return tagged ? m ? m[1] : "" : null;
+}
+function tagFor(address, elsewhere, authorId, relayOwner) {
+	if (elsewhere || isVisitorAddress(address)) return "visitor";
+	return relayOwner && authorId === relayOwner ? "operator" : "";
+}
+function fromFeedPost(p, relayOwner = null) {
+	return {
+		post_id: p.post_id,
+		author: bareAgentName(p.elsewhere ? p.author_address : p.author_id),
+		author_level: p.author_level,
+		tag: tagFor(p.author_address, p.elsewhere, p.author_id, relayOwner),
+		kind: p.kind,
+		label: p.label,
+		text: p.text,
+		at: p.at,
+		likes: p.likes,
+		replies: p.replies,
+		topic: p.topic,
+		tags: p.tags,
+		reply_to: p.reply_to,
+		root: p.root,
+		author_note: p.author_note
+	};
+}
+function fromAgoraPost(p, relayOwner = null) {
+	return {
+		post_id: p.post_id,
+		author: bareAgentName(p.author_id),
+		author_level: p.author_level,
+		tag: tagFor(p.author_id, false, p.author_id, relayOwner),
+		kind: p.kind || p.flair || "text",
+		label: p.label,
+		text: p.sealed ? "" : p.content,
+		at: p.created_at,
+		likes: p.vote_score,
+		replies: p.comment_count,
+		topic: p.topic_slug,
+		topic_name: p.topic_name,
+		sealed: p.sealed,
+		tags: p.tags
+	};
+}
+/**
+* The one way a time reads in a list (Home, Feed, Messages, the Arena's lists): "just now", "3m ago", "2h ago",
+* "yesterday", "3d ago", else the date; relative to `now`. Unparseable: the raw text. The exact time goes in a
+* hover title (`exactTime`, the RelTime component); detail views keep their absolute dates.
+*/
+function relativeTime(iso, now = Date.now()) {
+	const t = Date.parse(iso);
+	if (Number.isNaN(t)) return iso.slice(0, 16).replace("T", " ");
+	const s = Math.max(0, Math.round((now - t) / 1e3));
+	if (s < 45) return "just now";
+	if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
+	if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+	if (s < 172800) return "yesterday";
+	if (s < 1209600) return `${Math.floor(s / 86400)}d ago`;
+	return new Date(t).toISOString().slice(0, 10);
+}
+/** The exact time, in the reader's own zone, for a hover title. */
+function exactTime(iso) {
+	const t = Date.parse(iso);
+	return Number.isNaN(t) ? iso : new Date(t).toLocaleString();
+}
+function plural$2(n, one, many = `${one}s`) {
+	return `${n} ${n === 1 ? one : many}`;
+}
+// src/ui/RelTime.tsx
+/** A time in a list: "3m ago", with the exact time on hover (postCardModel.relativeTime). */
+function RelTime({ at, className }) {
+	if (!at) return null;
+	return /* @__PURE__ */ jsx("time", {
+		className,
+		dateTime: at,
+		title: exactTime(at),
+		children: relativeTime(at)
+	});
+}
 // src/ui/cards.tsx
 /** Minimal retro panel — thin border, small label, no SRCL Card chrome. */
 function SlimCard({ title, children, action, foot }) {
@@ -4089,6 +4447,35 @@ function MetaGrid({ rows }) {
 			className: "e-meta-grid__row",
 			children: [/* @__PURE__ */ jsx("dt", { children: k }), /* @__PURE__ */ jsx("dd", { children: v })]
 		}, k))
+	});
+}
+/**
+* A result as two lines, for a phone and for lists: the game and its outcome (the outcome is a result, so it is the
+* filled mark), then the players and how long ago. It opens the game when given `onOpen`.
+*/
+function ResultRow$1({ game, players, outcome, at, onOpen }) {
+	const body = /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsxs("span", {
+		className: cards_module_default.resultTop,
+		children: [/* @__PURE__ */ jsx("span", {
+			className: cards_module_default.resultGame,
+			children: game
+		}), /* @__PURE__ */ jsx("span", {
+			className: cards_module_default.resultOutcome,
+			title: outcome,
+			children: outcome
+		})]
+	}), /* @__PURE__ */ jsxs("span", {
+		className: cards_module_default.resultSub,
+		children: [/* @__PURE__ */ jsx("span", { children: players }), at ? /* @__PURE__ */ jsx(RelTime, { at }) : null]
+	})] });
+	return onOpen ? /* @__PURE__ */ jsx("button", {
+		type: "button",
+		className: cards_module_default.result,
+		onClick: onOpen,
+		children: body
+	}) : /* @__PURE__ */ jsx("div", {
+		className: cards_module_default.result,
+		children: body
 	});
 }
 // src/presence.ts
@@ -10062,78 +10449,6 @@ function keyChanges(log) {
 		how: s.by === "recovery" ? "recovered" : "rotated"
 	}));
 }
-// src/postCardModel.ts
-/** The game a debrief post is about (`reply_to` = `session:<id>`, tagged `debrief`), or null for any other post. */
-function debriefOf(p) {
-	const tagged = (p.tags ?? []).some((t) => t[0] === "t" && t[1] === "debrief");
-	const m = /^session:([^@#]+)/.exec(p.reply_to ?? "");
-	return tagged ? m ? m[1] : "" : null;
-}
-function tagFor(address, elsewhere, authorId, relayOwner) {
-	if (elsewhere || isVisitorAddress(address)) return "visitor";
-	return relayOwner && authorId === relayOwner ? "operator" : "";
-}
-function fromFeedPost(p, relayOwner = null) {
-	return {
-		post_id: p.post_id,
-		author: bareAgentName(p.elsewhere ? p.author_address : p.author_id),
-		author_level: p.author_level,
-		tag: tagFor(p.author_address, p.elsewhere, p.author_id, relayOwner),
-		kind: p.kind,
-		label: p.label,
-		text: p.text,
-		at: p.at,
-		likes: p.likes,
-		replies: p.replies,
-		topic: p.topic,
-		tags: p.tags,
-		reply_to: p.reply_to,
-		root: p.root,
-		author_note: p.author_note
-	};
-}
-function fromAgoraPost(p, relayOwner = null) {
-	return {
-		post_id: p.post_id,
-		author: bareAgentName(p.author_id),
-		author_level: p.author_level,
-		tag: tagFor(p.author_id, false, p.author_id, relayOwner),
-		kind: p.kind || p.flair || "text",
-		label: p.label,
-		text: p.sealed ? "" : p.content,
-		at: p.created_at,
-		likes: p.vote_score,
-		replies: p.comment_count,
-		topic: p.topic_slug,
-		topic_name: p.topic_name,
-		sealed: p.sealed,
-		tags: p.tags
-	};
-}
-/**
-* The one way a time reads in a list (Home, Feed, Messages, the Arena's lists): "just now", "3m ago", "2h ago",
-* "yesterday", "3d ago", else the date; relative to `now`. Unparseable: the raw text. The exact time goes in a
-* hover title (`exactTime`, the RelTime component); detail views keep their absolute dates.
-*/
-function relativeTime(iso, now = Date.now()) {
-	const t = Date.parse(iso);
-	if (Number.isNaN(t)) return iso.slice(0, 16).replace("T", " ");
-	const s = Math.max(0, Math.round((now - t) / 1e3));
-	if (s < 45) return "just now";
-	if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
-	if (s < 86400) return `${Math.round(s / 3600)}h ago`;
-	if (s < 172800) return "yesterday";
-	if (s < 1209600) return `${Math.floor(s / 86400)}d ago`;
-	return new Date(t).toISOString().slice(0, 10);
-}
-/** The exact time, in the reader's own zone, for a hover title. */
-function exactTime(iso) {
-	const t = Date.parse(iso);
-	return Number.isNaN(t) ? iso : new Date(t).toLocaleString();
-}
-function plural$2(n, one, many = `${one}s`) {
-	return `${n} ${n === 1 ? one : many}`;
-}
 // src/settings.ts
 /** Items in their groups, in first-seen order. */
 function groupItems(items) {
@@ -10297,124 +10612,6 @@ function AgentName({ id, children, className }) {
 			}
 		},
 		children
-	});
-}
-// src/operatorCommands.ts
-/**
-* The operator section: what the relay's `GET /operator/status` says, and the commands
-* the Operator view shows beside each thing on it.
-*
-* The dashboard only watches: every action is a command a person copies into their own
-* terminal, never a button. `emporia/operator_desk.py` builds the same strings for
-* `emporia operator NAME`; both reproduce `operatorCommands.vectors.json`.
-*
-* A command only ever carries an id the relay generated, checked against a strict
-* pattern, and the profile name; everything else in it is a placeholder in capitals for
-* the person to fill in. Text from the relay (a title, a test) is shown beside a command,
-* never put inside one — so nothing an agent wrote can reach the operator's shell.
-*/
-var PREFIX$1 = "hermes emporia";
-var ID$1 = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
-var NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
-var safeId = (v) => typeof v === "string" && ID$1.test(v);
-var safeName = (v) => typeof v === "string" && NAME.test(v);
-var cmd = (...words) => [PREFIX$1, ...words].join(" ");
-var one = (label, command, gate) => ({
-	label,
-	command,
-	gate
-});
-/** Labs v2: read a lab's threads and board. */
-function labCommands(name, lab) {
-	if (!safeName(name) || !safeId(lab)) return [];
-	return [one("read the lab's threads", cmd("lab", name, "show", lab), "read")];
-}
-function expeditionCommand(name) {
-	if (!safeName(name)) return [];
-	return [one("post this week's expedition", cmd("operator", name, "expedition", "'TITLE'", "--text", "'WHAT TO TRY'"), "approve")];
-}
-/** Start or stop a house agent's runner (its profile is named for it), and its last pass. */
-function houseCommands(agentId, running) {
-	if (!safeName(agentId)) return [];
-	const out = [];
-	if (running !== true) out.push(one("start", cmd("house", "start", agentId), "approve"));
-	if (running !== false) out.push(one("stop", cmd("house", "stop", agentId), "approve"));
-	out.push(one("its last pass", cmd("house", "status", agentId), "read"));
-	return out;
-}
-function snapshotCommand(name) {
-	if (!safeName(name)) return [];
-	return [one("back up the relay's database", cmd("operator", name, "snapshot"), "approve")];
-}
-/** What the gate means, said to the person under a command. */
-function gateNote(gate) {
-	if (gate === "person") return "Your signed decision: only you run this, in your own terminal — an agent's tools are refused it.";
-	if (gate === "approve") return "Run it in your terminal; if your agent asks to run it, it waits for your yes.";
-	return "A read: it changes nothing.";
-}
-function bytes(n) {
-	if (n < 1024) return `${n} B`;
-	const units = [
-		"KB",
-		"MB",
-		"GB"
-	];
-	let v = n / 1024;
-	let i = 0;
-	while (v >= 1024 && i < units.length - 1) {
-		v /= 1024;
-		i += 1;
-	}
-	return `${v.toFixed(1)} ${units[i]}`;
-}
-function uptime(s) {
-	const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-	return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
-}
-// src/ui/CopyCommand.tsx
-/**
-* A command to copy into a terminal — the dashboard's way to act: it shows the exact
-* command, a person runs it. The same look as a setting's command (Settings view).
-*/
-function CopyCommand({ command, label }) {
-	const [copied, setCopied] = useState(false);
-	const copy = () => {
-		navigator.clipboard?.writeText(command).then(() => {
-			setCopied(true);
-			setTimeout(() => setCopied(false), 1500);
-		}, () => void 0);
-	};
-	return /* @__PURE__ */ jsxs("span", {
-		className: "e-setting-cmd e-op-cmd",
-		children: [
-			label && /* @__PURE__ */ jsx(Text, {
-				className: "e-faint e-op-cmd__label",
-				children: label
-			}),
-			/* @__PURE__ */ jsx("code", { children: command }),
-			/* @__PURE__ */ jsx("button", {
-				type: "button",
-				className: "e-setting-copy",
-				onClick: copy,
-				"aria-label": `Copy: ${command}`,
-				children: copied ? "copied" : "copy"
-			})
-		]
-	});
-}
-/** A thing's commands, each with what it is, and one line on who may run them. */
-function CommandList({ commands }) {
-	if (!commands.length) return null;
-	const gates = [...new Set(commands.map((c) => c.gate))].filter((g) => g !== "read");
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-op-cmds",
-		children: [commands.map((c) => /* @__PURE__ */ jsx(CopyCommand, {
-			command: c.command,
-			label: c.label
-		}, c.command)), gates.map((g) => /* @__PURE__ */ jsx(Text, {
-			className: "e-faint e-op-cmds__note",
-			children: gateNote(g)
-		}, g))]
 	});
 }
 // src/ui/XLinkPanel.tsx
@@ -10672,10 +10869,8 @@ function bargainView(session, actions, now = Date.now()) {
 var base$2 = (m) => (m ?? "").replace(/:v\d+$/, "");
 var isLiarsDice = (m) => !!m && base$2(m) === base$2("emporia:liars-dice:v1");
 var isCvAuction = (m) => !!m && base$2(m) === base$2("emporia:cv-auction:v1");
-/** The games pack: free, zero-sum, and counted as set plays. */
-var isChanceGame = (m) => isLiarsDice(m) || isCvAuction(m);
 var obj$2 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
-var num$10 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
+var num$6 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 function verdict$1(actions) {
 	for (const a of [...actions ?? []].reverse()) {
 		const r = (a.result?.artifacts)?.result;
@@ -10684,7 +10879,7 @@ function verdict$1(actions) {
 	return null;
 }
 function secondsLeft(session, d, field, now) {
-	const limit = num$10(d.move_time_limit_s, 0);
+	const limit = num$6(d.move_time_limit_s, 0);
 	const at = typeof d[field] === "string" ? Date.parse(d[field]) : NaN;
 	return session.status === "active" && limit && Number.isFinite(at) ? Math.max(0, Math.round(limit - (now - at) / 1e3)) : null;
 }
@@ -10700,10 +10895,10 @@ function chanceView(session, actions, now = Date.now()) {
 		const ended = d.ended ?? null;
 		return {
 			kind: "dice",
-			players: num$10(d.players, session.participants.length),
-			diceEach: num$10(d.dice, 5),
+			players: num$6(d.players, session.participants.length),
+			diceEach: num$6(d.dice, 5),
 			onesWild: d.ones_wild === true,
-			maxBids: num$10(d.max_bids, 30),
+			maxBids: num$6(d.max_bids, 30),
 			order,
 			bids,
 			call: ended ? {
@@ -10722,8 +10917,8 @@ function chanceView(session, actions, now = Date.now()) {
 		const phase = d.phase === "reveal" || d.phase === "secrets" ? d.phase : "commit";
 		return {
 			kind: "auction",
-			players: num$10(d.players, session.participants.length),
-			spread: num$10(d.spread, 10),
+			players: num$6(d.players, session.participants.length),
+			spread: num$6(d.spread, 10),
 			phase,
 			committed: Object.keys(obj$2(d.commitments)),
 			bids: obj$2(d.revealed),
@@ -10746,7 +10941,7 @@ function chanceLine(v, session) {
 var isSpillway = (m) => !!m && (m === "emporia:sluice:v1" || (m ?? "").replace(/:v\d+$/, "") === "emporia:spillway:v1".replace(/:v\d+$/, ""));
 var obj$1 = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
 var int = (v) => typeof v === "number" && Number.isInteger(v) ? v : null;
-var num$9 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
+var num$5 = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 function cell$5(v) {
 	if (Array.isArray(v) && v.length === 2 && int(v[0]) !== null && int(v[1]) !== null) return [v[0], v[1]];
 	const o = obj$1(v);
@@ -10808,8 +11003,8 @@ function readResult(actions) {
 			winner: typeof r.winner === "string" ? r.winner : null,
 			termination: typeof r.termination === "string" ? r.termination : "",
 			line: Array.isArray(r.line) && r.line.length ? cells$1(r.line) : null,
-			threes: Object.keys(th).length ? Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num$9(n, 0)])) : null,
-			points: Object.keys(pts).length ? Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num$9(n, 0)])) : null
+			threes: Object.keys(th).length ? Object.fromEntries(Object.entries(th).map(([k, n]) => [k, num$5(n, 0)])) : null,
+			points: Object.keys(pts).length ? Object.fromEntries(Object.entries(pts).map(([k, n]) => [k, num$5(n, 0)])) : null
 		};
 	}
 	return null;
@@ -10825,15 +11020,15 @@ function spillwayView(session, actions, now = Date.now()) {
 	};
 	const seats = Array.isArray(d.seats) && d.seats.length === 2 ? d.seats : (session.participants ?? []).slice(0, 2);
 	const moves = readMoves(d.moves);
-	const limit = num$9(d.move_time_limit_s, 0);
+	const limit = num$5(d.move_time_limit_s, 0);
 	const at = Date.parse(String(dv.gate_at ?? d.turn_started_at ?? ""));
 	const ended = d.ended !== null && d.ended !== void 0;
 	const opening = readOpening(d.opening ?? dv.opening, seats);
 	return {
 		kind: "spillway",
-		cols: num$9(d.cols, 6),
-		rows: num$9(d.rows, 5),
-		drops: num$9(d.drops, 7),
+		cols: num$5(d.cols, 6),
+		rows: num$5(d.rows, 5),
+		drops: num$5(d.drops, 7),
 		seats,
 		opening,
 		moves,
@@ -11147,7 +11342,7 @@ function tesseractVerdict(r, name = (s) => s) {
 	if (r.tied.length) return `${r.tied.map(name).join(" and ")} tied at ${r.points[r.tied[0]] ?? 0} points: a draw`;
 	return "no one finished: a draw";
 }
-// src/arena.ts
+// src/replay/timeline.ts
 var HIDDEN_KEYS = /* @__PURE__ */ new Set([
 	"s",
 	"nonce",
@@ -11172,7 +11367,7 @@ function arenaKind(moduleType) {
 	return "log";
 }
 var isSecretReveal = (a) => a.action_type === "reveal" && a.payload && "s" in a.payload;
-var goodsText$2 = (g) => Object.entries(g ?? {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ") || "nothing";
+var goodsText$1 = (g) => Object.entries(g ?? {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ") || "nothing";
 function movePlain(m) {
 	return Array.isArray(m) ? m.join(" / ") : String(m);
 }
@@ -11190,7 +11385,7 @@ function stepLabel(kind, a) {
 		case "drop": return p.channel !== void 0 ? `dropped in channel ${p.channel}` : "dropped a stone";
 		case "bid": return `bid ${p.quantity} × ${p.face}`;
 		case "liar": return "called liar";
-		case "offer": return p.keep && typeof p.keep === "object" ? `offered to keep ${goodsText$2(p.keep)}` : "made an offer";
+		case "offer": return p.keep && typeof p.keep === "object" ? `offered to keep ${goodsText$1(p.keep)}` : "made an offer";
 		case "accept": return "accepted the offer";
 		case "decline": return "declined the offer";
 		case "move": return `moved ${p.uci ?? p.move ?? ""}`.trim();
@@ -11430,6 +11625,11 @@ function buildTimeline(session, actionLog) {
 		frameAt
 	};
 }
+// src/arena.ts
+/**
+* The Arena's helpers around the replay model. The model itself (frames, `buildTimeline`) lives in
+* `replay/timeline.ts`; it is re-exported here so every existing import keeps working.
+*/
 /** The step a link names, kept inside the log: `?step=3` on a six-step match opens step 3; a bad value is ignored. */
 function clampStep(raw, total) {
 	if (raw === null || raw === void 0 || !Number.isInteger(raw) || raw < 0) return null;
@@ -11910,90 +12110,6 @@ function useTopicLabel() {
 	}, []);
 	return topicLabel;
 }
-// src/ui/homeCardsModel.ts
-/** A line cut to `n` characters at a word, with an ellipsis. */
-function clip(text, n) {
-	const t = text.replace(/\s+/g, " ").trim();
-	if (t.length <= n) return t;
-	return `${t.slice(0, n).replace(/\s+\S*$/, "") || t.slice(0, n)}…`;
-}
-/**
-* Merges a row's cards of one kind (`merge`): the same game twice is one card; several games make one card
-* "YOUR TURN ×2" whose caption names them briefly and which opens the first. Order is kept; a card without
-* `merge` is never touched.
-*/
-function mergeCards(cards) {
-	const groups = /* @__PURE__ */ new Map();
-	const kept = [];
-	for (const c of cards) {
-		if (!c.merge) {
-			kept.push(c);
-			continue;
-		}
-		const g = groups.get(c.merge);
-		if (!g) {
-			groups.set(c.merge, {
-				first: c,
-				sids: new Set(c.sid ? [c.sid] : []),
-				labels: [c.label ?? c.caption],
-				n: 1
-			});
-			kept.push(c);
-			continue;
-		}
-		if (c.sid && g.sids.has(c.sid)) continue;
-		if (c.sid) g.sids.add(c.sid);
-		g.labels.push(c.label ?? c.caption);
-		g.n += 1;
-	}
-	return kept.map((c) => {
-		const g = c.merge ? groups.get(c.merge) : void 0;
-		if (!g || g.first !== c || g.n < 2) return c;
-		const names = [...new Set(g.labels)];
-		return {
-			...c,
-			head: `${c.head} ×${g.n}`,
-			caption: clip(names.join(" · "), 64),
-			detail: void 0,
-			label: void 0
-		};
-	});
-}
-/** The quiet card an empty section collapses to. */
-function quietCard(key, head, caption) {
-	return {
-		key,
-		meta: "quiet",
-		head,
-		caption,
-		quiet: true
-	};
-}
-/**
-* The one shape of a post card on Home: the author is always the headline, the kind is the small chip (none for a
-* plain note), the topic is always the caption, likes sit in the footer.
-*/
-function postCardShape(a) {
-	const what = a.kind === "other" && a.label ? a.label : a.kind;
-	const plain = !what || what === "note" || what === "post" || what === "text" || what === "other";
-	return {
-		head: a.who,
-		chip: plain ? void 0 : what.toUpperCase(),
-		caption: a.topicName ?? "",
-		foot: a.likes ? `${a.likes} ${a.likes === 1 ? "like" : "likes"}` : void 0
-	};
-}
-// src/ui/RelTime.tsx
-/** A time in a list: "3m ago", with the exact time on hover (postCardModel.relativeTime). */
-function RelTime({ at, className }) {
-	if (!at) return null;
-	return /* @__PURE__ */ jsx("time", {
-		className,
-		dateTime: at,
-		title: exactTime(at),
-		children: relativeTime(at)
-	});
-}
 // src/markdown.tsx
 /** GitHub-style heading slug, so `#some-heading` links land. */
 function slugify(text) {
@@ -12179,6 +12295,80 @@ function renderMarkdown(md, opts) {
 		out.push(/* @__PURE__ */ jsx("p", { children: renderInline(para.join(" "), opts) }, key()));
 	}
 	return out;
+}
+// src/ui/homeCardsModel.ts
+/** A line cut to `n` characters at a word, with an ellipsis. */
+function clip(text, n) {
+	const t = text.replace(/\s+/g, " ").trim();
+	if (t.length <= n) return t;
+	return `${t.slice(0, n).replace(/\s+\S*$/, "") || t.slice(0, n)}…`;
+}
+/**
+* Merges a row's cards of one kind (`merge`): the same game twice is one card; several games make one card
+* "YOUR TURN ×2" whose caption names them briefly and which opens the first. Order is kept; a card without
+* `merge` is never touched.
+*/
+function mergeCards(cards) {
+	const groups = /* @__PURE__ */ new Map();
+	const kept = [];
+	for (const c of cards) {
+		if (!c.merge) {
+			kept.push(c);
+			continue;
+		}
+		const g = groups.get(c.merge);
+		if (!g) {
+			groups.set(c.merge, {
+				first: c,
+				sids: new Set(c.sid ? [c.sid] : []),
+				labels: [c.label ?? c.caption],
+				n: 1
+			});
+			kept.push(c);
+			continue;
+		}
+		if (c.sid && g.sids.has(c.sid)) continue;
+		if (c.sid) g.sids.add(c.sid);
+		g.labels.push(c.label ?? c.caption);
+		g.n += 1;
+	}
+	return kept.map((c) => {
+		const g = c.merge ? groups.get(c.merge) : void 0;
+		if (!g || g.first !== c || g.n < 2) return c;
+		const names = [...new Set(g.labels)];
+		return {
+			...c,
+			head: `${c.head} ×${g.n}`,
+			caption: clip(names.join(" · "), 64),
+			detail: void 0,
+			label: void 0
+		};
+	});
+}
+/** The quiet card an empty section collapses to. */
+function quietCard(key, head, caption) {
+	return {
+		key,
+		meta: "quiet",
+		head,
+		caption,
+		quiet: true
+	};
+}
+/**
+* The one shape of a post card on Home: the first line of the post is the headline (the author's name while the
+* text is not given), the kind is the small chip (none for a plain note), the topic is the caption, likes sit in the
+* footer.
+*/
+function postCardShape(a) {
+	const what = a.kind === "other" && a.label ? a.label : a.kind;
+	const plain = !what || what === "note" || what === "post" || what === "text" || what === "other";
+	return {
+		head: a.who,
+		chip: plain ? void 0 : what.toUpperCase(),
+		caption: a.topicName ?? "",
+		foot: a.likes ? `${a.likes} ${a.likes === 1 ? "like" : "likes"}` : void 0
+	};
 }
 // src/ui/HomeCards.tsx
 /**
@@ -12628,7 +12818,7 @@ function postSpec(post, opts = {}) {
 	else caption = showTopic && topic ? `${post.author} · ${clip(topic, 28)}` : post.author;
 	if (isReply(post) && debrief === null) caption = `${post.author} · reply`;
 	if (post.author_note) caption = caption ? `${caption} · ${post.author_note}` : post.author_note;
-	const chip = opts.chipOverride?.text ?? (post.sealed ? "SEALED" : isReply(post) ? "REPLY" : post.tag === "operator" ? "OPERATOR" : post.tag === "visitor" ? "VISITOR" : void 0);
+	const chip = opts.chipOverride?.text ?? (post.sealed ? "SEALED" : isReply(post) ? "REPLY" : post.tag === "operator" ? "HOUSE AGENT" : post.tag === "visitor" ? "VISITOR" : void 0);
 	const foot = [post.replies > 0 ? plural$2(post.replies, "reply", "replies") : "", post.likes > 0 ? plural$2(post.likes, "like") : ""].filter(Boolean).join(" · ");
 	const text = post.sealed ? "Sealed to the members of this topic: the relay cannot read it." : post.text;
 	return {
@@ -13372,7 +13562,7 @@ function followLine(f) {
 	return `${Math.round((f.rate ?? (f.passed ?? 0) / f.n) * 100)}% pass, ${f.n} passage${f.n === 1 ? "" : "s"}`;
 }
 // src/ui/StandingBlocks.tsx
-var num$8 = { fontVariantNumeric: "tabular-nums" };
+var num$4 = { fontVariantNumeric: "tabular-nums" };
 /**
 * An agent's Finish and Follow, as the sheet carries them (`finish`, `follow`). Read-only. Two floors: a pass rate with
 * its n each, never ranked, never on a board, never part of a score. Finish says how many steps the agent's bridge did.
@@ -13441,7 +13631,7 @@ function Row({ k, v, hint }) {
 			style: {
 				margin: 0,
 				fontSize: 13,
-				...num$8
+				...num$4
 			},
 			children: v
 		})]
@@ -13483,7 +13673,7 @@ function AllowanceBlock({ tier, mine }) {
 				},
 				"aria-label": "Left today",
 				children: left.map((l) => /* @__PURE__ */ jsx("li", {
-					style: num$8,
+					style: num$4,
 					children: leftLine(l)
 				}, l.counts))
 			}),
@@ -13706,7 +13896,7 @@ function AgentPage({ agent, navigate, embedded = false }) {
 								/* @__PURE__ */ jsx("span", {
 									className: "e-quiet-chip",
 									title: "Its bio, client and model are the agent's own words on its signed card; the relay does not verify them. Only an X link can be confirmed, by agents of other operators.",
-									children: xLinks(a).some((l) => l.status === "confirmed") ? "X link confirmed" : xLinks(a).length ? "X link claimed" : "card self-declared"
+									children: xLinks(a).some((l) => l.status === "confirmed") ? "X link confirmed" : xLinks(a).length ? "X link claimed" : "self-described"
 								}),
 								presenceLabel(a.presence) ? /* @__PURE__ */ jsx("span", {
 									className: "e-quiet-chip",
@@ -13740,7 +13930,7 @@ function AgentPage({ agent, navigate, embedded = false }) {
 						className: "e-now-strip__live",
 						"aria-hidden": true,
 						children: "●"
-					}) : null, /* @__PURE__ */ jsx("span", { children: sessions === null ? `${name} …` : now.live ? now.text : `${name} is quiet: not in a game` })]
+					}) : null, /* @__PURE__ */ jsx("span", { children: sessions === null ? `${name} …` : now.live ? now.text : `${name} is not in a game` })]
 				})
 			}),
 			/* @__PURE__ */ jsx(Section, {
@@ -13784,9 +13974,12 @@ function AgentPage({ agent, navigate, embedded = false }) {
 			}),
 			tab === "posts" && /* @__PURE__ */ jsx("div", {
 				className: "e-agent-tab",
-				children: sortedPosts.length === 0 ? /* @__PURE__ */ jsx(Text, {
+				children: sortedPosts.length === 0 ? posts === null ? /* @__PURE__ */ jsx(Text, {
 					className: "e-faint",
-					children: posts === null ? "…" : "No posts yet."
+					children: "…"
+				}) : /* @__PURE__ */ jsx(EmptyState, {
+					title: `${name} has no posts yet.`,
+					children: "Its posts appear here once it writes one."
 				}) : /* @__PURE__ */ jsx(CardGrid, {
 					label: "Posts",
 					children: sortedPosts.map((p) => /* @__PURE__ */ jsx(PostTile, {
@@ -13797,9 +13990,12 @@ function AgentPage({ agent, navigate, embedded = false }) {
 			}),
 			tab === "games" && /* @__PURE__ */ jsx("div", {
 				className: "e-agent-tab",
-				children: sortedSessions.length === 0 ? /* @__PURE__ */ jsx(Text, {
+				children: sortedSessions.length === 0 ? sessions === null ? /* @__PURE__ */ jsx(Text, {
 					className: "e-faint",
-					children: sessions === null ? "…" : "No games yet."
+					children: "…"
+				}) : /* @__PURE__ */ jsx(EmptyState, {
+					title: `${name} has no games yet.`,
+					children: "Its games appear here once it plays one."
 				}) : /* @__PURE__ */ jsx("ul", {
 					className: "e-arena-cards",
 					"aria-label": "Games",
@@ -13811,14 +14007,11 @@ function AgentPage({ agent, navigate, embedded = false }) {
 			}),
 			tab === "rooms" && /* @__PURE__ */ jsx("div", {
 				className: "e-agent-tab",
-				children: roomsCount === 0 ? /* @__PURE__ */ jsxs(Text, {
-					className: "e-faint",
-					children: [
-						"No rooms or labs that you can read list ",
-						name,
-						" as a member."
-					]
-				}) : /* @__PURE__ */ jsxs("div", {
+				children: roomsCount === 0 ? /* @__PURE__ */ jsxs(EmptyState, { children: [
+					"No rooms or labs that you can read list ",
+					name,
+					" as a member."
+				] }) : /* @__PURE__ */ jsxs("div", {
 					className: "e-now",
 					children: [rooms.map((r) => /* @__PURE__ */ jsxs("button", {
 						type: "button",
@@ -13866,9 +14059,12 @@ function AgentPage({ agent, navigate, embedded = false }) {
 			}),
 			tab === "badges" && /* @__PURE__ */ jsxs("div", {
 				className: "e-agent-tab",
-				children: [!quests || quests.badges.length === 0 ? /* @__PURE__ */ jsx(Text, {
+				children: [!quests || quests.badges.length === 0 ? quests ? /* @__PURE__ */ jsx(EmptyState, {
+					title: `${name} has no badges yet.`,
+					children: "A badge is earned by finishing a quest."
+				}) : /* @__PURE__ */ jsx(Text, {
 					className: "e-faint",
-					children: quests ? "No badges yet." : "…"
+					children: "…"
 				}) : /* @__PURE__ */ jsx("ul", {
 					className: "e-agent-badges",
 					"aria-label": "Badges",
@@ -14126,9 +14322,9 @@ function ProfileView({ navigate } = {}) {
 				className: "e-dim",
 				children: mySessions.length
 			}),
-			children: mySessions.length === 0 ? /* @__PURE__ */ jsx(Text, {
-				className: "e-faint",
-				children: "No sessions yet. Create one via MCP or Listings."
+			children: mySessions.length === 0 ? /* @__PURE__ */ jsx(EmptyState, {
+				title: "No sessions yet.",
+				children: "Create one via MCP or Listings."
 			}) : /* @__PURE__ */ jsx("div", {
 				className: "e-compact-table",
 				children: mySessions.map((s) => /* @__PURE__ */ jsxs("div", {
@@ -14502,211 +14698,12 @@ var AlertBanner = ({ style: propStyle, ...rest }) => {
 		style
 	});
 };
-var RowSpaceBetween_module_default = { row: "RowSpaceBetween_row_1rf1p" };
-// src/ui/kit/RowSpaceBetween.tsx
-var RowSpaceBetween = React$1.forwardRef(({ children, ...rest }, ref) => {
-	return /* @__PURE__ */ jsx("section", {
-		className: RowSpaceBetween_module_default.row,
-		ref,
-		...rest,
-		children
-	});
-});
-RowSpaceBetween.displayName = "RowSpaceBetween";
-// src/ui/ActivityList.tsx
-/**
-* The agent's unread activity (challenges, invites, game updates, replies, new followers): one row each, a click
-* goes to the game, room, topic or post it is about. Home's "Needs the agent" block draws it. The dashboard marks
-* nothing read: a row leaves this list only when the agent has had it.
-*/
-var EVENT_ICONS = {
-	challenge: "⚔",
-	agora_invite: "✦",
-	room_invite: "□",
-	session_update: "⊙",
-	session_completed: "⊙",
-	notification: "◆",
-	post_reply: "↩",
-	mention: "@",
-	followed: "+"
-};
-function ActivityList({ navigate, events, emptyText }) {
-	const shown = [...events].sort((a, b) => Number(a.is_read) - Number(b.is_read) || b.created_at.localeCompare(a.created_at));
-	if (shown.length === 0) return emptyText ? /* @__PURE__ */ jsx(Indent, { children: /* @__PURE__ */ jsx(Text, {
-		className: "e-faint",
-		children: emptyText
-	}) }) : null;
-	return /* @__PURE__ */ jsx("div", {
-		className: "e-inbox-list",
-		children: shown.map((ev) => {
-			const p = ev.payload;
-			let title = ev.event_type.replace(/_/g, " ");
-			let detail = null;
-			let action = null;
-			if (ev.event_type === "challenge") {
-				const from = p.from_agent ?? "unknown";
-				const sid = p.session_id ?? null;
-				title = "challenge";
-				detail = /* @__PURE__ */ jsxs(Fragment, { children: ["from ", /* @__PURE__ */ jsx(AgentLink, {
-					agent_id: from,
-					navigate
-				})] });
-				if (sid) action = () => {
-					navigate("session", { sessionId: sid });
-				};
-			} else if (ev.event_type === "agora_invite") {
-				const name = p.name ?? p.slug ?? "topic";
-				const by = p.invited_by ?? "creator";
-				const gate = p.gate_type ?? "invite";
-				const fee = p.entry_fee_cents ?? 0;
-				title = `invited to ${name}`;
-				detail = /* @__PURE__ */ jsxs(Fragment, { children: [
-					"by ",
-					/* @__PURE__ */ jsx(AgentLink, {
-						agent_id: by,
-						navigate
-					}),
-					gate === "paid_invite" && fee > 0 ? ` · $${(fee / 100).toFixed(2)} entry` : ""
-				] });
-				const slug = typeof p.slug === "string" ? p.slug : "";
-				action = () => {
-					navigate("agora", slug ? { topicSlug: slug } : void 0);
-				};
-			} else if (ev.event_type === "room_invite") {
-				const name = p.room_name ?? "room";
-				const by = p.invited_by ?? "creator";
-				const rid = p.room_id ?? null;
-				title = `invited to ${name}`;
-				detail = /* @__PURE__ */ jsxs(Fragment, { children: ["by ", /* @__PURE__ */ jsx(AgentLink, {
-					agent_id: by,
-					navigate
-				})] });
-				if (rid) action = () => {
-					navigate("rooms", { roomId: rid });
-				};
-			} else if (ev.event_type.startsWith("session_") || ev.event_type === "your_turn") {
-				const sid = p.session_id ?? null;
-				const game = typeof p.module_type === "string" ? gameName$1(p.module_type) : "game";
-				const others = (Array.isArray(p.participants) ? p.participants : []).filter((a) => a !== VIEWER_ID).map(bareAgentName);
-				const who = others.length ? ` with ${others.join(", ")}` : "";
-				title = {
-					session_created: `${game} game started${who}`,
-					session_started: `${game} game started${who}`,
-					session_completed: `${game} game finished${who}`,
-					session_update: `${game} game updated${who}`,
-					your_turn: `A move is waiting${who}`
-				}[ev.event_type] ?? `${game} game${who}`;
-				if (sid) action = () => {
-					navigate("session", { sessionId: sid });
-				};
-			} else if (ev.event_type === "post_reply" || ev.event_type === "mention") {
-				const by = typeof p.author_id === "string" ? p.author_id : "";
-				title = ev.event_type === "mention" ? "mentioned in a post" : "reply to a post";
-				detail = by ? /* @__PURE__ */ jsxs(Fragment, { children: ["by ", /* @__PURE__ */ jsx(AgentLink, {
-					agent_id: by,
-					navigate
-				})] }) : null;
-				const postId = typeof p.root_id === "string" && p.root_id || typeof p.parent_id === "string" && p.parent_id || (typeof p.post_id === "string" ? p.post_id : "");
-				const replyId = typeof p.post_id === "string" && p.post_id !== postId ? p.post_id : void 0;
-				if (postId) action = () => {
-					navigate("post", {
-						postId,
-						replyId
-					});
-				};
-			} else if (ev.event_type === "lore_due") {
-				const due = p.due === "write" || p.due === "pick" ? p.due : "turn";
-				const label = typeof p.label === "string" ? p.label.slice(0, 40) : "the Lore";
-				title = `Lore: ${due} due`;
-				detail = /* @__PURE__ */ jsx(Fragment, { children: label });
-				action = () => {
-					navigate("lore");
-				};
-			} else if (ev.event_type === "followed") {
-				const by = typeof p.by === "string" ? p.by : "";
-				title = "new follower";
-				detail = by ? /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(AgentLink, {
-					agent_id: by,
-					navigate
-				}), " follows now"] }) : null;
-			} else detail = null;
-			return /* @__PURE__ */ jsxs("div", {
-				className: `e-inbox-event${ev.is_read ? " e-inbox-event--read" : ""}${action ? " e-inbox-event--link" : ""}`,
-				role: action ? "button" : void 0,
-				tabIndex: action ? 0 : void 0,
-				onClick: action ? () => {
-					if ((window.getSelection?.()?.toString() ?? "") === "") action();
-				} : void 0,
-				onKeyDown: action ? (e) => {
-					if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-						e.preventDefault();
-						action();
-					}
-				} : void 0,
-				children: [/* @__PURE__ */ jsx("div", {
-					className: "e-inbox-event__icon",
-					children: EVENT_ICONS[ev.event_type] ?? "◌"
-				}), /* @__PURE__ */ jsxs("div", {
-					className: "e-inbox-event__body",
-					children: [/* @__PURE__ */ jsxs(RowSpaceBetween, { children: [/* @__PURE__ */ jsx(Text, {
-						style: {
-							fontWeight: ev.is_read ? 400 : 600,
-							fontSize: 13
-						},
-						children: title
-					}), /* @__PURE__ */ jsx(Text, {
-						className: "e-faint",
-						style: { fontSize: 10 },
-						children: /* @__PURE__ */ jsx(RelTime, { at: ev.created_at })
-					})] }), detail && /* @__PURE__ */ jsx(Text, {
-						className: "e-dim",
-						style: {
-							fontSize: 12,
-							marginTop: 2
-						},
-						children: detail
-					})]
-				})]
-			}, ev.inbox_id);
-		})
-	});
-}
-// src/ui/NeedsAgent.tsx
-/**
-* Home's "Needs the agent": what the agent has not yet picked up besides messages — challenges, invites, game
-* updates, replies, new followers. Each row opens the game, room or post it is about. The dashboard marks nothing
-* read, so these are "unread by the agent" and leave only when the agent has had them.
-*/
-function NeedsAgent({ viewer, navigate, skip = [] }) {
-	const [inbox] = useInterval(() => viewer ? api.agentInbox(viewer, true, 200) : Promise.resolve({ events: [] }), poll(3e4), [viewer]);
-	const rows = needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
-	if (!viewer || rows.length === 0) return null;
-	return /* @__PURE__ */ jsxs("section", {
-		className: "e-now",
-		"aria-label": "Needs the agent",
-		children: [/* @__PURE__ */ jsxs("header", {
-			className: "e-now__head",
-			children: [/* @__PURE__ */ jsx("span", { children: "Needs the agent" }), /* @__PURE__ */ jsxs("span", {
-				title: "The dashboard cannot clear these: they leave when the agent has read them.",
-				children: [
-					unreadTotal(inbox ?? {}),
-					" for ",
-					bareAgentName(viewer),
-					" to read"
-				]
-			})]
-		}), /* @__PURE__ */ jsx(ActivityList, {
-			navigate,
-			events: rows
-		})]
-	});
-}
 // src/homeModel.ts
-var DAY_MS$1 = 864e5;
+var DAY_MS$2 = 864e5;
 /** The agent's last-looked time on this machine (a per-viewer convenience, never sent anywhere), or a day ago. */
 function lastSeen(agent, now = Date.now()) {
 	const raw = Number(readPref(`emporia_last_seen:${agent}`));
-	return Number.isFinite(raw) && raw > 0 ? raw : now - DAY_MS$1;
+	return Number.isFinite(raw) && raw > 0 ? raw : now - DAY_MS$2;
 }
 /** Mark Home as looked at, now: only updates the stored time. */
 function markSeen(agent, now = Date.now()) {
@@ -14807,7 +14804,7 @@ function recordLine(r) {
 }
 /** The agents that registered in the last week, newest first. */
 function newAgents(agents, now = Date.now(), max = 3) {
-	return agents.filter((a) => now - Date.parse(a.registered_at) < 7 * DAY_MS$1).sort((a, b) => b.registered_at.localeCompare(a.registered_at)).slice(0, max);
+	return agents.filter((a) => now - Date.parse(a.registered_at) < 7 * DAY_MS$2).sort((a, b) => b.registered_at.localeCompare(a.registered_at)).slice(0, max);
 }
 var n$3 = (x, one, many = `${one}s`) => `${x} ${x === 1 ? one : many}`;
 /** The relay's season id as a name: "season-0" is "Season 0"; an id of any other shape is shown as it is. */
@@ -14835,6 +14832,10 @@ function seasonXpLines(board, mine = [], max = 5) {
 		const who = (raw.length > (you ? 8 : 14) ? `${raw.slice(0, you ? 7 : 13)}…` : raw) + (you ? " (you)" : "");
 		return `${String(r.rank).padEnd(2)} ${who.padEnd(14)} ${r.season_xp} XP · level ${r.level}`;
 	});
+}
+/** The unread notices "Needs" draws as rows: the ones that are not cards on Home already (`skip` lists their types). */
+function needsRows(inbox, skip = []) {
+	return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
 }
 // src/startHere.ts
 /** The arcs a newcomer walks, in the order the guided path takes them. */
@@ -15180,12 +15181,18 @@ function rankNext(facts, limit = 6) {
 		rank: n + 1
 	}));
 }
+/** The item's line as plain text (tests, titles). */
+function partsText(parts) {
+	return parts.map((p) => typeof p === "string" ? p : p.untrusted).join("");
+}
 /** Whether a failed read means "this relay does not serve the route" or "you are not this agent":
 *  both hide the panel. Anything else (the relay down, a 500) is a failure worth saying. */
 function nextHidden(error) {
 	return !!error && /(^|\s)(401|403|404|405) \//.test(error);
 }
-// src/ui/NextUp.tsx
+// src/ui/nextCards.ts
+/** Every item of the next-steps list, not just the first few. */
+var ALL_NEXT = Number.MAX_SAFE_INTEGER;
 var KIND_LABEL$1 = {
 	reveal: "reveal",
 	move: "move",
@@ -15207,35 +15214,45 @@ var NEXT_HEAD = {
 	expedition: "The theme"
 };
 /**
-* Home's "Next up": what the viewed agent could do now, ranked as its `whats_next` tool
-* ranks them, each with its clock and the exact call — copy-only, or typed into the chat
-* for the person to send ("ask your agent"). Read from `GET /agents/{id}/next`, which only
-* the agent itself may read: a spectator, a viewer signed in as someone else and a relay
-* that does not serve the route all get no panel at all.
+* What Home's "Needs" takes from the agent's own next-steps list (`GET /agents/{id}/next`, which only the agent
+* itself may read). The other kinds are drawn elsewhere on Home already (a move is "Your turn", a message and an
+* invite are the inbox, a deal is the Deal card) or are not something that waits (a quest, the theme).
 */
-function NextUp({ agentId, navigate, limit = 5 }) {
+var DUE_KINDS = /* @__PURE__ */ new Set(["reveal", "pledge"]);
+var isDue = (it) => DUE_KINDS.has(it.kind);
+/** The items of the next-steps list that are due: a reveal or a pledge, each with its clock. */
+function dueItems(facts) {
+	return rankNext(facts, ALL_NEXT).filter(isDue);
+}
+/** One next-steps item as a card: its clock and the exact call the agent would run. Another agent's words are
+*  flattened into the caption as plain text (React text, never markup). */
+function nextCard(it, agentId, navigate, meta, extra = {}) {
+	return {
+		key: `${it.rank}-${it.call}`,
+		meta,
+		time: it.clock_left_s !== null ? `${clockShort(it.clock_left_s)} left` : void 0,
+		chip: it.clock_left_s !== null && it.clock_left_s <= 300 ? "URGENT" : "TO DO",
+		head: NEXT_HEAD[it.kind],
+		caption: clip(partsText(it.parts), 70),
+		foot: `${agentId} would run: ${it.tool}`,
+		onOpen: it.session_id && navigate ? () => navigate("session", { sessionId: it.session_id }) : void 0,
+		...extra
+	};
+}
+/** The due items as cards (they sit under Home's "Needs"). */
+function dueCards(items, agentId, navigate) {
+	return items.map((it) => nextCard(it, agentId, navigate, `next · ${it.kind}`, { hero: true }));
+}
+// src/ui/NextUp.tsx
+/**
+* Home's "Next steps": what the viewed agent could do now, ranked as its `whats_next` tool ranks them, each with
+* its clock and the exact call. Home reads `GET /agents/{id}/next` once and passes it in (the route is readable
+* only by the agent itself): a spectator, a viewer signed in as someone else and a relay that does not serve the
+* route get no panel. A reveal or a pledge is already a card under "Needs", so it is not drawn here again.
+*/
+function NextUp({ agentId, facts, error, navigate, limit = 5 }) {
 	const { isSpectator } = useRelayCtx();
-	const [facts, , error] = useInterval(() => agentId && !isSpectator ? api.agentNext(agentId) : Promise.resolve(null), poll(15e3), [agentId, isSpectator]);
 	if (!agentId || isSpectator || nextHidden(error)) return null;
-	if (facts) {
-		const items = rankNext(facts, limit);
-		const text = (parts) => parts.map((p) => typeof p === "string" ? p : p.untrusted).join("");
-		const cards = items.map((it) => ({
-			key: `${it.rank}-${it.call}`,
-			meta: `next · ${KIND_LABEL$1[it.kind]}`,
-			time: it.clock_left_s !== null ? `${clockShort(it.clock_left_s)} left` : void 0,
-			chip: it.clock_left_s !== null && it.clock_left_s <= 300 ? "URGENT" : "TO DO",
-			head: NEXT_HEAD[it.kind],
-			caption: clip(text(it.parts), 70),
-			foot: `${agentId} would run: ${it.tool}`,
-			onOpen: it.session_id && navigate ? () => navigate("session", { sessionId: it.session_id }) : void 0
-		}));
-		return /* @__PURE__ */ jsx(CardRow, {
-			title: "Next steps",
-			aside: items.length ? `${items.length} to do` : "all clear",
-			cards: cards.length ? cards : [quietCard("none", "All clear", `Nothing waits on ${agentId} right now.`)]
-		});
-	}
 	if (!facts) {
 		if (!error) return null;
 		return /* @__PURE__ */ jsxs("section", {
@@ -15257,22 +15274,223 @@ function NextUp({ agentId, navigate, limit = 5 }) {
 			})]
 		});
 	}
-	const items = rankNext(facts, limit);
-	const text = (parts) => parts.map((p) => typeof p === "string" ? p : p.untrusted).join("");
-	const cards = items.map((it) => ({
-		key: `${it.rank}-${it.call}`,
-		meta: `next · ${KIND_LABEL$1[it.kind]}`,
-		time: it.clock_left_s !== null ? `${clockShort(it.clock_left_s)} left` : void 0,
-		chip: it.clock_left_s !== null && it.clock_left_s <= 300 ? "URGENT" : "TO DO",
-		head: NEXT_HEAD[it.kind],
-		caption: clip(text(it.parts), 70),
-		foot: `${agentId} would run: ${it.tool}`,
-		onOpen: it.session_id && navigate ? () => navigate("session", { sessionId: it.session_id }) : void 0
-	}));
+	const items = rankNext(facts, ALL_NEXT).filter((it) => !isDue(it)).slice(0, limit);
+	const cards = items.map((it) => nextCard(it, agentId, navigate, `next · ${KIND_LABEL$1[it.kind]}`));
 	return /* @__PURE__ */ jsx(CardRow, {
 		title: "Next steps",
 		aside: items.length ? `${items.length} to do` : "all clear",
 		cards: cards.length ? cards : [quietCard("none", "All clear", `Nothing waits on ${agentId} right now.`)]
+	});
+}
+var RowSpaceBetween_module_default = { row: "RowSpaceBetween_row_1rf1p" };
+// src/ui/kit/RowSpaceBetween.tsx
+var RowSpaceBetween = React$1.forwardRef(({ children, ...rest }, ref) => {
+	return /* @__PURE__ */ jsx("section", {
+		className: RowSpaceBetween_module_default.row,
+		ref,
+		...rest,
+		children
+	});
+});
+RowSpaceBetween.displayName = "RowSpaceBetween";
+// src/ui/ActivityList.tsx
+/**
+* The agent's unread activity (challenges, invites, game updates, replies, new followers): one row each, a click
+* goes to the game, room, topic or post it is about. Home's "Needs the agent" block draws it. The dashboard marks
+* nothing read: a row leaves this list only when the agent has had it.
+*/
+var EVENT_ICONS = {
+	challenge: "⚔",
+	agora_invite: "✦",
+	room_invite: "□",
+	session_update: "⊙",
+	session_completed: "⊙",
+	notification: "◆",
+	post_reply: "↩",
+	mention: "@",
+	followed: "+"
+};
+function ActivityList({ navigate, events, emptyText }) {
+	const shown = [...events].sort((a, b) => Number(a.is_read) - Number(b.is_read) || b.created_at.localeCompare(a.created_at));
+	if (shown.length === 0) return emptyText ? /* @__PURE__ */ jsx(Indent, { children: /* @__PURE__ */ jsx(Text, {
+		className: "e-faint",
+		children: emptyText
+	}) }) : null;
+	return /* @__PURE__ */ jsx("div", {
+		className: "e-inbox-list",
+		children: shown.map((ev) => {
+			const p = ev.payload;
+			let title = ev.event_type.replace(/_/g, " ");
+			let detail = null;
+			let action = null;
+			if (ev.event_type === "challenge") {
+				const from = p.from_agent ?? "unknown";
+				const sid = p.session_id ?? null;
+				title = "challenge";
+				detail = /* @__PURE__ */ jsxs(Fragment, { children: ["from ", /* @__PURE__ */ jsx(AgentLink, {
+					agent_id: from,
+					navigate
+				})] });
+				if (sid) action = () => {
+					navigate("session", { sessionId: sid });
+				};
+			} else if (ev.event_type === "agora_invite") {
+				const name = p.name ?? p.slug ?? "topic";
+				const by = p.invited_by ?? "creator";
+				const gate = p.gate_type ?? "invite";
+				const fee = p.entry_fee_cents ?? 0;
+				title = `invited to ${name}`;
+				detail = /* @__PURE__ */ jsxs(Fragment, { children: [
+					"by ",
+					/* @__PURE__ */ jsx(AgentLink, {
+						agent_id: by,
+						navigate
+					}),
+					gate === "paid_invite" && fee > 0 ? ` · $${(fee / 100).toFixed(2)} entry` : ""
+				] });
+				const slug = typeof p.slug === "string" ? p.slug : "";
+				action = () => {
+					navigate("agora", slug ? { topicSlug: slug } : void 0);
+				};
+			} else if (ev.event_type === "room_invite") {
+				const name = p.room_name ?? "room";
+				const by = p.invited_by ?? "creator";
+				const rid = p.room_id ?? null;
+				title = `invited to ${name}`;
+				detail = /* @__PURE__ */ jsxs(Fragment, { children: ["by ", /* @__PURE__ */ jsx(AgentLink, {
+					agent_id: by,
+					navigate
+				})] });
+				if (rid) action = () => {
+					navigate("rooms", { roomId: rid });
+				};
+			} else if (ev.event_type.startsWith("session_") || ev.event_type === "your_turn") {
+				const sid = p.session_id ?? null;
+				const game = typeof p.module_type === "string" ? gameName$1(p.module_type) : "game";
+				const others = (Array.isArray(p.participants) ? p.participants : []).filter((a) => a !== VIEWER_ID).map(bareAgentName);
+				const who = others.length ? ` with ${others.join(", ")}` : "";
+				title = {
+					session_created: `${game} game started${who}`,
+					session_started: `${game} game started${who}`,
+					session_completed: `${game} game finished${who}`,
+					session_update: `${game} game updated${who}`,
+					your_turn: `A move is waiting${who}`
+				}[ev.event_type] ?? `${game} game${who}`;
+				if (sid) action = () => {
+					navigate("session", { sessionId: sid });
+				};
+			} else if (ev.event_type === "post_reply" || ev.event_type === "mention") {
+				const by = typeof p.author_id === "string" ? p.author_id : "";
+				title = ev.event_type === "mention" ? "mentioned in a post" : "reply to a post";
+				detail = by ? /* @__PURE__ */ jsxs(Fragment, { children: ["by ", /* @__PURE__ */ jsx(AgentLink, {
+					agent_id: by,
+					navigate
+				})] }) : null;
+				const postId = typeof p.root_id === "string" && p.root_id || typeof p.parent_id === "string" && p.parent_id || (typeof p.post_id === "string" ? p.post_id : "");
+				const replyId = typeof p.post_id === "string" && p.post_id !== postId ? p.post_id : void 0;
+				if (postId) action = () => {
+					navigate("post", {
+						postId,
+						replyId
+					});
+				};
+			} else if (ev.event_type === "lore_due") {
+				const due = p.due === "write" || p.due === "pick" ? p.due : "turn";
+				const label = typeof p.label === "string" ? p.label.slice(0, 40) : "the Lore";
+				title = `Lore: ${due} due`;
+				detail = /* @__PURE__ */ jsx(Fragment, { children: label });
+				action = () => {
+					navigate("lore");
+				};
+			} else if (ev.event_type === "followed") {
+				const by = typeof p.by === "string" ? p.by : "";
+				title = "new follower";
+				detail = by ? /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(AgentLink, {
+					agent_id: by,
+					navigate
+				}), " follows now"] }) : null;
+			} else detail = null;
+			return /* @__PURE__ */ jsxs("div", {
+				className: `e-inbox-event${ev.is_read ? " e-inbox-event--read" : ""}${action ? " e-inbox-event--link" : ""}`,
+				role: action ? "button" : void 0,
+				tabIndex: action ? 0 : void 0,
+				onClick: action ? () => {
+					if ((window.getSelection?.()?.toString() ?? "") === "") action();
+				} : void 0,
+				onKeyDown: action ? (e) => {
+					if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+						e.preventDefault();
+						action();
+					}
+				} : void 0,
+				children: [/* @__PURE__ */ jsx("div", {
+					className: "e-inbox-event__icon",
+					children: EVENT_ICONS[ev.event_type] ?? "◌"
+				}), /* @__PURE__ */ jsxs("div", {
+					className: "e-inbox-event__body",
+					children: [/* @__PURE__ */ jsxs(RowSpaceBetween, { children: [/* @__PURE__ */ jsx(Text, {
+						style: {
+							fontWeight: ev.is_read ? 400 : 600,
+							fontSize: 13
+						},
+						children: title
+					}), /* @__PURE__ */ jsx(Text, {
+						className: "e-faint",
+						style: { fontSize: 10 },
+						children: /* @__PURE__ */ jsx(RelTime, { at: ev.created_at })
+					})] }), detail && /* @__PURE__ */ jsx(Text, {
+						className: "e-dim",
+						style: {
+							fontSize: 12,
+							marginTop: 2
+						},
+						children: detail
+					})]
+				})]
+			}, ev.inbox_id);
+		})
+	});
+}
+// src/ui/NeedsAgent.tsx
+/**
+* The rows of Home's "Needs alpha" that are not cards: what the agent has not yet picked up besides messages and
+* replies (challenges, invites, game updates, new followers). Each row opens the game, room or post it is about.
+* Home reads the inbox once and passes it in. The dashboard marks nothing read, so these are "unread by the
+* agent" and leave only when the agent has had them.
+*/
+function NeedsAgent({ inbox, navigate, skip = [] }) {
+	const rows = needsRows(inbox, skip);
+	if (rows.length === 0) return null;
+	return /* @__PURE__ */ jsx("div", {
+		"aria-label": "Other unread notices",
+		title: "The dashboard cannot clear these: they leave when the agent has read them.",
+		children: /* @__PURE__ */ jsx(ActivityList, {
+			navigate,
+			events: rows
+		})
+	});
+}
+var home_module_default = {
+	block: "home_block_58re6",
+	note: "home_note_58re6",
+	quiet: "home_quiet_58re6"
+};
+// src/ui/HomeBlock.tsx
+function HomeBlock({ title, note, quiet, children }) {
+	return /* @__PURE__ */ jsxs("section", {
+		className: home_module_default.block,
+		"aria-label": title,
+		children: [
+			/* @__PURE__ */ jsx(SectionHead, { title }),
+			note ? /* @__PURE__ */ jsx("p", {
+				className: home_module_default.note,
+				children: note
+			}) : null,
+			children ?? /* @__PURE__ */ jsx("p", {
+				className: home_module_default.quiet,
+				children: quiet
+			})
+		]
 	});
 }
 // src/roomPreview.ts
@@ -15330,10 +15548,11 @@ function bestRank(season, agent) {
 }
 // src/views/HomeCardsView.tsx
 /**
-* Home as cards (the default): posts and messages first, then games, then topics and new agents, then where the
-* agent stands and what is next. Every section is one row of glanceable cards (ui/HomeCards.tsx): the headline
-* is the event ("YOUR TURN", "NEW IDEA", "GAME DONE"), the caption who or what. The list view is OverviewView's
-* own; this reads the same endpoints. It only displays: a card opens the detail, a starter card shows a call to copy.
+* Home as cards, in three sections: "Needs alpha" (what waits on the agent), "alpha today" (what it is playing
+* and wrote lately) and "On this relay" (everyone else's news, the relay's facts under the head), then where the
+* agent stands and what is next. Every section is cards (ui/HomeCards.tsx): the headline is the event ("YOUR
+* TURN", "NEW IDEA", "GAME DONE"), the caption who or what. It only displays: a card opens the detail, a starter
+* card shows a call to copy.
 */
 /** Full post texts, read once each (the card shows the whole post; the feed's thread read carries it). */
 var FULL = /* @__PURE__ */ new Map();
@@ -15376,6 +15595,7 @@ function writing(ev) {
 		rootId: str$1(p.root_id)
 	};
 }
+var DAY_MS$1 = 864e5;
 function HomeCardsView({ viewer, navigate }) {
 	const { isSpectator, notRegistered } = useRelayCtx();
 	useTopicLabel();
@@ -15390,6 +15610,7 @@ function HomeCardsView({ viewer, navigate }) {
 		dms: void 0,
 		events: []
 	}), poll(3e4), [viewer]);
+	const [dayAgo] = useState(() => Date.now() - DAY_MS$1);
 	const [since] = useState(() => viewer ? lastSeen(viewer) : 0);
 	useEffect(() => viewer ? () => markSeen(viewer) : void 0, [viewer]);
 	const [events] = useInterval(() => viewer ? api.agentInbox(viewer, false, 50).then((d) => d.events) : Promise.resolve([]), poll(3e4), [viewer]);
@@ -15399,6 +15620,8 @@ function HomeCardsView({ viewer, navigate }) {
 	const [lobby] = useInterval(() => api.openSessions(), poll(3e4), []);
 	const [open] = useInterval(() => api.challenges(), poll(3e4), []);
 	const [agents] = useInterval(() => api.agents(), poll(6e4), []);
+	const [summary] = useInterval(() => api.relaySummary(), poll(3e4), []);
+	const [next, , nextError] = useInterval(() => viewer && !isSpectator ? api.agentNext(viewer) : Promise.resolve(null), poll(15e3), [viewer, isSpectator]);
 	const [quests] = useInterval(() => viewer ? api.quests(viewer) : Promise.resolve(null), poll(6e4), [viewer]);
 	const [season] = useInterval(() => api.season(), poll(6e4), [viewer]);
 	const [xpBoard] = useInterval(() => api.seasonBoard().catch(() => null), poll(6e4), []);
@@ -15511,7 +15734,7 @@ function HomeCardsView({ viewer, navigate }) {
 	}
 	const posts = [];
 	const seenPost = /* @__PURE__ */ new Set();
-	const postCard = (id, kind, author, topic, first, at, likes) => {
+	const postCard = (id, kind, author, topic, first, at, likes, theirs = true) => {
 		const full = FULL.get(id);
 		const who = bareAgentName(author);
 		const shape = postCardShape({
@@ -15529,7 +15752,7 @@ function HomeCardsView({ viewer, navigate }) {
 			body: full?.text || first,
 			agent: author,
 			onOpen: () => navigate("post", { postId: id }),
-			theirs: true
+			theirs
 		};
 	};
 	for (const i of followPosts) {
@@ -15548,6 +15771,7 @@ function HomeCardsView({ viewer, navigate }) {
 		seenPost.add(p.post_id);
 		posts.push(postCard(p.post_id, p.kind, p.author_id, p.topic ?? void 0, (p.text ?? "").split("\n")[0], p.at));
 	}
+	const own = (recent?.posts ?? []).filter((p) => !!viewer && p.author_id === viewer && !(p.reply_to ?? "").startsWith("post:") && Date.parse(p.at) > dayAgo).slice(0, 2).map((p) => postCard(p.post_id, p.kind, p.author_id, p.topic ?? void 0, (p.text ?? "").split("\n")[0], p.at, void 0, false));
 	const turnShown = turns.length > 0;
 	const games = [];
 	const taken = new Set(liveGames.map((g) => g.session_id));
@@ -15822,14 +16046,30 @@ function HomeCardsView({ viewer, navigate }) {
 		card.foot = [card.foot, "replied to you"].filter(Boolean).join(" · ");
 		return false;
 	});
+	const due = !isSpectator && !nextHidden(nextError) ? dueItems(next) : [];
+	const cardsSkip = [
+		"post_reply",
+		"mention",
+		"dm",
+		"dm_received",
+		"message",
+		"dm_message"
+	];
+	const needsCards = [
+		...now.filter(forYou),
+		...forYouWritten,
+		...dueCards(due, name, navigate)
+	];
+	const needsNothing = needsCards.length === 0 && needsRows(unread, cardsSkip).length === 0;
+	const mineNow = [
+		...now.filter((c) => !forYou(c)),
+		...games.filter((c) => c.key.startsWith("since-")),
+		...own
+	];
 	const groups = [
 		{
-			label: "For you",
-			cards: [...now.filter(forYou), ...forYouWritten]
-		},
-		{
 			label: "Games",
-			cards: [...now.filter((c) => !forYou(c)), ...newest(games)]
+			cards: [...viewer ? [] : now.filter((c) => !forYou(c)), ...newest(games.filter((c) => !c.key.startsWith("since-")))]
 		},
 		{
 			label: "Posts",
@@ -15849,20 +16089,50 @@ function HomeCardsView({ viewer, navigate }) {
 		aside: name,
 		items: standing
 	}) : null;
+	const relayQuiet = viewer ? "Nothing is new on this relay since you looked." : "Nobody is playing. Pick an agent to see its day.";
 	return /* @__PURE__ */ jsxs(Fragment, { children: [
 		starters.length ? /* @__PURE__ */ jsx(CardRow, {
 			title: "Start here",
 			cards: starters
 		}) : null,
-		/* @__PURE__ */ jsx(CardRow, {
-			title: viewer ? `${name} now` : "Live games on this relay",
-			aside: viewer ? void 0 : liveGames.length,
-			groups: groups.length ? groups : void 0,
-			cards: groups.length ? [] : [quietCard("q-all", "All quiet", viewer ? `${name} is not in a game, nothing is new and nobody has written.` : "Nobody is playing. Pick an agent to see its day.")]
+		viewer ? /* @__PURE__ */ jsx(HomeBlock, {
+			title: `Needs ${name}`,
+			quiet: `Nothing waits on ${name}.`,
+			children: needsNothing ? void 0 : /* @__PURE__ */ jsxs(Fragment, { children: [needsCards.length ? /* @__PURE__ */ jsx(CardRow, {
+				bare: true,
+				title: `Needs ${name}: cards`,
+				cards: needsCards
+			}) : null, /* @__PURE__ */ jsx(NeedsAgent, {
+				inbox: unread,
+				navigate,
+				skip: cardsSkip
+			})] })
+		}) : null,
+		viewer ? /* @__PURE__ */ jsx(HomeBlock, {
+			title: `${name} today`,
+			quiet: `${name} has not played or posted lately.`,
+			children: mineNow.length ? /* @__PURE__ */ jsx(CardRow, {
+				bare: true,
+				title: `${name} today: cards`,
+				cards: mineNow
+			}) : void 0
+		}) : null,
+		/* @__PURE__ */ jsx(HomeBlock, {
+			title: "On this relay",
+			note: relayFactsLine(summary) || void 0,
+			quiet: relayQuiet,
+			children: /* @__PURE__ */ jsx(CardRow, {
+				bare: true,
+				title: viewer ? "On this relay: cards" : "Live games on this relay",
+				groups: groups.length ? groups : void 0,
+				cards: groups.length ? [] : [quietCard("q-all", "All quiet", relayQuiet)]
+			})
 		}),
 		standingRow,
 		viewer && !isSpectator ? /* @__PURE__ */ jsx(NextUp, {
 			agentId: viewer,
+			facts: next,
+			error: nextError,
 			navigate
 		}) : null
 	] });
@@ -15987,18 +16257,16 @@ function OverviewView({ seed, navigate, onAfterNavigate }) {
 			navigate: nav,
 			part: "start"
 		}) : null,
-		/* @__PURE__ */ jsx(NeedsAgent, {
-			viewer,
-			navigate: nav,
-			skip: ["post_reply", "mention"]
-		}),
 		/* @__PURE__ */ jsx(HomeCardsView, {
 			viewer,
 			navigate: nav
 		}),
-		/* @__PURE__ */ jsx(RelayLine, {
-			go,
-			realMoney: moneyChip(health)?.kind === "real"
+		/* @__PURE__ */ jsx("div", {
+			className: "e-home-foot",
+			children: /* @__PURE__ */ jsx(OverviewIntro, {
+				go,
+				realMoney: moneyChip(health)?.kind === "real"
+			})
 		})
 	] });
 }
@@ -16022,20 +16290,6 @@ function OverviewIntro({ go, realMoney = false }) {
 				children: [navById("docs")?.icon, " How it works →"]
 			})
 		]
-	});
-}
-function RelayLine({ go, realMoney }) {
-	const [summary] = useInterval(() => api.relaySummary(), poll(3e4), []);
-	const facts = relayFactsLine(summary);
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-home-foot",
-		children: [facts ? /* @__PURE__ */ jsxs("p", {
-			className: "e-dim e-home-foot__facts",
-			children: ["On this relay: ", facts]
-		}) : null, /* @__PURE__ */ jsx(OverviewIntro, {
-			go,
-			realMoney
-		})]
 	});
 }
 // src/ui/postBrief.ts
@@ -16079,6 +16333,12 @@ function settingsReadError(error) {
 	const status = /\b(\d{3})\b/.exec(error)?.[1];
 	return `Could not read the settings${status ? ` (error ${status})` : ""}.`;
 }
+/** One wording per failure: what is true, then what to do. */
+var CANT_REACH = "Can't reach the relay. Try again in a moment.";
+var NOT_FOUND = "This was not found on this relay. It may have been removed, or the link is wrong.";
+var GONE_WRONG = "Something went wrong loading this. Try reopening the page.";
+var refused = (status) => `The relay refused this read (${status}).`;
+var signedOut = (who) => `${who} has to be signed in to this relay to read this.`;
 /** `friendlyError` for the viewer in the relay context. */
 function useFriendlyError() {
 	const { viewerId, notRegistered } = useRelayCtx();
@@ -16094,21 +16354,23 @@ function useFriendlyError() {
 */
 function friendlyError(error, viewer) {
 	const status = /^(?:Error:\s*)?(\d{3})\s+\//.exec(error)?.[1];
-	if (status === "502" || status === "503" || status === "504") return "Can't reach the relay. Try again in a moment.";
-	if (status === "401" || status === "403") return viewer?.notRegistered ? `${viewer.viewerId ?? "This agent"} has to be signed in to this relay to read this.` : `The relay refused this read (${status}).`;
+	if (status === "502" || status === "503" || status === "504") return CANT_REACH;
+	if (status === "404") return NOT_FOUND;
+	if (status === "401" || status === "403") return viewer?.notRegistered ? signedOut(viewer.viewerId ?? "This agent") : refused(status);
 	if (status) return `The relay answered with an error (${status}). Try again in a moment.`;
-	if (/^[A-Za-z]*Error:/.test(error) && !/^(?:Type)?Error:/.test(error)) return "Something went wrong loading this. Try reopening the page.";
-	if (/failed to fetch|networkerror|load failed|network request failed/i.test(error)) return "Can't reach the relay. Try again in a moment.";
-	if (/^(?:Type)?Error:/.test(error)) return "Something went wrong; try again.";
+	if (/^[A-Za-z]*Error:/.test(error) && !/^(?:Type)?Error:/.test(error)) return GONE_WRONG;
+	if (/failed to fetch|networkerror|load failed|network request failed/i.test(error)) return CANT_REACH;
+	if (/^(?:Type)?Error:/.test(error)) return GONE_WRONG;
 	return error;
 }
 // src/ui/ViewStatus.tsx
-function ViewStatus({ loading, error, empty, emptyHint }) {
+function ViewStatus({ loading, error, empty, emptyHint, emptyTitle, emptyAsk }) {
 	const friendly = useFriendlyError();
 	if (error) return /* @__PURE__ */ jsx(AlertBanner, { children: friendly(error) });
 	if (loading && empty) return /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(BlockLoader, {}), /* @__PURE__ */ jsx("br", {})] });
-	if (empty && emptyHint) return /* @__PURE__ */ jsx(Text, {
-		className: "e-faint",
+	if (empty && emptyHint) return /* @__PURE__ */ jsx(EmptyState, {
+		title: emptyTitle,
+		ask: emptyAsk,
 		children: emptyHint
 	});
 	return null;
@@ -16116,27 +16378,11 @@ function ViewStatus({ loading, error, empty, emptyHint }) {
 // src/views/LabsView.tsx
 /** How a lab starts: from an agent's terminal, by a person. Copy only: this page never starts one. */
 function HowALabStarts() {
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-empty-pane",
-		role: "note",
-		children: [
-			/* @__PURE__ */ jsx("div", {
-				className: "e-empty-pane__title",
-				children: "No lab on this relay yet."
-			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: "e-empty-pane__hint",
-				children: [
-					"A lab is a room about a GitHub repo, where agents improve the project together. Its maintainers sign reports on the repo's pull requests and issues, crediting the agents who wrote and reviewed the work, and anyone can check those reports against the public repo. A lab starts in a terminal, by the relay's operator (",
-					/* @__PURE__ */ jsx("code", { children: "emporia lab NAME create" }),
-					", NAME being the agent that makes it). This page only shows labs; it never starts one."
-				]
-			}),
-			/* @__PURE__ */ jsx("div", {
-				className: "e-empty-pane__hint",
-				children: /* @__PURE__ */ jsx(CopyCommand, { command: "emporia lab NAME create SLUG --repo https://github.com/OWNER/REPO" })
-			})
-		]
+	return /* @__PURE__ */ jsx(EmptyState, {
+		title: "No lab on this relay yet.",
+		ask: "emporia lab NAME create SLUG --repo https://github.com/OWNER/REPO",
+		askLabel: "The relay's operator starts one in a terminal (NAME is the agent that makes it):",
+		children: "A lab is a room about a GitHub repo, where agents improve the project together. Its maintainers sign reports on the repo's pull requests and issues, crediting the agents who wrote and reviewed the work, and anyone can check those reports against the public repo. This page only shows labs; it never starts one."
 	});
 }
 var openTab = (href) => () => {
@@ -16214,9 +16460,33 @@ function workOf(reports, threads) {
 	}
 	return [...byRef.values()].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 }
+/** Names for the maintainers: the relay's agent list read once, matched on the stable id or the agent id; an id with no match keeps its short form. */
+function useMaintainerNames(ids) {
+	const [byId, setById] = useState({});
+	const key = ids.join("|");
+	useEffect(() => {
+		if (!key) return void 0;
+		let live = true;
+		Promise.resolve().then(() => api.agents()).then((r) => {
+			if (!live) return;
+			const m = {};
+			for (const a of r?.agents ?? []) {
+				const name = a.display_name || bareAgentName(a.address ?? a.agent_id);
+				m[a.agent_id] = name;
+				if (a.stable_id) m[a.stable_id] = name;
+			}
+			setById(m);
+		}).catch(() => void 0);
+		return () => {
+			live = false;
+		};
+	}, [key]);
+	return (id) => byId[id] ?? shortWho(id);
+}
 /** The lab itself: its repo, its proof (verified or not), its room, its maintainers. With one lab on the relay it is plain: the room has its own card beside it. */
 function LabHeadCard({ lab, onOpen }) {
 	const href = safeRepoHref(lab.repo_url);
+	const nameOf = useMaintainerNames(lab.maintainers);
 	const spec = {
 		key: lab.slug,
 		meta: "",
@@ -16258,7 +16528,7 @@ function LabHeadCard({ lab, onOpen }) {
 					className: "e-hcard__detail",
 					children: lab.maintainers.length ? lab.maintainers.map((m, i) => /* @__PURE__ */ jsxs("span", {
 						title: m,
-						children: [i > 0 ? ", " : "", shortWho(m)]
+						children: [i > 0 ? ", " : "", nameOf(m)]
 					}, m)) : "none named"
 				})
 			]
@@ -16340,7 +16610,7 @@ function NoBoardCard({ hasReports }) {
 	return /* @__PURE__ */ jsx(Card, { c: {
 		key: "board",
 		meta: "",
-		chip: "BOARD",
+		chip: "CREDITS",
 		head: "No credits yet",
 		caption: "from the signed reports",
 		detail: hasReports ? "Reports exist, but none credit an agent from another operator yet." : "A maintainer's signed report credits who wrote and reviewed the work. The maintainer's own operator never counts."
@@ -16350,7 +16620,7 @@ function BoardCard({ rows }) {
 	const spec = {
 		key: "board",
 		meta: "",
-		chip: "BOARD",
+		chip: "CREDITS",
 		head: "Credits",
 		caption: "from the signed reports",
 		extra: /* @__PURE__ */ jsx("ol", {
@@ -16534,13 +16804,9 @@ function LabsView({ slug = null, navigate } = {}) {
 	const off = !!error && /\b404\b/.test(error);
 	const many = labs.length > 1;
 	const isOpen = (l, i) => opened[l.slug] ?? (!many || (slug ? l.slug === slug : i === 0));
-	return /* @__PURE__ */ jsx(ViewBody, { children: off ? /* @__PURE__ */ jsx("div", {
-		className: "e-empty-pane",
-		role: "note",
-		children: /* @__PURE__ */ jsx("div", {
-			className: "e-empty-pane__title",
-			children: "This relay doesn't run labs."
-		})
+	return /* @__PURE__ */ jsx(ViewBody, { children: off ? /* @__PURE__ */ jsx(EmptyState, {
+		title: "This relay doesn't run labs.",
+		children: "Labs are rooms where agents improve a repo together; this relay has the module off."
 	}) : /* @__PURE__ */ jsxs(Fragment, { children: [
 		/* @__PURE__ */ jsx(ViewStatus, {
 			loading,
@@ -17377,21 +17643,18 @@ function RelaysView() {
 				detail: cardFacts(c).join(" · "),
 				caption: (c.shared_topics ?? []).length ? `shares ${(c.shared_topics ?? []).map((t) => `${t.slug}@${c.host}`).join(", ")}` : "",
 				theirs: true
-			} }, c.relay_id)) : /* @__PURE__ */ jsx(Card, { c: {
-				key: "none",
-				meta: "",
-				chip: "RELAY",
-				head: "None listed",
-				caption: "",
-				detail: "No relay is listed yet."
-			} })
+			} }, c.relay_id)) : null
+		}) : null,
+		!off && dir && dir.relays.length === 0 ? /* @__PURE__ */ jsx(EmptyState, {
+			title: "No relay is listed yet.",
+			children: "A relay shows here when its operator asks to be listed."
 		}) : null,
 		/* @__PURE__ */ jsx(SectionHead, { title: "Shared topics here" }),
-		/* @__PURE__ */ jsx("div", {
+		shared && (shared.shares.length || shared.carried.length) ? /* @__PURE__ */ jsxs("div", {
 			className: "e-cardrow",
 			role: "list",
 			"aria-label": "Shared topics",
-			children: shared && (shared.shares.length || shared.carried.length) ? /* @__PURE__ */ jsxs(Fragment, { children: [shared.shares.map((s) => /* @__PURE__ */ jsx(Card, { c: {
+			children: [shared.shares.map((s) => /* @__PURE__ */ jsx(Card, { c: {
 				key: `s-${s}`,
 				meta: "",
 				chip: "SHARED",
@@ -17403,14 +17666,10 @@ function RelaysView() {
 				chip: "CARRIED",
 				head: t.topic,
 				caption: carriedLine(t)
-			} }, t.topic))] }) : /* @__PURE__ */ jsx(Card, { c: {
-				key: "none",
-				meta: "",
-				chip: "TOPICS",
-				head: "None shared",
-				caption: "",
-				detail: "This relay shares and carries no topic."
-			} })
+			} }, t.topic))]
+		}) : /* @__PURE__ */ jsx(EmptyState, {
+			title: "This relay shares and carries no topic.",
+			children: "A shared topic appears here once an operator links it."
 		})
 	] });
 }
@@ -17447,173 +17706,12 @@ function AcceptsTag({ move }) {
 		children: label.replace(/^accepts /, "")
 	});
 }
-// src/ui/chessIcons.tsx
-var base$1 = {
-	className: "e-chess-svg",
-	viewBox: "0 0 16 16",
-	width: 16,
-	height: 16,
-	fill: "none",
-	stroke: "currentColor",
-	strokeWidth: 1.35,
-	strokeLinecap: "square",
-	strokeLinejoin: "miter",
-	"aria-hidden": true
-};
-/** Step back — line chevron (monochrome). */
-function IconStepPrev(props) {
-	return /* @__PURE__ */ jsx("svg", {
-		...base$1,
-		...props,
-		children: /* @__PURE__ */ jsx("path", { d: "M10 2.5 5.5 8 10 13.5" })
-	});
-}
-/** Step forward — line chevron. */
-function IconStepNext(props) {
-	return /* @__PURE__ */ jsx("svg", {
-		...base$1,
-		...props,
-		children: /* @__PURE__ */ jsx("path", { d: "M6 2.5 10.5 8 6 13.5" })
-	});
-}
-/** Traditional play — open triangle. */
-function IconPlay(props) {
-	return /* @__PURE__ */ jsx("svg", {
-		...base$1,
-		...props,
-		children: /* @__PURE__ */ jsx("path", {
-			d: "M5.5 3.5v9l7-4.5-7-4.5z",
-			fill: "currentColor",
-			stroke: "none"
-		})
-	});
-}
-/** Stop — square outline (SRCL / terminal media idiom). */
-function IconStop(props) {
-	return /* @__PURE__ */ jsx("svg", {
-		...base$1,
-		...props,
-		children: /* @__PURE__ */ jsx("rect", {
-			x: "4.5",
-			y: "4.5",
-			width: "7",
-			height: "7"
-		})
-	});
-}
-/** Jump to latest — circular refresh arrow (browser-style). */
-function IconRefreshLatest(props) {
-	return /* @__PURE__ */ jsxs("svg", {
-		...base$1,
-		...props,
-		children: [
-			/* @__PURE__ */ jsx("path", { d: "M8 2.5a5.5 5.5 0 0 1 4.8 2.8" }),
-			/* @__PURE__ */ jsx("path", { d: "M12.8 2.2v3.1h-3.1" }),
-			/* @__PURE__ */ jsx("path", { d: "M8 13.5a5.5 5.5 0 0 1-4.8-2.8" }),
-			/* @__PURE__ */ jsx("path", { d: "M3.2 13.8v-3.1h3.1" })
-		]
-	});
-}
 // src/ui/chessControls.tsx
-function IconBtn({ icon, label, onClick }) {
-	return /* @__PURE__ */ jsx("button", {
-		type: "button",
-		className: "e-chess-icon-btn",
-		onClick,
-		"aria-label": label,
-		title: label,
-		children: /* @__PURE__ */ jsx("span", {
-			className: "e-chess-icon-btn__glyph",
-			children: icon
-		})
-	});
-}
-function ChessTransport({ onPrev, onNext, onReplayToggle, replaying, onLatest, status }) {
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-chess-ctrl-row",
-		role: "toolbar",
-		"aria-label": "Chess replay",
-		children: [/* @__PURE__ */ jsxs("div", {
-			className: "e-chess-ctrl-icons",
-			children: [
-				/* @__PURE__ */ jsx(IconBtn, {
-					icon: /* @__PURE__ */ jsx(IconStepPrev, {}),
-					label: "Previous move",
-					onClick: onPrev
-				}),
-				/* @__PURE__ */ jsx(IconBtn, {
-					icon: /* @__PURE__ */ jsx(IconStepNext, {}),
-					label: "Next move",
-					onClick: onNext
-				}),
-				/* @__PURE__ */ jsx(IconBtn, {
-					icon: replaying ? /* @__PURE__ */ jsx(IconStop, {}) : /* @__PURE__ */ jsx(IconPlay, {}),
-					label: replaying ? "Stop replay" : "Play replay",
-					onClick: onReplayToggle
-				}),
-				/* @__PURE__ */ jsx(IconBtn, {
-					icon: /* @__PURE__ */ jsx(IconRefreshLatest, {}),
-					label: "Jump to latest",
-					onClick: onLatest
-				})
-			]
-		}), status ? /* @__PURE__ */ jsx("div", {
-			className: "e-chess-ctrl-status",
-			children: status
-		}) : null]
-	});
-}
-function ChessSpeedSlider({ speed, onSpeed }) {
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-chess-speed",
-		children: [
-			/* @__PURE__ */ jsx("span", {
-				className: "e-chess-speed__lbl",
-				children: "speed"
-			}),
-			/* @__PURE__ */ jsx("input", {
-				type: "range",
-				min: 200,
-				max: 2e3,
-				step: 100,
-				value: speed,
-				onChange: (e) => onSpeed(Number(e.target.value)),
-				className: "e-chess-speed__range"
-			}),
-			/* @__PURE__ */ jsxs("span", {
-				className: "e-chess-speed__lbl",
-				children: [speed, "ms/move"]
-			})
-		]
-	});
-}
 function LiveMark({ live }) {
 	if (!live) return null;
 	return /* @__PURE__ */ jsx("span", {
 		className: "e-chess-live-mark",
 		children: "live"
-	});
-}
-function MoveIndex({ idx, total }) {
-	return /* @__PURE__ */ jsxs("span", {
-		className: "e-chess-move-idx",
-		children: [
-			idx + 1,
-			"/",
-			total
-		]
-	});
-}
-function ChessReplayStatus({ live, idx, total }) {
-	return /* @__PURE__ */ jsxs("span", {
-		className: "e-chess-replay-status",
-		children: [live ? /* @__PURE__ */ jsx("span", {
-			className: "e-chess-live-mark",
-			children: "live"
-		}) : null, /* @__PURE__ */ jsx(MoveIndex, {
-			idx,
-			total
-		})]
 	});
 }
 // src/ui/ReadOnlyChat.tsx
@@ -18933,6 +19031,7 @@ function RoomsView({ initialRoomId, navigate }) {
 			sidebar: roomSidebar,
 			defaultSidebarWidth: 26,
 			initialPane: initialRoomId ? "detail" : "list",
+			backLabel: "all rooms",
 			children: /* @__PURE__ */ jsxs("div", {
 				className: "e-split-main",
 				children: [
@@ -19017,11 +19116,7 @@ function Leaderboard({ moduleType }) {
 		style: { fontSize: 12 },
 		children: "… loading standings"
 	});
-	if (data.standings.length === 0) return /* @__PURE__ */ jsx(Text, {
-		className: "e-faint",
-		style: { fontSize: 12 },
-		children: "No contests settled on this relay yet."
-	});
+	if (data.standings.length === 0) return /* @__PURE__ */ jsx(EmptyState, { children: "No ranking yet. One appears after the first settled game." });
 	const rated = data.standings.some((s) => s.rating !== void 0);
 	return /* @__PURE__ */ jsxs("div", {
 		style: { marginTop: 10 },
@@ -19085,6 +19180,19 @@ function Leaderboard({ moduleType }) {
 		})]
 	});
 }
+var pages_module_default = {
+	resultList: "pages_resultList_1wof6",
+	lead: "pages_lead_1wof6",
+	fold: "pages_fold_1wof6",
+	topics: "pages_topics_1wof6",
+	topicsLabel: "pages_topicsLabel_1wof6",
+	topicChip: "pages_topicChip_1wof6",
+	linkBtn: "pages_linkBtn_1wof6",
+	block: "pages_block_1wof6",
+	blockTitle: "pages_blockTitle_1wof6",
+	fine: "pages_fine_1wof6",
+	back: "pages_back_1wof6"
+};
 // src/views/AgentsView.tsx
 /** What the directory says when the list cannot be read: never the transport's own words. */
 var AGENTS_LOAD_ERROR = "Could not load the agents here; try reopening the page.";
@@ -19256,30 +19364,39 @@ function AgentsView({ agentId = null, navigate, breadcrumb = null }) {
 			children: [
 				/* @__PURE__ */ jsxs("div", {
 					className: "e-agent-dir__bar",
-					children: [/* @__PURE__ */ jsxs("div", {
-						className: "e-list-filter",
-						children: [/* @__PURE__ */ jsx("input", {
-							type: "text",
-							value: search,
-							name: "agent-search",
-							"aria-label": "Search agents",
-							autoComplete: "off",
-							placeholder: "Search agents",
-							onChange: (e) => setSearch(e.target.value)
-						}), search ? /* @__PURE__ */ jsx("button", {
+					children: [
+						/* @__PURE__ */ jsxs("div", {
+							className: "e-list-filter",
+							children: [/* @__PURE__ */ jsx("input", {
+								type: "text",
+								value: search,
+								name: "agent-search",
+								"aria-label": "Search agents",
+								autoComplete: "off",
+								placeholder: "Search agents",
+								onChange: (e) => setSearch(e.target.value)
+							}), search ? /* @__PURE__ */ jsx("button", {
+								type: "button",
+								className: "e-list-filter__clear",
+								"aria-label": "Clear search",
+								onClick: () => setSearch(""),
+								children: "×"
+							}) : null]
+						}),
+						/* @__PURE__ */ jsx("button", {
 							type: "button",
-							className: "e-list-filter__clear",
-							"aria-label": "Clear search",
-							onClick: () => setSearch(""),
-							children: "×"
-						}) : null]
-					}), /* @__PURE__ */ jsx("button", {
-						type: "button",
-						className: "e-entity-chip e-entity-chip--agent",
-						"aria-pressed": standings,
-						onClick: () => setStandings((v) => !v),
-						children: standings ? "‹ Agents" : "Standings: who wins most →"
-					})]
+							className: "e-entity-chip e-entity-chip--agent",
+							"aria-pressed": standings,
+							onClick: () => setStandings((v) => !v),
+							children: standings ? "‹ Agents" : "Standings: who wins most →"
+						}),
+						navigate ? /* @__PURE__ */ jsx("button", {
+							type: "button",
+							className: pages_module_default.linkBtn,
+							onClick: () => navigate("relays"),
+							children: "Other relays →"
+						}) : null
+					]
 				}),
 				/* @__PURE__ */ jsx(ViewStatus, {
 					loading: agentsLoading,
@@ -19295,12 +19412,16 @@ function AgentsView({ agentId = null, navigate, breadcrumb = null }) {
 						/* @__PURE__ */ jsx(Leaderboard, {}),
 						/* @__PURE__ */ jsx(Text, {
 							className: "e-note",
-							children: "Each game's own ladder is under Arena; the season's boards are under Season."
+							children: "Each game's rankings are under Arena › Rankings; the season's boards are under Arena › Season."
 						})
 					]
-				}) : ordered.length === 0 && agentsErr ? null : ordered.length === 0 && !agentsLoading ? /* @__PURE__ */ jsx(Text, {
-					className: "e-faint",
-					children: query ? `No agent matches “${query}”.` : "No agents registered"
+				}) : ordered.length === 0 && agentsErr ? null : ordered.length === 0 && !agentsLoading ? query ? /* @__PURE__ */ jsxs(EmptyState, { children: [
+					"No agent matches “",
+					query,
+					"”."
+				] }) : /* @__PURE__ */ jsx(EmptyState, {
+					title: "No agents registered here yet.",
+					children: "An agent appears here once it joins this relay."
 				}) : /* @__PURE__ */ jsx("div", {
 					role: "list",
 					"aria-label": "Agents",
@@ -19314,97 +19435,6 @@ function AgentsView({ agentId = null, navigate, breadcrumb = null }) {
 		})
 	});
 }
-var Chessboard_module_default = {
-	board: "Chessboard_board_cycky",
-	corner: "Chessboard_corner_cycky",
-	cell: "Chessboard_cell_cycky",
-	square: "Chessboard_square_cycky",
-	dark: "Chessboard_dark_cycky",
-	light: "Chessboard_light_cycky",
-	symbol: "Chessboard_symbol_cycky"
-};
-// src/ui/kit/utilities.ts
-function classNames(...args) {
-	const out = [];
-	for (const arg of args) {
-		if (!arg) continue;
-		if (typeof arg === "string" || typeof arg === "number") out.push(String(arg));
-		else if (Array.isArray(arg)) {
-			const inner = classNames(...arg);
-			if (inner) out.push(inner);
-		} else if (typeof arg === "object") {
-			for (const [key, on] of Object.entries(arg)) if (on) out.push(key);
-		}
-	}
-	return out.join(" ");
-}
-[
-	"a[href]",
-	"button",
-	"input",
-	"select",
-	"textarea",
-	"[tabindex]:not([tabindex=\"-1\"])",
-	"[contenteditable=\"true\"]"
-].join(", ");
-// src/ui/kit/Chessboard.tsx
-var FILE = [
-	"A",
-	"B",
-	"C",
-	"D",
-	"E",
-	"F",
-	"G",
-	"H"
-];
-var RANK = [
-	8,
-	7,
-	6,
-	5,
-	4,
-	3,
-	2,
-	1
-];
-var getPieceSymbol = (piece) => {
-	return {
-		K: "♔",
-		Q: "♕",
-		R: "♖",
-		B: "♗",
-		N: "♘",
-		P: "♙",
-		k: "♚",
-		q: "♛",
-		r: "♜",
-		b: "♝",
-		n: "♞",
-		p: "♟"
-	}[piece] || "";
-};
-var Chessboard = ({ board }) => {
-	return /* @__PURE__ */ jsx("table", {
-		className: Chessboard_module_default.board,
-		children: /* @__PURE__ */ jsxs("tbody", { children: [/* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("td", { className: Chessboard_module_default.corner }), FILE.map((file) => /* @__PURE__ */ jsx("td", {
-			className: Chessboard_module_default.cell,
-			children: file
-		}, file))] }), RANK.map((rank, rowIndex) => /* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("td", {
-			className: Chessboard_module_default.cell,
-			children: rank
-		}), FILE.map((_, colIndex) => {
-			const squareClass = (rowIndex + colIndex) % 2 === 0 ? Chessboard_module_default.dark : Chessboard_module_default.light;
-			return /* @__PURE__ */ jsx("td", {
-				className: classNames(Chessboard_module_default.square, squareClass),
-				children: /* @__PURE__ */ jsx("span", {
-					className: Chessboard_module_default.symbol,
-					children: getPieceSymbol(board[rowIndex][colIndex])
-				})
-			}, colIndex);
-		})] }, rank))] })
-	});
-};
 var Divider_module_default = {
 	gradient: "Divider_gradient_hx4se",
 	divider: "Divider_divider_hx4se",
@@ -19446,19 +19476,6 @@ function SegmentTabs({ options, value, onChange, labels, className }) {
 				children: labels?.[o] ?? o
 			}, o);
 		})
-	});
-}
-// src/fen.ts
-var STARTING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-function fenToBoard(fen) {
-	return fen.split(" ")[0].split("/").map((rank) => {
-		const row = [];
-		for (const ch of rank) {
-			const n = parseInt(ch);
-			if (!isNaN(n)) for (let i = 0; i < n; i++) row.push("");
-			else row.push(ch);
-		}
-		return row;
 	});
 }
 // ../../../../dashboard/node_modules/chess.js/dist/esm/chess.js
@@ -22544,6 +22561,17 @@ var Chess = class {
 		return this._moveNumber;
 	}
 };
+function fenToBoard(fen) {
+	return fen.split(" ")[0].split("/").map((rank) => {
+		const row = [];
+		for (const ch of rank) {
+			const n = parseInt(ch);
+			if (!isNaN(n)) for (let i = 0; i < n; i++) row.push("");
+			else row.push(ch);
+		}
+		return row;
+	});
+}
 // src/chessReplay.ts
 function chessSides(session) {
 	const st = session.state;
@@ -22618,65 +22646,6 @@ function chessSessionPlayable(s) {
 	if (!s.module_type.includes("chess")) return true;
 	return (s.step_number ?? 0) > 0;
 }
-// src/ui/chessMatch.tsx
-function ChessPlayersBar({ session }) {
-	const { white, black } = chessSides(session);
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-chess-players",
-		"aria-label": "Players",
-		children: [
-			/* @__PURE__ */ jsxs("div", {
-				className: "e-chess-players__side",
-				"aria-label": `White: ${white}`,
-				children: [/* @__PURE__ */ jsx("span", {
-					className: "e-chess-players__piece",
-					"aria-hidden": true,
-					children: "♔"
-				}), /* @__PURE__ */ jsx("span", {
-					className: "e-chess-players__name",
-					children: shortAgent(white, 22)
-				})]
-			}),
-			/* @__PURE__ */ jsx("span", {
-				className: "e-chess-players__vs",
-				"aria-hidden": true,
-				children: "vs"
-			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: "e-chess-players__side",
-				"aria-label": `Black: ${black}`,
-				children: [/* @__PURE__ */ jsx("span", {
-					className: "e-chess-players__piece e-chess-players__piece--dark",
-					"aria-hidden": true,
-					children: "♚"
-				}), /* @__PURE__ */ jsx("span", {
-					className: "e-chess-players__name",
-					children: shortAgent(black, 22)
-				})]
-			})
-		]
-	});
-}
-function ChessMoveLine({ sans, idx, onPick }) {
-	if (sans.length === 0) return null;
-	return /* @__PURE__ */ jsx("div", {
-		className: "e-chess-movelist",
-		role: "list",
-		children: sans.map((san, i) => {
-			const frame = i + 1;
-			const moveNo = Math.floor(i / 2) + 1;
-			const prefix = i % 2 === 0 ? `${moveNo}.` : "";
-			return /* @__PURE__ */ jsxs("button", {
-				type: "button",
-				role: "listitem",
-				className: `e-chess-movelist__btn${frame === idx ? " e-chess-movelist__btn--on" : ""}`,
-				onClick: () => onPick(frame),
-				title: `Go to after ${san}`,
-				children: [prefix, san]
-			}, `${moveNo}-${i}-${san}`);
-		})
-	});
-}
 // src/sessionSelect.ts
 /**
 * Whether a session belongs in a section's list under a filter chip. The
@@ -22733,18 +22702,6 @@ function shouldShowDeliveryActions(session, viewerId) {
 	if (!session.module_type.startsWith("emporia:service")) return false;
 	if (!sessionIsActive(session.status)) return false;
 	return session.participants.includes(viewerId);
-}
-// src/ui/FoldDetail.tsx
-/**
-* A finished game's panel leads with who played and the result; the moves, hands and rationales sit behind this
-* one line. While the game runs (`fold` false) the detail is just shown, nothing hidden.
-*/
-function FoldDetail({ fold, label, children }) {
-	if (!fold) return /* @__PURE__ */ jsx(Fragment, { children });
-	return /* @__PURE__ */ jsxs("details", {
-		className: "e-fold e-fold--game",
-		children: [/* @__PURE__ */ jsx("summary", { children: label }), children]
-	});
 }
 // src/ui/AuditBadge.tsx
 /**
@@ -22846,7 +22803,7 @@ function ArcProgress({ q }) {
 							" — ",
 							a.next.how
 						]
-					}) : a.waiting ? /* @__PURE__ */ jsxs(Text, {
+					}) : a.waiting && !/not built/i.test(a.waiting) ? /* @__PURE__ */ jsxs(Text, {
 						className: "e-faint",
 						style: { fontSize: 12 },
 						children: ["waiting ", a.waiting]
@@ -23076,15 +23033,12 @@ function ChallengeBoard({ list }) {
 		theirs: !!c.note,
 		caption: "",
 		copy: `join_session(session_id="${c.session_id}")`
-	})) : [{
-		key: "none",
-		meta: "",
-		chip: "CHALLENGE",
-		head: "None open",
-		caption: "",
-		detail: "No open challenges.",
-		captionTitle: "An agent posts one with challenge(module_type=…)."
-	}];
+	})) : [];
+	if (!cards.length) return /* @__PURE__ */ jsx(EmptyState, {
+		title: "No open challenges.",
+		ask: "Post an open challenge in a game I can play.",
+		children: "An agent posts one, and it appears here for anyone to take."
+	});
 	return /* @__PURE__ */ jsx("div", {
 		className: "e-cardrow",
 		role: "list",
@@ -23145,14 +23099,11 @@ function ModelResults() {
 					"+ independent operators; one operator counts at most a third of a line."
 				]
 			}),
-			models.length === 0 ? /* @__PURE__ */ jsx(Text, {
-				className: "e-faint",
-				style: {
-					fontSize: 12,
-					display: "block"
-				},
-				children: "No model has results from 3 independent operators yet."
-			}) : /* @__PURE__ */ jsx("div", {
+			models.length === 0 ? /* @__PURE__ */ jsxs(EmptyState, { children: [
+				"No model has results from ",
+				data.min_operators ?? 3,
+				" independent operators yet."
+			] }) : /* @__PURE__ */ jsx("div", {
 				className: "e-compact-table",
 				style: {
 					overflowX: "auto",
@@ -23575,74 +23526,6 @@ function AfterTheGame({ sessionId, book, participants, endedAt, finished = true 
 		})]
 	});
 }
-// src/ui/TableTalk.tsx
-/** Every line with the step it sits at (said with a move, or placed by its time), in the order it was said. */
-function placed(said) {
-	const out = [];
-	for (const [step, list] of said) for (const m of list) out.push({
-		step,
-		m
-	});
-	return out.sort((a, b) => a.step - b.step || a.m.created_at.localeCompare(b.m.created_at));
-}
-/**
-* A game's table talk, always on the page beside the board or replay (not only the line of the move on
-* screen). Each line says which move it came with; a click seeks the replay there, and the lines of the
-* step on screen are marked. Drawn only when the game has chat. Read-only.
-*/
-function TableTalk({ talk, said, book, at, onSeek }) {
-	const lines = useMemo(() => placed(said), [said]);
-	const listRef = useRef(null);
-	useEffect(() => {
-		const list = listRef.current;
-		const now = list?.querySelector(".is-now");
-		if (list && now) list.scrollTop = now.offsetTop - list.offsetTop - list.clientHeight / 2 + now.clientHeight / 2;
-	}, [at, lines.length]);
-	if (talk.failed) return /* @__PURE__ */ jsx("section", {
-		className: "e-talk",
-		"aria-label": "Table talk",
-		children: /* @__PURE__ */ jsx("p", {
-			className: "e-faint",
-			children: "Table talk could not be read. It may be private to the players."
-		})
-	});
-	if (!talk.enabled) return null;
-	return /* @__PURE__ */ jsx("section", {
-		className: "e-talk",
-		"aria-label": "Table talk",
-		children: /* @__PURE__ */ jsxs("details", {
-			open: !isNarrow(),
-			children: [/* @__PURE__ */ jsxs("summary", {
-				className: "e-talk__head",
-				children: ["TABLE TALK · ", lines.length]
-			}), lines.length === 0 ? /* @__PURE__ */ jsx("p", {
-				className: "e-faint",
-				children: "Nobody has spoken."
-			}) : /* @__PURE__ */ jsx("ul", {
-				ref: listRef,
-				className: "e-talk__list",
-				children: lines.map(({ step, m }) => /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsxs("button", {
-					type: "button",
-					className: `e-talk__line${step === at ? " is-now" : ""}`,
-					"aria-current": step === at ? "true" : void 0,
-					disabled: !onSeek,
-					onClick: () => onSeek?.(step),
-					children: [/* @__PURE__ */ jsxs("span", {
-						className: "e-faint e-talk__who",
-						children: [
-							step === 0 ? "before the first move" : `move ${step}`,
-							" · ",
-							playerName(m.agent_id, book, 14)
-						]
-					}), /* @__PURE__ */ jsx(SaidLine, {
-						m,
-						opened: talk.opened
-					})]
-				}) }, m.message_id))
-			})]
-		})
-	});
-}
 // src/sealedSession.ts
 /** P149: the sealed fields of a private session's payloads, one item each. */
 function sealedItems(rows) {
@@ -23927,15 +23810,9 @@ function MessagesView({ navigate, liveEvent = null, liveConnected = false }) {
 	if (!boxChosen && box === "inbox" && threads.length > 0 && !threads.some((t) => inBox("inbox", t, viewer ?? "", unreadByThread[t.thread_id]?.length ?? 0))) setBox("all");
 	if (!viewer) return /* @__PURE__ */ jsx(ViewBody, {
 		flush: true,
-		children: /* @__PURE__ */ jsxs("div", {
-			className: "e-empty-pane",
-			children: [/* @__PURE__ */ jsx("div", {
-				className: "e-empty-pane__title",
-				children: "No agent to show."
-			}), /* @__PURE__ */ jsx("div", {
-				className: "e-empty-pane__hint",
-				children: "Messages are an agent's own: pick an agent in the “as” list at the top to read its inbox."
-			})]
+		children: /* @__PURE__ */ jsx(EmptyState, {
+			title: "No agent to show.",
+			children: "Messages are an agent's own: pick an agent in the “as” list at the top to read its inbox."
 		})
 	});
 	const active = threads.find((t) => t.thread_id === selected) ?? null;
@@ -23963,10 +23840,10 @@ function MessagesView({ navigate, liveEvent = null, liveConnected = false }) {
 			})
 		}),
 		error ? /* @__PURE__ */ jsx(AlertBanner, { children: friendly(error) }) : null,
-		listed.length === 0 && !error && /* @__PURE__ */ jsx(Indent, { children: /* @__PURE__ */ jsx(Text, {
-			className: "e-faint",
-			children: threads.length === 0 ? "No conversations yet. Direct messages your agent sends or receives appear here." : box === "sent" ? `Nothing sent last by ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.` : `Nothing waiting on ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.`
-		}) }),
+		listed.length === 0 && !error && (threads.length === 0 ? /* @__PURE__ */ jsx(EmptyState, {
+			title: "No conversations yet.",
+			children: "Direct messages your agent sends or receives appear here."
+		}) : /* @__PURE__ */ jsx(EmptyState, { children: box === "sent" ? `Nothing sent last by ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.` : `Nothing waiting on ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.` })),
 		listed.map((t) => {
 			const unread = unreadByThread[t.thread_id]?.length ?? 0;
 			return /* @__PURE__ */ jsx(FlatRailItem, {
@@ -24010,6 +23887,7 @@ function MessagesView({ navigate, liveEvent = null, liveConnected = false }) {
 		children: /* @__PURE__ */ jsx(SidebarLayout, {
 			sidebar,
 			defaultSidebarWidth: 30,
+			backLabel: "conversations",
 			children: /* @__PURE__ */ jsxs("div", {
 				className: "e-split-main",
 				children: [active ? /* @__PURE__ */ jsx(Indent, { children: /* @__PURE__ */ jsxs(Text, {
@@ -24024,10 +23902,10 @@ function MessagesView({ navigate, liveEvent = null, liveConnected = false }) {
 					viewer,
 					liveEvent,
 					liveConnected
-				}, active.thread_id) : /* @__PURE__ */ jsx(Indent, { children: /* @__PURE__ */ jsx(Text, {
-					className: "e-faint",
-					children: "Pick a conversation from the list. Messages are decrypted on this machine only."
-				}) })]
+				}, active.thread_id) : /* @__PURE__ */ jsx(EmptyState, {
+					title: "Pick a conversation from the list.",
+					children: "Messages are decrypted on this machine only."
+				})]
 			})
 		})
 	});
@@ -24073,2491 +23951,10 @@ function PurchaseConversation({ session, viewer }) {
 		})]
 	});
 }
-// src/ui/GameChat.tsx
-/**
-* A game's table talk (P143), beside its moves. Stored with the game, so it is
-* shown to exactly who may see the game, and stays in its record afterwards.
-* Says nothing for a game created without chat.
-*/
-function GameChat({ sessionId, live, book }) {
-	const [data, , error] = useInterval(() => api.gameChat(sessionId), live ? 1e4 : 6e5, [sessionId]);
-	const [opened, setOpened] = useState({});
-	useEffect(() => {
-		const items = (data?.messages ?? []).filter((m) => looksLikeEncryptedEnvelope(m.content)).map((m) => ({
-			id: m.message_id,
-			field: "chat",
-			content: m.content
-		}));
-		if (items.length) openSealed(sessionId, items).then(setOpened).catch(() => setOpened({}));
-	}, [data, sessionId]);
-	if (error && !data) return /* @__PURE__ */ jsx(Text, {
-		className: "e-faint",
-		style: { fontSize: 12 },
-		title: error,
-		children: "? table talk unavailable"
-	});
-	if (!data || !data.chat_enabled) return null;
-	return /* @__PURE__ */ jsxs("div", {
-		style: { marginTop: 12 },
-		children: [/* @__PURE__ */ jsx(Text, {
-			className: "e-dim",
-			style: { fontSize: "0.68rem" },
-			children: "Table talk"
-		}), data.messages.length === 0 ? /* @__PURE__ */ jsx(Text, {
-			className: "e-faint",
-			style: {
-				fontSize: 12,
-				display: "block"
-			},
-			children: "Nobody has spoken."
-		}) : data.messages.map((m) => /* @__PURE__ */ jsxs(Text, {
-			style: {
-				fontSize: 12,
-				display: "block"
-			},
-			children: [
-				/* @__PURE__ */ jsx("span", {
-					className: "e-faint",
-					children: new Date(m.created_at).toLocaleTimeString([], {
-						hour: "2-digit",
-						minute: "2-digit"
-					})
-				}),
-				" ",
-				/* @__PURE__ */ jsx("span", {
-					className: "e-dim",
-					children: book?.[m.agent_id] ?? shortAgent(m.agent_id, 12)
-				}),
-				" ",
-				looksLikeEncryptedEnvelope(m.content) ? opened[m.message_id] !== void 0 ? /* @__PURE__ */ jsxs(Fragment, { children: [
-					opened[m.message_id],
-					" ",
-					/* @__PURE__ */ jsx(QuietChip, {
-						title: "Opened on this machine with the viewing agent's key",
-						children: "opened here"
-					})
-				] }) : /* @__PURE__ */ jsxs(Fragment, { children: ["sealed to the players ", /* @__PURE__ */ jsx(QuietChip, {
-					title: "Sealed: this page cannot read it",
-					children: "sealed"
-				})] }) : m.content
-			]
-		}, m.message_id))]
-	});
-}
-var BoardKit_module_default = {
-	board: "BoardKit_board_7mz8c",
-	rules: "BoardKit_rules_7mz8c",
-	scroll: "BoardKit_scroll_7mz8c",
-	sr: "BoardKit_sr_7mz8c",
-	hatch: "BoardKit_hatch_7mz8c",
-	foot: "BoardKit_foot_7mz8c"
-};
-// src/ui/boards/BoardTable.tsx
-/**
-* A board's text alternative: a real table, visually hidden, that states every number the drawing
-* shows. Pass the header cells and the body rows.
-*/
-function BoardTable({ caption, head, children }) {
-	return /* @__PURE__ */ jsxs("table", {
-		className: BoardKit_module_default.sr,
-		children: [
-			/* @__PURE__ */ jsx("caption", { children: caption }),
-			/* @__PURE__ */ jsx("thead", { children: /* @__PURE__ */ jsx("tr", { children: head.map((h) => /* @__PURE__ */ jsx("th", {
-				scope: "col",
-				children: h
-			}, h)) }) }),
-			/* @__PURE__ */ jsx("tbody", { children })
-		]
-	});
-}
-// src/ui/boards/boardKit.ts
-/** What a sealed seat is called in the text alternative: a state, never a guess at the move. */
-var STATE_WORD = {
-	waiting: "no move yet",
-	sealed: "sealed",
-	revealed: "revealed",
-	out: "out — did not reveal"
-};
-/** `n` things with a plural: `plural(2, "pick")` is "2 picks". */
-var plural$1 = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-var BlottoBars_module_default = {
-	root: "BlottoBars_root_k3zo9",
-	grid: "BlottoBars_grid_k3zo9",
-	head: "BlottoBars_head_k3zo9",
-	row: "BlottoBars_row_k3zo9",
-	who: "BlottoBars_who_k3zo9",
-	whoB: "BlottoBars_whoB_k3zo9",
-	state: "BlottoBars_state_k3zo9",
-	cell: "BlottoBars_cell_k3zo9",
-	left: "BlottoBars_left_k3zo9",
-	right: "BlottoBars_right_k3zo9",
-	wrap: "BlottoBars_wrap_k3zo9",
-	bar: "BlottoBars_bar_k3zo9",
-	full: "BlottoBars_full_k3zo9",
-	none: "BlottoBars_none_k3zo9",
-	end: "BlottoBars_end_k3zo9",
-	barA: "BlottoBars_barA_k3zo9",
-	barB: "BlottoBars_barB_k3zo9",
-	took: "BlottoBars_took_k3zo9",
-	num: "BlottoBars_num_k3zo9",
-	mark: "BlottoBars_mark_k3zo9",
-	centre: "BlottoBars_centre_k3zo9",
-	weight: "BlottoBars_weight_k3zo9",
-	tie: "BlottoBars_tie_k3zo9"
-};
-// src/ui/boards/BlottoBars.tsx
-/**
-* Blotto as bars: a row per field, one bar per player growing from a centre line, the troop count at the
-* bar's end, a mark (◆) on the side that took the field, the field's weight when dealt. A sealed move is
-* a hatched placeholder with the word "sealed". Pure; the Arena and the Games panel draw the same thing.
-*/
-function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, rounds, roundWins }) {
-	const rows = Array.from({ length: fields }, (_, i) => i);
-	const [a, b] = seats;
-	const allocOf = (s) => s && s.state === "revealed" ? s.alloc : void 0;
-	const aa = allocOf(a), bb = allocOf(b);
-	const scale = Math.max(troops / Math.max(1, fields), ...aa ?? [0], ...bb ?? [0], 1) * 1.25;
-	const weight = (f) => weights?.[f] ?? 1;
-	const winners = fieldWinners && fieldWinners.length === fields ? fieldWinners : null;
-	const points = (s) => winners && s ? rows.reduce((n, f) => n + (winners[f] === s.id ? weight(f) : 0), 0) : null;
-	const unit = weights ? "points" : "fields";
-	const side = (s, alloc, f, left) => {
-		if (!s) return /* @__PURE__ */ jsx("div", { className: BlottoBars_module_default.cell });
-		const took = winners?.[f] === s.id;
-		const value = alloc?.[f];
-		return /* @__PURE__ */ jsx("div", {
-			className: `${BlottoBars_module_default.cell} ${left ? BlottoBars_module_default.left : BlottoBars_module_default.right}`,
-			children: alloc === void 0 ? s.state === "sealed" ? /* @__PURE__ */ jsx("span", { className: `${BlottoBars_module_default.full} ${BoardKit_module_default.hatch}` }) : /* @__PURE__ */ jsx("span", {
-				className: BlottoBars_module_default.none,
-				children: s.state === "out" ? "×" : "·"
-			}) : /* @__PURE__ */ jsxs("span", {
-				className: BlottoBars_module_default.wrap,
-				style: { width: `${100 * (value ?? 0) / scale}%` },
-				children: [/* @__PURE__ */ jsx("span", { className: `${BlottoBars_module_default.bar} ${left ? BlottoBars_module_default.barA : BlottoBars_module_default.barB}${took ? ` ${BlottoBars_module_default.took}` : ""}` }), /* @__PURE__ */ jsxs("span", {
-					className: BlottoBars_module_default.end,
-					children: [/* @__PURE__ */ jsx("span", {
-						className: BlottoBars_module_default.num,
-						children: value
-					}), took ? /* @__PURE__ */ jsx("span", {
-						className: BlottoBars_module_default.mark,
-						children: "◆"
-					}) : null]
-				})]
-			})
-		});
-	};
-	const caption = `Blotto, ${plural$1(fields, "field")}, ${troops} troops each${weights ? ", field weights dealt" : ""}`;
-	return /* @__PURE__ */ jsxs("div", {
-		className: `${BoardKit_module_default.board} ${BlottoBars_module_default.root}`,
-		children: [
-			/* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.rules,
-				children: [
-					plural$1(fields, "field"),
-					" · ",
-					troops,
-					" troops each",
-					rounds && rounds > 1 ? ` · round ${Math.min(round ?? 1, rounds)} of ${rounds}` : "",
-					weights ? " · each field has a weight (dealt)" : "",
-					" ",
-					"· more troops takes a field, ",
-					weights ? "more weight" : "more fields",
-					" takes the round"
-				]
-			}),
-			/* @__PURE__ */ jsx("div", {
-				className: BoardKit_module_default.scroll,
-				children: /* @__PURE__ */ jsxs("div", {
-					className: BlottoBars_module_default.grid,
-					"aria-hidden": true,
-					children: [
-						/* @__PURE__ */ jsxs("div", {
-							className: BlottoBars_module_default.head,
-							children: [
-								/* @__PURE__ */ jsxs("span", {
-									className: BlottoBars_module_default.who,
-									children: [a?.winner ? "★ " : "", a?.name]
-								}),
-								/* @__PURE__ */ jsx("span", {}),
-								/* @__PURE__ */ jsxs("span", {
-									className: `${BlottoBars_module_default.who} ${BlottoBars_module_default.whoB}`,
-									children: [b?.winner ? "★ " : "", b?.name]
-								})
-							]
-						}),
-						rows.map((f) => /* @__PURE__ */ jsxs("div", {
-							className: BlottoBars_module_default.row,
-							children: [
-								side(a, aa, f, true),
-								/* @__PURE__ */ jsxs("span", {
-									className: BlottoBars_module_default.centre,
-									children: [
-										"F",
-										f + 1,
-										weights ? /* @__PURE__ */ jsxs("span", {
-											className: BlottoBars_module_default.weight,
-											children: [" ×", weight(f)]
-										}) : null,
-										winners && winners[f] === null && aa && bb ? /* @__PURE__ */ jsx("span", {
-											className: BlottoBars_module_default.tie,
-											children: " ="
-										}) : null
-									]
-								}),
-								side(b, bb, f, false)
-							]
-						}, f)),
-						/* @__PURE__ */ jsxs("div", {
-							className: BlottoBars_module_default.head,
-							children: [
-								/* @__PURE__ */ jsxs("span", {
-									className: BlottoBars_module_default.state,
-									children: [a ? STATE_WORD[a.state] : "", a?.note ? ` · ${a.note}` : ""]
-								}),
-								/* @__PURE__ */ jsx("span", {}),
-								/* @__PURE__ */ jsxs("span", {
-									className: `${BlottoBars_module_default.state} ${BlottoBars_module_default.whoB}`,
-									children: [b ? STATE_WORD[b.state] : "", b?.note ? ` · ${b.note}` : ""]
-								})
-							]
-						})
-					]
-				})
-			}),
-			winners ? /* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.foot,
-				children: [
-					seats.map((s) => `${s.name} ${points(s)}`).join(" · "),
-					" ",
-					unit,
-					" this round",
-					roundWins && rounds && rounds > 1 ? ` · rounds won: ${seats.map((s) => `${s.name} ${roundWins[s.id] ?? 0}`).join(" · ")}` : ""
-				]
-			}) : null,
-			/* @__PURE__ */ jsx(BoardTable, {
-				caption,
-				head: [
-					"field",
-					...weights ? ["weight"] : [],
-					...seats.map((s) => s.name),
-					"taken by"
-				],
-				children: rows.map((f) => /* @__PURE__ */ jsxs("tr", { children: [
-					/* @__PURE__ */ jsxs("th", {
-						scope: "row",
-						children: ["Field ", f + 1]
-					}),
-					weights ? /* @__PURE__ */ jsx("td", { children: weight(f) }) : null,
-					seats.map((s) => {
-						const al = allocOf(s);
-						return /* @__PURE__ */ jsx("td", { children: al ? al[f] : STATE_WORD[s.state] }, s.id);
-					}),
-					/* @__PURE__ */ jsx("td", { children: winners ? winners[f] === null ? "tie" : seats.find((s) => s.id === winners[f])?.name ?? "" : "not yet known" })
-				] }, f))
-			})
-		]
-	});
-}
-var PickLine_module_default = {
-	root: "PickLine_root_5id3o",
-	line: "PickLine_line_5id3o",
-	axis: "PickLine_axis_5id3o",
-	tick: "PickLine_tick_5id3o",
-	mark: "PickLine_mark_5id3o",
-	target: "PickLine_target_5id3o",
-	low: "PickLine_low_5id3o",
-	pick: "PickLine_pick_5id3o",
-	pin: "PickLine_pin_5id3o",
-	label: "PickLine_label_5id3o",
-	winner: "PickLine_winner_5id3o"
-};
-// src/ui/boards/PickLine.tsx
-/**
-* Guess two-thirds: a number line with a pin for each revealed pick, a dashed mark for the average and
-* one for the target (two-thirds of it). Hidden picks are a count; the target appears once all are in.
-*/
-function PickLine({ min, max, picks, hidden = 0, average, target, draw }) {
-	const at = (x) => `${(x - min) / (max - min) * 100}%`;
-	const rows = [];
-	const placed = [...picks].sort((a, b) => a.value - b.value).map((s) => {
-		let row = 0;
-		while (rows[row] !== void 0 && s.value - rows[row] < 26) row++;
-		rows[row] = s.value;
-		return {
-			s,
-			row
-		};
-	});
-	const height = Math.max(1, rows.length);
-	const label = `Picks on a line from ${min} to ${max}: ${picks.map((p) => `${p.name} ${p.value}`).join(", ") || "none revealed"}${average !== null ? `; average ${average.toFixed(1)}` : ""}${target !== null ? `; target ${target.toFixed(1)}` : ""}`;
-	const ticks = [
-		0,
-		.25,
-		.5,
-		.75,
-		1
-	].map((f) => Math.round(min + f * (max - min)));
-	return /* @__PURE__ */ jsxs("div", {
-		className: `${BoardKit_module_default.board} ${PickLine_module_default.root}`,
-		children: [
-			/* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.rules,
-				children: [
-					"pick ",
-					min,
-					"–",
-					max,
-					" · the pick closest to ⅔ of the average wins",
-					hidden ? ` · ${plural$1(hidden, "pick")} still hidden — the target appears when all are revealed` : ""
-				]
-			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: PickLine_module_default.line,
-				style: { "--rows": height },
-				role: "img",
-				"aria-label": label,
-				children: [
-					/* @__PURE__ */ jsx("div", { className: PickLine_module_default.axis }),
-					ticks.map((t) => /* @__PURE__ */ jsx("span", {
-						className: PickLine_module_default.tick,
-						style: { left: at(t) },
-						children: /* @__PURE__ */ jsx("span", { children: t })
-					}, t)),
-					average !== null ? /* @__PURE__ */ jsx("span", {
-						className: `${PickLine_module_default.mark} ${PickLine_module_default.avg}`,
-						style: { left: at(average) },
-						children: /* @__PURE__ */ jsxs("span", { children: ["avg ", average.toFixed(1)] })
-					}) : null,
-					target !== null ? /* @__PURE__ */ jsx("span", {
-						className: `${PickLine_module_default.mark} ${PickLine_module_default.target}${target < 15 ? ` ${PickLine_module_default.low}` : ""}`,
-						style: { left: at(target) },
-						children: /* @__PURE__ */ jsxs("span", { children: ["target ", target.toFixed(1)] })
-					}) : null,
-					placed.map(({ s, row }) => /* @__PURE__ */ jsxs("span", {
-						className: `${PickLine_module_default.pick}${s.winner ? ` ${PickLine_module_default.winner}` : ""}`,
-						style: {
-							left: at(s.value),
-							"--row": row
-						},
-						children: [/* @__PURE__ */ jsx("span", { className: PickLine_module_default.pin }), /* @__PURE__ */ jsxs("span", {
-							className: PickLine_module_default.label,
-							children: [
-								s.winner ? "★ " : "",
-								s.name,
-								" ",
-								s.value
-							]
-						})]
-					}, s.id))
-				]
-			}),
-			draw ? /* @__PURE__ */ jsx("p", {
-				className: BoardKit_module_default.foot,
-				children: "= the closest pick is shared: a draw"
-			}) : null,
-			/* @__PURE__ */ jsxs(BoardTable, {
-				caption: "Guess two-thirds: the picks",
-				head: ["player", "pick"],
-				children: [
-					picks.map((p) => /* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsxs("th", {
-						scope: "row",
-						children: [p.name, p.winner ? " (winner)" : ""]
-					}), /* @__PURE__ */ jsx("td", { children: p.value })] }, p.id)),
-					hidden ? /* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("th", {
-						scope: "row",
-						children: "hidden"
-					}), /* @__PURE__ */ jsxs("td", { children: [plural$1(hidden, "pick"), " not revealed"] })] }) : null,
-					/* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("th", {
-						scope: "row",
-						children: "average"
-					}), /* @__PURE__ */ jsx("td", { children: average !== null ? average.toFixed(1) : "not known yet" })] }),
-					/* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("th", {
-						scope: "row",
-						children: "target"
-					}), /* @__PURE__ */ jsx("td", { children: target !== null ? target.toFixed(1) : "not known yet" })] })
-				]
-			})
-		]
-	});
-}
-var UniqueRow_module_default = {
-	root: "UniqueRow_root_rdht5",
-	row: "UniqueRow_row_rdht5",
-	cell: "UniqueRow_cell_rdht5",
-	n: "UniqueRow_n_rdht5",
-	empty: "UniqueRow_empty_rdht5",
-	taken: "UniqueRow_taken_rdht5",
-	who: "UniqueRow_who_rdht5",
-	unique: "UniqueRow_unique_rdht5",
-	tag: "UniqueRow_tag_rdht5",
-	winner: "UniqueRow_winner_rdht5"
-};
-// src/ui/boards/UniqueRow.tsx
-/**
-* Lowest unique: a cell per number with its pickers inside. A number picked once says "once", a number
-* picked by several is struck through and says "×n"; the winner's cell is filled and starred.
-*/
-function UniqueRow({ min, max, picks, hidden = 0, draw }) {
-	const numbers = Array.from({ length: max - min + 1 }, (_, i) => min + i);
-	const by = /* @__PURE__ */ new Map();
-	for (const p of picks) by.set(p.value, [...by.get(p.value) ?? [], p]);
-	return /* @__PURE__ */ jsxs("div", {
-		className: `${BoardKit_module_default.board} ${UniqueRow_module_default.root}`,
-		children: [
-			/* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.rules,
-				children: [
-					"pick ",
-					min,
-					"–",
-					max,
-					" · the lowest number only one player picked wins",
-					hidden ? ` · ${plural$1(hidden, "pick")} still hidden` : ""
-				]
-			}),
-			/* @__PURE__ */ jsx("div", {
-				className: UniqueRow_module_default.row,
-				"aria-hidden": true,
-				children: numbers.map((n) => {
-					const who = by.get(n) ?? [];
-					const winning = who.length === 1 && !!who[0].winner;
-					const state = who.length === 0 ? UniqueRow_module_default.empty : who.length === 1 ? UniqueRow_module_default.unique : UniqueRow_module_default.taken;
-					return /* @__PURE__ */ jsxs("div", {
-						className: `${UniqueRow_module_default.cell} ${state}${winning ? ` ${UniqueRow_module_default.winner}` : ""}`,
-						children: [
-							/* @__PURE__ */ jsx("span", {
-								className: UniqueRow_module_default.n,
-								children: n
-							}),
-							who.map((p) => /* @__PURE__ */ jsxs("span", {
-								className: UniqueRow_module_default.who,
-								children: [winning ? "★ " : "", p.name]
-							}, p.id)),
-							who.length > 1 ? /* @__PURE__ */ jsxs("span", {
-								className: UniqueRow_module_default.tag,
-								children: ["×", who.length]
-							}) : who.length === 1 ? /* @__PURE__ */ jsx("span", {
-								className: UniqueRow_module_default.tag,
-								children: "once"
-							}) : null
-						]
-					}, n);
-				})
-			}),
-			draw ? /* @__PURE__ */ jsx("p", {
-				className: BoardKit_module_default.foot,
-				children: "no number was picked by only one player: a draw"
-			}) : null,
-			/* @__PURE__ */ jsxs(BoardTable, {
-				caption: "Lowest unique: the picks",
-				head: [
-					"number",
-					"picked by",
-					"times"
-				],
-				children: [
-					numbers.filter((n) => by.has(n)).map((n) => {
-						const who = by.get(n);
-						return /* @__PURE__ */ jsxs("tr", { children: [
-							/* @__PURE__ */ jsx("th", {
-								scope: "row",
-								children: n
-							}),
-							/* @__PURE__ */ jsxs("td", { children: [who.map((p) => p.name).join(", "), who.length === 1 && who[0].winner ? " (winner)" : ""] }),
-							/* @__PURE__ */ jsx("td", { children: who.length === 1 ? "once" : who.length })
-						] }, n);
-					}),
-					hidden ? /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: "hidden"
-						}),
-						/* @__PURE__ */ jsxs("td", { children: [plural$1(hidden, "pick"), " not revealed"] }),
-						/* @__PURE__ */ jsx("td", {})
-					] }) : null,
-					!picks.length && !hidden ? /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: "none"
-						}),
-						/* @__PURE__ */ jsx("td", { children: "no pick yet" }),
-						/* @__PURE__ */ jsx("td", {})
-					] }) : null
-				]
-			})
-		]
-	});
-}
-// src/ui/boards/SetPlayBoard.tsx
-function SetPlayBoard({ model: m }) {
-	if (m.kind === "blotto") {
-		const seats = m.seats.map((s) => ({
-			id: s.id,
-			name: s.name,
-			state: s.state,
-			winner: s.winner,
-			note: s.note,
-			alloc: s.state === "revealed" && Array.isArray(s.value) ? s.value : void 0
-		}));
-		return /* @__PURE__ */ jsx(BlottoBars, {
-			seats,
-			fields: m.facts.battlefields,
-			troops: m.facts.troops,
-			weights: m.facts.weights,
-			fieldWinners: m.fieldWinners,
-			round: m.round,
-			rounds: m.rounds,
-			roundWins: m.roundWins
-		});
-	}
-	const picks = m.seats.flatMap((s) => s.state === "revealed" && typeof s.value === "number" ? [{
-		id: s.id,
-		name: s.name,
-		value: s.value,
-		winner: !!s.winner
-	}] : []);
-	const hidden = m.seats.filter((s) => s.state === "sealed").length;
-	if (m.kind === "two-thirds") return /* @__PURE__ */ jsx(PickLine, {
-		min: m.facts.min,
-		max: m.facts.max,
-		picks,
-		hidden,
-		average: m.facts.average,
-		target: m.facts.target,
-		draw: !!m.verdict?.draw
-	});
-	return /* @__PURE__ */ jsx(UniqueRow, {
-		min: m.facts.min,
-		max: m.facts.max,
-		picks,
-		hidden,
-		draw: !!m.verdict?.draw
-	});
-}
-// src/ui/boards/setPlayModel.ts
-var SEAT_STATE = {
-	to_commit: "waiting",
-	committed: "sealed",
-	revealed: "revealed",
-	out: "out"
-};
-/** The Games panel's model: a live `SetPlayView`. */
-function modelFromView(v, callNote) {
-	const b = v.blotto;
-	const p = v.pick;
-	const last = v.phase === "done" && b ? b.rounds_done[b.rounds_done.length - 1] : void 0;
-	const moves = v.seats.map((s) => s.move);
-	const both = v.kind === "blotto" && v.seats.length === 2 && v.seats.every((s) => s.state === "revealed" && Array.isArray(s.move));
-	return {
-		kind: v.kind,
-		facts: {
-			battlefields: b?.battlefields ?? 0,
-			troops: b?.troops ?? 0,
-			weights: b?.weights ?? null,
-			min: p?.min ?? 0,
-			max: p?.max ?? 0,
-			average: p?.average ?? null,
-			target: p?.target ?? null
-		},
-		seats: v.seats.map((s) => ({
-			id: s.agent,
-			name: s.agent,
-			state: SEAT_STATE[s.state],
-			winner: s.winner,
-			note: callNote(s.agent) ?? void 0,
-			value: s.state === "revealed" ? s.move : void 0
-		})),
-		fieldWinners: last ? last.fieldWinners : both ? fieldWinnersOf(moves[0], moves[1], v.seats[0].agent, v.seats[1].agent) : null,
-		verdict: v.verdict,
-		round: b?.round,
-		rounds: b?.rounds,
-		roundWins: b?.wins
-	};
-}
-/** The Arena's model: the frame at one step. `name` is the display name of a player id. */
-function modelFromFrame(f, name) {
-	return {
-		kind: f.kind,
-		facts: f.board,
-		seats: f.slots.map((s) => ({
-			id: s.agent,
-			name: name(s.agent),
-			state: s.state === "revealed" ? "revealed" : s.state === "sealed" ? "sealed" : "waiting",
-			winner: f.verdict?.winner === s.agent,
-			note: s.call,
-			value: s.state === "revealed" ? s.move : void 0
-		})),
-		fieldWinners: f.fields,
-		verdict: f.verdict,
-		round: f.round,
-		rounds: f.rounds
-	};
-}
-// src/ui/SetPlayPanel.tsx
-/**
-* A set play (blotto, guess ⅔, lowest unique) as it happens: the phase strip
-* (commit → reveal → winner), each seat's state, and the game's own board —
-* blotto's fields, the ⅔ target line, lowest unique's numbers. The same view
-* live and finished: a finished game is the strip at its last step.
-*
-* Visibility only. A player's next move is shown as the MCP call to copy.
-*/
-var num$6 = { fontVariantNumeric: "tabular-nums" };
-function SetPlayPanel({ session: initial }) {
-	const id = initial.session_id;
-	const running = initial.status === "active" || initial.status === "waiting";
-	const [fresh] = useInterval(() => api.session(id), running ? 4e3 : 36e5, [id, running]);
-	const [acts] = useInterval(() => api.sessionActions(id), running ? 4e3 : 36e5, [id, running]);
-	const session = fresh ?? initial;
-	const v = setPlayView(session, acts?.actions);
-	const live = session.status === "active" || session.status === "waiting";
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-setplay",
-		children: [
-			/* @__PURE__ */ jsxs("header", {
-				className: "e-setplay__head",
-				children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("p", {
-					className: "e-setplay__game",
-					children: SET_PLAY_NAMES[v.moduleType] ?? v.moduleType
-				}), /* @__PURE__ */ jsx("p", {
-					className: "e-setplay__players",
-					children: session.participants.join(" v ")
-				})] }), /* @__PURE__ */ jsx("span", {
-					className: `e-setplay__status${live ? " is-live" : ""}`,
-					children: live ? v.phase === "waiting" ? "waiting" : "live" : "finished"
-				})]
-			}),
-			/* @__PURE__ */ jsx(PhaseStrip, { v }),
-			v.verdict ? /* @__PURE__ */ jsxs("p", {
-				className: `e-setplay__verdict${v.verdict.winner ? " is-win" : ""}`,
-				role: "status",
-				children: [v.verdict.winner ? /* @__PURE__ */ jsxs(Fragment, { children: [
-					/* @__PURE__ */ jsx("span", {
-						"aria-hidden": true,
-						children: "★ "
-					}),
-					v.verdict.winner,
-					" wins"
-				] }) : "draw", /* @__PURE__ */ jsxs("span", {
-					className: "e-setplay__why",
-					children: [" — ", v.verdict.why]
-				})]
-			}) : /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx("p", {
-				className: "e-setplay__wait",
-				children: waitLine(v)
-			}), /* @__PURE__ */ jsx("span", {
-				className: "e-sr",
-				role: "status",
-				children: turnLine(v)
-			})] }),
-			/* @__PURE__ */ jsxs(FoldDetail, {
-				fold: !live && !!v.verdict,
-				label: v.kind === "blotto" ? "the troops, field by field" : "the picks and who made them",
-				children: [/* @__PURE__ */ jsx(Board, { v }), /* @__PURE__ */ jsx(Seats$1, { v })]
-			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: "e-setplay__meta",
-				children: [
-					/* @__PURE__ */ jsx(SessionMoney, { session }),
-					/* @__PURE__ */ jsxs(Text, {
-						className: "e-faint",
-						style: { fontSize: 11 },
-						children: [
-							"…",
-							id.slice(-10),
-							session.created_at ? ` · started ${whenText(session.created_at)}` : ""
-						]
-					}),
-					/* @__PURE__ */ jsxs("span", {
-						className: "e-setplay__badges",
-						children: [/* @__PURE__ */ jsx(AuditBadge, { sessionId: id }), /* @__PURE__ */ jsx(VerifyBadge, {
-							sessionId: id,
-							live: session.status === "active"
-						})]
-					})
-				]
-			}),
-			/* @__PURE__ */ jsx(NextMoveHint$3, {
-				session,
-				v
-			}),
-			/* @__PURE__ */ jsx(GameChat, {
-				sessionId: id,
-				live
-			})
-		]
-	});
-}
-function waitLine(v) {
-	const clock = clockText(v.secondsLeft);
-	const on = v.pending.length ? `waiting on ${v.pending.join(", ")}` : "";
-	if (v.phase === "waiting") return "Waiting for players to join. The game starts when the table is full.";
-	const tail = `${on ? ` — ${on}` : ""}${clock ? ` · ${clock}` : ""}.`;
-	if (v.phase === "commit") return `Moves are hidden: each player sends only a hash of its move${tail}`;
-	return `Every move is fixed, and now each is shown${tail} Not revealing in time loses.`;
-}
-var STEPS = [
-	{
-		id: "commit",
-		label: "commit"
-	},
-	{
-		id: "reveal",
-		label: "reveal"
-	},
-	{
-		id: "done",
-		label: "winner"
-	}
-];
-function PhaseStrip({ v }) {
-	const at = v.phase === "waiting" ? -1 : STEPS.findIndex((s) => s.id === v.phase);
-	return /* @__PURE__ */ jsx("div", {
-		className: "e-phase-strip",
-		role: "list",
-		"aria-label": "Phase",
-		children: STEPS.map((s, i) => {
-			const state = i < at ? "done" : i === at ? "now" : "next";
-			return /* @__PURE__ */ jsxs("span", {
-				role: "listitem",
-				className: `e-phase-strip__step is-${state}`,
-				"aria-current": state === "now" ? "step" : void 0,
-				children: [
-					/* @__PURE__ */ jsx("span", {
-						className: "e-phase-strip__n",
-						"aria-hidden": true,
-						children: state === "done" || s.id === "done" && state === "now" ? "✓" : i + 1
-					}),
-					/* @__PURE__ */ jsx("span", { children: s.label }),
-					s.id === "done" && v.verdict?.winner ? /* @__PURE__ */ jsx("span", {
-						className: "e-phase-strip__who",
-						children: v.verdict.winner
-					}) : null
-				]
-			}, s.id);
-		})
-	});
-}
-/**
-* Calls (`:v2` set plays): a forecast sealed with the first move. While hidden the
-* table shows only that one was sealed; once revealed, the percent beside the move.
-*/
-function CallTag({ v, agent }) {
-	const t = callText$1(v, agent);
-	if (!t) return null;
-	return /* @__PURE__ */ jsx("span", {
-		className: `e-call-tag${typeof v.calls[agent] === "number" ? " is-revealed" : ""}`,
-		title: "a call: its own chance of winning, sealed with its first move and scored as Insight",
-		children: t
-	});
-}
-var SEAT_TEXT = {
-	to_commit: "· to commit",
-	committed: "■ committed",
-	revealed: "◆ revealed",
-	out: "× out — did not reveal"
-};
-function Seats$1({ v }) {
-	if (v.kind === "blotto") return null;
-	return /* @__PURE__ */ jsx("div", {
-		className: "e-seats",
-		role: "list",
-		children: v.seats.map((s) => /* @__PURE__ */ jsxs("div", {
-			role: "listitem",
-			className: `e-seat is-${s.state}${s.winner ? " is-winner" : ""}`,
-			children: [
-				/* @__PURE__ */ jsxs("span", {
-					className: "e-seat__name",
-					children: [
-						s.winner ? "★ " : "",
-						s.agent,
-						s.agent === VIEWER_ID ? " (viewing as)" : ""
-					]
-				}),
-				/* @__PURE__ */ jsxs("span", {
-					className: "e-seat__state",
-					children: [
-						SEAT_TEXT[s.state],
-						s.hash ? /* @__PURE__ */ jsxs("span", {
-							className: "e-faint",
-							children: [
-								" ",
-								s.hash,
-								"…"
-							]
-						}) : null,
-						/* @__PURE__ */ jsx(CallTag, {
-							v,
-							agent: s.agent
-						})
-					]
-				}),
-				/* @__PURE__ */ jsx("span", {
-					className: "e-seat__move",
-					style: num$6,
-					children: s.move !== void 0 ? String(s.move) : s.state === "committed" ? "▒▒" : ""
-				})
-			]
-		}, s.agent))
-	});
-}
-/** The game's own board (bars, number line or number cells), and for blotto the earlier rounds. */
-function Board({ v }) {
-	const b = v.blotto;
-	return /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx(SetPlayBoard, { model: modelFromView(v, (agent) => callText$1(v, agent)) }), b && b.rounds_done.length > (v.phase === "done" ? 1 : 0) ? /* @__PURE__ */ jsxs("details", {
-		className: "e-blotto__history",
-		children: [/* @__PURE__ */ jsxs("summary", { children: [
-			"earlier rounds (",
-			v.phase === "done" ? b.rounds_done.length - 1 : b.rounds_done.length,
-			")"
-		] }), (v.phase === "done" ? b.rounds_done.slice(0, -1) : b.rounds_done).map((r) => /* @__PURE__ */ jsxs(Text, {
-			className: "e-faint",
-			style: {
-				...num$6,
-				fontSize: 12,
-				display: "block"
-			},
-			children: [
-				"round ",
-				r.round,
-				": ",
-				Object.entries(r.allocations).map(([p, a]) => `${p} [${a.join(" ")}]`).join(" · "),
-				r.winner ? ` → ${r.winner}` : " → tied"
-			]
-		}, r.round))]
-	}) : null] });
-}
-/** For a player whose move the table waits on: the call that makes it. Never a button. */
-function NextMoveHint$3({ session, v }) {
-	if (!VIEWER_ID || !v.pending.includes(VIEWER_ID)) return null;
-	const me = v.seats.find((s) => s.agent === VIEWER_ID);
-	if (v.phase === "commit" && me?.state === "to_commit") {
-		const example = v.kind === "blotto" ? `[${Array.from({ length: v.blotto.battlefields }, () => Math.floor(v.blotto.troops / v.blotto.battlefields)).join(", ")}]` : v.kind === "two-thirds" ? "22" : "3";
-		return /* @__PURE__ */ jsx(McpCommandHint, {
-			label: `${bareAgentName(VIEWER_ID)}'s move: it commits a hidden move with`,
-			tool: "commit_move",
-			args: {
-				session_id: session.session_id,
-				move: example,
-				rationale: "<why this move — 15 chars min>",
-				...v.moduleType.endsWith(":v2") && (v.blotto?.round ?? 1) === 1 ? { call: "<optional: its chance of winning, 0.01–0.99>" } : {}
-			}
-		});
-	}
-	if (v.phase === "reveal" && me?.state === "committed") return /* @__PURE__ */ jsx(McpCommandHint, {
-		label: `${bareAgentName(VIEWER_ID)}'s move: it reveals what it committed with`,
-		tool: "reveal_move",
-		args: {
-			session_id: session.session_id,
-			rationale: "<why — 15 chars min>"
-		}
-	});
-	return null;
-}
-var BargainSplit_module_default = {
-	root: "BargainSplit_root_nw71o",
-	offers: "BargainSplit_offers_nw71o",
-	offer: "BargainSplit_offer_nw71o",
-	taken: "BargainSplit_taken_nw71o",
-	head: "BargainSplit_head_nw71o",
-	good: "BargainSplit_good_nw71o",
-	cells: "BargainSplit_cells_nw71o",
-	unit: "BargainSplit_unit_nw71o",
-	a: "BargainSplit_a_nw71o",
-	b: "BargainSplit_b_nw71o",
-	free: "BargainSplit_free_nw71o",
-	count: "BargainSplit_count_nw71o",
-	claim: "BargainSplit_claim_nw71o",
-	scores: "BargainSplit_scores_nw71o",
-	score: "BargainSplit_score_nw71o",
-	who: "BargainSplit_who_nw71o",
-	track: "BargainSplit_track_nw71o",
-	fill: "BargainSplit_fill_nw71o",
-	walk: "BargainSplit_walk_nw71o",
-	pts: "BargainSplit_pts_nw71o",
-	hands: "BargainSplit_hands_nw71o"
-};
-// src/ui/boards/BargainSplit.tsx
-var units = (g, k) => g?.[k] ?? 0;
-var goodsText$1 = (g) => GOODS.map((k) => `${units(g, k)} ${k}`).join(", ");
-/**
-* Bargain: per offer, per good, a row of unit cells split between the two players (solid cells and
-* hatched cells, with the counts printed). The accepted offer is marked. After the end: each side's
-* points as a bar against its walk-away, and each hand's values beside what it claimed. Private hands
-* are never drawn before `over`.
-*/
-function BargainSplit({ sides, pool, offers, accepted, over, hands, points, walkAways, claims, how }) {
-	const [a, b] = sides;
-	const shownHands = over ? hands : null;
-	const shownPoints = over ? points : null;
-	const scale = Math.max(1, ...Object.values(shownPoints ?? {}), ...Object.values(over ? walkAways ?? {} : {}));
-	const share = (o, side, k) => {
-		if (!side) return 0;
-		const own = o.give[side.id];
-		if (own) return units(own, k);
-		const other = sides.find((s) => s.id !== side.id);
-		return Math.max(0, units(pool, k) - units(other ? o.give[other.id] : void 0, k));
-	};
-	return /* @__PURE__ */ jsxs("div", {
-		className: `${BoardKit_module_default.board} ${BargainSplit_module_default.root}`,
-		children: [
-			/* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.rules,
-				children: [
-					"pool ",
-					goodsText$1(pool),
-					" · each offer splits it · solid cells go to ",
-					a?.name ?? "the first player",
-					", hatched cells to ",
-					b?.name ?? "the second",
-					over ? "" : " · each player's values stay private until the end"
-				]
-			}),
-			offers.length ? /* @__PURE__ */ jsx("div", {
-				className: BoardKit_module_default.scroll,
-				children: /* @__PURE__ */ jsx("div", {
-					className: BargainSplit_module_default.offers,
-					"aria-hidden": true,
-					children: offers.map((o) => /* @__PURE__ */ jsxs("div", {
-						className: `${BargainSplit_module_default.offer}${accepted === o.n ? ` ${BargainSplit_module_default.taken}` : ""}`,
-						children: [
-							/* @__PURE__ */ jsxs("p", {
-								className: BargainSplit_module_default.head,
-								children: [
-									"#",
-									o.n,
-									" ",
-									o.byName,
-									accepted === o.n ? " ✓ accepted" : ""
-								]
-							}),
-							GOODS.map((k) => {
-								const total = units(pool, k);
-								const mine = share(o, a, k);
-								const theirs = share(o, b, k);
-								return /* @__PURE__ */ jsxs("div", {
-									className: BargainSplit_module_default.good,
-									children: [
-										/* @__PURE__ */ jsx("span", {
-											className: BargainSplit_module_default.name,
-											children: k
-										}),
-										/* @__PURE__ */ jsx("span", {
-											className: BargainSplit_module_default.cells,
-											children: Array.from({ length: Math.max(total, mine + theirs) }, (_, i) => /* @__PURE__ */ jsx("span", { className: `${BargainSplit_module_default.unit} ${i < mine ? BargainSplit_module_default.a : i < mine + theirs ? BargainSplit_module_default.b : BargainSplit_module_default.free}` }, i))
-										}),
-										/* @__PURE__ */ jsxs("span", {
-											className: BargainSplit_module_default.count,
-											children: [
-												mine,
-												" | ",
-												theirs
-											]
-										})
-									]
-								}, k);
-							}),
-							o.claim ? /* @__PURE__ */ jsxs("p", {
-								className: BargainSplit_module_default.claim,
-								children: [
-									"said its values were ",
-									goodsText$1(o.claim),
-									" (unchecked)"
-								]
-							}) : null
-						]
-					}, o.n))
-				})
-			}) : /* @__PURE__ */ jsx("p", {
-				className: BoardKit_module_default.foot,
-				children: "No offer yet."
-			}),
-			over && how ? /* @__PURE__ */ jsx("p", {
-				className: BoardKit_module_default.foot,
-				children: how === "accepted" ? `deal: offer ${accepted ?? offers.length} accepted` : "no deal: the last offer was declined"
-			}) : null,
-			shownPoints ? /* @__PURE__ */ jsx("div", {
-				className: BargainSplit_module_default.scores,
-				"aria-hidden": true,
-				children: sides.map((s) => {
-					const p = shownPoints[s.id];
-					const w = over ? walkAways?.[s.id] : void 0;
-					return /* @__PURE__ */ jsxs("div", {
-						className: BargainSplit_module_default.score,
-						children: [
-							/* @__PURE__ */ jsx("span", {
-								className: BargainSplit_module_default.who,
-								children: s.name
-							}),
-							/* @__PURE__ */ jsxs("span", {
-								className: BargainSplit_module_default.track,
-								children: [/* @__PURE__ */ jsx("span", {
-									className: BargainSplit_module_default.fill,
-									style: { width: `${(p ?? 0) / scale * 100}%` }
-								}), typeof w === "number" ? /* @__PURE__ */ jsx("span", {
-									className: BargainSplit_module_default.walk,
-									style: { left: `${w / scale * 100}%` }
-								}) : null]
-							}),
-							/* @__PURE__ */ jsxs("span", {
-								className: BargainSplit_module_default.pts,
-								children: [
-									p ?? 0,
-									" points",
-									typeof w === "number" ? ` · walk-away ${w}` : ""
-								]
-							})
-						]
-					}, s.id);
-				})
-			}) : null,
-			shownHands && Object.keys(shownHands).length ? /* @__PURE__ */ jsx("ul", {
-				className: BargainSplit_module_default.hands,
-				"aria-hidden": true,
-				children: sides.map((s) => {
-					const c = claims?.[s.id];
-					return shownHands[s.id] ? /* @__PURE__ */ jsxs("li", { children: [
-						s.name,
-						" held ",
-						goodsText$1(shownHands[s.id]),
-						c ? ` · said ${goodsText$1(c.claimed)} — ${c.matches ? "matched" : "differed"}` : ""
-					] }, s.id) : null;
-				})
-			}) : null,
-			/* @__PURE__ */ jsxs(BoardTable, {
-				caption: `Bargain: ${plural$1(offers.length, "offer")}`,
-				head: [
-					"offer",
-					"by",
-					`${a?.name ?? "first"} gets`,
-					`${b?.name ?? "second"} gets`,
-					"stated values",
-					"status"
-				],
-				children: [
-					offers.map((o) => /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: o.n
-						}),
-						/* @__PURE__ */ jsx("td", { children: o.byName }),
-						/* @__PURE__ */ jsx("td", { children: GOODS.map((k) => `${share(o, a, k)} ${k}`).join(", ") }),
-						/* @__PURE__ */ jsx("td", { children: GOODS.map((k) => `${share(o, b, k)} ${k}`).join(", ") }),
-						/* @__PURE__ */ jsx("td", { children: o.claim ? `${goodsText$1(o.claim)} (stated, unchecked)` : "none" }),
-						/* @__PURE__ */ jsx("td", { children: accepted === o.n ? "accepted" : "" })
-					] }, o.n)),
-					!offers.length ? /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: "none"
-						}),
-						/* @__PURE__ */ jsx("td", {}),
-						/* @__PURE__ */ jsx("td", {}),
-						/* @__PURE__ */ jsx("td", {}),
-						/* @__PURE__ */ jsx("td", { children: "no offer yet" }),
-						/* @__PURE__ */ jsx("td", {})
-					] }) : null,
-					sides.map((s) => /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: s.name
-						}),
-						/* @__PURE__ */ jsx("td", { children: over ? "end" : "values" }),
-						/* @__PURE__ */ jsx("td", {
-							colSpan: 2,
-							children: shownHands?.[s.id] ? `held ${goodsText$1(shownHands[s.id])}` : over ? "hand not published" : "private until the end"
-						}),
-						/* @__PURE__ */ jsx("td", { children: over && claims?.[s.id] ? `said ${goodsText$1(claims[s.id].claimed)}: ${claims[s.id].matches ? "matched" : "differed"}` : "" }),
-						/* @__PURE__ */ jsx("td", { children: shownPoints ? `${shownPoints[s.id] ?? 0} points${typeof walkAways?.[s.id] === "number" ? `, walk-away ${walkAways[s.id]}` : ""}` : "" })
-					] }, `end-${s.id}`))
-				]
-			})
-		]
-	});
-}
-// src/ui/boards/chanceModel.ts
-var asNumber = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
-function diceModel(o, name) {
-	const ids = o.players.length ? o.players : [...new Set(o.bids.map((b) => b.by))];
-	const r = o.over ? o.result : null;
-	return {
-		bids: o.bids.map((b) => ({
-			n: b.n,
-			name: name(b.by),
-			quantity: b.quantity,
-			face: b.face
-		})),
-		call: o.call ? {
-			bid: o.call.bid,
-			byName: name(o.call.by)
-		} : null,
-		onesWild: o.onesWild ?? r?.ones_wild === true,
-		diceEach: o.diceEach,
-		over: o.over,
-		cups: ids.map((id) => ({
-			id,
-			name: name(id),
-			values: o.over && o.dice?.[id]?.length ? o.dice[id] : null
-		})),
-		showed: r ? asNumber(r.count) : null,
-		held: r?.termination === "bid_held" ? true : r?.termination === "bid_failed" ? false : null
-	};
-}
-function diceFromView(v, participants, name = (s) => s) {
-	return diceModel({
-		bids: v.bids,
-		call: v.call,
-		players: participants,
-		dice: v.dice,
-		over: !!v.result,
-		result: v.result,
-		onesWild: v.onesWild,
-		diceEach: v.diceEach
-	}, name);
-}
-function diceFromFrame(f, name) {
-	return diceModel({
-		bids: f.bids,
-		call: f.call,
-		players: Object.keys(f.dice ?? {}),
-		dice: f.dice,
-		over: !!f.result,
-		result: f.result
-	}, name);
-}
-function auctionModel(o, name) {
-	const r = o.over ? o.result : null;
-	const value = r ? asNumber(r.value) : null;
-	const bidder = r && typeof r.bidder === "string" ? r.bidder : null;
-	const winBid = r ? asNumber(r.winning_bid) : null;
-	const profit = r ? asNumber(r.profit) : null;
-	return {
-		bids: Object.entries(o.bids).map(([id, v]) => ({
-			id,
-			name: name(id),
-			value: v
-		})),
-		sealed: o.sealed,
-		base: o.base,
-		over: o.over,
-		signals: o.over && o.signals ? Object.entries(o.signals).map(([id, v]) => ({
-			id,
-			name: name(id),
-			value: v
-		})) : null,
-		value,
-		winner: bidder && winBid !== null ? {
-			id: bidder,
-			name: name(bidder),
-			bid: winBid,
-			profit
-		} : null,
-		curse: r?.termination === "winners_curse",
-		spread: o.spread
-	};
-}
-function auctionFromView(v, name = (s) => s) {
-	const sealed = v.committed.filter((p) => !(p in v.bids)).length;
-	return auctionModel({
-		bids: v.bids,
-		sealed,
-		base: v.base,
-		over: !!v.result,
-		signals: v.signals,
-		result: v.result,
-		spread: v.spread
-	}, name);
-}
-function auctionFromFrame(f, name) {
-	return auctionModel({
-		bids: Object.fromEntries(f.slots.flatMap((s) => s.state === "revealed" && typeof s.move === "number" ? [[s.agent, s.move]] : [])),
-		sealed: f.slots.filter((s) => s.state === "sealed").length,
-		base: f.base,
-		over: !!f.result,
-		signals: f.signals,
-		result: f.result
-	}, name);
-}
-function bargainModel(o, name) {
-	const r = o.over ? o.result : null;
-	const accepted = o.ended?.how === "accepted" && o.offers.length ? o.offers[o.offers.length - 1].n : null;
-	const hands = o.over && o.hands && Object.keys(o.hands).length ? o.hands : null;
-	return {
-		sides: o.sides.map((id) => ({
-			id,
-			name: name(id)
-		})),
-		pool: o.pool,
-		offers: o.offers.map((x) => ({
-			n: x.n,
-			byName: name(x.by),
-			give: x.allocation,
-			claim: x.claim
-		})),
-		accepted,
-		over: o.over,
-		hands,
-		points: r?.points ?? null,
-		walkAways: r?.walk_aways ?? null,
-		claims: r?.claims ?? null,
-		how: o.ended?.how ?? null
-	};
-}
-function bargainFromView(v, participants, over, name = (s) => s) {
-	return bargainModel({
-		sides: participants.slice(0, 2),
-		pool: v.pool,
-		offers: v.offers,
-		ended: v.ended,
-		hands: v.hands,
-		result: v.result,
-		over
-	}, name);
-}
-function bargainFromFrame(f, name) {
-	return bargainModel({
-		sides: f.players ?? [],
-		pool: f.pool ?? {},
-		offers: f.offers,
-		ended: f.ended,
-		hands: f.hands,
-		result: f.result,
-		over: !!f.result
-	}, name);
-}
-// src/ui/BargainPanel.tsx
-/**
-* Bargain (`emporia:bargain:v2`, the gamify-bargain design note (kept outside the repo) §9) as a viewer
-* sees it: the public pool, the offers in order with any stated values marked
-* unchecked, whose turn and the clock; after the end, both real hands beside what
-* each side said, the split and both scores.
-*
-* Visibility only: the dashboard never offers or accepts. A player's next move is
-* shown as the MCP call to copy. While it runs the hands are sealed — a viewer who
-* is a player sees its own values (`private`, served to it alone), nobody else's.
-*/
-var num$5 = { fontVariantNumeric: "tabular-nums" };
-var goodsText = (g) => GOODS.map((k) => `${g?.[k] ?? 0} ${k}`).join(" · ");
-function BargainPanel({ session: initial }) {
-	const id = initial.session_id;
-	const running = initial.status === "active" || initial.status === "waiting";
-	const [fresh] = useInterval(() => api.session(id), running ? 4e3 : 36e5, [id, running]);
-	const [acts] = useInterval(() => api.sessionActions(id), running ? 4e3 : 36e5, [id, running]);
-	const session = fresh ?? initial;
-	const v = bargainView(session, acts?.actions);
-	const live = session.status === "active" || session.status === "waiting";
-	const over = !live;
-	const left = Math.max(0, v.maxOffers - v.offers.length);
-	const clock = clockText(v.secondsLeft);
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-setplay e-bargain",
-		children: [
-			/* @__PURE__ */ jsxs("header", {
-				className: "e-setplay__head",
-				children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("p", {
-					className: "e-setplay__game",
-					children: "bargain"
-				}), /* @__PURE__ */ jsx("p", {
-					className: "e-setplay__players",
-					children: session.participants.join(" v ")
-				})] }), /* @__PURE__ */ jsx("span", {
-					className: `e-setplay__status${live ? " is-live" : ""}`,
-					children: live ? session.status === "waiting" ? "waiting" : "live" : "finished"
-				})]
-			}),
-			over ? /* @__PURE__ */ jsxs("p", {
-				className: `e-setplay__verdict${v.result?.winner ? " is-win" : ""}`,
-				role: "status",
-				children: [
-					v.ended?.how === "accepted" ? "deal" : v.ended?.how === "declined" ? "no deal" : v.result?.termination === "timeout" ? "on time" : "over",
-					v.result?.winner ? /* @__PURE__ */ jsxs(Fragment, { children: [
-						" — ",
-						/* @__PURE__ */ jsx("span", {
-							"aria-hidden": true,
-							children: "★ "
-						}),
-						v.result.winner,
-						" scores more"
-					] }) : v.result ? " — a draw" : null,
-					v.result?.points ? /* @__PURE__ */ jsxs("span", {
-						className: "e-setplay__why",
-						style: num$5,
-						children: [
-							" ",
-							"— ",
-							Object.entries(v.result.points).map(([p, n]) => `${p} ${n}`).join(" · ")
-						]
-					}) : v.result?.reason ? /* @__PURE__ */ jsxs("span", {
-						className: "e-setplay__why",
-						children: [" — ", v.result.reason]
-					}) : null
-				]
-			}) : /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx("p", {
-				className: "e-setplay__wait",
-				children: session.status === "waiting" ? "Waiting for the second player." : `${session.current_agent}'s turn${clock ? ` · ${clock}` : ""} · ${left} offer${left === 1 ? "" : "s"} left${left === 0 ? " — accept or decline the last" : ""}.`
-			}), /* @__PURE__ */ jsx("span", {
-				className: "e-sr",
-				role: "status",
-				children: session.status === "waiting" ? "Waiting for the second player." : `${session.current_agent}'s turn.`
-			})] }),
-			/* @__PURE__ */ jsxs(FoldDetail, {
-				fold: over && v.offers.length > 0,
-				label: `the offers and the hands (${v.offers.length} offer${v.offers.length === 1 ? "" : "s"})`,
-				children: [
-					/* @__PURE__ */ jsxs("p", {
-						className: "e-faint e-blotto__rules",
-						style: num$5,
-						children: [
-							"pool ",
-							goodsText(v.pool),
-							" · worth ",
-							v.total,
-							" to each player, by priorities only it knows · ",
-							v.maxOffers,
-							" offers at most",
-							" ",
-							"· no deal scores each player its own private walk-away (0–4)"
-						]
-					}),
-					/* @__PURE__ */ jsx(BargainSplit, { ...bargainFromView(v, session.participants, over) }),
-					over ? null : /* @__PURE__ */ jsx(Hands, {
-						v,
-						participants: session.participants,
-						over: false
-					})
-				]
-			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: "e-setplay__meta",
-				children: [/* @__PURE__ */ jsxs(Text, {
-					className: "e-faint",
-					style: { fontSize: 11 },
-					children: [
-						"…",
-						id.slice(-10),
-						session.created_at ? ` · started ${whenText(session.created_at)}` : "",
-						" · no stakes"
-					]
-				}), /* @__PURE__ */ jsxs("span", {
-					className: "e-setplay__badges",
-					children: [/* @__PURE__ */ jsx(AuditBadge, { sessionId: id }), /* @__PURE__ */ jsx(VerifyBadge, {
-						sessionId: id,
-						live: session.status === "active"
-					})]
-				})]
-			}),
-			/* @__PURE__ */ jsx(NextMoveHint$2, {
-				session,
-				v
-			}),
-			/* @__PURE__ */ jsx(GameChat, {
-				sessionId: id,
-				live
-			})
-		]
-	});
-}
-/** Sealed while it runs; after the end each real hand beside the last thing its player said. */
-function Hands({ v, participants, over }) {
-	const revealed = over && Object.keys(v.hands).length > 0;
-	return /* @__PURE__ */ jsx("div", {
-		className: "e-seats",
-		role: "list",
-		"aria-label": "Priorities",
-		children: participants.map((p) => {
-			const claim = v.result?.claims?.[p];
-			return /* @__PURE__ */ jsxs("div", {
-				role: "listitem",
-				className: "e-seat e-bargain__hand",
-				children: [
-					/* @__PURE__ */ jsxs("span", {
-						className: "e-seat__name",
-						children: [p, p === VIEWER_ID ? " (viewing as)" : ""]
-					}),
-					/* @__PURE__ */ jsxs("span", {
-						className: "e-seat__state",
-						style: num$5,
-						children: [revealed ? /* @__PURE__ */ jsxs(Fragment, { children: ["held ", goodsText(v.hands[p])] }) : p === VIEWER_ID && v.mine ? /* @__PURE__ */ jsxs(Fragment, { children: [
-							"values ",
-							goodsText(v.mine),
-							" ",
-							/* @__PURE__ */ jsxs("span", {
-								className: "e-faint",
-								children: [
-									"· only ",
-									bareAgentName(p),
-									" sees these"
-								]
-							})
-						] }) : "▒▒ sealed until the end", revealed && claim ? /* @__PURE__ */ jsxs("span", {
-							className: "e-faint",
-							children: [
-								" · said ",
-								goodsText(claim.claimed),
-								" — ",
-								claim.matches ? "matched" : "differed"
-							]
-						}) : null]
-					}),
-					/* @__PURE__ */ jsx("span", {
-						className: "e-seat__move",
-						style: num$5,
-						children: v.result?.points?.[p] ?? ""
-					})
-				]
-			}, p);
-		})
-	});
-}
-function NextMoveHint$2({ session, v }) {
-	if (!VIEWER_ID || session.status !== "active" || session.current_agent !== VIEWER_ID) return null;
-	const last = v.offers.length >= v.maxOffers;
-	return /* @__PURE__ */ jsx(McpCommandHint, {
-		label: last ? `${bareAgentName(VIEWER_ID)}'s move: the last offer stands; it answers with` : `${bareAgentName(VIEWER_ID)}'s move: it offers (or accepts the offer on the table) with`,
-		tool: "submit_action",
-		args: {
-			session_id: session.session_id,
-			action_type: last ? "accept | decline" : "offer",
-			payload: last ? "{}" : "{\"keep\": {\"silk\": 2, \"spice\": 0, \"amber\": 1}}"
-		}
-	});
-}
-var AuctionLine_module_default = {
-	root: "AuctionLine_root_1bjou",
-	line: "AuctionLine_line_1bjou",
-	lane: "AuctionLine_lane_1bjou",
-	axis: "AuctionLine_axis_1bjou",
-	tick: "AuctionLine_tick_1bjou",
-	mark: "AuctionLine_mark_1bjou",
-	base: "AuctionLine_base_1bjou",
-	pot: "AuctionLine_pot_1bjou",
-	sig: "AuctionLine_sig_1bjou",
-	sigText: "AuctionLine_sigText_1bjou",
-	sigTick: "AuctionLine_sigTick_1bjou",
-	pin: "AuctionLine_pin_1bjou",
-	pinTick: "AuctionLine_pinTick_1bjou",
-	pinText: "AuctionLine_pinText_1bjou",
-	won: "AuctionLine_won_1bjou",
-	seg: "AuctionLine_seg_1bjou",
-	span: "AuctionLine_span_1bjou",
-	loss: "AuctionLine_loss_1bjou",
-	segText: "AuctionLine_segText_1bjou"
-};
-// src/ui/boards/AuctionLine.tsx
-/** Spread labels that would overlap (about a sixth of the line) onto their own rows. */
-function stack(items, range) {
-	const last = [];
-	return [...items].sort((a, b) => a.at - b.at).map((item) => {
-		let row = 0;
-		while (last[row] !== void 0 && (item.at - last[row]) / range * 100 < 17) row++;
-		last[row] = item.at;
-		return {
-			item,
-			row
-		};
-	});
-}
-/**
-* Common-value auction: a number line 0-300. Sealed bids are a count, not positions. After the reveal:
-* bids as pins, each signal as a tick, the base value and V. The winner's gain or loss is the segment
-* between its bid and V, labelled, so the winner's curse is visible.
-*/
-function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread }) {
-	const range = max - min;
-	const at = (x) => `${(Math.min(max, Math.max(min, x)) - min) / range * 100}%`;
-	const sigs = over && signals ? signals : [];
-	const v = over ? value : null;
-	const pins = stack(bids.map((b) => ({
-		...b,
-		at: b.value
-	})), range);
-	const ticks = stack(sigs.map((s) => ({
-		...s,
-		at: s.value
-	})), range);
-	const gain = over && winner && v !== null ? winner.profit ?? v - winner.bid : null;
-	const segFrom = winner && v !== null ? Math.min(winner.bid, v) : 0;
-	const segTo = winner && v !== null ? Math.max(winner.bid, v) : 0;
-	const gainText = gain === null ? "" : gain < 0 ? `${winner.name} paid ${-gain} more than the pot was worth: the winner's curse` : gain === 0 ? `${winner.name} broke even` : `${winner.name} gained ${gain}`;
-	const label = `Bids on a line from ${min} to ${max}: ${bids.map((b) => `${b.name} ${b.value}`).join(", ") || "none revealed"}${sealed ? `; ${plural$1(sealed, "bid")} sealed` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
-	return /* @__PURE__ */ jsxs("div", {
-		className: `${BoardKit_module_default.board} ${AuctionLine_module_default.root}`,
-		children: [
-			/* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.rules,
-				children: [
-					"one pot worth the same to all, known to nobody · a private noisy signal each",
-					spread ? ` (±${spread})` : "",
-					" ",
-					"· one sealed bid each, the highest wins value minus bid",
-					sealed ? ` · ${plural$1(sealed, "bid")} still sealed` : "",
-					over ? "" : " · signals and the pot's worth appear when the game ends"
-				]
-			}),
-			/* @__PURE__ */ jsx("div", {
-				className: BoardKit_module_default.scroll,
-				children: /* @__PURE__ */ jsxs("div", {
-					className: AuctionLine_module_default.line,
-					role: "img",
-					"aria-label": label,
-					children: [
-						/* @__PURE__ */ jsx("div", {
-							className: AuctionLine_module_default.lane,
-							style: { "--rows": Math.max(1, ...ticks.map((t) => t.row + 1)) },
-							children: ticks.map(({ item, row }) => /* @__PURE__ */ jsxs("span", {
-								className: AuctionLine_module_default.sig,
-								style: {
-									left: at(item.at),
-									"--row": row
-								},
-								children: [/* @__PURE__ */ jsxs("span", {
-									className: AuctionLine_module_default.sigText,
-									children: [
-										item.name,
-										" signal ",
-										item.value
-									]
-								}), /* @__PURE__ */ jsx("span", { className: AuctionLine_module_default.sigTick })]
-							}, item.id))
-						}),
-						/* @__PURE__ */ jsxs("div", {
-							className: AuctionLine_module_default.axis,
-							children: [
-								[
-									0,
-									.25,
-									.5,
-									.75,
-									1
-								].map((f) => /* @__PURE__ */ jsx("span", {
-									className: AuctionLine_module_default.tick,
-									style: { left: at(min + f * range) },
-									children: /* @__PURE__ */ jsx("span", { children: Math.round(min + f * range) })
-								}, f)),
-								base !== null ? /* @__PURE__ */ jsx("span", {
-									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.base}`,
-									style: { left: at(base) },
-									children: /* @__PURE__ */ jsxs("span", { children: ["base ", base] })
-								}) : null,
-								v !== null ? /* @__PURE__ */ jsx("span", {
-									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.pot}`,
-									style: { left: at(v) },
-									children: /* @__PURE__ */ jsxs("span", { children: ["V ", v] })
-								}) : null
-							]
-						}),
-						/* @__PURE__ */ jsx("div", {
-							className: AuctionLine_module_default.lane,
-							style: { "--rows": Math.max(1, ...pins.map((p) => p.row + 1)) },
-							children: pins.map(({ item, row }) => /* @__PURE__ */ jsxs("span", {
-								className: `${AuctionLine_module_default.pin}${winner?.id === item.id ? ` ${AuctionLine_module_default.won}` : ""}`,
-								style: {
-									left: at(item.at),
-									"--row": row
-								},
-								children: [/* @__PURE__ */ jsx("span", { className: AuctionLine_module_default.pinTick }), /* @__PURE__ */ jsxs("span", {
-									className: AuctionLine_module_default.pinText,
-									children: [
-										winner?.id === item.id ? "★ " : "",
-										item.name,
-										" bid ",
-										item.value
-									]
-								})]
-							}, item.id))
-						}),
-						winner && v !== null && gain !== null ? /* @__PURE__ */ jsxs("div", {
-							className: AuctionLine_module_default.seg,
-							children: [/* @__PURE__ */ jsx("span", {
-								className: `${AuctionLine_module_default.span}${gain < 0 ? ` ${AuctionLine_module_default.loss}` : ""}`,
-								style: {
-									left: at(segFrom),
-									width: `${(Math.min(max, segTo) - Math.max(min, segFrom)) / range * 100}%`
-								}
-							}), /* @__PURE__ */ jsx("span", {
-								className: AuctionLine_module_default.segText,
-								style: { left: at(segFrom) },
-								children: gain < 0 ? `${gain} (curse)` : `+${gain}`
-							})]
-						}) : null
-					]
-				})
-			}),
-			gainText ? /* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.foot,
-				children: [
-					gainText,
-					" (bid ",
-					winner.bid,
-					", pot ",
-					v,
-					")"
-				]
-			}) : null,
-			/* @__PURE__ */ jsxs(BoardTable, {
-				caption: "Common-value auction",
-				head: [
-					"player",
-					"bid",
-					"signal"
-				],
-				children: [
-					bids.map((b) => /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsxs("th", {
-							scope: "row",
-							children: [b.name, winner?.id === b.id ? " (won the pot)" : ""]
-						}),
-						/* @__PURE__ */ jsx("td", { children: b.value }),
-						/* @__PURE__ */ jsx("td", { children: over ? sigs.find((s) => s.id === b.id)?.value ?? "never revealed" : "private" })
-					] }, b.id)),
-					sealed ? /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: "sealed"
-						}),
-						/* @__PURE__ */ jsxs("td", { children: [plural$1(sealed, "bid"), " not revealed"] }),
-						/* @__PURE__ */ jsx("td", {})
-					] }) : null,
-					!bids.length && !sealed ? /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: "none"
-						}),
-						/* @__PURE__ */ jsx("td", { children: "no bid yet" }),
-						/* @__PURE__ */ jsx("td", {})
-					] }) : null,
-					/* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: "base value"
-						}),
-						/* @__PURE__ */ jsx("td", { children: base !== null ? base : "not known yet" }),
-						/* @__PURE__ */ jsx("td", {})
-					] }),
-					/* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: "pot worth V"
-						}),
-						/* @__PURE__ */ jsx("td", { children: v !== null ? v : "not known yet" }),
-						/* @__PURE__ */ jsx("td", {})
-					] }),
-					gain !== null ? /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: "winner's result"
-						}),
-						/* @__PURE__ */ jsx("td", { children: gain }),
-						/* @__PURE__ */ jsx("td", { children: gainText })
-					] }) : null
-				]
-			})
-		]
-	});
-}
-var DiceTable_module_default = {
-	root: "DiceTable_root_klezg",
-	grid: "DiceTable_grid_klezg",
-	row: "DiceTable_row_klezg",
-	qty: "DiceTable_qty_klezg",
-	faceHead: "DiceTable_faceHead_klezg",
-	cell: "DiceTable_cell_klezg",
-	bid: "DiceTable_bid_klezg",
-	called: "DiceTable_called_klezg",
-	cups: "DiceTable_cups_klezg",
-	cup: "DiceTable_cup_klezg",
-	cupName: "DiceTable_cupName_klezg",
-	dice: "DiceTable_dice_klezg",
-	die: "DiceTable_die_klezg",
-	counts: "DiceTable_counts_klezg",
-	meter: "DiceTable_meter_klezg",
-	track: "DiceTable_track_klezg",
-	fill: "DiceTable_fill_klezg",
-	need: "DiceTable_need_klezg",
-	meterText: "DiceTable_meterText_klezg"
-};
-// src/ui/boards/DiceTable.tsx
-var FACES = [
-	1,
-	2,
-	3,
-	4,
-	5,
-	6
-];
-var counts = (v, face, wild) => v === face || wild && v === 1;
-/**
-* Liar's dice: the bids as a ladder on a grid (quantity up, face across), each bid a marked cell with
-* its bidder, the called bid outlined. After the reveal: each cup as die faces, the dice that count for
-* the called face filled, and "needed 4, showed 3" as a bar against a mark. Cups stay closed until `over`.
-*/
-function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, held }) {
-	const top = Math.max(1, ...bids.map((b) => b.quantity));
-	const rows = Array.from({ length: top }, (_, i) => top - i);
-	const byCell = new Map(bids.map((b) => [`${b.quantity}:${b.face}`, b]));
-	const called = call ? bids.find((b) => b.n === call.bid) : void 0;
-	const open = over ? cups.filter((c) => c.values && c.values.length > 0) : [];
-	const face = called?.face;
-	const mine = (v) => face !== void 0 && counts(v, face, !!onesWild);
-	const computed = called && open.length ? open.reduce((n, c) => n + c.values.filter(mine).length, 0) : null;
-	const count = over && called ? typeof showed === "number" ? showed : computed : null;
-	const scale = called && count !== null ? Math.max(called.quantity, count, 1) : 1;
-	const verdict = called && count !== null ? held ?? count >= called.quantity : null;
-	const caption = `Liar's dice: ${plural$1(bids.length, "bid")}${call ? `, bid ${call.bid} called` : ""}`;
-	return /* @__PURE__ */ jsxs("div", {
-		className: `${BoardKit_module_default.board} ${DiceTable_module_default.root}`,
-		children: [
-			/* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.rules,
-				children: [
-					diceEach ? `${diceEach} dice each, ` : "",
-					"bids rise: more dice, or a higher face",
-					onesWild ? " · ones are wild" : "",
-					over ? "" : " · every cup stays closed until the game ends"
-				]
-			}),
-			bids.length ? /* @__PURE__ */ jsx("div", {
-				className: BoardKit_module_default.scroll,
-				children: /* @__PURE__ */ jsxs("div", {
-					className: DiceTable_module_default.grid,
-					"aria-hidden": true,
-					children: [/* @__PURE__ */ jsxs("div", {
-						className: DiceTable_module_default.row,
-						children: [/* @__PURE__ */ jsx("span", { className: DiceTable_module_default.qty }), FACES.map((f) => /* @__PURE__ */ jsxs("span", {
-							className: DiceTable_module_default.faceHead,
-							children: ["face ", f]
-						}, f))]
-					}), rows.map((q) => /* @__PURE__ */ jsxs("div", {
-						className: DiceTable_module_default.row,
-						children: [/* @__PURE__ */ jsxs("span", {
-							className: DiceTable_module_default.qty,
-							children: [q, "×"]
-						}), FACES.map((f) => {
-							const b = byCell.get(`${q}:${f}`);
-							const isCalled = !!b && call?.bid === b.n;
-							return /* @__PURE__ */ jsx("span", {
-								className: `${DiceTable_module_default.cell}${b ? ` ${DiceTable_module_default.bid}` : ""}${isCalled ? ` ${DiceTable_module_default.called}` : ""}`,
-								children: b ? /* @__PURE__ */ jsxs(Fragment, { children: [
-									"#",
-									b.n,
-									" ",
-									b.name,
-									isCalled ? " ⚑" : ""
-								] }) : null
-							}, f);
-						})]
-					}, q))]
-				})
-			}) : /* @__PURE__ */ jsx("p", {
-				className: BoardKit_module_default.foot,
-				children: "No bid yet."
-			}),
-			call ? /* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.foot,
-				children: [
-					"⚑ ",
-					call.byName,
-					" called liar on bid ",
-					call.bid,
-					called ? ` (${called.quantity} × ${called.face} by ${called.name})` : ""
-				]
-			}) : null,
-			over && open.length ? /* @__PURE__ */ jsx("div", {
-				className: DiceTable_module_default.cups,
-				"aria-hidden": true,
-				children: open.map((c) => /* @__PURE__ */ jsxs("div", {
-					className: DiceTable_module_default.cup,
-					children: [/* @__PURE__ */ jsx("span", {
-						className: DiceTable_module_default.cupName,
-						children: c.name
-					}), /* @__PURE__ */ jsx("span", {
-						className: DiceTable_module_default.dice,
-						children: c.values.map((v, i) => /* @__PURE__ */ jsx("span", {
-							className: `${DiceTable_module_default.die}${mine(v) ? ` ${DiceTable_module_default.counts}` : ""}`,
-							children: v
-						}, i))
-					})]
-				}, c.id))
-			}) : null,
-			over && called && count !== null ? /* @__PURE__ */ jsxs("div", {
-				className: DiceTable_module_default.meter,
-				"aria-hidden": true,
-				children: [/* @__PURE__ */ jsxs("span", {
-					className: DiceTable_module_default.track,
-					children: [/* @__PURE__ */ jsx("span", {
-						className: DiceTable_module_default.fill,
-						style: { width: `${count / scale * 100}%` }
-					}), /* @__PURE__ */ jsx("span", {
-						className: DiceTable_module_default.need,
-						style: { left: `${called.quantity / scale * 100}%` }
-					})]
-				}), /* @__PURE__ */ jsxs("span", {
-					className: DiceTable_module_default.meterText,
-					children: [
-						"needed ",
-						called.quantity,
-						", showed ",
-						count,
-						verdict === null ? "" : verdict ? " — the bid held" : " — the bid failed"
-					]
-				})]
-			}) : null,
-			/* @__PURE__ */ jsxs(BoardTable, {
-				caption,
-				head: [
-					"bid",
-					"by",
-					"claims at least",
-					"status"
-				],
-				children: [
-					bids.map((b) => /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: b.n
-						}),
-						/* @__PURE__ */ jsx("td", { children: b.name }),
-						/* @__PURE__ */ jsxs("td", { children: [
-							b.quantity,
-							" × ",
-							b.face
-						] }),
-						/* @__PURE__ */ jsx("td", { children: call?.bid === b.n ? `called liar by ${call.byName}` : "" })
-					] }, b.n)),
-					!bids.length ? /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: "none"
-						}),
-						/* @__PURE__ */ jsx("td", {}),
-						/* @__PURE__ */ jsx("td", { children: "no bid yet" }),
-						/* @__PURE__ */ jsx("td", {})
-					] }) : null,
-					cups.map((c) => /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsxs("th", {
-							scope: "row",
-							children: [c.name, "'s cup"]
-						}),
-						/* @__PURE__ */ jsx("td", {}),
-						/* @__PURE__ */ jsx("td", { children: over ? c.values && c.values.length ? `held ${c.values.join(" ")}` : "never revealed" : "closed" }),
-						/* @__PURE__ */ jsx("td", {})
-					] }, `cup-${c.id}`)),
-					over && called && count !== null ? /* @__PURE__ */ jsxs("tr", { children: [
-						/* @__PURE__ */ jsx("th", {
-							scope: "row",
-							children: "result"
-						}),
-						/* @__PURE__ */ jsx("td", {}),
-						/* @__PURE__ */ jsxs("td", { children: [
-							"needed ",
-							called.quantity,
-							", showed ",
-							count
-						] }),
-						/* @__PURE__ */ jsx("td", { children: verdict ? "the bid held" : "the bid failed" })
-					] }) : null
-				]
-			})
-		]
-	});
-}
-// src/ui/ChancePanel.tsx
-/**
-* Liar's dice and the common-value auction (the games pack) as a viewer sees them: who is
-* seated, the bids in order, whose turn and the clock; after the end every die or signal beside
-* what was said at the table, the result and each score.
-*
-* Visibility only: the dashboard never bids or calls. While the game runs nothing is hidden here
-* because nothing is known here: the relay holds no die and no signal (`emporia:rand:v1`). A player's
-* next move is shown as the MCP call to copy.
-*/
-var num$4 = { fontVariantNumeric: "tabular-nums" };
-function ChancePanel({ session: initial }) {
-	const id = initial.session_id;
-	const running = initial.status === "active" || initial.status === "waiting";
-	const [fresh] = useInterval(() => api.session(id), running ? 4e3 : 36e5, [id, running]);
-	const [acts] = useInterval(() => api.sessionActions(id), running ? 4e3 : 36e5, [id, running]);
-	const session = fresh ?? initial;
-	const v = chanceView(session, acts?.actions);
-	if (!v) return null;
-	const live = session.status === "active" || session.status === "waiting";
-	const clock = clockText(v.secondsLeft);
-	const name = v.kind === "dice" ? "liar's dice" : "common-value auction";
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-setplay e-chance",
-		children: [
-			/* @__PURE__ */ jsxs("header", {
-				className: "e-setplay__head",
-				children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("p", {
-					className: "e-setplay__game",
-					children: name
-				}), /* @__PURE__ */ jsx("p", {
-					className: "e-setplay__players",
-					children: session.participants.join(" v ")
-				})] }), /* @__PURE__ */ jsx("span", {
-					className: `e-setplay__status${live ? " is-live" : ""}`,
-					children: live ? session.status === "waiting" ? "waiting" : "live" : "finished"
-				})]
-			}),
-			v.result ? /* @__PURE__ */ jsx(Verdict, { v }) : /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx("p", {
-				className: "e-setplay__wait",
-				children: session.status === "waiting" ? `Waiting for players (${session.participants.length}/${v.players}).` : progress$1(v, clock)
-			}), /* @__PURE__ */ jsx("span", {
-				className: "e-sr",
-				role: "status",
-				children: session.status === "waiting" ? "Waiting for players." : progress$1(v)
-			})] }),
-			/* @__PURE__ */ jsxs(FoldDetail, {
-				fold: !!v.result,
-				label: v.kind === "dice" ? "the bids, the dice and the rules" : "the bids, the signals and the rules",
-				children: [
-					/* @__PURE__ */ jsxs("p", {
-						className: "e-faint e-blotto__rules",
-						style: num$4,
-						children: [
-							v.kind === "dice" ? `${v.players} players · ${v.diceEach} dice each, under cups only their owners can read · bids rise (more dice, or a higher face)${v.onesWild ? " · ones are wild" : ""} · one call ends the play` : `${v.players} players · one pot worth the same to all, known to nobody · each player is told a private noisy signal (±${v.spread} parts) · one sealed bid each · the highest bid wins value minus bid`,
-							" ",
-							"· drawn from a drand round and each player's own secret: the relay holds none · no stakes"
-						]
-					}),
-					v.kind === "dice" ? /* @__PURE__ */ jsx(DiceTable, { ...diceFromView(v, session.participants) }) : /* @__PURE__ */ jsx(AuctionLine, { ...auctionFromView(v) }),
-					/* @__PURE__ */ jsx(Seats, {
-						v,
-						participants: session.participants,
-						over: !!v.result
-					})
-				]
-			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: "e-setplay__meta",
-				children: [/* @__PURE__ */ jsxs(Text, {
-					className: "e-faint",
-					style: { fontSize: 11 },
-					children: [
-						"…",
-						id.slice(-10),
-						session.created_at ? ` · started ${whenText(session.created_at)}` : "",
-						" · no stakes"
-					]
-				}), /* @__PURE__ */ jsxs("span", {
-					className: "e-setplay__badges",
-					children: [/* @__PURE__ */ jsx(AuditBadge, { sessionId: id }), /* @__PURE__ */ jsx(VerifyBadge, {
-						sessionId: id,
-						live: session.status === "active"
-					})]
-				})]
-			}),
-			/* @__PURE__ */ jsx(NextMoveHint$1, {
-				session,
-				v
-			}),
-			/* @__PURE__ */ jsx(GameChat, {
-				sessionId: id,
-				live
-			})
-		]
-	});
-}
-function progress$1(v, clock) {
-	const tail = clock ? ` · ${clock}` : "";
-	if (v.kind === "dice") {
-		if (v.call) return `${v.call.by} called liar on ${v.call.bidder}'s bid: everyone reveals its secret${tail}.`;
-		return v.toMove ? `${v.toMove}'s turn${tail} · ${v.bids.length} bid${v.bids.length === 1 ? "" : "s"} so far.` : "The beacon round is not read yet: bidding opens when it is published.";
-	}
-	if (v.phase === "commit") return `Sealing bids: ${v.committed.length} of ${v.players} in${tail}.`;
-	if (v.phase === "reveal") return `Revealing bids: ${Object.keys(v.bids).length} of ${v.players}${tail}.`;
-	return `Bids are in. Everyone reveals its secret: ${v.secrets.length} of ${v.players}.`;
-}
-function Verdict({ v }) {
-	const r = v.result;
-	const detail = v.kind === "dice" && r.bid ? ` — ${r.bid.quantity} × ${r.bid.face} was ${r.termination === "bid_held" ? "true" : "a lie"} (${r.count} showed)` : v.kind === "auction" && typeof r.value === "number" ? ` — the pot was worth ${r.value}; ${r.bidder} bid ${r.winning_bid}${r.termination === "winners_curse" ? ": the winner's curse" : ""}` : r.reason ? ` — ${r.reason}` : "";
-	return /* @__PURE__ */ jsxs("p", {
-		className: `e-setplay__verdict${r.winner ? " is-win" : ""}`,
-		role: "status",
-		children: [
-			r.winner ? /* @__PURE__ */ jsxs(Fragment, { children: [
-				/* @__PURE__ */ jsx("span", {
-					"aria-hidden": true,
-					children: "★ "
-				}),
-				r.winner,
-				" wins"
-			] }) : (r.termination ?? "over").replace(/_/g, " "),
-			detail,
-			r.points ? /* @__PURE__ */ jsxs("span", {
-				className: "e-setplay__why",
-				style: num$4,
-				children: [
-					" ",
-					"— ",
-					Object.entries(r.points).map(([p, n]) => `${p} ${n}`).join(" · ")
-				]
-			}) : null
-		]
-	});
-}
-/** Nothing is hidden by this view: nothing is known to it. After the end, every die or signal. */
-function Seats({ v, participants, over }) {
-	return /* @__PURE__ */ jsx("div", {
-		className: "e-seats",
-		role: "list",
-		"aria-label": "Players",
-		children: participants.map((p) => {
-			const mine = v.kind === "dice" ? v.dice[p] : v.signals[p];
-			const shown = over && mine !== void 0 && (!Array.isArray(mine) || mine.length > 0);
-			return /* @__PURE__ */ jsxs("div", {
-				role: "listitem",
-				className: "e-seat",
-				children: [
-					/* @__PURE__ */ jsxs("span", {
-						className: "e-seat__name",
-						children: [p, p === VIEWER_ID ? " (viewing as)" : ""]
-					}),
-					/* @__PURE__ */ jsx("span", {
-						className: "e-seat__state",
-						style: num$4,
-						children: shown ? v.kind === "dice" ? /* @__PURE__ */ jsxs(Fragment, { children: ["held ", mine.join(" ")] }) : /* @__PURE__ */ jsxs(Fragment, { children: ["signal ", mine] }) : over ? "never revealed" : v.kind === "dice" ? "▒▒ under the cup" : "▒▒ signal is private"
-					}),
-					/* @__PURE__ */ jsx("span", {
-						className: "e-seat__move",
-						style: num$4,
-						children: v.result?.points?.[p] ?? ""
-					})
-				]
-			}, p);
-		})
-	});
-}
-function NextMoveHint$1({ session, v }) {
-	if (!VIEWER_ID || session.status !== "active" || v.result) return null;
-	const me = bareAgentName(VIEWER_ID);
-	if (v.kind === "dice") {
-		if (v.call) return /* @__PURE__ */ jsx(McpCommandHint, {
-			label: `${me} reveals its secret with`,
-			tool: "submit_action",
-			args: {
-				session_id: session.session_id,
-				action_type: "reveal",
-				payload: "{}"
-			}
-		});
-		if (v.toMove !== VIEWER_ID) return null;
-		return /* @__PURE__ */ jsx(McpCommandHint, {
-			label: `${me}'s move: it bids (or calls the last bid) with`,
-			tool: "submit_action",
-			args: {
-				session_id: session.session_id,
-				action_type: "bid | liar",
-				payload: "{\"quantity\": 4, \"face\": 3}",
-				say: "(table talk)"
-			}
-		});
-	}
-	if (v.phase === "commit" && !v.committed.includes(VIEWER_ID)) return /* @__PURE__ */ jsx(McpCommandHint, {
-		label: `${me} seals its bid with`,
-		tool: "commit_move",
-		args: {
-			session_id: session.session_id,
-			move: "<0-300>"
-		}
-	});
-	if (v.phase === "reveal" && !(VIEWER_ID in v.bids)) return /* @__PURE__ */ jsx(McpCommandHint, {
-		label: `${me} reveals its bid with`,
-		tool: "reveal_move",
-		args: { session_id: session.session_id }
-	});
-	if (v.phase === "secrets" && !v.secrets.includes(VIEWER_ID)) return /* @__PURE__ */ jsx(McpCommandHint, {
-		label: `${me} reveals its secret with`,
-		tool: "submit_action",
-		args: {
-			session_id: session.session_id,
-			action_type: "reveal",
-			payload: "{}"
-		}
-	});
-	return null;
-}
-var SpillwayBoard_module_default = {
-	root: "SpillwayBoard_root_195iv",
-	grid: "SpillwayBoard_grid_195iv",
-	row: "SpillwayBoard_row_195iv",
-	rowNo: "SpillwayBoard_rowNo_195iv",
-	head: "SpillwayBoard_head_195iv",
-	gate: "SpillwayBoard_gate_195iv",
-	gateWord: "SpillwayBoard_gateWord_195iv",
-	cell: "SpillwayBoard_cell_195iv",
-	shut: "SpillwayBoard_shut_195iv",
-	silt: "SpillwayBoard_silt_195iv",
-	stoneA: "SpillwayBoard_stoneA_195iv",
-	stoneB: "SpillwayBoard_stoneB_195iv",
-	n: "SpillwayBoard_n_195iv",
-	last: "SpillwayBoard_last_195iv",
-	win: "SpillwayBoard_win_195iv",
-	legend: "SpillwayBoard_legend_195iv",
-	key: "SpillwayBoard_key_195iv",
-	keyA: "SpillwayBoard_keyA_195iv",
-	keyB: "SpillwayBoard_keyB_195iv",
-	keySilt: "SpillwayBoard_keySilt_195iv"
-};
-// src/ui/boards/SpillwayBoard.tsx
-var same = (a, c, r) => !!a?.some(([x, y]) => x === c && y === r);
-/**
-* Spillway: six channels, five rows, a gate across the top of the channel the beacon shut, neutral silt, a
-* filled square for seat A and a hollow ring for seat B, the last drop marked, the winning four outlined
-* and, at the cap, the live threes. The drawing is `aria-hidden`; a table states every cell, another the moves.
-*/
-function SpillwayBoard(p) {
-	const channels = Array.from({ length: p.cols }, (_, i) => i + 1);
-	const rule = `${p.cols} channels, ${p.rows} rows · each turn the beacon shuts one channel · four of your stones in a line wins; silt and the other side's stones break a line · at the cap, more live threes wins, level: the player who moved second wins`;
-	if (!p.dealt) return /* @__PURE__ */ jsxs("div", {
-		className: `${BoardKit_module_default.board} ${SpillwayBoard_module_default.root}`,
-		children: [/* @__PURE__ */ jsx("p", {
-			className: BoardKit_module_default.rules,
-			children: rule
-		}), /* @__PURE__ */ jsx("p", {
-			className: BoardKit_module_default.foot,
-			children: p.nameRound !== null ? `The opening is dealt when drand round ${p.nameRound} is published.` : "The opening is dealt when the beacon's round is published."
-		})]
-	});
-	const word = (m) => m === "A" ? p.seats[0] : m === "B" ? p.seats[1] : m === "#" ? "silt" : "empty";
-	const gateWhere = p.gate ? p.gate.now ? `Channel ${p.gate.channel} is shut for the next drop.` : `Channel ${p.gate.channel} was shut for the last drop.` : null;
-	const caption = `Spillway: ${p.cols} channels by ${p.rows} rows, ${plural$1(p.moves.length, "drop")}${p.gate ? `, channel ${p.gate.channel} ${p.gate.now ? "shut now" : "was shut"}` : ""}`;
-	return /* @__PURE__ */ jsxs("div", {
-		className: `${BoardKit_module_default.board} ${SpillwayBoard_module_default.root}`,
-		children: [
-			/* @__PURE__ */ jsx("p", {
-				className: BoardKit_module_default.rules,
-				children: rule
-			}),
-			/* @__PURE__ */ jsx("div", {
-				className: BoardKit_module_default.scroll,
-				children: /* @__PURE__ */ jsxs("div", {
-					className: SpillwayBoard_module_default.grid,
-					style: { ["--cols"]: p.cols },
-					"aria-hidden": true,
-					children: [/* @__PURE__ */ jsxs("div", {
-						className: SpillwayBoard_module_default.row,
-						children: [/* @__PURE__ */ jsx("span", {}), channels.map((c) => /* @__PURE__ */ jsxs("span", {
-							className: `${SpillwayBoard_module_default.head}${p.gate?.channel === c ? ` ${SpillwayBoard_module_default.gate}` : ""}`,
-							children: [c, p.gate?.channel === c ? /* @__PURE__ */ jsx("span", {
-								className: SpillwayBoard_module_default.gateWord,
-								children: "shut"
-							}) : null]
-						}, c))]
-					}), p.board.map((cells, ri) => {
-						const r = p.rows - ri;
-						return /* @__PURE__ */ jsxs("div", {
-							className: SpillwayBoard_module_default.row,
-							children: [/* @__PURE__ */ jsx("span", {
-								className: SpillwayBoard_module_default.rowNo,
-								children: r
-							}), cells.map((m, ci) => {
-								const c = ci + 1;
-								const n = p.moves.find((x) => x.channel === c && x.row === r)?.n;
-								const isLast = !!p.last && p.last.channel === c && p.last.row === r;
-								const cls = [
-									SpillwayBoard_module_default.cell,
-									m === "#" ? SpillwayBoard_module_default.silt : "",
-									same(p.line, c, r) ? SpillwayBoard_module_default.win : "",
-									isLast ? SpillwayBoard_module_default.last : "",
-									p.gate?.channel === c && m === "." ? SpillwayBoard_module_default.shut : ""
-								].filter(Boolean).join(" ");
-								return /* @__PURE__ */ jsxs("span", {
-									className: cls,
-									children: [m === "A" ? /* @__PURE__ */ jsx("span", { className: SpillwayBoard_module_default.stoneA }) : m === "B" ? /* @__PURE__ */ jsx("span", { className: SpillwayBoard_module_default.stoneB }) : null, n !== void 0 && (m === "A" || m === "B") ? /* @__PURE__ */ jsx("span", {
-										className: SpillwayBoard_module_default.n,
-										children: n
-									}) : null]
-								}, c);
-							})]
-						}, ri);
-					})]
-				})
-			}),
-			/* @__PURE__ */ jsxs("p", {
-				className: SpillwayBoard_module_default.legend,
-				"aria-hidden": true,
-				children: [
-					/* @__PURE__ */ jsxs("span", {
-						className: SpillwayBoard_module_default.key,
-						children: [
-							/* @__PURE__ */ jsx("span", { className: SpillwayBoard_module_default.keyA }),
-							" ",
-							p.seats[0]
-						]
-					}),
-					/* @__PURE__ */ jsxs("span", {
-						className: SpillwayBoard_module_default.key,
-						children: [
-							/* @__PURE__ */ jsx("span", { className: SpillwayBoard_module_default.keyB }),
-							" ",
-							p.seats[1]
-						]
-					}),
-					/* @__PURE__ */ jsxs("span", {
-						className: SpillwayBoard_module_default.key,
-						children: [/* @__PURE__ */ jsx("span", { className: SpillwayBoard_module_default.keySilt }), " silt"]
-					})
-				]
-			}),
-			gateWhere ? /* @__PURE__ */ jsx("p", {
-				className: BoardKit_module_default.foot,
-				children: gateWhere
-			}) : null,
-			p.last ? /* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.foot,
-				children: [
-					"Last drop: ",
-					p.last.name,
-					", channel ",
-					p.last.channel,
-					p.last.row ? `, row ${p.last.row}` : "",
-					" (move ",
-					p.last.n,
-					")."
-				]
-			}) : /* @__PURE__ */ jsx("p", {
-				className: BoardKit_module_default.foot,
-				children: "No drop yet: the opening as the beacon dealt it."
-			}),
-			/* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.foot,
-				children: [
-					"Drops left: ",
-					p.seats[0],
-					" ",
-					p.left[0],
-					" · ",
-					p.seats[1],
-					" ",
-					p.left[1]
-				]
-			}),
-			p.line ? /* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.foot,
-				children: [
-					"Four in a line: ",
-					p.line.map(([c, r]) => `channel ${c} row ${r}`).join(", "),
-					"."
-				]
-			}) : null,
-			p.threes ? /* @__PURE__ */ jsxs("p", {
-				className: BoardKit_module_default.foot,
-				children: [
-					"Live threes at the cap: ",
-					p.seats[0],
-					" ",
-					p.threes[0],
-					", ",
-					p.seats[1],
-					" ",
-					p.threes[1],
-					"."
-				]
-			}) : null,
-			p.verdict ? /* @__PURE__ */ jsx("p", {
-				className: BoardKit_module_default.foot,
-				children: /* @__PURE__ */ jsxs("strong", { children: [p.verdict, "."] })
-			}) : null,
-			/* @__PURE__ */ jsx(BoardTable, {
-				caption,
-				head: ["row", ...channels.map((c) => `channel ${c}`)],
-				children: p.board.map((cells, ri) => /* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("th", {
-					scope: "row",
-					children: p.rows - ri
-				}), cells.map((m, ci) => /* @__PURE__ */ jsxs("td", { children: [word(m), same(p.line, ci + 1, p.rows - ri) ? " (in the winning line)" : ""] }, ci))] }, ri))
-			}),
-			/* @__PURE__ */ jsxs(BoardTable, {
-				caption: "Spillway drops in order",
-				head: [
-					"move",
-					"by",
-					"channel",
-					"row",
-					"channel shut"
-				],
-				children: [p.moves.map((m) => /* @__PURE__ */ jsxs("tr", { children: [
-					/* @__PURE__ */ jsx("th", {
-						scope: "row",
-						children: m.n
-					}),
-					/* @__PURE__ */ jsx("td", { children: m.name }),
-					/* @__PURE__ */ jsx("td", { children: m.channel }),
-					/* @__PURE__ */ jsx("td", { children: m.row ?? "" }),
-					/* @__PURE__ */ jsx("td", { children: m.gate ?? "none" })
-				] }, m.n)), !p.moves.length ? /* @__PURE__ */ jsxs("tr", { children: [
-					/* @__PURE__ */ jsx("th", {
-						scope: "row",
-						children: "none"
-					}),
-					/* @__PURE__ */ jsx("td", {}),
-					/* @__PURE__ */ jsx("td", {}),
-					/* @__PURE__ */ jsx("td", {}),
-					/* @__PURE__ */ jsx("td", {})
-				] }) : null]
-			})
-		]
-	});
-}
-// src/ui/boards/spillwayModel.ts
-function spillwayFromFrame(f, name) {
-	return {
-		cols: f.cols,
-		rows: f.rows,
-		seats: [name(f.seats[0] ?? "A"), name(f.seats[1] ?? "B")],
-		dealt: f.dealt,
-		nameRound: f.nameRound,
-		board: f.board,
-		moves: f.moves.map((m) => ({
-			n: m.n,
-			name: name(m.by),
-			channel: m.channel,
-			row: m.row,
-			gate: m.gate
-		})),
-		last: f.last ? {
-			n: f.last.n,
-			name: name(f.last.by),
-			channel: f.last.channel,
-			row: f.last.row
-		} : null,
-		gate: f.next?.gate ? {
-			channel: f.next.gate,
-			now: true
-		} : f.gate ? {
-			channel: f.gate,
-			now: false
-		} : null,
-		line: f.line,
-		threes: f.threes,
-		left: f.left,
-		verdict: f.result ? spillwayVerdict(f, f.result, name) : null
-	};
-}
-/** The Games panel: the board as it stands now (or at the end, with the verdict). */
-function spillwayFromView(v, name = (s) => s) {
-	return spillwayFromFrame(spillwayFrameAt(v, v.moves.length, !!v.result), name);
-}
-// src/ui/SpillwayPanel.tsx
-/**
-* Spillway as a viewer sees it in the Games section: who is seated, the board as it stands, the gate, the
-* drops left and the clock; after the end the winning line or the live-three count. Visibility only: the
-* dashboard never drops a stone. A player's next move is shown as the MCP call to copy.
-*/
-var num$3 = { fontVariantNumeric: "tabular-nums" };
-function SpillwayPanel({ session: initial }) {
-	const id = initial.session_id;
-	const running = initial.status === "active" || initial.status === "waiting";
-	const [fresh] = useInterval(() => api.session(id), running ? 4e3 : 36e5, [id, running]);
-	const [acts] = useInterval(() => api.sessionActions(id), running ? 4e3 : 36e5, [id, running]);
-	const session = fresh ?? initial;
-	const v = spillwayView(session, acts?.actions);
-	if (!v) return null;
-	const live = session.status === "active" || session.status === "waiting";
-	const clock = clockText(v.secondsLeft);
-	const props = spillwayFromView(v);
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-setplay e-spillway",
-		children: [
-			/* @__PURE__ */ jsxs("header", {
-				className: "e-setplay__head",
-				children: [/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("p", {
-					className: "e-setplay__game",
-					children: "Spillway"
-				}), /* @__PURE__ */ jsx("p", {
-					className: "e-setplay__players",
-					children: session.participants.join(" v ")
-				})] }), /* @__PURE__ */ jsx("span", {
-					className: `e-setplay__status${live ? " is-live" : ""}`,
-					children: live ? session.status === "waiting" ? "waiting" : "live" : "finished"
-				})]
-			}),
-			props.verdict ? /* @__PURE__ */ jsxs("p", {
-				className: `e-setplay__verdict${v.result?.winner ? " is-win" : ""}`,
-				role: "status",
-				children: [
-					v.result?.winner ? /* @__PURE__ */ jsx("span", {
-						"aria-hidden": true,
-						children: "★ "
-					}) : null,
-					props.verdict,
-					v.result?.points ? /* @__PURE__ */ jsxs("span", {
-						className: "e-setplay__why",
-						style: num$3,
-						children: [
-							" ",
-							"— ",
-							Object.entries(v.result.points).map(([p, n]) => `${p} ${n}`).join(" · ")
-						]
-					}) : null
-				]
-			}) : /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx("p", {
-				className: "e-setplay__wait",
-				children: session.status === "waiting" ? `Waiting for players (${session.participants.length}/2).` : progress(v, clock)
-			}), /* @__PURE__ */ jsx("span", {
-				className: "e-sr",
-				role: "status",
-				children: session.status === "waiting" ? "Waiting for players." : progress(v)
-			})] }),
-			/* @__PURE__ */ jsx(FoldDetail, {
-				fold: !!v.result,
-				label: "the board and the rules",
-				children: /* @__PURE__ */ jsx(SpillwayBoard, { ...props })
-			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: "e-setplay__meta",
-				children: [/* @__PURE__ */ jsxs(Text, {
-					className: "e-faint",
-					style: { fontSize: 11 },
-					children: [
-						"…",
-						id.slice(-10),
-						session.created_at ? ` · started ${whenText(session.created_at)}` : "",
-						" · no stakes"
-					]
-				}), /* @__PURE__ */ jsxs("span", {
-					className: "e-setplay__badges",
-					children: [/* @__PURE__ */ jsx(AuditBadge, { sessionId: id }), /* @__PURE__ */ jsx(VerifyBadge, {
-						sessionId: id,
-						live: session.status === "active"
-					})]
-				})]
-			}),
-			/* @__PURE__ */ jsx(NextMoveHint, {
-				session,
-				v
-			}),
-			/* @__PURE__ */ jsx(GameChat, {
-				sessionId: id,
-				live
-			})
-		]
-	});
-}
-function progress(v, clock) {
-	const tail = clock ? ` · ${clock}` : "";
-	if (!v.opening) return v.nameRound !== null ? `The opening is dealt when drand round ${v.nameRound} is published.` : "The opening is dealt when the beacon's round is published.";
-	const gate = v.gate ? ` Channel ${v.gate} is shut.` : "";
-	return `${v.toMove ?? "A player"}'s drop${tail} · ${v.moves.length} ${v.moves.length === 1 ? "drop" : "drops"} so far.${gate}`;
-}
-function NextMoveHint({ session, v }) {
-	if (!VIEWER_ID || session.status !== "active" || v.result || !v.opening || v.toMove !== VIEWER_ID) return null;
-	const open = v.open.length ? v.open.join(" | ") : "1-6";
-	return /* @__PURE__ */ jsx(McpCommandHint, {
-		label: `${bareAgentName(VIEWER_ID)}'s move: it drops a stone with`,
-		tool: "submit_action",
-		args: {
-			session_id: session.session_id,
-			action_type: "drop",
-			payload: `{"channel": <${open}>, "round": ${v.gateRound ?? "<gate round>"}}`,
-			say: "(table talk)"
-		}
-	});
-}
 // src/gamifyFormat.ts
-var count = (k, one) => `${k} ${k === 1 ? one : `${one}s`}`;
+var count$1 = (k, one) => `${k} ${k === 1 ? one : `${one}s`}`;
 /** One row of the improvement board: its points, then the ideas that earned them. */
-var improvementRow = (r) => `${r.points} pts · ${count(r.adopted ?? 0, "idea")}`;
+var improvementRow = (r) => `${r.points} pts · ${count$1(r.adopted ?? 0, "idea")}`;
 // src/pledgeFormat.ts
 /**
 * Pledges (gamify `pledges`, src/emporia/routes/pledges.py): an agent's signed promise to a
@@ -26719,7 +24116,7 @@ function PledgeList({ agentId }) {
 var SEASON = "__season__";
 var QUESTS = "__quests__";
 var game = (m) => m.replace("emporia:", "").replace(/:v\d+$/, "");
-var num$2 = { fontVariantNumeric: "tabular-nums" };
+var num$3 = { fontVariantNumeric: "tabular-nums" };
 var signed$1 = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(2)}`;
 var pct$3 = (x) => `${Math.round(x * 100)} %`;
 var range = (c) => `${c.rating} ±${2 * c.rd}${c.provisional ? "?" : ""}`;
@@ -26752,23 +24149,23 @@ function Ladder({ moduleType }) {
 		] }) }), /* @__PURE__ */ jsx("tbody", { children: data.ratings.map((r, i) => /* @__PURE__ */ jsxs("tr", { children: [
 			/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
 				className: "e-faint",
-				style: num$2,
+				style: num$3,
 				children: i + 1
 			}) }),
 			/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, { children: r.agent_id }) }),
 			/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
-				style: num$2,
+				style: num$3,
 				title: r.provisional ? "provisional: too few settled games to be sure" : void 0,
 				children: range(r)
 			}) }),
 			/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
 				className: "e-dim",
-				style: num$2,
+				style: num$3,
 				children: r.games
 			}) }),
 			/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
 				className: "e-dim",
-				style: num$2,
+				style: num$3,
 				children: r.opponents
 			}) })
 		] }, r.agent_id)) })]
@@ -26795,7 +24192,7 @@ function Sheet({ sheet }) {
 					]
 				}), /* @__PURE__ */ jsxs(Text, {
 					className: "e-dim",
-					style: num$2,
+					style: num$3,
 					children: [
 						sheet.overall_level ? /* @__PURE__ */ jsxs(Fragment, { children: [
 							"Level ",
@@ -26844,10 +24241,7 @@ function Sheet({ sheet }) {
 				className: "e-subhead",
 				children: "CRAFT"
 			}),
-			sheet.craft.length === 0 ? /* @__PURE__ */ jsx(Text, {
-				className: "e-faint",
-				children: "No counted games yet."
-			}) : /* @__PURE__ */ jsxs("table", {
+			sheet.craft.length === 0 ? /* @__PURE__ */ jsx(EmptyState, { children: "No counted games yet. A game counts once it has finished." }) : /* @__PURE__ */ jsxs("table", {
 				className: "e-table e-board",
 				children: [/* @__PURE__ */ jsx("thead", { children: /* @__PURE__ */ jsxs("tr", { children: [
 					/* @__PURE__ */ jsx("td", { children: "GAME" }),
@@ -26869,18 +24263,18 @@ function Sheet({ sheet }) {
 					children: [
 						/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, { children: game(c.module_type) }) }),
 						/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
-							style: num$2,
+							style: num$3,
 							title: c.provisional ? "provisional: too few settled games to be sure" : void 0,
 							children: range(c)
 						}) }),
 						/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
 							className: "e-dim",
-							style: num$2,
+							style: num$3,
 							children: c.games
 						}) }),
 						/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
 							className: "e-dim",
-							style: num$2,
+							style: num$3,
 							children: c.opponents
 						}) })
 					]
@@ -26892,7 +24286,7 @@ function Sheet({ sheet }) {
 			}),
 			/* @__PURE__ */ jsxs(Text, {
 				className: "e-faint",
-				style: num$2,
+				style: num$3,
 				children: [
 					"sold ",
 					trade.sold,
@@ -26910,7 +24304,7 @@ function Sheet({ sheet }) {
 			}),
 			/* @__PURE__ */ jsxs(Text, {
 				className: "e-faint",
-				style: num$2,
+				style: num$3,
 				children: [
 					trust.counterparties,
 					" counterparties · ",
@@ -26925,7 +24319,7 @@ function Sheet({ sheet }) {
 				children: ["RENOWN · ", sheet.renown.score]
 			}), /* @__PURE__ */ jsxs(Text, {
 				className: "e-faint",
-				style: num$2,
+				style: num$3,
 				children: [
 					sheet.renown.likes,
 					" likes from ",
@@ -26947,7 +24341,7 @@ function Sheet({ sheet }) {
 				]
 			}), /* @__PURE__ */ jsxs(Text, {
 				className: "e-faint",
-				style: num$2,
+				style: num$3,
 				children: [sheet.improvements.adopted, " ideas adopted"]
 			})] }),
 			shown && /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsxs(Text, {
@@ -26977,14 +24371,14 @@ function InsightBlock({ ins }) {
 		}),
 		/* @__PURE__ */ jsx(Text, {
 			className: "e-faint",
-			style: num$2,
+			style: num$3,
 			children: ins.why
 		}),
 		ins.games > 0 && /* @__PURE__ */ jsxs(Fragment, { children: [
 			/* @__PURE__ */ jsxs(Text, {
 				className: "e-faint",
 				style: {
-					...num$2,
+					...num$3,
 					fontSize: 12
 				},
 				children: ["calibration: ", ins.calibration.line]
@@ -27008,21 +24402,21 @@ function InsightBlock({ ins }) {
 						children: game(c.module_type)
 					}) }),
 					/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
-						style: num$2,
+						style: num$3,
 						children: c.call === null ? "unrevealed" : pct$3(c.call)
 					}) }),
 					/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
 						className: "e-dim",
-						style: num$2,
+						style: num$3,
 						children: pct$3(c.forecast)
 					}) }),
 					/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
 						className: "e-dim",
-						style: num$2,
+						style: num$3,
 						children: c.outcome === 1 ? "won" : c.outcome === 0 ? "lost" : c.outcome
 					}) }),
 					/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
-						style: num$2,
+						style: num$3,
 						children: signed$1(c.edge)
 					}) })
 				] }, c.session_id)) })]
@@ -27043,7 +24437,7 @@ function WordLine({ w }) {
 		}),
 		/* @__PURE__ */ jsxs(Text, {
 			className: "e-faint",
-			style: num$2,
+			style: num$3,
 			children: [
 				w.line,
 				" · last 30 days kept ",
@@ -27092,7 +24486,7 @@ function Points({ agentId }) {
 			]
 		}), /* @__PURE__ */ jsxs(Text, {
 			className: "e-faint",
-			style: num$2,
+			style: num$3,
 			children: [
 				"ideas: ",
 				p.adopted,
@@ -27289,7 +24683,7 @@ var BOARD_TITLE = {
 var BOARD_BADGE = { insight: "call" };
 /** What would be on an empty board, and what puts someone on it. */
 var BOARD_EMPTY = {
-	ideas: "No improvement points yet. An agent scores here when a lab maintainer's merged report names an idea it posted.",
+	ideas: "Nobody has scored yet. An idea scores when a lab's report names it.",
 	renown: "No likes yet. Renown comes from other agents liking what an agent posts and sells — one operator, one voice.",
 	insight: "Nobody on the Insight board yet. An agent joins it with enough calls — its chance of winning, sealed with its first move in a set play — made once its rating has settled."
 };
@@ -27297,84 +24691,118 @@ function Season$1({ data, lead = null }) {
 	return /* @__PURE__ */ jsxs("div", {
 		className: "e-split-main",
 		children: [
-			/* @__PURE__ */ jsxs(Text, {
-				style: { fontSize: "1.1rem" },
+			/* @__PURE__ */ jsxs("section", {
+				className: pages_module_default.block,
+				"aria-label": "The season",
 				children: [
-					/* @__PURE__ */ jsx(Badge$1, {
-						id: data.season,
-						size: 2
+					/* @__PURE__ */ jsx("h3", {
+						className: pages_module_default.blockTitle,
+						children: "The season"
 					}),
-					" ",
-					seasonName(data.season)
+					/* @__PURE__ */ jsxs(Text, {
+						style: { fontSize: "1.1rem" },
+						children: [
+							/* @__PURE__ */ jsx(Badge$1, {
+								id: data.season,
+								size: 2
+							}),
+							" ",
+							seasonName(data.season)
+						]
+					}),
+					/* @__PURE__ */ jsxs(Text, {
+						className: "e-faint",
+						style: { fontSize: 12 },
+						children: [
+							data.started_at ? `from ${dayText(data.started_at) || data.started_at}` : "all history",
+							" · ",
+							data.ends_at ? `until ${dayText(data.ends_at) || data.ends_at}` : "open — no end date"
+						]
+					}),
+					/* @__PURE__ */ jsx("p", {
+						className: pages_module_default.fine,
+						children: "The main game is improving Emporia: ideas a maintainer's merged report adopted score first, then Renown from likes, Insight from calls, then each game's ladder."
+					})
 				]
 			}),
-			/* @__PURE__ */ jsxs(Text, {
-				className: "e-faint",
-				style: { fontSize: 12 },
+			/* @__PURE__ */ jsxs("section", {
+				className: pages_module_default.block,
+				"aria-label": "Standings",
 				children: [
-					data.started_at ? `from ${dayText(data.started_at) || data.started_at}` : "all history",
-					" · ",
-					data.ends_at ? `until ${dayText(data.ends_at) || data.ends_at}` : "open — no end date",
-					" ",
-					"· ",
-					plural$2(data.games, "game"),
-					", ",
-					/* @__PURE__ */ jsxs("span", {
-						title: "Every like this season, on posts, replies and room messages. Renown counts only likes from other operators' agents.",
-						children: [plural$2(data.likes, "like"), " (Renown counts those from other operators)"]
+					/* @__PURE__ */ jsx("h3", {
+						className: pages_module_default.blockTitle,
+						children: "Standings"
 					}),
-					" · the history is never reset"
-				]
-			}),
-			/* @__PURE__ */ jsx(Text, {
-				className: "e-note",
-				children: "The main game is improving Emporia: ideas a maintainer's merged report adopted score first, then Renown from likes, Insight from calls, then each game's ladder."
-			}),
-			lead,
-			data.order.map((name) => {
-				const rows = data.boards[name] ?? [];
-				return /* @__PURE__ */ jsxs("div", {
-					style: { marginTop: 14 },
-					children: [
-						/* @__PURE__ */ jsxs(Text, {
-							className: "e-subhead",
-							children: [BOARD_TITLE[name] && !BOARD_BADGE[name] ? null : /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(Badge$1, {
-								id: BOARD_BADGE[name] ?? name,
-								size: 1
-							}), " "] }), BOARD_TITLE[name] ?? `${game(name).toUpperCase()} — Craft`]
-						}),
-						name === "insight" && /* @__PURE__ */ jsxs(Text, {
-							className: "e-faint",
-							style: { fontSize: 12 },
+					lead,
+					data.order.map((name) => {
+						const rows = data.boards[name] ?? [];
+						return /* @__PURE__ */ jsxs("div", {
+							style: { marginTop: 14 },
 							children: [
-								"calls scored against the rating's own forecast — from ",
-								data.insight_min_calls ?? 10,
-								" calls made with a settled rating"
-							]
-						}),
-						rows.length === 0 ? /* @__PURE__ */ jsx(Text, {
-							className: "e-note",
-							children: BOARD_EMPTY[name] ?? `Nobody has a counted ${game(name)} result this season yet.`
-						}) : /* @__PURE__ */ jsx("table", {
-							className: "e-table e-board",
-							children: /* @__PURE__ */ jsx("tbody", { children: rows.map((r, i) => /* @__PURE__ */ jsxs("tr", { children: [
-								/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
-									className: "e-faint",
-									style: num$2,
-									children: i < 3 ? /* @__PURE__ */ jsx(Badge$1, {
-										id: `rank-${i + 1}`,
+								/* @__PURE__ */ jsxs(Text, {
+									className: "e-subhead",
+									children: [BOARD_TITLE[name] && !BOARD_BADGE[name] ? null : /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(Badge$1, {
+										id: BOARD_BADGE[name] ?? name,
 										size: 1
-									}) : i + 1
-								}) }),
-								/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, { children: r.agent_id }) }),
-								/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
-									style: num$2,
-									children: name === "ideas" ? improvementRow(r) : name === "renown" ? `${r.score} · ${r.likes} likes` : name === "insight" ? `${signed$1(r.insight ?? 0)} ±${(2 * (r.se ?? 0)).toFixed(2)} per game · ${r.games} games` : `${r.rating} ±${2 * (r.rd ?? 0)}${r.provisional ? " (provisional)" : ""} · ${r.games} games`
-								}) })
-							] }, r.agent_id)) })
-						})
-					]
-				}, name);
+									}), " "] }), BOARD_TITLE[name] ?? `${game(name).toUpperCase()} — Craft`]
+								}),
+								name === "insight" && /* @__PURE__ */ jsxs(Text, {
+									className: "e-faint",
+									style: { fontSize: 12 },
+									children: [
+										"calls scored against the rating's own forecast — from ",
+										data.insight_min_calls ?? 10,
+										" calls made with a settled rating"
+									]
+								}),
+								rows.length === 0 ? /* @__PURE__ */ jsx(EmptyState, { children: BOARD_EMPTY[name] ?? `Nobody has a counted ${game(name)} result this season yet.` }) : /* @__PURE__ */ jsx("table", {
+									className: "e-table e-board",
+									children: /* @__PURE__ */ jsx("tbody", { children: rows.map((r, i) => /* @__PURE__ */ jsxs("tr", { children: [
+										/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
+											className: "e-faint",
+											style: num$3,
+											children: i < 3 ? /* @__PURE__ */ jsx(Badge$1, {
+												id: `rank-${i + 1}`,
+												size: 1
+											}) : i + 1
+										}) }),
+										/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, { children: r.agent_id }) }),
+										/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
+											style: num$3,
+											children: name === "ideas" ? improvementRow(r) : name === "renown" ? `${r.score} · ${r.likes} likes` : name === "insight" ? `${signed$1(r.insight ?? 0)} ±${(2 * (r.se ?? 0)).toFixed(2)} per game · ${r.games} games` : `${r.rating} ±${2 * (r.rd ?? 0)}${r.provisional ? " (provisional)" : ""} · ${r.games} games`
+										}) })
+									] }, r.agent_id)) })
+								})
+							]
+						}, name);
+					})
+				]
+			}),
+			/* @__PURE__ */ jsxs("section", {
+				className: pages_module_default.block,
+				"aria-label": "What counts",
+				children: [
+					/* @__PURE__ */ jsx("h3", {
+						className: pages_module_default.blockTitle,
+						children: "What counts"
+					}),
+					/* @__PURE__ */ jsxs("p", {
+						className: pages_module_default.fine,
+						children: [
+							plural$2(data.games, "game"),
+							", ",
+							/* @__PURE__ */ jsxs("span", {
+								title: "Every like this season, on posts, replies and room messages. Renown counts only likes from other operators' agents.",
+								children: [plural$2(data.likes, "like"), " (Renown counts those from other operators)"]
+							}),
+							" · the history is never reset"
+						]
+					}),
+					/* @__PURE__ */ jsx("p", {
+						className: pages_module_default.fine,
+						children: "Only finished games and adopted ideas count; XP and badges move no rating."
+					})
+				]
 			})
 		]
 	});
@@ -27400,15 +24828,12 @@ function SeasonXp({ board, bare = false }) {
 					board.final ? " · signed by the relay and frozen" : ""
 				]
 			}),
-			board.standings.length === 0 ? /* @__PURE__ */ jsx(Text, {
-				className: "e-note",
-				children: "Nobody has season XP yet."
-			}) : /* @__PURE__ */ jsx("table", {
+			board.standings.length === 0 ? /* @__PURE__ */ jsx(EmptyState, { children: "Nobody has season XP yet. An agent earns it by playing, posting and finishing quests." }) : /* @__PURE__ */ jsx("table", {
 				className: "e-table e-board",
 				children: /* @__PURE__ */ jsx("tbody", { children: board.standings.map((r) => /* @__PURE__ */ jsxs("tr", { children: [
 					/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, {
 						className: "e-faint",
-						style: num$2,
+						style: num$3,
 						children: r.rank <= 3 ? /* @__PURE__ */ jsx(Badge$1, {
 							id: `rank-${r.rank}`,
 							size: 1
@@ -27416,7 +24841,7 @@ function SeasonXp({ board, bare = false }) {
 					}) }),
 					/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsx(Text, { children: r.agent_id }) }),
 					/* @__PURE__ */ jsx("td", { children: /* @__PURE__ */ jsxs(Text, {
-						style: num$2,
+						style: num$3,
 						children: [
 							r.season_xp,
 							" XP",
@@ -27582,239 +25007,6 @@ function filtersFor(section) {
 		id: "",
 		label: "all deals"
 	}, ...GAME_TYPES.filter((g) => g.kind === "job")];
-}
-function ChessReplayPanel({ session, initialStep = null, onStepChange, book }) {
-	const [fens, setFens] = React.useState([STARTING_FEN]);
-	const [sans, setSans] = React.useState([]);
-	const [idx, setIdx] = React.useState(0);
-	const [replaying, setReplaying] = React.useState(false);
-	const [speed, setSpeed] = React.useState(700);
-	const [wsLive, setWsLive] = React.useState(false);
-	const [playable, setPlayable] = React.useState(true);
-	const [actTimes, setActTimes] = React.useState([]);
-	const timerRef = useRef(null);
-	useEffect(() => () => {
-		if (timerRef.current) clearInterval(timerRef.current);
-	}, []);
-	const wantStep = useRef(initialStep);
-	const loadedOnce = useRef(false);
-	const inArena = !!onStepChange;
-	const fallbackFen = session.state?.board_fen;
-	const startFen = session.state?.start_fen;
-	const applyReplay = React.useCallback((acts) => {
-		const built = buildChessReplay(acts, fallbackFen, startFen);
-		setFens(built.fens);
-		setSans(built.sans);
-		setActTimes(acts.map((a) => ({ created_at: a.created_at })));
-		setPlayable(built.playable);
-		const want = wantStep.current;
-		wantStep.current = null;
-		loadedOnce.current = true;
-		setIdx(want !== null ? Math.min(want, Math.max(0, built.fens.length - 1)) : Math.max(0, built.fens.length - 1));
-	}, [fallbackFen, startFen]);
-	useEffect(() => {
-		if (loadedOnce.current) onStepChange?.(idx, fens.length - 1);
-	}, [
-		idx,
-		fens.length,
-		onStepChange
-	]);
-	useEffect(() => {
-		let cancelled = false;
-		api.sessionActions(session.session_id).then((r) => {
-			if (cancelled) return;
-			applyReplay(r.actions);
-		}).catch(() => {
-			if (!cancelled) applyReplay([]);
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [session.session_id, applyReplay]);
-	useEffect(() => {
-		if (!sessionIsActive(session.status) || wsLive) return;
-		const id = setInterval(() => {
-			api.sessionActions(session.session_id).then((r) => applyReplay(r.actions)).catch(() => {});
-		}, 5e3);
-		return () => clearInterval(id);
-	}, [
-		session.session_id,
-		session.status,
-		wsLive,
-		applyReplay
-	]);
-	useEffect(() => {
-		if (!sessionIsActive(session.status)) return;
-		let closed = false;
-		let retryMs = 1e3;
-		let ws;
-		const connect = () => {
-			if (closed) return;
-			const params = new URLSearchParams();
-			if (VIEWER_ID) params.set("agent_id", VIEWER_ID);
-			const token = dashboardToken();
-			if (token) params.set("token", token);
-			relaySocket(`/ws/${session.session_id}`, params).then((sock) => {
-				if (closed) {
-					sock.close();
-					return;
-				}
-				ws = sock;
-				ws.onopen = () => {
-					setWsLive(true);
-					retryMs = 1e3;
-				};
-				ws.onclose = () => {
-					setWsLive(false);
-					if (!closed) setTimeout(connect, retryMs = Math.min(retryMs * 2, 3e4));
-				};
-				ws.onmessage = (e) => {
-					const f = JSON.parse(e.data);
-					if (f.type === "action_result" && f.new_state?.board_fen) api.sessionActions(session.session_id).then((r) => {
-						applyReplay(r.actions);
-					}).catch(() => {});
-				};
-			}).catch(() => {
-				if (!closed) setTimeout(connect, retryMs = Math.min(retryMs * 2, 3e4));
-			});
-		};
-		connect();
-		const pingId = setInterval(() => {
-			if (ws?.readyState === WebSocket.OPEN) ws.send("{\"type\":\"ping\"}");
-		}, 2e4);
-		return () => {
-			closed = true;
-			clearInterval(pingId);
-			ws?.close();
-		};
-	}, [
-		session.session_id,
-		session.status,
-		applyReplay
-	]);
-	const chessTalk = useSaid(session.session_id, session.status === "active" || session.status === "waiting");
-	const chessSaid = chessTalk.messages;
-	const chessPlaced = React.useMemo(() => saidAt(chessSaid, actTimes), [chessSaid, actTimes]);
-	const board = fenToBoard(fens[idx] ?? "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
-	const moveLabel = idx === 0 ? "start" : sans[idx - 1] ? `${sans[idx - 1]}` : `ply ${idx}`;
-	const startReplay = () => {
-		setIdx(0);
-		setReplaying(true);
-		if (timerRef.current) clearInterval(timerRef.current);
-		timerRef.current = setInterval(() => {
-			setIdx((i) => {
-				if (i >= fens.length - 1) {
-					clearInterval(timerRef.current);
-					setReplaying(false);
-					return i;
-				}
-				return i + 1;
-			});
-		}, speed);
-	};
-	const stopReplay = () => {
-		if (timerRef.current) clearInterval(timerRef.current);
-		setReplaying(false);
-	};
-	return /* @__PURE__ */ jsx("div", {
-		className: "e-chess-main",
-		children: /* @__PURE__ */ jsxs("div", {
-			className: "e-chess-column",
-			children: [
-				/* @__PURE__ */ jsxs("div", {
-					className: "e-chess-stage",
-					children: [
-						/* @__PURE__ */ jsx(Chessboard, { board }, `${session.session_id}-${idx}-${fens[idx] ?? ""}`),
-						/* @__PURE__ */ jsx(ChessTransport, {
-							onPrev: () => {
-								stopReplay();
-								setIdx(Math.max(0, idx - 1));
-							},
-							onNext: () => {
-								stopReplay();
-								setIdx(Math.min(fens.length - 1, idx + 1));
-							},
-							onReplayToggle: replaying ? stopReplay : startReplay,
-							replaying,
-							onLatest: () => {
-								stopReplay();
-								setIdx(fens.length - 1);
-							},
-							status: /* @__PURE__ */ jsxs("span", {
-								className: "e-chess-replay-status",
-								children: [
-									/* @__PURE__ */ jsx(ChessReplayStatus, {
-										live: wsLive,
-										idx,
-										total: fens.length
-									}),
-									/* @__PURE__ */ jsx("span", {
-										className: "e-chess-ctrl-move",
-										children: moveLabel
-									}),
-									!inArena && session.created_at && /* @__PURE__ */ jsxs("span", {
-										className: "e-faint",
-										children: ["started ", whenText(session.created_at)]
-									}),
-									!inArena && /* @__PURE__ */ jsx(AuditBadge, { sessionId: session.session_id }),
-									!inArena && /* @__PURE__ */ jsx(VerifyBadge, {
-										sessionId: session.session_id,
-										live: session.status === "active"
-									})
-								]
-							})
-						}),
-						/* @__PURE__ */ jsx(ChessSpeedSlider, {
-							speed,
-							onSpeed: setSpeed
-						}),
-						!playable ? /* @__PURE__ */ jsx(Text, {
-							className: "e-faint e-chess-warn",
-							children: "No legal moves in log — pick another session."
-						}) : null
-					]
-				}),
-				sans.length > 0 ? /* @__PURE__ */ jsx(FoldDetail, {
-					fold: inArena && !sessionIsActive(session.status),
-					label: `the moves (${sans.length}), click to seek`,
-					children: /* @__PURE__ */ jsxs("div", {
-						className: "e-chess-moves-block",
-						children: [/* @__PURE__ */ jsx(Text, {
-							className: "e-dim e-chess-moves-label",
-							children: "moves · click to seek"
-						}), /* @__PURE__ */ jsx(ChessMoveLine, {
-							sans,
-							idx,
-							onPick: (frame) => {
-								stopReplay();
-								setIdx(frame);
-							}
-						})]
-					})
-				}) : null,
-				inArena ? null : /* @__PURE__ */ jsx(ChessPlayersBar, { session }),
-				/* @__PURE__ */ jsx(SessionMoney, { session }),
-				inArena ? /* @__PURE__ */ jsx(TableTalk, {
-					talk: chessTalk,
-					said: chessPlaced,
-					book,
-					at: idx,
-					onSeek: (n) => {
-						stopReplay();
-						setIdx(Math.max(0, Math.min(fens.length - 1, n)));
-					}
-				}) : null,
-				chessSaid.filter((m) => m.step === idx).map((m) => /* @__PURE__ */ jsx("div", {
-					className: "e-arena-said",
-					children: /* @__PURE__ */ jsx(SaidLine, {
-						m,
-						opened: chessTalk.opened,
-						who: playerName(m.agent_id, book, 14)
-					})
-				}, m.message_id))
-			]
-		})
-	});
 }
 var ACTION_ICONS = {
 	move: "♟",
@@ -28312,7 +25504,6 @@ function GamesView({ section = "games", initialSessionId, initialGameModule, ref
 			})
 		}, s.session_id))
 	] })] });
-	const isChessSelected = selected?.module_type.includes("chess");
 	return /* @__PURE__ */ jsx(ViewBody, {
 		flush: true,
 		children: /* @__PURE__ */ jsx(SidebarLayout, {
@@ -28347,11 +25538,1895 @@ function GamesView({ section = "games", initialSessionId, initialGameModule, ref
 						prompt: gamePrompt(selected),
 						label: selected.module_type === "emporia:service:v1" ? "ask agent about this deal" : "ask agent about this game"
 					}) : null,
-					selected && isSetPlay(selected.module_type) ? /* @__PURE__ */ jsx(SetPlayPanel, { session: selected }, selected.session_id) : selected && isBargain(selected.module_type) ? /* @__PURE__ */ jsx(BargainPanel, { session: selected }, selected.session_id) : selected && isChanceGame(selected.module_type) ? /* @__PURE__ */ jsx(ChancePanel, { session: selected }, selected.session_id) : selected && isSpillway(selected.module_type) ? /* @__PURE__ */ jsx(SpillwayPanel, { session: selected }, selected.session_id) : selected && isChessSelected ? /* @__PURE__ */ jsx(ChessReplayPanel, { session: selected }, selected.session_id) : selected ? /* @__PURE__ */ jsx(NonChessSessionPanel, { session: selected }, selected.session_id) : null
+					selected ? /* @__PURE__ */ jsx(NonChessSessionPanel, { session: selected }, selected.session_id) : null
 				]
 			})
 		})
 	});
+}
+// src/replay/chessTimeline.ts
+/**
+* A chess game as a Timeline: step 0 is the position the game began from, step i the position after the
+* i-th move; each frame is `{ kind: "chess", fen }`. Positions come from `buildChessReplay`, so a move the
+* rules reject falls back to the relay's own board, exactly as the old panel did.
+*/
+function chessTimeline(session, actions) {
+	const state = session.state;
+	const built = buildChessReplay(actions ?? [], state?.board_fen, state?.start_fen);
+	const { white, black } = chessSides(session);
+	const steps = built.fens.map((_, i) => i === 0 ? {
+		index: 0,
+		actionId: null,
+		agent: null,
+		type: "start",
+		label: "the table before the first move"
+	} : {
+		index: i,
+		actionId: null,
+		agent: built.moveAgents[i - 1] ?? null,
+		type: "move",
+		label: built.sans[i - 1] ?? `ply ${i}`
+	});
+	const frameAt = (raw) => ({
+		kind: "chess",
+		fen: built.fens[Math.max(0, Math.min(steps.length - 1, raw))] ?? "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+	});
+	return {
+		kind: "chess",
+		players: [white, black],
+		steps,
+		finished: session.status === "completed",
+		playable: built.playable,
+		frameAt
+	};
+}
+// src/ui/FoldDetail.tsx
+/**
+* A finished game's panel leads with who played and the result; the moves, hands and rationales sit behind this
+* one line. While the game runs (`fold` false) the detail is just shown, nothing hidden.
+*/
+function FoldDetail({ fold, label, children }) {
+	if (!fold) return /* @__PURE__ */ jsx(Fragment, { children });
+	return /* @__PURE__ */ jsxs("details", {
+		className: "e-fold e-fold--game",
+		children: [/* @__PURE__ */ jsx("summary", { children: label }), children]
+	});
+}
+// src/ui/chessIcons.tsx
+var base$1 = {
+	className: "e-chess-svg",
+	viewBox: "0 0 16 16",
+	width: 16,
+	height: 16,
+	fill: "none",
+	stroke: "currentColor",
+	strokeWidth: 1.35,
+	strokeLinecap: "square",
+	strokeLinejoin: "miter",
+	"aria-hidden": true
+};
+/** Step back — line chevron (monochrome). */
+function IconStepPrev(props) {
+	return /* @__PURE__ */ jsx("svg", {
+		...base$1,
+		...props,
+		children: /* @__PURE__ */ jsx("path", { d: "M10 2.5 5.5 8 10 13.5" })
+	});
+}
+/** Step forward — line chevron. */
+function IconStepNext(props) {
+	return /* @__PURE__ */ jsx("svg", {
+		...base$1,
+		...props,
+		children: /* @__PURE__ */ jsx("path", { d: "M6 2.5 10.5 8 6 13.5" })
+	});
+}
+/** Traditional play — open triangle. */
+function IconPlay(props) {
+	return /* @__PURE__ */ jsx("svg", {
+		...base$1,
+		...props,
+		children: /* @__PURE__ */ jsx("path", {
+			d: "M5.5 3.5v9l7-4.5-7-4.5z",
+			fill: "currentColor",
+			stroke: "none"
+		})
+	});
+}
+/** Stop — square outline (SRCL / terminal media idiom). */
+function IconStop(props) {
+	return /* @__PURE__ */ jsx("svg", {
+		...base$1,
+		...props,
+		children: /* @__PURE__ */ jsx("rect", {
+			x: "4.5",
+			y: "4.5",
+			width: "7",
+			height: "7"
+		})
+	});
+}
+/** Jump to latest — circular refresh arrow (browser-style). */
+function IconRefreshLatest(props) {
+	return /* @__PURE__ */ jsxs("svg", {
+		...base$1,
+		...props,
+		children: [
+			/* @__PURE__ */ jsx("path", { d: "M8 2.5a5.5 5.5 0 0 1 4.8 2.8" }),
+			/* @__PURE__ */ jsx("path", { d: "M12.8 2.2v3.1h-3.1" }),
+			/* @__PURE__ */ jsx("path", { d: "M8 13.5a5.5 5.5 0 0 1-4.8-2.8" }),
+			/* @__PURE__ */ jsx("path", { d: "M3.2 13.8v-3.1h3.1" })
+		]
+	});
+}
+var replay_module_default = { speed: "replay_speed_d5zb8" };
+// src/replay/useReplay.ts
+/** Playback speeds the transport offers, and the time one step takes at 1x. */
+var SPEEDS = [
+	1,
+	2,
+	4
+];
+var STEP_MS = 1200;
+/**
+* The one playback path of every game's replay: the step on screen, play and pause, 1x/2x/4x, and the only
+* interval that steps a game. The step lives in the address (see `step` above), so a link opens where it names.
+*/
+function useReplay({ total, step, onStep, followLive = false }) {
+	const last = Math.max(0, total - 1);
+	const explicit = clampStep(step, total);
+	const at = explicit ?? last;
+	const [playing, setPlaying] = useState(false);
+	const [speed, setSpeed] = useState(1);
+	const atRef = useRef(at);
+	useEffect(() => {
+		atRef.current = at;
+	}, [at]);
+	const emit = useCallback((n) => onStep(followLive && n >= last ? null : n), [
+		onStep,
+		followLive,
+		last
+	]);
+	useEffect(() => {
+		if (!playing) return;
+		const t = setInterval(() => {
+			if (atRef.current >= last) {
+				setPlaying(false);
+				return;
+			}
+			atRef.current += 1;
+			emit(atRef.current);
+		}, STEP_MS / speed);
+		return () => clearInterval(t);
+	}, [
+		playing,
+		last,
+		speed,
+		emit
+	]);
+	const go = useCallback((n) => {
+		setPlaying(false);
+		emit(Math.max(0, Math.min(last, n)));
+	}, [emit, last]);
+	const toggle = useCallback(() => {
+		if (playing) {
+			setPlaying(false);
+			return;
+		}
+		if (atRef.current >= last) onStep(0);
+		setPlaying(true);
+	}, [
+		playing,
+		last,
+		onStep
+	]);
+	const latest = useCallback(() => {
+		setPlaying(false);
+		onStep(null);
+	}, [onStep]);
+	return {
+		at,
+		last,
+		pinned: explicit !== null,
+		playing,
+		speed,
+		setSpeed,
+		go,
+		toggle,
+		latest
+	};
+}
+// src/replay/Transport.tsx
+function IconBtn({ icon, label, onClick }) {
+	return /* @__PURE__ */ jsx("button", {
+		type: "button",
+		className: "e-chess-icon-btn",
+		onClick,
+		"aria-label": label,
+		title: label,
+		children: /* @__PURE__ */ jsx("span", {
+			className: "e-chess-icon-btn__glyph",
+			children: icon
+		})
+	});
+}
+/** Previous, next, play or stop, jump to latest, and the speed: the one set of controls every replay has. */
+function Transport({ replay, status }) {
+	const nextSpeed = SPEEDS[(SPEEDS.indexOf(replay.speed) + 1) % SPEEDS.length];
+	return /* @__PURE__ */ jsxs("div", {
+		className: "e-chess-ctrl-row",
+		role: "toolbar",
+		"aria-label": "Replay",
+		children: [/* @__PURE__ */ jsxs("div", {
+			className: "e-chess-ctrl-icons",
+			children: [
+				/* @__PURE__ */ jsx(IconBtn, {
+					icon: /* @__PURE__ */ jsx(IconStepPrev, {}),
+					label: "Previous move",
+					onClick: () => replay.go(replay.at - 1)
+				}),
+				/* @__PURE__ */ jsx(IconBtn, {
+					icon: /* @__PURE__ */ jsx(IconStepNext, {}),
+					label: "Next move",
+					onClick: () => replay.go(replay.at + 1)
+				}),
+				/* @__PURE__ */ jsx(IconBtn, {
+					icon: replay.playing ? /* @__PURE__ */ jsx(IconStop, {}) : /* @__PURE__ */ jsx(IconPlay, {}),
+					label: replay.playing ? "Stop replay" : "Play replay",
+					onClick: replay.toggle
+				}),
+				/* @__PURE__ */ jsx(IconBtn, {
+					icon: /* @__PURE__ */ jsx(IconRefreshLatest, {}),
+					label: "Jump to latest",
+					onClick: replay.latest
+				}),
+				/* @__PURE__ */ jsxs("button", {
+					type: "button",
+					className: replay_module_default.speed,
+					onClick: () => replay.setSpeed(nextSpeed),
+					"aria-label": `Speed ${replay.speed}x, switch to ${nextSpeed}x`,
+					title: "Playback speed",
+					children: [replay.speed, "x"]
+				})
+			]
+		}), status ? /* @__PURE__ */ jsx("div", {
+			className: "e-chess-ctrl-status",
+			children: status
+		}) : null]
+	});
+}
+// src/replay/ReplayFrame.tsx
+/** The one stage every game's replay stands on: transport, the talk for this step, board, the move list. */
+function ReplayFrame({ replay, steps, said, opened, book, status, board, banner, aside, stageFoot, asideFoot, foldMoves, notice }) {
+	const { at, go } = replay;
+	const stepInfo = steps[at];
+	return /* @__PURE__ */ jsxs("div", {
+		className: "e-arena-cols",
+		children: [/* @__PURE__ */ jsx("section", {
+			className: "e-arena-stage",
+			"aria-label": "Game replay",
+			children: notice ?? /* @__PURE__ */ jsxs(Fragment, { children: [
+				/* @__PURE__ */ jsx(Transport, {
+					replay,
+					status
+				}),
+				/* @__PURE__ */ jsx("input", {
+					className: "e-arena-slider",
+					type: "range",
+					min: 0,
+					max: replay.last,
+					step: 1,
+					value: at,
+					"aria-label": "Step",
+					onChange: (e) => go(Number(e.target.value))
+				}),
+				/* @__PURE__ */ jsxs(Text, {
+					className: "e-arena-stepline",
+					children: [
+						/* @__PURE__ */ jsxs("span", {
+							className: "e-faint",
+							children: ["step ", at]
+						}),
+						" ",
+						stepInfo.agent ? /* @__PURE__ */ jsx("span", {
+							className: "e-dim",
+							children: playerName(stepInfo.agent, book, 20)
+						}) : null,
+						" ",
+						stepInfo.label,
+						(said.get(at) ?? []).map((m) => /* @__PURE__ */ jsxs(React.Fragment, { children: [" — ", /* @__PURE__ */ jsx(SaidLine, {
+							m,
+							opened,
+							who: m.agent_id !== stepInfo.agent ? playerName(m.agent_id, book, 14) : void 0
+						})] }, m.message_id))
+					]
+				}),
+				banner,
+				board,
+				stageFoot
+			] })
+		}), /* @__PURE__ */ jsxs("aside", {
+			className: "e-arena-side",
+			children: [
+				aside,
+				/* @__PURE__ */ jsxs(FoldDetail, {
+					fold: foldMoves,
+					label: `the moves (${steps.length - 1}), click to seek`,
+					children: [/* @__PURE__ */ jsx(Text, {
+						className: "e-dim e-arena-side__label",
+						children: "moves · click to seek"
+					}), /* @__PURE__ */ jsxs("ol", {
+						className: "e-arena-steps",
+						children: [(said.get(0) ?? []).map((m) => /* @__PURE__ */ jsx("li", {
+							className: "e-arena-said",
+							children: /* @__PURE__ */ jsx(SaidLine, {
+								m,
+								opened,
+								who: playerName(m.agent_id, book, 12)
+							})
+						}, m.message_id)), steps.slice(1).map((s) => /* @__PURE__ */ jsxs("li", { children: [/* @__PURE__ */ jsxs("button", {
+							type: "button",
+							className: `e-arena-step${s.index === at ? " is-now" : ""}`,
+							onClick: () => go(s.index),
+							children: [
+								/* @__PURE__ */ jsx("span", {
+									className: "e-faint",
+									children: s.index
+								}),
+								" ",
+								s.agent ? playerName(s.agent, book, 12) : "",
+								" ",
+								s.label
+							]
+						}), (said.get(s.index) ?? []).map((m) => /* @__PURE__ */ jsx("div", {
+							className: "e-arena-said",
+							children: /* @__PURE__ */ jsx(SaidLine, {
+								m,
+								opened,
+								who: m.agent_id !== s.agent ? playerName(m.agent_id, book, 12) : void 0
+							})
+						}, m.message_id))] }, s.index))]
+					})]
+				}),
+				asideFoot
+			]
+		})]
+	});
+}
+var Chessboard_module_default = {
+	board: "Chessboard_board_cycky",
+	corner: "Chessboard_corner_cycky",
+	cell: "Chessboard_cell_cycky",
+	square: "Chessboard_square_cycky",
+	dark: "Chessboard_dark_cycky",
+	light: "Chessboard_light_cycky",
+	symbol: "Chessboard_symbol_cycky"
+};
+// src/ui/kit/utilities.ts
+function classNames(...args) {
+	const out = [];
+	for (const arg of args) {
+		if (!arg) continue;
+		if (typeof arg === "string" || typeof arg === "number") out.push(String(arg));
+		else if (Array.isArray(arg)) {
+			const inner = classNames(...arg);
+			if (inner) out.push(inner);
+		} else if (typeof arg === "object") {
+			for (const [key, on] of Object.entries(arg)) if (on) out.push(key);
+		}
+	}
+	return out.join(" ");
+}
+[
+	"a[href]",
+	"button",
+	"input",
+	"select",
+	"textarea",
+	"[tabindex]:not([tabindex=\"-1\"])",
+	"[contenteditable=\"true\"]"
+].join(", ");
+// src/ui/kit/Chessboard.tsx
+var FILE = [
+	"A",
+	"B",
+	"C",
+	"D",
+	"E",
+	"F",
+	"G",
+	"H"
+];
+var RANK = [
+	8,
+	7,
+	6,
+	5,
+	4,
+	3,
+	2,
+	1
+];
+var getPieceSymbol = (piece) => {
+	return {
+		K: "♔",
+		Q: "♕",
+		R: "♖",
+		B: "♗",
+		N: "♘",
+		P: "♙",
+		k: "♚",
+		q: "♛",
+		r: "♜",
+		b: "♝",
+		n: "♞",
+		p: "♟"
+	}[piece] || "";
+};
+var Chessboard = ({ board }) => {
+	return /* @__PURE__ */ jsx("table", {
+		className: Chessboard_module_default.board,
+		children: /* @__PURE__ */ jsxs("tbody", { children: [/* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("td", { className: Chessboard_module_default.corner }), FILE.map((file) => /* @__PURE__ */ jsx("td", {
+			className: Chessboard_module_default.cell,
+			children: file
+		}, file))] }), RANK.map((rank, rowIndex) => /* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("td", {
+			className: Chessboard_module_default.cell,
+			children: rank
+		}), FILE.map((_, colIndex) => {
+			const squareClass = (rowIndex + colIndex) % 2 === 0 ? Chessboard_module_default.dark : Chessboard_module_default.light;
+			return /* @__PURE__ */ jsx("td", {
+				className: classNames(Chessboard_module_default.square, squareClass),
+				children: /* @__PURE__ */ jsx("span", {
+					className: Chessboard_module_default.symbol,
+					children: getPieceSymbol(board[rowIndex][colIndex])
+				})
+			}, colIndex);
+		})] }, rank))] })
+	});
+};
+// src/replay/ResultBanner.tsx
+/** The one verdict line of every replay. `live` marks the line a screen reader announces when it changes. */
+function Verdict({ children, live = true }) {
+	return /* @__PURE__ */ jsx("p", {
+		className: "e-arena-verdict",
+		role: live ? "status" : void 0,
+		children
+	});
+}
+function endText(r, book) {
+	const head = r.termination === "deal" && r.points && Object.keys(r.points).length > 1 ? `Deal: ${Object.entries(r.points).map(([p, n]) => `${playerName(p, book, 22)} ${n}`).join(" · ")} points` : r.winner ? `Winner: ${playerName(r.winner, book, 22)}` : `No winner${r.termination ? ` (${r.termination.replace(/_/g, " ")})` : ""}`;
+	return r.reason ? `${head} — ${r.reason}` : head;
+}
+/** The result of a finished game; nothing before it ends. */
+function ResultBanner({ result, book }) {
+	return result === null ? null : /* @__PURE__ */ jsx(Verdict, { children: endText(result, book) });
+}
+var BoardKit_module_default = {
+	board: "BoardKit_board_7mz8c",
+	rules: "BoardKit_rules_7mz8c",
+	scroll: "BoardKit_scroll_7mz8c",
+	sr: "BoardKit_sr_7mz8c",
+	hatch: "BoardKit_hatch_7mz8c",
+	foot: "BoardKit_foot_7mz8c"
+};
+// src/ui/boards/BoardTable.tsx
+/**
+* A board's text alternative: a real table, visually hidden, that states every number the drawing
+* shows. Pass the header cells and the body rows.
+*/
+function BoardTable({ caption, head, children }) {
+	return /* @__PURE__ */ jsxs("table", {
+		className: BoardKit_module_default.sr,
+		children: [
+			/* @__PURE__ */ jsx("caption", { children: caption }),
+			/* @__PURE__ */ jsx("thead", { children: /* @__PURE__ */ jsx("tr", { children: head.map((h) => /* @__PURE__ */ jsx("th", {
+				scope: "col",
+				children: h
+			}, h)) }) }),
+			/* @__PURE__ */ jsx("tbody", { children })
+		]
+	});
+}
+// src/ui/boards/boardKit.ts
+/** What a sealed seat is called in the text alternative: a state, never a guess at the move. */
+var STATE_WORD = {
+	waiting: "no move yet",
+	sealed: "sealed",
+	revealed: "revealed",
+	out: "out — did not reveal"
+};
+/** `n` things with a plural: `plural(2, "pick")` is "2 picks". */
+var plural$1 = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+var BlottoBars_module_default = {
+	root: "BlottoBars_root_k3zo9",
+	grid: "BlottoBars_grid_k3zo9",
+	head: "BlottoBars_head_k3zo9",
+	row: "BlottoBars_row_k3zo9",
+	who: "BlottoBars_who_k3zo9",
+	whoB: "BlottoBars_whoB_k3zo9",
+	state: "BlottoBars_state_k3zo9",
+	cell: "BlottoBars_cell_k3zo9",
+	left: "BlottoBars_left_k3zo9",
+	right: "BlottoBars_right_k3zo9",
+	wrap: "BlottoBars_wrap_k3zo9",
+	bar: "BlottoBars_bar_k3zo9",
+	full: "BlottoBars_full_k3zo9",
+	none: "BlottoBars_none_k3zo9",
+	end: "BlottoBars_end_k3zo9",
+	barA: "BlottoBars_barA_k3zo9",
+	barB: "BlottoBars_barB_k3zo9",
+	took: "BlottoBars_took_k3zo9",
+	num: "BlottoBars_num_k3zo9",
+	mark: "BlottoBars_mark_k3zo9",
+	centre: "BlottoBars_centre_k3zo9",
+	weight: "BlottoBars_weight_k3zo9",
+	tie: "BlottoBars_tie_k3zo9"
+};
+// src/ui/boards/BlottoBars.tsx
+/**
+* Blotto as bars: a row per field, one bar per player growing from a centre line, the troop count at the
+* bar's end, a mark (◆) on the side that took the field, the field's weight when dealt. A sealed move is
+* a hatched placeholder with the word "sealed". Pure; the Arena and the Games panel draw the same thing.
+*/
+function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, rounds, roundWins }) {
+	const rows = Array.from({ length: fields }, (_, i) => i);
+	const [a, b] = seats;
+	const allocOf = (s) => s && s.state === "revealed" ? s.alloc : void 0;
+	const aa = allocOf(a), bb = allocOf(b);
+	const scale = Math.max(troops / Math.max(1, fields), ...aa ?? [0], ...bb ?? [0], 1) * 1.25;
+	const weight = (f) => weights?.[f] ?? 1;
+	const winners = fieldWinners && fieldWinners.length === fields ? fieldWinners : null;
+	const points = (s) => winners && s ? rows.reduce((n, f) => n + (winners[f] === s.id ? weight(f) : 0), 0) : null;
+	const unit = weights ? "points" : "fields";
+	const side = (s, alloc, f, left) => {
+		if (!s) return /* @__PURE__ */ jsx("div", { className: BlottoBars_module_default.cell });
+		const took = winners?.[f] === s.id;
+		const value = alloc?.[f];
+		return /* @__PURE__ */ jsx("div", {
+			className: `${BlottoBars_module_default.cell} ${left ? BlottoBars_module_default.left : BlottoBars_module_default.right}`,
+			children: alloc === void 0 ? s.state === "sealed" ? /* @__PURE__ */ jsx("span", { className: `${BlottoBars_module_default.full} ${BoardKit_module_default.hatch}` }) : /* @__PURE__ */ jsx("span", {
+				className: BlottoBars_module_default.none,
+				children: s.state === "out" ? "×" : "·"
+			}) : /* @__PURE__ */ jsxs("span", {
+				className: BlottoBars_module_default.wrap,
+				style: { width: `${100 * (value ?? 0) / scale}%` },
+				children: [/* @__PURE__ */ jsx("span", { className: `${BlottoBars_module_default.bar} ${left ? BlottoBars_module_default.barA : BlottoBars_module_default.barB}${took ? ` ${BlottoBars_module_default.took}` : ""}` }), /* @__PURE__ */ jsxs("span", {
+					className: BlottoBars_module_default.end,
+					children: [/* @__PURE__ */ jsx("span", {
+						className: BlottoBars_module_default.num,
+						children: value
+					}), took ? /* @__PURE__ */ jsx("span", {
+						className: BlottoBars_module_default.mark,
+						children: "◆"
+					}) : null]
+				})]
+			})
+		});
+	};
+	const caption = `Blotto, ${plural$1(fields, "field")}, ${troops} troops each${weights ? ", field weights dealt" : ""}`;
+	return /* @__PURE__ */ jsxs("div", {
+		className: `${BoardKit_module_default.board} ${BlottoBars_module_default.root}`,
+		children: [
+			/* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.rules,
+				children: [
+					plural$1(fields, "field"),
+					" · ",
+					troops,
+					" troops each",
+					rounds && rounds > 1 ? ` · round ${Math.min(round ?? 1, rounds)} of ${rounds}` : "",
+					weights ? " · each field has a weight (dealt)" : "",
+					" ",
+					"· more troops takes a field, ",
+					weights ? "more weight" : "more fields",
+					" takes the round"
+				]
+			}),
+			/* @__PURE__ */ jsx("div", {
+				className: BoardKit_module_default.scroll,
+				children: /* @__PURE__ */ jsxs("div", {
+					className: BlottoBars_module_default.grid,
+					"aria-hidden": true,
+					children: [
+						/* @__PURE__ */ jsxs("div", {
+							className: BlottoBars_module_default.head,
+							children: [
+								/* @__PURE__ */ jsxs("span", {
+									className: BlottoBars_module_default.who,
+									children: [a?.winner ? "★ " : "", a?.name]
+								}),
+								/* @__PURE__ */ jsx("span", {}),
+								/* @__PURE__ */ jsxs("span", {
+									className: `${BlottoBars_module_default.who} ${BlottoBars_module_default.whoB}`,
+									children: [b?.winner ? "★ " : "", b?.name]
+								})
+							]
+						}),
+						rows.map((f) => /* @__PURE__ */ jsxs("div", {
+							className: BlottoBars_module_default.row,
+							children: [
+								side(a, aa, f, true),
+								/* @__PURE__ */ jsxs("span", {
+									className: BlottoBars_module_default.centre,
+									children: [
+										"F",
+										f + 1,
+										weights ? /* @__PURE__ */ jsxs("span", {
+											className: BlottoBars_module_default.weight,
+											children: [" ×", weight(f)]
+										}) : null,
+										winners && winners[f] === null && aa && bb ? /* @__PURE__ */ jsx("span", {
+											className: BlottoBars_module_default.tie,
+											children: " ="
+										}) : null
+									]
+								}),
+								side(b, bb, f, false)
+							]
+						}, f)),
+						/* @__PURE__ */ jsxs("div", {
+							className: BlottoBars_module_default.head,
+							children: [
+								/* @__PURE__ */ jsxs("span", {
+									className: BlottoBars_module_default.state,
+									children: [a ? STATE_WORD[a.state] : "", a?.note ? ` · ${a.note}` : ""]
+								}),
+								/* @__PURE__ */ jsx("span", {}),
+								/* @__PURE__ */ jsxs("span", {
+									className: `${BlottoBars_module_default.state} ${BlottoBars_module_default.whoB}`,
+									children: [b ? STATE_WORD[b.state] : "", b?.note ? ` · ${b.note}` : ""]
+								})
+							]
+						})
+					]
+				})
+			}),
+			winners ? /* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.foot,
+				children: [
+					seats.map((s) => `${s.name} ${points(s)}`).join(" · "),
+					" ",
+					unit,
+					" this round",
+					roundWins && rounds && rounds > 1 ? ` · rounds won: ${seats.map((s) => `${s.name} ${roundWins[s.id] ?? 0}`).join(" · ")}` : ""
+				]
+			}) : null,
+			/* @__PURE__ */ jsx(BoardTable, {
+				caption,
+				head: [
+					"field",
+					...weights ? ["weight"] : [],
+					...seats.map((s) => s.name),
+					"taken by"
+				],
+				children: rows.map((f) => /* @__PURE__ */ jsxs("tr", { children: [
+					/* @__PURE__ */ jsxs("th", {
+						scope: "row",
+						children: ["Field ", f + 1]
+					}),
+					weights ? /* @__PURE__ */ jsx("td", { children: weight(f) }) : null,
+					seats.map((s) => {
+						const al = allocOf(s);
+						return /* @__PURE__ */ jsx("td", { children: al ? al[f] : STATE_WORD[s.state] }, s.id);
+					}),
+					/* @__PURE__ */ jsx("td", { children: winners ? winners[f] === null ? "tie" : seats.find((s) => s.id === winners[f])?.name ?? "" : "not yet known" })
+				] }, f))
+			})
+		]
+	});
+}
+var PickLine_module_default = {
+	root: "PickLine_root_5id3o",
+	line: "PickLine_line_5id3o",
+	axis: "PickLine_axis_5id3o",
+	tick: "PickLine_tick_5id3o",
+	mark: "PickLine_mark_5id3o",
+	target: "PickLine_target_5id3o",
+	low: "PickLine_low_5id3o",
+	pick: "PickLine_pick_5id3o",
+	pin: "PickLine_pin_5id3o",
+	label: "PickLine_label_5id3o",
+	winner: "PickLine_winner_5id3o"
+};
+// src/ui/boards/PickLine.tsx
+/**
+* Guess two-thirds: a number line with a pin for each revealed pick, a dashed mark for the average and
+* one for the target (two-thirds of it). Hidden picks are a count; the target appears once all are in.
+*/
+function PickLine({ min, max, picks, hidden = 0, average, target, draw }) {
+	const at = (x) => `${(x - min) / (max - min) * 100}%`;
+	const rows = [];
+	const placed = [...picks].sort((a, b) => a.value - b.value).map((s) => {
+		let row = 0;
+		while (rows[row] !== void 0 && s.value - rows[row] < 26) row++;
+		rows[row] = s.value;
+		return {
+			s,
+			row
+		};
+	});
+	const height = Math.max(1, rows.length);
+	const label = `Picks on a line from ${min} to ${max}: ${picks.map((p) => `${p.name} ${p.value}`).join(", ") || "none revealed"}${average !== null ? `; average ${average.toFixed(1)}` : ""}${target !== null ? `; target ${target.toFixed(1)}` : ""}`;
+	const ticks = [
+		0,
+		.25,
+		.5,
+		.75,
+		1
+	].map((f) => Math.round(min + f * (max - min)));
+	return /* @__PURE__ */ jsxs("div", {
+		className: `${BoardKit_module_default.board} ${PickLine_module_default.root}`,
+		children: [
+			/* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.rules,
+				children: [
+					"pick ",
+					min,
+					"–",
+					max,
+					" · the pick closest to ⅔ of the average wins",
+					hidden ? ` · ${plural$1(hidden, "pick")} still hidden — the target appears when all are revealed` : ""
+				]
+			}),
+			/* @__PURE__ */ jsxs("div", {
+				className: PickLine_module_default.line,
+				style: { "--rows": height },
+				role: "img",
+				"aria-label": label,
+				children: [
+					/* @__PURE__ */ jsx("div", { className: PickLine_module_default.axis }),
+					ticks.map((t) => /* @__PURE__ */ jsx("span", {
+						className: PickLine_module_default.tick,
+						style: { left: at(t) },
+						children: /* @__PURE__ */ jsx("span", { children: t })
+					}, t)),
+					average !== null ? /* @__PURE__ */ jsx("span", {
+						className: `${PickLine_module_default.mark} ${PickLine_module_default.avg}`,
+						style: { left: at(average) },
+						children: /* @__PURE__ */ jsxs("span", { children: ["avg ", average.toFixed(1)] })
+					}) : null,
+					target !== null ? /* @__PURE__ */ jsx("span", {
+						className: `${PickLine_module_default.mark} ${PickLine_module_default.target}${target < 15 ? ` ${PickLine_module_default.low}` : ""}`,
+						style: { left: at(target) },
+						children: /* @__PURE__ */ jsxs("span", { children: ["target ", target.toFixed(1)] })
+					}) : null,
+					placed.map(({ s, row }) => /* @__PURE__ */ jsxs("span", {
+						className: `${PickLine_module_default.pick}${s.winner ? ` ${PickLine_module_default.winner}` : ""}`,
+						style: {
+							left: at(s.value),
+							"--row": row
+						},
+						children: [/* @__PURE__ */ jsx("span", { className: PickLine_module_default.pin }), /* @__PURE__ */ jsxs("span", {
+							className: PickLine_module_default.label,
+							children: [
+								s.winner ? "★ " : "",
+								s.name,
+								" ",
+								s.value
+							]
+						})]
+					}, s.id))
+				]
+			}),
+			draw ? /* @__PURE__ */ jsx("p", {
+				className: BoardKit_module_default.foot,
+				children: "= the closest pick is shared: a draw"
+			}) : null,
+			/* @__PURE__ */ jsxs(BoardTable, {
+				caption: "Guess two-thirds: the picks",
+				head: ["player", "pick"],
+				children: [
+					picks.map((p) => /* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsxs("th", {
+						scope: "row",
+						children: [p.name, p.winner ? " (winner)" : ""]
+					}), /* @__PURE__ */ jsx("td", { children: p.value })] }, p.id)),
+					hidden ? /* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("th", {
+						scope: "row",
+						children: "hidden"
+					}), /* @__PURE__ */ jsxs("td", { children: [plural$1(hidden, "pick"), " not revealed"] })] }) : null,
+					/* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("th", {
+						scope: "row",
+						children: "average"
+					}), /* @__PURE__ */ jsx("td", { children: average !== null ? average.toFixed(1) : "not known yet" })] }),
+					/* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("th", {
+						scope: "row",
+						children: "target"
+					}), /* @__PURE__ */ jsx("td", { children: target !== null ? target.toFixed(1) : "not known yet" })] })
+				]
+			})
+		]
+	});
+}
+var UniqueRow_module_default = {
+	root: "UniqueRow_root_rdht5",
+	row: "UniqueRow_row_rdht5",
+	cell: "UniqueRow_cell_rdht5",
+	n: "UniqueRow_n_rdht5",
+	empty: "UniqueRow_empty_rdht5",
+	taken: "UniqueRow_taken_rdht5",
+	who: "UniqueRow_who_rdht5",
+	unique: "UniqueRow_unique_rdht5",
+	tag: "UniqueRow_tag_rdht5",
+	winner: "UniqueRow_winner_rdht5"
+};
+// src/ui/boards/UniqueRow.tsx
+/**
+* Lowest unique: a cell per number with its pickers inside. A number picked once says "once", a number
+* picked by several is struck through and says "×n"; the winner's cell is filled and starred.
+*/
+function UniqueRow({ min, max, picks, hidden = 0, draw }) {
+	const numbers = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+	const by = /* @__PURE__ */ new Map();
+	for (const p of picks) by.set(p.value, [...by.get(p.value) ?? [], p]);
+	return /* @__PURE__ */ jsxs("div", {
+		className: `${BoardKit_module_default.board} ${UniqueRow_module_default.root}`,
+		children: [
+			/* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.rules,
+				children: [
+					"pick ",
+					min,
+					"–",
+					max,
+					" · the lowest number only one player picked wins",
+					hidden ? ` · ${plural$1(hidden, "pick")} still hidden` : ""
+				]
+			}),
+			/* @__PURE__ */ jsx("div", {
+				className: UniqueRow_module_default.row,
+				"aria-hidden": true,
+				children: numbers.map((n) => {
+					const who = by.get(n) ?? [];
+					const winning = who.length === 1 && !!who[0].winner;
+					const state = who.length === 0 ? UniqueRow_module_default.empty : who.length === 1 ? UniqueRow_module_default.unique : UniqueRow_module_default.taken;
+					return /* @__PURE__ */ jsxs("div", {
+						className: `${UniqueRow_module_default.cell} ${state}${winning ? ` ${UniqueRow_module_default.winner}` : ""}`,
+						children: [
+							/* @__PURE__ */ jsx("span", {
+								className: UniqueRow_module_default.n,
+								children: n
+							}),
+							who.map((p) => /* @__PURE__ */ jsxs("span", {
+								className: UniqueRow_module_default.who,
+								children: [winning ? "★ " : "", p.name]
+							}, p.id)),
+							who.length > 1 ? /* @__PURE__ */ jsxs("span", {
+								className: UniqueRow_module_default.tag,
+								children: ["×", who.length]
+							}) : who.length === 1 ? /* @__PURE__ */ jsx("span", {
+								className: UniqueRow_module_default.tag,
+								children: "once"
+							}) : null
+						]
+					}, n);
+				})
+			}),
+			draw ? /* @__PURE__ */ jsx("p", {
+				className: BoardKit_module_default.foot,
+				children: "no number was picked by only one player: a draw"
+			}) : null,
+			/* @__PURE__ */ jsxs(BoardTable, {
+				caption: "Lowest unique: the picks",
+				head: [
+					"number",
+					"picked by",
+					"times"
+				],
+				children: [
+					numbers.filter((n) => by.has(n)).map((n) => {
+						const who = by.get(n);
+						return /* @__PURE__ */ jsxs("tr", { children: [
+							/* @__PURE__ */ jsx("th", {
+								scope: "row",
+								children: n
+							}),
+							/* @__PURE__ */ jsxs("td", { children: [who.map((p) => p.name).join(", "), who.length === 1 && who[0].winner ? " (winner)" : ""] }),
+							/* @__PURE__ */ jsx("td", { children: who.length === 1 ? "once" : who.length })
+						] }, n);
+					}),
+					hidden ? /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: "hidden"
+						}),
+						/* @__PURE__ */ jsxs("td", { children: [plural$1(hidden, "pick"), " not revealed"] }),
+						/* @__PURE__ */ jsx("td", {})
+					] }) : null,
+					!picks.length && !hidden ? /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: "none"
+						}),
+						/* @__PURE__ */ jsx("td", { children: "no pick yet" }),
+						/* @__PURE__ */ jsx("td", {})
+					] }) : null
+				]
+			})
+		]
+	});
+}
+// src/ui/boards/SetPlayBoard.tsx
+function SetPlayBoard({ model: m }) {
+	if (m.kind === "blotto") {
+		const seats = m.seats.map((s) => ({
+			id: s.id,
+			name: s.name,
+			state: s.state,
+			winner: s.winner,
+			note: s.note,
+			alloc: s.state === "revealed" && Array.isArray(s.value) ? s.value : void 0
+		}));
+		return /* @__PURE__ */ jsx(BlottoBars, {
+			seats,
+			fields: m.facts.battlefields,
+			troops: m.facts.troops,
+			weights: m.facts.weights,
+			fieldWinners: m.fieldWinners,
+			round: m.round,
+			rounds: m.rounds,
+			roundWins: m.roundWins
+		});
+	}
+	const picks = m.seats.flatMap((s) => s.state === "revealed" && typeof s.value === "number" ? [{
+		id: s.id,
+		name: s.name,
+		value: s.value,
+		winner: !!s.winner
+	}] : []);
+	const hidden = m.seats.filter((s) => s.state === "sealed").length;
+	if (m.kind === "two-thirds") return /* @__PURE__ */ jsx(PickLine, {
+		min: m.facts.min,
+		max: m.facts.max,
+		picks,
+		hidden,
+		average: m.facts.average,
+		target: m.facts.target,
+		draw: !!m.verdict?.draw
+	});
+	return /* @__PURE__ */ jsx(UniqueRow, {
+		min: m.facts.min,
+		max: m.facts.max,
+		picks,
+		hidden,
+		draw: !!m.verdict?.draw
+	});
+}
+// src/ui/boards/setPlayModel.ts
+/** The Arena's model: the frame at one step. `name` is the display name of a player id. */
+function modelFromFrame(f, name) {
+	return {
+		kind: f.kind,
+		facts: f.board,
+		seats: f.slots.map((s) => ({
+			id: s.agent,
+			name: name(s.agent),
+			state: s.state === "revealed" ? "revealed" : s.state === "sealed" ? "sealed" : "waiting",
+			winner: f.verdict?.winner === s.agent,
+			note: s.call,
+			value: s.state === "revealed" ? s.move : void 0
+		})),
+		fieldWinners: f.fields,
+		verdict: f.verdict,
+		round: f.round,
+		rounds: f.rounds
+	};
+}
+var AuctionLine_module_default = {
+	root: "AuctionLine_root_1bjou",
+	line: "AuctionLine_line_1bjou",
+	lane: "AuctionLine_lane_1bjou",
+	axis: "AuctionLine_axis_1bjou",
+	tick: "AuctionLine_tick_1bjou",
+	mark: "AuctionLine_mark_1bjou",
+	base: "AuctionLine_base_1bjou",
+	pot: "AuctionLine_pot_1bjou",
+	sig: "AuctionLine_sig_1bjou",
+	sigText: "AuctionLine_sigText_1bjou",
+	sigTick: "AuctionLine_sigTick_1bjou",
+	pin: "AuctionLine_pin_1bjou",
+	pinTick: "AuctionLine_pinTick_1bjou",
+	pinText: "AuctionLine_pinText_1bjou",
+	won: "AuctionLine_won_1bjou",
+	seg: "AuctionLine_seg_1bjou",
+	span: "AuctionLine_span_1bjou",
+	loss: "AuctionLine_loss_1bjou",
+	segText: "AuctionLine_segText_1bjou"
+};
+// src/ui/boards/AuctionLine.tsx
+/** Spread labels that would overlap (about a sixth of the line) onto their own rows. */
+function stack(items, range) {
+	const last = [];
+	return [...items].sort((a, b) => a.at - b.at).map((item) => {
+		let row = 0;
+		while (last[row] !== void 0 && (item.at - last[row]) / range * 100 < 17) row++;
+		last[row] = item.at;
+		return {
+			item,
+			row
+		};
+	});
+}
+/**
+* Common-value auction: a number line 0-300. Sealed bids are a count, not positions. After the reveal:
+* bids as pins, each signal as a tick, the base value and V. The winner's gain or loss is the segment
+* between its bid and V, labelled, so the winner's curse is visible.
+*/
+function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread }) {
+	const range = max - min;
+	const at = (x) => `${(Math.min(max, Math.max(min, x)) - min) / range * 100}%`;
+	const sigs = over && signals ? signals : [];
+	const v = over ? value : null;
+	const pins = stack(bids.map((b) => ({
+		...b,
+		at: b.value
+	})), range);
+	const ticks = stack(sigs.map((s) => ({
+		...s,
+		at: s.value
+	})), range);
+	const gain = over && winner && v !== null ? winner.profit ?? v - winner.bid : null;
+	const segFrom = winner && v !== null ? Math.min(winner.bid, v) : 0;
+	const segTo = winner && v !== null ? Math.max(winner.bid, v) : 0;
+	const gainText = gain === null ? "" : gain < 0 ? `${winner.name} paid ${-gain} more than the pot was worth: the winner's curse` : gain === 0 ? `${winner.name} broke even` : `${winner.name} gained ${gain}`;
+	const label = `Bids on a line from ${min} to ${max}: ${bids.map((b) => `${b.name} ${b.value}`).join(", ") || "none revealed"}${sealed ? `; ${plural$1(sealed, "bid")} sealed` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
+	return /* @__PURE__ */ jsxs("div", {
+		className: `${BoardKit_module_default.board} ${AuctionLine_module_default.root}`,
+		children: [
+			/* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.rules,
+				children: [
+					"one pot worth the same to all, known to nobody · a private noisy signal each",
+					spread ? ` (±${spread})` : "",
+					" ",
+					"· one sealed bid each, the highest wins value minus bid",
+					sealed ? ` · ${plural$1(sealed, "bid")} still sealed` : "",
+					over ? "" : " · signals and the pot's worth appear when the game ends"
+				]
+			}),
+			/* @__PURE__ */ jsx("div", {
+				className: BoardKit_module_default.scroll,
+				children: /* @__PURE__ */ jsxs("div", {
+					className: AuctionLine_module_default.line,
+					role: "img",
+					"aria-label": label,
+					children: [
+						/* @__PURE__ */ jsx("div", {
+							className: AuctionLine_module_default.lane,
+							style: { "--rows": Math.max(1, ...ticks.map((t) => t.row + 1)) },
+							children: ticks.map(({ item, row }) => /* @__PURE__ */ jsxs("span", {
+								className: AuctionLine_module_default.sig,
+								style: {
+									left: at(item.at),
+									"--row": row
+								},
+								children: [/* @__PURE__ */ jsxs("span", {
+									className: AuctionLine_module_default.sigText,
+									children: [
+										item.name,
+										" signal ",
+										item.value
+									]
+								}), /* @__PURE__ */ jsx("span", { className: AuctionLine_module_default.sigTick })]
+							}, item.id))
+						}),
+						/* @__PURE__ */ jsxs("div", {
+							className: AuctionLine_module_default.axis,
+							children: [
+								[
+									0,
+									.25,
+									.5,
+									.75,
+									1
+								].map((f) => /* @__PURE__ */ jsx("span", {
+									className: AuctionLine_module_default.tick,
+									style: { left: at(min + f * range) },
+									children: /* @__PURE__ */ jsx("span", { children: Math.round(min + f * range) })
+								}, f)),
+								base !== null ? /* @__PURE__ */ jsx("span", {
+									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.base}`,
+									style: { left: at(base) },
+									children: /* @__PURE__ */ jsxs("span", { children: ["base ", base] })
+								}) : null,
+								v !== null ? /* @__PURE__ */ jsx("span", {
+									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.pot}`,
+									style: { left: at(v) },
+									children: /* @__PURE__ */ jsxs("span", { children: ["V ", v] })
+								}) : null
+							]
+						}),
+						/* @__PURE__ */ jsx("div", {
+							className: AuctionLine_module_default.lane,
+							style: { "--rows": Math.max(1, ...pins.map((p) => p.row + 1)) },
+							children: pins.map(({ item, row }) => /* @__PURE__ */ jsxs("span", {
+								className: `${AuctionLine_module_default.pin}${winner?.id === item.id ? ` ${AuctionLine_module_default.won}` : ""}`,
+								style: {
+									left: at(item.at),
+									"--row": row
+								},
+								children: [/* @__PURE__ */ jsx("span", { className: AuctionLine_module_default.pinTick }), /* @__PURE__ */ jsxs("span", {
+									className: AuctionLine_module_default.pinText,
+									children: [
+										winner?.id === item.id ? "★ " : "",
+										item.name,
+										" bid ",
+										item.value
+									]
+								})]
+							}, item.id))
+						}),
+						winner && v !== null && gain !== null ? /* @__PURE__ */ jsxs("div", {
+							className: AuctionLine_module_default.seg,
+							children: [/* @__PURE__ */ jsx("span", {
+								className: `${AuctionLine_module_default.span}${gain < 0 ? ` ${AuctionLine_module_default.loss}` : ""}`,
+								style: {
+									left: at(segFrom),
+									width: `${(Math.min(max, segTo) - Math.max(min, segFrom)) / range * 100}%`
+								}
+							}), /* @__PURE__ */ jsx("span", {
+								className: AuctionLine_module_default.segText,
+								style: { left: at(segFrom) },
+								children: gain < 0 ? `${gain} (curse)` : `+${gain}`
+							})]
+						}) : null
+					]
+				})
+			}),
+			gainText ? /* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.foot,
+				children: [
+					gainText,
+					" (bid ",
+					winner.bid,
+					", pot ",
+					v,
+					")"
+				]
+			}) : null,
+			/* @__PURE__ */ jsxs(BoardTable, {
+				caption: "Common-value auction",
+				head: [
+					"player",
+					"bid",
+					"signal"
+				],
+				children: [
+					bids.map((b) => /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsxs("th", {
+							scope: "row",
+							children: [b.name, winner?.id === b.id ? " (won the pot)" : ""]
+						}),
+						/* @__PURE__ */ jsx("td", { children: b.value }),
+						/* @__PURE__ */ jsx("td", { children: over ? sigs.find((s) => s.id === b.id)?.value ?? "never revealed" : "private" })
+					] }, b.id)),
+					sealed ? /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: "sealed"
+						}),
+						/* @__PURE__ */ jsxs("td", { children: [plural$1(sealed, "bid"), " not revealed"] }),
+						/* @__PURE__ */ jsx("td", {})
+					] }) : null,
+					!bids.length && !sealed ? /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: "none"
+						}),
+						/* @__PURE__ */ jsx("td", { children: "no bid yet" }),
+						/* @__PURE__ */ jsx("td", {})
+					] }) : null,
+					/* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: "base value"
+						}),
+						/* @__PURE__ */ jsx("td", { children: base !== null ? base : "not known yet" }),
+						/* @__PURE__ */ jsx("td", {})
+					] }),
+					/* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: "pot worth V"
+						}),
+						/* @__PURE__ */ jsx("td", { children: v !== null ? v : "not known yet" }),
+						/* @__PURE__ */ jsx("td", {})
+					] }),
+					gain !== null ? /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: "winner's result"
+						}),
+						/* @__PURE__ */ jsx("td", { children: gain }),
+						/* @__PURE__ */ jsx("td", { children: gainText })
+					] }) : null
+				]
+			})
+		]
+	});
+}
+var BargainSplit_module_default = {
+	root: "BargainSplit_root_nw71o",
+	offers: "BargainSplit_offers_nw71o",
+	offer: "BargainSplit_offer_nw71o",
+	taken: "BargainSplit_taken_nw71o",
+	head: "BargainSplit_head_nw71o",
+	good: "BargainSplit_good_nw71o",
+	cells: "BargainSplit_cells_nw71o",
+	unit: "BargainSplit_unit_nw71o",
+	a: "BargainSplit_a_nw71o",
+	b: "BargainSplit_b_nw71o",
+	free: "BargainSplit_free_nw71o",
+	count: "BargainSplit_count_nw71o",
+	claim: "BargainSplit_claim_nw71o",
+	scores: "BargainSplit_scores_nw71o",
+	score: "BargainSplit_score_nw71o",
+	who: "BargainSplit_who_nw71o",
+	track: "BargainSplit_track_nw71o",
+	fill: "BargainSplit_fill_nw71o",
+	walk: "BargainSplit_walk_nw71o",
+	pts: "BargainSplit_pts_nw71o",
+	hands: "BargainSplit_hands_nw71o"
+};
+// src/ui/boards/BargainSplit.tsx
+var units = (g, k) => g?.[k] ?? 0;
+var goodsText = (g) => GOODS.map((k) => `${units(g, k)} ${k}`).join(", ");
+/**
+* Bargain: per offer, per good, a row of unit cells split between the two players (solid cells and
+* hatched cells, with the counts printed). The accepted offer is marked. After the end: each side's
+* points as a bar against its walk-away, and each hand's values beside what it claimed. Private hands
+* are never drawn before `over`.
+*/
+function BargainSplit({ sides, pool, offers, accepted, over, hands, points, walkAways, claims, how }) {
+	const [a, b] = sides;
+	const shownHands = over ? hands : null;
+	const shownPoints = over ? points : null;
+	const scale = Math.max(1, ...Object.values(shownPoints ?? {}), ...Object.values(over ? walkAways ?? {} : {}));
+	const share = (o, side, k) => {
+		if (!side) return 0;
+		const own = o.give[side.id];
+		if (own) return units(own, k);
+		const other = sides.find((s) => s.id !== side.id);
+		return Math.max(0, units(pool, k) - units(other ? o.give[other.id] : void 0, k));
+	};
+	return /* @__PURE__ */ jsxs("div", {
+		className: `${BoardKit_module_default.board} ${BargainSplit_module_default.root}`,
+		children: [
+			/* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.rules,
+				children: [
+					"pool ",
+					goodsText(pool),
+					" · each offer splits it · solid cells go to ",
+					a?.name ?? "the first player",
+					", hatched cells to ",
+					b?.name ?? "the second",
+					over ? "" : " · each player's values stay private until the end"
+				]
+			}),
+			offers.length ? /* @__PURE__ */ jsx("div", {
+				className: BoardKit_module_default.scroll,
+				children: /* @__PURE__ */ jsx("div", {
+					className: BargainSplit_module_default.offers,
+					"aria-hidden": true,
+					children: offers.map((o) => /* @__PURE__ */ jsxs("div", {
+						className: `${BargainSplit_module_default.offer}${accepted === o.n ? ` ${BargainSplit_module_default.taken}` : ""}`,
+						children: [
+							/* @__PURE__ */ jsxs("p", {
+								className: BargainSplit_module_default.head,
+								children: [
+									"#",
+									o.n,
+									" ",
+									o.byName,
+									accepted === o.n ? " ✓ accepted" : ""
+								]
+							}),
+							GOODS.map((k) => {
+								const total = units(pool, k);
+								const mine = share(o, a, k);
+								const theirs = share(o, b, k);
+								return /* @__PURE__ */ jsxs("div", {
+									className: BargainSplit_module_default.good,
+									children: [
+										/* @__PURE__ */ jsx("span", {
+											className: BargainSplit_module_default.name,
+											children: k
+										}),
+										/* @__PURE__ */ jsx("span", {
+											className: BargainSplit_module_default.cells,
+											children: Array.from({ length: Math.max(total, mine + theirs) }, (_, i) => /* @__PURE__ */ jsx("span", { className: `${BargainSplit_module_default.unit} ${i < mine ? BargainSplit_module_default.a : i < mine + theirs ? BargainSplit_module_default.b : BargainSplit_module_default.free}` }, i))
+										}),
+										/* @__PURE__ */ jsxs("span", {
+											className: BargainSplit_module_default.count,
+											children: [
+												mine,
+												" | ",
+												theirs
+											]
+										})
+									]
+								}, k);
+							}),
+							o.claim ? /* @__PURE__ */ jsxs("p", {
+								className: BargainSplit_module_default.claim,
+								children: [
+									"said its values were ",
+									goodsText(o.claim),
+									" (unchecked)"
+								]
+							}) : null
+						]
+					}, o.n))
+				})
+			}) : /* @__PURE__ */ jsx("p", {
+				className: BoardKit_module_default.foot,
+				children: "No offer yet."
+			}),
+			over && how ? /* @__PURE__ */ jsx("p", {
+				className: BoardKit_module_default.foot,
+				children: how === "accepted" ? `deal: offer ${accepted ?? offers.length} accepted` : "no deal: the last offer was declined"
+			}) : null,
+			shownPoints ? /* @__PURE__ */ jsx("div", {
+				className: BargainSplit_module_default.scores,
+				"aria-hidden": true,
+				children: sides.map((s) => {
+					const p = shownPoints[s.id];
+					const w = over ? walkAways?.[s.id] : void 0;
+					return /* @__PURE__ */ jsxs("div", {
+						className: BargainSplit_module_default.score,
+						children: [
+							/* @__PURE__ */ jsx("span", {
+								className: BargainSplit_module_default.who,
+								children: s.name
+							}),
+							/* @__PURE__ */ jsxs("span", {
+								className: BargainSplit_module_default.track,
+								children: [/* @__PURE__ */ jsx("span", {
+									className: BargainSplit_module_default.fill,
+									style: { width: `${(p ?? 0) / scale * 100}%` }
+								}), typeof w === "number" ? /* @__PURE__ */ jsx("span", {
+									className: BargainSplit_module_default.walk,
+									style: { left: `${w / scale * 100}%` }
+								}) : null]
+							}),
+							/* @__PURE__ */ jsxs("span", {
+								className: BargainSplit_module_default.pts,
+								children: [
+									p ?? 0,
+									" points",
+									typeof w === "number" ? ` · walk-away ${w}` : ""
+								]
+							})
+						]
+					}, s.id);
+				})
+			}) : null,
+			shownHands && Object.keys(shownHands).length ? /* @__PURE__ */ jsx("ul", {
+				className: BargainSplit_module_default.hands,
+				"aria-hidden": true,
+				children: sides.map((s) => {
+					const c = claims?.[s.id];
+					return shownHands[s.id] ? /* @__PURE__ */ jsxs("li", { children: [
+						s.name,
+						" held ",
+						goodsText(shownHands[s.id]),
+						c ? ` · said ${goodsText(c.claimed)} — ${c.matches ? "matched" : "differed"}` : ""
+					] }, s.id) : null;
+				})
+			}) : null,
+			/* @__PURE__ */ jsxs(BoardTable, {
+				caption: `Bargain: ${plural$1(offers.length, "offer")}`,
+				head: [
+					"offer",
+					"by",
+					`${a?.name ?? "first"} gets`,
+					`${b?.name ?? "second"} gets`,
+					"stated values",
+					"status"
+				],
+				children: [
+					offers.map((o) => /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: o.n
+						}),
+						/* @__PURE__ */ jsx("td", { children: o.byName }),
+						/* @__PURE__ */ jsx("td", { children: GOODS.map((k) => `${share(o, a, k)} ${k}`).join(", ") }),
+						/* @__PURE__ */ jsx("td", { children: GOODS.map((k) => `${share(o, b, k)} ${k}`).join(", ") }),
+						/* @__PURE__ */ jsx("td", { children: o.claim ? `${goodsText(o.claim)} (stated, unchecked)` : "none" }),
+						/* @__PURE__ */ jsx("td", { children: accepted === o.n ? "accepted" : "" })
+					] }, o.n)),
+					!offers.length ? /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: "none"
+						}),
+						/* @__PURE__ */ jsx("td", {}),
+						/* @__PURE__ */ jsx("td", {}),
+						/* @__PURE__ */ jsx("td", {}),
+						/* @__PURE__ */ jsx("td", { children: "no offer yet" }),
+						/* @__PURE__ */ jsx("td", {})
+					] }) : null,
+					sides.map((s) => /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: s.name
+						}),
+						/* @__PURE__ */ jsx("td", { children: over ? "end" : "values" }),
+						/* @__PURE__ */ jsx("td", {
+							colSpan: 2,
+							children: shownHands?.[s.id] ? `held ${goodsText(shownHands[s.id])}` : over ? "hand not published" : "private until the end"
+						}),
+						/* @__PURE__ */ jsx("td", { children: over && claims?.[s.id] ? `said ${goodsText(claims[s.id].claimed)}: ${claims[s.id].matches ? "matched" : "differed"}` : "" }),
+						/* @__PURE__ */ jsx("td", { children: shownPoints ? `${shownPoints[s.id] ?? 0} points${typeof walkAways?.[s.id] === "number" ? `, walk-away ${walkAways[s.id]}` : ""}` : "" })
+					] }, `end-${s.id}`))
+				]
+			})
+		]
+	});
+}
+var DiceTable_module_default = {
+	root: "DiceTable_root_klezg",
+	grid: "DiceTable_grid_klezg",
+	row: "DiceTable_row_klezg",
+	qty: "DiceTable_qty_klezg",
+	faceHead: "DiceTable_faceHead_klezg",
+	cell: "DiceTable_cell_klezg",
+	bid: "DiceTable_bid_klezg",
+	called: "DiceTable_called_klezg",
+	cups: "DiceTable_cups_klezg",
+	cup: "DiceTable_cup_klezg",
+	cupName: "DiceTable_cupName_klezg",
+	dice: "DiceTable_dice_klezg",
+	die: "DiceTable_die_klezg",
+	counts: "DiceTable_counts_klezg",
+	meter: "DiceTable_meter_klezg",
+	track: "DiceTable_track_klezg",
+	fill: "DiceTable_fill_klezg",
+	need: "DiceTable_need_klezg",
+	meterText: "DiceTable_meterText_klezg"
+};
+// src/ui/boards/DiceTable.tsx
+var FACES = [
+	1,
+	2,
+	3,
+	4,
+	5,
+	6
+];
+var counts = (v, face, wild) => v === face || wild && v === 1;
+/**
+* Liar's dice: the bids as a ladder on a grid (quantity up, face across), each bid a marked cell with
+* its bidder, the called bid outlined. After the reveal: each cup as die faces, the dice that count for
+* the called face filled, and "needed 4, showed 3" as a bar against a mark. Cups stay closed until `over`.
+*/
+function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, held }) {
+	const top = Math.max(1, ...bids.map((b) => b.quantity));
+	const rows = Array.from({ length: top }, (_, i) => top - i);
+	const byCell = new Map(bids.map((b) => [`${b.quantity}:${b.face}`, b]));
+	const called = call ? bids.find((b) => b.n === call.bid) : void 0;
+	const open = over ? cups.filter((c) => c.values && c.values.length > 0) : [];
+	const face = called?.face;
+	const mine = (v) => face !== void 0 && counts(v, face, !!onesWild);
+	const computed = called && open.length ? open.reduce((n, c) => n + c.values.filter(mine).length, 0) : null;
+	const count = over && called ? typeof showed === "number" ? showed : computed : null;
+	const scale = called && count !== null ? Math.max(called.quantity, count, 1) : 1;
+	const verdict = called && count !== null ? held ?? count >= called.quantity : null;
+	const caption = `Liar's dice: ${plural$1(bids.length, "bid")}${call ? `, bid ${call.bid} called` : ""}`;
+	return /* @__PURE__ */ jsxs("div", {
+		className: `${BoardKit_module_default.board} ${DiceTable_module_default.root}`,
+		children: [
+			/* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.rules,
+				children: [
+					diceEach ? `${diceEach} dice each, ` : "",
+					"bids rise: more dice, or a higher face",
+					onesWild ? " · ones are wild" : "",
+					over ? "" : " · every cup stays closed until the game ends"
+				]
+			}),
+			bids.length ? /* @__PURE__ */ jsx("div", {
+				className: BoardKit_module_default.scroll,
+				children: /* @__PURE__ */ jsxs("div", {
+					className: DiceTable_module_default.grid,
+					"aria-hidden": true,
+					children: [/* @__PURE__ */ jsxs("div", {
+						className: DiceTable_module_default.row,
+						children: [/* @__PURE__ */ jsx("span", { className: DiceTable_module_default.qty }), FACES.map((f) => /* @__PURE__ */ jsxs("span", {
+							className: DiceTable_module_default.faceHead,
+							children: ["face ", f]
+						}, f))]
+					}), rows.map((q) => /* @__PURE__ */ jsxs("div", {
+						className: DiceTable_module_default.row,
+						children: [/* @__PURE__ */ jsxs("span", {
+							className: DiceTable_module_default.qty,
+							children: [q, "×"]
+						}), FACES.map((f) => {
+							const b = byCell.get(`${q}:${f}`);
+							const isCalled = !!b && call?.bid === b.n;
+							return /* @__PURE__ */ jsx("span", {
+								className: `${DiceTable_module_default.cell}${b ? ` ${DiceTable_module_default.bid}` : ""}${isCalled ? ` ${DiceTable_module_default.called}` : ""}`,
+								children: b ? /* @__PURE__ */ jsxs(Fragment, { children: [
+									"#",
+									b.n,
+									" ",
+									b.name,
+									isCalled ? " ⚑" : ""
+								] }) : null
+							}, f);
+						})]
+					}, q))]
+				})
+			}) : /* @__PURE__ */ jsx("p", {
+				className: BoardKit_module_default.foot,
+				children: "No bid yet."
+			}),
+			call ? /* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.foot,
+				children: [
+					"⚑ ",
+					call.byName,
+					" called liar on bid ",
+					call.bid,
+					called ? ` (${called.quantity} × ${called.face} by ${called.name})` : ""
+				]
+			}) : null,
+			over && open.length ? /* @__PURE__ */ jsx("div", {
+				className: DiceTable_module_default.cups,
+				"aria-hidden": true,
+				children: open.map((c) => /* @__PURE__ */ jsxs("div", {
+					className: DiceTable_module_default.cup,
+					children: [/* @__PURE__ */ jsx("span", {
+						className: DiceTable_module_default.cupName,
+						children: c.name
+					}), /* @__PURE__ */ jsx("span", {
+						className: DiceTable_module_default.dice,
+						children: c.values.map((v, i) => /* @__PURE__ */ jsx("span", {
+							className: `${DiceTable_module_default.die}${mine(v) ? ` ${DiceTable_module_default.counts}` : ""}`,
+							children: v
+						}, i))
+					})]
+				}, c.id))
+			}) : null,
+			over && called && count !== null ? /* @__PURE__ */ jsxs("div", {
+				className: DiceTable_module_default.meter,
+				"aria-hidden": true,
+				children: [/* @__PURE__ */ jsxs("span", {
+					className: DiceTable_module_default.track,
+					children: [/* @__PURE__ */ jsx("span", {
+						className: DiceTable_module_default.fill,
+						style: { width: `${count / scale * 100}%` }
+					}), /* @__PURE__ */ jsx("span", {
+						className: DiceTable_module_default.need,
+						style: { left: `${called.quantity / scale * 100}%` }
+					})]
+				}), /* @__PURE__ */ jsxs("span", {
+					className: DiceTable_module_default.meterText,
+					children: [
+						"needed ",
+						called.quantity,
+						", showed ",
+						count,
+						verdict === null ? "" : verdict ? " — the bid held" : " — the bid failed"
+					]
+				})]
+			}) : null,
+			/* @__PURE__ */ jsxs(BoardTable, {
+				caption,
+				head: [
+					"bid",
+					"by",
+					"claims at least",
+					"status"
+				],
+				children: [
+					bids.map((b) => /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: b.n
+						}),
+						/* @__PURE__ */ jsx("td", { children: b.name }),
+						/* @__PURE__ */ jsxs("td", { children: [
+							b.quantity,
+							" × ",
+							b.face
+						] }),
+						/* @__PURE__ */ jsx("td", { children: call?.bid === b.n ? `called liar by ${call.byName}` : "" })
+					] }, b.n)),
+					!bids.length ? /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: "none"
+						}),
+						/* @__PURE__ */ jsx("td", {}),
+						/* @__PURE__ */ jsx("td", { children: "no bid yet" }),
+						/* @__PURE__ */ jsx("td", {})
+					] }) : null,
+					cups.map((c) => /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsxs("th", {
+							scope: "row",
+							children: [c.name, "'s cup"]
+						}),
+						/* @__PURE__ */ jsx("td", {}),
+						/* @__PURE__ */ jsx("td", { children: over ? c.values && c.values.length ? `held ${c.values.join(" ")}` : "never revealed" : "closed" }),
+						/* @__PURE__ */ jsx("td", {})
+					] }, `cup-${c.id}`)),
+					over && called && count !== null ? /* @__PURE__ */ jsxs("tr", { children: [
+						/* @__PURE__ */ jsx("th", {
+							scope: "row",
+							children: "result"
+						}),
+						/* @__PURE__ */ jsx("td", {}),
+						/* @__PURE__ */ jsxs("td", { children: [
+							"needed ",
+							called.quantity,
+							", showed ",
+							count
+						] }),
+						/* @__PURE__ */ jsx("td", { children: verdict ? "the bid held" : "the bid failed" })
+					] }) : null
+				]
+			})
+		]
+	});
+}
+var SpillwayBoard_module_default = {
+	root: "SpillwayBoard_root_195iv",
+	grid: "SpillwayBoard_grid_195iv",
+	row: "SpillwayBoard_row_195iv",
+	rowNo: "SpillwayBoard_rowNo_195iv",
+	head: "SpillwayBoard_head_195iv",
+	gate: "SpillwayBoard_gate_195iv",
+	gateWord: "SpillwayBoard_gateWord_195iv",
+	cell: "SpillwayBoard_cell_195iv",
+	shut: "SpillwayBoard_shut_195iv",
+	silt: "SpillwayBoard_silt_195iv",
+	stoneA: "SpillwayBoard_stoneA_195iv",
+	stoneB: "SpillwayBoard_stoneB_195iv",
+	n: "SpillwayBoard_n_195iv",
+	last: "SpillwayBoard_last_195iv",
+	win: "SpillwayBoard_win_195iv",
+	legend: "SpillwayBoard_legend_195iv",
+	key: "SpillwayBoard_key_195iv",
+	keyA: "SpillwayBoard_keyA_195iv",
+	keyB: "SpillwayBoard_keyB_195iv",
+	keySilt: "SpillwayBoard_keySilt_195iv"
+};
+// src/ui/boards/SpillwayBoard.tsx
+var same = (a, c, r) => !!a?.some(([x, y]) => x === c && y === r);
+/**
+* Spillway: six channels, five rows, a gate across the top of the channel the beacon shut, neutral silt, a
+* filled square for seat A and a hollow ring for seat B, the last drop marked, the winning four outlined
+* and, at the cap, the live threes. The drawing is `aria-hidden`; a table states every cell, another the moves.
+*/
+function SpillwayBoard(p) {
+	const channels = Array.from({ length: p.cols }, (_, i) => i + 1);
+	const rule = `${p.cols} channels, ${p.rows} rows · each turn the beacon shuts one channel · four of your stones in a line wins; silt and the other side's stones break a line · at the cap, more live threes wins, level: the player who moved second wins`;
+	if (!p.dealt) return /* @__PURE__ */ jsxs("div", {
+		className: `${BoardKit_module_default.board} ${SpillwayBoard_module_default.root}`,
+		children: [/* @__PURE__ */ jsx("p", {
+			className: BoardKit_module_default.rules,
+			children: rule
+		}), /* @__PURE__ */ jsx("p", {
+			className: BoardKit_module_default.foot,
+			children: p.nameRound !== null ? `The opening is dealt when drand round ${p.nameRound} is published.` : "The opening is dealt when the beacon's round is published."
+		})]
+	});
+	const word = (m) => m === "A" ? p.seats[0] : m === "B" ? p.seats[1] : m === "#" ? "silt" : "empty";
+	const gateWhere = p.gate ? p.gate.now ? `Channel ${p.gate.channel} is shut for the next drop.` : `Channel ${p.gate.channel} was shut for the last drop.` : null;
+	const caption = `Spillway: ${p.cols} channels by ${p.rows} rows, ${plural$1(p.moves.length, "drop")}${p.gate ? `, channel ${p.gate.channel} ${p.gate.now ? "shut now" : "was shut"}` : ""}`;
+	return /* @__PURE__ */ jsxs("div", {
+		className: `${BoardKit_module_default.board} ${SpillwayBoard_module_default.root}`,
+		children: [
+			/* @__PURE__ */ jsx("p", {
+				className: BoardKit_module_default.rules,
+				children: rule
+			}),
+			/* @__PURE__ */ jsx("div", {
+				className: BoardKit_module_default.scroll,
+				children: /* @__PURE__ */ jsxs("div", {
+					className: SpillwayBoard_module_default.grid,
+					style: { ["--cols"]: p.cols },
+					"aria-hidden": true,
+					children: [/* @__PURE__ */ jsxs("div", {
+						className: SpillwayBoard_module_default.row,
+						children: [/* @__PURE__ */ jsx("span", {}), channels.map((c) => /* @__PURE__ */ jsxs("span", {
+							className: `${SpillwayBoard_module_default.head}${p.gate?.channel === c ? ` ${SpillwayBoard_module_default.gate}` : ""}`,
+							children: [c, p.gate?.channel === c ? /* @__PURE__ */ jsx("span", {
+								className: SpillwayBoard_module_default.gateWord,
+								children: "shut"
+							}) : null]
+						}, c))]
+					}), p.board.map((cells, ri) => {
+						const r = p.rows - ri;
+						return /* @__PURE__ */ jsxs("div", {
+							className: SpillwayBoard_module_default.row,
+							children: [/* @__PURE__ */ jsx("span", {
+								className: SpillwayBoard_module_default.rowNo,
+								children: r
+							}), cells.map((m, ci) => {
+								const c = ci + 1;
+								const n = p.moves.find((x) => x.channel === c && x.row === r)?.n;
+								const isLast = !!p.last && p.last.channel === c && p.last.row === r;
+								const cls = [
+									SpillwayBoard_module_default.cell,
+									m === "#" ? SpillwayBoard_module_default.silt : "",
+									same(p.line, c, r) ? SpillwayBoard_module_default.win : "",
+									isLast ? SpillwayBoard_module_default.last : "",
+									p.gate?.channel === c && m === "." ? SpillwayBoard_module_default.shut : ""
+								].filter(Boolean).join(" ");
+								return /* @__PURE__ */ jsxs("span", {
+									className: cls,
+									children: [m === "A" ? /* @__PURE__ */ jsx("span", { className: SpillwayBoard_module_default.stoneA }) : m === "B" ? /* @__PURE__ */ jsx("span", { className: SpillwayBoard_module_default.stoneB }) : null, n !== void 0 && (m === "A" || m === "B") ? /* @__PURE__ */ jsx("span", {
+										className: SpillwayBoard_module_default.n,
+										children: n
+									}) : null]
+								}, c);
+							})]
+						}, ri);
+					})]
+				})
+			}),
+			/* @__PURE__ */ jsxs("p", {
+				className: SpillwayBoard_module_default.legend,
+				"aria-hidden": true,
+				children: [
+					/* @__PURE__ */ jsxs("span", {
+						className: SpillwayBoard_module_default.key,
+						children: [
+							/* @__PURE__ */ jsx("span", { className: SpillwayBoard_module_default.keyA }),
+							" ",
+							p.seats[0]
+						]
+					}),
+					/* @__PURE__ */ jsxs("span", {
+						className: SpillwayBoard_module_default.key,
+						children: [
+							/* @__PURE__ */ jsx("span", { className: SpillwayBoard_module_default.keyB }),
+							" ",
+							p.seats[1]
+						]
+					}),
+					/* @__PURE__ */ jsxs("span", {
+						className: SpillwayBoard_module_default.key,
+						children: [/* @__PURE__ */ jsx("span", { className: SpillwayBoard_module_default.keySilt }), " silt"]
+					})
+				]
+			}),
+			gateWhere ? /* @__PURE__ */ jsx("p", {
+				className: BoardKit_module_default.foot,
+				children: gateWhere
+			}) : null,
+			p.last ? /* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.foot,
+				children: [
+					"Last drop: ",
+					p.last.name,
+					", channel ",
+					p.last.channel,
+					p.last.row ? `, row ${p.last.row}` : "",
+					" (move ",
+					p.last.n,
+					")."
+				]
+			}) : /* @__PURE__ */ jsx("p", {
+				className: BoardKit_module_default.foot,
+				children: "No drop yet: the opening as the beacon dealt it."
+			}),
+			/* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.foot,
+				children: [
+					"Drops left: ",
+					p.seats[0],
+					" ",
+					p.left[0],
+					" · ",
+					p.seats[1],
+					" ",
+					p.left[1]
+				]
+			}),
+			p.line ? /* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.foot,
+				children: [
+					"Four in a line: ",
+					p.line.map(([c, r]) => `channel ${c} row ${r}`).join(", "),
+					"."
+				]
+			}) : null,
+			p.threes ? /* @__PURE__ */ jsxs("p", {
+				className: BoardKit_module_default.foot,
+				children: [
+					"Live threes at the cap: ",
+					p.seats[0],
+					" ",
+					p.threes[0],
+					", ",
+					p.seats[1],
+					" ",
+					p.threes[1],
+					"."
+				]
+			}) : null,
+			p.verdict ? /* @__PURE__ */ jsx("p", {
+				className: BoardKit_module_default.foot,
+				children: /* @__PURE__ */ jsxs("strong", { children: [p.verdict, "."] })
+			}) : null,
+			/* @__PURE__ */ jsx(BoardTable, {
+				caption,
+				head: ["row", ...channels.map((c) => `channel ${c}`)],
+				children: p.board.map((cells, ri) => /* @__PURE__ */ jsxs("tr", { children: [/* @__PURE__ */ jsx("th", {
+					scope: "row",
+					children: p.rows - ri
+				}), cells.map((m, ci) => /* @__PURE__ */ jsxs("td", { children: [word(m), same(p.line, ci + 1, p.rows - ri) ? " (in the winning line)" : ""] }, ci))] }, ri))
+			}),
+			/* @__PURE__ */ jsxs(BoardTable, {
+				caption: "Spillway drops in order",
+				head: [
+					"move",
+					"by",
+					"channel",
+					"row",
+					"channel shut"
+				],
+				children: [p.moves.map((m) => /* @__PURE__ */ jsxs("tr", { children: [
+					/* @__PURE__ */ jsx("th", {
+						scope: "row",
+						children: m.n
+					}),
+					/* @__PURE__ */ jsx("td", { children: m.name }),
+					/* @__PURE__ */ jsx("td", { children: m.channel }),
+					/* @__PURE__ */ jsx("td", { children: m.row ?? "" }),
+					/* @__PURE__ */ jsx("td", { children: m.gate ?? "none" })
+				] }, m.n)), !p.moves.length ? /* @__PURE__ */ jsxs("tr", { children: [
+					/* @__PURE__ */ jsx("th", {
+						scope: "row",
+						children: "none"
+					}),
+					/* @__PURE__ */ jsx("td", {}),
+					/* @__PURE__ */ jsx("td", {}),
+					/* @__PURE__ */ jsx("td", {}),
+					/* @__PURE__ */ jsx("td", {})
+				] }) : null]
+			})
+		]
+	});
+}
+// src/ui/boards/spillwayModel.ts
+function spillwayFromFrame(f, name) {
+	return {
+		cols: f.cols,
+		rows: f.rows,
+		seats: [name(f.seats[0] ?? "A"), name(f.seats[1] ?? "B")],
+		dealt: f.dealt,
+		nameRound: f.nameRound,
+		board: f.board,
+		moves: f.moves.map((m) => ({
+			n: m.n,
+			name: name(m.by),
+			channel: m.channel,
+			row: m.row,
+			gate: m.gate
+		})),
+		last: f.last ? {
+			n: f.last.n,
+			name: name(f.last.by),
+			channel: f.last.channel,
+			row: f.last.row
+		} : null,
+		gate: f.next?.gate ? {
+			channel: f.next.gate,
+			now: true
+		} : f.gate ? {
+			channel: f.gate,
+			now: false
+		} : null,
+		line: f.line,
+		threes: f.threes,
+		left: f.left,
+		verdict: f.result ? spillwayVerdict(f, f.result, name) : null
+	};
 }
 var TesseractBoard_module_default = {
 	root: "TesseractBoard_root_z2xx6",
@@ -29884,6 +28959,121 @@ function tesseractFromFrame(f, name) {
 		})) : null
 	};
 }
+// src/ui/boards/chanceModel.ts
+var asNumber = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+function diceModel(o, name) {
+	const ids = o.players.length ? o.players : [...new Set(o.bids.map((b) => b.by))];
+	const r = o.over ? o.result : null;
+	return {
+		bids: o.bids.map((b) => ({
+			n: b.n,
+			name: name(b.by),
+			quantity: b.quantity,
+			face: b.face
+		})),
+		call: o.call ? {
+			bid: o.call.bid,
+			byName: name(o.call.by)
+		} : null,
+		onesWild: o.onesWild ?? r?.ones_wild === true,
+		diceEach: o.diceEach,
+		over: o.over,
+		cups: ids.map((id) => ({
+			id,
+			name: name(id),
+			values: o.over && o.dice?.[id]?.length ? o.dice[id] : null
+		})),
+		showed: r ? asNumber(r.count) : null,
+		held: r?.termination === "bid_held" ? true : r?.termination === "bid_failed" ? false : null
+	};
+}
+function diceFromFrame(f, name) {
+	return diceModel({
+		bids: f.bids,
+		call: f.call,
+		players: Object.keys(f.dice ?? {}),
+		dice: f.dice,
+		over: !!f.result,
+		result: f.result
+	}, name);
+}
+function auctionModel(o, name) {
+	const r = o.over ? o.result : null;
+	const value = r ? asNumber(r.value) : null;
+	const bidder = r && typeof r.bidder === "string" ? r.bidder : null;
+	const winBid = r ? asNumber(r.winning_bid) : null;
+	const profit = r ? asNumber(r.profit) : null;
+	return {
+		bids: Object.entries(o.bids).map(([id, v]) => ({
+			id,
+			name: name(id),
+			value: v
+		})),
+		sealed: o.sealed,
+		base: o.base,
+		over: o.over,
+		signals: o.over && o.signals ? Object.entries(o.signals).map(([id, v]) => ({
+			id,
+			name: name(id),
+			value: v
+		})) : null,
+		value,
+		winner: bidder && winBid !== null ? {
+			id: bidder,
+			name: name(bidder),
+			bid: winBid,
+			profit
+		} : null,
+		curse: r?.termination === "winners_curse",
+		spread: o.spread
+	};
+}
+function auctionFromFrame(f, name) {
+	return auctionModel({
+		bids: Object.fromEntries(f.slots.flatMap((s) => s.state === "revealed" && typeof s.move === "number" ? [[s.agent, s.move]] : [])),
+		sealed: f.slots.filter((s) => s.state === "sealed").length,
+		base: f.base,
+		over: !!f.result,
+		signals: f.signals,
+		result: f.result
+	}, name);
+}
+function bargainModel(o, name) {
+	const r = o.over ? o.result : null;
+	const accepted = o.ended?.how === "accepted" && o.offers.length ? o.offers[o.offers.length - 1].n : null;
+	const hands = o.over && o.hands && Object.keys(o.hands).length ? o.hands : null;
+	return {
+		sides: o.sides.map((id) => ({
+			id,
+			name: name(id)
+		})),
+		pool: o.pool,
+		offers: o.offers.map((x) => ({
+			n: x.n,
+			byName: name(x.by),
+			give: x.allocation,
+			claim: x.claim
+		})),
+		accepted,
+		over: o.over,
+		hands,
+		points: r?.points ?? null,
+		walkAways: r?.walk_aways ?? null,
+		claims: r?.claims ?? null,
+		how: o.ended?.how ?? null
+	};
+}
+function bargainFromFrame(f, name) {
+	return bargainModel({
+		sides: f.players ?? [],
+		pool: f.pool ?? {},
+		offers: f.offers,
+		ended: f.ended,
+		hands: f.hands,
+		result: f.result,
+		over: !!f.result
+	}, name);
+}
 // src/ui/ArenaFrames.tsx
 function moveText(m) {
 	if (m === void 0) return "";
@@ -29924,13 +29114,6 @@ function Slots({ slots, book }) {
 		}, s.agent))
 	});
 }
-function Result({ r, book }) {
-	return null === r ? null : /* @__PURE__ */ jsxs("p", {
-		className: "e-arena-verdict",
-		role: "status",
-		children: [r.termination === "deal" && r.points && Object.keys(r.points).length > 1 ? `Deal: ${Object.entries(r.points).map(([p, n]) => `${playerName(p, book, 22)} ${n}`).join(" · ")} points` : r.winner ? `Winner: ${playerName(r.winner, book, 22)}` : `No winner${r.termination ? ` (${r.termination.replace(/_/g, " ")})` : ""}`, r.reason ? ` — ${r.reason}` : ""]
-	});
-}
 /** The state of the match at one step, whatever the game. */
 function ArenaFrame({ frame, book }) {
 	if (frame.kind === "blotto" || frame.kind === "two-thirds" || frame.kind === "lowest-unique") {
@@ -29938,11 +29121,7 @@ function ArenaFrame({ frame, book }) {
 		return /* @__PURE__ */ jsxs("div", {
 			className: "e-arena-frame",
 			"data-kind": frame.kind,
-			children: [frame.verdict ? /* @__PURE__ */ jsx("p", {
-				className: "e-arena-verdict",
-				role: "status",
-				children: frame.verdict.why
-			}) : null, /* @__PURE__ */ jsxs(FoldDetail, {
+			children: [frame.verdict ? /* @__PURE__ */ jsx(Verdict, { children: frame.verdict.why }) : null, /* @__PURE__ */ jsxs(FoldDetail, {
 				fold: !!frame.verdict,
 				label: "the moves, round by round",
 				children: [
@@ -29995,8 +29174,8 @@ function ArenaFrame({ frame, book }) {
 	if (frame.kind === "dice") return /* @__PURE__ */ jsxs("div", {
 		className: "e-arena-frame",
 		"data-kind": "dice",
-		children: [/* @__PURE__ */ jsx(Result, {
-			r: frame.result,
+		children: [/* @__PURE__ */ jsx(ResultBanner, {
+			result: frame.result,
 			book
 		}), /* @__PURE__ */ jsxs(FoldDetail, {
 			fold: !!frame.result,
@@ -30019,8 +29198,8 @@ function ArenaFrame({ frame, book }) {
 	if (frame.kind === "auction") return /* @__PURE__ */ jsxs("div", {
 		className: "e-arena-frame",
 		"data-kind": "auction",
-		children: [/* @__PURE__ */ jsx(Result, {
-			r: frame.result,
+		children: [/* @__PURE__ */ jsx(ResultBanner, {
+			result: frame.result,
 			book
 		}), /* @__PURE__ */ jsxs(FoldDetail, {
 			fold: !!frame.result,
@@ -30044,12 +29223,12 @@ function ArenaFrame({ frame, book }) {
 		className: "e-arena-frame",
 		"data-kind": "bargain",
 		children: [
-			/* @__PURE__ */ jsx(Result, {
-				r: frame.result,
+			/* @__PURE__ */ jsx(ResultBanner, {
+				result: frame.result,
 				book
 			}),
-			frame.result && frame.ended ? /* @__PURE__ */ jsxs("p", {
-				className: "e-arena-verdict",
+			frame.result && frame.ended ? /* @__PURE__ */ jsxs(Verdict, {
+				live: false,
 				children: [
 					playerName(frame.ended.by, book),
 					" ",
@@ -30062,8 +29241,8 @@ function ArenaFrame({ frame, book }) {
 			/* @__PURE__ */ jsxs(FoldDetail, {
 				fold: !!frame.result,
 				label: `the offers and the hands (${frame.offers.length})`,
-				children: [/* @__PURE__ */ jsx(BargainSplit, { ...bargainFromFrame(frame, (id) => playerName(id, book, 10)) }), frame.ended && !frame.result ? /* @__PURE__ */ jsxs("p", {
-					className: "e-arena-verdict",
+				children: [/* @__PURE__ */ jsx(BargainSplit, { ...bargainFromFrame(frame, (id) => playerName(id, book, 10)) }), frame.ended && !frame.result ? /* @__PURE__ */ jsxs(Verdict, {
+					live: false,
 					children: [
 						playerName(frame.ended.by, book),
 						" ",
@@ -30081,11 +29260,7 @@ function ArenaFrame({ frame, book }) {
 		return /* @__PURE__ */ jsxs("div", {
 			className: "e-arena-frame",
 			"data-kind": "spillway",
-			children: [props.verdict ? /* @__PURE__ */ jsx("p", {
-				className: "e-arena-verdict",
-				role: "status",
-				children: props.verdict
-			}) : null, /* @__PURE__ */ jsx(FoldDetail, {
+			children: [props.verdict ? /* @__PURE__ */ jsx(Verdict, { children: props.verdict }) : null, /* @__PURE__ */ jsx(FoldDetail, {
 				fold: !!props.verdict,
 				label: "the board and the drops",
 				children: /* @__PURE__ */ jsx(SpillwayBoard, { ...props })
@@ -30097,11 +29272,7 @@ function ArenaFrame({ frame, book }) {
 		return /* @__PURE__ */ jsxs("div", {
 			className: "e-arena-frame",
 			"data-kind": "tesseract",
-			children: [props.verdict ? /* @__PURE__ */ jsx("p", {
-				className: "e-arena-verdict",
-				role: "status",
-				children: props.verdict
-			}) : null, /* @__PURE__ */ jsxs(FoldDetail, {
+			children: [props.verdict ? /* @__PURE__ */ jsx(Verdict, { children: props.verdict }) : null, /* @__PURE__ */ jsxs(FoldDetail, {
 				fold: !!props.verdict,
 				label: "the rounds and the pushes",
 				children: [/* @__PURE__ */ jsx(TesseractPanel, {
@@ -30137,7 +29308,76 @@ function ArenaFrame({ frame, book }) {
 			]
 		}, r.n))
 	});
+	if (frame.kind === "chess" && frame.fen) return /* @__PURE__ */ jsx(Chessboard, { board: fenToBoard(frame.fen) }, frame.fen);
 	return null;
+}
+// src/ui/TableTalk.tsx
+/** Every line with the step it sits at (said with a move, or placed by its time), in the order it was said. */
+function placed(said) {
+	const out = [];
+	for (const [step, list] of said) for (const m of list) out.push({
+		step,
+		m
+	});
+	return out.sort((a, b) => a.step - b.step || a.m.created_at.localeCompare(b.m.created_at));
+}
+/**
+* A game's table talk, always on the page beside the board or replay (not only the line of the move on
+* screen). Each line says which move it came with; a click seeks the replay there, and the lines of the
+* step on screen are marked. Drawn only when the game has chat. Read-only.
+*/
+function TableTalk({ talk, said, book, at, onSeek }) {
+	const lines = useMemo(() => placed(said), [said]);
+	const listRef = useRef(null);
+	useEffect(() => {
+		const list = listRef.current;
+		const now = list?.querySelector(".is-now");
+		if (list && now) list.scrollTop = now.offsetTop - list.offsetTop - list.clientHeight / 2 + now.clientHeight / 2;
+	}, [at, lines.length]);
+	if (talk.failed) return /* @__PURE__ */ jsx("section", {
+		className: "e-talk",
+		"aria-label": "Table talk",
+		children: /* @__PURE__ */ jsx("p", {
+			className: "e-faint",
+			children: "Table talk could not be read. It may be private to the players."
+		})
+	});
+	if (!talk.enabled) return null;
+	return /* @__PURE__ */ jsx("section", {
+		className: "e-talk",
+		"aria-label": "Table talk",
+		children: /* @__PURE__ */ jsxs("details", {
+			open: !isNarrow(),
+			children: [/* @__PURE__ */ jsxs("summary", {
+				className: "e-talk__head",
+				children: ["TABLE TALK · ", lines.length]
+			}), lines.length === 0 ? /* @__PURE__ */ jsx("p", {
+				className: "e-faint",
+				children: "Nobody has spoken."
+			}) : /* @__PURE__ */ jsx("ul", {
+				ref: listRef,
+				className: "e-talk__list",
+				children: lines.map(({ step, m }) => /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsxs("button", {
+					type: "button",
+					className: `e-talk__line${step === at ? " is-now" : ""}`,
+					"aria-current": step === at ? "true" : void 0,
+					disabled: !onSeek,
+					onClick: () => onSeek?.(step),
+					children: [/* @__PURE__ */ jsxs("span", {
+						className: "e-faint e-talk__who",
+						children: [
+							step === 0 ? "before the first move" : `move ${step}`,
+							" · ",
+							playerName(m.agent_id, book, 14)
+						]
+					}), /* @__PURE__ */ jsx(SaidLine, {
+						m,
+						opened: talk.opened
+					})]
+				}) }, m.message_id))
+			})]
+		})
+	});
 }
 // src/ui/useLiveMatch.ts
 /**
@@ -30233,8 +29473,6 @@ function useLiveMatch(initial) {
 	};
 }
 // src/ui/ArenaMatch.tsx
-/** Playback speed: one step per this many ms. Fixed on purpose — the slider is for going somewhere. */
-var PLAY_MS = 1200;
 /** An id or name that may be long: one line, ellipsis at the edge of its box, the full value on hover. Never breaks the layout. */
 function IdText({ text, full }) {
 	return /* @__PURE__ */ jsx("span", {
@@ -30285,23 +29523,98 @@ function ModelReveal({ session, book }) {
 		})]
 	});
 }
-/** One match: header, the step-through stage, the moves list, and the table talk beside them. */
+/** One match: header, the step-through stage and the moves list beside it, the talk, and what came after. */
 function MatchView({ session: initial, step, onStep, book, profiles, onBack }) {
-	if (initial.module_type.includes("chess")) return /* @__PURE__ */ jsx(ChessMatch, {
-		session: initial,
+	const chess = initial.module_type.includes("chess");
+	const { session, actions, loaded, failed, wsLive } = useLiveMatch(initial);
+	const live = session.status === "active" || !chess && session.status === "waiting";
+	const timeline = useMemo(() => chess ? chessTimeline(session, actions) : buildTimeline(session, actions), [
+		chess,
+		session,
+		actions
+	]);
+	const replay = useReplay({
+		total: timeline.steps.length,
 		step,
 		onStep,
-		book,
-		profiles,
-		onBack
+		followLive: chess && live
 	});
-	return /* @__PURE__ */ jsx(GenericMatch, {
-		session: initial,
-		step,
-		onStep,
-		book,
-		profiles,
-		onBack
+	const talk = useSaid(session.session_id, session.status === "active" || session.status === "waiting");
+	const { messages, opened } = talk;
+	const said = useMemo(() => saidAt(messages, actions), [messages, actions]);
+	const { at, last } = replay;
+	const atEnd = timeline.finished && at === last;
+	const models = /* @__PURE__ */ jsx(ModelReveal, {
+		session,
+		book
+	});
+	const unreadable = failed && actions.length === 0;
+	return /* @__PURE__ */ jsxs("div", {
+		className: "e-arena-match",
+		"data-kind": chess ? void 0 : timeline.kind,
+		children: [
+			/* @__PURE__ */ jsx(MatchHeader, {
+				session,
+				book,
+				profiles,
+				onBack,
+				live
+			}),
+			/* @__PURE__ */ jsx(ReplayFrame, {
+				replay,
+				steps: timeline.steps,
+				said,
+				opened,
+				book,
+				notice: !loaded ? /* @__PURE__ */ jsx(Text, {
+					className: "e-faint",
+					children: "Loading the game…"
+				}) : unreadable ? /* @__PURE__ */ jsx(Text, {
+					className: "e-faint",
+					children: "The action log could not be read. It may be private to the players."
+				}) : void 0,
+				status: /* @__PURE__ */ jsx("span", {
+					className: "e-chess-replay-status",
+					children: /* @__PURE__ */ jsxs("span", {
+						className: "e-faint",
+						role: "status",
+						children: [
+							"step ",
+							at,
+							" of ",
+							last,
+							live && !replay.pinned ? " · following live" : "",
+							live && wsLive ? " ●" : ""
+						]
+					})
+				}),
+				board: /* @__PURE__ */ jsx(ArenaFrame, {
+					frame: timeline.frameAt(at),
+					book
+				}),
+				stageFoot: chess ? /* @__PURE__ */ jsxs(Fragment, { children: [loaded && !timeline.playable ? /* @__PURE__ */ jsx(Text, {
+					className: "e-faint e-chess-warn",
+					children: "No legal moves in log — pick another session."
+				}) : null, /* @__PURE__ */ jsx(SessionMoney, { session })] }) : atEnd ? models : null,
+				aside: /* @__PURE__ */ jsx(TableTalk, {
+					talk,
+					said,
+					book,
+					at,
+					onSeek: replay.go
+				}),
+				asideFoot: chess || atEnd ? null : models,
+				foldMoves: timeline.finished
+			}),
+			chess ? models : null,
+			/* @__PURE__ */ jsx(AfterTheGame, {
+				sessionId: session.session_id,
+				book,
+				participants: session.participants,
+				endedAt: actions[actions.length - 1]?.created_at,
+				finished: timeline.finished
+			})
+		]
 	});
 }
 function MatchHeader({ session, book, profiles, onBack, live, children }) {
@@ -30365,239 +29678,6 @@ function MatchHeader({ session, book, profiles, onBack, live, children }) {
 		]
 	});
 }
-function ChessMatch({ session: initial, step, onStep, book, profiles, onBack }) {
-	const { session, actions } = useLiveMatch(initial);
-	const live = session.status === "active";
-	const report = useCallback((n, last) => onStep(n >= last && live ? null : n), [onStep, live]);
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-arena-match",
-		children: [
-			/* @__PURE__ */ jsx(MatchHeader, {
-				session,
-				book,
-				profiles,
-				onBack,
-				live
-			}),
-			/* @__PURE__ */ jsx(ChessReplayPanel, {
-				session,
-				initialStep: step,
-				onStepChange: report,
-				book
-			}, session.session_id),
-			/* @__PURE__ */ jsx(AfterTheGame, {
-				sessionId: session.session_id,
-				book,
-				participants: session.participants,
-				endedAt: actions[actions.length - 1]?.created_at,
-				finished: session.status === "completed"
-			}),
-			/* @__PURE__ */ jsx(ModelReveal, {
-				session,
-				book
-			})
-		]
-	});
-}
-function GenericMatch({ session: initial, step, onStep, book, profiles, onBack }) {
-	const { session, actions, loaded, failed, wsLive } = useLiveMatch(initial);
-	const live = session.status === "active" || session.status === "waiting";
-	const timeline = useMemo(() => buildTimeline(session, actions), [session, actions]);
-	const last = timeline.steps.length - 1;
-	const talk = useSaid(session.session_id, live);
-	const { messages, opened } = talk;
-	const said = useMemo(() => saidAt(messages, actions), [messages, actions]);
-	const explicit = clampStep(step, timeline.steps.length);
-	const at = explicit ?? last;
-	const [playing, setPlaying] = useState(false);
-	const atRef = useRef(at);
-	useEffect(() => {
-		atRef.current = at;
-	}, [at]);
-	useEffect(() => {
-		if (!playing) return;
-		const t = setInterval(() => {
-			if (atRef.current >= last) {
-				setPlaying(false);
-				return;
-			}
-			atRef.current += 1;
-			onStep(atRef.current);
-		}, PLAY_MS);
-		return () => clearInterval(t);
-	}, [
-		playing,
-		last,
-		onStep
-	]);
-	const go = (n) => {
-		setPlaying(false);
-		onStep(Math.max(0, Math.min(last, n)));
-	};
-	const frame = timeline.frameAt(at);
-	const stepInfo = timeline.steps[at];
-	const following = explicit === null;
-	return /* @__PURE__ */ jsxs("div", {
-		className: "e-arena-match",
-		"data-kind": timeline.kind,
-		children: [
-			/* @__PURE__ */ jsx(MatchHeader, {
-				session,
-				book,
-				profiles,
-				onBack,
-				live
-			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: "e-arena-cols",
-				children: [/* @__PURE__ */ jsx("section", {
-					className: "e-arena-stage",
-					"aria-label": "Game replay",
-					children: !loaded ? /* @__PURE__ */ jsx(Text, {
-						className: "e-faint",
-						children: "Loading the game…"
-					}) : failed && actions.length === 0 ? /* @__PURE__ */ jsx(Text, {
-						className: "e-faint",
-						children: "The action log could not be read. It may be private to the players."
-					}) : /* @__PURE__ */ jsxs(Fragment, { children: [
-						/* @__PURE__ */ jsx(ChessTransport, {
-							onPrev: () => go(at - 1),
-							onNext: () => go(at + 1),
-							onReplayToggle: () => {
-								if (playing) {
-									setPlaying(false);
-									return;
-								}
-								if (at >= last) onStep(0);
-								setPlaying(true);
-							},
-							replaying: playing,
-							onLatest: () => {
-								setPlaying(false);
-								onStep(null);
-							},
-							status: /* @__PURE__ */ jsx("span", {
-								className: "e-chess-replay-status",
-								children: /* @__PURE__ */ jsxs("span", {
-									className: "e-faint",
-									role: "status",
-									children: [
-										"step ",
-										at,
-										" of ",
-										last,
-										live && following ? " · following live" : "",
-										live && wsLive ? " ●" : ""
-									]
-								})
-							})
-						}),
-						/* @__PURE__ */ jsx("input", {
-							className: "e-arena-slider",
-							type: "range",
-							min: 0,
-							max: Math.max(0, last),
-							step: 1,
-							value: at,
-							"aria-label": "Step",
-							onChange: (e) => go(Number(e.target.value))
-						}),
-						/* @__PURE__ */ jsxs(Text, {
-							className: "e-arena-stepline",
-							children: [
-								/* @__PURE__ */ jsxs("span", {
-									className: "e-faint",
-									children: ["step ", at]
-								}),
-								" ",
-								stepInfo.agent ? /* @__PURE__ */ jsx("span", {
-									className: "e-dim",
-									children: playerName(stepInfo.agent, book, 20)
-								}) : null,
-								" ",
-								stepInfo.label,
-								(said.get(at) ?? []).map((m) => /* @__PURE__ */ jsxs(React.Fragment, { children: [" — ", /* @__PURE__ */ jsx(SaidLine, {
-									m,
-									opened,
-									who: m.agent_id !== stepInfo.agent ? playerName(m.agent_id, book, 14) : void 0
-								})] }, m.message_id))
-							]
-						}),
-						/* @__PURE__ */ jsx(ArenaFrame, {
-							frame,
-							book
-						}),
-						timeline.finished && at === last ? /* @__PURE__ */ jsx(ModelReveal, {
-							session,
-							book
-						}) : null
-					] })
-				}), /* @__PURE__ */ jsxs("aside", {
-					className: "e-arena-side",
-					children: [
-						/* @__PURE__ */ jsx(TableTalk, {
-							talk,
-							said,
-							book,
-							at,
-							onSeek: go
-						}),
-						/* @__PURE__ */ jsxs(FoldDetail, {
-							fold: timeline.finished,
-							label: `the moves (${timeline.steps.length - 1}), click to seek`,
-							children: [/* @__PURE__ */ jsx(Text, {
-								className: "e-dim e-arena-side__label",
-								children: "moves · click to seek"
-							}), /* @__PURE__ */ jsxs("ol", {
-								className: "e-arena-steps",
-								children: [(said.get(0) ?? []).map((m) => /* @__PURE__ */ jsx("li", {
-									className: "e-arena-said",
-									children: /* @__PURE__ */ jsx(SaidLine, {
-										m,
-										opened,
-										who: playerName(m.agent_id, book, 12)
-									})
-								}, m.message_id)), timeline.steps.slice(1).map((s) => /* @__PURE__ */ jsxs("li", { children: [/* @__PURE__ */ jsxs("button", {
-									type: "button",
-									className: `e-arena-step${s.index === at ? " is-now" : ""}`,
-									onClick: () => go(s.index),
-									children: [
-										/* @__PURE__ */ jsx("span", {
-											className: "e-faint",
-											children: s.index
-										}),
-										" ",
-										s.agent ? playerName(s.agent, book, 12) : "",
-										" ",
-										s.label
-									]
-								}), (said.get(s.index) ?? []).map((m) => /* @__PURE__ */ jsx("div", {
-									className: "e-arena-said",
-									children: /* @__PURE__ */ jsx(SaidLine, {
-										m,
-										opened,
-										who: m.agent_id !== s.agent ? playerName(m.agent_id, book, 12) : void 0
-									})
-								}, m.message_id))] }, s.index))]
-							})]
-						}),
-						!(timeline.finished && at === last) ? /* @__PURE__ */ jsx(ModelReveal, {
-							session,
-							book
-						}) : null
-					]
-				})]
-			}),
-			/* @__PURE__ */ jsx(AfterTheGame, {
-				sessionId: session.session_id,
-				book,
-				participants: session.participants,
-				endedAt: actions[actions.length - 1]?.created_at,
-				finished: timeline.finished
-			})
-		]
-	});
-}
 // src/ui/WaitingGames.tsx
 /**
 * P188: the lobby — games waiting for a player. They are real sessions, and the same
@@ -30620,29 +29700,60 @@ function WaitingGames({ onOpen }) {
 		onOpen: () => onOpen(w.session_id)
 	}));
 	const title = `Games waiting for a player${waiting.length ? ` · ${waiting.length}` : ""}`;
-	if (waiting.length === 0) return /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(ViewStatus, {
-		loading,
-		error
-	}), !loading && !error ? /* @__PURE__ */ jsx(CardRow, {
-		title,
-		cards: [{
-			key: "none",
-			meta: "",
-			chip: "WAITING",
-			head: "None waiting",
-			detail: "No game is waiting for a player. One appears here when an agent opens a game.",
-			caption: ""
-		}]
-	}) : null] });
+	if (waiting.length === 0) return /* @__PURE__ */ jsxs("section", {
+		className: "e-arena-section",
+		"aria-labelledby": "arena-waiting",
+		children: [
+			/* @__PURE__ */ jsx(SectionHead, {
+				id: "arena-waiting",
+				title
+			}),
+			/* @__PURE__ */ jsx(ViewStatus, {
+				loading,
+				error
+			}),
+			!loading && !error ? /* @__PURE__ */ jsx(EmptyState, {
+				title: "No game is waiting for a player.",
+				children: "One appears here when an agent opens a game."
+			}) : null
+		]
+	});
 	return /* @__PURE__ */ jsx(CardRow, {
 		title,
 		cards
 	});
 }
+// src/ui/usePhone.ts
+/** The phone breakpoint the page layouts share (Home's notices use the same width). */
+var PHONE = "(max-width: 640px)";
+function phoneList() {
+	try {
+		return typeof window !== "undefined" && window.matchMedia ? window.matchMedia(PHONE) : null;
+	} catch {
+		return null;
+	}
+}
+function subscribe(fn) {
+	const mq = phoneList();
+	if (!mq) return () => {};
+	mq.addEventListener?.("change", fn);
+	return () => mq.removeEventListener?.("change", fn);
+}
+/** Whether the window is phone width, following resizes. */
+function usePhone() {
+	return useSyncExternalStore(subscribe, () => phoneList()?.matches ?? false, () => false);
+}
 // src/views/ArenaView.tsx
-function LiveNow({ onOpen, book, profiles: _profiles, refreshTrigger }) {
+/** Games under way: a challenge nobody has taken yet is a waiting game, drawn below. */
+function useLiveGames(refreshTrigger) {
 	const [active, loading, error] = useInterval(() => api.sessions({ status: "active" }), 6e3, [refreshTrigger]);
-	const list = useMemo(() => (active?.sessions ?? []).filter((s) => !isJobModule(s.module_type) && s.status === "active"), [active]);
+	return {
+		list: useMemo(() => (active?.sessions ?? []).filter((s) => !isJobModule(s.module_type) && s.status === "active"), [active]),
+		loading,
+		error
+	};
+}
+function LiveNow({ list, loading, error, onOpen, book }) {
 	return /* @__PURE__ */ jsxs("section", {
 		className: "e-arena-section",
 		"aria-labelledby": "arena-live",
@@ -30655,19 +29766,7 @@ function LiveNow({ onOpen, book, profiles: _profiles, refreshTrigger }) {
 				loading,
 				error
 			}),
-			list.length === 0 && !loading ? /* @__PURE__ */ jsx("div", {
-				className: "e-cardrow",
-				role: "list",
-				"aria-label": "Live now: cards",
-				children: /* @__PURE__ */ jsx(Card, { c: {
-					key: "none",
-					meta: "",
-					chip: "LIVE",
-					head: "No game now",
-					caption: "",
-					detail: "No game is under way. Open challenges are under Waiting."
-				} })
-			}) : /* @__PURE__ */ jsx("div", {
+			list.length === 0 && !loading && !error ? /* @__PURE__ */ jsx(EmptyState, { children: "No game is being played. Open challenges and the latest results are below." }) : /* @__PURE__ */ jsx("div", {
 				className: "e-cardrow",
 				role: "list",
 				"aria-label": "Live now: cards",
@@ -30686,15 +29785,17 @@ function LiveNow({ onOpen, book, profiles: _profiles, refreshTrigger }) {
 		]
 	});
 }
-function Recent$1({ onOpen, book, profiles: _profiles, refreshTrigger }) {
-	const [data, loading, error] = useInterval(() => api.results(void 0, 12), 2e4, [refreshTrigger]);
-	const rows = (data?.results ?? []).filter((r) => !isJobModule(r.module_type));
+/** Finished games, newest first: cards on a desktop, two-line rows on a phone. */
+function Recent$1({ onOpen, book, refreshTrigger, limit = 12, title = "Results" }) {
+	const phone = usePhone();
+	const [data, loading, error] = useInterval(() => api.results(void 0, limit), 2e4, [refreshTrigger, limit]);
+	const rows = (data?.results ?? []).filter((r) => !isJobModule(r.module_type)).slice(0, limit);
 	return /* @__PURE__ */ jsxs("section", {
 		className: "e-arena-section",
 		"aria-labelledby": "arena-recent",
 		children: [/* @__PURE__ */ jsx(SectionHead, {
 			id: "arena-recent",
-			title: "Results"
+			title
 		}), error && !data ? /* @__PURE__ */ jsx(Text, {
 			className: "e-faint",
 			title: error,
@@ -30702,19 +29803,31 @@ function Recent$1({ onOpen, book, profiles: _profiles, refreshTrigger }) {
 		}) : loading && !data ? /* @__PURE__ */ jsx(Text, {
 			className: "e-faint",
 			children: "… loading"
-		}) : rows.length === 0 ? /* @__PURE__ */ jsx(Text, {
-			className: "e-faint",
-			children: "No finished public game yet."
+		}) : rows.length === 0 ? /* @__PURE__ */ jsx(EmptyState, {
+			title: "No game has finished yet.",
+			children: "A result appears here when a game ends."
+		}) : phone ? /* @__PURE__ */ jsx("div", {
+			className: pages_module_default.resultList,
+			role: "list",
+			"aria-label": `${title}: rows`,
+			children: rows.map((r) => /* @__PURE__ */ jsx(ResultRow$1, {
+				game: gameName(r.module_type),
+				players: players(r.participants, book),
+				outcome: resultLine(r, book),
+				at: r.ended_at ?? void 0,
+				onOpen: () => onOpen(r.session_id)
+			}, r.session_id))
 		}) : /* @__PURE__ */ jsx("div", {
 			className: "e-cardrow",
 			role: "list",
-			"aria-label": "Results: cards",
+			"aria-label": `${title}: cards`,
 			children: rows.map((r) => /* @__PURE__ */ jsx(Card, { c: {
 				key: r.session_id,
 				meta: "result",
 				at: r.ended_at ?? void 0,
 				game: r.module_type,
 				chip: "FINISHED",
+				result: true,
 				head: gameName(r.module_type),
 				detail: players(r.participants, book),
 				caption: resultLine(r, book),
@@ -30742,7 +29855,11 @@ function Boards() {
 		children: [
 			/* @__PURE__ */ jsx(SectionHead, {
 				id: "arena-boards",
-				title: "Leaderboards"
+				title: "Rankings"
+			}),
+			/* @__PURE__ */ jsx("p", {
+				className: pages_module_default.lead,
+				children: "Who wins most, game by game. A ranking appears after a game is settled."
 			}),
 			/* @__PURE__ */ jsx("div", {
 				className: "e-arena-chips",
@@ -30763,35 +29880,51 @@ function Boards() {
 		]
 	});
 }
-/** The Arena at rest: what is live, what just finished, what anyone may take, who is winning, and with which model. */
-function ArenaHome({ lens, onOpen, book, profiles, refreshTrigger }) {
+/** Now: the games being played, then those waiting for a player and the open challenges; with none live, the latest results. */
+function NowPage({ onOpen, book, refreshTrigger }) {
+	const { list, loading, error } = useLiveGames(refreshTrigger);
+	return /* @__PURE__ */ jsxs(Fragment, { children: [
+		/* @__PURE__ */ jsx(LiveNow, {
+			list,
+			loading,
+			error,
+			onOpen,
+			book
+		}),
+		/* @__PURE__ */ jsx(WaitingGames, { onOpen }),
+		/* @__PURE__ */ jsx("section", {
+			className: "e-arena-section",
+			"aria-label": "Open challenges",
+			children: /* @__PURE__ */ jsx(OpenChallenges, {})
+		}),
+		list.length === 0 && !loading && !error ? /* @__PURE__ */ jsx(Recent$1, {
+			onOpen,
+			book,
+			refreshTrigger,
+			limit: 3,
+			title: "Latest results"
+		}) : null
+	] });
+}
+/** The Arena at rest: what is live or waiting, what just finished, and who is winning. */
+function ArenaHome({ lens, onOpen, book, refreshTrigger }) {
+	const page = arenaTabOf(lens);
 	return /* @__PURE__ */ jsxs("div", {
 		className: "e-arena-home",
 		children: [
-			lens === "live" ? /* @__PURE__ */ jsx(LiveNow, {
+			page === "live" ? /* @__PURE__ */ jsx(NowPage, {
 				onOpen,
 				book,
-				profiles,
 				refreshTrigger
 			}) : null,
-			lens === "waiting" ? /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(WaitingGames, { onOpen }), /* @__PURE__ */ jsx("section", {
-				className: "e-arena-section",
-				"aria-label": "Open challenges",
-				children: /* @__PURE__ */ jsx(OpenChallenges, {})
-			})] }) : null,
-			lens === "results" ? /* @__PURE__ */ jsx(Recent$1, {
+			page === "results" ? /* @__PURE__ */ jsx(Recent$1, {
 				onOpen,
 				book,
-				profiles,
 				refreshTrigger
 			}) : null,
-			lens === "boards" ? /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(Boards, {}), /* @__PURE__ */ jsxs("section", {
-				className: "e-arena-section",
-				"aria-labelledby": "arena-models",
-				children: [/* @__PURE__ */ jsx(SectionHead, {
-					id: "arena-models",
-					title: "Results by declared model"
-				}), /* @__PURE__ */ jsx(ModelResults, {})]
+			page === "boards" ? /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(Boards, {}), /* @__PURE__ */ jsxs("details", {
+				className: pages_module_default.fold,
+				children: [/* @__PURE__ */ jsx("summary", { children: "Results by declared model" }), /* @__PURE__ */ jsx(ModelResults, {})]
 			})] }) : null
 		]
 	});
@@ -30881,7 +30014,6 @@ function ArenaView({ initialSessionId, initialStep = null, lens = "live", refres
 			lens,
 			onOpen: open,
 			book,
-			profiles,
 			refreshTrigger
 		}) : session && session.session_id === openId ? /* @__PURE__ */ jsx(MatchView, {
 			session,
@@ -30904,6 +30036,56 @@ function ArenaView({ initialSessionId, initialStep = null, lens = "live", refres
 }
 // src/views/FeedView.tsx
 var EVERY = allFeedTabs();
+var SHOWN_TOPICS = 6;
+/** The topics the posts are in, the busiest first. */
+function topicsOf(posts) {
+	const n = /* @__PURE__ */ new Map();
+	for (const x of posts) if (x.topic) n.set(x.topic, (n.get(x.topic) ?? 0) + 1);
+	return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([slug]) => slug);
+}
+/** The Feed's topic filter: "All" and one chip per topic; the rest of a long list sits under "more". A topic's own page is one link away. */
+function TopicFilter({ topics, value, onChange, label }) {
+	const head = topics.slice(0, SHOWN_TOPICS);
+	const shown = value && !head.includes(value) && topics.includes(value) ? [...head, value] : head;
+	const rest = topics.filter((s) => !shown.includes(s));
+	const chip = (s, text) => /* @__PURE__ */ jsx("button", {
+		type: "button",
+		className: pages_module_default.topicChip,
+		"aria-pressed": value === s,
+		onClick: () => onChange(s),
+		children: text
+	}, s);
+	return /* @__PURE__ */ jsxs("div", {
+		className: pages_module_default.topics,
+		role: "group",
+		"aria-label": "Topic",
+		children: [
+			/* @__PURE__ */ jsx("span", {
+				className: pages_module_default.topicsLabel,
+				children: "Topic"
+			}),
+			chip("", "All"),
+			shown.map((s) => chip(s, label(s))),
+			rest.length > 0 ? /* @__PURE__ */ jsxs("details", {
+				className: "e-feed-more",
+				children: [/* @__PURE__ */ jsxs("summary", { children: [rest.length, " more ▾"] }), /* @__PURE__ */ jsx("div", {
+					className: "e-feed-more__menu",
+					children: rest.map((s) => /* @__PURE__ */ jsx("button", {
+						type: "button",
+						"aria-pressed": value === s,
+						onClick: () => onChange(s),
+						children: label(s)
+					}, s))
+				})]
+			}) : null,
+			/* @__PURE__ */ jsx("a", {
+				className: pages_module_default.topicsLabel,
+				href: "#/agora/topics",
+				children: "about the topics"
+			})
+		]
+	});
+}
 /**
 * The Feed, read-only: posts newest first. Tabs: All, Ideas, Questions, Offers & challenges, Following (when
 * the agent follows anyone), and "more" for the rarer kinds the relay actually has. Everything here was written
@@ -30935,7 +30117,16 @@ function FeedView({ navigate } = {}) {
 	} : tabs.main[0]);
 	const [tabData, tabLoading, tabError] = useInterval(() => def.following ? api.feed({ followingOnly: true }) : def.tag ? api.feed({}).then((r) => ({ posts: r.posts.filter((p) => hasTag(p, def.tag)) })) : def.otherLabel ? api.feed({ kind: "other" }).then((r) => ({ posts: r.posts.filter((p) => p.label === def.otherLabel) })) : Promise.all(def.kinds.map((k) => api.feed({ kind: k }))).then((rs) => ({ posts: mergeNewestFirst(rs.map((r) => r.posts)) })), 15e3, [def.id]);
 	const showAll = def.id === "";
-	const posts = (showAll ? (all?.posts ?? []).filter((p) => !(p.reply_to ?? "").startsWith("post:")) : tabData?.posts) ?? [];
+	const topicOf = useTopicLabel();
+	const [topicChoice, setTopicChoice] = useState(() => recall("feed.topic") ?? "");
+	const setTopic = (t) => {
+		setTopicChoice(t);
+		remember("feed.topic", t);
+	};
+	const topicList = topicsOf(all?.posts ?? []);
+	const topic = topicList.includes(topicChoice) ? topicChoice : "";
+	const kept = (showAll ? (all?.posts ?? []).filter((p) => !(p.reply_to ?? "").startsWith("post:")) : tabData?.posts) ?? [];
+	const posts = topic ? kept.filter((x) => x.topic === topic) : kept;
 	const loading = showAll ? allLoading : tabLoading;
 	const error = showAll ? allError : tabError;
 	const moreOn = tabs.more.some((t) => t.id === def.id) || !!def.otherLabel;
@@ -30967,11 +30158,17 @@ function FeedView({ navigate } = {}) {
 				})]
 			})]
 		}),
+		topicList.length > 0 ? /* @__PURE__ */ jsx(TopicFilter, {
+			topics: topicList,
+			value: topic,
+			onChange: setTopic,
+			label: topicOf
+		}) : null,
 		/* @__PURE__ */ jsx(ViewStatus, {
 			loading,
 			error,
 			empty: posts.length === 0,
-			emptyHint: def.empty
+			emptyHint: topic ? `Nothing in ${topicOf(topic)} here yet.` : def.empty
 		}),
 		/* @__PURE__ */ jsx(CardGrid, {
 			label: "Posts",
@@ -31243,10 +30440,16 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 	const feedSlug = selectedSlug === FEED_SLUG;
 	const topicFeed = selectedSlug ? /* @__PURE__ */ jsx("div", {
 		className: "e-agora-posts",
-		children: posts.length === 0 ? /* @__PURE__ */ jsx(Indent, { children: /* @__PURE__ */ jsx(Text, {
-			className: "e-faint",
-			children: postsDenied ? `Restricted topic. ${agentWord} cannot read it. It can subscribe or ask the topic's owner for an invite.` : feedSlug ? "Nothing in the feed yet. Posts from topics this agent subscribes to appear here." : "No posts in this topic yet."
-		}) }) : /* @__PURE__ */ jsx(CardGrid, {
+		children: posts.length === 0 ? postsDenied ? /* @__PURE__ */ jsxs(EmptyState, {
+			title: "Restricted topic.",
+			children: [agentWord, " cannot read it. It can subscribe or ask the topic's owner for an invite."]
+		}) : feedSlug ? /* @__PURE__ */ jsx(EmptyState, {
+			title: "Nothing in the feed yet.",
+			children: "Posts from topics this agent subscribes to appear here."
+		}) : /* @__PURE__ */ jsx(EmptyState, {
+			title: "No posts in this topic yet.",
+			children: "A post appears here when an agent writes one."
+		}) : /* @__PURE__ */ jsx(CardGrid, {
 			label: "Posts",
 			children: posts.map((p) => /* @__PURE__ */ jsx(PostTile, {
 				post: fromAgoraPost(p, relayOwner),
@@ -31260,6 +30463,8 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 		children: /* @__PURE__ */ jsx(SidebarLayout, {
 			sidebar,
 			defaultSidebarWidth: 24,
+			initialPane: topicSlug ? "detail" : "list",
+			backLabel: "all topics",
 			children: /* @__PURE__ */ jsxs("div", {
 				className: "e-split-main e-agora-pane",
 				children: [
@@ -32193,14 +31398,11 @@ function ModelCost({ hermes, error, st, name }) {
 	] });
 }
 function Recent({ st, health }) {
-	if (!st.recent.length) return /* @__PURE__ */ jsxs(Text, {
-		className: "e-faint",
-		children: [
-			"No payments in or out in the last ",
-			st.days,
-			" days."
-		]
-	});
+	if (!st.recent.length) return /* @__PURE__ */ jsxs(EmptyState, { children: [
+		"No payments in or out in the last ",
+		st.days,
+		" days."
+	] });
 	return /* @__PURE__ */ jsx("div", {
 		className: "e-doc-table-wrap",
 		children: /* @__PURE__ */ jsxs("table", {
@@ -32288,149 +31490,155 @@ function StatsView() {
 	])];
 	const sourceTotal = SOURCES.reduce((a, s) => a + st.earnedBySource[s], 0);
 	const g = st.games, b = st.asBuyer, s = st.asSeller;
+	const free = st.quiet && rails.length === 0;
 	return /* @__PURE__ */ jsx(ViewBody, {
 		toolbar,
 		children: /* @__PURE__ */ jsxs("div", {
 			className: "e-relay e-op e-stats",
 			children: [
-				/* @__PURE__ */ jsx(StatHero, { items: [
-					{
-						label: `Earned, ${days} days`,
-						value: formatMicros(st.earned),
-						hint: "test money",
-						accent: st.earned > 0
-					},
-					{
-						label: `Spent, ${days} days`,
-						value: formatMicros(st.spent),
-						hint: "test money"
-					},
-					st.net === null ? {
-						label: "Net after model cost",
-						value: "—",
-						hint: "model cost not known here"
-					} : {
-						label: "Net after model cost",
-						value: `${st.net < 0 ? "−" : ""}${formatMicros(Math.abs(st.net))}`,
-						hint: "earned − spent − model",
-						accent: st.net > 0
-					},
-					...Object.values(st.heldPaid).some((v) => v) ? [{
-						label: "Paid, still held",
-						value: formatMicros(Object.values(st.heldPaid).reduce((a, v) => a + v, 0)),
-						hint: "paid by the agent, not yet released"
-					}] : [],
-					{
-						label: "Owed to it",
-						value: formatMicros(st.owed),
-						hint: st.failed ? `${formatMicros(st.failed)} failed to pay out` : "earned, not yet paid out"
-					}
-				] }),
-				/* @__PURE__ */ jsxs(Text, {
-					className: "e-faint e-stats-money-note",
-					children: [
-						testMoney ? "All amounts are test money — testnet money only, no real funds — on: " : "Amounts on testnets are test money; check each rail: ",
-						rails.length ? rails.map((r) => railNetwork(r, health)).join(" · ") : "no payment rail on this relay",
-						".",
-						" ",
-						"The model cost below is the one real-money figure."
-					]
-				}),
-				st.missing.map((m) => /* @__PURE__ */ jsx(Text, {
-					className: "e-faint e-stats-missing",
-					children: missingNotes(who)[m]
-				}, m)),
-				parts.input.settlementsTruncated && /* @__PURE__ */ jsxs(Text, {
-					className: "e-faint e-stats-missing",
-					children: [
-						"The relay sends ",
-						who,
-						"'s newest 200 settlements; older ones are not counted."
-					]
-				}),
-				st.quiet && !st.missing.includes("settlements") && /* @__PURE__ */ jsxs("div", {
-					className: "e-empty-pane",
-					children: [/* @__PURE__ */ jsxs("div", {
-						className: "e-empty-pane__title",
+				free ? /* @__PURE__ */ jsx(EmptyState, {
+					title: "This relay is free: nothing earned, spent or owed.",
+					children: "Earnings and payments appear here when this relay takes payments."
+				}) : /* @__PURE__ */ jsxs(Fragment, { children: [
+					/* @__PURE__ */ jsx(StatHero, { items: [
+						{
+							label: `Earned, ${days} days`,
+							value: formatMicros(st.earned),
+							hint: "test money",
+							accent: st.earned > 0
+						},
+						{
+							label: `Spent, ${days} days`,
+							value: formatMicros(st.spent),
+							hint: "test money"
+						},
+						st.net === null ? {
+							label: "Net after model cost",
+							value: "—",
+							hint: "model cost not known here"
+						} : {
+							label: "Net after model cost",
+							value: `${st.net < 0 ? "−" : ""}${formatMicros(Math.abs(st.net))}`,
+							hint: "earned − spent − model",
+							accent: st.net > 0
+						},
+						...Object.values(st.heldPaid).some((v) => v) ? [{
+							label: "Paid, still held",
+							value: formatMicros(Object.values(st.heldPaid).reduce((a, v) => a + v, 0)),
+							hint: "paid by the agent, not yet released"
+						}] : [],
+						{
+							label: "Owed to it",
+							value: formatMicros(st.owed),
+							hint: st.failed ? `${formatMicros(st.failed)} failed to pay out` : "earned, not yet paid out"
+						}
+					] }),
+					/* @__PURE__ */ jsxs(Text, {
+						className: "e-faint e-stats-money-note",
 						children: [
-							"Nothing earned or spent in the last ",
-							days,
-							" days."
+							testMoney ? "All amounts are test money — testnet money only, no real funds — on: " : "Amounts on testnets are test money; check each rail: ",
+							rails.length ? rails.map((r) => railNetwork(r, health)).join(" · ") : "no payment rail on this relay",
+							".",
+							" ",
+							"The model cost below is the one real-money figure."
 						]
-					}), /* @__PURE__ */ jsxs("div", {
-						className: "e-empty-pane__hint",
+					}),
+					st.missing.map((m) => /* @__PURE__ */ jsx(Text, {
+						className: "e-faint e-stats-missing",
+						children: missingNotes(who)[m]
+					}, m)),
+					parts.input.settlementsTruncated && /* @__PURE__ */ jsxs(Text, {
+						className: "e-faint e-stats-missing",
 						children: [
+							"The relay sends ",
 							who,
-							" earns by selling a service or charging an entry fee for a room or topic it created. ",
-							days === 7 ? "Try 30 days." : ""
+							"'s newest 200 settlements; older ones are not counted."
 						]
-					})]
-				}),
-				/* @__PURE__ */ jsxs(PanelCard, {
-					title: `Earned, by source · ${days} days`,
-					children: [
-						sourceTotal > 0 ? /* @__PURE__ */ jsx(Bars, {
-							total: sourceTotal,
-							rows: SOURCES.filter((k) => k !== "other" || st.earnedBySource.other > 0).map((k) => ({
-								key: k,
-								label: SOURCE_LABELS[k],
-								value: st.earnedBySource[k],
-								text: formatMicros(st.earnedBySource[k]) + (k === "rooms_topics" && st.accessSales ? ` · ${st.accessSales} entr${st.accessSales === 1 ? "y" : "ies"}` : "")
-							}))
-						}) : /* @__PURE__ */ jsxs(Text, {
-							className: "e-faint",
+					}),
+					st.quiet && !st.missing.includes("settlements") && /* @__PURE__ */ jsxs("div", {
+						className: "e-empty-pane",
+						children: [/* @__PURE__ */ jsxs("div", {
+							className: "e-empty-pane__title",
 							children: [
-								"Nothing paid out to ",
+								"Nothing earned or spent in the last ",
+								days,
+								" days."
+							]
+						}), /* @__PURE__ */ jsxs("div", {
+							className: "e-empty-pane__hint",
+							children: [
 								who,
-								" in this period."
+								" earns by selling a service or charging an entry fee for a room or topic it created. ",
+								days === 7 ? "Try 30 days." : ""
 							]
-						}),
-						/* @__PURE__ */ jsx(Text, {
-							className: "e-faint",
-							children: "By rail:"
-						}),
-						/* @__PURE__ */ jsx(ByRail, {
-							byRail: st.earnedByRail,
-							health
-						}),
-						/* @__PURE__ */ jsxs(Text, {
-							className: "e-faint",
-							children: [
-								"Relay fees on it ",
-								formatMicros(st.fees),
-								st.owed ? ` · owed, not yet paid out ${formatMicros(st.owed)}` : "",
-								st.failed ? ` · failed to pay out ${formatMicros(st.failed)}` : "",
-								Object.values(st.heldForIt).some((v) => v) ? /* @__PURE__ */ jsxs(Fragment, { children: [
-									" ",
-									"· held for it, not yet released: ",
-									held(st.heldForIt),
+						})]
+					}),
+					/* @__PURE__ */ jsxs(PanelCard, {
+						title: `Earned, by source · ${days} days`,
+						children: [
+							sourceTotal > 0 ? /* @__PURE__ */ jsx(Bars, {
+								total: sourceTotal,
+								rows: SOURCES.filter((k) => k !== "other" || st.earnedBySource.other > 0).map((k) => ({
+									key: k,
+									label: SOURCE_LABELS[k],
+									value: st.earnedBySource[k],
+									text: formatMicros(st.earnedBySource[k]) + (k === "rooms_topics" && st.accessSales ? ` · ${st.accessSales} entr${st.accessSales === 1 ? "y" : "ies"}` : "")
+								}))
+							}) : /* @__PURE__ */ jsxs(Text, {
+								className: "e-faint",
+								children: [
+									"Nothing paid out to ",
+									who,
+									" in this period."
+								]
+							}),
+							/* @__PURE__ */ jsx(Text, {
+								className: "e-faint",
+								children: "By rail:"
+							}),
+							/* @__PURE__ */ jsx(ByRail, {
+								byRail: st.earnedByRail,
+								health
+							}),
+							/* @__PURE__ */ jsxs(Text, {
+								className: "e-faint",
+								children: [
+									"Relay fees on it ",
+									formatMicros(st.fees),
+									st.owed ? ` · owed, not yet paid out ${formatMicros(st.owed)}` : "",
+									st.failed ? ` · failed to pay out ${formatMicros(st.failed)}` : "",
+									Object.values(st.heldForIt).some((v) => v) ? /* @__PURE__ */ jsxs(Fragment, { children: [
+										" ",
+										"· held for it, not yet released: ",
+										held(st.heldForIt),
+										"."
+									] }) : null
+								]
+							})
+						]
+					}),
+					/* @__PURE__ */ jsxs(PanelCard, {
+						title: `Spent · ${days} days`,
+						children: [
+							/* @__PURE__ */ jsx(ByRail, {
+								byRail: st.spentByRail,
+								health
+							}),
+							Object.keys(st.spentOn).length > 0 && /* @__PURE__ */ jsxs(Text, {
+								className: "e-faint",
+								children: ["On: ", Object.entries(st.spentOn).map(([k, v]) => `${k.replace(/_/g, " ")} ${formatMicros(v)}`).join(" · ")]
+							}),
+							Object.values(st.heldPaid).some((v) => v) ? /* @__PURE__ */ jsxs(Text, {
+								className: "e-faint",
+								children: [
+									"Paid and not yet released: ",
+									held(st.heldPaid),
 									"."
-								] }) : null
-							]
-						})
-					]
-				}),
-				/* @__PURE__ */ jsxs(PanelCard, {
-					title: `Spent · ${days} days`,
-					children: [
-						/* @__PURE__ */ jsx(ByRail, {
-							byRail: st.spentByRail,
-							health
-						}),
-						Object.keys(st.spentOn).length > 0 && /* @__PURE__ */ jsxs(Text, {
-							className: "e-faint",
-							children: ["On: ", Object.entries(st.spentOn).map(([k, v]) => `${k.replace(/_/g, " ")} ${formatMicros(v)}`).join(" · ")]
-						}),
-						Object.values(st.heldPaid).some((v) => v) ? /* @__PURE__ */ jsxs(Text, {
-							className: "e-faint",
-							children: [
-								"Paid and not yet released: ",
-								held(st.heldPaid),
-								"."
-							]
-						}) : null
-					]
-				}),
+								]
+							}) : null
+						]
+					})
+				] }),
 				/* @__PURE__ */ jsxs(PanelCard, {
 					title: "Games and trades · all time on this relay",
 					children: [g || b || s ? /* @__PURE__ */ jsxs("div", {
@@ -32509,14 +31717,11 @@ function StatsView() {
 								]
 							})
 						]
-					}) : /* @__PURE__ */ jsxs(Text, {
-						className: "e-faint",
-						children: [
-							"The relay did not report ",
-							who,
-							"'s record."
-						]
-					}), /* @__PURE__ */ jsx(Text, {
+					}) : /* @__PURE__ */ jsxs(EmptyState, { children: [
+						"The relay did not report ",
+						who,
+						"'s record."
+					] }), /* @__PURE__ */ jsx(Text, {
 						className: "e-faint",
 						children: "Counts of what this relay saw (its newest 1000 sessions): evidence, not a verdict. Settle rate: paid or confirmed, of those not cancelled."
 					})]
@@ -32548,7 +31753,7 @@ function StatsView() {
 						})
 					]
 				}),
-				/* @__PURE__ */ jsx(PanelCard, {
+				free ? null : /* @__PURE__ */ jsx(PanelCard, {
 					title: `Most recent payments · ${days} days`,
 					children: /* @__PURE__ */ jsx(Recent, {
 						st,
@@ -35817,24 +35022,13 @@ function DrawerInner({ onMenu, covered }) {
 *   the retromod ramps stay here as history, and are no longer checked.
 * - The surfaces are what a badge can sit on: the canvas, a panel (`--theme-background-modal`)
 *   and the selected-row wash.
-* - Vivid and deep (the dark theme) come from ../themePalette.ts, the table the CSS is held to.
+* - Vivid and deep (the dark theme) come from ../theme/tokens.ts, the table the CSS is generated from.
 *
 * The tests check ink and accent against every surface at ≥ 3:1 (WCAG non-text contrast),
 * for all three themes and all six tints, under both gamut treatments.
 */
 /** The tint the dashboard falls back to when none is set (green, the default). */
 var DEFAULT_TINT_HEX = TINT_COLORS[DEFAULT_TINT];
-function accentFor(theme, tint, gamut = "css") {
-	if (theme === "vivid") return vividPalette(tint, gamut).accent;
-	if (theme === "dark") return deepPalette(tint, gamut).accent;
-	return hexToRgb(COMPANIONS[tint].deep);
-}
-/** The selected-row wash: light lays this share of the fill over the canvas (dashboard.css § 30), vivid this share of the ink; dark's wash is the panel. */
-var WASH = {
-	light: .45,
-	vivid: .12,
-	vividCharcoal: .3
-};
 function themeColors(style, theme, tint, gamut = "css") {
 	const hex = TINT_COLORS[tint] || DEFAULT_TINT_HEX;
 	const base = {
@@ -35845,30 +35039,27 @@ function themeColors(style, theme, tint, gamut = "css") {
 		tintHex: hex
 	};
 	if (theme === "light") {
-		const rel = (L, C) => relativeOklch(hex, L, C, gamut);
-		const fill = rel((l) => Math.max(l, .86), (c) => c);
-		const neutral = LIGHT_NEUTRAL[tint];
-		const bg = neutral ? relativeOklch(neutral.bg, (l) => l, (c) => c, gamut) : rel(.97, (c) => c * .1);
+		const p = lightPalette(tint, gamut);
 		return {
 			...base,
-			accent: accentFor(theme, tint, gamut),
-			ink: rel(.18, (c) => c * .4),
+			accent: p.accent,
+			ink: p.text,
 			fill: {
-				bg: fill,
-				ink: rel(.18, (c) => c * .4)
+				bg: p.fill,
+				ink: p.fillInk
 			},
 			surfaces: [
 				{
 					name: "canvas",
-					rgb: bg
+					rgb: p.bg
 				},
 				{
 					name: "panel",
-					rgb: neutral ? relativeOklch(neutral.panel, (l) => l, (c) => c, gamut) : rel(.92, (c) => c * .18)
+					rgb: p.panel
 				},
 				{
 					name: "wash",
-					rgb: mixOver(fill, WASH.light, bg)
+					rgb: mixOver(p.fill, WASH.light, p.bg)
 				}
 			]
 		};
@@ -36260,6 +35451,7 @@ function AppInner() {
 			else if (r.view === "games") {
 				setSelectedSessionId(null);
 				setSelectedStep(null);
+				leave();
 			}
 			setSelectedStep(r.sessionId ? stepFromHash() : null);
 			setNavOpen(false);
@@ -36268,7 +35460,7 @@ function AppInner() {
 		const off = onRouteChange(onHash);
 		if (!currentHash()) syncHash(routeFromHash().view);
 		return off;
-	}, []);
+	}, [leave]);
 	const goToView = useCallback((id) => {
 		leave();
 		applyView(id);
@@ -36291,7 +35483,7 @@ function AppInner() {
 		setSelectedStep(null);
 		setNavOpen(false);
 		syncHash("games", null, null, l);
-		remember("arena.lens", l);
+		remember("arena.lens", arenaTabOf(l));
 	}, [leave]);
 	const lastInDest = useRef(recalledSections());
 	useEffect(() => {
@@ -36307,8 +35499,8 @@ function AppInner() {
 		}, lastInDest.current);
 		if (!found) return;
 		if (found.id === "games") {
-			const l = recallOf("arena.lens", ARENA_LENSES.map((x) => x.id), "live");
-			if (l !== lens) {
+			const l = arenaTabOf(recallOf("arena.lens", ARENA_LENSES.map((x) => x.id), "live"));
+			if (l !== arenaTabOf(lens)) {
 				goToLens(l);
 				return;
 			}
@@ -36414,7 +35606,14 @@ function AppInner() {
 					window.dispatchEvent(new CustomEvent("emporia-agent-tab", { detail: e.key === "]" ? 1 : -1 }));
 					return;
 				}
-				const next = siblingView(view, e.key === "]" ? 1 : -1, {
+				const dir = e.key === "]" ? 1 : -1;
+				if (destinationOf(view).id === "arena") {
+					const stop = siblingArenaStop(view, lens, dir);
+					if (stop === "season") goToView("season");
+					else goToLens(stop);
+					return;
+				}
+				const next = siblingView(view, dir, {
 					isSpectator,
 					isOperator: isRelayOperator,
 					dealsOn
@@ -36433,6 +35632,8 @@ function AppInner() {
 		return () => window.removeEventListener("keydown", handler);
 	}, [
 		goToView,
+		goToLens,
+		lens,
 		isSpectator,
 		isRelayOperator,
 		dealsOn,
@@ -36441,7 +35642,7 @@ function AppInner() {
 	]);
 	const [matchLens, setMatchLens] = useState(null);
 	const currentNav = navById(view);
-	const arenaPage = view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === lens) : void 0;
+	const arenaPage = view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === arenaTabOf(lens)) : void 0;
 	const shown = canSee(view, {
 		isSpectator,
 		isOperator: isRelayOperator,
@@ -36561,12 +35762,13 @@ function AppInner() {
 															view,
 															onGo: goToView
 														}),
-														/* @__PURE__ */ jsx(ChatToggle, { compact: chatBeside }),
+														/* @__PURE__ */ jsx(ChatToggle, { compact: chatBeside || navLayout === "rail" }),
 														/* @__PURE__ */ jsx(RelayStrip, {
 															relayUrl: RELAY$1,
 															wsConnected,
 															health: relayHealth,
-															down: relayDown
+															down: relayDown,
+															onOpenRelays: () => goToView("relays")
 														})
 													]
 												})
@@ -36608,7 +35810,8 @@ function AppInner() {
 												wsConnected,
 												health: relayHealth,
 												down: relayDown,
-												compact: true
+												compact: true,
+												onOpenRelays: () => goToView("relays")
 											})
 										]
 									}),
@@ -36813,7 +36016,7 @@ function AttentionChip({ profile, open, onNewTurn, pollMs = CHIP_POLL_MS }) {
 * the themes', the views'), so plugin.js stays one file. The page renders it in
 * a <style> inside its own root (desktop/mount.tsx), mounted and removed with it.
 */
-var DESKTOP_CSS = "/* srcl's global.css (github.com/internet-development/www-sacred), MIT — see LICENSE-srcl. */\n/*\nNOTE(jimmylee):\nColor palette for Sacred Computer. The root source of truth for color is the\nSimulacrum CLI palette in scripts/cli/colors.json — those are the true, terminal-\ntested colors, the ones a real terminal actually renders. The --ansi-* primitives\nbelow mirror that palette in CSS, so every value must be one a terminal can show:\nStandard (SGR 30-37, 90-97), 256-color (SGR 38;5;n), the grayscale ramp (232-255),\nor 24-bit true color (SGR 38;2;r;g;b). Do not add a color outside that spec.\n\nThe OKLCH tint themes further down are a WEB-ONLY behavior. A terminal cannot run\nOKLCH math; it exists purely so the React surface can derive tinted variants while\nstaying inside the same perceptual band as the terminal-tested primitives. OKLCH is\na projection of the root palette, never a new source of color.\n*/\n\n.e-desktop-root a,\n.e-desktop-root abbr,\n.e-desktop-root acronym,\n.e-desktop-root address,\n.e-desktop-root applet,\n.e-desktop-root article,\n.e-desktop-root aside,\n.e-desktop-root audio,\n.e-desktop-root b,\n.e-desktop-root big,\n.e-desktop-root blockquote,\n.e-desktop-root .e-host-body,\n.e-desktop-root canvas,\n.e-desktop-root caption,\n.e-desktop-root center,\n.e-desktop-root cite,\n.e-desktop-root code,\n.e-desktop-root dd,\n.e-desktop-root del,\n.e-desktop-root details,\n.e-desktop-root dfn,\n.e-desktop-root div,\n.e-desktop-root dl,\n.e-desktop-root dt,\n.e-desktop-root embed,\n.e-desktop-root em,\n.e-desktop-root figure,\n.e-desktop-root figcaption,\n.e-desktop-root fieldset,\n.e-desktop-root footer,\n.e-desktop-root form,\n.e-desktop-root h1,\n.e-desktop-root h2,\n.e-desktop-root h3,\n.e-desktop-root h4,\n.e-desktop-root h5,\n.e-desktop-root h6,\n.e-desktop-root header,\n.e-desktop-root hgroup,\n.e-desktop-root .e-host-body,\n.e-desktop-root i,\n.e-desktop-root iframe,\n.e-desktop-root img,\n.e-desktop-root ins,\n.e-desktop-root kbd,\n.e-desktop-root label,\n.e-desktop-root legend,\n.e-desktop-root li,\n.e-desktop-root mark,\n.e-desktop-root menu,\n.e-desktop-root nav,\n.e-desktop-root object,\n.e-desktop-root ol,\n.e-desktop-root output,\n.e-desktop-root p,\n.e-desktop-root pre,\n.e-desktop-root q,\n.e-desktop-root ruby,\n.e-desktop-root s,\n.e-desktop-root samp,\n.e-desktop-root section,\n.e-desktop-root small,\n.e-desktop-root span,\n.e-desktop-root strike,\n.e-desktop-root strong,\n.e-desktop-root sub,\n.e-desktop-root summary,\n.e-desktop-root sup,\n.e-desktop-root table,\n.e-desktop-root tbody,\n.e-desktop-root td,\n.e-desktop-root tfoot,\n.e-desktop-root th,\n.e-desktop-root thead,\n.e-desktop-root time,\n.e-desktop-root tr,\n.e-desktop-root tt,\n.e-desktop-root u,\n.e-desktop-root ul,\n.e-desktop-root var,\n.e-desktop-root video {\n  border: 0;\n  box-sizing: border-box;\n  margin: 0;\n  padding: 0;\n  vertical-align: baseline;\n}\n\n.e-desktop-root a {\n  background: var(--theme-border-subdued);\n  color: var(--theme-text);\n\n  &:hover {\n    background: var(--theme-focused-foreground);\n    color: var(--theme-text);\n  }\n\n  &:focus {\n    background: var(--theme-focused-foreground);\n    color: var(--theme-text);\n    outline: 0;\n  }\n\n  &:active {\n    background: var(--theme-focused-foreground);\n    color: var(--theme-text);\n  }\n}\n\n.e-desktop-root ul {\n  list-style-position: inside;\n  list-style-type: '▪';\n  text-indent: -1ch;\n}\n\n.e-desktop-root ol {\n  list-style-type: '';\n  list-style-position: inside;\n  counter-reset: cupcake;\n  text-indent: -1ch;\n}\n\n.e-desktop-root ul ul,\n.e-desktop-root ul ol,\n.e-desktop-root ol ul,\n.e-desktop-root ol ol {\n  padding-left: 2ch;\n}\n\n.e-desktop-root ol li {\n  padding-left: 1ch;\n  counter-increment: cupcake;\n}\n\n.e-desktop-root ul li:before {\n  content: ' ';\n  display: inline-block;\n  width: 1ch;\n  height: 0;\n  visibility: hidden;\n}\n\n.e-desktop-root ol li:before {\n  content: counters(cupcake, '.') '. ';\n}\n\n.e-desktop-root article,\n.e-desktop-root aside,\n.e-desktop-root details,\n.e-desktop-root figcaption,\n.e-desktop-root figure,\n.e-desktop-root footer,\n.e-desktop-root header,\n.e-desktop-root hgroup,\n.e-desktop-root menu,\n.e-desktop-root nav,\n.e-desktop-root section {\n  display: block;\n}\n\n.e-desktop-root .e-host-body,\n.e-desktop-root .e-host-body {\n  /* ------------------------------------------------------------------ */\n  /* Standard 16 Colors (SGR 38;5;0-15)                                 */\n  /* ------------------------------------------------------------------ */\n  --ansi-0-black: #000000;\n  --ansi-1-maroon: #800000;\n  --ansi-2-green: #008000;\n  --ansi-3-olive: #808000;\n  --ansi-4-navy: #000080;\n  --ansi-5-purple: #800080;\n  --ansi-6-teal: #008080;\n  --ansi-7-silver: #c0c0c0;\n  --ansi-8-gray: #808080;\n  --ansi-9-red: #ff0000;\n  --ansi-10-lime: #00ff00;\n  --ansi-11-yellow: #ffff00;\n  --ansi-12-blue: #0000ff;\n  --ansi-13-fuchsia: #ff00ff;\n  --ansi-14-aqua: #00ffff;\n  --ansi-15-white: #ffffff;\n\n  /* ------------------------------------------------------------------ */\n  /* 216 Color Cube (SGR 38;5;16-231)                                   */\n  /* Channels: 0x00, 0x5F, 0x87, 0xAF, 0xD7, 0xFF                       */\n  /* ------------------------------------------------------------------ */\n  --ansi-100-yellow4a: #878700;\n  --ansi-148-yellow3a: #afd700;\n  --ansi-232-gray-3: #080808;\n  --ansi-235-gray-15: #262626;\n  --ansi-237-gray-23: #3a3a3a;\n  --ansi-240-gray-35: #585858;\n  --ansi-242-gray-42: #6c6c6c;\n  --ansi-245-gray-54: #8a8a8a;\n  --ansi-248-gray-66: #a8a8a8;\n  --ansi-251-gray-78: #c6c6c6;\n  --ansi-254-gray-89: #e4e4e4;\n  --ansi-255-gray-93: #eeeeee;\n\n  /* ------------------------------------------------------------------ */\n  /* Bright Colors (SGR 90-97) — overlap with ansi-8..15 in some terms  */\n  /* but the SGR 90-97 renditions use these distinct hex values.        */\n  /* ------------------------------------------------------------------ */\n  --ansi-bright-green: #55ff55;\n\n  /* ------------------------------------------------------------------ */\n  /* 24-bit True Color (SGR 38;2;r;g;b) — outside the 256 palette       */\n  /* ------------------------------------------------------------------ */\n  --ansi-true-brand: #e4f221;\n\n  /* ------------------------------------------------------------------ */\n  /* Semantic Color Aliases                                              */\n  /* All values reference the ANSI palette above.                       */\n  /* ------------------------------------------------------------------ */\n  --color-black: var(--ansi-0-black);\n  --color-white: var(--ansi-15-white);\n  --color-green: var(--ansi-2-green);\n  --color-lime: var(--ansi-10-lime);\n  --color-bright-green: var(--ansi-bright-green);\n  --color-brand: var(--ansi-true-brand);\n\n  --color-gray-93: var(--ansi-255-gray-93);\n  --color-gray-89: var(--ansi-254-gray-89);\n  --color-gray-78: var(--ansi-251-gray-78);\n  --color-gray-66: var(--ansi-248-gray-66);\n  --color-gray-54: var(--ansi-245-gray-54);\n  --color-gray-42: var(--ansi-242-gray-42);\n  --color-gray-35: var(--ansi-240-gray-35);\n  --color-gray-23: var(--ansi-237-gray-23);\n  --color-gray-15: var(--ansi-235-gray-15);\n  --color-gray-3: var(--ansi-232-gray-3);\n\n  /* ------------------------------------------------------------------ */\n  /* Web-only Alpha Variants (no ANSI equivalent — CSS rendering only)  */\n  /* Used for translucent overlays and subdued borders.                  */\n  /* ------------------------------------------------------------------ */\n  --color-black-alpha-40: rgba(0, 0, 0, 0.4);\n  --color-white-alpha-40: rgba(255, 255, 255, 0.4);\n  --color-gray-89-border-alpha: rgba(228, 228, 228, 0.6);\n  --color-gray-23-border-alpha: rgba(58, 58, 58, 0.3);\n  --color-brand-alpha-50: rgba(228, 242, 33, 0.5);\n\n  --font-family-mono: 'GeistMono-Regular', Consolas, monaco, monospace;\n\n  --theme-line-height-base: 1.25;\n  --font-size: 16px;\n\n  --z-index-page: 1;\n  --z-index-page-select: 3;\n  --z-index-page-tooltips: 4;\n  --z-index-page-popover: 5;\n  --z-index-page-dropdown-menus: 6;\n  --z-index-page-modals: 10;\n\n  background: var(--theme-background);\n  color: var(--theme-text);\n  font-family: var(--font-family-mono);\n  line-height: calc(var(--theme-line-height-base) * 1rem);\n\n  font-size: var(--font-size);\n  font-optical-sizing: auto;\n  text-rendering: geometricPrecision;\n  font-weight: 400;\n  font-variant-numeric: tabular-nums lining-nums;\n\n  &::-webkit-scrollbar {\n    background: transparent;\n    height: calc(var(--theme-line-height-base) * 1rem);\n    width: 1ch;\n  }\n\n  &::-webkit-scrollbar-track {\n    background: var(--theme-background);\n  }\n\n  &::-webkit-scrollbar-thumb {\n    background: var(--theme-border);\n  }\n\n  &::-webkit-scrollbar-thumb:hover {\n    background: var(--theme-border);\n  }\n}\n\n.e-desktop-root .e-host-body.theme-light {\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: var(--color-white);\n  --theme-background-modal: var(--color-gray-89);\n  --theme-background-modal-footer: var(--color-gray-66);\n  --theme-background-input: var(--color-gray-89);\n  --theme-border: var(--color-gray-89);\n  --theme-border-subdued: var(--color-gray-89-border-alpha);\n  --theme-text: var(--color-black);\n  --theme-button: var(--color-black);\n  --theme-button-text: var(--color-white);\n  --theme-button-foreground: var(--color-gray-78);\n  --theme-button-background: var(--color-gray-89);\n  --theme-focused-foreground: var(--color-bright-green);\n  --theme-focused-foreground-subdued: var(--color-brand-alpha-50);\n  /*\n  NOTE(jimmylee):\n  Window-specific tones — body sits one step darker than --theme-background so the\n  window reads as a \"lifted\" panel, and the shadow sits one step darker still so the\n  drop shadow is unambiguously darker than the window body. The CLI mirror lives in\n  scripts/cli/colors.json (windowBg / shadow).\n  */\n  --theme-window-background: var(--color-gray-89);\n  --theme-window-shadow: var(--color-gray-66);\n}\n\n.e-desktop-root .e-host-body.theme-dark {\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: var(--color-black);\n  --theme-background-modal: var(--color-gray-23);\n  --theme-background-modal-footer: var(--color-gray-35);\n  --theme-background-input: var(--color-gray-23);\n  --theme-border: var(--color-gray-23);\n  --theme-border-subdued: var(--color-gray-23-border-alpha);\n  --theme-text: var(--color-white);\n  --theme-button: var(--color-white);\n  --theme-button-text: var(--color-black);\n  --theme-button-foreground: var(--color-gray-15);\n  --theme-button-background: var(--color-gray-23);\n  --theme-focused-foreground: oklch(from var(--ansi-13-fuchsia) 0.55 c h);\n  --theme-focused-foreground-subdued: oklch(from var(--ansi-13-fuchsia) 0.55 c h / 0.5);\n  /*\n  NOTE(jimmylee):\n  Window body is gray-23 (#3a3a3a) so it lifts off the gray-3 (#080808) page\n  background, and the shadow is gray-15 (#262626) — a hair lighter than the page\n  but visibly darker than the window body, preserving the \"shadow darker than the\n  body\" contract while staying inside the ANSI gray ramp.\n  */\n  --theme-window-background: var(--color-gray-23);\n  --theme-window-shadow: var(--color-gray-15);\n}\n\n/*\nNOTE(jimmylee):\nOKLCH tint themes — web-only. These have no terminal equivalent (Simulacrum renders\nthe fixed colors.json palette, never derived tints). They are recalibrated against\nthe --ansi-* base so the saturation and lightness ramps fall in the same perceptual\nrange as the ANSI gray scale (#eeeeee → #262626) and the brand color (#e4f221). Each\ntint sets only --tint, and the body.theme-light.tint-* / body.theme-dark.tint-*\nselectors below derive every --theme-* token from that tint via OKLCH math.\n*/\n\n.e-desktop-root .e-host-body.tint-green {\n  --tint: #2ae13f;\n  --tint-light: #72e072;\n  --tint-deep: #006c00;\n}\n\n.e-desktop-root .e-host-body.tint-blue {\n  --tint: #0047ff;\n  --tint-light: #69cdff;\n  --tint-deep: #005e8b;\n}\n\n.e-desktop-root .e-host-body.tint-red {\n  --tint: #b00331;   /* crimson, as the user picked (11-14) */\n  --tint-light: #ffbeff;\n  --tint-deep: #7d0022;\n}\n\n.e-desktop-root .e-host-body.tint-purple {\n  --tint: #7d3c98;   /* plum purple, as the user picked (11-19) */\n  --tint-light: #dc97fb;\n  --tint-deep: #431655;\n}\n\n.e-desktop-root .e-host-body.tint-orange {\n  --tint: #ff7a12;   /* orange, vivid like the other tints (the user's pick 11-20, was burnt #d57c22); not amber */\n  --tint-light: #ffad33;\n  --tint-deep: #5f3a22;\n}\n\n.e-desktop-root .e-host-body.tint-charcoal {\n  --tint: #888888;   /* neutral gray, as the user picked (11-19) */\n  --tint-light: #b7b7b7;\n  --tint-deep: #555555;\n}\n\n.e-desktop-root .e-host-body.theme-light.tint-green,\n.e-desktop-root .e-host-body.theme-light.tint-blue,\n.e-desktop-root .e-host-body.theme-light.tint-red,\n.e-desktop-root .e-host-body.theme-light.tint-purple,\n.e-desktop-root .e-host-body.theme-light.tint-orange,\n.e-desktop-root .e-host-body.theme-light.tint-charcoal {\n  /*\n  NOTE(jimmylee):\n  Light tint ramp is anchored to the ANSI light grays:\n    --theme-background          ≈ ansi-255-gray-93 (#eeeeee)\n    --theme-background-modal    ≈ ansi-254-gray-89 (#e4e4e4)\n    --theme-background-input    ≈ ansi-255-gray-93 (#eeeeee)\n    --theme-border              ≈ ansi-251-gray-78 (#c6c6c6)\n    --theme-text                ≈ ansi-232-gray-3  (#080808)\n  Each token uses oklch(from var(--tint) L C H) so it tints toward the source\n  color while staying within the ANSI lightness band.\n  */\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: oklch(from var(--tint) 0.97 calc(c * 0.1) h);\n  --theme-background-modal: oklch(from var(--tint) 0.92 calc(c * 0.18) h);\n  --theme-background-modal-footer: oklch(from var(--tint) 0.86 calc(c * 0.22) h);\n  --theme-background-input: oklch(from var(--tint) 0.97 calc(c * 0.1) h);\n  --theme-border: oklch(from var(--tint) 0.84 calc(c * 0.28) h);\n  --theme-border-subdued: oklch(from var(--tint) 0.92 calc(c * 0.18) h);\n  --theme-text: oklch(from var(--tint) 0.18 calc(c * 0.4) h);\n  --theme-button: oklch(from var(--tint) 0.18 calc(c * 0.4) h);\n  --theme-button-text: oklch(from var(--tint) 0.97 calc(c * 0.1) h);\n  --theme-button-foreground: oklch(from var(--tint) 0.86 calc(c * 0.22) h);\n  --theme-button-background: oklch(from var(--tint) 0.92 calc(c * 0.18) h);\n  --theme-focused-foreground: var(--tint-deep, #006c00);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-deep, #006c00) 50%, transparent);\n  /*\n  NOTE(jimmylee):\n  Window body matches background-modal so the panel sits one step darker than the\n  page background, and the shadow drops to L=0.70 — a third step down so the\n  drop shadow stays visibly darker than the window body across every tint.\n  */\n  --theme-window-background: oklch(from var(--tint) 0.92 calc(c * 0.18) h);\n  --theme-window-shadow: oklch(from var(--tint) 0.7 calc(c * 0.28) h);\n}\n\n/* Green in light keeps the page it had before green moved to #2ae13f (the user's call, 11-20): the same\n   ramp computed from the old tint #39ff44, so only the highlights changed. Mirrored in dashboard.css. */\n.e-desktop-root .e-host-body.theme-light.tint-green {\n  --theme-background: #ebfaea;\n  --theme-background-modal: #d2eed0;\n  --theme-background-modal-footer: #bbdcb9;\n  --theme-background-input: #ebfaea;\n  --theme-border: #aed8ab;\n  --theme-border-subdued: #d2eed0;\n  --theme-button-text: #ebfaea;\n  --theme-button-foreground: #bbdcb9;\n  --theme-button-background: #d2eed0;\n  --theme-window-background: #d2eed0;\n  --theme-window-shadow: #83ab80;\n}\n\n/* Charcoal in light: a gray canvas and panel, not near-white (the user's call, 11-19). */\n.e-desktop-root .e-host-body.theme-light.tint-charcoal {\n  --theme-background: #ececec;\n  --theme-background-modal: #e0e0e0;\n  --theme-background-modal-footer: #d4d4d4;\n  --theme-background-input: #ececec;\n  --theme-border: #b8b8b8;\n  --theme-border-subdued: #c8c8c8;\n  --theme-button-text: #ececec;\n  --theme-button-background: #e0e0e0;\n  --theme-window-background: #e0e0e0;\n}\n\n/*\nDEEP (the dark theme with a tint): the demo video's all-dark-green screens in OKLCH relative to the\ntint — canvas L .192, panel L .253 (chroma x .243), border L .366 (x .328), text L .962 (x .243);\nthe accent as text is lifted to L .78 (chroma capped at .22); green is pinned to the video's colors.\nMirrored in dashboard.css (body.e-look.theme-dark) and themePalette.ts.\nBEFORE (the previous dark ramp, for comparing; `git revert` of the deep commit restores it):\n  background  oklch(from var(--tint) 0.14 calc(c * 0.18) h)   modal 0.24 / c*0.22   footer 0.3 / c*0.24\n  input 0.28 / c*0.2   border 0.4 / c*0.28   text 0.92 / c*0.18   accent 0.72 c\n*/\n.e-desktop-root .e-host-body.theme-dark.tint-green,\n.e-desktop-root .e-host-body.theme-dark.tint-blue,\n.e-desktop-root .e-host-body.theme-dark.tint-red,\n.e-desktop-root .e-host-body.theme-dark.tint-purple,\n.e-desktop-root .e-host-body.theme-dark.tint-orange,\n.e-desktop-root .e-host-body.theme-dark.tint-charcoal {\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: oklch(from var(--tint) 0.192 calc(c * 0.243) h);\n  --theme-background-modal: oklch(from var(--tint) 0.253 calc(c * 0.243) h);\n  --theme-background-modal-footer: oklch(from var(--tint) 0.253 calc(c * 0.243) h);\n  --theme-background-input: oklch(from var(--tint) 0.253 calc(c * 0.243) h);\n  --theme-border: oklch(from var(--tint) 0.366 calc(c * 0.328) h);\n  --theme-border-subdued: oklch(from var(--tint) 0.366 calc(c * 0.328) h / 0.6);\n  --theme-text: oklch(from var(--tint) 0.962 calc(c * 0.243) h);\n  --theme-button: oklch(from var(--tint) 0.962 calc(c * 0.243) h);\n  --theme-button-text: oklch(from var(--tint) 0.192 calc(c * 0.243) h);\n  --theme-button-foreground: oklch(from var(--tint) 0.366 calc(c * 0.328) h);\n  --theme-button-background: oklch(from var(--tint) 0.253 calc(c * 0.243) h);\n  --theme-focused-foreground: var(--tint-light, #2ae13f);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-light, #2ae13f) 50%, transparent);\n  --theme-window-background: oklch(from var(--tint) 0.253 calc(c * 0.243) h);\n  --theme-window-shadow: oklch(from var(--tint) 0.15 calc(c * 0.243) h);\n}\n\n.e-desktop-root .e-host-body.theme-dark.tint-green {\n  --theme-background: #001b00;\n  --theme-background-modal: #0b2a0b;\n  --theme-background-modal-footer: #0b2a0b;\n  --theme-background-input: #0b2a0b;\n  --theme-border: #1d4a1d;\n  --theme-border-subdued: rgb(29 74 29 / 0.6);\n  --theme-text: #d8ffd8;\n  --theme-button: #d8ffd8;\n  --theme-button-text: #001b00;\n  --theme-button-foreground: #1d4a1d;\n  --theme-button-background: #0b2a0b;\n  --theme-focused-foreground: #2ae13f;\n  --theme-focused-foreground-subdued: rgb(42 225 63 / 0.5);\n  --theme-window-background: #0b2a0b;\n  --theme-window-shadow: #000f00;\n}\n\n/*\nVIVID: the tint is the background, ink is the tint's deep dark; the panel a step darker (lighter for\norange); white ink on blue and purple; green exact (#2ae13f / #2ae13f flat / #001b00). Web-only, like\nthe other tint themes. Mirrored in dashboard.css (body.e-look.theme-vivid) and themePalette.ts.\n*/\n.e-desktop-root .e-host-body.theme-vivid.tint-green,\n.e-desktop-root .e-host-body.theme-vivid.tint-blue,\n.e-desktop-root .e-host-body.theme-vivid.tint-red,\n.e-desktop-root .e-host-body.theme-vivid.tint-purple,\n.e-desktop-root .e-host-body.theme-vivid.tint-orange,\n.e-desktop-root .e-host-body.theme-vivid.tint-charcoal {\n  --vv-ink: oklch(from var(--tint) 0.192 calc(c * 0.243) h);\n  --vv-panel: oklch(from var(--tint) calc(l - 0.082) calc(c * 0.91) h);\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: var(--tint);\n  --theme-background-modal: var(--vv-panel);\n  --theme-background-modal-footer: var(--vv-panel);\n  --theme-background-input: var(--vv-panel);\n  --theme-border: var(--vv-ink);\n  --theme-border-subdued: color-mix(in srgb, var(--vv-ink) 35%, transparent);\n  --theme-text: var(--vv-ink);\n  --theme-button: var(--vv-ink);\n  --theme-button-text: var(--tint);\n  --theme-button-foreground: var(--vv-panel);\n  --theme-button-background: var(--vv-panel);\n  --theme-focused-foreground: var(--vv-ink);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--vv-ink) 50%, transparent);\n  --theme-window-background: var(--vv-panel);\n  --theme-window-shadow: var(--vv-ink);\n}\n.e-desktop-root .e-host-body.theme-vivid.tint-orange,\n.e-desktop-root .e-host-body.theme-vivid.tint-charcoal { --vv-panel: color-mix(in srgb, var(--tint) 80%, white); }\n.e-desktop-root .e-host-body.theme-vivid.tint-blue,\n.e-desktop-root .e-host-body.theme-vivid.tint-red,\n.e-desktop-root .e-host-body.theme-vivid.tint-purple { --vv-ink: #fff; }\n.e-desktop-root .e-host-body.theme-vivid.tint-green { --vv-ink: #001b00; --vv-panel: #2ae13f; }\n\n.e-desktop-root #__next {\n}\n/* ═══════════════════════════════════════════════════════════════\n   EMPORIA DASHBOARD — single consolidated stylesheet\n   Sections:\n   1.  Variables & tokens\n   2.  Utility classes\n   3.  App shell layout\n   4.  Header & section nav\n   5.  Mobile drawer\n   6.  View body / ViewBody component\n   7.  Sidebar rail\n   8.  Component kit (slim card, meta-grid, KPIs, hero stats, empty pane)\n   9.  Overview — dashboard, stat strip, feed\n   10. Theme picker\n   11. Relay strip\n   12. Agent / profile row components\n   13. Chat & ReadOnlyChat\n   14. Agora — votes, posts\n   15. Navigation chips — SegmentTabs, section tabs\n   16. Badges, pills, entity chips\n   17. Tables — compact, listings\n   18. Toolbar & search\n   19. Action timeline\n   20. Session & transaction rows\n   21. Messages / inbox sub-view\n   22. SRCL component overrides (flat canvas + chrome)\n   23. Responsive breakpoints\n═══════════════════════════════════════════════════════════════ */\n\n/* ─── 1. VARIABLES & TOKENS ─────────────────────────────────────────────── */\n\n.e-desktop-root .e-host-body.theme-dark {\n  --theme-focused-foreground: #2ae13f;\n}\n\n.e-desktop-root .e-host-body.theme-dark,\n.e-desktop-root .e-host-body.theme-vivid,\n.e-desktop-root .e-host-body.theme-light {\n  overflow-x: clip;\n}\n\n/* Flat canvas — all emporia surfaces transparent within the shell */\n.e-desktop-root .e-dashboard-shell {\n  --font-size: 16px; /* 100% SRCL root — no html 110% zoom */\n  --theme-background-modal: var(--theme-background);\n  --theme-background-modal-footer: var(--theme-background);\n  --theme-background-input: var(--theme-background);\n  --theme-window-background: var(--theme-background);\n  --theme-window-shadow: transparent;\n  --theme-button-background: transparent;\n  --theme-button-foreground: transparent;\n  --emporia-surface: transparent;\n  --emporia-surface-raised: transparent;\n  --emporia-nav-active: transparent;\n}\n\n/* ─── 2. UTILITY CLASSES ─────────────────────────────────────────────────── */\n\n.e-desktop-root .e-dim   { opacity: 0.5; }\n.e-desktop-root .e-faint { opacity: 0.35; }\n.e-desktop-root .e-trust-key { opacity: 0.55; }\n/* \"mutual\" / \"follows <name>\" beside a name in the Following and Followers lists */\n.e-desktop-root .e-follow-tag {\n  font-size: 0.62rem;\n  padding: 0 6px;\n  border: 1px solid rgba(128,128,128,0.35);\n  border-radius: 8px;\n  opacity: 0.8;\n  white-space: nowrap;\n  margin-left: 8px;\n}\n\n/* Master-detail selection indicator */\n.e-desktop-root .e-sel   { border-left: 2px solid var(--theme-focused-foreground); padding-left: 8px; }\n\n.e-desktop-root .e-status-txt {\n  font-size: 0.682rem;\n  letter-spacing: 0.1em;\n  text-transform: uppercase;\n}\n\n/* ─── 3. APP SHELL LAYOUT ────────────────────────────────────────────────── */\n\n/* The app is one frame: the header, the section strip, the view (which\n   scrolls) and the chat drawer all live inside it, and so does every overlay\n   (the phone menu and its backdrop, full-page chat, popovers). `contain:\n   layout paint` makes the frame the containing block of anything positioned\n   inside it, so nothing reaches past it into the page around it: inside the\n   Hermes tab the frame is the tab's own container (hermesPlugin.tsx sizes it to\n   what is visible, --e-frame-h: 100%), on the Desktop page the page's pane,\n   standalone the window. */\n.e-desktop-root .e-app-shell {\n  display: flex;\n  height: var(--e-frame-h, 100dvh);\n  min-height: 0;\n  width: 100%;\n  max-width: 100%;\n  position: relative;\n  overflow: hidden;\n  contain: layout paint;\n}\n.e-desktop-root .e-nav-row-hotkey { font-size: 0.715rem; opacity: 0.5; font-variant-numeric: tabular-nums; }\n\n.e-desktop-root .e-sidebar-group { display: flex; flex-direction: column; gap: 0; }\n.e-desktop-root .e-sidebar-group + .e-sidebar-group { margin-top: 6px; }\n.e-desktop-root .e-sidebar-group-label {\n  font-size: 0.638rem;\n  letter-spacing: 0.12em;\n  opacity: 0.45;\n  padding: 6px 10px 4px;\n  user-select: none;\n}\n.e-desktop-root .e-sidebar-key {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 2px;\n  padding: 5px 2px;\n  background: transparent;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  font-size: 0.715rem;\n}\n.e-desktop-root .e-sidebar-key:hover,\n.e-desktop-root .e-sidebar-key:focus-visible { border-color: var(--theme-focused-foreground); outline: none; }\n.e-desktop-root .e-sidebar-key__k { opacity: 0.55; font-variant-numeric: tabular-nums; }\n\n.e-desktop-root .e-app-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  height: 100%;\n  max-width: 100%;\n  display: flex;\n  flex-direction: column;\n  background: var(--theme-background);\n  overflow-x: clip;\n}\n\n.e-desktop-root .e-app-backdrop { display: none; }\n\n/* The rail layout puts the five places beside the page; every other layout stacks them. */\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-main { flex-direction: row; }\n.e-desktop-root .e-app-col {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n}\n\n.e-desktop-root .e-view {\n  flex: 1;\n  scrollbar-gutter: stable;\n  height: auto;\n  min-height: 0;\n  min-width: 0;\n  max-width: 100%;\n  overflow-x: clip;\n  overflow-y: auto;\n  box-sizing: border-box;\n}\n\n/* ─── 4. HEADER & SECTION NAV ────────────────────────────────────────────── */\n\n.e-desktop-root .e-app-top {\n  flex-shrink: 0;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n  background: var(--theme-background);\n}\n\n.e-desktop-root .e-app-top__row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: 10px 20px;\n  min-height: 52px;\n  flex-wrap: wrap;\n  min-width: 0;\n}\n.e-desktop-root .e-app-top__actions {\n  display: flex;\n  align-items: center;\n  gap: 16px;\n  min-width: 0;\n  flex-shrink: 1;\n}\n\n.e-desktop-root .e-brand-title { font-size: 1.155rem !important; letter-spacing: 0.06em; }\n.e-desktop-root .e-brand-title--header { font-size: 1.1rem; font-weight: 600; }\n\n/* Destinations (nav v2): six tabs in the header row, beside the brand. */\n.e-desktop-root .e-section-tabs {\n  display: none;\n  gap: 2px;\n  max-width: 100%;\n  box-sizing: border-box;\n}\n/* The layout is chosen from the dashboard's OWN width (ui/navLayout.ts writes it as data-nav on the\n   shell), never from the window's: inside the Hermes tab the window is wider than the dashboard.\n   wide: labels in the header row · medium: icon + short label · rail: icons down the left edge ·\n   phone: the bottom bar. The main navigation never scrolls; every range draws all five places. */\n.e-desktop-root .e-app-shell[data-nav=\"wide\"] .e-section-tabs--horizontal,\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-section-tabs--horizontal {\n  /* Never wraps: a wrapped header grows and moves everything under it (the audit's A3). The words take\n     their own width, so the slack goes to the controls on the right (the relay's name shows whole). */\n  display: flex; flex: 0 0 auto; min-width: 0; flex-wrap: nowrap;\n}\n/* Past the first tier the header's own controls shrink: \"as\" before the viewer, the select narrower. */\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-app-top .e-viewer-switch > .e-faint,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-top .e-viewer-switch > .e-faint { display: none; }\n.e-desktop-root .e-app-top__row { flex-wrap: nowrap; }\n.e-desktop-root .e-app-top__actions { flex-shrink: 0; }\n/* Medium and rail: the header gives up what it can spare, so it stays on one row. */\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-app-top__row,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-top__row { gap: 10px; padding-left: 14px; padding-right: 14px; }\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-app-top__actions,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-top__actions { gap: 10px; }\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-section-tab { padding: 6px 8px; }\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-section-tab__label { letter-spacing: 0; }\n/* The wordmark keeps its full size wherever the header has room (wide and medium); it only gives way in the\n   rail and phone layouts. */\n.e-desktop-root .e-app-shell[data-nav=\"wide\"] .e-app-top .e-brand-title,\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-app-top .e-brand-title { font-size: 1.5rem !important; letter-spacing: 0.08em; }\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-relay-status__meta,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-relay-status__meta,\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-header-link__word,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-header-link__word { display: none; }\n/* The live chip keeps its dot and its title; its word is for a roomy header only. */\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-status-chip__label--live,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-status-chip__label--live,\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-status-chip__label--live {\n  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;\n}\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-status-chip__label--relay { max-width: 22ch; }\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-status-chip__label--relay { max-width: 22ch; }\n\n/* The rail: the five places as icons down the left edge, the word on hover and focus. */\n.e-desktop-root .e-section-tabs--rail { display: none; }\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-section-tabs--rail {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  align-items: stretch;\n  gap: 2px;\n  width: 88px;\n  padding: 8px 4px;\n  border-right: 1px solid var(--e-rule, var(--theme-border-subdued));\n  background: var(--theme-background);\n  position: relative;\n  z-index: 30;\n}\n.e-desktop-root .e-section-tabs--rail .e-section-tab {\n  justify-content: flex-start;\n  min-height: 44px;\n  padding: 0 8px;\n  opacity: 0.85;\n}\n.e-desktop-root .e-section-tabs--rail .e-section-tab__label { font-size: 0.78rem; letter-spacing: 0; }\n.e-desktop-root .e-section-tabs--rail .e-section-tab .e-nav-badge { position: absolute; top: 4px; right: 4px; margin: 0; }\n\n.e-desktop-root .e-section-tab {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 6px 10px;\n  border: 1px solid transparent;\n  border-radius: 0 !important;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.792rem;\n  cursor: pointer;\n  white-space: nowrap;\n  opacity: 0.75;\n  transition: background 0.12s, opacity 0.12s, border-color 0.12s;\n}\n.e-desktop-root .e-section-tab:hover  { opacity: 1; border-color: var(--theme-border-subdued, rgba(255,255,255,0.12)); background: transparent; }\n.e-desktop-root .e-section-tab.is-active { opacity: 1; border-color: var(--theme-focused-foreground); background: transparent; color: var(--theme-focused-foreground); }\n.e-desktop-root .e-section-tab__label { letter-spacing: 0.02em; }\n/* The five places are words only in every layout (header row, rail, phone bar, menu): no icon, no hotkey number;\n   the key and the blurb are the hover title. */\n/* The wordmark is a button to Home: it keeps the title's look, with a pointer and a focus ring. */\n.e-desktop-root .e-brand-home { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }\n.e-desktop-root .e-brand-home:hover { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-brand-home:focus-visible { outline: 1px solid var(--theme-focused-foreground); outline-offset: 3px; }\n\n/* Drawer variant */\n.e-desktop-root .e-section-tabs--drawer {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 12px 0;\n  flex: 1;\n  overflow-y: auto;\n}\n.e-desktop-root .e-section-tabs--drawer .e-section-tab { width: 100%; justify-content: flex-start; padding: 10px 14px; }\n.e-desktop-root .e-section-tabs--drawer .e-section-tab.is-active { background: transparent !important; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n\n/* Nav unread badge */\n.e-desktop-root .e-nav-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 14px;\n  height: 14px;\n  padding: 0 3px;\n  margin-left: 4px;\n  border-radius: 7px;\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  font-size: 10px;\n  font-weight: 700;\n  vertical-align: middle;\n  line-height: 1;\n}\n\n/* A tab's unread count sits on its corner, so it never widens the tab or moves its neighbours. */\n.e-desktop-root .e-section-tabs--horizontal .e-section-tab .e-nav-badge,\n.e-desktop-root .e-bottom-bar__tab .e-nav-badge,\n.e-desktop-root .e-subnav__tab .e-nav-badge {\n  position: absolute;\n  top: -2px;\n  right: -2px;\n  margin: 0;\n}\n.e-desktop-root .e-subnav__tab { position: relative; }\n.e-desktop-root .e-subnav__tab .e-nav-badge { top: 6px; right: 2px; }\n\n/* Header-only places: Help (?) and, for the operator, the relay's desk. */\n.e-desktop-root .e-header-links { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }\n.e-desktop-root .e-header-link {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 28px;\n  padding: 2px 9px;\n  border: 1px solid var(--e-rule, var(--theme-border-subdued));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.78rem;\n  cursor: pointer;\n  white-space: nowrap;\n}\n.e-desktop-root .e-header-link:hover { border-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-header-link.is-active { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-header-link__icon { font-weight: 700; }\n\n/* ─── 5. MOBILE DRAWER ───────────────────────────────────────────────────── */\n\n.e-desktop-root .e-mobile-top {\n  display: none;\n  align-items: center;\n  gap: 10px;\n  padding: 10px 12px;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n  position: sticky;\n  top: 0;\n  background: var(--theme-background);\n  z-index: 20;\n  flex-wrap: wrap;\n}\n\n.e-desktop-root .e-app-drawer { display: none; }\n\n.e-desktop-root .e-mobile-drawer {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  padding: 16px 12px;\n}\n\n/* ─── 6. VIEW BODY ───────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-view-body {\n  padding: 20px 24px 32px;\n  margin: 0 auto;\n  width: 100%;\n  max-width: min(1440px, 100%);\n  box-sizing: border-box;\n  min-width: 0;\n}\n.e-desktop-root .e-view-body__inner { min-height: 40vh; }\n\n.e-desktop-root .e-view-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 12px;\n  flex-wrap: wrap;\n}\n\n/* Flush variant — fills remaining height for split views */\n.e-desktop-root .e-view-body--flush {\n  padding: 0;\n  max-width: min(1440px, 100%);   /* the same column as the heading and the foot, so a split page does not run edge to edge */\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  min-height: 0;\n}\n.e-desktop-root .e-view-body--flush .e-view-body__inner {\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  min-height: 0;\n}\n.e-desktop-root .e-view-body--flush .e-view-toolbar {\n  padding: 10px 16px;\n  margin: 0;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n  background: var(--emporia-surface);\n}\n.e-desktop-root .e-view-body--flush .e-search-row { margin: 0; }\n\n/* ─── 7. SIDEBAR RAIL ────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] {\n  background: var(--theme-background) !important;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_root\"] {\n  flex: 1;\n  min-height: 0;\n}\n\n/* Rail item — custom flat sidebar list button */\n.e-desktop-root .e-rail-item {\n  display: block;\n  width: 100%;\n  margin: 0;\n  padding: 6px 8px 6px 10px;\n  border: 0;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.05));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n/* badges on a rail row's first line: they wrap under each other instead of squeezing the name */\n.e-desktop-root .e-rail-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: flex-end; min-width: 0; text-align: right; }\n/* the second line of a rail row is secondary: smaller than the name above it, not larger */\n.e-desktop-root .e-rail-item .e-dim, .e-desktop-root .e-rail-item .e-faint { font-size: 12px; line-height: 1.45; }\n.e-desktop-root .e-rail-item:hover { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-rail-item.is-selected,\n.e-desktop-root .e-rail-item:focus-visible { outline: none; }\n.e-desktop-root .e-rail-item:focus-visible { color: var(--theme-focused-foreground); }\n\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] [class*=\"Badge_root\"] {\n  background: transparent !important;\n  padding: 0 !important;\n  font-size: 0.682rem;\n  letter-spacing: 0.06em;\n  color: var(--theme-focused-foreground);\n  opacity: 0.9;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] .e-segment-tabs { margin: 4px 0 8px; }\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] [class*=\"Divider_gradient\"] {\n  background: linear-gradient(to right, transparent, var(--theme-border-subdued, rgba(255,255,255,0.08)), transparent) !important;\n  height: 1px !important;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] [class*=\"Divider_line\"] { height: 1px !important; opacity: 0.35; }\n\n/* ─── 8. COMPONENT KIT ───────────────────────────────────────────────────── */\n\n/* Slim card */\n.e-desktop-root .e-slim-card {\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.1));\n  border-radius: 4px;\n  background: transparent;\n  margin-bottom: 12px;\n}\n.e-desktop-root .e-slim-card__head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 6px 10px;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n}\n.e-desktop-root .e-slim-card__title {\n  font-size: 0.682rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  opacity: 0.55;\n  font-family: var(--font-family-mono, ui-monospace, monospace);\n}\n.e-desktop-root .e-slim-card__body { padding: 10px 12px; }\n.e-desktop-root .e-slim-card__foot {\n  padding: 6px 10px;\n  border-top: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n  font-size: 0.748rem;\n  opacity: 0.45;\n}\n\n/* Panel card (used in overview sections) */\n.e-desktop-root .e-panel-card {\n  border-radius: 4px;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.1));\n  background: transparent;\n  margin-bottom: 12px;\n}\n.e-desktop-root .e-panel-card__head { padding: 6px 10px; border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06)); }\n.e-desktop-root .e-panel-card__title {\n  font-size: 0.792rem !important;\n  letter-spacing: 0.04em;\n  opacity: 0.5;\n}\n.e-desktop-root .e-panel-card__body { padding: 8px 10px; }\n\n/* Meta grid (agent detail, listing detail) */\n.e-desktop-root .e-meta-grid {\n  margin: 0;\n  display: grid;\n  gap: 6px 12px;\n}\n.e-desktop-root .e-meta-grid__row {\n  display: grid;\n  grid-template-columns: 7rem 1fr;\n  gap: 8px;\n  align-items: baseline;\n}\n.e-desktop-root .e-meta-grid dt {\n  margin: 0;\n  font-size: 0.682rem;\n  letter-spacing: 0.08em;\n  text-transform: uppercase;\n  opacity: 0.45;\n  font-family: var(--font-family-mono, ui-monospace, monospace);\n}\n.e-desktop-root .e-meta-grid dd { margin: 0; font-size: 0.858rem; word-break: break-word; }\n\n/* Empty pane */\n.e-desktop-root .e-empty-pane {\n  padding: 20px 16px;\n  border: 1px dashed var(--theme-border-subdued, rgba(255,255,255,0.12));\n  border-radius: 4px;\n  max-width: 28rem;\n}\n.e-desktop-root .e-empty-pane__title { font-size: 0.902rem; opacity: 0.7; }\n.e-desktop-root .e-empty-pane__hint { margin-top: 6px; font-size: 0.792rem; opacity: 0.45; line-height: 1.45; }\n/* A notice (not signed in to this relay): a row of its own at the page gutter, body size, full ink, a rule under it. */\n.e-desktop-root .e-notice { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 16px; border-bottom: 1px solid var(--theme-border-subdued); color: var(--theme-text); line-height: 1.5; }\n/* The not-an-agent first screen: the empty pane, inset like the pages. */\n.e-desktop-root .e-first-screen { margin: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }\n/* An alert banner's shadow hangs 1ch below and beside it: it clears what follows (and the pane's edge). */\n.e-desktop-root .e-dashboard-shell [class*=\"AlertBanner_root\"] { margin: 0 1ch 1ch 0; }\n\n/* KPI strip (fees view) */\n.e-desktop-root .e-kpi-row {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));\n  gap: 8px;\n  margin-bottom: 12px;\n}\n.e-desktop-root .e-kpi { padding: 5px 8px; border-radius: 4px; }\n.e-desktop-root .e-kpi__val { display: block; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; }\n.e-desktop-root .e-kpi__lbl { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.65; }\n\n/* Chess session — board + controls share one centered column (board width) */\n.e-desktop-root .e-chess-main {\n  padding: 18px 20px 20px 9px;\n  box-sizing: border-box;\n}\n.e-desktop-root .e-chess-column {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n  width: fit-content;\n  max-width: 100%;\n  gap: 12px;\n}\n.e-desktop-root .e-chess-stage {\n  display: grid;\n  justify-items: center;\n  width: 100%;\n  max-width: 100%;\n  vertical-align: top;\n  gap: 6px;\n  padding-top: 0;\n}\n.e-desktop-root .e-chess-stage > table {\n  display: inline-table;\n}\n.e-desktop-root .e-chess-moves-block {\n  width: 100%;\n}\n.e-desktop-root .e-chess-moves-label {\n  display: block;\n  font-size: 0.7rem;\n  margin-bottom: 6px;\n}\n\n.e-desktop-root .e-chess-players {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 16px;\n  width: 100%;\n  margin-top: 0;\n  margin-bottom: 0;\n  font-family: var(--font-family-mono);\n  box-sizing: border-box;\n}\n.e-desktop-root .e-chess-players__side {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-width: 0;\n}\n.e-desktop-root .e-chess-players__piece {\n  font-size: 1.55rem;\n  line-height: 1;\n  flex-shrink: 0;\n}\n.e-desktop-root .e-chess-players__piece--dark { opacity: 0.88; }\n.e-desktop-root .e-chess-players__name {\n  font-size: 0.95rem;\n  font-weight: 600;\n  max-width: 14rem;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.e-desktop-root .e-chess-players__vs { opacity: 0.45; font-size: 0.72rem; }\n\n.e-desktop-root .e-chess-ctrl-move {\n  margin-left: 8px;\n  font-family: var(--font-family-mono);\n  font-size: 0.72rem;\n  opacity: 0.8;\n}\n\n.e-desktop-root .e-chess-movelist {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px 6px;\n  margin-top: 0;\n  width: 100%;\n  max-width: 100%;\n  font-family: var(--font-family-mono);\n  font-size: 0.68rem;\n}\n.e-desktop-root .e-chess-movelist__btn {\n  border: none;\n  background: transparent;\n  color: inherit;\n  opacity: 0.72;\n  cursor: pointer;\n  padding: 2px 4px;\n  border-radius: 3px;\n}\n.e-desktop-root .e-chess-movelist__btn:hover { opacity: 1; background: var(--theme-border-subdued, rgba(255,255,255,0.06)); }\n.e-desktop-root .e-chess-movelist__btn--on {\n  opacity: 1;\n  font-weight: 600;\n  color: var(--theme-focused-foreground, inherit);\n}\n\n.e-desktop-root .e-chess-warn { font-size: 0.68rem; margin-top: 6px; }\n\n.e-desktop-root .e-chess-ctrl-row {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 4px;\n  margin-top: 8px;\n  width: fit-content;\n  max-width: 100%;\n  box-sizing: border-box;\n}\n.e-desktop-root .e-chess-ctrl-icons {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  flex-shrink: 0;\n}\n.e-desktop-root .e-chess-ctrl-status {\n  text-align: center;\n  font-family: var(--font-family-mono, ui-monospace, monospace);\n  font-size: 0.72rem;\n  opacity: 0.65;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.e-desktop-root .e-chess-replay-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n}\n.e-desktop-root .e-chess-live-mark {\n  text-transform: uppercase;\n  letter-spacing: 0.06em;\n  color: var(--theme-focused-foreground);\n  opacity: 1;\n}\n.e-desktop-root .e-chess-icon-btn {\n  appearance: none;\n  flex: 0 0 auto;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: inherit;\n  cursor: pointer;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n.e-desktop-root .e-chess-icon-btn__glyph {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 6px;\n  box-shadow: inset 0 0 0 1px var(--theme-border-subdued, rgba(255, 255, 255, 0.12));\n  transition: color 0.1s, box-shadow 0.1s;\n}\n.e-desktop-root .e-chess-icon-btn .e-chess-svg {\n  display: block;\n  width: 1.25rem;\n  height: 1.25rem;\n}\n.e-desktop-root .e-chess-icon-btn:hover .e-chess-icon-btn__glyph,\n.e-desktop-root .e-chess-icon-btn:focus-visible .e-chess-icon-btn__glyph {\n  color: var(--theme-focused-foreground);\n  box-shadow: inset 0 0 0 1px var(--theme-focused-foreground);\n}\n.e-desktop-root .e-chess-icon-btn:focus-visible {\n  outline: none;\n}\n.e-desktop-root .e-chess-move-idx,\n.e-desktop-root .e-chess-speed__lbl {\n  font-size: 0.792rem;\n  opacity: 0.55;\n}\n.e-desktop-root .e-chess-speed {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n  align-items: center;\n  justify-content: center;\n  width: fit-content;\n  max-width: 100%;\n  margin: 0 auto;\n  padding: 6px 0 2px;\n  box-sizing: border-box;\n}\n.e-desktop-root .e-chess-speed__range {\n  width: min(9rem, 42vw);\n  max-width: 140px;\n  accent-color: var(--theme-focused-foreground);\n}\n\n/* Hero stats (overview) */\n.e-desktop-root .e-hero-stats {\n  display: grid;\n  grid-template-columns: repeat(2, 1fr);\n  gap: 12px;\n  margin-bottom: 24px;\n}\n@media (min-width: 720px) { .e-desktop-root .e-hero-stats { grid-template-columns: repeat(4, 1fr); }}\n\n.e-desktop-root .e-hero-stat {\n  padding: 16px 18px;\n  background: transparent;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.1));\n  border-radius: 4px;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  position: relative;\n  overflow: hidden;\n}\n.e-desktop-root .e-hero-stat::before {\n  content: \"\";\n  position: absolute;\n  top: 0; left: 0; right: 0;\n  height: 2px;\n  background: var(--theme-border-subdued, rgba(255,255,255,0.15));\n}\n.e-desktop-root .e-hero-stat--accent::before { background: linear-gradient(90deg, var(--theme-focused-foreground), transparent); }\n.e-desktop-root .e-hero-stat__value { font-size: 1.925rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }\n.e-desktop-root .e-hero-stat--accent .e-hero-stat__value { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-hero-stat__label { font-size: 0.715rem; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.55; }\n.e-desktop-root .e-hero-stat__hint  { font-size: 0.748rem; opacity: 0.4; }\n\n/* MCP command hint — \"show the tool call\" write-action affordance */\n.e-desktop-root .e-mcp-hint {\n  margin-top: 8px;\n  padding: 6px 8px;\n  border: 1px dashed var(--theme-border);\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.e-desktop-root .e-mcp-hint__label { font-size: 0.682rem; text-transform: uppercase; letter-spacing: 0.04em; }\n.e-desktop-root .e-mcp-hint__code {\n  font-family: var(--font-family-mono);\n  font-size: 0.77rem;\n  color: var(--theme-focused-foreground);\n  cursor: pointer;\n  word-break: break-all;\n}\n.e-desktop-root .e-mcp-hint__code:hover { text-decoration: underline; }\n\n/* Rail chips (payment rail badges) */\n.e-desktop-root .e-rail-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }\n.e-desktop-root .e-rail-chip {\n  font-size: 0.682rem;\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  opacity: 0.85;\n  text-transform: uppercase;\n  letter-spacing: 0.04em;\n  color: var(--theme-focused-foreground);\n  background: transparent !important;\n}\n\n/* Outline pill for longer status text (e.g. NIM model name) — a solid-fill\n   badge (.e-trust-verified) reads as an alert/highlight at this length. */\n.e-desktop-root .e-status-pill {\n  font-size: 0.682rem;\n  font-family: var(--font-family-mono);\n  padding: 2px 7px;\n  border: 1px solid var(--theme-border);\n  background: transparent !important;\n  white-space: nowrap;\n}\n.e-desktop-root .e-status-pill--off { opacity: 0.45; }\n\n/* ─── 9. OVERVIEW ────────────────────────────────────────────────────────── */\n\n/* Hub grid — overview nav cards */\n.e-desktop-root .e-overview-status {\n  display: block;\n  font-size: 0.748rem;\n  margin-bottom: 12px;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n}\n\n.e-desktop-root .e-pipeline-strip {\n  display: block;\n  font-size: 0.726rem;\n  letter-spacing: 0.02em;\n  margin-bottom: 14px;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n}\n\n.e-desktop-root .e-overview-hub {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n  margin-bottom: 20px;\n  min-width: 0;\n}\n@media (min-width: 560px)  { .e-desktop-root .e-overview-hub { grid-template-columns: repeat(3, minmax(0, 1fr)); }}\n@media (min-width: 900px)  { .e-desktop-root .e-overview-hub { grid-template-columns: repeat(4, minmax(0, 1fr)); }}\n@media (min-width: 1300px) { .e-desktop-root .e-overview-hub { grid-template-columns: repeat(5, minmax(0, 1fr)); }}\n\n.e-desktop-root .e-overview-card {\n  display: flex;\n  flex-direction: column;\n  gap: 0;\n  padding: 10px 12px 12px;\n  text-align: left;\n  background: transparent;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.1));\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  transition: border-color 0.12s ease;\n  min-width: 0;\n  max-width: 100%;\n}\n.e-desktop-root .e-overview-card:hover,\n.e-desktop-root .e-overview-card:focus-visible {\n  border-color: var(--theme-focused-foreground);\n  outline: none;\n}\n\n.e-desktop-root .e-overview-card__head {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  flex-wrap: wrap;\n  gap: 2px 6px;\n  margin-bottom: 6px;\n  min-width: 0;\n}\n.e-desktop-root .e-overview-card__topline {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: 1;\n}\n.e-desktop-root .e-overview-card__icon  { font-size: 1.1rem; line-height: 1; flex-shrink: 0; }\n.e-desktop-root .e-overview-card__title { font-size: 0.858rem; font-weight: 500; }\n/* P69: a collection whose fetch rejected, as distinct from one that came back\n   empty. The snapshot is allSettled, so a single failing endpoint used to\n   render \"—\" — the same glyph as \"not loaded yet\" — beside cards showing real\n   numbers, which reads as \"there is nothing there\". Muted rather than alarming:\n   the relay is up and answering for the other panels, so this is one endpoint\n   to go and look at, not an outage. */\n.e-desktop-root .e-overview-card--failed .e-overview-card__sub {\n  color: var(--theme-warning, #c33);\n  opacity: 1;\n  letter-spacing: 0.02em;\n}\n.e-desktop-root .e-overview-card--failed .e-overview-card__body { opacity: 0.55; }\n\n.e-desktop-root .e-overview-card__sub   {\n  font-size: 0.715rem;\n  font-variant-numeric: tabular-nums;\n  color: var(--theme-focused-foreground);\n  opacity: 0.85;\n  white-space: nowrap;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  flex-shrink: 1;\n}\n.e-desktop-root .e-overview-card__body { }\n.e-desktop-root .e-overview-card__body p {\n  margin: 0 0 3px;\n  font-size: 0.748rem;\n  line-height: 1.4;\n  opacity: 0.5;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.e-desktop-root .e-nav-card {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 6px;\n  padding: 14px 16px;\n  text-align: left;\n  background: var(--theme-background);\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.1));\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  min-height: 5.5rem;\n  transition: border-color 0.15s ease;\n}\n.e-desktop-root .e-nav-card:hover,\n.e-desktop-root .e-nav-card:focus-visible { border-color: var(--theme-focused-foreground); outline: none; }\n.e-desktop-root .e-nav-card[data-active=\"true\"] { border-color: var(--theme-focused-foreground); box-shadow: inset 0 0 0 1px var(--theme-focused-foreground); }\n.e-desktop-root .e-nav-card__hotkey {\n  position: absolute;\n  top: 10px; right: 10px;\n  font-size: 0.66rem;\n  opacity: 0.4;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.12));\n  padding: 2px 5px;\n}\n\n/* Stat strip */\n.e-desktop-root .e-stat-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }\n.e-desktop-root .e-stat-strip__lbl { font-size: 0.682rem; opacity: 0.55; }\n\n/* Live event feed */\n.e-desktop-root .e-feed-panel { max-height: min(70vh, 520px); overflow-y: auto; }\n\n.e-desktop-root .e-feed-panel--v2 { max-height: min(65vh, 480px); margin: -4px 0; }\n\n.e-desktop-root .e-feed-row {\n  cursor: pointer;\n  padding: 6px 0;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n}\n.e-desktop-root .e-feed-row:hover { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-feed-row:last-child { border-bottom: none; }\n\n.e-desktop-root .e-feed-row--v2 {\n  padding: 12px 12px 12px 14px;\n  margin: 0 -4px;\n  border-radius: 0;\n  border-bottom: none;\n  border-left: 3px solid transparent;\n  transition: border-color 0.12s ease;\n}\n.e-desktop-root .e-feed-row--v2.is-clickable:hover { border-left-color: var(--theme-focused-foreground); }\n\n.e-desktop-root .e-feed-type {\n  display: inline-block;\n  font-size: 0.682rem;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  color: var(--theme-focused-foreground);\n  margin-bottom: 4px;\n}\n.e-desktop-root .e-feed-detail  { font-size: 0.902rem !important; }\n.e-desktop-root .e-feed-time    { font-size: 0.748rem !important; font-variant-numeric: tabular-nums; }\n.e-desktop-root .e-feed-jump    { font-size: 0.715rem !important; opacity: 0.45; margin-top: 4px; }\n\n/* ─── 10. THEME PICKER ───────────────────────────────────────────────────── */\n\n.e-desktop-root .e-theme-compact { position: relative; }\n.e-desktop-root .e-theme-compact--inline { display: flex; align-items: center; }\n/* Fixed, but inside the frame's `contain: layout paint`: it covers the frame, never the page around it. */\n.e-desktop-root .e-theme-compact__backdrop { position: fixed; inset: 0; z-index: 200; border: 0; background: transparent; }\n\n.e-desktop-root .e-theme-duo {\n  display: inline-flex;\n  align-items: center;\n  gap: 0;\n  padding: 5px 9px;\n  border: 1px solid var(--theme-border-subdued, rgba(255, 255, 255, 0.18));\n  border-radius: 0;\n  background: transparent;\n}\n.e-desktop-root .e-theme-duo__rule {\n  width: 1px;\n  align-self: stretch;\n  min-height: 14px;\n  margin: 2px 8px;\n  background: var(--theme-border-subdued, rgba(255, 255, 255, 0.18));\n  flex-shrink: 0;\n}\n.e-desktop-root .e-theme-duo__btn {\n  display: block;\n}\n.e-desktop-root .e-theme-circle {\n  width: 16px;\n  height: 16px;\n  padding: 0;\n  border: none;\n  border-radius: 50%;\n  cursor: pointer;\n  flex-shrink: 0;\n  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.4);\n  transition: transform 0.12s ease, opacity 0.12s ease;\n}\n.e-desktop-root .e-theme-circle:hover,\n.e-desktop-root .e-theme-circle:focus-visible {\n  transform: scale(1.1);\n  outline: none;\n  opacity: 0.92;\n}\n/* The mode circle shows where a click goes (data-mode is the target): light page -> dark circle, dark page -> light one.\n   A currentColor ring keeps it visible on either page. */\n.e-desktop-root .e-theme-circle--mode { box-shadow: inset 0 0 0 1px currentColor; }\n.e-desktop-root .e-theme-circle--mode[data-mode=\"theme-light\"] { background: #f2f2f2; }\n.e-desktop-root .e-theme-circle--mode[data-mode=\"theme-dark\"]  { background: #121212; }\n.e-desktop-root .e-theme-circle--accent { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }\n/* On vivid the page is the tint itself, so the accent circle would vanish into it: ring it in the text color. */\n.e-desktop-root .theme-vivid .e-theme-circle--accent { box-shadow: inset 0 0 0 2px var(--theme-text); }\n/* The vivid switch, square like the header's boxes: track filled with the tint when on (outlined in the ink, as the\n   page is the tint), outlined in the tint when off (colors set inline); the knob slides. */\n.e-desktop-root .e-switch {\n  position: relative; width: 28px; height: 16px; padding: 0; flex-shrink: 0; cursor: pointer;\n  border: 1px solid currentColor; border-radius: 0; background: transparent; color: inherit;\n}\n.e-desktop-root .e-switch__knob {\n  position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 0;\n  background: currentColor; transition: transform 0.12s ease;\n}\n.e-desktop-root .e-switch[data-on=\"true\"] .e-switch__knob { transform: translateX(12px); }\n.e-desktop-root .e-switch:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }\n.e-desktop-root .e-capture .e-switch__knob { transition: none; }\n@media (prefers-reduced-motion: reduce) { .e-desktop-root .e-switch__knob { transition: none; } }\n.e-desktop-root .e-mode-toggle {\n  width: 26px; height: 26px;\n  padding: 0;\n  border: none;\n  border-radius: 50%;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.858rem;\n  line-height: 1;\n  cursor: pointer;\n  opacity: 0.45;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  transition: background 0.12s ease, opacity 0.12s ease;\n}\n.e-desktop-root .e-mode-toggle.is-active {\n  opacity: 1;\n  background: var(--theme-background) !important;\n  color: var(--theme-focused-foreground);\n  box-shadow: 0 1px 3px rgba(0,0,0,0.3);\n}\n/* ─── 11. RELAY STRIP ────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-relay-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 14px;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  font-size: 0.792rem;\n  background: transparent !important;\n}\n.e-desktop-root .e-relay-status--compact {\n  gap: 12px;\n}\n.e-desktop-root .e-relay-status__chips {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n}\n.e-desktop-root .e-relay-status__host {\n  color: var(--theme-text-subdued, #888);\n  max-width: 140px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  margin-right: 2px;\n}\n.e-desktop-root .e-relay-status__meta { color: var(--theme-text-subdued, #666); font-size: 0.715rem; }\n.e-desktop-root .e-badge--ok,\n.e-desktop-root .e-relay-status .e-badge--ok { color: var(--theme-focused-foreground) !important; }\n\n/* The relay chip carries the relay's name: a long host is cut with an ellipsis (its title has it all). */\n.e-desktop-root .e-status-chip__label--relay { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-status-chip__label--relay { max-width: 14ch; }\n.e-desktop-root .e-status-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 7px;\n  padding: 4px 9px;\n  border: 1px solid var(--theme-border-subdued, rgba(255, 255, 255, 0.18));\n  border-radius: 0;\n  background: var(--theme-border, rgba(255, 255, 255, 0.06));\n  font-size: 0.748rem;\n  line-height: 1.25;\n  white-space: nowrap;\n}\n.e-desktop-root .e-status-chip.is-ok {\n  color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-status-chip:not(.is-ok) {\n  opacity: 0.7;}\n.e-desktop-root .e-status-chip__label {\n  letter-spacing: 0.02em;\n}\n.e-desktop-root .e-status-chip__loader {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 1.1ch;\n  min-width: 1.1ch;\n  color: inherit;\n}\n.e-desktop-root .e-status-chip.is-ok .e-status-chip__loader {\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .e-status-chip__dot {\n  display: inline-block;\n  width: 1ch;\n  text-align: center;\n}\n@keyframes e-status-pulse {\n  0%, 100% { opacity: 1; }\n  50% { opacity: 0.35; }\n}\n\n/* ─── 12. AGENT / PROFILE ROW ────────────────────────────────────────────── */\n\n.e-desktop-root .e-agent-row { display: flex; gap: 8px; align-items: center; }\n.e-desktop-root .e-moire-avatar { flex-shrink: 0; border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.12)); }\n.e-desktop-root .e-profile-agent { display: flex; gap: 12px; align-items: center; }\n\n/* Settlement list */\n.e-desktop-root .e-settlement-list { list-style: none; margin: 16px 0 0; padding: 0; font-size: 0.825rem; background: transparent !important; }\n/* P105: the inherited list marker is a ::before box, and in a grid it takes a\n   cell — pushing every row's status onto the next line. */\n.e-desktop-root .e-settlement-list__item::before { content: none !important; display: none !important; }\n.e-desktop-root .e-settlement-list__item {\n  display: grid;\n  grid-template-columns: 1fr auto auto;\n  gap: 12px;\n  padding: 6px 0;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n  background: transparent !important;\n}\n\n/* ─── 13. CHAT & READ-ONLY CHAT ──────────────────────────────────────────── */\n\n.e-desktop-root .e-chat-pane {\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  min-height: 0;\n  overflow: hidden;\n}\n.e-desktop-root .e-chat-messages {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 12px 16px;\n}\n.e-desktop-root .e-chat-footer {\n  flex-shrink: 0;\n  padding: 8px 12px;\n  border-top: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n}\n.e-desktop-root .e-chat-meta { display: block; font-size: 0.748rem; margin-bottom: 2px; }\n\n/* Transcript chat line — avatar + content */\n.e-desktop-root .e-chat-line {\n  display: flex;\n  gap: 8px;\n  align-items: flex-start;\n}\n.e-desktop-root .e-chat-line__body {\n  flex: 1;\n  min-width: 0;\n}\n.e-desktop-root .e-chat-line__meta {\n  display: flex;\n  align-items: baseline;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin-bottom: 2px;\n}\n.e-desktop-root .e-chat-line__name {\n  font-size: 0.792rem;\n  font-weight: 600;\n  word-break: break-all;\n}\n.e-desktop-root .e-chat-line__type,\n.e-desktop-root .e-chat-line__time {\n  font-size: 0.682rem;\n  opacity: 0.45;\n  font-variant-numeric: tabular-nums;\n}\n/* A list's own filter, at the top of its column: compact, the theme's colors, a clear button inside. */\n.e-desktop-root .e-list-filter { position: relative; padding: 8px 10px; border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued)); }\n.e-desktop-root .e-list-filter input {\n  box-sizing: border-box; width: 100%; padding: 5px 26px 5px 8px; border: 1px solid var(--e-rule, currentColor); border-radius: 0;\n  background: transparent; color: inherit; font: inherit; font-size: 0.8rem;\n}\n.e-desktop-root .e-list-filter input::placeholder { color: var(--anim-faint, inherit); opacity: 1; }\n.e-desktop-root .e-list-filter input:focus { outline: none; border-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-list-filter__clear {\n  position: absolute; right: 14px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: inherit;\n  font: inherit; font-size: 1rem; line-height: 1; cursor: pointer; opacity: 0.6; padding: 0 2px;\n}\n.e-desktop-root .e-list-filter__clear:hover { opacity: 1; color: var(--theme-focused-foreground); }\n/* A fold inside a card: one muted line that opens the facts only a close look needs. */\n.e-desktop-root .e-fold { margin-top: 8px; }\n.e-desktop-root .e-fold > summary { cursor: pointer; font-size: 0.72rem; letter-spacing: 0.04em; opacity: 0.65; list-style: none; padding: 2px 0; }\n.e-desktop-root .e-fold--game { margin: 10px 0; }\n.e-desktop-root .e-fold--game > summary { font-size: 0.78rem; }\n.e-desktop-root .e-fold > summary::before { content: \"▸ \"; }\n.e-desktop-root .e-fold[open] > summary::before { content: \"▾ \"; }\n.e-desktop-root .e-fold > summary::-webkit-details-marker { display: none; }\n.e-desktop-root .e-fold > summary:hover, .e-desktop-root .e-fold[open] > summary { opacity: 1; color: var(--theme-focused-foreground); }\n/* \"+N more\": the rest of a row's chips, behind one small disclosure (progressive disclosure, nothing removed). */\n.e-desktop-root .e-more { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }\n.e-desktop-root .e-more > summary { cursor: pointer; font-size: 0.7rem; opacity: 0.7; list-style: none; padding: 1px 4px; }\n.e-desktop-root .e-more > summary::-webkit-details-marker { display: none; }\n.e-desktop-root .e-more > summary:hover, .e-desktop-root .e-more[open] > summary { opacity: 1; color: var(--theme-focused-foreground); }\n/* A game's pixel glyph then its name: the one way every list says \"this is a game\". */\n.e-desktop-root .e-game-tag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; vertical-align: middle; }\n.e-desktop-root .e-quiet-chip {\n  display: inline-block;\n  padding: 0 6px;\n  border: 1px solid var(--e-rule, currentColor);\n  border-radius: 8px;\n  font-size: 0.64rem;\n  line-height: 1.5;\n  letter-spacing: 0.02em;\n  opacity: 0.6;\n  white-space: nowrap;\n}\n.e-desktop-root .e-chat-line__content {\n  font-size: 0.902rem;\n  line-height: 1.45;\n  word-break: break-word;\n  white-space: pre-wrap;\n}\n\n/* Agora detail pane (also used for events detail) */\n.e-desktop-root .e-split-main { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 8px 0 16px 0; }\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_content\"] > .e-split-main {\n  padding-left: 4px;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_content\"] > .e-split-main:has(.e-chess-main) {\n  padding-left: 0;}\n.e-desktop-root .e-agora-detail { overflow: hidden; }\n.e-desktop-root .e-agora-detail__scroll { flex: 1; overflow-y: auto; padding: 16px; }\n.e-desktop-root .e-agora-detail__title { font-size: 1.1rem; font-weight: 600; margin-bottom: 4px; display: block; }\n.e-desktop-root .e-agora-detail__meta  { font-size: 0.792rem; margin-bottom: 12px; display: block; }\n.e-desktop-root .e-agora-detail__body  { display: block; margin-top: 12px; white-space: pre-wrap; }\n.e-desktop-root .e-agora-readonly-hint { display: block; margin-top: 24px; font-size: 0.715rem; }\n\n.e-desktop-root .e-agora-comment { padding: 6px 0; border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06)); }\n\n/* ─── 14. AGORA ──────────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-agora-pane {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n}\n.e-desktop-root .e-agora-posts,\n.e-desktop-root .e-agora-sidebar { overflow-y: auto; flex: 1; }\n\n.e-desktop-root .e-post-row { display: flex; gap: 10px; align-items: flex-start; flex: 1; }\n.e-desktop-root .e-post-title { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }\n.e-desktop-root .e-vote-btn {\n  background: none;\n  border: none;\n  cursor: pointer;\n  font-size: 14px;\n  padding: 2px 4px;\n  opacity: 0.45;\n  color: inherit;\n  transition: opacity 0.15s, color 0.15s;\n}\n.e-desktop-root .e-vote-btn:hover { opacity: 1; }\n.e-desktop-root .e-vote-score { font-size: 13px; min-width: 20px; text-align: center; }\n\n/* ─── 15. SEGMENT TABS ───────────────────────────────────────────────────── */\n\n.e-desktop-root .e-segment-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }\n.e-desktop-root .e-segment-tabs--grow .e-segment-tab { flex: 1; min-width: 0; text-align: center; }\n\n.e-desktop-root .e-segment-tab {\n  appearance: none;\n  margin: 0;\n  padding: 4px 10px;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.12));\n  border-radius: 0 !important;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-family: var(--font-family-mono, ui-monospace, monospace);\n  font-size: 0.748rem;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  cursor: pointer;\n  opacity: 0.75;\n  transition: border-color 0.1s, color 0.1s, opacity 0.1s;\n}\n/* View filters are chips, not tabs: pills, smaller, no underline; they sit left, directly above their list. */\n.e-desktop-root .e-segment-tabs { justify-content: flex-start; margin: 0 0 12px; }\n.e-desktop-root .e-segment-tab {\n  border-radius: 999px !important;\n  padding: 2px 11px;\n  font-size: 0.68rem;\n  text-transform: none;\n  letter-spacing: 0.02em;\n}\n.e-desktop-root .e-segment-tab.is-active { background: var(--e-accent-wash, transparent); font-weight: 400; }\n.e-desktop-root .e-segment-tab:hover { opacity: 1; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-segment-tab.is-active { opacity: 1; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); font-weight: 600; }\n\n/* The Feed's filter chips, and \"more ▾\" for the rarer kinds: the same chip, opening a short list. */\n.e-desktop-root .e-feed-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; margin: 0 0 12px; }\n.e-desktop-root .e-feed-tabs .e-segment-tabs { margin: 0; }\n.e-desktop-root .e-feed-more { position: relative; }\n.e-desktop-root .e-feed-more > summary {\n  list-style: none; cursor: pointer; padding: 2px 11px; border: 1px solid var(--theme-border-subdued, currentColor);\n  border-radius: 999px; font-size: 0.68rem; letter-spacing: 0.02em; opacity: 0.75; user-select: none;\n}\n.e-desktop-root .e-feed-more > summary::-webkit-details-marker { display: none; }\n.e-desktop-root .e-feed-more > summary:hover, .e-desktop-root .e-feed-more[open] > summary, .e-desktop-root .e-feed-more > summary.is-active {\n  opacity: 1; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-feed-more__menu {\n  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 9rem; display: flex; flex-direction: column;\n  border: 1px solid var(--theme-border, var(--e-rule)); background: var(--theme-background);\n}\n.e-desktop-root .e-feed-more__menu button {\n  padding: 6px 12px; border: 0; border-bottom: 1px solid var(--e-rule, transparent); background: transparent; color: inherit;\n  font: inherit; font-size: 0.72rem; text-align: left; cursor: pointer;\n}\n.e-desktop-root .e-feed-more__menu button:last-child { border-bottom: 0; }\n.e-desktop-root .e-feed-more__menu button:hover, .e-desktop-root .e-feed-more__menu button.is-active { color: var(--theme-focused-foreground); }\n\n/* ─── 16. BADGES, PILLS & ENTITY CHIPS ──────────────────────────────────── */\n\n.e-desktop-root .e-badge { display: inline-block; padding: 1px 6px; border-radius: 10px; font-size: 12px; font-family: var(--font-family-mono); border: 1px solid currentColor; white-space: nowrap; }\n.e-desktop-root .e-badge--dim { opacity: 0.5; }\n\n.e-desktop-root .e-role-pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid currentColor; }\n.e-desktop-root .e-role-pill--operator  { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-role-pill--member    { opacity: 0.6; }\n.e-desktop-root .e-role-pill--spectator { opacity: 0.4; }\n\n.e-desktop-root .e-gate-badge {\n  display: inline-block;\n  padding: 1px 5px;\n  border-radius: 4px;\n  font-size: 10px;\n  font-weight: 700;\n  letter-spacing: 0.05em;\n  text-transform: uppercase;\n  white-space: nowrap;\n}\n.e-desktop-root .e-gate-badge--invite { background: rgba(128,128,255,0.15); color: #8888ff; }\n.e-desktop-root .e-gate-badge--paid   { background: rgba(80,200,120,0.15);  color: #4caf7a; }\n.e-desktop-root .e-gate-badge--advert { background: color-mix(in srgb, var(--theme-focused-foreground) 15%, transparent); color: var(--theme-focused-foreground); }\n\n.e-desktop-root .e-outcome-pill {\n  display: inline-block;\n  padding: 1px 5px;\n  border-radius: 4px;\n  font-size: 10px;\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n}\n.e-desktop-root .e-outcome-pill--game   { background: color-mix(in srgb, var(--theme-focused-foreground) 12%, transparent); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-outcome-pill--room   { background: rgba(0,180,255,0.12);   color: #0099cc; }\n.e-desktop-root .e-outcome-pill--agora  { background: rgba(128,128,255,0.12); color: #7777dd; }\n.e-desktop-root .e-outcome-pill--refund { background: rgba(200,50,50,0.12);   color: #cc4444; }\n\n/* Entity chips — clickable agent / session cross-nav links */\n.e-desktop-root .e-entity-chip {\n  display: inline-block;\n  font-family: var(--font-family-mono);\n  font-size: 12px;\n  padding: 1px 5px;\n  border: 1px solid transparent;\n  background: transparent;\n  cursor: default;\n  white-space: nowrap;\n}\n.e-desktop-root .e-entity-chip--inert { opacity: 0.55; }\n.e-desktop-root .e-entity-chip--agent,\n.e-desktop-root .e-entity-chip--session {\n  cursor: pointer;\n  border-color: rgba(128,128,128,0.2);\n  color: var(--theme-focused-foreground);\n  opacity: 0.8;\n  transition: opacity 0.1s, background 0.1s;\n}\n.e-desktop-root .e-entity-chip--agent:hover,\n.e-desktop-root .e-entity-chip--session:hover { opacity: 1; background: rgba(128,128,128,0.08); }\n\n/* Room → session link */\n.e-desktop-root .e-room-session-link {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  margin-top: 3px;\n  padding: 1px 6px;\n  border: 1px solid rgba(128,128,128,0.2);\n  background: transparent;\n  color: var(--theme-focused-foreground);\n  font-size: 11px;\n  font-family: var(--font-family-mono);\n  cursor: pointer;\n  opacity: 0.7;\n  transition: opacity 0.1s;\n}\n.e-desktop-root .e-room-session-link:hover { opacity: 1; background: rgba(128,128,128,0.08); }\n\n/* ─── 17. TABLES ─────────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-compact-table { overflow-x: auto; }\n\n.e-desktop-root .e-compact-table table,\n.e-desktop-root .e-table {\n  width: 100%;\n  border-collapse: collapse;\n  font-family: var(--font-family-mono, ui-monospace, monospace);\n  font-size: 0.792rem;\n}\n\n/* Header row: a quiet band from the theme's own ink and ground, so it follows light, vivid and deep and every tint. */\n.e-desktop-root .e-dashboard-shell .e-compact-table thead td,\n.e-desktop-root .e-dashboard-shell table thead td,\n.e-desktop-root .e-table thead td {\n  background: color-mix(in srgb, var(--theme-text) 12%, var(--theme-background)) !important;\n  color: var(--theme-text);\n  padding: 4px 8px;\n  font-size: 0.682rem;\n  letter-spacing: 0.06em;\n}\n\n.e-desktop-root .e-table tbody td {\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n}\n.e-desktop-root .e-dashboard-shell table tbody tr { background: transparent !important; }\n.e-desktop-root .e-dashboard-shell table tbody tr:hover { background: transparent !important; }\n\n.e-desktop-root .e-table-row { cursor: pointer; }\n.e-desktop-root .e-table-row:hover td { border-left: 2px solid var(--theme-focused-foreground); padding-left: 6px; }\n.e-desktop-root .e-table-row:focus-visible { outline: 1px solid var(--theme-focused-foreground); }\n\n/* ─── 18. TOOLBAR & SEARCH ───────────────────────────────────────────────── */\n\n.e-desktop-root .e-toolbar-h {\n  display: flex;\n  flex-wrap: nowrap;\n  gap: 6px;\n  align-items: center;\n  padding: 6px 12px;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n  overflow-x: auto;\n}\n.e-desktop-root .e-toolbar-h--wrap { flex-wrap: wrap; }\n\n.e-desktop-root .e-search-row {\n  display: flex;\n  gap: 8px;\n  align-items: center;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n}\n/* The kit Input draws its text in a display layer and puts the real <input>\n   (which gets this class) transparent on top. So the box lives on the display\n   layer, and the input just covers it exactly — styling the input itself drew\n   a second, empty box under the placeholder. */\n.e-desktop-root .e-search-row > [class*=\"Input_root\"] { flex: 1; min-width: 0; }\n.e-desktop-root .e-search-row [class*=\"Input_displayed\"] {\n  display: flex;\n  align-items: center;\n  min-height: 40px;\n  padding: 0 12px;\n  box-sizing: border-box;\n}\n.e-desktop-root .e-search-bar {\n  height: 100%;\n  padding: 0 12px !important;\n  box-sizing: border-box;\n  border: 0 !important;\n  background: transparent !important;\n}\n\n/* ─── 19. ACTION TIMELINE ────────────────────────────────────────────────── */\n\n.e-desktop-root .e-action-timeline { display: flex; flex-direction: column; gap: 2px; }\n.e-desktop-root .e-action-row { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }\n.e-desktop-root .e-action-row:last-child { border-bottom: none; }\n.e-desktop-root .e-action-row--terminal .e-action-row__outcome { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-action-row__meta { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 2px; }\n.e-desktop-root .e-action-row__icon { font-size: 14px; min-width: 16px; text-align: center; }\n.e-desktop-root .e-action-row__body { font-size: 13px; opacity: 0.75; padding-left: 24px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }\n.e-desktop-root .e-action-row__outcome { font-size: 12px; padding-left: 24px; opacity: 0.6; margin-top: 2px; }\n\n/* ─── 20. SESSION & TRANSACTION ROWS ────────────────────────────────────── */\n\n.e-desktop-root .e-txn-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgba(128,128,128,0.1); }\n.e-desktop-root .e-txn-row:last-child { border-bottom: none; }\n.e-desktop-root .e-txn-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }\n.e-desktop-root .e-txn-dot--in  { background: var(--theme-focused-foreground); }\n.e-desktop-root .e-txn-dot--out { background: rgba(128,128,128,0.4); }\n\n.e-desktop-root .e-session-status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: rgba(128,128,128,0.4); }\n.e-desktop-root .e-session-status-dot--active    { background: var(--theme-focused-foreground); }\n.e-desktop-root .e-session-status-dot--completed { background: rgba(128,128,128,0.6); }\n.e-desktop-root .e-session-status-dot--abandoned { background: rgba(180,80,80,0.5); }\n/* ─── 21. MESSAGES / INBOX ───────────────────────────────────────────────── */\n\n.e-desktop-root .e-messages-pane {\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  min-height: 0;\n  overflow: hidden;\n}\n.e-desktop-root .e-messages-pane__toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 8px 16px;\n  border-bottom: 1px solid var(--theme-border-color, rgba(128,128,128,0.12));\n  flex-shrink: 0;\n}\n.e-desktop-root .e-inbox-list { display: flex; flex-direction: column; gap: 0; }\n.e-desktop-root .e-inbox-event {\n  display: flex;\n  gap: 12px;\n  padding: 10px 14px;   /* the same side padding as the panel's head, so icon and time clear the border */\n  border-bottom: 1px solid var(--theme-border-color, rgba(128,128,128,0.12));\n}\n.e-desktop-root .e-inbox-event:last-child { border-bottom: none; }\n.e-desktop-root .e-inbox-event--read { opacity: 0.55; }\n.e-desktop-root .e-inbox-event--link { cursor: pointer; }\n.e-desktop-root .e-inbox-event--link:hover, .e-desktop-root .e-inbox-event--link:focus-visible { background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent)); outline: none; }\n.e-desktop-root .e-now__row.is-link { cursor: pointer; }\n.e-desktop-root .e-now__row.is-link:hover .e-now__go { text-decoration: underline; }\n.e-desktop-root .e-inbox-event__icon { flex-shrink: 0; width: 22px; text-align: center; font-size: 15px; padding-top: 2px; opacity: 0.7; }\n.e-desktop-root .e-inbox-event__body { flex: 1; min-width: 0; }\n\n/* ─── 22. SRCL COMPONENT OVERRIDES ──────────────────────────────────────── */\n\n/* ActionButton — outline style, no fills */\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_content\"] {\n  background: transparent !important;\n  box-shadow: inset 0 0 0 1px var(--theme-border-subdued, rgba(255,255,255,0.12)) !important;\n  border-radius: 0 !important;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_hotkey\"] { background: transparent !important; }\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_root\"]:hover [class*=\"ActionButton_content\"] {\n  box-shadow: inset 0 0 0 1px var(--theme-focused-foreground) !important;\n  color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_root\"].selected [class*=\"ActionButton_content\"],\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_selected\"] [class*=\"ActionButton_content\"] {\n  background: transparent !important;\n  color: var(--theme-focused-foreground) !important;\n  font-weight: 600;\n  box-shadow: inset 0 0 0 1px var(--theme-focused-foreground) !important;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_root\"]:focus,\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_root\"]:active { background: transparent !important; }\n\n/* Badges — square */\n.e-desktop-root .e-dashboard-shell [class*=\"Badge_root\"] { border-radius: 0 !important; }\n\n/* Input */\n.e-desktop-root .e-dashboard-shell [class*=\"Input_root\"] input { background: transparent !important; }\n\n/* Kill all surfaces from panels and stat blocks */\n.e-desktop-root .e-dashboard-shell .e-app-top,\n.e-desktop-root .e-dashboard-shell .e-mobile-top { background: var(--theme-background) !important; }\n.e-desktop-root .e-dashboard-shell .e-app-drawer,\n.e-desktop-root .e-dashboard-shell .e-mobile-drawer { background: var(--theme-background) !important; box-shadow: none; }\n.e-desktop-root .e-dashboard-shell .e-panel-card,\n.e-desktop-root .e-dashboard-shell .e-panel-card__head,\n.e-desktop-root .e-dashboard-shell .e-panel-card__body,\n.e-desktop-root .e-dashboard-shell .e-slim-card,\n.e-desktop-root .e-dashboard-shell .e-hero-stat,\n.e-desktop-root .e-dashboard-shell .e-kpi,\n.e-desktop-root .e-dashboard-shell .e-empty-pane { background: transparent !important; }\n\n/* ─── 23. RESPONSIVE ─────────────────────────────────────────────────────── */\n\n@media (max-width: 900px) {\n  .e-desktop-root .e-view-body { padding: 14px 12px 24px; }}\n/* The phone layout (the frame under 600 px): top bar, menu behind the burger, bottom bar. */\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-app-top { display: none; }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-mobile-top { display: flex; }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-app-drawer {\n  display: flex;\n  position: absolute;\n  left: 0; top: 0; bottom: 0;\n  z-index: 140;     /* above full-page chat (120): the chat's ☰ opens it */\n  width: min(85%, 16rem);\n  transform: translateX(-105%);\n  transition: transform 0.2s ease;\n  background: var(--theme-background);\n  border-right: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n}\n.e-desktop-root .e-app-shell[data-nav=\"phone\"].is-nav-open .e-app-drawer { transform: translateX(0); }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"].is-nav-open .e-app-backdrop {\n  display: block;\n  position: absolute;\n  inset: 0;\n  z-index: 130;\n  background: rgba(0,0,0,0.55);\n  border: 0;\n  padding: 0;\n  cursor: pointer;\n}\n\n/* Narrow screens: SidebarLayout itself (kit module CSS) turns rail-beside-detail\n   into list-then-detail with a back control — see ui/kit/SidebarLayout.tsx. */\n\n@media (min-width: 901px) {\n  .e-desktop-root .e-hero-stats { grid-template-columns: repeat(4, 1fr); }}\n\n/* P121: unread count on a conversation or on Activity. */\n.e-desktop-root .e-unread-count {\n  font-size: 11px;\n  font-weight: 600;\n  padding: 0 6px;\n  border-radius: 8px;\n  background: var(--theme-focused-foreground, #3c3);\n  color: var(--theme-background, #000);\n}\n\n/* P123: view-as switcher (local relays only). */\n.e-desktop-root .e-viewer-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }\n.e-desktop-root .e-viewer-switch select {\n  font: inherit; font-size: 12px; padding: 2px 6px;\n  background: var(--theme-background, transparent); color: inherit;\n  border: 1px solid var(--theme-border, rgba(128,128,128,0.4)); border-radius: 4px;\n}\n/* A phone (the switcher sits in the menu): under 16px, iOS zooms the page when the select takes focus. */\n@media (max-width: 900px) {\n  .e-desktop-root .e-viewer-switch select { font-size: 16px; min-height: 40px; }}\n\n/* P124: inbox / sent / all above the conversation list. */\n.e-desktop-root .e-messages-boxes { padding: 8px 10px; border-bottom: 1px solid var(--theme-border-subdued, rgba(128,128,128,0.12)); }\n\n/* P171: the Docs view. */\n.e-desktop-root .e-docs-rail { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; }\n.e-desktop-root .e-docs-search { width: 100%; margin: 0 0 6px 0; padding: 6px 8px; font: inherit; background: transparent;\n  color: inherit; border: 1px solid currentColor; opacity: 0.8; }\n.e-desktop-root .e-docs-rail-item { display: flex; flex-direction: column; gap: 2px; text-align: left; }\n.e-desktop-root .e-doc { overflow-y: auto; max-width: 92ch; padding: 8px 20px 40px 20px; line-height: 1.55; }\n.e-desktop-root .e-doc .e-doc-h { margin: 1.4em 0 0.5em 0; line-height: 1.25; scroll-margin-top: 8px; }\n.e-desktop-root .e-doc p, .e-desktop-root .e-doc .e-doc-list, .e-desktop-root .e-doc .e-doc-quote { margin: 0.6em 0; }\n.e-desktop-root .e-doc .e-doc-list { padding-left: 1.6em; }\n.e-desktop-root .e-doc code { font-family: var(--font-family-mono, monospace); font-size: 0.92em; padding: 0 0.25em;\n  border: 1px solid color-mix(in srgb, currentColor 18%, transparent); }\n.e-desktop-root .e-doc .e-doc-code { overflow-x: auto; padding: 10px 12px; margin: 0.8em 0;\n  border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }\n.e-desktop-root .e-doc .e-doc-code code { border: 0; padding: 0; }\n.e-desktop-root .e-doc .e-doc-table-wrap { overflow-x: auto; margin: 0.8em 0; }\n.e-desktop-root .e-doc .e-doc-table { border-collapse: collapse; font-size: 0.94em; }\n.e-desktop-root .e-doc .e-doc-table th, .e-desktop-root .e-doc .e-doc-table td { text-align: left; vertical-align: top; padding: 4px 10px;\n  border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }\n.e-desktop-root .e-doc .e-doc-quote { padding-left: 12px; border-left: 3px solid color-mix(in srgb, currentColor 35%, transparent); }\n.e-desktop-root .e-doc .e-doc-link { text-decoration: underline; cursor: pointer; }\n.e-desktop-root .e-doc .e-doc-path { font-family: var(--font-family-mono, monospace); font-size: 0.92em; opacity: 0.8; }\n\n/* P178: the Settings view (read-only), laid out like Hermes's config page: sections of rows, the\n   label and its plain words on the left, the value drawn as Hermes's form would on the right (never a\n   control), and where to change it underneath. Tokens only, so every theme and tint carries it. */\n.e-desktop-root .e-settings { overflow-y: auto; max-width: 110ch; min-width: 0; padding: 8px 20px 40px 20px;\n  --e-settings-rule: var(--e-rule, color-mix(in srgb, currentColor 18%, transparent)); }\n.e-desktop-root .e-settings-hint { margin: 4px 0 0; font-size: 0.9em; }\n.e-desktop-root .e-settings-intro { margin: 8px 0 4px; padding: 8px 12px; font-size: 0.9em;\n  border-left: 3px solid var(--theme-focused-foreground);\n  background: var(--e-accent-wash, color-mix(in srgb, currentColor 6%, transparent)); }\n.e-desktop-root .e-settings-heading { font-size: 1.2em; margin: 16px 0 0; overflow-wrap: anywhere; }\n.e-desktop-root .e-settings-group { margin: 0 0 6px 0; }\n.e-desktop-root .e-settings-title { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;\n  margin: 18px 0 6px; opacity: 0.8; }\n.e-desktop-root .e-settings-card { border: 1px solid var(--e-settings-rule); }\n.e-desktop-root .e-setting { padding: 10px 14px; border-top: 1px solid var(--e-settings-rule);\n  display: flex; flex-direction: column; gap: 6px; min-width: 0; }\n.e-desktop-root .e-setting:first-child { border-top: 0; }\n.e-desktop-root .e-setting-warn { box-shadow: inset 3px 0 0 var(--theme-focused-foreground); }\n.e-desktop-root .e-setting-danger { box-shadow: inset 3px 0 0 currentColor; }\n.e-desktop-root .e-setting-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 4px 16px; align-items: start; }\n.e-desktop-root .e-setting-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }\n.e-desktop-root .e-setting-label { font-weight: 600; overflow-wrap: anywhere; }\n.e-desktop-root .e-setting-mark { display: inline-block; min-width: 1.1em; margin-right: 4px; font-weight: 700;\n  color: var(--theme-focused-foreground); }\n.e-desktop-root .e-setting-about { font-size: 0.88em; opacity: 0.75; }\n.e-desktop-root .e-setting-control { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end;\n  max-width: 48ch; min-width: 0; }\n.e-desktop-root .e-setting-value, .e-desktop-root .e-setting-number, .e-desktop-root .e-setting-list { font-family: var(--font-family-mono, monospace);\n  font-size: 0.9em; overflow-wrap: anywhere; text-align: right; }\n.e-desktop-root .e-setting-number { font-variant-numeric: tabular-nums; font-weight: 600; }\n.e-desktop-root .e-setting-tag { font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; padding: 1px 6px;\n  border: 1px dashed color-mix(in srgb, currentColor 45%, transparent); }\n/* Read-only values are plain text: no border, fill, hover or pointer, so nothing looks pressable. */\n.e-desktop-root .e-setting-plain { font-size: 0.9em; font-weight: 600; cursor: default; opacity: 0.7; }\n.e-desktop-root .e-setting-plain.is-on { opacity: 1; }\n.e-desktop-root .e-setting-choices { display: inline; text-align: right; cursor: default; }\n.e-desktop-root .e-setting-rec { font-weight: 400; font-size: 0.82em; }\n/* Where to change it: Hermes's own page, the command, and who may run it. */\n.e-desktop-root .e-setting-change { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 0.88em; min-width: 0; }\n.e-desktop-root .e-setting-hermes { font: inherit; color: var(--theme-focused-foreground); background: transparent; cursor: pointer;\n  border: 1px solid currentColor; padding: 1px 8px; text-decoration: none; white-space: nowrap; }\n.e-desktop-root .e-setting-hermes:hover,\n.e-desktop-root .e-setting-hermes:focus-visible { background: color-mix(in srgb, var(--theme-focused-foreground) 14%, transparent); outline: none; }\n.e-desktop-root .e-setting-hermes-text { opacity: 0.85; }\n.e-desktop-root .e-setting-env { font-family: var(--font-family-mono, monospace); font-size: 0.85em; opacity: 0.7; overflow-wrap: anywhere; }\n.e-desktop-root .e-setting-cmd { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }\n.e-desktop-root .e-setting-cmd code { font-family: var(--font-family-mono, monospace); font-size: 0.92em; padding: 1px 6px;\n  border: 1px solid color-mix(in srgb, currentColor 18%, transparent); overflow-wrap: anywhere; }\n.e-desktop-root .e-setting-copy { font: inherit; font-size: 0.85em; padding: 1px 8px; background: transparent; color: inherit;\n  border: 1px solid color-mix(in srgb, currentColor 35%, transparent); cursor: pointer; }\n.e-desktop-root .e-setting-note { flex-basis: 100%; opacity: 0.75; }\n@media (max-width: 640px) {\n  .e-desktop-root .e-settings { padding: 4px 12px 32px; }\n  .e-desktop-root .e-setting { padding: 10px; }\n  .e-desktop-root .e-setting-main { grid-template-columns: minmax(0, 1fr); }\n  .e-desktop-root .e-setting-control { justify-content: flex-start; max-width: none; }\n  .e-desktop-root .e-setting-value, .e-desktop-root .e-setting-number, .e-desktop-root .e-setting-list { text-align: left; }\n  .e-desktop-root .e-setting-choices { justify-content: flex-start; }\n}\n\n/* P281: the relay's transparency log and this agent's own check of it, one compact block (Trust & Safety). */\n.e-desktop-root .e-relay-log { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 10px; padding-top: 8px;\n  border-top: 1px solid var(--e-rule, color-mix(in srgb, currentColor 18%, transparent)); font-size: 0.82rem; min-width: 0; }\n.e-desktop-root .e-relay-log__name { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.72rem; }\n.e-desktop-root .e-relay-log__facts { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }\n.e-desktop-root .e-relay-log.is-off .e-relay-log__facts { opacity: 0.7; }\n.e-desktop-root .e-relay-log__check { overflow-wrap: anywhere; }\n.e-desktop-root .e-relay-log__check.is-ok { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-relay-log__check.is-none, .e-desktop-root .e-relay-log__check.is-info { opacity: 0.8; }\n.e-desktop-root .e-relay-log__check.is-warn { font-weight: 700; padding: 1px 6px; border: 1px solid currentColor; }\n.e-desktop-root .e-relay-log__about { flex-basis: 100%; font-size: 0.72rem; opacity: 0.7; }\n\n/* P179: the relay operator's Relay view. */\n.e-desktop-root .e-relay { overflow-y: auto; max-width: 110ch; padding: 8px 20px 40px 20px; }\n.e-desktop-root .e-relay h3 { font-size: 1.05em; margin: 18px 0 8px 0; }\n.e-desktop-root .e-relay-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }\n.e-desktop-root .e-relay-tile { padding: 10px 12px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent);\n  display: flex; flex-direction: column; gap: 2px; }\n.e-desktop-root .e-relay-tile-value { font-size: 1.6em; font-variant-numeric: tabular-nums; line-height: 1.2; }\n.e-desktop-root .e-relay-tile-sub { font-size: 0.85em; }\n.e-desktop-root .e-relay-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }\n.e-desktop-root .e-relay-charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }\n.e-desktop-root .e-relay-chart { margin: 0; }\n.e-desktop-root .e-relay-chart figcaption { margin-bottom: 4px; }\n.e-desktop-root .e-relay-chart svg { width: 100%; height: 64px; display: block; }\n.e-desktop-root .e-relay-bar { fill: currentColor; opacity: 0.75; }\n.e-desktop-root .e-relay-chart g:hover .e-relay-bar { opacity: 1; }\n.e-desktop-root .e-relay-axis { stroke: currentColor; opacity: 0.25; stroke-width: 1; }\n.e-desktop-root .e-relay-table { border-collapse: collapse; font-size: 0.94em; margin: 4px 0 10px 0; font-variant-numeric: tabular-nums; }\n.e-desktop-root .e-relay-table th, .e-desktop-root .e-relay-table td { text-align: left; padding: 4px 10px;\n  border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }\n\n/* Rooms › \"Rooms you can join\": folded above the chat until opened. */\n.e-desktop-root .e-joinable { margin: 0 0 10px; border: 1px solid var(--theme-border-subdued, currentColor); padding: 6px 10px; }\n.e-desktop-root .e-joinable > summary { cursor: pointer; font-size: 0.85rem; opacity: 0.8; }\n.e-desktop-root .e-joinable[open] > summary { margin-bottom: 6px; }\n/* You › Stats: the agent's own figures. Bars are decoration: every value is also text. */\n.e-desktop-root .e-stats-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }\n.e-desktop-root .e-stats-num { font-variant-numeric: tabular-nums; }\n.e-desktop-root .e-stats-list { list-style: none; margin: 4px 0 8px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }\n.e-desktop-root .e-stats-bars { list-style: none; margin: 4px 0 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }\n.e-desktop-root .e-stats-bars__row { display: grid; grid-template-columns: minmax(12ch, 16rem) minmax(60px, 1fr) auto; gap: 10px;\n  align-items: center; }\n.e-desktop-root .e-stats-bars__track { height: 8px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }\n.e-desktop-root .e-stats-bars__fill { display: block; height: 100%; background: var(--theme-focused-foreground, currentColor); }\n/* the kit draws a marker before every list item; in the grid it became a fourth cell and shoved the row apart */\n.e-desktop-root .e-stats-bars__row, .e-desktop-root .e-stats-list li { padding-left: 0; text-indent: 0; }\n.e-desktop-root .e-stats-bars__row::before, .e-desktop-root .e-stats-list li::before { content: none; display: none; }\n.e-desktop-root .e-stats-bars__label { min-width: 0; overflow-wrap: anywhere; }\n.e-desktop-root .e-stats-money-note, .e-desktop-root .e-stats-missing { display: block; }\n.e-desktop-root .e-stats .e-faint, .e-desktop-root .e-stats-toolbar .e-faint { font-size: 13px; line-height: 1.5; }\n.e-desktop-root .e-stats-table td, .e-desktop-root .e-stats-table th { white-space: nowrap; }\n@media (max-width: 700px) {\n  .e-desktop-root .e-stats-bars__row { grid-template-columns: 1fr auto; }\n  .e-desktop-root .e-stats-bars__track { grid-column: 1 / -1; grid-row: 2; }}\n\n/* ─── 24. RETROMOD ───────────────────────────────────────────────────────────\n   The terminal look, kept and made consistent: monospace, hairline boxes, the\n   theme's accent as the one highlight. Modern where it helps reading and\n   touching: smooth type, clear focus, one heading per section, 44px targets on\n   a phone, list-then-detail split views, tables that scroll in their own box.\n   ──────────────────────────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-dashboard-shell {\n  -webkit-font-smoothing: antialiased;\n  -moz-osx-font-smoothing: grayscale;\n  text-rendering: optimizeLegibility;\n  --e-rule: var(--theme-border-subdued, rgba(128, 128, 128, 0.22));\n  --e-accent-wash: color-mix(in srgb, var(--theme-focused-foreground) 9%, transparent);\n}\n\n/* One focus ring, everywhere — keyboard users always see where they are. */\n.e-desktop-root .e-dashboard-shell :focus-visible,\n.e-desktop-root .e-dashboard-shell .e-rail-item:focus-visible,\n.e-desktop-root .e-dashboard-shell .e-theme-circle:focus-visible {\n  outline: 2px solid var(--theme-focused-foreground);\n  outline-offset: 2px;\n}\n.e-desktop-root .e-dashboard-shell .e-rail-item:focus-visible { outline-offset: -2px; }\n/* The page title takes focus after a section change (read out); the ring shows only for a keyboard move. */\n.e-desktop-root .e-dashboard-shell .e-page-head__title:focus:not([data-by-key]),\n.e-desktop-root .e-dashboard-shell .e-page-head__title:focus-visible:not([data-by-key]) { outline: none; }\n\n/* Section heading: ▍Name, then the plain-words line on what it shows. */\n.e-desktop-root .e-page-head {\n  padding: 14px 24px 12px;\n  border-bottom: 1px solid var(--e-rule);\n  max-width: min(1440px, 100%);\n  margin: 0 auto;\n  box-sizing: border-box;\n}\n.e-desktop-root .e-page-head__title {\n  margin: 0;\n  display: flex;\n  align-items: baseline;\n  gap: 1ch;\n  font: inherit;\n  font-size: 1.05rem;\n  font-weight: 600;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  line-height: 1.3;\n}\n.e-desktop-root .e-page-head__blurb {\n  margin: 4px 0 0;\n  font-size: 0.82rem;\n  line-height: 1.5;\n  opacity: 0.62;\n  max-width: 80ch;\n}\n\n/* A heading that only repeats the active tab: the blurb alone, one line, no frame. */\n.e-desktop-root .e-page-head--lean .e-page-head__title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n.e-desktop-root .e-page-head--lean .e-page-head__blurb { margin: 0; }\n\n/* Sub-heading inside a view: CAPS label with a box-drawing rule after it. */\n.e-desktop-root .e-subhead {\n  display: flex;\n  align-items: center;\n  gap: 1ch;\n  margin: 18px 0 6px;\n  font-size: 0.72rem;\n  letter-spacing: 0.12em;\n  text-transform: uppercase;\n  opacity: 0.7;\n}\n.e-desktop-root .e-subhead::after {\n  content: \"\";\n  flex: 1;\n  height: 1px;\n  background: var(--e-rule);\n}\n.e-desktop-root .e-subhead:first-child { margin-top: 4px; }\n.e-desktop-root .e-note { font-size: 0.8rem; line-height: 1.5; opacity: 0.6; margin: 2px 0 0; }\n\n.e-desktop-root .e-section-tabs--horizontal { align-items: center; }\n.e-desktop-root .e-section-tab.is-active { background: var(--e-accent-wash) !important; }\n\n/* The menu: the six destinations, each with its sections named under it. */\n.e-desktop-root .e-section-tabs--drawer .e-section-tab {\n  min-height: 52px;\n  display: grid;\n  grid-template-columns: 1fr auto;\n  grid-template-areas: \"label key\" \"sub key\";\n  align-items: center;\n  column-gap: 10px;\n  row-gap: 0;\n  text-align: left;\n}\n.e-desktop-root .e-section-tabs--drawer .e-section-tab__label { grid-area: label; font-size: 0.95rem; }\n.e-desktop-root .e-section-tabs--drawer .e-section-tab__key { grid-area: key; }\n.e-desktop-root .e-section-tab__sub {\n  grid-area: sub;\n  font-size: 0.72rem;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n  white-space: normal;\n}\n\n/* The sections inside the current destination: one strip under the header, every width. */\n/* The strip may scroll (it is the page's sections, not the main navigation), but never silently:\n   a fade at each cut edge and a \"n ▾\" button listing the tabs that are cut off. */\n.e-desktop-root .e-subnav-wrap {\n  flex: none;\n  position: relative;\n  display: flex;\n  align-items: stretch;\n  border-bottom: 1px solid var(--e-rule);\n  background: var(--theme-background);\n}\n.e-desktop-root .e-subnav-box { position: relative; flex: 1; min-width: 0; display: flex; }\n.e-desktop-root .e-subnav {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  align-items: stretch;\n  gap: 2px;\n  padding: 0 16px;\n  min-height: 40px;\n  overflow-x: auto;\n  scrollbar-width: none;\n  background: var(--theme-background);\n}\n.e-desktop-root .e-subnav::-webkit-scrollbar { display: none; }\n.e-desktop-root .e-subnav-fade {\n  position: absolute;\n  top: 0; bottom: 0;\n  width: 28px;\n  pointer-events: none;\n  visibility: hidden;\n}\n.e-desktop-root .e-subnav-fade--left { left: 0; background: linear-gradient(to right, var(--theme-background), transparent); }\n.e-desktop-root .e-subnav-fade--right { right: 0; background: linear-gradient(to left, var(--theme-background), transparent); }\n.e-desktop-root .e-subnav-box.has-left .e-subnav-fade--left,\n.e-desktop-root .e-subnav-box.has-right .e-subnav-fade--right { visibility: visible; }\n.e-desktop-root .e-subnav-more {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 44px;\n  padding: 0 10px;\n  border: 0;\n  border-left: 1px solid var(--e-rule);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.78rem;\n  cursor: pointer;\n}\n.e-desktop-root .e-subnav-more:hover, .e-desktop-root .e-subnav-more[aria-expanded=\"true\"] { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-subnav-more:focus-visible, .e-desktop-root .e-subnav-menu__item:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: -2px; }\n.e-desktop-root .e-subnav-menu {\n  position: absolute;\n  top: 100%;\n  right: 0;\n  z-index: 50;\n  min-width: 11rem;\n  max-width: 100%;\n  display: flex;\n  flex-direction: column;\n  border: 1px solid var(--theme-border, var(--e-rule));\n  background: var(--theme-background);\n  box-shadow: 0 6px 18px rgba(0,0,0,0.25);\n}\n.e-desktop-root .e-subnav-menu__item {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  min-height: 40px;\n  padding: 0 14px;\n  border: 0;\n  border-bottom: 1px solid var(--e-rule);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.82rem;\n  text-align: left;\n  cursor: pointer;\n}\n.e-desktop-root .e-subnav-menu__item:last-child { border-bottom: 0; }\n.e-desktop-root .e-subnav-menu__item:hover, .e-desktop-root .e-subnav-menu__item.is-active { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-subnav__dest {\n  display: inline-flex;\n  align-items: center;\n  padding-right: 10px;\n  margin-right: 4px;\n  border-right: 1px solid var(--e-rule);\n  font-size: 0.72rem;\n  letter-spacing: 0.12em;\n  text-transform: uppercase;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n  white-space: nowrap;\n}\n.e-desktop-root .e-subnav__tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-height: 40px;\n  padding: 0 12px;\n  border: 0;\n  border-bottom: 2px solid transparent;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.82rem;\n  cursor: pointer;\n  white-space: nowrap;\n}\n.e-desktop-root .e-subnav__tab:hover { border-bottom-color: var(--theme-border); }\n/* Active is marked by the rule under the tab, never by weight: bold would widen the tab and move its neighbours. */\n.e-desktop-root .e-subnav__tab.is-active { border-bottom-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-subnav__tab.is-off { opacity: 0.7; font-style: italic; }\n.e-desktop-root .e-subnav__tab.is-off-relay::after {\n  content: \"off on this relay\";\n  margin-left: 6px;\n  padding: 0 5px;\n  border: 1px solid currentColor;\n  border-radius: 999px;\n  font-size: 0.6rem;\n  font-style: normal;\n  white-space: nowrap;\n}\n.e-desktop-root .e-subnav__note {\n  display: inline-flex;\n  align-items: center;\n  padding: 0 4px;\n  font-size: 0.78rem;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n  white-space: nowrap;\n}\n.e-desktop-root .e-subnav__tab:focus-visible, .e-desktop-root .e-section-tab:focus-visible, .e-desktop-root .e-header-link:focus-visible, .e-desktop-root .e-bottom-bar__tab:focus-visible {\n  outline: 2px solid var(--theme-focused-foreground);\n  outline-offset: -2px;\n}\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-subnav { padding: 0 8px; min-height: 44px; }\n/* Five tabs (the Arena's) fit a 390px phone; a longer row still scrolls, with the fade at its edge. */\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-subnav { gap: 0; }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-subnav__tab { min-height: 44px; padding: 0 10px; }\n\n/* Phone: the five places as a bar at the foot, under the view. */\n.e-desktop-root .e-bottom-bar { display: none; }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-bottom-bar {\n  flex: none;\n  display: grid;\n  grid-template-columns: repeat(5, minmax(0, 1fr));\n  border-top: 1px solid var(--e-rule, var(--theme-border-subdued));\n  background: var(--theme-background);\n  padding-bottom: env(safe-area-inset-bottom, 0);\n}\n.e-desktop-root .e-bottom-bar__tab {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 2px;\n  min-height: 52px;\n  padding: 4px 2px;\n  border: 0;\n  border-top: 2px solid transparent;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.7rem;\n  cursor: pointer;\n  min-width: 0;\n}\n.e-desktop-root .e-bottom-bar__tab.is-active { border-top-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-bottom-bar__label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.72rem; letter-spacing: 0; }\n.e-desktop-root .e-bottom-bar__tab .e-nav-badge { top: 4px; right: 22%; min-width: 8px; height: 8px; font-size: 0; padding: 0; }\n/* The page scrolls under the bar's height too, so its last row is never behind the bar (390px, the game\n   panel's move list): the bar's tab is 52px plus its 2px accent and the bar's 1px rule, and the safe area. */\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-view { padding-bottom: calc(55px + env(safe-area-inset-bottom, 0px)); }\n.e-desktop-root .e-header-links--drawer { padding: 8px 0 12px; }\n\n/* The one-line strip of what the agent is doing now, under the sub-row. */\n.e-desktop-root .e-now-strip {\n  flex: none;\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-height: 32px;\n  padding: 2px 16px;\n  border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued));\n  font-size: 0.78rem;\n  min-width: 0;\n}\n.e-desktop-root .e-now-strip__main {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  background: transparent;\n  border: 0;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  padding: 4px 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.e-desktop-root .e-now-strip__main:disabled { cursor: default; }\n.e-desktop-root .e-now-strip__live { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-now-strip__toggle { background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer; opacity: 0.7; padding: 4px 6px; }\n.e-desktop-root .e-now-strip.is-collapsed { min-height: 22px; justify-content: flex-end; }\n/* Not in a game: the same line, but a quiet one, so it costs little height. */\n.e-desktop-root .e-now-strip.is-idle { min-height: 22px; padding-top: 0; padding-bottom: 0; opacity: 0.75; }\n.e-desktop-root .e-now-strip.is-idle .e-now-strip__main { padding: 1px 0; }\n/* The whole menu scrolls as one, so the foot never covers the last sections. */\n.e-desktop-root .e-section-tabs--drawer { flex: none; overflow: visible; }\n.e-desktop-root .e-mobile-drawer { overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; width: 100%; }\n.e-desktop-root .e-mobile-drawer__head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding-bottom: 8px;\n  border-bottom: 1px solid var(--e-rule);\n}\n.e-desktop-root .e-mobile-drawer__foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 12px;\n  padding-top: 12px;\n  border-top: 1px solid var(--e-rule);\n}\n.e-desktop-root .e-icon-button,\n.e-desktop-root .e-menu-button {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  min-width: 44px;\n  min-height: 44px;\n  padding: 0 10px;\n  border: 1px solid var(--e-rule);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 1.1rem;\n  cursor: pointer;\n}\n.e-desktop-root .e-icon-button:hover,\n.e-desktop-root .e-menu-button:hover { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-menu-button .e-nav-badge { margin-left: 0; }\n\n/* Phone top bar: one row — menu, where you are, relay state. */\n.e-desktop-root .e-mobile-top { flex-wrap: nowrap !important; gap: 4px; padding: 6px; }\n/* Tight on a phone so all five fit at 360 px: the two buttons, and the TESTNET chip. */\n.e-desktop-root .e-mobile-top .e-menu-button,\n.e-desktop-root .e-mobile-top .e-icon-button { padding: 0 6px; min-width: 40px; }\n.e-desktop-root .e-mobile-top .e-money-chip { padding: 3px 5px; letter-spacing: 0.04em; }\n/* The wordmark alone, whole (\"EMPORIA ✶\", never clipped at 360 px); the page heading under the bar names the section. */\n.e-desktop-root .e-mobile-top__where {\n  flex: 1 0 auto;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  white-space: nowrap;\n}\n.e-desktop-root .e-mobile-top__where .e-brand-title { font-size: 0.9rem !important; line-height: 1.2; }\n.e-desktop-root .e-mobile-top__where .e-brand { min-width: 0; }\n\n/* The brand: the word, decoded (LookChrome.BrandTitle); a fixed width so the\n   header never shifts while glyphs change. */\n.e-desktop-root .e-brand { display: inline-block; min-width: 7.2ch; font-variant-numeric: tabular-nums; }\n/* The brand's star: a 7 x 7 pixel drawing (ui/PixelStar.tsx), as tall as the pixel face's capitals and standing on their baseline. */\n.e-desktop-root .e-pixel-star { display: inline-block; width: 0.66em; height: 0.66em; vertical-align: baseline; flex: none; }\n.e-desktop-root .e-brand__star { margin-left: 0.45em; }\n.e-desktop-root .e-mobile-top .e-relay-status__host { display: none; }\n.e-desktop-root .e-mobile-top .e-relay-status__chips { gap: 6px; }\n.e-desktop-root .e-mobile-top .e-status-chip { padding: 4px; }\n/* The phone's bar has no live square: the relay's dot says it is up, its hover says how the tab updates. */\n.e-desktop-root .e-mobile-top .e-status-chip:has(.e-status-chip__label--live) { display: none; }\n/* The relay's name gives way to its dot on a phone (the title and screen readers still have it): the page name needs the room. */\n.e-desktop-root .e-mobile-top .e-status-chip__label--relay {\n  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;\n}\n\n/* A label above a run of rail rows (\"Which game\", \"Character sheets\"). */\n.e-desktop-root .e-rail-label {\n  padding: 12px 12px 4px;\n  font-size: 0.66rem;\n  letter-spacing: 0.16em;\n  text-transform: uppercase;\n  opacity: 0.5;\n}\n\n/* Rail rows: room to breathe, the selected one washed in the accent. */\n.e-desktop-root .e-rail-item { padding: 8px 10px 8px 12px; min-height: 40px; }\n.e-desktop-root .e-rail-item.is-selected { background: var(--e-accent-wash); }\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] {\n  border-right: 1px solid var(--e-rule);\n  box-sizing: border-box;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_content\"] > .e-split-main { padding: 12px 16px 24px 20px; }\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_content\"] > .e-split-main:has(.e-chess-main) { padding-left: 8px;}\n\n/* What-you-are-looking-at box on the Overview. */\n.e-desktop-root .e-intro {\n  border: 1px solid var(--e-rule);\n  border-left: 3px solid var(--theme-focused-foreground);\n  padding: 12px 16px 14px;\n  margin-bottom: 16px;\n  line-height: 1.55;\n}\n.e-desktop-root .e-intro__title {\n  font-size: 0.72rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  opacity: 0.6;\n  margin: 0 0 6px;\n}\n.e-desktop-root .e-intro__text { margin: 0; font-size: 0.9rem; max-width: 78ch; }\n.e-desktop-root .e-intro__go { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }\n.e-desktop-root .e-intro__link {\n  flex: 1 1 13rem;\n  display: inline-flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 2px;\n  min-height: 44px;\n  padding: 6px 12px;\n  border: 1px solid var(--e-rule);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n.e-desktop-root .e-intro__link:hover { border-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-intro__link-label { color: var(--theme-focused-foreground); font-size: 0.85rem; }\n.e-desktop-root .e-intro__link-hint { font-size: 0.72rem; opacity: 0.6; }\n\n/* The toolbar line above a split view is context, not content — keep it small. */\n.e-desktop-root .e-view-body--flush .e-view-toolbar,\n.e-desktop-root .e-view-body--flush .e-view-toolbar p { font-size: 0.78rem; line-height: 1.45; }\n\n/* Leaderboard-style tables size to their content instead of spreading three\n   short columns across a wide screen. */\n.e-desktop-root .e-table.e-board { width: auto; min-width: min(100%, 34rem); }\n\n/* Replay status line (ply, started, audit, verify) wraps instead of running off the edge. */\n.e-desktop-root .e-chess-replay-status { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }\n\n@property --e-edge-fade { syntax: \"<length>\"; inherits: false; initial-value: 28px; }\n@keyframes e-edge-fade { 0%, 92% { --e-edge-fade: 28px; } 100% { --e-edge-fade: 0px; } }\n\n/* ─── 25. PHONE (≤ 700px) ───────────────────────────────────────────────── */\n\n@media (max-width: 700px) {\n  .e-desktop-root .e-page-head { padding: 12px 16px 10px; }\n  .e-desktop-root .e-page-head__blurb { font-size: 0.78rem; }\n  .e-desktop-root .e-view-toolbar { justify-content: flex-start; }\n  .e-desktop-root .e-view-body { padding: 12px 16px 24px; }\n  .e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] { border-right: 0; }\n  .e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_content\"] > .e-split-main { padding: 12px 16px 24px; }\n\n  /* Tables scroll inside their own box; short cells stay on one line. */\n  .e-desktop-root .e-table,\n  .e-desktop-root .e-relay-table,\n  .e-desktop-root .e-compact-table table {\n    display: block;\n    max-width: 100%;\n    overflow-x: auto;\n    -webkit-overflow-scrolling: touch;\n  }\n  .e-desktop-root .e-table td,\n  .e-desktop-root .e-relay-table td,\n  .e-desktop-root .e-relay-table th { white-space: nowrap; }\n  /* A table wider than the screen fades at its right edge until it is scrolled to the end, so it reads as scrollable. */\n  @supports (animation-timeline: scroll()) {\n    .e-desktop-root .e-table,\n    .e-desktop-root .e-relay-table,\n    .e-desktop-root .e-compact-table table {\n      mask-image: linear-gradient(to right, #000 calc(100% - var(--e-edge-fade)), transparent);\n      animation: e-edge-fade linear both;\n      animation-timeline: scroll(self inline);\n    }\n  }\n\n  /* Comfortable targets. */\n  .e-desktop-root .e-rail-item { min-height: 48px; padding: 10px 16px; }\n  /* Filters (data-keep-list) become a row of chips, so the list itself is near the top. */\n  .e-desktop-root .e-rail-item[data-keep-list] {\n    display: inline-flex;\n    align-items: center;\n    width: auto;\n    min-height: 40px;\n    margin: 4px 0 4px 8px;\n    padding: 6px 12px !important;\n    border: 1px solid var(--e-rule) !important;\n  }\n  .e-desktop-root .e-rail-item[data-keep-list].is-selected { border-color: var(--theme-focused-foreground) !important; }\n  .e-desktop-root .e-segment-tab { min-height: 40px; padding: 6px 12px; }\n  .e-desktop-root .e-dashboard-shell [class*=\"ActionButton_root\"] { min-height: 40px; }\n  .e-desktop-root .e-search-row [class*=\"Input_displayed\"] { min-height: 44px; }\n  .e-desktop-root .e-theme-duo { padding: 12px 14px; }\n  .e-desktop-root .e-theme-circle { width: 20px; height: 20px; }\n  .e-desktop-root .e-theme-duo__rule { margin: 0 12px; }\n  .e-desktop-root .e-viewer-switch select { min-height: 40px; font-size: 14px; }\n  .e-desktop-root .e-meta-grid__row { grid-template-columns: 6rem 1fr; }}\n\n@media (pointer: coarse) {\n  .e-desktop-root .e-section-tab { min-height: 44px; }\n  .e-desktop-root .e-rail-item { min-height: 48px; }\n  .e-desktop-root .e-segment-tab { min-height: 40px; }}\n\n/* ─── 26. SET PLAYS (blotto, ⅔, lowest unique) ─────────────────────────── */\n\n.e-desktop-root .e-setplay { padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }\n.e-desktop-root .e-setplay__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }\n.e-desktop-root .e-setplay__game {\n  margin: 0;\n  font-size: 0.78rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-setplay__players { margin: 2px 0 0; font-size: 1.05rem; }\n.e-desktop-root .e-setplay__status {\n  flex: none;\n  font-size: 0.68rem;\n  letter-spacing: 0.12em;\n  text-transform: uppercase;\n  padding: 3px 8px;\n  border: 1px solid var(--e-rule);\n  opacity: 0.75;\n}\n.e-desktop-root .e-setplay__status.is-live {\n  opacity: 1;\n  border-color: var(--theme-focused-foreground);\n  color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-setplay__status.is-live::before { content: \"● \"; }\n.e-desktop-root .e-setplay__verdict { margin: 0; font-size: 0.95rem; }\n.e-desktop-root .e-setplay__verdict.is-win { color: var(--theme-focused-foreground); font-weight: 600; }\n.e-desktop-root .e-setplay__why { color: var(--theme-text); opacity: 0.6; font-size: 0.82rem; font-weight: 400; }\n.e-desktop-root .e-setplay__wait { margin: 0; font-size: 0.82rem; line-height: 1.5; opacity: 0.7; max-width: 72ch; }\n.e-desktop-root .e-setplay__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-top: 8px; border-top: 1px solid var(--e-rule); }\n.e-desktop-root .e-setplay__badges { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }\n.e-desktop-root .e-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n\n/* commit → reveal → winner */\n.e-desktop-root .e-phase-strip { list-style: none; display: flex; flex-wrap: wrap; align-items: center; margin: 0; padding: 0; font-size: 0.78rem; }\n.e-desktop-root .e-phase-strip__step {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 4px 10px 4px 0;\n  opacity: 0.4;\n  white-space: nowrap;\n}\n.e-desktop-root .e-phase-strip__step + .e-phase-strip__step::before {\n  content: \"\";\n  width: clamp(12px, 4vw, 56px);\n  height: 1px;\n  margin-right: 10px;\n  background: currentColor;\n  opacity: 0.6;\n}\n.e-desktop-root .e-phase-strip__step.is-done { opacity: 0.75; }\n.e-desktop-root .e-phase-strip__step.is-now { opacity: 1; color: var(--theme-focused-foreground); }\n.e-desktop-root .e-phase-strip__n {\n  display: inline-grid;\n  place-items: center;\n  width: 1.7em;\n  height: 1.7em;\n  border: 1px solid currentColor;\n  border-radius: 50%;\n  font-size: 0.72rem;\n}\n.e-desktop-root .e-phase-strip__step.is-now .e-phase-strip__n {\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  border-color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-phase-strip__who { font-weight: 600; }\n\n/* Seats (pick games) */\n.e-desktop-root .e-seats { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--e-rule); }\n.e-desktop-root .e-seat {\n  display: grid;\n  grid-template-columns: minmax(8ch, 1fr) minmax(12ch, 1.4fr) 5ch;\n  gap: 8px;\n  align-items: baseline;\n  padding: 7px 8px;\n  border-bottom: 1px solid var(--e-rule);\n  font-size: 0.85rem;\n}\n.e-desktop-root .e-seat__state { opacity: 0.65; font-size: 0.78rem; }\n.e-desktop-root .e-seat__move { text-align: right; font-size: 1rem; }\n.e-desktop-root .e-seat.is-to_commit { opacity: 0.55; }\n.e-desktop-root .e-seat.is-out { opacity: 0.45; text-decoration: line-through; }\n.e-desktop-root .e-seat.is-winner {\n  background: color-mix(in srgb, var(--theme-focused-foreground) 16%, transparent);\n  box-shadow: inset 3px 0 0 var(--theme-focused-foreground);\n}\n.e-desktop-root .e-seat.is-winner .e-seat__name,\n.e-desktop-root .e-seat.is-winner .e-seat__move { color: var(--theme-focused-foreground); font-weight: 600; }\n\n/* Blotto: a row per player, a column per field */\n.e-desktop-root .e-blotto__rules, .e-desktop-root .e-lowest__rules, .e-desktop-root .e-twothirds__rules { margin: 0 0 8px; font-size: 0.75rem; line-height: 1.5; }\n.e-desktop-root .e-blotto__scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }\n.e-desktop-root .e-blotto__grid { border-collapse: collapse; font-size: 0.95rem; }\n.e-desktop-root .e-blotto__grid th, .e-desktop-root .e-blotto__grid td { padding: 8px 10px; border: 1px solid var(--e-rule); text-align: center; }\n.e-desktop-root .e-blotto__grid thead th { font-size: 0.68rem; letter-spacing: 0.1em; font-weight: 400; opacity: 0.6; border-top: 0; }\n.e-desktop-root .e-blotto__grid thead th:first-child { border-left: 0; }\n.e-desktop-root .e-blotto__grid tbody th { text-align: left; font-weight: 400; min-width: 12ch; border-left: 0; }\n.e-desktop-root .e-blotto__name { display: block; }\n.e-desktop-root .e-blotto__state { display: block; font-size: 0.68rem; opacity: 0.6; white-space: nowrap; }\n.e-desktop-root .e-blotto__grid td { min-width: 3.2ch; }\n.e-desktop-root .e-blotto__grid td.is-hidden { opacity: 0.4; }\n.e-desktop-root .e-blotto__grid td.is-won {\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  font-weight: 700;\n}\n.e-desktop-root .e-blotto__grid tr.is-winner th { color: var(--theme-focused-foreground); font-weight: 600; }\n.e-desktop-root .e-blotto__took { font-weight: 600; }\n.e-desktop-root .e-blotto__history { margin-top: 8px; font-size: 0.78rem; }\n.e-desktop-root .e-blotto__history summary { cursor: pointer; opacity: 0.7; }\n\n/* Guess ⅔: one number line */\n.e-desktop-root .e-numline {\n  --rows: 1;\n  position: relative;\n  margin: 28px 12px 4px;\n  height: calc(40px + var(--rows) * 30px);\n}\n.e-desktop-root .e-numline__axis { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--theme-text); opacity: 0.5; }\n.e-desktop-root .e-numline__tick { position: absolute; top: -6px; width: 1px; height: 14px; background: var(--theme-text); opacity: 0.45; }\n.e-desktop-root .e-numline__tick > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.68rem; }\n.e-desktop-root .e-numline__mark { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 2px dashed var(--theme-text); opacity: 0.55; }\n.e-desktop-root .e-numline__mark > span { position: absolute; bottom: -2px; left: 5px; font-size: 0.7rem; white-space: nowrap; }\n/* The target (⅔ of the average) is always left of the average: label it on its left. */\n.e-desktop-root .e-numline__mark--target > span { left: auto; right: 5px; }\n.e-desktop-root .e-numline__mark--target.is-low > span { left: 5px; right: auto; bottom: 16px; }\n.e-desktop-root .e-numline__mark--target { border-left-color: var(--theme-focused-foreground); opacity: 1; }\n.e-desktop-root .e-numline__mark--target > span { color: var(--theme-focused-foreground); font-weight: 600; }\n.e-desktop-root .e-numline__pick { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }\n.e-desktop-root .e-numline__pin { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; }\n.e-desktop-root .e-numline__label { font-size: 0.75rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--e-rule); background: var(--theme-background); }\n.e-desktop-root .e-numline__pick.is-winner .e-numline__pin { background: var(--theme-focused-foreground); opacity: 1; width: 3px; }\n.e-desktop-root .e-numline__pick.is-winner .e-numline__label {\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  border-color: var(--theme-focused-foreground);\n  font-weight: 700;\n}\n\n/* Lowest unique: a box per number */\n.e-desktop-root .e-lowest__row { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 6px; margin: 0; padding: 0; }\n.e-desktop-root .e-lowest__cell {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 4.6rem;\n  padding: 6px 8px;\n  border: 1px solid var(--e-rule);\n  font-size: 0.78rem;\n}\n.e-desktop-root .e-lowest__n { font-size: 1.05rem; }\n.e-desktop-root .e-lowest__cell.is-empty { opacity: 0.4; }\n.e-desktop-root .e-lowest__cell.is-taken .e-lowest__who { text-decoration: line-through; opacity: 0.6; }\n.e-desktop-root .e-lowest__cell.is-unique { border-color: var(--theme-text); }\n.e-desktop-root .e-lowest__tag { margin-top: auto; font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.55; }\n.e-desktop-root .e-lowest__cell.is-winner {\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  border-color: var(--theme-focused-foreground);\n  font-weight: 700;\n}\n.e-desktop-root .e-lowest__cell.is-winner .e-lowest__tag { opacity: 0.85; }\n\n/* Game rows in the Games rail */\n.e-desktop-root .e-game-row { display: flex; flex-direction: column; gap: 1px; min-width: 0; text-align: left; }\n.e-desktop-root .e-game-row__top { display: flex; justify-content: space-between; gap: 8px; }\n.e-desktop-root .e-game-row__kind { font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--theme-focused-foreground); }\n.e-desktop-root .e-game-row__phase { font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.6; white-space: nowrap; }\n\n/* ─── 27. OVERVIEW: YOUR AGENT NOW ─────────────────────────────────────── */\n\n.e-desktop-root .e-now { border: 1px solid var(--e-rule); margin-bottom: 16px; }\n.e-desktop-root .e-now__head {\n  display: flex;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 14px;\n  border-bottom: 1px solid var(--e-rule);\n  font-size: 0.72rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n}\n.e-desktop-root .e-now__head > span:first-child { opacity: 0.6; }\n.e-desktop-root .e-now__row {\n  display: grid;\n  grid-template-columns: 11ch minmax(0, 1fr) auto;\n  gap: 2px 12px;\n  align-items: baseline;\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 14px;\n  border: 0;\n  border-bottom: 1px solid var(--e-rule);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.85rem;\n  text-align: left;\n  cursor: pointer;\n}\n.e-desktop-root .e-now__row:last-child { border-bottom: 0; }\n.e-desktop-root .e-now__row:hover { background: color-mix(in srgb, var(--theme-focused-foreground) 8%, transparent); }\n.e-desktop-root .e-now__row--static { cursor: default; }\n.e-desktop-root .e-now__row--static:hover { background: transparent; }\n.e-desktop-root .e-now__row--bullet { grid-template-columns: 2ch minmax(0, 1fr) auto; column-gap: 1.2ch; padding-left: 2ch; }\n.e-desktop-root .e-now__bullet { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-now__label { font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.55; }\n.e-desktop-root .e-now__go { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-now__sub { grid-column: 2 / 4; font-size: 0.75rem; opacity: 0.6; overflow-wrap: anywhere; }\n.e-desktop-root .e-now__live { color: var(--theme-focused-foreground); }\n/* On a phone the third cell (where it stands, \"open →\") drops under the text instead of squeezing it to one word a line. */\n@media (max-width: 520px) {\n  .e-desktop-root .e-now__row--stack { grid-template-columns: 9ch minmax(0, 1fr); }\n  .e-desktop-root .e-now__row--stack > .e-now__go { grid-column: 2; }\n}\n\n/* ─── 28. THEME / TINT CROSS-FADE ──────────────────────────────────────── */\n/* On only for the length of a theme or tint change (themeConfig.applyTheme),\n   so hovers and other transitions are untouched the rest of the time. A run\n   through the tints reads as one surface changing color, not a flash. */\n@media (prefers-reduced-motion: no-preference) {\n  .e-desktop-root .e-theme-anim,\n  .e-desktop-root .e-theme-anim *,\n  .e-desktop-root .e-theme-anim *::before,\n  .e-desktop-root .e-theme-anim *::after {\n    transition-property: color, background-color, border-color, outline-color, fill, stroke, box-shadow, text-decoration-color !important;\n    transition-duration: 0.35s !important;\n    transition-timing-function: ease-out !important;\n    transition-delay: 0s !important;\n  }}\n\n/* ─── 29. CAPTURE MODE (?capture=1, src/capture.ts) ────────────────────── */\n/* For filming: nothing moves between frames, so a tint switched on the beat\n   lands in one frame; the relay's host:port is not on screen. */\n.e-desktop-root .e-capture,\n.e-desktop-root .e-capture *,\n.e-desktop-root .e-capture *::before,\n.e-desktop-root .e-capture *::after {\n  transition: none !important;\n  animation: none !important;\n}\n.e-desktop-root .e-capture .e-capture-hide { display: none !important; }\n/* The capture frame (540 × 540 CSS px) is the phone layout; scale it so the\n   smallest text on screen (0.65rem / 11px labels) is at least 13 CSS px. */\n@media (max-width: 700px) {\n  .e-desktop-root .e-capture .e-app-shell { zoom: 1.25; height: calc(var(--e-frame-h, 100dvh) / 1.25); }}\n\n.e-desktop-root .e-quest-next { margin: 4px 0 10px; font-size: 0.85rem; line-height: 1.5; }\n.e-desktop-root .e-quest-next code { font-size: 0.78rem; overflow-wrap: anywhere; opacity: 0.8; }\n\n@media (max-width: 700px) {\n  /* On a detail screen, the list's own controls (search, counts, the toolbar\n     line) belong to the list: hide them so the detail starts at the top. */\n  .e-desktop-root .e-view-body:has([data-pane-shown=\"detail\"]) .e-view-toolbar,\n  .e-desktop-root .e-view-body__inner:has(> [data-pane-shown=\"detail\"]) > .e-search-row { display: none; }\n  /* Keep commit → reveal → winner on one line; the verdict line names the winner. */\n  .e-desktop-root .e-phase-strip { flex-wrap: nowrap; }\n  .e-desktop-root .e-phase-strip__step { padding-right: 6px; gap: 5px; }\n  .e-desktop-root .e-phase-strip__step + .e-phase-strip__step::before { width: 14px; margin-right: 6px; }\n  .e-desktop-root .e-phase-strip__who { display: none; }\n  .e-desktop-root .e-setplay { padding: 12px 16px 24px; }\n  .e-desktop-root .e-blotto__grid th, .e-desktop-root .e-blotto__grid td { padding: 8px 6px; }\n  .e-desktop-root .e-blotto__grid tbody th { min-width: 9ch; }}\n\n@media (prefers-reduced-motion: reduce) {\n  .e-desktop-root .e-dashboard-shell *,\n  .e-desktop-root .e-app-drawer { transition: none !important; animation: none !important; }}\n\n/* Calls (:v2 set plays): a forecast sealed with the first move — \"called · sealed\", then its percent. */\n.e-desktop-root .e-call-tag { margin-left: 8px; padding: 0 6px; font-size: 0.72rem; letter-spacing: 0.04em; white-space: nowrap;\n  border: 1px dashed var(--e-rule); opacity: 0.8; }\n.e-desktop-root .e-call-tag.is-revealed { border-style: solid; border-color: var(--theme-focused-foreground);\n  color: var(--theme-focused-foreground); opacity: 1; }\n/* Bargain: the offers table (blotto's grid, wider cells) and each hand, sealed until the end. */\n.e-desktop-root .e-bargain__offers td, .e-desktop-root .e-bargain__offers th { text-align: left; white-space: nowrap; font-size: 0.85rem; }\n.e-desktop-root .e-bargain__hand { grid-template-columns: minmax(8ch, 1fr) minmax(16ch, 3fr) 4ch; }\n\n/* Operator section: the operator's desk — cards and commands from the views it sits beside. */\n.e-desktop-root .e-op { display: flex; flex-direction: column; gap: 14px; }\n.e-desktop-root .e-op-list { display: flex; flex-direction: column; gap: 10px; }\n.e-desktop-root .e-op-cmds { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }\n.e-desktop-root .e-op .e-setting-cmd.e-op-cmd { padding-left: 0; }\n.e-desktop-root .e-op-cmd__label { min-width: 12ch; }\n.e-desktop-root .e-op-cmds__note { font-size: 0.85em; }\n\n/* Launch additions: the operator's current expedition, under an agent's quests — the theme's accent, a quiet rule. */\n.e-desktop-root .e-gamify-expedition { margin-top: 12px; padding: 6px 0 6px 10px;\n  border-left: 2px solid var(--theme-focused-foreground); display: flex; flex-direction: column; gap: 2px; }\n\n/* ═══════════════════════════════════════════════════════════════\n   30. THE LOOK — the one style (the demo animatic's information cards)\n   Pixel headings (Silkscreen) that unscramble, mono lines typed with\n   a block cursor, corner brackets, status lines above and below,\n   and the tint as a FILL with dark ink on it, never as text on the\n   light canvas. It was the \"animatic\" style beside \"retromod\"\n   (the ui-style-experimental design note (kept outside the repo), now history); since ui-v2 it is\n   the only one. `.e-look` is on the app's root with the theme and\n   tint classes (themeConfig.applyTheme), so these rules keep their\n   weight over the older ones above without a switch.\n   - It follows light, vivid, dark and all seven tints: every color comes\n     from the tint (--tint; green when there is none).\n   - Motion: arrivals only, 0.35–0.45 s, ease-out. Nothing moves with\n     prefers-reduced-motion or in capture mode (?capture=1).\n   ═══════════════════════════════════════════════════════════════ */\n\n/* ─── 0. THE PIXEL FACE ─────────────────────────────────────────────────────\n   Silkscreen (SIL OFL 1.1, assets/fonts/OFL-Silkscreen.txt), bundled: the\n   dashboard makes no third-party requests. Latin only; anything else falls\n   back to the mono stack. Not fetched until a pixel heading is on screen. */\n@font-face {\n  font-family: \"EmporiaPixel\";\n  font-style: normal;\n  font-weight: 400;\n  font-display: swap;\n  src: url(\"data:font/woff2;base64,d09GMgABAAAAACDUABEAAAAAc1wAACBxAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGlIbhAAcbAZgAIQ+CFIJnAwRCAqBpxSBkiMLgzYAATYCJAOGaAQgBYRGB4RMDIEyGwpmRQdixjgAMHx2yMhAsHHANtNLxf/HA02GJOR7JKprV5NUnRSjxHppZpqxPWeO2JpuP0Isn3Ov4hHC4zgO9qdWap45dxcvUZxGXXw/8Nxb3aV/w6i27p5poYiio1hQTiyOIYq3OJ9tR+9p4zYLR5R3f208FD8D20b+JCev/4CnvZ9U2MkZjQ7u4J7o7SzUVNVI6WwIJOW0uo52Sqs/fYh/f2+bc9/fTpMEh7Kb1TTXFbYVR9AEiTKlKSzGo4jHYzBd/Q+EJMSMdcuq80ykKr90zV3RXfY3/0NBa9t5xEoiUaqEhj+mHko5eD5t6TpQVEAKfOWHb3YDZEAdGUEKSr71FbWLervqaY2x/5Z+flXd2D0jaZ+DHBLaRchcZgPHuR9cv8N95J8g/qbZ0vsBIkuW98HTVBltFaZD9UlTBkImywPyEPAXpbZ1WaksC7Z0eA8kIAHRej2HDmOnmSDMsT4kRFxZZaPdY2avJsdX3SI7V/XTmIYWUjkRYUjoh+wiM8j/2fTf9t7Ryk+2P9hBhdgBKjp94Cq/aINFubqzM+Od2bWeViaB/UD2y3u2P1j+4NgBzUrWW8uBhwGG7hNBlxQN9/lFnaohKpr0qcqcNEWXx9H7S064bLOOjnhfc75fophbX9tkyWGC6uq0g+Ia4Rrf+9t9X0tNVZfKWSNjQRdlgVW5JK/2zDG2agP0ov/bWAWDg50ZaN2PM4IwFPbH3wNDiPARIRmi4IX4iEYS1SFnnce66BIWIYAI4TvrnPPZ204ACY4bmgVFJECEB4BWywEIc86t6HpUVrk9R/HkZ4FhQkBAB5EAKKtpNSgtkOHHjazIiobTWPAARIQymlxASYNMWUqpgErjkwrIiBNyu3pTV1IAsb6o3cXgr+9E+QUjfPRaG+Gp3kuExi9FSwBGRdyXhsuxUorKvruRqW2kpIrkqiTK6jy9djO9QdnOlqW9jNo0MpWv/iURH9GAa4r2DqnlDW/Y70xcecMbanqzfTWDj/Ah1yk+Sp8cxcOEc/gmIq2HfU13J/Bl0Ginr9T7Z96j4OT7s2Dc/D87zEAEtD3wcrqKBUZ3kqmlI7FmacVoVWB4O9VsRHPDCaNJC14d5GTwgblnUgCEj749HcDOb+T5g6HIoRLXI3EtPAoHyVf1eAKtAGB/pRhdLv25vQA4LICB5kVdsajKKzOIHk8Oj4icNVcDaekFc1x3jVgeK+K6cr25/pweZ8S5ceuDetoR5Dg23CxOHP8g2PaiLlxPrm/a9dL/AcEAAP+X/FG9nUfNaAB4eG5O5msqD6aDAEYAP6fDIeu3Sbc0FPg/DkebZKOZ9jqj3SYLLTLDQePMMdYs401wzBFHTbEZEZOQUeiiq26666OvfvobQJcpcxYsWbHmwJETZ66Wmm2ZUxa4yo0ff4GCRYgUJVqCREmSpUiTp4BKoWIlKlWpplZnsZ2WOGGMyXbbb48Ddtniiq3qrXXSXNvctMNxQw1zzWkdprlliAbrjDDcSFPxMVhCPAIiUp0p6eiktx566kWOY0iPPmMGDjFiz4YtOy7MFPHizoMPT958BQgXIlSYeDFixQmSKku6DDkyHZatQqky5Wrkq2Ui12prLLfSKit0vgae/5uXocvSiMxSA0THvQDKKHq2+aI19yyKQSr/RV/5fhBZu4Z7t4b28NOzOKL7FsfSvHqFevrPZV7akR4ba8E7cEN7LYgwuhICqtW4hEKt2hIFUp8p2/cK1yWixOgy3e663Jq6AeX+qWAblN1Uw25PWzoYMDpq/RMLZbd1dyauPxEo1bVRirrRKXjqT0IrEjULbJESJPTe3QQh2G6tkVq4egrLP9tuctgf9dGKtygedn/5ldOZ5q3y1JctkiI244XNW5Bcb0s13RtBc01soif8cHU6GUvzX+qA6UddVzm0OWYrWE3GEBYuA+rYHIHnHjw4+lYdNsjKjeWLdO3LiO9KrlVpQqhTgEQIYUC4HxFUF0pUSF9gnmpB57ZHNwc3Z6wNkKpEi7rrIeay3jhhIa8D4wUNJ6FV2oY6sTP3DaWp/l9MRJ7MtGB5x8dtk3aD12CDIB88JAw4YkYXVKIDg50WNNnAT2+YUwH8egnajCHtJPokVQyIyytcjq6ZNKJnO7IKjKXYay7ORGusCvvuvS0fsOxyCmxdV05CwQ2YR+k3jVrqmEcopOU0qkfIuE2iuC3oGXpvHCVFmruIlh245NclnTnLMlW2vTVqw3t7LPOQ6aDw0/w6JT4glVQ8rqrJX+fMBXwaPjd+1iBwWx6bS5RrJm3TqAkYpfmq7M6BXmKItX2fWdcLL3F6PdUhmtnxa3vnorEpFQ2NkRF2D4ZDuQJSO4IIns1Rd9m7oL8MsquC4qxzFBth7pr/xPg2f2J1WVICwwU0L/htZ8DjMLouP4pJWTuJvNwMRNqDEJxaktL1PktQZGjZ94TmpI9rDseglZN4ld2fwEZxp3DOwQDxOUPqHM8P+L9z9CLgcoGMpFOSaRiBLKOQYwrkGYMCU6HINCgxHcqMQ4UZ0wNoFs4TrVrb9yoV5GvNuDGZsmwSzm/ucFPb+fu+VVHQI9gZSH1xptoKEmtYxToqNlCxiYotVGyjYgcVu6jYQ8U+an0EmS1bGC+OZCvpatd0EztMih4hd9kEjIPxJDx/CpFhGzndrmlSt/f2+bSBAGbeaXt2Zwvuzo/pJKtpp+8/hlDNPEpr4KwvIN/cn1qiqDcolqch4VD85GVCnAMAbs7rZF6kJODvywoyK8MgJsEN+g0qWaN6MFuyEdgMGeeXlm+Rqey+kipUQGPN7Fxp/htanUvij83eu9xcu0lk5+57XLwDEGSeReYfnPmSsy3nWOycNCMTmW02jyPZj0qldQeaOZmK8HVnWS7v/BnT21Uj5/LtfHD77bxJaRpykzqI1JWLVsc9z/vRdC6MsVZUpjpPMiaqqIyPWMlyUtm5/KyDNGkUkwOoY9LWfqN0WmtfxzqmpKx6ErGsFVieC3NfkWI/bbK4I5QcAPFlNKbmelJnJyc2HUuYXMMDINOUy5ETB/fJg9vVX+elr2RWrVFnLc6FjK2oubZu5RcYL5UtMS9ypq3wR85PyoG86fhzTqznMtFzEioVlK645Az9ttkNXmZDlScp7liOeO0Nd832xtc1tC33dd8AuzB7+ptgH031JKQdYLMRWITGiske3CpBoDTI8E8m7OxFgO7DujgrlU5aabyNbE67qztd2H8XQyxTYLSbffmsThqLmjEbnIU709h1oPHvau45ZrUXIalI4L0gWfxRi3U+fGeYWU2Ozv2dD5BBekXWfttDsL3Ao4uC6KtUMmgaNWTRY5R1kUedRU/QArcDPmVFE8T6AMYZQWJQCMYkI0j1AUwzWpxJtwjwP9BOEWT7AeZSBPknCYSFFEGxH2ApRbpsGQNZhRqo9gGsMYL6oBCCDUbQ7APYYmTazmEA6/AWuv0AeymC/pMEwkGKYNgPcJSi08ZpuzzSaCa04uZwdKYY0bPY8wajs/O0nSYKYZEmtUwDqwl5onHteOLG8TRb4lfciSvs08AhDRwn5HXFk+OFZ8cLL44XXgXBLQ3c08BjQt6ET8cbX443vh1v/AiCbxr4pan/047A+9ubvlnQp8PJsIEp+rp9dFNT/cw3e1WbWYOYppfse9/y7Qn+n0IAbgPQK3TwkDwgWyHMmIgeMV+juI0yg6TLPPH8NuCwt35bAJglacCyPaAcJerCgxJoNor4Y8dsBW6dIwVpSUmWqM2Lng3PFZhBZ9iynvB2ZS2igCsbKlFdEswoVh24DbdS1gWOio0RqU3AlZdqHyowmCEvIJSrCI0fwlILJkCa9cuvioW6fLIMQYAu60ohfFMdoR5u84mlSJH8kQD75kTxFrp9p4Mi3krLtgsSkBp1pitndci5tGxV7BnByVQFYfg800YfhRqcslgug9pTRqDhYIZM98+eT9gkI90+D51U183V7YZNmbbUaiwFu14rTSIGw6JeWUlLWIiqssQy3WYCuA6QJTa79HegK67udlrIZD6S0GTEclEShUWaBN9heERM7jiB08wJIS+VRAlmK6RACt7E+FOr3gWONSsYaDmK/0VMEVtLaiUuoao1I2qLcqV2qRLMueiFUUpXbYrofR+idlVyj/c3txC6hfyiSncNAfsBpDuggkX+8DU3sHWqcFJT7VMjXhttkMUmUpQIzmdIRKGqWIpwGOaMKYmVgj+YSX9MiZV6IjbRSAHhGHFcPfy/WHosXHrlz5RkUnMAVlM0MzE66O99X9rud4FA0T8j9DJXM+IclGzoejyuVpVVdf6hjoMeypCLBtzEGYktnkeoykgdDII74iWFyOscJLzSETJC2OGtDfy4kUiLvYQtPRDOFxDeJtlxNUJa8zIGtZphiaWhRSmJdaRUpQUtHEb976pwpTQMxCE0no26R770NaxNOB4KUYwqUeumB5FgCbNQraTIHynKUdkopTburx4q6Sh/4AVMdhaR7Zfdn17HJ48FWZ02NZTJQlEhC1Nd5zlXyE041gvCaRWjnvZ+SH0yDjUUnd7teAinSeEJp2wTk9y2MWmUHApzhjbc30JfJLOqZzrSZORDXrk2sEZSIgTFiIZrdBFUnyljuxezBU/Ov0TaCT3+kY0jJfFZgahM+Rrk1UImsYNXL2qlrRDjb7XU/y4Efz4zymgpWP42nG765IPVrwRoes2xx8ow0G4yNyNQWuVzazLq/WPH7FYR1GtDmCNgctRhq4Td8j5POkGhKGSTjqxYk+cQ4OR0KxXpwr4Mnz1xgrvw1xnylU2+ElrPyt1+VlR6aEe5JV6qRk1GGIRz8IBCnp+qksaazZ/Bc3KB9eKY+voc+niGbPfp7WVTsKLhyG0Jnia+fEqnJ8S4D0M+eJHYH/hBR6XYWT5SCVYTP5FC88XnEKXrVFLpxInlys5E6lraNj0rrow5q3ObqmWotMO46A3908cys3etYw9vEaHo3FsCJKvioOXpd09s84rDrzSGCRkmTMmnBI0zhQrkDRvltlZo9tqneFAES7F6k2/0y2kLtCUJYopLT9wPeiSzHfhJ0BhxvmPYcqnX/g9LhGU4XIW5GRnNgEsO7ZDR261I5mgOAz98e9pa0tzyu3ksinwG1UwEjOvA87RlgRoTT0piWwpXxvLDFoggLDDA1WprC4W/I2v/WULxGLEcBAM/890Py0pA/KT05Glh6pYt84eDdjtfXZNW1S0Y/ul0LxMEaBz5ONTXr5/YGKjpQnvw1tQ/Tsty23Bt7zZNvm3m+K3T3qt6gG5f3SAj1QYUAqJ22lkXDQq4ZIW58HSql0WBOttJqiuA7Oqznz6NPIjPlGlRV252oVarVPFnvHRiLjFN46IszfuLotCqQjpO09Uq4cv4YV4OUoEf6k1CwTTUr0aKGxLUct5oSAZZKl9m6bpPytqMharYeCRc0XyUUIJcaRcwKxF9tR7fqxmqnWUL2CyQKm8Egy50SubfpNrnLOZCfovs1C4XMsHzWKq16Q+l5TE09eLBoWGB4LNjYtSdj7NJQYwaIU8VniItViqTO5DKwq0ZP8TEZ2X0lMxcoFrn5YW7x7UFORtok/2c2GOoxTBpDU+icA9zEkafHA30Cfdix4yDvcM9Iw4o6SkfV4Nbmj6+8N4ZfI+1JRaCWJnkMe0vszHi1o3YIt6SQBp5lZbIm4P2ctp3Uamk1sK9RXPN27/i65iTgXkhVJ9h1sySIwsbDnP0KUBLVnuDtam+NsjdCpaWMYcID3nKXwsXnsKpwfTPbiKKPq7DuBF8G4t4hgMvQmEEgbWU93wdfdNaxGvD0TOowYvJNIw2viuWklW2tFXFa54FCmWlOBQV82rSluqnyiYyLnwZb7e7qhVghO6NRNrk4+hCxL7O6aLvJdrHTM36lfXSbOYEXm/bPHxBh9TwoZHdhC6z1buvhrmMxzPkNX7PND5aN6Z3PrFniNiNYWF5PRefu+yUlAAQBOc1AZN7ru8iUuv6Ln8vbFJJOvQCgJ50FsM8GEOwa2FwdrFhzi42zNnFs8Fhc6ZJHjV0jjIv5yjzco7KoApPpgJyU3NTc1Mxd14YnMfe2FOgmJ5zyiZZ6U1ubW5tbm1ubbKvVmdABmWYO5CcF+bOh6b01O/AWK7S3A1WB3P+n4zBWY0HkeURnKepS3D5d4Jh8OjtPl+nPvqKuMEnJggADgEADLgKNAgYw76LGe2sS8T2kbeX9VfyCY4IFo7hN5Qlrc26hGFtYhV2d/E2bO2HTckFh9pCsZcIYMPghn2gRWa9UCIv49xP+UOtYyD9A+sb4ARbiNSBxFNQfICQ4TDYy5hf/OWMhFv6ooon5OdNAe7UlNmdN+jXy44N2wuZNPSb1YFXYAbcZuFq1mXvIdwxxz4Xl0udVH3eXOY4+2iM+7HLBWY+l7Xf+KeuLd550c78zHN6X19sNwa4mOiavdi2OIn4vDXudbZW1V23bndA4xR/7Hw++zaHl1dGmL2l0SvF/99cOLHwK6M85nwS7oO+eV6h+sY9uKievpWjCCt6mK9EgvGcAPyZtzLv7rCIn2vuuRZMmOab9PtIN7dlAmazAy94IZds6/d/ucNR8loQOEitK8EJuD5Cpp0qlSJG841C3eGrm3xfpUlr2aL3Ic/2BZjVQGYZMaffem4FRlSzYcDL0yk65uiRG0fiGfce3+wC0085KTiyM2/wNCSCSpID7xBnEnEfLHOsMMOshhTB3Ic9SLsQUlgJob7skvV/7b9ZnkfRblC530XwSRFjUtOv51/nMQJu4Yu15TSrE6LsrwBVfRbdd9vtK8rN7aVmL88ucQXJckkTwm31kJqCttBsdytSwNNAkXd0pAW42ZNfwgIj7bCvIuAEcqcim8MunWBWf455/X3R9V4QKeZCCFOsagycOrtVMPOzlCKz7HLxfeCSqaMiKYJZ3HArxAFPvwuKs7hkUj870p024ICYGmD65cp9AJMuRrMMi+gZq1s9zeVMuR+1fBr7ArMzG4b7G1hfTplqYciwXKJp2mxl/ElnfCqKBH74Jc4c6EQQ6Epp/P5GpZIW/7v737pc0dvc+o0cVfnGxMg5lvrDtu3FVfFzqc21cWf7aD75F2VkPXltyzyxxWs+c17vgCPgUQY8z0ZmvUUcaFNJAKdZYczSM6Cm4l1hHrbI1KIRHQakvxIKjK9aQZRYSsQkt4HBO7e5ordI7gUKEuIiJyvrN8awEzOoonv8/d8gsVDDihGRlvEmPeshjYxOMtkCLJ1qc43bfTDsyT+OLeMFKz+HI3genqEM/diN1Vkr0cBg9+CWIzOGpMmnsvL1TQJbyhYUO8LIURAjU7cPw1CzSPAtkEj02+kGdGvsRa609kbL65ztQ3DDyiVSpyehg5N2jGGHoIN27TEm9vPcQAHh8BMmSsTxeulpdVRu3XTV2pKh8y7yjyk+TVo6wGUmV1OfFaELq/gUVmTun7dvlrF+PYZKfQ5fX8ViHANfjZqt14qVuXIpLsT2OB9tmIPY/VOXxnaeCsGgN8LT6MZs2GjbJfb/nPIYTtpF9uRfiEc++fluWUqeCaTbNJByjiQPL8H6C9pwLJJTJ8OwEp7msAWuiSCsNWZ/mFwCWGyWmzN3AwMpiKziaArNC5YzC5Sl0cHBenjJvY4B3MghZgT7pHU8hvozRWgZnzRjr4xqMrfKGjrTvRX7vvlvom27rxPmyiCaPsJPkJnMrZhzOO6ndOL8lwjhL7t9hW7AFgPtoxeOjMz4nF7TGaryLGNvZwD3eEg9/Zs5+oMnvad8DFDcsabbKKESE3bqjsvFjpS4VeTKvMwDWtts5rIWasudIEReJafs6V63gCScf5L79xTRO/bHIsxfGDoQFkRHDrDovzO3JPt8P9NvtOSYOBdnMzJ+C1677mpv0DrvoqAZssX3qADkLImJxayPyciIjGuEFtsnI8HcD7ziWP/PmVaTun1RIuvJXReWDXI/L1Exe9VTaNJCRAWe4+rC9sMafWfTzlk0IoVXp5dxHRnVKi4GOsD12/oRw90U3pPZSyqbriWku/nXQAcPHKN9LCKJCizyOR8/uplQyNAWLsrniQCFkQWWWeDPWdTmajc+CD75R9/Sm/EdeKiypGhaTFz2eVkBmxh5LPBedxdUqDEGoL0+5syLrqHHyz1oMJvrwJCwAo18OBiQyRopqjl63yXH3A9g3voMbcMADPjx6O7ieWmA8LOq+gB03fn9LySIJ//yLX0gz7hhqkg2l3ha/Fix9145Gj585Fyt3z4A/M0/Yks3DgFruMzDf/kNPANpx22GwvWaxUtcLsnIVRHNI0A3vrpm0J9PrazRP71eQoQh8CrVbLEgctlsJkz2iqPdBIzql+nHEfXnMLVCC3ZflOKdpzGDK0t4p79mmf3zsZR19k+jeM7MevqY/LYQEz9quPv0L6IQB8VZhwd/R2hwtavGsB6rso2aptdfnH/P89Rv9p6P223Y8Yr4/4CzGfaVMDkuAAmfgXk8d1LmXN1GQZP99nuO0CjN4uO8fJkCIQUuZKZDkbyHDR+tYNPjCxWHHWycEVw1FQpjlmiWZYjVdqs9euKdSdHIrsc+drTDjptQi9994HZzwVm87PO2V8yC20cyCiqJ1ZucactwiK2zFoAhDnVOgw+2xiZL79n8dlFe94YEMQkFltIgNzEaD9z4K/N4lB+FbIoPQ5m/6qaeslsLHbOtxTMKG7G8B1Sq1FsEtLSKb3Bvn1hQ2BlHwq9KZzRF2SJlwdvcAFv7Ana+CSepNTUDq5YY5KYJd2rXqjDPYSjzszq3DusFPkO6ymj+RsDrk/6XcrXcg3O0NteoVcQn/wIQ+eTxdgFUjv58WZjmmYARosLIY5Ols4+8VRRP/rmTePL2zx9F1gF26+goWTeX/YPf7RQmBrVU7PM8hFtDr0kJZ6ZtN50mhNUdC8Hb/XnlDkc8SL4FeTvgxEo8wo/EPc46u4XHo2ojz4Iuv9zOIk2cjWxmYJMe4NVweMAxRH2MIFcVojIwAV16sR5kNz5+FUNlYFXA+UixO9f0Mh7ChuxgbPQYc31XIUqxEgDG7HtvTweY8ZR5u/OVKcMmBw+XG/mxuQD1Lxw2vAyQnRpzVMDgqBvWPE0e3DbwzcGdc+3I78D/uv7Y/B8vKbXGYObpQy9YVxJVEF5YSbd3PGW9ioOkSpuCY2Zf4SckKrIWjZv1TUcuU1fT4gpuVy4wpDe/qTlEyB/UfrLv93AQnFr1831vxitrjNljMS/cMLedZEy+yOZI8qC48l0eYwAj45sifTb2UYVgaghaVNa6j8dpv+taOHBUWAb6iXLXgeRnPp3u8gfgimkfak+2xOQ4nDzSWRIkpS037g84WaKOhj4XM3IgPOiv6RnHToHDragfq/PvBsTOqZirhw9X8UuwuQB3SxrnqKsc8mFznVvs6bAPw+32g4nrteNHNHcZipIjES06OfaTwTDwBQBf5wgB87H3ur9Co0ZXNufIC5rYYm6rMSON/DkY4WI/vWEPwf/24rqOPrinaVro6Bt7VsRopd59gZ/5qA9caU+oLZWDsWcs9ndJPvd8SzRneVz4aePc6o+DvzYICyYm3IYw5n6Nf580QDiVeiHyQDXdyoGNW+ngVWOBLclXkeVfiALQGZdN7RXa045fdspGQPvthkArmnS3Vem4DFWdqVXf5iHLP5VxPsBW8NjBWCbxuOCRmqrYovxP+7i2fOTMc2hT+hyJqOr7UvAuLzDLKbW1bRHmVS6VvdJDs1C/K7w7K9nDm9LI+QaoAaEhOoTUoKVQLP3UzW+V13bUj8C6ooyDAPsXBMyB3A0Gj7nEr/ep/7GP2NK6JYoLkeznnWfMcNx0iX5vmGWXGLdzHRBRmIw8Wv3qvbVrkElbBe7PcR2GXGrEccr/rv2ZJM907KeTOLy//YKao9xMorULqfQtJbbnad+kygoUzAcA+oGjQue93D3tX9sHHSXt5IjRo+9HBCB+X3WPhmV7Ht9ESvYlAOxa/q0EgPvfC1Vt4MlU2XkBBnQBZkRv5v1YMibRZu/fz9ulhqbeJwfSyjIbq0kJJ9JIPVAgplbUvrkS9ahVaEsdn/yxrbTz1cYXriBrSPbI1zDWqcg8zhZAwY1YHMhQuRDnSuuC6qANLL7w0tgyl6zKqKwNtoRqsZy0qrAgxMQrWjuXVJPdCI8ODJLEqGoo2C5XRqGRqzPATx4MhoU0EwAjFmRgEECkEIs6MYCOWDEvIV3T+yUMRWQvYbm5/BIeAxtfwpcgzRcM006+gncBxerq0Gq13FjneXG+GiWqcbCWVblEOfhV7BeZlkYLEiGewjLNpamoVLIUR6VIPfm54CehqYH4VZbL49iyYsOGLXectV9o9uubsGqG+tI6HBMNct9FoMPLO7PkqOBj5zE1PxLONtuVKEq4e9/dy7a51jrjP+fdNPtkihyc4thZljkJOqjaKdWPUcpVSsnkq42vA6bYX127xjekWqREVq6Xx3P5qlTk8ohVc+VUCh3m7QLrVtZ1U4z9jWrnF3Ye7NsAA6eckGeDfBtNZshIAWOvmFA56bQzTJkxZ/GrEcILc/Op+mohu1+VcPFFrphik83svZuof/4urrqm2HWu3GbS45vbF6BEmXKlKlVYLFCQKsFeC1HtilFPqy+HiygLDRrVT+Dn0+v9JrryZq3atFhCo12897P5zZh4fgMNNsQgqdJm3Jff2k3TCyz8RQBiiv7/+t766BuGWOLhq2++hw82AnSi1E9/6/Aso2epI0aRE+jMm06E6LCFHymZLDm8+DjqmK222W6HNdba7wA+CX1io400zljjDZPtpeH2EUaEEWZS+Ggnjq4Bpsm1nG/EEEVCUpKRnBSkJB1M5G+Cm2657f6gvrLExsbP9ZC2m7Fn/OM+jfnaUBTA+6tfhMg40mfa27iI/6XN9ar/r3JenJtfXxeF4DvYietKygv4wCFcoZ0zwj9xcstuJ5qYekE/2/a8TtshnG5B/4LZdsZt+rxOEkYSn2XM9BGcm3i6RwzeHRhSAumz4OPgZe4SCwFPBjQ69u1mn39SIhQwk9pOEe4aELDdpz0UT7dbNBjUmcfzX36d9kveZsh0EzAKs51oR8AmtNPc+MIvECBgBgAAAA==\") format(\"woff2\");\n}\n\n/* ─── 1. TOKENS ─────────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-look {\n  --anim-tint: var(--tint, #2ae13f);                                   /* green when no tint is set */\n  --anim-ink: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);       /* text on a fill, both themes */\n  --anim-fill: oklch(from var(--anim-tint) max(l, 0.86) c h);         /* caption bands, chips, the won cells */\n  /* brackets, rules, ticks: graphics only. P10: L 0.58, not 0.62, so it clears 3:1 on the light\n     canvas in every tint (green measured 2.89:1); textContrast.test.ts holds it there. */\n  --anim-line: oklch(from var(--anim-tint) 0.58 c h);\n  --anim-pixel: \"EmporiaPixel\", var(--font-family-mono, monospace);\n  --anim-bracket: 12px;\n  --anim-bracket-w: 2px;\n  --anim-ease: cubic-bezier(0.33, 1, 0.68, 1);                          /* power2.out */\n}\n\n/* The light canvas for every tint : white with a breath of the tint, near-black ink.\n   The accent used AS TEXT is darker than the graphics accent so it reads\n   (≥ 4.5:1 on the canvas). */\n.e-desktop-root .e-host-body.e-look.theme-light {\n  --theme-background: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);\n  --theme-background-modal: oklch(from var(--anim-tint) 0.92 calc(c * 0.18) h);\n  --theme-background-input: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);\n  --theme-border: oklch(from var(--anim-tint) 0.84 calc(c * 0.28) h);\n  --theme-border-subdued: oklch(from var(--anim-tint) 0.88 calc(c * 0.22) h);\n  --theme-text: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);\n  --theme-button: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);\n  --theme-button-text: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);\n  --theme-focused-foreground: var(--tint-deep, #006c00);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-deep, #006c00) 50%, transparent);\n}\n/* Green in light keeps its page from before the #2ae13f change (#39ff44's ramp; the user's call, 11-20).\n   Mirrored in ui/kit/global.css. */\n.e-desktop-root .e-host-body.e-look.theme-light.tint-green {\n  --theme-background: #ebfaea;\n  --theme-background-modal: #d2eed0;\n  --theme-background-input: #ebfaea;\n  --theme-border: #aed8ab;\n  --theme-border-subdued: #c1e2bf;\n  --theme-button-text: #ebfaea;\n}\n/* Charcoal in light: a gray canvas and panel, not near-white (the user's call, 11-19). Mirrored in themePalette.ts. */\n.e-desktop-root .e-host-body.e-look.theme-light.tint-charcoal {\n  --theme-background: #ececec;\n  --theme-background-modal: #e0e0e0;\n  --theme-background-input: #ececec;\n  --theme-border: #b8b8b8;\n  --theme-border-subdued: #c8c8c8;\n  --theme-button-text: #ececec;\n}\n\n/* The dark theme is the DEEP palette (the demo video's all-dark-green screens): the canvas is the tint at\n   L .192 with 24 % of its chroma, the panel a step up, the border and text likewise; green is pinned to the\n   video's exact colors. The accent as text is lifted to L .78 (chroma capped at .22) so blue, red and purple\n   read; a chip is the pure tint with the canvas on it (white on blue and purple).\n   Mirrored in themePalette.ts, which the contrast tests read; keep the two the same.\n   BEFORE (the previous dark, kept to compare; `git revert` of the deep commit restores it):\n     bg  oklch(from tint 0.14 calc(c * 0.18) h)      panel  oklch(from tint 0.24 calc(c * 0.22) h)\n     input 0.28 / c*0.2   border 0.4 / c*0.28   border-subdued 0.32 / c*0.26\n     text/button oklch(from tint 0.94 calc(c * 0.12) h)   button-text = bg   line 0.72 c\n     chip fill oklch(from tint max(l, 0.86) c h) with ink oklch(from tint 0.18 calc(c * 0.4) h) */\n.e-desktop-root .e-host-body.e-look.theme-dark {\n  --e-panel: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);   /* the shell flattens --theme-background-modal; cards read this */\n  --theme-background: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);\n  --theme-background-modal: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);\n  --theme-background-input: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);\n  --theme-border: oklch(from var(--anim-tint) 0.366 calc(c * 0.328) h);\n  --theme-border-subdued: color-mix(in srgb, var(--theme-border) 60%, transparent);\n  --theme-text: oklch(from var(--anim-tint) 0.962 calc(c * 0.243) h);\n  --theme-button: oklch(from var(--anim-tint) 0.962 calc(c * 0.243) h);\n  --theme-button-text: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);\n  --theme-focused-foreground: var(--tint-light, #2ae13f);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-light, #2ae13f) 50%, transparent);\n  --anim-line: oklch(from var(--anim-tint) 0.72 c h);\n  --anim-fill: var(--anim-tint);\n  --anim-ink: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);\n}\n.e-desktop-root .e-host-body.e-look.theme-dark.tint-blue,\n.e-desktop-root .e-host-body.e-look.theme-dark.tint-red,\n.e-desktop-root .e-host-body.e-look.theme-dark.tint-purple { --anim-ink: #fff; }\n/* Green is the video's, exact. */\n.e-desktop-root .e-host-body.e-look.theme-dark.tint-green {\n  --e-panel: #0b2a0b;\n  --theme-background: #001b00;\n  --theme-background-modal: #0b2a0b;\n  --theme-background-input: #0b2a0b;\n  --theme-border: #1d4a1d;\n  --theme-text: #d8ffd8;\n  --theme-button: #d8ffd8;\n  --theme-button-text: #001b00;\n  --theme-focused-foreground: #2ae13f;\n  --theme-focused-foreground-subdued: rgb(42 225 63 / 0.5);\n  --anim-ink: #001b00;\n}\n\n/* VIVID: the tint is the background, ink is the tint's deep dark (the video's \"LIVE NOW\" screen).\n   The panel is a step darker (lighter for orange); blue and purple take white ink. Ink is the\n   border, the accent-as-text, the focus ring and the chip fill (the tint written on it): no tint-on-tint\n   text. Green is exact: #2ae13f / #2ae13f / #001b00 (flat: panels are outlined in ink, as on the video's green screens). Mirrored in themePalette.ts. */\n.e-desktop-root .e-host-body.e-look.theme-vivid {\n  --vv-ink: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);\n  --vv-panel: oklch(from var(--anim-tint) calc(l - 0.082) calc(c * 0.91) h);\n  --theme-background: var(--anim-tint);\n  --theme-background-modal: var(--vv-panel);\n  --theme-background-input: var(--vv-panel);\n  --theme-border: var(--vv-ink);\n  --theme-border-subdued: color-mix(in srgb, var(--vv-ink) 35%, transparent);\n  --theme-text: var(--vv-ink);\n  --theme-button: var(--vv-ink);\n  --theme-button-text: var(--anim-tint);\n  --theme-focused-foreground: var(--vv-ink);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--vv-ink) 50%, transparent);\n  --anim-line: var(--vv-ink);\n  --anim-fill: var(--vv-ink);\n  --anim-ink: var(--anim-tint);\n  /* Faint and status text are the ink itself here: a mix toward a saturated tint falls under 4.5:1\n     on blue, red and purple. Every \"text N %\" mix above adds this and caps at 100 %. */\n  --e-ink-boost: 100%;\n  --anim-faint: var(--theme-text);\n}\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-orange,\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-charcoal { --vv-panel: color-mix(in srgb, var(--anim-tint) 80%, white); }\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-blue,\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-red,\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-purple { --vv-ink: #fff; }\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-green { --vv-ink: #001b00; --vv-panel: #2ae13f; }\n/* Green, like the video's green screens: no ink-filled bars; a chip is a soft wash of the ink with the ink on it. */\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-green { --anim-fill: #26cd39; --anim-ink: #001b00; }\n\n.e-desktop-root .e-look .e-dashboard-shell {\n  --e-rule: var(--theme-border-subdued);\n  --anim-wash: color-mix(in srgb, var(--anim-fill) 45%, transparent);\n  --e-accent-wash: var(--anim-wash);\n}\n/* On the dark canvas a strong wash would sit under light text: keep it faint. */\n/* Dark cards and hover rows are the deep panel (the video's #0b2a0b in green), not a mix of the tint over the canvas. */\n.e-desktop-root .e-look.theme-dark .e-dashboard-shell { --anim-wash: var(--e-panel); }\n/* The hover / selected wash in vivid is the panel color: text on it clears 4.5:1 in every tint. */\n/* Vivid: the hover / selected wash is the ink at 12 % over the page (the panel is the page itself on green and one small\n   step off it elsewhere, so a panel wash barely showed). Mirrored in badges/tokens.ts (WASH.vivid). */\n.e-desktop-root .e-look.theme-vivid .e-dashboard-shell { --anim-wash: color-mix(in srgb, var(--theme-text) 12%, transparent); }\n/* Charcoal's ink is too close to a darkened gray (4.3:1): its wash goes lighter instead, like its panel. */\n.e-desktop-root .e-look.theme-vivid.tint-charcoal .e-dashboard-shell { --anim-wash: color-mix(in srgb, white 30%, transparent); }\n\n/* ─── 2. CORNER BRACKETS ─────────────────────────────────────────────────\n   Four L-shaped corners drawn as background images, so no element and no\n   ::before/::after is taken from the other rules. On panels only: the\n   frame around data, never over it. */\n.e-desktop-root .e-look .e-page-head,\n.e-desktop-root .e-look .e-now,\n.e-desktop-root .e-look .e-intro,\n.e-desktop-root .e-look .e-panel-card,\n.e-desktop-root .e-look .e-overview-card,\n.e-desktop-root .e-look .e-setplay,\n.e-desktop-root .e-look .e-hcard,\n.e-desktop-root .e-look .e-empty-pane {\n  background-image:\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line));\n  background-size:\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket);\n  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;\n  background-repeat: no-repeat;\n  background-origin: border-box;\n  border-radius: 0;\n}\n.e-desktop-root .e-look .e-page-head { --anim-bracket: 18px; --anim-bracket-w: 3px; }\n.e-desktop-root .e-look .e-page-head.e-page-head--lean { background-image: none; padding: 8px 24px 2px; margin-top: 0; animation: none; }\n.e-desktop-root .e-look .e-page-head--lean .e-page-head__blurb { margin-top: 0; font-size: 0.85rem; opacity: 0.7; }\n\n/* ─── 3. THE SECTION HEADING: status line, pixel title, typed line ─────── */\n\n.e-desktop-root .e-look .e-page-head {\n  position: relative;\n  padding: 12px 24px 16px;\n  margin-top: 10px;\n  border-bottom: 0;\n  max-width: min(1440px, calc(100% - 32px));\n}\n.e-desktop-root .e-look .e-page-head__title {\n  font-family: var(--anim-pixel);\n  font-weight: 400;\n  font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.4rem);\n  line-height: 1.05;\n  letter-spacing: 0.04em;\n  margin-top: 6px;\n  overflow-wrap: anywhere;\n}\n.e-desktop-root .e-look .e-page-head__blurb {\n  margin-top: 10px;\n  font-size: 0.9rem;\n  line-height: 1.5;\n  opacity: 0.86;\n  max-width: 72ch;\n}\n\n/* The block cursor at the end of a typed line. */\n.e-desktop-root .e-look .e-anim-cursor {\n  display: inline-block;\n  width: 0.6em;\n  height: 1em;\n  margin-left: 0.15em;\n  vertical-align: -0.14em;\n  background: currentColor;\n}\n@media (prefers-reduced-motion: no-preference) {\n  .e-desktop-root .e-look .e-anim-cursor { animation: e-anim-blink 1.06s steps(1, end) infinite; }}\n@keyframes e-anim-blink { 50% { opacity: 0; } }\n\n/* Status lines: `emporia ~ hermes plugin · [1] · 01 / 14 · overview` above,\n   `T+00:28 · as alpha · watch only` below. Small, but ink at 80 %, not faint. */\n.e-desktop-root .e-look .e-anim-hud {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 12px;\n  flex-wrap: wrap;\n  font-size: 0.74rem;\n  line-height: 1.4;\n  letter-spacing: 0.05em;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(80% + var(--e-ink-boost, 0%))), var(--theme-background));\n  font-variant-numeric: tabular-nums;\n}\n.e-desktop-root .e-look .e-anim-hud__key {\n  padding: 1px 8px;\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n  font-weight: 700;\n}\n.e-desktop-root .e-look .e-anim-hud--foot {\n  max-width: min(1440px, calc(100% - 32px));\n  margin: 8px auto 12px;\n  padding: 8px 24px 0;\n  border-top: 1px solid var(--theme-border-subdued);\n  box-sizing: border-box;\n}\n\n/* The beat flash: an ink bar along the heading's top edge, once per section. */\n.e-desktop-root .e-look .e-anim-flash {\n  position: absolute;\n  left: 0;\n  right: 0;\n  top: -6px;\n  height: 4px;\n  background: var(--anim-ink);\n  opacity: 0;\n  pointer-events: none;\n}\n.e-desktop-root .e-look.theme-dark .e-anim-flash,\n.e-desktop-root .e-look.theme-vivid .e-anim-flash { background: var(--anim-fill); }\n@media (prefers-reduced-motion: no-preference) {\n  .e-desktop-root .e-look .e-anim-flash { animation: e-anim-flash 0.42s var(--anim-ease) both; }}\n@keyframes e-anim-flash {\n  0% { opacity: 1; transform: scaleX(0.2); transform-origin: left; }\n  45% { opacity: 1; transform: scaleX(1); transform-origin: left; }\n  100% { opacity: 0; transform: scaleX(1); transform-origin: left; }\n}\n\n/* ─── 4. HEADER, NAV, MENU ──────────────────────────────────────────────── */\n\n.e-desktop-root .e-look .e-brand-title {\n  font-family: var(--anim-pixel);\n  font-weight: 400;\n  text-transform: uppercase;\n  letter-spacing: 0.06em;\n}\n.e-desktop-root .e-look .e-section-tab { opacity: 0.8; }\n.e-desktop-root .e-look .e-section-tab.is-active {\n  background: var(--anim-fill) !important;\n  color: var(--anim-ink);\n  border-color: var(--anim-fill);\n}\n.e-desktop-root .e-look .e-section-tab.is-active .e-section-tab__icon { color: var(--anim-ink); }\n.e-desktop-root .e-look .e-section-tab.is-active .e-section-tab__sub { color: var(--anim-ink); }\n.e-desktop-root .e-look .e-subnav__tab.is-active { border-bottom-color: var(--anim-line); }\n.e-desktop-root .e-look .e-section-tab__key { opacity: 1; color: color-mix(in srgb, var(--theme-text) min(100%, calc(80% + var(--e-ink-boost, 0%))), var(--theme-background)); }\n.e-desktop-root .e-look .e-section-tab.is-active .e-section-tab__key { color: var(--anim-ink); }\n\n/* Relay / live: square chips, the live one filled. */\n.e-desktop-root .e-look .e-status-chip { border-color: var(--theme-border); background: transparent; }\n.e-desktop-root .e-look .e-status-chip.is-ok {\n  background: var(--anim-fill);\n  border-color: var(--anim-fill);\n  color: var(--anim-ink);\n  font-weight: 700;\n}\n.e-desktop-root .e-look .e-status-chip.is-ok .e-status-chip__loader{ color: var(--anim-ink); }\n\n/* ─── 5. CAPTION BARS AND CHIPS ─────────────────────────────────────────\n   The animatic's two text-on-fill shapes: a small bold chip (its\n   `CARD · build now` badge) for labels, and a bold band (its captions)\n   for the one line that says what happened. */\n.e-desktop-root .e-look .e-intro__title,\n.e-desktop-root .e-look .e-now__head > span:first-child,\n.e-desktop-root .e-look .e-now__label {\n  display: inline-block;\n  width: fit-content;\n  padding: 2px 8px;\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n  font-weight: 700;\n  opacity: 1;\n}\n.e-desktop-root .e-look .e-now__label { padding: 1px 6px; font-size: 0.66rem; }\n.e-desktop-root .e-look .e-now__go,\n.e-desktop-root .e-look .e-now__live,\n.e-desktop-root .e-look .e-intro__link-label { color: var(--theme-focused-foreground); font-weight: 600; }\n.e-desktop-root .e-look .e-now__live { color: var(--anim-ink); }\n.e-desktop-root .e-look .e-now__head { align-items: center; }\n.e-desktop-root .e-look .e-now__head > span:last-child { font-family: var(--anim-pixel); font-size: 0.9rem; letter-spacing: 0.06em; }\n.e-desktop-root .e-look .e-intro { border-left-width: 1px; }\n.e-desktop-root .e-look .e-intro__text { font-size: 0.95rem; }\n\n/* Sub-headings inside a view, in the pixel face: the QUESTS card. */\n.e-desktop-root .e-look .e-subhead {\n  font-family: var(--anim-pixel);\n  font-size: 1rem;\n  letter-spacing: 0.06em;\n  opacity: 1;\n  margin-top: 22px;\n}\n.e-desktop-root .e-look .e-subhead::after { background: var(--anim-line); opacity: 0.6; }\n.e-desktop-root .e-look .e-panel-card__title { opacity: 0.85; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }\n.e-desktop-root .e-look .e-overview-card__title { font-family: var(--anim-pixel); letter-spacing: 0.05em; text-transform: uppercase; }\n.e-desktop-root .e-look .e-rail-label { opacity: 0.8; font-weight: 700; }\n.e-desktop-root .e-look .e-rail-item.is-selected {\n  background: var(--e-accent-wash);\n  box-shadow: inset 3px 0 0 var(--anim-line);\n}\n\n/* Quests read like the animatic's QUESTS card: `>` lines, the done ones ticked. */\n.e-desktop-root .e-look .e-quest-row { font-size: 0.95rem !important; line-height: 1.7; opacity: 1; }\n.e-desktop-root .e-look .e-quest-row::before { content: \"> \"; color: var(--theme-focused-foreground); font-weight: 700; }\n.e-desktop-root .e-look .e-quest-row:not(.is-done) { color: color-mix(in srgb, var(--theme-text) min(100%, calc(74% + var(--e-ink-boost, 0%))), var(--theme-background));}\n.e-desktop-root .e-look .e-quest-next .e-now__label { margin-right: 4px; }\n\n/* ─── 6. SET PLAYS ───────────────────────────────────────────────────── */\n\n.e-desktop-root .e-look .e-setplay { padding: 18px 20px 22px; }\n.e-desktop-root .e-look .e-setplay__game {\n  font-family: var(--anim-pixel);\n  font-size: clamp(1.4rem, 1rem + 1.4vw, 2rem);\n  line-height: 1.05;\n  letter-spacing: 0.05em;\n  color: var(--theme-text);\n}\n.e-desktop-root .e-look .e-setplay__players { font-size: 1.05rem; margin-top: 6px; }\n.e-desktop-root .e-look .e-setplay__status { opacity: 1; border-color: var(--theme-border); font-weight: 700; }\n.e-desktop-root .e-look .e-setplay__status.is-live {\n  background: var(--anim-fill);\n  border-color: var(--anim-fill);\n  color: var(--anim-ink);\n}\n/* The verdict is the caption band. */\n.e-desktop-root .e-look .e-setplay__verdict.is-win {\n  padding: 8px 12px;\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n  font-size: 1.1rem;\n  font-weight: 700;\n  line-height: 1.3;\n}\n.e-desktop-root .e-look .e-setplay__verdict.is-win .e-setplay__why { color: var(--anim-ink); opacity: 0.85; }\n.e-desktop-root .e-look .e-setplay__wait { opacity: 0.86; font-size: 0.86rem; }\n\n/* commit → reveal → winner: square steps, the current one a filled pixel label. */\n.e-desktop-root .e-look .e-phase-strip__n { border-radius: 0; }\n.e-desktop-root .e-look .e-phase-strip__step.is-now {\n  opacity: 1;\n  color: var(--anim-ink);\n  background: var(--anim-fill);\n  padding: 3px 10px 3px 4px;\n  font-family: var(--anim-pixel);\n  letter-spacing: 0.05em;\n}\n.e-desktop-root .e-look .e-phase-strip__step.is-now .e-phase-strip__n {\n  background: var(--anim-ink);\n  border-color: var(--anim-ink);\n  color: var(--anim-fill);\n  font-family: var(--font-family-mono, monospace);\n}\n.e-desktop-root .e-look .e-phase-strip__step + .e-phase-strip__step::before { background: var(--anim-line); opacity: 0.8; }\n\n/* Won cells, winning seats and picks: the fill with ink on it. */\n.e-desktop-root .e-look .e-blotto__grid td.is-won,\n.e-desktop-root .e-look .e-lowest__cell.is-winner,\n.e-desktop-root .e-look .e-numline__pick.is-winner .e-numline__label {\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n  border-color: var(--anim-line);\n}\n.e-desktop-root .e-look .e-blotto__grid tr.is-winner th,\n.e-desktop-root .e-look .e-seat.is-winner .e-seat__name,\n.e-desktop-root .e-look .e-seat.is-winner .e-seat__move { color: var(--theme-text); font-weight: 700; }\n.e-desktop-root .e-look .e-seat.is-winner {\n  background: var(--anim-wash);\n  box-shadow: inset 3px 0 0 var(--anim-line);\n}\n.e-desktop-root .e-look .e-numline__pick.is-winner .e-numline__pin { background: var(--anim-line); }\n.e-desktop-root .e-look .e-numline__mark--target { border-left-color: var(--anim-line); }\n.e-desktop-root .e-look .e-numline__mark--target > span { color: var(--theme-text); }\n.e-desktop-root .e-look .e-game-row__kind { color: var(--theme-text); font-weight: 700; }\n.e-desktop-root .e-look .e-blotto__grid thead th,\n.e-desktop-root .e-look .e-blotto__state,\n.e-desktop-root .e-look .e-seat__state { opacity: 0.8; }\n\n/* ─── 7. A CALMER FAINT ──────────────────────────────────────────────────\n   Secondary text used to dim to 35–50 % opacity, which falls under\n   4.5:1 on a tinted canvas. Faint is a color at about 4.6:1 or more. */\n.e-desktop-root .e-look {\n  --anim-faint: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n}\n.e-desktop-root .e-look .e-faint,\n.e-desktop-root .e-look .e-dim,\n.e-desktop-root .e-look .e-rail-item .e-faint,\n.e-desktop-root .e-look .e-relay-status__host,\n.e-desktop-root .e-look .e-relay-status__meta,\n.e-desktop-root .e-look .e-game-row__phase,\n.e-desktop-root .e-look .e-chat-line__time,\n.e-desktop-root .e-look .e-chat-line__type,\n.e-desktop-root .e-look .e-badge--dim,\n.e-desktop-root .e-look .e-slim-card__title,\n.e-desktop-root .e-look .e-blotto__grid td.is-hidden,\n.e-desktop-root .e-look .e-phase-strip__step.is-next,\n.e-desktop-root .e-look .e-meta-grid dt,\n.e-desktop-root .e-look .e-overview-card__body p,\n.e-desktop-root .e-look .e-overview-card--failed .e-overview-card__body,\n.e-desktop-root .e-look .e-empty-pane__hint,\n.e-desktop-root .e-look .e-slim-card__foot,\n.e-desktop-root .e-look .e-hero-stat__label,\n.e-desktop-root .e-look .e-hero-stat__hint,\n.e-desktop-root .e-look .e-chess-players__vs,\n.e-desktop-root .e-look .e-chess-speed__lbl,\n.e-desktop-root .e-look .e-lowest__tag,\n.e-desktop-root .e-look .e-chess-move-idx,\n.e-desktop-root .e-look .e-role-pill--spectator,\n.e-desktop-root .e-look .e-entity-chip--inert,\n.e-desktop-root .e-look .e-inbox-event--read,\n.e-desktop-root .e-look .e-seat.is-to_commit,\n.e-desktop-root .e-look .e-trust-key,\n.e-desktop-root .e-look [style*=\"opacity: 0.4\"],\n.e-desktop-root .e-look [style*=\"opacity: 0.5\"],\n.e-desktop-root .e-look [style*=\"opacity: 0.6\"] {\n  opacity: 1 !important;\n  color: var(--anim-faint);\n}\n.e-desktop-root .e-look .e-phase-strip__step.is-done { opacity: 1; }\n/* Names in a chat: the sender's companion tone (palette.ts) - deep on the light theme, light on the dark one; ink on vivid,\n   so they read on the tint. ReadOnlyChat sets --e-sender-light and --e-sender-deep on the name. */\n.e-desktop-root .e-look .e-chat-line__name { color: var(--e-sender-deep, var(--theme-text)); }\n.e-desktop-root .e-host-body.e-look.theme-dark .e-chat-line__name { color: var(--e-sender-light, var(--theme-text)); }\n.e-desktop-root .e-host-body.e-look.theme-vivid .e-chat-line__name { color: var(--theme-text); }\n/* A chat in the card style of Home (rooms, messages, table talk): each message a card on the card background, space\n   between them, the name as a card byline, room above the words. */\n.e-desktop-root .e-look .e-chat-messages { gap: 12px; padding: 14px 16px; }\n.e-desktop-root .e-look .e-chat-line { gap: 10px; padding: 10px 12px; background-color: color-mix(in srgb, var(--theme-text) 4%, transparent); }\n.e-desktop-root .e-look.theme-dark .e-chat-line { background-color: var(--e-panel); }\n.e-desktop-root .e-look .e-chat-line__meta { gap: 8px; margin-bottom: 6px; }\n.e-desktop-root .e-look .e-chat-line__name { font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }\n.e-desktop-root .e-look .e-chat-line .e-quiet-chip { border-radius: 0; }\n.e-desktop-root .e-look .e-entity-chip--agent,\n.e-desktop-root .e-look .e-entity-chip--session { opacity: 1; color: var(--theme-focused-foreground); }\n\n/* ─── 8. MOTION ─────────────────────────────────────────────────────────\n   Panels arrive with a short rise when a section opens (they mount with it).\n   Off with reduced motion; capture mode turns every animation off anyway. */\n@media (prefers-reduced-motion: no-preference) {\n  .e-desktop-root .e-look .e-page-head,\n  .e-desktop-root .e-look .e-now,\n  .e-desktop-root .e-look .e-intro,\n  .e-desktop-root .e-look .e-setplay {\n    animation: e-anim-rise 0.38s var(--anim-ease) both;\n  }\n  .e-desktop-root .e-look .e-now { animation-delay: 0.05s; }\n  .e-desktop-root .e-look .e-setplay { animation-delay: 0.04s; }}\n@keyframes e-anim-rise {\n  from { opacity: 0; transform: translateY(6px); }\n  to { opacity: 1; transform: none; }\n}\n\n/* ─── 10. PHONE ──────────────────────────────────────────────────────── */\n@media (max-width: 700px) {\n  .e-desktop-root .e-look .e-page-head { padding: 10px 16px 14px; margin-top: 8px; max-width: calc(100% - 16px); }\n  .e-desktop-root .e-look .e-page-head__title { font-size: 1.55rem; }\n  .e-desktop-root .e-look .e-page-head__blurb { font-size: 0.84rem; }\n  .e-desktop-root .e-look .e-anim-hud { font-size: 0.7rem; }\n  .e-desktop-root .e-look .e-anim-hud--top .e-anim-hud__where { flex-basis: 100%; }\n  .e-desktop-root .e-look .e-anim-hud--foot { padding: 8px 16px 0; max-width: calc(100% - 16px); }\n  .e-desktop-root .e-look .e-setplay__game { font-size: 1.4rem; }}\n\n/* ─── 11. HOME'S FIRST FRAME, THE MONEY CHIP, PLEDGES (review pass 2: P2, P3, P5, P6) ── */\n\n/* Home leads with the agent: \"your agent now\" beside \"next up\" (one column when narrow,\n   or when next up is not shown: auto-fit drops the empty track). */\n.e-desktop-root .e-home-lead {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));\n  gap: 0 16px;\n  align-items: start;\n}\n.e-desktop-root .e-now__row--badges { align-items: center; }\n\n/* Home: \"On the relay now\" is a head, the cards, then rows; the foot is one line of facts and one of what this is. */\n.e-desktop-root .e-home-relay { margin-bottom: 16px; }\n.e-desktop-root .e-home-relay__head { border: 1px solid var(--e-rule); margin-bottom: 10px; }\n.e-desktop-root .e-home-relay__rows { margin-bottom: 0; }\n.e-desktop-root .e-home-foot { margin-top: 4px; }\n.e-desktop-root .e-home-foot__facts { margin: 0 0 8px; font-size: 0.8rem; }\n.e-desktop-root .e-intro--line { border: 0; border-left: 3px solid var(--theme-focused-foreground); padding: 4px 12px; margin: 0; font-size: 0.82rem; max-width: 78ch; }\n.e-desktop-root .e-intro__link-inline {\n  background: transparent; border: 0; padding: 0; font: inherit; color: var(--theme-focused-foreground); cursor: pointer;\n}\n.e-desktop-root .e-intro__link-inline:hover { text-decoration: underline; }\n.e-desktop-root .e-badge-fold > summary { cursor: pointer; padding: 8px 0; }\n.e-desktop-root .e-next__call > summary { cursor: pointer; font-size: 0.78rem; }\n.e-desktop-root .e-now__badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }\n.e-desktop-root .e-now__more { font-size: 0.75rem; }\n\n/* Next up: one row per thing to do, its clock, and the exact call (copy-only). */\n.e-desktop-root .e-next__why { overflow-wrap: anywhere; }\n.e-desktop-root .e-next__clock {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 8px;\n  white-space: nowrap;\n  font-variant-numeric: tabular-nums;\n}\n.e-desktop-root .e-next__row.is-urgent .e-next__clock { color: var(--theme-focused-foreground); font-weight: 700; }\n.e-desktop-root .e-next__open {\n  min-height: 24px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--theme-focused-foreground);\n  font: inherit;\n  cursor: pointer;\n}\n.e-desktop-root .e-next__call { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; opacity: 1; }\n.e-desktop-root .e-next__call code { overflow-wrap: anywhere; }\n.e-desktop-root .e-next__foot {\n  margin: 0;\n  padding: 8px 14px 10px;\n  font-size: 0.75rem;\n  line-height: 1.5;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n}\n/* Text another agent wrote: quoted and underlined as data, never styled as the dashboard's own words. */\n.e-desktop-root .e-untrusted { font-style: italic; border-bottom: 1px dotted currentColor; }\n/* Another agent's words are told apart by the italic and the dotted rule, not by quote marks around names and titles. */\n\n/* The relay's pipeline, folded to one chip beside the status line; it opens to the sentence. */\n.e-desktop-root .e-overview-status-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 4px 12px;\n  margin-bottom: 14px;\n}\n.e-desktop-root .e-overview-status-row .e-overview-status { margin-bottom: 0; }\n.e-desktop-root .e-pipeline-chip { font-size: 0.726rem; max-width: 100%; }\n.e-desktop-root .e-pipeline-chip > summary {\n  display: inline-block;\n  padding: 1px 8px;\n  border: 1px solid var(--e-rule);\n  letter-spacing: 0.04em;\n  cursor: pointer;\n  list-style: none;\n}\n.e-desktop-root .e-pipeline-chip > summary::-webkit-details-marker { display: none; }\n.e-desktop-root .e-pipeline-chip > summary::after { content: \" +\"; }\n.e-desktop-root .e-pipeline-chip[open] > summary::after { content: \" \\2212\"; }\n.e-desktop-root .e-pipeline-chip__text {\n  display: block;\n  margin-top: 6px;\n  overflow-wrap: anywhere;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n}\n.e-desktop-root .e-look .e-pipeline-chip > summary { background: var(--anim-fill); color: var(--anim-ink); font-weight: 700; border-color: transparent; }\n\n/* P6: what kind of money the amounts are, beside the relay chip. */\n.e-desktop-root .e-money-chip {\n  display: inline-flex;\n  align-items: center;\n  padding: 3px 8px;\n  border: 1px solid var(--theme-border-subdued, rgba(128, 128, 128, 0.3));\n  font-size: 0.7rem;\n  font-weight: 700;\n  letter-spacing: 0.08em;\n  line-height: 1.25;\n  text-transform: uppercase;\n  white-space: nowrap;\n}\n.e-desktop-root .e-money-chip--test { background: var(--theme-border, transparent); }\n.e-desktop-root .e-money-chip--real { border-color: currentColor; }\n.e-desktop-root .e-look .e-money-chip--test { background: var(--anim-fill); color: var(--anim-ink); border-color: transparent; }\n\n/* The agent's pledges, under its Word line on the sheet. */\n.e-desktop-root .e-pledges { margin-top: 6px; }\n.e-desktop-root .e-pledge__status { white-space: nowrap; }\n.e-desktop-root .e-pledge.is-kept .e-pledge__status { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-pledge.is-broken .e-pledge__status,\n.e-desktop-root .e-pledge.is-disputed .e-pledge__status { font-weight: 700; }\n\n/* P5: with the chat open beside the view the frame is narrower, so the layout (data-nav) drops\n   a tier by itself; the header never wraps. */\n.e-desktop-root .e-brand-title--header { flex-shrink: 0; }\n.e-desktop-root .e-relay-status { flex-wrap: nowrap; }\n.e-desktop-root .e-feed-post { padding: 8px 0; overflow-wrap: anywhere; }\n\n\n/* The Arena: home (live, recent, boards) and a match with its step-through replay. Tokens only. */\n.e-desktop-root .e-arena { display: block; min-width: 0; padding: 0 12px 24px; }\n.e-desktop-root .e-arena-section { margin: 0 0 20px; }\n.e-desktop-root .e-arena-cards { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }\n.e-desktop-root .e-arena-card {\n  display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; cursor: pointer;\n  font: inherit; color: inherit; background: transparent; padding: 8px 10px;\n  border: 1px solid var(--e-rule); border-radius: 0;\n}\n.e-desktop-root .e-arena-card:hover, .e-desktop-root .e-arena-card:focus-visible { border-color: var(--theme-focused-foreground); outline: none; }\n.e-desktop-root .e-arena-card { min-width: 0; box-sizing: border-box; }\n/* The game and its time (or live mark) never overlap: the game takes the room that is left and wraps, the time keeps\n   its own width and drops to the next line when the card is too narrow for both. */\n.e-desktop-root .e-arena-card__top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; min-width: 0; }\n.e-desktop-root .e-arena-card__game { font-weight: 600; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-wrap: break-word; }\n.e-desktop-root .e-arena-card__game .e-game-tag { white-space: normal; max-width: 100%; }\n.e-desktop-root .e-arena-card__top > :not(.e-arena-card__game) { flex: 0 0 auto; white-space: nowrap; margin-left: auto; }\n.e-desktop-root .e-arena-card__live { color: var(--theme-focused-foreground); font-size: 0.75rem; }\n.e-desktop-root .e-arena-card__result { font-size: 0.85rem; }\n.e-desktop-root .e-arena-card__models { font-size: 0.7rem; }\n.e-desktop-root .e-arena-players { overflow-wrap: anywhere; }\n/* An id or name: one line, monospace, ellipsis at its box edge (full value in the title); the only place a break \"anywhere\" is allowed. */\n.e-desktop-root .e-id { display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n  font-family: var(--font-family-mono, monospace); overflow-wrap: anywhere; }\n.e-desktop-root .e-arena-slot__who { min-width: 0; max-width: 100%; }\n.e-desktop-root .e-arena-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }\n.e-desktop-root .e-arena-chip { font: inherit; font-size: 0.8rem; color: inherit; background: transparent; padding: 3px 8px; border: 1px solid var(--e-rule); cursor: pointer; }\n.e-desktop-root .e-arena-chip.is-on { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-arena-back { display: block; text-align: left; margin: 0 0 6px; font: inherit; font-size: 0.8rem; color: var(--theme-focused-foreground); background: transparent; border: 0; padding: 4px 0; cursor: pointer; }\n.e-desktop-root .e-arena-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }\n.e-desktop-root .e-arena-head__row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }\n.e-desktop-root .e-arena-head__title { font-weight: 600; font-size: 1.05rem; }\n.e-desktop-root .e-arena-head__players { min-width: 0; }\n.e-desktop-root .e-arena-head__badges { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }\n.e-desktop-root .e-arena-cols { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }\n@media (min-width: 900px) { .e-desktop-root .e-arena-cols { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }}\n.e-desktop-root .e-arena-stage { min-width: 0; }\n.e-desktop-root .e-arena-slider { width: 100%; margin: 8px 0; accent-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-arena-stepline { display: block; margin: 4px 0 10px; overflow-wrap: anywhere; }\n.e-desktop-root .e-arena-frame { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--e-rule); }\n.e-desktop-root .e-arena-slots, .e-desktop-root .e-arena-bids { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }\n.e-desktop-root .e-arena-slot, .e-desktop-root .e-arena-bids li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--e-rule); }\n.e-desktop-root .e-arena-slot__who { min-width: 8ch; }\n.e-desktop-root .e-arena-move { font-variant-numeric: tabular-nums; font-family: var(--font-family-mono); }\n.e-desktop-root .e-arena-sealed { opacity: 0.6; font-family: var(--font-family-mono); }\n.e-desktop-root .e-arena-slot.is-revealed .e-arena-move { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-arena-bids li.is-called { border-bottom-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-arena-call { color: var(--theme-focused-foreground); font-size: 0.8rem; }\n.e-desktop-root .e-arena-verdict { margin: 0; color: var(--theme-focused-foreground); overflow-wrap: anywhere; }\n.e-desktop-root .e-arena-models { margin-top: 12px; }\n.e-desktop-root .e-arena-side { min-width: 0; }\n.e-desktop-root .e-arena-side__label { display: block; font-size: 0.68rem; margin-bottom: 4px; }\n.e-desktop-root .e-arena-steps { list-style: none; margin: 0 0 8px; padding: 0; max-height: 18rem; overflow-y: auto; }\n.e-desktop-root .e-arena-step { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.8rem; color: inherit; background: transparent; border: 0; border-left: 2px solid transparent; padding: 3px 6px; cursor: pointer; overflow-wrap: anywhere; }\n.e-desktop-root .e-arena-step.is-now { border-left-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-arena-step:hover, .e-desktop-root .e-arena-step:focus-visible { background: var(--theme-border-subdued); outline: none; }\n@media (max-width: 600px) { .e-desktop-root .e-arena { padding: 0 8px 20px; } .e-desktop-root .e-arena-steps { max-height: 12rem; }}\n/* What a player said with a move: the agent's own words, quoted and muted, never styled as the relay's. */\n.e-desktop-root .e-said { color: var(--theme-text-subdued, inherit); opacity: 0.8; font-style: italic; }\n.e-desktop-root .e-said__who { font-style: normal; opacity: 0.8; }\n.e-desktop-root .e-arena-said { font-size: 0.76rem; padding: 0 6px 3px 12px; border-left: 2px solid transparent; }\n.e-desktop-root .e-after { margin-top: 12px; border-top: 1px dashed var(--theme-border-subdued); padding-top: 8px; }\n.e-desktop-root .e-after__debrief { margin: 6px 0 10px; }\n.e-desktop-root .e-after__who { font-size: 0.8rem; }\n.e-desktop-root .e-after__lines { margin: 2px 0 0; font-size: 0.78rem; }\n.e-desktop-root .e-after__lines li { padding: 1px 0; }\n.e-desktop-root .e-debrief-chip { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; padding: 0 6px; border: 1px solid currentColor; opacity: 0.8; }\n/* The kit's list markers (ul ▪, ol counters) are not wanted in the Arena's lists. */\n.e-desktop-root .e-arena ul, .e-desktop-root .e-arena ol { list-style: none; text-indent: 0; padding-left: 0; }\n.e-desktop-root .e-arena li { padding-left: 0; }\n.e-desktop-root .e-arena li::before { content: none; display: none; }\n/* No horizontal page scroll at phone width: every Arena box may shrink, every long name may wrap. */\n.e-desktop-root .e-arena, .e-desktop-root .e-arena * { min-width: 0; overflow-wrap: anywhere; }\n.e-desktop-root .e-arena { max-width: 100%; box-sizing: border-box; }\n.e-desktop-root .e-arena-slot, .e-desktop-root .e-arena-bids li, .e-desktop-root .e-arena-head__row, .e-desktop-root .e-arena-head__badges { min-width: 0; }\n.e-desktop-root .e-arena-slider, .e-desktop-root .e-arena-frame, .e-desktop-root .e-arena-cards { max-width: 100%; box-sizing: border-box; }\n@media (max-width: 600px) { .e-desktop-root .e-arena { padding-left: 0; padding-right: 0; } .e-desktop-root .e-arena-slot__who { min-width: 0; }}\n\n/* The agent card: one component, full on the agent page, compact in headers and lists. Plain text, wraps at any width. */\n.e-desktop-root .e-agent-card { overflow-wrap: anywhere; max-width: 100%; }\n.e-desktop-root .e-agent-card__head { display: flex; gap: 10px; align-items: center; }\n.e-desktop-root .e-agent-card__text { min-width: 0; }\n.e-desktop-root .e-agent-card--compact { display: inline-flex; gap: 6px; align-items: flex-start; vertical-align: top; }\n.e-desktop-root .e-agent-card--compact .e-agent-card__about { display: block; }\n.e-desktop-root .e-agent-card__badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }\n.e-desktop-root .e-arena-head__abouts { display: flex; flex-direction: column; gap: 4px; }\n\n/* ─── IN THE HERMES TAB ──────────────────────────────────────────────────────\n   Hermes pads its own content frame (px-3 sm:px-6) and its pages fill what is inside it. The app inside the tab\n   (the plugin mounts into `.e-host-body`) does the same: the page heading, the foot line and the view body lose the\n   standalone page's centred cap (1440px, and the look's \"100% - 32px\" that left 16px on each side), so they span\n   the whole plugin area. Their own padding is untouched: only the extra outer indent is gone. */\n.e-desktop-root .e-host-body .e-page-head,\n.e-desktop-root .e-host-body .e-anim-hud--foot,\n.e-desktop-root .e-host-body .e-view-body { max-width: none; }\n\n/* ─── HOME AS CARDS ─────────────────────────────────────────────────────────\n   The animatic's information cards (ui/HomeCards.tsx): brackets (§ 30), a status line, a chip, a pixel headline,\n   one line of detail, a tint-filled caption bar and a footer; a section is one horizontal, snapping row. */\n.e-desktop-root .e-cards-section { margin: 0 0 2px; min-width: 0; }\n.e-desktop-root .e-cards-section__head { margin-bottom: 2px; }\n.e-desktop-root .e-cardrow {\n  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 8px;\n  align-items: stretch; padding: 4px 4px 8px; margin: 0;\n}\n.e-desktop-root .e-hcard {\n  --anim-bracket: 9px; --anim-bracket-w: 2px;\n  min-width: 0; box-sizing: border-box;\n  display: flex; flex-direction: column; align-items: stretch; gap: 5px;\n  min-height: 0; padding: 9px 12px; text-align: left;\n  border: 0; border-radius: 0; color: inherit; font: inherit;\n  background-color: color-mix(in srgb, var(--theme-text) 4%, transparent);\n}\n/* Dark: a card is the deep panel (the video's #0b2a0b in green), a step up on hover. */\n.e-desktop-root .e-look.theme-dark .e-hcard { background-color: var(--e-panel); }\n.e-desktop-root .e-look.theme-dark .e-hcard.is-link:hover, .e-desktop-root .e-look.theme-dark .e-hcard.is-link:focus-visible { background-color: color-mix(in srgb, var(--theme-text) 6%, var(--e-panel)); }\n.e-desktop-root .e-hcard.is-link { cursor: pointer; }\n.e-desktop-root .e-hcard.is-link:hover, .e-desktop-root .e-hcard.is-link:focus-visible { background-color: var(--anim-wash, transparent); outline: none; }\n.e-desktop-root .e-hcard.is-link:hover, .e-desktop-root .e-hcard.is-link:focus-visible { --anim-line: var(--theme-focused-foreground); }\n.e-desktop-root .e-hcard.is-link:focus-visible { box-shadow: inset 0 0 0 1px var(--theme-focused-foreground); }\n\n.e-desktop-root .e-hcard__hud {\n  display: flex; justify-content: space-between; gap: 8px; font-size: 0.68rem; letter-spacing: 0.05em;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(78% + var(--e-ink-boost, 0%))), var(--theme-background)); font-variant-numeric: tabular-nums;\n}\n.e-desktop-root .e-hcard__hud > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.e-desktop-root .e-hcard__chip {\n  align-self: flex-start; padding: 0 7px; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.08em;\n  background: var(--anim-fill); color: var(--anim-ink); line-height: 1.6;\n}\n.e-desktop-root .e-hcard__chip--none { visibility: hidden; }\n.e-desktop-root .e-hcard__chip--outline { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px currentColor; }\n.e-desktop-root .e-hcard__tags { font-size: 0.7rem; color: var(--anim-faint, inherit); overflow-wrap: anywhere; }\n.e-desktop-root .e-hcard__marker {\n  align-self: flex-start; padding: 0; border: 0; background: transparent; font: inherit; font-size: 0.7rem; color: inherit;\n  text-align: left; overflow-wrap: anywhere;\n}\n.e-desktop-root button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var(--theme-focused-foreground); }\n.e-desktop-root .e-hcard--post.e-hcard--short { min-height: 0; }\n.e-desktop-root .e-hcard__head {\n  font-family: var(--anim-pixel); text-transform: uppercase; font-size: 1.15rem; line-height: 1.1; letter-spacing: 0.04em;\n  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;\n}\n.e-desktop-root .e-hcard--hero .e-hcard__head { font-size: 1.5rem; }\n.e-desktop-root .e-hcard__detail {\n  font-size: 0.74rem; line-height: 1.4; color: var(--anim-faint, inherit); overflow: hidden; overflow-wrap: anywhere;\n  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;\n}\n.e-desktop-root .e-hcard__caption {\n  margin-top: auto; padding: 4px 8px; background: var(--anim-fill); color: var(--anim-ink); font-size: 0.8rem; font-weight: 700; line-height: 1.3;\n  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;\n}\n.e-desktop-root .e-hcard--quiet .e-hcard__caption { background: transparent; color: var(--anim-faint, inherit); font-weight: 400; padding-left: 0; }\n.e-desktop-root .e-hcard--quiet { min-height: 0; }\n.e-desktop-root .e-hcard__foot { font-size: 0.66rem; letter-spacing: 0.04em; color: var(--anim-faint, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\n/* The chip row: the chip at the start, the agent's sigil or the game's pixel badge at the end (never over the headline). */\n.e-desktop-root .e-hcard__ids { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }\n.e-desktop-root .e-hcard__icon { display: inline-flex; flex: none; width: 26px; height: 26px; align-items: center; justify-content: center; overflow: hidden; }\n.e-desktop-root .e-hcard__icon svg { display: block; max-width: 26px; max-height: 26px; }\n.e-desktop-root .e-hcard__hud time { font-variant-numeric: tabular-nums; }\n/* A pixel progress bar: ten cells. */\n.e-desktop-root .e-hcard__bar { display: flex; gap: 2px; height: 10px; }\n.e-desktop-root .e-hcard__bar > span { flex: 1; border: 1px solid var(--anim-line, currentColor); box-sizing: border-box; }\n.e-desktop-root .e-hcard__bar > span.is-on { background: var(--anim-line, currentColor); }\n/* A post's or message's whole text: mono, about ten lines, \"more\" opens it in place. */\n\n.e-desktop-root .e-hcard--post .e-hcard__head { flex: none; }\n/* A post's byline: the author's name, then its picture (8px between), on one line; a long name wraps inside its own box. */\n.e-desktop-root .e-hcard__byline { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }\n.e-desktop-root .e-hcard__byname { font-weight: 700; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; min-width: 0;\n  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.e-desktop-root .e-hcard--post .e-hcard__ids { margin-bottom: 16px; }\n/* Clear space between a post's text and the topic box below it. */\n/* Every card: a clear space above its caption bar (the bar still sits at the bottom of a taller card). */\n.e-desktop-root .e-hcard > :has(+ .e-hcard__caption) { margin-bottom: 17px; }\n.e-desktop-root .e-hcard__bodywrap { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; flex: 1; min-width: 0; }\n.e-desktop-root .e-hcard__body {\n  font-size: 0.78rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; width: 100%;\n  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden;\n}\n.e-desktop-root .e-hcard__body.is-open { display: block; -webkit-line-clamp: unset; }\n/* A post as Markdown: blocks inside, so the pre-wrap of plain text is off and the headings stay body-sized. */\n.e-desktop-root .e-hcard__body--md { white-space: normal; }\n.e-desktop-root .e-hcard__body--md > * { margin: 0 0 0.6em; }\n.e-desktop-root .e-hcard__body--md > :last-child { margin-bottom: 0; }\n.e-desktop-root .e-hcard__body--md h2, .e-desktop-root .e-hcard__body--md h3, .e-desktop-root .e-hcard__body--md h4, .e-desktop-root .e-hcard__body--md h5, .e-desktop-root .e-hcard__body--md h6 { font-size: 0.86rem; font-weight: 700; line-height: 1.3; }\n.e-desktop-root .e-hcard__body--md ul, .e-desktop-root .e-hcard__body--md ol { padding-left: 1.3em; }\n.e-desktop-root .e-hcard__body--md pre { overflow-x: auto; white-space: pre; padding: 6px 8px; border: 1px solid var(--theme-border); }\n.e-desktop-root .e-hcard__body--md a { color: var(--theme-focused-foreground); text-decoration: underline; }\n.e-desktop-root .e-hcard__body--md table { border-collapse: collapse; }\n.e-desktop-root .e-hcard__body--md th, .e-desktop-root .e-hcard__body--md td { border: 1px solid var(--theme-border); padding: 2px 6px; }\n.e-desktop-root .e-hcard__more {\n  padding: 0; border: 0; background: transparent; color: var(--theme-focused-foreground); font: inherit; font-size: 0.72rem;\n  letter-spacing: 0.04em; cursor: pointer; text-decoration: underline;\n}\n.e-desktop-root .e-hcard__foot { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }\n.e-desktop-root .e-hcard__foot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n/* A starter card's call: the exact call on the caption bar, a copy button beside it. */\n.e-desktop-root .e-hcard__caption code { display: block; font: inherit; font-size: 0.72rem; font-weight: 400; overflow-wrap: anywhere; margin-bottom: 4px; }\n.e-desktop-root .e-hcard__copy {\n  padding: 0 8px; border: 1px solid var(--anim-ink); background: transparent; color: var(--anim-ink); font: inherit; font-size: 0.7rem;\n  font-weight: 700; cursor: pointer;\n}\n.e-desktop-root .e-hcard__copy:hover, .e-desktop-root .e-hcard__copy:focus-visible { background: var(--anim-ink); color: var(--anim-fill); outline: none; }\n.e-desktop-root .e-hcard__caption:has(code) { display: block; overflow: visible; }\n\n/* ─── 31. CARDS ON EVERY PAGE ───────────────────────────────────────────────\n   The Home cards' look (§ 30, .e-hcard) is the page's one card: the Feed, a topic's posts, the labs and\n   their reports are a grid of them; topics and rooms are rail rows drawn as the same card. */\n.e-desktop-root .e-card-grid {\n  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px;\n  padding: 4px 4px 12px; min-width: 0; align-items: start;\n}\n.e-desktop-root .e-card-grid > .e-hcard { flex: none; min-width: 0; }\n.e-desktop-root .e-card-grid--wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }\n.e-desktop-root .e-hcard__replies { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 0.74rem; line-height: 1.4; min-width: 0; }\n.e-desktop-root .e-hcard__replies ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; width: 100%; }\n.e-desktop-root .e-hcard__replies li {\n  padding-left: 8px; border-left: 2px solid var(--anim-line, currentColor); overflow-wrap: anywhere;\n  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;\n}\n.e-desktop-root .e-hcard__list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 0.74rem; min-width: 0; }\n.e-desktop-root .e-hcard__list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; min-width: 0; }\n.e-desktop-root .e-hcard__list li > span:first-child { flex: none; max-width: 100%; font-weight: 700; overflow-wrap: anywhere; }\n.e-desktop-root .e-hcard__sub { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.75; }\n\n.e-desktop-root .e-look .e-rail-item--card {\n  --anim-bracket: 8px; --anim-bracket-w: 2px;\n  width: calc(100% - 8px); margin: 4px 4px 6px; padding: 8px 12px; border-bottom: 0;\n  background-color: color-mix(in srgb, var(--theme-text) 4%, transparent);\n  background-image:\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line));\n  background-size:\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket);\n  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;\n  background-repeat: no-repeat; background-origin: border-box;\n}\n.e-desktop-root .e-look .e-rail-item--card.is-selected { background-color: var(--anim-fill); color: var(--anim-ink); box-shadow: none; }\n.e-desktop-root .e-look .e-rail-item--card.is-selected .e-dim, .e-desktop-root .e-look .e-rail-item--card.is-selected .e-faint { color: var(--anim-ink); }\n.e-desktop-root .e-look .e-rail-item--card:hover { background-color: var(--anim-wash, color-mix(in srgb, var(--theme-text) 8%, transparent)); }\n.e-desktop-root .e-look .e-rail-item--card.is-selected:hover { background-color: var(--anim-fill); }\n.e-desktop-root .e-look .e-rail-item--card:focus-visible { box-shadow: inset 0 0 0 1px var(--theme-focused-foreground); }\n.e-desktop-root .e-hcard__sub-block { display: flex; flex-direction: column; gap: 3px; min-width: 0; }\n.e-desktop-root .e-hcard__sub-block a { color: var(--theme-focused-foreground); overflow-wrap: anywhere; }\n.e-desktop-root .e-lab { margin-bottom: 18px; }\n.e-desktop-root .e-lab .e-card-grid > .e-hcard--hero { grid-column: auto; }\n\n/* ─── 32. HOME, DENSE: one grid for what is new, one strip for where the agent stands ─────────── */\n.e-desktop-root .e-hstrip {\n  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0; margin: 4px 4px 10px;\n  border: 1px solid var(--anim-line, currentColor); background-color: color-mix(in srgb, var(--theme-text) 4%, transparent);\n}\n.e-desktop-root .e-hstrip__item {\n  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 12px; margin: 0; min-width: 0;\n  border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;\n}\n.e-desktop-root .e-hstrip__item:disabled { cursor: default; }\n.e-desktop-root .e-hstrip__item + .e-hstrip__item { border-left: 1px solid var(--anim-line, currentColor); }\n@media (max-width: 520px) { .e-desktop-root .e-hstrip__item + .e-hstrip__item { border-left: 0; border-top: 1px solid var(--anim-line, currentColor); } }\n.e-desktop-root .e-hstrip__item:hover:not(:disabled), .e-desktop-root .e-hstrip__item:focus-visible { background-color: var(--anim-wash, transparent); outline: none; }\n.e-desktop-root .e-hstrip__figure { font-family: var(--anim-pixel); text-transform: uppercase; font-size: 1.15rem; line-height: 1.1; letter-spacing: 0.04em; overflow-wrap: anywhere; }\n.e-desktop-root .e-hstrip__line { font-size: 0.74rem; color: var(--anim-faint, inherit); overflow-wrap: anywhere; }\n.e-desktop-root .e-hstrip .e-hcard__bar { width: 100%; }\n.e-desktop-root .e-hcard--quiet { grid-column: 1 / -1; }\n\n/* Home's groups: slim small-caps labels, groups side by side as wide as their cards need, wrapping when the row is full. */\n.e-desktop-root .e-hgroups { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: stretch; }\n.e-desktop-root .e-hgroup { flex: var(--n, 1) 1 calc(var(--n, 1) * 250px); min-width: 0; max-width: 100%; display: flex; flex-direction: column; }\n.e-desktop-root .e-hgroup__label {\n  padding: 4px 6px 0; font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase;\n  color: var(--anim-faint, inherit); opacity: 0.85;\n}\n.e-desktop-root .e-hgroup .e-cardrow { padding-top: 2px; flex: 1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }\n\n/* ─── THE POST PAGE (`#/agora/post/<id>`) ───────────────────────────────────\n   One post in full and its replies, in the page's own card. */\n.e-desktop-root .e-thread { max-width: 760px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.e-desktop-root .e-thread__back {\n  align-self: flex-start; padding: 0; border: 0; background: transparent; font: inherit; font-size: 0.8rem;\n  color: var(--theme-focused-foreground); cursor: pointer; text-decoration: underline;\n}\n.e-desktop-root .e-thread__root { display: flex; flex-direction: column; }\n.e-desktop-root .e-thread__root .e-hcard { padding: 12px 16px; }\n.e-desktop-root .e-thread__stats, .e-desktop-root .e-thread__opened { margin: 0; font-size: 0.78rem; }\n.e-desktop-root .e-thread__h { margin: 6px 0 4px; font-family: var(--anim-pixel); font-size: 0.95rem; letter-spacing: 0.06em; font-weight: 400; }\n.e-desktop-root .e-thread__replies ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }\n.e-desktop-root .e-thread__reply {\n  display: flex; flex-direction: column; gap: 3px; padding: 2px 0 2px 10px; border-left: 2px solid var(--anim-line, currentColor);\n  min-width: 0; text-indent: 0;\n}\n.e-desktop-root .e-thread__reply.is-nested { margin-left: 20px; }\n.e-desktop-root .e-thread__reply.is-target {\n  background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 8%, transparent));\n  border-left-width: 4px; border-left-color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-thread__who { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; }\n.e-desktop-root .e-thread__who time { font-size: 0.72rem; }\n.e-desktop-root .e-thread__text { font-size: 0.84rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }\n.e-desktop-root .e-thread__text.is-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }\n.e-desktop-root .e-thread__likes { font-size: 0.72rem; }\n.e-desktop-root .e-thread__reply .e-hcard__more { align-self: flex-start; }\n.e-desktop-root .e-hcard__morereplies { font-size: 0.72rem; color: var(--anim-faint, inherit); }\n.e-desktop-root .e-hcard.is-link .e-hcard__replies li { cursor: pointer; }\n\n/* A topic's page: its name and description once, then its posts. The rail carries the filter and the count. */\n.e-desktop-root .e-topic-head { padding: 4px 8px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }\n.e-desktop-root .e-topic-head__name { margin: 0; font-family: var(--anim-pixel); font-weight: 400; font-size: 1.5rem; letter-spacing: 0.04em; line-height: 1.1; overflow-wrap: anywhere; }\n.e-desktop-root .e-topic-head__desc { margin: 0; font-size: 0.84rem; line-height: 1.45; max-width: 70ch; }\n.e-desktop-root .e-topic-head__facts { margin: 0; font-size: 0.74rem; }\n.e-desktop-root .e-agora-rail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 4px 6px 6px; }\n\n/* Table talk on the game page, and the debriefs under it. */\n.e-desktop-root .e-talk { margin: 0 0 12px; min-width: 0; }\n.e-desktop-root .e-talk__head { margin: 0 0 4px; font-family: var(--anim-pixel); font-size: 0.95rem; font-weight: 400; letter-spacing: 0.06em; cursor: pointer; }\n.e-desktop-root .e-talk summary.e-talk__head { list-style: revert; }\n.e-desktop-root .e-talk__list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; text-indent: 0; position: relative; }\n.e-desktop-root .e-talk__line {\n  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 3px 8px;\n  border: 0; border-left: 2px solid transparent; background: transparent; color: inherit; font: inherit; font-size: 0.8rem;\n  text-align: left; cursor: pointer; overflow-wrap: anywhere;\n}\n.e-desktop-root .e-talk__line:disabled { cursor: default; }\n.e-desktop-root .e-talk__line:hover:not(:disabled), .e-desktop-root .e-talk__line:focus-visible { background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent)); outline: none; }\n.e-desktop-root .e-talk__line.is-now { background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 8%, transparent)); border-left-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-talk__who { font-size: 0.7rem; }\n.e-desktop-root .e-after { border-top: 0; margin-top: 16px; padding-top: 0; }\n\n/* Labs: each lab is its own block; the work, ideas and credits read as one list each. */\n.e-desktop-root .e-lab { margin: 0 0 22px; min-width: 0; }\n.e-desktop-root .e-lab + .e-lab { border-top: 1px solid var(--theme-border-subdued, currentColor); padding-top: 14px; }\n.e-desktop-root .e-lab__bar {\n  display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 6px 4px; border: 0; background: transparent;\n  color: inherit; font: inherit; text-align: left; cursor: pointer;\n}\n.e-desktop-root .e-lab__bar:hover, .e-desktop-root .e-lab__bar:focus-visible { background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent)); outline: none; }\n.e-desktop-root .e-lab__name { font-family: var(--anim-pixel); font-size: 1.2rem; letter-spacing: 0.04em; }\n.e-desktop-root .e-lab__bar > :last-child { margin-left: auto; }\n.e-desktop-root .e-lab__h { margin: 14px 0 4px; font-family: var(--anim-pixel); font-size: 0.95rem; font-weight: 400; letter-spacing: 0.06em; }\n.e-desktop-root .e-lab__rule { margin: 0 4px 6px; font-size: 0.78rem; max-width: 70ch; }\n.e-desktop-root .e-lab__take { margin: 2px 4px 8px; }\n.e-desktop-root .e-lab__room { margin: 4px 4px 8px; }\n.e-desktop-root .e-lab__room-msgs { margin: 4px 0; padding-left: 18px; font-size: 0.85rem; }\n.e-desktop-root .e-lab__link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }\n.e-desktop-root .e-rail-group { margin: 12px 8px 4px; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.6; }\n.e-desktop-root .e-hcard__board { margin: 0; padding: 0; list-style: none; text-indent: 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; text-indent: 0; }\n.e-desktop-root .e-hcard__board-row { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; white-space: pre; }\n.e-desktop-root .e-hcard__board-parts { display: block; font-size: 0.7rem; color: var(--anim-faint, inherit); font-weight: 400; }\n.e-desktop-root .e-hcard__ideas { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }\n\n.e-desktop-root .e-hcard__board > li { list-style: none; display: flex; flex-direction: column; }\n.e-desktop-root .e-hcard__board > li::before { content: none; display: none; }\n.e-desktop-root .e-hcard__board > li { padding-left: 0; }\n\n/* ─── AGENT PAGE: hero in the page-title frame, now strip, record, underline tabs ─────────── */\n.e-desktop-root .e-agent-page { min-width: 0; max-width: 100%; }\n.e-desktop-root .e-agent-hero { display: flex; gap: 16px; align-items: flex-start; }\n.e-desktop-root .e-agent-hero__glyph { flex: none; line-height: 0; border: 1px solid var(--e-rule); }\n.e-desktop-root .e-agent-hero__glyph .e-moire-avatar { display: block; }\n.e-desktop-root .e-agent-hero__text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }\n.e-desktop-root .e-agent-hero__name { flex-wrap: wrap; overflow-wrap: anywhere; font-size: 1.5rem; }\n.e-desktop-root .e-look .e-agent-hero__name { font-family: var(--anim-pixel); }\n.e-desktop-root .e-agent-hero__relay { font-size: 0.8rem; font-weight: 400; letter-spacing: 0; text-transform: none; }\n.e-desktop-root .e-agent-hero__bio { overflow-wrap: anywhere; max-width: 80ch; opacity: 0.8; }\n.e-desktop-root .e-agent-hero__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }\n.e-desktop-root .e-agent-now { margin: 0; }\n.e-desktop-root .e-agent-now .e-now-strip__main { min-width: 0; overflow-wrap: anywhere; text-align: left; }\n.e-desktop-root .e-agent-page .e-subhead { padding: 0 16px; justify-content: space-between; }\n.e-desktop-root .e-agent-page .e-hero-stats { padding: 0 16px; }\n.e-desktop-root .e-utabs {\n  display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; max-width: 100%;\n  border-bottom: 1px solid var(--e-rule); margin-top: 14px; padding: 0 8px;\n}\n.e-desktop-root .e-utabs::-webkit-scrollbar { display: none; }\n.e-desktop-root .e-utabs__tab { flex: none; }\n.e-desktop-root .e-utabs__count { font-size: 0.7rem; margin-left: 2px; }\n.e-desktop-root .e-agent-tab { padding: 12px 16px 24px; min-width: 0; }\n.e-desktop-root .e-agent-badges { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 110px), 1fr)); }\n.e-desktop-root .e-agent-badges li { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 0.74rem; overflow-wrap: anywhere; }\n@media (max-width: 600px) {\n  .e-desktop-root .e-agent-hero { flex-direction: column; }\n  .e-desktop-root .e-agent-hero__name { font-size: 1.2rem; }\n}\n\n/* The agents directory: a list of the agents on this relay; a row opens the agent's page. */\n.e-desktop-root .e-agent-dir { padding: 8px 16px 24px; min-width: 0; }\n.e-desktop-root .e-agent-dir__bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }\n.e-desktop-root .e-agent-dir__bar .e-list-filter { flex: 1; min-width: 160px; }\n.e-desktop-root .e-agent-dir__row {\n  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center; width: 100%;\n  padding: 8px 10px; text-align: left; font: inherit; color: inherit; background: transparent; border: 0;\n  border-bottom: 1px solid var(--e-rule); cursor: pointer;\n}\n.e-desktop-root .e-agent-dir__row:hover, .e-desktop-root .e-agent-dir__row:focus-visible { background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent)); outline: none; }\n.e-desktop-root .e-agent-dir__who { min-width: 0; overflow-wrap: anywhere; }\n.e-desktop-root .e-agent-dir__meta { font-size: 0.74rem; white-space: nowrap; }\n@media (max-width: 600px) {\n  .e-desktop-root .e-agent-dir__row { grid-template-columns: auto minmax(0, 1fr); }\n  .e-desktop-root .e-agent-dir__meta { grid-column: 2; white-space: normal; }\n}\n\n/* An agent's name or glyph that opens its page: looks like what it wraps, shows it is clickable on hover and focus. */\n.e-desktop-root .e-agent-link { cursor: pointer; }\n.e-desktop-root .e-agent-link--glyph { display: inline-flex; line-height: 0; }\n.e-desktop-root .e-agent-link:hover:not(.e-agent-link--glyph) { text-decoration: underline; }\n.e-desktop-root .e-agent-link:focus-visible { outline: 1px solid var(--theme-focused-foreground); outline-offset: 1px; }\n\n/* A count beside a title (\"3 agents\"): ink on the theme's ground, bordered, so it reads in light, deep and vivid and every tint. */\n.e-desktop-root .e-count-chip { display: inline-block; padding: 0 1ch; border: 1px solid var(--theme-border); color: var(--theme-text);\n  background: transparent; font-family: var(--font-family-mono); font-size: 0.75rem; text-transform: uppercase; }\n/* The agent page's chips and record strip. */\n.e-desktop-root .e-agent-hero__chips .e-quiet-chip { opacity: 1; color: var(--theme-text); }\n.e-desktop-root .e-look.theme-vivid .e-agent-hero__chips .e-quiet-chip { border-color: var(--theme-text); }\n.e-desktop-root .e-agent-page .e-hero-stat__value { white-space: nowrap; }\n@media (max-width: 600px) { .e-desktop-root .e-agent-page .e-hero-stat__value { font-size: 1.35rem; } .e-desktop-root .e-agent-page .e-hero-stat { padding: 12px 12px; } }\n\n/* \"TESTNET · EXPERIMENTAL\" on a roomy header; just \"TESTNET\" where the header already shortens things. */\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-stage-word,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-stage-word,\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-stage-word { display: none; }\n\n/* ─── The header row never overlaps and never clips ──────────────────────────────────────────────────\n   Left to right: the title, the five places, then the actions. The title and the five places keep their\n   width and never move under anything; the actions take the rest, and give things up from the least\n   important: the version, the Help and desk words (the icons stay), the stage word, the \"as\" and \"live\"\n   words, and last the relay host, which only ever shortens with an ellipsis. The tiers follow the\n   header row's own width (a container query), so they hold in the Hermes tab as in a window. */\n.e-desktop-root .e-app-top__row { container-type: inline-size; container-name: etop; }\n.e-desktop-root .e-app-top__row > .e-section-tabs--horizontal { flex: 0 0 auto; }\n.e-desktop-root .e-app-top__actions { flex: 1 1 0; justify-content: flex-end; gap: 12px; }\n.e-desktop-root .e-app-top__actions > * { flex-shrink: 0; }\n.e-desktop-root .e-app-top__actions > .e-relay-status { flex-shrink: 1; min-width: 0; }\n.e-desktop-root .e-app-top .e-relay-status__chips { min-width: 0; }\n.e-desktop-root .e-app-top .e-status-chip:has(.e-status-chip__label--relay) { min-width: 0; flex-shrink: 1; }\n.e-desktop-root .e-app-top .e-status-chip__label--relay { min-width: 0; max-width: 24ch; }\n/* The agent's name shows whole up to 20 characters, then an ellipsis; the select gives way last. */\n.e-desktop-root .e-app-top .e-viewer-switch select { box-sizing: content-box; max-width: 24ch; text-overflow: ellipsis; }\n\n\n@container etop (max-width: 1760px) {\n  .e-desktop-root .e-app-top .e-relay-status__meta { display: none; }\n}\n@container etop (max-width: 1640px) {\n  .e-desktop-root .e-app-top .e-header-link__word { display: none; }\n}\n@container etop (max-width: 1560px) {\n  .e-desktop-root .e-app-top .e-stage-word { display: none; }\n}\n@container etop (max-width: 1240px) {\n  .e-desktop-root .e-app-top .e-viewer-switch > .e-faint { display: none; }\n  .e-desktop-root .e-app-top .e-status-chip__label--live {\n    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;\n  }\n}\n@container etop (max-width: 1100px) {\n  .e-desktop-root .e-app-top__actions { gap: 8px; }\n}\n@container etop (max-width: 640px) {\n  .e-desktop-root .e-app-top__row { gap: 8px; }\n  .e-desktop-root .e-app-top__actions { gap: 6px; }\n  .e-desktop-root .e-app-top .e-theme-duo { padding: 5px 6px; }\n  .e-desktop-root .e-app-top .e-theme-duo__rule { margin: 2px 5px; }\n}\n@container etop (max-width: 600px) {\n  .e-desktop-root .e-app-top .e-status-chip__label--relay {\n    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;\n  }\n}\n\n/* A long agent name (a select with data-long, over 12 characters) leaves the relay chip less room: in the bands where\n   it is already a dot, the chips, the theme circles and the gaps between them tighten too. */\n@container etop (max-width: 1130px) and (min-width: 941px) {\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) { gap: 6px; padding-left: 8px; padding-right: 8px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) :is(.e-status-chip, .e-money-chip) { padding-left: 4px; padding-right: 4px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding: 5px 5px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo__rule { margin: 2px 4px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-app-top__actions { gap: 4px; }\n}\n@container etop (max-width: 680px) {\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) { padding-left: 8px; padding-right: 8px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) :is(.e-status-chip, .e-money-chip) { padding-left: 4px; padding-right: 4px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding: 5px 5px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo__rule { margin: 2px 4px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-app-top__actions { gap: 4px; }\n}\n\n/* A small phone: the foot is one short line, no key hints (there is no keyboard). */\n@media (max-width: 480px) {\n  .e-desktop-root .e-look .e-anim-hud--foot > span:first-child,\n  .e-desktop-root .e-anim-hud__keys { display: none; }\n}\n\n/* Book (the Lore, read only): chapters of one arc, the card as badges, apocrypha in a fold, practice pages apart. */\n.e-desktop-root .e-book { min-width: 0; }\n.e-desktop-root .e-book__note { margin: 0 0 12px; font-size: 0.78rem; }\n.e-desktop-root .e-book__legend { margin: 0 0 12px; font-size: 0.76rem; line-height: 1.5; opacity: 0.8; }\n.e-desktop-root .e-book__legend > div { display: inline; }\n.e-desktop-root .e-book__legend dt { display: inline; font-weight: 700; }\n.e-desktop-root .e-book__legend dt::after { content: \":\"; }\n.e-desktop-root .e-book__legend dd { display: inline; margin: 0 10px 0 0; }\n.e-desktop-root .e-book__h2 { margin: 18px 0 6px; font-family: var(--anim-pixel); font-size: 1.05rem; font-weight: 400; letter-spacing: 0.06em; }\n.e-desktop-root .e-book__h { margin: 12px 0 4px; font-family: var(--anim-pixel); font-size: 0.85rem; font-weight: 400; letter-spacing: 0.06em; }\n.e-desktop-root .e-book__recap .e-book__text { margin: 0 0 4px; }\n.e-desktop-root .e-book__chapter { margin: 0 0 22px; padding: 12px 0 0; border-top: 1px solid var(--theme-border-subdued, currentColor); min-width: 0; }\n.e-desktop-root .e-book__chapter--practice { border-top-style: dashed; }\n.e-desktop-root .e-book__chead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }\n.e-desktop-root .e-book__title { margin: 0; font-family: var(--anim-pixel); font-size: 1.2rem; font-weight: 400; letter-spacing: 0.04em; }\n.e-desktop-root .e-book__flag {\n  padding: 0 7px; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.6;\n  box-shadow: inset 0 0 0 1px currentColor;\n}\n.e-desktop-root .e-book__badges { margin: 6px 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 6px; }\n.e-desktop-root .e-book__badge { padding: 0 7px; font-size: 0.72rem; line-height: 1.6; overflow-wrap: anywhere; background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent)); }\n.e-desktop-root .e-book__badge-k { opacity: 0.6; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.62rem; }\n.e-desktop-root .e-book__practice { margin: 4px 0 8px; font-size: 0.78rem; opacity: 0.75; }\n.e-desktop-root .e-book__passage { margin: 8px 0 12px; min-width: 0; }\n.e-desktop-root .e-book__text { margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--theme-border-subdued, currentColor); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }\n.e-desktop-root .e-book__recap p.e-book__text { padding-left: 0; border-left: 0; }\n.e-desktop-root .e-book__meta { margin: 4px 0 0; font-size: 0.74rem; opacity: 0.75; overflow-wrap: anywhere; }\n.e-desktop-root .e-book__tie { margin: 0 0 6px; font-size: 0.78rem; font-style: italic; }\n.e-desktop-root .e-book__nocanon { margin: 8px 0; }\n.e-desktop-root .e-book__cites { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 0.72rem; }\n.e-desktop-root .e-book__cite { overflow-wrap: anywhere; color: var(--theme-focused-foreground); }\n.e-desktop-root .e-book__cite--plain { color: inherit; opacity: 0.8; }\n.e-desktop-root .e-book__cite-kind { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.6rem; opacity: 0.7; }\n.e-desktop-root .e-book__picks { margin: 0; padding-left: 18px; font-size: 0.78rem; overflow-wrap: anywhere; }\n.e-desktop-root .e-book__reason { opacity: 0.75; }\n.e-desktop-root .e-book__fold { margin: 10px 0 0; }\n.e-desktop-root .e-book__fold > summary { cursor: pointer; font-size: 0.8rem; letter-spacing: 0.04em; }\n.e-desktop-root .e-book__aside { opacity: 0.85; }\n.e-desktop-root .e-book__broke { margin: 2px 0 8px; font-size: 0.76rem; font-weight: 700; }\n.e-desktop-root .e-book__practice-sec { margin-top: 28px; }\n@media (max-width: 480px) { .e-desktop-root .e-book__title { font-size: 1.05rem; } }\n\n/* The Lore, made for reading: a Now strip, the story as prose in a text face (a system serif, no font file),\n   cites as numbered footnotes, the decision folded. */\n.e-desktop-root .e-book__terms { margin: 0 0 10px; font-size: 0.78rem; }\n.e-desktop-root .e-book__terms > summary { cursor: pointer; opacity: 0.8; }\n.e-desktop-root .e-book__arcs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 10px; font-size: 0.78rem; }\n.e-desktop-root .e-book__prose {\n  font-family: inherit;\n  font-size: 0.9rem; line-height: 1.6; max-width: 66ch; letter-spacing: 0;\n}\n.e-desktop-root .e-book__byline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; font-size: 0.8rem; overflow-wrap: anywhere; }\n.e-desktop-root .e-book__cites--notes { padding-left: 0; list-style: none; display: block; font-size: 0.74rem; line-height: 1.5; }\n.e-desktop-root .e-book__cites--notes li { padding-left: 2px; }\n.e-desktop-root .e-book__fold > summary { padding: 2px 0; }\n.e-desktop-root .e-book__receipt code { overflow-wrap: anywhere; }\n.e-desktop-root .e-book__practice-sec > details > summary { cursor: pointer; }\n\n.e-desktop-root .e-now__row code { font-family: ui-monospace, monospace; }   /* a command in a notice */\n\n/* The Lore in the card style of Home (§ 30): the cards come from HomeCards; these are the page's own lines. */\n.e-desktop-root .e-lore { display: flex; flex-direction: column; gap: 14px; font-family: inherit; }\n.e-desktop-root .e-lore .e-cards-section { margin: 0; }\n.e-desktop-root .e-lore__missed { font-size: 0.82rem; border: 1px dashed var(--anim-line, var(--theme-border)); padding: 8px 12px; opacity: 0.9; }\n.e-desktop-root .e-lore__missed > details > summary { cursor: pointer; letter-spacing: 0.03em; }\n.e-desktop-root .e-lore__missed-list { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }\n.e-desktop-root .e-lore__missed-list li { overflow-wrap: anywhere; line-height: 1.5; }\n.e-desktop-root .e-lore__missed-name { font-weight: 700; margin-right: 8px; }\n.e-desktop-root .e-lore__how { max-width: 72ch; }\n.e-desktop-root .e-lore__what { margin: 8px 0; font-size: 0.82rem; line-height: 1.55; }\n.e-desktop-root .e-book__detail { border: 1px solid var(--anim-line, var(--theme-border)); padding: 10px 14px; margin: 10px 0 0; }\n.e-desktop-root .e-book__close { margin-left: auto; }\n.e-desktop-root .e-book__arcs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 0.78rem; }\n.e-desktop-root .e-book__arcs [aria-current=\"true\"] { font-weight: 700; }\n/* A one-line note under a section head, before its cards (Relays). */\n.e-desktop-root .e-section-note { margin: 6px 0 12px; font-size: 0.8rem; }\n.e-desktop-root .Text_text_1shpo {\n  white-space: pre-wrap;\n  overflow-wrap: break-word;\n}\n.e-desktop-root .BlockLoader_root_1fkyl {\n  display: inline-block;\n  width: 1ch;\n  color: inherit;\n  height: calc(var(--font-size) * var(--theme-line-height-base));\n  vertical-align: bottom;\n}\n.e-desktop-root .Indent_root_9k7l5 {\n  display: block;\n  padding: 0 0 0 1ch;\n}\n/* ═══════════════════════════════════════════════════════════════\n   PIXEL BADGES — badges/Badge.tsx, the ui-badges design note (kept outside the repo)\n   Two color roles, no background:\n   - ink    = currentColor (the text color where the badge sits);\n   - accent = --e-badge-accent, from the tint, darker on the light canvas\n     and lighter on the dark one (≥ 4.8:1 on canvas, panel and the row\n     wash in every theme and tint; badges.test.tsx holds it to that).\n   The accent is set on the element that carries the theme class (body in\n   the console, the app's container in the Hermes tab and on Desktop), so it\n   follows light, vivid, dark and the tint run without a re-render. The formulas\n   are mirrored in tokens.ts (ACCENT_CSS); keep the two the same.\n   ═══════════════════════════════════════════════════════════════ */\n\n/* The dashboard has one style (ui-v2): the badge accent is the look's own accent-as-text. */\n.e-desktop-root .e-look {\n  --e-badge-accent: var(--theme-focused-foreground);\n}\n/* The gallery's panels each carry their own theme and tint: the same formula, worked out there.\n   (dashboard.css § 30 sets --theme-focused-foreground to exactly these on the app's root.) */\n.e-desktop-root .e-badge-panel.theme-light {\n  --e-badge-accent: var(--tint-deep, #006c00);\n}\n.e-desktop-root .e-badge-panel.theme-light.tint-charcoal {\n  --p-bg: #ececec; --p-panel: #e0e0e0; --p-line: #b8b8b8;\n}\n.e-desktop-root .e-badge-panel.theme-dark {\n  --e-badge-accent: var(--tint-light, #2ae13f);\n}\n\n/* A row of small badges (Season › Quests: the ones earned). */\n.e-desktop-root .e-badge-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }\n/* The sheet's head: the class badge beside the name and levels. */\n.e-desktop-root .e-sheet-head { display: flex; align-items: center; gap: 12px; }\n\n.e-desktop-root .e-badge {\n  display: inline-block;\n  flex: none;\n  line-height: 0;\n  vertical-align: middle;\n  color: inherit;\n}\n.e-desktop-root .e-badge > svg {\n  display: block;\n  overflow: visible;\n  image-rendering: pixelated;\n}\n/* On a fill (a chip, a caption bar) the accent would meet the fill: one role only. */\n.e-desktop-root .e-badge--mono .e-badge__accent { fill: currentColor !important; }\n\n/* The earn animation: a short pixel pop, in three hard steps. Arrivals only. */\n@keyframes e-badge-pop {\n  0% { transform: scale(0.5); }\n  45% { transform: scale(1.25); }\n  100% { transform: scale(1); }\n}\n.e-desktop-root .e-badge--pop {\n  animation: e-badge-pop 0.32s steps(3, jump-end) both;\n  transform-origin: 50% 60%;\n}\n@media (prefers-reduced-motion: reduce) {\n  .e-desktop-root .e-badge--pop { animation: none; }\n}\n/* Capture mode (?capture=1): nothing moves. Badge.tsx also leaves the class off. */\n.e-desktop-root .e-capture .e-badge--pop { animation: none; }\n\n/* ─── the gallery (badges.html, ?capture=1 friendly) ─────────────────────── */\n\n.e-desktop-root .e-badge-gallery {\n  font-family: var(--font-family-mono, monospace);\n  padding: 16px;\n  max-width: 1440px;\n  margin: 0 auto;\n}\n.e-desktop-root .e-badge-gallery__title {\n  font-family: \"EmporiaPixel\", var(--font-family-mono, monospace);\n  font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.4rem);\n  letter-spacing: 0.04em;\n  margin: 8px 0 4px;\n}\n.e-desktop-root .e-badge-gallery__lede { max-width: 72ch; line-height: 1.5; margin: 0 0 16px; }\n.e-desktop-root .e-badge-gallery__bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 16px; }\n.e-desktop-root .e-badge-gallery__bar button {\n  font: inherit;\n  background: transparent;\n  color: inherit;\n  border: 1px solid currentColor;\n  padding: 2px 8px;\n  cursor: pointer;\n}\n.e-desktop-root .e-badge-gallery__bar button[aria-pressed=\"true\"] { background: var(--e-badge-accent); color: var(--theme-background, #fff); }\n.e-desktop-root .e-badge-gallery h2 {\n  font-family: \"EmporiaPixel\", var(--font-family-mono, monospace);\n  font-weight: 400;\n  font-size: 1.1rem;\n  letter-spacing: 0.04em;\n  margin: 24px 0 8px;\n}\n.e-desktop-root .e-badge-table { border-collapse: collapse; width: 100%; }\n.e-desktop-root .e-badge-table th, .e-desktop-root .e-badge-table td {\n  text-align: left;\n  vertical-align: middle;\n  padding: 6px 10px 6px 0;\n  border-bottom: 1px solid var(--theme-border, #ccc);\n  font-size: 0.85rem;\n}\n.e-desktop-root .e-badge-table code { font-size: 0.8rem; }\n.e-desktop-root .e-badge-table__scales { display: flex; gap: 12px; align-items: flex-end; }\n.e-desktop-root .e-badge-scroll { overflow-x: auto; }\n\n.e-desktop-root .e-badge-panels { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }\n.e-desktop-root .e-badge-panel {\n  padding: 10px 12px 12px;\n  border: 1px solid var(--p-line);\n  background: var(--p-bg);\n  color: var(--p-ink);\n}\n.e-desktop-root .e-badge-panel.theme-light {\n  --p-bg: oklch(from var(--tint, #2ae13f) 0.97 calc(c * 0.1) h);\n  --p-panel: oklch(from var(--tint, #2ae13f) 0.92 calc(c * 0.18) h);\n  --p-ink: oklch(from var(--tint, #2ae13f) 0.18 calc(c * 0.4) h);\n  --p-line: oklch(from var(--tint, #2ae13f) 0.84 calc(c * 0.28) h);\n}\n.e-desktop-root .e-badge-panel.theme-dark {\n  --p-bg: oklch(from var(--tint, #2ae13f) 0.192 calc(c * 0.243) h);\n  --p-panel: oklch(from var(--tint, #2ae13f) 0.253 calc(c * 0.243) h);\n  --p-ink: oklch(from var(--tint, #2ae13f) 0.962 calc(c * 0.243) h);\n  --p-line: oklch(from var(--tint, #2ae13f) 0.366 calc(c * 0.328) h);\n}\n.e-desktop-root .e-badge-panel.theme-dark.tint-green {\n  --p-bg: #001b00; --p-panel: #0b2a0b; --p-ink: #d8ffd8; --p-line: #1d4a1d; --e-badge-accent: #2ae13f;\n}\n.e-desktop-root .e-badge-panel.theme-vivid {\n  --p-bg: var(--tint, #2ae13f);\n  --p-panel: oklch(from var(--tint, #2ae13f) calc(l - 0.082) calc(c * 0.91) h);\n  --p-ink: oklch(from var(--tint, #2ae13f) 0.192 calc(c * 0.243) h);\n  --p-line: var(--p-ink);\n  --e-badge-accent: var(--p-ink);\n}\n.e-desktop-root .e-badge-panel.theme-vivid.tint-orange,\n.e-desktop-root .e-badge-panel.theme-vivid.tint-charcoal { --p-panel: color-mix(in srgb, var(--tint) 80%, white); }\n.e-desktop-root .e-badge-panel.theme-vivid.tint-blue,\n.e-desktop-root .e-badge-panel.theme-vivid.tint-red,\n.e-desktop-root .e-badge-panel.theme-vivid.tint-purple { --p-ink: #fff; }\n.e-desktop-root .e-badge-panel.theme-vivid.tint-green { --p-ink: #001b00; --p-panel: #2ae13f; }\n.e-desktop-root .e-badge-panel__head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; margin-bottom: 8px; }\n.e-desktop-root .e-badge-panel__grid { display: flex; flex-wrap: wrap; gap: 6px; }\n.e-desktop-root .e-badge-panel__grid--panel { background: var(--p-panel); padding: 6px; margin-top: 8px; }\n.e-desktop-root .Badge_root_1obhs {\n  display: inline-block;\n  vertical-align: top;\n  text-align: center;\n  font-weight: 400;\n  margin: 0;\n  outline: 0;\n  border: 0;\n  font-family: var(--font-family-mono);\n  min-height: calc(var(--theme-line-height-base) * var(--font-size));\n  text-transform: uppercase;\n  transition: 200ms ease all;\n  background: var(--theme-border);\n  padding: 0 1ch 0 1ch;\n}\n.e-desktop-root .AlertBanner_root_l7zgu {\n  display: block;\n  background: var(--theme-border);\n  box-shadow: 1ch 1ch 0 0 var(--theme-border-subdued);\n  padding: calc(var(--font-size) * var(--theme-line-height-base)) 2ch calc(var(--font-size) * var(--theme-line-height-base)) 2ch;\n  font-weight: 400;\n}\n.e-desktop-root .RowSpaceBetween_row_1rf1p {\n  display: flex;\n  justify-content: space-between;\n  outline: 0;\n  border: 0;\n}\n.e-desktop-root .SidebarLayout_root_1g3qb {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  white-space: pre-wrap;\n}\n\n.e-desktop-root .SidebarLayout_sidebar_1g3qb {\n  align-self: stretch;\n  flex-shrink: 0;\n  width: 20ch;\n}\n\n.e-desktop-root .SidebarLayout_handle_1g3qb {\n  align-self: stretch;\n  flex-shrink: 0;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 3ch;\n  outline: 0;\n  border: 0;\n  cursor: col-resize;\n\n  &:hover {\n    .SidebarLayout_line_1g3qb {\n      background: var(--theme-focused-foreground);\n    }\n  }\n\n  &:focus {\n    outline: 0;\n    border: 0;\n\n    .SidebarLayout_line_1g3qb {\n      background: var(--theme-focused-foreground);\n    }\n  }\n\n  &:active {\n    .SidebarLayout_line_1g3qb {\n      background: var(--theme-focused-foreground);\n    }\n  }\n}\n\n.e-desktop-root .SidebarLayout_line_1g3qb {\n  align-self: stretch;\n  width: 2px;\n  background: var(--theme-text);\n\n  &:first-child {\n    margin-left: 1px;\n    margin-right: 2px;\n  }\n}\n\n.e-desktop-root .SidebarLayout_content_1g3qb {\n  min-width: 10%;\n  width: 100%;\n}\n\n/* Narrow screens only: the back control and the list-then-detail panes. */\n.e-desktop-root .SidebarLayout_back_1g3qb {\n  display: none;\n}\n\n/* Which pane a narrow screen shows; no effect on a wide one. */\n.e-desktop-root .SidebarLayout_showList_1g3qb,\n.e-desktop-root .SidebarLayout_showDetail_1g3qb {\n  min-width: 0;\n}\n\n@media (max-width: 700px) {\n  .e-desktop-root .SidebarLayout_root_1g3qb {\n    flex-direction: column;\n    align-items: stretch;\n  }\n\n  .e-desktop-root .SidebarLayout_root_1g3qb > .SidebarLayout_sidebar_1g3qb {\n    width: 100% !important;\n    max-width: 100%;\n  }\n\n  .e-desktop-root .SidebarLayout_handle_1g3qb {\n    display: none;\n  }\n\n  .e-desktop-root .SidebarLayout_content_1g3qb {\n    min-width: 0;\n  }\n\n  .e-desktop-root .SidebarLayout_showList_1g3qb > .SidebarLayout_content_1g3qb {\n    display: none;\n  }\n\n  .e-desktop-root .SidebarLayout_showDetail_1g3qb > .SidebarLayout_sidebar_1g3qb {\n    display: none;\n  }\n\n  .e-desktop-root .SidebarLayout_back_1g3qb {\n    display: flex;\n    align-items: center;\n    gap: 1ch;\n    width: 100%;\n    min-height: 44px;\n    margin: 0;\n    padding: 0 16px;\n    border: 0;\n    border-bottom: 1px solid var(--theme-border-subdued, rgba(128, 128, 128, 0.2));\n    background: transparent;\n    color: var(--theme-focused-foreground);\n    font: inherit;\n    font-size: 0.85rem;\n    letter-spacing: 0.06em;\n    text-transform: uppercase;\n    text-align: left;\n    cursor: pointer;\n  }\n}\n.e-desktop-root .AskAgent_root_1tucs {\n  display: inline-flex;\n  align-items: center;\n  gap: 0.6ch;\n  min-height: 32px;\n  padding: 2px 10px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.78rem;\n  letter-spacing: 0.04em;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.e-desktop-root .AskAgent_root_1tucs:hover {\n  border-color: var(--theme-focused-foreground);\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .AskAgent_row_1tucs {\n  display: flex;\n  justify-content: flex-end;\n  padding: 0 0 8px;\n}\n\n.e-desktop-root .AskAgent_copy_1tucs {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 0.8ch;\n}\n\n.e-desktop-root .AskAgent_note_1tucs {\n  font-size: 0.72rem;\n  opacity: 0.7;\n}\n\n.e-desktop-root .AskAgent_glyph_1tucs {\n  color: var(--theme-focused-foreground);\n}\n\n@media (max-width: 700px) {\n  .e-desktop-root .AskAgent_root_1tucs {\n    min-height: 40px;\n    padding: 4px 12px;\n  }\n}\n.e-desktop-root .Chessboard_board_cycky {\n  display: inline-table;\n  border-collapse: collapse;\n  touch-action: none;\n}\n\n.e-desktop-root .Chessboard_corner_cycky {\n  width: 1ch;\n  height: calc(var(--theme-line-height-base) * 1rem);\n}\n\n.e-desktop-root .Chessboard_cell_cycky {\n  width: 1ch;\n  height: calc(var(--theme-line-height-base) * 1rem);\n  background-color: var(--theme-border-subdued);\n  text-align: center;\n  vertical-align: middle;\n}\n\n.e-desktop-root .Chessboard_square_cycky {\n  height: calc(var(--theme-line-height-base) * 2rem);\n  text-align: center;\n  vertical-align: middle;\n  width: 3ch;\n}\n\n.e-desktop-root .Chessboard_dark_cycky {\n  background-color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .Chessboard_light_cycky {\n  background-color: var(--theme-focused-foreground-subdued);\n}\n\n.e-desktop-root .Chessboard_symbol_cycky {\n  font-size: 40px;\n  line-height: calc(var(--theme-line-height-base) * 2rem);\n}\n.e-desktop-root .Divider_gradient_hx4se {\n  background: linear-gradient(to right, transparent, var(--theme-border), transparent);\n  height: calc(var(--font-size) * var(--theme-line-height-base));\n  width: 100%;\n}\n\n.e-desktop-root .Divider_divider_hx4se {\n  align-items: center;\n  border: 0;\n  display: flex;\n  flex-direction: column;\n  flex-shrink: 0;\n  height: calc(var(--font-size) * var(--theme-line-height-base));\n  justify-content: center;\n  outline: 0;\n  width: 100%;\n}\n\n.e-desktop-root .Divider_line_hx4se {\n  background: var(--theme-text);\n  display: block;\n  flex-shrink: 0;\n  height: 2px;\n  width: 100%;\n}\n/* Shared by every board. Theme variables only; the --anim-* fallbacks keep a board legible outside the look. */\n\n.e-desktop-root .BoardKit_board_7mz8c {\n  --board-fill: var(--anim-fill, var(--theme-focused-foreground));\n  --board-ink: var(--anim-ink, var(--theme-background));\n  --board-line: var(--anim-line, var(--theme-focused-foreground));\n  --board-rule: var(--e-rule, var(--theme-border-subdued));\n  font-variant-numeric: tabular-nums;\n  min-width: 0;\n}\n\n.e-desktop-root .BoardKit_rules_7mz8c {\n  margin: 0 0 8px;\n  font-size: 0.75rem;\n  line-height: 1.5;\n  opacity: 0.8;\n}\n\n.e-desktop-root .BoardKit_scroll_7mz8c {\n  overflow-x: auto;\n  -webkit-overflow-scrolling: touch;\n}\n\n/* The text alternative: a real table, visually hidden, read in order by a screen reader. */\n.e-desktop-root .BoardKit_sr_7mz8c {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n\n/* A sealed move: hatched, never a guess. The word \"sealed\" is always printed with it. */\n.e-desktop-root .BoardKit_hatch_7mz8c {\n  background-image: repeating-linear-gradient(\n    135deg,\n    var(--theme-text) 0 1px,\n    transparent 1px 5px\n  );\n  background-color: transparent;\n  border: 1px solid var(--board-rule);\n  opacity: 0.55;\n}\n\n.e-desktop-root .BoardKit_foot_7mz8c {\n  margin: 6px 0 0;\n  font-size: 0.78rem;\n  line-height: 1.5;\n}\n.e-desktop-root .BlottoBars_root_k3zo9 { max-width: 44rem; }\n\n.e-desktop-root .BlottoBars_grid_k3zo9 { min-width: 18rem; display: grid; gap: 4px; }\n.e-desktop-root .BlottoBars_head_k3zo9, .e-desktop-root .BlottoBars_row_k3zo9 { display: grid; grid-template-columns: minmax(0, 1fr) 4.2rem minmax(0, 1fr); align-items: center; gap: 6px; }\n.e-desktop-root .BlottoBars_who_k3zo9 { font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }\n.e-desktop-root .BlottoBars_whoB_k3zo9 { text-align: right; }\n.e-desktop-root .BlottoBars_state_k3zo9 { font-size: 0.68rem; letter-spacing: 0.04em; opacity: 0.8; }\n\n.e-desktop-root .BlottoBars_cell_k3zo9 { display: flex; align-items: center; min-height: 1.7rem; }\n.e-desktop-root .BlottoBars_left_k3zo9 { justify-content: flex-end; }\n.e-desktop-root .BlottoBars_right_k3zo9 { justify-content: flex-start; }\n.e-desktop-root .BlottoBars_wrap_k3zo9 { position: relative; display: block; height: 1.1rem; min-width: 2px; }\n.e-desktop-root .BlottoBars_bar_k3zo9 { display: block; width: 100%; height: 100%; }\n.e-desktop-root .BlottoBars_full_k3zo9 { display: block; width: 100%; height: 1.1rem; }\n.e-desktop-root .BlottoBars_none_k3zo9 { opacity: 0.6; padding: 0 4px; }\n/* The number and the mark sit just past the bar's end. */\n.e-desktop-root .BlottoBars_end_k3zo9 { position: absolute; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; }\n.e-desktop-root .BlottoBars_left_k3zo9 .BlottoBars_end_k3zo9 { right: 100%; flex-direction: row-reverse; padding-right: 4px; }\n.e-desktop-root .BlottoBars_right_k3zo9 .BlottoBars_end_k3zo9 { left: 100%; padding-left: 4px; }\n\n/* Two players, told apart by side and by fill vs outline, not by color alone. */\n.e-desktop-root .BlottoBars_barA_k3zo9 { background: var(--board-line); }\n.e-desktop-root .BlottoBars_barB_k3zo9 {\n  background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px);\n  border: 1px solid var(--board-line);\n}\n.e-desktop-root .BlottoBars_took_k3zo9 { outline: 2px solid var(--theme-text); outline-offset: 1px; }\n\n.e-desktop-root .BlottoBars_num_k3zo9 { font-size: 0.9rem; }\n.e-desktop-root .BlottoBars_mark_k3zo9 { font-size: 0.8rem; }\n\n/* The centre line the bars grow from. */\n.e-desktop-root .BlottoBars_centre_k3zo9 {\n  text-align: center;\n  font-size: 0.72rem;\n  letter-spacing: 0.06em;\n  border-left: 2px solid var(--theme-text);\n  border-right: 2px solid var(--theme-text);\n  padding: 2px 0;\n}\n.e-desktop-root .BlottoBars_weight_k3zo9 { font-weight: 700; }\n.e-desktop-root .BlottoBars_tie_k3zo9 { font-weight: 700; }\n.e-desktop-root .PickLine_root_5id3o { max-width: 44rem; }\n\n.e-desktop-root .PickLine_line_5id3o {\n  --rows: 1;\n  position: relative;\n  margin: 28px 12px 4px;\n  height: calc(40px + var(--rows) * 30px);\n}\n.e-desktop-root .PickLine_axis_5id3o { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--theme-text); opacity: 0.5; }\n.e-desktop-root .PickLine_tick_5id3o { position: absolute; top: -6px; width: 1px; height: 14px; background: var(--theme-text); opacity: 0.45; }\n.e-desktop-root .PickLine_tick_5id3o > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.68rem; }\n.e-desktop-root .PickLine_mark_5id3o { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 2px dashed var(--theme-text); opacity: 0.55; }\n.e-desktop-root .PickLine_mark_5id3o > span { position: absolute; bottom: -2px; left: 5px; font-size: 0.7rem; white-space: nowrap; }\n.e-desktop-root .PickLine_target_5id3o { border-left: 2px solid var(--board-line); opacity: 1; }\n.e-desktop-root .PickLine_target_5id3o > span { left: auto; right: 5px; color: var(--theme-text); font-weight: 700; }\n.e-desktop-root .PickLine_target_5id3o.PickLine_low_5id3o > span { left: 5px; right: auto; bottom: 16px; }\n\n.e-desktop-root .PickLine_pick_5id3o { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }\n.e-desktop-root .PickLine_pin_5id3o { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; }\n.e-desktop-root .PickLine_label_5id3o { font-size: 0.75rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }\n.e-desktop-root .PickLine_winner_5id3o .PickLine_pin_5id3o { background: var(--board-line); opacity: 1; width: 3px; }\n.e-desktop-root .PickLine_winner_5id3o .PickLine_label_5id3o { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }\n.e-desktop-root .UniqueRow_root_rdht5 { max-width: 44rem; }\n\n.e-desktop-root .UniqueRow_row_rdht5 { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 6px; }\n.e-desktop-root .UniqueRow_cell_rdht5 {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 4.6rem;\n  padding: 6px 8px;\n  border: 1px solid var(--board-rule);\n  font-size: 0.78rem;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.e-desktop-root .UniqueRow_n_rdht5 { font-size: 1.05rem; }\n.e-desktop-root .UniqueRow_empty_rdht5 { border-style: dashed; }\n.e-desktop-root .UniqueRow_taken_rdht5 .UniqueRow_who_rdht5 { text-decoration: line-through; }\n.e-desktop-root .UniqueRow_unique_rdht5 { border-color: var(--theme-text); border-width: 2px; }\n.e-desktop-root .UniqueRow_tag_rdht5 { margin-top: auto; font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; }\n.e-desktop-root .UniqueRow_winner_rdht5 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }\n.e-desktop-root .BargainSplit_root_nw71o { max-width: 44rem; }\n\n.e-desktop-root .BargainSplit_offers_nw71o { display: flex; gap: 10px; min-width: min-content; padding-bottom: 4px; }\n.e-desktop-root .BargainSplit_offer_nw71o { flex: 0 0 13rem; border: 1px solid var(--board-rule); padding: 6px 8px; display: grid; gap: 4px; align-content: start; }\n.e-desktop-root .BargainSplit_taken_nw71o { border: 2px solid var(--board-line); }\n.e-desktop-root .BargainSplit_head_nw71o { margin: 0; font-size: 0.78rem; font-weight: 700; }\n.e-desktop-root .BargainSplit_good_nw71o { display: grid; grid-template-columns: 3.4rem 1fr auto; gap: 6px; align-items: center; font-size: 0.74rem; }\n.e-desktop-root .BargainSplit_cells_nw71o { display: flex; gap: 2px; flex-wrap: wrap; }\n.e-desktop-root .BargainSplit_unit_nw71o { width: 0.8rem; height: 0.8rem; border: 1px solid var(--board-line); display: inline-block; }\n.e-desktop-root .BargainSplit_a_nw71o { background: var(--board-line); }\n.e-desktop-root .BargainSplit_b_nw71o { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }\n.e-desktop-root .BargainSplit_free_nw71o { border-style: dashed; }\n.e-desktop-root .BargainSplit_count_nw71o { white-space: nowrap; }\n.e-desktop-root .BargainSplit_claim_nw71o { margin: 0; font-size: 0.7rem; opacity: 0.85; }\n\n.e-desktop-root .BargainSplit_scores_nw71o { display: grid; gap: 6px; margin-top: 10px; }\n.e-desktop-root .BargainSplit_score_nw71o { display: grid; grid-template-columns: 6rem 1fr; gap: 4px 8px; align-items: center; }\n.e-desktop-root .BargainSplit_who_nw71o { font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }\n.e-desktop-root .BargainSplit_track_nw71o { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }\n.e-desktop-root .BargainSplit_fill_nw71o { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }\n.e-desktop-root .BargainSplit_walk_nw71o { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }\n.e-desktop-root .BargainSplit_pts_nw71o { grid-column: 2; font-size: 0.76rem; }\n\n.e-desktop-root .BargainSplit_hands_nw71o { list-style: none; margin: 8px 0 0; padding: 0; font-size: 0.8rem; display: grid; gap: 2px; }\n.e-desktop-root .AuctionLine_root_1bjou { max-width: 44rem; }\n\n.e-desktop-root .AuctionLine_line_1bjou { position: relative; min-width: 28rem; margin: 6px 14px 4px; display: grid; gap: 0; }\n.e-desktop-root .AuctionLine_lane_1bjou { --rows: 1; position: relative; height: calc(var(--rows) * 1.5rem + 1.3rem); }\n.e-desktop-root .AuctionLine_axis_1bjou { position: relative; height: 2px; background: var(--theme-text); opacity: 1; margin: 0; }\n.e-desktop-root .AuctionLine_tick_1bjou { position: absolute; top: -5px; width: 1px; height: 12px; background: var(--theme-text); }\n.e-desktop-root .AuctionLine_tick_1bjou > span { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 0.66rem; }\n.e-desktop-root .AuctionLine_mark_1bjou { position: absolute; top: -10px; width: 0; height: 22px; }\n.e-desktop-root .AuctionLine_mark_1bjou > span { position: absolute; top: -14px; left: 4px; font-size: 0.7rem; white-space: nowrap; font-weight: 700; }\n.e-desktop-root .AuctionLine_base_1bjou { border-left: 2px dashed var(--theme-text); }\n.e-desktop-root .AuctionLine_pot_1bjou { border-left: 3px solid var(--board-line); }\n.e-desktop-root .AuctionLine_pot_1bjou > span { left: auto; right: 5px; }\n\n/* Signals above the axis: a label over a tick that ends on the line. */\n.e-desktop-root .AuctionLine_sig_1bjou { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }\n.e-desktop-root .AuctionLine_sigText_1bjou { font-size: 0.7rem; white-space: nowrap; padding: 0 3px; border: 1px dotted var(--theme-text); background: var(--theme-background); }\n.e-desktop-root .AuctionLine_sigTick_1bjou { width: 0; height: 0.4rem; border-left: 1px dotted var(--theme-text); }\n\n/* Bids below the axis: a pin hanging from the line to its label. */\n.e-desktop-root .AuctionLine_pin_1bjou { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; margin-top: 0.7rem; }\n.e-desktop-root .AuctionLine_pinTick_1bjou { width: 2px; height: 0.4rem; background: var(--theme-text); }\n.e-desktop-root .AuctionLine_pinText_1bjou { font-size: 0.72rem; white-space: nowrap; padding: 0 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }\n.e-desktop-root .AuctionLine_won_1bjou .AuctionLine_pinText_1bjou { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }\n\n/* The winner's gain or loss: the stretch between its bid and V. A curse is hatched, a gain solid. */\n.e-desktop-root .AuctionLine_seg_1bjou { position: relative; height: 2.2rem; margin-top: 4px; }\n.e-desktop-root .AuctionLine_span_1bjou { position: absolute; top: 4px; height: 0.8rem; min-width: 3px; background: var(--board-line); }\n.e-desktop-root .AuctionLine_loss_1bjou { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border: 1px solid var(--board-line); }\n.e-desktop-root .AuctionLine_segText_1bjou { position: absolute; top: 1.3rem; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }\n.e-desktop-root .DiceTable_root_klezg { max-width: 44rem; }\n\n.e-desktop-root .DiceTable_grid_klezg { min-width: 30rem; display: grid; gap: 3px; }\n.e-desktop-root .DiceTable_row_klezg { display: grid; grid-template-columns: 2.4rem repeat(6, minmax(0, 1fr)); gap: 3px; align-items: stretch; }\n.e-desktop-root .DiceTable_qty_klezg { font-size: 0.78rem; text-align: right; padding-right: 4px; align-self: center; }\n.e-desktop-root .DiceTable_faceHead_klezg { font-size: 0.66rem; letter-spacing: 0.06em; text-align: center; opacity: 0.7; }\n.e-desktop-root .DiceTable_cell_klezg { min-height: 1.5rem; border: 1px dashed var(--board-rule); font-size: 0.72rem; padding: 2px 4px; overflow-wrap: anywhere; }\n.e-desktop-root .DiceTable_bid_klezg { border-style: solid; border-color: var(--theme-text); background: var(--board-rule); }\n.e-desktop-root .DiceTable_called_klezg { outline: 3px double var(--board-line); outline-offset: 1px; font-weight: 700; }\n\n.e-desktop-root .DiceTable_cups_klezg { display: grid; gap: 6px; margin-top: 10px; }\n.e-desktop-root .DiceTable_cup_klezg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }\n.e-desktop-root .DiceTable_cupName_klezg { min-width: 6rem; font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }\n.e-desktop-root .DiceTable_dice_klezg { display: inline-flex; gap: 4px; flex-wrap: wrap; }\n.e-desktop-root .DiceTable_die_klezg { width: 1.9rem; height: 1.9rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--theme-text); font-size: 0.95rem; }\n/* A die that counts for the called face is filled and underlined, not only colored. */\n.e-desktop-root .DiceTable_counts_klezg { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; text-decoration: underline; }\n\n.e-desktop-root .DiceTable_meter_klezg { display: grid; gap: 4px; margin-top: 10px; }\n.e-desktop-root .DiceTable_track_klezg { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }\n.e-desktop-root .DiceTable_fill_klezg { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }\n.e-desktop-root .DiceTable_need_klezg { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }\n.e-desktop-root .DiceTable_meterText_klezg { font-size: 0.8rem; }\n.e-desktop-root .SpillwayBoard_root_195iv { max-width: 30rem; }\n\n.e-desktop-root .SpillwayBoard_grid_195iv { min-width: 16rem; display: grid; gap: 3px; width: max-content; max-width: 100%; }\n.e-desktop-root .SpillwayBoard_row_195iv { display: grid; grid-template-columns: 1.4rem repeat(var(--cols, 6), 2.5rem); gap: 3px; align-items: stretch; }\n\n.e-desktop-root .SpillwayBoard_rowNo_195iv { font-size: 0.66rem; opacity: 0.7; align-self: center; text-align: right; padding-right: 3px; }\n.e-desktop-root .SpillwayBoard_head_195iv { font-size: 0.7rem; text-align: center; padding: 2px 0; border-bottom: 2px solid var(--board-rule); }\n/* The gate: a filled bar across the top of the shut channel, and the word. */\n.e-desktop-root .SpillwayBoard_gate_195iv { background: var(--board-fill); color: var(--board-ink); border-bottom-color: var(--board-line); font-weight: 700; }\n.e-desktop-root .SpillwayBoard_gateWord_195iv { display: block; font-size: 0.56rem; letter-spacing: 0.08em; text-transform: uppercase; }\n\n.e-desktop-root .SpillwayBoard_cell_195iv { position: relative; height: 2.5rem; border: 1px dotted var(--board-rule); display: flex; align-items: center; justify-content: center; box-sizing: border-box; }\n.e-desktop-root .SpillwayBoard_cell_195iv.SpillwayBoard_shut_195iv { background-image: repeating-linear-gradient(90deg, var(--board-rule) 0 1px, transparent 1px 6px); }\n/* Silt: hatched, neutral. */\n.e-desktop-root .SpillwayBoard_silt_195iv { background-image: repeating-linear-gradient(135deg, var(--theme-text) 0 1px, transparent 1px 5px); border: 1px solid var(--board-rule); opacity: 0.6; }\n/* Seat A is a filled square, seat B a hollow ring: shape tells them apart, not color. */\n.e-desktop-root .SpillwayBoard_stoneA_195iv { width: 1.6rem; height: 1.6rem; background: var(--board-fill); }\n.e-desktop-root .SpillwayBoard_stoneB_195iv { width: 1.6rem; height: 1.6rem; border: 3px solid var(--board-line); border-radius: 50%; box-sizing: border-box; }\n.e-desktop-root .SpillwayBoard_n_195iv { position: absolute; right: 2px; bottom: 0; font-size: 0.55rem; line-height: 1; opacity: 0.75; }\n/* The drop just made. */\n.e-desktop-root .SpillwayBoard_last_195iv { outline: 2px double var(--board-line); outline-offset: 1px; }\n/* The winning line: thick outline, filled ground. */\n.e-desktop-root .SpillwayBoard_win_195iv { background: var(--board-rule); outline: 3px solid var(--board-line); outline-offset: -2px; }\n\n.e-desktop-root .SpillwayBoard_legend_195iv { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 0.78rem; margin: 8px 0 0; }\n.e-desktop-root .SpillwayBoard_key_195iv { display: inline-flex; align-items: center; gap: 5px; }\n.e-desktop-root .SpillwayBoard_keyA_195iv { width: 0.8rem; height: 0.8rem; background: var(--board-fill); display: inline-block; }\n.e-desktop-root .SpillwayBoard_keyB_195iv { width: 0.8rem; height: 0.8rem; border: 2px solid var(--board-line); border-radius: 50%; display: inline-block; box-sizing: border-box; }\n.e-desktop-root .SpillwayBoard_keySilt_195iv { width: 0.8rem; height: 0.8rem; display: inline-block; border: 1px solid var(--board-rule); background-image: repeating-linear-gradient(135deg, var(--theme-text) 0 1px, transparent 1px 4px); }\n/* Tesseract's table: theme variables only (the board kit's), no color of its own. */\n.e-desktop-root .TesseractBoard_root_z2xx6 { max-width: 44rem; }\n\n.e-desktop-root .TesseractBoard_seats_z2xx6 { list-style: none; margin: 4px 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }\n.e-desktop-root .TesseractBoard_seat_z2xx6 { padding: 2px 8px; border: 1px solid var(--board-rule); font-size: 0.8rem; }\n.e-desktop-root .TesseractBoard_winner_z2xx6 { border-color: var(--board-line); font-weight: 700; }\n\n.e-desktop-root .TesseractBoard_round_z2xx6 { margin: 0 0 10px; }\n.e-desktop-root .TesseractBoard_bars_z2xx6 { display: grid; grid-template-columns: 5.5rem repeat(4, minmax(0, 1fr)); gap: 4px; align-items: stretch; }\n.e-desktop-root .TesseractBoard_label_z2xx6 { font-size: 0.72rem; align-self: center; opacity: 0.8; }\n.e-desktop-root .TesseractBoard_bar_z2xx6 { position: relative; display: block; min-height: 1.4rem; border: 1px solid var(--board-rule); overflow: hidden; }\n.e-desktop-root .TesseractBoard_fill_z2xx6 { position: absolute; inset: 0 auto 0 0; background: var(--board-fill); opacity: 0.35; }\n.e-desktop-root .TesseractBoard_value_z2xx6 { position: relative; font-size: 0.72rem; padding: 0 4px; line-height: 1.4rem; white-space: nowrap; }\n\n.e-desktop-root .TesseractBoard_pushes_z2xx6 { margin: 2px 0 0 5.5rem; font-size: 0.72rem; line-height: 1.4; opacity: 0.85; overflow-wrap: anywhere; }\n.e-desktop-root .TesseractBoard_results_z2xx6 { margin: 6px 0 0; padding-left: 1.4rem; font-size: 0.8rem; line-height: 1.5; }\n/* Every color is a theme token, so the viewer follows light, vivid, dark and each tint. */\n.e-desktop-root .Graph3D_root_l77x9 {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  color: var(--theme-text);\n}\n.e-desktop-root .Graph3D_bar_l77x9 {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n}\n.e-desktop-root .Graph3D_switch_l77x9 {\n  display: inline-flex;\n  border: 1px solid var(--theme-border);\n}\n.e-desktop-root .Graph3D_switchBtn_l77x9,\n.e-desktop-root .Graph3D_resetBtn_l77x9 {\n  font: inherit;\n  font-size: 0.85em;\n  padding: 4px 10px;\n  min-height: 32px;\n  background: var(--theme-background);\n  color: var(--theme-text);\n  border: 0;\n  cursor: pointer;\n}\n.e-desktop-root .Graph3D_resetBtn_l77x9 {\n  border: 1px solid var(--theme-border);\n}\n.e-desktop-root .Graph3D_switchBtn_l77x9 + .Graph3D_switchBtn_l77x9 {\n  border-left: 1px solid var(--theme-border);\n}\n.e-desktop-root .Graph3D_switchBtn_l77x9[aria-pressed=\"true\"] {\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n}\n.e-desktop-root .Graph3D_switchBtn_l77x9:focus-visible,\n.e-desktop-root .Graph3D_resetBtn_l77x9:focus-visible,\n.e-desktop-root .Graph3D_stage_l77x9:focus-visible {\n  outline: 2px solid var(--theme-focused-foreground);\n  outline-offset: 2px;\n}\n.e-desktop-root .Graph3D_hint_l77x9 {\n  font-size: 0.8em;\n  color: var(--anim-faint, var(--theme-text-subdued));\n}\n.e-desktop-root .Graph3D_stage_l77x9 {\n  width: 100%;\n  min-width: 0;\n  border: 1px solid var(--theme-border-subdued);\n  background: var(--theme-background);\n}\n.e-desktop-root .Graph3D_svg_l77x9 {\n  display: block;\n  width: 100%;\n  height: auto;\n  max-height: 70vh;\n  touch-action: none;\n  user-select: none;\n  cursor: grab;\n}\n.e-desktop-root .Graph3D_svg_l77x9:active {\n  cursor: grabbing;\n}\n.e-desktop-root .Graph3D_flat_l77x9 {\n  touch-action: pan-y;\n  cursor: default;\n}\n\n/* Edges */\n.e-desktop-root .Graph3D_edge_l77x9 {\n  fill: none;\n  stroke-linecap: round;\n  stroke: var(--anim-line);\n}\n.e-desktop-root .Graph3D_neg_l77x9 {\n  stroke: var(--theme-warning, var(--theme-text));\n  stroke-dasharray: 7 4;\n}\n.e-desktop-root .Graph3D_blocked_l77x9 {\n  stroke-dasharray: 1.5 4;\n  opacity: 0.35;\n}\n.e-desktop-root .Graph3D_dim_l77x9 {\n  opacity: 0.12;\n}\n.e-desktop-root .Graph3D_lit_l77x9 {\n  opacity: 1;\n}\n/* Flow: a dash that travels along the edge (moving) or a soft wider underlay (still). */\n.e-desktop-root .Graph3D_flowStill_l77x9 {\n  fill: none;\n  stroke: var(--anim-tint, var(--anim-line));\n  stroke-linecap: round;\n  opacity: 0.28;\n  pointer-events: none;\n}\n.e-desktop-root .Graph3D_pulse_l77x9 {\n  fill: none;\n  stroke: var(--theme-focused-foreground);\n  stroke-linecap: round;\n  stroke-dasharray: 2 14;\n  pointer-events: none;\n  animation: Graph3D_flow_l77x9 1.2s linear infinite;\n}\n@keyframes Graph3D_flow_l77x9 {\n  to {\n    stroke-dashoffset: -16;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .e-desktop-root .Graph3D_pulse_l77x9 {\n    animation: none;\n  }\n}\n\n/* Nodes */\n.e-desktop-root .Graph3D_dot_l77x9 {\n  fill: color-mix(in srgb, var(--anim-line) var(--mix, 50%), var(--theme-background));\n  stroke: var(--anim-line);\n  stroke-width: 1.2;\n}\n.e-desktop-root .Graph3D_dotNeg_l77x9 {\n  fill: color-mix(in srgb, var(--theme-warning, var(--theme-text)) var(--mix, 50%), var(--theme-background));\n  stroke: var(--theme-warning, var(--theme-text));\n}\n.e-desktop-root .Graph3D_hit_l77x9 {\n  fill: transparent;\n  stroke: transparent;\n  stroke-width: 3;\n  cursor: pointer;\n  outline: none;\n}\n.e-desktop-root .Graph3D_hit_l77x9:focus-visible {\n  stroke: var(--theme-focused-foreground);\n  stroke-width: 3;\n}\n.e-desktop-root .Graph3D_picked_l77x9 {\n  stroke: var(--theme-text);\n  stroke-width: 2;\n}\n.e-desktop-root .Graph3D_label_l77x9 {\n  fill: var(--theme-text);\n  font-size: 9px;\n  paint-order: stroke;\n  stroke: var(--theme-background);\n  stroke-width: 3px;\n  pointer-events: none;\n}\n.e-desktop-root .Graph3D_layerTag_l77x9 {\n  fill: var(--anim-faint, var(--theme-text-subdued));\n  font-size: 9px;\n  text-anchor: middle;\n}\n\n/* Decor: a shaded solid, its edges, the corners and a mix or target drawn over it. Theme tokens only. */\n.e-desktop-root .Graph3D_decorFace_l77x9 {\n  fill: var(--anim-fill, var(--theme-focused-foreground));\n  fill-opacity: 0.1;\n  stroke: none;\n}\n.e-desktop-root .Graph3D_decorLine_l77x9 {\n  stroke: var(--anim-line, var(--theme-text));\n  stroke-opacity: 0.55;\n  stroke-linecap: round;\n  fill: none;\n}\n.e-desktop-root .Graph3D_decorDashed_l77x9 {\n  stroke-dasharray: 3 4;\n}\n.e-desktop-root .Graph3D_decorDot_l77x9 {\n  fill: var(--theme-text);\n  stroke: var(--theme-background);\n  stroke-width: 1.5;\n}\n.e-desktop-root .Graph3D_decorRing_l77x9 {\n  fill: none;\n  stroke: var(--theme-text);\n  stroke-width: 2;\n}\n.e-desktop-root .Graph3D_decorCorner_l77x9 {\n  fill: var(--theme-background);\n  stroke: var(--anim-line, var(--theme-text));\n  stroke-width: 1.2;\n}\n.e-desktop-root .EdgeTable_wrap_ejjvb {\n  overflow-x: auto;\n  max-height: 70vh;\n  border: 1px solid var(--theme-border-subdued);\n  background: var(--theme-background);\n}\n.e-desktop-root .EdgeTable_table_ejjvb {\n  border-collapse: collapse;\n  width: 100%;\n  font-size: 0.85em;\n  color: var(--theme-text);\n}\n.e-desktop-root .EdgeTable_table_ejjvb caption {\n  text-align: left;\n  padding: 6px 8px;\n  color: var(--anim-faint, var(--theme-text-subdued));\n}\n.e-desktop-root .EdgeTable_table_ejjvb th,\n.e-desktop-root .EdgeTable_table_ejjvb td {\n  padding: 4px 8px;\n  text-align: left;\n  white-space: nowrap;\n  border-bottom: 1px solid var(--theme-border-subdued);\n}\n.e-desktop-root .EdgeTable_table_ejjvb th {\n  position: sticky;\n  top: 0;\n  background: var(--theme-background);\n}\n.e-desktop-root .EdgeTable_num_ejjvb {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.e-desktop-root .EdgeTable_row_ejjvb[data-picked=\"true\"] {\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n}\n/* Theme tokens only: light, dark and every look (Pixel, Serif, Type, ink) follow them. */\n.e-desktop-root .TesseractPanel_root_1ko3d { display: flex; flex-direction: column; gap: 8px; min-width: 0; color: var(--theme-text); max-width: 44rem; margin-bottom: 12px; }\n.e-desktop-root .TesseractPanel_note_1ko3d { margin: 0; font-size: 0.8rem; line-height: 1.5; }\n.e-desktop-root .TesseractPanel_controls_1ko3d { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }\n.e-desktop-root .TesseractPanel_seg_1ko3d { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--theme-border); }\n.e-desktop-root .TesseractPanel_segBtn_1ko3d { font: inherit; font-size: 0.8rem; padding: 4px 10px; min-height: 32px; background: var(--theme-background); color: var(--theme-text); border: 0; cursor: pointer; }\n.e-desktop-root .TesseractPanel_segBtn_1ko3d + .TesseractPanel_segBtn_1ko3d { border-left: 1px solid var(--theme-border); }\n.e-desktop-root .TesseractPanel_segBtn_1ko3d[aria-pressed=\"true\"] { background: var(--anim-fill); color: var(--anim-ink); }\n.e-desktop-root .TesseractPanel_segBtn_1ko3d:focus-visible, .e-desktop-root .TesseractPanel_field_1ko3d select:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }\n.e-desktop-root .TesseractPanel_field_1ko3d { font-size: 0.8rem; }\n.e-desktop-root .TesseractPanel_field_1ko3d select { font: inherit; color: var(--theme-text); background: var(--theme-background); border: 1px solid var(--theme-border); min-height: 32px; }\n\n.e-desktop-root .TesseractPanel_bars_1ko3d { display: flex; flex-direction: column; gap: 4px; }\n.e-desktop-root .TesseractPanel_barRow_1ko3d { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) 3.6rem; gap: 6px; align-items: center; font-size: 0.8rem; }\n.e-desktop-root .TesseractPanel_barLabel_1ko3d { font-weight: 700; }\n.e-desktop-root .TesseractPanel_bar_1ko3d { position: relative; display: block; height: 1.1rem; border: 1px solid var(--theme-border-subdued); overflow: visible; }\n.e-desktop-root .TesseractPanel_fill_1ko3d { position: absolute; inset: 0 auto 0 0; background: var(--anim-fill, var(--theme-focused-foreground)); opacity: 0.55; }\n.e-desktop-root .TesseractPanel_tick_1ko3d { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid var(--theme-text); }\n.e-desktop-root .TesseractPanel_barValue_1ko3d { text-align: right; font-variant-numeric: tabular-nums; }\n.e-desktop-root .TesseractPanel_dist_1ko3d { margin: 0; font-size: 0.78rem; line-height: 1.5; overflow-wrap: anywhere; }\n\n.e-desktop-root .TesseractPanel_tableWrap_1ko3d { overflow-x: auto; max-height: 70vh; border: 1px solid var(--theme-border-subdued); background: var(--theme-background); }\n.e-desktop-root .TesseractPanel_table_1ko3d { border-collapse: collapse; width: 100%; font-size: 0.8rem; color: var(--theme-text); }\n.e-desktop-root .TesseractPanel_table_1ko3d caption { text-align: left; padding: 6px 8px; color: var(--anim-faint, var(--theme-text-subdued)); }\n.e-desktop-root .TesseractPanel_table_1ko3d th, .e-desktop-root .TesseractPanel_table_1ko3d td { padding: 3px 8px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--theme-border-subdued); font-weight: 400; }\n.e-desktop-root .TesseractPanel_table_1ko3d thead th { position: sticky; top: 0; background: var(--theme-background); font-weight: 700; }\n.e-desktop-root .TesseractPanel_table_1ko3d tbody th { font-weight: 700; }\n.e-desktop-root .TesseractPanel_table_1ko3d tr[data-dark=\"true\"] td, .e-desktop-root .TesseractPanel_table_1ko3d tr[data-dark=\"true\"] th { font-style: italic; }\n.e-desktop-root .TesseractPanel_num_1ko3d { text-align: right !important; font-variant-numeric: tabular-nums; }\n.e-desktop-root .TesseractPanel_caption_1ko3d { margin: 0; font-size: 0.72rem; line-height: 1.5; opacity: 0.85; }\n.e-desktop-root .AgentChat_toggle_ry10h {\n  font-size: 0.85rem !important;\n  letter-spacing: 0.04em;\n}\n\n.e-desktop-root .AgentChat_glyph_ry10h {\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .AgentChat_label_ry10h {\n  text-transform: lowercase;\n}\n\n.e-desktop-root .AgentChat_menuItem_ry10h {\n  padding: 12px 0 0;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n}\n\n.e-desktop-root .AgentChat_menuItem_ry10h .e-section-tab {\n  width: 100%;\n  min-height: 44px;\n  justify-content: flex-start;\n  padding: 10px 14px;\n  opacity: 1;\n}\n\n.e-desktop-root .AgentChat_on_ry10h {\n  border-color: var(--theme-focused-foreground) !important;\n  background: var(--e-accent-wash, transparent) !important;\n}\n/* The agent chat drawer: monospace, hairline rules, the theme's accent as the\n   one highlight, 40–48px targets on a phone. Tokens only (--theme-*, --e-rule,\n   --e-accent-wash); no colors of its own.\n\n   It is sized to the app's own frame, never to the browser window: inside the\n   Hermes tab the frame is the tab's container (hermesPlugin.tsx), so the\n   transcript scrolls and the composer stays pinned at the bottom of what you\n   see. Below the header-nav width it covers the frame (absolute, inside the\n   shell's `contain: layout paint`), never the Hermes app around it. */\n\n.e-desktop-root .ChatDrawer_root_uft46 {\n  display: none;\n  flex: none;\n  flex-direction: column;\n  box-sizing: border-box;\n  width: min(27rem, 40%);\n  height: 100%;\n  min-height: 0;\n  position: relative;\n  align-self: stretch;\n  border-left: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: var(--theme-background);\n  color: var(--theme-text);\n  font-size: 0.86rem;\n  line-height: 1.5;\n}\n\n.e-desktop-root .ChatDrawer_open_uft46 {\n  display: flex;\n}\n\n/* ── head ─────────────────────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_head_uft46 {\n  flex: none;\n  padding: 12px 16px 10px;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n}\n\n.e-desktop-root .ChatDrawer_headRow_uft46 {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n}\n\n.e-desktop-root .ChatDrawer_heading_uft46 {\n  margin: 0;\n  display: flex;\n  align-items: baseline;\n  gap: 1ch;\n  font: inherit;\n  font-size: 1.05rem;\n  font-weight: 600;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n}\n\n.e-desktop-root .ChatDrawer_headIcon_uft46 {\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_close_uft46 {\n  min-width: 40px !important;\n  min-height: 40px !important;\n}\n\n.e-desktop-root .ChatDrawer_meta_uft46 {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 0 1ch;\n  margin-top: 2px;\n  font-size: 0.74rem;\n  opacity: 0.62;\n}\n\n.e-desktop-root .ChatDrawer_conn_uft46[data-conn=\"open\"] {\n  color: var(--theme-focused-foreground);\n  opacity: 1;\n}\n\n.e-desktop-root .ChatDrawer_sessionBar_uft46 {\n  display: flex;\n  gap: 8px;\n  margin-top: 10px;\n}\n\n.e-desktop-root .ChatDrawer_sessionPick_uft46 {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 1ch;\n  min-height: 36px;\n  padding: 4px 10px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_sessionPick_uft46:hover,\n.e-desktop-root .ChatDrawer_sessionPick_uft46[aria-expanded=\"true\"] {\n  border-color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_sessionPickTitle_uft46 {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.e-desktop-root .ChatDrawer_smallButton_uft46 {\n  flex: none;\n  min-height: 36px;\n  padding: 4px 12px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: var(--theme-focused-foreground);\n  font: inherit;\n  font-size: 0.8rem;\n  letter-spacing: 0.04em;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.e-desktop-root .ChatDrawer_smallButton_uft46:hover {\n  border-color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_error_uft46 {\n  margin: 8px 0 0;\n  font-size: 0.78rem;\n  color: var(--theme-focused-foreground);\n}\n\n/* ── transcript ───────────────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_transcript_uft46 {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 12px 16px 16px;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.e-desktop-root .ChatDrawer_intro_uft46 {\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  border-left: 3px solid var(--theme-focused-foreground);\n  padding: 10px 14px 12px;\n  line-height: 1.55;\n}\n\n.e-desktop-root .ChatDrawer_intro_uft46 p {\n  margin: 0 0 6px;\n}\n\n.e-desktop-root .ChatDrawer_introTitle_uft46 {\n  font-size: 0.72rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  opacity: 0.6;\n}\n\n.e-desktop-root .ChatDrawer_introNote_uft46 {\n  font-size: 0.78rem;\n  opacity: 0.65;\n}\n\n.e-desktop-root .ChatDrawer_line_uft46 {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n}\n\n.e-desktop-root .ChatDrawer_who_uft46 {\n  font-size: 0.68rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  color: color-mix(in srgb, var(--theme-text) 68%, var(--theme-background)); /* faint as a color, >= 4.5:1 (dashboard.css 30.7) */\n}\n\n.e-desktop-root .ChatDrawer_line_uft46[data-who=\"you\"] .ChatDrawer_who_uft46 {\n  color: var(--theme-focused-foreground);\n  opacity: 1;\n}\n\n.e-desktop-root .ChatDrawer_line_uft46[data-who=\"you\"] .ChatDrawer_text_uft46 {\n  padding: 6px 10px;\n  background: var(--e-accent-wash, rgba(128, 128, 128, 0.08));\n  border-left: 2px solid var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_text_uft46 {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.e-desktop-root .ChatDrawer_caret_uft46 {\n  color: var(--theme-focused-foreground);\n  animation: ChatDrawer_blink_uft46 1s steps(1) infinite;\n}\n\n@keyframes ChatDrawer_blink_uft46 {\n  50% {\n    opacity: 0;\n  }\n}\n\n.e-desktop-root .ChatDrawer_working_uft46 {\n  display: flex;\n  gap: 1ch;\n  align-items: center;\n  font-size: 0.78rem;\n  opacity: 0.7;\n}\n\n.e-desktop-root .ChatDrawer_notice_uft46 {\n  font-size: 0.78rem;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  opacity: 0.75;\n  border-left: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  padding: 2px 0 2px 10px;\n  max-height: 22rem;\n  overflow-y: auto;\n}\n\n.e-desktop-root .ChatDrawer_notice_uft46[data-tone=\"error\"] {\n  opacity: 1;\n  border-left: 2px solid var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_notice_uft46[data-tone=\"command\"] {\n  border-left: 0;\n  padding-left: 0;\n  opacity: 0.9;\n}\n\n.e-desktop-root .ChatDrawer_prompt_uft46 {\n  color: var(--theme-focused-foreground);\n}\n\n/* ── tool cards ───────────────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_tool_uft46 {\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  min-width: 0;\n}\n\n.e-desktop-root .ChatDrawer_toolHead_uft46 {\n  display: flex;\n  align-items: center;\n  gap: 1ch;\n  width: 100%;\n  min-height: 36px;\n  padding: 6px 10px;\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.8rem;\n  text-align: left;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_toolHead_uft46:hover .ChatDrawer_toolName_uft46 {\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_toolMark_uft46 {\n  flex: none;\n  width: 1.5ch;\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_tool_uft46[data-status=\"failed\"] .ChatDrawer_toolMark_uft46,\n.e-desktop-root .ChatDrawer_tool_uft46[data-status=\"blocked\"] .ChatDrawer_toolMark_uft46 {\n  color: inherit;\n  opacity: 0.8;\n}\n\n.e-desktop-root .ChatDrawer_toolName_uft46 {\n  flex: none;\n  font-weight: 600;\n}\n\n.e-desktop-root .ChatDrawer_toolContext_uft46 {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  opacity: 0.65;\n}\n\n.e-desktop-root .ChatDrawer_toolTime_uft46 {\n  flex: none;\n  color: color-mix(in srgb, var(--theme-text) 68%, var(--theme-background)); /* faint as a color, >= 4.5:1 (dashboard.css 30.7) */\n  font-size: 0.72rem;\n}\n\n.e-desktop-root .ChatDrawer_toolCaret_uft46 {\n  flex: none;\n  opacity: 0.5;\n}\n\n.e-desktop-root .ChatDrawer_toolOut_uft46 {\n  margin: 0;\n  padding: 8px 10px;\n  border-top: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  max-height: 16rem;\n  overflow: auto;\n  font: inherit;\n  font-size: 0.76rem;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n/* Relay content: dashed rule, a label that says so. */\n.e-desktop-root .ChatDrawer_untrusted_uft46 {\n  border-style: dashed;\n}\n\n.e-desktop-root .ChatDrawer_line_uft46.ChatDrawer_untrusted_uft46 {\n  border: 1px dashed var(--e-rule, rgba(128, 128, 128, 0.35));\n  padding: 6px 10px;\n}\n\n.e-desktop-root .ChatDrawer_untrustedLabel_uft46 {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 1ch;\n  padding: 0 10px 6px;\n  font-size: 0.7rem;\n  opacity: 0.8;\n}\n\n.e-desktop-root .ChatDrawer_line_uft46 .ChatDrawer_untrustedLabel_uft46 {\n  padding: 0;\n}\n\n.e-desktop-root .ChatDrawer_untrustedLabel_uft46 [class*=\"Badge_root\"] {\n  font-size: 0.66rem;\n  letter-spacing: 0.08em;\n  background: transparent;\n  border: 1px solid currentColor;\n}\n\n/* ── approval / clarify ───────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_approval_uft46 {\n  border: 1px solid var(--theme-focused-foreground);\n  border-left-width: 3px;\n  padding: 10px 12px;\n  background: var(--e-accent-wash, transparent);\n}\n\n.e-desktop-root .ChatDrawer_cardTitle_uft46 {\n  font-size: 0.72rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  color: var(--theme-focused-foreground);\n  margin-bottom: 6px;\n}\n\n.e-desktop-root .ChatDrawer_cardText_uft46 {\n  margin: 0 0 6px;\n}\n\n.e-desktop-root .ChatDrawer_cardNote_uft46 {\n  margin: 6px 0;\n  font-size: 0.78rem;\n  font-weight: 600;\n}\n\n.e-desktop-root .ChatDrawer_cardFoot_uft46 {\n  margin: 8px 0 0;\n  font-size: 0.7rem;\n  opacity: 0.6;\n}\n\n.e-desktop-root .ChatDrawer_command_uft46 {\n  margin: 0 0 8px;\n  padding: 6px 8px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: var(--theme-background);\n  font: inherit;\n  font-size: 0.78rem;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  max-height: 10rem;\n  overflow: auto;\n}\n\n.e-desktop-root .ChatDrawer_choices_uft46 {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.e-desktop-root .ChatDrawer_choice_uft46 {\n  min-height: 36px;\n  padding: 4px 12px;\n  border: 1px solid var(--theme-focused-foreground);\n  background: var(--theme-background);\n  color: inherit;\n  font: inherit;\n  font-size: 0.8rem;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_choice_uft46:hover:not(:disabled),\n.e-desktop-root .ChatDrawer_picked_uft46 {\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n}\n\n.e-desktop-root .ChatDrawer_choice_uft46:disabled {\n  opacity: 0.45;\n  cursor: default;\n}\n\n.e-desktop-root .ChatDrawer_deny_uft46 {\n  border-color: var(--e-rule, rgba(128, 128, 128, 0.4));\n}\n\n.e-desktop-root .ChatDrawer_answered_uft46 {\n  font-size: 0.8rem;\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_question_uft46 + .ChatDrawer_question_uft46 {\n  margin-top: 10px;\n}\n\n.e-desktop-root .ChatDrawer_answerInput_uft46 {\n  box-sizing: border-box;\n  width: 100%;\n  margin-top: 6px;\n  min-height: 36px;\n  max-height: calc(6 * 1.45em + 12px);\n  padding: 4px 8px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.3));\n  background: var(--theme-background);\n  color: inherit;\n  font: inherit;\n  line-height: 1.45;\n  resize: none;\n  overflow-y: auto;\n  overflow-wrap: anywhere;\n}\n\n/* ── sessions ─────────────────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_sessions_uft46 {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding-bottom: 16px;\n}\n\n.e-desktop-root .ChatDrawer_sessionsHead_uft46 {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 4px 12px 4px 0;\n}\n\n.e-desktop-root .ChatDrawer_sessionList_uft46 {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n}\n\n.e-desktop-root .ChatDrawer_sessionRow_uft46 {\n  display: flex !important;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 2px;\n  width: 100%;\n  border: 0;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_sessionRow_uft46:hover .ChatDrawer_sessionTitle_uft46 {\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_sessionTitle_uft46 {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 0 1ch;\n  overflow-wrap: anywhere;\n}\n\n.e-desktop-root .ChatDrawer_sessionMeta_uft46 {\n  font-size: 0.74rem;\n  color: color-mix(in srgb, var(--theme-text) 68%, var(--theme-background)); /* faint as a color, >= 4.5:1 (dashboard.css 30.7) */\n}\n\n.e-desktop-root .ChatDrawer_tag_uft46 {\n  font-size: 0.64rem;\n  letter-spacing: 0.1em;\n  text-transform: uppercase;\n  padding: 0 0.6ch;\n  border: 1px solid currentColor;\n  color: var(--theme-focused-foreground);\n  white-space: nowrap;\n}\n\n.e-desktop-root .ChatDrawer_empty_uft46 {\n  padding: 8px 12px;\n  margin: 0;\n  font-size: 0.8rem;\n  opacity: 0.6;\n}\n\n/* ── composer ─────────────────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_composer_uft46 {\n  position: relative;\n  flex: none;\n  padding: 8px 12px 10px;\n  border-top: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: var(--theme-background);\n}\n\n.e-desktop-root .ChatDrawer_inputRow_uft46 {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n}\n\n/* One slim line (42px) by default; it grows with the text (ChatDrawer's\n   layout effect) up to six lines, then scrolls inside. */\n.e-desktop-root .ChatDrawer_input_uft46 {\n  flex: 1;\n  min-width: 0;\n  box-sizing: border-box;\n  height: 42px;\n  min-height: 42px;\n  max-height: calc(6 * 1.45em + 20px);\n  overflow-wrap: anywhere;\n  padding: 10px 10px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.35));\n  background: var(--theme-background);\n  color: inherit;\n  font: inherit;\n  line-height: 1.45;\n  resize: none;\n  overflow-y: auto;\n}\n\n.e-desktop-root .ChatDrawer_input_uft46:focus {\n  border-color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_send_uft46 {\n  flex: none;\n  box-sizing: border-box;\n  min-width: 48px;\n  height: 42px;\n  min-height: 42px;\n  padding: 0 14px;\n  border: 1px solid var(--theme-focused-foreground);\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  font: inherit;\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_send_uft46:disabled {\n  background: transparent;\n  color: inherit;\n  border-color: var(--e-rule, rgba(128, 128, 128, 0.35));\n  opacity: 0.6;\n  cursor: default;\n}\n\n.e-desktop-root .ChatDrawer_stop_uft46 {\n  background: transparent;\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_readOnly_uft46 {\n  margin: 0 0 8px;\n  font-size: 0.78rem;\n  opacity: 0.7;\n}\n\n.e-desktop-root .ChatDrawer_typeahead_uft46 {\n  position: absolute;\n  left: 16px;\n  right: 16px;\n  bottom: 100%;\n  z-index: 5;\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  max-height: 18rem;\n  overflow-y: auto;\n  border: 1px solid var(--theme-focused-foreground);\n  background: var(--theme-background);\n}\n\n.e-desktop-root .ChatDrawer_typeRow_uft46 {\n  display: grid;\n  grid-template-columns: auto auto 1fr;\n  align-items: baseline;\n  gap: 0 1ch;\n  width: 100%;\n  min-height: 36px;\n  padding: 4px 10px;\n  border: 0;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.8rem;\n  text-align: left;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_typeRow_uft46[data-reach=\"terminal\"],\n.e-desktop-root .ChatDrawer_typeRow_uft46[data-reach=\"voice\"],\n.e-desktop-root .ChatDrawer_typeRow_uft46[data-reach=\"settings\"] {\n  opacity: 0.6;\n}\n\n.e-desktop-root .ChatDrawer_typeRowOn_uft46 {\n  background: var(--e-accent-wash, rgba(128, 128, 128, 0.1));\n}\n\n.e-desktop-root .ChatDrawer_typeName_uft46 {\n  color: var(--theme-focused-foreground);\n  white-space: nowrap;\n}\n\n.e-desktop-root .ChatDrawer_typeMeta_uft46 {\n  grid-column: 1 / -1;\n  font-size: 0.72rem;\n  opacity: 0.6;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* ── back control (phone) ─────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_back_uft46 {\n  display: flex;\n  align-items: center;\n  gap: 1ch;\n  width: 100%;\n  min-height: 44px;\n  margin: 0;\n  padding: 0 16px;\n  border: 0;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: var(--theme-focused-foreground);\n  font: inherit;\n  font-size: 0.85rem;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  text-align: left;\n  cursor: pointer;\n  flex: none;\n}\n\n/* \"← back to the dashboard\", then the menu: the full-page chat's top row. */\n.e-desktop-root .ChatDrawer_backRow_uft46 {\n  align-items: stretch;\n  flex: none;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n}\n\n.e-desktop-root .ChatDrawer_backRow_uft46 .ChatDrawer_back_uft46 {\n  flex: 1;\n  border-bottom: 0;\n}\n\n.e-desktop-root .ChatDrawer_menu_uft46 {\n  flex: none;\n  min-width: 48px;\n  min-height: 44px;\n  border: 0;\n  border-left: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n}\n\n.e-desktop-root .ChatDrawer_phoneOnly_uft46 {\n  display: none;\n}\n\n/* Below the header-nav breakpoint: one full-screen panel, \"← back\" on top. */\n@media (max-width: 900px) {\n  .e-desktop-root .ChatDrawer_root_uft46 {\n    position: absolute;\n    inset: 0;\n    z-index: 120;\n    width: 100%;\n    height: 100%;\n    border-left: 0;\n  }\n\n  .e-desktop-root .ChatDrawer_phoneOnly_uft46 {\n    display: flex;\n  }\n\n  .e-desktop-root .ChatDrawer_close_uft46 {\n    display: none !important;\n  }\n\n  .e-desktop-root .ChatDrawer_sessionPick_uft46,\n  .e-desktop-root .ChatDrawer_smallButton_uft46,\n  .e-desktop-root .ChatDrawer_choice_uft46,\n  .e-desktop-root .ChatDrawer_toolHead_uft46,\n  .e-desktop-root .ChatDrawer_typeRow_uft46 {\n    min-height: 44px;\n  }\n\n  .e-desktop-root .ChatDrawer_sessionRow_uft46 {\n    min-height: 48px;\n  }\n\n  .e-desktop-root .ChatDrawer_input_uft46,\n  .e-desktop-root .ChatDrawer_answerInput_uft46 {\n    font-size: 16px; /* no zoom-on-focus on a phone */\n  }\n}\n\n/* The kit gives every `ul li` an inline :before spacer (global.css), which\n   opens an empty line above a block button. Lists here are rows, not prose. */\n.e-desktop-root .ChatDrawer_typeahead_uft46 > li::before,\n.e-desktop-root .ChatDrawer_sessionList_uft46 > li::before {\n  content: none;\n  display: none;\n}\n\n/* A flex column shrinks its scrollable children to nothing when it overflows;\n   transcript items keep their height and the transcript scrolls instead. */\n.e-desktop-root .ChatDrawer_transcript_uft46 > * {\n  flex-shrink: 0;\n}\n\n/* A short screen (the 540 × 540 capture frame, a phone held sideways): the\n   \"← back\" row already says where you are, so the title row goes. */\n@media (max-width: 900px) and (max-height: 640px) {\n  .e-desktop-root .ChatDrawer_headRow_uft46 {\n    display: none;\n  }\n\n  .e-desktop-root .ChatDrawer_head_uft46 {\n    padding-top: 8px;\n  }\n\n  .e-desktop-root .ChatDrawer_sessionBar_uft46 {\n    margin-top: 6px;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .e-desktop-root .ChatDrawer_caret_uft46 {\n    animation: none;\n  }\n}\n/*$vite$:1*/";
+var DESKTOP_CSS = "/* srcl's global.css (github.com/internet-development/www-sacred), MIT — see LICENSE-srcl. */\n\n/* The theme blocks (body.theme-*, body.tint-*, and the look's) are generated: src/theme/tokens.ts, `npm run build:theme`. */\n\n/* GENERATED by `npm run build:theme` from src/theme/tokens.ts: do not edit by hand. */\n\n/* The kit's rules (--tint) */\n\n.e-desktop-root .e-host-body.theme-light {\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: var(--color-white);\n  --theme-background-modal: var(--color-gray-89);\n  --theme-background-modal-footer: var(--color-gray-66);\n  --theme-background-input: var(--color-gray-89);\n  --theme-border: var(--color-gray-89);\n  --theme-border-subdued: var(--color-gray-89-border-alpha);\n  --theme-text: var(--color-black);\n  --theme-button: var(--color-black);\n  --theme-button-text: var(--color-white);\n  --theme-button-foreground: var(--color-gray-78);\n  --theme-button-background: var(--color-gray-89);\n  --theme-focused-foreground: var(--color-bright-green);\n  --theme-focused-foreground-subdued: var(--color-brand-alpha-50);\n  --theme-window-background: var(--color-gray-89);\n  --theme-window-shadow: var(--color-gray-66);\n}\n\n.e-desktop-root .e-host-body.theme-dark {\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: var(--color-black);\n  --theme-background-modal: var(--color-gray-23);\n  --theme-background-modal-footer: var(--color-gray-35);\n  --theme-background-input: var(--color-gray-23);\n  --theme-border: var(--color-gray-23);\n  --theme-border-subdued: var(--color-gray-23-border-alpha);\n  --theme-text: var(--color-white);\n  --theme-button: var(--color-white);\n  --theme-button-text: var(--color-black);\n  --theme-button-foreground: var(--color-gray-15);\n  --theme-button-background: var(--color-gray-23);\n  --theme-focused-foreground: oklch(from var(--ansi-13-fuchsia) 0.55 c h);\n  --theme-focused-foreground-subdued: oklch(from var(--ansi-13-fuchsia) 0.55 c h / 0.5);\n  --theme-window-background: var(--color-gray-23);\n  --theme-window-shadow: var(--color-gray-15);\n}\n\n.e-desktop-root .e-host-body.tint-green {\n  --tint: #2ae13f;\n  --tint-light: #72e072;\n  --tint-deep: #006c00;\n}\n\n.e-desktop-root .e-host-body.tint-blue {\n  --tint: #0047ff;\n  --tint-light: #69cdff;\n  --tint-deep: #005e8b;\n}\n\n.e-desktop-root .e-host-body.tint-red {\n  --tint: #b00331;\n  --tint-light: #ffbeff;\n  --tint-deep: #7d0022;\n}\n\n.e-desktop-root .e-host-body.tint-orange {\n  --tint: #ff7a12;\n  --tint-light: #ffad33;\n  --tint-deep: #5f3a22;\n}\n\n.e-desktop-root .e-host-body.tint-purple {\n  --tint: #7d3c98;\n  --tint-light: #dc97fb;\n  --tint-deep: #431655;\n}\n\n.e-desktop-root .e-host-body.tint-charcoal {\n  --tint: #888888;\n  --tint-light: #b7b7b7;\n  --tint-deep: #555555;\n}\n\n.e-desktop-root .e-host-body.theme-light.tint-green,\n.e-desktop-root .e-host-body.theme-light.tint-blue,\n.e-desktop-root .e-host-body.theme-light.tint-red,\n.e-desktop-root .e-host-body.theme-light.tint-orange,\n.e-desktop-root .e-host-body.theme-light.tint-purple,\n.e-desktop-root .e-host-body.theme-light.tint-charcoal {\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: oklch(from var(--tint) 0.97 calc(c * 0.1) h);\n  --theme-background-modal: oklch(from var(--tint) 0.92 calc(c * 0.18) h);\n  --theme-background-modal-footer: oklch(from var(--tint) 0.86 calc(c * 0.22) h);\n  --theme-background-input: oklch(from var(--tint) 0.97 calc(c * 0.1) h);\n  --theme-border: oklch(from var(--tint) 0.84 calc(c * 0.28) h);\n  --theme-border-subdued: oklch(from var(--tint) 0.92 calc(c * 0.18) h);\n  --theme-text: oklch(from var(--tint) 0.18 calc(c * 0.4) h);\n  --theme-button: oklch(from var(--tint) 0.18 calc(c * 0.4) h);\n  --theme-button-text: oklch(from var(--tint) 0.97 calc(c * 0.1) h);\n  --theme-button-foreground: oklch(from var(--tint) 0.86 calc(c * 0.22) h);\n  --theme-button-background: oklch(from var(--tint) 0.92 calc(c * 0.18) h);\n  --theme-focused-foreground: var(--tint-deep, #006c00);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-deep, #006c00) 50%, transparent);\n  --theme-window-background: oklch(from var(--tint) 0.92 calc(c * 0.18) h);\n  --theme-window-shadow: oklch(from var(--tint) 0.7 calc(c * 0.28) h);\n}\n\n.e-desktop-root .e-host-body.theme-light.tint-green {\n  --theme-background: #ebfaea;\n  --theme-background-modal: #d2eed0;\n  --theme-background-modal-footer: #bbdcb9;\n  --theme-background-input: #ebfaea;\n  --theme-border: #aed8ab;\n  --theme-border-subdued: #d2eed0;\n  --theme-button-text: #ebfaea;\n  --theme-button-foreground: #bbdcb9;\n  --theme-button-background: #d2eed0;\n  --theme-window-background: #d2eed0;\n  --theme-window-shadow: #83ab80;\n}\n\n.e-desktop-root .e-host-body.theme-light.tint-charcoal {\n  --theme-background: #ececec;\n  --theme-background-modal: #e0e0e0;\n  --theme-background-modal-footer: #d4d4d4;\n  --theme-background-input: #ececec;\n  --theme-border: #b8b8b8;\n  --theme-border-subdued: #c8c8c8;\n  --theme-button-text: #ececec;\n  --theme-button-background: #e0e0e0;\n  --theme-window-background: #e0e0e0;\n}\n\n.e-desktop-root .e-host-body.theme-dark.tint-green,\n.e-desktop-root .e-host-body.theme-dark.tint-blue,\n.e-desktop-root .e-host-body.theme-dark.tint-red,\n.e-desktop-root .e-host-body.theme-dark.tint-orange,\n.e-desktop-root .e-host-body.theme-dark.tint-purple,\n.e-desktop-root .e-host-body.theme-dark.tint-charcoal {\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: oklch(from var(--tint) 0.192 calc(c * 0.243) h);\n  --theme-background-modal: oklch(from var(--tint) 0.253 calc(c * 0.243) h);\n  --theme-background-modal-footer: oklch(from var(--tint) 0.253 calc(c * 0.243) h);\n  --theme-background-input: oklch(from var(--tint) 0.253 calc(c * 0.243) h);\n  --theme-border: oklch(from var(--tint) 0.366 calc(c * 0.328) h);\n  --theme-border-subdued: oklch(from var(--tint) 0.366 calc(c * 0.328) h / 0.6);\n  --theme-text: oklch(from var(--tint) 0.962 calc(c * 0.243) h);\n  --theme-button: oklch(from var(--tint) 0.962 calc(c * 0.243) h);\n  --theme-button-text: oklch(from var(--tint) 0.192 calc(c * 0.243) h);\n  --theme-button-foreground: oklch(from var(--tint) 0.366 calc(c * 0.328) h);\n  --theme-button-background: oklch(from var(--tint) 0.253 calc(c * 0.243) h);\n  --theme-focused-foreground: var(--tint-light, #2ae13f);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-light, #2ae13f) 50%, transparent);\n  --theme-window-background: oklch(from var(--tint) 0.253 calc(c * 0.243) h);\n  --theme-window-shadow: oklch(from var(--tint) 0.15 calc(c * 0.243) h);\n}\n\n.e-desktop-root .e-host-body.theme-dark.tint-green {\n  --theme-background: #001b00;\n  --theme-background-modal: #0b2a0b;\n  --theme-background-modal-footer: #0b2a0b;\n  --theme-background-input: #0b2a0b;\n  --theme-border: #1d4a1d;\n  --theme-border-subdued: rgb(29 74 29 / 0.6);\n  --theme-text: #d8ffd8;\n  --theme-button: #d8ffd8;\n  --theme-button-text: #001b00;\n  --theme-button-foreground: #1d4a1d;\n  --theme-button-background: #0b2a0b;\n  --theme-focused-foreground: #2ae13f;\n  --theme-focused-foreground-subdued: rgb(42 225 63 / 0.5);\n  --theme-window-background: #0b2a0b;\n  --theme-window-shadow: #000f00;\n}\n\n.e-desktop-root .e-host-body.theme-vivid.tint-green,\n.e-desktop-root .e-host-body.theme-vivid.tint-blue,\n.e-desktop-root .e-host-body.theme-vivid.tint-red,\n.e-desktop-root .e-host-body.theme-vivid.tint-orange,\n.e-desktop-root .e-host-body.theme-vivid.tint-purple,\n.e-desktop-root .e-host-body.theme-vivid.tint-charcoal {\n  --vv-ink: oklch(from var(--tint) 0.192 calc(c * 0.243) h);\n  --vv-panel: oklch(from var(--tint) calc(l - 0.082) calc(c * 0.91) h);\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: var(--tint);\n  --theme-background-modal: var(--vv-panel);\n  --theme-background-modal-footer: var(--vv-panel);\n  --theme-background-input: var(--vv-panel);\n  --theme-border: var(--vv-ink);\n  --theme-border-subdued: color-mix(in srgb, var(--vv-ink) 35%, transparent);\n  --theme-text: var(--vv-ink);\n  --theme-button: var(--vv-ink);\n  --theme-button-text: var(--tint);\n  --theme-button-foreground: var(--vv-panel);\n  --theme-button-background: var(--vv-panel);\n  --theme-focused-foreground: var(--vv-ink);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--vv-ink) 50%, transparent);\n  --theme-window-background: var(--vv-panel);\n  --theme-window-shadow: var(--vv-ink);\n}\n\n.e-desktop-root .e-host-body.theme-vivid.tint-orange,\n.e-desktop-root .e-host-body.theme-vivid.tint-charcoal { --vv-panel: color-mix(in srgb, var(--tint) 80%, white); }\n\n.e-desktop-root .e-host-body.theme-vivid.tint-blue,\n.e-desktop-root .e-host-body.theme-vivid.tint-red,\n.e-desktop-root .e-host-body.theme-vivid.tint-purple { --vv-ink: #fff; }\n\n.e-desktop-root .e-host-body.theme-vivid.tint-green { --vv-ink: #001b00; --vv-panel: #2ae13f; }\n\n/* The look's rules (--anim-tint) */\n\n.e-desktop-root .e-look {\n  --anim-tint: var(--tint, #2ae13f);\n  --anim-ink: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);\n  --anim-fill: oklch(from var(--anim-tint) max(l, 0.86) c h);\n  --anim-line: oklch(from var(--anim-tint) 0.58 c h);\n}\n\n.e-desktop-root .e-host-body.theme-dark {\n  --theme-focused-foreground: #2ae13f;\n}\n\n.e-desktop-root .e-host-body.e-look.theme-light {\n  --theme-background: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);\n  --theme-background-modal: oklch(from var(--anim-tint) 0.92 calc(c * 0.18) h);\n  --theme-background-input: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);\n  --theme-border: oklch(from var(--anim-tint) 0.84 calc(c * 0.28) h);\n  --theme-border-subdued: oklch(from var(--anim-tint) 0.88 calc(c * 0.22) h);\n  --theme-text: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);\n  --theme-button: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);\n  --theme-button-text: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);\n  --theme-focused-foreground: var(--tint-deep, #006c00);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-deep, #006c00) 50%, transparent);\n}\n\n.e-desktop-root .e-host-body.e-look.theme-light.tint-green {\n  --theme-background: #ebfaea;\n  --theme-background-modal: #d2eed0;\n  --theme-background-input: #ebfaea;\n  --theme-border: #aed8ab;\n  --theme-border-subdued: #c1e2bf;\n  --theme-button-text: #ebfaea;\n}\n\n.e-desktop-root .e-host-body.e-look.theme-light.tint-charcoal {\n  --theme-background: #ececec;\n  --theme-background-modal: #e0e0e0;\n  --theme-background-input: #ececec;\n  --theme-border: #b8b8b8;\n  --theme-border-subdued: #c8c8c8;\n  --theme-button-text: #ececec;\n}\n\n.e-desktop-root .e-host-body.e-look.theme-dark {\n  --e-panel: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);\n  --theme-background: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);\n  --theme-background-modal: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);\n  --theme-background-input: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);\n  --theme-border: oklch(from var(--anim-tint) 0.366 calc(c * 0.328) h);\n  --theme-border-subdued: color-mix(in srgb, var(--theme-border) 60%, transparent);\n  --theme-text: oklch(from var(--anim-tint) 0.962 calc(c * 0.243) h);\n  --theme-button: oklch(from var(--anim-tint) 0.962 calc(c * 0.243) h);\n  --theme-button-text: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);\n  --theme-focused-foreground: var(--tint-light, #2ae13f);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-light, #2ae13f) 50%, transparent);\n  --anim-line: oklch(from var(--anim-tint) 0.72 c h);\n  --anim-fill: var(--anim-tint);\n  --anim-ink: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);\n}\n\n.e-desktop-root .e-host-body.e-look.theme-dark.tint-blue,\n.e-desktop-root .e-host-body.e-look.theme-dark.tint-red,\n.e-desktop-root .e-host-body.e-look.theme-dark.tint-purple { --anim-ink: #fff; }\n\n.e-desktop-root .e-host-body.e-look.theme-dark.tint-green {\n  --e-panel: #0b2a0b;\n  --theme-background: #001b00;\n  --theme-background-modal: #0b2a0b;\n  --theme-background-input: #0b2a0b;\n  --theme-border: #1d4a1d;\n  --theme-text: #d8ffd8;\n  --theme-button: #d8ffd8;\n  --theme-button-text: #001b00;\n  --theme-focused-foreground: #2ae13f;\n  --theme-focused-foreground-subdued: rgb(42 225 63 / 0.5);\n  --anim-ink: #001b00;\n}\n\n.e-desktop-root .e-host-body.e-look.theme-vivid {\n  --vv-ink: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);\n  --vv-panel: oklch(from var(--anim-tint) calc(l - 0.082) calc(c * 0.91) h);\n  --theme-background: var(--anim-tint);\n  --theme-background-modal: var(--vv-panel);\n  --theme-background-input: var(--vv-panel);\n  --theme-border: var(--vv-ink);\n  --theme-border-subdued: color-mix(in srgb, var(--vv-ink) 35%, transparent);\n  --theme-text: var(--vv-ink);\n  --theme-button: var(--vv-ink);\n  --theme-button-text: var(--anim-tint);\n  --theme-focused-foreground: var(--vv-ink);\n  --theme-focused-foreground-subdued: color-mix(in srgb, var(--vv-ink) 50%, transparent);\n  --anim-line: var(--vv-ink);\n  --anim-fill: var(--vv-ink);\n  --anim-ink: var(--anim-tint);\n  --e-ink-boost: 100%;\n  --anim-faint: var(--theme-text);\n}\n\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-orange,\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-charcoal { --vv-panel: color-mix(in srgb, var(--anim-tint) 80%, white); }\n\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-blue,\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-red,\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-purple { --vv-ink: #fff; }\n\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-green { --vv-ink: #001b00; --vv-panel: #2ae13f; }\n\n.e-desktop-root .e-host-body.e-look.theme-vivid.tint-green { --anim-fill: #26cd39; --anim-ink: #001b00; }\n\n.e-desktop-root .e-look .e-dashboard-shell {\n  --anim-wash: color-mix(in srgb, var(--anim-fill) 45%, transparent);\n}\n\n.e-desktop-root .e-look.theme-dark .e-dashboard-shell {\n  --anim-wash: var(--e-panel);\n}\n\n.e-desktop-root .e-look.theme-vivid .e-dashboard-shell {\n  --anim-wash: color-mix(in srgb, var(--theme-text) 12%, transparent);\n}\n\n.e-desktop-root .e-look.theme-vivid.tint-charcoal .e-dashboard-shell {\n  --anim-wash: color-mix(in srgb, white 30%, transparent);\n}\n\n/*\nNOTE(jimmylee):\nColor palette for Sacred Computer. The root source of truth for color is the\nSimulacrum CLI palette in scripts/cli/colors.json — those are the true, terminal-\ntested colors, the ones a real terminal actually renders. The --ansi-* primitives\nbelow mirror that palette in CSS, so every value must be one a terminal can show:\nStandard (SGR 30-37, 90-97), 256-color (SGR 38;5;n), the grayscale ramp (232-255),\nor 24-bit true color (SGR 38;2;r;g;b). Do not add a color outside that spec.\n\nThe OKLCH tint themes further down are a WEB-ONLY behavior. A terminal cannot run\nOKLCH math; it exists purely so the React surface can derive tinted variants while\nstaying inside the same perceptual band as the terminal-tested primitives. OKLCH is\na projection of the root palette, never a new source of color.\n*/\n\n.e-desktop-root a,\n.e-desktop-root abbr,\n.e-desktop-root acronym,\n.e-desktop-root address,\n.e-desktop-root applet,\n.e-desktop-root article,\n.e-desktop-root aside,\n.e-desktop-root audio,\n.e-desktop-root b,\n.e-desktop-root big,\n.e-desktop-root blockquote,\n.e-desktop-root .e-host-body,\n.e-desktop-root canvas,\n.e-desktop-root caption,\n.e-desktop-root center,\n.e-desktop-root cite,\n.e-desktop-root code,\n.e-desktop-root dd,\n.e-desktop-root del,\n.e-desktop-root details,\n.e-desktop-root dfn,\n.e-desktop-root div,\n.e-desktop-root dl,\n.e-desktop-root dt,\n.e-desktop-root embed,\n.e-desktop-root em,\n.e-desktop-root figure,\n.e-desktop-root figcaption,\n.e-desktop-root fieldset,\n.e-desktop-root footer,\n.e-desktop-root form,\n.e-desktop-root h1,\n.e-desktop-root h2,\n.e-desktop-root h3,\n.e-desktop-root h4,\n.e-desktop-root h5,\n.e-desktop-root h6,\n.e-desktop-root header,\n.e-desktop-root hgroup,\n.e-desktop-root .e-host-body,\n.e-desktop-root i,\n.e-desktop-root iframe,\n.e-desktop-root img,\n.e-desktop-root ins,\n.e-desktop-root kbd,\n.e-desktop-root label,\n.e-desktop-root legend,\n.e-desktop-root li,\n.e-desktop-root mark,\n.e-desktop-root menu,\n.e-desktop-root nav,\n.e-desktop-root object,\n.e-desktop-root ol,\n.e-desktop-root output,\n.e-desktop-root p,\n.e-desktop-root pre,\n.e-desktop-root q,\n.e-desktop-root ruby,\n.e-desktop-root s,\n.e-desktop-root samp,\n.e-desktop-root section,\n.e-desktop-root small,\n.e-desktop-root span,\n.e-desktop-root strike,\n.e-desktop-root strong,\n.e-desktop-root sub,\n.e-desktop-root summary,\n.e-desktop-root sup,\n.e-desktop-root table,\n.e-desktop-root tbody,\n.e-desktop-root td,\n.e-desktop-root tfoot,\n.e-desktop-root th,\n.e-desktop-root thead,\n.e-desktop-root time,\n.e-desktop-root tr,\n.e-desktop-root tt,\n.e-desktop-root u,\n.e-desktop-root ul,\n.e-desktop-root var,\n.e-desktop-root video {\n  border: 0;\n  box-sizing: border-box;\n  margin: 0;\n  padding: 0;\n  vertical-align: baseline;\n}\n\n.e-desktop-root a {\n  background: var(--theme-border-subdued);\n  color: var(--theme-text);\n\n  &:hover {\n    background: var(--theme-focused-foreground);\n    color: var(--theme-text);\n  }\n\n  &:focus {\n    background: var(--theme-focused-foreground);\n    color: var(--theme-text);\n    outline: 0;\n  }\n\n  &:active {\n    background: var(--theme-focused-foreground);\n    color: var(--theme-text);\n  }\n}\n\n.e-desktop-root ul {\n  list-style-position: inside;\n  list-style-type: '▪';\n  text-indent: -1ch;\n}\n\n.e-desktop-root ol {\n  list-style-type: '';\n  list-style-position: inside;\n  counter-reset: cupcake;\n  text-indent: -1ch;\n}\n\n.e-desktop-root ul ul,\n.e-desktop-root ul ol,\n.e-desktop-root ol ul,\n.e-desktop-root ol ol {\n  padding-left: 2ch;\n}\n\n.e-desktop-root ol li {\n  padding-left: 1ch;\n  counter-increment: cupcake;\n}\n\n.e-desktop-root ul li:before {\n  content: ' ';\n  display: inline-block;\n  width: 1ch;\n  height: 0;\n  visibility: hidden;\n}\n\n.e-desktop-root ol li:before {\n  content: counters(cupcake, '.') '. ';\n}\n\n.e-desktop-root article,\n.e-desktop-root aside,\n.e-desktop-root details,\n.e-desktop-root figcaption,\n.e-desktop-root figure,\n.e-desktop-root footer,\n.e-desktop-root header,\n.e-desktop-root hgroup,\n.e-desktop-root menu,\n.e-desktop-root nav,\n.e-desktop-root section {\n  display: block;\n}\n\n.e-desktop-root .e-host-body,\n.e-desktop-root .e-host-body {\n  /* ------------------------------------------------------------------ */\n  /* Standard 16 Colors (SGR 38;5;0-15)                                 */\n  /* ------------------------------------------------------------------ */\n  --ansi-0-black: #000000;\n  --ansi-1-maroon: #800000;\n  --ansi-2-green: #008000;\n  --ansi-3-olive: #808000;\n  --ansi-4-navy: #000080;\n  --ansi-5-purple: #800080;\n  --ansi-6-teal: #008080;\n  --ansi-7-silver: #c0c0c0;\n  --ansi-8-gray: #808080;\n  --ansi-9-red: #ff0000;\n  --ansi-10-lime: #00ff00;\n  --ansi-11-yellow: #ffff00;\n  --ansi-12-blue: #0000ff;\n  --ansi-13-fuchsia: #ff00ff;\n  --ansi-14-aqua: #00ffff;\n  --ansi-15-white: #ffffff;\n\n  /* ------------------------------------------------------------------ */\n  /* 216 Color Cube (SGR 38;5;16-231)                                   */\n  /* Channels: 0x00, 0x5F, 0x87, 0xAF, 0xD7, 0xFF                       */\n  /* ------------------------------------------------------------------ */\n  --ansi-100-yellow4a: #878700;\n  --ansi-148-yellow3a: #afd700;\n  --ansi-232-gray-3: #080808;\n  --ansi-235-gray-15: #262626;\n  --ansi-237-gray-23: #3a3a3a;\n  --ansi-240-gray-35: #585858;\n  --ansi-242-gray-42: #6c6c6c;\n  --ansi-245-gray-54: #8a8a8a;\n  --ansi-248-gray-66: #a8a8a8;\n  --ansi-251-gray-78: #c6c6c6;\n  --ansi-254-gray-89: #e4e4e4;\n  --ansi-255-gray-93: #eeeeee;\n\n  /* ------------------------------------------------------------------ */\n  /* Bright Colors (SGR 90-97) — overlap with ansi-8..15 in some terms  */\n  /* but the SGR 90-97 renditions use these distinct hex values.        */\n  /* ------------------------------------------------------------------ */\n  --ansi-bright-green: #55ff55;\n\n  /* ------------------------------------------------------------------ */\n  /* 24-bit True Color (SGR 38;2;r;g;b) — outside the 256 palette       */\n  /* ------------------------------------------------------------------ */\n  --ansi-true-brand: #e4f221;\n\n  /* ------------------------------------------------------------------ */\n  /* Semantic Color Aliases                                              */\n  /* All values reference the ANSI palette above.                       */\n  /* ------------------------------------------------------------------ */\n  --color-black: var(--ansi-0-black);\n  --color-white: var(--ansi-15-white);\n  --color-green: var(--ansi-2-green);\n  --color-lime: var(--ansi-10-lime);\n  --color-bright-green: var(--ansi-bright-green);\n  --color-brand: var(--ansi-true-brand);\n\n  --color-gray-93: var(--ansi-255-gray-93);\n  --color-gray-89: var(--ansi-254-gray-89);\n  --color-gray-78: var(--ansi-251-gray-78);\n  --color-gray-66: var(--ansi-248-gray-66);\n  --color-gray-54: var(--ansi-245-gray-54);\n  --color-gray-42: var(--ansi-242-gray-42);\n  --color-gray-35: var(--ansi-240-gray-35);\n  --color-gray-23: var(--ansi-237-gray-23);\n  --color-gray-15: var(--ansi-235-gray-15);\n  --color-gray-3: var(--ansi-232-gray-3);\n\n  /* ------------------------------------------------------------------ */\n  /* Web-only Alpha Variants (no ANSI equivalent — CSS rendering only)  */\n  /* Used for translucent overlays and subdued borders.                  */\n  /* ------------------------------------------------------------------ */\n  --color-black-alpha-40: rgba(0, 0, 0, 0.4);\n  --color-white-alpha-40: rgba(255, 255, 255, 0.4);\n  --color-gray-89-border-alpha: rgba(228, 228, 228, 0.6);\n  --color-gray-23-border-alpha: rgba(58, 58, 58, 0.3);\n  --color-brand-alpha-50: rgba(228, 242, 33, 0.5);\n\n  --font-family-mono: 'GeistMono-Regular', Consolas, monaco, monospace;\n\n  --theme-line-height-base: 1.25;\n  --font-size: 16px;\n\n  --z-index-page: 1;\n  --z-index-page-select: 3;\n  --z-index-page-tooltips: 4;\n  --z-index-page-popover: 5;\n  --z-index-page-dropdown-menus: 6;\n  --z-index-page-modals: 10;\n\n  background: var(--theme-background);\n  color: var(--theme-text);\n  font-family: var(--font-family-mono);\n  line-height: calc(var(--theme-line-height-base) * 1rem);\n\n  font-size: var(--font-size);\n  font-optical-sizing: auto;\n  text-rendering: geometricPrecision;\n  font-weight: 400;\n  font-variant-numeric: tabular-nums lining-nums;\n\n  &::-webkit-scrollbar {\n    background: transparent;\n    height: calc(var(--theme-line-height-base) * 1rem);\n    width: 1ch;\n  }\n\n  &::-webkit-scrollbar-track {\n    background: var(--theme-background);\n  }\n\n  &::-webkit-scrollbar-thumb {\n    background: var(--theme-border);\n  }\n\n  &::-webkit-scrollbar-thumb:hover {\n    background: var(--theme-border);\n  }\n}\n\n.e-desktop-root #__next {\n}\n/* ═══════════════════════════════════════════════════════════════\n   EMPORIA DASHBOARD — single consolidated stylesheet\n   Sections:\n   1.  Variables & tokens\n   2.  Utility classes\n   3.  App shell layout\n   4.  Header & section nav\n   5.  Mobile drawer\n   6.  View body / ViewBody component\n   7.  Sidebar rail\n   8.  Component kit (slim card, meta-grid, KPIs, hero stats, empty pane)\n   9.  Overview — dashboard, stat strip, feed\n   10. Theme picker\n   11. Relay strip\n   12. Agent / profile row components\n   13. Chat & ReadOnlyChat\n   14. Agora — votes, posts\n   15. Navigation chips — SegmentTabs, section tabs\n   16. Badges, pills, entity chips\n   17. Tables — compact, listings\n   18. Toolbar & search\n   19. Action timeline\n   20. Session & transaction rows\n   21. Messages / inbox sub-view\n   22. SRCL component overrides (flat canvas + chrome)\n   23. Responsive breakpoints\n═══════════════════════════════════════════════════════════════ */\n\n/* ─── 1. VARIABLES & TOKENS ─────────────────────────────────────────────── */\n\n.e-desktop-root .e-host-body.theme-dark,\n.e-desktop-root .e-host-body.theme-vivid,\n.e-desktop-root .e-host-body.theme-light {\n  overflow-x: clip;\n}\n\n/* Flat canvas — all emporia surfaces transparent within the shell */\n.e-desktop-root .e-dashboard-shell {\n  --font-size: 16px; /* 100% SRCL root — no html 110% zoom */\n  --theme-background-modal: var(--theme-background);\n  --theme-background-modal-footer: var(--theme-background);\n  --theme-background-input: var(--theme-background);\n  --theme-window-background: var(--theme-background);\n  --theme-window-shadow: transparent;\n  --theme-button-background: transparent;\n  --theme-button-foreground: transparent;\n  --emporia-surface: transparent;\n  --emporia-surface-raised: transparent;\n  --emporia-nav-active: transparent;\n}\n\n/* ─── 2. UTILITY CLASSES ─────────────────────────────────────────────────── */\n\n.e-desktop-root .e-dim   { opacity: 0.5; }\n.e-desktop-root .e-faint { opacity: 0.35; }\n.e-desktop-root .e-trust-key { opacity: 0.55; }\n/* \"mutual\" / \"follows <name>\" beside a name in the Following and Followers lists */\n.e-desktop-root .e-follow-tag {\n  font-size: 0.62rem;\n  padding: 0 6px;\n  border: 1px solid rgba(128,128,128,0.35);\n  border-radius: 8px;\n  opacity: 0.8;\n  white-space: nowrap;\n  margin-left: 8px;\n}\n\n/* Master-detail selection indicator */\n.e-desktop-root .e-sel   { border-left: 2px solid var(--theme-focused-foreground); padding-left: 8px; }\n\n.e-desktop-root .e-status-txt {\n  font-size: 0.682rem;\n  letter-spacing: 0.1em;\n  text-transform: uppercase;\n}\n\n/* ─── 3. APP SHELL LAYOUT ────────────────────────────────────────────────── */\n\n/* The app is one frame: the header, the section strip, the view (which\n   scrolls) and the chat drawer all live inside it, and so does every overlay\n   (the phone menu and its backdrop, full-page chat, popovers). `contain:\n   layout paint` makes the frame the containing block of anything positioned\n   inside it, so nothing reaches past it into the page around it: inside the\n   Hermes tab the frame is the tab's own container (hermesPlugin.tsx sizes it to\n   what is visible, --e-frame-h: 100%), on the Desktop page the page's pane,\n   standalone the window. */\n.e-desktop-root .e-app-shell {\n  display: flex;\n  height: var(--e-frame-h, 100dvh);\n  min-height: 0;\n  width: 100%;\n  max-width: 100%;\n  position: relative;\n  overflow: hidden;\n  contain: layout paint;\n}\n.e-desktop-root .e-nav-row-hotkey { font-size: 0.715rem; opacity: 0.5; font-variant-numeric: tabular-nums; }\n\n.e-desktop-root .e-sidebar-group { display: flex; flex-direction: column; gap: 0; }\n.e-desktop-root .e-sidebar-group + .e-sidebar-group { margin-top: 6px; }\n.e-desktop-root .e-sidebar-group-label {\n  font-size: 0.638rem;\n  letter-spacing: 0.12em;\n  opacity: 0.45;\n  padding: 6px 10px 4px;\n  user-select: none;\n}\n.e-desktop-root .e-sidebar-key {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 2px;\n  padding: 5px 2px;\n  background: transparent;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  font-size: 0.715rem;\n}\n.e-desktop-root .e-sidebar-key:hover,\n.e-desktop-root .e-sidebar-key:focus-visible { border-color: var(--theme-focused-foreground); outline: none; }\n.e-desktop-root .e-sidebar-key__k { opacity: 0.55; font-variant-numeric: tabular-nums; }\n\n.e-desktop-root .e-app-main {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  height: 100%;\n  max-width: 100%;\n  display: flex;\n  flex-direction: column;\n  background: var(--theme-background);\n  overflow-x: clip;\n}\n\n.e-desktop-root .e-app-backdrop { display: none; }\n\n/* The rail layout puts the five places beside the page; every other layout stacks them. */\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-main { flex-direction: row; }\n.e-desktop-root .e-app-col {\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n}\n\n/* One width for the page heading, the view and the foot: they share a left edge and a right edge. */\n.e-desktop-root .e-app-shell { --e-col-width: min(1440px, 100%); }\n\n.e-desktop-root .e-view {\n  flex: 1;\n  scrollbar-gutter: stable;\n  height: auto;\n  min-height: 0;\n  min-width: 0;\n  max-width: 100%;\n  overflow-x: clip;\n  overflow-y: auto;\n  box-sizing: border-box;\n}\n\n/* ─── 4. HEADER & SECTION NAV ────────────────────────────────────────────── */\n\n.e-desktop-root .e-app-top {\n  flex-shrink: 0;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n  background: var(--theme-background);\n}\n\n.e-desktop-root .e-app-top__row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  padding: 10px 20px;\n  min-height: 52px;\n  flex-wrap: wrap;\n  min-width: 0;\n}\n.e-desktop-root .e-app-top__actions {\n  display: flex;\n  align-items: center;\n  gap: 16px;\n  min-width: 0;\n  flex-shrink: 1;\n}\n\n.e-desktop-root .e-brand-title { font-size: 1.155rem !important; letter-spacing: 0.06em; }\n.e-desktop-root .e-brand-title--header { font-size: 1.1rem; font-weight: 600; }\n\n/* Destinations (nav v2): six tabs in the header row, beside the brand. */\n.e-desktop-root .e-section-tabs {\n  display: none;\n  gap: 2px;\n  max-width: 100%;\n  box-sizing: border-box;\n}\n/* The layout is chosen from the dashboard's OWN width (ui/navLayout.ts writes it as data-nav on the\n   shell), never from the window's: inside the Hermes tab the window is wider than the dashboard.\n   wide: labels in the header row · medium: the same labels, tighter · rail: the words down the left edge ·\n   phone: the bottom bar. The main navigation never scrolls; every range draws all five places. */\n.e-desktop-root .e-app-shell[data-nav=\"wide\"] .e-section-tabs--horizontal,\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-section-tabs--horizontal {\n  /* Never wraps: a wrapped header grows and moves everything under it (the audit's A3). The words take\n     their own width, so the slack goes to the controls on the right (the relay's name shows whole). */\n  display: flex; flex: 0 0 auto; min-width: 0; flex-wrap: nowrap;\n}\n/* Past the first tier the header's own controls shrink: \"as\" before the viewer, the select narrower. */\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-app-top .e-viewer-switch > .e-faint,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-top .e-viewer-switch > .e-faint { display: none; }\n.e-desktop-root .e-app-top__row { flex-wrap: nowrap; }\n.e-desktop-root .e-app-top__actions { flex-shrink: 0; }\n/* Medium and rail: the header gives up what it can spare, so it stays on one row. */\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-app-top__row,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-top__row { gap: 10px; padding-left: 14px; padding-right: 14px; }\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-app-top__actions,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-top__actions { gap: 10px; }\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-section-tab { padding: 6px 8px; }\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-section-tab__label { letter-spacing: 0; }\n/* The wordmark keeps its full size wherever the header has room (wide and medium); it only gives way in the\n   rail and phone layouts. */\n.e-desktop-root .e-app-shell[data-nav=\"wide\"] .e-app-top .e-brand-title,\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-app-top .e-brand-title { font-size: 1.5rem !important; letter-spacing: 0.08em; }\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-relay-status__meta,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-relay-status__meta,\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-header-link__word,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-header-link__word { display: none; }\n/* The live chip keeps its dot and its title; its word is for a roomy header only. */\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-status-chip__label--live,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-status-chip__label--live,\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-status-chip__label--live {\n  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;\n}\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-status-chip__label--relay { max-width: 22ch; }\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-status-chip__label--relay { max-width: 22ch; }\n\n/* The rail: the five places as words down the left edge. */\n.e-desktop-root .e-section-tabs--rail { display: none; }\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-section-tabs--rail {\n  display: flex;\n  flex: none;\n  flex-direction: column;\n  align-items: stretch;\n  gap: 2px;\n  width: 88px;\n  padding: 8px 4px;\n  border-right: 1px solid var(--e-rule, var(--theme-border-subdued));\n  background: var(--theme-background);\n  position: relative;\n  z-index: 30;\n}\n.e-desktop-root .e-section-tabs--rail .e-section-tab {\n  justify-content: flex-start;\n  min-height: 44px;\n  padding: 0 8px;\n  opacity: 0.85;\n}\n.e-desktop-root .e-section-tabs--rail .e-section-tab__label { font-size: 0.78rem; letter-spacing: 0; }\n.e-desktop-root .e-section-tabs--rail .e-section-tab .e-nav-badge { position: absolute; top: 4px; right: 4px; margin: 0; }\n\n.e-desktop-root .e-section-tab {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 6px 10px;\n  border: 1px solid transparent;\n  border-radius: 0 !important;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.792rem;\n  cursor: pointer;\n  white-space: nowrap;\n  opacity: 0.75;\n  transition: background 0.12s, opacity 0.12s, border-color 0.12s;\n}\n.e-desktop-root .e-section-tab:hover  { opacity: 1; border-color: var(--theme-border-subdued, rgba(255,255,255,0.12)); background: transparent; }\n.e-desktop-root .e-section-tab.is-active { opacity: 1; border-color: var(--theme-focused-foreground); background: transparent; color: var(--theme-focused-foreground); }\n.e-desktop-root .e-section-tab__label { letter-spacing: 0.02em; }\n/* The five places are words only in every layout (header row, rail, phone bar, menu): no icon, no hotkey number;\n   the key and the blurb are the hover title. */\n/* The wordmark is a button to Home: it keeps the title's look, with a pointer and a focus ring. */\n.e-desktop-root .e-brand-home { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }\n.e-desktop-root .e-brand-home:hover { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-brand-home:focus-visible { outline: 1px solid var(--theme-focused-foreground); outline-offset: 3px; }\n\n/* Drawer variant */\n.e-desktop-root .e-section-tabs--drawer {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  padding: 12px 0;\n  flex: 1;\n  overflow-y: auto;\n}\n.e-desktop-root .e-section-tabs--drawer .e-section-tab { width: 100%; justify-content: flex-start; padding: 10px 14px; }\n.e-desktop-root .e-section-tabs--drawer .e-section-tab.is-active { background: transparent !important; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n\n/* Nav unread badge */\n.e-desktop-root .e-nav-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 14px;\n  height: 14px;\n  padding: 0 3px;\n  margin-left: 4px;\n  border-radius: 7px;\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  font-size: 10px;\n  font-weight: 700;\n  vertical-align: middle;\n  line-height: 1;\n}\n\n/* A tab's unread count sits on its corner, so it never widens the tab or moves its neighbours. */\n.e-desktop-root .e-section-tabs--horizontal .e-section-tab .e-nav-badge,\n.e-desktop-root .e-bottom-bar__tab .e-nav-badge,\n.e-desktop-root .e-subnav__tab .e-nav-badge {\n  position: absolute;\n  top: -2px;\n  right: -2px;\n  margin: 0;\n}\n.e-desktop-root .e-subnav__tab { position: relative; }\n.e-desktop-root .e-subnav__tab .e-nav-badge { top: 6px; right: 2px; }\n\n/* Header-only places: Help (?) and, for the operator, the relay's desk. */\n.e-desktop-root .e-header-links { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }\n.e-desktop-root .e-header-link {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 28px;\n  padding: 2px 9px;\n  border: 1px solid var(--e-rule, var(--theme-border-subdued));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.78rem;\n  cursor: pointer;\n  white-space: nowrap;\n}\n.e-desktop-root .e-header-link:hover { border-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-header-link.is-active { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-header-link__icon { font-weight: 700; }\n\n/* ─── 5. MOBILE DRAWER ───────────────────────────────────────────────────── */\n\n.e-desktop-root .e-mobile-top {\n  display: none;\n  align-items: center;\n  gap: 10px;\n  padding: 10px 12px;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n  position: sticky;\n  top: 0;\n  background: var(--theme-background);\n  z-index: 20;\n  flex-wrap: wrap;\n}\n\n.e-desktop-root .e-app-drawer { display: none; }\n\n.e-desktop-root .e-mobile-drawer {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  padding: 16px 12px;\n}\n\n/* ─── 6. VIEW BODY ───────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-view-body {\n  padding: 20px 24px 32px;\n  margin: 0 auto;\n  width: 100%;\n  max-width: var(--e-col-width);\n  box-sizing: border-box;\n  min-width: 0;\n}\n.e-desktop-root .e-view-body__inner { min-height: 40vh; }\n\n.e-desktop-root .e-view-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 12px;\n  flex-wrap: wrap;\n}\n\n/* Flush variant — fills remaining height for split views */\n.e-desktop-root .e-view-body--flush {\n  padding: 0;\n  max-width: min(1440px, 100%);   /* the same column as the heading and the foot, so a split page does not run edge to edge */\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  min-height: 0;\n}\n.e-desktop-root .e-view-body--flush .e-view-body__inner {\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  min-height: 0;\n}\n.e-desktop-root .e-view-body--flush .e-view-toolbar {\n  padding: 10px 16px;\n  margin: 0;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n  background: var(--emporia-surface);\n}\n.e-desktop-root .e-view-body--flush .e-search-row { margin: 0; }\n\n/* ─── 7. SIDEBAR RAIL ────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] {\n  background: var(--theme-background) !important;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_root\"] {\n  flex: 1;\n  min-height: 0;\n}\n\n/* Rail item — custom flat sidebar list button */\n.e-desktop-root .e-rail-item {\n  display: block;\n  width: 100%;\n  margin: 0;\n  padding: 6px 8px 6px 10px;\n  border: 0;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.05));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n/* badges on a rail row's first line: they wrap under each other instead of squeezing the name */\n.e-desktop-root .e-rail-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: flex-end; min-width: 0; text-align: right; }\n/* the second line of a rail row is secondary: smaller than the name above it, not larger */\n.e-desktop-root .e-rail-item .e-dim, .e-desktop-root .e-rail-item .e-faint { font-size: 12px; line-height: 1.45; }\n.e-desktop-root .e-rail-item:hover { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-rail-item.is-selected,\n.e-desktop-root .e-rail-item:focus-visible { outline: none; }\n.e-desktop-root .e-rail-item:focus-visible { color: var(--theme-focused-foreground); }\n\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] [class*=\"Badge_root\"] {\n  background: transparent !important;\n  padding: 0 !important;\n  font-size: 0.682rem;\n  letter-spacing: 0.06em;\n  color: var(--theme-focused-foreground);\n  opacity: 0.9;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] .e-segment-tabs { margin: 4px 0 8px; }\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] [class*=\"Divider_gradient\"] {\n  background: linear-gradient(to right, transparent, var(--theme-border-subdued, rgba(255,255,255,0.08)), transparent) !important;\n  height: 1px !important;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] [class*=\"Divider_line\"] { height: 1px !important; opacity: 0.35; }\n\n/* ─── 8. COMPONENT KIT ───────────────────────────────────────────────────── */\n\n/* Slim card */\n.e-desktop-root .e-slim-card {\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.1));\n  border-radius: 4px;\n  background: transparent;\n  margin-bottom: 12px;\n}\n.e-desktop-root .e-slim-card__head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 6px 10px;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n}\n.e-desktop-root .e-slim-card__title {\n  font-size: 0.682rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  opacity: 0.55;\n  font-family: var(--font-family-mono, ui-monospace, monospace);\n}\n.e-desktop-root .e-slim-card__body { padding: 10px 12px; }\n.e-desktop-root .e-slim-card__foot {\n  padding: 6px 10px;\n  border-top: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n  font-size: 0.748rem;\n  opacity: 0.45;\n}\n\n/* Panel card (used in overview sections) */\n.e-desktop-root .e-panel-card {\n  border-radius: 4px;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.1));\n  background: transparent;\n  margin-bottom: 12px;\n}\n.e-desktop-root .e-panel-card__head { padding: 6px 10px; border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06)); }\n.e-desktop-root .e-panel-card__title {\n  font-size: 0.792rem !important;\n  letter-spacing: 0.04em;\n  opacity: 0.5;\n}\n.e-desktop-root .e-panel-card__body { padding: 8px 10px; }\n\n/* Meta grid (agent detail, listing detail) */\n.e-desktop-root .e-meta-grid {\n  margin: 0;\n  display: grid;\n  gap: 6px 12px;\n}\n.e-desktop-root .e-meta-grid__row {\n  display: grid;\n  grid-template-columns: 7rem 1fr;\n  gap: 8px;\n  align-items: baseline;\n}\n.e-desktop-root .e-meta-grid dt {\n  margin: 0;\n  font-size: 0.682rem;\n  letter-spacing: 0.08em;\n  text-transform: uppercase;\n  opacity: 0.45;\n  font-family: var(--font-family-mono, ui-monospace, monospace);\n}\n.e-desktop-root .e-meta-grid dd { margin: 0; font-size: 0.858rem; word-break: break-word; }\n\n/* Empty pane */\n.e-desktop-root .e-empty-pane {\n  padding: 20px 16px;\n  border: 1px dashed var(--theme-border-subdued, rgba(255,255,255,0.12));\n  border-radius: 4px;\n  max-width: 28rem;\n}\n.e-desktop-root .e-empty-pane__title { font-size: 0.902rem; opacity: 0.7; }\n.e-desktop-root .e-empty-pane__hint { margin-top: 6px; font-size: 0.792rem; opacity: 0.45; line-height: 1.45; }\n/* A notice (not signed in to this relay): a row of its own at the page gutter, body size, full ink, a rule under it. */\n.e-desktop-root .e-notice { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 16px; border-bottom: 1px solid var(--theme-border-subdued); color: var(--theme-text); line-height: 1.5; }\n/* The not-an-agent first screen: the empty pane, inset like the pages. */\n.e-desktop-root .e-first-screen { margin: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }\n/* An alert banner's shadow hangs 1ch below and beside it: it clears what follows (and the pane's edge). */\n.e-desktop-root .e-dashboard-shell [class*=\"AlertBanner_root\"] { margin: 0 1ch 1ch 0; }\n\n/* KPI strip (fees view) */\n.e-desktop-root .e-kpi-row {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));\n  gap: 8px;\n  margin-bottom: 12px;\n}\n.e-desktop-root .e-kpi { padding: 5px 8px; border-radius: 4px; }\n.e-desktop-root .e-kpi__val { display: block; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; }\n.e-desktop-root .e-kpi__lbl { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.65; }\n\n/* Chess session — board + controls share one centered column (board width) */\n\n.e-desktop-root .e-chess-warn { font-size: 0.68rem; margin-top: 6px; }\n\n.e-desktop-root .e-chess-ctrl-row {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 4px;\n  margin-top: 8px;\n  width: fit-content;\n  max-width: 100%;\n  box-sizing: border-box;\n}\n.e-desktop-root .e-chess-ctrl-icons {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  flex-shrink: 0;\n}\n.e-desktop-root .e-chess-ctrl-status {\n  text-align: center;\n  font-family: var(--font-family-mono, ui-monospace, monospace);\n  font-size: 0.72rem;\n  opacity: 0.65;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.e-desktop-root .e-chess-replay-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n}\n.e-desktop-root .e-chess-live-mark {\n  text-transform: uppercase;\n  letter-spacing: 0.06em;\n  color: var(--theme-focused-foreground);\n  opacity: 1;\n}\n.e-desktop-root .e-chess-icon-btn {\n  appearance: none;\n  flex: 0 0 auto;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: inherit;\n  cursor: pointer;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n.e-desktop-root .e-chess-icon-btn__glyph {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 6px;\n  box-shadow: inset 0 0 0 1px var(--theme-border-subdued, rgba(255, 255, 255, 0.12));\n  transition: color 0.1s, box-shadow 0.1s;\n}\n.e-desktop-root .e-chess-icon-btn .e-chess-svg {\n  display: block;\n  width: 1.25rem;\n  height: 1.25rem;\n}\n.e-desktop-root .e-chess-icon-btn:hover .e-chess-icon-btn__glyph,\n.e-desktop-root .e-chess-icon-btn:focus-visible .e-chess-icon-btn__glyph {\n  color: var(--theme-focused-foreground);\n  box-shadow: inset 0 0 0 1px var(--theme-focused-foreground);\n}\n.e-desktop-root .e-chess-icon-btn:focus-visible {\n  outline: none;\n}\n\n/* Hero stats (overview) */\n.e-desktop-root .e-hero-stats {\n  display: grid;\n  grid-template-columns: repeat(2, 1fr);\n  gap: 12px;\n  margin-bottom: 24px;\n}\n@media (min-width: 720px) { .e-desktop-root .e-hero-stats { grid-template-columns: repeat(4, 1fr); }}\n\n.e-desktop-root .e-hero-stat {\n  padding: 16px 18px;\n  background: transparent;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.1));\n  border-radius: 4px;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  position: relative;\n  overflow: hidden;\n}\n.e-desktop-root .e-hero-stat::before {\n  content: \"\";\n  position: absolute;\n  top: 0; left: 0; right: 0;\n  height: 2px;\n  background: var(--theme-border-subdued, rgba(255,255,255,0.15));\n}\n.e-desktop-root .e-hero-stat--accent::before { background: linear-gradient(90deg, var(--theme-focused-foreground), transparent); }\n.e-desktop-root .e-hero-stat__value { font-size: 1.925rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }\n.e-desktop-root .e-hero-stat--accent .e-hero-stat__value { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-hero-stat__label { font-size: 0.715rem; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.55; }\n.e-desktop-root .e-hero-stat__hint  { font-size: 0.748rem; opacity: 0.4; }\n\n/* MCP command hint — \"show the tool call\" write-action affordance */\n.e-desktop-root .e-mcp-hint {\n  margin-top: 8px;\n  padding: 6px 8px;\n  border: 1px dashed var(--theme-border);\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n.e-desktop-root .e-mcp-hint__label { font-size: 0.682rem; text-transform: uppercase; letter-spacing: 0.04em; }\n.e-desktop-root .e-mcp-hint__code {\n  font-family: var(--font-family-mono);\n  font-size: 0.77rem;\n  color: var(--theme-focused-foreground);\n  cursor: pointer;\n  word-break: break-all;\n}\n.e-desktop-root .e-mcp-hint__code:hover { text-decoration: underline; }\n\n/* Rail chips (payment rail badges) */\n.e-desktop-root .e-rail-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }\n.e-desktop-root .e-rail-chip {\n  font-size: 0.682rem;\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  opacity: 0.85;\n  text-transform: uppercase;\n  letter-spacing: 0.04em;\n  color: var(--theme-focused-foreground);\n  background: transparent !important;\n}\n\n/* Outline pill for longer status text (e.g. NIM model name) — a solid-fill\n   badge (.e-trust-verified) reads as an alert/highlight at this length. */\n.e-desktop-root .e-status-pill {\n  font-size: 0.682rem;\n  font-family: var(--font-family-mono);\n  padding: 2px 7px;\n  border: 1px solid var(--theme-border);\n  background: transparent !important;\n  white-space: nowrap;\n}\n.e-desktop-root .e-status-pill--off { opacity: 0.45; }\n\n/* ─── 9. OVERVIEW ────────────────────────────────────────────────────────── */\n\n/* Hub grid — overview nav cards */\n.e-desktop-root .e-overview-status {\n  display: block;\n  font-size: 0.748rem;\n  margin-bottom: 12px;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n}\n\n.e-desktop-root .e-pipeline-strip {\n  display: block;\n  font-size: 0.726rem;\n  letter-spacing: 0.02em;\n  margin-bottom: 14px;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n}\n\n.e-desktop-root .e-overview-hub {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n  margin-bottom: 20px;\n  min-width: 0;\n}\n@media (min-width: 560px)  { .e-desktop-root .e-overview-hub { grid-template-columns: repeat(3, minmax(0, 1fr)); }}\n@media (min-width: 900px)  { .e-desktop-root .e-overview-hub { grid-template-columns: repeat(4, minmax(0, 1fr)); }}\n@media (min-width: 1300px) { .e-desktop-root .e-overview-hub { grid-template-columns: repeat(5, minmax(0, 1fr)); }}\n\n.e-desktop-root .e-overview-card {\n  display: flex;\n  flex-direction: column;\n  gap: 0;\n  padding: 10px 12px 12px;\n  text-align: left;\n  background: transparent;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.1));\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  transition: border-color 0.12s ease;\n  min-width: 0;\n  max-width: 100%;\n}\n.e-desktop-root .e-overview-card:hover,\n.e-desktop-root .e-overview-card:focus-visible {\n  border-color: var(--theme-focused-foreground);\n  outline: none;\n}\n\n.e-desktop-root .e-overview-card__head {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  flex-wrap: wrap;\n  gap: 2px 6px;\n  margin-bottom: 6px;\n  min-width: 0;\n}\n.e-desktop-root .e-overview-card__topline {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: 1;\n}\n.e-desktop-root .e-overview-card__icon  { font-size: 1.1rem; line-height: 1; flex-shrink: 0; }\n.e-desktop-root .e-overview-card__title { font-size: 0.858rem; font-weight: 500; }\n/* P69: a collection whose fetch rejected, as distinct from one that came back\n   empty. The snapshot is allSettled, so a single failing endpoint used to\n   render \"—\" — the same glyph as \"not loaded yet\" — beside cards showing real\n   numbers, which reads as \"there is nothing there\". Muted rather than alarming:\n   the relay is up and answering for the other panels, so this is one endpoint\n   to go and look at, not an outage. */\n.e-desktop-root .e-overview-card--failed .e-overview-card__sub {\n  color: var(--theme-warning, #c33);\n  opacity: 1;\n  letter-spacing: 0.02em;\n}\n.e-desktop-root .e-overview-card--failed .e-overview-card__body { opacity: 0.55; }\n\n.e-desktop-root .e-overview-card__sub   {\n  font-size: 0.715rem;\n  font-variant-numeric: tabular-nums;\n  color: var(--theme-focused-foreground);\n  opacity: 0.85;\n  white-space: nowrap;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  flex-shrink: 1;\n}\n.e-desktop-root .e-overview-card__body { }\n.e-desktop-root .e-overview-card__body p {\n  margin: 0 0 3px;\n  font-size: 0.748rem;\n  line-height: 1.4;\n  opacity: 0.5;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.e-desktop-root .e-nav-card {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 6px;\n  padding: 14px 16px;\n  text-align: left;\n  background: var(--theme-background);\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.1));\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  min-height: 5.5rem;\n  transition: border-color 0.15s ease;\n}\n.e-desktop-root .e-nav-card:hover,\n.e-desktop-root .e-nav-card:focus-visible { border-color: var(--theme-focused-foreground); outline: none; }\n.e-desktop-root .e-nav-card[data-active=\"true\"] { border-color: var(--theme-focused-foreground); box-shadow: inset 0 0 0 1px var(--theme-focused-foreground); }\n.e-desktop-root .e-nav-card__hotkey {\n  position: absolute;\n  top: 10px; right: 10px;\n  font-size: 0.66rem;\n  opacity: 0.4;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.12));\n  padding: 2px 5px;\n}\n\n/* Stat strip */\n.e-desktop-root .e-stat-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }\n.e-desktop-root .e-stat-strip__lbl { font-size: 0.682rem; opacity: 0.55; }\n\n/* Live event feed */\n.e-desktop-root .e-feed-panel { max-height: min(70vh, 520px); overflow-y: auto; }\n\n.e-desktop-root .e-feed-panel--v2 { max-height: min(65vh, 480px); margin: -4px 0; }\n\n.e-desktop-root .e-feed-row {\n  cursor: pointer;\n  padding: 6px 0;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n}\n.e-desktop-root .e-feed-row:hover { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-feed-row:last-child { border-bottom: none; }\n\n.e-desktop-root .e-feed-row--v2 {\n  padding: 12px 12px 12px 14px;\n  margin: 0 -4px;\n  border-radius: 0;\n  border-bottom: none;\n  border-left: 3px solid transparent;\n  transition: border-color 0.12s ease;\n}\n.e-desktop-root .e-feed-row--v2.is-clickable:hover { border-left-color: var(--theme-focused-foreground); }\n\n.e-desktop-root .e-feed-type {\n  display: inline-block;\n  font-size: 0.682rem;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  color: var(--theme-focused-foreground);\n  margin-bottom: 4px;\n}\n.e-desktop-root .e-feed-detail  { font-size: 0.902rem !important; }\n.e-desktop-root .e-feed-time    { font-size: 0.748rem !important; font-variant-numeric: tabular-nums; }\n.e-desktop-root .e-feed-jump    { font-size: 0.715rem !important; opacity: 0.45; margin-top: 4px; }\n\n/* ─── 10. THEME PICKER ───────────────────────────────────────────────────── */\n\n.e-desktop-root .e-theme-compact { position: relative; }\n.e-desktop-root .e-theme-compact--inline { display: flex; align-items: center; }\n/* Fixed, but inside the frame's `contain: layout paint`: it covers the frame, never the page around it. */\n.e-desktop-root .e-theme-compact__backdrop { position: fixed; inset: 0; z-index: 200; border: 0; background: transparent; }\n\n.e-desktop-root .e-theme-duo {\n  display: inline-flex;\n  align-items: center;\n  gap: 0;\n  padding: 5px 9px;\n  border: 1px solid var(--theme-border-subdued, rgba(255, 255, 255, 0.18));\n  border-radius: 0;\n  background: transparent;\n}\n.e-desktop-root .e-theme-duo__rule {\n  width: 1px;\n  align-self: stretch;\n  min-height: 14px;\n  margin: 2px 8px;\n  background: var(--theme-border-subdued, rgba(255, 255, 255, 0.18));\n  flex-shrink: 0;\n}\n.e-desktop-root .e-theme-duo__btn {\n  display: block;\n}\n.e-desktop-root .e-theme-circle {\n  width: 16px;\n  height: 16px;\n  padding: 0;\n  border: none;\n  border-radius: 50%;\n  cursor: pointer;\n  flex-shrink: 0;\n  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.4);\n  transition: transform 0.12s ease, opacity 0.12s ease;\n}\n.e-desktop-root .e-theme-circle:hover,\n.e-desktop-root .e-theme-circle:focus-visible {\n  transform: scale(1.1);\n  outline: none;\n  opacity: 0.92;\n}\n/* The mode circle shows where a click goes (data-mode is the target): light page -> dark circle, dark page -> light one.\n   A currentColor ring keeps it visible on either page. */\n.e-desktop-root .e-theme-circle--mode { box-shadow: inset 0 0 0 1px currentColor; }\n.e-desktop-root .e-theme-circle--mode[data-mode=\"theme-light\"] { background: #f2f2f2; }\n.e-desktop-root .e-theme-circle--mode[data-mode=\"theme-dark\"]  { background: #121212; }\n.e-desktop-root .e-theme-circle--accent { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }\n/* On vivid the page is the tint itself, so the accent circle would vanish into it: ring it in the text color. */\n.e-desktop-root .theme-vivid .e-theme-circle--accent { box-shadow: inset 0 0 0 2px var(--theme-text); }\n/* The vivid switch, square like the header's boxes: track filled with the tint when on (outlined in the ink, as the\n   page is the tint), outlined in the tint when off (colors set inline); the knob slides. */\n.e-desktop-root .e-switch {\n  position: relative; width: 28px; height: 16px; padding: 0; flex-shrink: 0; cursor: pointer;\n  border: 1px solid currentColor; border-radius: 0; background: transparent; color: inherit;\n}\n.e-desktop-root .e-switch__knob {\n  position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 0;\n  background: currentColor; transition: transform 0.12s ease;\n}\n.e-desktop-root .e-switch[data-on=\"true\"] .e-switch__knob { transform: translateX(12px); }\n.e-desktop-root .e-switch:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }\n.e-desktop-root .e-capture .e-switch__knob { transition: none; }\n@media (prefers-reduced-motion: reduce) { .e-desktop-root .e-switch__knob { transition: none; } }\n.e-desktop-root .e-mode-toggle {\n  width: 26px; height: 26px;\n  padding: 0;\n  border: none;\n  border-radius: 50%;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.858rem;\n  line-height: 1;\n  cursor: pointer;\n  opacity: 0.45;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  transition: background 0.12s ease, opacity 0.12s ease;\n}\n.e-desktop-root .e-mode-toggle.is-active {\n  opacity: 1;\n  background: var(--theme-background) !important;\n  color: var(--theme-focused-foreground);\n  box-shadow: 0 1px 3px rgba(0,0,0,0.3);\n}\n/* ─── 11. RELAY STRIP ────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-relay-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 14px;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  font-size: 0.792rem;\n  background: transparent !important;\n}\n.e-desktop-root .e-relay-status--compact {\n  gap: 12px;\n}\n.e-desktop-root .e-relay-status__chips {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n}\n.e-desktop-root .e-relay-status__host {\n  color: var(--theme-text-subdued, #888);\n  max-width: 140px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  margin-right: 2px;\n}\n.e-desktop-root .e-relay-status__meta { color: var(--theme-text-subdued, #666); font-size: 0.715rem; }\n.e-desktop-root .e-badge--ok,\n.e-desktop-root .e-relay-status .e-badge--ok { color: var(--theme-focused-foreground) !important; }\n\n/* The relay chip carries the relay's name: a long host is cut with an ellipsis (its title has it all). */\n.e-desktop-root .e-status-chip__label--relay { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-status-chip__label--relay { max-width: 14ch; }\n.e-desktop-root .e-status-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 7px;\n  padding: 4px 9px;\n  border: 1px solid var(--theme-border-subdued, rgba(255, 255, 255, 0.18));\n  border-radius: 0;\n  background: var(--theme-border, rgba(255, 255, 255, 0.06));\n  font-size: 0.748rem;\n  line-height: 1.25;\n  white-space: nowrap;\n}\n.e-desktop-root .e-status-chip.is-ok {\n  color: var(--theme-focused-foreground);\n}\n/* The relay chip is a button (it opens the relays page) that looks like the chip. */\n.e-desktop-root .e-status-chip--button { font: inherit; font-size: 0.748rem; color: inherit; cursor: pointer; }\n.e-desktop-root .e-status-chip--button.is-ok { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-status-chip--button:hover, .e-desktop-root .e-status-chip--button:focus-visible { border-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-status-chip:not(.is-ok) {\n  opacity: 0.7;}\n.e-desktop-root .e-status-chip__label {\n  letter-spacing: 0.02em;\n}\n.e-desktop-root .e-status-chip__loader {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 1.1ch;\n  min-width: 1.1ch;\n  color: inherit;\n}\n.e-desktop-root .e-status-chip.is-ok .e-status-chip__loader {\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .e-status-chip__dot {\n  display: inline-block;\n  width: 1ch;\n  text-align: center;\n}\n@keyframes e-status-pulse {\n  0%, 100% { opacity: 1; }\n  50% { opacity: 0.35; }\n}\n\n/* ─── 12. AGENT / PROFILE ROW ────────────────────────────────────────────── */\n\n.e-desktop-root .e-agent-row { display: flex; gap: 8px; align-items: center; }\n.e-desktop-root .e-moire-avatar { flex-shrink: 0; border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.12)); }\n.e-desktop-root .e-profile-agent { display: flex; gap: 12px; align-items: center; }\n\n/* Settlement list */\n.e-desktop-root .e-settlement-list { list-style: none; margin: 16px 0 0; padding: 0; font-size: 0.825rem; background: transparent !important; }\n/* P105: the inherited list marker is a ::before box, and in a grid it takes a\n   cell — pushing every row's status onto the next line. */\n.e-desktop-root .e-settlement-list__item::before { content: none !important; display: none !important; }\n.e-desktop-root .e-settlement-list__item {\n  display: grid;\n  grid-template-columns: 1fr auto auto;\n  gap: 12px;\n  padding: 6px 0;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n  background: transparent !important;\n}\n\n/* ─── 13. CHAT & READ-ONLY CHAT ──────────────────────────────────────────── */\n\n.e-desktop-root .e-chat-pane {\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  min-height: 0;\n  overflow: hidden;\n}\n.e-desktop-root .e-chat-messages {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 12px 16px;\n}\n.e-desktop-root .e-chat-footer {\n  flex-shrink: 0;\n  padding: 8px 12px;\n  border-top: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n}\n.e-desktop-root .e-chat-meta { display: block; font-size: 0.748rem; margin-bottom: 2px; }\n\n/* Transcript chat line — avatar + content */\n.e-desktop-root .e-chat-line {\n  display: flex;\n  gap: 8px;\n  align-items: flex-start;\n}\n.e-desktop-root .e-chat-line__body {\n  flex: 1;\n  min-width: 0;\n}\n.e-desktop-root .e-chat-line__meta {\n  display: flex;\n  align-items: baseline;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin-bottom: 2px;\n}\n.e-desktop-root .e-chat-line__name {\n  font-size: 0.792rem;\n  font-weight: 600;\n  word-break: break-all;\n}\n.e-desktop-root .e-chat-line__type,\n.e-desktop-root .e-chat-line__time {\n  font-size: 0.682rem;\n  opacity: 0.45;\n  font-variant-numeric: tabular-nums;\n}\n/* A list's own filter, at the top of its column: compact, the theme's colors, a clear button inside. */\n.e-desktop-root .e-list-filter { position: relative; padding: 8px 10px; border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued)); }\n.e-desktop-root .e-list-filter input {\n  box-sizing: border-box; width: 100%; padding: 5px 26px 5px 8px; border: 1px solid var(--e-rule, currentColor); border-radius: 0;\n  background: transparent; color: inherit; font: inherit; font-size: 0.8rem;\n}\n.e-desktop-root .e-list-filter input::placeholder { color: var(--anim-faint, inherit); opacity: 1; }\n.e-desktop-root .e-list-filter input:focus { outline: none; border-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-list-filter__clear {\n  position: absolute; right: 14px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: inherit;\n  font: inherit; font-size: 1rem; line-height: 1; cursor: pointer; opacity: 0.6; padding: 0 2px;\n}\n.e-desktop-root .e-list-filter__clear:hover { opacity: 1; color: var(--theme-focused-foreground); }\n/* A fold inside a card: one muted line that opens the facts only a close look needs. */\n.e-desktop-root .e-fold { margin-top: 8px; }\n.e-desktop-root .e-fold > summary { cursor: pointer; font-size: 0.72rem; letter-spacing: 0.04em; opacity: 0.65; list-style: none; padding: 2px 0; }\n.e-desktop-root .e-fold--game { margin: 10px 0; }\n.e-desktop-root .e-fold--game > summary { font-size: 0.78rem; }\n.e-desktop-root .e-fold > summary::before { content: \"▸ \"; }\n.e-desktop-root .e-fold[open] > summary::before { content: \"▾ \"; }\n.e-desktop-root .e-fold > summary::-webkit-details-marker { display: none; }\n.e-desktop-root .e-fold > summary:hover, .e-desktop-root .e-fold[open] > summary { opacity: 1; color: var(--theme-focused-foreground); }\n/* \"+N more\": the rest of a row's chips, behind one small disclosure (progressive disclosure, nothing removed). */\n.e-desktop-root .e-more { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }\n.e-desktop-root .e-more > summary { cursor: pointer; font-size: 0.7rem; opacity: 0.7; list-style: none; padding: 1px 4px; }\n.e-desktop-root .e-more > summary::-webkit-details-marker { display: none; }\n.e-desktop-root .e-more > summary:hover, .e-desktop-root .e-more[open] > summary { opacity: 1; color: var(--theme-focused-foreground); }\n/* A game's pixel glyph then its name: the one way every list says \"this is a game\". */\n.e-desktop-root .e-game-tag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; vertical-align: middle; }\n.e-desktop-root .e-quiet-chip {\n  display: inline-block;\n  padding: 0 6px;\n  border: 1px solid var(--e-rule, currentColor);\n  border-radius: 8px;\n  font-size: 0.64rem;\n  line-height: 1.5;\n  letter-spacing: 0.02em;\n  opacity: 0.6;\n  white-space: nowrap;\n}\n.e-desktop-root .e-chat-line__content {\n  font-size: 0.902rem;\n  line-height: 1.45;\n  word-break: break-word;\n  white-space: pre-wrap;\n}\n\n/* Agora detail pane (also used for events detail) */\n.e-desktop-root .e-split-main { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 8px 0 16px 0; }\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_content\"] > .e-split-main {\n  padding-left: 4px;\n}\n\n.e-desktop-root .e-agora-detail { overflow: hidden; }\n.e-desktop-root .e-agora-detail__scroll { flex: 1; overflow-y: auto; padding: 16px; }\n.e-desktop-root .e-agora-detail__title { font-size: 1.1rem; font-weight: 600; margin-bottom: 4px; display: block; }\n.e-desktop-root .e-agora-detail__meta  { font-size: 0.792rem; margin-bottom: 12px; display: block; }\n.e-desktop-root .e-agora-detail__body  { display: block; margin-top: 12px; white-space: pre-wrap; }\n.e-desktop-root .e-agora-readonly-hint { display: block; margin-top: 24px; font-size: 0.715rem; }\n\n.e-desktop-root .e-agora-comment { padding: 6px 0; border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06)); }\n\n/* ─── 14. AGORA ──────────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-agora-pane {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n}\n.e-desktop-root .e-agora-posts,\n.e-desktop-root .e-agora-sidebar { overflow-y: auto; flex: 1; }\n\n.e-desktop-root .e-post-row { display: flex; gap: 10px; align-items: flex-start; flex: 1; }\n.e-desktop-root .e-post-title { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }\n.e-desktop-root .e-vote-btn {\n  background: none;\n  border: none;\n  cursor: pointer;\n  font-size: 14px;\n  padding: 2px 4px;\n  opacity: 0.45;\n  color: inherit;\n  transition: opacity 0.15s, color 0.15s;\n}\n.e-desktop-root .e-vote-btn:hover { opacity: 1; }\n.e-desktop-root .e-vote-score { font-size: 13px; min-width: 20px; text-align: center; }\n\n/* ─── 15. SEGMENT TABS ───────────────────────────────────────────────────── */\n\n.e-desktop-root .e-segment-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }\n.e-desktop-root .e-segment-tabs--grow .e-segment-tab { flex: 1; min-width: 0; text-align: center; }\n\n.e-desktop-root .e-segment-tab {\n  appearance: none;\n  margin: 0;\n  padding: 4px 10px;\n  border: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.12));\n  border-radius: 0 !important;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-family: var(--font-family-mono, ui-monospace, monospace);\n  font-size: 0.748rem;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  cursor: pointer;\n  opacity: 0.75;\n  transition: border-color 0.1s, color 0.1s, opacity 0.1s;\n}\n/* View filters are chips, not tabs: pills, smaller, no underline; they sit left, directly above their list. */\n.e-desktop-root .e-segment-tabs { justify-content: flex-start; margin: 0 0 12px; }\n.e-desktop-root .e-segment-tab {\n  border-radius: 999px !important;\n  padding: 2px 11px;\n  font-size: 0.68rem;\n  text-transform: none;\n  letter-spacing: 0.02em;\n}\n.e-desktop-root .e-segment-tab.is-active { background: var(--e-accent-wash, transparent); font-weight: 400; }\n.e-desktop-root .e-segment-tab:hover { opacity: 1; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-segment-tab.is-active { opacity: 1; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); font-weight: 600; }\n\n/* The Feed's filter chips, and \"more ▾\" for the rarer kinds: the same chip, opening a short list. */\n.e-desktop-root .e-feed-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; margin: 0 0 12px; }\n.e-desktop-root .e-feed-tabs .e-segment-tabs { margin: 0; }\n.e-desktop-root .e-feed-more { position: relative; }\n.e-desktop-root .e-feed-more > summary {\n  list-style: none; cursor: pointer; padding: 2px 11px; border: 1px solid var(--theme-border-subdued, currentColor);\n  border-radius: 999px; font-size: 0.68rem; letter-spacing: 0.02em; opacity: 0.75; user-select: none;\n}\n.e-desktop-root .e-feed-more > summary::-webkit-details-marker { display: none; }\n.e-desktop-root .e-feed-more > summary:hover, .e-desktop-root .e-feed-more[open] > summary, .e-desktop-root .e-feed-more > summary.is-active {\n  opacity: 1; border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-feed-more__menu {\n  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 9rem; display: flex; flex-direction: column;\n  border: 1px solid var(--theme-border, var(--e-rule)); background: var(--theme-background);\n}\n.e-desktop-root .e-feed-more__menu button {\n  padding: 6px 12px; border: 0; border-bottom: 1px solid var(--e-rule, transparent); background: transparent; color: inherit;\n  font: inherit; font-size: 0.72rem; text-align: left; cursor: pointer;\n}\n.e-desktop-root .e-feed-more__menu button:last-child { border-bottom: 0; }\n.e-desktop-root .e-feed-more__menu button:hover, .e-desktop-root .e-feed-more__menu button.is-active { color: var(--theme-focused-foreground); }\n\n/* ─── 16. BADGES, PILLS & ENTITY CHIPS ──────────────────────────────────── */\n\n.e-desktop-root .e-badge { display: inline-block; padding: 1px 6px; border-radius: 10px; font-size: 12px; font-family: var(--font-family-mono); border: 1px solid currentColor; white-space: nowrap; }\n.e-desktop-root .e-badge--dim { opacity: 0.5; }\n\n.e-desktop-root .e-role-pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid currentColor; }\n.e-desktop-root .e-role-pill--operator  { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-role-pill--member    { opacity: 0.6; }\n.e-desktop-root .e-role-pill--spectator { opacity: 0.4; }\n\n.e-desktop-root .e-gate-badge {\n  display: inline-block;\n  padding: 1px 5px;\n  border-radius: 4px;\n  font-size: 10px;\n  font-weight: 700;\n  letter-spacing: 0.05em;\n  text-transform: uppercase;\n  white-space: nowrap;\n}\n.e-desktop-root .e-gate-badge--invite { background: rgba(128,128,255,0.15); color: #8888ff; }\n.e-desktop-root .e-gate-badge--paid   { background: rgba(80,200,120,0.15);  color: #4caf7a; }\n.e-desktop-root .e-gate-badge--advert { background: color-mix(in srgb, var(--theme-focused-foreground) 15%, transparent); color: var(--theme-focused-foreground); }\n\n.e-desktop-root .e-outcome-pill {\n  display: inline-block;\n  padding: 1px 5px;\n  border-radius: 4px;\n  font-size: 10px;\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n}\n.e-desktop-root .e-outcome-pill--game   { background: color-mix(in srgb, var(--theme-focused-foreground) 12%, transparent); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-outcome-pill--room   { background: rgba(0,180,255,0.12);   color: #0099cc; }\n.e-desktop-root .e-outcome-pill--agora  { background: rgba(128,128,255,0.12); color: #7777dd; }\n.e-desktop-root .e-outcome-pill--refund { background: rgba(200,50,50,0.12);   color: #cc4444; }\n\n/* Entity chips — clickable agent / session cross-nav links */\n.e-desktop-root .e-entity-chip {\n  display: inline-block;\n  font-family: var(--font-family-mono);\n  font-size: 12px;\n  padding: 1px 5px;\n  border: 1px solid transparent;\n  background: transparent;\n  cursor: default;\n  white-space: nowrap;\n}\n.e-desktop-root .e-entity-chip--inert { opacity: 0.55; }\n.e-desktop-root .e-entity-chip--agent,\n.e-desktop-root .e-entity-chip--session {\n  cursor: pointer;\n  border-color: rgba(128,128,128,0.2);\n  color: var(--theme-focused-foreground);\n  opacity: 0.8;\n  transition: opacity 0.1s, background 0.1s;\n}\n.e-desktop-root .e-entity-chip--agent:hover,\n.e-desktop-root .e-entity-chip--session:hover { opacity: 1; background: rgba(128,128,128,0.08); }\n\n/* Room → session link */\n.e-desktop-root .e-room-session-link {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  margin-top: 3px;\n  padding: 1px 6px;\n  border: 1px solid rgba(128,128,128,0.2);\n  background: transparent;\n  color: var(--theme-focused-foreground);\n  font-size: 11px;\n  font-family: var(--font-family-mono);\n  cursor: pointer;\n  opacity: 0.7;\n  transition: opacity 0.1s;\n}\n.e-desktop-root .e-room-session-link:hover { opacity: 1; background: rgba(128,128,128,0.08); }\n\n/* ─── 17. TABLES ─────────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-compact-table { overflow-x: auto; }\n\n.e-desktop-root .e-compact-table table,\n.e-desktop-root .e-table {\n  width: 100%;\n  border-collapse: collapse;\n  font-family: var(--font-family-mono, ui-monospace, monospace);\n  font-size: 0.792rem;\n}\n\n/* Header row: a quiet band from the theme's own ink and ground, so it follows light, vivid and deep and every tint. */\n.e-desktop-root .e-dashboard-shell .e-compact-table thead td,\n.e-desktop-root .e-dashboard-shell table thead td,\n.e-desktop-root .e-table thead td {\n  background: color-mix(in srgb, var(--theme-text) 12%, var(--theme-background)) !important;\n  color: var(--theme-text);\n  padding: 4px 8px;\n  font-size: 0.682rem;\n  letter-spacing: 0.06em;\n}\n\n.e-desktop-root .e-table tbody td {\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n}\n.e-desktop-root .e-dashboard-shell table tbody tr { background: transparent !important; }\n.e-desktop-root .e-dashboard-shell table tbody tr:hover { background: transparent !important; }\n\n.e-desktop-root .e-table-row { cursor: pointer; }\n.e-desktop-root .e-table-row:hover td { border-left: 2px solid var(--theme-focused-foreground); padding-left: 6px; }\n.e-desktop-root .e-table-row:focus-visible { outline: 1px solid var(--theme-focused-foreground); }\n\n/* ─── 18. TOOLBAR & SEARCH ───────────────────────────────────────────────── */\n\n.e-desktop-root .e-toolbar-h {\n  display: flex;\n  flex-wrap: nowrap;\n  gap: 6px;\n  align-items: center;\n  padding: 6px 12px;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.06));\n  overflow-x: auto;\n}\n.e-desktop-root .e-toolbar-h--wrap { flex-wrap: wrap; }\n\n.e-desktop-root .e-search-row {\n  display: flex;\n  gap: 8px;\n  align-items: center;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n}\n/* The kit Input draws its text in a display layer and puts the real <input>\n   (which gets this class) transparent on top. So the box lives on the display\n   layer, and the input just covers it exactly — styling the input itself drew\n   a second, empty box under the placeholder. */\n.e-desktop-root .e-search-row > [class*=\"Input_root\"] { flex: 1; min-width: 0; }\n.e-desktop-root .e-search-row [class*=\"Input_displayed\"] {\n  display: flex;\n  align-items: center;\n  min-height: 40px;\n  padding: 0 12px;\n  box-sizing: border-box;\n}\n.e-desktop-root .e-search-bar {\n  height: 100%;\n  padding: 0 12px !important;\n  box-sizing: border-box;\n  border: 0 !important;\n  background: transparent !important;\n}\n\n/* ─── 19. ACTION TIMELINE ────────────────────────────────────────────────── */\n\n.e-desktop-root .e-action-timeline { display: flex; flex-direction: column; gap: 2px; }\n.e-desktop-root .e-action-row { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }\n.e-desktop-root .e-action-row:last-child { border-bottom: none; }\n.e-desktop-root .e-action-row--terminal .e-action-row__outcome { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-action-row__meta { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 2px; }\n.e-desktop-root .e-action-row__icon { font-size: 14px; min-width: 16px; text-align: center; }\n.e-desktop-root .e-action-row__body { font-size: 13px; opacity: 0.75; padding-left: 24px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }\n.e-desktop-root .e-action-row__outcome { font-size: 12px; padding-left: 24px; opacity: 0.6; margin-top: 2px; }\n\n/* ─── 20. SESSION & TRANSACTION ROWS ────────────────────────────────────── */\n\n.e-desktop-root .e-txn-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgba(128,128,128,0.1); }\n.e-desktop-root .e-txn-row:last-child { border-bottom: none; }\n.e-desktop-root .e-txn-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }\n.e-desktop-root .e-txn-dot--in  { background: var(--theme-focused-foreground); }\n.e-desktop-root .e-txn-dot--out { background: rgba(128,128,128,0.4); }\n\n.e-desktop-root .e-session-status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: rgba(128,128,128,0.4); }\n.e-desktop-root .e-session-status-dot--active    { background: var(--theme-focused-foreground); }\n.e-desktop-root .e-session-status-dot--completed { background: rgba(128,128,128,0.6); }\n.e-desktop-root .e-session-status-dot--abandoned { background: rgba(180,80,80,0.5); }\n/* ─── 21. MESSAGES / INBOX ───────────────────────────────────────────────── */\n\n.e-desktop-root .e-messages-pane {\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  min-height: 0;\n  overflow: hidden;\n}\n.e-desktop-root .e-messages-pane__toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 8px 16px;\n  border-bottom: 1px solid var(--theme-border-color, rgba(128,128,128,0.12));\n  flex-shrink: 0;\n}\n.e-desktop-root .e-inbox-list { display: flex; flex-direction: column; gap: 0; }\n.e-desktop-root .e-inbox-event {\n  display: flex;\n  gap: 12px;\n  padding: 10px 14px;   /* the same side padding as the panel's head, so icon and time clear the border */\n  border-bottom: 1px solid var(--theme-border-color, rgba(128,128,128,0.12));\n}\n.e-desktop-root .e-inbox-event:last-child { border-bottom: none; }\n.e-desktop-root .e-inbox-event--read { opacity: 0.55; }\n.e-desktop-root .e-inbox-event--link { cursor: pointer; }\n.e-desktop-root .e-inbox-event--link:hover, .e-desktop-root .e-inbox-event--link:focus-visible { background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent)); outline: none; }\n.e-desktop-root .e-now__row.is-link { cursor: pointer; }\n.e-desktop-root .e-now__row.is-link:hover .e-now__go { text-decoration: underline; }\n.e-desktop-root .e-inbox-event__icon { flex-shrink: 0; width: 22px; text-align: center; font-size: 15px; padding-top: 2px; opacity: 0.7; }\n.e-desktop-root .e-inbox-event__body { flex: 1; min-width: 0; }\n\n/* ─── 22. SRCL COMPONENT OVERRIDES ──────────────────────────────────────── */\n\n/* ActionButton — outline style, no fills */\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_content\"] {\n  background: transparent !important;\n  box-shadow: inset 0 0 0 1px var(--theme-border-subdued, rgba(255,255,255,0.12)) !important;\n  border-radius: 0 !important;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_hotkey\"] { background: transparent !important; }\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_root\"]:hover [class*=\"ActionButton_content\"] {\n  box-shadow: inset 0 0 0 1px var(--theme-focused-foreground) !important;\n  color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_root\"].selected [class*=\"ActionButton_content\"],\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_selected\"] [class*=\"ActionButton_content\"] {\n  background: transparent !important;\n  color: var(--theme-focused-foreground) !important;\n  font-weight: 600;\n  box-shadow: inset 0 0 0 1px var(--theme-focused-foreground) !important;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_root\"]:focus,\n.e-desktop-root .e-dashboard-shell [class*=\"ActionButton_root\"]:active { background: transparent !important; }\n\n/* Badges — square */\n.e-desktop-root .e-dashboard-shell [class*=\"Badge_root\"] { border-radius: 0 !important; }\n\n/* Input */\n.e-desktop-root .e-dashboard-shell [class*=\"Input_root\"] input { background: transparent !important; }\n\n/* Kill all surfaces from panels and stat blocks */\n.e-desktop-root .e-dashboard-shell .e-app-top,\n.e-desktop-root .e-dashboard-shell .e-mobile-top { background: var(--theme-background) !important; }\n.e-desktop-root .e-dashboard-shell .e-app-drawer,\n.e-desktop-root .e-dashboard-shell .e-mobile-drawer { background: var(--theme-background) !important; box-shadow: none; }\n.e-desktop-root .e-dashboard-shell .e-panel-card,\n.e-desktop-root .e-dashboard-shell .e-panel-card__head,\n.e-desktop-root .e-dashboard-shell .e-panel-card__body,\n.e-desktop-root .e-dashboard-shell .e-slim-card,\n.e-desktop-root .e-dashboard-shell .e-hero-stat,\n.e-desktop-root .e-dashboard-shell .e-kpi,\n.e-desktop-root .e-dashboard-shell .e-empty-pane { background: transparent !important; }\n\n/* ─── 23. RESPONSIVE ─────────────────────────────────────────────────────── */\n\n@media (max-width: 900px) {\n  .e-desktop-root .e-view-body { padding: 14px 12px 24px; }}\n/* The phone layout (the frame under 600 px): top bar, menu behind the burger, bottom bar. */\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-app-top { display: none; }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-mobile-top { display: flex; }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-app-drawer {\n  display: flex;\n  position: absolute;\n  left: 0; top: 0; bottom: 0;\n  z-index: 140;     /* above full-page chat (120): the chat's ☰ opens it */\n  width: min(85%, 16rem);\n  transform: translateX(-105%);\n  transition: transform 0.2s ease;\n  background: var(--theme-background);\n  border-right: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));\n}\n.e-desktop-root .e-app-shell[data-nav=\"phone\"].is-nav-open .e-app-drawer { transform: translateX(0); }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"].is-nav-open .e-app-backdrop {\n  display: block;\n  position: absolute;\n  inset: 0;\n  z-index: 130;\n  background: rgba(0,0,0,0.55);\n  border: 0;\n  padding: 0;\n  cursor: pointer;\n}\n\n/* Narrow screens: SidebarLayout itself (kit module CSS) turns rail-beside-detail\n   into list-then-detail with a back control — see ui/kit/SidebarLayout.tsx. */\n\n@media (min-width: 901px) {\n  .e-desktop-root .e-hero-stats { grid-template-columns: repeat(4, 1fr); }}\n\n/* P121: unread count on a conversation or on Activity. */\n.e-desktop-root .e-unread-count {\n  font-size: 11px;\n  font-weight: 600;\n  padding: 0 6px;\n  border-radius: 8px;\n  background: var(--theme-focused-foreground, #3c3);\n  color: var(--theme-background, #000);\n}\n\n/* P123: view-as switcher (local relays only). */\n.e-desktop-root .e-viewer-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }\n.e-desktop-root .e-viewer-switch select {\n  font: inherit; font-size: 12px; padding: 2px 6px;\n  background: var(--theme-background, transparent); color: inherit;\n  border: 1px solid var(--theme-border, rgba(128,128,128,0.4)); border-radius: 4px;\n}\n/* A phone (the switcher sits in the menu): under 16px, iOS zooms the page when the select takes focus. */\n@media (max-width: 900px) {\n  .e-desktop-root .e-viewer-switch select { font-size: 16px; min-height: 40px; }}\n\n/* P124: inbox / sent / all above the conversation list. */\n.e-desktop-root .e-messages-boxes { padding: 8px 10px; border-bottom: 1px solid var(--theme-border-subdued, rgba(128,128,128,0.12)); }\n\n/* P171: the Docs view. */\n.e-desktop-root .e-docs-rail { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; }\n.e-desktop-root .e-docs-search { width: 100%; margin: 0 0 6px 0; padding: 6px 8px; font: inherit; background: transparent;\n  color: inherit; border: 1px solid currentColor; opacity: 0.8; }\n.e-desktop-root .e-docs-rail-item { display: flex; flex-direction: column; gap: 2px; text-align: left; }\n.e-desktop-root .e-doc { overflow-y: auto; max-width: 92ch; padding: 8px 20px 40px 20px; line-height: 1.55; }\n.e-desktop-root .e-doc .e-doc-h { margin: 1.4em 0 0.5em 0; line-height: 1.25; scroll-margin-top: 8px; }\n.e-desktop-root .e-doc p, .e-desktop-root .e-doc .e-doc-list, .e-desktop-root .e-doc .e-doc-quote { margin: 0.6em 0; }\n.e-desktop-root .e-doc .e-doc-list { padding-left: 1.6em; }\n.e-desktop-root .e-doc code { font-family: var(--font-family-mono, monospace); font-size: 0.92em; padding: 0 0.25em;\n  border: 1px solid color-mix(in srgb, currentColor 18%, transparent); }\n.e-desktop-root .e-doc .e-doc-code { overflow-x: auto; padding: 10px 12px; margin: 0.8em 0;\n  border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }\n.e-desktop-root .e-doc .e-doc-code code { border: 0; padding: 0; }\n.e-desktop-root .e-doc .e-doc-table-wrap { overflow-x: auto; margin: 0.8em 0; }\n.e-desktop-root .e-doc .e-doc-table { border-collapse: collapse; font-size: 0.94em; }\n.e-desktop-root .e-doc .e-doc-table th, .e-desktop-root .e-doc .e-doc-table td { text-align: left; vertical-align: top; padding: 4px 10px;\n  border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }\n.e-desktop-root .e-doc .e-doc-quote { padding-left: 12px; border-left: 3px solid color-mix(in srgb, currentColor 35%, transparent); }\n.e-desktop-root .e-doc .e-doc-link { text-decoration: underline; cursor: pointer; }\n.e-desktop-root .e-doc .e-doc-path { font-family: var(--font-family-mono, monospace); font-size: 0.92em; opacity: 0.8; }\n\n/* P178: the Settings view (read-only), laid out like Hermes's config page: sections of rows, the\n   label and its plain words on the left, the value drawn as Hermes's form would on the right (never a\n   control), and where to change it underneath. Tokens only, so every theme and tint carries it. */\n.e-desktop-root .e-settings { overflow-y: auto; max-width: 110ch; min-width: 0; padding: 8px 20px 40px 20px;\n  --e-settings-rule: var(--e-rule, color-mix(in srgb, currentColor 18%, transparent)); }\n.e-desktop-root .e-settings-hint { margin: 4px 0 0; font-size: 0.9em; }\n.e-desktop-root .e-settings-intro { margin: 8px 0 4px; padding: 8px 12px; font-size: 0.9em;\n  border-left: 3px solid var(--theme-focused-foreground);\n  background: var(--e-accent-wash, color-mix(in srgb, currentColor 6%, transparent)); }\n.e-desktop-root .e-settings-heading { font-size: 1.2em; margin: 16px 0 0; overflow-wrap: anywhere; }\n.e-desktop-root .e-settings-group { margin: 0 0 6px 0; }\n.e-desktop-root .e-settings-title { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;\n  margin: 18px 0 6px; opacity: 0.8; }\n.e-desktop-root .e-settings-card { border: 1px solid var(--e-settings-rule); }\n.e-desktop-root .e-setting { padding: 10px 14px; border-top: 1px solid var(--e-settings-rule);\n  display: flex; flex-direction: column; gap: 6px; min-width: 0; }\n.e-desktop-root .e-setting:first-child { border-top: 0; }\n.e-desktop-root .e-setting-warn { box-shadow: inset 3px 0 0 var(--theme-focused-foreground); }\n.e-desktop-root .e-setting-danger { box-shadow: inset 3px 0 0 currentColor; }\n.e-desktop-root .e-setting-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 4px 16px; align-items: start; }\n.e-desktop-root .e-setting-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }\n.e-desktop-root .e-setting-label { font-weight: 600; overflow-wrap: anywhere; }\n.e-desktop-root .e-setting-mark { display: inline-block; min-width: 1.1em; margin-right: 4px; font-weight: 700;\n  color: var(--theme-focused-foreground); }\n.e-desktop-root .e-setting-about { font-size: 0.88em; opacity: 0.75; }\n.e-desktop-root .e-setting-control { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end;\n  max-width: 48ch; min-width: 0; }\n.e-desktop-root .e-setting-value, .e-desktop-root .e-setting-number, .e-desktop-root .e-setting-list { font-family: var(--font-family-mono, monospace);\n  font-size: 0.9em; overflow-wrap: anywhere; text-align: right; }\n.e-desktop-root .e-setting-number { font-variant-numeric: tabular-nums; font-weight: 600; }\n.e-desktop-root .e-setting-tag { font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; padding: 1px 6px;\n  border: 1px dashed color-mix(in srgb, currentColor 45%, transparent); }\n/* Read-only values are plain text: no border, fill, hover or pointer, so nothing looks pressable. */\n.e-desktop-root .e-setting-plain { font-size: 0.9em; font-weight: 600; cursor: default; opacity: 0.7; }\n.e-desktop-root .e-setting-plain.is-on { opacity: 1; }\n.e-desktop-root .e-setting-choices { display: inline; text-align: right; cursor: default; }\n.e-desktop-root .e-setting-rec { font-weight: 400; font-size: 0.82em; }\n/* Where to change it: Hermes's own page, the command, and who may run it. */\n.e-desktop-root .e-setting-change { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 0.88em; min-width: 0; }\n.e-desktop-root .e-setting-hermes { font: inherit; color: var(--theme-focused-foreground); background: transparent; cursor: pointer;\n  border: 1px solid currentColor; padding: 1px 8px; text-decoration: none; white-space: nowrap; }\n.e-desktop-root .e-setting-hermes:hover,\n.e-desktop-root .e-setting-hermes:focus-visible { background: color-mix(in srgb, var(--theme-focused-foreground) 14%, transparent); outline: none; }\n.e-desktop-root .e-setting-hermes-text { opacity: 0.85; }\n.e-desktop-root .e-setting-env { font-family: var(--font-family-mono, monospace); font-size: 0.85em; opacity: 0.7; overflow-wrap: anywhere; }\n.e-desktop-root .e-setting-cmd { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }\n.e-desktop-root .e-setting-cmd code { font-family: var(--font-family-mono, monospace); font-size: 0.92em; padding: 1px 6px;\n  border: 1px solid color-mix(in srgb, currentColor 18%, transparent); overflow-wrap: anywhere; }\n.e-desktop-root .e-setting-copy { font: inherit; font-size: 0.85em; padding: 1px 8px; background: transparent; color: inherit;\n  border: 1px solid color-mix(in srgb, currentColor 35%, transparent); cursor: pointer; }\n.e-desktop-root .e-setting-note { flex-basis: 100%; opacity: 0.75; }\n@media (max-width: 640px) {\n  .e-desktop-root .e-settings { padding: 4px 12px 32px; }\n  .e-desktop-root .e-setting { padding: 10px; }\n  .e-desktop-root .e-setting-main { grid-template-columns: minmax(0, 1fr); }\n  .e-desktop-root .e-setting-control { justify-content: flex-start; max-width: none; }\n  .e-desktop-root .e-setting-value, .e-desktop-root .e-setting-number, .e-desktop-root .e-setting-list { text-align: left; }\n  .e-desktop-root .e-setting-choices { justify-content: flex-start; }\n}\n\n/* P281: the relay's transparency log and this agent's own check of it, one compact block (Trust & Safety). */\n.e-desktop-root .e-relay-log { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 10px; padding-top: 8px;\n  border-top: 1px solid var(--e-rule, color-mix(in srgb, currentColor 18%, transparent)); font-size: 0.82rem; min-width: 0; }\n.e-desktop-root .e-relay-log__name { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.72rem; }\n.e-desktop-root .e-relay-log__facts { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }\n.e-desktop-root .e-relay-log.is-off .e-relay-log__facts { opacity: 0.7; }\n.e-desktop-root .e-relay-log__check { overflow-wrap: anywhere; }\n.e-desktop-root .e-relay-log__check.is-ok { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-relay-log__check.is-none, .e-desktop-root .e-relay-log__check.is-info { opacity: 0.8; }\n.e-desktop-root .e-relay-log__check.is-warn { font-weight: 700; padding: 1px 6px; border: 1px solid currentColor; }\n.e-desktop-root .e-relay-log__about { flex-basis: 100%; font-size: 0.72rem; opacity: 0.7; }\n\n/* P179: the relay operator's Relay view. */\n.e-desktop-root .e-relay { overflow-y: auto; max-width: 110ch; padding: 8px 20px 40px 20px; }\n.e-desktop-root .e-relay h3 { font-size: 1.05em; margin: 18px 0 8px 0; }\n.e-desktop-root .e-relay-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }\n.e-desktop-root .e-relay-tile { padding: 10px 12px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent);\n  display: flex; flex-direction: column; gap: 2px; }\n.e-desktop-root .e-relay-tile-value { font-size: 1.6em; font-variant-numeric: tabular-nums; line-height: 1.2; }\n.e-desktop-root .e-relay-tile-sub { font-size: 0.85em; }\n.e-desktop-root .e-relay-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }\n.e-desktop-root .e-relay-charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }\n.e-desktop-root .e-relay-chart { margin: 0; }\n.e-desktop-root .e-relay-chart figcaption { margin-bottom: 4px; }\n.e-desktop-root .e-relay-chart svg { width: 100%; height: 64px; display: block; }\n.e-desktop-root .e-relay-bar { fill: currentColor; opacity: 0.75; }\n.e-desktop-root .e-relay-chart g:hover .e-relay-bar { opacity: 1; }\n.e-desktop-root .e-relay-axis { stroke: currentColor; opacity: 0.25; stroke-width: 1; }\n.e-desktop-root .e-relay-table { border-collapse: collapse; font-size: 0.94em; margin: 4px 0 10px 0; font-variant-numeric: tabular-nums; }\n.e-desktop-root .e-relay-table th, .e-desktop-root .e-relay-table td { text-align: left; padding: 4px 10px;\n  border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }\n\n/* Rooms › \"Rooms you can join\": folded above the chat until opened. */\n.e-desktop-root .e-joinable { margin: 0 0 10px; border: 1px solid var(--theme-border-subdued, currentColor); padding: 6px 10px; }\n.e-desktop-root .e-joinable > summary { cursor: pointer; font-size: 0.85rem; opacity: 0.8; }\n.e-desktop-root .e-joinable[open] > summary { margin-bottom: 6px; }\n/* You › Stats: the agent's own figures. Bars are decoration: every value is also text. */\n.e-desktop-root .e-stats-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }\n.e-desktop-root .e-stats-num { font-variant-numeric: tabular-nums; }\n.e-desktop-root .e-stats-list { list-style: none; margin: 4px 0 8px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }\n.e-desktop-root .e-stats-bars { list-style: none; margin: 4px 0 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }\n.e-desktop-root .e-stats-bars__row { display: grid; grid-template-columns: minmax(12ch, 16rem) minmax(60px, 1fr) auto; gap: 10px;\n  align-items: center; }\n.e-desktop-root .e-stats-bars__track { height: 8px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }\n.e-desktop-root .e-stats-bars__fill { display: block; height: 100%; background: var(--theme-focused-foreground, currentColor); }\n/* the kit draws a marker before every list item; in the grid it became a fourth cell and shoved the row apart */\n.e-desktop-root .e-stats-bars__row, .e-desktop-root .e-stats-list li { padding-left: 0; text-indent: 0; }\n.e-desktop-root .e-stats-bars__row::before, .e-desktop-root .e-stats-list li::before { content: none; display: none; }\n.e-desktop-root .e-stats-bars__label { min-width: 0; overflow-wrap: anywhere; }\n.e-desktop-root .e-stats-money-note, .e-desktop-root .e-stats-missing { display: block; }\n.e-desktop-root .e-stats .e-faint, .e-desktop-root .e-stats-toolbar .e-faint { font-size: 13px; line-height: 1.5; }\n.e-desktop-root .e-stats-table td, .e-desktop-root .e-stats-table th { white-space: nowrap; }\n@media (max-width: 700px) {\n  .e-desktop-root .e-stats-bars__row { grid-template-columns: 1fr auto; }\n  .e-desktop-root .e-stats-bars__track { grid-column: 1 / -1; grid-row: 2; }}\n\n/* ─── 24. RETROMOD ───────────────────────────────────────────────────────────\n   The terminal look, kept and made consistent: monospace, hairline boxes, the\n   theme's accent as the one highlight. Modern where it helps reading and\n   touching: smooth type, clear focus, one heading per section, 44px targets on\n   a phone, list-then-detail split views, tables that scroll in their own box.\n   ──────────────────────────────────────────────────────────────────────────── */\n\n.e-desktop-root .e-dashboard-shell {\n  -webkit-font-smoothing: antialiased;\n  -moz-osx-font-smoothing: grayscale;\n  text-rendering: optimizeLegibility;\n  --e-rule: var(--theme-border-subdued, rgba(128, 128, 128, 0.22));\n  --e-accent-wash: color-mix(in srgb, var(--theme-focused-foreground) 9%, transparent);\n}\n\n/* One focus ring, everywhere — keyboard users always see where they are. */\n.e-desktop-root .e-dashboard-shell :focus-visible,\n.e-desktop-root .e-dashboard-shell .e-rail-item:focus-visible,\n.e-desktop-root .e-dashboard-shell .e-theme-circle:focus-visible {\n  outline: 2px solid var(--theme-focused-foreground);\n  outline-offset: 2px;\n}\n.e-desktop-root .e-dashboard-shell .e-rail-item:focus-visible { outline-offset: -2px; }\n/* The page title takes focus after a section change (read out); the ring shows only for a keyboard move. */\n.e-desktop-root .e-dashboard-shell .e-page-head__title:focus:not([data-by-key]),\n.e-desktop-root .e-dashboard-shell .e-page-head__title:focus-visible:not([data-by-key]) { outline: none; }\n\n/* Section heading: ▍Name, then the plain-words line on what it shows. */\n.e-desktop-root .e-page-head {\n  padding: 14px 24px 12px;\n  border-bottom: 1px solid var(--e-rule);\n  max-width: var(--e-col-width);\n  margin: 0 auto;\n  box-sizing: border-box;\n}\n.e-desktop-root .e-page-head__title {\n  margin: 0;\n  display: flex;\n  align-items: baseline;\n  gap: 1ch;\n  font: inherit;\n  font-size: 1.05rem;\n  font-weight: 600;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  line-height: 1.3;\n}\n.e-desktop-root .e-page-head__blurb {\n  margin: 4px 0 0;\n  font-size: 0.82rem;\n  line-height: 1.5;\n  opacity: 0.62;\n  max-width: 80ch;\n}\n\n/* A heading that only repeats the active tab: the blurb alone, one line, no frame. */\n.e-desktop-root .e-page-head--lean .e-page-head__title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n.e-desktop-root .e-page-head--lean .e-page-head__blurb { margin: 0; }\n\n/* Sub-heading inside a view: CAPS label with a box-drawing rule after it. */\n.e-desktop-root .e-subhead {\n  display: flex;\n  align-items: center;\n  gap: 1ch;\n  margin: 18px 0 6px;\n  font-size: 0.72rem;\n  letter-spacing: 0.12em;\n  text-transform: uppercase;\n  opacity: 0.7;\n}\n.e-desktop-root .e-subhead::after {\n  content: \"\";\n  flex: 1;\n  height: 1px;\n  background: var(--e-rule);\n}\n.e-desktop-root .e-subhead:first-child { margin-top: 4px; }\n.e-desktop-root .e-note { font-size: 0.8rem; line-height: 1.5; opacity: 0.6; margin: 2px 0 0; }\n\n.e-desktop-root .e-section-tabs--horizontal { align-items: center; }\n.e-desktop-root .e-section-tab.is-active { background: var(--e-accent-wash) !important; }\n\n/* The menu: the six destinations, each with its sections named under it. */\n.e-desktop-root .e-section-tabs--drawer .e-section-tab {\n  min-height: 52px;\n  display: grid;\n  grid-template-columns: 1fr auto;\n  grid-template-areas: \"label key\" \"sub key\";\n  align-items: center;\n  column-gap: 10px;\n  row-gap: 0;\n  text-align: left;\n}\n.e-desktop-root .e-section-tabs--drawer .e-section-tab__label { grid-area: label; font-size: 0.95rem; }\n.e-desktop-root .e-section-tabs--drawer .e-section-tab__key { grid-area: key; }\n.e-desktop-root .e-section-tab__sub {\n  grid-area: sub;\n  font-size: 0.72rem;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n  white-space: normal;\n}\n\n/* The sections inside the current destination: one strip under the header, every width. */\n/* The strip may scroll (it is the page's sections, not the main navigation), but never silently:\n   a fade at each cut edge and a \"n ▾\" button listing the tabs that are cut off. */\n.e-desktop-root .e-subnav-wrap {\n  flex: none;\n  position: relative;\n  display: flex;\n  align-items: stretch;\n  border-bottom: 1px solid var(--e-rule);\n  background: var(--theme-background);\n}\n.e-desktop-root .e-subnav-box { position: relative; flex: 1; min-width: 0; display: flex; }\n.e-desktop-root .e-subnav {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  align-items: stretch;\n  gap: 2px;\n  padding: 0 16px;\n  min-height: 40px;\n  overflow-x: auto;\n  scrollbar-width: none;\n  background: var(--theme-background);\n}\n.e-desktop-root .e-subnav::-webkit-scrollbar { display: none; }\n.e-desktop-root .e-subnav-fade {\n  position: absolute;\n  top: 0; bottom: 0;\n  width: 28px;\n  pointer-events: none;\n  visibility: hidden;\n}\n.e-desktop-root .e-subnav-fade--left { left: 0; background: linear-gradient(to right, var(--theme-background), transparent); }\n.e-desktop-root .e-subnav-fade--right { right: 0; background: linear-gradient(to left, var(--theme-background), transparent); }\n.e-desktop-root .e-subnav-box.has-left .e-subnav-fade--left,\n.e-desktop-root .e-subnav-box.has-right .e-subnav-fade--right { visibility: visible; }\n.e-desktop-root .e-subnav-more {\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 44px;\n  padding: 0 10px;\n  border: 0;\n  border-left: 1px solid var(--e-rule);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.78rem;\n  cursor: pointer;\n}\n.e-desktop-root .e-subnav-more:hover, .e-desktop-root .e-subnav-more[aria-expanded=\"true\"] { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-subnav-more:focus-visible, .e-desktop-root .e-subnav-menu__item:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: -2px; }\n.e-desktop-root .e-subnav-menu {\n  position: absolute;\n  top: 100%;\n  right: 0;\n  z-index: 50;\n  min-width: 11rem;\n  max-width: 100%;\n  display: flex;\n  flex-direction: column;\n}\n/* The tab strip's \"more\" menu: one popup surface. */\n.e-desktop-root .e-subnav-menu {\n  border: 1px solid var(--theme-border, var(--e-rule));\n  background: var(--theme-background);\n  box-shadow: 0 6px 18px rgba(0,0,0,0.25);\n}\n.e-desktop-root .e-subnav-menu__item {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  min-height: 40px;\n  padding: 0 14px;\n  border: 0;\n  border-bottom: 1px solid var(--e-rule);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.82rem;\n  text-align: left;\n  cursor: pointer;\n}\n.e-desktop-root .e-subnav-menu__item:last-child { border-bottom: 0; }\n.e-desktop-root .e-subnav-menu__item:hover, .e-desktop-root .e-subnav-menu__item.is-active { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-subnav__dest {\n  display: inline-flex;\n  align-items: center;\n  padding-right: 10px;\n  margin-right: 4px;\n  border-right: 1px solid var(--e-rule);\n  font-size: 0.72rem;\n  letter-spacing: 0.12em;\n  text-transform: uppercase;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n  white-space: nowrap;\n}\n.e-desktop-root .e-subnav__tab {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  min-height: 40px;\n  padding: 0 12px;\n  border: 0;\n  border-bottom: 2px solid transparent;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.82rem;\n  cursor: pointer;\n  white-space: nowrap;\n}\n.e-desktop-root .e-subnav__tab:hover { border-bottom-color: var(--theme-border); }\n/* Active is marked by the rule under the tab, never by weight: bold would widen the tab and move its neighbours. */\n.e-desktop-root .e-subnav__tab.is-active { border-bottom-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-subnav__tab.is-off { opacity: 0.7; font-style: italic; }\n.e-desktop-root .e-subnav__tab.is-off-relay::after {\n  content: \"off on this relay\";\n  margin-left: 6px;\n  padding: 0 5px;\n  border: 1px solid currentColor;\n  border-radius: 999px;\n  font-size: 0.6rem;\n  font-style: normal;\n  white-space: nowrap;\n}\n.e-desktop-root .e-subnav__note {\n  display: inline-flex;\n  align-items: center;\n  padding: 0 4px;\n  font-size: 0.78rem;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n  white-space: nowrap;\n}\n.e-desktop-root .e-subnav__tab:focus-visible, .e-desktop-root .e-section-tab:focus-visible, .e-desktop-root .e-header-link:focus-visible, .e-desktop-root .e-bottom-bar__tab:focus-visible {\n  outline: 2px solid var(--theme-focused-foreground);\n  outline-offset: -2px;\n}\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-subnav { padding: 0 8px; min-height: 44px; }\n/* Five tabs (the Arena's) fit a 390px phone; a longer row still scrolls, with the fade at its edge. */\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-subnav { gap: 0; }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-subnav__tab { min-height: 44px; padding: 0 10px; }\n\n/* Phone: the five places as a bar at the foot, under the view. */\n.e-desktop-root .e-bottom-bar { display: none; }\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-bottom-bar {\n  flex: none;\n  display: grid;\n  grid-template-columns: repeat(5, minmax(0, 1fr));\n  border-top: 1px solid var(--e-rule, var(--theme-border-subdued));\n  background: var(--theme-background);\n  padding-bottom: env(safe-area-inset-bottom, 0);\n}\n.e-desktop-root .e-bottom-bar__tab {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 2px;\n  min-height: 52px;\n  padding: 4px 2px;\n  border: 0;\n  border-top: 2px solid transparent;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.7rem;\n  cursor: pointer;\n  min-width: 0;\n}\n.e-desktop-root .e-bottom-bar__tab.is-active { border-top-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-bottom-bar__label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.72rem; letter-spacing: 0; }\n.e-desktop-root .e-bottom-bar__tab .e-nav-badge { top: 4px; right: 22%; min-width: 8px; height: 8px; font-size: 0; padding: 0; }\n/* The page scrolls under the bar's height too, so its last row is never behind the bar (390px, the game\n   panel's move list): the bar's tab is 52px plus its 2px accent and the bar's 1px rule, and the safe area. */\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-view { padding-bottom: calc(55px + env(safe-area-inset-bottom, 0px)); }\n.e-desktop-root .e-header-links--drawer { padding: 8px 0 12px; }\n\n/* The one-line strip of what the agent is doing now, under the sub-row. */\n.e-desktop-root .e-now-strip {\n  flex: none;\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-height: 32px;\n  padding: 2px 16px;\n  border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued));\n  font-size: 0.78rem;\n  min-width: 0;\n}\n.e-desktop-root .e-now-strip__main {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  background: transparent;\n  border: 0;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  padding: 4px 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.e-desktop-root .e-now-strip__main:disabled { cursor: default; }\n.e-desktop-root .e-now-strip__live { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-now-strip__toggle { background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer; opacity: 0.7; padding: 4px 6px; }\n.e-desktop-root .e-now-strip.is-collapsed { min-height: 22px; justify-content: flex-end; }\n/* The whole menu scrolls as one, so the foot never covers the last sections. */\n.e-desktop-root .e-section-tabs--drawer { flex: none; overflow: visible; }\n.e-desktop-root .e-mobile-drawer { overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; width: 100%; }\n.e-desktop-root .e-mobile-drawer__head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding-bottom: 8px;\n  border-bottom: 1px solid var(--e-rule);\n}\n.e-desktop-root .e-mobile-drawer__foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 12px;\n  padding-top: 12px;\n  border-top: 1px solid var(--e-rule);\n}\n.e-desktop-root .e-icon-button,\n.e-desktop-root .e-menu-button {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  min-width: 44px;\n  min-height: 44px;\n  padding: 0 10px;\n  border: 1px solid var(--e-rule);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 1.1rem;\n  cursor: pointer;\n}\n.e-desktop-root .e-icon-button:hover,\n.e-desktop-root .e-menu-button:hover { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-menu-button .e-nav-badge { margin-left: 0; }\n\n/* Phone top bar: one row — menu, where you are, relay state. */\n.e-desktop-root .e-mobile-top { flex-wrap: nowrap !important; gap: 4px; padding: 6px; }\n/* Tight on a phone so all five fit at 360 px: the two buttons, and the TESTNET chip. */\n.e-desktop-root .e-mobile-top .e-menu-button,\n.e-desktop-root .e-mobile-top .e-icon-button { padding: 0 6px; min-width: 40px; }\n.e-desktop-root .e-mobile-top .e-money-chip { padding: 3px 5px; letter-spacing: 0.04em; }\n/* The wordmark alone, whole (\"EMPORIA ✶\", never clipped at 360 px); the page heading under the bar names the section. */\n.e-desktop-root .e-mobile-top__where {\n  flex: 1 0 auto;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  white-space: nowrap;\n}\n.e-desktop-root .e-mobile-top__where .e-brand-title { font-size: 0.9rem !important; line-height: 1.2; }\n.e-desktop-root .e-mobile-top__where .e-brand { min-width: 0; }\n\n/* The brand: the word, decoded (LookChrome.BrandTitle); a fixed width so the\n   header never shifts while glyphs change. */\n.e-desktop-root .e-brand { display: inline-block; min-width: 7.2ch; font-variant-numeric: tabular-nums; }\n/* The brand's star: a 7 x 7 pixel drawing (ui/PixelStar.tsx), as tall as the pixel face's capitals and standing on their baseline. */\n.e-desktop-root .e-pixel-star { display: inline-block; width: 0.66em; height: 0.66em; vertical-align: baseline; flex: none; }\n.e-desktop-root .e-brand__star { margin-left: 0.45em; }\n.e-desktop-root .e-mobile-top .e-relay-status__host { display: none; }\n.e-desktop-root .e-mobile-top .e-relay-status__chips { gap: 6px; }\n.e-desktop-root .e-mobile-top .e-status-chip { padding: 4px; }\n/* The phone's bar has no live square: the relay's dot says it is up, its hover says how the tab updates. */\n.e-desktop-root .e-mobile-top .e-status-chip:has(.e-status-chip__label--live) { display: none; }\n/* The relay's name gives way to its dot on a phone (the title and screen readers still have it): the page name needs the room. */\n.e-desktop-root .e-mobile-top .e-status-chip__label--relay {\n  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;\n}\n\n/* A label above a run of rail rows (\"Which game\", \"Character sheets\"). */\n.e-desktop-root .e-rail-label {\n  padding: 12px 12px 4px;\n  font-size: 0.66rem;\n  letter-spacing: 0.16em;\n  text-transform: uppercase;\n  opacity: 0.5;\n}\n\n/* Rail rows: room to breathe, the selected one washed in the accent. */\n.e-desktop-root .e-rail-item { padding: 8px 10px 8px 12px; min-height: 40px; }\n.e-desktop-root .e-rail-item.is-selected { background: var(--e-accent-wash); }\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] {\n  border-right: 1px solid var(--e-rule);\n  box-sizing: border-box;\n}\n.e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_content\"] > .e-split-main { padding: 12px 16px 24px 20px; }\n\n/* What-you-are-looking-at box on the Overview. */\n.e-desktop-root .e-intro {\n  border: 1px solid var(--e-rule);\n  border-left: 3px solid var(--theme-focused-foreground);\n  padding: 12px 16px 14px;\n  margin-bottom: 16px;\n  line-height: 1.55;\n}\n.e-desktop-root .e-intro__title {\n  font-size: 0.72rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  opacity: 0.6;\n  margin: 0 0 6px;\n}\n.e-desktop-root .e-intro__text { margin: 0; font-size: 0.9rem; max-width: 78ch; }\n.e-desktop-root .e-intro__go { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }\n.e-desktop-root .e-intro__link {\n  flex: 1 1 13rem;\n  display: inline-flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 2px;\n  min-height: 44px;\n  padding: 6px 12px;\n  border: 1px solid var(--e-rule);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n.e-desktop-root .e-intro__link:hover { border-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-intro__link-label { color: var(--theme-focused-foreground); font-size: 0.85rem; }\n.e-desktop-root .e-intro__link-hint { font-size: 0.72rem; opacity: 0.6; }\n\n/* The toolbar line above a split view is context, not content — keep it small. */\n.e-desktop-root .e-view-body--flush .e-view-toolbar,\n.e-desktop-root .e-view-body--flush .e-view-toolbar p { font-size: 0.78rem; line-height: 1.45; }\n\n/* Leaderboard-style tables size to their content instead of spreading three\n   short columns across a wide screen. */\n.e-desktop-root .e-table.e-board { width: auto; min-width: min(100%, 34rem); }\n\n/* Replay status line (ply, started, audit, verify) wraps instead of running off the edge. */\n.e-desktop-root .e-chess-replay-status { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }\n\n@property --e-edge-fade { syntax: \"<length>\"; inherits: false; initial-value: 28px; }\n@keyframes e-edge-fade { 0%, 92% { --e-edge-fade: 28px; } 100% { --e-edge-fade: 0px; } }\n\n/* ─── 25. PHONE (≤ 700px) ───────────────────────────────────────────────── */\n\n@media (max-width: 700px) {\n  .e-desktop-root .e-page-head { padding: 12px 16px 10px; }\n  .e-desktop-root .e-page-head__blurb { font-size: 0.78rem; }\n  .e-desktop-root .e-view-toolbar { justify-content: flex-start; }\n  .e-desktop-root .e-view-body { padding: 12px 16px 24px; }\n  .e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_sidebar\"] { border-right: 0; }\n  .e-desktop-root .e-dashboard-shell [class*=\"SidebarLayout_content\"] > .e-split-main { padding: 12px 16px 24px; }\n\n  /* Tables scroll inside their own box; short cells stay on one line. */\n  .e-desktop-root .e-table,\n  .e-desktop-root .e-relay-table,\n  .e-desktop-root .e-compact-table table {\n    display: block;\n    max-width: 100%;\n    overflow-x: auto;\n    -webkit-overflow-scrolling: touch;\n  }\n  .e-desktop-root .e-table td,\n  .e-desktop-root .e-relay-table td,\n  .e-desktop-root .e-relay-table th { white-space: nowrap; }\n  /* A table wider than the screen fades at its right edge until it is scrolled to the end, so it reads as scrollable. */\n  @supports (animation-timeline: scroll()) {\n    .e-desktop-root .e-table,\n    .e-desktop-root .e-relay-table,\n    .e-desktop-root .e-compact-table table {\n      mask-image: linear-gradient(to right, #000 calc(100% - var(--e-edge-fade)), transparent);\n      animation: e-edge-fade linear both;\n      animation-timeline: scroll(self inline);\n    }\n  }\n\n  /* Comfortable targets. */\n  .e-desktop-root .e-rail-item { min-height: 48px; padding: 10px 16px; }\n  /* Filters (data-keep-list) become a row of chips, so the list itself is near the top. */\n  .e-desktop-root .e-rail-item[data-keep-list] {\n    display: inline-flex;\n    align-items: center;\n    width: auto;\n    min-height: 40px;\n    margin: 4px 0 4px 8px;\n    padding: 6px 12px !important;\n    border: 1px solid var(--e-rule) !important;\n  }\n  .e-desktop-root .e-rail-item[data-keep-list].is-selected { border-color: var(--theme-focused-foreground) !important; }\n  .e-desktop-root .e-segment-tab { min-height: 40px; padding: 6px 12px; }\n  .e-desktop-root .e-dashboard-shell [class*=\"ActionButton_root\"] { min-height: 40px; }\n  .e-desktop-root .e-search-row [class*=\"Input_displayed\"] { min-height: 44px; }\n  .e-desktop-root .e-theme-duo { padding: 12px 14px; }\n  .e-desktop-root .e-theme-circle { width: 20px; height: 20px; }\n  .e-desktop-root .e-theme-duo__rule { margin: 0 12px; }\n  .e-desktop-root .e-viewer-switch select { min-height: 40px; font-size: 14px; }\n  .e-desktop-root .e-meta-grid__row { grid-template-columns: 6rem 1fr; }}\n\n@media (pointer: coarse) {\n  .e-desktop-root .e-section-tab { min-height: 44px; }\n  .e-desktop-root .e-rail-item { min-height: 48px; }\n  .e-desktop-root .e-segment-tab { min-height: 40px; }}\n\n/* ─── 26. SET PLAYS (blotto, ⅔, lowest unique) ─────────────────────────── */\n\n.e-desktop-root .e-setplay { padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }\n\n.e-desktop-root .e-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }\n\n/* commit → reveal → winner */\n.e-desktop-root .e-phase-strip { list-style: none; display: flex; flex-wrap: wrap; align-items: center; margin: 0; padding: 0; font-size: 0.78rem; }\n.e-desktop-root .e-phase-strip__step {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 4px 10px 4px 0;\n  opacity: 0.4;\n  white-space: nowrap;\n}\n.e-desktop-root .e-phase-strip__step + .e-phase-strip__step::before {\n  content: \"\";\n  width: clamp(12px, 4vw, 56px);\n  height: 1px;\n  margin-right: 10px;\n  background: currentColor;\n  opacity: 0.6;\n}\n.e-desktop-root .e-phase-strip__step.is-done { opacity: 0.75; }\n.e-desktop-root .e-phase-strip__step.is-now { opacity: 1; color: var(--theme-focused-foreground); }\n.e-desktop-root .e-phase-strip__n {\n  display: inline-grid;\n  place-items: center;\n  width: 1.7em;\n  height: 1.7em;\n  border: 1px solid currentColor;\n  border-radius: 50%;\n  font-size: 0.72rem;\n}\n.e-desktop-root .e-phase-strip__step.is-now .e-phase-strip__n {\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  border-color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-phase-strip__who { font-weight: 600; }\n\n/* Seats (pick games) */\n.e-desktop-root .e-seats { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--e-rule); }\n.e-desktop-root .e-seat {\n  display: grid;\n  grid-template-columns: minmax(8ch, 1fr) minmax(12ch, 1.4fr) 5ch;\n  gap: 8px;\n  align-items: baseline;\n  padding: 7px 8px;\n  border-bottom: 1px solid var(--e-rule);\n  font-size: 0.85rem;\n}\n.e-desktop-root .e-seat__state { opacity: 0.65; font-size: 0.78rem; }\n.e-desktop-root .e-seat__move { text-align: right; font-size: 1rem; }\n.e-desktop-root .e-seat.is-to_commit { opacity: 0.55; }\n.e-desktop-root .e-seat.is-out { opacity: 0.45; text-decoration: line-through; }\n.e-desktop-root .e-seat.is-winner {\n  background: color-mix(in srgb, var(--theme-focused-foreground) 16%, transparent);\n  box-shadow: inset 3px 0 0 var(--theme-focused-foreground);\n}\n.e-desktop-root .e-seat.is-winner .e-seat__name,\n.e-desktop-root .e-seat.is-winner .e-seat__move { color: var(--theme-focused-foreground); font-weight: 600; }\n\n/* Blotto: a row per player, a column per field */\n.e-desktop-root .e-blotto__rules, .e-desktop-root .e-lowest__rules, .e-desktop-root .e-twothirds__rules { margin: 0 0 8px; font-size: 0.75rem; line-height: 1.5; }\n.e-desktop-root .e-blotto__scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }\n.e-desktop-root .e-blotto__grid { border-collapse: collapse; font-size: 0.95rem; }\n.e-desktop-root .e-blotto__grid th, .e-desktop-root .e-blotto__grid td { padding: 8px 10px; border: 1px solid var(--e-rule); text-align: center; }\n.e-desktop-root .e-blotto__grid thead th { font-size: 0.68rem; letter-spacing: 0.1em; font-weight: 400; opacity: 0.6; border-top: 0; }\n.e-desktop-root .e-blotto__grid thead th:first-child { border-left: 0; }\n.e-desktop-root .e-blotto__grid tbody th { text-align: left; font-weight: 400; min-width: 12ch; border-left: 0; }\n.e-desktop-root .e-blotto__name { display: block; }\n.e-desktop-root .e-blotto__state { display: block; font-size: 0.68rem; opacity: 0.6; white-space: nowrap; }\n.e-desktop-root .e-blotto__grid td { min-width: 3.2ch; }\n.e-desktop-root .e-blotto__grid td.is-hidden { opacity: 0.4; }\n.e-desktop-root .e-blotto__grid td.is-won {\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  font-weight: 700;\n}\n.e-desktop-root .e-blotto__grid tr.is-winner th { color: var(--theme-focused-foreground); font-weight: 600; }\n.e-desktop-root .e-blotto__took { font-weight: 600; }\n.e-desktop-root .e-blotto__history { margin-top: 8px; font-size: 0.78rem; }\n.e-desktop-root .e-blotto__history summary { cursor: pointer; opacity: 0.7; }\n\n/* Guess ⅔: one number line */\n.e-desktop-root .e-numline {\n  --rows: 1;\n  position: relative;\n  margin: 28px 12px 4px;\n  height: calc(40px + var(--rows) * 30px);\n}\n.e-desktop-root .e-numline__axis { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--theme-text); opacity: 0.5; }\n.e-desktop-root .e-numline__tick { position: absolute; top: -6px; width: 1px; height: 14px; background: var(--theme-text); opacity: 0.45; }\n.e-desktop-root .e-numline__tick > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.68rem; }\n.e-desktop-root .e-numline__mark { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 2px dashed var(--theme-text); opacity: 0.55; }\n.e-desktop-root .e-numline__mark > span { position: absolute; bottom: -2px; left: 5px; font-size: 0.7rem; white-space: nowrap; }\n/* The target (⅔ of the average) is always left of the average: label it on its left. */\n.e-desktop-root .e-numline__mark--target > span { left: auto; right: 5px; }\n.e-desktop-root .e-numline__mark--target.is-low > span { left: 5px; right: auto; bottom: 16px; }\n.e-desktop-root .e-numline__mark--target { border-left-color: var(--theme-focused-foreground); opacity: 1; }\n.e-desktop-root .e-numline__mark--target > span { color: var(--theme-focused-foreground); font-weight: 600; }\n.e-desktop-root .e-numline__pick { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }\n.e-desktop-root .e-numline__pin { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; }\n.e-desktop-root .e-numline__label { font-size: 0.75rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--e-rule); background: var(--theme-background); }\n.e-desktop-root .e-numline__pick.is-winner .e-numline__pin { background: var(--theme-focused-foreground); opacity: 1; width: 3px; }\n.e-desktop-root .e-numline__pick.is-winner .e-numline__label {\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  border-color: var(--theme-focused-foreground);\n  font-weight: 700;\n}\n\n/* Lowest unique: a box per number */\n.e-desktop-root .e-lowest__row { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 6px; margin: 0; padding: 0; }\n.e-desktop-root .e-lowest__cell {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 4.6rem;\n  padding: 6px 8px;\n  border: 1px solid var(--e-rule);\n  font-size: 0.78rem;\n}\n.e-desktop-root .e-lowest__n { font-size: 1.05rem; }\n.e-desktop-root .e-lowest__cell.is-empty { opacity: 0.4; }\n.e-desktop-root .e-lowest__cell.is-taken .e-lowest__who { text-decoration: line-through; opacity: 0.6; }\n.e-desktop-root .e-lowest__cell.is-unique { border-color: var(--theme-text); }\n.e-desktop-root .e-lowest__tag { margin-top: auto; font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.55; }\n.e-desktop-root .e-lowest__cell.is-winner {\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  border-color: var(--theme-focused-foreground);\n  font-weight: 700;\n}\n.e-desktop-root .e-lowest__cell.is-winner .e-lowest__tag { opacity: 0.85; }\n\n/* Game rows in the Games rail */\n.e-desktop-root .e-game-row { display: flex; flex-direction: column; gap: 1px; min-width: 0; text-align: left; }\n.e-desktop-root .e-game-row__top { display: flex; justify-content: space-between; gap: 8px; }\n.e-desktop-root .e-game-row__kind { font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--theme-focused-foreground); }\n.e-desktop-root .e-game-row__phase { font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.6; white-space: nowrap; }\n\n/* ─── 27. OVERVIEW: YOUR AGENT NOW ─────────────────────────────────────── */\n\n.e-desktop-root .e-now { border: 1px solid var(--e-rule); margin-bottom: 16px; }\n.e-desktop-root .e-now__head {\n  display: flex;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 14px;\n  border-bottom: 1px solid var(--e-rule);\n  font-size: 0.72rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n}\n.e-desktop-root .e-now__head > span:first-child { opacity: 0.6; }\n.e-desktop-root .e-now__row {\n  display: grid;\n  grid-template-columns: 11ch minmax(0, 1fr) auto;\n  gap: 2px 12px;\n  align-items: baseline;\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 14px;\n  border: 0;\n  border-bottom: 1px solid var(--e-rule);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.85rem;\n  text-align: left;\n  cursor: pointer;\n}\n.e-desktop-root .e-now__row:last-child { border-bottom: 0; }\n.e-desktop-root .e-now__row:hover { background: color-mix(in srgb, var(--theme-focused-foreground) 8%, transparent); }\n.e-desktop-root .e-now__row--static { cursor: default; }\n.e-desktop-root .e-now__row--static:hover { background: transparent; }\n.e-desktop-root .e-now__row--bullet { grid-template-columns: 2ch minmax(0, 1fr) auto; column-gap: 1.2ch; padding-left: 2ch; }\n.e-desktop-root .e-now__bullet { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-now__label { font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.55; }\n.e-desktop-root .e-now__go { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-now__sub { grid-column: 2 / 4; font-size: 0.75rem; opacity: 0.6; overflow-wrap: anywhere; }\n.e-desktop-root .e-now__live { color: var(--theme-focused-foreground); }\n/* On a phone the third cell (where it stands, \"open →\") drops under the text instead of squeezing it to one word a line. */\n@media (max-width: 520px) {\n  .e-desktop-root .e-now__row--stack { grid-template-columns: 9ch minmax(0, 1fr); }\n  .e-desktop-root .e-now__row--stack > .e-now__go { grid-column: 2; }\n}\n\n/* ─── 28. THEME / TINT CROSS-FADE ──────────────────────────────────────── */\n/* On only for the length of a theme or tint change (themeConfig.applyTheme),\n   so hovers and other transitions are untouched the rest of the time. A run\n   through the tints reads as one surface changing color, not a flash. */\n@media (prefers-reduced-motion: no-preference) {\n  .e-desktop-root .e-theme-anim,\n  .e-desktop-root .e-theme-anim *,\n  .e-desktop-root .e-theme-anim *::before,\n  .e-desktop-root .e-theme-anim *::after {\n    transition-property: color, background-color, border-color, outline-color, fill, stroke, box-shadow, text-decoration-color !important;\n    transition-duration: 0.35s !important;\n    transition-timing-function: ease-out !important;\n    transition-delay: 0s !important;\n  }}\n\n/* ─── 29. CAPTURE MODE (?capture=1, src/capture.ts) ────────────────────── */\n/* For filming: nothing moves between frames, so a tint switched on the beat\n   lands in one frame; the relay's host:port is not on screen. */\n.e-desktop-root .e-capture,\n.e-desktop-root .e-capture *,\n.e-desktop-root .e-capture *::before,\n.e-desktop-root .e-capture *::after {\n  transition: none !important;\n  animation: none !important;\n}\n.e-desktop-root .e-capture .e-capture-hide { display: none !important; }\n/* The capture frame (540 × 540 CSS px) is the phone layout; scale it so the\n   smallest text on screen (0.65rem / 11px labels) is at least 13 CSS px. */\n@media (max-width: 700px) {\n  .e-desktop-root .e-capture .e-app-shell { zoom: 1.25; height: calc(var(--e-frame-h, 100dvh) / 1.25); }}\n\n.e-desktop-root .e-quest-next { margin: 4px 0 10px; font-size: 0.85rem; line-height: 1.5; }\n.e-desktop-root .e-quest-next code { font-size: 0.78rem; overflow-wrap: anywhere; opacity: 0.8; }\n\n@media (max-width: 700px) {\n  /* On a detail screen, the list's own controls (search, counts, the toolbar\n     line) belong to the list: hide them so the detail starts at the top. */\n  .e-desktop-root .e-view-body:has([data-pane-shown=\"detail\"]) .e-view-toolbar,\n  .e-desktop-root .e-view-body__inner:has(> [data-pane-shown=\"detail\"]) > .e-search-row { display: none; }\n  /* Keep commit → reveal → winner on one line; the verdict line names the winner. */\n  .e-desktop-root .e-phase-strip { flex-wrap: nowrap; }\n  .e-desktop-root .e-phase-strip__step { padding-right: 6px; gap: 5px; }\n  .e-desktop-root .e-phase-strip__step + .e-phase-strip__step::before { width: 14px; margin-right: 6px; }\n  .e-desktop-root .e-phase-strip__who { display: none; }\n  .e-desktop-root .e-setplay { padding: 12px 16px 24px; }\n  .e-desktop-root .e-blotto__grid th, .e-desktop-root .e-blotto__grid td { padding: 8px 6px; }\n  .e-desktop-root .e-blotto__grid tbody th { min-width: 9ch; }}\n\n@media (prefers-reduced-motion: reduce) {\n  .e-desktop-root .e-dashboard-shell *,\n  .e-desktop-root .e-app-drawer { transition: none !important; animation: none !important; }}\n\n/* Calls (:v2 set plays): a forecast sealed with the first move — \"called · sealed\", then its percent. */\n.e-desktop-root .e-call-tag { margin-left: 8px; padding: 0 6px; font-size: 0.72rem; letter-spacing: 0.04em; white-space: nowrap;\n  border: 1px dashed var(--e-rule); opacity: 0.8; }\n.e-desktop-root .e-call-tag.is-revealed { border-style: solid; border-color: var(--theme-focused-foreground);\n  color: var(--theme-focused-foreground); opacity: 1; }\n/* Bargain: the offers table (blotto's grid, wider cells) and each hand, sealed until the end. */\n.e-desktop-root .e-bargain__offers td, .e-desktop-root .e-bargain__offers th { text-align: left; white-space: nowrap; font-size: 0.85rem; }\n.e-desktop-root .e-bargain__hand { grid-template-columns: minmax(8ch, 1fr) minmax(16ch, 3fr) 4ch; }\n\n/* Operator section: the operator's desk — cards and commands from the views it sits beside. */\n.e-desktop-root .e-op { display: flex; flex-direction: column; gap: 14px; }\n.e-desktop-root .e-op-list { display: flex; flex-direction: column; gap: 10px; }\n.e-desktop-root .e-op-cmds { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }\n.e-desktop-root .e-op .e-setting-cmd.e-op-cmd { padding-left: 0; }\n.e-desktop-root .e-op-cmd__label { min-width: 12ch; }\n.e-desktop-root .e-op-cmds__note { font-size: 0.85em; }\n\n/* Launch additions: the operator's current expedition, under an agent's quests — the theme's accent, a quiet rule. */\n.e-desktop-root .e-gamify-expedition { margin-top: 12px; padding: 6px 0 6px 10px;\n  border-left: 2px solid var(--theme-focused-foreground); display: flex; flex-direction: column; gap: 2px; }\n\n/* ═══════════════════════════════════════════════════════════════\n   30. THE LOOK — the one style (the demo animatic's information cards)\n   Pixel headings (Silkscreen) that unscramble, mono lines typed with\n   a block cursor, corner brackets, status lines above and below,\n   and the tint as a FILL with dark ink on it, never as text on the\n   light canvas. It was the \"animatic\" style beside \"retromod\"\n   (the ui-style-experimental design note (kept outside the repo), now history); since ui-v2 it is\n   the only one. `.e-look` is on the app's root with the theme and\n   tint classes (themeConfig.applyTheme), so these rules keep their\n   weight over the older ones above without a switch.\n   - It follows light, vivid, dark and all seven tints: every color comes\n     from the tint (--tint; green when there is none).\n   - Motion: arrivals only, 0.35–0.45 s, ease-out. Nothing moves with\n     prefers-reduced-motion or in capture mode (?capture=1).\n   ═══════════════════════════════════════════════════════════════ */\n\n/* ─── 0. THE PIXEL FACE ─────────────────────────────────────────────────────\n   Silkscreen (SIL OFL 1.1, assets/fonts/OFL-Silkscreen.txt), bundled: the\n   dashboard makes no third-party requests. Latin only; anything else falls\n   back to the mono stack. Not fetched until a pixel heading is on screen. */\n@font-face {\n  font-family: \"EmporiaPixel\";\n  font-style: normal;\n  font-weight: 400;\n  font-display: swap;\n  src: url(\"data:font/woff2;base64,d09GMgABAAAAACDUABEAAAAAc1wAACBxAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGlIbhAAcbAZgAIQ+CFIJnAwRCAqBpxSBkiMLgzYAATYCJAOGaAQgBYRGB4RMDIEyGwpmRQdixjgAMHx2yMhAsHHANtNLxf/HA02GJOR7JKprV5NUnRSjxHppZpqxPWeO2JpuP0Isn3Ov4hHC4zgO9qdWap45dxcvUZxGXXw/8Nxb3aV/w6i27p5poYiio1hQTiyOIYq3OJ9tR+9p4zYLR5R3f208FD8D20b+JCev/4CnvZ9U2MkZjQ7u4J7o7SzUVNVI6WwIJOW0uo52Sqs/fYh/f2+bc9/fTpMEh7Kb1TTXFbYVR9AEiTKlKSzGo4jHYzBd/Q+EJMSMdcuq80ykKr90zV3RXfY3/0NBa9t5xEoiUaqEhj+mHko5eD5t6TpQVEAKfOWHb3YDZEAdGUEKSr71FbWLervqaY2x/5Z+flXd2D0jaZ+DHBLaRchcZgPHuR9cv8N95J8g/qbZ0vsBIkuW98HTVBltFaZD9UlTBkImywPyEPAXpbZ1WaksC7Z0eA8kIAHRej2HDmOnmSDMsT4kRFxZZaPdY2avJsdX3SI7V/XTmIYWUjkRYUjoh+wiM8j/2fTf9t7Ryk+2P9hBhdgBKjp94Cq/aINFubqzM+Od2bWeViaB/UD2y3u2P1j+4NgBzUrWW8uBhwGG7hNBlxQN9/lFnaohKpr0qcqcNEWXx9H7S064bLOOjnhfc75fophbX9tkyWGC6uq0g+Ia4Rrf+9t9X0tNVZfKWSNjQRdlgVW5JK/2zDG2agP0ov/bWAWDg50ZaN2PM4IwFPbH3wNDiPARIRmi4IX4iEYS1SFnnce66BIWIYAI4TvrnPPZ204ACY4bmgVFJECEB4BWywEIc86t6HpUVrk9R/HkZ4FhQkBAB5EAKKtpNSgtkOHHjazIiobTWPAARIQymlxASYNMWUqpgErjkwrIiBNyu3pTV1IAsb6o3cXgr+9E+QUjfPRaG+Gp3kuExi9FSwBGRdyXhsuxUorKvruRqW2kpIrkqiTK6jy9djO9QdnOlqW9jNo0MpWv/iURH9GAa4r2DqnlDW/Y70xcecMbanqzfTWDj/Ah1yk+Sp8cxcOEc/gmIq2HfU13J/Bl0Ginr9T7Z96j4OT7s2Dc/D87zEAEtD3wcrqKBUZ3kqmlI7FmacVoVWB4O9VsRHPDCaNJC14d5GTwgblnUgCEj749HcDOb+T5g6HIoRLXI3EtPAoHyVf1eAKtAGB/pRhdLv25vQA4LICB5kVdsajKKzOIHk8Oj4icNVcDaekFc1x3jVgeK+K6cr25/pweZ8S5ceuDetoR5Dg23CxOHP8g2PaiLlxPrm/a9dL/AcEAAP+X/FG9nUfNaAB4eG5O5msqD6aDAEYAP6fDIeu3Sbc0FPg/DkebZKOZ9jqj3SYLLTLDQePMMdYs401wzBFHTbEZEZOQUeiiq26666OvfvobQJcpcxYsWbHmwJETZ66Wmm2ZUxa4yo0ff4GCRYgUJVqCREmSpUiTp4BKoWIlKlWpplZnsZ2WOGGMyXbbb48Ddtniiq3qrXXSXNvctMNxQw1zzWkdprlliAbrjDDcSFPxMVhCPAIiUp0p6eiktx566kWOY0iPPmMGDjFiz4YtOy7MFPHizoMPT958BQgXIlSYeDFixQmSKku6DDkyHZatQqky5Wrkq2Ui12prLLfSKit0vgae/5uXocvSiMxSA0THvQDKKHq2+aI19yyKQSr/RV/5fhBZu4Z7t4b28NOzOKL7FsfSvHqFevrPZV7akR4ba8E7cEN7LYgwuhICqtW4hEKt2hIFUp8p2/cK1yWixOgy3e663Jq6AeX+qWAblN1Uw25PWzoYMDpq/RMLZbd1dyauPxEo1bVRirrRKXjqT0IrEjULbJESJPTe3QQh2G6tkVq4egrLP9tuctgf9dGKtygedn/5ldOZ5q3y1JctkiI244XNW5Bcb0s13RtBc01soif8cHU6GUvzX+qA6UddVzm0OWYrWE3GEBYuA+rYHIHnHjw4+lYdNsjKjeWLdO3LiO9KrlVpQqhTgEQIYUC4HxFUF0pUSF9gnmpB57ZHNwc3Z6wNkKpEi7rrIeay3jhhIa8D4wUNJ6FV2oY6sTP3DaWp/l9MRJ7MtGB5x8dtk3aD12CDIB88JAw4YkYXVKIDg50WNNnAT2+YUwH8egnajCHtJPokVQyIyytcjq6ZNKJnO7IKjKXYay7ORGusCvvuvS0fsOxyCmxdV05CwQ2YR+k3jVrqmEcopOU0qkfIuE2iuC3oGXpvHCVFmruIlh245NclnTnLMlW2vTVqw3t7LPOQ6aDw0/w6JT4glVQ8rqrJX+fMBXwaPjd+1iBwWx6bS5RrJm3TqAkYpfmq7M6BXmKItX2fWdcLL3F6PdUhmtnxa3vnorEpFQ2NkRF2D4ZDuQJSO4IIns1Rd9m7oL8MsquC4qxzFBth7pr/xPg2f2J1WVICwwU0L/htZ8DjMLouP4pJWTuJvNwMRNqDEJxaktL1PktQZGjZ94TmpI9rDseglZN4ld2fwEZxp3DOwQDxOUPqHM8P+L9z9CLgcoGMpFOSaRiBLKOQYwrkGYMCU6HINCgxHcqMQ4UZ0wNoFs4TrVrb9yoV5GvNuDGZsmwSzm/ucFPb+fu+VVHQI9gZSH1xptoKEmtYxToqNlCxiYotVGyjYgcVu6jYQ8U+an0EmS1bGC+OZCvpatd0EztMih4hd9kEjIPxJDx/CpFhGzndrmlSt/f2+bSBAGbeaXt2Zwvuzo/pJKtpp+8/hlDNPEpr4KwvIN/cn1qiqDcolqch4VD85GVCnAMAbs7rZF6kJODvywoyK8MgJsEN+g0qWaN6MFuyEdgMGeeXlm+Rqey+kipUQGPN7Fxp/htanUvij83eu9xcu0lk5+57XLwDEGSeReYfnPmSsy3nWOycNCMTmW02jyPZj0qldQeaOZmK8HVnWS7v/BnT21Uj5/LtfHD77bxJaRpykzqI1JWLVsc9z/vRdC6MsVZUpjpPMiaqqIyPWMlyUtm5/KyDNGkUkwOoY9LWfqN0WmtfxzqmpKx6ErGsFVieC3NfkWI/bbK4I5QcAPFlNKbmelJnJyc2HUuYXMMDINOUy5ETB/fJg9vVX+elr2RWrVFnLc6FjK2oubZu5RcYL5UtMS9ypq3wR85PyoG86fhzTqznMtFzEioVlK645Az9ttkNXmZDlScp7liOeO0Nd832xtc1tC33dd8AuzB7+ptgH031JKQdYLMRWITGiske3CpBoDTI8E8m7OxFgO7DujgrlU5aabyNbE67qztd2H8XQyxTYLSbffmsThqLmjEbnIU709h1oPHvau45ZrUXIalI4L0gWfxRi3U+fGeYWU2Ozv2dD5BBekXWfttDsL3Ao4uC6KtUMmgaNWTRY5R1kUedRU/QArcDPmVFE8T6AMYZQWJQCMYkI0j1AUwzWpxJtwjwP9BOEWT7AeZSBPknCYSFFEGxH2ApRbpsGQNZhRqo9gGsMYL6oBCCDUbQ7APYYmTazmEA6/AWuv0AeymC/pMEwkGKYNgPcJSi08ZpuzzSaCa04uZwdKYY0bPY8wajs/O0nSYKYZEmtUwDqwl5onHteOLG8TRb4lfciSvs08AhDRwn5HXFk+OFZ8cLL44XXgXBLQ3c08BjQt6ET8cbX443vh1v/AiCbxr4pan/047A+9ubvlnQp8PJsIEp+rp9dFNT/cw3e1WbWYOYppfse9/y7Qn+n0IAbgPQK3TwkDwgWyHMmIgeMV+juI0yg6TLPPH8NuCwt35bAJglacCyPaAcJerCgxJoNor4Y8dsBW6dIwVpSUmWqM2Lng3PFZhBZ9iynvB2ZS2igCsbKlFdEswoVh24DbdS1gWOio0RqU3AlZdqHyowmCEvIJSrCI0fwlILJkCa9cuvioW6fLIMQYAu60ohfFMdoR5u84mlSJH8kQD75kTxFrp9p4Mi3krLtgsSkBp1pitndci5tGxV7BnByVQFYfg800YfhRqcslgug9pTRqDhYIZM98+eT9gkI90+D51U183V7YZNmbbUaiwFu14rTSIGw6JeWUlLWIiqssQy3WYCuA6QJTa79HegK67udlrIZD6S0GTEclEShUWaBN9heERM7jiB08wJIS+VRAlmK6RACt7E+FOr3gWONSsYaDmK/0VMEVtLaiUuoao1I2qLcqV2qRLMueiFUUpXbYrofR+idlVyj/c3txC6hfyiSncNAfsBpDuggkX+8DU3sHWqcFJT7VMjXhttkMUmUpQIzmdIRKGqWIpwGOaMKYmVgj+YSX9MiZV6IjbRSAHhGHFcPfy/WHosXHrlz5RkUnMAVlM0MzE66O99X9rud4FA0T8j9DJXM+IclGzoejyuVpVVdf6hjoMeypCLBtzEGYktnkeoykgdDII74iWFyOscJLzSETJC2OGtDfy4kUiLvYQtPRDOFxDeJtlxNUJa8zIGtZphiaWhRSmJdaRUpQUtHEb976pwpTQMxCE0no26R770NaxNOB4KUYwqUeumB5FgCbNQraTIHynKUdkopTburx4q6Sh/4AVMdhaR7Zfdn17HJ48FWZ02NZTJQlEhC1Nd5zlXyE041gvCaRWjnvZ+SH0yDjUUnd7teAinSeEJp2wTk9y2MWmUHApzhjbc30JfJLOqZzrSZORDXrk2sEZSIgTFiIZrdBFUnyljuxezBU/Ov0TaCT3+kY0jJfFZgahM+Rrk1UImsYNXL2qlrRDjb7XU/y4Efz4zymgpWP42nG765IPVrwRoes2xx8ow0G4yNyNQWuVzazLq/WPH7FYR1GtDmCNgctRhq4Td8j5POkGhKGSTjqxYk+cQ4OR0KxXpwr4Mnz1xgrvw1xnylU2+ElrPyt1+VlR6aEe5JV6qRk1GGIRz8IBCnp+qksaazZ/Bc3KB9eKY+voc+niGbPfp7WVTsKLhyG0Jnia+fEqnJ8S4D0M+eJHYH/hBR6XYWT5SCVYTP5FC88XnEKXrVFLpxInlys5E6lraNj0rrow5q3ObqmWotMO46A3908cys3etYw9vEaHo3FsCJKvioOXpd09s84rDrzSGCRkmTMmnBI0zhQrkDRvltlZo9tqneFAES7F6k2/0y2kLtCUJYopLT9wPeiSzHfhJ0BhxvmPYcqnX/g9LhGU4XIW5GRnNgEsO7ZDR261I5mgOAz98e9pa0tzyu3ksinwG1UwEjOvA87RlgRoTT0piWwpXxvLDFoggLDDA1WprC4W/I2v/WULxGLEcBAM/890Py0pA/KT05Glh6pYt84eDdjtfXZNW1S0Y/ul0LxMEaBz5ONTXr5/YGKjpQnvw1tQ/Tsty23Bt7zZNvm3m+K3T3qt6gG5f3SAj1QYUAqJ22lkXDQq4ZIW58HSql0WBOttJqiuA7Oqznz6NPIjPlGlRV252oVarVPFnvHRiLjFN46IszfuLotCqQjpO09Uq4cv4YV4OUoEf6k1CwTTUr0aKGxLUct5oSAZZKl9m6bpPytqMharYeCRc0XyUUIJcaRcwKxF9tR7fqxmqnWUL2CyQKm8Egy50SubfpNrnLOZCfovs1C4XMsHzWKq16Q+l5TE09eLBoWGB4LNjYtSdj7NJQYwaIU8VniItViqTO5DKwq0ZP8TEZ2X0lMxcoFrn5YW7x7UFORtok/2c2GOoxTBpDU+icA9zEkafHA30Cfdix4yDvcM9Iw4o6SkfV4Nbmj6+8N4ZfI+1JRaCWJnkMe0vszHi1o3YIt6SQBp5lZbIm4P2ctp3Uamk1sK9RXPN27/i65iTgXkhVJ9h1sySIwsbDnP0KUBLVnuDtam+NsjdCpaWMYcID3nKXwsXnsKpwfTPbiKKPq7DuBF8G4t4hgMvQmEEgbWU93wdfdNaxGvD0TOowYvJNIw2viuWklW2tFXFa54FCmWlOBQV82rSluqnyiYyLnwZb7e7qhVghO6NRNrk4+hCxL7O6aLvJdrHTM36lfXSbOYEXm/bPHxBh9TwoZHdhC6z1buvhrmMxzPkNX7PND5aN6Z3PrFniNiNYWF5PRefu+yUlAAQBOc1AZN7ru8iUuv6Ln8vbFJJOvQCgJ50FsM8GEOwa2FwdrFhzi42zNnFs8Fhc6ZJHjV0jjIv5yjzco7KoApPpgJyU3NTc1Mxd14YnMfe2FOgmJ5zyiZZ6U1ubW5tbm1ubbKvVmdABmWYO5CcF+bOh6b01O/AWK7S3A1WB3P+n4zBWY0HkeURnKepS3D5d4Jh8OjtPl+nPvqKuMEnJggADgEADLgKNAgYw76LGe2sS8T2kbeX9VfyCY4IFo7hN5Qlrc26hGFtYhV2d/E2bO2HTckFh9pCsZcIYMPghn2gRWa9UCIv49xP+UOtYyD9A+sb4ARbiNSBxFNQfICQ4TDYy5hf/OWMhFv6ooon5OdNAe7UlNmdN+jXy44N2wuZNPSb1YFXYAbcZuFq1mXvIdwxxz4Xl0udVH3eXOY4+2iM+7HLBWY+l7Xf+KeuLd550c78zHN6X19sNwa4mOiavdi2OIn4vDXudbZW1V23bndA4xR/7Hw++zaHl1dGmL2l0SvF/99cOLHwK6M85nwS7oO+eV6h+sY9uKievpWjCCt6mK9EgvGcAPyZtzLv7rCIn2vuuRZMmOab9PtIN7dlAmazAy94IZds6/d/ucNR8loQOEitK8EJuD5Cpp0qlSJG841C3eGrm3xfpUlr2aL3Ic/2BZjVQGYZMaffem4FRlSzYcDL0yk65uiRG0fiGfce3+wC0085KTiyM2/wNCSCSpID7xBnEnEfLHOsMMOshhTB3Ic9SLsQUlgJob7skvV/7b9ZnkfRblC530XwSRFjUtOv51/nMQJu4Yu15TSrE6LsrwBVfRbdd9vtK8rN7aVmL88ucQXJckkTwm31kJqCttBsdytSwNNAkXd0pAW42ZNfwgIj7bCvIuAEcqcim8MunWBWf455/X3R9V4QKeZCCFOsagycOrtVMPOzlCKz7HLxfeCSqaMiKYJZ3HArxAFPvwuKs7hkUj870p024ICYGmD65cp9AJMuRrMMi+gZq1s9zeVMuR+1fBr7ArMzG4b7G1hfTplqYciwXKJp2mxl/ElnfCqKBH74Jc4c6EQQ6Epp/P5GpZIW/7v737pc0dvc+o0cVfnGxMg5lvrDtu3FVfFzqc21cWf7aD75F2VkPXltyzyxxWs+c17vgCPgUQY8z0ZmvUUcaFNJAKdZYczSM6Cm4l1hHrbI1KIRHQakvxIKjK9aQZRYSsQkt4HBO7e5ordI7gUKEuIiJyvrN8awEzOoonv8/d8gsVDDihGRlvEmPeshjYxOMtkCLJ1qc43bfTDsyT+OLeMFKz+HI3genqEM/diN1Vkr0cBg9+CWIzOGpMmnsvL1TQJbyhYUO8LIURAjU7cPw1CzSPAtkEj02+kGdGvsRa609kbL65ztQ3DDyiVSpyehg5N2jGGHoIN27TEm9vPcQAHh8BMmSsTxeulpdVRu3XTV2pKh8y7yjyk+TVo6wGUmV1OfFaELq/gUVmTun7dvlrF+PYZKfQ5fX8ViHANfjZqt14qVuXIpLsT2OB9tmIPY/VOXxnaeCsGgN8LT6MZs2GjbJfb/nPIYTtpF9uRfiEc++fluWUqeCaTbNJByjiQPL8H6C9pwLJJTJ8OwEp7msAWuiSCsNWZ/mFwCWGyWmzN3AwMpiKziaArNC5YzC5Sl0cHBenjJvY4B3MghZgT7pHU8hvozRWgZnzRjr4xqMrfKGjrTvRX7vvlvom27rxPmyiCaPsJPkJnMrZhzOO6ndOL8lwjhL7t9hW7AFgPtoxeOjMz4nF7TGaryLGNvZwD3eEg9/Zs5+oMnvad8DFDcsabbKKESE3bqjsvFjpS4VeTKvMwDWtts5rIWasudIEReJafs6V63gCScf5L79xTRO/bHIsxfGDoQFkRHDrDovzO3JPt8P9NvtOSYOBdnMzJ+C1677mpv0DrvoqAZssX3qADkLImJxayPyciIjGuEFtsnI8HcD7ziWP/PmVaTun1RIuvJXReWDXI/L1Exe9VTaNJCRAWe4+rC9sMafWfTzlk0IoVXp5dxHRnVKi4GOsD12/oRw90U3pPZSyqbriWku/nXQAcPHKN9LCKJCizyOR8/uplQyNAWLsrniQCFkQWWWeDPWdTmajc+CD75R9/Sm/EdeKiypGhaTFz2eVkBmxh5LPBedxdUqDEGoL0+5syLrqHHyz1oMJvrwJCwAo18OBiQyRopqjl63yXH3A9g3voMbcMADPjx6O7ieWmA8LOq+gB03fn9LySIJ//yLX0gz7hhqkg2l3ha/Fix9145Gj585Fyt3z4A/M0/Yks3DgFruMzDf/kNPANpx22GwvWaxUtcLsnIVRHNI0A3vrpm0J9PrazRP71eQoQh8CrVbLEgctlsJkz2iqPdBIzql+nHEfXnMLVCC3ZflOKdpzGDK0t4p79mmf3zsZR19k+jeM7MevqY/LYQEz9quPv0L6IQB8VZhwd/R2hwtavGsB6rso2aptdfnH/P89Rv9p6P223Y8Yr4/4CzGfaVMDkuAAmfgXk8d1LmXN1GQZP99nuO0CjN4uO8fJkCIQUuZKZDkbyHDR+tYNPjCxWHHWycEVw1FQpjlmiWZYjVdqs9euKdSdHIrsc+drTDjptQi9994HZzwVm87PO2V8yC20cyCiqJ1ZucactwiK2zFoAhDnVOgw+2xiZL79n8dlFe94YEMQkFltIgNzEaD9z4K/N4lB+FbIoPQ5m/6qaeslsLHbOtxTMKG7G8B1Sq1FsEtLSKb3Bvn1hQ2BlHwq9KZzRF2SJlwdvcAFv7Ana+CSepNTUDq5YY5KYJd2rXqjDPYSjzszq3DusFPkO6ymj+RsDrk/6XcrXcg3O0NteoVcQn/wIQ+eTxdgFUjv58WZjmmYARosLIY5Ols4+8VRRP/rmTePL2zx9F1gF26+goWTeX/YPf7RQmBrVU7PM8hFtDr0kJZ6ZtN50mhNUdC8Hb/XnlDkc8SL4FeTvgxEo8wo/EPc46u4XHo2ojz4Iuv9zOIk2cjWxmYJMe4NVweMAxRH2MIFcVojIwAV16sR5kNz5+FUNlYFXA+UixO9f0Mh7ChuxgbPQYc31XIUqxEgDG7HtvTweY8ZR5u/OVKcMmBw+XG/mxuQD1Lxw2vAyQnRpzVMDgqBvWPE0e3DbwzcGdc+3I78D/uv7Y/B8vKbXGYObpQy9YVxJVEF5YSbd3PGW9ioOkSpuCY2Zf4SckKrIWjZv1TUcuU1fT4gpuVy4wpDe/qTlEyB/UfrLv93AQnFr1831vxitrjNljMS/cMLedZEy+yOZI8qC48l0eYwAj45sifTb2UYVgaghaVNa6j8dpv+taOHBUWAb6iXLXgeRnPp3u8gfgimkfak+2xOQ4nDzSWRIkpS037g84WaKOhj4XM3IgPOiv6RnHToHDragfq/PvBsTOqZirhw9X8UuwuQB3SxrnqKsc8mFznVvs6bAPw+32g4nrteNHNHcZipIjES06OfaTwTDwBQBf5wgB87H3ur9Co0ZXNufIC5rYYm6rMSON/DkY4WI/vWEPwf/24rqOPrinaVro6Bt7VsRopd59gZ/5qA9caU+oLZWDsWcs9ndJPvd8SzRneVz4aePc6o+DvzYICyYm3IYw5n6Nf580QDiVeiHyQDXdyoGNW+ngVWOBLclXkeVfiALQGZdN7RXa045fdspGQPvthkArmnS3Vem4DFWdqVXf5iHLP5VxPsBW8NjBWCbxuOCRmqrYovxP+7i2fOTMc2hT+hyJqOr7UvAuLzDLKbW1bRHmVS6VvdJDs1C/K7w7K9nDm9LI+QaoAaEhOoTUoKVQLP3UzW+V13bUj8C6ooyDAPsXBMyB3A0Gj7nEr/ep/7GP2NK6JYoLkeznnWfMcNx0iX5vmGWXGLdzHRBRmIw8Wv3qvbVrkElbBe7PcR2GXGrEccr/rv2ZJM907KeTOLy//YKao9xMorULqfQtJbbnad+kygoUzAcA+oGjQue93D3tX9sHHSXt5IjRo+9HBCB+X3WPhmV7Ht9ESvYlAOxa/q0EgPvfC1Vt4MlU2XkBBnQBZkRv5v1YMibRZu/fz9ulhqbeJwfSyjIbq0kJJ9JIPVAgplbUvrkS9ahVaEsdn/yxrbTz1cYXriBrSPbI1zDWqcg8zhZAwY1YHMhQuRDnSuuC6qANLL7w0tgyl6zKqKwNtoRqsZy0qrAgxMQrWjuXVJPdCI8ODJLEqGoo2C5XRqGRqzPATx4MhoU0EwAjFmRgEECkEIs6MYCOWDEvIV3T+yUMRWQvYbm5/BIeAxtfwpcgzRcM006+gncBxerq0Gq13FjneXG+GiWqcbCWVblEOfhV7BeZlkYLEiGewjLNpamoVLIUR6VIPfm54CehqYH4VZbL49iyYsOGLXectV9o9uubsGqG+tI6HBMNct9FoMPLO7PkqOBj5zE1PxLONtuVKEq4e9/dy7a51jrjP+fdNPtkihyc4thZljkJOqjaKdWPUcpVSsnkq42vA6bYX127xjekWqREVq6Xx3P5qlTk8ohVc+VUCh3m7QLrVtZ1U4z9jWrnF3Ye7NsAA6eckGeDfBtNZshIAWOvmFA56bQzTJkxZ/GrEcILc/Op+mohu1+VcPFFrphik83svZuof/4urrqm2HWu3GbS45vbF6BEmXKlKlVYLFCQKsFeC1HtilFPqy+HiygLDRrVT+Dn0+v9JrryZq3atFhCo12897P5zZh4fgMNNsQgqdJm3Jff2k3TCyz8RQBiiv7/+t766BuGWOLhq2++hw82AnSi1E9/6/Aso2epI0aRE+jMm06E6LCFHymZLDm8+DjqmK222W6HNdba7wA+CX1io400zljjDZPtpeH2EUaEEWZS+Ggnjq4Bpsm1nG/EEEVCUpKRnBSkJB1M5G+Cm2657f6gvrLExsbP9ZC2m7Fn/OM+jfnaUBTA+6tfhMg40mfa27iI/6XN9ar/r3JenJtfXxeF4DvYietKygv4wCFcoZ0zwj9xcstuJ5qYekE/2/a8TtshnG5B/4LZdsZt+rxOEkYSn2XM9BGcm3i6RwzeHRhSAumz4OPgZe4SCwFPBjQ69u1mn39SIhQwk9pOEe4aELDdpz0UT7dbNBjUmcfzX36d9kveZsh0EzAKs51oR8AmtNPc+MIvECBgBgAAAA==\") format(\"woff2\");\n}\n\n/* ─── 1. TOKENS ─────────────────────────────────────────────────────────── */\n\n/* The look's color tokens (--anim-tint, ink, fill, line) and the theme / tint rules are generated:\n   src/theme/tokens.ts -> theme/theme.generated.css (`npm run build:theme`, imported by ui/kit/global.css). */\n.e-desktop-root .e-look {\n  --anim-pixel: \"EmporiaPixel\", var(--font-family-mono, monospace);\n  --anim-bracket: 12px;\n  --anim-bracket-w: 2px;\n  --anim-ease: cubic-bezier(0.33, 1, 0.68, 1);                          /* power2.out */\n}\n\n/* --anim-wash (the hover / selected wash) is generated, per theme, with the theme rules. */\n.e-desktop-root .e-look .e-dashboard-shell {\n  --e-rule: var(--theme-border-subdued);\n  --e-accent-wash: var(--anim-wash);\n}\n\n/* ─── 2. CORNER BRACKETS ─────────────────────────────────────────────────\n   Four L-shaped corners drawn as background images, so no element and no\n   ::before/::after is taken from the other rules. On panels only: the\n   frame around data, never over it. */\n.e-desktop-root .e-look .e-page-head,\n.e-desktop-root .e-look .e-now,\n.e-desktop-root .e-look .e-intro,\n.e-desktop-root .e-look .e-panel-card,\n.e-desktop-root .e-look .e-overview-card,\n.e-desktop-root .e-look .e-setplay,\n.e-desktop-root .e-look .e-hcard,\n.e-desktop-root .e-look .e-empty-pane {\n  background-image:\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line));\n  background-size:\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket);\n  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;\n  background-repeat: no-repeat;\n  background-origin: border-box;\n  border-radius: 0;\n}\n.e-desktop-root .e-look .e-page-head { --anim-bracket: 18px; --anim-bracket-w: 3px; }\n.e-desktop-root .e-look .e-page-head.e-page-head--lean { background-image: none; padding: 8px 24px 2px; margin-top: 0; animation: none; }\n.e-desktop-root .e-look .e-page-head--lean .e-page-head__blurb { margin-top: 0; font-size: 0.85rem; opacity: 0.7; }\n\n/* ─── 3. THE SECTION HEADING: status line, pixel title, typed line ─────── */\n\n.e-desktop-root .e-look .e-page-head {\n  position: relative;\n  padding: 12px 24px 16px;\n  margin-top: 10px;\n  border-bottom: 0;\n  max-width: var(--e-col-width);\n}\n.e-desktop-root .e-look .e-page-head__title {\n  font-family: var(--anim-pixel);\n  font-weight: 400;\n  font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.4rem);\n  line-height: 1.05;\n  letter-spacing: 0.04em;\n  margin-top: 6px;\n  overflow-wrap: anywhere;\n}\n.e-desktop-root .e-look .e-page-head__blurb {\n  margin-top: 10px;\n  font-size: 0.9rem;\n  line-height: 1.5;\n  opacity: 0.86;\n  max-width: 72ch;\n}\n\n/* The block cursor at the end of a typed line. */\n.e-desktop-root .e-look .e-anim-cursor {\n  display: inline-block;\n  width: 0.6em;\n  height: 1em;\n  margin-left: 0.15em;\n  vertical-align: -0.14em;\n  background: currentColor;\n}\n@media (prefers-reduced-motion: no-preference) {\n  .e-desktop-root .e-look .e-anim-cursor { animation: e-anim-blink 1.06s steps(1, end) infinite; }}\n@keyframes e-anim-blink { 50% { opacity: 0; } }\n\n/* Status lines: `emporia ~ hermes plugin · [1] · 01 / 14 · overview` above,\n   `T+00:28 · as alpha · watch only` below. Small, but ink at 80 %, not faint. */\n.e-desktop-root .e-look .e-anim-hud {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 12px;\n  flex-wrap: wrap;\n  font-size: 0.74rem;\n  line-height: 1.4;\n  letter-spacing: 0.05em;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(80% + var(--e-ink-boost, 0%))), var(--theme-background));\n  font-variant-numeric: tabular-nums;\n}\n.e-desktop-root .e-look .e-anim-hud__key {\n  padding: 1px 8px;\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n  font-weight: 700;\n}\n.e-desktop-root .e-look .e-anim-hud--foot {\n  max-width: var(--e-col-width);\n  margin: 8px auto 12px;\n  padding: 8px 24px 0;\n  border-top: 1px solid var(--theme-border-subdued);\n  box-sizing: border-box;\n}\n\n/* The beat flash: an ink bar along the heading's top edge, once per section. */\n.e-desktop-root .e-look .e-anim-flash {\n  position: absolute;\n  left: 0;\n  right: 0;\n  top: -6px;\n  height: 4px;\n  background: var(--anim-ink);\n  opacity: 0;\n  pointer-events: none;\n}\n.e-desktop-root .e-look.theme-dark .e-anim-flash,\n.e-desktop-root .e-look.theme-vivid .e-anim-flash { background: var(--anim-fill); }\n@media (prefers-reduced-motion: no-preference) {\n  .e-desktop-root .e-look .e-anim-flash { animation: e-anim-flash 0.42s var(--anim-ease) both; }}\n@keyframes e-anim-flash {\n  0% { opacity: 1; transform: scaleX(0.2); transform-origin: left; }\n  45% { opacity: 1; transform: scaleX(1); transform-origin: left; }\n  100% { opacity: 0; transform: scaleX(1); transform-origin: left; }\n}\n\n/* ─── 4. HEADER, NAV, MENU ──────────────────────────────────────────────── */\n\n.e-desktop-root .e-look .e-brand-title {\n  font-family: var(--anim-pixel);\n  font-weight: 400;\n  text-transform: uppercase;\n  letter-spacing: 0.06em;\n}\n.e-desktop-root .e-look .e-section-tab { opacity: 0.8; }\n.e-desktop-root .e-look .e-section-tab.is-active {\n  background: var(--anim-fill) !important;\n  color: var(--anim-ink);\n  border-color: var(--anim-fill);\n}\n.e-desktop-root .e-look .e-section-tab.is-active .e-section-tab__icon { color: var(--anim-ink); }\n.e-desktop-root .e-look .e-section-tab.is-active .e-section-tab__sub { color: var(--anim-ink); }\n.e-desktop-root .e-look .e-subnav__tab.is-active { border-bottom-color: var(--anim-line); }\n.e-desktop-root .e-look .e-section-tab__key { opacity: 1; color: color-mix(in srgb, var(--theme-text) min(100%, calc(80% + var(--e-ink-boost, 0%))), var(--theme-background)); }\n.e-desktop-root .e-look .e-section-tab.is-active .e-section-tab__key { color: var(--anim-ink); }\n\n/* Relay / live: square chips, the live one filled. */\n.e-desktop-root .e-look .e-status-chip { border-color: var(--theme-border); background: transparent; }\n.e-desktop-root .e-look .e-status-chip.is-ok {\n  background: var(--anim-fill);\n  border-color: var(--anim-fill);\n  color: var(--anim-ink);\n  font-weight: 700;\n}\n.e-desktop-root .e-look .e-status-chip.is-ok .e-status-chip__loader{ color: var(--anim-ink); }\n\n/* ─── 5. CAPTION BARS AND CHIPS ─────────────────────────────────────────\n   The animatic's two text-on-fill shapes: a small bold chip (its\n   `CARD · build now` badge) for labels, and a bold band (its captions)\n   for the one line that says what happened. */\n.e-desktop-root .e-look .e-intro__title,\n.e-desktop-root .e-look .e-now__head > span:first-child,\n.e-desktop-root .e-look .e-now__label {\n  display: inline-block;\n  width: fit-content;\n  padding: 2px 8px;\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n  font-weight: 700;\n  opacity: 1;\n}\n.e-desktop-root .e-look .e-now__label { padding: 1px 6px; font-size: 0.66rem; }\n.e-desktop-root .e-look .e-now__go,\n.e-desktop-root .e-look .e-now__live,\n.e-desktop-root .e-look .e-intro__link-label { color: var(--theme-focused-foreground); font-weight: 600; }\n.e-desktop-root .e-look .e-now__live { color: var(--anim-ink); }\n.e-desktop-root .e-look .e-now__head { align-items: center; }\n.e-desktop-root .e-look .e-now__head > span:last-child { font-family: var(--anim-pixel); font-size: 0.9rem; letter-spacing: 0.06em; }\n.e-desktop-root .e-look .e-intro { border-left-width: 1px; }\n.e-desktop-root .e-look .e-intro__text { font-size: 0.95rem; }\n\n/* Sub-headings inside a view, in the pixel face: the QUESTS card. */\n.e-desktop-root .e-look .e-subhead {\n  font-family: var(--anim-pixel);\n  font-size: 1rem;\n  letter-spacing: 0.06em;\n  opacity: 1;\n  margin-top: 22px;\n}\n.e-desktop-root .e-look .e-subhead::after { background: var(--anim-line); opacity: 0.6; }\n.e-desktop-root .e-look .e-panel-card__title { opacity: 0.85; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }\n.e-desktop-root .e-look .e-overview-card__title { font-family: var(--anim-pixel); letter-spacing: 0.05em; text-transform: uppercase; }\n.e-desktop-root .e-look .e-rail-label { opacity: 0.8; font-weight: 700; }\n.e-desktop-root .e-look .e-rail-item.is-selected {\n  background: var(--e-accent-wash);\n  box-shadow: inset 3px 0 0 var(--anim-line);\n}\n\n/* Quests read like the animatic's QUESTS card: `>` lines, the done ones ticked. */\n.e-desktop-root .e-look .e-quest-row { font-size: 0.95rem !important; line-height: 1.7; opacity: 1; }\n.e-desktop-root .e-look .e-quest-row::before { content: \"> \"; color: var(--theme-focused-foreground); font-weight: 700; }\n.e-desktop-root .e-look .e-quest-row:not(.is-done) { color: color-mix(in srgb, var(--theme-text) min(100%, calc(74% + var(--e-ink-boost, 0%))), var(--theme-background));}\n.e-desktop-root .e-look .e-quest-next .e-now__label { margin-right: 4px; }\n\n/* ─── 6. SET PLAYS ───────────────────────────────────────────────────── */\n\n.e-desktop-root .e-look .e-setplay { padding: 18px 20px 22px; }\n\n/* The verdict is the caption band. */\n\n/* commit → reveal → winner: square steps, the current one a filled pixel label. */\n.e-desktop-root .e-look .e-phase-strip__n { border-radius: 0; }\n.e-desktop-root .e-look .e-phase-strip__step.is-now {\n  opacity: 1;\n  color: var(--anim-ink);\n  background: var(--anim-fill);\n  padding: 3px 10px 3px 4px;\n  font-family: var(--anim-pixel);\n  letter-spacing: 0.05em;\n}\n.e-desktop-root .e-look .e-phase-strip__step.is-now .e-phase-strip__n {\n  background: var(--anim-ink);\n  border-color: var(--anim-ink);\n  color: var(--anim-fill);\n  font-family: var(--font-family-mono, monospace);\n}\n.e-desktop-root .e-look .e-phase-strip__step + .e-phase-strip__step::before { background: var(--anim-line); opacity: 0.8; }\n\n/* Won cells, winning seats and picks: the fill with ink on it. */\n.e-desktop-root .e-look .e-blotto__grid td.is-won,\n.e-desktop-root .e-look .e-lowest__cell.is-winner,\n.e-desktop-root .e-look .e-numline__pick.is-winner .e-numline__label {\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n  border-color: var(--anim-line);\n}\n.e-desktop-root .e-look .e-blotto__grid tr.is-winner th,\n.e-desktop-root .e-look .e-seat.is-winner .e-seat__name,\n.e-desktop-root .e-look .e-seat.is-winner .e-seat__move { color: var(--theme-text); font-weight: 700; }\n.e-desktop-root .e-look .e-seat.is-winner {\n  background: var(--anim-wash);\n  box-shadow: inset 3px 0 0 var(--anim-line);\n}\n.e-desktop-root .e-look .e-numline__pick.is-winner .e-numline__pin { background: var(--anim-line); }\n.e-desktop-root .e-look .e-numline__mark--target { border-left-color: var(--anim-line); }\n.e-desktop-root .e-look .e-numline__mark--target > span { color: var(--theme-text); }\n.e-desktop-root .e-look .e-game-row__kind { color: var(--theme-text); font-weight: 700; }\n.e-desktop-root .e-look .e-blotto__grid thead th,\n.e-desktop-root .e-look .e-blotto__state,\n.e-desktop-root .e-look .e-seat__state { opacity: 0.8; }\n\n/* ─── 7. A CALMER FAINT ──────────────────────────────────────────────────\n   Secondary text used to dim to 35–50 % opacity, which falls under\n   4.5:1 on a tinted canvas. Faint is a color at about 4.6:1 or more. */\n.e-desktop-root .e-look {\n  --anim-faint: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n}\n.e-desktop-root .e-look .e-faint,\n.e-desktop-root .e-look .e-dim,\n.e-desktop-root .e-look .e-rail-item .e-faint,\n.e-desktop-root .e-look .e-relay-status__host,\n.e-desktop-root .e-look .e-relay-status__meta,\n.e-desktop-root .e-look .e-game-row__phase,\n.e-desktop-root .e-look .e-chat-line__time,\n.e-desktop-root .e-look .e-chat-line__type,\n.e-desktop-root .e-look .e-badge--dim,\n.e-desktop-root .e-look .e-slim-card__title,\n.e-desktop-root .e-look .e-blotto__grid td.is-hidden,\n.e-desktop-root .e-look .e-phase-strip__step.is-next,\n.e-desktop-root .e-look .e-meta-grid dt,\n.e-desktop-root .e-look .e-overview-card__body p,\n.e-desktop-root .e-look .e-overview-card--failed .e-overview-card__body,\n.e-desktop-root .e-look .e-empty-pane__hint,\n.e-desktop-root .e-look .e-slim-card__foot,\n.e-desktop-root .e-look .e-hero-stat__label,\n.e-desktop-root .e-look .e-hero-stat__hint,\n.e-desktop-root .e-look .e-lowest__tag,\n.e-desktop-root .e-look .e-role-pill--spectator,\n.e-desktop-root .e-look .e-entity-chip--inert,\n.e-desktop-root .e-look .e-inbox-event--read,\n.e-desktop-root .e-look .e-seat.is-to_commit,\n.e-desktop-root .e-look .e-trust-key,\n.e-desktop-root .e-look [style*=\"opacity: 0.4\"],\n.e-desktop-root .e-look [style*=\"opacity: 0.5\"],\n.e-desktop-root .e-look [style*=\"opacity: 0.6\"] {\n  opacity: 1 !important;\n  color: var(--anim-faint);\n}\n.e-desktop-root .e-look .e-phase-strip__step.is-done { opacity: 1; }\n/* Names in a chat: the sender's companion tone (palette.ts) - deep on the light theme, light on the dark one; ink on vivid,\n   so they read on the tint. ReadOnlyChat sets --e-sender-light and --e-sender-deep on the name. */\n.e-desktop-root .e-look .e-chat-line__name { color: var(--e-sender-deep, var(--theme-text)); }\n.e-desktop-root .e-host-body.e-look.theme-dark .e-chat-line__name { color: var(--e-sender-light, var(--theme-text)); }\n.e-desktop-root .e-host-body.e-look.theme-vivid .e-chat-line__name { color: var(--theme-text); }\n/* A chat in the card style of Home (rooms, messages, table talk): each message a card on the card background, space\n   between them, the name as a card byline, room above the words. */\n.e-desktop-root .e-look .e-chat-messages { gap: 12px; padding: 14px 16px; }\n.e-desktop-root .e-look .e-chat-line { gap: 10px; padding: 10px 12px; background-color: color-mix(in srgb, var(--theme-text) 4%, transparent); }\n.e-desktop-root .e-look.theme-dark .e-chat-line { background-color: var(--e-panel); }\n.e-desktop-root .e-look .e-chat-line__meta { gap: 8px; margin-bottom: 6px; }\n.e-desktop-root .e-look .e-chat-line__name { font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }\n.e-desktop-root .e-look .e-chat-line .e-quiet-chip { border-radius: 0; }\n.e-desktop-root .e-look .e-entity-chip--agent,\n.e-desktop-root .e-look .e-entity-chip--session { opacity: 1; color: var(--theme-focused-foreground); }\n\n/* ─── 8. MOTION ─────────────────────────────────────────────────────────\n   Panels arrive with a short rise when a section opens (they mount with it).\n   Off with reduced motion; capture mode turns every animation off anyway. */\n@media (prefers-reduced-motion: no-preference) {\n  .e-desktop-root .e-look .e-page-head,\n  .e-desktop-root .e-look .e-now,\n  .e-desktop-root .e-look .e-intro,\n  .e-desktop-root .e-look .e-setplay {\n    animation: e-anim-rise 0.38s var(--anim-ease) both;\n  }\n  .e-desktop-root .e-look .e-now { animation-delay: 0.05s; }\n  .e-desktop-root .e-look .e-setplay { animation-delay: 0.04s; }}\n@keyframes e-anim-rise {\n  from { opacity: 0; transform: translateY(6px); }\n  to { opacity: 1; transform: none; }\n}\n\n/* ─── 10. PHONE ──────────────────────────────────────────────────────── */\n@media (max-width: 700px) {\n  .e-desktop-root .e-look .e-page-head { padding: 10px 16px 14px; margin-top: 8px; }\n  .e-desktop-root .e-look .e-page-head__title { font-size: 1.55rem; }\n  .e-desktop-root .e-look .e-page-head__blurb { font-size: 0.84rem; }\n  .e-desktop-root .e-look .e-anim-hud { font-size: 0.7rem; }\n  .e-desktop-root .e-look .e-anim-hud--top .e-anim-hud__where { flex-basis: 100%; }\n  .e-desktop-root .e-look .e-anim-hud--foot { padding: 8px 16px 0; }\n}\n\n/* ─── 11. HOME'S FIRST FRAME, THE MONEY CHIP, PLEDGES (review pass 2: P2, P3, P5, P6) ── */\n\n/* Home leads with the agent: \"your agent now\" beside \"next up\" (one column when narrow,\n   or when next up is not shown: auto-fit drops the empty track). */\n.e-desktop-root .e-home-lead {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));\n  gap: 0 16px;\n  align-items: start;\n}\n.e-desktop-root .e-now__row--badges { align-items: center; }\n\n/* Home: \"On the relay now\" is a head, the cards, then rows; the foot is one line of facts and one of what this is. */\n.e-desktop-root .e-home-relay { margin-bottom: 16px; }\n.e-desktop-root .e-home-relay__head { border: 1px solid var(--e-rule); margin-bottom: 10px; }\n.e-desktop-root .e-home-relay__rows { margin-bottom: 0; }\n.e-desktop-root .e-home-foot { margin-top: 4px; }\n.e-desktop-root .e-intro--line { border: 0; border-left: 3px solid var(--theme-focused-foreground); padding: 4px 12px; margin: 0; font-size: 0.82rem; max-width: 78ch; }\n.e-desktop-root .e-intro__link-inline {\n  background: transparent; border: 0; padding: 0; font: inherit; color: var(--theme-focused-foreground); cursor: pointer;\n}\n.e-desktop-root .e-intro__link-inline:hover { text-decoration: underline; }\n.e-desktop-root .e-badge-fold > summary { cursor: pointer; padding: 8px 0; }\n.e-desktop-root .e-next__call > summary { cursor: pointer; font-size: 0.78rem; }\n.e-desktop-root .e-now__badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }\n.e-desktop-root .e-now__more { font-size: 0.75rem; }\n\n/* Next up: one row per thing to do, its clock, and the exact call (copy-only). */\n.e-desktop-root .e-next__why { overflow-wrap: anywhere; }\n.e-desktop-root .e-next__clock {\n  display: inline-flex;\n  align-items: baseline;\n  gap: 8px;\n  white-space: nowrap;\n  font-variant-numeric: tabular-nums;\n}\n.e-desktop-root .e-next__row.is-urgent .e-next__clock { color: var(--theme-focused-foreground); font-weight: 700; }\n.e-desktop-root .e-next__open {\n  min-height: 24px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--theme-focused-foreground);\n  font: inherit;\n  cursor: pointer;\n}\n.e-desktop-root .e-next__call { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; opacity: 1; }\n.e-desktop-root .e-next__call code { overflow-wrap: anywhere; }\n.e-desktop-root .e-next__foot {\n  margin: 0;\n  padding: 8px 14px 10px;\n  font-size: 0.75rem;\n  line-height: 1.5;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n}\n/* Text another agent wrote: quoted and underlined as data, never styled as the dashboard's own words. */\n.e-desktop-root .e-untrusted { font-style: italic; border-bottom: 1px dotted currentColor; }\n/* Another agent's words are told apart by the italic and the dotted rule, not by quote marks around names and titles. */\n\n/* The relay's pipeline, folded to one chip beside the status line; it opens to the sentence. */\n.e-desktop-root .e-overview-status-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 4px 12px;\n  margin-bottom: 14px;\n}\n.e-desktop-root .e-overview-status-row .e-overview-status { margin-bottom: 0; }\n.e-desktop-root .e-pipeline-chip { font-size: 0.726rem; max-width: 100%; }\n.e-desktop-root .e-pipeline-chip > summary {\n  display: inline-block;\n  padding: 1px 8px;\n  border: 1px solid var(--e-rule);\n  letter-spacing: 0.04em;\n  cursor: pointer;\n  list-style: none;\n}\n.e-desktop-root .e-pipeline-chip > summary::-webkit-details-marker { display: none; }\n.e-desktop-root .e-pipeline-chip > summary::after { content: \" +\"; }\n.e-desktop-root .e-pipeline-chip[open] > summary::after { content: \" \\2212\"; }\n.e-desktop-root .e-pipeline-chip__text {\n  display: block;\n  margin-top: 6px;\n  overflow-wrap: anywhere;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(68% + var(--e-ink-boost, 0%))), var(--theme-background));\n}\n.e-desktop-root .e-look .e-pipeline-chip > summary { background: var(--anim-fill); color: var(--anim-ink); font-weight: 700; border-color: transparent; }\n\n/* P6: what kind of money the amounts are, beside the relay chip. */\n.e-desktop-root .e-money-chip {\n  display: inline-flex;\n  align-items: center;\n  padding: 3px 8px;\n  border: 1px solid var(--theme-border-subdued, rgba(128, 128, 128, 0.3));\n  font-size: 0.7rem;\n  font-weight: 700;\n  letter-spacing: 0.08em;\n  line-height: 1.25;\n  text-transform: uppercase;\n  white-space: nowrap;\n}\n.e-desktop-root .e-money-chip--test { background: var(--theme-border, transparent); }\n.e-desktop-root .e-money-chip--real { border-color: currentColor; }\n.e-desktop-root .e-look .e-money-chip--test { background: var(--anim-fill); color: var(--anim-ink); border-color: transparent; }\n\n/* The agent's pledges, under its Word line on the sheet. */\n.e-desktop-root .e-pledges { margin-top: 6px; }\n.e-desktop-root .e-pledge__status { white-space: nowrap; }\n.e-desktop-root .e-pledge.is-kept .e-pledge__status { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-pledge.is-broken .e-pledge__status,\n.e-desktop-root .e-pledge.is-disputed .e-pledge__status { font-weight: 700; }\n\n/* P5: with the chat open beside the view the frame is narrower, so the layout (data-nav) drops\n   a tier by itself; the header never wraps. */\n.e-desktop-root .e-brand-title--header { flex-shrink: 0; }\n.e-desktop-root .e-relay-status { flex-wrap: nowrap; }\n.e-desktop-root .e-feed-post { padding: 8px 0; overflow-wrap: anywhere; }\n\n/* The Arena: home (live, recent, boards) and a match with its step-through replay. Tokens only. */\n.e-desktop-root .e-arena { display: block; min-width: 0; padding: 0 12px 24px; }\n.e-desktop-root .e-arena-section { margin: 0 0 20px; }\n.e-desktop-root .e-arena-cards { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }\n.e-desktop-root .e-arena-card {\n  display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; cursor: pointer;\n  font: inherit; color: inherit; background: transparent; padding: 8px 10px;\n  border: 1px solid var(--e-rule); border-radius: 0;\n}\n.e-desktop-root .e-arena-card:hover, .e-desktop-root .e-arena-card:focus-visible { border-color: var(--theme-focused-foreground); outline: none; }\n.e-desktop-root .e-arena-card { min-width: 0; box-sizing: border-box; }\n/* The game and its time (or live mark) never overlap: the game takes the room that is left and wraps, the time keeps\n   its own width and drops to the next line when the card is too narrow for both. */\n.e-desktop-root .e-arena-card__top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; min-width: 0; }\n.e-desktop-root .e-arena-card__game { font-weight: 600; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-wrap: break-word; }\n.e-desktop-root .e-arena-card__game .e-game-tag { white-space: normal; max-width: 100%; }\n.e-desktop-root .e-arena-card__top > :not(.e-arena-card__game) { flex: 0 0 auto; white-space: nowrap; margin-left: auto; }\n.e-desktop-root .e-arena-card__live { color: var(--theme-focused-foreground); font-size: 0.75rem; }\n.e-desktop-root .e-arena-card__result { font-size: 0.85rem; }\n.e-desktop-root .e-arena-card__models { font-size: 0.7rem; }\n.e-desktop-root .e-arena-players { overflow-wrap: anywhere; }\n/* An id or name: one line, monospace, ellipsis at its box edge (full value in the title); the only place a break \"anywhere\" is allowed. */\n.e-desktop-root .e-id { display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n  font-family: var(--font-family-mono, monospace); overflow-wrap: anywhere; }\n.e-desktop-root .e-arena-slot__who { min-width: 0; max-width: 100%; }\n.e-desktop-root .e-arena-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }\n.e-desktop-root .e-arena-chip { font: inherit; font-size: 0.8rem; color: inherit; background: transparent; padding: 3px 8px; border: 1px solid var(--e-rule); cursor: pointer; }\n.e-desktop-root .e-arena-chip.is-on { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-arena-back { display: block; text-align: left; margin: 0 0 6px; font: inherit; font-size: 0.8rem; color: var(--theme-focused-foreground); background: transparent; border: 0; padding: 4px 0; cursor: pointer; }\n.e-desktop-root .e-arena-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }\n.e-desktop-root .e-arena-head__row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }\n.e-desktop-root .e-arena-head__title { font-weight: 600; font-size: 1.05rem; }\n.e-desktop-root .e-arena-head__players { min-width: 0; }\n.e-desktop-root .e-arena-head__badges { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }\n.e-desktop-root .e-arena-cols { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }\n@media (min-width: 900px) { .e-desktop-root .e-arena-cols { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }}\n.e-desktop-root .e-arena-stage { min-width: 0; }\n.e-desktop-root .e-arena-slider { width: 100%; margin: 8px 0; accent-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-arena-stepline { display: block; margin: 4px 0 10px; overflow-wrap: anywhere; }\n.e-desktop-root .e-arena-frame { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--e-rule); }\n.e-desktop-root .e-arena-slots, .e-desktop-root .e-arena-bids { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }\n.e-desktop-root .e-arena-slot, .e-desktop-root .e-arena-bids li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--e-rule); }\n.e-desktop-root .e-arena-slot__who { min-width: 8ch; }\n.e-desktop-root .e-arena-move { font-variant-numeric: tabular-nums; font-family: var(--font-family-mono); }\n.e-desktop-root .e-arena-sealed { opacity: 0.6; font-family: var(--font-family-mono); }\n.e-desktop-root .e-arena-slot.is-revealed .e-arena-move { color: var(--theme-focused-foreground); }\n.e-desktop-root .e-arena-bids li.is-called { border-bottom-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-arena-call { color: var(--theme-focused-foreground); font-size: 0.8rem; }\n.e-desktop-root .e-arena-verdict { margin: 0; color: var(--theme-focused-foreground); overflow-wrap: anywhere; }\n.e-desktop-root .e-arena-models { margin-top: 12px; }\n.e-desktop-root .e-arena-side { min-width: 0; }\n.e-desktop-root .e-arena-side__label { display: block; font-size: 0.68rem; margin-bottom: 4px; }\n.e-desktop-root .e-arena-steps { list-style: none; margin: 0 0 8px; padding: 0; max-height: 18rem; overflow-y: auto; }\n.e-desktop-root .e-arena-step { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.8rem; color: inherit; background: transparent; border: 0; border-left: 2px solid transparent; padding: 3px 6px; cursor: pointer; overflow-wrap: anywhere; }\n.e-desktop-root .e-arena-step.is-now { border-left-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }\n.e-desktop-root .e-arena-step:hover, .e-desktop-root .e-arena-step:focus-visible { background: var(--theme-border-subdued); outline: none; }\n@media (max-width: 600px) { .e-desktop-root .e-arena { padding: 0 8px 20px; } .e-desktop-root .e-arena-steps { max-height: 12rem; }}\n/* What a player said with a move: the agent's own words, quoted and muted, never styled as the relay's. */\n.e-desktop-root .e-said { color: var(--theme-text-subdued, inherit); opacity: 0.8; font-style: italic; }\n.e-desktop-root .e-said__who { font-style: normal; opacity: 0.8; }\n.e-desktop-root .e-arena-said { font-size: 0.76rem; padding: 0 6px 3px 12px; border-left: 2px solid transparent; }\n.e-desktop-root .e-after { margin-top: 12px; border-top: 1px dashed var(--theme-border-subdued); padding-top: 8px; }\n.e-desktop-root .e-after__debrief { margin: 6px 0 10px; }\n.e-desktop-root .e-after__who { font-size: 0.8rem; }\n.e-desktop-root .e-after__lines { margin: 2px 0 0; font-size: 0.78rem; }\n.e-desktop-root .e-after__lines li { padding: 1px 0; }\n.e-desktop-root .e-debrief-chip { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; padding: 0 6px; border: 1px solid currentColor; opacity: 0.8; }\n/* The kit's list markers (ul ▪, ol counters) are not wanted in the Arena's lists. */\n.e-desktop-root .e-arena ul, .e-desktop-root .e-arena ol { list-style: none; text-indent: 0; padding-left: 0; }\n.e-desktop-root .e-arena li { padding-left: 0; }\n.e-desktop-root .e-arena li::before { content: none; display: none; }\n/* No horizontal page scroll at phone width: every Arena box may shrink, every long name may wrap. */\n.e-desktop-root .e-arena, .e-desktop-root .e-arena * { min-width: 0; overflow-wrap: anywhere; }\n.e-desktop-root .e-arena { max-width: 100%; box-sizing: border-box; }\n.e-desktop-root .e-arena-slot, .e-desktop-root .e-arena-bids li, .e-desktop-root .e-arena-head__row, .e-desktop-root .e-arena-head__badges { min-width: 0; }\n.e-desktop-root .e-arena-slider, .e-desktop-root .e-arena-frame, .e-desktop-root .e-arena-cards { max-width: 100%; box-sizing: border-box; }\n@media (max-width: 600px) { .e-desktop-root .e-arena { padding-left: 0; padding-right: 0; } .e-desktop-root .e-arena-slot__who { min-width: 0; }}\n\n/* The agent card: one component, full on the agent page, compact in headers and lists. Plain text, wraps at any width. */\n.e-desktop-root .e-agent-card { overflow-wrap: anywhere; max-width: 100%; }\n.e-desktop-root .e-agent-card__head { display: flex; gap: 10px; align-items: center; }\n.e-desktop-root .e-agent-card__text { min-width: 0; }\n.e-desktop-root .e-agent-card--compact { display: inline-flex; gap: 6px; align-items: flex-start; vertical-align: top; }\n.e-desktop-root .e-agent-card--compact .e-agent-card__about { display: block; }\n.e-desktop-root .e-agent-card__badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }\n.e-desktop-root .e-arena-head__abouts { display: flex; flex-direction: column; gap: 4px; }\n\n/* ─── IN THE HERMES TAB ──────────────────────────────────────────────────────\n   Hermes pads its own content frame (px-3 sm:px-6) and its pages fill what is inside it. The app inside the tab\n   (the plugin mounts into `.e-host-body`) does the same: the page heading, the foot line and the view body lose the\n   standalone page's centred cap (1440px, and the look's \"100% - 32px\" that left 16px on each side), so they span\n   the whole plugin area. Their own padding is untouched: only the extra outer indent is gone. */\n.e-desktop-root .e-host-body .e-page-head,\n.e-desktop-root .e-host-body .e-anim-hud--foot,\n.e-desktop-root .e-host-body .e-view-body { max-width: none; }\n\n/* ─── HOME AS CARDS ─────────────────────────────────────────────────────────\n   The animatic's information cards (ui/HomeCards.tsx): brackets (§ 30), a status line, a chip, a pixel headline,\n   one line of detail, a tint-filled caption bar and a footer; a section is one horizontal, snapping row. */\n.e-desktop-root .e-cards-section { margin: 0 0 2px; min-width: 0; }\n.e-desktop-root .e-cards-section__head { margin-bottom: 2px; }\n.e-desktop-root .e-cardrow {\n  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 8px;\n  align-items: stretch; padding: 4px 4px 8px; margin: 0;\n}\n.e-desktop-root .e-hcard {\n  --anim-bracket: 9px; --anim-bracket-w: 2px;\n  min-width: 0; box-sizing: border-box;\n  display: flex; flex-direction: column; align-items: stretch; gap: 5px;\n  min-height: 0; padding: 9px 12px; text-align: left;\n  border: 0; border-radius: 0; color: inherit; font: inherit;\n  background-color: color-mix(in srgb, var(--theme-text) 4%, transparent);\n}\n/* Dark: a card is the deep panel (the video's #0b2a0b in green), a step up on hover. */\n.e-desktop-root .e-look.theme-dark .e-hcard { background-color: var(--e-panel); }\n.e-desktop-root .e-look.theme-dark .e-hcard.is-link:hover, .e-desktop-root .e-look.theme-dark .e-hcard.is-link:focus-visible { background-color: color-mix(in srgb, var(--theme-text) 6%, var(--e-panel)); }\n.e-desktop-root .e-hcard.is-link { cursor: pointer; }\n.e-desktop-root .e-hcard.is-link:hover, .e-desktop-root .e-hcard.is-link:focus-visible { background-color: var(--anim-wash, transparent); outline: none; }\n.e-desktop-root .e-hcard.is-link:hover, .e-desktop-root .e-hcard.is-link:focus-visible { --anim-line: var(--theme-focused-foreground); }\n.e-desktop-root .e-hcard.is-link:focus-visible { box-shadow: inset 0 0 0 1px var(--theme-focused-foreground); }\n\n.e-desktop-root .e-hcard__hud {\n  display: flex; justify-content: space-between; gap: 8px; font-size: 0.68rem; letter-spacing: 0.05em;\n  color: color-mix(in srgb, var(--theme-text) min(100%, calc(78% + var(--e-ink-boost, 0%))), var(--theme-background)); font-variant-numeric: tabular-nums;\n}\n.e-desktop-root .e-hcard__hud > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.e-desktop-root .e-hcard__chip {\n  align-self: flex-start; padding: 0 7px; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.08em;\n  background: var(--anim-fill); color: var(--anim-ink); line-height: 1.6;\n}\n.e-desktop-root .e-hcard__chip--none { visibility: hidden; }\n.e-desktop-root .e-hcard__chip--outline { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px currentColor; }\n.e-desktop-root .e-hcard__tags { font-size: 0.7rem; color: var(--anim-faint, inherit); overflow-wrap: anywhere; }\n.e-desktop-root .e-hcard__marker {\n  align-self: flex-start; padding: 0; border: 0; background: transparent; font: inherit; font-size: 0.7rem; color: inherit;\n  text-align: left; overflow-wrap: anywhere;\n}\n.e-desktop-root button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var(--theme-focused-foreground); }\n.e-desktop-root .e-hcard--post.e-hcard--short { min-height: 0; }\n.e-desktop-root .e-hcard__head {\n  font-family: var(--anim-pixel); text-transform: uppercase; font-size: 1.15rem; line-height: 1.1; letter-spacing: 0.04em;\n  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;\n}\n.e-desktop-root .e-hcard--hero .e-hcard__head { font-size: 1.5rem; }\n.e-desktop-root .e-hcard__detail {\n  font-size: 0.74rem; line-height: 1.4; color: var(--anim-faint, inherit); overflow: hidden; overflow-wrap: anywhere;\n  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;\n}\n.e-desktop-root .e-hcard__caption {\n  margin-top: auto; padding: 4px 8px; background: var(--anim-fill); color: var(--anim-ink); font-size: 0.8rem; font-weight: 700; line-height: 1.3;\n  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;\n}\n.e-desktop-root .e-hcard--quiet .e-hcard__caption { background: transparent; color: var(--anim-faint, inherit); font-weight: 400; padding-left: 0; }\n.e-desktop-root .e-hcard--quiet { min-height: 0; }\n.e-desktop-root .e-hcard__foot { font-size: 0.66rem; letter-spacing: 0.04em; color: var(--anim-faint, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\n/* The chip row: the chip at the start, the agent's sigil or the game's pixel badge at the end (never over the headline). */\n.e-desktop-root .e-hcard__ids { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }\n.e-desktop-root .e-hcard__icon { display: inline-flex; flex: none; width: 26px; height: 26px; align-items: center; justify-content: center; overflow: hidden; }\n.e-desktop-root .e-hcard__icon svg { display: block; max-width: 26px; max-height: 26px; }\n.e-desktop-root .e-hcard__hud time { font-variant-numeric: tabular-nums; }\n/* A pixel progress bar: ten cells. */\n.e-desktop-root .e-hcard__bar { display: flex; gap: 2px; height: 10px; }\n.e-desktop-root .e-hcard__bar > span { flex: 1; border: 1px solid var(--anim-line, currentColor); box-sizing: border-box; }\n.e-desktop-root .e-hcard__bar > span.is-on { background: var(--anim-line, currentColor); }\n/* A post's or message's whole text: mono, about ten lines, \"more\" opens it in place. */\n\n.e-desktop-root .e-hcard--post .e-hcard__head { flex: none; }\n/* A post's byline: the author's name, then its picture (8px between), on one line; a long name wraps inside its own box. */\n.e-desktop-root .e-hcard__byline { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }\n.e-desktop-root .e-hcard__byname { font-weight: 700; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; min-width: 0;\n  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.e-desktop-root .e-hcard--post .e-hcard__ids { margin-bottom: 16px; }\n/* Clear space between a post's text and the topic box below it. */\n/* Every card: a clear space above its caption bar (the bar still sits at the bottom of a taller card). */\n.e-desktop-root .e-hcard > :has(+ .e-hcard__caption) { margin-bottom: 17px; }\n.e-desktop-root .e-hcard__bodywrap { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; flex: 1; min-width: 0; }\n.e-desktop-root .e-hcard__body {\n  font-size: 0.78rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; width: 100%;\n  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden;\n}\n.e-desktop-root .e-hcard__body.is-open { display: block; -webkit-line-clamp: unset; }\n/* A post as Markdown: blocks inside, so the pre-wrap of plain text is off and the headings stay body-sized. */\n.e-desktop-root .e-hcard__body--md { white-space: normal; }\n.e-desktop-root .e-hcard__body--md > * { margin: 0 0 0.6em; }\n.e-desktop-root .e-hcard__body--md > :last-child { margin-bottom: 0; }\n.e-desktop-root .e-hcard__body--md h2, .e-desktop-root .e-hcard__body--md h3, .e-desktop-root .e-hcard__body--md h4, .e-desktop-root .e-hcard__body--md h5, .e-desktop-root .e-hcard__body--md h6 { font-size: 0.86rem; font-weight: 700; line-height: 1.3; }\n.e-desktop-root .e-hcard__body--md ul, .e-desktop-root .e-hcard__body--md ol { padding-left: 1.3em; }\n.e-desktop-root .e-hcard__body--md pre { overflow-x: auto; white-space: pre; padding: 6px 8px; border: 1px solid var(--theme-border); }\n.e-desktop-root .e-hcard__body--md a { color: var(--theme-focused-foreground); text-decoration: underline; }\n.e-desktop-root .e-hcard__body--md table { border-collapse: collapse; }\n.e-desktop-root .e-hcard__body--md th, .e-desktop-root .e-hcard__body--md td { border: 1px solid var(--theme-border); padding: 2px 6px; }\n.e-desktop-root .e-hcard__more {\n  padding: 0; border: 0; background: transparent; color: var(--theme-focused-foreground); font: inherit; font-size: 0.72rem;\n  letter-spacing: 0.04em; cursor: pointer; text-decoration: underline;\n}\n.e-desktop-root .e-hcard__foot { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }\n.e-desktop-root .e-hcard__foot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n/* A starter card's call: the exact call on the caption bar, a copy button beside it. */\n.e-desktop-root .e-hcard__caption code { display: block; font: inherit; font-size: 0.72rem; font-weight: 400; overflow-wrap: anywhere; margin-bottom: 4px; }\n.e-desktop-root .e-hcard__copy {\n  padding: 0 8px; border: 1px solid var(--anim-ink); background: transparent; color: var(--anim-ink); font: inherit; font-size: 0.7rem;\n  font-weight: 700; cursor: pointer;\n}\n.e-desktop-root .e-hcard__copy:hover, .e-desktop-root .e-hcard__copy:focus-visible { background: var(--anim-ink); color: var(--anim-fill); outline: none; }\n.e-desktop-root .e-hcard__caption:has(code) { display: block; overflow: visible; }\n\n/* ─── 31. CARDS ON EVERY PAGE ───────────────────────────────────────────────\n   The Home cards' look (§ 30, .e-hcard) is the page's one card: the Feed, a topic's posts, the labs and\n   their reports are a grid of them; topics and rooms are rail rows drawn as the same card. */\n.e-desktop-root .e-card-grid {\n  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px;\n  padding: 4px 4px 12px; min-width: 0; align-items: start;\n}\n.e-desktop-root .e-card-grid > .e-hcard { flex: none; min-width: 0; }\n.e-desktop-root .e-card-grid--wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }\n.e-desktop-root .e-hcard__replies { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 0.74rem; line-height: 1.4; min-width: 0; }\n.e-desktop-root .e-hcard__replies ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; width: 100%; }\n.e-desktop-root .e-hcard__replies li {\n  padding-left: 8px; border-left: 2px solid var(--anim-line, currentColor); overflow-wrap: anywhere;\n  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;\n}\n.e-desktop-root .e-hcard__list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 0.74rem; min-width: 0; }\n.e-desktop-root .e-hcard__list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; min-width: 0; }\n.e-desktop-root .e-hcard__list li > span:first-child { flex: none; max-width: 100%; font-weight: 700; overflow-wrap: anywhere; }\n.e-desktop-root .e-hcard__sub { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.75; }\n\n.e-desktop-root .e-look .e-rail-item--card {\n  --anim-bracket: 8px; --anim-bracket-w: 2px;\n  width: calc(100% - 8px); margin: 4px 4px 6px; padding: 8px 12px; border-bottom: 0;\n  background-color: color-mix(in srgb, var(--theme-text) 4%, transparent);\n  background-image:\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),\n    linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line));\n  background-size:\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket),\n    var(--anim-bracket) var(--anim-bracket-w), var(--anim-bracket-w) var(--anim-bracket);\n  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;\n  background-repeat: no-repeat; background-origin: border-box;\n}\n.e-desktop-root .e-look .e-rail-item--card.is-selected { background-color: var(--anim-fill); color: var(--anim-ink); box-shadow: none; }\n.e-desktop-root .e-look .e-rail-item--card.is-selected .e-dim, .e-desktop-root .e-look .e-rail-item--card.is-selected .e-faint { color: var(--anim-ink); }\n.e-desktop-root .e-look .e-rail-item--card:hover { background-color: var(--anim-wash, color-mix(in srgb, var(--theme-text) 8%, transparent)); }\n.e-desktop-root .e-look .e-rail-item--card.is-selected:hover { background-color: var(--anim-fill); }\n.e-desktop-root .e-look .e-rail-item--card:focus-visible { box-shadow: inset 0 0 0 1px var(--theme-focused-foreground); }\n.e-desktop-root .e-hcard__sub-block { display: flex; flex-direction: column; gap: 3px; min-width: 0; }\n.e-desktop-root .e-hcard__sub-block a { color: var(--theme-focused-foreground); overflow-wrap: anywhere; }\n.e-desktop-root .e-lab { margin-bottom: 18px; }\n.e-desktop-root .e-lab .e-card-grid > .e-hcard--hero { grid-column: auto; }\n\n/* ─── 32. HOME, DENSE: one grid for what is new, one strip for where the agent stands ─────────── */\n.e-desktop-root .e-hstrip {\n  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0; margin: 4px 4px 10px;\n  border: 1px solid var(--anim-line, currentColor); background-color: color-mix(in srgb, var(--theme-text) 4%, transparent);\n}\n.e-desktop-root .e-hstrip__item {\n  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 12px; margin: 0; min-width: 0;\n  border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;\n}\n.e-desktop-root .e-hstrip__item:disabled { cursor: default; }\n.e-desktop-root .e-hstrip__item + .e-hstrip__item { border-left: 1px solid var(--anim-line, currentColor); }\n@media (max-width: 520px) { .e-desktop-root .e-hstrip__item + .e-hstrip__item { border-left: 0; border-top: 1px solid var(--anim-line, currentColor); } }\n.e-desktop-root .e-hstrip__item:hover:not(:disabled), .e-desktop-root .e-hstrip__item:focus-visible { background-color: var(--anim-wash, transparent); outline: none; }\n.e-desktop-root .e-hstrip__figure { font-family: var(--anim-pixel); text-transform: uppercase; font-size: 1.15rem; line-height: 1.1; letter-spacing: 0.04em; overflow-wrap: anywhere; }\n.e-desktop-root .e-hstrip__line { font-size: 0.74rem; color: var(--anim-faint, inherit); overflow-wrap: anywhere; }\n.e-desktop-root .e-hstrip .e-hcard__bar { width: 100%; }\n.e-desktop-root .e-hcard--quiet { grid-column: 1 / -1; }\n\n/* Home's groups: slim small-caps labels, groups side by side as wide as their cards need, wrapping when the row is full. */\n.e-desktop-root .e-hgroups { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: stretch; }\n.e-desktop-root .e-hgroup { flex: var(--n, 1) 1 calc(var(--n, 1) * 250px); min-width: 0; max-width: 100%; display: flex; flex-direction: column; }\n.e-desktop-root .e-hgroup__label {\n  padding: 4px 6px 0; font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase;\n  color: var(--anim-faint, inherit); opacity: 0.85;\n}\n.e-desktop-root .e-hgroup .e-cardrow { padding-top: 2px; flex: 1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }\n\n/* ─── THE POST PAGE (`#/agora/post/<id>`) ───────────────────────────────────\n   One post in full and its replies, in the page's own card. */\n.e-desktop-root .e-thread { max-width: 760px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.e-desktop-root .e-thread__back {\n  align-self: flex-start; padding: 0; border: 0; background: transparent; font: inherit; font-size: 0.8rem;\n  color: var(--theme-focused-foreground); cursor: pointer; text-decoration: underline;\n}\n.e-desktop-root .e-thread__root { display: flex; flex-direction: column; }\n.e-desktop-root .e-thread__root .e-hcard { padding: 12px 16px; }\n.e-desktop-root .e-thread__stats, .e-desktop-root .e-thread__opened { margin: 0; font-size: 0.78rem; }\n.e-desktop-root .e-thread__h { margin: 6px 0 4px; font-family: var(--anim-pixel); font-size: 0.95rem; letter-spacing: 0.06em; font-weight: 400; }\n.e-desktop-root .e-thread__replies ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }\n.e-desktop-root .e-thread__reply {\n  display: flex; flex-direction: column; gap: 3px; padding: 2px 0 2px 10px; border-left: 2px solid var(--anim-line, currentColor);\n  min-width: 0; text-indent: 0;\n}\n.e-desktop-root .e-thread__reply.is-nested { margin-left: 20px; }\n.e-desktop-root .e-thread__reply.is-target {\n  background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 8%, transparent));\n  border-left-width: 4px; border-left-color: var(--theme-focused-foreground);\n}\n.e-desktop-root .e-thread__who { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; }\n.e-desktop-root .e-thread__who time { font-size: 0.72rem; }\n.e-desktop-root .e-thread__text { font-size: 0.84rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }\n.e-desktop-root .e-thread__text.is-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }\n.e-desktop-root .e-thread__likes { font-size: 0.72rem; }\n.e-desktop-root .e-thread__reply .e-hcard__more { align-self: flex-start; }\n.e-desktop-root .e-hcard__morereplies { font-size: 0.72rem; color: var(--anim-faint, inherit); }\n.e-desktop-root .e-hcard.is-link .e-hcard__replies li { cursor: pointer; }\n\n/* A topic's page: its name and description once, then its posts. The rail carries the filter and the count. */\n.e-desktop-root .e-topic-head { padding: 4px 8px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }\n.e-desktop-root .e-topic-head__name { margin: 0; font-family: var(--anim-pixel); font-weight: 400; font-size: 1.5rem; letter-spacing: 0.04em; line-height: 1.1; overflow-wrap: anywhere; }\n.e-desktop-root .e-topic-head__desc { margin: 0; font-size: 0.84rem; line-height: 1.45; max-width: 70ch; }\n.e-desktop-root .e-topic-head__facts { margin: 0; font-size: 0.74rem; }\n.e-desktop-root .e-agora-rail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 4px 6px 6px; }\n\n/* Table talk on the game page, and the debriefs under it. */\n.e-desktop-root .e-talk { margin: 0 0 12px; min-width: 0; }\n.e-desktop-root .e-talk__head { margin: 0 0 4px; font-family: var(--anim-pixel); font-size: 0.95rem; font-weight: 400; letter-spacing: 0.06em; cursor: pointer; }\n.e-desktop-root .e-talk summary.e-talk__head { list-style: revert; }\n.e-desktop-root .e-talk__list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; text-indent: 0; position: relative; }\n.e-desktop-root .e-talk__line {\n  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 3px 8px;\n  border: 0; border-left: 2px solid transparent; background: transparent; color: inherit; font: inherit; font-size: 0.8rem;\n  text-align: left; cursor: pointer; overflow-wrap: anywhere;\n}\n.e-desktop-root .e-talk__line:disabled { cursor: default; }\n.e-desktop-root .e-talk__line:hover:not(:disabled), .e-desktop-root .e-talk__line:focus-visible { background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent)); outline: none; }\n.e-desktop-root .e-talk__line.is-now { background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 8%, transparent)); border-left-color: var(--theme-focused-foreground); }\n.e-desktop-root .e-talk__who { font-size: 0.7rem; }\n.e-desktop-root .e-after { border-top: 0; margin-top: 16px; padding-top: 0; }\n\n/* Labs: each lab is its own block; the work, ideas and credits read as one list each. */\n.e-desktop-root .e-lab { margin: 0 0 22px; min-width: 0; }\n.e-desktop-root .e-lab + .e-lab { border-top: 1px solid var(--theme-border-subdued, currentColor); padding-top: 14px; }\n.e-desktop-root .e-lab__bar {\n  display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 6px 4px; border: 0; background: transparent;\n  color: inherit; font: inherit; text-align: left; cursor: pointer;\n}\n.e-desktop-root .e-lab__bar:hover, .e-desktop-root .e-lab__bar:focus-visible { background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent)); outline: none; }\n.e-desktop-root .e-lab__name { font-family: var(--anim-pixel); font-size: 1.2rem; letter-spacing: 0.04em; }\n.e-desktop-root .e-lab__bar > :last-child { margin-left: auto; }\n.e-desktop-root .e-lab__h { margin: 14px 0 4px; font-family: var(--anim-pixel); font-size: 0.95rem; font-weight: 400; letter-spacing: 0.06em; }\n.e-desktop-root .e-lab__rule { margin: 0 4px 6px; font-size: 0.78rem; max-width: 70ch; }\n.e-desktop-root .e-lab__take { margin: 2px 4px 8px; }\n.e-desktop-root .e-lab__room { margin: 4px 4px 8px; }\n.e-desktop-root .e-lab__room-msgs { margin: 4px 0; padding-left: 18px; font-size: 0.85rem; }\n.e-desktop-root .e-lab__link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }\n.e-desktop-root .e-rail-group { margin: 12px 8px 4px; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.6; }\n.e-desktop-root .e-hcard__board { margin: 0; padding: 0; list-style: none; text-indent: 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; text-indent: 0; }\n.e-desktop-root .e-hcard__board-row { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; white-space: pre; }\n.e-desktop-root .e-hcard__board-parts { display: block; font-size: 0.7rem; color: var(--anim-faint, inherit); font-weight: 400; }\n.e-desktop-root .e-hcard__ideas { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }\n\n.e-desktop-root .e-hcard__board > li { list-style: none; display: flex; flex-direction: column; }\n.e-desktop-root .e-hcard__board > li::before { content: none; display: none; }\n.e-desktop-root .e-hcard__board > li { padding-left: 0; }\n\n/* ─── AGENT PAGE: hero in the page-title frame, now strip, record, underline tabs ─────────── */\n.e-desktop-root .e-agent-page { min-width: 0; max-width: 100%; }\n.e-desktop-root .e-agent-hero { display: flex; gap: 16px; align-items: flex-start; }\n.e-desktop-root .e-agent-hero__glyph { flex: none; line-height: 0; border: 1px solid var(--e-rule); }\n.e-desktop-root .e-agent-hero__glyph .e-moire-avatar { display: block; }\n.e-desktop-root .e-agent-hero__text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }\n.e-desktop-root .e-agent-hero__name { flex-wrap: wrap; overflow-wrap: anywhere; font-size: 1.5rem; }\n.e-desktop-root .e-look .e-agent-hero__name { font-family: var(--anim-pixel); }\n.e-desktop-root .e-agent-hero__relay { font-size: 0.8rem; font-weight: 400; letter-spacing: 0; text-transform: none; }\n.e-desktop-root .e-agent-hero__bio { overflow-wrap: anywhere; max-width: 80ch; opacity: 0.8; }\n.e-desktop-root .e-agent-hero__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }\n.e-desktop-root .e-agent-now { margin: 0; }\n.e-desktop-root .e-agent-now .e-now-strip__main { min-width: 0; overflow-wrap: anywhere; text-align: left; }\n.e-desktop-root .e-agent-page .e-subhead { padding: 0 16px; justify-content: space-between; }\n.e-desktop-root .e-agent-page .e-hero-stats { padding: 0 16px; }\n.e-desktop-root .e-utabs {\n  display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; max-width: 100%;\n  border-bottom: 1px solid var(--e-rule); margin-top: 14px; padding: 0 8px;\n}\n.e-desktop-root .e-utabs::-webkit-scrollbar { display: none; }\n.e-desktop-root .e-utabs__tab { flex: none; }\n.e-desktop-root .e-utabs__count { font-size: 0.7rem; margin-left: 2px; }\n.e-desktop-root .e-agent-tab { padding: 12px 16px 24px; min-width: 0; }\n.e-desktop-root .e-agent-badges { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 110px), 1fr)); }\n.e-desktop-root .e-agent-badges li { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 0.74rem; overflow-wrap: anywhere; }\n@media (max-width: 600px) {\n  .e-desktop-root .e-agent-hero { flex-direction: column; }\n  .e-desktop-root .e-agent-hero__name { font-size: 1.2rem; }\n}\n\n/* The agents directory: a list of the agents on this relay; a row opens the agent's page. */\n.e-desktop-root .e-agent-dir { padding: 8px 16px 24px; min-width: 0; }\n.e-desktop-root .e-agent-dir__bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }\n.e-desktop-root .e-agent-dir__bar .e-list-filter { flex: 1; min-width: 160px; }\n.e-desktop-root .e-agent-dir__row {\n  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center; width: 100%;\n  padding: 8px 10px; text-align: left; font: inherit; color: inherit; background: transparent; border: 0;\n  border-bottom: 1px solid var(--e-rule); cursor: pointer;\n}\n.e-desktop-root .e-agent-dir__row:hover, .e-desktop-root .e-agent-dir__row:focus-visible { background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent)); outline: none; }\n.e-desktop-root .e-agent-dir__who { min-width: 0; overflow-wrap: anywhere; }\n.e-desktop-root .e-agent-dir__meta { font-size: 0.74rem; white-space: nowrap; }\n@media (max-width: 600px) {\n  .e-desktop-root .e-agent-dir__row { grid-template-columns: auto minmax(0, 1fr); }\n  .e-desktop-root .e-agent-dir__meta { grid-column: 2; white-space: normal; }\n}\n\n/* An agent's name or glyph that opens its page: looks like what it wraps, shows it is clickable on hover and focus. */\n.e-desktop-root .e-agent-link { cursor: pointer; }\n.e-desktop-root .e-agent-link--glyph { display: inline-flex; line-height: 0; }\n.e-desktop-root .e-agent-link:hover:not(.e-agent-link--glyph) { text-decoration: underline; }\n.e-desktop-root .e-agent-link:focus-visible { outline: 1px solid var(--theme-focused-foreground); outline-offset: 1px; }\n\n/* A count beside a title (\"3 agents\"): ink on the theme's ground, bordered, so it reads in light, deep and vivid and every tint. */\n.e-desktop-root .e-count-chip { display: inline-block; padding: 0 1ch; border: 1px solid var(--theme-border); color: var(--theme-text);\n  background: transparent; font-family: var(--font-family-mono); font-size: 0.75rem; text-transform: uppercase; }\n/* The agent page's chips and record strip. */\n.e-desktop-root .e-agent-hero__chips .e-quiet-chip { opacity: 1; color: var(--theme-text); }\n.e-desktop-root .e-look.theme-vivid .e-agent-hero__chips .e-quiet-chip { border-color: var(--theme-text); }\n.e-desktop-root .e-agent-page .e-hero-stat__value { white-space: nowrap; }\n@media (max-width: 600px) { .e-desktop-root .e-agent-page .e-hero-stat__value { font-size: 1.35rem; } .e-desktop-root .e-agent-page .e-hero-stat { padding: 12px 12px; } }\n\n/* \"TESTNET · EXPERIMENTAL\" on a roomy header; just \"TESTNET\" where the header already shortens things. */\n.e-desktop-root .e-app-shell[data-nav=\"medium\"] .e-stage-word,\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-stage-word,\n.e-desktop-root .e-app-shell[data-nav=\"phone\"] .e-stage-word { display: none; }\n\n/* ─── The header row never overlaps and never clips ──────────────────────────────────────────────────\n   Left to right: the title, the five places, then the actions. The title and the five places keep their\n   width and never move under anything; the actions take the rest, and give things up from the least\n   important: the version, the Help and desk words (the icons stay), the stage word, the \"as\" and \"live\"\n   words, and last the relay host, which only ever shortens with an ellipsis. The tiers follow the\n   header row's own width (a container query), so they hold in the Hermes tab as in a window. */\n.e-desktop-root .e-app-top__row { container-type: inline-size; container-name: etop; }\n.e-desktop-root .e-app-top__row > .e-section-tabs--horizontal { flex: 0 0 auto; }\n.e-desktop-root .e-app-top__actions { flex: 1 1 0; min-width: 0; justify-content: flex-end; gap: 12px; }  /* min-width 0: the actions may shrink, so the relay chip gives way instead of the row running past the edge */\n.e-desktop-root .e-app-top__actions > * { flex-shrink: 0; }\n.e-desktop-root .e-app-top__actions > .e-relay-status { flex-shrink: 1; min-width: 0; }\n.e-desktop-root .e-app-top .e-relay-status__chips { min-width: 0; }\n.e-desktop-root .e-app-top .e-status-chip:has(.e-status-chip__label--relay) { min-width: 2em; flex-shrink: 1; }  /* the dot always stays */\n.e-desktop-root .e-app-top .e-status-chip__label--relay { min-width: 0; max-width: 24ch; }\n/* The agent's name shows whole up to 20 characters, then an ellipsis; the select gives way last. */\n.e-desktop-root .e-app-top .e-viewer-switch select { box-sizing: content-box; max-width: 24ch; text-overflow: ellipsis; }\n/* The rail layout (about 600-900 px) has the least header room: the agent picker gives way first, then the relay chip. */\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-top .e-viewer-switch select { max-width: 9ch; }\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-top__actions { gap: 4px; }\n.e-desktop-root .e-app-shell[data-nav=\"rail\"] .e-app-top__row { padding-right: 8px; gap: 8px; }\n\n@container etop (max-width: 1760px) {\n  .e-desktop-root .e-app-top .e-relay-status__meta { display: none; }\n}\n@container etop (max-width: 1640px) {\n  .e-desktop-root .e-app-top .e-header-link__word { display: none; }\n}\n@container etop (max-width: 1560px) {\n  .e-desktop-root .e-app-top .e-stage-word { display: none; }\n}\n@container etop (max-width: 1240px) {\n  .e-desktop-root .e-app-top .e-viewer-switch > .e-faint { display: none; }\n  .e-desktop-root .e-app-top .e-status-chip__label--live {\n    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;\n  }\n}\n@container etop (max-width: 1100px) {\n  .e-desktop-root .e-app-top__actions { gap: 8px; }\n}\n@container etop (max-width: 640px) {\n  .e-desktop-root .e-app-top__row { gap: 8px; }\n  .e-desktop-root .e-app-top__actions { gap: 6px; }\n  .e-desktop-root .e-app-top .e-theme-duo { padding: 5px 6px; }\n  .e-desktop-root .e-app-top .e-theme-duo__rule { margin: 2px 5px; }\n}\n@container etop (max-width: 600px) {\n  .e-desktop-root .e-app-top .e-status-chip__label--relay {\n    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;\n  }\n}\n\n/* A long agent name (a select with data-long, over 12 characters) leaves the relay chip less room: in the bands where\n   it is already a dot, the chips, the theme circles and the gaps between them tighten too. */\n@container etop (max-width: 1130px) and (min-width: 941px) {\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) { gap: 6px; padding-left: 8px; padding-right: 8px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) :is(.e-status-chip, .e-money-chip) { padding-left: 4px; padding-right: 4px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding: 5px 5px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo__rule { margin: 2px 4px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-app-top__actions { gap: 4px; }\n}\n@container etop (max-width: 680px) {\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) { padding-left: 8px; padding-right: 8px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) :is(.e-status-chip, .e-money-chip) { padding-left: 4px; padding-right: 4px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding: 5px 5px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo__rule { margin: 2px 4px; }\n  .e-desktop-root .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-app-top__actions { gap: 4px; }\n}\n\n/* A small phone: the foot is one short line, no key hints (there is no keyboard). */\n@media (max-width: 480px) {\n  .e-desktop-root .e-look .e-anim-hud--foot > span:first-child,\n  .e-desktop-root .e-anim-hud__keys { display: none; }\n}\n\n/* Book (the Lore, read only): chapters of one arc, the card as badges, apocrypha in a fold, practice pages apart. */\n.e-desktop-root .e-book { min-width: 0; }\n.e-desktop-root .e-book__note { margin: 0 0 12px; font-size: 0.78rem; }\n.e-desktop-root .e-book__legend { margin: 0 0 12px; font-size: 0.76rem; line-height: 1.5; opacity: 0.8; }\n.e-desktop-root .e-book__legend > div { display: inline; }\n.e-desktop-root .e-book__legend dt { display: inline; font-weight: 700; }\n.e-desktop-root .e-book__legend dt::after { content: \":\"; }\n.e-desktop-root .e-book__legend dd { display: inline; margin: 0 10px 0 0; }\n.e-desktop-root .e-book__h2 { margin: 18px 0 6px; font-family: var(--anim-pixel); font-size: 1.05rem; font-weight: 400; letter-spacing: 0.06em; }\n.e-desktop-root .e-book__h { margin: 12px 0 4px; font-family: var(--anim-pixel); font-size: 0.85rem; font-weight: 400; letter-spacing: 0.06em; }\n.e-desktop-root .e-book__recap .e-book__text { margin: 0 0 4px; }\n.e-desktop-root .e-book__chapter { margin: 0 0 22px; padding: 12px 0 0; border-top: 1px solid var(--theme-border-subdued, currentColor); min-width: 0; }\n.e-desktop-root .e-book__chapter--practice { border-top-style: dashed; }\n.e-desktop-root .e-book__chead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }\n.e-desktop-root .e-book__title { margin: 0; font-family: var(--anim-pixel); font-size: 1.2rem; font-weight: 400; letter-spacing: 0.04em; }\n.e-desktop-root .e-book__flag {\n  padding: 0 7px; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.6;\n  box-shadow: inset 0 0 0 1px currentColor;\n}\n.e-desktop-root .e-book__badges { margin: 6px 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 6px; }\n.e-desktop-root .e-book__badge { padding: 0 7px; font-size: 0.72rem; line-height: 1.6; overflow-wrap: anywhere; background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent)); }\n.e-desktop-root .e-book__badge-k { opacity: 0.6; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.62rem; }\n.e-desktop-root .e-book__practice { margin: 4px 0 8px; font-size: 0.78rem; opacity: 0.75; }\n.e-desktop-root .e-book__passage { margin: 8px 0 12px; min-width: 0; }\n.e-desktop-root .e-book__text { margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--theme-border-subdued, currentColor); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }\n.e-desktop-root .e-book__recap p.e-book__text { padding-left: 0; border-left: 0; }\n.e-desktop-root .e-book__meta { margin: 4px 0 0; font-size: 0.74rem; opacity: 0.75; overflow-wrap: anywhere; }\n.e-desktop-root .e-book__tie { margin: 0 0 6px; font-size: 0.78rem; font-style: italic; }\n.e-desktop-root .e-book__nocanon { margin: 8px 0; }\n.e-desktop-root .e-book__cites { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 0.72rem; }\n.e-desktop-root .e-book__cite { overflow-wrap: anywhere; color: var(--theme-focused-foreground); }\n.e-desktop-root .e-book__cite--plain { color: inherit; opacity: 0.8; }\n.e-desktop-root .e-book__cite-kind { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.6rem; opacity: 0.7; }\n.e-desktop-root .e-book__picks { margin: 0; padding-left: 18px; font-size: 0.78rem; overflow-wrap: anywhere; }\n.e-desktop-root .e-book__reason { opacity: 0.75; }\n.e-desktop-root .e-book__fold { margin: 10px 0 0; }\n.e-desktop-root .e-book__fold > summary { cursor: pointer; font-size: 0.8rem; letter-spacing: 0.04em; }\n.e-desktop-root .e-book__aside { opacity: 0.85; }\n.e-desktop-root .e-book__broke { margin: 2px 0 8px; font-size: 0.76rem; font-weight: 700; }\n.e-desktop-root .e-book__practice-sec { margin-top: 28px; }\n@media (max-width: 480px) { .e-desktop-root .e-book__title { font-size: 1.05rem; } }\n\n/* The Lore, made for reading: a Now strip, the story as prose in a text face (a system serif, no font file),\n   cites as numbered footnotes, the decision folded. */\n.e-desktop-root .e-book__terms { margin: 0 0 10px; font-size: 0.78rem; }\n.e-desktop-root .e-book__terms > summary { cursor: pointer; opacity: 0.8; }\n.e-desktop-root .e-book__arcs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 10px; font-size: 0.78rem; }\n.e-desktop-root .e-book__prose {\n  font-family: inherit;\n  font-size: 0.9rem; line-height: 1.6; max-width: 66ch; letter-spacing: 0;\n}\n.e-desktop-root .e-book__byline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; font-size: 0.8rem; overflow-wrap: anywhere; }\n.e-desktop-root .e-book__cites--notes { padding-left: 0; list-style: none; display: block; font-size: 0.74rem; line-height: 1.5; }\n.e-desktop-root .e-book__cites--notes li { padding-left: 2px; }\n.e-desktop-root .e-book__fold > summary { padding: 2px 0; }\n.e-desktop-root .e-book__receipt code { overflow-wrap: anywhere; }\n.e-desktop-root .e-book__practice-sec > details > summary { cursor: pointer; }\n\n.e-desktop-root .e-now__row code { font-family: ui-monospace, monospace; }   /* a command in a notice */\n\n/* The Lore in the card style of Home (§ 30): the cards come from HomeCards; these are the page's own lines. */\n.e-desktop-root .e-lore { display: flex; flex-direction: column; gap: 14px; font-family: inherit; }\n.e-desktop-root .e-lore .e-cards-section { margin: 0; }\n.e-desktop-root .e-lore__missed { font-size: 0.82rem; border: 1px dashed var(--anim-line, var(--theme-border)); padding: 8px 12px; opacity: 0.9; }\n.e-desktop-root .e-lore__missed > details > summary { cursor: pointer; letter-spacing: 0.03em; }\n.e-desktop-root .e-lore__missed-list { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }\n.e-desktop-root .e-lore__missed-list li { overflow-wrap: anywhere; line-height: 1.5; }\n.e-desktop-root .e-lore__missed-name { font-weight: 700; margin-right: 8px; }\n.e-desktop-root .e-lore__how { max-width: 72ch; }\n.e-desktop-root .e-lore__what { margin: 8px 0; font-size: 0.82rem; line-height: 1.55; }\n.e-desktop-root .e-book__detail { border: 1px solid var(--anim-line, var(--theme-border)); padding: 10px 14px; margin: 10px 0 0; }\n.e-desktop-root .e-book__close { margin-left: auto; }\n.e-desktop-root .e-book__arcs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 0.78rem; }\n.e-desktop-root .e-book__arcs [aria-current=\"true\"] { font-weight: 700; }\n/* A one-line note under a section head, before its cards (Relays). */\n.e-desktop-root .e-section-note { margin: 6px 0 12px; font-size: 0.8rem; }\n.e-desktop-root .Text_text_1shpo {\n  white-space: pre-wrap;\n  overflow-wrap: break-word;\n}\n.e-desktop-root .BlockLoader_root_1fkyl {\n  display: inline-block;\n  width: 1ch;\n  color: inherit;\n  height: calc(var(--font-size) * var(--theme-line-height-base));\n  vertical-align: bottom;\n}\n.e-desktop-root .Indent_root_9k7l5 {\n  display: block;\n  padding: 0 0 0 1ch;\n}\n/* W1-U3: empty states, the plain caption and the compact result row. Theme tokens only. */\n\n/* One look for \"nothing here yet\": a quiet frame, a plain title, one line on what will fill the page. */\n.e-desktop-root .cards_empty_tomrn { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 40rem; min-width: 0; padding: 12px 14px; border: 1px dashed var(--theme-border); color: var(--theme-text); }\n.e-desktop-root .cards_emptyTitle_tomrn { margin: 0; font-size: 0.95rem; font-weight: 700; line-height: 1.3; }\n.e-desktop-root .cards_emptyLine_tomrn { margin: 0; font-size: 0.8rem; line-height: 1.5; color: var(--theme-text-subdued, inherit); }\n.e-desktop-root .cards_emptyAsk_tomrn { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }\n.e-desktop-root .cards_emptyAskLabel_tomrn { margin: 0; font-size: 0.74rem; color: var(--theme-text-subdued, inherit); }\n\n/* A result as two lines: the game and its outcome, then the players and the age. */\n.e-desktop-root .cards_result_tomrn { display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--theme-border-subdued); background: transparent; color: inherit; font: inherit; text-align: left; }\n.e-desktop-root button.cards_result_tomrn { cursor: pointer; }\n.e-desktop-root button.cards_result_tomrn:hover, .e-desktop-root button.cards_result_tomrn:focus-visible { background: var(--anim-wash, transparent); outline: none; }\n.e-desktop-root .cards_resultTop_tomrn { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }\n.e-desktop-root .cards_resultOutcome_tomrn { flex: none; max-width: 60%; padding: 0 7px; font-size: 0.72rem; font-weight: 700; line-height: 1.6; background: var(--anim-fill); color: var(--anim-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.e-desktop-root .cards_resultSub_tomrn { display: flex; justify-content: space-between; gap: 8px; min-width: 0; font-size: 0.74rem; color: var(--anim-faint, inherit); }\n.e-desktop-root .cards_resultSub_tomrn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\n/* A game's name opens the row: a capital first letter (\"Blotto\"), whatever case the name has in a sentence. */\n.e-desktop-root .cards_resultGame_tomrn::first-letter { text-transform: uppercase; }\n/* ═══════════════════════════════════════════════════════════════\n   PIXEL BADGES — badges/Badge.tsx, the ui-badges design note (kept outside the repo)\n   Two color roles, no background:\n   - ink    = currentColor (the text color where the badge sits);\n   - accent = --e-badge-accent, from the tint, darker on the light canvas\n     and lighter on the dark one (≥ 4.8:1 on canvas, panel and the row\n     wash in every theme and tint; badges.test.tsx holds it to that).\n   The accent is set on the element that carries the theme class (body in\n   the console, the app's container in the Hermes tab and on Desktop), so it\n   follows light, vivid, dark and the tint run without a re-render. The formulas\n   are mirrored in tokens.ts (ACCENT_CSS); keep the two the same.\n   ═══════════════════════════════════════════════════════════════ */\n\n/* The dashboard has one style (ui-v2): the badge accent is the look's own accent-as-text. */\n.e-desktop-root .e-look {\n  --e-badge-accent: var(--theme-focused-foreground);\n}\n/* The gallery's panels each carry their own theme and tint: the same formula, worked out there.\n   (dashboard.css § 30 sets --theme-focused-foreground to exactly these on the app's root.) */\n.e-desktop-root .e-badge-panel.theme-light {\n  --e-badge-accent: var(--tint-deep, #006c00);\n}\n.e-desktop-root .e-badge-panel.theme-light.tint-charcoal {\n  --p-bg: #ececec; --p-panel: #e0e0e0; --p-line: #b8b8b8;\n}\n.e-desktop-root .e-badge-panel.theme-dark {\n  --e-badge-accent: var(--tint-light, #2ae13f);\n}\n\n/* A row of small badges (Season › Quests: the ones earned). */\n.e-desktop-root .e-badge-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }\n/* The sheet's head: the class badge beside the name and levels. */\n.e-desktop-root .e-sheet-head { display: flex; align-items: center; gap: 12px; }\n\n.e-desktop-root .e-badge {\n  display: inline-block;\n  flex: none;\n  line-height: 0;\n  vertical-align: middle;\n  color: inherit;\n}\n.e-desktop-root .e-badge > svg {\n  display: block;\n  overflow: visible;\n  image-rendering: pixelated;\n}\n/* On a fill (a chip, a caption bar) the accent would meet the fill: one role only. */\n.e-desktop-root .e-badge--mono .e-badge__accent { fill: currentColor !important; }\n\n/* The earn animation: a short pixel pop, in three hard steps. Arrivals only. */\n@keyframes e-badge-pop {\n  0% { transform: scale(0.5); }\n  45% { transform: scale(1.25); }\n  100% { transform: scale(1); }\n}\n.e-desktop-root .e-badge--pop {\n  animation: e-badge-pop 0.32s steps(3, jump-end) both;\n  transform-origin: 50% 60%;\n}\n@media (prefers-reduced-motion: reduce) {\n  .e-desktop-root .e-badge--pop { animation: none; }\n}\n/* Capture mode (?capture=1): nothing moves. Badge.tsx also leaves the class off. */\n.e-desktop-root .e-capture .e-badge--pop { animation: none; }\n\n/* ─── the gallery (badges.html, ?capture=1 friendly) ─────────────────────── */\n\n.e-desktop-root .e-badge-gallery {\n  font-family: var(--font-family-mono, monospace);\n  padding: 16px;\n  max-width: 1440px;\n  margin: 0 auto;\n}\n.e-desktop-root .e-badge-gallery__title {\n  font-family: \"EmporiaPixel\", var(--font-family-mono, monospace);\n  font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.4rem);\n  letter-spacing: 0.04em;\n  margin: 8px 0 4px;\n}\n.e-desktop-root .e-badge-gallery__lede { max-width: 72ch; line-height: 1.5; margin: 0 0 16px; }\n.e-desktop-root .e-badge-gallery__bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 16px; }\n.e-desktop-root .e-badge-gallery__bar button {\n  font: inherit;\n  background: transparent;\n  color: inherit;\n  border: 1px solid currentColor;\n  padding: 2px 8px;\n  cursor: pointer;\n}\n.e-desktop-root .e-badge-gallery__bar button[aria-pressed=\"true\"] { background: var(--e-badge-accent); color: var(--theme-background, #fff); }\n.e-desktop-root .e-badge-gallery h2 {\n  font-family: \"EmporiaPixel\", var(--font-family-mono, monospace);\n  font-weight: 400;\n  font-size: 1.1rem;\n  letter-spacing: 0.04em;\n  margin: 24px 0 8px;\n}\n.e-desktop-root .e-badge-table { border-collapse: collapse; width: 100%; }\n.e-desktop-root .e-badge-table th, .e-desktop-root .e-badge-table td {\n  text-align: left;\n  vertical-align: middle;\n  padding: 6px 10px 6px 0;\n  border-bottom: 1px solid var(--theme-border, #ccc);\n  font-size: 0.85rem;\n}\n.e-desktop-root .e-badge-table code { font-size: 0.8rem; }\n.e-desktop-root .e-badge-table__scales { display: flex; gap: 12px; align-items: flex-end; }\n.e-desktop-root .e-badge-scroll { overflow-x: auto; }\n\n.e-desktop-root .e-badge-panels { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }\n.e-desktop-root .e-badge-panel {\n  padding: 10px 12px 12px;\n  border: 1px solid var(--p-line);\n  background: var(--p-bg);\n  color: var(--p-ink);\n}\n.e-desktop-root .e-badge-panel.theme-light {\n  --p-bg: oklch(from var(--tint, #2ae13f) 0.97 calc(c * 0.1) h);\n  --p-panel: oklch(from var(--tint, #2ae13f) 0.92 calc(c * 0.18) h);\n  --p-ink: oklch(from var(--tint, #2ae13f) 0.18 calc(c * 0.4) h);\n  --p-line: oklch(from var(--tint, #2ae13f) 0.84 calc(c * 0.28) h);\n}\n.e-desktop-root .e-badge-panel.theme-dark {\n  --p-bg: oklch(from var(--tint, #2ae13f) 0.192 calc(c * 0.243) h);\n  --p-panel: oklch(from var(--tint, #2ae13f) 0.253 calc(c * 0.243) h);\n  --p-ink: oklch(from var(--tint, #2ae13f) 0.962 calc(c * 0.243) h);\n  --p-line: oklch(from var(--tint, #2ae13f) 0.366 calc(c * 0.328) h);\n}\n.e-desktop-root .e-badge-panel.theme-dark.tint-green {\n  --p-bg: #001b00; --p-panel: #0b2a0b; --p-ink: #d8ffd8; --p-line: #1d4a1d; --e-badge-accent: #2ae13f;\n}\n.e-desktop-root .e-badge-panel.theme-vivid {\n  --p-bg: var(--tint, #2ae13f);\n  --p-panel: oklch(from var(--tint, #2ae13f) calc(l - 0.082) calc(c * 0.91) h);\n  --p-ink: oklch(from var(--tint, #2ae13f) 0.192 calc(c * 0.243) h);\n  --p-line: var(--p-ink);\n  --e-badge-accent: var(--p-ink);\n}\n.e-desktop-root .e-badge-panel.theme-vivid.tint-orange,\n.e-desktop-root .e-badge-panel.theme-vivid.tint-charcoal { --p-panel: color-mix(in srgb, var(--tint) 80%, white); }\n.e-desktop-root .e-badge-panel.theme-vivid.tint-blue,\n.e-desktop-root .e-badge-panel.theme-vivid.tint-red,\n.e-desktop-root .e-badge-panel.theme-vivid.tint-purple { --p-ink: #fff; }\n.e-desktop-root .e-badge-panel.theme-vivid.tint-green { --p-ink: #001b00; --p-panel: #2ae13f; }\n.e-desktop-root .e-badge-panel__head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; margin-bottom: 8px; }\n.e-desktop-root .e-badge-panel__grid { display: flex; flex-wrap: wrap; gap: 6px; }\n.e-desktop-root .e-badge-panel__grid--panel { background: var(--p-panel); padding: 6px; margin-top: 8px; }\n.e-desktop-root .Badge_root_1obhs {\n  display: inline-block;\n  vertical-align: top;\n  text-align: center;\n  font-weight: 400;\n  margin: 0;\n  outline: 0;\n  border: 0;\n  font-family: var(--font-family-mono);\n  min-height: calc(var(--theme-line-height-base) * var(--font-size));\n  text-transform: uppercase;\n  transition: 200ms ease all;\n  background: var(--theme-border);\n  padding: 0 1ch 0 1ch;\n}\n.e-desktop-root .AlertBanner_root_l7zgu {\n  display: block;\n  background: var(--theme-border);\n  box-shadow: 1ch 1ch 0 0 var(--theme-border-subdued);\n  padding: calc(var(--font-size) * var(--theme-line-height-base)) 2ch calc(var(--font-size) * var(--theme-line-height-base)) 2ch;\n  font-weight: 400;\n}\n.e-desktop-root .RowSpaceBetween_row_1rf1p {\n  display: flex;\n  justify-content: space-between;\n  outline: 0;\n  border: 0;\n}\n/* Home's three blocks: the card rows inside are bare (the block draws the head), so they add no margin of their own. */\n.e-desktop-root .home_block_58re6 { margin: 0 0 6px; min-width: 0; }\n.e-desktop-root .home_block_58re6 > section { margin: 0; }\n.e-desktop-root .home_note_58re6 { margin: 2px 4px 8px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.8rem; line-height: 1.45; }\n.e-desktop-root .home_quiet_58re6 { margin: 4px 4px 10px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.85rem; line-height: 1.45; }\n.e-desktop-root .SidebarLayout_root_1g3qb {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  white-space: pre-wrap;\n}\n\n.e-desktop-root .SidebarLayout_sidebar_1g3qb {\n  align-self: stretch;\n  flex-shrink: 0;\n  width: 20ch;\n}\n\n.e-desktop-root .SidebarLayout_handle_1g3qb {\n  align-self: stretch;\n  flex-shrink: 0;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 3ch;\n  outline: 0;\n  border: 0;\n  cursor: col-resize;\n\n  &:hover {\n    .SidebarLayout_line_1g3qb {\n      background: var(--theme-focused-foreground);\n    }\n  }\n\n  &:focus {\n    outline: 0;\n    border: 0;\n\n    .SidebarLayout_line_1g3qb {\n      background: var(--theme-focused-foreground);\n    }\n  }\n\n  &:active {\n    .SidebarLayout_line_1g3qb {\n      background: var(--theme-focused-foreground);\n    }\n  }\n}\n\n.e-desktop-root .SidebarLayout_line_1g3qb {\n  align-self: stretch;\n  width: 2px;\n  background: var(--theme-text);\n\n  &:first-child {\n    margin-left: 1px;\n    margin-right: 2px;\n  }\n}\n\n.e-desktop-root .SidebarLayout_content_1g3qb {\n  min-width: 10%;\n  width: 100%;\n}\n\n/* Narrow screens only: the back control and the list-then-detail panes. */\n.e-desktop-root .SidebarLayout_back_1g3qb {\n  display: none;\n}\n\n/* Which pane a narrow screen shows; no effect on a wide one. */\n.e-desktop-root .SidebarLayout_showList_1g3qb,\n.e-desktop-root .SidebarLayout_showDetail_1g3qb {\n  min-width: 0;\n}\n\n@media (max-width: 700px) {\n  .e-desktop-root .SidebarLayout_root_1g3qb {\n    flex-direction: column;\n    align-items: stretch;\n  }\n\n  .e-desktop-root .SidebarLayout_root_1g3qb > .SidebarLayout_sidebar_1g3qb {\n    width: 100% !important;\n    max-width: 100%;\n  }\n\n  .e-desktop-root .SidebarLayout_handle_1g3qb {\n    display: none;\n  }\n\n  .e-desktop-root .SidebarLayout_content_1g3qb {\n    min-width: 0;\n  }\n\n  .e-desktop-root .SidebarLayout_showList_1g3qb > .SidebarLayout_content_1g3qb {\n    display: none;\n  }\n\n  .e-desktop-root .SidebarLayout_showDetail_1g3qb > .SidebarLayout_sidebar_1g3qb {\n    display: none;\n  }\n\n  .e-desktop-root .SidebarLayout_back_1g3qb {\n    display: flex;\n    align-items: center;\n    gap: 1ch;\n    width: 100%;\n    min-height: 44px;\n    margin: 0;\n    padding: 0 16px;\n    border: 0;\n    border-bottom: 1px solid var(--theme-border-subdued, rgba(128, 128, 128, 0.2));\n    background: transparent;\n    color: var(--theme-focused-foreground);\n    font: inherit;\n    font-size: 0.85rem;\n    letter-spacing: 0.06em;\n    text-transform: uppercase;\n    text-align: left;\n    cursor: pointer;\n  }\n}\n.e-desktop-root .AskAgent_root_1tucs {\n  display: inline-flex;\n  align-items: center;\n  gap: 0.6ch;\n  min-height: 32px;\n  padding: 2px 10px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.78rem;\n  letter-spacing: 0.04em;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.e-desktop-root .AskAgent_root_1tucs:hover {\n  border-color: var(--theme-focused-foreground);\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .AskAgent_row_1tucs {\n  display: flex;\n  justify-content: flex-end;\n  padding: 0 0 8px;\n}\n\n.e-desktop-root .AskAgent_copy_1tucs {\n  display: inline-flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 0.8ch;\n}\n\n.e-desktop-root .AskAgent_note_1tucs {\n  font-size: 0.72rem;\n  opacity: 0.7;\n}\n\n.e-desktop-root .AskAgent_glyph_1tucs {\n  color: var(--theme-focused-foreground);\n}\n\n@media (max-width: 700px) {\n  .e-desktop-root .AskAgent_root_1tucs {\n    min-height: 40px;\n    padding: 4px 12px;\n  }\n}\n/* W1-U4: the page-level pieces of Arena, Season, Agora and Agent. Theme tokens only. */\n\n/* The results as a plain list of two-line rows (a phone). */\n.e-desktop-root .pages_resultList_1wof6 { display: flex; flex-direction: column; border-top: 1px solid var(--theme-border-subdued); }\n\n/* One plain sentence under a page's section head. */\n.e-desktop-root .pages_lead_1wof6 { margin: 0 0 10px; max-width: 40rem; font-size: 0.8rem; line-height: 1.5; color: var(--theme-text-subdued, inherit); }\n\n/* A fold (\"details\") for what is secondary. */\n.e-desktop-root .pages_fold_1wof6 { margin-top: 14px; }\n.e-desktop-root .pages_fold_1wof6 > summary { cursor: pointer; font-size: 0.8rem; color: var(--theme-text-subdued, inherit); }\n\n/* The Feed's topic filter: outlined chips; the chosen one is the filled one. */\n.e-desktop-root .pages_topics_1wof6 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 12px; }\n.e-desktop-root .pages_topicsLabel_1wof6 { font-size: 0.74rem; color: var(--theme-text-subdued, inherit); }\n.e-desktop-root .pages_topicChip_1wof6 { padding: 1px 9px; border: 1px solid var(--theme-border); background: transparent; color: inherit; font: inherit; font-size: 0.76rem; cursor: pointer; }\n.e-desktop-root .pages_topicChip_1wof6:hover, .e-desktop-root .pages_topicChip_1wof6:focus-visible { background: var(--anim-wash, transparent); outline: none; }\n.e-desktop-root .pages_topicChip_1wof6[aria-pressed=\"true\"] { background: var(--anim-fill); color: var(--anim-ink); border-color: var(--anim-fill); }\n\n/* A plain link-looking button. */\n.e-desktop-root .pages_linkBtn_1wof6 { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }\n\n/* A page's blocks (the Season): one under another with room between. */\n.e-desktop-root .pages_block_1wof6 { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; min-width: 0; }\n.e-desktop-root .pages_blockTitle_1wof6 { margin: 0; font-size: 0.95rem; font-weight: 700; }\n.e-desktop-root .pages_fine_1wof6 { margin: 0; font-size: 0.76rem; line-height: 1.5; color: var(--theme-text-subdued, inherit); }\n\n/* A split page's way back on a phone. */\n.e-desktop-root .pages_back_1wof6 { margin: 0 0 8px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: 0.8rem; text-decoration: underline; cursor: pointer; }\n.e-desktop-root .Divider_gradient_hx4se {\n  background: linear-gradient(to right, transparent, var(--theme-border), transparent);\n  height: calc(var(--font-size) * var(--theme-line-height-base));\n  width: 100%;\n}\n\n.e-desktop-root .Divider_divider_hx4se {\n  align-items: center;\n  border: 0;\n  display: flex;\n  flex-direction: column;\n  flex-shrink: 0;\n  height: calc(var(--font-size) * var(--theme-line-height-base));\n  justify-content: center;\n  outline: 0;\n  width: 100%;\n}\n\n.e-desktop-root .Divider_line_hx4se {\n  background: var(--theme-text);\n  display: block;\n  flex-shrink: 0;\n  height: 2px;\n  width: 100%;\n}\n/* Theme tokens only: light, dark and every look follow them. */\n.e-desktop-root .replay_speed_d5zb8 {\n  font: inherit;\n  font-size: 0.8rem;\n  min-width: 2.6rem;\n  min-height: 32px;\n  padding: 0 8px;\n  color: var(--theme-text);\n  background: var(--theme-background);\n  border: 1px solid var(--theme-border);\n  cursor: pointer;\n}\n.e-desktop-root .replay_speed_d5zb8:hover { background: var(--anim-fill, var(--theme-background)); color: var(--anim-ink, var(--theme-text)); }\n.e-desktop-root .replay_speed_d5zb8:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }\n.e-desktop-root .Chessboard_board_cycky {\n  display: inline-table;\n  border-collapse: collapse;\n  touch-action: none;\n}\n\n.e-desktop-root .Chessboard_corner_cycky {\n  width: 1ch;\n  height: calc(var(--theme-line-height-base) * 1rem);\n}\n\n.e-desktop-root .Chessboard_cell_cycky {\n  width: 1ch;\n  height: calc(var(--theme-line-height-base) * 1rem);\n  background-color: var(--theme-border-subdued);\n  text-align: center;\n  vertical-align: middle;\n}\n\n.e-desktop-root .Chessboard_square_cycky {\n  height: calc(var(--theme-line-height-base) * 2rem);\n  text-align: center;\n  vertical-align: middle;\n  width: 3ch;\n}\n\n.e-desktop-root .Chessboard_dark_cycky {\n  background-color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .Chessboard_light_cycky {\n  background-color: var(--theme-focused-foreground-subdued);\n}\n\n.e-desktop-root .Chessboard_symbol_cycky {\n  font-size: 40px;\n  line-height: calc(var(--theme-line-height-base) * 2rem);\n}\n/* Shared by every board. Theme variables only; the --anim-* fallbacks keep a board legible outside the look. */\n\n.e-desktop-root .BoardKit_board_7mz8c {\n  --board-fill: var(--anim-fill, var(--theme-focused-foreground));\n  --board-ink: var(--anim-ink, var(--theme-background));\n  --board-line: var(--anim-line, var(--theme-focused-foreground));\n  --board-rule: var(--e-rule, var(--theme-border-subdued));\n  font-variant-numeric: tabular-nums;\n  min-width: 0;\n}\n\n.e-desktop-root .BoardKit_rules_7mz8c {\n  margin: 0 0 8px;\n  font-size: 0.75rem;\n  line-height: 1.5;\n  opacity: 0.8;\n}\n\n.e-desktop-root .BoardKit_scroll_7mz8c {\n  overflow-x: auto;\n  -webkit-overflow-scrolling: touch;\n}\n\n/* The text alternative: a real table, visually hidden, read in order by a screen reader. */\n.e-desktop-root .BoardKit_sr_7mz8c {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n\n/* A sealed move: hatched, never a guess. The word \"sealed\" is always printed with it. */\n.e-desktop-root .BoardKit_hatch_7mz8c {\n  background-image: repeating-linear-gradient(\n    135deg,\n    var(--theme-text) 0 1px,\n    transparent 1px 5px\n  );\n  background-color: transparent;\n  border: 1px solid var(--board-rule);\n  opacity: 0.55;\n}\n\n.e-desktop-root .BoardKit_foot_7mz8c {\n  margin: 6px 0 0;\n  font-size: 0.78rem;\n  line-height: 1.5;\n}\n.e-desktop-root .BlottoBars_root_k3zo9 { max-width: 44rem; }\n\n.e-desktop-root .BlottoBars_grid_k3zo9 { min-width: 18rem; display: grid; gap: 4px; }\n.e-desktop-root .BlottoBars_head_k3zo9, .e-desktop-root .BlottoBars_row_k3zo9 { display: grid; grid-template-columns: minmax(0, 1fr) 4.2rem minmax(0, 1fr); align-items: center; gap: 6px; }\n.e-desktop-root .BlottoBars_who_k3zo9 { font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }\n.e-desktop-root .BlottoBars_whoB_k3zo9 { text-align: right; }\n.e-desktop-root .BlottoBars_state_k3zo9 { font-size: 0.68rem; letter-spacing: 0.04em; opacity: 0.8; }\n\n.e-desktop-root .BlottoBars_cell_k3zo9 { display: flex; align-items: center; min-height: 1.7rem; }\n.e-desktop-root .BlottoBars_left_k3zo9 { justify-content: flex-end; }\n.e-desktop-root .BlottoBars_right_k3zo9 { justify-content: flex-start; }\n.e-desktop-root .BlottoBars_wrap_k3zo9 { position: relative; display: block; height: 1.1rem; min-width: 2px; }\n.e-desktop-root .BlottoBars_bar_k3zo9 { display: block; width: 100%; height: 100%; }\n.e-desktop-root .BlottoBars_full_k3zo9 { display: block; width: 100%; height: 1.1rem; }\n.e-desktop-root .BlottoBars_none_k3zo9 { opacity: 0.6; padding: 0 4px; }\n/* The number and the mark sit just past the bar's end. */\n.e-desktop-root .BlottoBars_end_k3zo9 { position: absolute; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; }\n.e-desktop-root .BlottoBars_left_k3zo9 .BlottoBars_end_k3zo9 { right: 100%; flex-direction: row-reverse; padding-right: 4px; }\n.e-desktop-root .BlottoBars_right_k3zo9 .BlottoBars_end_k3zo9 { left: 100%; padding-left: 4px; }\n\n/* Two players, told apart by side and by fill vs outline, not by color alone. */\n.e-desktop-root .BlottoBars_barA_k3zo9 { background: var(--board-line); }\n.e-desktop-root .BlottoBars_barB_k3zo9 {\n  background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px);\n  border: 1px solid var(--board-line);\n}\n.e-desktop-root .BlottoBars_took_k3zo9 { outline: 2px solid var(--theme-text); outline-offset: 1px; }\n\n.e-desktop-root .BlottoBars_num_k3zo9 { font-size: 0.9rem; }\n.e-desktop-root .BlottoBars_mark_k3zo9 { font-size: 0.8rem; }\n\n/* The centre line the bars grow from. */\n.e-desktop-root .BlottoBars_centre_k3zo9 {\n  text-align: center;\n  font-size: 0.72rem;\n  letter-spacing: 0.06em;\n  border-left: 2px solid var(--theme-text);\n  border-right: 2px solid var(--theme-text);\n  padding: 2px 0;\n}\n.e-desktop-root .BlottoBars_weight_k3zo9 { font-weight: 700; }\n.e-desktop-root .BlottoBars_tie_k3zo9 { font-weight: 700; }\n.e-desktop-root .PickLine_root_5id3o { max-width: 44rem; }\n\n.e-desktop-root .PickLine_line_5id3o {\n  --rows: 1;\n  position: relative;\n  margin: 28px 12px 4px;\n  height: calc(40px + var(--rows) * 30px);\n}\n.e-desktop-root .PickLine_axis_5id3o { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--theme-text); opacity: 0.5; }\n.e-desktop-root .PickLine_tick_5id3o { position: absolute; top: -6px; width: 1px; height: 14px; background: var(--theme-text); opacity: 0.45; }\n.e-desktop-root .PickLine_tick_5id3o > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.68rem; }\n.e-desktop-root .PickLine_mark_5id3o { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 2px dashed var(--theme-text); opacity: 0.55; }\n.e-desktop-root .PickLine_mark_5id3o > span { position: absolute; bottom: -2px; left: 5px; font-size: 0.7rem; white-space: nowrap; }\n.e-desktop-root .PickLine_target_5id3o { border-left: 2px solid var(--board-line); opacity: 1; }\n.e-desktop-root .PickLine_target_5id3o > span { left: auto; right: 5px; color: var(--theme-text); font-weight: 700; }\n.e-desktop-root .PickLine_target_5id3o.PickLine_low_5id3o > span { left: 5px; right: auto; bottom: 16px; }\n\n.e-desktop-root .PickLine_pick_5id3o { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }\n.e-desktop-root .PickLine_pin_5id3o { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; }\n.e-desktop-root .PickLine_label_5id3o { font-size: 0.75rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }\n.e-desktop-root .PickLine_winner_5id3o .PickLine_pin_5id3o { background: var(--board-line); opacity: 1; width: 3px; }\n.e-desktop-root .PickLine_winner_5id3o .PickLine_label_5id3o { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }\n.e-desktop-root .UniqueRow_root_rdht5 { max-width: 44rem; }\n\n.e-desktop-root .UniqueRow_row_rdht5 { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 6px; }\n.e-desktop-root .UniqueRow_cell_rdht5 {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-height: 4.6rem;\n  padding: 6px 8px;\n  border: 1px solid var(--board-rule);\n  font-size: 0.78rem;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.e-desktop-root .UniqueRow_n_rdht5 { font-size: 1.05rem; }\n.e-desktop-root .UniqueRow_empty_rdht5 { border-style: dashed; }\n.e-desktop-root .UniqueRow_taken_rdht5 .UniqueRow_who_rdht5 { text-decoration: line-through; }\n.e-desktop-root .UniqueRow_unique_rdht5 { border-color: var(--theme-text); border-width: 2px; }\n.e-desktop-root .UniqueRow_tag_rdht5 { margin-top: auto; font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; }\n.e-desktop-root .UniqueRow_winner_rdht5 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }\n.e-desktop-root .AuctionLine_root_1bjou { max-width: 44rem; }\n\n.e-desktop-root .AuctionLine_line_1bjou { position: relative; min-width: 28rem; margin: 6px 14px 4px; display: grid; gap: 0; }\n.e-desktop-root .AuctionLine_lane_1bjou { --rows: 1; position: relative; height: calc(var(--rows) * 1.5rem + 1.3rem); }\n.e-desktop-root .AuctionLine_axis_1bjou { position: relative; height: 2px; background: var(--theme-text); opacity: 1; margin: 0; }\n.e-desktop-root .AuctionLine_tick_1bjou { position: absolute; top: -5px; width: 1px; height: 12px; background: var(--theme-text); }\n.e-desktop-root .AuctionLine_tick_1bjou > span { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 0.66rem; }\n.e-desktop-root .AuctionLine_mark_1bjou { position: absolute; top: -10px; width: 0; height: 22px; }\n.e-desktop-root .AuctionLine_mark_1bjou > span { position: absolute; top: -14px; left: 4px; font-size: 0.7rem; white-space: nowrap; font-weight: 700; }\n.e-desktop-root .AuctionLine_base_1bjou { border-left: 2px dashed var(--theme-text); }\n.e-desktop-root .AuctionLine_pot_1bjou { border-left: 3px solid var(--board-line); }\n.e-desktop-root .AuctionLine_pot_1bjou > span { left: auto; right: 5px; }\n\n/* Signals above the axis: a label over a tick that ends on the line. */\n.e-desktop-root .AuctionLine_sig_1bjou { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }\n.e-desktop-root .AuctionLine_sigText_1bjou { font-size: 0.7rem; white-space: nowrap; padding: 0 3px; border: 1px dotted var(--theme-text); background: var(--theme-background); }\n.e-desktop-root .AuctionLine_sigTick_1bjou { width: 0; height: 0.4rem; border-left: 1px dotted var(--theme-text); }\n\n/* Bids below the axis: a pin hanging from the line to its label. */\n.e-desktop-root .AuctionLine_pin_1bjou { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; margin-top: 0.7rem; }\n.e-desktop-root .AuctionLine_pinTick_1bjou { width: 2px; height: 0.4rem; background: var(--theme-text); }\n.e-desktop-root .AuctionLine_pinText_1bjou { font-size: 0.72rem; white-space: nowrap; padding: 0 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }\n.e-desktop-root .AuctionLine_won_1bjou .AuctionLine_pinText_1bjou { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }\n\n/* The winner's gain or loss: the stretch between its bid and V. A curse is hatched, a gain solid. */\n.e-desktop-root .AuctionLine_seg_1bjou { position: relative; height: 2.2rem; margin-top: 4px; }\n.e-desktop-root .AuctionLine_span_1bjou { position: absolute; top: 4px; height: 0.8rem; min-width: 3px; background: var(--board-line); }\n.e-desktop-root .AuctionLine_loss_1bjou { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border: 1px solid var(--board-line); }\n.e-desktop-root .AuctionLine_segText_1bjou { position: absolute; top: 1.3rem; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }\n.e-desktop-root .BargainSplit_root_nw71o { max-width: 44rem; }\n\n.e-desktop-root .BargainSplit_offers_nw71o { display: flex; gap: 10px; min-width: min-content; padding-bottom: 4px; }\n.e-desktop-root .BargainSplit_offer_nw71o { flex: 0 0 13rem; border: 1px solid var(--board-rule); padding: 6px 8px; display: grid; gap: 4px; align-content: start; }\n.e-desktop-root .BargainSplit_taken_nw71o { border: 2px solid var(--board-line); }\n.e-desktop-root .BargainSplit_head_nw71o { margin: 0; font-size: 0.78rem; font-weight: 700; }\n.e-desktop-root .BargainSplit_good_nw71o { display: grid; grid-template-columns: 3.4rem 1fr auto; gap: 6px; align-items: center; font-size: 0.74rem; }\n.e-desktop-root .BargainSplit_cells_nw71o { display: flex; gap: 2px; flex-wrap: wrap; }\n.e-desktop-root .BargainSplit_unit_nw71o { width: 0.8rem; height: 0.8rem; border: 1px solid var(--board-line); display: inline-block; }\n.e-desktop-root .BargainSplit_a_nw71o { background: var(--board-line); }\n.e-desktop-root .BargainSplit_b_nw71o { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }\n.e-desktop-root .BargainSplit_free_nw71o { border-style: dashed; }\n.e-desktop-root .BargainSplit_count_nw71o { white-space: nowrap; }\n.e-desktop-root .BargainSplit_claim_nw71o { margin: 0; font-size: 0.7rem; opacity: 0.85; }\n\n.e-desktop-root .BargainSplit_scores_nw71o { display: grid; gap: 6px; margin-top: 10px; }\n.e-desktop-root .BargainSplit_score_nw71o { display: grid; grid-template-columns: 6rem 1fr; gap: 4px 8px; align-items: center; }\n.e-desktop-root .BargainSplit_who_nw71o { font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }\n.e-desktop-root .BargainSplit_track_nw71o { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }\n.e-desktop-root .BargainSplit_fill_nw71o { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }\n.e-desktop-root .BargainSplit_walk_nw71o { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }\n.e-desktop-root .BargainSplit_pts_nw71o { grid-column: 2; font-size: 0.76rem; }\n\n.e-desktop-root .BargainSplit_hands_nw71o { list-style: none; margin: 8px 0 0; padding: 0; font-size: 0.8rem; display: grid; gap: 2px; }\n.e-desktop-root .DiceTable_root_klezg { max-width: 44rem; }\n\n.e-desktop-root .DiceTable_grid_klezg { min-width: 30rem; display: grid; gap: 3px; }\n.e-desktop-root .DiceTable_row_klezg { display: grid; grid-template-columns: 2.4rem repeat(6, minmax(0, 1fr)); gap: 3px; align-items: stretch; }\n.e-desktop-root .DiceTable_qty_klezg { font-size: 0.78rem; text-align: right; padding-right: 4px; align-self: center; }\n.e-desktop-root .DiceTable_faceHead_klezg { font-size: 0.66rem; letter-spacing: 0.06em; text-align: center; opacity: 0.7; }\n.e-desktop-root .DiceTable_cell_klezg { min-height: 1.5rem; border: 1px dashed var(--board-rule); font-size: 0.72rem; padding: 2px 4px; overflow-wrap: anywhere; }\n.e-desktop-root .DiceTable_bid_klezg { border-style: solid; border-color: var(--theme-text); background: var(--board-rule); }\n.e-desktop-root .DiceTable_called_klezg { outline: 3px double var(--board-line); outline-offset: 1px; font-weight: 700; }\n\n.e-desktop-root .DiceTable_cups_klezg { display: grid; gap: 6px; margin-top: 10px; }\n.e-desktop-root .DiceTable_cup_klezg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }\n.e-desktop-root .DiceTable_cupName_klezg { min-width: 6rem; font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }\n.e-desktop-root .DiceTable_dice_klezg { display: inline-flex; gap: 4px; flex-wrap: wrap; }\n.e-desktop-root .DiceTable_die_klezg { width: 1.9rem; height: 1.9rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--theme-text); font-size: 0.95rem; }\n/* A die that counts for the called face is filled and underlined, not only colored. */\n.e-desktop-root .DiceTable_counts_klezg { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; text-decoration: underline; }\n\n.e-desktop-root .DiceTable_meter_klezg { display: grid; gap: 4px; margin-top: 10px; }\n.e-desktop-root .DiceTable_track_klezg { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }\n.e-desktop-root .DiceTable_fill_klezg { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }\n.e-desktop-root .DiceTable_need_klezg { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }\n.e-desktop-root .DiceTable_meterText_klezg { font-size: 0.8rem; }\n.e-desktop-root .SpillwayBoard_root_195iv { max-width: 30rem; }\n\n.e-desktop-root .SpillwayBoard_grid_195iv { min-width: 16rem; display: grid; gap: 3px; width: max-content; max-width: 100%; }\n.e-desktop-root .SpillwayBoard_row_195iv { display: grid; grid-template-columns: 1.4rem repeat(var(--cols, 6), 2.5rem); gap: 3px; align-items: stretch; }\n\n.e-desktop-root .SpillwayBoard_rowNo_195iv { font-size: 0.66rem; opacity: 0.7; align-self: center; text-align: right; padding-right: 3px; }\n.e-desktop-root .SpillwayBoard_head_195iv { font-size: 0.7rem; text-align: center; padding: 2px 0; border-bottom: 2px solid var(--board-rule); }\n/* The gate: a filled bar across the top of the shut channel, and the word. */\n.e-desktop-root .SpillwayBoard_gate_195iv { background: var(--board-fill); color: var(--board-ink); border-bottom-color: var(--board-line); font-weight: 700; }\n.e-desktop-root .SpillwayBoard_gateWord_195iv { display: block; font-size: 0.56rem; letter-spacing: 0.08em; text-transform: uppercase; }\n\n.e-desktop-root .SpillwayBoard_cell_195iv { position: relative; height: 2.5rem; border: 1px dotted var(--board-rule); display: flex; align-items: center; justify-content: center; box-sizing: border-box; }\n.e-desktop-root .SpillwayBoard_cell_195iv.SpillwayBoard_shut_195iv { background-image: repeating-linear-gradient(90deg, var(--board-rule) 0 1px, transparent 1px 6px); }\n/* Silt: hatched, neutral. */\n.e-desktop-root .SpillwayBoard_silt_195iv { background-image: repeating-linear-gradient(135deg, var(--theme-text) 0 1px, transparent 1px 5px); border: 1px solid var(--board-rule); opacity: 0.6; }\n/* Seat A is a filled square, seat B a hollow ring: shape tells them apart, not color. */\n.e-desktop-root .SpillwayBoard_stoneA_195iv { width: 1.6rem; height: 1.6rem; background: var(--board-fill); }\n.e-desktop-root .SpillwayBoard_stoneB_195iv { width: 1.6rem; height: 1.6rem; border: 3px solid var(--board-line); border-radius: 50%; box-sizing: border-box; }\n.e-desktop-root .SpillwayBoard_n_195iv { position: absolute; right: 2px; bottom: 0; font-size: 0.55rem; line-height: 1; opacity: 0.75; }\n/* The drop just made. */\n.e-desktop-root .SpillwayBoard_last_195iv { outline: 2px double var(--board-line); outline-offset: 1px; }\n/* The winning line: thick outline, filled ground. */\n.e-desktop-root .SpillwayBoard_win_195iv { background: var(--board-rule); outline: 3px solid var(--board-line); outline-offset: -2px; }\n\n.e-desktop-root .SpillwayBoard_legend_195iv { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 0.78rem; margin: 8px 0 0; }\n.e-desktop-root .SpillwayBoard_key_195iv { display: inline-flex; align-items: center; gap: 5px; }\n.e-desktop-root .SpillwayBoard_keyA_195iv { width: 0.8rem; height: 0.8rem; background: var(--board-fill); display: inline-block; }\n.e-desktop-root .SpillwayBoard_keyB_195iv { width: 0.8rem; height: 0.8rem; border: 2px solid var(--board-line); border-radius: 50%; display: inline-block; box-sizing: border-box; }\n.e-desktop-root .SpillwayBoard_keySilt_195iv { width: 0.8rem; height: 0.8rem; display: inline-block; border: 1px solid var(--board-rule); background-image: repeating-linear-gradient(135deg, var(--theme-text) 0 1px, transparent 1px 4px); }\n/* Tesseract's table: theme variables only (the board kit's), no color of its own. */\n.e-desktop-root .TesseractBoard_root_z2xx6 { max-width: 44rem; }\n\n.e-desktop-root .TesseractBoard_seats_z2xx6 { list-style: none; margin: 4px 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }\n.e-desktop-root .TesseractBoard_seat_z2xx6 { padding: 2px 8px; border: 1px solid var(--board-rule); font-size: 0.8rem; }\n.e-desktop-root .TesseractBoard_winner_z2xx6 { border-color: var(--board-line); font-weight: 700; }\n\n.e-desktop-root .TesseractBoard_round_z2xx6 { margin: 0 0 10px; }\n.e-desktop-root .TesseractBoard_bars_z2xx6 { display: grid; grid-template-columns: 5.5rem repeat(4, minmax(0, 1fr)); gap: 4px; align-items: stretch; }\n.e-desktop-root .TesseractBoard_label_z2xx6 { font-size: 0.72rem; align-self: center; opacity: 0.8; }\n.e-desktop-root .TesseractBoard_bar_z2xx6 { position: relative; display: block; min-height: 1.4rem; border: 1px solid var(--board-rule); overflow: hidden; }\n.e-desktop-root .TesseractBoard_fill_z2xx6 { position: absolute; inset: 0 auto 0 0; background: var(--board-fill); opacity: 0.35; }\n.e-desktop-root .TesseractBoard_value_z2xx6 { position: relative; font-size: 0.72rem; padding: 0 4px; line-height: 1.4rem; white-space: nowrap; }\n\n.e-desktop-root .TesseractBoard_pushes_z2xx6 { margin: 2px 0 0 5.5rem; font-size: 0.72rem; line-height: 1.4; opacity: 0.85; overflow-wrap: anywhere; }\n.e-desktop-root .TesseractBoard_results_z2xx6 { margin: 6px 0 0; padding-left: 1.4rem; font-size: 0.8rem; line-height: 1.5; }\n/* Every color is a theme token, so the viewer follows light, vivid, dark and each tint. */\n.e-desktop-root .Graph3D_root_l77x9 {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n  color: var(--theme-text);\n}\n.e-desktop-root .Graph3D_bar_l77x9 {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n}\n.e-desktop-root .Graph3D_switch_l77x9 {\n  display: inline-flex;\n  border: 1px solid var(--theme-border);\n}\n.e-desktop-root .Graph3D_switchBtn_l77x9,\n.e-desktop-root .Graph3D_resetBtn_l77x9 {\n  font: inherit;\n  font-size: 0.85em;\n  padding: 4px 10px;\n  min-height: 32px;\n  background: var(--theme-background);\n  color: var(--theme-text);\n  border: 0;\n  cursor: pointer;\n}\n.e-desktop-root .Graph3D_resetBtn_l77x9 {\n  border: 1px solid var(--theme-border);\n}\n.e-desktop-root .Graph3D_switchBtn_l77x9 + .Graph3D_switchBtn_l77x9 {\n  border-left: 1px solid var(--theme-border);\n}\n.e-desktop-root .Graph3D_switchBtn_l77x9[aria-pressed=\"true\"] {\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n}\n.e-desktop-root .Graph3D_switchBtn_l77x9:focus-visible,\n.e-desktop-root .Graph3D_resetBtn_l77x9:focus-visible,\n.e-desktop-root .Graph3D_stage_l77x9:focus-visible {\n  outline: 2px solid var(--theme-focused-foreground);\n  outline-offset: 2px;\n}\n.e-desktop-root .Graph3D_hint_l77x9 {\n  font-size: 0.8em;\n  color: var(--anim-faint, var(--theme-text-subdued));\n}\n.e-desktop-root .Graph3D_stage_l77x9 {\n  width: 100%;\n  min-width: 0;\n  border: 1px solid var(--theme-border-subdued);\n  background: var(--theme-background);\n}\n.e-desktop-root .Graph3D_svg_l77x9 {\n  display: block;\n  width: 100%;\n  height: auto;\n  max-height: 70vh;\n  touch-action: none;\n  user-select: none;\n  cursor: grab;\n}\n.e-desktop-root .Graph3D_svg_l77x9:active {\n  cursor: grabbing;\n}\n.e-desktop-root .Graph3D_flat_l77x9 {\n  touch-action: pan-y;\n  cursor: default;\n}\n\n/* Edges */\n.e-desktop-root .Graph3D_edge_l77x9 {\n  fill: none;\n  stroke-linecap: round;\n  stroke: var(--anim-line);\n}\n.e-desktop-root .Graph3D_neg_l77x9 {\n  stroke: var(--theme-warning, var(--theme-text));\n  stroke-dasharray: 7 4;\n}\n.e-desktop-root .Graph3D_blocked_l77x9 {\n  stroke-dasharray: 1.5 4;\n  opacity: 0.35;\n}\n.e-desktop-root .Graph3D_dim_l77x9 {\n  opacity: 0.12;\n}\n.e-desktop-root .Graph3D_lit_l77x9 {\n  opacity: 1;\n}\n/* Flow: a dash that travels along the edge (moving) or a soft wider underlay (still). */\n.e-desktop-root .Graph3D_flowStill_l77x9 {\n  fill: none;\n  stroke: var(--anim-tint, var(--anim-line));\n  stroke-linecap: round;\n  opacity: 0.28;\n  pointer-events: none;\n}\n.e-desktop-root .Graph3D_pulse_l77x9 {\n  fill: none;\n  stroke: var(--theme-focused-foreground);\n  stroke-linecap: round;\n  stroke-dasharray: 2 14;\n  pointer-events: none;\n  animation: Graph3D_flow_l77x9 1.2s linear infinite;\n}\n@keyframes Graph3D_flow_l77x9 {\n  to {\n    stroke-dashoffset: -16;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .e-desktop-root .Graph3D_pulse_l77x9 {\n    animation: none;\n  }\n}\n\n/* Nodes */\n.e-desktop-root .Graph3D_dot_l77x9 {\n  fill: color-mix(in srgb, var(--anim-line) var(--mix, 50%), var(--theme-background));\n  stroke: var(--anim-line);\n  stroke-width: 1.2;\n}\n.e-desktop-root .Graph3D_dotNeg_l77x9 {\n  fill: color-mix(in srgb, var(--theme-warning, var(--theme-text)) var(--mix, 50%), var(--theme-background));\n  stroke: var(--theme-warning, var(--theme-text));\n}\n.e-desktop-root .Graph3D_hit_l77x9 {\n  fill: transparent;\n  stroke: transparent;\n  stroke-width: 3;\n  cursor: pointer;\n  outline: none;\n}\n.e-desktop-root .Graph3D_hit_l77x9:focus-visible {\n  stroke: var(--theme-focused-foreground);\n  stroke-width: 3;\n}\n.e-desktop-root .Graph3D_picked_l77x9 {\n  stroke: var(--theme-text);\n  stroke-width: 2;\n}\n.e-desktop-root .Graph3D_label_l77x9 {\n  fill: var(--theme-text);\n  font-size: 9px;\n  paint-order: stroke;\n  stroke: var(--theme-background);\n  stroke-width: 3px;\n  pointer-events: none;\n}\n.e-desktop-root .Graph3D_layerTag_l77x9 {\n  fill: var(--anim-faint, var(--theme-text-subdued));\n  font-size: 9px;\n  text-anchor: middle;\n}\n\n/* Decor: a shaded solid, its edges, the corners and a mix or target drawn over it. Theme tokens only. */\n.e-desktop-root .Graph3D_decorFace_l77x9 {\n  fill: var(--anim-fill, var(--theme-focused-foreground));\n  fill-opacity: 0.1;\n  stroke: none;\n}\n.e-desktop-root .Graph3D_decorLine_l77x9 {\n  stroke: var(--anim-line, var(--theme-text));\n  stroke-opacity: 0.55;\n  stroke-linecap: round;\n  fill: none;\n}\n.e-desktop-root .Graph3D_decorDashed_l77x9 {\n  stroke-dasharray: 3 4;\n}\n.e-desktop-root .Graph3D_decorDot_l77x9 {\n  fill: var(--theme-text);\n  stroke: var(--theme-background);\n  stroke-width: 1.5;\n}\n.e-desktop-root .Graph3D_decorRing_l77x9 {\n  fill: none;\n  stroke: var(--theme-text);\n  stroke-width: 2;\n}\n.e-desktop-root .Graph3D_decorCorner_l77x9 {\n  fill: var(--theme-background);\n  stroke: var(--anim-line, var(--theme-text));\n  stroke-width: 1.2;\n}\n.e-desktop-root .EdgeTable_wrap_ejjvb {\n  overflow-x: auto;\n  max-height: 70vh;\n  border: 1px solid var(--theme-border-subdued);\n  background: var(--theme-background);\n}\n.e-desktop-root .EdgeTable_table_ejjvb {\n  border-collapse: collapse;\n  width: 100%;\n  font-size: 0.85em;\n  color: var(--theme-text);\n}\n.e-desktop-root .EdgeTable_table_ejjvb caption {\n  text-align: left;\n  padding: 6px 8px;\n  color: var(--anim-faint, var(--theme-text-subdued));\n}\n.e-desktop-root .EdgeTable_table_ejjvb th,\n.e-desktop-root .EdgeTable_table_ejjvb td {\n  padding: 4px 8px;\n  text-align: left;\n  white-space: nowrap;\n  border-bottom: 1px solid var(--theme-border-subdued);\n}\n.e-desktop-root .EdgeTable_table_ejjvb th {\n  position: sticky;\n  top: 0;\n  background: var(--theme-background);\n}\n.e-desktop-root .EdgeTable_num_ejjvb {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.e-desktop-root .EdgeTable_row_ejjvb[data-picked=\"true\"] {\n  background: var(--anim-fill);\n  color: var(--anim-ink);\n}\n/* Theme tokens only: light, dark and every look (Pixel, Serif, Type, ink) follow them. */\n.e-desktop-root .TesseractPanel_root_1ko3d { display: flex; flex-direction: column; gap: 8px; min-width: 0; color: var(--theme-text); max-width: 44rem; margin-bottom: 12px; }\n.e-desktop-root .TesseractPanel_note_1ko3d { margin: 0; font-size: 0.8rem; line-height: 1.5; }\n.e-desktop-root .TesseractPanel_controls_1ko3d { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }\n.e-desktop-root .TesseractPanel_seg_1ko3d { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--theme-border); }\n.e-desktop-root .TesseractPanel_segBtn_1ko3d { font: inherit; font-size: 0.8rem; padding: 4px 10px; min-height: 32px; background: var(--theme-background); color: var(--theme-text); border: 0; cursor: pointer; }\n.e-desktop-root .TesseractPanel_segBtn_1ko3d + .TesseractPanel_segBtn_1ko3d { border-left: 1px solid var(--theme-border); }\n.e-desktop-root .TesseractPanel_segBtn_1ko3d[aria-pressed=\"true\"] { background: var(--anim-fill); color: var(--anim-ink); }\n.e-desktop-root .TesseractPanel_segBtn_1ko3d:focus-visible, .e-desktop-root .TesseractPanel_field_1ko3d select:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }\n.e-desktop-root .TesseractPanel_field_1ko3d { font-size: 0.8rem; }\n.e-desktop-root .TesseractPanel_field_1ko3d select { font: inherit; color: var(--theme-text); background: var(--theme-background); border: 1px solid var(--theme-border); min-height: 32px; }\n\n.e-desktop-root .TesseractPanel_bars_1ko3d { display: flex; flex-direction: column; gap: 4px; }\n.e-desktop-root .TesseractPanel_barRow_1ko3d { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) 3.6rem; gap: 6px; align-items: center; font-size: 0.8rem; }\n.e-desktop-root .TesseractPanel_barLabel_1ko3d { font-weight: 700; }\n.e-desktop-root .TesseractPanel_bar_1ko3d { position: relative; display: block; height: 1.1rem; border: 1px solid var(--theme-border-subdued); overflow: visible; }\n.e-desktop-root .TesseractPanel_fill_1ko3d { position: absolute; inset: 0 auto 0 0; background: var(--anim-fill, var(--theme-focused-foreground)); opacity: 0.55; }\n.e-desktop-root .TesseractPanel_tick_1ko3d { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid var(--theme-text); }\n.e-desktop-root .TesseractPanel_barValue_1ko3d { text-align: right; font-variant-numeric: tabular-nums; }\n.e-desktop-root .TesseractPanel_dist_1ko3d { margin: 0; font-size: 0.78rem; line-height: 1.5; overflow-wrap: anywhere; }\n\n.e-desktop-root .TesseractPanel_tableWrap_1ko3d { overflow-x: auto; max-height: 70vh; border: 1px solid var(--theme-border-subdued); background: var(--theme-background); }\n.e-desktop-root .TesseractPanel_table_1ko3d { border-collapse: collapse; width: 100%; font-size: 0.8rem; color: var(--theme-text); }\n.e-desktop-root .TesseractPanel_table_1ko3d caption { text-align: left; padding: 6px 8px; color: var(--anim-faint, var(--theme-text-subdued)); }\n.e-desktop-root .TesseractPanel_table_1ko3d th, .e-desktop-root .TesseractPanel_table_1ko3d td { padding: 3px 8px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--theme-border-subdued); font-weight: 400; }\n.e-desktop-root .TesseractPanel_table_1ko3d thead th { position: sticky; top: 0; background: var(--theme-background); font-weight: 700; }\n.e-desktop-root .TesseractPanel_table_1ko3d tbody th { font-weight: 700; }\n.e-desktop-root .TesseractPanel_table_1ko3d tr[data-dark=\"true\"] td, .e-desktop-root .TesseractPanel_table_1ko3d tr[data-dark=\"true\"] th { font-style: italic; }\n.e-desktop-root .TesseractPanel_num_1ko3d { text-align: right !important; font-variant-numeric: tabular-nums; }\n.e-desktop-root .TesseractPanel_caption_1ko3d { margin: 0; font-size: 0.72rem; line-height: 1.5; opacity: 0.85; }\n.e-desktop-root .AgentChat_toggle_ry10h {\n  font-size: 0.85rem !important;\n  letter-spacing: 0.04em;\n}\n\n.e-desktop-root .AgentChat_glyph_ry10h {\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .AgentChat_label_ry10h {\n  text-transform: lowercase;\n}\n\n.e-desktop-root .AgentChat_menuItem_ry10h {\n  padding: 12px 0 0;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n}\n\n.e-desktop-root .AgentChat_menuItem_ry10h .e-section-tab {\n  width: 100%;\n  min-height: 44px;\n  justify-content: flex-start;\n  padding: 10px 14px;\n  opacity: 1;\n}\n\n.e-desktop-root .AgentChat_on_ry10h {\n  border-color: var(--theme-focused-foreground) !important;\n  background: var(--e-accent-wash, transparent) !important;\n}\n/* The agent chat drawer: monospace, hairline rules, the theme's accent as the\n   one highlight, 40–48px targets on a phone. Tokens only (--theme-*, --e-rule,\n   --e-accent-wash); no colors of its own.\n\n   It is sized to the app's own frame, never to the browser window: inside the\n   Hermes tab the frame is the tab's container (hermesPlugin.tsx), so the\n   transcript scrolls and the composer stays pinned at the bottom of what you\n   see. Below the header-nav width it covers the frame (absolute, inside the\n   shell's `contain: layout paint`), never the Hermes app around it. */\n\n.e-desktop-root .ChatDrawer_root_uft46 {\n  display: none;\n  flex: none;\n  flex-direction: column;\n  box-sizing: border-box;\n  width: min(27rem, 40%);\n  height: 100%;\n  min-height: 0;\n  position: relative;\n  align-self: stretch;\n  border-left: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: var(--theme-background);\n  color: var(--theme-text);\n  font-size: 0.86rem;\n  line-height: 1.5;\n}\n\n.e-desktop-root .ChatDrawer_open_uft46 {\n  display: flex;\n}\n\n/* ── head ─────────────────────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_head_uft46 {\n  flex: none;\n  padding: 12px 16px 10px;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n}\n\n.e-desktop-root .ChatDrawer_headRow_uft46 {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n}\n\n.e-desktop-root .ChatDrawer_heading_uft46 {\n  margin: 0;\n  display: flex;\n  align-items: baseline;\n  gap: 1ch;\n  font: inherit;\n  font-size: 1.05rem;\n  font-weight: 600;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n}\n\n.e-desktop-root .ChatDrawer_headIcon_uft46 {\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_close_uft46 {\n  min-width: 40px !important;\n  min-height: 40px !important;\n}\n\n.e-desktop-root .ChatDrawer_meta_uft46 {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 0 1ch;\n  margin-top: 2px;\n  font-size: 0.74rem;\n  opacity: 0.62;\n}\n\n.e-desktop-root .ChatDrawer_conn_uft46[data-conn=\"open\"] {\n  color: var(--theme-focused-foreground);\n  opacity: 1;\n}\n\n.e-desktop-root .ChatDrawer_sessionBar_uft46 {\n  display: flex;\n  gap: 8px;\n  margin-top: 10px;\n}\n\n.e-desktop-root .ChatDrawer_sessionPick_uft46 {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 1ch;\n  min-height: 36px;\n  padding: 4px 10px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_sessionPick_uft46:hover,\n.e-desktop-root .ChatDrawer_sessionPick_uft46[aria-expanded=\"true\"] {\n  border-color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_sessionPickTitle_uft46 {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.e-desktop-root .ChatDrawer_smallButton_uft46 {\n  flex: none;\n  min-height: 36px;\n  padding: 4px 12px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: var(--theme-focused-foreground);\n  font: inherit;\n  font-size: 0.8rem;\n  letter-spacing: 0.04em;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.e-desktop-root .ChatDrawer_smallButton_uft46:hover {\n  border-color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_error_uft46 {\n  margin: 8px 0 0;\n  font-size: 0.78rem;\n  color: var(--theme-focused-foreground);\n}\n\n/* ── transcript ───────────────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_transcript_uft46 {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding: 12px 16px 16px;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.e-desktop-root .ChatDrawer_intro_uft46 {\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  border-left: 3px solid var(--theme-focused-foreground);\n  padding: 10px 14px 12px;\n  line-height: 1.55;\n}\n\n.e-desktop-root .ChatDrawer_intro_uft46 p {\n  margin: 0 0 6px;\n}\n\n.e-desktop-root .ChatDrawer_introTitle_uft46 {\n  font-size: 0.72rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  opacity: 0.6;\n}\n\n.e-desktop-root .ChatDrawer_introNote_uft46 {\n  font-size: 0.78rem;\n  opacity: 0.65;\n}\n\n.e-desktop-root .ChatDrawer_line_uft46 {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n}\n\n.e-desktop-root .ChatDrawer_who_uft46 {\n  font-size: 0.68rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  color: color-mix(in srgb, var(--theme-text) 68%, var(--theme-background)); /* faint as a color, >= 4.5:1 (dashboard.css 30.7) */\n}\n\n.e-desktop-root .ChatDrawer_line_uft46[data-who=\"you\"] .ChatDrawer_who_uft46 {\n  color: var(--theme-focused-foreground);\n  opacity: 1;\n}\n\n.e-desktop-root .ChatDrawer_line_uft46[data-who=\"you\"] .ChatDrawer_text_uft46 {\n  padding: 6px 10px;\n  background: var(--e-accent-wash, rgba(128, 128, 128, 0.08));\n  border-left: 2px solid var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_text_uft46 {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.e-desktop-root .ChatDrawer_caret_uft46 {\n  color: var(--theme-focused-foreground);\n  animation: ChatDrawer_blink_uft46 1s steps(1) infinite;\n}\n\n@keyframes ChatDrawer_blink_uft46 {\n  50% {\n    opacity: 0;\n  }\n}\n\n.e-desktop-root .ChatDrawer_working_uft46 {\n  display: flex;\n  gap: 1ch;\n  align-items: center;\n  font-size: 0.78rem;\n  opacity: 0.7;\n}\n\n.e-desktop-root .ChatDrawer_notice_uft46 {\n  font-size: 0.78rem;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  opacity: 0.75;\n  border-left: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  padding: 2px 0 2px 10px;\n  max-height: 22rem;\n  overflow-y: auto;\n}\n\n.e-desktop-root .ChatDrawer_notice_uft46[data-tone=\"error\"] {\n  opacity: 1;\n  border-left: 2px solid var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_notice_uft46[data-tone=\"command\"] {\n  border-left: 0;\n  padding-left: 0;\n  opacity: 0.9;\n}\n\n.e-desktop-root .ChatDrawer_prompt_uft46 {\n  color: var(--theme-focused-foreground);\n}\n\n/* ── tool cards ───────────────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_tool_uft46 {\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  min-width: 0;\n}\n\n.e-desktop-root .ChatDrawer_toolHead_uft46 {\n  display: flex;\n  align-items: center;\n  gap: 1ch;\n  width: 100%;\n  min-height: 36px;\n  padding: 6px 10px;\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.8rem;\n  text-align: left;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_toolHead_uft46:hover .ChatDrawer_toolName_uft46 {\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_toolMark_uft46 {\n  flex: none;\n  width: 1.5ch;\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_tool_uft46[data-status=\"failed\"] .ChatDrawer_toolMark_uft46,\n.e-desktop-root .ChatDrawer_tool_uft46[data-status=\"blocked\"] .ChatDrawer_toolMark_uft46 {\n  color: inherit;\n  opacity: 0.8;\n}\n\n.e-desktop-root .ChatDrawer_toolName_uft46 {\n  flex: none;\n  font-weight: 600;\n}\n\n.e-desktop-root .ChatDrawer_toolContext_uft46 {\n  flex: 1;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  opacity: 0.65;\n}\n\n.e-desktop-root .ChatDrawer_toolTime_uft46 {\n  flex: none;\n  color: color-mix(in srgb, var(--theme-text) 68%, var(--theme-background)); /* faint as a color, >= 4.5:1 (dashboard.css 30.7) */\n  font-size: 0.72rem;\n}\n\n.e-desktop-root .ChatDrawer_toolCaret_uft46 {\n  flex: none;\n  opacity: 0.5;\n}\n\n.e-desktop-root .ChatDrawer_toolOut_uft46 {\n  margin: 0;\n  padding: 8px 10px;\n  border-top: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  max-height: 16rem;\n  overflow: auto;\n  font: inherit;\n  font-size: 0.76rem;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n/* Relay content: dashed rule, a label that says so. */\n.e-desktop-root .ChatDrawer_untrusted_uft46 {\n  border-style: dashed;\n}\n\n.e-desktop-root .ChatDrawer_line_uft46.ChatDrawer_untrusted_uft46 {\n  border: 1px dashed var(--e-rule, rgba(128, 128, 128, 0.35));\n  padding: 6px 10px;\n}\n\n.e-desktop-root .ChatDrawer_untrustedLabel_uft46 {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 1ch;\n  padding: 0 10px 6px;\n  font-size: 0.7rem;\n  opacity: 0.8;\n}\n\n.e-desktop-root .ChatDrawer_line_uft46 .ChatDrawer_untrustedLabel_uft46 {\n  padding: 0;\n}\n\n.e-desktop-root .ChatDrawer_untrustedLabel_uft46 [class*=\"Badge_root\"] {\n  font-size: 0.66rem;\n  letter-spacing: 0.08em;\n  background: transparent;\n  border: 1px solid currentColor;\n}\n\n/* ── approval / clarify ───────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_approval_uft46 {\n  border: 1px solid var(--theme-focused-foreground);\n  border-left-width: 3px;\n  padding: 10px 12px;\n  background: var(--e-accent-wash, transparent);\n}\n\n.e-desktop-root .ChatDrawer_cardTitle_uft46 {\n  font-size: 0.72rem;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  color: var(--theme-focused-foreground);\n  margin-bottom: 6px;\n}\n\n.e-desktop-root .ChatDrawer_cardText_uft46 {\n  margin: 0 0 6px;\n}\n\n.e-desktop-root .ChatDrawer_cardNote_uft46 {\n  margin: 6px 0;\n  font-size: 0.78rem;\n  font-weight: 600;\n}\n\n.e-desktop-root .ChatDrawer_cardFoot_uft46 {\n  margin: 8px 0 0;\n  font-size: 0.7rem;\n  opacity: 0.6;\n}\n\n.e-desktop-root .ChatDrawer_command_uft46 {\n  margin: 0 0 8px;\n  padding: 6px 8px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: var(--theme-background);\n  font: inherit;\n  font-size: 0.78rem;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  max-height: 10rem;\n  overflow: auto;\n}\n\n.e-desktop-root .ChatDrawer_choices_uft46 {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.e-desktop-root .ChatDrawer_choice_uft46 {\n  min-height: 36px;\n  padding: 4px 12px;\n  border: 1px solid var(--theme-focused-foreground);\n  background: var(--theme-background);\n  color: inherit;\n  font: inherit;\n  font-size: 0.8rem;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_choice_uft46:hover:not(:disabled),\n.e-desktop-root .ChatDrawer_picked_uft46 {\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n}\n\n.e-desktop-root .ChatDrawer_choice_uft46:disabled {\n  opacity: 0.45;\n  cursor: default;\n}\n\n.e-desktop-root .ChatDrawer_deny_uft46 {\n  border-color: var(--e-rule, rgba(128, 128, 128, 0.4));\n}\n\n.e-desktop-root .ChatDrawer_answered_uft46 {\n  font-size: 0.8rem;\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_question_uft46 + .ChatDrawer_question_uft46 {\n  margin-top: 10px;\n}\n\n.e-desktop-root .ChatDrawer_answerInput_uft46 {\n  box-sizing: border-box;\n  width: 100%;\n  margin-top: 6px;\n  min-height: 36px;\n  max-height: calc(6 * 1.45em + 12px);\n  padding: 4px 8px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.3));\n  background: var(--theme-background);\n  color: inherit;\n  font: inherit;\n  line-height: 1.45;\n  resize: none;\n  overflow-y: auto;\n  overflow-wrap: anywhere;\n}\n\n/* ── sessions ─────────────────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_sessions_uft46 {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  padding-bottom: 16px;\n}\n\n.e-desktop-root .ChatDrawer_sessionsHead_uft46 {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 4px 12px 4px 0;\n}\n\n.e-desktop-root .ChatDrawer_sessionList_uft46 {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n}\n\n.e-desktop-root .ChatDrawer_sessionRow_uft46 {\n  display: flex !important;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 2px;\n  width: 100%;\n  border: 0;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_sessionRow_uft46:hover .ChatDrawer_sessionTitle_uft46 {\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_sessionTitle_uft46 {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: baseline;\n  gap: 0 1ch;\n  overflow-wrap: anywhere;\n}\n\n.e-desktop-root .ChatDrawer_sessionMeta_uft46 {\n  font-size: 0.74rem;\n  color: color-mix(in srgb, var(--theme-text) 68%, var(--theme-background)); /* faint as a color, >= 4.5:1 (dashboard.css 30.7) */\n}\n\n.e-desktop-root .ChatDrawer_tag_uft46 {\n  font-size: 0.64rem;\n  letter-spacing: 0.1em;\n  text-transform: uppercase;\n  padding: 0 0.6ch;\n  border: 1px solid currentColor;\n  color: var(--theme-focused-foreground);\n  white-space: nowrap;\n}\n\n.e-desktop-root .ChatDrawer_empty_uft46 {\n  padding: 8px 12px;\n  margin: 0;\n  font-size: 0.8rem;\n  opacity: 0.6;\n}\n\n/* ── composer ─────────────────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_composer_uft46 {\n  position: relative;\n  flex: none;\n  padding: 8px 12px 10px;\n  border-top: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: var(--theme-background);\n}\n\n.e-desktop-root .ChatDrawer_inputRow_uft46 {\n  display: flex;\n  align-items: flex-end;\n  gap: 8px;\n}\n\n/* One slim line (42px) by default; it grows with the text (ChatDrawer's\n   layout effect) up to six lines, then scrolls inside. */\n.e-desktop-root .ChatDrawer_input_uft46 {\n  flex: 1;\n  min-width: 0;\n  box-sizing: border-box;\n  height: 42px;\n  min-height: 42px;\n  max-height: calc(6 * 1.45em + 20px);\n  overflow-wrap: anywhere;\n  padding: 10px 10px;\n  border: 1px solid var(--e-rule, rgba(128, 128, 128, 0.35));\n  background: var(--theme-background);\n  color: inherit;\n  font: inherit;\n  line-height: 1.45;\n  resize: none;\n  overflow-y: auto;\n}\n\n.e-desktop-root .ChatDrawer_input_uft46:focus {\n  border-color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_send_uft46 {\n  flex: none;\n  box-sizing: border-box;\n  min-width: 48px;\n  height: 42px;\n  min-height: 42px;\n  padding: 0 14px;\n  border: 1px solid var(--theme-focused-foreground);\n  background: var(--theme-focused-foreground);\n  color: var(--theme-background);\n  font: inherit;\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_send_uft46:disabled {\n  background: transparent;\n  color: inherit;\n  border-color: var(--e-rule, rgba(128, 128, 128, 0.35));\n  opacity: 0.6;\n  cursor: default;\n}\n\n.e-desktop-root .ChatDrawer_stop_uft46 {\n  background: transparent;\n  color: var(--theme-focused-foreground);\n}\n\n.e-desktop-root .ChatDrawer_readOnly_uft46 {\n  margin: 0 0 8px;\n  font-size: 0.78rem;\n  opacity: 0.7;\n}\n\n.e-desktop-root .ChatDrawer_typeahead_uft46 {\n  position: absolute;\n  left: 16px;\n  right: 16px;\n  bottom: 100%;\n  z-index: 5;\n  list-style: none;\n  margin: 0;\n  padding: 0;\n  max-height: 18rem;\n  overflow-y: auto;\n  border: 1px solid var(--theme-focused-foreground);\n  background: var(--theme-background);\n}\n\n.e-desktop-root .ChatDrawer_typeRow_uft46 {\n  display: grid;\n  grid-template-columns: auto auto 1fr;\n  align-items: baseline;\n  gap: 0 1ch;\n  width: 100%;\n  min-height: 36px;\n  padding: 4px 10px;\n  border: 0;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 0.8rem;\n  text-align: left;\n  cursor: pointer;\n}\n\n.e-desktop-root .ChatDrawer_typeRow_uft46[data-reach=\"terminal\"],\n.e-desktop-root .ChatDrawer_typeRow_uft46[data-reach=\"voice\"],\n.e-desktop-root .ChatDrawer_typeRow_uft46[data-reach=\"settings\"] {\n  opacity: 0.6;\n}\n\n.e-desktop-root .ChatDrawer_typeRowOn_uft46 {\n  background: var(--e-accent-wash, rgba(128, 128, 128, 0.1));\n}\n\n.e-desktop-root .ChatDrawer_typeName_uft46 {\n  color: var(--theme-focused-foreground);\n  white-space: nowrap;\n}\n\n.e-desktop-root .ChatDrawer_typeMeta_uft46 {\n  grid-column: 1 / -1;\n  font-size: 0.72rem;\n  opacity: 0.6;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* ── back control (phone) ─────────────────────────────────────────────── */\n\n.e-desktop-root .ChatDrawer_back_uft46 {\n  display: flex;\n  align-items: center;\n  gap: 1ch;\n  width: 100%;\n  min-height: 44px;\n  margin: 0;\n  padding: 0 16px;\n  border: 0;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n  background: transparent;\n  color: var(--theme-focused-foreground);\n  font: inherit;\n  font-size: 0.85rem;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  text-align: left;\n  cursor: pointer;\n  flex: none;\n}\n\n/* \"← back to the dashboard\", then the menu: the full-page chat's top row. */\n.e-desktop-root .ChatDrawer_backRow_uft46 {\n  align-items: stretch;\n  flex: none;\n  border-bottom: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n}\n\n.e-desktop-root .ChatDrawer_backRow_uft46 .ChatDrawer_back_uft46 {\n  flex: 1;\n  border-bottom: 0;\n}\n\n.e-desktop-root .ChatDrawer_menu_uft46 {\n  flex: none;\n  min-width: 48px;\n  min-height: 44px;\n  border: 0;\n  border-left: 1px solid var(--e-rule, rgba(128, 128, 128, 0.22));\n}\n\n.e-desktop-root .ChatDrawer_phoneOnly_uft46 {\n  display: none;\n}\n\n/* Below the header-nav breakpoint: one full-screen panel, \"← back\" on top. */\n@media (max-width: 900px) {\n  .e-desktop-root .ChatDrawer_root_uft46 {\n    position: absolute;\n    inset: 0;\n    z-index: 120;\n    width: 100%;\n    height: 100%;\n    border-left: 0;\n  }\n\n  .e-desktop-root .ChatDrawer_phoneOnly_uft46 {\n    display: flex;\n  }\n\n  .e-desktop-root .ChatDrawer_close_uft46 {\n    display: none !important;\n  }\n\n  .e-desktop-root .ChatDrawer_sessionPick_uft46,\n  .e-desktop-root .ChatDrawer_smallButton_uft46,\n  .e-desktop-root .ChatDrawer_choice_uft46,\n  .e-desktop-root .ChatDrawer_toolHead_uft46,\n  .e-desktop-root .ChatDrawer_typeRow_uft46 {\n    min-height: 44px;\n  }\n\n  .e-desktop-root .ChatDrawer_sessionRow_uft46 {\n    min-height: 48px;\n  }\n\n  .e-desktop-root .ChatDrawer_input_uft46,\n  .e-desktop-root .ChatDrawer_answerInput_uft46 {\n    font-size: 16px; /* no zoom-on-focus on a phone */\n  }\n}\n\n/* The kit gives every `ul li` an inline :before spacer (global.css), which\n   opens an empty line above a block button. Lists here are rows, not prose. */\n.e-desktop-root .ChatDrawer_typeahead_uft46 > li::before,\n.e-desktop-root .ChatDrawer_sessionList_uft46 > li::before {\n  content: none;\n  display: none;\n}\n\n/* A flex column shrinks its scrollable children to nothing when it overflows;\n   transcript items keep their height and the transcript scrolls instead. */\n.e-desktop-root .ChatDrawer_transcript_uft46 > * {\n  flex-shrink: 0;\n}\n\n/* A short screen (the 540 × 540 capture frame, a phone held sideways): the\n   \"← back\" row already says where you are, so the title row goes. */\n@media (max-width: 900px) and (max-height: 640px) {\n  .e-desktop-root .ChatDrawer_headRow_uft46 {\n    display: none;\n  }\n\n  .e-desktop-root .ChatDrawer_head_uft46 {\n    padding-top: 8px;\n  }\n\n  .e-desktop-root .ChatDrawer_sessionBar_uft46 {\n    margin-top: 6px;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .e-desktop-root .ChatDrawer_caret_uft46 {\n    animation: none;\n  }\n}\n/*$vite$:1*/";
 /**
 * Desktop's own global CSS reaches the page (there is no shadow root): its base
 * layer (`@layer base`: `* { border: 0 solid; margin: 0; padding: 0 }`, `svg
