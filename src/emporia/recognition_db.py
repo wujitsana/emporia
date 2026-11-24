@@ -228,12 +228,13 @@ def file_mark(conn, agent: str, req: dict[str, Any], w: recognition.Witness, mom
          req["signature"], w.unit, json.dumps(sorted(set().union(*(m.agents for m in moments)))),
          json.dumps(sorted(set().union(*(m.units for m in moments))))))
     translog.log_row(conn, "witness_mark", cur.lastrowid)
-    body = W.signed_witness_receipt_payload("both", mark_id, w.stable_id, signed["window"], signed["refs"],
+    role = "both" if w.tier is not None else "moment"      # "Known" is claimed only where the allowance checked it
+    body = W.signed_witness_receipt_payload(role, mark_id, w.stable_id, signed["window"], signed["refs"],
                                             signed["content"], rs.relay_id(), log_index(conn, "witness_mark", mark_id),
                                             recognition.iso(t))
     sig = identity.sign_raw_relay(W.relay_bytes(body))
     cur = conn.execute("INSERT INTO witness_receipts (mark_id, role, relay_id, body_json, signature) VALUES (?,?,?,?,?)",
-                       (mark_id, "both", rs.relay_id(), json.dumps(body, sort_keys=True), sig))
+                       (mark_id, role, rs.relay_id(), json.dumps(body, sort_keys=True), sig))
     translog.log_row(conn, "witness_receipt", cur.lastrowid)
     conn.commit()
     return {"mark_id": mark_id, "window": signed["window"], "receipt": {"body": body, "signature": sig}}
@@ -250,7 +251,7 @@ def mark_view(conn, r, *, receipt: bool = True) -> dict[str, Any]:
         "signed": {"at": r["signed_at"], "nonce": r["nonce"], "content": json.loads(r["content_json"]),
                    "home_relay": r["home_relay"], "origin_relay": r["origin_relay"], "signature": r["signature"],
                    "line": r["line"] if not away else None},
-        "away": {"at": r["away_at"], "by": r["away_by"]} if away else False,
+        "away": {"at": r["away_at"], "by": r["away_by"], "signature": r["away_signature"]} if away else False,
         "log_index": log_index(conn, "witness_mark", r["mark_id"])}
     if receipt:
         rc = conn.execute("SELECT body_json, signature FROM witness_receipts WHERE mark_id = ? ORDER BY seq LIMIT 1",

@@ -39,7 +39,9 @@ def signed_witness_receipt_payload(role: str, mark_id: str, witness: str, window
                                    content: list[str], relay: str, log_index: int | None, at: str) -> dict[str, Any]:
     """A relay's word on a mark. `role` is `home` (the only mark of this operator in this window, and the agent is 30
     days old and Known here), `moment` (the records exist, are public, and the witness is not in them) or `both`
-    (one relay is the home and the moment, which is all D1 has). Signed by the relay."""
+    (one relay is the home and the moment, which is all D1 has). D1 says `both` only where the relay's allowance
+    checked "Known" (where none binds it says `moment`: the age and the one mark are still enforced, but Known is not
+    claimed). Signed by the relay."""
     return {"type": WITNESS_RECEIPT_TYPE, "role": role, "mark_id": mark_id, "witness": witness, "window": window,
             "refs": list(refs), "content": list(content), "relay": relay, "log_index": log_index, "at": at}
 

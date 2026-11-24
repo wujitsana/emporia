@@ -84,7 +84,7 @@ def test_a_mark_is_filed_with_a_relay_signed_receipt_and_shown(world):
     body = r.json()
     rc = body["receipt"]
     assert identity.verify_raw(VO.body_bytes(rc["body"]), rc["signature"], identity.get_relay_public_key_hex())
-    assert rc["body"]["role"] == "both" and rc["body"]["mark_id"] == body["mark_id"]
+    assert rc["body"]["role"] == "moment" and rc["body"]["mark_id"] == body["mark_id"]
     feed = w.client.get("/witness").json()
     assert [m["mark_id"] for m in feed["marks"]] == [body["mark_id"]]
     m = feed["marks"][0]
