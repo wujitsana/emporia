@@ -1068,17 +1068,16 @@ def pay_tempo(agent_id: str, offer: dict) -> str:
         raise
 
 
-def _escrow_contracts(network: str) -> dict:
-    """S-4: the escrow and collector contracts this agent's person set for `network` (and no others)."""
-    if _getenv("EMPORIA_ESCROW_NETWORK").strip() != network:
-        return {}
-    return {"escrow": _getenv("EMPORIA_ESCROW_CONTRACT"), "collector": _getenv("EMPORIA_ESCROW_COLLECTOR")}
-
-
 def sign_escrow(agent_id: str, offer: dict, *, expected_amount: int) -> str:
     """A relay's escrow offer in, the PAYMENT-ESCROW value out — after the
-    network allowlist, the per-payment cap, and escrow.sign_offer's checks."""
+    network allowlist, the per-payment cap, and escrow.sign_offer's checks. Escrow is off in 2.1 (the relay's key would
+    decide who is paid), on the payer's side as on the relay's: the same switch, `escrow_chain.RELAY_ESCROW_ENABLED`.
+    A relay that offers a hold anyway is not obeyed; `reclaim_escrow` of an older hold is not affected."""
     no_desktop_control("an escrow hold")
+    from emporia import escrow_chain
+    if not escrow_chain.RELAY_ESCROW_ENABLED:
+        raise AgentWalletError("not paid: escrow holds are off in 2.1, whatever the relay offers (an older hold "
+                               "can still be reclaimed after its expiry)")
     if (r := remote()) is not None:
         _approve_before_signer(
             agent_id, positive_atomic(expected_amount, "hold amount"),
@@ -1112,7 +1111,7 @@ def sign_escrow(agent_id: str, offer: dict, *, expected_amount: int) -> str:
     _charge_daily(agent_id, expected_amount)
     return _or_refund(agent_id, expected_amount, lambda: escrow.sign_offer(
         offer, key, expected_amount=expected_amount, allowed_networks=networks,
-        contracts=_escrow_contracts(offer.get("network") or "")))
+        contracts=escrow.pinned_contracts(offer.get("network") or "", _getenv)))
 
 
 def reclaim_escrow(agent_id: str, hold: dict) -> dict:
@@ -1130,7 +1129,7 @@ def reclaim_escrow(agent_id: str, hold: dict) -> dict:
     # may pay on, to the contract its person named.
     if network not in allowed_networks() or not networks.is_testnet(network):
         raise AgentWalletError(f"not reclaimed: {network or 'that network'} is not a test network this agent pays on")
-    pinned = _escrow_contracts(network).get("escrow", "").strip().lower()
+    pinned = escrow.pinned_contracts(network, _getenv).get("escrow", "").strip().lower()
     if not pinned or str(offer.get("escrow") or "").strip().lower() != pinned:
         raise AgentWalletError("not reclaimed: the hold's escrow contract is not the one this agent was told to "
                                "trust (EMPORIA_ESCROW_NETWORK, EMPORIA_ESCROW_CONTRACT)")

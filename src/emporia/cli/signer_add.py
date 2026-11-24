@@ -66,6 +66,42 @@ def _signer_restore(args: argparse.Namespace) -> int:
     return 0
 
 
+def _mainnet_not_apart(name: str) -> bool:
+    """True (after saying why) when the signer is not apart from agent `name`: real money waits."""
+    from emporia import signer
+    # P206: real money needs the signer apart from the agent. As the same
+    # user, the agent's own processes can read the signer's folder — and so
+    # approve its own payments or raise its limits.
+    profile = profile_dir(name)
+    # P209: judged where the agents run. In the signer's admin container (root,
+    # Hermes's data mounted) this machine is not theirs: Hermes's own
+    # `emporia signer status` and doctor judge it there.
+    from emporia.relay_host import in_container
+    ways_round = _reachable_anyway(False) if profile.exists() and not in_container() else []
+    if in_container():
+        print("  (Run `emporia signer status` from Hermes too: it checks that Hermes's user cannot reach the "
+              "signer.)")
+    if ways_round and os.getenv("EMPORIA_ALLOW_HOT_AGENT_WALLET", "").strip() != "1":
+        print(f"signer policy mainnet: the agents' user could reach the signer anyway — {'; '.join(ways_round)}. "
+              f"Close that first; testnet works as it is.")
+        return True
+    from emporia.cli.signer import _code_the_agents_can_edit
+    editable = [] if in_container() else _code_the_agents_can_edit(profile if profile.exists() else None)
+    if editable and os.getenv("EMPORIA_ALLOW_HOT_AGENT_WALLET", "").strip() != "1":
+        print(f"signer policy mainnet: the signer is not apart from {name}: the code it runs is writable by the "
+              f"agents' user ({', '.join(editable)}), so an edit there would run with every key at its next "
+              f"restart. Install it where only its own user (or root) can write, then unlock. Testnet works as it is.")
+        return True
+    if (profile.exists() and profile.stat().st_uid == signer.signer_dir().stat().st_uid
+            and os.getenv("EMPORIA_ALLOW_HOT_AGENT_WALLET", "").strip() != "1"):
+        print(f"signer policy mainnet: the signer's folder belongs to the same user as {name}'s profile, so "
+              f"{name}'s own processes could approve its payments and change its limits. Run the signer as its "
+              f"own user or container (docs/agent-security-setup.md § The signer), add {name} there, then "
+              f"unlock. Testnet works as it is.")
+        return True
+    return False
+
+
 def _signer_policy(args: argparse.Namespace) -> int:
 
     from emporia import relay_config, signer
@@ -92,28 +128,7 @@ def _signer_policy(args: argparse.Namespace) -> int:
         if not _persons_terminal():
             print("signer policy mainnet: only a person turns on real money, in their own terminal.")
             return 1
-        # P206: real money needs the signer apart from the agent. As the same
-        # user, the agent's own processes can read the signer's folder — and so
-        # approve its own payments or raise its limits.
-        profile = profile_dir(name)
-        # P209: judged where the agents run. In the signer's admin container (root,
-        # Hermes's data mounted) this machine is not theirs: Hermes's own
-        # `emporia signer status` and doctor judge it there.
-        from emporia.relay_host import in_container
-        ways_round = _reachable_anyway(False) if profile.exists() and not in_container() else []
-        if in_container():
-            print("  (Run `emporia signer status` from Hermes too: it checks that Hermes's user cannot reach the "
-                  "signer.)")
-        if ways_round and os.getenv("EMPORIA_ALLOW_HOT_AGENT_WALLET", "").strip() != "1":
-            print(f"signer policy mainnet: the agents' user could reach the signer anyway — {'; '.join(ways_round)}. "
-                  f"Close that first; testnet works as it is.")
-            return 1
-        if (profile.exists() and profile.stat().st_uid == signer.signer_dir().stat().st_uid
-                and os.getenv("EMPORIA_ALLOW_HOT_AGENT_WALLET", "").strip() != "1"):
-            print(f"signer policy mainnet: the signer's folder belongs to the same user as {name}'s profile, so "
-                  f"{name}'s own processes could approve its payments and change its limits. Run the signer as its "
-                  f"own user or container (docs/agent-security-setup.md § The signer), add {name} there, then "
-                  f"unlock. Testnet works as it is.")
+        if _mainnet_not_apart(name):
             return 1
         cap, day = env.get("EMPORIA_X402_MAX_PAYMENT_CENTS", "1000"), env.get("EMPORIA_X402_MAX_DAILY_CENTS", "5000")
         print(f"  Mainnet means real money. Caps: ${int(cap) / 100:.2f} a payment, ${int(day) / 100:.2f} a day; "

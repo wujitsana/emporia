@@ -88,6 +88,21 @@ def _game_payees(aid: str, session_id: str) -> tuple[set[str], str | None]:
 _PAID_CHECK = "list_rooms, list_agora_topics or get_session show whether you are in or the session is funded."
 
 
+def _check_fee_leg(fee_offer: dict, requirement: dict, max_cents: int | None) -> None:
+    """The relay's fee leg against its own signed card: its fee address and bps, and share + fee within the signed price."""
+    from emporia import agent_wallet, payee
+    from emporia.identity import verify_relay_card
+    fee_req = next((q for q in (fee_offer.get("accepts") or []) if isinstance(q, dict)
+                    and q.get("network") == requirement.get("network")), None)
+    try:
+        card = ms.fetch.get(f"{ms._base()}/relay/card", timeout=5).json()
+        card = card if verify_relay_card(card)["ok"] else None
+    except Exception:  # noqa: BLE001 - no card, no check: the fee is not paid on the relay's word alone
+        card = None
+    if why := payee.fee_leg_problem(fee_req, int(requirement.get("amount") or 0), card, max_cents):
+        raise agent_wallet.AgentWalletError(f"not paid: {why}")
+
+
 def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees: Collection[str] = (),
                       max_cents: int | None = None, check: str = "", **kwargs: Any) -> httpx.Response:
     """P156: answer a 402 by paying its Tempo offer from this agent's wallet,
@@ -188,6 +203,8 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
         break
     else:
         raise agent_wallet.AgentWalletError("not paid: " + ("; ".join(dict.fromkeys(reasons)) or "nothing offered"))
+    if fee_offer := body.get("x402_fee"):
+        _check_fee_leg(fee_offer, req, max_cents)
     checked = {**body, "x402": {**(body.get("x402") or {}), "accepts": [req]}}
     headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network)   # + the fee leg
     paid_inflight.begin(aid, key, **paid_inflight.x402_authorization(headers), tag=tag, tag_cents=tag_cents)

@@ -15,7 +15,11 @@ def _signer_url(args: argparse.Namespace) -> str:
     from emporia import signer
     if args.socket:
         os.environ["EMPORIA_SIGNER_SOCKET"] = args.socket
-    return args.url or os.getenv("EMPORIA_SIGNER_URL", "") or signer.default_url()
+    # The person's own --url or shell variable only: a URL filled from a profile .env is the agents' file to write,
+    # and the admin token goes where this says (`pending`, `approve`, `deny`).
+    from emporia import config
+    own = "" if config.setting_source("EMPORIA_SIGNER_URL").startswith("dotenv:") else os.getenv("EMPORIA_SIGNER_URL", "")
+    return args.url or own or signer.default_url()
 
 
 def cmd_signer(args: argparse.Namespace) -> int:
@@ -56,27 +60,7 @@ def cmd_signer(args: argparse.Namespace) -> int:
     if args.action == "restore":
         return _signer_restore(args)
     if args.action == "status":
-        try:
-            h = signer_client.Client(url, "", "").health()
-        except Exception as e:  # noqa: BLE001 — an unreachable signer is reported to the person with exit 1
-            print(f"signer: not reachable at {url} — {e}")
-            return 1
-        apart = h.get("uid") != os.getuid()
-        ways_round = _reachable_anyway(bool(h.get("in_container"))) if apart else []
-        print(f"signer: running at {url}, as uid {h.get('uid')}" + (
-            " — apart from this user, BUT " + "; ".join(ways_round) + ". Close that for it to be a wall."
-            if ways_round else " — apart from this user" if apart else
-            " — PRACTICE MODE: the same user as the agents, so it adds no protection against a rogue agent "
-            "(it can read the signer's folder). Testnet only; apart from them: emporia signer host"))
-        try:
-            lines = _backends_lines()
-        except OSError:
-            lines = []
-        if len(lines) > 1:
-            print("Back ends (emporia signer backend):")
-            for line in lines:
-                print(line)
-        return 0
+        return _signer_status(url)
     if args.action in ("pending", "approve", "deny"):
         admin = signer_client.Admin(url, signer.admin_token())
         if args.action == "pending":
@@ -107,6 +91,43 @@ def cmd_signer(args: argparse.Namespace) -> int:
     if args.action == "add":
         return _signer_add(args, url)
     return _signer_menu(args, url)
+
+
+def _signer_status(url: str) -> int:
+    from emporia import signer_client
+    try:
+        h = signer_client.Client(url, "", "").health()
+    except Exception as e:  # noqa: BLE001 — an unreachable signer is reported to the person with exit 1
+        print(f"signer: not reachable at {url} — {e}")
+        return 1
+    apart = h.get("uid") != os.getuid()
+    ways_round = _reachable_anyway(bool(h.get("in_container"))) if apart else []
+    if apart and not h.get("in_container") and (editable := _code_the_agents_can_edit()):
+        print(f"signer: running at {url}, as uid {h.get('uid')} — NOT apart: the code it runs is writable by "
+              f"the agents' user ({', '.join(editable)}). An agent could change it, and it would run with every "
+              "key at the signer's next restart. Testnet only until the signer runs from code only its own user "
+              "(or root) can write.")
+        return 0
+    print(f"signer: running at {url}, as uid {h.get('uid')}" + (
+        " — apart from this user, BUT " + "; ".join(ways_round) + ". Close that for it to be a wall."
+        if ways_round else " — apart from this user" if apart else
+        " — PRACTICE MODE: the same user as the agents, so it adds no protection against a rogue agent "
+        "(it can read the signer's folder). Testnet only; apart from them: emporia signer host"))
+    try:
+        lines = _backends_lines()
+    except OSError:
+        lines = []
+    if len(lines) > 1:
+        print("Back ends (emporia signer backend):")
+        for line in lines:
+            print(line)
+    return 0
+
+
+def _code_the_agents_can_edit(profile: Path | None = None) -> list[str]:
+    """Some files of the signer's code (its package, its Python prefix) the agents' user can write, else []."""
+    from emporia import signer_host
+    return signer_host.code_writable_by(*signer_host.agents_ids(profile))
 
 
 def _signer_args(action: str, name: str = "", rest: list | None = None, lock: bool = False) -> argparse.Namespace:
