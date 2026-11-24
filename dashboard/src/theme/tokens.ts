@@ -172,8 +172,8 @@ export const PASTEL_PAGES: Record<Tint, { bg: string; panel: string }> = {
   "tint-green": { bg: "#b9f5c3", panel: "#a7e5b1" },
   "tint-blue": { bg: "#69cdff", panel: "#58bdee" },
   "tint-red": { bg: "#ffbeff", panel: "#eeaeee" },
-  "tint-orange": { bg: "#ffd2ae", panel: "#ffc19b" },
-  "tint-purple": { bg: "#fad2ff", panel: "#ebc1ff" },
+  "tint-orange": { bg: "#ffad33", panel: "#ee9d16" },
+  "tint-purple": { bg: "#dc97fb", panel: "#cc87ea" },
   "tint-charcoal": { bg: "#e3e3e3", panel: "#d3d3d3" },
 };
 /** Body text on pastel, and the fallback where a companion misses 4.5:1 (heads, chat names). */

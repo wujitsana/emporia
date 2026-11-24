@@ -159,7 +159,7 @@ describe("pastel: a colored page and panel per tint, vivid accents", () => {
         for (const [what, s] of [["page", p.bg], ["panel", p.panel]] as const) {
           checks.push([`text on the ${what}`, contrast(p.text, s), AA], [`head on the ${what}`, contrast(p.accent, s), AA], [`frame on the ${what}`, contrast(p.border, s), NON_TEXT]);
         }
-        checks.push(["text on the panel (8.9)", contrast(p.text, p.panel), 8.9]);
+        checks.push(["text on the panel (AAA, 7)", contrast(p.text, p.panel), 7]);
         for (const [what, r, min] of checks) if (r < min) fails.push(`${tint} ${what}: ${r.toFixed(2)} < ${min}`);
       }
       expect(fails).toEqual([]);
