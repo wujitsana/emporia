@@ -35,9 +35,13 @@ export function Who({ agent, at, chips = [], note, picture = true, level, naviga
   );
 }
 
-/** The facts line of a thread: "3 replies · 2 voices · last by beta 2h ago", or a faint "no replies yet". */
-export function Facts({ facts, likes = 0, now, children }: { facts: ThreadFacts; likes?: number; now?: number; children?: ReactNode }) {
-  return <div className={`${s.facts}${facts.replies === 0 ? ` ${s.quiet}` : ""}`}>{factsLine(facts, now, likes)}{children}</div>;
+/** The facts line of a thread: "3 replies · 2 voices · last by beta 2h ago", or a faint "no replies yet". `text` is a
+ *  line worded elsewhere (a lab's work: "3 messages · signed by beta"); `quiet` fades it. */
+export function Facts({ facts, likes = 0, now, text, quiet, children }: {
+  facts?: ThreadFacts; likes?: number; now?: number; text?: string; quiet?: boolean; children?: ReactNode;
+}) {
+  const faint = quiet ?? (facts ? facts.replies === 0 : false);
+  return <div className={`${s.facts}${faint ? ` ${s.quiet}` : ""}`}>{text ?? (facts ? factsLine(facts, now, likes) : "")}{children}</div>;
 }
 
 /** The stream: the rows (or messages) of one list, in reading order. */

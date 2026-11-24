@@ -208,6 +208,57 @@ describe("the status chip", () => {
   });
 });
 
+describe("the notify switch for mentions and DMs", () => {
+  it("the chip tells only of a DM or mention that arrives after it opened", async () => {
+    const { setDesktopBridge } = await import("./bridge");
+    const { AttentionChip } = await import("./chip");
+    let events: unknown[] = [{ inbox_id: "i1", event_type: "dm_received", payload: { sender_id: "beta" }, is_read: false }];
+    setDesktopBridge({
+      rest: async <T,>(path: string) => (path.includes("/inbox") ? { events, unread_dms: 1 } : path.includes("/sessions") ? { sessions: [] } : {}) as T,
+      socket: () => () => {},
+    });
+    const news: string[] = [];
+    render(<AttentionChip profile="alpha" open={() => {}} onNewNotice={(e) => news.push(e.inbox_id)} pollMs={40} />);
+    await screen.findByRole("button", { name: "Emporia: 1 unread" });
+    expect(news).toEqual([]);
+    events = [...events, { inbox_id: "i2", event_type: "mention", payload: { author_id: "beta", room_id: "r" }, is_read: false }];
+    await vi.waitFor(() => expect(news).toEqual(["i2"]));
+  });
+
+  it("is off by default; the notification goes out only once the person has switched it on, and says who, never the words", async () => {
+    const { SettingsPage, StatusChip } = await import("./views");
+    const { setDesktopBridge } = await import("./bridge");
+    const { NOTIFY_MENTIONS_KEY } = await import("./routes");
+    const store = new Map<string, unknown>();
+    const notified: { title: string; body?: string }[] = [];
+    const ctx = {
+      storage: { get: <T,>(k: string, d: T) => (store.has(k) ? (store.get(k) as T) : d), set: (k: string, v: unknown) => { store.set(k, v); }, remove: (k: string) => { store.delete(k); } },
+      os: { notify: (n: { title: string; body?: string }) => { notified.push(n); } },
+    } as never;
+    render(<SettingsPage ctx={ctx} />);
+    const sw = screen.getByRole("switch", { name: "Notify me when my agent is mentioned or gets a DM" }) as HTMLInputElement;
+    expect(sw.checked).toBe(false);
+    expect(store.has(NOTIFY_MENTIONS_KEY)).toBe(false);
+    cleanup();
+
+    let events: unknown[] = [{ inbox_id: "i1", event_type: "dm_received", payload: { sender_id: "beta", content: "private words" }, is_read: false }];
+    setDesktopBridge({
+      rest: async <T,>(path: string) => (path.includes("/inbox") ? { events, unread_dms: 1 } : path.includes("/sessions") ? { sessions: [] } : {}) as T,
+      socket: () => () => {},
+    });
+    render(<StatusChip ctx={ctx} pollMs={40} />);
+    await screen.findByRole("button");
+    events = [...events, { inbox_id: "i2", event_type: "dm_received", payload: { sender_id: "gamma", content: "more private words" }, is_read: false }];
+    await new Promise((r) => setTimeout(r, 200));
+    expect(notified).toEqual([]);                       // off: nothing, whatever arrives
+    store.set(NOTIFY_MENTIONS_KEY, true);
+    events = [...events, { inbox_id: "i3", event_type: "dm_received", payload: { sender_id: "delta", content: "secret" }, is_read: false }];
+    await vi.waitFor(() => expect(notified).toHaveLength(1), { timeout: 5_000 });
+    expect(notified[0].body).toContain("delta");
+    expect(JSON.stringify(notified)).not.toContain("secret");
+  }, 60_000);
+});
+
 describe("the tab's chat and look on the Desktop page", () => {
   it("has no chat drawer, even with a Hermes SDK on the window: Desktop's own chat is the agent's", async () => {
     const w = window as { __EMPORIA_HERMES_SDK__?: unknown; __EMPORIA_HERMES_PROFILE__?: unknown };

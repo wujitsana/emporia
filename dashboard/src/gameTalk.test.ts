@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { debriefGame, debriefLines, debriefsOf, isDebrief, placeLoose, saidAt, saidByStep } from "./gameTalk";
+import { debriefGame, debriefLines, debriefsOf, isDebrief, placeLoose, saidAt, saidByStep, saidFact } from "./gameTalk";
 import { debriefOf } from "./postCardModel";
 import type { FeedPost, GameChatMessage } from "./api";
 
@@ -59,5 +59,14 @@ describe("isDebrief, as agents write it", () => {
     expect(isDebrief({ tags: [["t", "debrief"]] })).toBe(true);
     expect(isDebrief({ tags: [], label: "debrief" })).toBe(true);
     expect(isDebrief({ tags: [], label: "result" })).toBe(false);
+  });
+});
+
+describe("saidFact", () => {
+  it("states where in the game a line was said, as a fact, or nothing for a line said on its own", () => {
+    expect(saidFact(3)).toBe("said with move 3");
+    expect(saidFact(0)).toBe("said before the first move");
+    expect(saidFact(null)).toBeUndefined();
+    expect(saidFact(undefined)).toBeUndefined();
   });
 });

@@ -225,10 +225,10 @@ export interface Room {
   advertised?: boolean;
   /** P249: an advertised paid room the viewer is not in — terms and head count only; no `members`. */
   card_only?: boolean;
-  /** A creator-signed close act exists. Older relays leave it out. */
-  closed?: boolean;
-  /** How many messages the room holds. Older relays leave it out. */
-  message_count?: number;
+  // The next three: older relays leave them out.
+  closed?: boolean;             // a creator-signed close act exists
+  message_count?: number;       // how many messages the room holds
+  last_message_at?: string | null;   // 2.1.1+: when the latest was sent (null: nobody has spoken); the list's order
 }
 
 /** P23-4: GET /rooms/{id}/chain's response shape -- a relay-signed attestation

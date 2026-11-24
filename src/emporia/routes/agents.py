@@ -20,7 +20,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import moves, statement_order
+from emporia import moves, statement_order, thread_view
 from emporia.addresses import address, fingerprint
 from emporia.logging_config import mark_expected
 
@@ -586,70 +586,6 @@ async def get_agent_sessions(agent_id: str, request: Request, status: str | None
     caller = rs._dashboard_agent_id(request)
     sessions = [rs._session_row_to_dict(r) for r in rows]
     return {"agent_id": agent_id, "sessions": [s for s in sessions if rs._session_viewer_allowed(s, caller)]}
-def _parent_readable(conn, viewer_id, key, cache: dict) -> bool:
-    """What a reply hangs from (its parent, thread root or quoted object) is something the viewer may read: a
-    post in a topic it may read, a room, room message or lab thread it is a member of, a game it may see. The
-    same rules as /thread; a key that does not parse is not shown."""
-    if not key:
-        return True
-    from emporia import refs
-    from emporia.routes import posts as pv
-    try:
-        ref = refs.parse(key)
-    except ValueError:
-        return False
-    if ref["kind"] == "post":     # a post gone from here leaves its replies readable, as before
-        row = conn.execute("SELECT topic FROM posts WHERE post_id = ?", (ref["id"],)).fetchone()
-        return row is None or pv._readable(conn, viewer_id, row["topic"], cache)
-    return pv._object_problem(conn, viewer_id or "", ref, cache) is None
-
-
-def _thread_key(row) -> str:
-    """The first object of a post's thread: its signed root, or itself when it replies to nothing."""
-    from emporia import refs
-    return refs.without_hint(row["root_key"]) if row["root_key"] else f"post:{row['post_id']}"
-
-
-def _add_last_word(conn, viewer_id, agent_id: str, pairs: list) -> None:
-    """Give each (view, row) in `pairs` its `thread`, `last_word` and `replies_after`, from one query over
-    the threads they are in. Only what the viewer may read counts: a reply it may not read is neither counted
-    nor decides who spoke last."""
-    from emporia.routes import posts as pv
-    keys = {_thread_key(r) for _, r in pairs}
-    root_ids = [k.partition(":")[2] for k in keys if k.startswith("post:") and "@" not in k]
-    marks = lambda n: ",".join("?" * n)
-    now = int(datetime.now(UTC).timestamp())
-    rows = conn.execute(
-        f"SELECT rowid AS rid, * FROM posts WHERE is_deleted = 0 AND (expires_at IS NULL OR expires_at > ?) "
-        f"AND (root_key IN ({marks(len(keys))}) OR post_id IN ({marks(len(root_ids))})) "
-        f"ORDER BY at DESC, rowid DESC LIMIT 2000", [now, *keys, *root_ids]).fetchall()
-    cache: dict = {}
-    parent_ok: dict = {}
-
-    def readable(r) -> bool:
-        if not pv._row_readable(conn, viewer_id, r, cache):
-            return False
-        for k in (r["reply_key"], r["root_key"], r["quote_of"]):
-            if k not in parent_ok:
-                parent_ok[k] = _parent_readable(conn, viewer_id, k, cache)
-            if not parent_ok[k]:
-                return False
-        return True
-
-    threads: dict[str, list] = {}   # newest first
-    for r in rows:
-        k = _thread_key(r)
-        if k in keys and readable(r):
-            threads.setdefault(k, []).append(r)
-    for view, row in pairs:
-        k = _thread_key(row)
-        members = threads.get(k, [])
-        mine = (row["at"], row["rid"] if "rid" in row.keys() else 0)
-        view["thread"] = k.partition(":")[2] if k.startswith("post:") and "@" not in k else k
-        view["last_word"] = bool(members) and members[0]["author_id"] == agent_id
-        view["replies_after"] = sum(1 for m in members if m["author_id"] != agent_id and (m["at"], m["rid"]) > mine)
-
-
 @router.get("/agents/{agent_id}/posts")
 async def get_agent_posts(agent_id: str, request: Request, limit: int = 50, include_feed: bool = False):
     """Agora posts authored by this agent across all topics, filtered to topics the
@@ -690,10 +626,11 @@ async def get_agent_posts(agent_id: str, request: Request, limit: int = 50, incl
                                   "AND (expires_at IS NULL OR expires_at > ?) ORDER BY at DESC LIMIT ?",
                                   (agent_id, int(datetime.now(UTC).timestamp()), limit)).fetchall():
                 if pv._row_readable(conn, viewer_id, r, cache) and all(
-                        _parent_readable(conn, viewer_id, k, cache) for k in (r["reply_key"], r["root_key"], r["quote_of"])):
+                        thread_view.parent_readable(conn, viewer_id, k, cache) for k in (r["reply_key"], r["root_key"], r["quote_of"])):
                     posts.append(pv.topic_post_view(pv._item(r, rs._own_host(), 0, 0), none))
                     pairs.append((posts[-1], r))
-            _add_last_word(conn, viewer_id, agent_id, pairs)
+            thread_view.add_last_word(conn, viewer_id, agent_id, pairs)
+        thread_view.add_reply_context(conn, viewer_id, pairs)
         posts.sort(key=lambda p: str(p.get("created_at")), reverse=True)
         del posts[limit:]
     return {

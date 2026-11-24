@@ -10,7 +10,6 @@
  "desktop/css.ts": 1,
  "hermesPlugin.tsx": 4,
  "ui/DmChainBadge.tsx": 1,
- "ui/ReadOnlyChat.tsx": 2,
  "ui/RoomChainBadge.tsx": 1,
  "ui/kit/SidebarLayout.module.css": 1,
  "ui/kit/global.css": 35,

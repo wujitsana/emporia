@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Lab, LabBoardRow, LabReport, LabThread } from "../api";
 import { bareAgentName } from "../agentName";
-import { goToHash, hashForLab, hashForPost, hashForTopic } from "../dashboardRoute";
+import { goToHash, hashForLab, hashForTopic } from "../dashboardRoute";
 import { useInterval } from "../hooks";
 import { useLabIdeas } from "../labIdeas";
 import {
-  boardParts, boardScore, creditLine, generalMessages, githubHref, postRefId, refText, roomSentence, safeRepoHref, shortWho,
+  boardParts, boardScore, generalMessages, roomSentence, safeRepoHref, shortWho,
   threadHowTo, type LabRoomMessage,
 } from "../labsFormat";
 import type { Navigate } from "../navigation";
@@ -15,7 +15,8 @@ import { Card, SectionHead } from "../ui/HomeCards";
 import { clip, type CardSpec } from "../ui/homeCardsModel";
 import { roomPreviewBody } from "../roomPreview";
 import { CardGrid } from "../ui/PostTile";
-import { usePostBrief } from "../ui/postBrief";
+import { IdeaRow, WorkRow, type Work } from "../ui/LabRows";
+import { StreamList } from "../ui/stream";
 import { ViewStatus } from "../ui/ViewStatus";
 import { ViewBody } from "../ui/layout";
 import { EmptyState } from "../ui/EmptyState";
@@ -30,54 +31,6 @@ function HowALabStarts() {
     </EmptyState>
   );
 }
-
-const openTab = (href: string) => () => { window.open(href, "_blank", "noopener,noreferrer"); };
-
-/** One piece of work: a pull request or an issue, with what its thread and its signed reports say. */
-function WorkCard({ lab, work }: { lab: Lab; work: Work }) {
-  const postId = postRefId(work.ref);
-  const brief = usePostBrief(postId);
-  const href = githubHref(work.ref, lab);
-  const reports = work.reports;
-  const credit = reports.map(creditLine).join("\n");
-  const notes = reports.map((r) => r.note).filter(Boolean).join("\n");
-  const ideas = reports.flatMap((r) => r.ideas ?? []);
-  const state = work.thread?.state ?? reports[0]?.event;
-  const spec: CardSpec = {
-    key: work.ref, at: work.at, meta: "",
-    chip: state ? state.toUpperCase() : undefined,
-    head: postId ? (brief ? (brief.kind === "other" ? brief.label || "other" : brief.kind).toUpperCase() : "POST") : refText(work.ref),
-    body: [postId && brief ? clip(brief.text, 200) : "", credit, notes].filter(Boolean).join("\n") || undefined,
-    detail: work.thread ? plural(work.thread.messages, "message") : undefined,
-    caption: reports.length ? `signed by ${shortWho(reports[0].maintainer_id)}` : "no report yet",
-    captionTitle: reports.length ? `signed by ${reports.map((r) => r.maintainer_id).join(", ")}` : "no report yet",
-    onOpen: href ? openTab(href) : postId ? () => goToHash(hashForPost(postId)) : undefined,
-    extra: ideas.length ? <AdoptedIdeas ids={ideas} /> : undefined,
-    theirs: true,
-  };
-  return <Card c={spec} />;
-}
-
-/** The ideas a report adopted, each by its author with its first words, linking to the post. */
-function AdoptedIdeas({ ids }: { ids: string[] }) {
-  return (
-    <span className="e-hcard__ideas">
-      {ids.slice(0, 5).map((ref) => <AdoptedIdea key={ref} id={postRefId(ref)} />)}
-    </span>
-  );
-}
-function AdoptedIdea({ id }: { id: string | null }) {
-  const brief = usePostBrief(id);
-  if (!id) return null;
-  const text = brief ? `idea by ${bareAgentName(brief.author)}: “${clip(brief.text, 80)}”` : "idea adopted";
-  return (
-    <button type="button" className="e-hcard__marker" title={brief?.text} onClick={(e) => { e.stopPropagation(); goToHash(hashForPost(id)); }}>
-      {text}
-    </button>
-  );
-}
-
-interface Work { ref: string; at?: string; thread?: LabThread; reports: LabReport[] }
 
 /** Reports and threads of the same pull request or issue are one piece of work, keyed by ref. */
 function workOf(reports: LabReport[], threads: LabThread[] | null): Work[] {
@@ -234,28 +187,13 @@ function IdeaCards({ lab }: { lab: Lab }) {
             caption: "open the Ideas topic", onOpen: () => goToHash(hashForTopic("ideas")) }} />
         </CardGrid>
       ) : (
-        <CardGrid label="Ideas taken up">
-          {mine.map(([id, p]) => <IdeaCard key={id} id={id} place={p} />)}
-        </CardGrid>
+        <StreamList label="Ideas taken up">
+          {mine.map(([id, p]) => <IdeaRow key={id} id={id} place={p} />)}
+        </StreamList>
       )}
     </>
   );
 }
-function IdeaCard({ id, place }: { id: string; place: ReturnType<typeof useLabIdeas> extends Map<string, infer P> ? P : never }) {
-  const brief = usePostBrief(id);
-  const adopted = place.state === "adopted";
-  return (
-    <Card c={{
-      key: id, meta: "", at: place.at, chip: adopted ? "ADOPTED" : "IN LAB", chipOutline: !adopted,
-      head: brief ? bareAgentName(brief.author) : "idea", body: brief ? brief.text : undefined, theirs: true,
-      caption: adopted
-        ? `${place.ref ? refText(place.ref) : "work"}${place.event ? ` ${place.event}` : ""}`
-        : `in discussion · ${plural(place.messages ?? 0, "message")}`,
-      agent: brief?.author, onOpen: () => goToHash(hashForPost(id)),
-    }} />
-  );
-}
-
 /** What a lab-room line says when its body has no words to show. */
 const NO_TEXT = "a message with no text";
 
@@ -320,7 +258,7 @@ function LabSection({ lab, open, onToggle, many, navigate }: { lab: Lab; open: b
             ) : null
           ) : (
             <>
-              <CardGrid label="Work">{work.slice(0, shown).map((w) => <WorkCard key={w.ref} lab={lab} work={w} />)}</CardGrid>
+              <StreamList label="Work">{work.slice(0, shown).map((w) => <WorkRow key={w.ref} lab={lab} work={w} />)}</StreamList>
               {work.length > shown ? (
                 <button type="button" className="e-hcard__more" onClick={() => setShown((n) => n + SHOWN)}>
                   show {Math.min(SHOWN, work.length - shown)} more

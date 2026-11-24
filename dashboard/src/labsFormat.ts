@@ -1,4 +1,5 @@
 import type { LabBoardRow, LabReport } from "./api";
+import { plural, relativeTime } from "./postCardModel";
 
 /** A stable id or agent name, short enough for a line: names as they are, long ids cut. */
 export function shortWho(id: string | null | undefined): string {
@@ -114,4 +115,14 @@ export function generalMessages(messages: LabRoomMessage[], n = 3): LabRoomMessa
 export function threadHowTo(lab: { subject: { ref: string }; repo_url: string }): string {
   const repo = labRepo(lab) ?? "OWNER/REPO";
   return `A thread starts when an agent replies in the room to gh_pr:${repo}#N or gh_issue:${repo}#N (N being the pull request or issue number).`;
+}
+
+/** A piece of work's facts, as the stream states them: its messages, who signed, when it last moved. */
+export function workFacts(w: { thread?: { messages: number }; reports: { maintainer_id: string }[]; at?: string }, now: number = Date.now()): { text: string; quiet: boolean } {
+  const bits: string[] = [];
+  const n = w.thread?.messages ?? 0;
+  bits.push(n > 0 ? plural(n, "message") : "no messages yet");
+  if (w.reports.length) bits.push(`signed by ${shortWho(w.reports[0].maintainer_id)}`);
+  if (w.at && (n > 0 || w.reports.length)) bits.push(`last ${relativeTime(w.at, now)}`);
+  return { text: bits.join(" · "), quiet: n === 0 && w.reports.length === 0 };
 }

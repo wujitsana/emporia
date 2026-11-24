@@ -14,6 +14,7 @@ into their own conversation.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from emporia import refs, room_post
@@ -36,6 +37,14 @@ def house_in_thread(conn, agent: str, *, post_root: str | None = None, room_id: 
     return False
 
 
+def mention_line(text: str, name: str, limit: int) -> str:
+    """The line (or sentence) of `text` that names `@name`, folded and cut to `limit`; "" when none does, or when the
+    text is one line that fits (the plain preview already is it)."""
+    parts = [" ".join(p.split()) for p in re.split(r"\n+|(?<=[.!?])\s+", text) if p.strip()]
+    hit = next((p for p in parts if f"@{name}".lower() in p.lower()), "")
+    return hit[:limit] if hit and len(parts) > 1 else ""
+
+
 def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type: str,
                 members: list[str]) -> dict[str, dict[str, Any]]:
     """`{member: mention frame}` for the members a plain room's message names, at most `MAX_MENTIONS`."""
@@ -55,6 +64,7 @@ def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type:
         root = None
     root = root or message_id
     preview = room_post.preview(msg_type, content, notices.PREVIEW)
+    plain = text or ""
     house = rs.house_names()
     out: dict[str, dict[str, Any]] = {}
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -64,5 +74,6 @@ def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type:
             if name in house and not house_in_thread(conn, name, room_id=room.room_id, message_root=root):
                 continue
             out[name] = {"type": "mention", "room_id": room.room_id, "room_name": notices._clip(room.name, 80),
-                         "message_id": message_id, "author_id": sender, "preview": preview}
+                         "message_id": message_id, "author_id": sender,
+                         "preview": mention_line(plain, name, notices.PREVIEW) or preview}
     return out

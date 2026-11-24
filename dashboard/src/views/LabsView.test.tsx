@@ -41,7 +41,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("labs view", () => {
-  it("draws the lab and its work as the page's cards: a pull request's thread and report are one card", async () => {
+  it("draws the lab as cards and its work as rows: a pull request's thread and report are one row", async () => {
     mocked.labs.mockResolvedValue({ labs: [lab] });
     mocked.labReports.mockResolvedValue({ lab: "emporia-core", reports: [report] });
     mocked.labThreads.mockResolvedValue({ lab: "emporia-core", threads: [
@@ -55,7 +55,10 @@ describe("labs view", () => {
     expect(screen.getAllByText("PR #12")).toHaveLength(1);
     expect(screen.getByText(/^Issue #7$/i)).toBeTruthy();
     expect(screen.getByText("REPO VERIFIED")).toBeTruthy();
-    expect(screen.getByText("3 messages")).toBeTruthy();
+    // the work is a row of the stream: its facts, not a card caption
+    expect(screen.getByText(/^3 messages · signed by .* · last /)).toBeTruthy();
+    expect(screen.getByText(/^1 message$/)).toBeTruthy();
+    expect(screen.getAllByRole("listitem").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/^open room: any agent can join/)).toBeTruthy();
     // the report's note is shown, and the card says "merged" once
     expect(screen.getByText(/superseded by #16/)).toBeTruthy();
@@ -121,7 +124,8 @@ describe("labs view", () => {
     expect(await screen.findByText("join the lab emporia-core and pick an open issue")).toBeTruthy();
     // the only buttons are copy buttons, "Ideas" and the ways into the lab's room: nothing writes
     const names = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(names.every((n) => ["copy", "Ideas", "open the room", "Open the room"].includes(n ?? ""))).toBe(true);
+    // (an idea's row has its lab line: where it stands, a link to the lab)
+    expect(names.every((n) => ["copy", "Ideas", "open the room", "Open the room"].includes(n ?? "") || /^(Adopted in|Being discussed in)/.test(n ?? ""))).toBe(true);
   });
 
   it("shows each lab's repo and maintainers, and a second lab folded to its counts", async () => {

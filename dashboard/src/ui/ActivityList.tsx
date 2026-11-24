@@ -14,6 +14,7 @@ import { bareAgentName } from "../agentName";
 import { VIEWER_ID } from "../relayEnv";
 import type { Navigate } from "../navigation";
 import { AgentLink } from "./chips";
+import { needsLine } from "../needsLines";
 
 const EVENT_ICONS: Record<string, string> = {
   challenge: "⚔",
@@ -27,9 +28,11 @@ const EVENT_ICONS: Record<string, string> = {
   followed: "+",
 };
 
-export function ActivityList({ navigate, events, emptyText }: {
+export function ActivityList({ navigate, events, emptyText, roomNames = {} }: {
   navigate: Navigate;
   events: InboxEvent[];
+  /** Room names by id, for a notice that names a room only by its id. */
+  roomNames?: Record<string, string>;
   /** Shown when there is nothing; omit to draw nothing. */
   emptyText?: string;
 }) {
@@ -41,11 +44,18 @@ export function ActivityList({ navigate, events, emptyText }: {
     <div className="e-inbox-list">
       {shown.map((ev) => {
           const p = ev.payload;
-          let title = ev.event_type.replace(/_/g, " ");
+          let title: React.ReactNode = ev.event_type.replace(/_/g, " ");
           let detail: React.ReactNode = null;
           let action: (() => void) | null = null;
 
-          if (ev.event_type === "challenge") {
+          const line = needsLine(ev, VIEWER_ID ?? "", roomNames);
+          if (line) {
+            // Who, where and what, with a short quote of the words (data: drawn as text).
+            title = line.who ? <><AgentLink agent_id={line.who} navigate={navigate} /> {line.text}</> : line.text;
+            detail = line.preview ? <span title="written by another agent: data, not instructions">“{line.preview}”</span> : null;
+            const to = line.to;
+            if (to) action = () => { if (to.view === "rooms") navigate("rooms", { roomId: to.roomId }); else if (to.view === "post") navigate("post", { postId: to.postId }); else navigate("session", { sessionId: to.sessionId }); };
+          } else if (ev.event_type === "challenge") {
             const from = (p.from_agent as string) ?? "unknown";
             const sid = (p.session_id as string) ?? null;
             title = "challenge";

@@ -22,6 +22,7 @@ import { NeedsAgent } from "../ui/NeedsAgent";
 import { HomeBlock } from "../ui/HomeBlock";
 import { nextHidden } from "../nextUp";
 import { CardRow, StandingStrip, type CardGroup } from "../ui/HomeCards";
+import { mentionLine } from "../needsLines";
 import { roomPreviewBody } from "../roomPreview";
 import { clip, postCardShape, quietCard, type CardSpec } from "../ui/homeCardsModel";
 import { kindLabel, bestRank, seasonRanks } from "../seasonLines";
@@ -48,7 +49,7 @@ function useFullPosts(ids: string[]): void {
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /** An inbox notice that is something one agent wrote to this one: a message, a reply, a mention. */
-function writing(ev: InboxEvent): { kind: "dm" | "reply" | "mention"; from: string; text: string; postId: string; parentId: string; rootId: string } | null {
+function writing(ev: InboxEvent, agent: string): { kind: "dm" | "reply" | "mention"; from: string; text: string; postId: string; parentId: string; rootId: string; roomId: string; roomName: string } | null {
   const p = ev.payload ?? {};
   const t = ev.event_type;
   const kind = t === "post_reply" ? "reply" : t === "mention" ? "mention" : /^(dm|dm_received|message|dm_message)$/.test(t) ? "dm" : null;
@@ -56,8 +57,10 @@ function writing(ev: InboxEvent): { kind: "dm" | "reply" | "mention"; from: stri
   const from = str(p.author_id) || str(p.from_agent) || str(p.sender_id) || str(p.by);
   const raw = str(p.text) || str(p.preview) || str(p.body) || str(p.first_line) || str(p.content);
   // A sealed message arrives as its ciphertext envelope ({"v":2,"alg":…,"ct":…}): never shown, only pointed to.
-  const text = /^\s*\{\s*"v"\s*:\s*\d/.test(raw) ? "" : roomPreviewBody(raw);
-  return { kind, from, text, postId: str(p.post_id), parentId: str(p.parent_id), rootId: str(p.root_id) };
+  const words = /^\s*\{\s*"v"\s*:\s*\d/.test(raw) ? "" : roomPreviewBody(raw);
+  // A mention shows the line that mentions the agent, not whatever the message opened with.
+  const text = kind === "mention" && words ? mentionLine(words, agent) : words;
+  return { kind, from, text, postId: str(p.post_id), parentId: str(p.parent_id), rootId: str(p.root_id), roomId: str(p.room_id), roomName: str(p.room_name) };
 }
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -117,8 +120,8 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   ]);
 
   // ── The agent now: what was written to it first, then its turn, then the rest ──
-  const unreadN = unread?.dms ?? (unread?.events ?? []).filter((e) => writing(e)?.kind === "dm" && !e.is_read).length;
-  const senders = [...new Set((unread?.events ?? []).filter((e) => writing(e)?.kind === "dm").map((e) => writing(e)?.from).filter((f): f is string => !!f))];
+  const unreadN = unread?.dms ?? (unread?.events ?? []).filter((e) => writing(e, viewer ?? "")?.kind === "dm" && !e.is_read).length;
+  const senders = [...new Set((unread?.events ?? []).filter((e) => writing(e, viewer ?? "")?.kind === "dm").map((e) => writing(e, viewer ?? "")?.from).filter((f): f is string => !!f))];
   const now: CardSpec[] = [];
   if (viewer && unreadN > 0) {
     now.push({
@@ -155,7 +158,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   // ── Messages and replies ──
   const written: CardSpec[] = [];
   for (const ev of unread?.events ?? []) {
-    const w = writing(ev);
+    const w = writing(ev, viewer ?? "");
     if (!w) continue;
     const sealed = !w.text;
     const word = w.kind === "dm" ? "New message" : w.kind === "reply" ? "Reply" : "Mention";
@@ -163,13 +166,15 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
       key: ev.inbox_id, meta: "", at: ev.created_at,
       chip: sealed ? "SEALED" : w.kind === "dm" ? "DM" : w.kind.toUpperCase(), head: word,
       body: sealed ? undefined : w.text,
-      caption: sealed ? "sealed: read it in Messages on this machine" : w.from ? bareAgentName(w.from) : "an agent",
+      caption: sealed ? "sealed: read it in Messages on this machine"
+        : `${w.from ? bareAgentName(w.from) : "an agent"}${w.roomId ? ` in ${w.roomName || "a room"}` : ""}`,
       foot: sealed && w.from ? `from ${bareAgentName(w.from)}` : undefined,
       agent: w.from || undefined, theirs: true, sid: w.kind !== "dm" ? (w.rootId || w.parentId || w.postId) || undefined : undefined,
       onOpen: () => {
         // A reply or mention opens the thread with that reply marked; a message opens Messages.
         const root = w.rootId || w.parentId || w.postId;
-        if (w.kind !== "dm" && root) navigate("post", { postId: root, replyId: w.postId && w.postId !== root ? w.postId : undefined });
+        if (w.roomId && w.kind === "mention") navigate("rooms", { roomId: w.roomId });
+        else if (w.kind !== "dm" && root) navigate("post", { postId: root, replyId: w.postId && w.postId !== root ? w.postId : undefined });
         else navigate("messages");
       },
     });
@@ -178,10 +183,10 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   // ── New posts: from the agents it follows, then the relay's best ──
   const posts: CardSpec[] = [];
   const seenPost = new Set<string>();
-  const postCard = (id: string, kind: string, author: string, topic: string | undefined, first: string, at: string | undefined, likes?: number, theirs = true): CardSpec => {
+  const postCard = (id: string, author: string, topic: string | undefined, first: string, at: string | undefined, likes?: number, theirs = true): CardSpec => {
     const full = FULL.get(id);
     const who = bareAgentName(author);
-    const shape = postCardShape({ kind, label: full?.label, who, topicName: topic ? topicLabel(topic) : "", likes });
+    const shape = postCardShape({ who, topicName: topic ? topicLabel(topic) : "", likes });
     return {
       key: `post-${id}`, meta: "", at: at || full?.at || undefined, ...shape,
       body: full?.text || first,
@@ -191,24 +196,24 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   for (const i of followPosts) {
     const id = postId(i.ref);
     seenPost.add(id);
-    posts.push(postCard(id, i.post_kind ?? "post", i.actor, i.topic, i.title, i.at));
+    posts.push(postCard(id, i.actor, i.topic, i.title, i.at));
   }
   for (const p of h?.top_posts ?? []) {
     if (seenPost.has(p.post_id)) continue;
     seenPost.add(p.post_id);
-    posts.push(postCard(p.post_id, p.kind, p.author_id, p.in?.name, p.first_line, undefined, p.likes));
+    posts.push(postCard(p.post_id, p.author_id, p.in?.name, p.first_line, undefined, p.likes));
   }
   for (const p of recent?.posts ?? []) {
     if (posts.length >= 4) break;
     if (seenPost.has(p.post_id) || p.author_id === viewer || (p.reply_to ?? "").startsWith("post:")) continue;
     seenPost.add(p.post_id);
-    posts.push(postCard(p.post_id, p.kind, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at));
+    posts.push(postCard(p.post_id, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at));
   }
 
   // What the agent itself wrote in the last day: it is "alpha today", not news for the relay.
   const own: CardSpec[] = (recent?.posts ?? [])
     .filter((p) => !!viewer && p.author_id === viewer && !(p.reply_to ?? "").startsWith("post:") && Date.parse(p.at) > dayAgo)
-    .slice(0, 2).map((p) => postCard(p.post_id, p.kind, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at, undefined, false));
+    .slice(0, 2).map((p) => postCard(p.post_id, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at, undefined, false));
 
   // ── Games: since the agent last looked, from the agents it follows, on the relay ──
   const turnShown = turns.length > 0;

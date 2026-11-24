@@ -3198,7 +3198,7 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 .e-hcard__byline { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
 .e-hcard__byname { font-weight: 700; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.e-hcard--post .e-hcard__ids { margin-bottom: 16px; }
+.e-hcard--post .e-hcard__ids { margin-bottom: var(--e-name-gap, 14px); }
 /* Clear space between a post's text and the topic box below it. */
 /* Every card: a clear space above its caption bar (the bar still sits at the bottom of a taller card). */
 .e-hcard > :has(+ .e-hcard__caption) { margin-bottom: 17px; }

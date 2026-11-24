@@ -15,6 +15,7 @@ import { ScrambleText } from "./LookChrome";
 import { RelTime } from "./RelTime";
 import { plainMarkdown, POST_LINKS, renderMarkdown } from "../markdown";
 import { mergeCards, type CardSpec } from "./homeCardsModel";
+import { Who } from "./stream/pieces";
 
 /** A copy button for a call: read-only, it only puts the text on the clipboard. */
 function CopyCall({ text }: { text: string }) {
@@ -62,17 +63,14 @@ export function Card({ c }: { c: CardSpec }) {
     <>
       <span className="e-hcard__hud" title={meta || undefined}>
         <span>{meta}</span>
-        <span>{c.at ? <RelTime at={c.at} /> : c.time}</span>
+        <span>{byline ? null : c.at ? <RelTime at={c.at} /> : c.time}</span>
       </span>
       <span className="e-hcard__ids">
         {chip ? <span className={`e-hcard__chip${c.chipOutline ? " e-hcard__chip--outline" : ""}`}>{chip}</span> : <span className="e-hcard__chip e-hcard__chip--none" aria-hidden />}
         {c.game ? <span className="e-hcard__icon"><PixelBadge id={c.game} size={2} mono /></span>
           : byline ? (
-            // A post: the author's name and picture together at the top right, name first.
-            <span className="e-hcard__byline">
-              <span className="e-hcard__byname">{bareAgentName(c.agent!)}</span>
-              <span className="e-hcard__icon" title={c.agent}><AgentMoireAvatar agentId={c.agent!} size={26} /></span>
-            </span>
+            // A post: who wrote it, as the stream says it (picture, name, when).
+            <span className="e-hcard__byline"><Who agent={c.agent!} at={c.at ?? ""} /></span>
           )
           : c.agent ? <span className="e-hcard__icon" title={c.agent}><AgentMoireAvatar agentId={c.agent} size={26} /></span> : null}
       </span>

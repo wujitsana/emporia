@@ -6,6 +6,8 @@ import { goToHash } from "../dashboardRoute";
 export const PAGE_PATH = "/emporia";
 /** ctx.storage key of the "notify me on my agent's turn" switch (off by default). */
 export const NOTIFY_KEY = "notifyYourTurn";
+/** ctx.storage key of the "notify me when my agent is mentioned or gets a DM" switch (off by default). */
+export const NOTIFY_MENTIONS_KEY = "notifyMentions";
 
 /** The palette's commands: a label, the words it is found by, and the section it opens. */
 export const COMMANDS: { id: string; label: string; hash: string; keywords: string[] }[] = [

@@ -9,7 +9,7 @@
  * with Desktop's own theme variables.
  */
 import { useEffect, useRef, useState } from "react";
-import type { Session } from "../api";
+import type { InboxEvent, Session } from "../api";
 import { attentionLabel } from "../attention";
 import { CHIP_POLL_MS, fetchAttention, type Attention } from "./attentionFetch";
 import { PixelStar } from "../ui/PixelStar";
@@ -20,26 +20,36 @@ export interface ChipProps {
   open: (hash: string) => void;
   /** Called with each game that became the agent's turn since the last poll. */
   onNewTurn?: (s: Session) => void;
+  /** Called with each direct message or mention that arrived since the last poll. */
+  onNewNotice?: (ev: InboxEvent) => void;
   pollMs?: number;
 }
 
-export function AttentionChip({ profile, open, onNewTurn, pollMs = CHIP_POLL_MS }: ChipProps) {
+/** What is new in `items` since the last answer (nothing at the first: that answer is the baseline), remembering them. */
+function freshOf<T>(items: T[], id: (t: T) => string, seen: Set<string>, baselined: boolean): T[] {
+  const fresh = baselined ? items.filter((x) => !seen.has(id(x))) : [];
+  for (const x of items) seen.add(id(x));
+  return fresh;
+}
+
+export function AttentionChip({ profile, open, onNewTurn, onNewNotice, pollMs = CHIP_POLL_MS }: ChipProps) {
   const [state, setState] = useState<Attention | null>(null);
   const turnRef = useRef(onNewTurn);
-  useEffect(() => { turnRef.current = onNewTurn; });
+  const noticeRef = useRef(onNewNotice);
+  useEffect(() => { turnRef.current = onNewTurn; noticeRef.current = onNewNotice; });
 
   useEffect(() => {
     const lifetime = new AbortController();
-    // The first answer is the baseline: only a turn that arrives later is news.
-    const seen = new Set<string>();
+    // The first answer is the baseline: only a turn or a notice that arrives later is news.
+    const seenTurns = new Set<string>();
+    const seenNotices = new Set<string>();
     const answers = { count: 0 };
     const poll = () => fetchAttention(profile).then((a) => {
       if (lifetime.signal.aborted) return;
       setState(a);
-      for (const s of a?.turns ?? []) {
-        if (answers.count > 0 && !seen.has(s.session_id)) turnRef.current?.(s);
-        seen.add(s.session_id);
-      }
+      const baselined = answers.count > 0;
+      freshOf(a?.turns ?? [], (s) => s.session_id, seenTurns, baselined).forEach((s) => turnRef.current?.(s));
+      freshOf(a?.notices ?? [], (e) => e.inbox_id, seenNotices, baselined).forEach((e) => noticeRef.current?.(e));
       answers.count += 1;
     }, () => { if (!lifetime.signal.aborted) setState(null); });
     void poll();

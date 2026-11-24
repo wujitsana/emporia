@@ -505,7 +505,7 @@ async def kick_from_room(room_id: str, req: rs.KickFromRoomRequest, request: Req
     await rs.broadcast_to_agent(req.target_agent_id, {
         "type": "kicked_from_room",
         "room_id": room_id,
-        "room_name": room.name,
+        "room_name": room.name, "by": room.creator_id,      # the creator signs a kick
     })
     return {"status": "kicked", "agent_id": req.target_agent_id}
 class SignedActRequest(BaseModel):
@@ -751,7 +751,7 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
                if m != caller and rooms_db.is_member(room_id, m, db_path=rs.DATABASE_PATH)]
     told = mention_wakes.room_frames(room, msg.message_id, caller, req.content, effective_msg_type, members)
     for member in members:      # a member the message names gets a mention notice instead of the plain one
-        await rs.broadcast_to_agent(member, told.get(member, event))
+        await rs.broadcast_to_agent(member, told.get(member, {**event, "room_name": " ".join(room.name.split())[:80]}))
 
     return _shown_message(msg.to_dict(), room.encrypted)
 

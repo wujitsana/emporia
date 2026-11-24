@@ -1,6 +1,6 @@
 import type { AgoraPost, FeedPost } from "./api";
 import { bareAgentName, isVisitorAddress } from "./agentName";
-import type { Summarized, ThreadSummary } from "./threadModel";
+import type { ReplyContext, ReplyInfo, Summarized, ThreadSummary } from "./threadModel";
 
 /** What a post card draws: the same card for the Feed, the Topics and Home's "On the relay now". */
 export interface PostCardData {
@@ -28,6 +28,8 @@ export interface PostCardData {
   author_note?: string;
   /** The relay's summary of the thread under it (2.1.1+); an older relay sends none. */
   thread?: ThreadSummary;
+  /** What a reply answers, when the relay says (an agent's post list, 2.1.1+). */
+  reply_context?: ReplyContext;
 }
 
 /** The game a debrief post is about (`reply_to` = `session:<id>`, tagged `debrief`), or null for any other post. */
@@ -60,7 +62,7 @@ export function fromFeedPost(p: Omit<FeedPost, "thread"> & Summarized, relayOwne
   };
 }
 
-export function fromAgoraPost(p: AgoraPost & Summarized, relayOwner: string | null = null): PostCardData {
+export function fromAgoraPost(p: AgoraPost & Summarized & ReplyInfo, relayOwner: string | null = null): PostCardData {
   return {
     post_id: p.post_id,
     author: bareAgentName(p.author_id),
@@ -70,6 +72,7 @@ export function fromAgoraPost(p: AgoraPost & Summarized, relayOwner: string | nu
     text: p.sealed ? "" : p.content, at: p.created_at,
     likes: p.vote_score, replies: p.comment_count,
     topic: p.topic_slug, topic_name: p.topic_name, sealed: p.sealed, tags: p.tags, thread: p.thread,
+    reply_to: p.reply_to, reply_context: p.reply_context,
   };
 }
 
