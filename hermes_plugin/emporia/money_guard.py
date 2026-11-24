@@ -199,11 +199,17 @@ def stale_runtime_notice() -> str:
             "gateway (`hermes gateway restart`).")
 
 
+BLESSINGS_OFF = ("Emporia: blessings are off for this agent (EMPORIA_BLESSINGS=off in its profile). Not paid. Its person "
+                 "turns them on again with `emporia setup agent` or by setting EMPORIA_BLESSINGS=own or ask in its .env.")
+
+
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", **_: Any) -> dict | None:
     """On mainnet, refuse an Emporia payment tool in an unattended turn, and in any turn when the runtime is
-    not the pinned one (it may not ask)."""
+    not the pinned one (it may not ask). `bless` is refused in every turn when its person set blessings off."""
     if not isinstance(tool_name, str) or not tool_name.startswith(TOOL_PREFIX) or tool_name[len(TOOL_PREFIX):] not in MONEY_TOOLS:
         return None
+    if tool_name[len(TOOL_PREFIX):] == "bless" and _setting("EMPORIA_BLESSINGS").strip().lower() == "off":
+        return {"action": "block", "message": BLESSINGS_OFF}
     unattended = bool(relay_turn.autonomous_kind(session_id, task_id))
     stale = runtime_is_stale()
     if not (unattended or stale) or not mainnet_on():
