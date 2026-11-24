@@ -171,6 +171,24 @@ describe("pastel: a colored page and panel per tint, and black", () => {
   });
 });
 
+describe("pastel: the fills carry a black frame", () => {
+  const CSS = read("dashboard.css");
+  const rule = CSS.slice(CSS.indexOf(".e-look.theme-pastel :is("));
+  const head = rule.slice(0, rule.indexOf("}") + 1);
+
+  it("every chip, bar and the active tab draws the inset --anim-line frame (black on pastel), through one rule", () => {
+    for (const sel of [".e-now__label", ".e-intro__title", ".e-status-chip.is-ok", ".e-hcard__caption", ".e-section-tab.is-active", ".e-rail-item--card.is-selected"]) {
+      expect(head, sel).toContain(sel);
+    }
+    expect(head).toContain("box-shadow: inset 0 0 0 1px var(--anim-line);");
+    expect(DASH).toMatch(/body\.e-look\.theme-pastel\.tint-blue \{[^}]*--anim-line: #000000;/);
+  });
+
+  it("the active tab is not dimmed, so its black text stays black", () => {
+    expect(CSS).toContain(".e-look.theme-pastel .e-section-tab.is-active { opacity: 1; }");
+  });
+});
+
 describe("light: vivid accents on every tint but green", () => {
   for (const gamut of ["css", "clip"] as Gamut[]) {
     it(`the fill is the bright tint with the vivid theme's text on it (${AA}:1); green keeps its soft fill (${gamut} gamut)`, () => {

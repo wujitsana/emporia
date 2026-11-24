@@ -2722,6 +2722,15 @@ body.theme-light {
 .e-look .e-section-tab.is-active .e-section-tab__icon { color: var(--anim-ink); }
 .e-look .e-section-tab.is-active .e-section-tab__sub { color: var(--anim-ink); }
 .e-look .e-subnav__tab.is-active { border-bottom-color: var(--anim-line); }
+/* Pastel: every fill (label chips, bars, the live chip, the active tab, the selected card) carries the thin black frame the
+   logo has, the same inset line for all of them (--anim-line is black there; an inset shadow keeps every size), and the
+   active tab is not dimmed (the look's 0.8 on tabs would gray its black text). */
+.e-look.theme-pastel :is(
+  .e-intro__title, .e-now__head > span:first-child, .e-now__label, .e-anim-hud__key, .e-status-chip.is-ok,
+  .e-pipeline-chip > summary, .e-money-chip--test, .e-hcard__chip:not(.e-hcard__chip--outline), .e-hcard__caption,
+  .e-phase-strip__step.is-now, .e-rail-item--card.is-selected, .e-section-tab.is-active
+) { box-shadow: inset 0 0 0 1px var(--anim-line); }
+.e-look.theme-pastel .e-section-tab.is-active { opacity: 1; }
 .e-look .e-section-tab__key { opacity: 1; color: color-mix(in srgb, var(--theme-text) min(100%, calc(80% + var(--e-ink-boost, 0%))), var(--theme-background)); }
 .e-look .e-section-tab.is-active .e-section-tab__key { color: var(--anim-ink); }
 
