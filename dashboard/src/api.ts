@@ -229,6 +229,8 @@ export interface Room {
   closed?: boolean;
   /** How many messages the room holds. Older relays leave it out. */
   message_count?: number;
+  /** When the latest message was sent (2.1.1+; null for a room nobody has spoken in): the Rooms list is in this order. */
+  last_message_at?: string | null;
 }
 
 /** P23-4: GET /rooms/{id}/chain's response shape -- a relay-signed attestation

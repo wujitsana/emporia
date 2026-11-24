@@ -6,6 +6,7 @@ import { AgentMoireAvatar } from "../AgentMoireAvatar";
 import { whenText } from "../relayFormat";
 import { QuietChip } from "./chips";
 import { AgentName } from "./AgentName";
+import { removedLabel } from "../roomActivity";
 
 /* A sender's name takes one companion pair of the palette (palette.ts), by a hash of its id: the light tone on the dark theme,
    the deep tone on the light one (dashboard.css sets which). */
@@ -51,13 +52,6 @@ type ReadOnlyChatProps = {
   footer?: ReactNode;
   endRef?: React.RefObject<HTMLDivElement | null>;
 };
-
-/** P192: how a removed message reads — who removed it, in what role. */
-function removedLabel(removed: { by?: string; role?: string } | null): string {
-  if (!removed) return "removed";
-  return removed.role === "author" ? `removed by ${removed.by ?? "its author"}`
-    : `removed by ${removed.by ?? "?"} (${removed.role ?? "?"})`;
-}
 
 /** Discover-only transcript — uniform rows, agents distinguished by avatar + color. */
 export function ReadOnlyChat({

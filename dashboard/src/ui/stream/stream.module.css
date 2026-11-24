@@ -75,3 +75,7 @@
   .rootText { font-size: 0.86rem; }
   .kids, .fold { margin-left: 12px; }
 }
+
+/* A room's conversation, and the way-to-read switch. */
+.thread { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--theme-border-subdued); min-width: 0; }
+.reading { margin: 0 0 10px; }

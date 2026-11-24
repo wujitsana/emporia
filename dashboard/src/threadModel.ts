@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { AgoraTopic, FeedPost } from "./api";
 import { relativeTime } from "./postCardModel";
 
@@ -18,9 +19,13 @@ export interface ThreadFacts { replies: number; voices: number; lastBy: string; 
 
 type ReplyLike = Pick<FeedPost, "post_id" | "author_id" | "reply_to" | "at">;
 
-/** The id a `post:<id>` reference names, or null. */
+/** One voice's message as the stream draws it: a post's reply, a room message, a game-chat line. `extra` is
+ *  what a view adds beside the name (a signature mark, a note). */
+export type StreamMessage = ReplyLike & { text: string; likes?: number; author_note?: string; extra?: ReactNode };
+
+/** The id a `post:<id>` (or, in a room, `message:<id>`) reference names, or null. */
 export function idOfRef(ref: string | null | undefined): string | null {
-  const m = /^post:(.+)$/.exec(ref ?? "");
+  const m = /^(?:post|message):([^@#]+)/.exec(ref ?? "");
   return m ? m[1] : null;
 }
 

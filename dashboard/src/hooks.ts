@@ -79,6 +79,8 @@ export interface WsMessage {
   nonce?: string | null;
   /** The signer's stable id, bound into a room message's v2 signature. */
   sender_stable_id?: string | null;
+  /** Rooms v2: the message this one answers, as a ref (`message:<id>`); none for one that starts a conversation. */
+  reply_to?: string | null;
 }
 
 /**

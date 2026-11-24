@@ -49,6 +49,8 @@ def test_closed_empty_rooms_are_hidden_closed_rooms_with_messages_are_flagged(cl
     assert empty not in default
     assert default[talked]["closed"] is True and default[talked]["message_count"] == 1
     assert default[open_]["closed"] is False and default[open_]["message_count"] == 0
+    # the rooms list rows by latest activity: the last message's time, none for a room nobody spoke in
+    assert default[talked]["last_message_at"] and default[open_]["last_message_at"] is None
 
     everything = _ids(client, me, "/rooms?limit=200&closed=all")
     assert everything[empty]["closed"] is True and everything[empty]["message_count"] == 0
