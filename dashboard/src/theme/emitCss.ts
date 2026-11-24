@@ -119,6 +119,9 @@ function lightLook(): string[] {
   const out = [text("body.e-look.theme-light", pick({ ...lightValues(LOOK_TINT), subdued: oklch(LOOK_TINT, LIGHT_HAIRLINE) }, keys))];
   const pinKeys = ["background", "modal", "input", "border", "subdued", "buttonText"];
   for (const tint of TINTS.filter((t) => LIGHT_PINS[t])) out.push(text(`body.e-look.theme-light.${tint}`, pick(lightPinValues(LIGHT_PINS[tint]!, true), pinKeys)));
+  // Vivid accents on every tint but green (green keeps its soft fill): the bright tint, the vivid theme's ink on it.
+  const ink = (t: Tint) => (WHITE_INK.includes(t) ? WHITE_HEX : oklch(LOOK_TINT, VIVID.ink));
+  for (const tint of TINTS.filter((t) => t !== GREEN)) out.push(text(`body.e-look.theme-light.${tint}`, [["--anim-fill", LOOK_TINT], ["--anim-ink", ink(tint)]], true));
   return out;
 }
 
@@ -286,6 +289,8 @@ function washRules(): string[] {
   const shell = ".e-dashboard-shell";
   return [
     text(`.e-look ${shell}`, [["--anim-wash", mix("var(--anim-fill)", pct(WASH.light))]]),
+    // Light keeps its soft wash although its fills are bright now (green's fill is the soft one already).
+    text(`.e-look.theme-light ${shell}`, [["--anim-wash", mix(`oklch(from ${LOOK_TINT} max(l, ${FILL_L}) c h)`, pct(WASH.light))]]),
     text(`.e-look.theme-dark ${shell}`, [["--anim-wash", "var(--e-panel)"]]),
     text(`.e-look.theme-vivid ${shell}`, [["--anim-wash", mix("var(--theme-text)", pct(WASH.vivid))]]),
     text(`.e-look.theme-pastel ${shell}`, [["--anim-wash", mix("var(--theme-text)", pct(WASH.vivid))]]),

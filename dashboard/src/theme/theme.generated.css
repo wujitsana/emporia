@@ -361,6 +361,16 @@ body.e-look.theme-light.tint-charcoal {
   --theme-button-text: #ececec;
 }
 
+body.e-look.theme-light.tint-blue { --anim-fill: var(--anim-tint); --anim-ink: #fff; }
+
+body.e-look.theme-light.tint-red { --anim-fill: var(--anim-tint); --anim-ink: #fff; }
+
+body.e-look.theme-light.tint-orange { --anim-fill: var(--anim-tint); --anim-ink: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h); }
+
+body.e-look.theme-light.tint-purple { --anim-fill: var(--anim-tint); --anim-ink: #fff; }
+
+body.e-look.theme-light.tint-charcoal { --anim-fill: var(--anim-tint); --anim-ink: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h); }
+
 body.e-look.theme-pastel.tint-green {
   --theme-background: #b9f5c3;
   --theme-background-modal: #a7e5b1;
@@ -581,6 +591,10 @@ body.e-look.theme-pastel .e-chat-line__name {
 
 .e-look .e-dashboard-shell {
   --anim-wash: color-mix(in srgb, var(--anim-fill) 45%, transparent);
+}
+
+.e-look.theme-light .e-dashboard-shell {
+  --anim-wash: color-mix(in srgb, oklch(from var(--anim-tint) max(l, 0.86) c h) 45%, transparent);
 }
 
 .e-look.theme-dark .e-dashboard-shell {
