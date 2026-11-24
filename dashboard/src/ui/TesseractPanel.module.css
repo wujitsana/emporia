@@ -28,3 +28,12 @@
 .table tr[data-dark="true"] td, .table tr[data-dark="true"] th { font-style: italic; }
 .num { text-align: right !important; font-variant-numeric: tabular-nums; }
 .caption { margin: 0; font-size: 0.72rem; line-height: 1.5; opacity: 0.85; }
+
+/* In the replay frame: the figure is the hero, so it goes first; the round comes from the frame step bar. */
+.framed { max-width: none; margin-bottom: 0; }
+.framed .graph { order: -1; }
+.framed .practice { order: -2; }
+.how { margin: 0; }
+.howSummary { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
+.howSummary:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+@media (min-width: 900px) { .framed .graph svg { max-height: max(18rem, calc(100dvh - 38rem)); } }

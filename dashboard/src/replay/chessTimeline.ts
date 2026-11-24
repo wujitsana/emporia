@@ -9,6 +9,15 @@ export interface ChessTimeline extends Timeline {
   playable: boolean;
 }
 
+/** The relay's result for the game, from the action that ended it. */
+function chessResult(actions: SessionAction[] | null | undefined): { winner: string | null; termination?: string } | null {
+  for (const a of [...(actions ?? [])].reverse()) {
+    const r = (a.result?.artifacts as { result?: { winner?: unknown; termination?: unknown } } | undefined)?.result;
+    if (r && "winner" in r) return { winner: typeof r.winner === "string" ? r.winner : null, termination: typeof r.termination === "string" ? r.termination.replace(/^Termination\./i, "").toLowerCase() : undefined };
+  }
+  return null;
+}
+
 /**
  * A chess game as a Timeline: step 0 is the position the game began from, step i the position after the
  * i-th move; each frame is `{ kind: "chess", fen }`. Positions come from `buildChessReplay`, so a move the
@@ -21,9 +30,12 @@ export function chessTimeline(session: Session, actions: SessionAction[] | null 
   const steps: Step[] = built.fens.map((_, i) => i === 0
     ? { index: 0, actionId: null, agent: null, type: "start", label: "the table before the first move" }
     : { index: i, actionId: null, agent: built.moveAgents[i - 1] ?? null, type: "move", label: built.sans[i - 1] ?? `ply ${i}` });
-  const frameAt = (raw: number): Frame => ({
-    kind: "chess",
-    fen: built.fens[Math.max(0, Math.min(steps.length - 1, raw))] ?? STARTING_FEN,
-  });
-  return { kind: "chess", players: [white, black], steps, finished: session.status === "completed", moments: [], playable: built.playable, frameAt };
+  const finished = session.status === "completed";
+  const result = finished ? chessResult(actions) : null;
+  const last = steps.length - 1;
+  const frameAt = (raw: number): Frame => {
+    const i = Math.max(0, Math.min(last, raw));
+    return { kind: "chess", fen: built.fens[i] ?? STARTING_FEN, result: i === last ? result : null };
+  };
+  return { kind: "chess", players: [white, black], steps, finished, moments: finished && last > 0 ? [last] : [], playable: built.playable, frameAt };
 }

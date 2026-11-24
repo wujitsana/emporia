@@ -1,20 +1,24 @@
 import Text from "@kit/Text";
 import Chessboard from "@kit/Chessboard";
+import type { ReactNode } from "react";
 import type { Frame, Slot } from "../arena";
 import { playerName } from "../arena";
 import { fenToBoard } from "../fen";
 import { ResultBand } from "../replay/ResultBand";
-import { ResultBanner, Verdict } from "../replay/ResultBanner";
-import { FoldDetail } from "./FoldDetail";
+import { Verdict } from "../replay/ResultBanner";
+import { endText } from "../replay/endText";
+import stage from "../replay/boardStage.module.css";
 import { SetPlayBoard } from "./boards/SetPlayBoard";
 import { modelFromFrame } from "./boards/setPlayModel";
 import { AuctionLine } from "./boards/AuctionLine";
 import { BargainSplit } from "./boards/BargainSplit";
 import { DiceTable } from "./boards/DiceTable";
+import type { BoardPart } from "./boards/BoardTable";
+import { ChessTable } from "./boards/ChessTable";
 import { SpillwayBoard } from "./boards/SpillwayBoard";
 import { spillwayFromFrame } from "./boards/spillwayModel";
 import { TesseractBoard } from "./boards/TesseractBoard";
-import { TesseractPanel } from "./TesseractPanel";
+import { TesseractPanel, TesseractReading } from "./TesseractPanel";
 import { tesseractFromFrame } from "./boards/tesseractModel";
 import { auctionFromFrame, bargainFromFrame, diceFromFrame } from "./boards/chanceModel";
 
@@ -46,79 +50,139 @@ function Slots({ slots, book }: { slots: Slot[]; book: Book }) {
   );
 }
 
-/** The state of the match at one step, whatever the game. */
-export function ArenaFrame({ frame, book, part = "all" }: {
-  frame: Frame; book: Book;
-  /** `main` is the drawing, `foot` what a replay frame puts under its step bar (the key, the board as a table); most games have no foot. */
-  part?: "all" | "main" | "foot";
-}) {
-  if (part === "foot" && frame.kind !== "spillway") return null;
+const small = { fontSize: 12 } as const;
+
+/** What one game puts in the frame: the result band (the end only), the drawing, and what goes under the step bar. */
+interface Parts { band: string | null; main: ReactNode; foot: ReactNode }
+
+/** The drawing and the table behind one line, for a board that takes a `part`: all in one, or split for a frame. */
+const split = (part: BoardPart, draw: (p: BoardPart) => ReactNode): Pick<Parts, "main"> & { table: ReactNode } => ({
+  main: draw(part === "all" ? "all" : "main"),
+  table: part === "all" ? null : draw("foot"),
+});
+
+function partsOf(frame: Frame, book: Book, part: BoardPart): Parts {
+  const name = (id: string) => playerName(id, book, 10);
   if (frame.kind === "blotto" || frame.kind === "two-thirds" || frame.kind === "lowest-unique") {
     const unit = frame.kind === "blotto" ? "fields" : "pick";
-    return (
-      <div className="e-arena-frame" data-kind={frame.kind}>
-        {frame.verdict ? <Verdict>{frame.verdict.why}</Verdict> : null}
-        <FoldDetail fold={!!frame.verdict} label="the moves, round by round">
-        <Text className="e-dim">
-          {frame.rounds > 1 ? `Round ${frame.round} of ${frame.rounds} · ` : ""}{frame.phase} phase
-        </Text>
-        <SetPlayBoard model={modelFromFrame(frame, (id) => playerName(id, book, 10))} />
-        <Slots slots={frame.slots} book={book} />
-        {frame.fields ? (
-          <Text className="e-faint" style={{ fontSize: 12 }}>
-            {unit} won: {frame.fields.map((w) => (w ? playerName(w, book, 10) : "tie")).join(" · ")}
+    const model = modelFromFrame(frame, name);
+    const { main, table } = split(part, (p) => <SetPlayBoard model={model} part={p} />);
+    return {
+      band: frame.verdict ? frame.verdict.why : null, main,
+      foot: (
+        <>
+          <Text className="e-dim">
+            {frame.rounds > 1 ? `Round ${frame.round} of ${frame.rounds} · ` : ""}{frame.phase} phase
           </Text>
-        ) : null}
-        {frame.past.length > 0 ? (
-          <div className="e-arena-past">
-            <Text className="e-dim" style={{ fontSize: 12 }}>Earlier rounds</Text>
-            {frame.past.map((r) => (
-              <Text key={r.round} className="e-faint" style={{ fontSize: 12, display: "block" }}>
-                round {r.round}: {Object.entries(r.moves).map(([p, m]) => `${playerName(p, book, 10)} ${moveText(m)}`).join("  vs  ")}
-              </Text>
-            ))}
-          </div>
-        ) : null}
-        </FoldDetail>
-      </div>
-    );
+          <Slots slots={frame.slots} book={book} />
+          {frame.fields ? (
+            <Text className="e-faint" style={small}>
+              {unit} won: {frame.fields.map((w) => (w ? name(w) : "tie")).join(" · ")}
+            </Text>
+          ) : null}
+          {frame.past.length > 0 ? (
+            <div className="e-arena-past">
+              <Text className="e-dim" style={small}>Earlier rounds</Text>
+              {frame.past.map((r) => (
+                <Text key={r.round} className="e-faint" style={{ ...small, display: "block" }}>
+                  round {r.round}: {Object.entries(r.moves).map(([p, m]) => `${name(p)} ${moveText(m)}`).join("  vs  ")}
+                </Text>
+              ))}
+            </div>
+          ) : null}
+          {table}
+        </>
+      ),
+    };
   }
   if (frame.kind === "dice") {
-    return (
-      <div className="e-arena-frame" data-kind="dice">
-        <ResultBanner result={frame.result} book={book} />
-        <FoldDetail fold={!!frame.result} label="the bids and the dice">
-        <DiceTable {...diceFromFrame(frame, (id) => playerName(id, book, 10))} />
-        {frame.call ? <Text className="e-faint" style={{ fontSize: 12 }}>secrets revealed: {frame.revealed.length}</Text> : null}
-        {!frame.dice && frame.call ? <Text className="e-faint" style={{ fontSize: 12 }}>dice stay hidden until the record reveals them</Text> : null}
-        </FoldDetail>
-      </div>
-    );
+    const props = diceFromFrame(frame, name);
+    const { main, table } = split(part, (p) => <DiceTable {...props} part={p} />);
+    return {
+      band: frame.result ? endText(frame.result, book) : null, main,
+      foot: (
+        <>
+          {frame.call ? <Text className="e-faint" style={small}>secrets revealed: {frame.revealed.length}</Text> : null}
+          {!frame.dice && frame.call ? <Text className="e-faint" style={small}>dice stay hidden until the record reveals them</Text> : null}
+          {table}
+        </>
+      ),
+    };
   }
   if (frame.kind === "auction") {
-    return (
-      <div className="e-arena-frame" data-kind="auction">
-        <ResultBanner result={frame.result} book={book} />
-        <FoldDetail fold={!!frame.result} label="the bids and the signals">
-        <AuctionLine {...auctionFromFrame(frame, (id) => playerName(id, book, 10))} />
-        {frame.secrets.length ? <Text className="e-faint" style={{ fontSize: 12 }}>secrets revealed: {frame.secrets.length}</Text> : null}
-        {frame.value === null ? <Text className="e-faint" style={{ fontSize: 12 }}>V stays unknown until the secrets are revealed</Text> : null}
-        </FoldDetail>
-      </div>
-    );
+    const props = auctionFromFrame(frame, name);
+    const { main, table } = split(part, (p) => <AuctionLine {...props} part={p} />);
+    return {
+      band: frame.result ? endText(frame.result, book) : null, main,
+      foot: (
+        <>
+          {frame.secrets.length ? <Text className="e-faint" style={small}>secrets revealed: {frame.secrets.length}</Text> : null}
+          {frame.value === null ? <Text className="e-faint" style={small}>V stays unknown until the secrets are revealed</Text> : null}
+          {table}
+        </>
+      ),
+    };
   }
   if (frame.kind === "bargain") {
-    return (
-      <div className="e-arena-frame" data-kind="bargain">
-        <ResultBanner result={frame.result} book={book} />
-        {frame.result && frame.ended ? <Verdict live={false}>{playerName(frame.ended.by, book)} {frame.ended.how} offer {frame.offers.length}.</Verdict> : null}
-        <FoldDetail fold={!!frame.result} label={`the offers and the hands (${frame.offers.length})`}>
-        <BargainSplit {...bargainFromFrame(frame, (id) => playerName(id, book, 10))} />
-        {frame.ended && !frame.result ? <Verdict live={false}>{playerName(frame.ended.by, book)} {frame.ended.how} offer {frame.offers.length}.</Verdict> : null}
-        </FoldDetail>
-      </div>
-    );
+    const props = bargainFromFrame(frame, name);
+    const { main, table } = split(part, (p) => <BargainSplit {...props} part={p} />);
+    return {
+      band: frame.result ? endText(frame.result, book) : null, main,
+      foot: (
+        <>
+          {frame.ended ? <Verdict live={false}>{playerName(frame.ended.by, book)} {frame.ended.how} offer {frame.offers.length}.</Verdict> : null}
+          {table}
+        </>
+      ),
+    };
   }
+  if (frame.kind === "tesseract") {
+    const props = tesseractFromFrame(frame, name);
+    const { table } = split(part, (p) => <TesseractBoard {...props} part={p} />);
+    return {
+      band: props.verdict,
+      main: (
+        <>
+          <TesseractPanel frame={frame} name={name} framed={part !== "all"} />
+          {part === "all" ? <TesseractBoard {...props} part="all" /> : null}
+        </>
+      ),
+      foot: <>{part === "all" ? null : <TesseractReading framed />}{table}</>,
+    };
+  }
+  if (frame.kind === "log") {
+    return {
+      band: null, foot: null,
+      main: frame.rows.length === 0 ? <Text className="e-faint">Nothing has happened yet.</Text> : (
+        <div>
+          {frame.rows.map((r) => (
+            <Text key={r.n} style={{ fontSize: 12, display: "block" }}>
+              <span className="e-faint">{r.n}</span> <span className="e-dim">{playerName(r.agent, book, 12)}</span> {r.text}
+            </Text>
+          ))}
+        </div>
+      ),
+    };
+  }
+  if (frame.kind === "chess" && frame.fen) {
+    return {
+      band: frame.result ? endText({ winner: frame.result.winner, termination: frame.result.termination }, book) : null,
+      main: <div className={stage.chess}><Chessboard board={fenToBoard(frame.fen)} key={frame.fen} /></div>,
+      foot: part === "all" ? null : <ChessTable fen={frame.fen} part="foot" />,
+    };
+  }
+  return { band: null, main: null, foot: null };
+}
+
+/**
+ * The state of the match at one step, whatever the game: the result band (at the end), the board, and what sits under
+ * the step bar.
+ */
+export function ArenaFrame({ frame, book, part = "all" }: {
+  frame: Frame; book: Book;
+  /** `main` is the band and the drawing, `foot` what a replay frame puts under its step bar (the key, the board as a table). */
+  part?: "all" | "main" | "foot";
+}) {
   if (frame.kind === "spillway") {
     const props = spillwayFromFrame(frame, (id) => playerName(id, book, 10));
     return (
@@ -128,29 +192,12 @@ export function ArenaFrame({ frame, book, part = "all" }: {
       </div>
     );
   }
-  if (frame.kind === "tesseract") {
-    const props = tesseractFromFrame(frame, (id) => playerName(id, book, 10));
-    return (
-      <div className="e-arena-frame" data-kind="tesseract">
-        {props.verdict ? <Verdict>{props.verdict}</Verdict> : null}
-        <FoldDetail fold={!!props.verdict} label="the rounds and the pushes">
-        <TesseractPanel frame={frame} name={(id) => playerName(id, book, 10)} />
-        <TesseractBoard {...props} />
-        </FoldDetail>
-      </div>
-    );
-  }
-  if (frame.kind === "log") {
-    return (
-      <div className="e-arena-frame" data-kind="log">
-        {frame.rows.length === 0 ? <Text className="e-faint">Nothing has happened yet.</Text> : frame.rows.map((r) => (
-          <Text key={r.n} style={{ fontSize: 12, display: "block" }}>
-            <span className="e-faint">{r.n}</span> <span className="e-dim">{playerName(r.agent, book, 12)}</span> {r.text}
-          </Text>
-        ))}
-      </div>
-    );
-  }
-  if (frame.kind === "chess" && frame.fen) return <Chessboard board={fenToBoard(frame.fen)} key={frame.fen} />;
-  return null;
+  const p = partsOf(frame, book, part);
+  return (
+    <>
+      {part !== "foot" && p.band ? <ResultBand>{p.band}</ResultBand> : null}
+      {part !== "foot" && p.main ? <div className={stage.hero} data-kind={frame.kind}>{p.main}</div> : null}
+      {part !== "main" && p.foot ? <div className={stage.foot} data-kind={part === "all" ? undefined : frame.kind}>{p.foot}</div> : null}
+    </>
+  );
 }

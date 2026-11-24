@@ -163,7 +163,7 @@ describe("a match opened by its address", () => {
     expect(screen.getByText(/moves · click to seek/)).toBeTruthy();
     // step 2: both committed, nothing revealed — sealed, and no allocation drawn
     expect(document.querySelectorAll(".e-arena-slot.is-sealed")).toHaveLength(2);
-    expect(document.querySelector(".e-arena-frame")?.textContent).not.toMatch(/30/);
+    expect(document.querySelector("[aria-label=\"Game replay\"]")?.textContent).not.toMatch(/30/);
   });
 
   it("has a '‹ Arena' breadcrumb that returns to the page it came from", async () => {
@@ -199,11 +199,11 @@ describe("a match opened by its address", () => {
     await waitFor(() => expect(stepText()).toContain("step 2 of 4"));
     fireEvent.click(screen.getByRole("button", { name: "Next move" }));
     await waitFor(() => expect(stepText()).toContain("step 3 of 4"));
-    const frame = document.querySelector(".e-arena-frame")!.textContent!;
+    const frame = document.querySelector("[aria-label=\"Game replay\"]")!.textContent!;
     expect(frame).toContain("30 · 30 · 30 · 5 · 5");        // alpha revealed
     expect(frame).toContain("sealed");                       // beta still sealed
     // beta's allocation is [10, 10, 10, 35, 35]: no cell of the board's table, no text, shows any of it.
-    const cells = [...document.querySelectorAll(".e-arena-frame td")].map((c) => c.textContent);
+    const cells = [...document.querySelectorAll("[aria-label=\"Game replay\"] td")].map((c) => c.textContent);
     expect(cells).not.toContain("35");
     expect(cells).not.toContain("10");
     expect(frame).not.toContain("10 · 10");
@@ -236,7 +236,7 @@ describe("a match opened by its address", () => {
   ] as const)("draws %s at a middle step", async (fx, step, needle) => {
     render(view(fx.session.session_id, "live", step));
     await waitFor(() => expect(stepText()).toContain(`step ${step} of`));
-    expect(document.querySelector(".e-arena-frame")?.textContent).toContain(needle);
+    expect(document.querySelector("[aria-label=\"Game replay\"]")?.textContent).toContain(needle);
   });
 
   it("says so when the match cannot be opened", async () => {

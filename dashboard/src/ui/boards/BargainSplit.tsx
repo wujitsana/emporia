@@ -1,5 +1,5 @@
 import { GOODS, type Goods } from "../../bargain";
-import { BoardTable } from "./BoardTable";
+import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import { plural } from "./boardKit";
 import kit from "./BoardKit.module.css";
 import styles from "./BargainSplit.module.css";
@@ -32,6 +32,8 @@ export interface BargainSplitProps {
   claims: Record<string, BargainClaim> | null;
   /** How it ended, for the footer. */
   how: "accepted" | "declined" | null;
+  /** In a replay frame: `main` the drawing, `foot` the rules and the table. */
+  part?: BoardPart;
 }
 
 const units = (g: Goods | undefined, k: (typeof GOODS)[number]) => g?.[k] ?? 0;
@@ -43,7 +45,7 @@ const goodsText = (g: Goods | undefined) => GOODS.map((k) => `${units(g, k)} ${k
  * points as a bar against its walk-away, and each hand's values beside what it claimed. Private hands
  * are never drawn before `over`.
  */
-export function BargainSplit({ sides, pool, offers, accepted, over, hands, points, walkAways, claims, how }: BargainSplitProps) {
+export function BargainSplit({ sides, pool, offers, accepted, over, hands, points, walkAways, claims, how, part = "all" }: BargainSplitProps) {
   const [a, b] = sides;
   const shownHands = over ? hands : null;
   const shownPoints = over ? points : null;
@@ -55,12 +57,11 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
     const other = sides.find((s) => s.id !== side.id);
     return Math.max(0, units(pool, k) - units(other ? o.give[other.id] : undefined, k));
   };
+  const rules = `pool ${goodsText(pool)} · each offer splits it · solid cells go to ${a?.name ?? "the first player"}, hatched cells to ${b?.name ?? "the second"}${over ? "" : " · each player's values stay private until the end"}`;
   return (
     <div className={`${kit.board} ${styles.root}`}>
-      <p className={kit.rules}>
-        pool {goodsText(pool)} · each offer splits it · solid cells go to {a?.name ?? "the first player"}, hatched cells to {b?.name ?? "the second"}
-        {over ? "" : " · each player's values stay private until the end"}
-      </p>
+      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
+      {part !== "foot" ? <>
       {offers.length ? (
         <div className={kit.scroll}>
           <div className={styles.offers} aria-hidden>
@@ -119,7 +120,9 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
           })}
         </ul>
       ) : null}
+      </> : null}
 
+      <TableFold part={part} rules={rules}>
       <BoardTable caption={`Bargain: ${plural(offers.length, "offer")}`}
         head={["offer", "by", `${a?.name ?? "first"} gets`, `${b?.name ?? "second"} gets`, "stated values", "status"]}>
         {offers.map((o) => (
@@ -141,6 +144,7 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
           </tr>
         ))}
       </BoardTable>
+      </TableFold>
     </div>
   );
 }

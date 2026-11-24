@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { BoardTable } from "./BoardTable";
+import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import { STATE_WORD, plural, type BoardSeat } from "./boardKit";
 import kit from "./BoardKit.module.css";
 import styles from "./BlottoBars.module.css";
@@ -22,6 +22,8 @@ export interface BlottoBarsProps {
   rounds?: number;
   /** Rounds won so far, per seat id, for a game of several rounds. */
   roundWins?: Record<string, number>;
+  /** In a replay frame: `main` the bars, `foot` the rules and the table. */
+  part?: BoardPart;
 }
 
 /**
@@ -29,7 +31,7 @@ export interface BlottoBarsProps {
  * bar's end, a mark (◆) on the side that took the field, the field's weight when dealt. A sealed move is
  * a hatched placeholder with the word "sealed". Pure; the Arena and the Games panel draw the same thing.
  */
-export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, rounds, roundWins }: BlottoBarsProps) {
+export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round, rounds, roundWins, part = "all" }: BlottoBarsProps) {
   const rows = Array.from({ length: fields }, (_, i) => i);
   const [a, b] = seats;
   const allocOf = (s: BoardSeat & { alloc?: number[] } | undefined) => (s && s.state === "revealed" ? s.alloc : undefined);
@@ -65,13 +67,17 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
   };
 
   const caption = `Blotto, ${plural(fields, "field")}, ${troops} troops each${weights ? ", field weights dealt" : ""}`;
+  const rules = (
+    <>
+      {plural(fields, "field")} · {troops} troops each{rounds && rounds > 1 ? ` · round ${Math.min(round ?? 1, rounds)} of ${rounds}` : ""}
+      {weights ? " · each field has a weight (dealt)" : ""}
+      {" "}· more troops takes a field, {weights ? "more weight" : "more fields"} takes the round
+    </>
+  );
   return (
     <div className={`${kit.board} ${styles.root}`}>
-      <p className={kit.rules}>
-        {plural(fields, "field")} · {troops} troops each{rounds && rounds > 1 ? ` · round ${Math.min(round ?? 1, rounds)} of ${rounds}` : ""}
-        {weights ? " · each field has a weight (dealt)" : ""}
-        {" "}· more troops takes a field, {weights ? "more weight" : "more fields"} takes the round
-      </p>
+      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
+      {part !== "foot" ? <>
       <div className={kit.scroll}>
         <div className={styles.grid} aria-hidden>
           <div className={styles.head}>
@@ -102,7 +108,9 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
           {roundWins && rounds && rounds > 1 ? ` · rounds won: ${seats.map((s) => `${s.name} ${roundWins[s.id] ?? 0}`).join(" · ")}` : ""}
         </p>
       ) : null}
+      </> : null}
 
+      <TableFold part={part} rules={rules}>
       <BoardTable caption={caption} head={["field", ...(weights ? ["weight"] : []), ...seats.map((s) => s.name), "taken by"]}>
         {rows.map((f) => (
           <tr key={f}>
@@ -116,6 +124,7 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
           </tr>
         ))}
       </BoardTable>
+      </TableFold>
     </div>
   );
 }

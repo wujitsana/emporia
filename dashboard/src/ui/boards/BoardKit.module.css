@@ -54,3 +54,8 @@
 .tbl caption { text-align: left; font-weight: 700; padding: 2px 0; }
 .tbl th, .tbl td { border: 1px solid var(--board-rule); padding: 3px 6px; text-align: left; font-weight: inherit; }
 .tbl thead th { font-weight: 700; }
+
+/* "the board as a table" in a replay frame: one line, the hit target at least 44px. */
+.fold { margin-top: 6px; }
+.foldSummary { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
+.foldSummary:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
