@@ -198,7 +198,7 @@ def receipt_hash(chapter: str, call_ts: float, verdict: dict[str, Any], roster: 
 
 
 #: A join's signed time is within ten minutes of the relay's clock when the relay stamps it (`joined_at`).
-JOIN_SLACK_S = C.SIGNED_AT_FRESH_S + 60
+JOIN_SLACK_S = L.SIGNED_AT_FRESH_S + 60
 
 
 def check_roster(inp: dict[str, Any], signed: dict[str, Any]) -> list[str]:

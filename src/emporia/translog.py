@@ -41,8 +41,7 @@ HANDOVER_LABEL = b"emporia:log-handover:v1\n"
 COMMIT_LABEL = "emporia:log-commit:v2:"
 
 
-def canonical(obj: Any) -> bytes:
-    """Protocol §2's canonical JSON."""
+def canonical(obj: Any) -> bytes:   # Protocol §2's canonical JSON
     return canonical_strict(obj).encode()
 
 
