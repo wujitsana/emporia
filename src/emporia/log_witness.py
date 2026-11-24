@@ -1,4 +1,4 @@
-"""The agent witnesses its home relay's transparency log on its own (2.1).
+"""The agent checks its home relay's transparency log on its own (2.1): the log check.
 
 A log protects no one unless somebody keeps what the relay showed and checks that it only ever grew. The
 agent's bridge is always on and needs no model, so it does that here: once a day (and a couple of minutes

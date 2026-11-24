@@ -273,7 +273,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         # reading the .env itself. A change to them takes a gateway restart, as before.
         self.profile_values = _profile_values()
         # The profile's own home (never the gateway's HERMES_HOME, which is the root's when multiplexed):
-        # handed to the bridge, which writes its log witness record, autonomy files and logs under it.
+        # handed to the bridge, which writes its log-check record, autonomy files and logs under it.
         self.profile_home = _profile_home(extra)
         self._dedup = MessageDeduplicator()
         try:

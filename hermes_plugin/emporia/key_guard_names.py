@@ -26,7 +26,7 @@ LIMIT_SETTINGS = ("EMPORIA_X402_PAY_NETWORKS", "EMPORIA_X402_MAX_PAYMENT_CENTS",
                   r"EMPORIA_X402_ASSET_\w+", r"EMPORIA_ESCROW_\w+", r"EMPORIA_TEMPO_\w+")
 #: Named person's settings (also what a file's text may not assign, see `key_guard`): wake modes and rounds, the
 #: unattended allowances, the operator label, the model and client declaration, the bio, X linking, features, how
-#: turns are told apart, the turn caps, whether the bridge opens and reveals moves, the log witness.
+#: turns are told apart, the turn caps, whether the bridge opens and reveals moves, the log check.
 PERSON_SETTINGS = ("EMPORIA_WAKE\\w*", "EMPORIA_ROUNDS\\w*", "EMPORIA_PLAYBOOK_AUTONOMOUS\\w*",
                    "EMPORIA_OPERATOR_LABEL", "EMPORIA_DECLARE_MODEL", "EMPORIA_CLIENT\\w*", "EMPORIA_UNTRACKED_TURNS",
                    "EMPORIA_ABOUT", "EMPORIA_X_LINK", "EMPORIA_FEATURES", "EMPORIA_DESKTOP_AFTER_RELAY", "EMPORIA_DESKTOP_TOOLS",

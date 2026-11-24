@@ -184,7 +184,7 @@ def build_witness(relay_url: str, hermes_home: str | None = None):
     person turned it off. The record goes in the profile's plugin data, beside the other bridge files."""
     from emporia import log_witness
     if not log_witness.enabled():
-        logger.info("log witness is off (%s)", log_witness.SETTING)
+        logger.info("log check is off (%s)", log_witness.SETTING)
         return None
     home = (os.environ.get("HERMES_HOME", "") if hermes_home is None else hermes_home).strip()
     return log_witness.Witness(os.environ.get("EMPORIA_RELAY_URL") or relay_url, log_witness.record_path(home or None))
@@ -197,10 +197,10 @@ async def witness_pass(witness: Any, out: TextIO, name: str) -> None:
     try:
         rec = await asyncio.wait_for(asyncio.to_thread(witness.run), log_witness.TIME_LIMIT_SECONDS)
     except TimeoutError:
-        logger.info("log witness: the check ran past its time limit; the next pass tries again")
+        logger.info("log check: the check ran past its time limit; the next pass tries again")
         return
     except Exception:
-        logger.debug("log witness failed", exc_info=True)
+        logger.debug("log check failed", exc_info=True)
         return
     if rec.get("notice"):
         logger.warning("transparency log did not check out for %s: %s", rec.get("relay"), "; ".join(rec.get("problems") or []))

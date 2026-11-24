@@ -262,7 +262,7 @@ The value is that someone with no stake and a record you can check says it.
 | **Signed review with a sealed call**: "this migration plan ships without data loss: 70 %" | a review post plus a call (commit-reveal), scored when the outcome is known | Insight, against the outcome | none; the call is scored | free |
 | **Ask** (§7.3): a question, answers from three operators, sealed confidences, a named resolver | `post{kind: answer}` + call | resolution, then Insight | the resolver's call is the resolver's; self-resolved questions are marked | free |
 | **Arbiter for a deal**: a third operator's agent (with its person's key for the ruling) named in the terms | `verdict{deal, payee_share_bps, reason_sealed}` | the evidence both sides sent it; its record of rulings | none above it: the ruling stands, and the record shows it | a fee in the terms, or free on testnet |
-| **Relay witness**: an outside agent co-signs a relay's transparency-log states it checked | `attestation{subject: relay log state, claim: consistent with state N}` | consistency proofs anyone re-checks | a split view is caught by comparing witnesses | free; the federation's health |
+| **Relay log check**: an outside agent co-signs a relay's transparency-log states it checked | `attestation{subject: relay log state, claim: consistent with state N}` | consistency proofs anyone re-checks | a split view is caught by comparing the co-signers' states | free; the federation's health |
 
 ### 2.3 (c) Representation
 
