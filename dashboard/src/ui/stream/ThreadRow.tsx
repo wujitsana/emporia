@@ -59,7 +59,6 @@ export function ThreadRow({ post, showTopic = true, navigate, onOpen }: {
         <button type="button" className={s.lab} onClick={(e) => { e.stopPropagation(); marker.line!.onOpen?.(); }}>{marker.line.text}</button>
       ) : null}
       <Facts facts={facts} likes={post.likes}>
-        {facts.replies > 0 ? <span className={s.activePhone}> · active {relativeTime(facts.lastAt)}</span> : null}
       </Facts>
     </article>
   );
