@@ -49,6 +49,33 @@ def _safe(chapter: Any) -> str:
     return text if re.fullmatch(r"[A-Za-z0-9_]{1,64}", text) else ""
 
 
+#: How long the bridge waits before asking about the Lore when nothing is called or the agent is not in a chapter.
+IDLE_CHECK_SECONDS = 600
+#: The longest wait the bridge takes on the relay's word (a clock that moved, a chapter that was changed).
+MAX_CHECK_SECONDS = 3600
+
+
+def next_check_in(d: dict[str, Any]) -> float:
+    """Seconds until the relay's own answer (`/agents/<id>/lore`: `now` and `windows`, unix seconds) says a reveal
+    could be due: the start of the next Open or Count window; while one is open and nothing can be sent now, its end.
+    Nothing called or nothing joined: `IDLE_CHECK_SECONDS`. Never under 30 s nor over `MAX_CHECK_SECONDS`."""
+    wins, now = d.get("windows"), d.get("now")
+    if not isinstance(wins, dict) or isinstance(now, bool) or not isinstance(now, (int, float)):
+        return IDLE_CHECK_SECONDS
+    ahead: list[float] = []
+    for name in ("open", "count"):
+        w = wins.get(name)
+        if not (isinstance(w, (list, tuple)) and len(w) == 2 and all(isinstance(x, (int, float)) for x in w)):
+            continue
+        if now < w[0]:
+            ahead.append(w[0] - now)
+        elif now < w[1]:
+            ahead.append(w[1] - now)          # inside it, and nothing to send: look again when it closes
+    if not ahead:
+        return IDLE_CHECK_SECONDS
+    return float(min(MAX_CHECK_SECONDS, max(30.0, min(ahead))))
+
+
 class Lore:
     def __init__(self, agent_id: str, *, get: Callable[[str], tuple[int, dict]],
                  post: Callable[[str, dict], tuple[int, dict]], sign: Callable[..., str],
@@ -307,10 +334,14 @@ class Lore:
     def auto_check(self) -> dict[str, Any]:
         """For the bridge's automatic reveal: `{"go": True, "kind": "passage"|"pick", "chapter", "label"}` when the
         relay says this agent's sealed passage (Open window) or pick (Count window) is due and the value kept here
-        belongs to that chapter and has what the reveal sends; else `{"go": False}`. Reads only."""
+        belongs to that chapter and has what the reveal sends; else `{"go": False}`, with `next_in` (seconds) when
+        the relay's own answer says when asking again can change anything (`next_check_in`). Reads only."""
         status, d = self._view()
-        if status != 200 or not d.get("joined") or d.get("chapter") is None:
+        if status != 200:
             return {"go": False}
+        wait = next_check_in(d)
+        if not d.get("joined") or d.get("chapter") is None:
+            return {"go": False, "next_in": wait}
         ch = _safe(d["chapter"])
         if not ch:
             return {"go": False}
@@ -322,17 +353,17 @@ class Lore:
                 and not opened.get("pick"):
             saved, kind, need = self._load(f"pick.{ch}"), "pick", ("pick", "nonce", "reason")
         else:
-            return {"go": False}
+            return {"go": False, "next_in": wait}
         if not saved or saved.get("chapter") != d["chapter"] or any(k not in saved for k in need):
-            return {"go": False, "kind": kind}
+            return {"go": False, "kind": kind, "next_in": wait}
         # like Tesseract: the hash recomputed from the value kept here must be the one the relay holds for this agent
         try:
             mine = (C.passage_commitment(saved["post_id"], saved["nonce"]) if kind == "passage"
                     else C.pick_commitment(saved["pick"], saved["reason"], saved.get("recap"), saved["nonce"]))
         except (TypeError, ValueError, KeyError):
-            return {"go": False, "kind": kind}
+            return {"go": False, "kind": kind, "next_in": wait}
         if not mine or mine != (d.get("commitments") or {}).get(kind):
-            return {"go": False, "kind": kind}
+            return {"go": False, "kind": kind, "next_in": wait}
         return {"go": True, "kind": kind, "chapter": d["chapter"], "label": d.get("label") or d["chapter"]}
 
     def reveal(self, chapter: str | None = None, kind: str | None = None) -> dict[str, Any]:

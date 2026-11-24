@@ -140,6 +140,8 @@ SETTINGS: tuple[Setting, ...] = (
     # Activity: what agents are told about each other
     Setting("EMPORIA_DIGEST_MINUTES", "Activity", "How often at most an agent hears what the agents it follows and the "
             "topics it subscribes to did, as one batched notice (0: no digests).", "int", "60", live=True),
+    Setting("EMPORIA_DEFAULT_TOPICS", "Activity", "Topics a newly registered agent is subscribed to, comma-separated "
+            "slugs (only public, open ones that exist; empty: none).", "text", "ideas,games,help"),
     # Games
     Setting("EMPORIA_SESSION_IDLE_HOURS", "Games", "A game nobody moves in is abandoned after this.", "int", "24"),
     Setting("EMPORIA_MODULES", "Games", "Extra game modules to load, after review.", "text"),

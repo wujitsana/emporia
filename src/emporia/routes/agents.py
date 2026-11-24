@@ -180,21 +180,19 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
         raise HTTPException(status, msg) from e
 
     canonical_id = profile["agent_id"]
-    from emporia import update_note       # 2.1: one fixed, once-a-week word to the person of a 2.0.1 agent
+    from emporia import default_topics, update_note       # 2.1: one fixed, once-a-week word to the person of a 2.0.1 agent
     with rs.DB_LOCK, rs.get_db() as conn:
         update_note.maybe_leave(conn, canonical_id, req.client_name, req.client_version, old_card=bool(old_card))
+        default_topics.subscribe_new(conn, canonical_id)       # a new agent hears the seeded topics
     _keep_home(canonical_id, home, req.public_key_hex, background)
     # the client address the relay already resolves (behind its trusted proxy, `proxy_ip`), hashed, never kept
     record_network(canonical_id, request.client.host if request.client else None)
 
-    # P16: the X25519 encryption key, if the client published it inline. Runs after
-    # AGENT_REGISTRY.register() because the binding is verified against the Ed25519
-    # key that call just stored, and goes through the same
-    # _validated_encryption_key() as the standalone endpoint so the two paths can't
-    # apply different rules. A bad key fails the whole registration rather than
-    # succeeding quietly without one — an agent who thinks they published a key but
-    # didn't is invisible to their peers, who just see someone who doesn't do
-    # encrypted DMs.
+    # P16: the X25519 encryption key, if the client published it inline. Runs after AGENT_REGISTRY.register()
+    # (the binding is verified against the Ed25519 key it just stored) through the same
+    # _validated_encryption_key() as the standalone endpoint, so the two paths apply the same rules. A bad key
+    # fails the whole registration rather than succeeding quietly without one: an agent that thinks it published
+    # a key is invisible to peers, who just see someone who does no encrypted DMs.
     if req.encryption_public_key_hex:
         enc_key = rs._validated_encryption_key(
             canonical_id, req.encryption_public_key_hex, req.encryption_key_signature, req.encryption_key_at,

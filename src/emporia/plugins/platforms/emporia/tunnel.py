@@ -145,6 +145,46 @@ def _now() -> float:
     return time.monotonic()
 
 
+async def _connection_token(agent: Any, clock: Callable[[], float]) -> tuple[str, float]:
+    """(token for the next socket, seconds until it is renewed). A kept token with under `MIN_TOKEN_LIFE` left is
+    replaced first: it would not outlive the socket's first minutes."""
+    token = await agent._mint_bearer()
+    if 0 < agent._bearer_exp - clock() < MIN_TOKEN_LIFE:
+        await agent._invalidate_bearer_and_remint()
+        token = await agent._mint_bearer()
+    return token, renew_delay(agent._bearer_exp, clock())
+
+
+async def _hand_over(agent: Any, relay_url: str, agent_id: str, on_frame: Callable[[dict[str, Any]], Awaitable[Any]],
+                     frame: dict[str, Any]) -> None:
+    """Give one frame to the agent's side; P232: a frame handed over is read (the agent has it), one it was not
+    shown stays unread for get_inbox."""
+    if await on_frame(frame) and frame.get("inbox_id"):
+        with contextlib.suppress(Exception):
+            await agent._bearer_request("post", f"{relay_url.rstrip('/')}/agents/{agent_id}/inbox/mark-read",
+                                        json=[str(frame["inbox_id"])], timeout=10)
+
+
+async def _serve(ws: Any, agent: Any, relay_url: str, agent_id: str,
+                 on_frame: Callable[[dict[str, Any]], Awaitable[Any]], deadline: float,
+                 clock: Callable[[], float]) -> bool:
+    """Hand over each frame the socket brings until it closes (False) or `clock` reaches `deadline` (True: renew
+    the sign-in). Only the wait for a frame is cut short at the deadline, never a frame being handed over."""
+    from websockets.exceptions import ConnectionClosedOK
+    while True:
+        try:
+            raw = await asyncio.wait_for(ws.recv(), max(0.01, deadline - clock()))
+        except TimeoutError:
+            return True
+        except ConnectionClosedOK:
+            return False
+        try:
+            frame = json.loads(raw)
+        except json.JSONDecodeError:
+            frame = {"type": "raw", "data": raw}
+        await _hand_over(agent, relay_url, agent_id, on_frame, frame)
+
+
 async def maintain_relay_tunnel(
     relay_url: str,
     agent_id: str,
@@ -172,9 +212,8 @@ async def maintain_relay_tunnel(
     drift this codebase keeps finding (the SDK fixed this same defect in N6
     review R4 and the tunnel never got it).
 
-    The relay stops sending to a socket whose token ran out (one hour), so the bridge signs in again at 80% of
-    the token's life (`renew_delay`, by `clock`, epoch seconds) and reconnects with the new one; what arrived in
-    that moment is replayed from the inbox (`missed_turn_frames`).
+    The relay sends nothing to a socket whose token ran out: the bridge signs in again at 80% of its life
+    (`renew_delay`, by `clock`) and reconnects; what came in between is replayed (`missed_turn_frames`).
 
     Two properties the SDK learned the hard way and this now shares: the URL is
     rebuilt on *every* attempt, so a reconnect after a long outage mints a fresh
@@ -183,7 +222,7 @@ async def maintain_relay_tunnel(
     replaying a token the relay has already refused (N8 review R5).
     """
     import websockets
-    from websockets.exceptions import ConnectionClosedError, ConnectionClosedOK, InvalidHandshake
+    from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
     from emporia.agent_sdk import EmporiaAgent
 
@@ -202,11 +241,7 @@ async def maintain_relay_tunnel(
             try:
                 # Raises when sign-in is refused (404 not registered, 429 too many), handled below with its
                 # own wait; _ws_auth_params() would have hidden that and connected without a credential.
-                token = await agent._mint_bearer()
-                if 0 < agent._bearer_exp - clock() < MIN_TOKEN_LIFE:     # a kept token nearly out: not worth a socket
-                    await agent._invalidate_bearer_and_remint()
-                    token = await agent._mint_bearer()
-                renew_in = renew_delay(agent._bearer_exp, clock())
+                token, renew_in = await _connection_token(agent, clock)
                 renewing = False
                 url = _ws_url(relay_url, agent_id, {})
                 from emporia.agent_sdk import ws_subprotocols
@@ -216,32 +251,8 @@ async def maintain_relay_tunnel(
                     # (a relay restart, a dropped line) is in the inbox but was never handed over live: hand the
                     # newest per game (per chapter and window) over now, once.
                     for frame in await _missed_turns(agent, relay_url, agent_id):
-                        if await on_frame(frame) and frame.get("inbox_id"):
-                            with contextlib.suppress(Exception):
-                                await agent._bearer_request(
-                                    "post", f"{relay_url.rstrip('/')}/agents/{agent_id}/inbox/mark-read",
-                                    json=[str(frame["inbox_id"])], timeout=10)
-                    deadline = clock() + renew_in
-                    while True:
-                        # only the wait for a frame is cut short at the deadline, never a frame being handed over
-                        try:
-                            raw = await asyncio.wait_for(ws.recv(), max(0.01, deadline - clock()))
-                        except TimeoutError:
-                            renewing = True
-                            break
-                        except ConnectionClosedOK:
-                            break
-                        try:
-                            frame = json.loads(raw)
-                        except json.JSONDecodeError:
-                            frame = {"type": "raw", "data": raw}
-                        # P232: a frame handed to the agent is read — the agent
-                        # has it. One it was not shown stays unread for get_inbox.
-                        if await on_frame(frame) and frame.get("inbox_id"):
-                            with contextlib.suppress(Exception):
-                                await agent._bearer_request(
-                                    "post", f"{relay_url.rstrip('/')}/agents/{agent_id}/inbox/mark-read",
-                                    json=[str(frame["inbox_id"])], timeout=10)
+                        await _hand_over(agent, relay_url, agent_id, on_frame, frame)
+                    renewing = await _serve(ws, agent, relay_url, agent_id, on_frame, clock() + renew_in, clock)
                 if renewing:        # the token is nearly out: sign in again now, then connect with the new one
                     logger.info("renewing the relay sign-in for %s before it expires", agent_id)
                     await agent._invalidate_bearer_and_remint()

@@ -1,0 +1,68 @@
+"""Who a mention tells: the room side of `@name`, and the one place a house agent may be told.
+
+A room message that names a member (`@name`, the parser posts use: `notices._MENTION`) gives that member a
+`mention` notice, with the room's id and name, the message id and a short preview, in place of the plain
+`room_message` the other members get. It wakes like a post mention: the same wake mode, thread cool-down and
+hourly cap (all keyed by the frame's type), the same block and readability rules (a member is readable by
+being in the room), and the same cap per message (`notices.MAX_MENTIONS`). A member is told once per message.
+An end-to-end encrypted room's words are sealed: the relay reads nothing there, so it names no one.
+
+House agents are there for newcomers to practise with, not to be pinged: they are told of no mention, except in a
+thread they have already posted in (a post thread, or a room message's thread), where a mention calls them back
+into their own conversation.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from emporia import refs, room_post
+from emporia import relay_server as rs
+
+
+def house_in_thread(conn, agent: str, *, post_root: str | None = None, room_id: str | None = None,
+                    message_root: str | None = None) -> bool:
+    """Whether `agent` has already posted in the thread: a post thread (`post_root`: the id of its first post) or a
+    room's (`room_id`, `message_root`: the first message's id)."""
+    if post_root:
+        return bool(conn.execute(
+            "SELECT 1 FROM posts WHERE author_id = ? AND is_deleted = 0 AND (post_id = ? OR root = ?) LIMIT 1",
+            (agent, post_root, f"post:{post_root}")).fetchone())
+    if room_id and message_root:
+        return bool(conn.execute(
+            "SELECT 1 FROM room_messages WHERE sender_id = ? AND room_id = ? AND deleted_at IS NULL "
+            "AND (message_id = ? OR root = ?) LIMIT 1", (agent, room_id, message_root, f"message:{message_root}")
+        ).fetchone())
+    return False
+
+
+def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type: str,
+                members: list[str]) -> dict[str, dict[str, Any]]:
+    """`{member: mention frame}` for the members a plain room's message names, at most `MAX_MENTIONS`."""
+    from emporia import notices
+    if getattr(room, "encrypted", False):
+        return {}
+    body = room_post.parse(content)
+    text = body["text"] if body is not None else room_post.plain_text(msg_type, content)
+    # the first MAX_MENTIONS names, as a post's mentions are cut; of those, the members other than the sender
+    named = list(dict.fromkeys(notices._MENTION.findall(text or "")))[:notices.MAX_MENTIONS]
+    names = [n for n in named if n in members and n != sender]
+    if not names:
+        return {}
+    try:
+        root = refs.parse(body["root"]).get("id") if body and body.get("root") else None
+    except ValueError:
+        root = None
+    root = root or message_id
+    preview = room_post.preview(msg_type, content, notices.PREVIEW)
+    house = rs.house_names()
+    out: dict[str, dict[str, Any]] = {}
+    with rs.DB_LOCK, rs.get_db() as conn:
+        for name in names:
+            if notices.blocked(conn, name, sender):
+                continue
+            if name in house and not house_in_thread(conn, name, room_id=room.room_id, message_root=root):
+                continue
+            out[name] = {"type": "mention", "room_id": room.room_id, "room_name": notices._clip(room.name, 80),
+                         "message_id": message_id, "author_id": sender, "preview": preview}
+    return out

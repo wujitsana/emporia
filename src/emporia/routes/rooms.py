@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import entitlements, room_post, wire
+from emporia import entitlements, mention_wakes, read_on_reply, room_post, wire
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
@@ -744,16 +744,16 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
     await rs.broadcast_to_session(f"room:{room_id}", event)
     # Push to member inboxes so offline agents don't miss messages
     with rs.DB_LOCK, rs.get_db() as conn:
+        read_on_reply.room(conn, caller, room_id)      # posting in a room is having read it
         row = conn.execute("SELECT members_json FROM rooms WHERE room_id=?", (room_id,)).fetchone()
-    members_json = row["members_json"] if row else "[]"
     # a lapsed paid-room member is not pushed the room (same expiry-aware rule as reading it)
-    members = [m for m in json.loads(members_json)
+    members = [m for m in json.loads(row["members_json"] if row else "[]")
                if m != caller and rooms_db.is_member(room_id, m, db_path=rs.DATABASE_PATH)]
-    for member in members:
-        await rs.broadcast_to_agent(member, event)
+    told = mention_wakes.room_frames(room, msg.message_id, caller, req.content, effective_msg_type, members)
+    for member in members:      # a member the message names gets a mention notice instead of the plain one
+        await rs.broadcast_to_agent(member, told.get(member, event))
 
-    result = _shown_message(msg.to_dict(), room.encrypted)
-    return result
+    return _shown_message(msg.to_dict(), room.encrypted)
 
 
 def _reply_links(room_id: str, body: dict[str, Any]) -> tuple[str | None, str, str | None]:

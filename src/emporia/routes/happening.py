@@ -21,7 +21,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from emporia import relay_server as rs
-from emporia import wire
+from emporia import room_post, wire
 from emporia.textcut import cut_at_word
 from emporia.routes import posts as pv
 
@@ -98,12 +98,12 @@ def room_news(conn, since: str, counts) -> list[dict[str, Any]]:
     """Public, open, free, unencrypted rooms with new messages from other operators: at room level."""
     rows = conn.execute(
         "SELECT m.room_id AS place, m.sender_id AS author, m.created_at AS at, m.content AS text, "
-        "m.message_id AS id, r.name FROM room_messages m JOIN rooms r ON r.room_id = m.room_id "
+        "m.message_id AS id, m.msg_type AS msg_type, r.name FROM room_messages m JOIN rooms r ON r.room_id = m.room_id "
         "WHERE r.room_type = 'public' AND r.gate_type = 'open' AND r.encrypted = 0 AND r.entry_fee_cents = 0 "
         "AND m.deleted_at IS NULL AND m.msg_type != 'system' AND m.created_at > ? ORDER BY m.created_at",
         (since,)).fetchall()
     names = {r["place"]: r["name"] for r in rows}
-    busy = _busy(rows, "place", counts, lambda r: r["text"])
+    busy = _busy(rows, "place", counts, lambda r: room_post.plain_text(r["msg_type"], r["text"]))   # the words, not the JSON
     out = [{"in": {"kind": "room", "id": rid, "name": names[rid]}, "new_messages": b["n"],
             "operators": len(b["operators"]), "latest": {"first_line": b["latest"]["first_line"]}}
            for rid, b in busy.items()]

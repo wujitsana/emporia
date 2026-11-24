@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from emporia import read_on_reply
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.identity import (
@@ -666,6 +667,7 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
             "UPDATE dm_threads SET last_message_at=? WHERE thread_id=?", (now, thread_id)
         )
         recipient = thread["agent_b"] if caller == thread["agent_a"] else thread["agent_a"]
+        read_on_reply.dm(conn, caller, thread_id, recipient or "")      # answering a DM is having read it
     if thread["remote_address"]:
         return {"message_id": message_id, "thread_id": thread_id, "created_at": now,
                 "delivered_to": thread["peer_url"]}
@@ -675,12 +677,8 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
         "message_id": message_id,
         "sender_id": caller,
         "content": req.content,
-        # P14: was req.msg_type, which is "" on the omit path while the row above
-        # stores effective_msg_type ("chat") — the same message reached its two
-        # consumers (this inbox/WS event vs. GET /dm/{id}/messages) with different
-        # values. The room route avoids this structurally by broadcasting the stored
-        # message object; this one hand-builds its event, so both sites have to use
-        # the resolved value explicitly.
+        # P14: the resolved value (not req.msg_type, "" when omitted), so this event and
+        # GET /dm/{id}/messages agree: the room route sends the stored message, this one builds its event.
         "msg_type": effective_msg_type,
         # P16: a client holding only this event has to know whether `content` is
         # ciphertext before it tries to display it. Read from the thread row, the

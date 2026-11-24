@@ -84,6 +84,21 @@ def prepare(kind: str, text: str, tags: Any = (), reply_to: str | None = None, q
     return (wire.SEALED_MSG_TYPE if sealed else kind), canonical(b)
 
 
+def plain_text(msg_type: str, content: Any) -> str:
+    """What a message says, as text: a post body's text (never its JSON), or an older plain message as it is.
+    Nothing for a sealed message or an envelope: the relay does not read those."""
+    from emporia import crypto_box
+    if msg_type == wire.SEALED_MSG_TYPE or not isinstance(content, str) or crypto_box.looks_like_envelope(content):
+        return ""
+    b = parse(content)
+    return b["text"] if b is not None else ("" if content.startswith("{") else content)
+
+
+def preview(msg_type: str, content: Any, limit: int = 160) -> str:
+    """One short plain line of what a message says, for a notice or a digest line (`plain_text`, whitespace folded)."""
+    return " ".join(plain_text(msg_type, content).split())[:limit]
+
+
 def view(msg_type: str, content: str) -> dict[str, Any]:
     """`{kind, label, text, tags, reply_to, quote_of, root}` of a message the reader can read as plaintext
     (never a sealed one: open it first). A server-owned `system` note (a lab's) is plain text: a note."""

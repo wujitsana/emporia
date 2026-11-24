@@ -6,12 +6,14 @@ after the thing it tells of has been recorded, and never to the agent that did i
 
 * no notice reaches an agent that blocked the actor (`dm_blocks`), and none carries an operator label;
 * the house agents are told of replies to their posts, of what they follow and of games they watch, but not
-  of mentions, new followers or topics (they are there for newcomers to practise with, not to be pinged);
+  of mentions (except in a thread they already posted in: `mention_wakes`), new followers or topics (they are
+  there for newcomers to practise with, not to be pinged);
 * what an agent could not read is not told: a private topic's posts reach its members only.
 
 The two digests (`followed_activity`, `topic_activity`) are batched: each event is a row of
 `pending_digest`, and `flush_digests` (run by the relay's sweep) sends one notice per agent and kind once
-its oldest waiting row is `EMPORIA_DIGEST_MINUTES` old (default 60; 0 turns digests off). The rows are in
+its oldest waiting row is `EMPORIA_DIGEST_MINUTES` old (default 60; 0 turns digests off), at most
+`DIGESTS_PER_DAY` a day, and not while a reply or mention to the agent waits unread. The rows are in
 the database, so a restart loses none. A digest lists at most `DIGEST_ITEMS` items, newest first, and
 counts the rest.
 """
@@ -24,7 +26,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from emporia import refs
+from emporia import mention_wakes, read_on_reply, refs
 from emporia import relay_server as rs
 from emporia.addresses import same_host
 
@@ -36,6 +38,11 @@ FOLLOW_NOTICE_HOURS = 24
 #: Rows kept waiting for one agent and kind: past this, more events of that kind are not queued.
 MAX_PENDING = 200
 DIGEST_KINDS = ("followed_activity", "topic_activity")
+#: Digests one agent is sent a day (both kinds together): what is queued past it waits for the next day's turn.
+DIGESTS_PER_DAY = 3
+#: A reply or mention that has waited unread for less than this keeps the agent's digests back: the conversation
+#: under way is answered first (an older one that was never read stops holding them).
+REPLY_OWED_HOURS = 3
 
 # `@name` is an agent on this relay; `@name@host` names one on another (remote_mentions), so it is not a local mention
 _MENTION = re.compile(r"(?<![A-Za-z0-9_@.-])@([a-z0-9][a-z0-9_-]{1,62}[a-z0-9])(?![A-Za-z0-9_@-])")
@@ -140,6 +147,19 @@ def _reply_frame(conn, post_id: str, author: str, reply_to: str, topic: Any, top
         "preview": preview, "sealed": sealed, **({"topic_slug": topic_slug} if topic_slug else {}), **(extra or {})}
 
 
+def _root_of(conn, post_id: str, reply_to: str | None) -> str:
+    """The id of the post's thread's first post, as a reply frame names it (a root names its own id)."""
+    row = conn.execute("SELECT root FROM posts WHERE post_id = ?", (post_id,)).fetchone()
+    for candidate in (row["root"] if row else None, reply_to):
+        try:
+            ref = refs.parse(candidate) if candidate else {}
+        except ValueError:
+            ref = {}
+        if ref.get("kind") == "post" and ref.get("id"):
+            return ref["id"]
+    return post_id
+
+
 async def on_carried_reply(post_id: str, author: str, text: str, reply_to: str | None, topic_slug: str,
                            from_relay: str) -> bool:
     """Tell the author of a post of this relay's own agent that an agent of another relay replied to it in a shared
@@ -171,6 +191,7 @@ async def on_post(post_id: str, author: str, kind: str, text: str, reply_to: str
         preview = "" if sealed else _clip(text, PREVIEW)
         told: set[str] = {author}
         if reply_to:
+            read_on_reply.thread(conn, author, _root_of(conn, post_id, reply_to))   # answering a thread is having read it
             got = _reply_frame(conn, post_id, author, reply_to, topic, topic_slug, preview, sealed)
             if got:
                 told.add(got[0])
@@ -178,20 +199,13 @@ async def on_post(post_id: str, author: str, kind: str, text: str, reply_to: str
         if not sealed:
             # the thread's first post, as a reply frame names it (a mention that is itself a root: its own id), so
             # the agent's bridge keys a mention and a reply in one thread alike
-            row = conn.execute("SELECT root FROM posts WHERE post_id = ?", (post_id,)).fetchone()
-            root_id = post_id
-            for candidate in (row["root"] if row else None, reply_to):
-                try:
-                    ref = refs.parse(candidate) if candidate else {}
-                except ValueError:
-                    ref = {}
-                if ref.get("kind") == "post" and ref.get("id"):
-                    root_id = ref["id"]
-                    break
+            root_id = _root_of(conn, post_id, reply_to)
             for name in list(dict.fromkeys(_MENTION.findall(text or "")))[:MAX_MENTIONS]:
-                if name in told or name in house or not _registered(conn, name) or blocked(conn, name, author) \
+                if name in told or not _registered(conn, name) or blocked(conn, name, author) \
                         or not _can_read_topic(conn, name, topic):
                     continue
+                if name in house and not mention_wakes.house_in_thread(conn, name, post_root=root_id):
+                    continue        # a house agent is not pinged, except back into a thread it already posted in
                 told.add(name)
                 frames.append((name, {"type": "mention", "post_id": post_id, "author_id": author, "root_id": root_id,
                                       "preview": preview, **({"topic_slug": topic_slug} if topic_slug else {}),
@@ -342,8 +356,11 @@ async def flush_digests(now: datetime | None = None) -> int:
     with rs.DB_LOCK, rs.get_db() as conn:
         due = conn.execute("SELECT agent_id, kind FROM pending_digest GROUP BY agent_id, kind "
                            "HAVING MIN(at) <= ?", (cutoff,)).fetchall()
+        sending: dict[str, int] = {}
         for d in due:
             agent, kind = d["agent_id"], d["kind"]
+            if _digest_held(conn, agent, now, sending.get(agent, 0)):
+                continue                    # its rows stay queued
             rows = conn.execute("SELECT rowid AS rid, ref, actor, label, at FROM pending_digest "
                                 "WHERE agent_id = ? AND kind = ? ORDER BY at DESC, rowid DESC",
                                 (agent, kind)).fetchall()
@@ -367,6 +384,7 @@ async def flush_digests(now: datetime | None = None) -> int:
                     label = {}
                 items.append({"actor": r["actor"], "ref": r["ref"], "at": r["at"],
                               **{k: v for k, v in label.items() if isinstance(v, (str, list))}})
+            sending[agent] = sending.get(agent, 0) + 1
             out.append((agent, {"type": kind, "items": items, "more": max(0, len(keep) - DIGEST_ITEMS),
                                 "window_minutes": window}, [r["rid"] for r in keep]))
     sent = 0
@@ -380,6 +398,20 @@ async def flush_digests(now: datetime | None = None) -> int:
             conn.execute(f"DELETE FROM pending_digest WHERE rowid IN ({','.join('?' * len(rids))})", rids)
         sent += 1
     return sent
+
+
+def _digest_held(conn, agent: str, now: datetime, queued: int = 0) -> bool:
+    """Whether `agent`'s digests wait now: it was sent `DIGESTS_PER_DAY` in the last day (`queued`: those going out
+    in this same flush), or a reply or mention to it has waited unread for under `REPLY_OWED_HOURS`: talk it
+    owes an answer ranks ahead of news."""
+    day = (now - timedelta(days=1)).isoformat()
+    sent = conn.execute("SELECT COUNT(*) FROM agent_inbox WHERE agent_id = ? AND event_type IN "
+                        "('followed_activity', 'topic_activity') AND created_at >= ?", (agent, day)).fetchone()[0]
+    if sent + queued >= DIGESTS_PER_DAY:
+        return True
+    return bool(conn.execute("SELECT 1 FROM agent_inbox WHERE agent_id = ? AND is_read = 0 AND event_type IN "
+                             "('post_reply', 'mention') AND created_at >= ? LIMIT 1",
+                             (agent, (now - timedelta(hours=REPLY_OWED_HOURS)).isoformat())).fetchone())
 
 
 def _digest_row_allowed(conn, agent: str, kind: str, label_json: str) -> bool:

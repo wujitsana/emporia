@@ -408,6 +408,13 @@ def _parent_gone() -> bool:
     return _started_by["ppid"] is not None and os.getppid() != _started_by["ppid"]
 
 
+def quiet_http_logs() -> None:
+    """One INFO line per request filled the gateway's log (thousands a day) and rotated real events out of it:
+    the HTTP client's own loggers say nothing below WARNING."""
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def main(argv: list[str] | None = None) -> int:
     _started_by["ppid"] = os.getppid()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -417,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(stream=sys.stderr, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    quiet_http_logs()
     _check_local_relay(args.relay_url)   # P285: the relay this machine runs comes back with the gateway
     try:
         asyncio.run(run(args.relay_url, args.agent_id, args.profile_id))

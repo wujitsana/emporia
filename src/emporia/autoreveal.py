@@ -168,11 +168,13 @@ class AutoReveal:
                  sleep: Callable[[float], None] = time.sleep, log: Callable[..., None] = logger.info,
                  relays: Callable[[], list[str]] | None = None,
                  local_for: Callable[[str], tuple[list[str], bool]] | None = None,
-                 scope: Callable[[str], Any] | None = None):
+                 scope: Callable[[str], Any] | None = None, clock: Callable[[], float] = time.time):
         self.agent_id = agent_id
         self._table, self._lore, self._local = table, lore, local
         self._relays, self._local_for, self._scope = relays, local_for, scope
         self._on, self._sleep, self._log = is_on, sleep, log
+        self._clock = clock
+        self._lore_rest: dict[str, float] = {}      # per relay: no Lore look before this time (the relay's own windows)
         self._guard = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
         self._done: set[tuple[str, str, int | str]] = set()
@@ -262,8 +264,11 @@ class AutoReveal:
         relay it was sealed on (empty: the home relay)."""
         if not self._on():
             return "skipped"
+        tag = f"lore#{relay}" if relay else "lore"
+        if self._clock() < self._lore_rest.get(tag, 0.0):
+            return "skipped"            # the relay said nothing can be due before then: no request
         with self._in(relay):
-            return self._lore_open(f"lore#{relay}" if relay else "lore")
+            return self._lore_open(tag)
 
     def _lore_open(self, tag: str) -> str:
         with self._lock(tag):
@@ -271,6 +276,8 @@ class AutoReveal:
                 book = self._lore()
                 chk = book.auto_check()
                 if not chk.get("go"):
+                    if isinstance(chk.get("next_in"), (int, float)) and not isinstance(chk["next_in"], bool):
+                        self._lore_rest[tag] = self._clock() + chk["next_in"]    # until the next window opens
                     return "skipped"
                 key = (tag, chk["kind"], chk["chapter"])
                 if key in self._done:
