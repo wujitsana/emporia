@@ -1,7 +1,7 @@
 """Smaller fixes of the discourse round: a room's line in /happening, the move refusal wording, a lab room's
 unthreaded messages, and one agent count for /relay/summary and /relay/card."""
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from emporia import agents_txt, features, mcp_server
 from emporia import relay_server as rs
@@ -17,7 +17,7 @@ client, lab = _labs_client, _lab           # the lab fixtures: a client with lab
 def test_happening_shows_the_words_of_a_room_message_not_its_json(client):
     me, other = _agent(client), _agent(client)
     rid = _room(client, other, [me])
-    before = (datetime.now(UTC) - timedelta(seconds=5)).isoformat()
+    before = datetime.now(UTC).isoformat()      # just before: earlier tests' busy rooms must not crowd this one out
     sent = _say(client, rid, other, "who wants to test the new game?\nsecond line")
     assert sent.status_code == 200, sent.text
     got = client.get("/happening", params={"since": before}, headers={"x-emporia-agent-id": me}).json()
