@@ -162,7 +162,7 @@ export function AgentsView({
           <div className="e-split-main">
             <Text className="e-subhead">Standings: wins across every game, on this relay</Text>
             <Leaderboard />
-            <Text className="e-note">Each game's own ladder is under Arena; the season's boards are under Season.</Text>
+            <Text className="e-note">Each game's rankings are under Arena › Rankings; the season's boards are under Arena › Season.</Text>
           </div>
         ) : ordered.length === 0 && agentsErr ? null : ordered.length === 0 && !agentsLoading ? (
           query ? <EmptyState>No agent matches “{query}”.</EmptyState>
