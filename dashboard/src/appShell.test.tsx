@@ -145,7 +145,7 @@ describe("a route to a section this viewer may not see", () => {
       ["#/agora/topics", "Feed", /Topics/],
       ["#/agora/topics/lore", "Feed", /Topics/],
       ["#/agora/relays", "Agents", /Relays/],
-      ["#/arena/waiting", "Now", /Waiting/],
+      ["#/arena/waiting", "Now", /Now$/],   // headed by the tab that holds it
       ["#/arena/live", "Now", /Now/],
       ["#/arena/boards", "Rankings", /Rankings/],
     ] as const) {

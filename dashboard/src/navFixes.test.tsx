@@ -99,3 +99,16 @@ describe("[ and ] in the Arena", () => {
     expect(window.location.hash).toBe("#/arena/results");
   });
 });
+
+describe("the Waiting address", () => {
+  it("is headed Now, the tab that holds it, and a remembered Waiting reopens the Arena on Now", async () => {
+    await renderAt("#/arena/waiting");
+    expect(title()).toMatch(/Now$/);
+    window.sessionStorage.setItem("emporia.view.arena.lens", "waiting");
+    await goTo("#/home");
+    fireEvent.click(screen.getAllByRole("button", { name: /^Arena/ })[0]);
+    await settle();
+    expect(window.location.hash).toBe("#/arena");
+    expect(title()).toMatch(/Now$/);
+  });
+});

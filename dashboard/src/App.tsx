@@ -25,7 +25,7 @@ import { DESKTOP_ROOT } from "./shadowScope";
 import { RelayDownCtx, RelayHealthCtx } from "./healthCtx";
 import { applyTheme, nextTint, normalizeBase, normalizeTheme, normalizeTint, toggleTheme, type BaseTheme, type Theme, type Tint } from "./themeConfig";
 import { useAgentWs, useGlobalEvents, useInterval } from "./hooks";
-import { ARENA_LENSES, canSee, dealsAvailable, destById, destinationOf, navById, navForHotkey, siblingArenaStop, siblingView, type ArenaLens, type Destination, type View } from "./navConfig";
+import { ARENA_LENSES, arenaTabOf, canSee, dealsAvailable, destById, destinationOf, navById, navForHotkey, siblingArenaStop, siblingView, type ArenaLens, type Destination, type View } from "./navConfig";
 import { GatedNote } from "./ui/GatedNote";
 import { recall, recallOf, remember } from "./viewMemory";
 import { restoreScroll, saveScroll } from "./scrollMemory";
@@ -299,7 +299,7 @@ function AppInner() {
     setSelectedStep(null);
     setNavOpen(false);
     syncHash("games", null, null, l);
-    remember("arena.lens", l);
+    remember("arena.lens", arenaTabOf(l));
   }, [leave]);
 
   // Each destination reopens on the section last seen in it (Arena → Season, if that was last);
@@ -316,8 +316,8 @@ function AppInner() {
       if (!found) return;
       // The Arena reopens on the page (Now, Waiting, Results, Rankings) the person last had.
       if (found.id === "games") {
-        const l = recallOf<ArenaLens>("arena.lens", ARENA_LENSES.map((x) => x.id), "live");
-        if (l !== lens) { goToLens(l); return; }
+        const l = arenaTabOf(recallOf<ArenaLens>("arena.lens", ARENA_LENSES.map((x) => x.id), "live"));
+        if (l !== arenaTabOf(lens)) { goToLens(l); return; }
       }
       goToView(found.id);
     },
@@ -444,7 +444,7 @@ function AppInner() {
   const [matchLens, setMatchLens] = useState<ArenaLens | null>(null);
   const currentNav = navById(view);
   // An Arena page (not a game open in it) has its own title and line.
-  const arenaPage = view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === lens) : undefined;
+  const arenaPage = view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === arenaTabOf(lens)) : undefined;
   const shown = canSee(view, { isSpectator, isOperator: isRelayOperator, dealsOn });
   // Picking a game or a deal names it in the route, so the address opens that session.
   const onSessionShown = useCallback((id: string | null, step?: number | null, token?: number) => {
