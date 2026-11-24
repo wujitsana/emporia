@@ -25,7 +25,7 @@ import { DESKTOP_ROOT } from "./shadowScope";
 import { RelayDownCtx, RelayHealthCtx } from "./healthCtx";
 import { applyTheme, nextTint, normalizeBase, normalizeTheme, normalizeTint, toggleTheme, type BaseTheme, type Theme, type Tint } from "./themeConfig";
 import { useAgentWs, useGlobalEvents, useInterval } from "./hooks";
-import { ARENA_LENSES, canSee, dealsAvailable, destById, destinationOf, navById, navForHotkey, siblingView, type ArenaLens, type Destination, type View } from "./navConfig";
+import { ARENA_LENSES, arenaTabOf, canSee, dealsAvailable, destById, destinationOf, navById, navForHotkey, siblingArenaStop, siblingView, type ArenaLens, type Destination, type View } from "./navConfig";
 import { GatedNote } from "./ui/GatedNote";
 import { recall, recallOf, remember } from "./viewMemory";
 import { restoreScroll, saveScroll } from "./scrollMemory";
@@ -260,7 +260,8 @@ function AppInner() {
       setLabSlug(r.labSlug);
       if (r.sessionId) setSelectedSessionId(r.sessionId);
       // Back to a page with no match named: close the match that was open.
-      else if (r.view === "games") { setSelectedSessionId(null); setSelectedStep(null); }
+      // A match opened from a list never set `selectedSessionId`, so the Arena is told to leave it too.
+      else if (r.view === "games") { setSelectedSessionId(null); setSelectedStep(null); leave(); }
       setSelectedStep(r.sessionId ? stepFromHash() : null);
       setNavOpen(false);
     };
@@ -268,7 +269,7 @@ function AppInner() {
     const off = onRouteChange(onHash);
     if (!currentHash()) syncHash(routeFromHash().view);
     return off;
-  }, []);
+  }, [leave]);
 
   const goToView = useCallback(
     (id: View) => {
@@ -298,7 +299,7 @@ function AppInner() {
     setSelectedStep(null);
     setNavOpen(false);
     syncHash("games", null, null, l);
-    remember("arena.lens", l);
+    remember("arena.lens", arenaTabOf(l));
   }, [leave]);
 
   // Each destination reopens on the section last seen in it (Arena → Season, if that was last);
@@ -315,8 +316,8 @@ function AppInner() {
       if (!found) return;
       // The Arena reopens on the page (Now, Waiting, Results, Rankings) the person last had.
       if (found.id === "games") {
-        const l = recallOf<ArenaLens>("arena.lens", ARENA_LENSES.map((x) => x.id), "live");
-        if (l !== lens) { goToLens(l); return; }
+        const l = arenaTabOf(recallOf<ArenaLens>("arena.lens", ARENA_LENSES.map((x) => x.id), "live"));
+        if (l !== arenaTabOf(lens)) { goToLens(l); return; }
       }
       goToView(found.id);
     },
@@ -411,11 +412,18 @@ function AppInner() {
         });
         return;
       }
-      // `[` / `]`: the previous / next section in this destination (Feed ↔ Agora ↔ Rooms ↔ Messages).
+      // `[` / `]`: the previous / next section in this destination (Agora: Feed, Rooms, Labs, Lore, Agents; Arena: Now, Results, Rankings, Season).
       if (e.key === "[" || e.key === "]") {
         // On an agent's page the same keys move between its tabs.
         if (view === "agents" && agentRoute) { window.dispatchEvent(new CustomEvent("emporia-agent-tab", { detail: e.key === "]" ? 1 : -1 })); return; }
-        const next = siblingView(view, e.key === "]" ? 1 : -1, { isSpectator, isOperator: isRelayOperator, dealsOn });
+        const dir = e.key === "]" ? 1 : -1;
+        // In the Arena the keys walk its whole strip: Now, Results, Rankings, Season.
+        if (destinationOf(view).id === "arena") {
+          const stop = siblingArenaStop(view, lens, dir);
+          if (stop === "season") goToView("season"); else goToLens(stop);
+          return;
+        }
+        const next = siblingView(view, dir, { isSpectator, isOperator: isRelayOperator, dealsOn });
         if (next !== view) goToView(next);
         return;
       }
@@ -430,13 +438,13 @@ function AppInner() {
     // `isSpectator` belongs here: the handler closes over it, and it stops being
     // constant the moment the dashboard/challenge login flow lands (the token
     // setter is already on the context).
-  }, [goToView, isSpectator, isRelayOperator, dealsOn, view, agentRoute]);
+  }, [goToView, goToLens, lens, isSpectator, isRelayOperator, dealsOn, view, agentRoute]);
 
   // Opened on a finished match, the Arena's sub-row marks Results, not Now.
   const [matchLens, setMatchLens] = useState<ArenaLens | null>(null);
   const currentNav = navById(view);
   // An Arena page (not a game open in it) has its own title and line.
-  const arenaPage = view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === lens) : undefined;
+  const arenaPage = view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === arenaTabOf(lens)) : undefined;
   const shown = canSee(view, { isSpectator, isOperator: isRelayOperator, dealsOn });
   // Picking a game or a deal names it in the route, so the address opens that session.
   const onSessionShown = useCallback((id: string | null, step?: number | null, token?: number) => {
@@ -492,7 +500,7 @@ function AppInner() {
           onClick={() => setNavOpen(false)}
         />
         <main ref={mainRef} className="e-app-main" inert={mainCovered}>
-          {/* Rail layout only (CSS): the five places as icons down the left edge. */}
+          {/* Rail layout only (CSS): the five places, as words, down the left edge. */}
           <SectionTabs
             view={view}
             onGoDest={goToDest}

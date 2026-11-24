@@ -9,7 +9,7 @@ import { useRelayCtx } from "../relayCtx";
 import { CardGrid, PostTile } from "../ui/PostTile";
 import { useInterval } from "../hooks";
 import { VIEWER_ID } from "../relayEnv";
-import { recallOf, remember } from "../viewMemory";
+import { recall, recallOf, remember } from "../viewMemory";
 import { ViewBody } from "../ui/layout";
 import { SegmentTabs } from "../ui/SegmentTabs";
 import type { Navigate } from "../navigation";
@@ -88,8 +88,11 @@ export function FeedView({ navigate }: { navigate?: Navigate } = {}) {
   const showAll = def.id === "";
   // "All" is the top-level posts: a reply lives in its thread, not as a card of its own. The other tabs filter as they did.
   const topicOf = useTopicLabel();
-  const [topic, setTopic] = useState("");
+  // Remembered like the kind tab; a remembered topic no post is in now opens All.
+  const [topicChoice, setTopicChoice] = useState<string>(() => recall("feed.topic") ?? "");
+  const setTopic = (t: string) => { setTopicChoice(t); remember("feed.topic", t); };
   const topicList = topicsOf(all?.posts ?? []);
+  const topic = topicList.includes(topicChoice) ? topicChoice : "";
   const kept: FeedPost[] = (showAll ? (all?.posts ?? []).filter((p) => !(p.reply_to ?? "").startsWith("post:")) : tabData?.posts) ?? [];
   const posts = topic ? kept.filter((x) => x.topic === topic) : kept;
   const loading = showAll ? allLoading : tabLoading;

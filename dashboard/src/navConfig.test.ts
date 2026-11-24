@@ -153,6 +153,16 @@ describe("visibleNav", () => {
   });
 });
 
+describe("navForHotkey with a remembered page that has no tab of its own", () => {
+  it("reopens Agora on the tab that holds Topics or Relays, not on its first page", () => {
+    const o = { isSpectator: false };
+    expect(navForHotkey("2", o, { agora: "relays" })?.id).toBe("agents");
+    expect(navForHotkey("2", o, { agora: "agora" })?.id).toBe("feed");
+    expect(navForHotkey("2", o, { agora: "labs" })?.id).toBe("labs");
+    expect(navForHotkey("2", o, {})?.id).toBe("feed");
+  });
+});
+
 describe("navForHotkey", () => {
   it("opens a destination's first section on its digit, or the one last seen there", () => {
     for (const spec of [true, false]) {

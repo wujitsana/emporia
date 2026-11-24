@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  destinationOf, visibleDestinations, visibleHeaderDestinations,
+  destinationOf, stripLabels, visibleDestinations, visibleHeaderDestinations,
   type ArenaLens, type Destination, type View,
 } from "./navConfig";
 import { arrowKeys } from "./arrowKeys";
@@ -42,7 +42,7 @@ export function SectionTabs({
 }: {
   view: View;
   onGoDest: (id: Destination) => void;
-  /** horizontal: the header row (wide, medium) · rail: icons down the left edge · drawer: the phone menu. */
+  /** horizontal: the header row (wide, medium) · rail: the words down the left edge · drawer: the phone menu. */
   variant?: "horizontal" | "rail" | "drawer";
   /** The words of the header row, short form (every place's word is already short; kept for callers that pass it). */
   short?: boolean;
@@ -70,7 +70,7 @@ export function SectionTabs({
             <span id={`e-place-tip-${variant}-${d.id}`} className="e-sr">{placeTip(d)}</span>
             <Count n={destBadge(d.views, badges)} />
             {variant === "drawer" ? (
-              <span className="e-section-tab__sub">{d.items.map((n) => n.label).join(" · ")}</span>
+              <span className="e-section-tab__sub">{stripLabels(d).join(" · ")}</span>
             ) : null}
           </button>
         );

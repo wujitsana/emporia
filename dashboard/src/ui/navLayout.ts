@@ -8,7 +8,7 @@
  *
  *   wide    five labels in the header row, the sub-tabs in the row below
  *   medium  the same five labels, tighter, in the header row (no icons beside words)
- *   rail    a vertical icon rail on the left; labels on hover and focus
+ *   rail    a vertical rail on the left, the five words down it, each with its hover hint
  *   phone   the bottom bar, and the menu behind the burger
  *
  * Every layout draws all five destinations and none of them scrolls: there is no gap between the

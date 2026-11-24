@@ -118,6 +118,25 @@ export function arenaTabOf(lens: ArenaLens): ArenaLens {
   return ARENA_LENSES.find((l) => l.id === lens)?.tab ?? lens;
 }
 
+/** The Arena's pages in the order its strip draws them: Now, Results, Rankings, then Season (a section of its own). */
+export type ArenaStop = ArenaLens | "season";
+
+/** The next (`+1`) or previous (`-1`) Arena page from where the person is, wrapping; `[` and `]` in the Arena. */
+export function siblingArenaStop(view: View, lens: ArenaLens, dir: 1 | -1): ArenaStop {
+  const stops: ArenaStop[] = [...ARENA_TABS.map((t) => t.id), "season"];
+  const i = Math.max(0, stops.indexOf(view === "season" ? "season" : arenaTabOf(lens)));
+  return stops[(i + dir + stops.length) % stops.length];
+}
+
+/**
+ * The words under a place in the phone menu: its sub-row, as the desktop draws it. The Arena's sub-row is its
+ * pages (Now, Results, Rankings) and Season, not the names of the two sections that hold them.
+ */
+export function stripLabels(d: { id: Destination; items: NavItem[] }): string[] {
+  if (d.id !== "arena") return d.items.map((n) => n.label);
+  return [...ARENA_TABS.map((t) => t.label), ...d.items.filter((n) => n.id === "season").map((n) => n.label)];
+}
+
 export function isArenaLens(s: string): s is ArenaLens {
   return ARENA_LENSES.some((l) => l.id === s);
 }
@@ -204,7 +223,11 @@ export function navForHotkey(
   last: Partial<Record<Destination, View>> = {},
 ): NavItem | undefined {
   const dest = visibleDestinations(opts).find((d) => d.hotkey === key);
-  if (dest) return dest.items.find((n) => n.id === last[dest.id]) ?? dest.items[0];
+  // A remembered section with no tab of its own (Topics, Relays) reopens on the tab that holds it.
+  if (dest) {
+    const seen = last[dest.id];
+    return dest.items.find((n) => n.id === (seen && tabOf(seen))) ?? dest.items[0];
+  }
   return visibleNav(opts).find((n) => n.hotkey === key);
 }
 

@@ -199,7 +199,7 @@ body.theme-light {
 }
 /* The layout is chosen from the dashboard's OWN width (ui/navLayout.ts writes it as data-nav on the
    shell), never from the window's: inside the Hermes tab the window is wider than the dashboard.
-   wide: labels in the header row · medium: icon + short label · rail: icons down the left edge ·
+   wide: labels in the header row · medium: the same labels, tighter · rail: the words down the left edge ·
    phone: the bottom bar. The main navigation never scrolls; every range draws all five places. */
 .e-app-shell[data-nav="wide"] .e-section-tabs--horizontal,
 .e-app-shell[data-nav="medium"] .e-section-tabs--horizontal {
@@ -236,7 +236,7 @@ body.theme-light {
 .e-app-shell[data-nav="medium"] .e-status-chip__label--relay { max-width: 22ch; }
 .e-app-shell[data-nav="rail"] .e-status-chip__label--relay { max-width: 22ch; }
 
-/* The rail: the five places as icons down the left edge, the word on hover and focus. */
+/* The rail: the five places as words down the left edge. */
 .e-section-tabs--rail { display: none; }
 .e-app-shell[data-nav="rail"] .e-section-tabs--rail {
   display: flex;

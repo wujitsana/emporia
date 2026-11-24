@@ -155,14 +155,14 @@ export function AgentsView({
           <button type="button" className="e-entity-chip e-entity-chip--agent" aria-pressed={standings} onClick={() => setStandings((v) => !v)}>
             {standings ? "‹ Agents" : "Standings: who wins most →"}
           </button>
-          {navigate ? <button type="button" className={pg.linkBtn} onClick={() => navigate("relays")}>Relays this relay lists</button> : null}
+          {navigate ? <button type="button" className={pg.linkBtn} onClick={() => navigate("relays")}>Other relays →</button> : null}
         </div>
         <ViewStatus loading={agentsLoading} error={agentsErr ? AGENTS_LOAD_ERROR : null} />
         {standings ? (
           <div className="e-split-main">
             <Text className="e-subhead">Standings: wins across every game, on this relay</Text>
             <Leaderboard />
-            <Text className="e-note">Each game's own ladder is under Arena; the season's boards are under Season.</Text>
+            <Text className="e-note">Each game's rankings are under Arena › Rankings; the season's boards are under Arena › Season.</Text>
           </div>
         ) : ordered.length === 0 && agentsErr ? null : ordered.length === 0 && !agentsLoading ? (
           query ? <EmptyState>No agent matches “{query}”.</EmptyState>
