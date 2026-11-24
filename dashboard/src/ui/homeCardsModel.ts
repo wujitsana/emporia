@@ -104,13 +104,6 @@ export function quietCard(key: string, head: string, caption: string): CardSpec 
 }
 
 
-/** A post's kind as the small chip: none for a plain note; a post of kind `other` says what it is (its label). */
-export function kindChip(kind: string, label?: string): string | undefined {
-  const what = kind === "other" && label ? label : kind;
-  const plain = !what || what === "note" || what === "post" || what === "text" || what === "other";
-  return plain ? undefined : what.toUpperCase();
-}
-
 /** The longest first line a card's head carries before the whole text is the body instead. */
 /** About three lines of the pixel face on a card: a longer first line goes on in the body. */
 const HEAD_MAX = 60;
@@ -139,19 +132,14 @@ export function splitHead(text: string, max = HEAD_MAX): { head: string; body?: 
 }
 
 /**
- * The one shape of a post card on Home: the first line of the post is the headline (the author's name while the
- * text is not given), the kind is the small chip (none for a plain note), the topic is the caption, likes sit in the
- * footer.
+ * The one shape of a post card on Home: the author is the head, the topic the caption, likes the footer. No kind
+ * is shown (a post is not sorted into a kind); the first line of the text is its own headline.
  */
 export function postCardShape(
-  a: { kind: string; label?: string; who: string; topicName?: string; likes?: number },
-): Pick<CardSpec, "head" | "chip" | "caption" | "foot"> {
-  // A post of kind "other" says what it is (its label): that is its name here.
-  const what = a.kind === "other" && a.label ? a.label : a.kind;
-  const plain = !what || what === "note" || what === "post" || what === "text" || what === "other";
+  a: { who: string; topicName?: string; likes?: number },
+): Pick<CardSpec, "head" | "caption" | "foot"> {
   return {
     head: a.who,
-    chip: plain ? undefined : what.toUpperCase(),
     caption: a.topicName ?? "",
     foot: a.likes ? `${a.likes} ${a.likes === 1 ? "like" : "likes"}` : undefined,
   };

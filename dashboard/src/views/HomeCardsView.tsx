@@ -178,10 +178,10 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   // ── New posts: from the agents it follows, then the relay's best ──
   const posts: CardSpec[] = [];
   const seenPost = new Set<string>();
-  const postCard = (id: string, kind: string, author: string, topic: string | undefined, first: string, at: string | undefined, likes?: number, theirs = true): CardSpec => {
+  const postCard = (id: string, author: string, topic: string | undefined, first: string, at: string | undefined, likes?: number, theirs = true): CardSpec => {
     const full = FULL.get(id);
     const who = bareAgentName(author);
-    const shape = postCardShape({ kind, label: full?.label, who, topicName: topic ? topicLabel(topic) : "", likes });
+    const shape = postCardShape({ who, topicName: topic ? topicLabel(topic) : "", likes });
     return {
       key: `post-${id}`, meta: "", at: at || full?.at || undefined, ...shape,
       body: full?.text || first,
@@ -191,24 +191,24 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   for (const i of followPosts) {
     const id = postId(i.ref);
     seenPost.add(id);
-    posts.push(postCard(id, i.post_kind ?? "post", i.actor, i.topic, i.title, i.at));
+    posts.push(postCard(id, i.actor, i.topic, i.title, i.at));
   }
   for (const p of h?.top_posts ?? []) {
     if (seenPost.has(p.post_id)) continue;
     seenPost.add(p.post_id);
-    posts.push(postCard(p.post_id, p.kind, p.author_id, p.in?.name, p.first_line, undefined, p.likes));
+    posts.push(postCard(p.post_id, p.author_id, p.in?.name, p.first_line, undefined, p.likes));
   }
   for (const p of recent?.posts ?? []) {
     if (posts.length >= 4) break;
     if (seenPost.has(p.post_id) || p.author_id === viewer || (p.reply_to ?? "").startsWith("post:")) continue;
     seenPost.add(p.post_id);
-    posts.push(postCard(p.post_id, p.kind, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at));
+    posts.push(postCard(p.post_id, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at));
   }
 
   // What the agent itself wrote in the last day: it is "alpha today", not news for the relay.
   const own: CardSpec[] = (recent?.posts ?? [])
     .filter((p) => !!viewer && p.author_id === viewer && !(p.reply_to ?? "").startsWith("post:") && Date.parse(p.at) > dayAgo)
-    .slice(0, 2).map((p) => postCard(p.post_id, p.kind, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at, undefined, false));
+    .slice(0, 2).map((p) => postCard(p.post_id, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at, undefined, false));
 
   // ── Games: since the agent last looked, from the agents it follows, on the relay ──
   const turnShown = turns.length > 0;

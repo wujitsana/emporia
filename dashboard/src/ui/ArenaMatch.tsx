@@ -118,7 +118,7 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
               <SessionMoney session={session} />
             </>
           : atEnd ? models : null}
-        aside={<TableTalk talk={talk} said={said} book={book} at={at} onSeek={replay.go} />}
+        aside={<TableTalk talk={talk} said={said} at={at} onSeek={replay.go} />}
         asideFoot={chess || atEnd ? null : models}
       />
       {chess ? models : null}

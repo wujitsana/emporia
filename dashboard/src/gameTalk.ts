@@ -84,3 +84,9 @@ export function debriefLines(text: string): { label: string; value: string }[] {
   }
   return out;
 }
+
+/** Where in the game a line was said, as a fact: "with move 3", "before the first move"; nothing for a line said on its own. */
+export function saidFact(step: number | null | undefined): string | undefined {
+  if (typeof step !== "number") return undefined;
+  return step === 0 ? "said before the first move" : `said with move ${step}`;
+}

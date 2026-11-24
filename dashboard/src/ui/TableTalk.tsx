@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { GameChatMessage } from "../api";
-import { playerName } from "../arena";
 import { isNarrow } from "./overlayFocus";
-import { SaidLine } from "./GameTalk";
+import { TalkLine } from "./GameTalk";
 
 /** What `useSaid` returns: the lines said at the table, opened where this machine can. */
 export interface Talk { messages: GameChatMessage[]; opened: Record<string, string>; enabled: boolean; failed: boolean }
@@ -19,8 +18,8 @@ function placed(said: Map<number, GameChatMessage[]>): { step: number; m: GameCh
  * screen). Each line says which move it came with; a click seeks the replay there, and the lines of the
  * step on screen are marked. Drawn only when the game has chat. Read-only.
  */
-export function TableTalk({ talk, said, book, at, onSeek }: {
-  talk: Talk; said: Map<number, GameChatMessage[]>; book?: Record<string, string>; at: number; onSeek?: (step: number) => void;
+export function TableTalk({ talk, said, at, onSeek }: {
+  talk: Talk; said: Map<number, GameChatMessage[]>; at: number; onSeek?: (step: number) => void;
 }) {
   const lines = useMemo(() => placed(said), [said]);
   const listRef = useRef<HTMLUListElement>(null);
@@ -44,8 +43,7 @@ export function TableTalk({ talk, said, book, at, onSeek }: {
               <li key={m.message_id}>
                 <button type="button" className={`e-talk__line${step === at ? " is-now" : ""}`} aria-current={step === at ? "true" : undefined}
                   disabled={!onSeek} onClick={() => onSeek?.(step)}>
-                  <span className="e-faint e-talk__who">{step === 0 ? "before the first move" : `move ${step}`} · {playerName(m.agent_id, book, 14)}</span>
-                  <SaidLine m={m} opened={talk.opened} />
+                  <TalkLine m={m} opened={talk.opened} step={step} />
                 </button>
               </li>
             ))}
