@@ -2874,6 +2874,12 @@ body.theme-light {
 .e-look .e-chat-line__name { color: var(--e-sender-deep, var(--theme-text)); }
 body.e-look.theme-dark .e-chat-line__name { color: var(--e-sender-light, var(--theme-text)); }
 body.e-look.theme-vivid .e-chat-line__name { color: var(--theme-text); }
+/* On vivid the name is the page's ink unless a companion reads on the page (generated, theme/senderName.ts); where neither
+   does, a small dot in the sender's color comes first. */
+.e-chat-line__name::before {
+  content: ""; display: var(--e-name-dot-display, none); width: 0.55em; height: 0.55em; margin-right: 0.45em;
+  border-radius: 50%; background: var(--e-name-dot, currentColor);
+}
 /* A chat in the card style of Home (rooms, messages, table talk): each message a card on the card background, space
    between them, the name as a card byline, room above the words. */
 .e-look .e-chat-messages { gap: 12px; padding: 14px 16px; }

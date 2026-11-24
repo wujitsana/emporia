@@ -7,7 +7,7 @@
  *   tests, the badges and the theme control's circles;
  * - the agent pictures (`avatars.ts`) take the companions.
  *
- * - pastel: a cream page and panel with the vivid accents (the bright tint for bars, chips and frames, the vivid
+ * - pastel: a colored page and panel per tint (PASTEL_PAGES) with the vivid accents (the bright tint for bars, chips and frames, the vivid
  *   text on them) and the deep companion for heads; a fourth theme beside light, vivid and dark.
  *
  * The ramps are OKLCH relative to the tint: `oklch(from <tint> L calc(c * C) h)`.
@@ -164,32 +164,43 @@ export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
   };
 }
 
-/** The pastel page and panel: cream for every tint (the user's pick, 11-24). The tint shows in the accents, borders and hairlines. */
-export const PASTEL_CREAM = { bg: "#feffef", panel: "#f5f6dc" } as const;
-/** Shares of the tint's light companion laid over the cream: the hairline over the page, the footer over the panel. */
-export const PASTEL_SHARE = { hairline: 60, footer: 50 } as const;
+/**
+ * The pastel table (the user's colors, 11-24): each tint's page and panel, a colored light theme darker than light
+ * (the page is about the depth of the logo's field, mint for green). The only literal colors pastel adds.
+ */
+export const PASTEL_PAGES: Record<Tint, { bg: string; panel: string }> = {
+  "tint-green": { bg: "#b9f5c3", panel: "#a7e5b1" },
+  "tint-blue": { bg: "#69cdff", panel: "#58bdee" },
+  "tint-red": { bg: "#ffbeff", panel: "#eeaeee" },
+  "tint-orange": { bg: "#ffd2ae", panel: "#ffc19b" },
+  "tint-purple": { bg: "#fad2ff", panel: "#ebc1ff" },
+  "tint-charcoal": { bg: "#e3e3e3", panel: "#d3d3d3" },
+};
+/** Body text on pastel, and the fallback where a companion misses 4.5:1 (heads, chat names). */
+export const PASTEL_INK = "#111111";
+/** Shares of the frame color laid over the page (the hairline) and over the panel (the footer). */
+export const PASTEL_SHARE = { hairline: 35, footer: 12 } as const;
 
 /**
- * Pastel: a cream page and panel with the vivid accents. Bars, chips, the active tab and the wash are the bright tint,
- * with the vivid theme's text color on them; frames and borders (the line) are the bright tint too, but the deep
- * companion where the bright one is under 3:1 on cream (green, orange). Heads and accents as text are the deep companion.
+ * Pastel: each tint's page and panel from the table, the vivid accents. Bars, chips, the active tab and the wash are
+ * the bright tint, with the vivid theme's text on them. The frame (borders, lines) is the bright tint where it
+ * reaches 3:1 on the page and the panel, else the deep companion. Heads (the accent as text) are the deep companion
+ * where it reaches 4.5:1 on both, else the pastel ink.
  */
 export function pastelPalette(tint: Tint, gamut: Gamut = "css"): Palette {
-  const cream = { bg: hex(PASTEL_CREAM.bg), panel: hex(PASTEL_CREAM.panel) };
-  const deep = hex(COMPANIONS[tint].deep);
-  const bright = hex(TINT_COLORS[tint]);
-  const line = [cream.bg, cream.panel].every((s) => contrast(bright, s) >= 3) ? bright : deep;
-  return { ...cream, border: line, text: lightPalette(tint, gamut).text, accent: deep, fill: bright, fillInk: vividPalette(tint, gamut).text };
+  const bg = hex(PASTEL_PAGES[tint].bg), panel = hex(PASTEL_PAGES[tint].panel);
+  const bright = hex(TINT_COLORS[tint]), deep = hex(COMPANIONS[tint].deep), ink = hex(PASTEL_INK);
+  const reaches = (c: RGB, min: number) => contrast(c, bg) >= min && contrast(c, panel) >= min;
+  return {
+    bg, panel, border: reaches(bright, 3) ? bright : deep, text: ink, accent: reaches(deep, 4.5) ? deep : ink,
+    fill: bright, fillInk: vividPalette(tint, gamut).text,
+  };
 }
 
-/** The tints whose frames and borders are the deep companion on pastel (the bright tint is under 3:1 on the cream). */
+/** The tints whose frame is the deep companion on pastel (the bright tint is under 3:1). */
 export const PASTEL_DEEP_LINE: readonly Tint[] = TINTS.filter((t) => rgbEq(pastelPalette(t).border, hexToRgb(COMPANIONS[t].deep)));
-
-/** The soft rule between rows: the light companion over the page. */
-export const pastelHairline = (tint: Tint, gamut: Gamut = "css"): RGB => mixOver(hex(COMPANIONS[tint].light), PASTEL_SHARE.hairline / 100, hex(PASTEL_CREAM.bg));
-
-/** The tints whose ink on the pastel fill is the deep companion (the rest take the page's ink): the CSS pins them. */
-export const PASTEL_DEEP_INK: readonly Tint[] = TINTS.filter((t) => rgbEq(pastelPalette(t).fillInk, hexToRgb(COMPANIONS[t].deep)));
+/** The tints whose heads are the deep companion (the rest are the pastel ink). */
+export const PASTEL_DEEP_HEAD: readonly Tint[] = TINTS.filter((t) => rgbEq(pastelPalette(t).accent, hexToRgb(COMPANIONS[t].deep)));
 
 export function vividPalette(tint: Tint, gamut: Gamut = "css"): Palette {
   const t = TINT_COLORS[tint];

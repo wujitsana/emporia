@@ -11,8 +11,9 @@
  */
 import {
   COMPANIONS, DEEP, DEEP_GREEN, DEEP_HAIRLINE, FILL_L, LIGHT, LIGHT_HAIRLINE, LIGHT_PANEL, LIGHT_PINS, LINE_L, TINT_COLORS, TINTS,
-  PASTEL_CREAM, PASTEL_DEEP_LINE, PASTEL_SHARE, VIVID, VIVID_GREEN, WASH, WHITE_HEX, WHITE_INK, type LightPin, type Step, type Tint,
+  PASTEL_DEEP_HEAD, PASTEL_DEEP_LINE, PASTEL_INK, PASTEL_PAGES, PASTEL_SHARE, VIVID, VIVID_GREEN, WASH, WHITE_HEX, WHITE_INK, type LightPin, type Step, type Tint,
 } from "./tokens.ts";
+import { pastelInkNamePairs, vividSenderPairs } from "./senderName.ts";
 
 type Decl = readonly [prop: string, value: string];
 type Values = Record<string, string>;
@@ -123,42 +124,29 @@ function lightLook(): string[] {
 
 // --- pastel ----------------------------------------------------------------------------------------------
 
-const PASTEL_LIGHT = `var(--tint-light, ${COMPANIONS[GREEN].light})`;
 const over = (color: string, share: number, base: string) => `color-mix(in srgb, ${color} ${share}%, ${base})`;
 
-/** Cream page and panel; the bright tint for the border (the deep one on green and orange, below), the light companion for the hairline, the footer and the shadow. */
-function pastelValues(from: string): Values {
-  const { bg, panel } = PASTEL_CREAM;
+/** One tint's pastel tokens: its page and panel from the table, the frame (bright tint or deep) for borders and the hairline. */
+function pastelValues(tint: Tint, from: string): Values {
+  const { bg, panel } = PASTEL_PAGES[tint];
+  const frame = PASTEL_DEEP_LINE.includes(tint) ? DEEP_TINT : from;
+  const head = PASTEL_DEEP_HEAD.includes(tint) ? DEEP_TINT : PASTEL_INK;
   return {
-    overlay: OVERLAY, background: bg, modal: panel, footer: over(PASTEL_LIGHT, PASTEL_SHARE.footer, panel), input: bg, border: from,
-    subdued: over(PASTEL_LIGHT, PASTEL_SHARE.hairline, bg), text: oklch(from, LIGHT.ink), button: oklch(from, LIGHT.ink), buttonText: bg,
-    buttonFg: panel, buttonBg: panel, ...LIGHT_FOCUS, windowBg: panel, windowShadow: PASTEL_LIGHT,
+    overlay: OVERLAY, background: bg, modal: panel, footer: over(frame, PASTEL_SHARE.footer, panel), input: bg, border: frame,
+    subdued: over(frame, PASTEL_SHARE.hairline, bg), text: PASTEL_INK, button: PASTEL_INK, buttonText: bg, buttonFg: panel, buttonBg: panel,
+    focused: head, focusedSubdued: mix(head, 50), windowBg: panel, windowShadow: mix(frame, 40),
   };
 }
 
-const pastelDeepLine = (prefix: string): string[] => PASTEL_DEEP_LINE.map((t) => `${prefix}.${t}`);
+const pastelKit = (): string[] => TINTS.map((t) => text(`body.theme-pastel.${t}`, pick(pastelValues(t, KIT_TINT), KIT_KEYS)));
 
-function pastelKit(): string[] {
-  return [
-    text(bodies("pastel"), pick(pastelValues(KIT_TINT), KIT_KEYS)),
-    text(pastelDeepLine("body.theme-pastel"), [["--theme-border", DEEP_TINT]], true),
-  ];
-}
-
-/**
- * The look: the fill and wash are the bright tint, the ink on it the vivid theme's (white on blue, crimson and purple,
- * green's own), the line the border's color.
- */
+/** The look: the fill and wash are the bright tint, the ink on it the vivid theme's (white on blue, crimson and purple), the line the frame. */
 function pastelLook(): string[] {
   const keys = ["background", "modal", "input", "border", "subdued", "text", "button", "buttonText", "focused", "focusedSubdued"];
-  return [
-    text("body.e-look.theme-pastel", [
-      ...pick(pastelValues(LOOK_TINT), keys), ["--anim-fill", LOOK_TINT], ["--anim-line", "var(--theme-border)"], ["--anim-ink", oklch(LOOK_TINT, VIVID.ink)],
-    ]),
-    text(pastelDeepLine("body.e-look.theme-pastel"), [["--theme-border", DEEP_TINT]], true),
-    text(lookBodies("pastel", WHITE_INKED), [["--anim-ink", WHITE_HEX]], true),
-    text(`body.e-look.theme-pastel.${GREEN}`, [["--anim-ink", VIVID_GREEN.ink]], true),
-  ];
+  const ink = (t: Tint) => (t === GREEN ? VIVID_GREEN.ink : WHITE_INK.includes(t) ? WHITE_HEX : oklch(LOOK_TINT, VIVID.ink));
+  return TINTS.map((t) => text(`body.e-look.theme-pastel.${t}`, [
+    ...pick(pastelValues(t, LOOK_TINT), keys), ["--anim-fill", LOOK_TINT], ["--anim-line", "var(--theme-border)"], ["--anim-ink", ink(t)],
+  ]));
 }
 
 // --- dark (deep) ---------------------------------------------------------------------------------------
@@ -263,6 +251,23 @@ function vividLook(): string[] {
   ];
 }
 
+// --- chat names on a vivid page (senderName.ts) ------------------------------------------------------------
+
+/** Per vivid page and sender tint: the name in the companion that reads, or the page's ink with a dot in the sender's color. */
+function vividSenderRules(): string[] {
+  const { tone, dot } = vividSenderPairs();
+  const sel = (pairs: [Tint, Tint][]) => pairs.map(([page, sender]) => `body.e-look.theme-vivid.${page} .e-chat-line__name[data-sender="${sender}"]`);
+  const out: string[] = [];
+  for (const t of ["light", "deep"] as const) {
+    if (tone[t].length) out.push(text(sel(tone[t]), [["color", `var(--e-sender-${t})`]]));
+    if (dot[t].length) out.push(text(sel(dot[t]), [["--e-name-dot", `var(--e-sender-${t})`], ["--e-name-dot-display", "inline-block"]]));
+  }
+  // On pastel the name is the sender's deep companion (dashboard.css), the page's ink where that misses 4.5:1 (all but pairs listed here).
+  const ink = pastelInkNamePairs();
+  if (ink.length) out.push(text(ink.map(([page, sender]) => `body.e-look.theme-pastel.${page} .e-chat-line__name[data-sender="${sender}"]`), [["color", "var(--theme-text)"]]));
+  return out;
+}
+
 // --- the tints, the look's base, the washes ------------------------------------------------------------
 
 function tintRules(): string[] {
@@ -302,7 +307,7 @@ export function themeCss(): string {
   const look = [
     lookBase(),
     text("body.theme-dark", [["--theme-focused-foreground", DEEP_GREEN.accent]]),
-    ...lightLook(), ...pastelLook(), ...darkLook(), ...vividLook(), ...washRules(),
+    ...lightLook(), ...pastelLook(), ...darkLook(), ...vividLook(), ...vividSenderRules(), ...washRules(),
   ];
   return [GENERATED_HEADER, "/* The kit's rules (--tint) */", ...kit, "/* The look's rules (--anim-tint) */", ...look].join("\n\n") + "\n";
 }
