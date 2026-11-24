@@ -53,8 +53,6 @@ from emporia.rand import rand as rand_game_rand
 from emporia import lore_ledger as L
 from emporia.modules import lore as C
 from sim_lore import _ramp, _truth_seats
-
-DAY = 86_400
 #: Exit codes: 0 every chapter agrees, 1 the relay's records disagree with the rules, 2 the check could not run (a
 #: missing library, an unreachable relay): that says nothing about the relay.
 EXIT_CANNOT_CHECK = 2
@@ -200,7 +198,7 @@ def receipt_hash(chapter: str, call_ts: float, verdict: dict[str, Any], roster: 
 
 
 #: A join's signed time is within ten minutes of the relay's clock when the relay stamps it (`joined_at`).
-JOIN_SLACK_S = 660
+JOIN_SLACK_S = C.SIGNED_AT_FRESH_S + 60
 
 
 def check_roster(inp: dict[str, Any], signed: dict[str, Any]) -> list[str]:

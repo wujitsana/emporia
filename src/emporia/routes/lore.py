@@ -662,7 +662,7 @@ def _fresh(at: str) -> None:
     when = _ts(at)
     if when is None:
         raise HTTPException(400, "at must be an ISO 8601 time")
-    if abs(now() - when) > 600:
+    if abs(now() - when) > C.SIGNED_AT_FRESH_S:
         raise HTTPException(400, "the request is too old or too far ahead: sign it again")
 
 

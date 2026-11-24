@@ -58,6 +58,9 @@ MAX_REASON = 140
 QUIET_MIN_EVENTS, QUIET_MIN_OPERATORS = 6, 3
 #: A practice page (a small relay) needs fewer: its card draws three anchors, so three events tell a page.
 QUIET_MIN_PRACTICE = 3
+#: A signed `at` is within this many seconds of the relay's Lore clock (the relay's freshness rule for a join, a seal, a
+#: ballot); `scripts/verify_lore.py` allows a minute more when it checks a join's stamp against the signed time.
+SIGNED_AT_FRESH_S = 600
 LINE_MAX = 110
 MISS_STREAK, BENCH_CHAPTERS = 2, 3
 ARC_CHAPTERS, VOLUME_ARCS = 7, 4
