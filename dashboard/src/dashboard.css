@@ -896,7 +896,7 @@ body.theme-light {
   display: inline-flex;
   align-items: center;
   gap: 0;
-  padding: 5px 9px;
+  padding: 0 9px;
   border: 1px solid var(--theme-border-subdued, rgba(255, 255, 255, 0.18));
   border-radius: 0;
   background: transparent;
@@ -912,6 +912,17 @@ body.theme-light {
 .e-theme-duo__btn {
   display: block;
 }
+/* The middle column: three grid rows. `top` is reserved for a fourth circle later: no element, height 0, so no
+   visible gap. The switch is the middle row, the pastel circle the bottom one. The three rows are 0 + 16 + 2 + 8 = 26px
+   tall, so with the duo's 1px border the control stays the 28px it was with a 16px circle and 5px padding. */
+.e-theme-duo__stack {
+  display: grid;
+  grid-template-rows: [top] 0 [switch] auto [bottom] auto;
+  row-gap: 2px;
+  justify-items: center;
+}
+.e-theme-duo__stack > .e-switch { grid-row: switch; }
+.e-theme-duo__stack > .e-theme-circle--pastel { grid-row: bottom; }
 .e-theme-circle {
   width: 16px;
   height: 16px;
@@ -935,6 +946,10 @@ body.theme-light {
 .e-theme-circle--mode[data-mode="theme-light"] { background: #f2f2f2; }
 .e-theme-circle--mode[data-mode="theme-dark"]  { background: #121212; }
 .e-theme-circle--accent { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
+/* The pastel circle sits under the switch, smaller than the others (8px) so the header row does not grow; ringed in the
+   page's ink, thicker when pastel is on. */
+.e-theme-circle--pastel { width: 8px; height: 8px; box-shadow: inset 0 0 0 1px currentColor; }
+.e-theme-circle--pastel[data-on="true"] { box-shadow: inset 0 0 0 2px currentColor; }
 /* On vivid the page is the tint itself, so the accent circle would vanish into it: ring it in the text color. */
 .theme-vivid .e-theme-circle--accent { box-shadow: inset 0 0 0 2px var(--theme-text); }
 /* The vivid switch, square like the header's boxes: track filled with the tint when on (outlined in the ink, as the
@@ -951,6 +966,30 @@ body.theme-light {
 .e-switch:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
 .e-capture .e-switch__knob { transition: none; }
 @media (prefers-reduced-motion: reduce) { .e-switch__knob { transition: none; } }
+
+/* Option 2 of the pastel control: the switch has three stops (off, vivid, pastel). The stops are invisible buttons over
+   the track; the knob sits at the one that is on. */
+.e-switch3 {
+  position: relative; display: grid; grid-template-columns: repeat(3, 1fr); width: 42px; height: 16px; flex-shrink: 0;
+  border: 1px solid currentColor; border-radius: 0; box-sizing: border-box;
+}
+.e-switch3 .e-switch__knob { pointer-events: none; }
+.e-switch3[data-stop="1"] .e-switch__knob { transform: translateX(13px); }
+.e-switch3[data-stop="2"] .e-switch__knob { transform: translateX(26px); }
+.e-switch3__stop { padding: 0; border: 0; background: transparent; cursor: pointer; }
+.e-switch3__stop:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 1px; }
+.e-capture .e-switch3 .e-switch__knob { transition: none; }
+
+/* Option 4: a thin ring around the accent dot; the ring toggles pastel, the dot cycles the tint. The ring is 24px, inside
+   the 26px the control's row has, so the header does not grow. */
+.e-theme-ringed { position: relative; display: inline-flex; width: 16px; height: 16px; margin: 0 4px; flex-shrink: 0; }
+.e-theme-ringed .e-theme-circle { position: relative; z-index: 1; }
+.e-theme-ringed__ring {
+  position: absolute; inset: -4px; padding: 0; border: 1px solid currentColor; border-radius: 50%; background: transparent;
+  color: inherit; cursor: pointer;
+}
+.e-theme-ringed__ring[data-on="true"] { border-width: 2px; }
+.e-theme-ringed__ring:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
 .e-mode-toggle {
   width: 26px; height: 26px;
   padding: 0;
@@ -3460,7 +3499,7 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 @container etop (max-width: 640px) {
   .e-app-top__row { gap: 8px; }
   .e-app-top__actions { gap: 6px; }
-  .e-app-top .e-theme-duo { padding: 5px 6px; }
+  .e-app-top .e-theme-duo { padding: 0 6px; }
   .e-app-top .e-theme-duo__rule { margin: 2px 5px; }
 }
 @container etop (max-width: 600px) {
@@ -3474,14 +3513,14 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 @container etop (max-width: 1130px) and (min-width: 941px) {
   .e-app-top__row:has(.e-viewer-switch select[data-long]) { gap: 6px; padding-left: 8px; padding-right: 8px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) :is(.e-status-chip, .e-money-chip) { padding-left: 4px; padding-right: 4px; }
-  .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding: 5px 5px; }
+  .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding: 0 5px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo__rule { margin: 2px 4px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-app-top__actions { gap: 4px; }
 }
 @container etop (max-width: 680px) {
   .e-app-top__row:has(.e-viewer-switch select[data-long]) { padding-left: 8px; padding-right: 8px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) :is(.e-status-chip, .e-money-chip) { padding-left: 4px; padding-right: 4px; }
-  .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding: 5px 5px; }
+  .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding: 0 5px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo__rule { margin: 2px 4px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-app-top__actions { gap: 4px; }
 }

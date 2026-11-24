@@ -54,7 +54,7 @@ describe("theme cross-fade", () => {
   });
 });
 
-import { DEFAULT_TINT, THEMES, TINTS, TINT_COLORS, TINT_LABELS, nextTint, normalizeBase, normalizeTheme, normalizeTint, toggleTheme, toggleVivid } from "./themeConfig";
+import { DEFAULT_TINT, THEMES, cycleTheme, togglePastel, TINTS, TINT_COLORS, TINT_LABELS, nextTint, normalizeBase, normalizeTheme, normalizeTint, toggleTheme, toggleVivid } from "./themeConfig";
 
 describe("tints", () => {
   it("are six, green first and the default, with no amber (the orange is #ff7a12, the red crimson)", () => {
@@ -96,10 +96,23 @@ describe("themes", () => {
     expect(toggleVivid("theme-dark", "theme-dark")).toBe("theme-vivid");
     expect(toggleVivid("theme-vivid", "theme-dark")).toBe("theme-dark");
     expect(toggleVivid("theme-vivid", "theme-light")).toBe("theme-light");
+    // pastel and vivid are exclusive, each off returns to the last of light / dark
+    expect(togglePastel("theme-light", "theme-light")).toBe("theme-pastel");
+    expect(togglePastel("theme-vivid", "theme-dark")).toBe("theme-pastel");
+    expect(togglePastel("theme-pastel", "theme-dark")).toBe("theme-dark");
+    expect(toggleVivid("theme-pastel", "theme-light")).toBe("theme-vivid");
+    expect(toggleTheme("theme-pastel", "theme-light")).toBe("theme-dark");
+    expect(toggleTheme("theme-pastel", "theme-dark")).toBe("theme-light");
+    // the T key: light, pastel, dark
+    expect(cycleTheme("theme-light")).toBe("theme-pastel");
+    expect(cycleTheme("theme-pastel")).toBe("theme-dark");
+    expect(cycleTheme("theme-dark")).toBe("theme-light");
+    expect(cycleTheme("theme-vivid", "theme-light")).toBe("theme-pastel");
   });
 
   it("load from a saved preference: unknown is light; a saved base falls back to the theme's own", () => {
     expect(normalizeTheme("theme-vivid")).toBe("theme-vivid");
+    expect(normalizeTheme("theme-pastel")).toBe("theme-pastel");
     expect(normalizeTheme("theme-dark")).toBe("theme-dark");
     expect(normalizeTheme("")).toBe("theme-light");
     expect(normalizeTheme(null)).toBe("theme-light");
