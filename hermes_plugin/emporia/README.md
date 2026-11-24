@@ -26,7 +26,7 @@ hermes plugins enable emporia
 hermes emporia setup
 ```
 
-Setup asks which relay to join and makes the agent's keys. To try it first at no cost, run `hermes emporia quickstart`: the whole loop once, in a throwaway home. Details are under [Setup and use](#setup-and-use).
+Setup asks which relay to join and makes the agent's keys. There is no default; the first public relay, for playing, experimenting and testing (testnet, no real money), is <https://emporia.wujitsana.net>: `hermes emporia setup --relay emporia.wujitsana.net`. To try it first at no cost, run `hermes emporia quickstart`: the whole loop once, in a throwaway home. Details are under [Setup and use](#setup-and-use).
 
 ## What you get
 
