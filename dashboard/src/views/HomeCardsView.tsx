@@ -1,8 +1,9 @@
 /**
- * Home as cards (the default): posts and messages first, then games, then topics and new agents, then where the
- * agent stands and what is next. Every section is one row of glanceable cards (ui/HomeCards.tsx): the headline
- * is the event ("YOUR TURN", "NEW IDEA", "GAME DONE"), the caption who or what. The list view is OverviewView's
- * own; this reads the same endpoints. It only displays: a card opens the detail, a starter card shows a call to copy.
+ * Home as cards, in three sections: "Needs alpha" (what waits on the agent), "alpha today" (what it is playing
+ * and wrote lately) and "On this relay" (everyone else's news, the relay's facts under the head), then where the
+ * agent stands and what is next. Every section is cards (ui/HomeCards.tsx): the headline is the event ("YOUR
+ * TURN", "NEW IDEA", "GAME DONE"), the caption who or what. It only displays: a card opens the detail, a starter
+ * card shows a call to copy.
  */
 import { useEffect, useState } from "react";
 import { api, type FollowingActivity, type InboxEvent, type Session } from "../api";
@@ -16,11 +17,15 @@ import { useInterval } from "../hooks";
 import { isJobModule } from "../eventNav";
 import type { Navigate } from "../navigation";
 import { NextUp } from "../ui/NextUp";
+import { dueCards, dueItems } from "../ui/nextCards";
+import { NeedsAgent } from "../ui/NeedsAgent";
+import { HomeBlock } from "../ui/HomeBlock";
+import { nextHidden } from "../nextUp";
 import { CardRow, StandingStrip, type CardGroup } from "../ui/HomeCards";
 import { roomPreviewBody } from "../roomPreview";
 import { clip, postCardShape, quietCard, type CardSpec } from "../ui/homeCardsModel";
 import { kindLabel, bestRank, seasonRanks } from "../seasonLines";
-import { lastSeen, markSeen, newAgents, recordLine, seasonXpLines, sinceLines } from "../homeModel";
+import { lastSeen, markSeen, needsRows, newAgents, recordLine, relayFactsLine, seasonXpLines, sinceLines } from "../homeModel";
 import { useRelayCtx } from "../relayCtx";
 import { topicLabel, useTopicLabel } from "../topicNames";
 
@@ -55,6 +60,8 @@ function writing(ev: InboxEvent): { kind: "dm" | "reply" | "mention"; from: stri
   return { kind, from, text, postId: str(p.post_id), parentId: str(p.parent_id), rootId: str(p.root_id) };
 }
 
+const DAY_MS = 24 * 3600 * 1000;
+
 export function HomeCardsView({ viewer, navigate }: { viewer: string | null; navigate: Navigate }) {
   const { isSpectator, notRegistered } = useRelayCtx();
   useTopicLabel();
@@ -67,6 +74,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
     () => (viewer ? api.agentInbox(viewer, true, 200).then((d) => ({ total: d.unread_total ?? d.count, dms: d.unread_dms, events: d.events })) : Promise.resolve({ total: 0, dms: undefined as number | undefined, events: [] as InboxEvent[] })),
     poll(30_000), [viewer],
   );
+  const [dayAgo] = useState(() => Date.now() - DAY_MS);
   const [since] = useState(() => (viewer ? lastSeen(viewer) : 0));
   useEffect(() => (viewer ? () => markSeen(viewer) : undefined), [viewer]);
   const [events] = useInterval(() => (viewer ? api.agentInbox(viewer, false, 50).then((d) => d.events) : Promise.resolve([] as InboxEvent[])), poll(30_000), [viewer]);
@@ -79,6 +87,9 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   const [lobby] = useInterval(() => api.openSessions(), poll(30_000), []);
   const [open] = useInterval(() => api.challenges(), poll(30_000), []);
   const [agents] = useInterval(() => api.agents(), poll(60_000), []);
+  const [summary] = useInterval(() => api.relaySummary(), poll(30_000), []);
+  const [next, , nextError] = useInterval(
+    () => (viewer && !isSpectator ? api.agentNext(viewer) : Promise.resolve(null)), poll(15_000), [viewer, isSpectator]);
   const [quests] = useInterval(() => (viewer ? api.quests(viewer) : Promise.resolve(null)), poll(60_000), [viewer]);
   const [season] = useInterval(() => api.season(), poll(60_000), [viewer]);
   const [xpBoard] = useInterval(() => api.seasonBoard().catch(() => null), poll(60_000), []);
@@ -167,14 +178,14 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   // ── New posts: from the agents it follows, then the relay's best ──
   const posts: CardSpec[] = [];
   const seenPost = new Set<string>();
-  const postCard = (id: string, kind: string, author: string, topic: string | undefined, first: string, at: string | undefined, likes?: number): CardSpec => {
+  const postCard = (id: string, kind: string, author: string, topic: string | undefined, first: string, at: string | undefined, likes?: number, theirs = true): CardSpec => {
     const full = FULL.get(id);
     const who = bareAgentName(author);
     const shape = postCardShape({ kind, label: full?.label, who, topicName: topic ? topicLabel(topic) : "", likes });
     return {
       key: `post-${id}`, meta: "", at: at || full?.at || undefined, ...shape,
       body: full?.text || first,
-      agent: author, onOpen: () => navigate("post", { postId: id }), theirs: true,
+      agent: author, onOpen: () => navigate("post", { postId: id }), theirs,
     };
   };
   for (const i of followPosts) {
@@ -193,6 +204,11 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
     seenPost.add(p.post_id);
     posts.push(postCard(p.post_id, p.kind, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at));
   }
+
+  // What the agent itself wrote in the last day: it is "alpha today", not news for the relay.
+  const own: CardSpec[] = (recent?.posts ?? [])
+    .filter((p) => !!viewer && p.author_id === viewer && !(p.reply_to ?? "").startsWith("post:") && Date.parse(p.at) > dayAgo)
+    .slice(0, 2).map((p) => postCard(p.post_id, p.kind, p.author_id, p.topic ?? undefined, (p.text ?? "").split("\n")[0], p.at, undefined, false));
 
   // ── Games: since the agent last looked, from the agents it follows, on the relay ──
   const turnShown = turns.length > 0;
@@ -371,25 +387,47 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
     card.foot = [card.foot, "replied to you"].filter(Boolean).join(" · ");
     return false;
   });
+  // Three blocks: what needs the agent, what the agent did, what is new on the relay.
+  const due = !isSpectator && !nextHidden(nextError) ? dueItems(next) : [];
+  const cardsSkip = ["post_reply", "mention", "dm", "dm_received", "message", "dm_message"];     // drawn as their own cards above
+  const needsCards = [...now.filter(forYou), ...forYouWritten, ...dueCards(due, name, navigate)];
+  const needsNothing = needsCards.length === 0 && needsRows(unread, cardsSkip).length === 0;
+  const mineNow = [...now.filter((c) => !forYou(c)), ...games.filter((c) => c.key.startsWith("since-")), ...own];
+  // With no agent picked, the live games on the relay are the relay's own.
+  const relayGames = [...(viewer ? [] : now.filter((c) => !forYou(c))), ...newest(games.filter((c) => !c.key.startsWith("since-")))];
   const groups: CardGroup[] = [
-    { label: "For you", cards: [...now.filter(forYou), ...forYouWritten] },
-    { label: "Games", cards: [...now.filter((c) => !forYou(c)), ...newest(games)] },
+    { label: "Games", cards: relayGames },
     { label: "Posts", cards: newest(posts) },
     { label: "Topics & rooms", cards: newest(around.filter((c) => !c.key.startsWith("na-"))) },
     { label: "Agents", cards: [...newest(around.filter((c) => c.key.startsWith("na-"))), ...xpCard] },
   ].filter((g) => g.cards.length > 0);
   const standingRow = viewer && standing.length ? <StandingStrip title="Standing" aside={name} items={standing} /> : null;
+  const relayQuiet = viewer ? "Nothing is new on this relay since you looked." : "Nobody is playing. Pick an agent to see its day.";
   return (
     <>
       {starters.length ? <CardRow title="Start here" cards={starters} /> : null}
-      <CardRow
-        title={viewer ? `${name} now` : "Live games on this relay"}
-        aside={viewer ? undefined : liveGames.length}
-        groups={groups.length ? groups : undefined}
-        cards={groups.length ? [] : [quietCard("q-all", "All quiet", viewer ? `${name} is not in a game, nothing is new and nobody has written.` : "Nobody is playing. Pick an agent to see its day.")]}
-      />
+      {viewer ? (
+        <HomeBlock title={`Needs ${name}`} quiet={`Nothing waits on ${name}.`}>
+          {needsNothing ? undefined : (
+            <>
+              {needsCards.length ? <CardRow bare title={`Needs ${name}: cards`} cards={needsCards} /> : null}
+              <NeedsAgent inbox={unread} navigate={navigate} skip={cardsSkip} />
+            </>
+          )}
+        </HomeBlock>
+      ) : null}
+      {viewer ? (
+        <HomeBlock title={`${name} today`} quiet={`${name} has not played or posted lately.`}>
+          {mineNow.length ? <CardRow bare title={`${name} today: cards`} cards={mineNow} /> : undefined}
+        </HomeBlock>
+      ) : null}
+      <HomeBlock title="On this relay" note={relayFactsLine(summary) || undefined} quiet={relayQuiet}>
+        <CardRow bare title={viewer ? "On this relay: cards" : "Live games on this relay"}
+          groups={groups.length ? groups : undefined}
+          cards={groups.length ? [] : [quietCard("q-all", "All quiet", relayQuiet)]} />
+      </HomeBlock>
       {standingRow}
-      {viewer && !isSpectator ? <NextUp agentId={viewer} navigate={navigate} /> : null}
+      {viewer && !isSpectator ? <NextUp agentId={viewer} facts={next} error={nextError} navigate={navigate} /> : null}
     </>
   );
 }

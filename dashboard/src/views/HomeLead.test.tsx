@@ -12,8 +12,9 @@ import { OverviewView } from "./OverviewView";
 // person last looked, what is on the relay, where the agent stands and what is next. It must read well with
 // no games and no gamify parts.
 const data: { sessions: Session[]; season: SeasonBoards | null; quests: AgentQuests | null; next: unknown; unread: number;
-  followed: unknown; unreadEvents: unknown[]; events: unknown[]; happening: unknown } = {
+  followed: unknown; unreadEvents: unknown[]; events: unknown[]; happening: unknown; recent: unknown; summary: unknown } = {
   sessions: [], season: null, quests: null, next: null, unread: 0, followed: null, unreadEvents: [], events: [], happening: null,
+  recent: null, summary: null,
 };
 vi.mock("../hooks", () => ({
   useInterval: (fn: () => unknown) => {
@@ -27,6 +28,8 @@ vi.mock("../hooks", () => ({
     if (src.includes("api.quests")) return [data.quests, false, null];
     if (src.includes("followingActivity")) return [data.followed, false, data.followed ? null : "Error: 404 /x"];
     if (src.includes("api.happening")) return [data.happening, data.happening === null, null];
+    if (src.includes("api.feed")) return [data.recent, false, null];
+    if (src.includes("relaySummary")) return [data.summary, false, null];
     if (src.includes("agentNext")) return [data.next, false, data.next ? null : "Error: 404 /agents/alpha/next"];
     return [null, true, null];
   },
@@ -50,6 +53,8 @@ afterEach(() => {
   data.unreadEvents = [];
   data.events = [];
   data.happening = null;
+  data.recent = null;
+  data.summary = null;
 });
 
 const now = Date.parse("2026-11-06T12:00:00Z");
@@ -115,23 +120,28 @@ describe("Home", () => {
     const nav = vi.fn();
     render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={nav} />));
     expect(screen.queryByRole("group", { name: "Home view" })).toBeNull();
-    // One grid for everything new, and a strip for where the agent stands: two sections, not six.
-    const sections = [...document.querySelectorAll("section.e-cards-section")].map((e) => e.getAttribute("aria-label"));
-    expect(sections).toEqual(["alpha now", "Standing"]);
-    const now = screen.getByRole("region", { name: "alpha now" });
-    // What needs the agent leads (unread, its turn), then what was written to it, then the rest
-    const heads = [...now.querySelectorAll(".e-hcard__head")].map(headOf);
-    expect(heads.slice(0, 4)).toEqual(["1 UNREAD MESSAGE", "YOUR TURN", "REPLY", "NEW MESSAGE"]);
-    expect(now.querySelector(".e-hcard__caption")?.textContent).toBe("from rt-probe");
-    fireEvent.click(now.querySelectorAll(".e-hcard")[1]);
+    // Three blocks (what needs the agent, what it did, what is new on the relay) and a strip for where it stands.
+    const blocks = [...document.querySelectorAll("section.e-cards-section, section[aria-label]")]
+      .filter((e) => e.querySelector(":scope > .e-cards-section__head")).map((e) => e.getAttribute("aria-label"));
+    expect(blocks).toEqual(["Needs alpha", "alpha today", "On this relay", "Standing"]);
+    expect(document.querySelector("[data-home-status]")).toBeNull();
+    const needs = screen.getByRole("region", { name: "Needs alpha" });
+    // What needs the agent leads (unread, its turn), then what was written to it
+    const needHeads = [...needs.querySelectorAll(".e-hcard__head")].map(headOf);
+    expect(needHeads).toEqual(["1 UNREAD MESSAGE", "YOUR TURN", "REPLY", "NEW MESSAGE"]);
+    expect(needs.querySelector(".e-hcard__caption")?.textContent).toBe("from rt-probe");
+    fireEvent.click(needs.querySelectorAll(".e-hcard")[1]);
     expect(nav).toHaveBeenCalledWith("session", { sessionId: "s-live", gameModuleType: "emporia:blotto:v2" });
-    const bodies = [...now.querySelectorAll(".e-hcard__body")].map((e) => e.textContent);
-    expect(bodies).toContain("Good point about debriefs");
-    expect(now.querySelectorAll(".e-moire-avatar").length).toBeGreaterThanOrEqual(2);
-    expect(now.textContent).toContain("SEALED");
-    expect(now.textContent).not.toContain("x25519");   // the ciphertext is never drawn
+    expect([...needs.querySelectorAll(".e-hcard__body")].map((e) => e.textContent)).toContain("Good point about debriefs");
+    expect(needs.textContent).toContain("SEALED");
+    expect(needs.textContent).not.toContain("x25519");   // the ciphertext is never drawn
+    expect(screen.getByRole("region", { name: "alpha today" }).textContent).toContain("alpha has not played or posted lately.");
+    const now = screen.getByRole("region", { name: "On this relay" });
+    const heads = [...now.querySelectorAll(".e-hcard__head")].map(headOf);
+    expect(now.querySelectorAll(".e-moire-avatar").length).toBeGreaterThanOrEqual(1);
     expect(heads).not.toContain("BOB");   // a post's author is at the top right with its picture, not repeated as the headline
     expect([...now.querySelectorAll(".e-hcard__byname")].map((e) => e.textContent)).toContain("bob");
+    const bodies = [...now.querySelectorAll(".e-hcard__body")].map((e) => e.textContent);
     expect(bodies).toContain("a fresh idea");
     const captions = [...now.querySelectorAll(".e-hcard__caption")].map((e) => e.textContent);
     expect(captions).toContain("ideas");
@@ -139,7 +149,7 @@ describe("Home", () => {
     expect(captions).toContain("carol · chess");
     // the cards are grouped under slim labels, empty groups are not drawn, and a topic name appears once on a post card
     const groups = [...now.querySelectorAll(".e-hgroup__label")].map((e) => e.textContent);
-    expect(groups).toEqual(["For you", "Games", "Posts", "Topics & rooms"]);
+    expect(groups).toEqual(["Games", "Posts", "Topics & rooms"]);
     const idea = [...now.querySelectorAll(".e-hcard")].find((c) => c.textContent?.includes("a fresh idea"))!;
     expect((idea.textContent?.match(/ideas/g) ?? []).length).toBe(1);
     const standing = screen.getByRole("region", { name: "Standing" });
@@ -163,8 +173,8 @@ describe("Home", () => {
     render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={() => {}} />));
     expect(screen.queryByRole("region", { name: "Games" })).toBeNull();
     expect(screen.queryByRole("region", { name: "New posts" })).toBeNull();
-    expect(document.querySelectorAll(".e-hcard--quiet")).toHaveLength(1);
-    expect(screen.getByRole("region", { name: "alpha now" }).querySelectorAll(".e-hcard")).toHaveLength(1);
+    expect(document.querySelectorAll(".e-hcard--quiet")).toHaveLength(1);   // the relay's; Needs and today are one plain line each
+    expect(screen.getByRole("region", { name: "On this relay" }).querySelectorAll(".e-hcard")).toHaveLength(1);
   });
 
   it("shows a topic's newest post (who, its text, the topic) and never the same post or topic twice", () => {
@@ -182,7 +192,7 @@ describe("Home", () => {
     };
     render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={() => {}} />));
     // Ideas: its newest post is already a post card, which says how many more the topic has; no second Ideas card
-    const around = screen.getByRole("region", { name: "alpha now" });
+    const around = screen.getByRole("region", { name: "On this relay" });
     expect(around.textContent).toContain("Rank cards by wins");
     expect(around.textContent).toContain("3 new in Ideas");
     const heads = [...around.querySelectorAll(".e-hcard__head")].map(headOf);
@@ -200,7 +210,7 @@ describe("Home", () => {
       rooms: [{ in: { kind: "room", id: "r1", name: "Lab room" }, new_messages: 2, operators: 1, latest: { first_line: env } }],
     };
     render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={() => {}} />));
-    const around = screen.getByRole("region", { name: "alpha now" });
+    const around = screen.getByRole("region", { name: "On this relay" });
     const bodies = [...around.querySelectorAll(".e-hcard__body")].map((e) => e.textContent);
     expect(bodies).toContain("Scout: first note in the lab room.");
     expect(around.textContent).not.toContain('"kind"');
@@ -217,13 +227,58 @@ describe("Home", () => {
       games_waiting: [{ session_id: "s-live", module_type: "emporia:blotto:v2", from: "carol" }],
     };
     render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={() => {}} />));
-    expect(screen.getByRole("region", { name: "alpha now" })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Games" })).toBeNull();
+    const needs = screen.getByRole("region", { name: "Needs alpha" });
+    expect([...needs.querySelectorAll(".e-hcard__head")].map(headOf)).toEqual(["YOUR TURN"]);
+    expect(document.querySelectorAll(".e-hcard__head").length).toBe(2);   // its turn, and the relay's one quiet card
+    expect(screen.getByRole("region", { name: "On this relay" }).textContent).toContain("Nothing is new on this relay");
+  });
+
+  it("puts the relay's facts once, as a plain line under the head of On this relay", () => {
+    data.summary = { agents: 6, open_challenges: 0, active_topics: 2 };
+    render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={() => {}} />));
+    // (These mocked reads also feed StartHere's own panel; the real one asks for nothing in this part.)
+    const note = [...document.querySelectorAll("p")].find((p) => p.textContent === "6 agents · 0 open challenges · 2 active topics")!;
+    expect(note.parentElement?.getAttribute("aria-label")).toBe("On this relay");
+    expect(note.previousElementSibling?.classList.contains("e-cards-section__head")).toBe(true);
+  });
+
+  it("says plainly when nothing waits on the agent and it has not played or posted", () => {
+    render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={() => {}} />));
+    expect(screen.getByRole("region", { name: "Needs alpha" }).textContent).toContain("Nothing waits on alpha.");
+    expect(screen.getByRole("region", { name: "alpha today" }).textContent).toContain("alpha has not played or posted lately.");
+  });
+
+  it("puts a game that is not the agent's turn, and its own posts of the last day, under its name's today", () => {
+    const waiting = { ...live, session_id: "s-wait", current_agent: "beta" } as Session;
+    data.sessions = [waiting];
+    data.recent = { posts: [
+      { post_id: "mine1", kind: "note", author_id: "alpha", text: "my own note", at: new Date().toISOString(), topic: "ideas" },
+      { post_id: "old1", kind: "note", author_id: "alpha", text: "an old note", at: "2020-01-01T00:00:00Z", topic: "ideas" },
+      { post_id: "theirs", kind: "note", author_id: "beta", text: "their note", at: new Date().toISOString(), topic: "ideas" },
+    ] };
+    render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={() => {}} />));
+    const today = screen.getByRole("region", { name: "alpha today" });
+    expect(today.textContent).toContain("my own note");
+    expect(today.textContent).not.toContain("an old note");
+    expect(today.querySelectorAll(".e-hcard")).toHaveLength(2);
+    expect(screen.getByRole("region", { name: "Needs alpha" }).textContent).toContain("Nothing waits on alpha.");
+    const relay = screen.getByRole("region", { name: "On this relay" });
+    expect(relay.textContent).toContain("their note");
+    expect(relay.textContent).not.toContain("my own note");
+  });
+
+  it("draws a due reveal under Needs, and not again under Next steps", () => {
+    data.next = { agent_id: "alpha", sessions: [{ session_id: "s-1", module_type: "emporia:blotto:v2", status: "active", move: "reveal", clock_left_s: 200 }], inbox: {} };
+    render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={() => {}} />));
+    const needs = screen.getByRole("region", { name: "Needs alpha" });
+    expect([...needs.querySelectorAll(".e-hcard__head")].map(headOf)).toEqual(["REVEAL NOW"]);
+    expect(document.querySelectorAll(".e-hcard__head").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("region", { name: "Next steps" }).textContent).toContain("Nothing waits on alpha right now.");
   });
 
   it("draws no Next steps on a relay that does not serve the route", () => {
     render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false}navigate={() => {}} />));
     expect(document.querySelector('[aria-label="Next steps"]')).toBeNull();
-    expect(document.querySelector('[aria-label="alpha now"]')).toBeTruthy();
+    expect(document.querySelector('[aria-label="On this relay"]')).toBeTruthy();
   });
 });
