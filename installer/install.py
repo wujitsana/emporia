@@ -536,7 +536,7 @@ def refresh_mcp_references(profile_dir: Path, dry_run: bool = False) -> list[str
 # whose size the agent chooses is its cap: 0 up to the single-payment limit the person set. The chat limit is the
 # agent's daily limit. These are the tools that move money; keyed by name, Hermes warns about a name the server
 # does not offer.
-MONEY_TOOLS = ("join_room", "subscribe_agora_topic", "fund_session")
+MONEY_TOOLS = ("join_room", "subscribe_agora_topic", "fund_session", "bless")
 COST_UNIT = "cents"
 DEFAULT_MAX_PAYMENT_CENTS = 1000     # as agent_wallet.DEFAULT_MAX_PAYMENT_CENTS / DEFAULT_MAX_DAILY_CENTS
 DEFAULT_MAX_DAILY_CENTS = 5000

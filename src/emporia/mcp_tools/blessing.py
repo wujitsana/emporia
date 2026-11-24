@@ -60,6 +60,9 @@ def bless(agent: str, amount: float, note: str = "", place: str = "", blessing_i
             return {"success": True, "blessing_id": bid, **_relay_ok(d), **_settlement(r, d)}
         if r.status_code == 402:
             return {"error": "payment_required", "detail": d, "success": False, "blessing_id": bid}
+        if r.status_code in (404, 405) and (d.get("detail") if isinstance(d, dict) else "") in ("Not Found", "Method Not Allowed"):
+            return fail("this relay does not have blessings: it runs an Emporia before 2.1.1. Its operator can update "
+                        "it; nothing was paid and nothing is wrong on your side.")
         return fail(f"Relay {r.status_code}", detail=d)
     except paid_inflight.PaymentInFlight as e:
         return fail(str(e), blessing_id=bid)

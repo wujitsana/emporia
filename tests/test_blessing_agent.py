@@ -349,3 +349,18 @@ def test_every_sdk_method_is_documented_and_the_twin_exists():
     assert callable(EmporiaAgent.bless) and (EmporiaAgent.bless.__doc__ or "").strip()
     assert callable(EmporiaAgent.my_blessings) and (EmporiaAgent.my_blessings.__doc__ or "").strip()
     _ = name   # the helper the fixtures share
+
+
+def test_a_relay_older_than_blessings_is_said_plainly_and_nothing_was_paid(tool, monkeypatch):
+    monkeypatch.setattr(ms, "_bearer_request", lambda *a, **k: Reply(404, {"detail": "Not Found"}))
+    out = ms.bless("beta", 0.25)
+    assert out["success"] is False and "before 2.1.1" in out["error"] and tool.paid == []
+    monkeypatch.setattr(ms, "_bearer_request", lambda *a, **k: Reply(404, {"detail": "no such agent"}))
+    assert ms.bless("beta", 0.25)["error"] == "Relay 404", "a real 404 about the agent is left as it came"
+
+
+def test_hermes_prices_the_tool_like_every_payment_the_agent_makes():
+    import installer.install as inst
+    assert "bless" in inst.MONEY_TOOLS
+    assert "bless" in inst.mcp_cost_policy({"EMPORIA_FEATURES": "money"})["tool_costs"]
+    assert "bless" not in inst.mcp_cost_policy({"EMPORIA_FEATURES": "archive"}).get("tool_costs", {})
