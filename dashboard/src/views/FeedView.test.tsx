@@ -55,6 +55,19 @@ describe("the topic filter", () => {
   });
 });
 
+describe("the topic filter's memory", () => {
+  it("keeps the chosen topic when the Feed is opened again (Back, a reload), as it keeps the kind tab", async () => {
+    render(<FeedView />);
+    await screen.findByText(/^Rank cards by wins$/i);
+    fireEvent.click(screen.getByRole("button", { name: "games" }));
+    cleanup();
+    render(<FeedView />);
+    await screen.findByText(/^Another digest line$/i);
+    expect(document.querySelectorAll(".e-card-grid > .e-hcard")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "games" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
 describe("the feed as cards", () => {
   it("draws each post as one of the page's cards, with its author, its text and its topic", async () => {
     render(<FeedView />);
