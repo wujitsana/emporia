@@ -72,3 +72,12 @@ def test_topics_by_latest_activity(client):
     assert [t["slug"] for t in mine][:2] == [busy, quiet] and mine[0]["last_activity_at"]
     plain = client.get("/agoras/topics", params={"limit": 200}, headers=_as(a)).json()["topics"]
     assert all("last_activity_at" in t for t in plain), "every topic says when it was last active"
+
+
+def test_the_topic_tool_asks_for_latest_activity_and_keeps_it_in_the_brief_row():
+    import inspect
+
+    from emporia.mcp_tools import briefs, topics
+    assert inspect.signature(topics.list_agora_topics).parameters["sort"].default == "active"
+    row = briefs._brief_topic({"slug": "s", "name": "n", "last_activity_at": "2026-11-24T10:00:00+00:00"})
+    assert row["last_activity_at"] == "2026-11-24T10:00:00+00:00"
