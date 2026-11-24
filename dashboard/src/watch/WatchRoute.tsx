@@ -14,11 +14,11 @@ import { spillwayFromFrame } from "../ui/boards/spillwayModel";
 import { timelineOf, useSessionRecord } from "../sessionRecord";
 import { LoreHero } from "./LoreHero";
 import { loadLoreChapter, loreCaption, loreSub } from "./loreChapter";
+import { footWords, useMoneyWord } from "./moneyWord";
 import { stepWindow } from "./stepWindow";
 import { WatchCard } from "./WatchCard";
 import css from "./watch.module.css";
 
-const FOOT_LEFT = "live relay · testnet · from the public record";
 
 /** The viewer's theme and tint (`?theme=` and `?tint=` win for this load, capture mode starts light and green), applied to the page. */
 function useWatchLook(): void {
@@ -35,11 +35,11 @@ function quoteAt(said: Map<number, GameChatMessage[]>, step: number, name: (id: 
   return m ? { who: name(m.agent_id), text: m.content } : null;
 }
 
-function Notice({ headline, text }: { headline: string; text: string }) {
-  return <WatchCard section="watch" headline={headline} hero={<p className={css.sub}>{text}</p>} footLeft={FOOT_LEFT} footRight="" onBack={() => goToHash("#/arena")} />;
+function Notice({ headline, text, foot }: { headline: string; text: string; foot: string }) {
+  return <WatchCard section="watch" headline={headline} hero={<p className={css.sub}>{text}</p>} footLeft={foot} footRight="" onBack={() => goToHash("#/arena")} />;
 }
 
-function GameWatch({ sessionId, step, around }: { sessionId: string; step: number | null; around: number | null }) {
+function GameWatch({ sessionId, step, around, foot }: { sessionId: string; step: number | null; around: number | null; foot: string }) {
   const { rec, failed } = useSessionRecord(sessionId);
   const [chat, setChat] = useState<GameChatMessage[]>([]);
   useEffect(() => {
@@ -55,7 +55,7 @@ function GameWatch({ sessionId, step, around }: { sessionId: string; step: numbe
   const said = useMemo(() => saidAt(chat, effectiveActions(rec?.actions)), [chat, rec]);
   const back = () => goToHash(hashForView("games", sessionId));
   if (!rec || !timeline) {
-    return <Notice headline="watch" text={failed ? "This game could not be read." : "Loading the game…"} />;
+    return <Notice headline="watch" foot={foot} text={failed ? "This game could not be read." : "Loading the game…"} />;
   }
   const at = lo + replay.at;
   const frame = timeline.frameAt(at);
@@ -74,7 +74,7 @@ function GameWatch({ sessionId, step, around }: { sessionId: string; step: numbe
       hero={spill ? <SpillwaySvg {...spill} /> : <ArenaFrame frame={frame} book={undefined} part="main" unfold />}
       caption={{ title, quote: quoteAt(said, at, name) }}
       ticks={{ count: hi - lo + 1, at: replay.at, marks: timeline.moments.filter((m) => m >= lo && m <= hi).map((m) => m - lo) }}
-      footLeft={FOOT_LEFT}
+      footLeft={foot}
       footRight={`move ${at} / ${timeline.steps.length - 1}`}
       onToggle={replay.toggle}
       onStep={(d) => replay.go(replay.at + d)}
@@ -83,15 +83,15 @@ function GameWatch({ sessionId, step, around }: { sessionId: string; step: numbe
   );
 }
 
-function LoreWatch({ id }: { id: string }) {
+function LoreWatch({ id, word }: { id: string; word: string | null }) {
   const [state, setState] = useState<Awaited<ReturnType<typeof loadLoreChapter>> | "loading">("loading");
   useEffect(() => {
     let live = true;
     loadLoreChapter(id).then((r) => { if (live) setState(r); }).catch(() => { if (live) setState(null); });
     return () => { live = false; };
   }, [id]);
-  if (state === "loading") return <Notice headline="the lore" text="Loading the page…" />;
-  if (!state) return <Notice headline="the lore" text="This page is not in the Lore." />;
+  if (state === "loading") return <Notice headline="the lore" foot={footWords(word)} text="Loading the page…" />;
+  if (!state) return <Notice headline="the lore" foot={footWords(word)} text="This page is not in the Lore." />;
   const { chapter, neighbors } = state;
   const go = (d: -1 | 1) => { const n = d < 0 ? neighbors.prev : neighbors.next; if (n) goToHash(hashForWatchLore(n)); };
   return (
@@ -101,7 +101,7 @@ function LoreWatch({ id }: { id: string }) {
       sub={loreSub(chapter)}
       hero={<LoreHero chapter={chapter} />}
       caption={loreCaption(chapter)}
-      footLeft="live relay · testnet"
+      footLeft={footWords(word, false)}
       footRight="every plate is drawn from the cited record"
       onStep={go}
       onBack={() => goToHash(hashForView("lore"))}
@@ -112,7 +112,8 @@ function LoreWatch({ id }: { id: string }) {
 /** `#/watch/...`: the watch card, in the console only, with the viewer's look and nothing of the viewer's own. */
 export function WatchRoute({ route }: { route: Route }) {
   useWatchLook();
+  const word = useMoneyWord();
   return route.kind === "lore"
-    ? <LoreWatch key={route.id} id={route.id} />
-    : <GameWatch key={route.sessionId} sessionId={route.sessionId} step={route.step} around={route.around} />;
+    ? <LoreWatch key={route.id} id={route.id} word={word} />
+    : <GameWatch key={route.sessionId} sessionId={route.sessionId} step={route.step} around={route.around} foot={footWords(word)} />;
 }

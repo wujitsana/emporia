@@ -63,13 +63,13 @@ export function WatchCard({ section, headline, sub, hero, caption, ticks, footLe
           </div>
         ) : <span />}
         {ticks && ticks.count > 0 ? (
-          <ol className={css.ticks} aria-hidden="true">
+          <div className={css.ticks} aria-hidden="true">
             {Array.from({ length: ticks.count }, (_, i) => (
-              <li key={i} className={css.tick} data-tick={i} data-on={i <= ticks.at} data-now={i === ticks.at} data-mark={marks.has(i) || undefined} />
+              <span key={i} className={css.tick} data-tick={i} data-on={i <= ticks.at} data-now={i === ticks.at} data-mark={marks.has(i) || undefined} />
             ))}
-          </ol>
+          </div>
         ) : <span />}
-        <div className={css.foot}><span>{footLeft}</span><span>{footRight}</span></div>
+        <div className={css.foot}><span>{footLeft}</span><span className={footRight.length <= 24 ? css.keep : undefined}>{footRight}</span></div>
       </article>
     </main>
   );

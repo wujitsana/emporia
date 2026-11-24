@@ -10,12 +10,14 @@ import { WatchRoute } from "./WatchRoute";
 
 const book = structuredClone(fixture.book) as unknown as LoreBook;
 const sid = SPILLWAY.session.session_id;
+let health: unknown = {};
 const calls: { url: string; method: string }[] = [];
 const fetchMock = vi.fn();
 const reply = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
 
 beforeEach(() => {
   _clearSessionRecords();
+  health = {};
   calls.length = 0;
   window.location.hash = "#/watch/x";
   fetchMock.mockReset();
@@ -30,6 +32,7 @@ beforeEach(() => {
       ] });
     }
     if (u.endsWith(`/sessions/${sid}`)) return reply(SPILLWAY.session);
+    if (u.endsWith("/health")) return reply(health);
     if (u.includes("/lore/book")) return reply(book);
     return reply({}, 404);
   });
@@ -61,7 +64,7 @@ describe("the watch card for a game", () => {
     await waitFor(() => expect(screen.getByText(/beta: “Channel 1 is mine\.”/)).toBeTruthy());
     // a sealed line is never drawn
     expect(document.body.textContent).not.toContain("x25519");
-    expect(screen.getByText("live relay · testnet · from the public record")).toBeTruthy();
+    expect(screen.getByText("live relay · from the public record")).toBeTruthy();
   });
 
   it("ends on the final step with the verdict when no step is named; the arrows step; Esc goes to the game's page", async () => {
@@ -110,6 +113,30 @@ describe("the watch card for a game", () => {
     expect(calls.length).toBeGreaterThan(2);
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
     expect(ws).not.toHaveBeenCalled();
+  });
+});
+
+describe("the footer words", () => {
+  it("says testnet only when the relay's own /health says its money is on a test network (the header chip's source)", async () => {
+    health = { status: "ok", service: "emporia", version: "1", modules: [], session_count: 0, x402_enabled: true, x402_networks: ["eip155:84532"] };
+    render(game(4));
+    await waitFor(() => expect(screen.getByText("live relay · testnet · from the public record")).toBeTruthy());
+    expect(calls.some((c) => c.url.endsWith("/health") && c.method === "GET")).toBe(true);
+  });
+  it("leaves the word out when the relay does not say, and says real money when it does", async () => {
+    render(game(4));
+    await waitFor(() => expect(document.querySelector("[data-testid=spillway-svg]")).toBeTruthy());
+    expect(screen.getByText("live relay · from the public record")).toBeTruthy();
+    cleanup();
+    health = { status: "ok", service: "emporia", version: "1", modules: [], session_count: 0, live_money: ["escrow on a mainnet"] };
+    render(game(4));
+    await waitFor(() => expect(screen.getByText("live relay · real money · from the public record")).toBeTruthy());
+  });
+  it("draws the step ticks as plain bars, not a list (no list markers to show)", async () => {
+    render(game(4));
+    await waitFor(() => expect(document.querySelector("[data-tick]")).toBeTruthy());
+    expect(document.querySelector("ol, ul li, li[data-tick]")).toBeNull();
+    expect(document.querySelector("[data-tick]")?.tagName).not.toBe("LI");
   });
 });
 

@@ -14,7 +14,7 @@
 .link:hover .cap, .link:focus-visible .cap, .textLink:hover .text { text-decoration: underline; }
 .link:focus-visible, .textLink:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
 .cap { font-size: 0.72rem; line-height: 1.35; overflow-wrap: anywhere; }
-.thumb { height: 8.5rem; display: flex; align-items: center; justify-content: center; }
+.thumb { height: var(--thumb-h, 8.5rem); display: flex; align-items: center; justify-content: center; }
 .empty { font-size: 0.72rem; opacity: 0.7; text-align: center; padding: 0 8px; }
 .kind { font-family: var(--anim-pixel, var(--font-family-mono, monospace)); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.7rem; opacity: 0.8; }
 .text { font-size: 0.8rem; line-height: 1.4; overflow-wrap: anywhere; }
