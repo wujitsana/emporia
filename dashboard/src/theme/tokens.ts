@@ -147,6 +147,11 @@ const hex = hexToRgb;
 const same = (x: number) => x;
 const rel = (t: string, [l, c]: Step, gamut: Gamut) => relativeOklch(t, l, (x) => x * c, gamut);
 
+/** The light theme's soft fill: the tint at least this light. Most tints' fill, and every tint's selected-row wash. */
+export const lightSoftFill = (tint: Tint, gamut: Gamut = "css"): RGB => relativeOklch(TINT_COLORS[tint], (l) => Math.max(l, FILL_L), same, gamut);
+/** A tint whose soft fill renders off-color takes its light companion instead (purple's renders pink: the user's call 11-24, lavender). */
+export const LIGHT_FILL_PINS: Partial<Record<Tint, string>> = { "tint-purple": COMPANIONS["tint-purple"].light };
+
 export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
   const t = TINT_COLORS[tint];
   const pin = LIGHT_PINS[tint];
@@ -158,7 +163,7 @@ export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
     border: pin ? pinned(pin.border) : rel(t, LIGHT.border, gamut),
     text,
     accent: hex(COMPANIONS[tint].deep),
-    fill: relativeOklch(t, (l) => Math.max(l, FILL_L), same, gamut),
+    fill: LIGHT_FILL_PINS[tint] ? hex(LIGHT_FILL_PINS[tint]) : lightSoftFill(tint, gamut),
     fillInk: text,
   };
 }

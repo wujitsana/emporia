@@ -7,8 +7,8 @@
 import { describe, expect, it } from "vitest";
 import { contrast, type Gamut } from "./badges/color.ts";
 import { TINTS, TINT_LABELS } from "./themeConfig.ts";
-import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, pastelPalette, vividPalette } from "./themePalette.ts";
-import { PASTEL_INK, PASTEL_PAGES } from "./theme/tokens.ts";
+import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, lightPalette, pastelPalette, vividPalette } from "./themePalette.ts";
+import { PASTEL_INK, PASTEL_PAGES, TINT_COLORS } from "./theme/tokens.ts";
 import { themeColors, type ThemeName } from "./badges/tokens.ts";
 import { COMPANIONS } from "./palette.ts";
 import { hexToRgb } from "./badges/color.ts";
@@ -187,4 +187,20 @@ describe("pastel: the fills carry a black frame", () => {
   it("the active tab is not dimmed, so its black text stays black", () => {
     expect(CSS).toContain(".e-look.theme-pastel .e-section-tab.is-active { opacity: 1; }");
   });
+});
+
+describe("light: purple's fill is the lavender", () => {
+  for (const gamut of ["css", "clip"] as Gamut[]) {
+    it(`is #dc97fb (purple's light companion) with the light ink at ${AA}:1; the other fills stay soft, the wash too (${gamut} gamut)`, () => {
+      const p = lightPalette("tint-purple", gamut);
+      expect(rgbHex(p.fill)).toBe("#dc97fb");
+      expect(rgbHex(p.fill)).toBe(PASTEL_PAGES["tint-purple"].bg);
+      expect(contrast(p.fillInk, p.fill)).toBeGreaterThanOrEqual(AA);
+      expect(contrast(p.accent, p.fill)).toBeGreaterThanOrEqual(AA);
+      const blue = lightPalette("tint-blue", gamut);
+      expect(rgbHex(blue.fill)).not.toBe(TINT_COLORS["tint-blue"]);   // soft, not the bright tint
+      expect(DASH).toContain("body.e-look.theme-light.tint-purple { --anim-fill: #dc97fb; }");
+      expect(DASH).not.toMatch(/body\.e-look\.theme-light\.tint-(green|blue|red|orange|charcoal) \{[^}]*--anim-fill/);
+    });
+  }
 });

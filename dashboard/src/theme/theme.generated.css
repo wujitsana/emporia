@@ -361,6 +361,8 @@ body.e-look.theme-light.tint-charcoal {
   --theme-button-text: #ececec;
 }
 
+body.e-look.theme-light.tint-purple { --anim-fill: #dc97fb; }
+
 body.e-look.theme-pastel.tint-green {
   --theme-background: #b9f5c3;
   --theme-background-modal: #a7e5b1;
@@ -581,6 +583,10 @@ body.e-look.theme-pastel .e-chat-line__name {
 
 .e-look .e-dashboard-shell {
   --anim-wash: color-mix(in srgb, var(--anim-fill) 45%, transparent);
+}
+
+.e-look.theme-light .e-dashboard-shell {
+  --anim-wash: color-mix(in srgb, oklch(from var(--anim-tint) max(l, 0.86) c h) 45%, transparent);
 }
 
 .e-look.theme-dark .e-dashboard-shell {

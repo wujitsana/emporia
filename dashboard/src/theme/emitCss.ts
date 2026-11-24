@@ -10,7 +10,7 @@
  * The text of each value is the one the CSS had before it was generated (`themeBaseline.test.ts` holds it).
  */
 import {
-  COMPANIONS, DEEP, DEEP_GREEN, DEEP_HAIRLINE, FILL_L, LIGHT, LIGHT_HAIRLINE, LIGHT_PANEL, LIGHT_PINS, LINE_L, TINT_COLORS, TINTS,
+  COMPANIONS, DEEP, DEEP_GREEN, DEEP_HAIRLINE, FILL_L, LIGHT, LIGHT_HAIRLINE, LIGHT_FILL_PINS, LIGHT_PANEL, LIGHT_PINS, LINE_L, TINT_COLORS, TINTS,
   PASTEL_INK, PASTEL_PAGES, PASTEL_SHARE, VIVID, VIVID_GREEN, WASH, WHITE_HEX, WHITE_INK, type LightPin, type Step, type Tint,
 } from "./tokens.ts";
 import { vividSenderPairs } from "./senderName.ts";
@@ -119,6 +119,7 @@ function lightLook(): string[] {
   const out = [text("body.e-look.theme-light", pick({ ...lightValues(LOOK_TINT), subdued: oklch(LOOK_TINT, LIGHT_HAIRLINE) }, keys))];
   const pinKeys = ["background", "modal", "input", "border", "subdued", "buttonText"];
   for (const tint of TINTS.filter((t) => LIGHT_PINS[t])) out.push(text(`body.e-look.theme-light.${tint}`, pick(lightPinValues(LIGHT_PINS[tint]!, true), pinKeys)));
+  for (const [tint, fill] of Object.entries(LIGHT_FILL_PINS)) out.push(text(`body.e-look.theme-light.${tint}`, [["--anim-fill", fill]], true));
   return out;
 }
 
@@ -286,6 +287,8 @@ function washRules(): string[] {
   const shell = ".e-dashboard-shell";
   return [
     text(`.e-look ${shell}`, [["--anim-wash", mix("var(--anim-fill)", pct(WASH.light))]]),
+    // Light's wash stays on the soft fill, whatever a tint's fill is pinned to.
+    text(`.e-look.theme-light ${shell}`, [["--anim-wash", mix(`oklch(from ${LOOK_TINT} max(l, ${FILL_L}) c h)`, pct(WASH.light))]]),
     text(`.e-look.theme-dark ${shell}`, [["--anim-wash", "var(--e-panel)"]]),
     text(`.e-look.theme-vivid ${shell}`, [["--anim-wash", mix("var(--theme-text)", pct(WASH.vivid))]]),
     text(`.e-look.theme-pastel ${shell}`, [["--anim-wash", mix("var(--theme-text)", pct(WASH.vivid))]]),
