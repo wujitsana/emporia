@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/loreBook.json";
 import {
-  apocryphaOf, arcLabel, arcVoiceLine, authorsByPost, cardBadges, citeTarget, isOff, latestArc, noCanonReason, pickLine, picksText, tieLine,
+  apocryphaOf, arcLabel, arcVoiceLine, authorsByPost, cardBadges, citeTarget, isOff, latestArc, lorePlates, noCanonReason, pickLine, picksText, tieLine,
   type LoreBook,
 } from "./loreBook";
 
@@ -67,5 +67,20 @@ describe("lore book model", () => {
     expect(isOff("Error: 404 /lore/book")).toBe(true);
     expect(isOff("Error: 500 /lore/book")).toBe(false);
     expect(isOff(null)).toBe(false);
+  });
+  it("collects the plates: games by their session cite, every other cite as a text plate, each once", () => {
+    const c = (ref: string, line = ref) => ({ ref, line });
+    const ch = {
+      canon: { cites: [c("session:s1", "game one"), c("post:pst_1"), c("session:s1"), c("lab:x")] } as never,
+      anchors: [c("session:s2"), c("post:pst_1"), c("agent:abc")],
+    };
+    const p = lorePlates(ch);
+    expect(p.sessions).toEqual([{ id: "s1", line: "game one" }, { id: "s2", line: "session:s2" }]);
+    expect(p.others.map((o) => o.ref)).toEqual(["post:pst_1", "lab:x", "agent:abc"]);
+  });
+  it("draws at most six games, and no plate for a chapter that cites nothing", () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({ ref: `session:s${i}`, line: "" }));
+    expect(lorePlates({ canon: null, anchors: many }).sessions.map((s) => s.id)).toEqual(["s0", "s1", "s2", "s3", "s4", "s5"]);
+    expect(lorePlates({ canon: null, anchors: [] })).toEqual({ sessions: [], others: [] });
   });
 });

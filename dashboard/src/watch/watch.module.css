@@ -1,0 +1,59 @@
+/* The watch card: one square, no page around it. Everything scales with the smaller side of the window (container
+   units on the card), so it is right at 1080 square, in a phone held upright and in a wide window with margins.
+   Theme tokens only; the --anim-* ones come with the look and each has a fallback. Motion only when allowed. */
+.page {
+  min-height: 100dvh; display: grid; place-items: center; box-sizing: border-box; padding: 3vmin;
+  background: var(--theme-background); color: var(--theme-text);
+}
+.card {
+  --w-line: var(--anim-line, var(--theme-focused-foreground));
+  --w-fill: var(--anim-fill, var(--theme-focused-foreground));
+  --w-ink: var(--anim-ink, var(--theme-background));
+  --w-faint: var(--anim-faint, var(--theme-text));
+  --w-wash: var(--anim-wash, color-mix(in srgb, var(--theme-text) 6%, transparent));
+  --w-pixel: var(--anim-pixel, var(--font-family-mono, monospace));
+  --b: 5cqmin; --bw: 0.5cqmin;
+  container-type: size; box-sizing: border-box; width: 94vmin; height: 94vmin;
+  display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto auto auto; row-gap: 1.6cqmin;
+  padding: 5.5cqmin 6cqmin 5cqmin; position: relative; overflow: hidden;
+  font-family: var(--font-family-mono, monospace); font-size: max(11px, 1.9cqmin); line-height: 1.4;
+  background-color: var(--theme-background); color: var(--theme-text);
+  background-image:
+    linear-gradient(var(--w-line), var(--w-line)), linear-gradient(var(--w-line), var(--w-line)),
+    linear-gradient(var(--w-line), var(--w-line)), linear-gradient(var(--w-line), var(--w-line)),
+    linear-gradient(var(--w-line), var(--w-line)), linear-gradient(var(--w-line), var(--w-line)),
+    linear-gradient(var(--w-line), var(--w-line)), linear-gradient(var(--w-line), var(--w-line));
+  background-size: var(--b) var(--bw), var(--bw) var(--b), var(--b) var(--bw), var(--bw) var(--b),
+    var(--b) var(--bw), var(--bw) var(--b), var(--b) var(--bw), var(--bw) var(--b);
+  background-position: 1.5cqmin 1.5cqmin, 1.5cqmin 1.5cqmin, calc(100% - 1.5cqmin) 1.5cqmin, calc(100% - 1.5cqmin) 1.5cqmin,
+    1.5cqmin calc(100% - 1.5cqmin), 1.5cqmin calc(100% - 1.5cqmin), calc(100% - 1.5cqmin) calc(100% - 1.5cqmin), calc(100% - 1.5cqmin) calc(100% - 1.5cqmin);
+  background-repeat: no-repeat;
+}
+.top, .foot { display: flex; justify-content: space-between; gap: 2cqmin; font-size: max(10px, 1.45cqmin); }
+.top > *, .foot > * { min-width: 0; overflow-wrap: anywhere; }
+.keep { flex: none; white-space: nowrap; }
+.head { margin: 1cqmin 0 0; font-family: var(--w-pixel); font-weight: 400; font-size: max(20px, 7.4cqmin); line-height: 1.05; letter-spacing: 0.12em; text-transform: uppercase; overflow-wrap: anywhere; }
+.sub { margin: 0; font-size: max(11px, 1.9cqmin); overflow-wrap: anywhere; }
+.hero { min-height: 0; display: grid; place-items: center; overflow: hidden; pointer-events: none; }
+.hero svg { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; }
+.hero > * { min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; }
+.bar { background: var(--w-fill); color: var(--w-ink); padding: 1.6cqmin 2.2cqmin; min-height: 8cqmin; box-sizing: border-box; }
+.move { margin: 0; font-weight: 700; font-size: max(13px, 2.9cqmin); line-height: 1.25; overflow-wrap: anywhere; }
+.quote { margin: 0.5cqmin 0 0; font-style: italic; font-size: max(11px, 1.9cqmin); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ticks { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.5cqmin; }
+.tick { display: block; height: 0.8cqmin; min-height: 3px; background: var(--w-wash); box-shadow: inset 0 0 0 1px var(--theme-border-subdued, transparent); }
+.tick[data-on="true"] { background: var(--w-line); box-shadow: none; }
+.tick[data-now="true"] { background: var(--w-fill); outline: 2px solid var(--w-line); }
+.tick[data-mark] { height: 1.3cqmin; align-self: end; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .move, .quote { animation: arrive 0.35s var(--anim-ease, ease-out) both; }
+}
+@keyframes arrive { from { transform: translateY(0.8cqmin); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* The Lore page: the passage as large mono prose with a drop cap, then the plates. */
+.lore { display: grid; grid-template-rows: auto auto; align-content: center; row-gap: 3cqmin; width: 100%; height: 100%; min-height: 0; }
+.passage { margin: 0; overflow: hidden; font-size: max(12px, 2.5cqmin); line-height: 1.55; overflow-wrap: anywhere; }
+.passage::first-letter { font-family: var(--w-pixel); font-size: 5cqmin; float: left; line-height: 1; margin-right: 1cqmin; }
+.plates { min-height: 0; --thumb-h: 21cqmin; }
+.plates ul { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2cqmin; margin: 0; }

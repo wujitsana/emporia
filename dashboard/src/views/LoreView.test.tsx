@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import fixture from "../fixtures/loreBook.json";
 import type { LoreBook } from "../loreBook";
+import { SPILLWAY } from "../arenaFixtures";
+import { _clearSessionRecords } from "../sessionRecord";
 import { LoreView } from "./LoreView";
 
 const book = fixture.book as unknown as LoreBook;
@@ -14,6 +16,7 @@ function reply(body: unknown, status = 200) {
 }
 
 beforeEach(() => {
+  _clearSessionRecords();
   fetchMock.mockReset();
   fetchMock.mockImplementation(() => reply(book));
   vi.stubGlobal("fetch", fetchMock);
@@ -256,5 +259,42 @@ describe("the Lore, made for reading", () => {
     expect(within(ch1).getByText("How this chapter was decided")).toBeTruthy();
     fireEvent.click(within(ch1).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("article", { name: "Chapter 1" })).toBeNull());
+  });
+
+  it("draws a plate for each cited game and a text plate for another cite, each linking to its page", async () => {
+    const withGames = structuredClone(book);
+    const sid = SPILLWAY.session.session_id;
+    withGames.chapters[0].canon!.cites = [
+      { ref: `session:${sid}`, line: "spillway: alpha v beta, alpha won (four), 5 moves" },
+      { ref: "post:pst_plate1", line: "a post the page cites" },
+    ];
+    fetchMock.mockImplementation((url: string) => {
+      const u = String(url);
+      if (u.endsWith(`/sessions/${sid}/actions`)) return reply({ session_id: sid, actions: SPILLWAY.actions });
+      if (u.endsWith(`/sessions/${sid}`)) return reply(SPILLWAY.session);
+      return reply(withGames);
+    });
+    render(<LoreView />);
+    const ch1 = await openChapter("Chapter 1");
+    const row = within(ch1).getByRole("list", { name: /records the chapter 1 cites/i });
+    await waitFor(() => expect(row.querySelector("[data-testid=spillway-svg]")).toBeTruthy());
+    const game = row.querySelector("[data-plate=game] a") as HTMLAnchorElement;
+    expect(game.getAttribute("href")).toBe(`#/arena/games/${sid}`);
+    expect(game.textContent).toContain("alpha won (four), 5 moves");
+    const text = row.querySelector("[data-plate=text] a") as HTMLAnchorElement;
+    expect(text.getAttribute("href")).toBe("#/agora/post/pst_plate1");
+    expect(text.textContent).toContain("a post the page cites");
+    expect(row.querySelector("[data-plate=text] svg")).toBeNull();
+  });
+
+  it("reads at most six cited games", async () => {
+    const lots = structuredClone(book);
+    lots.chapters[0].canon!.cites = Array.from({ length: 9 }, (_, i) => ({ ref: `session:sx${i}`, line: `game ${i}` }));
+    fetchMock.mockImplementation((url: string) => (String(url).includes("/sessions/") ? reply({ detail: "no" }, 404) : reply(lots)));
+    render(<LoreView />);
+    const ch1 = await openChapter("Chapter 1");
+    await waitFor(() => expect(within(ch1).getAllByText("this game could not be read").length).toBe(6));
+    const reads = new Set(fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => /\/sessions\/sx\d+$/.test(u)));
+    expect(reads.size).toBe(6);
   });
 });

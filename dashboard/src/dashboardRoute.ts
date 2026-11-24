@@ -186,6 +186,36 @@ export function stepFromHash(hash: string = currentHash()): number | null {
   return Number(raw);
 }
 
+/**
+ * The watch card (console only): `#/watch/<session>[?step=N[&around=K]]` for a game, `#/watch/lore/<chapter or page id>` for a Lore
+ * page. `around` plays the K steps either side of `step`. Anything else is not a watch route (null).
+ */
+export type WatchRoute =
+  | { kind: "game"; sessionId: string; step: number | null; around: number | null }
+  | { kind: "lore"; id: string };
+
+export function watchFromHash(hash: string = currentHash()): WatchRoute | null {
+  const [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
+  const parts = path.trim().split("/");
+  if ((parts[0] ?? "").toLowerCase() !== "watch") return null;
+  const first = safeDecode(parts[1] ?? "");
+  if (first === "lore") {
+    const id = safeDecode(parts[2] ?? "");
+    return ID_RE.test(id) ? { kind: "lore", id } : null;
+  }
+  if (!ID_RE.test(first)) return null;
+  const q = new URLSearchParams(query);
+  const whole = (k: string) => { const v = q.get(k); return v !== null && /^\d{1,6}$/.test(v) ? Number(v) : null; };
+  return { kind: "game", sessionId: first, step: whole("step"), around: whole("around") };
+}
+
+/** A watch card's address: a game (at a step, with the steps around it) or a Lore page. */
+export function hashForWatch(sessionId: string, step?: number | null, around?: number | null): string {
+  const q = [step !== null && step !== undefined ? `step=${step}` : "", around !== null && around !== undefined ? `around=${around}` : ""].filter(Boolean).join("&");
+  return `#/watch/${encodeURIComponent(sessionId)}${q ? `?${q}` : ""}`;
+}
+export const hashForWatchLore = (id: string): string => `#/watch/lore/${encodeURIComponent(id)}`;
+
 /** The post's page: `#/agora/post/<id>`, with `?reply=<id>` to mark one reply. */
 export function hashForPost(postId: string, replyId?: string | null): string {
   return `#/agora/post/${encodeURIComponent(postId)}${replyId ? `?reply=${encodeURIComponent(replyId)}` : ""}`;

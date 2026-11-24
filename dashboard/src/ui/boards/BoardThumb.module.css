@@ -1,0 +1,5 @@
+/* A game's last frame at thumbnail size. Theme tokens only. */
+.thumb { position: relative; height: var(--thumb-h, 8.5rem); overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--theme-background); }
+.thumb svg { max-height: var(--thumb-h, 8.5rem); width: auto; max-width: 100%; }
+/* Boards without a vector drawing: what the arena shows, drawn at half size and not interactive. */
+.half { position: absolute; top: 0; left: 0; width: 200%; transform: scale(0.5); transform-origin: 0 0; pointer-events: none; }

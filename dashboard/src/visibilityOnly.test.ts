@@ -39,6 +39,16 @@ describe("the dashboard only reads", () => {
     expect(/post<|method:\s*["'`]POST/.test(api)).toBe(false);
   });
 
+  it("the watch card (capture mode films it) reads no viewer, key, setting or socket, and writes nothing", () => {
+    const found: string[] = [];
+    for (const { file, text } of FILES.filter((f) => f.file.startsWith("watch/"))) {
+      const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      for (const m of code.matchAll(/VIEWER_ID|viewerId|useRelayCtx|relayEnv|keyLog|settings|WebSocket|relaySocket|method:|\.send\(|\bpost</g)) found.push(`${file}: ${m[0]}`);
+    }
+    expect(found).toEqual([]);
+    expect(FILES.some((f) => f.file.startsWith("watch/"))).toBe(true);
+  });
+
   it("sends nothing on a relay socket but a keep-alive ping", () => {
     const found: string[] = [];
     for (const { file, text } of FILES) {

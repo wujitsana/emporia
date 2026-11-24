@@ -5,7 +5,9 @@ import type { AgentProfile, Session, SessionModels } from "../api";
 import { AgentCard } from "./AgentCard";
 import { buildTimeline, modelStanding, playerName } from "../arena";
 import { sessionStatusLabel } from "../paymentFormat";
+import { hashForWatch } from "../dashboardRoute";
 import { whenText } from "../relayFormat";
+import { MODE } from "../transport";
 import { SET_PLAY_NAMES } from "../setPlay";
 import { chessTimeline, type ChessTimeline } from "../replay/chessTimeline";
 import { ReplayFrame } from "../replay/ReplayFrame";
@@ -87,7 +89,9 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
 
   return (
     <div className="e-arena-match" data-kind={chess ? undefined : timeline.kind}>
-      <MatchHeader session={session} book={book} profiles={profiles} onBack={onBack} live={live} />
+      <MatchHeader session={session} book={book} profiles={profiles} onBack={onBack} live={live}>
+        {MODE === "console" ? <a className="e-lab__link" href={hashForWatch(session.session_id, replay.pinned ? replay.at : null)} title="One square card of this game, for showing">watch</a> : null}
+      </MatchHeader>
       <ReplayFrame
         replay={replay}
         steps={timeline.steps}

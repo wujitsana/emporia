@@ -277,6 +277,36 @@ export function citeKindText(ref: string): string {
   }
 }
 
+/** Plates under a page: at most this many games are fetched and drawn. */
+export const MAX_SESSION_PLATES = 6;
+/** And at most this many text plates (a post, a lab, a room), so a long day's record stays a row. */
+export const MAX_TEXT_PLATES = 6;
+
+export interface LorePlates {
+  /** The cited games' session ids, in citation order, each once, at most `MAX_SESSION_PLATES`. */
+  sessions: { id: string; line: string }[];
+  /** Every other cite, each ref once, at most `MAX_TEXT_PLATES`. */
+  others: LoreCite[];
+}
+
+/**
+ * What a page's plates are drawn from: the cites of its canon passage first, then the day's record (the anchors).
+ * A session cite is a game plate; any other cite is a text plate. Only what the relay cited: nothing is added.
+ */
+export function lorePlates(ch: Pick<LoreChapter, "canon" | "anchors">): LorePlates {
+  const seen = new Set<string>();
+  const sessions: LorePlates["sessions"] = [];
+  const others: LoreCite[] = [];
+  for (const c of [...(ch.canon?.cites ?? []), ...ch.anchors]) {
+    if (!c?.ref || seen.has(c.ref)) continue;
+    seen.add(c.ref);
+    const t = citeTarget(c.ref);
+    if (t.kind === "session") { if (sessions.length < MAX_SESSION_PLATES) sessions.push({ id: t.id, line: c.line }); }
+    else if (others.length < MAX_TEXT_PLATES) others.push(c);
+  }
+  return { sessions, others };
+}
+
 /** Whether the relay answered 404: it does not run the Lore. */
 export function isOff(error: string | null | undefined): boolean {
   return !!error && /\b404\b/.test(error);

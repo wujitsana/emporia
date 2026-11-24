@@ -1,0 +1,20 @@
+/* The plates under a Lore page: flat fills, corner brackets, mono captions. Theme tokens only. */
+.row { list-style: none; margin: 14px 0 6px; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); }
+.plate {
+  --b: 12px; --bw: 2px; --l: var(--anim-line, var(--theme-focused-foreground));
+  min-width: 0; padding: 6px; background-color: color-mix(in srgb, var(--theme-text) 4%, transparent);
+  background-image:
+    linear-gradient(var(--l), var(--l)), linear-gradient(var(--l), var(--l)), linear-gradient(var(--l), var(--l)), linear-gradient(var(--l), var(--l)),
+    linear-gradient(var(--l), var(--l)), linear-gradient(var(--l), var(--l)), linear-gradient(var(--l), var(--l)), linear-gradient(var(--l), var(--l));
+  background-size: var(--b) var(--bw), var(--bw) var(--b), var(--b) var(--bw), var(--bw) var(--b), var(--b) var(--bw), var(--bw) var(--b), var(--b) var(--bw), var(--bw) var(--b);
+  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+  background-repeat: no-repeat;
+}
+.link, .textLink { display: flex; flex-direction: column; gap: 6px; color: inherit; text-decoration: none; min-height: 44px; }
+.link:hover .cap, .link:focus-visible .cap, .textLink:hover .text { text-decoration: underline; }
+.link:focus-visible, .textLink:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.cap { font-size: 0.72rem; line-height: 1.35; overflow-wrap: anywhere; }
+.thumb { height: var(--thumb-h, 8.5rem); display: flex; align-items: center; justify-content: center; }
+.empty { font-size: 0.72rem; opacity: 0.7; text-align: center; padding: 0 8px; }
+.kind { font-family: var(--anim-pixel, var(--font-family-mono, monospace)); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.7rem; opacity: 0.8; }
+.text { font-size: 0.8rem; line-height: 1.4; overflow-wrap: anywhere; }

@@ -12,6 +12,7 @@ import { plainMarkdown, renderInline, type RenderOptions } from "../markdown";
 import type { Navigate } from "../navigation";
 import { useRelayCtx } from "../relayCtx";
 import { CardRow } from "../ui/HomeCards";
+import { LorePlates } from "../ui/LorePlates";
 import { clip, type CardSpec } from "../ui/homeCardsModel";
 import { ScrambleText } from "../ui/LookChrome";
 import { ViewBody } from "../ui/layout";
@@ -116,6 +117,7 @@ function ChapterDetail({ ch, navigate, onClose }: { ch: LoreChapter; navigate?: 
       {ch.canon ? <Passage p={ch.canon} navigate={navigate} /> : (
         <p className="e-book__nocanon"><strong>Not written</strong>: {noCanonReason(ch.reason)}.{ch.apocrypha.length ? ` The ${ch.apocrypha.length === 1 ? "passage" : `${ch.apocrypha.length} passages`} written for it ${ch.apocrypha.length === 1 ? "is" : "are"} below.` : ""}</p>
       )}
+      <LorePlates chapter={ch} navigate={navigate} />
       <details className="e-book__fold" open>
         <summary>How this chapter was decided</summary>
         <h4 className="e-book__h">The card it was written to</h4>
