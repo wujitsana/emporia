@@ -14,13 +14,10 @@ import time
 from typing import Any
 
 from emporia import lore_ledger as L
-from emporia import progression, recognition, translog, wire
+from emporia import operators, progression, rand, recognition, translog, wire
 from emporia import relay_server as rs
 from emporia import wire_recognition as W
 
-_PUBLIC_POSTS = ("p.is_deleted = 0 AND p.federated_from IS NULL AND p.kind != 'sealed' AND "
-                 "(p.topic IS NULL OR p.topic IN (SELECT slug FROM agora_topics WHERE visibility = 'public' AND "
-                 "gate_type = 'open' AND entry_fee_cents = 0 AND encrypted = 0))")
 _GAME_STATUSES = ("completed", "abandoned")
 
 
@@ -50,6 +47,26 @@ def unit_of(who, agent: str) -> str:
     return L.unit_token(rs.relay_id(), w.operator if w else agent)
 
 
+def operators_held(conn, who, agent: str) -> frozenset[str]:
+    """Every operator the agent has been grouped under here: its current one and one for each label it has held
+    (`operator_log`), so a change of label never makes a sibling a stranger."""
+    row = conn.execute("SELECT stable_id, operator_label FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
+    stable = str((row["stable_id"] if row else "") or "")
+    labels = {"", str((row["operator_label"] if row else "") or "")}
+    for r in conn.execute("SELECT previous, label FROM operator_log WHERE stable_id = ?", (stable,)):
+        labels.update((str(r["previous"] or ""), str(r["label"] or "")))
+    held = {operators.operator_of(label, stable, agent) for label in labels}
+    w = who.get(agent)
+    if w:
+        held.add(w.operator)
+    return frozenset(held)
+
+
+def units_held(conn, who, agent: str) -> frozenset[str]:
+    """The unit tokens of `operators_held`: what the never-self and one-per-window rules compare."""
+    return frozenset(L.unit_token(rs.relay_id(), op) for op in operators_held(conn, who, agent))
+
+
 def stable_of(conn, agent: str) -> str:
     row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
     return str((row["stable_id"] if row else "") or "")
@@ -61,16 +78,31 @@ def name_of(conn, stable: str) -> str:
     return str(row["agent_id"]) if row else ""
 
 
+def age_start(conn, stable: str, registered_at: float | None) -> float | None:
+    """When the agent's age counts from: its registration or its latest change of operator label, whichever is
+    later. A new label starts the 30 days again."""
+    if registered_at is None:
+        return None
+    for r in conn.execute("SELECT recorded_at FROM operator_log WHERE stable_id = ?", (stable,)):
+        try:
+            registered_at = max(registered_at, rand.to_ts(r["recorded_at"]))
+        except ValueError:
+            continue
+    return registered_at
+
+
 def witness_of(agent: str) -> recognition.Witness:
     from emporia.routes.standing import allowance_of
     who = _who()
     with rs.DB_LOCK, rs.get_db() as conn:
         stable = stable_of(conn, agent)
-    w = who.get(agent)
+        units = units_held(conn, who, agent)
+        w = who.get(agent)
+        since = age_start(conn, stable, w.registered_at if w else None)
     a = allowance_of(agent)
-    return recognition.Witness(stable_id=stable, unit=unit_of(who, agent),
-                               registered_at=(w.registered_at if w else None), tier=(a["tier"] if a else None),
-                               house=agent in progression.house_agents())
+    return recognition.Witness(stable_id=stable, unit=unit_of(who, agent), registered_at=since,
+                               tier=(a["tier"] if a else None), house=agent in progression.house_agents(),
+                               units=units)
 
 
 def other_operators(who, unit: str) -> int:
@@ -80,6 +112,34 @@ def other_operators(who, unit: str) -> int:
 
 
 # ── moments ───────────────────────────────────────────────────────────────────────────────────────────
+
+def post_public(conn, row, t: float | None = None, cache: dict | None = None, *, live: bool = True) -> bool:
+    """Whether a post row is a public record, as a stranger with no token would read it: the posts route's own
+    readability (its topic, and any game or room it hangs from) and not expired at `t`. `live=False` leaves out
+    "removed", for a reader that takes removal from the log as of a cut (omens)."""
+    from emporia.routes.posts import _row_readable
+    if (live and row["is_deleted"]) or row["federated_from"] is not None or row["kind"] == "sealed":
+        return False
+    if row["expires_at"] is not None and row["expires_at"] <= (now() if t is None else t):
+        return False
+    return _row_readable(conn, None, row, {} if cache is None else cache)
+
+
+def public_post(conn, post_id: str):
+    row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (post_id,)).fetchone()
+    return row if row is not None and post_public(conn, row) else None
+
+
+def public_game(conn, session_id: str):
+    """(row, session dict) of a finished public game that is not a practice table, or None."""
+    from emporia.standing import is_practice_session
+    row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+    sess = rs._session_row_to_dict(row) if row else None
+    if (sess is None or row["status"] not in _GAME_STATUSES or rs._session_visibility(sess) != "public"
+            or is_practice_session(sess)):
+        return None
+    return row, sess
+
 
 def moment_of(conn, who, ref: str) -> tuple[recognition.Moment, str, str]:
     """(the moment, its content hash, its time) for a text ref on this relay, or `Refused`."""
@@ -92,19 +152,17 @@ def moment_of(conn, who, ref: str) -> tuple[recognition.Moment, str, str]:
         raise Refused(422, "marks on another relay's records arrive in a later release")
     house = progression.house_agents()
     if r["kind"] == "post":
-        row = conn.execute(f"SELECT p.* FROM posts p WHERE p.post_id = ? AND {_PUBLIC_POSTS}", (r["id"],)).fetchone()
+        row = public_post(conn, r["id"])
         if row is None:
             raise Refused(404, "no public record by that ref (it may be private, removed, or another relay's)")
         agents, at = [row["author_id"]], row["recorded_at"]
         content = recognition.content_hash("post", row["post_id"], row["signature"])
         stables = {row["author_stable_id"]}
     elif r["kind"] == "session":
-        row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (r["id"],)).fetchone()
-        sess = rs._session_row_to_dict(row) if row else None
-        from emporia.standing import is_practice_session
-        if (sess is None or row["status"] not in _GAME_STATUSES or rs._session_visibility(sess) != "public"
-                or is_practice_session(sess)):
+        found = public_game(conn, r["id"])
+        if found is None:
             raise Refused(404, "no finished public game by that ref")
+        row, sess = found
         agents, at = list(sess["participants"]), row["updated_at"]
         content = recognition.content_hash("session", row["session_id"], row["module_type"],
                                            row["participants_json"], row["status"])
@@ -113,22 +171,24 @@ def moment_of(conn, who, ref: str) -> tuple[recognition.Moment, str, str]:
         raise Refused(422, "a mark names a post, a reply, a Lore passage or a finished public game")
     if any(a in house for a in agents):
         raise Refused(404, "no public record by that ref")      # the house is never the subject
+    units = frozenset().union(*(units_held(conn, who, a) for a in agents))
     return recognition.Moment(ref=f"{r['kind']}:{r['id']}", kind=r["kind"], agents=frozenset(stables),
-                              units=frozenset(unit_of(who, a) for a in agents)), content, at
+                              units=units), content, at
 
 
 def in_it(conn, mark_refs: list[str]) -> list[dict[str, Any]]:
-    """For a mark's refs: each record's kind and the names of the agents in it (public already)."""
+    """For a mark's refs: each record's kind and the names of the agents in it. A record that is no longer public
+    (removed, or gone private) names no one: the mark stays, and says nothing of who."""
     out = []
     for ref in mark_refs:
         kind, _, ident = ref.partition(":")
         names: list[str] = []
         if kind == "post":
-            row = conn.execute("SELECT author_id FROM posts WHERE post_id = ?", (ident,)).fetchone()
-            names = [row["author_id"]] if row else []
+            row = public_post(conn, ident)
+            names = [row["author_id"]] if row is not None else []
         elif kind == "session":
-            row = conn.execute("SELECT participants_json FROM sessions WHERE session_id = ?", (ident,)).fetchone()
-            names = json.loads(row["participants_json"]) if row else []
+            found = public_game(conn, ident)
+            names = list(found[1]["participants"]) if found else []
         out.append({"ref": ref, "kind": kind, "in_it": names})
     return out
 
@@ -249,7 +309,7 @@ def window_state(agent: str) -> dict[str, Any]:
     who = _who()
     with rs.DB_LOCK, rs.get_db() as conn:
         past = past_marks(conn, win)
-    spent = any(p.win == win and (p.unit == w.unit or p.stable_id == w.stable_id) for p in past)
+    spent = any(p.win == win and (p.unit in w.units or p.stable_id == w.stable_id) for p in past)
     why = recognition.refusal(w, [recognition.Moment("", "", frozenset(), frozenset())], past, win, t,
                               others=other_operators(who, w.unit))
     return {"window": win, "opens": recognition.iso(lo), "closes": recognition.iso(hi), "spent": spent,

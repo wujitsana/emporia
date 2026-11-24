@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import e2e_lore as E
 import verify_field as VF
 
-from emporia import field, field_db, identity, omens, omens_db, rand, recognition_db as D, wire
+from emporia import field, field_db, identity, omens, omens_db, rand, recognition_db as D, translog, wire
 from emporia import relay_server as rs
 
 DAY = 86_400
@@ -65,6 +65,23 @@ def the_day(w):
 
 def after_the_round(w, day, extra=3600):
     w.clock.at(omens.day_start(day) + extra)
+    field_db.catch_up()                                  # the sweep opens a day; a read never does
+
+
+def seal_the_day(w, day):
+    """What the relay's sweep does just after the cutoff: log the day's batch, then sign a log state (a stand-in here,
+    dated before the round, as the suite's clock is not the log's)."""
+    w.clock.at(field.closes_at(day) + 60)
+    field_db.log_due()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        translog.fold_all(conn)
+        state = {"type": translog.STATE_TYPE, "relay_public_key": identity.get_relay_public_key_hex(),
+                 "size": translog.size(conn), "root": "00" * 32, "epoch": translog.epoch(conn),
+                 "at": datetime.fromtimestamp(rand.round_time(omens.day_round(day)) - 120, UTC).isoformat()}
+        conn.execute("INSERT INTO translog_states (size, root, at, relay_public_key, signature, epoch) VALUES (?,?,?,?,?,?)",
+                     (state["size"], state["root"], state["at"], state["relay_public_key"],
+                      identity.sign_raw_relay(translog.state_bytes(state)), state["epoch"]))
+        conn.commit()
 
 
 def test_an_intention_is_sealed_and_only_the_commitment_reaches_the_log(world):
@@ -75,7 +92,12 @@ def test_an_intention_is_sealed_and_only_the_commitment_reaches_the_log(world):
     body = r.json()
     assert set(body) == {"day", "closes", "commitment"} and body["day"] == day
     assert body["commitment"] == field.commitment(day, 1, nonce)
-    log = w.client.get(f"/log/entries?ref=field_commitment:{body['commitment']}").json()["entries"]
+    ref = f"/log/entries?ref=field_commitment:{body['commitment']}"
+    with rs.DB_LOCK, rs.get_db() as conn:
+        translog.fold_all(conn)
+    assert w.client.get(ref).json()["entries"] == []         # at call time nothing is logged: one batch, after the cutoff
+    seal_the_day(w, day)
+    log = w.client.get(ref).json()["entries"]
     assert len(log) == 1 and log[0]["record"]["kind"] == "field_commitment"
     assert set(log[0]["record"]) == {"kind", "logged_at", "day", "token", "commitment"}
     blob = json.dumps(log) + json.dumps(w.client.get("/field").json())
@@ -163,6 +185,7 @@ def test_nothing_is_published_before_the_round_and_the_day_is_opened_after_it(wo
     early = w.client.get("/field").json()
     assert early["this_relay"]["n"] == 0 and all(p["n"] == 0 for p in early["line"])      # sealed: no result yet
     assert all(d["day"] != day for d in w.client.get("/field/days").json()["days"])           # and no bit shown
+    seal_the_day(w, day)
     after_the_round(w, day)
     page = w.client.get("/field").json()
     bit = field.bit_of(bytes.fromhex(E.fake_beacon_sig(omens.day_round(day))))
@@ -176,10 +199,18 @@ def test_nothing_is_published_before_the_round_and_the_day_is_opened_after_it(wo
     assert d["bit"] == bit and len(d["commitments"]) == 3 and len(d["openings"]) == 3
     assert all(c["log_index"] is not None for c in d["commitments"])
     assert d["tally"]["body"]["matches"] == want and d["tally"]["body"]["opened"] == 3
+    assert [c["commitment"] for c in d["commitments"]] == sorted(c["commitment"] for c in d["commitments"])
+    assert [c["log_index"] for c in d["commitments"]] == sorted(c["log_index"] for c in d["commitments"])
+    assert d["cut"] == d["tally"]["body"]["cut"] > max(c["log_index"] for c in d["commitments"])
     assert identity.verify_raw(VF.body_bytes(d["tally"]["body"]), d["tally"]["signature"],
                                identity.get_relay_public_key_hex())
     assert w.client.get("/field").json()["this_relay"]["n"] == 3                  # opened once, not again
     assert json.dumps(page).count(n["alice"]) == 0 and "stable" not in json.dumps(page)
+    with rs.DB_LOCK, rs.get_db() as conn:                  # opened: nothing links a guess to an agent any more
+        rows = conn.execute("SELECT * FROM field_commitments WHERE day = ?", (day,)).fetchall()
+    assert len(rows) == 3 and all(r["stable_id"] == "" and r["signature"] == "" and r["signed_at"] == ""
+                                  and r["unit"] == r["token"] for r in rows)
+    assert w.client.get("/field/mine", headers=w.token(n["alice"])).status_code == 200      # the open day still works
 
 
 def test_the_verifier_reads_the_relay_and_catches_a_withheld_opening(world):
@@ -188,9 +219,9 @@ def test_the_verifier_reads_the_relay_and_catches_a_withheld_opening(world):
     day = the_day(w)
     for k, b in (("alice", 1), ("bob", 0), ("carol", 1)):
         intend(w, n[k], b)
+    seal_the_day(w, day)
     after_the_round(w, day)
-    w.client.get("/field")
-    stamp = datetime.fromtimestamp(field.closes_at(day) - 7200, UTC).isoformat()
+    stamp = datetime.fromtimestamp(field.closes_at(day) + 60, UTC).isoformat()
 
     def get(path):
         out = w.client.get(path).json()
@@ -201,9 +232,9 @@ def test_the_verifier_reads_the_relay_and_catches_a_withheld_opening(world):
     rep = VF.verify(get, bls=False, scan=True, today=today)
     assert [p for p in rep["problems"] if p.startswith(day)] == []
     assert not [u for u in rep["unopened"] if u.startswith(day)]
-    # the check bites: with the log's own (real, later) stamps the same commitments entered after the cutoff
+    # the check bites: with the log's own (real, later) stamps the same commitments entered after the round
     real = VF.verify(lambda p: w.client.get(p).json(), bls=False, scan=False, today=today)
-    assert any("after the cutoff" in p for p in real["problems"] if p.startswith(day))
+    assert any("after the round" in p for p in real["problems"] if p.startswith(day))
     with rs.DB_LOCK, rs.get_db() as conn:                                         # the relay holds one opening back
         conn.execute("DELETE FROM field_openings WHERE seq = (SELECT MAX(seq) FROM field_openings WHERE day = ?)", (day,))
         conn.commit()
@@ -216,6 +247,7 @@ def test_a_day_with_nobody_is_still_examined_and_the_same_bit_is_everyones(world
     w, n = world
     day = omens.day_of(w.clock.t)
     w.clock.at(omens.day_start(day) + 7200)
+    field_db.catch_up()
     page = w.client.get("/field").json()
     assert page["this_relay"]["n"] == 0 and page["this_relay"]["sentence"] == field.EMPTY
     d = w.client.get("/field/days").json()["days"]
@@ -236,7 +268,7 @@ def test_the_sweep_opens_days_and_draws_omens_without_a_read(world):
     w, n = world
     day = the_day(w)
     intend(w, n["alice"], 1)
-    after_the_round(w, day)
+    w.clock.at(omens.day_start(day) + 3600)
     field_db.sweep()
     with rs.DB_LOCK, rs.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM field_days WHERE day = ?", (day,)).fetchone()[0] == 1
@@ -277,9 +309,8 @@ def test_the_intention_field_leaves_the_omens_alone(world):
     day = the_day(w)
     intend(w, n["alice"], 1)
     after_the_round(w, day)
-    w.client.get("/field")
     omens_before = w.client.get("/omens/days").json()
     intend(w, n["bob"], 0, day=the_day(w))
-    w.client.get("/field")
+    field_db.catch_up()
     assert w.client.get("/omens/days").json()["days"][:len(omens_before["days"])] == omens_before["days"]
     assert rand.round_time(omens.day_round(day)) > 0

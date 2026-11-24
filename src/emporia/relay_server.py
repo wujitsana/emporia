@@ -4289,7 +4289,7 @@ async def _log_state_loop() -> None:
                 held = translog.latest_state(conn)
                 waiting = translog.size(conn) - (held["size"] if held else 0) + translog.waiting(conn)
             if waiting >= _LOG_STATE_ENTRIES or time.monotonic() - last >= _LOG_STATE_INTERVAL_SECONDS:
-                await asyncio.to_thread(lambda: (sign_log_state(), _field_routes.field_db.sweep()))   # sign, then open the field's days and the omens
+                await asyncio.to_thread(lambda: (_field_routes.field_db.log_due(), sign_log_state(), _field_routes.field_db.sweep()))   # log the field's batch, sign, then open its days and draw the omens
                 last = time.monotonic()
         except asyncio.CancelledError:
             raise

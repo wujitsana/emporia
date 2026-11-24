@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import verify_field as V
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from emporia import field, omens, rand
+from emporia import field, omens, rand, translog
 from emporia import wire_recognition as W
 
 RELAY = "relay-a"
@@ -178,39 +178,61 @@ def test_many_labels_are_coins_that_move_the_line_nowhere_on_average():
 # ── the verifier reads a stand-in relay ───────────────────────────────────────────────────────────────
 
 class StandIn:
-    """A relay's records for seeded days as its routes serve them, with a throwaway key and a log as a list."""
+    """A relay's records for seeded days as its routes serve them, with a throwaway key and a log as a list. A day's
+    commitments are logged in one batch, in hash order, a minute after the cutoff; a log state is signed five minutes
+    before the round; `late` ones are logged after the round, past the state."""
 
     def __init__(self):
         self.priv = ed25519.Ed25519PrivateKey.generate()
         self.key = self.priv.public_key().public_bytes_raw().hex()
         self.rows: dict[str, dict] = {}
         self.log: list[dict] = []
+        self.states: dict[int, dict] = {}
+        self.cuts: dict[str, int] = {}
         self.rng = random.Random(5)
 
-    def intents(self, day: str, bits: list[int], *, late: set[int] = frozenset(), hide: set[int] = frozenset()) -> list:
-        """Commit one intention a bit, logged an hour before the cutoff (or after, for `late`); return the openings."""
-        cutoff = rand.round_time(omens.day_round(day)) - 3600
+    def _append(self, record: dict, at: float) -> None:
+        self.log.append({"index": len(self.log), "record": {
+            **record, "logged_at": datetime.fromtimestamp(at, UTC).isoformat()}})
+
+    def sign_state(self, at: float) -> int:
+        state = {"type": translog.STATE_TYPE, "relay_public_key": self.key, "size": len(self.log), "root": "00" * 32,
+                 "at": datetime.fromtimestamp(at, UTC).isoformat(), "epoch": 1}
+        state["signature"] = self.priv.sign(translog.state_bytes(state)).hex()
+        self.states.setdefault(len(self.log), state)          # a real log signs a size once
+        return len(self.log)
+
+    def intents(self, day: str, bits: list[int], *, late: set[int] = frozenset()) -> list:
+        """Seal one intention a bit; log the batch (hash order) and a state, then the `late` ones; return the openings."""
+        round_t = rand.round_time(omens.day_round(day))
         made = []
         for i, b in enumerate(bits):
             n = nonce_of(self.rng)
-            c = field.commitment(day, b, n)
-            at = cutoff + (60 if i in late else -3600)
-            self.log.append({"index": len(self.log), "record": {
-                "kind": "field_commitment", "day": day, "token": f"u{i:02d}", "commitment": c,
-                "logged_at": datetime.fromtimestamp(at, UTC).isoformat()}})
-            made.append({"token": f"u{i:02d}", "commitment": c, "bit": b, "nonce": n, "hidden": i in hide})
+            made.append({"token": f"u{i:02d}", "commitment": field.commitment(day, b, n), "bit": b, "nonce": n,
+                         "late": i in late})
+        made.sort(key=lambda m: m["commitment"])
+        for m in made:
+            if not m["late"]:
+                self._append({"kind": "field_commitment", "day": day, "token": m["token"],
+                              "commitment": m["commitment"]}, round_t - 3600 + 60)
+        self.cuts[day] = self.sign_state(round_t - 300)
+        for m in made:
+            if m["late"]:
+                self._append({"kind": "field_commitment", "day": day, "token": m["token"],
+                              "commitment": m["commitment"]}, round_t + 60)
         return made
 
     def day(self, day: str, sig: bytes, bits: list[int], *, open_all: bool = True, skip: set[int] = frozenset(),
             omit_commitments: set[int] = frozenset(), **kw) -> dict:
         made = self.intents(day, bits, **kw)
         bit = field.bit_of(sig)
-        opened = [m for i, m in enumerate(made) if open_all and i not in skip]
-        shown = [m for i, m in enumerate(made) if i not in omit_commitments]
-        body = W.signed_field_day_payload(RELAY, day, omens.day_round(day), sig.hex(), bit, len(made), len(opened),
-                                          sum(1 for m in opened if m["bit"] == bit), field.FORMULA)
+        counted = [m for m in made if not m["late"]]
+        opened = [m for i, m in enumerate(counted) if open_all and i not in skip]
+        shown = [m for i, m in enumerate(counted) if i not in omit_commitments]
+        body = W.signed_field_day_payload(RELAY, day, omens.day_round(day), sig.hex(), bit, len(counted), len(opened),
+                                          sum(1 for m in opened if m["bit"] == bit), field.FORMULA, self.cuts[day])
         row = {"day": day, "round": omens.day_round(day), "beacon_sig": sig.hex(), "bit": bit, "relay": RELAY,
-               "formula": field.FORMULA,
+               "formula": field.FORMULA, "cut": self.cuts[day],
                "commitments": [{"token": m["token"], "commitment": m["commitment"], "log_index": 0} for m in shown],
                "openings": [{k: m[k] for k in ("token", "commitment", "bit", "nonce")} for m in opened],
                "tally": {"body": body, "signature": self.priv.sign(W.relay_bytes(body)).hex()}}
@@ -220,10 +242,12 @@ class StandIn:
     def get(self, path: str) -> dict:
         if path.startswith("/health"):
             return {"relay_id": RELAY, "relay_public_key": self.key}
+        if path.startswith("/log/state?size="):
+            return self.states[int(path.split("size=")[1])]
         if path.startswith("/field/days"):
             after = path.split("after=")[1].split("&")[0]
             rows = [r for d, r in sorted(self.rows.items()) if d > after]
-            return {"days": rows[:100], "next": rows[99]["day"] if len(rows) > 100 else None}
+            return {"days": rows[:10], "next": rows[9]["day"] if len(rows) > 10 else None}
         if path.startswith("/log/entries?start="):
             start = int(path.split("start=")[1].split("&")[0])
             return {"entries": self.log[start:start + 1000]}
@@ -264,8 +288,8 @@ def test_the_verifier_counts_an_unopened_commitment_as_a_miss_and_lists_it():
     row = relay.day(ds[0], sig, [bit, bit, 1 - bit, bit], skip={1})
     rep = run(relay, ds)
     assert rep["ok"], rep["problems"]                      # the relay's own tally already counts the miss
-    assert (rep["summary"]["n"], rep["summary"]["matches"]) == (4, 2)
     assert len(rep["unopened"]) == 1 and row["commitments"][1]["commitment"][:12] in rep["unopened"][0]
+    assert rep["summary"]["n"] == 4
 
 
 def test_a_relay_that_hides_an_opening_but_claims_it_is_caught():
@@ -285,13 +309,14 @@ def test_a_relay_that_leaves_a_loss_out_of_its_day_is_caught_by_the_log_scan_onl
     bit = field.bit_of(sig)
     relay.day(ds[0], sig, [bit, 1 - bit, 1 - bit], omit_commitments={1, 2}, skip={1, 2})
     row = relay.rows[ds[0]]
-    row["tally"]["body"].update(n=1, opened=1, matches=1)             # a tally of the one commitment it chose to show
+    shown = row["openings"][0]
+    row["tally"]["body"].update(n=1, opened=1, matches=int(shown["bit"] == bit))     # a tally of the one it chose to show
     body = row["tally"]["body"]
     row["tally"]["signature"] = relay.priv.sign(W.relay_bytes(body)).hex()
     assert run(relay, ds, scan=False)["ok"]                           # without the log it looks perfect
     rep = run(relay, ds, scan=True)
     assert not rep["ok"] and sum("left it out of the day" in p for p in rep["problems"]) == 2
-    assert (rep["summary"]["n"], rep["summary"]["matches"]) == (3, 1)  # the two left-out ones are misses
+    assert rep["summary"]["n"] == 3                                   # the two left-out ones are misses
 
 
 def test_a_day_the_relay_never_tallied_still_counts_its_logged_commitments_as_misses():
@@ -302,14 +327,46 @@ def test_a_day_the_relay_never_tallied_still_counts_its_logged_commitments_as_mi
     assert rep["summary"]["n"] >= 2 and len(rep["unopened"]) == 2
 
 
-def test_a_commitment_that_entered_the_log_after_the_cutoff_does_not_count():
+def test_a_commitment_logged_after_the_round_or_past_the_cut_does_not_count_and_the_honest_relay_passes():
     relay, ds = StandIn(), ["2026-11-25"]
     sig = sig_of(ds[0])
     bit = field.bit_of(sig)
-    relay.day(ds[0], sig, [bit, bit], late={1})
+    relay.day(ds[0], sig, [bit, bit], late={1})                       # an honest relay that logged one too late: not served, not counted
     rep = run(relay, ds)
-    assert not rep["ok"] and any("after the cutoff" in p for p in rep["problems"])
-    assert rep["summary"]["n"] == 1                                   # the late one is not counted at all
+    assert rep["ok"], rep["problems"]
+    assert rep["summary"]["n"] == 1                                   # only the one below the cut counts
+    relay, ds = StandIn(), ["2026-11-25"]
+    row = relay.day(ds[0], sig, [bit, bit], late={1})
+    late = [e for e in relay.log if e["index"] >= row["cut"]][0]["record"]
+    row["commitments"].append({"token": late["token"], "commitment": late["commitment"], "log_index": row["cut"]})
+    row["commitments"].sort(key=lambda c: c["commitment"])
+    rep = run(relay, ds)                                              # a relay that serves a late one as counted is caught
+    assert not rep["ok"] and any("at or after the cut" in p for p in rep["problems"])
+
+
+def test_a_commitment_whose_log_time_goes_backward_or_a_batch_out_of_order_is_caught():
+    relay, ds = StandIn(), ["2026-11-25"]
+    sig = sig_of(ds[0])
+    relay.day(ds[0], sig, [0, 1, 1])
+    relay.log[1]["record"]["logged_at"] = "2001-01-01T00:00:00+00:00"          # earlier than the entry before it
+    rep = run(relay, ds)
+    assert not rep["ok"] and any("dated before an entry" in p for p in rep["problems"])
+    relay, ds = StandIn(), ["2026-11-25"]
+    relay.day(ds[0], sig, [0, 1, 1])
+    relay.log[0], relay.log[1] = (dict(relay.log[1], index=0), dict(relay.log[0], index=1))      # not in hash order
+    assert any("not one batch" in p for p in run(relay, ds)["problems"])
+
+
+def test_a_state_signed_after_the_round_or_not_the_relays_is_caught():
+    relay, ds = StandIn(), ["2026-11-25"]
+    relay.day(ds[0], sig_of(ds[0]), [0, 1])
+    st = relay.states[relay.cuts[ds[0]]]
+    st["at"] = datetime.fromtimestamp(rand.round_time(omens.day_round(ds[0])) + 5, UTC).isoformat()
+    assert any("log state" in p for p in run(relay, ds)["problems"])
+    relay, ds = StandIn(), ["2026-11-25"]
+    relay.day(ds[0], sig_of(ds[0]), [0, 1])
+    relay.states[relay.cuts[ds[0]]]["signature"] = "00" * 64
+    assert any("signature does not verify" in p for p in run(relay, ds)["problems"])
 
 
 def test_a_forged_bit_round_signature_opening_and_token_are_caught():

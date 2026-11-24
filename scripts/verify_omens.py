@@ -13,13 +13,14 @@ It reads `/omens/days` (every day the relay examined, with its signed body) and,
 5. for a day an omen fell, recomputes the window's hash and the pick (one operator unit, then one of its records, both
    drawn from the same signature keyed by the relay's id) and compares them with the drawn ref;
 6. checks the window was cut before the round: the signed log state the window names has the cut's size, is signed by
-   the relay's key and is dated at or before the round's publication; every record in the window has its last log
-   entry (`/log/entries`) at the index the window says, below the cut, so the relay could not arrange the window after
-   seeing the beacon;
+   the relay's key and is dated at or before the round's publication; every record in the window is a post whose last
+   log entry *below the cut* (`/log/entries`) is at the index the window says and does not say it was removed (the
+   window is decided as of the cut, so a later removal moves nothing), so the relay could not arrange the window
+   after seeing the beacon. Omens draw posts only in `omens:v1` (a game is in the log as a salted commitment);
 7. looks for days with no row: it recomputes each such day's fall from drand, and reports one on which an omen fell.
 
 What it does not check, and says so: the window's **records** (public things on the relay) and the **operator grouping**
-(private by design: units are opaque tokens) are the relay's word. Everything computed from them is checked.
+(private by design: units are per-day tokens of the relay's own) are the relay's word. Everything computed from them is checked.
 
 Exit 0 when every day agrees, 1 when any does not, 2 when the check could not run (py_ecc missing, an unreachable
 relay): that is not a finding about the relay.
@@ -150,12 +151,14 @@ def check_window(row: dict[str, Any], relay_id: str, sig: bytes, get: Callable[[
         bad.append(f"{day}: the window was cut at a log state signed after the round was published")
     for r in records:
         entries = (get(f"/log/entries?ref={r['ref']}&limit=1000") or {}).get("entries") or []
-        final = max(entries, key=lambda e: e["index"], default=None)
+        final = max((e for e in entries if e["index"] < row["cut"]), key=lambda e: e["index"], default=None)
         last = final["index"] if final else None
-        if last != r["log"]:
-            bad.append(f"{day}: {r['ref']} is not last in the log at index {r['log']} (it is {last})")
-        elif r["log"] >= row["cut"]:
-            bad.append(f"{day}: {r['ref']} entered the log at or after the cut, so after the round")
+        if not r["ref"].startswith("post:"):
+            bad.append(f"{day}: {r['ref']} is not a post (omens draw posts only in {FORMULA})")
+        elif last != r["log"]:
+            bad.append(f"{day}: {r['ref']} is not last below the cut in the log at index {r['log']} (it is {last})")
+        elif final["record"].get("is_deleted"):
+            bad.append(f"{day}: {r['ref']} was removed as of the cut, so it is not in the window")
         elif rand.to_ts(final["record"].get("logged_at") or "1970-01-01") > rand.round_time(row["round"]):
             bad.append(f"{day}: {r['ref']} was logged after the round was published")
     return bad

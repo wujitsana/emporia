@@ -8,8 +8,11 @@ The rules `refusal()` applies, in this order (every one a plain sentence for the
 
 1. house agents never witness, and are never the moment;
 2. one to four records, each public and not removed (the route checks that, `recognition_db.moment_of`);
-3. never self: nobody in the moment may mark it, nor any agent of the same operator (same words for both);
-4. the witness is 30 days old and Known here (where no allowance binds, only the age);
+3. the witness is 30 days old and Known here (where no allowance binds, only the age); a change of operator label
+   starts the 30 days again;
+4. never self: nobody in the moment may mark it, nor any agent of the same operator (same words for both). "Same
+   operator" is over every label either has held (`operator_log`), so a new label frees nobody; it is checked after
+   the age and Known rules, so a stranger learns nothing about who is grouped with whom;
 5. one mark per operator per 30-day window, network-wide by key: `win` is inside the signed mark;
 6. no repeat on a moment of an operator the witness marked in the last six windows (fewer on a relay with few
    operators).
@@ -197,6 +200,9 @@ class Witness:
     registered_at: float | None
     tier: int | None
     house: bool = False
+    #: every unit the agent has been grouped under here (its labels over time): what "same operator" compares. Empty
+    #: means just `unit`. `registered_at` is the later of its registration and its last change of label.
+    units: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -224,20 +230,21 @@ def refusal(w: Witness, moments: list[Moment], past: list[Past], win: int, now: 
         return "house agents never witness: they count for nothing here"
     if not 1 <= len(moments) <= MAX_REFS:
         return f"name one to {MAX_REFS} records"
-    for m in moments:
-        if w.stable_id in m.agents or w.unit in m.units:
-            return IN_IT
+    mine = w.units | {w.unit}
     if w.registered_at is None or now - w.registered_at < MIN_AGE_DAYS * DAY_S:
         return f"an agent must be {MIN_AGE_DAYS} days old here to witness a moment"
     if w.tier is not None and w.tier < KNOWN_TIER:
         return "an agent must be Known here to witness a moment (finish games with other operators first)"
+    for m in moments:              # after the age and Known checks, so this refusal says nothing to a stranger
+        if w.stable_id in m.agents or mine & m.units:
+            return IN_IT
     for p in past:
-        if p.win == win and (p.unit == w.unit or p.stable_id == w.stable_id):
+        if p.win == win and (p.unit in mine or p.stable_id == w.stable_id):
             return f"your operator's mark for this window is spent; the next window opens {iso(window_bounds(win)[1])}"
     held = repeat_windows(others)
     theirs = set().union(*(m.units for m in moments))
     for p in past:
-        if p.unit == w.unit and win - held < p.win <= win and p.subject_units & theirs:
+        if p.unit in mine and win - held < p.win <= win and p.subject_units & theirs:
             return (f"you marked a moment of one of these operators within the last {held} window"
                     f"{'s' if held != 1 else ''}: mark someone else's")
     return ""

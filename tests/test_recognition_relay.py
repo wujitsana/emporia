@@ -246,6 +246,7 @@ def test_an_omen_falls_on_the_beacons_day_is_drawn_from_the_day_before_and_verif
                       "sig", translog.epoch(conn)))
         conn.commit()
     w.clock.at(t)
+    omens_db.catch_up()                                                    # the relay's sweep draws; a read never does
     r = w.client.get("/omens")
     assert r.status_code == 200, r.text
     body = r.json()
@@ -265,6 +266,7 @@ def test_a_day_the_beacon_gives_no_omen_has_none_and_a_relay_without_records_has
     day = next(omens.day_of(w.start + i * DAY) for i in range(2, 190)
                if not omens.falls(bytes.fromhex(E.fake_beacon_sig(omens.day_round(omens.day_of(w.start + i * DAY))))))
     w.clock.at(omens.day_start(day) + 3600)
+    omens_db.catch_up()
     body = w.client.get("/omens").json()
     assert body["omens"] == [] and body["since"] == day
     assert [d["fell"] for d in w.client.get("/omens/days").json()["days"]] == [False]

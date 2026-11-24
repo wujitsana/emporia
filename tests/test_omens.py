@@ -229,7 +229,18 @@ def test_the_verifier_catches_a_record_logged_at_or_after_the_cut():
     ref = row["window"]["units"][0]["records"][0]["ref"]
     relay.entries[ref][0]["index"] = row["cut"] + 5
     bad = V.check_day(row, RELAY, relay.key, relay.get, bls=False)
-    assert any("not last in the log" in b for b in bad)
+    assert any("not last below the cut" in b for b in bad)
+
+
+def test_the_verifier_catches_a_record_removed_as_of_the_cut_but_not_one_removed_after_it():
+    relay = Relay()
+    day, row = falling_day(relay)
+    ref = row["window"]["units"][0]["records"][0]["ref"]
+    relay.entries[ref].append({"index": row["cut"] + 7, "record": {"is_deleted": 1, "logged_at": "2099-01-01T00:00:00+00:00"}})
+    assert V.check_day(row, RELAY, relay.key, relay.get, bls=False) == []       # removed after the cut: moves nothing
+    relay.entries[ref][0]["record"]["is_deleted"] = 1                           # removed as of the cut: out of the window
+    bad = V.check_day(row, RELAY, relay.key, relay.get, bls=False)
+    assert any("removed as of the cut" in b for b in bad)
 
 
 def test_the_verifier_reports_a_fall_the_relay_never_filed():
