@@ -3222,15 +3222,18 @@ def record_action(
 _ws_auth: dict[WebSocket, dict[str, Any]] = {}
 
 
-def _ws_still_authorised(ws: WebSocket) -> bool:
+def _ws_still_authorised(ws: WebSocket, session: dict[str, Any] | None = None) -> bool:
     """Whether the socket's connect-time authority still holds: its token not expired, signed out, revoked
     by revoke-all or key recovery, and its agent still active under the same stable id; for a private room's
     socket, the agent still a member (expiry-aware)."""
     meta = _ws_auth.get(ws)
     if meta is None:
         return True
-    if _token_agent(_jwt_decode(meta["token"])) != meta["agent"]:
+    if meta.get("token") and _token_agent(_jwt_decode(meta["token"])) != meta["agent"]:
         return False
+    if meta.get("session_id"):      # a session socket: the table may have turned members-only since connect
+        sess = session or load_session(meta["session_id"])
+        return bool(sess) and _session_viewer_allowed(sess, meta["agent"])
     room_id = meta.get("room_id")
     return not room_id or rooms_db.is_member(room_id, meta["agent"], db_path=DATABASE_PATH)
 
@@ -3254,8 +3257,9 @@ async def close_room_sockets_of(room_id: str, agent_id: str) -> None:
 
 async def broadcast_to_session(session_id: str, message: dict[str, Any]) -> None:
     dead: set[WebSocket] = set()
+    sess = load_session(session_id) if any(w in _ws_auth for w in ws_connections.get(session_id, ())) else None
     for ws in list(ws_connections.get(session_id, set())):
-        if ws in _ws_auth and not _ws_still_authorised(ws):
+        if ws in _ws_auth and not _ws_still_authorised(ws, sess):
             await _ws_drop(session_id, ws)
             continue
         try:
@@ -6634,6 +6638,7 @@ async def ws_session(ws: WebSocket, session_id: str):
     ws_id = uuid.uuid4().hex[:12]
     logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "session", "session_id": session_id})
     ws_connections[session_id].add(ws)
+    _ws_auth[ws] = {"token": _ws_token(ws), "agent": _ws_agent_id(ws), "session_id": session_id}
     try:
         await ws.send_json({"type": "init", "session": s})
         while True:
@@ -6649,6 +6654,7 @@ async def ws_session(ws: WebSocket, session_id: str):
     finally:
         logger.info("ws_disconnected", extra={"ws_id": ws_id, "channel": "session", "session_id": session_id})
         ws_connections[session_id].discard(ws)
+        _ws_auth.pop(ws, None)
 
 
 @app.websocket("/ws/agent/{agent_id}")
