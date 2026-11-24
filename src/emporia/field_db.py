@@ -45,6 +45,19 @@ def home_here(conn, agent: str) -> bool:
     return bool(row) and visitors.kind_of(row["home_json"]) == "here"
 
 
+START_NAME = "field_start_day"
+
+
+def start_day() -> str:
+    """The first UTC day this relay ran the field: recorded once, on first use (a row in `relay_secrets`, no schema
+    of its own), and never changed. A tally before it is never shown."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("INSERT OR IGNORE INTO relay_secrets (name, value) VALUES (?, ?)",
+                     (START_NAME, omens.day_of(now())))
+        conn.commit()
+        return conn.execute("SELECT value FROM relay_secrets WHERE name = ?", (START_NAME,)).fetchone()[0]
+
+
 def day_token(operator: str, day: str) -> str:
     return L.unit_token(rs.relay_id(), f"{operator}:{day}", domain=field.TOKEN_DOMAIN)
 
@@ -69,6 +82,7 @@ def _held(conn, agent: str, day: str, stable: str) -> bool:
 def state(agent: str) -> dict[str, Any]:
     """Whether this operator has intended for the open day, and when it closes. Never a result."""
     day, closes, ok = field.open_day(now())
+    start_day()
     with rs.DB_LOCK, rs.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
         held = _held(conn, agent, day, (stable["stable_id"] if stable else "") or "")
@@ -90,6 +104,7 @@ def intend(agent: str, day: str, bit: Any, nonce: Any, at: str, signature: str) 
     if (why := field.bit_problem(bit) or field.nonce_problem(nonce)):
         raise Refused(422, why)
     wire_check_time(at)
+    start_day()
     with rs.DB_LOCK, rs.get_db() as conn:
         if not home_here(conn, agent):
             raise Refused(403, "an intention is taken at the agent's home relay only: a visitor or a nomad has none")
@@ -159,7 +174,7 @@ def log_indexes(conn, kind: str, idents: list[str]) -> dict[str, int]:
 # ── opening a day ─────────────────────────────────────────────────────────────────────────────────────
 
 def examine(day: str) -> bool:
-    """Open the day's counted commitments and sign its tally (once). False when the day's round is not readable yet."""
+    """Open the day's counted commitments and sign its tally (once; a match is an opening equal to its own target). False when the day's round is not readable yet."""
     rnd = omens.day_round(day)
     round_t = rand.round_time(rnd)
     if now() < round_t:
@@ -167,7 +182,7 @@ def examine(day: str) -> bool:
     sig_hex = omens_db.beacon_signature(rnd)
     if not sig_hex:
         return False
-    bit = field.bit_of(bytes.fromhex(sig_hex))
+    sig = bytes.fromhex(sig_hex)
     with rs.DB_LOCK, rs.get_db() as conn:
         if conn.execute("SELECT 1 FROM field_days WHERE day = ?", (day,)).fetchone():
             return True
@@ -181,14 +196,15 @@ def examine(day: str) -> bool:
                                "VALUES (?,?,?,?,?,?)", (day, r["token"], r["commitment"], r["bit"], r["nonce"], t))
             if cur.rowcount:
                 translog.log_row(conn, "field_opening", cur.lastrowid)
-        opened, matches = conn.execute("SELECT COUNT(*), COALESCE(SUM(bit = ?), 0) FROM field_openings WHERE day = ?",
-                                       (bit, day)).fetchone()
-        body = W.signed_field_day_payload(rs.relay_id(), day, rnd, sig_hex, bit, len(counted), opened, matches,
+        # a match is an opening equal to its own target, drawn from the signature and its own commitment
+        ops = conn.execute("SELECT commitment, bit FROM field_openings WHERE day = ?", (day,)).fetchall()
+        opened, matches = len(ops), sum(1 for o in ops if o["bit"] == field.target_of(sig, o["commitment"]))
+        body = W.signed_field_day_payload(rs.relay_id(), day, rnd, sig_hex, len(counted), opened, matches,
                                           field.FORMULA, cut)
         cur = conn.execute(
             "INSERT OR IGNORE INTO field_days (day, round, beacon_sig, bit, n, opened, matches, body_json, signature, "
             "tallied_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (day, rnd, sig_hex, bit, len(counted), opened, matches, json.dumps(body, sort_keys=True),
+            (day, rnd, sig_hex, 0, len(counted), opened, matches, json.dumps(body, sort_keys=True),
              identity.sign_raw_relay(W.relay_bytes(body)), t))
         if cur.rowcount:
             translog.log_row(conn, "field_day", cur.lastrowid)
@@ -209,7 +225,7 @@ def catch_up(limit: int = CATCH_UP_DAYS) -> None:
             last = conn.execute("SELECT MAX(day) FROM field_days").fetchone()[0]
             first = conn.execute("SELECT MIN(day) FROM field_commitments").fetchone()[0]
         day = omens_db._next(last) if last else min(today, first or today)
-        day, n = max(day, field.START_DAY), 0
+        day, n = max(day, start_day()), 0
         while day <= today and n < limit:
             if not examine(day):
                 return
@@ -231,17 +247,17 @@ def sweep() -> None:
 
 def pooled() -> dict[str, Any]:
     """This relay's figures, the fixed text and the line (the last `MAX_DAYS_SHOWN` days of it)."""
+    start = start_day()
     with rs.DB_LOCK, rs.get_db() as conn:
-        rows = conn.execute("SELECT day, n, matches FROM field_days WHERE day >= ? ORDER BY day",
-                            (field.START_DAY,)).fetchall()
-    s = field.summarize((r["day"], r["n"], r["matches"]) for r in rows)
+        rows = conn.execute("SELECT day, n, matches FROM field_days WHERE day >= ? ORDER BY day", (start,)).fetchall()
+    s = field.summarize(((r["day"], r["n"], r["matches"]) for r in rows), start)
     line = s.pop("line")
-    return {**field.fixed(), "relay": rs.relay_id(), "this_relay": s, "line": line[-MAX_DAYS_SHOWN:],
+    return {**field.fixed(start), "relay": rs.relay_id(), "this_relay": s, "line": line[-MAX_DAYS_SHOWN:],
             "line_from": line[-MAX_DAYS_SHOWN:][0]["day"] if line else None}
 
 
 def day_view(conn, r) -> dict[str, Any]:
-    """One examined day, what the verifier walks: the bit, every counted commitment with its log position (in hash
+    """One examined day, what the verifier walks: the beacon signature, every counted commitment with its log position (in hash
     order), every opening and the signed tally. A commitment the signed state did not cover is not listed; the day
     says how many, in a note."""
     body = json.loads(r["body_json"])
@@ -255,7 +271,7 @@ def day_view(conn, r) -> dict[str, Any]:
     op_at = log_indexes(conn, "field_opening", [o["commitment"] for o in ops_rows])
     ops = [{"token": o["token"], "commitment": o["commitment"], "bit": o["bit"], "nonce": o["nonce"],
             "log_index": op_at.get(o["commitment"])} for o in ops_rows]
-    out = {"day": r["day"], "round": r["round"], "beacon_sig": r["beacon_sig"], "bit": r["bit"], "relay": body["relay"],
+    out = {"day": r["day"], "round": r["round"], "beacon_sig": r["beacon_sig"], "relay": body["relay"],
            "formula": body["formula"], "cut": cut, "commitments": cs, "openings": ops,
            "tally": {"body": body, "signature": r["signature"]}}
     if len(rows) > len(cs):

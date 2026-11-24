@@ -35,11 +35,12 @@ def world(monkeypatch):
     for mod in (D, omens_db, field_db):
         monkeypatch.setattr(mod, "now", w.clock)
     monkeypatch.setattr(omens_db, "beacon_available", lambda: True)
-    monkeypatch.setattr(field, "START_DAY", "2000-01-01")           # the suite's clock runs months before the real start day
-    monkeypatch.setattr(VF, "START_DAY", "2000-01-01")
     with rs.DB_LOCK, rs.get_db() as conn:
         for t in ("field_commitments", "field_openings", "field_days", "omens"):
             conn.execute(f"DELETE FROM {t}")
+        # the suite's clock runs months before the real start day: the recorded start day is long before it
+        conn.execute("INSERT OR REPLACE INTO relay_secrets (name, value) VALUES (?, ?)",
+                     (field_db.START_NAME, "2000-01-01"))
         conn.commit()
     tag = uuid.uuid4().hex[:5]
     names = {k: w.register(f"{k}{tag}", f"op{k}{tag}", age_days=100) for k in ("alice", "bob", "carol")}
@@ -181,23 +182,26 @@ def test_nothing_is_published_before_the_round_and_the_day_is_opened_after_it(wo
     w, n = world
     day = the_day(w)
     bits = {"alice": 1, "bob": 0, "carol": 1}
+    sealed = {}
     for k, b in bits.items():
-        assert intend(w, n[k], b)[0].status_code == 201
+        r, _ = intend(w, n[k], b)
+        assert r.status_code == 201
+        sealed[k] = r.json()["commitment"]
     early = w.client.get("/field").json()
     assert early["this_relay"]["n"] == 0 and all(p["n"] == 0 for p in early["line"])      # sealed: no result yet
     assert all(d["day"] != day for d in w.client.get("/field/days").json()["days"])           # and no bit shown
     seal_the_day(w, day)
     after_the_round(w, day)
     page = w.client.get("/field").json()
-    bit = field.bit_of(bytes.fromhex(E.fake_beacon_sig(omens.day_round(day))))
-    want = sum(1 for b in bits.values() if b == bit)
+    sig = bytes.fromhex(E.fake_beacon_sig(omens.day_round(day)))
+    want = sum(1 for k, b in bits.items() if b == field.target_of(sig, sealed[k]))      # each against its own target
     this = page["this_relay"]
     assert (this["n"], this["matches"]) == (3, want) and page["formula"] == "field:v1"
-    assert page["start_day"] == field.START_DAY and page["question"] and page["analysis"]
+    assert page["start_day"] == "2000-01-01" and page["question"] and page["analysis"]
     assert this["sentence"] in (field.INSIDE, field.OUTSIDE) and page["line"][-1]["day"] == day
     rows = {d["day"]: d for d in w.client.get("/field/days").json()["days"]}
     d = rows[day]
-    assert d["bit"] == bit and len(d["commitments"]) == 3 and len(d["openings"]) == 3
+    assert "bit" not in d and len(d["commitments"]) == 3 and len(d["openings"]) == 3
     assert all(c["log_index"] is not None for c in d["commitments"])
     assert d["tally"]["body"]["matches"] == want and d["tally"]["body"]["opened"] == 3
     assert [c["commitment"] for c in d["commitments"]] == sorted(c["commitment"] for c in d["commitments"])
@@ -244,7 +248,7 @@ def test_the_verifier_reads_the_relay_and_catches_a_withheld_opening(world):
     assert any(u.startswith(day) for u in rep["unopened"])
 
 
-def test_a_day_with_nobody_is_still_examined_and_the_same_bit_is_everyones(world):
+def test_a_day_with_nobody_is_still_examined(world):
     w, n = world
     day = omens.day_of(w.clock.t)
     w.clock.at(omens.day_start(day) + 7200)
@@ -253,7 +257,21 @@ def test_a_day_with_nobody_is_still_examined_and_the_same_bit_is_everyones(world
     assert page["this_relay"]["n"] == 0 and page["this_relay"]["sentence"] == field.EMPTY
     d = w.client.get("/field/days").json()["days"]
     assert [x["day"] for x in d] == [day] and d[0]["commitments"] == [] and d[0]["tally"]["body"]["n"] == 0
-    assert d[0]["bit"] == field.bit_of(bytes.fromhex(E.fake_beacon_sig(omens.day_round(day))))
+
+
+def test_the_start_day_is_recorded_once_on_first_use_and_never_moves(world):
+    w, n = world
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("DELETE FROM relay_secrets WHERE name = ?", (field_db.START_NAME,))
+        conn.commit()
+    first = field_db.start_day()
+    assert first == omens.day_of(w.clock.t)
+    w.clock.at(w.clock.t + 9 * DAY)
+    assert field_db.start_day() == first                                    # recorded once
+    page = w.client.get("/field").json()
+    assert page["start_day"] == first and page["start_day"] == field.fixed(first)["start_day"]
+    with rs.DB_LOCK, rs.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM relay_secrets WHERE name = ?", (field_db.START_NAME,)).fetchone()[0] == 1
 
 
 def test_the_catch_up_is_bounded_a_call(world):

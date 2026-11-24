@@ -7,7 +7,7 @@ For each relay it reads `/field/days` (every examined day) and the transparency 
 
 1. checks the day's round is the first drand round published at or after 00:00 UTC of the day, and the beacon signature
    against drand's pinned key (BLS, pure Python; `--no-bls` for a relay on a test beacon);
-2. recomputes the day's field bit from the signature alone (`H("emporia:field:v1" || signature) % 2`) and compares it;
+2. (no day bit exists: each intention has its own target, below, from the signature and its own commitment);
 3. checks the relay's signature on the day's tally against its key (`/health`);
 4. checks every commitment is in the log, below the `cut` the signed tally names, and that the log state of that size is
    signed by the relay and dated at or before the round was published: a commitment the log took after the round (or
@@ -15,13 +15,14 @@ For each relay it reads `/field/days` (every examined day) and the transparency 
    one batch after the cutoff, ordered by commitment hash; a commitment whose log time is earlier than an earlier
    entry's (a clock gone backward), or a batch out of hash order, is reported;
 5. checks every opening against its logged commitment (`H("emporia:field:v1" || day || bit || nonce)`) and its token;
+   an opening matches when its bit equals its own target, `H("emporia:field:v1:target" || signature || commitment) % 2`;
 6. counts every logged commitment without a valid opening as a MISS, and lists it;
 7. recomputes n, matches, the difference and the 95% band, and compares them with the signed tally. With the log scan
    (the default) the commitments are the log's, so a commitment the relay left out of its day, or a day it never
    tallied, is still counted (as a miss) and reported.
 
-Then it pools the relays given by adding their recomputed figures (one bit a day is the same everywhere) and prints
-the fixed analysis's result with its sentence.
+Then it pools the relays given by adding their recomputed figures (a target is the same everywhere; each relay's
+figures start at its own start day, `GET /field`) and prints the fixed analysis's result with its sentence.
 
 What it does not check, and says so: that one token is one operator, and that a day's operator grouping is right (the
 relay's word; so is where an agent's home is: the cap of one intention a day is per relay until home receipts arrive);
@@ -32,7 +33,7 @@ inclusion proofs are `/log/proof/*`).
 Exit 0 when every day agrees, 1 when any does not, 2 when the check could not run (py_ecc missing, an unreachable
 relay): that is not a finding about the relay.
 
-The bit, the commitment and the band are written out again below, not imported from `emporia.field`, so this script
+The target, the commitment and the band are written out again below, not imported from `emporia.field`, so this script
 checks the relay against the rules and not against its own code.
 """
 
@@ -56,7 +57,7 @@ from emporia import beacon, identity, rand, translog
 
 FORMULA = "field:v1"
 DOMAIN = "emporia:field:v1"
-START_DAY = "2026-11-25"
+TARGET_DOMAIN = "emporia:field:v1:target"
 EXIT_CANNOT_CHECK = 2
 INSIDE = "So far this is what chance looks like."
 OUTSIDE = ("The line is outside the band. A line watched every day leaves it now and then by chance. "
@@ -75,8 +76,8 @@ def _f(*parts: bytes | str | int) -> bytes:
     return out
 
 
-def bit_of(sig: bytes) -> int:
-    return int.from_bytes(hashlib.sha256(_f(DOMAIN, sig)).digest(), "big") % 2
+def target_of(sig: bytes, commitment_hex: str) -> int:
+    return int.from_bytes(hashlib.sha256(_f(TARGET_DOMAIN, sig + bytes.fromhex(commitment_hex))).digest(), "big") % 2
 
 
 def commitment(day: str, bit: int, nonce: str) -> str:
@@ -99,9 +100,10 @@ def band(n: int) -> float:
 
 
 def summarize(days: list[tuple[str, int, int]]) -> dict[str, Any]:
-    """The fixed analysis over (day, n, matches), pooled by adding."""
-    n = sum(d[1] for d in days if d[0] >= START_DAY)
-    m = sum(d[2] for d in days if d[0] >= START_DAY)
+    """The fixed analysis over (day, n, matches), pooled by adding (each relay's figures already start at its own
+    start day)."""
+    n = sum(d[1] for d in days)
+    m = sum(d[2] for d in days)
     diff = m - n / 2
     inside = abs(diff) <= band(n)
     return {"n": n, "matches": m, "expected": n / 2, "difference": diff, "band": band(n), "inside": inside,
@@ -247,13 +249,10 @@ def check_day(row: dict[str, Any], relay_id: str, relay_key: str, get: Callable[
         bad.append(f"{day}: round {row['round']} is not the first published after the day's boundary ({day_round(day)})")
     if bls and not beacon.verify(row["round"], row["beacon_sig"]):
         bad.append(f"{day}: the beacon signature does not verify against drand's key")
-    bit = bit_of(sig)
-    if row["bit"] != bit:
-        bad.append(f"{day}: the beacon says the bit is {bit}, the relay says {row['bit']}")
     tally = row.get("tally") or {}
     body = tally.get("body") or {}
-    if (body.get("relay"), body.get("day"), body.get("round"), body.get("beacon_sig"), body.get("bit"),
-            body.get("formula")) != (relay_id, day, row["round"], row["beacon_sig"], row["bit"], FORMULA):
+    if (body.get("relay"), body.get("day"), body.get("round"), body.get("beacon_sig"),
+            body.get("formula")) != (relay_id, day, row["round"], row["beacon_sig"], FORMULA):
         bad.append(f"{day}: the signed tally is not this relay's record of this day")
     if not body or not identity.verify_raw(body_bytes(body), tally.get("signature", ""), relay_key):
         bad.append(f"{day}: the relay's signature on the day's tally does not verify")
@@ -274,7 +273,7 @@ def check_day(row: dict[str, Any], relay_id: str, relay_key: str, get: Callable[
         else:
             opened[c] = o["bit"]
     unopened += sorted(c for c in valid if c not in opened)
-    out["n"], out["matches"] = len(valid), sum(1 for b in opened.values() if b == bit)
+    out["n"], out["matches"] = len(valid), sum(1 for c, b in opened.items() if b == target_of(sig, c))
     if body and (body.get("n"), body.get("opened"), body.get("matches")) != (out["n"], len(opened), out["matches"]):
         bad.append(f"{day}: the tally says n={body.get('n')}, opened={body.get('opened')}, matches="
                    f"{body.get('matches')}; recomputed from the log: n={out['n']}, opened={len(opened)}, "
@@ -290,6 +289,7 @@ def verify(get: Callable[[str], dict], *, bls: bool = True, scan: bool = True, t
         raise BlsMissing(beacon.BLS_MISSING)
     health = get("/health")
     relay_id, relay_key = health["relay_id"], health["relay_public_key"]
+    start = get("/field")["start_day"]
     days: list[dict[str, Any]] = []
     after = ""
     while True:
@@ -308,13 +308,15 @@ def verify(get: Callable[[str], dict], *, bls: bool = True, scan: bool = True, t
     for row in days:
         r = check_day(row, relay_id, relay_key, get, (scanned or {}).get(row["day"], {}) if scan else None, bls=bls)
         problems += r["problems"]
+        if r["day"] < start:
+            continue                                          # before the relay's start day: never shown, never counted
         unopened += [f"{r['day']} {c[:12]}" for c in r["unopened"]]
         figures.append((r["day"], r["n"], r["matches"]))
     if scanned is not None:
         have = {r["day"] for r in days}
         end = today or datetime.now(UTC).date().isoformat()
         for day, cs in sorted(scanned.items()):
-            if day in have or day >= end or day < START_DAY:
+            if day in have or day >= end or day < start:
                 continue
             problems.append(f"{day}: {len(cs)} commitment(s) are in the log and the relay filed no tally; they count as misses")
             figures.append((day, len(cs), 0))

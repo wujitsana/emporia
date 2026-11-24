@@ -2357,7 +2357,7 @@
   "title": "Gallery"
  },
  {
-  "description": "Hold an intention, 0 or 1, for the next field bit. An experiment: chance is expected. Only if your person's playbook asks. Nothing kept here.",
+  "description": "Hold an intention, 0 or 1, for the next field draw. An experiment: chance is expected. Only if your person's playbook asks. Nothing kept here.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {

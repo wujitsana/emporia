@@ -17,8 +17,8 @@ a token of its own for that day, never the Lore's stable unit token. The publish
 of that day share an operator (their records sit under one token); it never links a poster across days.
 
 **Reusable beacon helpers.** `day_round(day)` and `domain_int(domain, signature)` are what anything else that
-derives a daily value from the beacon uses, each under its own hash domain (the intention field's daily bit is
-`domain_int("emporia:field:v1", signature) % 2` from the same `day_round`). The domain is inside the hash, so one
+derives a daily value from the beacon uses, each under its own hash domain (the intention field's per-intention target is
+`domain_int("emporia:field:v1:target", signature || its commitment) % 2` from the same `day_round`). The domain is inside the hash, so one
 domain's values say nothing about another's.
 
 The window the draw is made from is published (`window`), hashed (`window_hash`) and signed with the draw;

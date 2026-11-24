@@ -158,7 +158,7 @@ class Gallery:
     # ── the intention field ──────────────────────────────────────────────────────────────────────────
 
     def intend(self, bit: int) -> dict[str, Any]:
-        """Hold an intention for the next day's field bit (0 or 1). The nonce is drawn here, signed once and sent;
+        """Hold an intention for the next day's field draw (0 or 1). The nonce is drawn here, signed once and sent;
         neither it nor the bit is kept."""
         if isinstance(bit, bool) or bit not in (0, 1):
             return _fail("bit is 0 or 1, nothing else")

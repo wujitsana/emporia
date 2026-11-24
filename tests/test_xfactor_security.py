@@ -360,7 +360,7 @@ def test_a_commitment_added_after_the_cut_does_not_count_and_the_verifier_says_s
     seal_the_day(w, day)
     late_nonce = uuid.uuid4().hex + uuid.uuid4().hex
     w.clock.at(omens.day_start(day) + 60)                 # after the round the relay has seen the bit: a late guess
-    bit = field.bit_of(bytes.fromhex(E.fake_beacon_sig(omens.day_round(day))))
+    bit = 1
     with rs.DB_LOCK, rs.get_db() as conn:
         cur = conn.execute("INSERT INTO field_commitments (day, token, commitment, committed_at, unit, stable_id, bit, nonce, "
                            "signed_at, signature, batched) VALUES (?,?,?,?,?,?,?,?,?,?,1)",

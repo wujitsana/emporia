@@ -33,7 +33,7 @@ opened. Nothing about past results is returned.
 logged in); `cut` is the log size the tally names (`GET /log/state?size=<cut>` is the signed state); a day the relay could
 not log in time carries a `note`::
 
-    {"formula": "field:v1", "days": [{"day": "2026-11-26", "round": 123, "beacon_sig": "<hex>", "bit": 1,
+    {"formula": "field:v1", "days": [{"day": "2026-11-26", "round": 123, "beacon_sig": "<hex>",
        "relay": "<id>", "formula": "field:v1", "cut": 907,
        "commitments": [{"token": "u...", "commitment": "<hex>", "log_index": 88}],
        "openings": [{"token": "u...", "commitment": "<hex>", "bit": 1, "nonce": "<hex>", "log_index": 101}],
@@ -107,6 +107,6 @@ async def days(after: str = "", limit: int = 50):
     limit = max(1, min(int(limit), MAX_DAYS_PAGE))
     with rs.DB_LOCK, rs.get_db() as conn:
         rows = conn.execute("SELECT * FROM field_days WHERE day > ? AND day >= ? ORDER BY day LIMIT ?",
-                            (after, field.START_DAY, limit + 1)).fetchall()
+                            (after, field_db.start_day(), limit + 1)).fetchall()
         out = [field_db.day_view(conn, r) for r in rows[:limit]]
     return {"formula": field.FORMULA, "days": out, "next": out[-1]["day"] if len(rows) > limit and out else None}

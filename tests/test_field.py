@@ -1,5 +1,5 @@
-"""The intention field, pure (`emporia.field`) and as `scripts/verify_field.py` reads a relay's records: the bit, the
-seal, the cutoff, the fixed analysis, the seeded simulations, and a stand-in relay the verifier checks (and catches)."""
+"""The intention field, pure (`emporia.field`) and as `scripts/verify_field.py` reads a relay's records: each intention's
+target, the seal, the cutoff, the fixed analysis, the seeded simulations, and a stand-in relay the verifier checks (and catches)."""
 from __future__ import annotations
 
 import hashlib
@@ -18,6 +18,7 @@ from emporia import wire_recognition as W
 
 RELAY = "relay-a"
 START = date(2026, 11, 25)
+SD = "2026-11-25"             # a relay's start day in these tests
 
 
 def sig_of(seed) -> bytes:
@@ -34,19 +35,37 @@ def nonce_of(rng: random.Random) -> str:
 
 # ── the bit, the seal, the cutoff ─────────────────────────────────────────────────────────────────────
 
-def test_the_bit_is_the_beacons_alone_and_agrees_with_the_verifier_on_1000_seeds():
-    assert all(field.bit_of(sig_of(i)) == V.bit_of(sig_of(i)) for i in range(1000))
-    assert 400 < sum(field.bit_of(sig_of(i)) for i in range(1000)) < 600
+def commitments_of(day: str, k: int, rng: random.Random) -> list[str]:
+    return [field.commitment(day, rng.getrandbits(1), nonce_of(rng)) for _ in range(k)]
 
 
-def test_the_bit_has_its_own_domain_and_never_the_omens():
-    s = sig_of(1)
-    assert omens.domain_int(field.DOMAIN, s) % 2 == field.bit_of(s)
-    assert omens.domain_hash(field.DOMAIN, s) != omens.domain_hash(omens.DOMAIN_FALL, s)
-    assert field.DOMAIN != omens.DOMAIN_FALL
-    seq = [field.bit_of(sig_of(i)) for i in range(2000)]
+def test_the_target_is_the_beacons_and_the_commitments_and_agrees_with_the_verifier_on_1000_seeds():
+    rng = random.Random(3)
+    cs = [field.commitment("2026-11-26", 1, nonce_of(rng)) for _ in range(1000)]
+    assert all(field.target_of(sig_of(i), c) == V.target_of(sig_of(i), c) for i, c in enumerate(cs))
+    assert 400 < sum(field.target_of(sig_of(i), c) for i, c in enumerate(cs)) < 600
+
+
+def test_each_intention_on_one_day_has_its_own_target():
+    rng = random.Random(4)
+    sig = sig_of("one day")
+    cs = commitments_of("2026-11-26", 400, rng)
+    targets = [field.target_of(sig, c) for c in cs]
+    assert 140 < sum(targets) < 260                      # not one shared bit: both values turn up on the one day
+    assert field.target_of(sig, cs[0]) == field.target_of(sig, cs[0])          # and it is a function of its inputs
+    # another day's signature moves the targets of the very same commitments
+    other = [field.target_of(sig_of("another"), c) for c in cs]
+    assert 140 < sum(a != b for a, b in zip(targets, other, strict=True)) < 260
+
+
+def test_the_target_has_its_own_domain_and_never_the_omens():
+    s, c = sig_of(1), field.commitment("2026-11-26", 1, "ab" * 16)
+    assert omens.domain_int(field.TARGET_DOMAIN, s + bytes.fromhex(c)) % 2 == field.target_of(s, c)
+    assert omens.domain_hash(field.TARGET_DOMAIN, s) != omens.domain_hash(omens.DOMAIN_FALL, s)
+    assert field.TARGET_DOMAIN not in (field.DOMAIN, omens.DOMAIN_FALL)
+    seq = [field.target_of(sig_of(i), c) for i in range(2000)]
     fell = [1 if omens.falls(sig_of(i)) else 0 for i in range(2000)]
-    # no relation between the two: an omen day's bit is a coin like any other
+    # no relation between the two: an omen day's target is a coin like any other
     assert 0.3 < sum(b for b, f in zip(seq, fell, strict=True) if f) / max(1, sum(fell)) < 0.7
 
 
@@ -85,27 +104,28 @@ def test_the_day_is_the_next_one_and_closes_an_hour_before_its_round():
 # ── the fixed analysis ────────────────────────────────────────────────────────────────────────────────
 
 def test_the_fixed_text_names_the_question_the_formula_the_start_and_the_analysis():
-    f = field.fixed()
+    f = field.fixed("2026-11-25")
     assert set(f) == {"question", "formula", "start_day", "analysis"} and f["formula"] == "field:v1"
-    assert f["start_day"] == field.START_DAY and "1.96" in f["analysis"] and "miss" in f["analysis"]
+    assert f["start_day"] == "2026-11-25" and "1.96" in f["analysis"] and "miss" in f["analysis"]
+    assert "its own target" in f["analysis"] and "own random target" in f["question"] and "day's bit" not in f["analysis"]
 
 
 def test_figures_band_and_the_sentence_by_rule():
-    s = field.summarize([("2026-11-25", 10, 5), ("2026-11-26", 10, 6)])
+    s = field.summarize([("2026-11-25", 10, 5), ("2026-11-26", 10, 6)], SD)
     assert (s["n"], s["matches"], s["expected"], s["difference"]) == (20, 11, 10.0, 1.0)
     assert abs(s["band"] - 1.96 * 20 ** 0.5 / 2) < 1e-9 and s["inside"] and s["sentence"] == field.INSIDE
     assert [p["day"] for p in s["line"]] == ["2026-11-25", "2026-11-26"] and s["line"][1]["n"] == 20
-    out = field.summarize([("2026-11-25", 100, 70)])
+    out = field.summarize([("2026-11-25", 100, 70)], SD)
     assert not out["inside"] and out["sentence"] == field.OUTSIDE and "not evidence of an effect" in out["sentence"]
-    assert field.summarize([])["sentence"] == field.EMPTY
+    assert field.summarize([], SD)["sentence"] == field.EMPTY
     # nothing before the start day counts
-    assert field.summarize([("2026-11-24", 100, 100)])["n"] == 0
+    assert field.summarize([("2026-11-24", 100, 100)], SD)["n"] == 0
 
 
 def test_pooling_relays_is_adding_and_the_script_agrees():
     a = [("2026-11-25", 6, 4), ("2026-11-26", 4, 2)]
     b = [("2026-11-25", 10, 4)]
-    p = field.summarize(a + b)
+    p = field.summarize(a + b, SD)
     assert (p["n"], p["matches"]) == (20, 10) and len(p["line"]) == 2 and p["line"][0]["n"] == 16
     v = V.summarize(a + b)
     assert (v["n"], v["matches"], v["difference"], v["sentence"]) == (p["n"], p["matches"], p["difference"], p["sentence"])
@@ -113,7 +133,7 @@ def test_pooling_relays_is_adding_and_the_script_agrees():
 
 
 def test_no_per_agent_per_relay_or_per_weekday_cut_exists_in_the_figures():
-    s = field.summarize([("2026-11-25", 4, 2)])
+    s = field.summarize([("2026-11-25", 4, 2)], SD)
     assert set(s) == {"days", "n", "matches", "expected", "difference", "band", "inside", "sentence", "line"}
     assert set(s["line"][0]) == {"day", "n", "matches", "difference", "band"}
 
@@ -145,20 +165,56 @@ def test_a_line_is_inside_its_band_at_about_the_stated_rate_and_leaves_it_now_an
     assert cautious == field.OUTSIDE and "by chance" in cautious
 
 
-def test_the_farm_that_commits_both_bits_and_opens_only_the_hit_nets_exactly_zero():
+def test_the_farm_that_commits_many_and_opens_only_the_hits_stays_at_chance():
     rng = random.Random(7)
     triples, naive_n, naive_matches = [], 0, 0
-    for d in days(10_000):
-        bit = field.bit_of(sig_of(("farm", d)))
-        committed = {0: nonce_of(rng), 1: nonce_of(rng)}          # one commitment under each of two labels
-        opened = {b: n for b, n in committed.items() if b == bit}   # only the hit is opened
-        assert len(committed) == 2 and len(opened) == 1
-        triples.append((d, len(committed), sum(1 for b in opened if b == bit)))      # the unopened one is a miss
+    for d in days(3_000):
+        sig = sig_of(("farm", d))
+        committed = commitments_of(d, 4, rng)                       # four commitments under four labels
+        # the farm opens only the commitments whose sealed bit equals their own target; the rest are never opened
+        opened = [c for c in committed if rng.getrandbits(1) == field.target_of(sig, c)]
+        triples.append((d, len(committed), len(opened)))
         naive_n, naive_matches = naive_n + len(opened), naive_matches + len(opened)  # what dropping misses would show
-    s = field.summarize([(d if d >= field.START_DAY else field.START_DAY, n, m) for d, n, m in triples])
-    assert s["n"] == 20_000 and s["matches"] == 10_000 and s["difference"] == 0.0      # exactly chance, every day
-    assert all(p["difference"] == 0.0 for p in s["line"])
-    assert naive_matches / naive_n == 1.0                      # without the miss rule the farm would look perfect
+    s = field.summarize(triples, SD)
+    assert s["n"] == 12_000 and abs(s["difference"]) <= s["band"]                  # chance: the misses are counted
+    assert naive_n and naive_matches / naive_n == 1.0              # without the miss rule the farm would look perfect
+
+
+def biased_guessers(rng: random.Random, n_days: int, per_day: int, lean: float) -> list[tuple[str, int, int]]:
+    """(day, n, matches) for guessers who say "1" with probability `lean`, against per-intention targets."""
+    out = []
+    for d in days(n_days):
+        sig = sig_of(("biased", d))
+        n = m = 0
+        for c in commitments_of(d, per_day, rng):
+            guess = 1 if rng.random() < lean else 0
+            n, m = n + 1, m + (guess == field.target_of(sig, c))
+        out.append((d, n, m))
+    return out
+
+
+def test_strongly_biased_guessers_stay_inside_the_band_at_about_the_stated_rate():
+    rng = random.Random(20261125)
+    trials, inside = 300, 0
+    for _ in range(trials):
+        s = field.summarize(biased_guessers(rng, 12, 8, 0.9), SD)              # 90% of the intentions say "1"
+        inside += s["inside"]
+    assert 0.92 < inside / trials < 0.985, inside / trials                       # ~95%: the band holds
+    # the old shared-bit design for contrast: one bit a day, so a whole day's matches are all or nothing
+    old_inside = 0
+    for _ in range(trials):
+        n = m = 0
+        for _day in range(12):
+            bit = rng.getrandbits(1)
+            n, m = n + 8, m + sum((1 if rng.random() < 0.9 else 0) == bit for _ in range(8))
+        old_inside += abs(m - n / 2) <= field.band(n)
+    assert old_inside / trials < 0.8
+
+
+def test_the_recorded_start_day_is_the_one_a_tally_before_it_never_shows():
+    s = field.summarize([("2026-11-24", 50, 50), ("2026-11-25", 4, 2)], "2026-11-25")
+    assert (s["n"], s["matches"]) == (4, 2)
+    assert field.summarize([("2026-11-24", 50, 50)], "2026-11-25")["sentence"] == field.EMPTY
 
 
 def test_many_labels_are_coins_that_move_the_line_nowhere_on_average():
@@ -167,10 +223,9 @@ def test_many_labels_are_coins_that_move_the_line_nowhere_on_average():
     for _trial in range(300):
         n = matches = 0
         for _day in range(20):
-            bit = rng.getrandbits(1)
-            for _label in range(5):                            # five labels, one operator
+            for _label in range(5):                            # five labels, one operator, each its own target
                 n += 1
-                matches += rng.getrandbits(1) == bit
+                matches += rng.getrandbits(1) == rng.getrandbits(1)
         diffs.append(matches - n / 2)
     assert abs(sum(diffs) / len(diffs)) < 1.5
 
@@ -225,13 +280,13 @@ class StandIn:
     def day(self, day: str, sig: bytes, bits: list[int], *, open_all: bool = True, skip: set[int] = frozenset(),
             omit_commitments: set[int] = frozenset(), **kw) -> dict:
         made = self.intents(day, bits, **kw)
-        bit = field.bit_of(sig)
         counted = [m for m in made if not m["late"]]
         opened = [m for i, m in enumerate(counted) if open_all and i not in skip]
         shown = [m for i, m in enumerate(counted) if i not in omit_commitments]
-        body = W.signed_field_day_payload(RELAY, day, omens.day_round(day), sig.hex(), bit, len(counted), len(opened),
-                                          sum(1 for m in opened if m["bit"] == bit), field.FORMULA, self.cuts[day])
-        row = {"day": day, "round": omens.day_round(day), "beacon_sig": sig.hex(), "bit": bit, "relay": RELAY,
+        body = W.signed_field_day_payload(RELAY, day, omens.day_round(day), sig.hex(), len(counted), len(opened),
+                                          sum(1 for m in opened if m["bit"] == field.target_of(sig, m["commitment"])),
+                                          field.FORMULA, self.cuts[day])
+        row = {"day": day, "round": omens.day_round(day), "beacon_sig": sig.hex(), "relay": RELAY,
                "formula": field.FORMULA, "cut": self.cuts[day],
                "commitments": [{"token": m["token"], "commitment": m["commitment"], "log_index": 0} for m in shown],
                "openings": [{k: m[k] for k in ("token", "commitment", "bit", "nonce")} for m in opened],
@@ -246,6 +301,8 @@ class StandIn:
             return self.states[max(self.states)]
         if path.startswith("/log/state?size="):
             return self.states[int(path.split("size=")[1])]
+        if path == "/field":
+            return {"start_day": "2026-11-25"}
         if path.startswith("/field/days"):
             after = path.split("after=")[1].split("&")[0]
             rows = [r for d, r in sorted(self.rows.items()) if d > after]
@@ -278,7 +335,7 @@ def test_the_verifier_agrees_with_an_honest_relay_and_with_and_without_the_log_s
         assert rep["ok"], rep["problems"]
         assert rep["days"] == 30 and rep["unopened"] == []
         want = field.summarize([(r["day"], r["tally"]["body"]["n"], r["tally"]["body"]["matches"])
-                                for r in relay.rows.values()])
+                                for r in relay.rows.values()], SD)
         assert (rep["summary"]["n"], rep["summary"]["matches"]) == (want["n"], want["matches"])
     assert any("one token is one operator" in n for n in rep["notes"])
 
@@ -286,8 +343,7 @@ def test_the_verifier_agrees_with_an_honest_relay_and_with_and_without_the_log_s
 def test_the_verifier_counts_an_unopened_commitment_as_a_miss_and_lists_it():
     relay, ds = StandIn(), ["2026-11-25"]
     sig = sig_of(ds[0])
-    bit = field.bit_of(sig)
-    row = relay.day(ds[0], sig, [bit, bit, 1 - bit, bit], skip={1})
+    row = relay.day(ds[0], sig, [1, 0, 1, 0], skip={1})
     rep = run(relay, ds)
     assert rep["ok"], rep["problems"]                      # the relay's own tally already counts the miss
     assert len(rep["unopened"]) == 1 and row["commitments"][1]["commitment"][:12] in rep["unopened"][0]
@@ -297,22 +353,21 @@ def test_the_verifier_counts_an_unopened_commitment_as_a_miss_and_lists_it():
 def test_a_relay_that_hides_an_opening_but_claims_it_is_caught():
     relay, ds = StandIn(), ["2026-11-25"]
     sig = sig_of(ds[0])
-    bit = field.bit_of(sig)
-    row = relay.day(ds[0], sig, [bit, bit, bit])
-    row["openings"].pop()                                  # served one fewer than its signed tally says
+    row = relay.day(ds[0], sig, [1, 1, 1])
+    gone = row["openings"].pop()                           # served one fewer than its signed tally says
     rep = run(relay, ds)
     assert not rep["ok"] and any("recomputed from the log" in p for p in rep["problems"])
-    assert (rep["summary"]["n"], rep["summary"]["matches"]) == (3, 2) and len(rep["unopened"]) == 1
+    left = sum(o["bit"] == field.target_of(sig, o["commitment"]) for o in row["openings"])
+    assert (rep["summary"]["n"], rep["summary"]["matches"]) == (3, left) and len(rep["unopened"]) == 1 and gone
 
 
 def test_a_relay_that_leaves_a_loss_out_of_its_day_is_caught_by_the_log_scan_only():
     relay, ds = StandIn(), ["2026-11-25"]
     sig = sig_of(ds[0])
-    bit = field.bit_of(sig)
-    relay.day(ds[0], sig, [bit, 1 - bit, 1 - bit], omit_commitments={1, 2}, skip={1, 2})
+    relay.day(ds[0], sig, [1, 0, 0], omit_commitments={1, 2}, skip={1, 2})
     row = relay.rows[ds[0]]
     shown = row["openings"][0]
-    row["tally"]["body"].update(n=1, opened=1, matches=int(shown["bit"] == bit))     # a tally of the one it chose to show
+    row["tally"]["body"].update(n=1, opened=1, matches=int(shown["bit"] == field.target_of(sig, shown["commitment"])))     # a tally of the one it chose to show
     body = row["tally"]["body"]
     row["tally"]["signature"] = relay.priv.sign(W.relay_bytes(body)).hex()
     assert run(relay, ds, scan=False)["ok"]                           # without the log it looks perfect
@@ -332,13 +387,12 @@ def test_a_day_the_relay_never_tallied_still_counts_its_logged_commitments_as_mi
 def test_a_commitment_logged_after_the_round_or_past_the_cut_does_not_count_and_the_honest_relay_passes():
     relay, ds = StandIn(), ["2026-11-25"]
     sig = sig_of(ds[0])
-    bit = field.bit_of(sig)
-    relay.day(ds[0], sig, [bit, bit], late={1})                       # an honest relay that logged one too late: not served, not counted
+    relay.day(ds[0], sig, [1, 1], late={1})                           # an honest relay that logged one too late: not served, not counted
     rep = run(relay, ds)
     assert rep["ok"], rep["problems"]
     assert rep["summary"]["n"] == 1                                   # only the one below the cut counts
     relay, ds = StandIn(), ["2026-11-25"]
-    row = relay.day(ds[0], sig, [bit, bit], late={1})
+    row = relay.day(ds[0], sig, [1, 1], late={1})
     late = [e for e in relay.log if e["index"] >= row["cut"]][0]["record"]
     row["commitments"].append({"token": late["token"], "commitment": late["commitment"], "log_index": row["cut"]})
     row["commitments"].sort(key=lambda c: c["commitment"])
@@ -371,11 +425,7 @@ def test_a_state_signed_after_the_round_or_not_the_relays_is_caught():
     assert any("signature does not verify" in p for p in run(relay, ds)["problems"])
 
 
-def test_a_forged_bit_round_signature_opening_and_token_are_caught():
-    relay, ds = seeded(1)
-    row = relay.rows[ds[0]]
-    row["bit"] = 1 - row["bit"]
-    assert any("the bit is" in p for p in run(relay, ds)["problems"])
+def test_a_forged_round_signature_opening_and_token_are_caught():
     relay, ds = seeded(1)
     relay.rows[ds[0]]["round"] += 1
     assert any("first published" in p for p in run(relay, ds)["problems"])

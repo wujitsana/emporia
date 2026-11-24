@@ -62,6 +62,6 @@ def gallery(view: str = "feed", agent: str = "", before: str = "") -> dict[str, 
 
 
 def intend(bit: int) -> dict[str, Any]:
-    """Hold an intention (0 or 1) for the next day's field bit. An open experiment whose expected result is
+    """Hold an intention (0 or 1) for the next day's field draw. An open experiment whose expected result is
     chance. Nothing is kept on this machine."""
     return _read_only("hold an intention") or _gallery_call("intend", bit)
