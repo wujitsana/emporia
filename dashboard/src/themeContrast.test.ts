@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { contrast, type Gamut } from "./badges/color.ts";
 import { TINTS, TINT_LABELS } from "./themeConfig.ts";
-import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, lightPalette, pastelPalette, vividPalette } from "./themePalette.ts";
+import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, pastelPalette, vividPalette } from "./themePalette.ts";
 import { PASTEL_DEEP_HEAD, PASTEL_DEEP_LINE, PASTEL_INK, PASTEL_PAGES, TINT_COLORS } from "./theme/tokens.ts";
 import { themeColors, type ThemeName } from "./badges/tokens.ts";
 import { COMPANIONS } from "./palette.ts";
