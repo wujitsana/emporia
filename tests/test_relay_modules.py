@@ -8,7 +8,9 @@ from emporia import cli, features, relay_modules as rm
 from emporia import relay_server as rs
 
 _SWITCHES = ("EMPORIA_TRANSPARENCY_LOG", "EMPORIA_GAMIFY", "EMPORIA_FEDERATED_DMS", "EMPORIA_X402_ENABLED",
-             "EMPORIA_ESCROW_NETWORK", "EMPORIA_TEMPO_NETWORK", "EMPORIA_RELAY_ACCESS")
+             "EMPORIA_ESCROW_NETWORK", "EMPORIA_TEMPO_NETWORK", "EMPORIA_RELAY_ACCESS",
+             # the game modules too: another file's relay start can leave one in the process environment
+             "EMPORIA_TESSERACT", "EMPORIA_LABS", "EMPORIA_LORE")
 
 
 @pytest.fixture
