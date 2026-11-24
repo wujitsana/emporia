@@ -3,6 +3,7 @@ import { api, type FeedPost } from "../api";
 import { fromFeedPost, plural } from "../postCardModel";
 import { useRelayCtx } from "../relayCtx";
 import type { Navigate } from "../navigation";
+import { appPushedHistory } from "../dashboardRoute";
 import { MODE } from "../transport";
 import { useTopicLabel } from "../topicNames";
 import { ViewBody } from "../ui/layout";
@@ -38,8 +39,9 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
   const card = post ? fromFeedPost(post, relayOwner) : null;
   const marker = useIdeaMarker({ post_id: postId }, navigate);
   const adopted = useLabIdeas().get(postId)?.state === "adopted";
-  // Back goes to where the person came from when the browser knows; else to the Feed.
-  const canBack = MODE !== "desktop" && window.history.length > 1;
+  // Back goes to where the person came from when the app itself pushed that entry; a post opened from an
+  // outside link would leave the app, so it goes to the Feed.
+  const canBack = MODE !== "desktop" && appPushedHistory() && window.history.length > 1;
   const back = (
     <button type="button" className="e-thread__back"
       onClick={() => { if (canBack) window.history.back(); else navigate?.("feed"); }}>

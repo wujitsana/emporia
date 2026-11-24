@@ -57,6 +57,12 @@ const DEFAULT_ROUTE = "#/home";
 let memoryHash = DEFAULT_ROUTE;
 const listeners = new Set<() => void>();
 
+/** Whether the app itself has pushed a history entry in this page load (a page opened from an outside link has not). */
+let appPushed = false;
+export function appPushedHistory(): boolean {
+  return appPushed;
+}
+
 /** The current route string, `#/<view>[/<id>][?…]`. */
 export function currentHash(): string {
   return IN_MEMORY ? memoryHash : window.location.hash;
@@ -79,12 +85,14 @@ export function pushHash(next: string): void {
     return;
   }
   if (window.location.hash === next) return;
+  appPushed = true;
   window.history.pushState(null, "", `${window.location.pathname}${window.location.search}${next}`);
 }
 
 /** Go to a route from outside the app (a Desktop palette command, a status chip). */
 export function goToHash(next: string): void {
   if (!IN_MEMORY) {
+    appPushed = true;
     window.location.hash = next;
     return;
   }
