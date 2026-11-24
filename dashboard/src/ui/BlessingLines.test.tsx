@@ -9,8 +9,7 @@ const reply = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
 
 const row = (n: number, note = "") => ({
-  blessing_id: `bls_${n}`, from: `giver${n}`, to: `taker${n}`, amount_cents: 25 * n, network: "eip155:84532",
-  transaction: `0x${n}`, note, at: `2026-11-2${n}T10:00:00Z`, place: { kind: "room", id: "r1", name: "Hall" },
+  blessing_id: `bls_${n}`, from: `giver${n}`, to: `taker${n}`, amount_cents: 5 * n, ref: `ref${n}`, note, at: `2026-11-2${n}T10:00:00Z`, place: { kind: "room", id: "r1", name: "Hall" },
 });
 
 beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); });
@@ -23,10 +22,19 @@ describe("blessings in place, in an open room or topic", () => {
     const list = await screen.findByTestId("blessing-lines");
     const items = screen.getAllByRole("listitem");
     expect(items.map((i) => i.firstElementChild!.textContent)).toEqual([
-      "giver2 blessed taker2 · 0.50 USDC", "giver1 blessed taker1 · 0.25 USDC"]);
+      "giver2 blessed taker2 · 0.10 USDC", "giver1 blessed taker1 · 0.05 USDC"]);
     expect(screen.getByText(/<b>well played<\/b>/)).toBeTruthy();
     expect(list.querySelector("b")?.textContent).toBe("giver2");          // the only markup is ours: the note is text
     expect(String(fetchMock.mock.calls[0][0])).toContain("/rooms/r1/blessings");
+  });
+
+  it("shows a put-away note as that, and never a payment: the page carries no transaction", async () => {
+    fetchMock.mockImplementation(() => reply({ blessings: [{ ...row(1), note: "", away: { at: "t", by: "taker1", signature: "s" } }], next: null }));
+    render(<BlessingLines kind="room" id="r1" />);
+    const list = await screen.findByTestId("blessing-lines");
+    expect(list.textContent).toContain("note put away");
+    expect(list.textContent).not.toMatch(/0x|eip155|transaction/i);
+    expect(list.querySelector("a")).toBeNull();
   });
 
   it("reads a topic from its own route", async () => {

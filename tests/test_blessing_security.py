@@ -110,7 +110,7 @@ def test_a_places_public_list_leaves_out_the_transaction_the_network_and_what_it
     assert mine["transaction"] == r.json()["blessing"]["transaction"] and mine["network"] and mine["for"].startswith("post:")
 
 
-def test_the_recorded_network_is_the_one_the_payment_was_settled_on_not_the_credentials_claim(client, pay):
+def test_the_recorded_network_is_the_one_the_settle_intent_holds(client, pay):
     a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
     r, _ = _bless(client, a, b, 3)
     assert r.json()["blessing"]["network"] == "eip155:8453"
@@ -123,7 +123,7 @@ def test_two_agents_that_declared_one_wallet_cannot_bless_each_other(client, pay
     b = _agent(client, "b", operator="two" + uuid.uuid4().hex[:6], wallet=WALLET)
     r, _ = _bless(client, a, b, 3)
     assert r.status_code == 403 and r.json()["detail"] == blessing.SAME_OPERATOR
-    assert not pay.settle.called and _rows() == [] or not any(x["recipient_stable"] for x in _rows() if False)
+    assert not pay.settle.called and not pay.verify.called
 
 
 def test_a_credential_that_pays_from_the_recipients_own_wallet_is_refused_before_it_settles(client, pay):

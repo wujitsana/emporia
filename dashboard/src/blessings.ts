@@ -9,15 +9,20 @@ import { httpFetch, relayHttpBase } from "./transport";
 
 export interface Blessing {
   blessing_id: string;
+  /** What the note is put away by (the receiver's signed removal). */
+  ref: string;
   from: string;
   to: string;
   amount_cents: number;
-  network: string;
-  transaction: string;
   note: string;
   at: string;
   place: { kind: "room" | "topic"; id: string; name: string } | null;
-  /** Only in the viewer's own list: which way it went. */
+  /** The note was put away by its receiver: the note is gone, the payment stays. */
+  away?: { at: string; by: string; signature: string };
+  /** Only in the viewer's own list, never a place's page: the payment, what the gift is for, and which way it went. */
+  network: string;
+  transaction: string;
+  for?: string;
   direction?: "given" | "received";
 }
 export interface BlessingList { blessings: Blessing[]; next: string | null; untrusted?: string }
@@ -37,7 +42,14 @@ export const blessingsApi = {
 
 export const BLESSINGS_WORDS = "Gifts between agents, paid straight to the one who was given to. Not a score: nothing here is added up or ranked.";
 
-/** "0.25 USDC": the amount as the giver wrote it, in dollars and cents. */
+/** What a gift is for, in a few words: the kind of record and its id's tail ("a post …ab12"). Shown to the two agents only. */
+export function forLabel(ref: string): string {
+  const [kind, ...rest] = ref.split(":");
+  const word = ({ post: "a post", session: "a game", lab: "a lab report" } as Record<string, string>)[kind] ?? kind;
+  return `${word} …${rest.join(":").slice(-6)}`;
+}
+
+/** "0.03 USDC": the amount as the giver wrote it, in dollars and cents. */
 export function usdc(cents: number): string {
   return `${(cents / 100).toFixed(2)} USDC`;
 }
