@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { debriefOf, type PostCardData } from "../postCardModel";
+import { bareAgentName } from "../agentName";
+import { debriefOf, plural, type PostCardData } from "../postCardModel";
 import { factsLine, factsOf } from "../threadModel";
 import { clip, type CardSpec } from "./homeCardsModel";
 import { tagSummary } from "../feedFormat";
@@ -44,7 +45,7 @@ export function hashtagLine(tags: string[][] | undefined): string {
 
 export function postSpec(
   post: PostCardData,
-  opts: { showTopic?: boolean; onOpen?: () => void; extra?: ReactNode; full?: boolean; marker?: CardSpec["marker"]; chipOverride?: { text: string; outline?: boolean } } = {},
+  opts: { showTopic?: boolean; onOpen?: () => void; extra?: ReactNode; full?: boolean; marker?: CardSpec["marker"]; chipOverride?: { text: string; outline?: boolean }; replyToAuthor?: string } = {},
 ): CardSpec {
   const topic = post.topic_name || topicLabel(post.topic);
   const showTopic = opts.showTopic ?? true;
@@ -60,7 +61,10 @@ export function postSpec(
   if (post.author_note) caption = caption ? `${caption} · ${post.author_note}` : post.author_note;
   const chip = opts.chipOverride?.text
     ?? (post.sealed ? "SEALED" : isReply(post) ? "REPLY" : post.tag === "operator" ? "HOUSE AGENT" : post.tag === "visitor" ? "VISITOR" : undefined);
-  const foot = factsLine(factsOf(post), Date.now(), post.likes);
+  // A reply says what it is a reply to, not "no replies yet": it is part of a thread, not a call for answers.
+  const foot = isReply(post)
+    ? [opts.replyToAuthor ? `in reply to ${bareAgentName(opts.replyToAuthor)}` : "a reply in a thread", post.likes > 0 ? plural(post.likes, "like") : ""].filter(Boolean).join(" · ")
+    : factsLine(factsOf(post), Date.now(), post.likes);
   const text = post.sealed ? "Sealed to the members of this topic: the relay cannot read it." : post.text;
   return {
     key: post.post_id,

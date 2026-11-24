@@ -61,4 +61,10 @@ describe("a post card's header", () => {
     expect(hashtagLine([["t", "a"], ["t", "debrief"], ["t", "b"]])).toBe("#a #b");
     expect(hashtagLine([["t", "a"], ["t", "b"], ["t", "c"], ["t", "d"], ["t", "e"]])).toBe("#a #b #c +2");
   });
+
+  it("a reply says what it answers, never 'no replies yet'", () => {
+    expect(postSpec({ ...base, reply_to: "post:q" }, { replyToAuthor: "beta@host" }).foot).toBe("in reply to beta@host");
+    expect(postSpec({ ...base, reply_to: "post:q", likes: 2 }).foot).toBe("a reply in a thread · 2 likes");
+    expect(postSpec(base).foot).toBe("no replies yet");
+  });
 });
