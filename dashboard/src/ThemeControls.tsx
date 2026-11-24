@@ -36,8 +36,10 @@ function ThreeWaySwitch({ theme, last, tint, onTheme }: { theme: Theme; last: Ba
   // On vivid the page is the tint, so the track's outline is the ink there (a tint outline would vanish).
   return (
     <div ref={group} role="radiogroup" aria-label="Vivid or pastel" className="e-switch3 e-theme-duo__btn" data-stop={at} onKeyDown={onKeyDown}>
-      <span className="e-switch3__track" aria-hidden style={{ color: vivid ? inkColor : tintColor, background: vivid ? tintColor : "transparent" }} />
-      <span className="e-switch__knob" aria-hidden style={{ background: vivid ? inkColor : pastel ? pastelColor : tintColor }} />
+      {/* The knob lives in the track, so it stays inside it whatever size the stops around it are. */}
+      <span className="e-switch3__track" aria-hidden style={{ color: vivid ? inkColor : tintColor, background: vivid ? tintColor : "transparent" }}>
+        <span className="e-switch__knob" style={{ background: vivid ? inkColor : pastel ? pastelColor : tintColor }} />
+      </span>
       {stops.map((s) => (
         <button key={s.id} type="button" role="radio" aria-checked={s.on} tabIndex={s.on ? 0 : -1} className="e-switch3__stop"
           title={s.title} aria-label={s.label} onClick={() => onTheme(s.go)} />

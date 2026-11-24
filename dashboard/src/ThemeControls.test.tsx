@@ -144,6 +144,21 @@ describe("the three-way switch (off, vivid, pastel)", () => {
     expect(b.onTheme).toHaveBeenCalledTimes(1);
   });
 
+  it("the knob lives inside the track, at 13px steps within its 40px inner width, so the 44px stops never move it outside", () => {
+    setup("theme-light");
+    const knob = document.querySelector(".e-switch__knob") as HTMLElement;
+    expect(knob.parentElement?.className).toBe("e-switch3__track");
+    const css = (globalThis as unknown as { process: { getBuiltinModule(m: string): { readFileSync(p: string, e: "utf8"): string } } })
+      .process.getBuiltinModule("node:fs").readFileSync(`${(globalThis as unknown as { process: { cwd(): string } }).process.cwd()}/src/dashboard.css`, "utf8");
+    // left 1px + 0 / 13 / 26px + 10px wide = 11 / 24 / 37px, inside the 40px between the track's borders (a real layout is not available in jsdom)
+    expect(css).toMatch(/\.e-switch__knob \{\s*position: absolute; top: 1px; left: 1px; width: 10px;/);
+    expect(css).toContain('.e-switch3[data-stop="1"] .e-switch__knob { transform: translateX(13px); }');
+    expect(css).toContain('.e-switch3[data-stop="2"] .e-switch__knob { transform: translateX(26px); }');
+    // the phone block draws the same 42 x 16 track in the middle of the 132px group and leaves the knob alone
+    expect(css).toContain(".e-switch3__track { inset: 14px 45px; }");
+    expect(css).not.toMatch(/--pitch|--pad|--knob-top/);
+  });
+
   it("the stops are 44px targets on a phone (dashboard.css: 3 x 44px, a 44px tall group)", () => {
     const css = (globalThis as unknown as { process: { getBuiltinModule(m: string): { readFileSync(p: string, e: "utf8"): string } } })
       .process.getBuiltinModule("node:fs").readFileSync(`${(globalThis as unknown as { process: { cwd(): string } }).process.cwd()}/src/dashboard.css`, "utf8");
