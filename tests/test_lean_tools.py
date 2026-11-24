@@ -35,7 +35,7 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # schemas and +0.7 KB of descriptions
 BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 88, "tools_core": 73,
           "schemas_all": 47_400, "describe_one": 1_300, "descriptions_all": 17_800,
-          "skill_core_bytes": 10_600, "setup_skill_bytes": 5_900}
+          "skill_core_bytes": 9_850, "setup_skill_bytes": 5_900}
 
 
 def _tools():
