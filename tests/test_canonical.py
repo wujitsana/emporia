@@ -81,7 +81,7 @@ def test_the_utf8_family_differs_on_non_ascii(value):
 def test_lenient_writes_what_strict_refuses(value):
     for name, fn in LENIENT_COPIES.items():
         assert isinstance(fn(value), str), name
-    for name, fn in {**STRICT_COPIES, **UTF8_COPIES}.items():
+    for fn in [*STRICT_COPIES.values(), *UTF8_COPIES.values()]:
         with pytest.raises(TypeError):
             fn(value)
 
