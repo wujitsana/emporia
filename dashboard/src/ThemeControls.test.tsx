@@ -123,6 +123,20 @@ describe("the three-way switch (off, vivid, pastel)", () => {
     expect(knobOff.style.background).not.toBe(knobOn.style.background);
   });
 
+  it("on pastel the track outline and the knob are black (the pastel ink); on light the tint, on vivid the vivid ink", () => {
+    for (const tint of ["tint-green", "tint-blue", "tint-charcoal"] as const) {
+      setup("theme-pastel", "theme-light", tint);
+      const track = document.querySelector(".e-switch3__track") as HTMLElement;
+      const knob = document.querySelector(".e-switch__knob") as HTMLElement;
+      expect(track.style.color, tint).toBe("rgb(0, 0, 0)");
+      expect(knob.style.background, tint).toBe("rgb(0, 0, 0)");
+      expect(track.style.background, tint).toBe("transparent");
+      cleanup();
+    }
+    setup("theme-light", "theme-light", "tint-blue");
+    expect((document.querySelector(".e-switch3__track") as HTMLElement).style.color).not.toBe("rgb(0, 0, 0)");
+  });
+
   it("is one tab stop (the stop that is on) and the arrow keys, Home and End move and choose", () => {
     const a = setup("theme-light", "theme-light");
     expect(stops().map((s) => s.tabIndex)).toEqual([0, -1, -1]);

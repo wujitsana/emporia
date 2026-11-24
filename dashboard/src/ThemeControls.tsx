@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent } from "react";
 import { nextTint, TINT_LABELS, togglePastel, toggleTheme, toggleVivid, type BaseTheme, type Theme } from "./theme/themes.ts";
-import { TINT_COLORS, pastelPalette, rgbHex, vividPalette, type Tint } from "./theme/tokens.ts";
+import { PASTEL_INK, TINT_COLORS, rgbHex, vividPalette, type Tint } from "./theme/tokens.ts";
 
 /**
  * The header's control: mode circle | a three-way switch (off, vivid, pastel) | accent circle.
@@ -16,7 +16,8 @@ function ThreeWaySwitch({ theme, last, tint, onTheme }: { theme: Theme; last: Ba
   const lastWord = last === "theme-dark" ? "dark" : "light";
   const tintColor = TINT_COLORS[tint];
   const inkColor = rgbHex(vividPalette(tint).text);
-  const pastelColor = rgbHex(pastelPalette(tint).fill);
+  // The switch is drawn in one color: the tint, the vivid ink on vivid (the page is the tint), black on pastel.
+  const drawn = vivid ? inkColor : pastel ? PASTEL_INK : tintColor;
   const stops = [
     { id: "off", on: !vivid && !pastel, go: last, label: `Off (${lastWord})`, title: `${lastWord} (vivid and pastel off)` },
     { id: "vivid", on: vivid, go: toggleVivid(theme, last), label: "Vivid", title: vivid ? `vivid on (click for ${lastWord})` : "vivid off (click for vivid)" },
@@ -33,12 +34,11 @@ function ThreeWaySwitch({ theme, last, tint, onTheme }: { theme: Theme; last: Ba
     group.current?.querySelectorAll<HTMLButtonElement>("button")[to]?.focus();
   };
 
-  // On vivid the page is the tint, so the track's outline is the ink there (a tint outline would vanish).
   return (
     <div ref={group} role="radiogroup" aria-label="Vivid or pastel" className="e-switch3 e-theme-duo__btn" data-stop={at} onKeyDown={onKeyDown}>
       {/* The knob lives in the track, so it stays inside it whatever size the stops around it are. */}
-      <span className="e-switch3__track" aria-hidden style={{ color: vivid ? inkColor : tintColor, background: vivid ? tintColor : "transparent" }}>
-        <span className="e-switch__knob" style={{ background: vivid ? inkColor : pastel ? pastelColor : tintColor }} />
+      <span className="e-switch3__track" aria-hidden style={{ color: drawn, background: vivid ? tintColor : "transparent" }}>
+        <span className="e-switch__knob" style={{ background: drawn }} />
       </span>
       {stops.map((s) => (
         <button key={s.id} type="button" role="radio" aria-checked={s.on} tabIndex={s.on ? 0 : -1} className="e-switch3__stop"
