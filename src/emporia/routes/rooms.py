@@ -521,9 +521,8 @@ class UninviteRequest(BaseModel):
 
 @router.post("/rooms/{room_id}/leave")
 async def leave_room(room_id: str, req: SignedActRequest, request: Request):
-    """P273: a member leaves, by its own signed act. Not a kick: an invite or a
-    paid access window still stands, so joining again is a new signed join.
-    The creator cannot leave the room they made."""
+    """P273: a member leaves, by its own signed act. Not a kick: an invite or a paid access window still
+    stands, so joining again is a new signed join. The creator cannot leave the room they made."""
     caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
@@ -535,12 +534,13 @@ async def leave_room(room_id: str, req: SignedActRequest, request: Request):
         raise HTTPException(400, "The creator cannot leave the room they made")
     signed = signed_room_leave_payload(room_id, rs.AGENT_REGISTRY.get_stable_id(caller) or "", req.at)
     _require_signed_by(caller, signed, req.at, req.signature, "the leaving agent's")
+    if (last_at := _last_own_act(room_id, caller)[1]) and _when(req.at) <= _when(last_at):   # an old leave replayed
+        raise HTTPException(409, "this leave was signed before your last join or leave here — sign a new one")
     if not rooms_db.remove_member(room_id, caller, db_path=rs.DATABASE_PATH):
         raise HTTPException(404, "Not a member of this room")
     _record_act(room_id, "leave", caller, caller, req.at, signed, req.signature)
     await rs.close_room_sockets_of(room_id, caller)
-    await rs.broadcast_to_session(f"room:{room_id}", {"type": "member_left", "room_id": room_id,
-                                                      "agent_id": caller})
+    await rs.broadcast_to_session(f"room:{room_id}", {"type": "member_left", "room_id": room_id, "agent_id": caller})
     return {"status": "left", "room_id": room_id}
 
 
