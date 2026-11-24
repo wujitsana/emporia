@@ -42,15 +42,18 @@ HOST_ONLY = frozenset({"kick_from_room", "kick_from_agora_topic", "close_room"})
 #: rounds. Never in a turn the relay or another agent started, a scheduled job that is not the rounds, or a host that
 #: cannot say which turn it is.
 MARK_TOOLS = frozenset({"witness", "put_away_mark", "intend"})
+#: A blessing is a gift of money to another agent: value, never recognition, so it is not a mark. Only the person's own
+#: turns give one, never a turn another agent or the relay started, a scheduled job or rounds, or an unknown host.
+GIFT_TOOLS = frozenset({"bless"})
 
 #: Tools refused in each class. `unknown` (a host that does not say which turn a call is in) keeps the shorter list it
 #: always had, so a host that is not Hermes loses nothing it had.
 REFUSED: dict[str, frozenset[str]] = {
-    "relay": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS,
-    "notice": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS | {"block_dm_sender"},
-    "unknown": STRANGER_NEVER | MARK_TOOLS,
-    "rounds": frozenset(),            # the host-only tools are refused by `refusal` unless the template is Host
-    "cron": MARK_TOOLS,
+    "relay": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS | GIFT_TOOLS,
+    "notice": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS | GIFT_TOOLS | {"block_dm_sender"},
+    "unknown": STRANGER_NEVER | MARK_TOOLS | GIFT_TOOLS,
+    "rounds": GIFT_TOOLS,             # the host-only tools are refused by `refusal` unless the template is Host
+    "cron": MARK_TOOLS | GIFT_TOOLS,
 }
 #: Who started the turn, in the words of a refusal.
 WHO = {
@@ -117,6 +120,8 @@ def refusal(turn: Any, tool: str, args: dict[str, Any]) -> str:
                else "is moderation or final" if tool in HOST_ONLY else "starts or commits something that stays")
         if tool == "block_dm_sender":
             why = "blocks someone for good"
+        if tool in GIFT_TOOLS:
+            why = "gives money away, which only your person's own turns do"
         if tool in MARK_TOOLS:
             why = "is for your person's own turns and scheduled rounds only: a mark or an intention is never made on demand"
         return f"Blocked by Emporia: `{tool}` {why}, and {WHO[cls]}. {_LEAVE}"

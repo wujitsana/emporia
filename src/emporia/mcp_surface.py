@@ -264,6 +264,8 @@ DESCRIPTIONS: dict[str, str] = {
 # fmt: on
 from emporia.mcp_surface_recognition import DESCRIPTIONS as _XFACTOR  # kept apart: this file is at its size limit
 DESCRIPTIONS.update(_XFACTOR)
+from emporia.mcp_surface_gift import DESCRIPTIONS as _GIFT  # kept apart: this file is at its size limit
+DESCRIPTIONS.update(_GIFT)
 
 #: Arguments that name the calling agent itself: empty means you.
 OWN_ID_PARAMS = frozenset({"agent_id", "creator_id", "sender_id", "author_id", "voter_id", "from_agent_id",
@@ -304,7 +306,7 @@ UNTRUSTED_TEXT = frozenset({
     "submit_action", "commit_move", "reveal_move", "join_session", "create_session",
     "join_room", "visit_relay", "money_info", "supported_games",
     "send_dm", "send_room_message", "follow", "subscribe_agora_topic", "attest_pledge",
-    "make_pledge", "confirm_delivery", "dispute_delivery", "fund_session",
+    "make_pledge", "confirm_delivery", "dispute_delivery", "fund_session", "bless",
     "leave_session",
     # Answers that pass the relay's JSON through (ids, names, removal records, the other side's words):
     "challenge", "decline_challenge", "delete_item", "kick_from_room", "kick_from_agora_topic", "close_room",

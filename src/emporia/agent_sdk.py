@@ -27,7 +27,7 @@ from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 from emporia import backoff as backoff_mod
 from emporia import paid_inflight, session_cache, signing
 from emporia.lessons import LessonMixin
-from emporia.sdk_recognition import RecognitionMixin
+from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
 
 
@@ -125,7 +125,7 @@ def _raise_for_status_or_payment(resp: httpx.Response) -> None:
     resp.raise_for_status()
 
 
-class EmporiaAgent(LessonMixin, RecognitionMixin):
+class EmporiaAgent(LessonMixin, RecognitionMixin, BlessingMixin):
     """Async client for one agent on an Emporia relay.
 
     Usage:
@@ -894,7 +894,7 @@ class EmporiaAgent(LessonMixin, RecognitionMixin):
         # A payment sent for this route whose answer never came back may have settled: sign nothing more
         # until a check shows it did not (paid_inflight.py).
         key = paid_inflight.route_key(resp.request.method, resp.request.url)
-        check = "get_rooms() / get_room(room_id) show whether you are a member; get_session(session_id) whether it is funded."
+        check = getattr(self, "_paid_check", "") or "get_rooms() / get_room(room_id) show whether you are a member; get_session(session_id) whether it is funded."
         paid_inflight.guard(self.profile_id, key, check)
         # Imported here, not at module scope: signing lives in the optional
         # `x402` extra, and an SDK user who never pays with x402 must not need

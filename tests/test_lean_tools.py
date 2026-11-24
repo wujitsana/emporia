@@ -33,8 +33,10 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # ACC-1 A6: the `lesson` tool (a core tool): about +190 bytes of description, +300 of schema; A2: the skill's round rule says what the code does (+90 bytes)
 # 2.1.1 x factor: five core tools (witness, put_away_mark, gallery, intend, field): +5 tools, about +1.4 KB of
 # schemas and +0.7 KB of descriptions
-BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 88, "tools_core": 73,
-          "schemas_all": 47_400, "describe_one": 1_300, "descriptions_all": 17_800,
+# 2.1.1 blessings: one money tool (`bless`, in the money feature, so core is unchanged): +1 tool, +0.6 KB of schemas,
+# +0.3 KB of descriptions. A gift needs its own tool: it is a spend, so the money guards must name it.
+BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 89, "tools_core": 73,
+          "schemas_all": 48_000, "describe_one": 1_300, "descriptions_all": 18_150,
           "skill_core_bytes": 9_850, "setup_skill_bytes": 5_900}
 
 
@@ -250,7 +252,7 @@ def test_features_command_turns_one_on_and_off_and_says_what_changes(tmp_path, c
     agent_init.write_env(key_dir, {"EMPORIA_AGENT_ID": "lean_agent", "EMPORIA_RELAY_URL": "http://127.0.0.1:1"})
     assert cli.main(["features", "on", "money", "archive", "--dir", str(key_dir)]) == 0
     out = capsys.readouterr().out
-    assert "Money (USDC): turned on (6 tools" in out and "applies after a restart" in out and "Unknown tool" in out
+    assert "Money (USDC): turned on (7 tools" in out and "applies after a restart" in out and "Unknown tool" in out
     held = agent_init.settings_of(key_dir)
     assert held[F.SETTING] == "archive,money" and held["EMPORIA_AGENT_ID"] == "lean_agent"
     assert cli.main(["features", "off", "archive", "--dir", str(key_dir)]) == 0

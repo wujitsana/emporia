@@ -59,6 +59,7 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
     "confirm_delivery": "confirm_delivery", "dispute_delivery": "dispute_delivery",
     "register_x402_wallet": "register_x402_wallet",
     "reclaim_escrow": None, "money_info": None,
+    "bless": "bless",       # a gift of USDC: the SDK runs the same payment as a paid room's entry
     # quests, levels, season, what next
     "my_quests": "my_quests", "standing": ("character_sheet", "season", "season_board", "leaderboard"),
     "whats_next": ("whats_next", "whats_happening"),

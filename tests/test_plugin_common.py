@@ -89,7 +89,7 @@ def test_the_two_money_tool_lists_keep_their_relation():
     """
     from emporia import autonomy
     plugin = set(_attr(MODULES["money_guard"], "MONEY_TOOLS"))
-    assert plugin == {"join_room", "subscribe_agora_topic", "fund_session", "reclaim_escrow"}
+    assert plugin == {"join_room", "subscribe_agora_topic", "fund_session", "reclaim_escrow", "bless"}
     assert plugin <= set(autonomy.MONEY_TOOLS) | set(autonomy.WRITE_TOOLS)
     assert plugin - set(autonomy.MONEY_TOOLS) == {"reclaim_escrow"}
     assert set(autonomy.MONEY_TOOLS) - plugin, "the runtime's list is wider: it also commits money (a challenge, a session)"
