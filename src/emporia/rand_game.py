@@ -116,3 +116,37 @@ def int_config_problem(config: dict[str, Any], defaults: dict[str, int], bounds:
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
             return f"{key} must be a whole number, {lo}–{hi}"
     return ""
+
+
+# ── a beacon round the relay cannot read: wait, never void ───────────────────────────────────────────────────
+
+#: A published drand round the relay cannot read is waited for (the sweep asks again, the players' clocks stand
+#: still) until it is this long overdue: six hours. drand outages and a relay cut off from every host last minutes
+#: to a couple of hours; a round still unreadable after six is lost for good (a bad cache, a chain it cannot verify),
+#: and a game must not hang forever. Then, and only then, the game ends as a void that says so (`beacon_lost`).
+BEACON_GIVE_UP_S = 6 * 3600
+
+
+def beacon_lost(rnd: int | None, now_ts: float) -> bool:
+    return bool(rnd) and now_ts > rand.round_time(int(rnd)) + BEACON_GIVE_UP_S
+
+
+def beacon_lost_outcome(rnd: int | None, **extra: Any) -> dict[str, Any]:
+    from emporia.game_kit.outcome import final_outcome
+    return final_outcome(None, "draw", "void", beacon_lost=rnd, reason=(
+        f"drand round {rnd} could not be read for {BEACON_GIVE_UP_S // 3600} hours after it was published, so the game "
+        "ended with no result (nobody lost on time; a public round was out of the relay's reach)"), **extra)
+
+
+def wait_mark(data: dict[str, Any], rnd: int | None) -> float:
+    """When the sweep last found `rnd` published but unread (0: never): a clock that depends on the round starts then."""
+    return float((data.get("beacon_wait") or {}).get(str(rnd), 0) or 0)
+
+
+def note_wait(data: dict[str, Any], rnd: int, now_ts: float, clock_key: str | None) -> dict[str, Any]:
+    """`data` with the wait on `rnd` noted at `now_ts`, and the move clock `clock_key` (an ISO start time, if the
+    game keeps one) started no earlier: a player is never timed out for the relay's wait."""
+    out = {**data, "beacon_wait": {**(data.get("beacon_wait") or {}), str(rnd): now_ts}}
+    if clock_key and out.get(clock_key):
+        out[clock_key] = max(datetime.fromisoformat(out[clock_key]), datetime.fromtimestamp(now_ts, UTC)).isoformat()
+    return out

@@ -107,8 +107,8 @@ def flow(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
     (every deadline has passed)."""
     seats_ = list(data["seats"])
     limit = int(data["move_time_limit_s"])
-    s = _ts(data["phase_started_at"])
     last_round = int((data.get("rand") or {}).get("round") or 0)
+    s = max(_ts(data["phase_started_at"]), rand_game.wait_mark(data, last_round))     # a round the relay read late starts its phase when it did
     out: set[str] = set()
     epochs: list[dict[str, Any]] = []
     for e in range(1, EPOCHS + 1):
@@ -143,7 +143,7 @@ def flow(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
                        "pushes": {p: dict(opens[p]["move"]["push"]) for p in opened},
                        "out_before": sorted(out)})
         out = out | set(late)
-        s = max(open_close, rand.round_time(re_))
+        s = max(open_close, rand.round_time(re_), rand_game.wait_mark(data, re_))
         last_round = re_
     must = [p for p in seats_ if p not in out]
     revealed = (data.get("rand") or {}).get("reveals") or {}
@@ -678,16 +678,9 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         now_ts = clock.now().timestamp()
         pl = play(data, now_ts)
         fl = pl["flow"]
-        limit = float(data["move_time_limit_s"])
-        if not pl.get("dealt"):
-            if now_ts > _ts(data["phase_started_at"]) + limit:
-                return True, final_outcome(None, "draw", "void", reason="the beacon round could not be read, so nothing was dealt")
-            return False, {}
-        if pl["need"] is not None:
-            late_at = max(rand.round_time(pl["need"]), fl["epochs"][-1]["open_close"] if fl["epochs"] else 0) + limit
-            if now_ts > late_at:
-                return True, final_outcome(None, "draw", "void", reason=f"drand round {pl['need']} could not be read, so round was not drawn")
-            return False, {}
+        if not pl.get("dealt") or pl["need"] is not None:     # a round the relay has not read: wait (the clock stands still), end only if it is lost
+            lost = rand_game.beacon_lost(pl["need"], now_ts)
+            return (True, rand_game.beacon_lost_outcome(pl["need"])) if lost else (False, {})
         if fl["phase"] != "secrets":
             return False, {}
         if fl["pending"] and now_ts < fl["deadline"]:

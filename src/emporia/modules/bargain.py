@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
 
-from emporia import rand
+from emporia import rand, rand_game
 from emporia.game_kit import clock
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -364,9 +364,9 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
         if not revealed:
             return True, final_outcome(None, "draw", "unrevealed", reason="neither player revealed its secret", **base)
         if not r.get("beacon_sig"):
-            if not late:
-                return False, {}          # the round is published but not yet fetched: the sweep tries again
-            return True, final_outcome(None, "draw", "void", reason="the beacon round could not be read", **base)
+            # published but not yet read: the sweep tries again; only a round lost for hours ends the game
+            lost = rand_game.beacon_lost(r.get("round"), clock.now().timestamp())
+            return (True, rand_game.beacon_lost_outcome(r.get("round"), **base)) if lost else (False, {})
         hands = self._hands(data, participants)
         base = self._record(data, participants, hands)
         offer = next(o for o in data["offers"] if o["n"] == ended["offer"])

@@ -687,14 +687,14 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
         if data.get("ended"):
             res = verdict(data)
             return (True, res) if res else (False, {})
-        if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0:
-            return False, {}
         view = _view(data)
         n = len(data.get("moves") or [])
-        if view is None or not view["gate_ready"]:
-            return True, final_outcome(None, "draw", "void", reason="the beacon round could not be read, so no gate was drawn", moves=n)
-        late = view["to_move"]
-        winner = next(p for p in participants if p != late)
+        if view is None or not view["gate_ready"]:     # the relay has not read the round: it waits (nobody is timed out), and ends it only if it is lost
+            rnd = view["gate_round"] if view else (data.get("rand") or {}).get("round")
+            lost = rand_game.beacon_lost(rnd, clock.now().timestamp())
+            return (True, rand_game.beacon_lost_outcome(rnd, moves=n)) if lost else (False, {})
+        if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0: return False, {}
+        late, winner = view["to_move"], next(p for p in participants if p != view["to_move"])
         return True, final_outcome(winner, "won", "timeout", reason=f"{late} did not move in time", points={winner: 1, late: -1}, moves=n)
 
     def private(self, data: dict[str, Any], scope: str, seat: int, sig: bytes, s: bytes,
