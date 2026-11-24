@@ -206,6 +206,8 @@ class FakeReg:
             raise chain_read.ChainUnknown("down")
         if self.revert:
             raise chain_read.ChainRevert("no")
+        if bytes(data)[:4] == R.SEL_TOKEN_URI:          # an unpinned read of tokenURI at the latest block
+            return self.call(to, bytes(data))
         return self.sim_id.to_bytes(32, "big")
 
     def estimate_gas(self, to, data, sender):

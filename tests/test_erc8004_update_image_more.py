@@ -99,12 +99,18 @@ def test_the_owner_must_be_the_one_confirmed_and_an_agent_session_cannot_send(ow
 
 
 def test_an_update_already_sent_but_not_yet_safe_is_not_sent_again(target, monkeypatch, capsys):  # noqa: F811
-    safe, latest = FakeReg(), FakeReg()
-    for x in (safe, latest):
-        x.owners[AID] = OWNER
+    class Lagging(FakeReg):
+        """`call` answers at the safe block; `simulate` of tokenURI (an eth_call at latest) is a block ahead."""
+        def simulate(self, to, data, sender):
+            if bytes(data)[:4] == R.SEL_TOKEN_URI:
+                from eth_abi import encode
+                return encode(["string"], [R.data_uri({**registration(), "image": R.token_picture(STABLE)})])
+            return super().simulate(to, data, sender)
+
+    safe = Lagging()
+    safe.owners[AID] = OWNER
     safe.uris[AID] = R.data_uri(registration())
-    latest.uris[AID] = R.data_uri({**registration(), "image": R.token_picture(STABLE)})
-    monkeypatch.setattr(chain_register, "_reader", lambda c, read=None, tag="finalized": latest if tag == "latest" else safe)
+    monkeypatch.setattr(chain_register, "_reader", lambda c, read=None, tag="finalized": safe)
     out = chain_image.build("base-sepolia", AID)
     assert out["pending"] is True and "calldata" not in out
     assert run(target, dry_run=True) == 0

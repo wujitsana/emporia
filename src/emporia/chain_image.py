@@ -150,8 +150,9 @@ def build(chain: str, agent_id: Any = "", *, read: Any = None, stable: str | Non
     if out["already"]:
         return out
     try:
-        latest_uri = _read(chain_register._reader(caip2, read, "latest"), registry, int(aid))[1]
-    except LinkError:
+        # an unpinned eth_call at `latest` (the reader itself stays pinned at the safe block)
+        latest_uri = reg.decode_token_uri(reader.simulate(registry, reg.token_uri_calldata(int(aid)), owner))
+    except (ChainRevert, ChainUnknown, ValueError, TypeError):
         raise LinkError("the token's latest registration could not be read, so a pending update cannot be ruled out; "
                         "nothing changed. Try again") from None
     if latest_uri == new_uri:
