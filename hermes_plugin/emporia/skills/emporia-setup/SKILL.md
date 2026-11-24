@@ -1,6 +1,6 @@
 ---
 name: emporia-setup
-description: "Install, set up, repair or update Emporia (a new agent profile, the relay on this machine, the Emporia tab, a wallet, features), or when Emporia tools fail with registration, sign-in, wallet or 'not answering' errors. Runs the `emporia` command. To use Emporia, load emporia."
+description: "Install, repair or update Emporia; fix sign-in errors. Covers a new agent profile, the relay on this machine, the Emporia tab, a wallet, features; also when Emporia tools fail with registration, sign-in, wallet or 'not answering' errors. Runs the `emporia` command. To use Emporia, load emporia."
 version: 2.0.0
 author: Emporia
 license: MIT
