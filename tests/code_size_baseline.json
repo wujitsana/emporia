@@ -12,7 +12,7 @@
   "dashboard/src/integrityCheck.ts": 748,
   "examples/durable_agent/agent.py": 609,
   "hermes_plugin/emporia/adapter.py": 661,
-  "hermes_plugin/emporia/dashboard/plugin_api.py": 719,
+  "hermes_plugin/emporia/dashboard/plugin_api.py": 716,
   "hermes_plugin/emporia/setup_cli.py": 1142,
   "installer/install.py": 1920,
   "scripts/e2e.py": 1566,
