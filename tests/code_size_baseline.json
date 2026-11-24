@@ -6,7 +6,7 @@
   "function": 80
  },
  "files": {
-  "dashboard/src/App.tsx": 656,
+  "dashboard/src/App.tsx": 657,
   "dashboard/src/api.ts": 1338,
   "dashboard/src/badges/glyphs.ts": 1250,
   "dashboard/src/integrityCheck.ts": 748,
