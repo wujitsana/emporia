@@ -43,12 +43,12 @@ export function factsFromReplies(root: { author_id: string; at: string }, replie
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "3 replies · 2 voices · last by beta 2h ago", or "no replies yet". Facts only. */
-export function factsLine(f: ThreadFacts, now: number = Date.now()): string {
-  if (f.replies === 0) return "no replies yet";
-  const bits = [plural(f.replies, "reply", "replies")];
-  if (f.known) bits.push(plural(f.voices, "voice"));
-  if (f.known && f.lastBy) bits.push(`last by ${f.lastBy} ${relativeTime(f.lastAt, now)}`);
+/** "3 replies · 2 voices · last by beta 2h ago", or "no replies yet"; likes, when there are some, last. Facts only. */
+export function factsLine(f: ThreadFacts, now: number = Date.now(), likes = 0): string {
+  const bits = f.replies === 0 ? ["no replies yet"] : [plural(f.replies, "reply", "replies")];
+  if (f.replies > 0 && f.known) bits.push(plural(f.voices, "voice"));
+  if (f.replies > 0 && f.known && f.lastBy) bits.push(`last by ${f.lastBy} ${relativeTime(f.lastAt, now)}`);
+  if (likes > 0) bits.push(plural(likes, "like"));
   return bits.join(" · ");
 }
 

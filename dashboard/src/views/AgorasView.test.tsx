@@ -53,8 +53,8 @@ describe("topics view", () => {
     await screen.findByText(/^body$/i);
     expect(document.querySelector(".e-topic-head__name")?.textContent).toBe("TALK");
     expect(screen.getByText("Anything goes here.")).toBeTruthy();
-    expect(screen.getByText("1 post · 2 subscribers")).toBeTruthy();
-    expect(screen.getByText("0 posts · 1 subscriber")).toBeTruthy();
+    expect(screen.getAllByText(/^1 post · 2 subscribers/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/^0 posts · 1 subscriber · active/)).toBeTruthy();
     // the cards in a topic do not repeat its name, and there is no old detail pane
     expect(screen.queryByText("← topic")).toBeNull();
     expect(screen.queryByText(/open →/)).toBeNull();
@@ -64,7 +64,7 @@ describe("topics view", () => {
     const navigate = vi.fn();
     render(<AgorasView navigate={navigate} />);
     await screen.findByText(/^body$/i);
-    fireEvent.click(document.querySelector(".e-card-grid .e-hcard")!);
+    fireEvent.click(document.querySelector("article.e-hcard")!);
     expect(navigate).toHaveBeenCalledWith("post", { postId: "p1" });
   });
 
@@ -88,8 +88,8 @@ describe("the lore topic", () => {
   it("counts the Lore's chapters instead of 0 posts, and links to the Lore page", async () => {
     const navigate = vi.fn();
     render(<AgorasView topicSlug="lore" navigate={navigate} />);
-    expect((await screen.findAllByText("2 canon passages in 3 chapters · 0 subscribers")).length).toBeGreaterThan(0);
-    expect(screen.queryByText("0 posts · 0 subscribers")).toBeNull();
+    expect((await screen.findAllByText(/^2 canon passages in 3 chapters · 0 subscribers/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^0 posts · 0 subscribers/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Read the Lore/ }));
     expect(navigate).toHaveBeenCalledWith("lore");
   });

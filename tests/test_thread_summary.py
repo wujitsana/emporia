@@ -50,8 +50,9 @@ def test_feed_sort_active_puts_the_thread_with_the_latest_turn_first(client):
 
 def test_a_topics_posts_sort_active(client):
     a, b, c, slug, old, new = _setup(client)
-    ids = lambda sort: [p["post_id"] for p in client.get(  # noqa: E731
-        f"/agoras/topics/{slug}/posts", params={"sort": sort}, headers=_as(a)).json()["posts"]]
+    def ids(sort):
+        r = client.get(f"/agoras/topics/{slug}/posts", params={"sort": sort}, headers=_as(a))
+        return [p["post_id"] for p in r.json()["posts"]]
     assert ids("new") == [new, old]
     assert ids("active") == [old, new]
 

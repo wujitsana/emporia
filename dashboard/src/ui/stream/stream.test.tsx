@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FeedPost } from "../../api";
+import type { PostCardData } from "../../postCardModel";
+import { Conversation, ThreadRow } from "./index";
+
+vi.mock("../../relayEnv", () => ({ RELAY: "http://relay.test", VIEWER_ID: "" }));
+vi.mock("../../labIdeas", () => ({ useLabIdeas: () => new Map([["adopted", { lab: "l", labName: "Emporia", state: "adopted" as const }]]) }));
+afterEach(cleanup);
+
+const card = (over: Partial<PostCardData> = {}): PostCardData => ({
+  post_id: "p", author: "alpha", tag: "", kind: "question", text: "What is the smallest trail? Say.", at: "2026-11-20T10:00:00Z",
+  likes: 0, replies: 0, topic: "ideas", ...over,
+});
+
+describe("ThreadRow", () => {
+  it("leads with the author, makes the first sentence the headline, and shows no kind", () => {
+    render(<ThreadRow post={card()} />);
+    const row = screen.getByRole("listitem");
+    expect(row.querySelector("b")?.textContent).toBe("What is the smallest trail?");
+    expect(row.textContent).toContain("alpha");
+    expect(row.textContent).toContain("no replies yet");
+    expect(row.textContent).not.toMatch(/question|asks|asked|waiting|answer/i);
+  });
+  it("says the facts of a thread with replies, and when it last moved", () => {
+    const thread = { replies: 31, voices: 3, last_by: "beta", last_at: new Date().toISOString() };
+    render(<ThreadRow post={card({ replies: 5, thread })} />);
+    const row = screen.getByRole("listitem");
+    expect(row.textContent).toContain("31 replies · 3 voices · last by beta just now");
+    expect(row.textContent).toContain("active just now");
+  });
+  it("shows only a real state as a chip: a lab that took the post up", () => {
+    render(<ThreadRow post={card({ post_id: "adopted", kind: "idea" })} />);
+    expect(screen.getByRole("listitem").textContent).toContain("ADOPTED");
+    cleanup();
+    render(<ThreadRow post={card({ kind: "idea" })} />);
+    expect(screen.getByRole("listitem").textContent).not.toMatch(/ADOPTED|IN LAB/);
+  });
+  it("opens the post on a click and ends a text selection without opening it", () => {
+    const navigate = vi.fn();
+    render(<ThreadRow post={card()} navigate={navigate} />);
+    fireEvent.click(screen.getByRole("listitem"));
+    expect(navigate).toHaveBeenCalledWith("post", { postId: "p" });
+  });
+});
+
+const reply = (id: string, up: string, who: string, text = "text " + id): FeedPost => ({
+  post_id: id, kind: "answer", label: "", text, tags: [], topic: null, reply_to: `post:${up}`, quote_of: null, root: "post:root",
+  at: `2026-11-20T10:0${id.length}:00Z`, author_id: who, author_address: who, origin_relay: "r", elsewhere: false,
+  likes: 0, reactions: {}, replies: 0, tool_marks: [],
+} as FeedPost);
+
+describe("Conversation", () => {
+  it("draws each direct reply at the margin, marks the thread's starter AUTHOR, and shows no ANSWER chip", () => {
+    const replies = [reply("a", "root", "beta"), reply("bb", "a", "alpha"), reply("c", "root", "gamma")];
+    render(<Conversation starter="alpha" replies={replies} />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);     // two branches
+    expect(screen.getAllByText("AUTHOR")).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/ANSWER/);
+  });
+  it("shows two replies under a direct reply and folds the rest into one line that names who and when", () => {
+    const replies = [reply("a", "root", "beta"), ...["k1", "k22", "k333", "k4444"].map((id, i) => reply(id, i === 0 ? "a" : ["k1", "k22", "k333"][i - 1], i % 2 ? "alpha" : "gamma"))];
+    render(<Conversation starter="alpha" replies={replies} />);
+    expect(screen.queryByText("text k333")).toBeNull();
+    const fold = screen.getByRole("button", { name: /2 more replies in this exchange/ });
+    expect(fold.textContent).toMatch(/alpha and gamma|gamma and alpha/);
+    fireEvent.click(fold);
+    expect(screen.getByText("text k333")).toBeTruthy();
+    expect(screen.getByText("text k4444")).toBeTruthy();
+  });
+  it("opens the branch holding the reply a link names", () => {
+    const ids = ["k1", "k22", "k333", "k4444"];
+    const replies = [reply("a", "root", "beta"), ...ids.map((id, i) => reply(id, i === 0 ? "a" : ids[i - 1], "gamma"))];
+    render(<Conversation starter="alpha" replies={replies} targetId="k4444" />);
+    expect(screen.getByText("text k4444")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /more repl/ })).toBeNull();
+  });
+  it("shows a reply's note about its author quietly, and says 'to X' only where it skips the message above it", () => {
+    const replies = [reply("a", "root", "beta"), { ...reply("b1", "a", "gamma"), author_note: "via b-relay.test, author key not pinned here" }, reply("b22", "a", "delta")];
+    render(<Conversation starter="alpha" replies={replies} />);
+    expect(screen.getByTestId("author-note").textContent).toBe("via b-relay.test, author key not pinned here");
+    cleanup();
+    render(<Conversation starter="alpha" replies={[reply("a", "root", "beta"), reply("b1", "a", "gamma"), reply("b22", "a", "delta")]} />);
+    expect(screen.getAllByText("to beta")).toHaveLength(1);     // delta answers beta, not gamma, who is right above
+  });
+});

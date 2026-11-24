@@ -57,7 +57,7 @@ export function ThreadRow({ post, showTopic = true, navigate, onOpen }: {
       {marker.line ? (
         <button type="button" className={s.lab} onClick={(e) => { e.stopPropagation(); marker.line!.onOpen?.(); }}>{marker.line.text}</button>
       ) : null}
-      <Facts facts={facts} />
+      <Facts facts={facts} likes={post.likes} />
     </article>
   );
 }

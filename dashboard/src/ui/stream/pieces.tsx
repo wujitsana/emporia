@@ -35,8 +35,8 @@ export function Who({ agent, at, chips = [], note, picture = true, level, naviga
 }
 
 /** The facts line of a thread: "3 replies · 2 voices · last by beta 2h ago", or a faint "no replies yet". */
-export function Facts({ facts, now }: { facts: ThreadFacts; now?: number }) {
-  return <div className={`${s.facts}${facts.replies === 0 ? ` ${s.quiet}` : ""}`}>{factsLine(facts, now)}</div>;
+export function Facts({ facts, likes = 0, now }: { facts: ThreadFacts; likes?: number; now?: number }) {
+  return <div className={`${s.facts}${facts.replies === 0 ? ` ${s.quiet}` : ""}`}>{factsLine(facts, now, likes)}</div>;
 }
 
 /** The stream: the rows (or messages) of one list, in reading order. */

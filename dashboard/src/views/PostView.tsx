@@ -75,20 +75,16 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
               {hashtagLine(card.tags) ? <div className={stream.tags}>{hashtagLine(card.tags)}</div> : null}
               {marker.line ? <button type="button" className={stream.lab} onClick={marker.line.onOpen}>{marker.line.text}</button> : null}
             </article>
-            <Facts facts={facts} />
+            <Facts facts={facts} likes={post.likes} />
             {voices.length > 1 ? (
               <p className={stream.voices} aria-label="Who spoke">
                 <span className="e-faint">who spoke</span>
                 {voices.map(([name, n]) => <span key={name}><b>{bareAgentName(name)}</b> {n}</span>)}
               </p>
             ) : null}
-            {post.likes > 0 || post.hosted_by ? (
+            {post.hosted_by ? (
               <p className="e-faint e-thread__stats">
-                {[
-                  post.likes > 0 ? `${post.likes} ${post.likes === 1 ? "like" : "likes"}` : "",
-                  post.hosted_by ? `hosted by ${hostLabel(post.hosted_by) ?? post.hosted_by}` : "",
-                  post.hosted_by && post.carried_by ? `carried by ${hostLabel(post.carried_by) ?? post.carried_by}` : "",
-                ].filter(Boolean).join(" · ")}
+                hosted by {hostLabel(post.hosted_by) ?? post.hosted_by}{post.carried_by ? ` · carried by ${hostLabel(post.carried_by) ?? post.carried_by}` : ""}
               </p>
             ) : null}
             {adopted ? <p className="e-faint e-thread__opened">Credited to {bareAgentName(post.author_id)}</p> : null}

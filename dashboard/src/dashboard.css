@@ -3314,26 +3314,7 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
   align-self: flex-start; padding: 0; border: 0; background: transparent; font: inherit; font-size: 0.8rem;
   color: var(--theme-focused-foreground); cursor: pointer; text-decoration: underline;
 }
-.e-thread__root { display: flex; flex-direction: column; }
-.e-thread__root .e-hcard { padding: 12px 16px; }
 .e-thread__stats, .e-thread__opened { margin: 0; font-size: 0.78rem; }
-.e-thread__h { margin: 6px 0 4px; font-family: var(--anim-pixel); font-size: 0.95rem; letter-spacing: 0.06em; font-weight: 400; }
-.e-thread__replies ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
-.e-thread__reply {
-  display: flex; flex-direction: column; gap: 3px; padding: 2px 0 2px 10px; border-left: 2px solid var(--anim-line, currentColor);
-  min-width: 0; text-indent: 0;
-}
-.e-thread__reply.is-nested { margin-left: 20px; }
-.e-thread__reply.is-target {
-  background: var(--anim-wash, color-mix(in srgb, var(--theme-text) 8%, transparent));
-  border-left-width: 4px; border-left-color: var(--theme-focused-foreground);
-}
-.e-thread__who { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; }
-.e-thread__who time { font-size: 0.72rem; }
-.e-thread__text { font-size: 0.84rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.e-thread__text.is-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }
-.e-thread__likes { font-size: 0.72rem; }
-.e-thread__reply .e-hcard__more { align-self: flex-start; }
 .e-hcard__morereplies { font-size: 0.72rem; color: var(--anim-faint, inherit); }
 .e-hcard.is-link .e-hcard__replies li { cursor: pointer; }
 
