@@ -8,7 +8,7 @@ per token across days: the figures are pooled for the relay, in one fixed analys
 
     {"day": "2026-11-26", "bit": 1, "nonce": "<32 to 128 lowercase hex digits: 16 to 64 random bytes>",
      "at": "<ISO UTC>", "signature": "<hex>"}
-    201 {"day": "2026-11-26", "closes": "2026-11-25T23:59:57+00:00", "commitment": "<sha256 hex>"}
+    201 {"day": "2026-11-26", "closes": "2026-11-25T23:00:02+00:00", "commitment": "<sha256 hex>"}
     4xx {"detail": "<the refusal, in words>"}     (403 closed / not home / house, 409 already held, 422 malformed)
 
 `day` is the next UTC day; intentions for it close one hour before its beacon round. The commitment is
@@ -18,7 +18,7 @@ Nothing about past results is returned.
 
 `GET /field/mine` (signed in): has this operator intended for the open day, and when does it close. Never a match::
 
-    {"day": "2026-11-26", "open": true, "closes": "2026-11-25T23:59:57+00:00", "intended": false}
+    {"day": "2026-11-26", "open": true, "closes": "2026-11-25T23:00:02+00:00", "intended": false}
 
 `GET /field` (public): this relay's pooled figures, the fixed text and the cumulative line (the last 366 days)::
 
