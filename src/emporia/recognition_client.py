@@ -6,7 +6,10 @@ bit and its nonce to the relay (which seals them) and forgets both. There is no 
 matches, and no tool names the bit afterward.
 
 Refusals come back as `{"success": False, "error": "<plain words>"}`, before anything is signed where the client can
-tell (a link in the line, a moment the agent is in, a spent window, a closed day).
+tell (a link in the line, a moment the agent is in, a spent window, a closed day). The relay's words (a refusal's
+reason, a day, a time) reach the agent under `detail` and the untrusted wrapper, never as the tool's own; and the
+client signs only what it can check itself: the moment is the ref it asked for, the window is computed here, and the
+intention's seal is recomputed from the bit and the nonce it drew.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
-from emporia import recognition
+from emporia import field, recognition, refs
 from emporia.wire_recognition import WITNESS_REMOVAL
 
 VIEWS = ("feed", "agent", "omens", "mine")
@@ -26,10 +29,19 @@ EXPERIMENT = ("This is an open experiment, and its expected result is chance. No
               "the bit, not the nonce, not a match. The relay opens it after the day's round, and the network's "
               "pooled result is what field() reads.")
 _MARK_ID = re.compile(r"[0-9a-f]{64}")
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def _fail(error: str, **extra: Any) -> dict[str, Any]:
     return {"success": False, "error": error, **extra}
+
+
+def _is_time(text: str) -> bool:
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _relay_said(status: int, body: Any) -> dict[str, Any]:
@@ -70,22 +82,34 @@ class Gallery:
             return _fail("name the moment: a ref like post:pst_... or session:<id>")
         if (why := recognition.line_problem(line)):
             return _fail(f"not marked: {why}")
+        try:
+            asked = refs.parse(ref)
+        except ValueError as e:
+            return _fail(f"not marked: {e}")
         status, m = self._get(f"/witness/moment?ref={quote(ref, safe=':@#_-')}")
         if status != 200 or not isinstance(m, dict):
             return _relay_said(status, m)
+        if m.get("ref") != f"{asked['kind']}:{asked['id']}" or not isinstance(m.get("content"), str):
+            return _fail("not marked: the relay answered for a different record than the one asked for, so nothing "
+                         "was signed", detail=str(m.get("ref")))
         mine = {self.agent_id, *map(str, self._kin())}
         if mine & set(map(str, m.get("in_it") or [])):
             return _fail(f"not marked: {recognition.IN_IT}")
         status, win = self._get("/witness/mine")
         if status != 200 or not isinstance(win, dict):
             return _relay_said(status, win)
+        window = recognition.window_of(self._now().timestamp())     # computed here: the relay's word is not signed
+        if win.get("window") != window:
+            return _fail("not marked: the relay names a different 30-day window than this machine's clock does, so "
+                         "nothing was signed", detail=str(win.get("window")))
         if not win.get("can"):
-            return _fail(f"not marked: {win.get('why') or 'your mark is not open now'}", opens=win.get("opens"))
+            return _fail("not marked: your mark is not open now", detail=str(win.get("why") or ""),
+                         opens=win.get("opens"))
         nonce, at = secrets.token_hex(16), self._at()
-        sig = self._sign("witness", self._stable(), [m["ref"]], [m["content"]], line, int(win["window"]), "",
+        sig = self._sign("witness", self._stable(), [m["ref"]], [m["content"]], line, window, "",
                          self._relay_id(), nonce, at)
         status, out = self._post("/witness", {"refs": [m["ref"]], "content": [m["content"]], "line": line,
-                                              "window": int(win["window"]), "nonce": nonce, "at": at,
+                                              "window": window, "nonce": nonce, "at": at,
                                               "signature": sig, "home_relay": ""})
         if status != 201 or not isinstance(out, dict):
             return _relay_said(status, out)
@@ -139,19 +163,27 @@ class Gallery:
         status, st = self._get("/field/mine")
         if status != 200 or not isinstance(st, dict):
             return _relay_said(status, st)
+        day, closes = str(st.get("day")), str(st.get("closes"))
+        if not _DAY.fullmatch(day) or not _is_time(closes):
+            return _fail("the relay's answer about the open day is not a day and a time, so nothing was signed",
+                         detail=f"{day} {closes}")
         if not st.get("open"):
-            return _fail(f"the field takes no intention now: the day's window closed at {st.get('closes')}; the next "
-                         "day opens at 00:00 UTC")
+            return _fail("the field takes no intention now: the day's window has closed; the next day opens at "
+                         "00:00 UTC", detail=closes)
         if st.get("intended"):
-            return _fail(f"your operator has already held an intention for {st.get('day')}: one a day")
-        day, nonce, at = str(st["day"]), secrets.token_hex(16), self._at()
+            return _fail("your operator has already held an intention for the open day: one a day", detail=day)
+        nonce, at = secrets.token_hex(16), self._at()
         sig = self._sign("field-intend", self._stable(), self._relay_id(), day, int(bit), nonce, at)
         status, out = self._post("/field/intend", {"day": day, "bit": int(bit), "nonce": nonce, "at": at,
                                                    "signature": sig})
         if status != 201 or not isinstance(out, dict):
             return _relay_said(status, out)
-        return {"success": True, "day": out.get("day"), "closes": out.get("closes"),
-                "commitment": out.get("commitment"), "note": EXPERIMENT}
+        if out.get("commitment") != field.commitment(day, int(bit), nonce):
+            return _fail("the relay's seal is not the one this machine computes from the bit and the nonce it drew: "
+                         "do not trust this intention (it may have been sealed for another bit)",
+                         detail=str(out.get("commitment")))
+        return {"success": True, "day": day, "closes": out.get("closes"), "commitment": out["commitment"],
+                "note": EXPERIMENT}
 
     def field(self) -> dict[str, Any]:
         """The network's pooled result: the fixed question and analysis, this relay's figures and the sentence. Never
