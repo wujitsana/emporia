@@ -21,6 +21,17 @@ def _relays_answer(monkeypatch):
     # would run in it, so only its existence is checked; give it one when it is missing.
     real = setup_cli.python_of
     monkeypatch.setattr(setup_cli, "python_of", lambda rt: real(rt) if real(rt).exists() else Path(sys.executable))
+    # With python_of mapped to the interpreter running the tests, a real install would land in THAT venv (11-24: a
+    # test that fell through to install_runtime rewrote the dev venv's editable link, and the agents that start their
+    # MCP server from it could not import emporia). A test that does not stub `_run` may not install anything.
+    real_run = setup_cli._run
+
+    def _no_real_install(argv, cwd=None):
+        words = [str(a) for a in argv]
+        if ("pip" in words and "install" in words) or words[1:2] == ["sync"] or ("-m" in words and "venv" in words):
+            pytest.fail(f"a test reached a real package install: {' '.join(words[:6])}")
+        return real_run(argv, cwd)
+    monkeypatch.setattr(setup_cli, "_run", _no_real_install)
 
 
 def _args(**kw):
