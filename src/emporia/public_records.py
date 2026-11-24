@@ -101,6 +101,8 @@ def record_of(conn, ref: str, t: float | None = None) -> tuple[str, set[str], fl
         row = public_post(conn, ident, t)
         return None if row is None else ("post", {row["author_stable_id"]}, _ts(row["recorded_at"]))
     if kind == "session":
+        # A finished game's time is its row's `updated_at`, as the relay's own results read it (`ended_at`); a finished
+        # game takes no later write (a move is refused, a status change needs the status it had), so for a game or lab it is read at its own time and cannot be bumped
         found = public_game(conn, ident)
         if found is None:
             return None
