@@ -165,8 +165,7 @@ def stats(conn, now: datetime | None = None) -> dict[str, Any]:
             "agora_posts_7d": _one(conn, "SELECT COUNT(*) FROM posts WHERE topic IS NOT NULL AND at >= ?", (d7,)),
         },
         "money": {
-            # Payments that arrived, by rail; fees from settlements; USDC escrow holds by state. A blessing is a gift between
-            # two agents, never added up anywhere: it is in none of these sums.
+            # Payments that arrived, by rail; fees from settlements; escrow holds by state. A blessing (a gift) is in none.
             "payments": [{"rail": r[0], "count": r[1], "cents": r[2] or 0, "cents_30d": r[3] or 0}
                          for r in conn.execute(
                              "SELECT rail, COUNT(*), SUM(amount_cents), SUM(CASE WHEN created_at >= ? "
