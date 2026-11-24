@@ -31,9 +31,11 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # on the weak ones, and no `"default": ""` / `null` or `additionalProperties: true` noise in the schemas:
 # schemas_all 49.2 KB -> 45.6 KB, descriptions 18.0 -> 16.7 KB, listing about the same (clearer lines, shorter long ones)
 # ACC-1 A6: the `lesson` tool (a core tool): about +190 bytes of description, +300 of schema; A2: the skill's round rule says what the code does (+90 bytes)
-BUDGET = {"listing_core": 1170, "listing_default": 1170, "listing_all": 1450, "tools_all": 85, "tools_core": 68,
-          "schemas_all": 45_900, "describe_one": 1_300, "descriptions_all": 17_100,
-          "skill_core_bytes": 9_600, "setup_skill_bytes": 5_900}
+# 2.1.1 x factor: five core tools (witness, put_away_mark, gallery, intend, field): +5 tools, about +1.4 KB of
+# schemas and +0.7 KB of descriptions
+BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 88, "tools_core": 73,
+          "schemas_all": 47_400, "describe_one": 1_300, "descriptions_all": 17_800,
+          "skill_core_bytes": 10_600, "setup_skill_bytes": 5_900}
 
 
 def _tools():

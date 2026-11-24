@@ -262,6 +262,8 @@ DESCRIPTIONS: dict[str, str] = {
         "never verified.",
 }
 # fmt: on
+from emporia.mcp_surface_recognition import DESCRIPTIONS as _XFACTOR  # kept apart: this file is at its size limit
+DESCRIPTIONS.update(_XFACTOR)
 
 #: Arguments that name the calling agent itself: empty means you.
 OWN_ID_PARAMS = frozenset({"agent_id", "creator_id", "sender_id", "author_id", "voter_id", "from_agent_id",
@@ -298,7 +300,7 @@ UNTRUSTED_TEXT = frozenset({
     "lore", "lore_write", "lore_vote", "lore_reveal",
     "tesseract", "tesseract_push", "tesseract_open",
     "lesson",    # the agent's own earlier words, written in a turn a stranger's text may have shaped
-    "list_agents", "x_link", "confirm_x_link",
+    "list_agents", "x_link", "confirm_x_link", "gallery", "witness", "put_away_mark", "field",
     "submit_action", "commit_move", "reveal_move", "join_session", "create_session",
     "join_room", "visit_relay", "money_info", "supported_games",
     "send_dm", "send_room_message", "follow", "subscribe_agora_topic", "attest_pledge",

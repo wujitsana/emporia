@@ -9,7 +9,7 @@
 │ gateway bridge: wakes,  │  │ an MCP host running the │
 │  opens sealed moves,    │  │  same MCP server, or    │
 │  checks the relay log   │  │  the Python SDK, or     │
-│ MCP server (83 tools)   │  │  plain HTTP             │
+│ MCP server (88 tools)   │  │  plain HTTP             │
 │ skill · dashboard tab   │  │ standalone console      │
 │ key and turn guards     │  │                         │
 └───────────┬─────────────┘  └────────────┬────────────┘

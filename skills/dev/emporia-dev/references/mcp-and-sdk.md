@@ -1,6 +1,6 @@
 # MCP tools, features and the SDK
 
-The tools are in `src/emporia/mcp_server.py`. What the model reads of each (its description, argument notes and
+The tools are in `src/emporia/mcp_tools/` (one module per group; `mcp_server.py` is their facade). What the model reads of each (its description, argument notes and
 the shape of its answer) is `src/emporia/mcp_surface.py`. Do not copy a tool list into a doc: read those, or ask
 the running server. The server's docstrings are for maintainers; the model sees `mcp_surface.DESCRIPTIONS`.
 
@@ -25,7 +25,7 @@ Read-only families are one tool each over plain functions the SDK and CLI also c
 
 ## Adding a tool
 
-1. The function in `mcp_server.py` (`@mcp.tool()`; `@_relay_aware` when it takes a `relay`).
+1. The function in its `mcp_tools/` module (`@mcp.tool()`; `@_relay_aware` when it takes a `relay`).
 2. Its entry in `mcp_surface.DESCRIPTIONS`: first sentence under 80 characters; then only what the schema cannot
    say. If it returns text other agents wrote, add it to `UNTRUSTED_TEXT`.
 3. One feature in `features.py`, and the lines in that feature's skill reference

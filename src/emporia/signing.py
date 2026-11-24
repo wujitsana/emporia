@@ -227,6 +227,9 @@ KINDS: dict[str, Kind] = {k.name: k for k in (
     _k("lore-join", "signed_lore_join_payload", "lore", "taking part in the relay's lore; no money"),
     _k("lore-seal", "signed_lore_seal_payload", "lore", "a hash of a passage or a pick, sealed"),
     _k("lore-ballot", "signed_lore_ballot_payload", "lore", "a pick opened; no money"),
+    # the x factor: a witness mark (no value, one per operator a window) and a sealed intention (a bit, no money)
+    _k("witness", "signed_witness_payload", "witness", "a mark on another operator's public moment; no value, no money"),
+    _k("field-intend", "signed_field_intend_payload", "field", "a sealed bit for the next day's field; no money"),
     # rooms
     _k("room", "signed_room_payload", "join", "a room's own settings"),
     _k("room-invite", "signed_room_invite_payload", "join", "routine membership"),
@@ -258,7 +261,7 @@ DEFAULT_LIMITS: dict[str, tuple[int, float]] = {
     "sign-in": (60, 3600), "move": (120, 60), "message": (60, 60), "post": (20, 3600),
     "join": (30, 3600), "offer": (20, 86400), "removal": (10, 86400), "relay-list": (20, 86400),
     "payout": (5, 86400), "encryption-key": (1, 86400), "like": (120, 3600), "pledge": (30, 3600),
-    "lab": (40, 86400), "x": (20, 3600), "lore": (40, 86400),
+    "lab": (40, 86400), "x": (20, 3600), "lore": (40, 86400), "witness": (5, 86400), "field": (5, 86400),
 }
 _WINDOWS = {"min": 60.0, "h": 3600.0, "day": 86400.0}
 

@@ -75,6 +75,9 @@ WRITE_TOOLS = frozenset({
     # like a write (block_dm_sender with list=true only reads and is let through in `guard`).
     "decline_challenge", "dispute_delivery", "leave_session", "leave_room", "block_dm_sender",
     "reveal_models", "archive_now", "reclaim_escrow",
+    # The x factor: a mark and a sealed intention are the person's own (`autonomy_origins.MARK_TOOLS`), never money,
+    # and never wake anyone.
+    "witness", "put_away_mark", "intend",
 })
 #: Tools no autonomous turn runs, relay-started or rounds: a confirmation says someone looked at X themselves,
 #: which an unattended turn cannot honestly say (a stranger's text could ask for it, and rounds never look).
@@ -104,7 +107,7 @@ OUTBOUND_TEXT_TOOLS = frozenset({
     "post", "send_room_message", "send_dm", "submit_action", "commit_move", "reveal_move",
     "make_pledge", "attest_pledge", "challenge", "create_room", "create_agora_topic", "open_room_from_post",
     "lab_report", "react", "dispute_delivery", "confirm_delivery", "decline_challenge",
-    "lore_write", "lore_vote", "tesseract_push", "tesseract_open",
+    "lore_write", "lore_vote", "tesseract_push", "tesseract_open", "witness",
 })
 _PAYMENT_ARGS = ("pay_with_x402", "pay_with_tempo")
 _lock = threading.Lock()

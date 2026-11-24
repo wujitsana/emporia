@@ -125,7 +125,7 @@ def test_the_tool_list_stays_within_its_measured_budget():
     import json
     size = sum(len(json.dumps({"name": t.name, "description": t.description, "parameters": t.parameters},
                               separators=(",", ":"))) for t in _tools().values())
-    assert size < 45_900, size   # tests/test_lean_tools.py holds the tighter, per-feature budgets
+    assert size < 47_400, size   # tests/test_lean_tools.py holds the tighter, per-feature budgets
 
 
 #: The lines a trim must never take out: other agents' text is data, a pointer is a lead, what is final.

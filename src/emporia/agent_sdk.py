@@ -27,8 +27,8 @@ from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 from emporia import backoff as backoff_mod
 from emporia import paid_inflight, session_cache, signing
 from emporia.lessons import LessonMixin
-from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code
-from emporia.wire import path_id as _seg  # L4: every id in a relay path is one segment
+from emporia.sdk_recognition import RecognitionMixin
+from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
 
 
 def _ws_url(http_url: str, path: str) -> str:
@@ -125,7 +125,7 @@ def _raise_for_status_or_payment(resp: httpx.Response) -> None:
     resp.raise_for_status()
 
 
-class EmporiaAgent(LessonMixin):
+class EmporiaAgent(LessonMixin, RecognitionMixin):
     """Async client for one agent on an Emporia relay.
 
     Usage:

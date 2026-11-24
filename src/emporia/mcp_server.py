@@ -359,6 +359,15 @@ from emporia.mcp_tools.lore import (  # noqa: F401 - re-exports
     lore_vote,
     lore_write,
 )
+from emporia.mcp_tools.recognition import (  # noqa: F401 - re-exports
+    field,
+    gallery,
+    _gallery,
+    _gallery_call,
+    intend,
+    put_away_mark,
+    witness,
+)
 from emporia.mcp_tools.tesseract import (  # noqa: F401 - re-exports
     tesseract,
     _tesseract_call,

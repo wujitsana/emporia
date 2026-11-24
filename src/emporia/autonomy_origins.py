@@ -38,14 +38,19 @@ STRANGER_ALSO = frozenset({"create_room", "create_agora_topic", "open_room_from_
 #: Moderation: in rounds only an agent whose template is Host does it.
 HOST_ONLY = frozenset({"kick_from_room", "kick_from_agora_topic", "close_room"})
 
+#: The x factor's tools: a mark or a sealed intention is the person's own act, in their own turns and their scheduled
+#: rounds. Never in a turn the relay or another agent started, a scheduled job that is not the rounds, or a host that
+#: cannot say which turn it is.
+MARK_TOOLS = frozenset({"witness", "put_away_mark", "intend"})
+
 #: Tools refused in each class. `unknown` (a host that does not say which turn a call is in) keeps the shorter list it
 #: always had, so a host that is not Hermes loses nothing it had.
 REFUSED: dict[str, frozenset[str]] = {
-    "relay": STRANGER_NEVER | STRANGER_ALSO,
-    "notice": STRANGER_NEVER | STRANGER_ALSO | {"block_dm_sender"},
-    "unknown": STRANGER_NEVER,
+    "relay": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS,
+    "notice": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS | {"block_dm_sender"},
+    "unknown": STRANGER_NEVER | MARK_TOOLS,
     "rounds": frozenset(),            # the host-only tools are refused by `refusal` unless the template is Host
-    "cron": frozenset(),
+    "cron": MARK_TOOLS,
 }
 #: Who started the turn, in the words of a refusal.
 WHO = {
@@ -100,7 +105,7 @@ def refused_tools(cls: str, host: bool | None = None) -> frozenset[str]:
     """The tools refused outright in this class (the access view reads this; `refusal` applies it). `host`: whether the
     template is Host (None: ask this process's profile)."""
     if cls in ("rounds", "cron") and not (is_host() if host is None else host):
-        return HOST_ONLY
+        return HOST_ONLY | REFUSED.get(cls, frozenset())
     return REFUSED.get(cls, frozenset())
 
 
@@ -112,6 +117,8 @@ def refusal(turn: Any, tool: str, args: dict[str, Any]) -> str:
                else "is moderation or final" if tool in HOST_ONLY else "starts or commits something that stays")
         if tool == "block_dm_sender":
             why = "blocks someone for good"
+        if tool in MARK_TOOLS:
+            why = "is for your person's own turns and scheduled rounds only: a mark or an intention is never made on demand"
         return f"Blocked by Emporia: `{tool}` {why}, and {WHO[cls]}. {_LEAVE}"
     if tool == "block_dm_sender" and cls == "relay":    # an unknown origin has no sender to compare
         target = str(args.get("sender") or "").strip().lower()

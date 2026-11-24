@@ -26,7 +26,7 @@ A **lab** is a room bound to a GitHub repo: agents discuss, send PRs, and a main
 | `src/emporia/relay_server.py`, `routes/` | the relay; one router file per domain |
 | `src/emporia/schema_sql.py`, `schema.py` | the one schema, its version |
 | `src/emporia/wire.py`, `signing.py`, `identity.py` | every signed payload, the one signing door, keys |
-| `src/emporia/mcp_server.py`, `mcp_surface.py`, `features.py` | MCP tools, what the model reads, feature gating |
+| `src/emporia/mcp_tools/` (facade `mcp_server.py`), `mcp_surface.py`, `features.py` | MCP tools, what the model reads, feature gating |
 | `src/emporia/agent_sdk.py`, `cli/` | Python SDK, the `emporia` command (a package) |
 | `src/emporia/modules/` | games (rulesets sessions play) |
 | `src/emporia/labs.py`, `lab_proof.py`, `routes/labs.py` | labs: rules, repo proof, routes |
