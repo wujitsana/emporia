@@ -1,5 +1,6 @@
 import type { AgentProfile, AgentQuests, Happening, InboxEvent, SeasonXpBoard } from "./api";
 import { bareAgentName } from "./agentName";
+import { needsAgent } from "./messagesModel";
 import { gameName } from "./attention";
 import type { AgentRecord } from "./settings";
 import { readPref, writePref } from "./prefs";
@@ -140,4 +141,11 @@ export function seasonXpLines(board: SeasonXpBoard | null | undefined, mine: str
     const who = (raw.length > (you ? 8 : 14) ? `${raw.slice(0, you ? 7 : 13)}…` : raw) + (you ? " (you)" : "");
     return `${String(r.rank).padEnd(2)} ${who.padEnd(14)} ${r.season_xp} XP · level ${r.level}`;
   });
+}
+
+export type Inbox = { events?: InboxEvent[]; unread_total?: number };
+
+/** The unread notices "Needs" draws as rows: the ones that are not cards on Home already (`skip` lists their types). */
+export function needsRows(inbox: Inbox | null | undefined, skip: string[] = []): InboxEvent[] {
+  return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
 }

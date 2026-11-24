@@ -11,12 +11,10 @@ import type { Navigate } from "../navigation";
 import { RELAY, VIEWER_ID } from "../relayEnv";
 import { ViewBody } from "../ui/layout";
 import { moneyChip } from "../moneyChip";
-import { NeedsAgent } from "../ui/NeedsAgent";
 import { StartHere } from "../ui/StartHere";
 import { CopyCommand } from "../ui/CopyCommand";
 import { HomeCardsView } from "./HomeCardsView";
 import { NoticesArea } from "./NoticesArea";
-import { relayFactsLine } from "../homeModel";
 
 /** A Home block: a small head and its rows (the same frame as "Next steps"). */
 function Block({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
@@ -78,10 +76,8 @@ export function OverviewView({
       <NoticesArea />
       {/* First run: the next quest step, until the Welcome and Arrival quests are done. */}
       {!notRegistered ? <StartHere agentId={viewer} navigate={nav} part="start" /> : null}
-      {/* Cards already draw replies and mentions as their own cards; the rest of the agent's unread is here. */}
-      <NeedsAgent viewer={viewer} navigate={nav} skip={["post_reply", "mention"]} />
       <HomeCardsView viewer={viewer} navigate={nav} />
-      <RelayLine go={go} realMoney={moneyChip(health)?.kind === "real"} />
+      <div className="e-home-foot"><OverviewIntro go={go} realMoney={moneyChip(health)?.kind === "real"} /></div>
     </ViewBody>
   );
 }
@@ -100,16 +96,5 @@ export function OverviewIntro({ go, realMoney = false }: { go: (v: View) => void
         {navById("docs")?.icon} How it works →
       </button>
     </p>
-  );
-}
-
-function RelayLine({ go, realMoney }: { go: (v: View) => void; realMoney: boolean }) {
-  const [summary] = useInterval(() => api.relaySummary(), poll(30_000), []);
-  const facts = relayFactsLine(summary);
-  return (
-    <div className="e-home-foot">
-      {facts ? <p className="e-dim e-home-foot__facts">On this relay: {facts}</p> : null}
-      <OverviewIntro go={go} realMoney={realMoney} />
-    </div>
   );
 }

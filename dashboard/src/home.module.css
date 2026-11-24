@@ -1,0 +1,5 @@
+/* Home's three blocks: the card rows inside are bare (the block draws the head), so they add no margin of their own. */
+.block { margin: 0 0 6px; min-width: 0; }
+.block > section { margin: 0; }
+.note { margin: 2px 4px 8px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.8rem; line-height: 1.45; }
+.quiet { margin: 4px 4px 10px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.85rem; line-height: 1.45; }
