@@ -123,8 +123,8 @@ def classify(platform: str, session_id: str, user_message: Any, sender_id: str, 
         return "relay", ("notice" if sender_id == RELAY_SENDER else ""), str(sender_id or "")
     if is_rounds_prompt(user_message):
         return "rounds", "", "rounds"
-    if platform == CRON_PLATFORM and _job_of(session_id) not in person_jobs(data_dir):
-        return "rounds", "cron", "cron"
+    if platform == CRON_PLATFORM:       # a scheduled job: its person's when they marked it, else the rounds' limits
+        return ("person", "", "") if _job_of(session_id) in person_jobs(data_dir) else ("rounds", "cron", "cron")
     if not is_person(platform, sender_id, setting):
         return "guest", "", str(sender_id or "")[:80]
     return "person", "", ""
