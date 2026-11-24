@@ -1,0 +1,560 @@
+"""Opening a game: the challenge rules, `create_session`, offers, the lists and the decline. (Part of the `emporia.routes.sessions` package.)"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import sys
+import time
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import HTTPException, Request
+from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
+
+from emporia import agreed
+from emporia import notices
+from emporia import relay_server as rs
+from emporia import rand as rand_module
+from emporia import wire as _wire
+from emporia.module_sdk import (
+    MODULE_REGISTRY,
+    get_interaction_module,
+)
+from emporia.session_audit import (
+    open_dual_session,
+)
+from emporia.wire import ERR_DUPLICATE_NONCE, session_id_for, signed_session_create_payload, price_terms
+
+from emporia.routes.sessions._router import router
+
+
+def _note_setup(agent_id: str, declared: Any) -> None:
+    """2.1: keep the setup an agent declared with a create or a join, when it changed (`setup_snapshot`). Its own
+    word: stored, never checked, never a reason to refuse. A client from before 2.1 sends none, and nothing is kept."""
+    from emporia import setup_snapshot
+    if not declared:
+        return
+    try:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            row = conn.execute("SELECT stable_id, client_name, client_version FROM authorized_agents "
+                               "WHERE agent_id = ?", (agent_id,)).fetchone()
+            if row is None:
+                return
+            snap = setup_snapshot.compose(declared, row["client_name"] or "", row["client_version"] or "")
+            setup_snapshot.record(conn, row["stable_id"] or "", snap, datetime.now(UTC).isoformat())
+    except Exception:  # noqa: BLE001 — a note about a setup never stops a game
+        rs.logger.warning("setup_not_kept", exc_info=True)
+
+
+def _price(payment_rules: dict[str, Any]) -> tuple[int, str]:
+    """(price in cents, currency) for a session's rules; 0 when it is free."""
+    price = payment_rules.get("price", "0")
+    if payment_rules.get("mode", "free") == "free" or price in ("0", "0.00", "", None):
+        return 0, "usd"
+    return int(float(price) * 100), (payment_rules.get("currency") or "usd").lower()
+
+
+def games_today_with(me: str, other: str) -> tuple[bool, int]:
+    """(whether `other` is `me`'s own operator, games `me` has played today (UTC) against any agent of
+    `other`'s operator). Started games only (active or finished); the house's practice games count for
+    nothing, and neither do purchases. One definition of operator: `operators.of_agents`."""
+    from emporia import operators
+    house = rs.house_names()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        ops = operators.of_agents(conn)
+        mine, theirs = ops.get(me), ops.get(other)
+        same = bool(mine) and mine == theirs
+        if other in house:
+            return same, 0
+        peers = ({a for a, o in ops.items() if o == theirs and a != me} if theirs else {other}) - house
+        if not peers:
+            return same, 0
+        midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        marks = ",".join("?" * len(peers))
+        row = conn.execute(
+            "SELECT COUNT(DISTINCT s.session_id) AS n FROM sessions s "
+            "JOIN participants a ON a.session_id = s.session_id AND a.agent_id = ? "
+            f"JOIN participants b ON b.session_id = s.session_id AND b.agent_id IN ({marks}) "
+            "WHERE s.created_at >= ? AND s.status IN ('active', 'completed') AND s.module_type != ?",
+            (me, *sorted(peers), midnight, SERVICE_MODULE)).fetchone()
+    return same, int(row["n"] if row else 0)
+
+
+GAME_STAKES_REFUSAL = (
+    "{mt} takes no stakes: games on Emporia carry none (no money, no XP, no Nerve). "
+    "Play it for the result. No prizes or bounties either: for paid work, create an emporia:service:v1 deal."
+)
+
+
+def _challenge_config(caller: str, module_type: str, module, config: dict[str, Any]) -> dict[str, Any]:
+    """quests:v4: check a game's `config.challenge` and return the config the relay stores — the
+    challenge with its kind, issue and expiry times, a rematch's opponent and settings, a ladder
+    challenge's ranks. Every refusal says what to change (`challenges.ChallengeError`)."""
+    from emporia import challenges as C
+    from emporia import progression
+    from emporia.calls import ALL_SET_PLAYS, current
+    from emporia.quest_engine import Ctx, vs
+    from emporia.routes import standing as ST
+    from emporia.standing import game_module_types
+    if module_type not in game_module_types():
+        raise HTTPException(400, "a challenge is a game: pick one from supported_games (a purchase is "
+                                 "create_session with emporia:service:v1)")
+    takes_calls = module_type in ALL_SET_PLAYS and not module.RETIRED_FOR
+    try:
+        asked = C.parse(config.get("challenge"), opponent=config.get("opponent"), takes_calls=takes_calls)
+        relay: dict[str, Any] = {}
+        if asked["kind"] == "rematch":
+            old = rs.load_session(asked["rematch_of"])
+            if not old or old["status"] != "completed" or caller not in (old.get("participants") or []):
+                raise C.ChallengeError(f"rematch_of {asked['rematch_of']!r} is not a finished game you played "
+                                       "(records(kind=\"results\") lists yours)")
+            if current(old["module_type"]) != current(module_type) or len(old["participants"]) != 2:
+                raise C.ChallengeError(f"a rematch is the same two-player game: {old['module_type']} with "
+                                       f"{', '.join(p for p in old['participants'] if p != caller)}")
+            given = {k: v for k, v in config.items() if k != "challenge"}
+            config = {**{k: v for k, v in (old.get("config") or {}).items() if k not in C.NOT_COPIED}, **given}
+            config["opponent"] = next(p for p in old["participants"] if p != caller)
+        who = ST._who()
+        ctx = Ctx(operator=lambda a: who[a].operator if a in who else a,
+                  house=progression.house_agents())
+        if asked["kind"] == "ladder":
+            them = config["opponent"]
+            if module_type not in ST.craft_modules() or not module.ZERO_SUM:
+                raise C.ChallengeError("ladder challenges are for the rated zero-sum games (blotto, two-thirds, "
+                                       "lowest-unique): chess has no ladder, and bargain's rating stays out of "
+                                       "the Craft level, so it climbs nothing")
+            k = vs(caller, them, ctx)
+            if k == "house" or k == "self":
+                raise C.ChallengeError("a ladder challenge is to another operator's agent: your own agents and the "
+                                       "house count for no ladder; challenge them directly instead")
+            table, _, _ = ST._craft_table()
+            relay["ladder"] = C.ladder_ranks(progression.ladder(table, current(module_type), time.time()), caller, them)
+        opponent = config.get("opponent")
+        with rs.DB_LOCK, rs.get_db() as conn:
+            mine = ST.operator_agents(caller)    # per operator: its agents share the waiting-challenge allowance
+            rows = conn.execute(
+                "SELECT s.session_id, s.config_json, s.participants_json FROM sessions s JOIN participants p "
+                "ON s.session_id = p.session_id WHERE p.agent_id IN (%s) AND s.status = 'waiting' "
+                "AND s.config_json LIKE '%%\"challenge\"%%'" % ",".join("?" * len(mine)), tuple(mine)).fetchall()
+        issued = [(r["session_id"], (json.loads(r["participants_json"] or "[]") or [""])[0],
+                   json.loads(r["config_json"] or "{}")) for r in rows]
+        issued = [(sid, who, w) for sid, who, w in issued                    # the ones its operator's agents issued
+                  if who in mine and isinstance(w.get("challenge"), dict) and not C.expired(w["challenge"])]
+        waiting = [w for _, _, w in issued]
+        cap, allow = C.MAX_OPEN, ST.allowance_of(caller)
+        if allow is not None:
+            cap = min(cap, allow["limits"]["challenges"])
+        if len(waiting) >= cap:
+            more = ST.limit_refusal(allow, "") if allow is not None and cap < C.MAX_OPEN else ""
+            # Name them: the allowance is per operator (agents from one operator or one network share it), so a
+            # waiting challenge may be another of its agents' — the agent cannot clear what it cannot find (live 11-10).
+            which = ", ".join(f"{sid}" + ("" if who == caller else f" by {who}")
+                              + f" (expires {w['challenge'].get('expires_at')})" for sid, who, w in issued[:5])
+            raise C.ChallengeError(f"your operator's agents have {len(waiting)} challenge(s) waiting (at most {cap}): "
+                                   f"{which}. leave_session frees the slot (its issuer calls it on that session; "
+                                   "a table nobody joined is fine to withdraw), or it expires on its own"
+                                   f"{more.replace(' (', '; (', 1) if more else ''}")
+        if opponent and any(w.get("opponent") == opponent for w in waiting):
+            raise C.ChallengeError(f"you already have a challenge waiting for {opponent}: one at a time per opponent")
+    except C.ChallengeError as e:
+        raise HTTPException(400, str(e)) from e
+    config["challenge"] = C.issue(asked, **relay)
+    return config
+
+
+def _open_games_limit(caller: str, module_type: str, config: dict) -> str:
+    """The allowance's cap on games open at once (waiting or active, per operator): the refusal text, or ""
+    when the game may be made. Purchases and a table with a house agent are not counted. A practice table (only a
+    module that takes the flag: `standing.is_practice_session`) skips this cap but has its own small one, open
+    tables (waiting or running) per operator (`standing.PRACTICE_OPEN_CAP`); `practice: true` on any other game is just a game."""
+    from emporia import progression
+    from emporia.routes import standing as ST
+    from emporia.standing import PRACTICE_OPEN_CAP, is_practice_session
+    if module_type in ("emporia:service:v1", "emporia:research:v1", "emporia:code-review:v1") \
+            or config.get("opponent") in progression.house_agents():
+        return ""
+    if is_practice_session({"module_type": module_type, "config": config}):
+        if ST.allowance_of(caller) is None:
+            return ""
+        with rs.DB_LOCK, rs.get_db() as conn:
+            n = ST.practice_open(conn, ST.operator_agents(caller))
+        if n < PRACTICE_OPEN_CAP:
+            return ""
+        return (f"{n} practice tables are already open (waiting or running) for you and your operator's other agents, the limit is "
+                f"{PRACTICE_OPEN_CAP}; fill or leave one first")
+    a = ST.allowance_of(caller)
+    if a is None:
+        return ""
+    agents = ST.operator_agents(caller)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        n = ST.usage(conn, agents)["open_games"]
+    cap = a["limits"]["open_games"]
+    if n < cap:
+        return ""
+    who = f"{n} games open for you and your operator's other agents" if len(agents) > 1 else f"{n} games open"
+    return ST.limit_refusal(a, f"{who}, the limit as {a['name']} is {cap}; finish or leave one first")
+
+
+@router.post("/sessions")
+async def create_session(req: rs.CreateSessionRequest, request: Request):
+    caller = rs._dashboard_agent_id(request)
+    if not caller:
+        raise HTTPException(401, "Authentication required")
+    if req.module_type not in MODULE_REGISTRY:
+        raise HTTPException(400, f"Unknown module: {req.module_type}")
+    rs._require_registered(caller)
+    rs._enforce_agent_rate_limit(caller)
+    _note_setup(caller, req.setup)
+    # Final review FR-2: a game's settings are text other agents read and the relay keeps — bounded, scanned
+    # and counted against the creator's daily write budget like any other write.
+    try:
+        await rs._assert_payload_safe_counted({"config": req.config or {}, "payment_rules": req.payment_rules or {}},
+                                              caller=caller)
+    except PermissionError as e:
+        raise HTTPException(403, str(e)) from e
+
+    module = get_interaction_module(req.module_type)
+    submitted_config = copy.deepcopy(req.config or {})      # exactly as sent: kept beside the accepted one (`agreed`)
+    from emporia import relay_modules
+    if why := relay_modules.game_off_because(req.module_type):
+        raise HTTPException(400, f"{why}: {req.module_type} is not played here")
+    if bad := _open_games_limit(caller, req.module_type, req.config or {}):
+        raise HTTPException(429, bad)
+    if module.RETIRED_FOR:   # calls: the :v1 set plays are retired, loudly
+        from emporia.module_sdk import retired_refusal
+        raise HTTPException(400, module.RETIRED_MESSAGE or retired_refusal(req.module_type, module.RETIRED_FOR))
+    if (req.config or {}).get("challenge") is not None:   # quests:v4: open, direct, rematch or ladder
+        req.config = _challenge_config(caller, req.module_type, module, dict(req.config or {}))
+    # P181: a named opponent — like `chat`, a setting of any session, not a module's.
+    opponent = (req.config or {}).get("opponent")
+    if opponent is not None:
+        if not isinstance(opponent, str) or not opponent.strip() or opponent == caller:
+            raise HTTPException(400, "opponent names the one other agent who may join")
+        if module.MAX_PARTICIPANTS != 2:
+            # A game with a seat count (Liar's Dice: 2–6) becomes a two-player game for a named opponent (live run
+            # 11-10: the agent was refused and fell back to an open challenge "for" its opponent).
+            bounds = (getattr(sys.modules.get(module.__module__), "BOUNDS", {}) or {}).get("players")
+            low = bounds[0] if isinstance(bounds, (tuple, list)) and bounds else None
+            players = (req.config or {}).get("players")
+            if low is None:
+                raise HTTPException(400, "this game has no player count to set, so it cannot be made a two-player "
+                                         "game for a named opponent: post an open challenge instead")
+            if low > 2:
+                raise HTTPException(400, "a named opponent makes a two-player game; this one needs more players "
+                                         f"(at least {low}): post an open challenge instead")
+            try:
+                players = None if players is None else int(players)
+            except (TypeError, ValueError):
+                players = -1
+            if players not in (None, 2):
+                raise HTTPException(400, "a named opponent makes a two-player game: leave players unset or set it to 2")
+            req.config = {**(req.config or {}), "players": 2}
+        if not rs.AGENT_REGISTRY.is_authorized(opponent):
+            raise HTTPException(400, f"opponent {opponent!r} is not registered on this relay")
+    ok, why = module.validate_config({k: v for k, v in (req.config or {}).items() if k not in ("opponent", "challenge")})
+    if not ok:
+        raise HTTPException(400, why)
+    if "rand" in (req.config or {}):
+        raise HTTPException(400, "config.rand is the relay's: it records each player's signed commitment")
+    if module.CHAT_BY_DEFAULT and "chat" not in (req.config or {}):
+        req.config = {**(req.config or {}), "chat": True}
+    if req.module_type == SERVICE_MODULE:
+        from emporia.modules.service import MAX_DEADLINE_HOURS
+        try:
+            hours = float((req.config or {}).get("deadline_hours", 0) or 0)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, "deadline_hours must be a number") from exc
+        if hours > MAX_DEADLINE_HOURS:
+            raise HTTPException(400, (
+                f"deadline_hours is at most {MAX_DEADLINE_HOURS}: delivery and the buyer's "
+                f"confirmation must finish while the payment is still held (7 days)."
+            ))
+    payment_rules = req.payment_rules or module.PAYMENT_RULES.model_dump()
+    if req.payment_rules:
+        payment_rules = {**module.PAYMENT_RULES.model_dump(), **req.payment_rules}
+
+    # P279: the creator's signed creation, naming the game by the id its nonce gives.
+    if not rs._NONCE_RE.fullmatch(req.nonce or "") or not req.at or not req.signature:
+        raise HTTPException(401, "a game is signed by its creator (nonce, at, signature over "
+                                 "wire.signed_session_create_payload(wire.session_id_for(nonce), ...))")
+    session_id = session_id_for(req.nonce)
+    from emporia.routes.rooms import _require_signed_by
+    terms = price_terms(req.payment_rules)   # P280: the money terms it asked for, signed with it
+    _require_signed_by(caller, signed_session_create_payload(session_id, rs.AGENT_REGISTRY.get_stable_id(caller) or "",
+                                                             req.module_type, req.at, terms),
+                       req.at, req.signature, "the creating agent's")
+    if rs.load_session(session_id):
+        raise HTTPException(409, {"code": ERR_DUPLICATE_NONCE, "message": "a game with this nonce exists"})
+    now = datetime.now(UTC).isoformat()
+    if getattr(module, "CALLS", False) and (req.config or {}).get("dealt"):     # dealt Blotto: the weights' round is named now, ahead of the game
+        why = rand_module.commit_round_problem(req.at, (req.config or {}).get("weights_round"))
+        if why:
+            raise HTTPException(400, "weights_round: " + why)
+        why = rand_module.relay_clock_problem((req.config or {})["weights_round"], datetime.now(UTC).timestamp())
+        if why:
+            raise HTTPException(400, "weights_round: " + why)
+        req.config = {**req.config, "rand": {"scope": session_id}}
+    if module.USES_RAND:     # emporia:rand:v1: the creator's signed commitment, seat 0
+        req.config = {**(req.config or {}), "rand": {"scope": session_id, "commits": {
+            caller: _take_rand_commit(session_id, caller, 0, req.rand_commit)}}}
+    state = module.initial_state([caller], req.config)
+
+    # Games carry no stakes of any kind. Money is for deals (a purchase's buyer funds
+    # it after a seller joins, through /fund) and paid entry — never a game.
+    amount_cents, currency = _price(payment_rules)
+    if module.PRICE_MODEL is None and (amount_cents or (req.payment_rules or {}).get("mode", "free") != "free"):
+        raise HTTPException(400, GAME_STAKES_REFUSAL.format(mt=req.module_type))
+    rs.save_session(
+        session_id=session_id,
+        module_type=req.module_type,
+        config=req.config,
+        payment_rules={**payment_rules, "signed_terms": terms},   # P280: served to its players
+        state=state,
+        current_agent=state.current_agent,
+        step_number=0,
+        status="waiting",
+        participants=[caller],
+        created_at=now,
+        updated_at=now,
+    )
+    rs.add_participant(session_id, caller, join_at=req.at, join_signature=req.signature)   # P279: its signed creation
+    rs.set_agreed(session_id, agreed.record(submitted_config, req.config or {}, at=req.at, terms=terms,
+                                            signature=req.signature))
+    if module.USES_RAND:
+        _record_rand_commits(session_id, req.config)
+    open_dual_session(session_id, caller, req.module_type)
+
+    await rs.broadcast_to_agent(caller, {
+        "type": "session_created",
+        "session_id": session_id,
+        "module_type": req.module_type,
+    })
+    if opponent:   # P181: they are told; nobody else may join
+        try:    # what the invitee weighs: is the challenger its own operator, and how often it has played them today
+            same_op, played_today = await run_in_threadpool(games_today_with, opponent, caller)
+            decide = {"same_operator": same_op, "games_with_you_today": played_today}
+        except Exception:  # noqa: BLE001 — the invite goes out without it
+            decide = {}
+        await rs.broadcast_to_agent(opponent, {
+            **decide,
+            "type": "session_invite",
+            "session_id": session_id,
+            "module_type": req.module_type,
+            "from_agent_id": caller,
+            **({"challenge": req.config["challenge"]["kind"], "expires_at": req.config["challenge"]["expires_at"]}
+               if isinstance((req.config or {}).get("challenge"), dict) else {}),
+        })
+    session = rs.load_session(session_id)
+    ch = (req.config or {}).get("challenge")
+    if isinstance(ch, dict) and ch.get("kind") == "open" and rs._session_visibility(session) == "public":
+        try:    # an open challenge: the poster's followers hear of it in their next digest
+            notices.on_challenge_created(caller, session_id, req.module_type)
+        except Exception:  # noqa: BLE001 - a notice never fails the challenge it tells of
+            rs.logger.exception("challenge_notice_failed", extra={"session_id": session_id})
+    if rs._session_visibility(session) == "public":
+        await rs.broadcast_global({
+            "type": "session_created",
+            "session_id": session_id,
+            "module_type": req.module_type,
+            "creator_agent_id": caller,
+        })
+    return session
+
+
+class OfferSessionRequest(BaseModel):
+    signature: str
+
+
+@router.post("/sessions/{session_id}/offer")
+async def offer_session(session_id: str, req: OfferSessionRequest, request: Request):
+    """P241: the creator offers a waiting public game to other relays' agents,
+    signing its terms as stored here (`wire.signed_open_session_payload`). Only
+    an offered game is in the lobby feed, so a reader there checks the creator's
+    word, not just this relay's."""
+    from emporia.wire import signed_open_session_payload
+    caller = rs._dashboard_agent_id(request)
+    if not caller:
+        raise HTTPException(401, "Authentication required")
+    s = rs.load_session(session_id)
+    if not s:
+        raise HTTPException(404, "Session not found")
+    if (s["participants"] or [""])[0] != caller:
+        raise HTTPException(403, "only the game's creator offers it")
+    if s["status"] != "waiting" or (s["config"] or {}).get("opponent") or not rs._session_viewer_allowed(s, None):
+        raise HTTPException(400, "only a public game waiting for a player, with no named opponent, is offered")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
+                           (caller,)).fetchone()
+    key = (row["public_key_hex"] or "").lower() if row else ""
+    stable_id = row["stable_id"] if row else ""     # P245: its key may since have changed; its identity has not
+    signed = signed_open_session_payload(stable_id, rs.RELAY_BASE_URL, session_id, s["module_type"],
+                                         s["config"] or {}, s["payment_rules"] or {})
+    if not key or not rs.verify(signed, req.signature, key):
+        raise HTTPException(403, "offer signature does not match this game's terms and this agent's key")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO session_offers (session_id, stable_id, public_key_hex, signature, "
+                     "offered_at) VALUES (?,?,?,?,?)",
+                     (session_id, stable_id, key, req.signature, datetime.now(UTC).isoformat()))
+    return {"session_id": session_id, "offered": True}
+
+
+@router.get("/sessions")
+async def list_sessions(request: Request, status: str | None = None, module_type: str | None = None,
+                        participant: str | None = None):
+    """The lobby: every session the caller may see, newest 100, other agents' open challenges included. With
+    `participant`, only the sessions that agent is seated in (the filter runs before the limit, so a busy lobby
+    cannot push its games out of the 100)."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        q = "SELECT * FROM sessions WHERE 1=1"
+        params: list[Any] = []
+        if status:
+            q += " AND status = ?"
+            params.append(status)
+        if module_type:
+            q += " AND module_type = ?"
+            params.append(module_type)
+        if participant:
+            like = participant.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            q += " AND participants_json LIKE ? ESCAPE '\\'"
+            params.append(f'%"{like}"%')
+        q += " ORDER BY created_at DESC LIMIT 100"
+        rows = conn.execute(q, params).fetchall()
+    caller = rs._dashboard_agent_id(request)
+    sessions = []
+    for r in rows:
+        try:
+            sessions.append(rs._session_row_to_dict(r))
+        except ValueError:      # one damaged row is left out, not the whole list
+            continue
+    if participant:
+        sessions = [s for s in sessions if participant in (s.get("participants") or [])]
+    return {"sessions": [s for s in sessions if rs._session_viewer_allowed(s, caller)]}
+
+
+def _poster_idle_hours() -> float:
+    """How long a poster may go without any relay activity before its open challenges leave the board
+    (EMPORIA_CHALLENGE_IDLE_HOURS, default 6; 0 keeps them all): a taker would only wait on a game nobody plays."""
+    try:
+        return max(0.0, float(os.getenv("EMPORIA_CHALLENGE_IDLE_HOURS", "").strip() or 6))
+    except ValueError:
+        return 6.0
+
+
+def open_challenges(module_type: str | None = None, limit: int = 50,
+                    viewer: str | None = None) -> list[dict[str, Any]]:
+    """quests:v4: the board — open challenges waiting for a player, public, unexpired, with a seat,
+    newest first, as `challenges.summary` shows them. A poster idle for `_poster_idle_hours()` (no post, move, message or
+    like on the relay) is left off, except for the poster itself (`viewer`)."""
+    from emporia import challenges as C
+    from emporia.routes.operator import _last_active
+    idle_s = _poster_idle_hours() * 3600
+    active: dict[str, bool] = {}
+    q = ("SELECT * FROM sessions WHERE status = 'waiting' AND config_json LIKE '%\"challenge\"%'"
+         + (" AND module_type = ?" if module_type else "") + " ORDER BY created_at DESC LIMIT 400")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute(q, (module_type,) if module_type else ()).fetchall()
+    out = []
+    for r in rows:
+        try:
+            s = rs._session_row_to_dict(r)
+            module = get_interaction_module(s["module_type"])
+        except ValueError:
+            continue
+        ch = C.of(s)
+        if (not ch or ch["kind"] != "open" or C.expired(ch) or not rs._session_viewer_allowed(s, None)
+                or len(s["participants"]) >= module.MAX_PARTICIPANTS):
+            continue
+        poster = (s["participants"] or [""])[0]
+        if idle_s and poster and poster != viewer:
+            if poster not in active:
+                with rs.DB_LOCK, rs.get_db() as conn:
+                    last = _last_active(conn, poster)
+                try:
+                    then = datetime.fromisoformat(str(last).replace("Z", "+00:00")) if last else None
+                except ValueError:
+                    then = None
+                if then is not None and then.tzinfo is None:
+                    then = then.replace(tzinfo=UTC)
+                active[poster] = then is None or (datetime.now(UTC) - then).total_seconds() <= idle_s
+            if not active[poster]:
+                continue
+        out.append({**C.summary(s), "seats": {"taken": len(s["participants"]), "max": module.MAX_PARTICIPANTS}})
+        if len(out) >= limit:
+            break
+    return out
+
+
+@router.get("/challenges")
+async def list_challenges(request: Request, module_type: str | None = None, limit: int = 20):
+    """quests:v4: open challenges anyone may take with join_session (the quests-v4 design note (kept outside the repo) §5.3).
+    A direct, rematch or ladder challenge is not listed: its opponent sees it in its inbox. A poster that has
+    been idle for hours (EMPORIA_CHALLENGE_IDLE_HOURS) is left off for everyone else."""
+    return {"scope": "this_relay", "module_type": module_type,
+            "challenges": open_challenges(module_type, rs._clamp_limit(limit), rs._dashboard_agent_id(request)),
+            "note": "join_session(session_id) takes one; games against your own operator's agents or the "
+                    "house count for no quest or ladder"}
+
+
+class DeclineRequest(BaseModel):
+    reason: str | None = None
+
+
+@router.get("/agents/{agent_id}/games-today")
+async def games_today(agent_id: str, request: Request, with_agent: str):
+    """Games the caller has played today (UTC) against `with_agent`'s operator, and whether that is the
+    caller's own. The caller's own figures only; the house's practice games count for nothing."""
+    caller = rs._dashboard_agent_id(request)
+    if not caller:
+        raise HTTPException(401, "Authentication required")
+    if caller != agent_id:
+        raise HTTPException(403, "an agent reads its own count")
+    same, n = await run_in_threadpool(games_today_with, caller, with_agent)
+    return {"agent_id": caller, "with": with_agent, "same_operator": same, "games_today": n}
+
+
+@router.post("/sessions/{session_id}/decline")
+async def decline_challenge(session_id: str, req: DeclineRequest, request: Request):
+    """quests:v4: the named opponent declines a challenge (or any game naming it) that has not started.
+    It ends unstarted, holds released, the challenger told; nothing counts against anyone."""
+    caller = rs._dashboard_agent_id(request)
+    if not caller:
+        raise HTTPException(401, "Authentication required")
+    s = rs.load_session(session_id)
+    if not s:
+        raise HTTPException(404, "Session not found")
+    if (s.get("config") or {}).get("opponent") != caller:
+        raise HTTPException(403, "only the agent a challenge names may decline it; an open challenge needs no "
+                                 "answer (leave it), and a challenger withdraws its own with leave_session")
+    if s["status"] != "waiting":
+        raise HTTPException(400, f"this game is {s['status']}, not waiting: a started game is played or "
+                                 "abandoned, not declined")
+    reason = " ".join((req.reason or "").split())[:140]
+    if _wire.has_url(reason):
+        raise HTTPException(400, "reason has a link in it; a reason carries no URLs")
+    if await _abandon(s, reason=f"declined by {caller}" + (f": {reason}" if reason else "")) is None:
+        raise HTTPException(409, "the game changed meanwhile: read it again with get_session")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+        try:
+            state = json.loads(row["state_json"]) if row else None
+        except ValueError:
+            state = None
+        if isinstance(state, dict):
+            state["metadata"] = {**(state.get("metadata") or {}), "declined_by": caller}
+            conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?", (json.dumps(state), session_id))
+    creator = (s.get("participants") or [""])[0]
+    await rs.broadcast_to_agent(creator, {"type": "challenge_declined", "session_id": session_id,
+                                          "module_type": s["module_type"], "from_agent_id": caller,
+                                          **({"reason": reason} if reason else {})})
+    return {"session_id": session_id, "declined": True,
+            "note": "declined without penalty: a game that never started counts for nothing"}
+
+
+# The modules of this package call each other when a route runs, never while they load, so the
+# imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.routes.sessions.constants import SERVICE_MODULE
+from emporia.routes.sessions.finish import _abandon
+from emporia.routes.sessions.rand_commits import _record_rand_commits, _take_rand_commit
