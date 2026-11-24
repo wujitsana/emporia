@@ -1,4 +1,4 @@
-import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-CGMUnTwu.js";
+import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-BbIaMmF0.js";
 var Text_module_default = { text: "Text_text_1shpo" };
 // src/ui/kit/Text.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
@@ -2188,13 +2188,16 @@ function contrast(a, b) {
 }
 // src/theme/tokens.ts
 /**
-* The one source of the theme's colors. The tints, their companions, the three ramps (light, vivid, deep =
+* The one source of the theme's colors. The tints, their companions, the four ramps (light, pastel, vivid, deep =
 * the dark theme) and the pins that override a ramp are written here once. Three things read them:
 *
 * - `emitCss.ts` writes the CSS (`theme.generated.css`, `npm run build:theme`);
-* - `lightPalette` / `vividPalette` / `deepPalette` compute the same colors as numbers, for the contrast
+* - `lightPalette` / `pastelPalette` / `vividPalette` / `deepPalette` compute the same colors as numbers, for the contrast
 *   tests, the badges and the theme control's circles;
 * - the agent pictures (`avatars.ts`) take the companions.
+*
+* - pastel: a colored page and panel per tint (PASTEL_PAGES) and black for everything written or drawn on them; a
+*   fourth theme beside light, vivid and dark.
 *
 * The ramps are OKLCH relative to the tint: `oklch(from <tint> L calc(c * C) h)`.
 *
@@ -2340,6 +2343,10 @@ var WHITE$1 = [
 var hex = hexToRgb;
 var same$1 = (x) => x;
 var rel = (t, [l, c], gamut) => relativeOklch(t, l, (x) => x * c, gamut);
+/** The light theme's soft fill: the tint at least this light. Most tints' fill, and every tint's selected-row wash. */
+var lightSoftFill = (tint, gamut = "css") => relativeOklch(TINT_COLORS[tint], (l) => Math.max(l, FILL_L), same$1, gamut);
+/** A tint whose soft fill renders off-color takes its light companion instead (purple's renders pink: the user's call 11-24, lavender). */
+var LIGHT_FILL_PINS = { "tint-purple": COMPANIONS["tint-purple"].light };
 function lightPalette(tint, gamut = "css") {
 	const t = TINT_COLORS[tint];
 	const pin = LIGHT_PINS[tint];
@@ -2351,8 +2358,57 @@ function lightPalette(tint, gamut = "css") {
 		border: pin ? pinned(pin.border) : rel(t, LIGHT.border, gamut),
 		text,
 		accent: hex(COMPANIONS[tint].deep),
-		fill: relativeOklch(t, (l) => Math.max(l, FILL_L), same$1, gamut),
+		fill: LIGHT_FILL_PINS[tint] ? hex(LIGHT_FILL_PINS[tint]) : lightSoftFill(tint, gamut),
 		fillInk: text
+	};
+}
+/**
+* The pastel table (the user's colors, 11-24): each tint's page and panel, a colored light theme darker than light
+* (the page is about the depth of the logo's field, mint for green). The only literal colors pastel adds.
+*/
+var PASTEL_PAGES = {
+	"tint-green": {
+		bg: "#b9f5c3",
+		panel: "#a7e5b1"
+	},
+	"tint-blue": {
+		bg: "#69cdff",
+		panel: "#58bdee"
+	},
+	"tint-red": {
+		bg: "#ffbeff",
+		panel: "#eeaeee"
+	},
+	"tint-orange": {
+		bg: "#ffad33",
+		panel: "#ee9d16"
+	},
+	"tint-purple": {
+		bg: "#dc97fb",
+		panel: "#cc87ea"
+	},
+	"tint-charcoal": {
+		bg: "#e3e3e3",
+		panel: "#d3d3d3"
+	}
+};
+/** Everything written on pastel is black, like the logo: text, heads, labels, bar ink, frames, lines, chat names. */
+var PASTEL_INK = "#000000";
+/**
+* Pastel (the user's look, 11-24): each tint's page and panel from the table, and black for the rest. Label chips, bars
+* and the active tab are filled with the tint's panel color, in black with a thin black frame, like the logo's black
+* on mint. No bright fills, no companions: the only colors are PASTEL_PAGES and black.
+*/
+function pastelPalette(tint) {
+	const bg = hex(PASTEL_PAGES[tint].bg), panel = hex(PASTEL_PAGES[tint].panel), ink = hex(PASTEL_INK);
+	return {
+		bg,
+		panel,
+		border: ink,
+		text: ink,
+		accent: ink,
+		fill: panel,
+		fillInk: ink
 	};
 }
 function vividPalette(tint, gamut = "css") {
@@ -2409,6 +2465,7 @@ var rgbHex = (rgb) => "#" + rgb.map((x) => Math.round(x * 255).toString(16).padS
 // src/theme/themes.ts
 var THEMES = [
 	"theme-light",
+	"theme-pastel",
 	"theme-vivid",
 	"theme-dark"
 ];
@@ -2434,14 +2491,28 @@ function normalizeBase(v, theme) {
 	if (v === "theme-light" || v === "theme-dark") return v;
 	return theme === "theme-dark" ? "theme-dark" : "theme-light";
 }
-/** The mode circle: light ⇄ dark. From vivid it leaves vivid for the *other* of the two. */
+/** The mode circle: light ⇄ dark. From vivid or pastel it leaves for the *other* of the two. */
 function toggleTheme(current, base = "theme-light") {
-	return (current === "theme-vivid" ? base : current) === "theme-dark" ? "theme-light" : "theme-dark";
+	return (current === "theme-vivid" || current === "theme-pastel" ? base : current) === "theme-dark" ? "theme-light" : "theme-dark";
 }
-/** The vivid circle: on, or off back to the last of light / dark. */
-function toggleVivid(current, base) {
-	return current === "theme-vivid" ? base : "theme-vivid";
+/** The `T` key: light → pastel → dark → light. From vivid it goes on from the last of light / dark. */
+var KEY_CYCLE = [
+	"theme-light",
+	"theme-pastel",
+	"theme-dark"
+];
+function cycleTheme(current, base = "theme-light") {
+	const from = current === "theme-vivid" ? base : current;
+	return KEY_CYCLE[(KEY_CYCLE.indexOf(from) + 1) % KEY_CYCLE.length];
 }
+/** A toggle of vivid or pastel: on, or off back to the last of light / dark. Turning one on turns the other off. */
+function toggleOverlay(on, current, base) {
+	return current === on ? base : on;
+}
+var toggleVivid = (current, base) => toggleOverlay("theme-vivid", current, base);
+var togglePastel = (current, base) => toggleOverlay("theme-pastel", current, base);
+/** Light and dark are the bases; anything else (vivid, pastel) is laid over the last of them. */
+var isBaseTheme = (t) => t === "theme-light" || t === "theme-dark";
 function nextTint(current) {
 	const i = TINTS.indexOf(current);
 	return TINTS[i < 0 ? 0 : (i + 1) % TINTS.length];
@@ -2478,13 +2549,97 @@ function applyTheme(theme, tintIn, opts = {}) {
 	b.classList.add(tint);
 }
 // src/ThemeControls.tsx
-function ThemePanelBody({ theme, base, tint, onTheme, onTint }) {
-	const last = base ?? (theme === "theme-dark" ? "theme-dark" : "theme-light");
+/**
+* The header's control: mode circle | a three-way switch (off, vivid, pastel) | accent circle.
+*
+* The switch is a radio group: one stop is on, Tab reaches the one that is on, the arrow keys (and Home / End) move
+* and choose, Enter and Space choose the focused stop. Off returns to the last of light / dark, as vivid and pastel
+* always did. On a phone each stop is a 44px target (dashboard.css).
+*/
+function ThreeWaySwitch({ theme, last, tint, onTheme }) {
+	const group = (0, import_react.useRef)(null);
 	const vivid = theme === "theme-vivid";
-	const target = (vivid ? last : theme) === "theme-dark" ? "theme-light" : "theme-dark";
-	const targetWord = target === "theme-dark" ? "dark" : "light";
+	const pastel = theme === "theme-pastel";
+	const lastWord = last === "theme-dark" ? "dark" : "light";
 	const tintColor = TINT_COLORS[tint];
 	const inkColor = rgbHex(vividPalette(tint).text);
+	const drawn = vivid ? inkColor : pastel ? PASTEL_INK : tintColor;
+	const stops = [
+		{
+			id: "off",
+			on: !vivid && !pastel,
+			go: last,
+			label: `Off (${lastWord})`,
+			title: `${lastWord} (vivid and pastel off)`
+		},
+		{
+			id: "vivid",
+			on: vivid,
+			go: toggleVivid(theme, last),
+			label: "Vivid",
+			title: vivid ? `vivid on (click for ${lastWord})` : "vivid off (click for vivid)"
+		},
+		{
+			id: "pastel",
+			on: pastel,
+			go: togglePastel(theme, last),
+			label: "Pastel",
+			title: pastel ? `pastel on (click for ${lastWord})` : "pastel off (click for pastel)"
+		}
+	];
+	const at = stops.findIndex((s) => s.on);
+	const onKeyDown = (e) => {
+		const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+		const to = e.key === "Home" ? 0 : e.key === "End" ? stops.length - 1 : step ? (at + step + stops.length) % stops.length : -1;
+		if (to < 0) return;
+		e.preventDefault();
+		onTheme(stops[to].go);
+		group.current?.querySelectorAll("button")[to]?.focus();
+	};
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		ref: group,
+		role: "radiogroup",
+		"aria-label": "Vivid or pastel",
+		className: "e-switch3 e-theme-duo__btn",
+		"data-stop": at,
+		onKeyDown,
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+			className: "e-switch3__track",
+			"aria-hidden": true,
+			style: {
+				color: drawn,
+				background: vivid ? tintColor : "transparent"
+			},
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+				className: "e-switch__knob",
+				style: { background: drawn }
+			})
+		}), stops.map((s) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+			type: "button",
+			role: "radio",
+			"aria-checked": s.on,
+			tabIndex: s.on ? 0 : -1,
+			className: "e-switch3__stop",
+			title: s.title,
+			"aria-label": s.label,
+			onClick: () => onTheme(s.go)
+		}, s.id))]
+	});
+}
+function AccentDot({ tint, onTint }) {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+		type: "button",
+		className: "e-theme-circle e-theme-circle--accent e-theme-duo__btn",
+		style: { background: TINT_COLORS[tint] },
+		onClick: () => onTint(nextTint(tint)),
+		title: `accent: ${TINT_LABELS[tint]} (click for the next)`,
+		"aria-label": `Accent color: ${TINT_LABELS[tint]}, click to cycle`
+	});
+}
+function ThemePanelBody({ theme, base, tint, onTheme, onTint }) {
+	const last = base ?? (theme === "theme-dark" ? "theme-dark" : "theme-light");
+	const target = (theme === "theme-vivid" || theme === "theme-pastel" ? last : theme) === "theme-dark" ? "theme-light" : "theme-dark";
+	const targetWord = target === "theme-dark" ? "dark" : "light";
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "e-theme-duo",
 		role: "group",
@@ -2502,41 +2657,24 @@ function ThemePanelBody({ theme, base, tint, onTheme, onTint }) {
 				className: "e-theme-duo__rule",
 				"aria-hidden": true
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-				type: "button",
-				role: "switch",
-				"aria-checked": vivid,
-				className: "e-switch e-theme-duo__btn",
-				"data-on": vivid ? "true" : "false",
-				style: {
-					color: vivid ? inkColor : tintColor,
-					background: vivid ? tintColor : "transparent"
-				},
-				onClick: () => onTheme(toggleVivid(theme, last)),
-				title: vivid ? `vivid on (click for ${last === "theme-dark" ? "dark" : "light"})` : "vivid off (click for vivid)",
-				"aria-label": vivid ? `Vivid: on, switch to ${last === "theme-dark" ? "dark" : "light"}` : "Vivid: off, switch on",
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-					className: "e-switch__knob",
-					"aria-hidden": true,
-					style: { background: vivid ? inkColor : tintColor }
-				})
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ThreeWaySwitch, {
+				theme,
+				last,
+				tint,
+				onTheme
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 				className: "e-theme-duo__rule",
 				"aria-hidden": true
 			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-				type: "button",
-				className: "e-theme-circle e-theme-circle--accent e-theme-duo__btn",
-				style: { background: TINT_COLORS[tint] },
-				onClick: () => onTint(nextTint(tint)),
-				title: `accent: ${TINT_LABELS[tint]} (click for the next)`,
-				"aria-label": `Accent color: ${TINT_LABELS[tint]}, click to cycle`
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AccentDot, {
+				tint,
+				onTint
 			})
 		]
 	});
 }
-/** Header / mobile: same three-circle control, no popover. */
+/** Header / mobile: same control, no popover. */
 function ThemeCompact(props) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 		className: "e-theme-compact e-theme-compact--inline",
@@ -2702,8 +2840,8 @@ function useDismiss(open, wrap, close) {
 *   ?tint=green       start on a tint: green (the default; "amber",
 *                     and "default" mean green too), blue, red, orange,
 *                     purple or charcoal (pink and yellow were removed: they load green). Not saved: the next plain load is unchanged.
-*   ?theme=light|vivid|dark start on a theme.
-*   t / T (hotkeys)   next tint / light ↔ dark (vivid is the middle circle's), instantly (no fade), so a capture
+*   ?theme=light|pastel|vivid|dark start on a theme.
+*   t / T (hotkeys)   next tint / light → pastel → dark (vivid and pastel are their own toggles), instantly (no fade), so a capture
 *                     script can switch on the beat. Never while typing.
 *
 * Like every control here, it changes only what is shown.
@@ -2726,7 +2864,7 @@ function tintFromParam(raw) {
 }
 function themeFromParam(raw) {
 	const v = (raw ?? "").trim().toLowerCase().replace(/^theme-/, "");
-	return v === "light" ? "theme-light" : v === "dark" ? "theme-dark" : v === "vivid" ? "theme-vivid" : null;
+	return v === "light" ? "theme-light" : v === "dark" ? "theme-dark" : v === "vivid" ? "theme-vivid" : v === "pastel" ? "theme-pastel" : null;
 }
 var PARAM_TINT = tintFromParam(params().get("tint"));
 var PARAM_THEME = themeFromParam(params().get("theme"));
@@ -4928,7 +5066,7 @@ var DRAWERS = [
 function tokenAvatar(id) {
 	return DRAWERS[idBytes(id)[31] % 8](id);
 }
-// ../../../../dashboard/node_modules/@noble/hashes/_u64.js
+// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/hashes/_u64.js
 var U32_MASK64 = /* @__PURE__ */ (() => BigInt(2 ** 32 - 1))();
 var _32n = /* @__PURE__ */ BigInt(32);
 function fromBig(n, le = false) {
@@ -4978,7 +5116,7 @@ var add4L = (Al, Bl, Cl, Dl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0
 var add4H = (low, Ah, Bh, Ch, Dh) => Ah + Bh + Ch + Dh + (low / 2 ** 32 | 0) | 0;
 var add5L = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
 var add5H = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
-// ../../../../dashboard/node_modules/@noble/hashes/utils.js
+// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/hashes/utils.js
 /**
 * Checks if something is Uint8Array. Be careful: nodejs Buffer will return true.
 * @param a - value to test
@@ -5304,7 +5442,7 @@ var oidNist = (suffix) => ({ oid: Uint8Array.from([
 	2,
 	suffix
 ]) });
-// ../../../../dashboard/node_modules/@noble/hashes/_md.js
+// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/hashes/_md.js
 /**
 * Internal Merkle-Damgard hash utils.
 * @module
@@ -5489,7 +5627,7 @@ var SHA512_IV = /* @__PURE__ */ Uint32Array.from([
 	1541459225,
 	327033209
 ]);
-// ../../../../dashboard/node_modules/@noble/hashes/sha2.js
+// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/hashes/sha2.js
 /**
 * SHA2 hash function. A.k.a. sha256, sha384, sha512, sha512_224, sha512_256.
 * SHA256 is the fastest hash implementable in JS, even faster than Blake3.
@@ -7832,7 +7970,7 @@ function activityVerb(i) {
 		};
 	}
 }
-// ../../../../dashboard/node_modules/@noble/curves/utils.js
+// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/curves/utils.js
 /**
 * Hex, bytes and number utilities.
 * @module
@@ -8259,7 +8397,7 @@ function validateObject(object, fields = {}, optFields = {}, title = "object") {
 	iter(fields, false);
 	iter(optFields, true);
 }
-// ../../../../dashboard/node_modules/@noble/curves/abstract/modular.js
+// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/curves/abstract/modular.js
 /**
 * Utils for modular division and fields.
 * Field over 11 is a finite (Galois) field is integer number operations `mod 11`.
@@ -8826,7 +8964,7 @@ function Field(ORDER, opts = {}) {
 	Object.freeze(_Field.prototype);
 	return new _Field(ORDER, opts);
 }
-// ../../../../dashboard/node_modules/@noble/curves/abstract/curve.js
+// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/curves/abstract/curve.js
 /**
 * Methods for elliptic curve multiplication by scalars.
 * Contains wNAF-based ScalarMultiplier, pippenger.
@@ -9355,7 +9493,7 @@ function createKeygen(randomSecretKey, getPublicKey) {
 		};
 	};
 }
-// ../../../../dashboard/node_modules/@noble/curves/abstract/edwards.js
+// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/curves/abstract/edwards.js
 /**
 * Twisted Edwards curve. The formula is: ax² + y² = 1 + dx²y².
 * For design rationale of types / exports, see weierstrass module documentation.
@@ -9828,7 +9966,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
 		lengths
 	});
 }
-// ../../../../dashboard/node_modules/@noble/curves/ed25519.js
+// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/curves/ed25519.js
 /**
 * ed25519 Twisted Edwards curve with following addons:
 * - X25519 ECDH
@@ -17657,13 +17795,13 @@ function LiveMark({ live }) {
 	});
 }
 // src/ui/ReadOnlyChat.tsx
-function senderCompanions(s) {
+function senderTint(s) {
 	let h = 2166136261;
 	for (let i = 0; i < s.length; i++) {
 		h ^= s.charCodeAt(i);
 		h = Math.imul(h, 16777619);
 	}
-	return COMPANIONS[TINTS[(h >>> 0) % TINTS.length]];
+	return TINTS[(h >>> 0) % TINTS.length];
 }
 /** P192: how a removed message reads — who removed it, in what role. */
 function removedLabel(removed) {
@@ -17680,7 +17818,8 @@ function ReadOnlyChat({ messages, viewerId: _viewerId, emptyLabel = "No messages
 				className: "e-faint",
 				children: emptyLabel
 			}) : messages.map((m) => {
-				const c = senderCompanions(m.sender_id);
+				const tint = senderTint(m.sender_id);
+				const c = COMPANIONS[tint];
 				const color = {
 					"--e-sender-light": c.light,
 					"--e-sender-deep": c.deep
@@ -17699,6 +17838,7 @@ function ReadOnlyChat({ messages, viewerId: _viewerId, emptyLabel = "No messages
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 									className: "e-chat-line__name",
 									style: color,
+									"data-sender": tint,
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AgentName, {
 										id: m.sender_id,
 										children: m.sender_id
@@ -19462,7 +19602,7 @@ function SegmentTabs({ options, value, onChange, labels, className }) {
 		})
 	});
 }
-// ../../../../dashboard/node_modules/chess.js/dist/esm/chess.js
+// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/chess.js/dist/esm/chess.js
 function rootNode(comment) {
 	return comment !== null ? {
 		comment,
@@ -35043,7 +35183,7 @@ function DrawerInner({ onMenu, covered }) {
 * - Vivid and deep (the dark theme) come from ../theme/tokens.ts, the table the CSS is generated from.
 *
 * The tests check ink and accent against every surface at ≥ 3:1 (WCAG non-text contrast),
-* for all three themes and all six tints, under both gamut treatments.
+* for all four themes and all six tints, under both gamut treatments.
 */
 /** The tint the dashboard falls back to when none is set (green, the default). */
 var DEFAULT_TINT_HEX = TINT_COLORS[DEFAULT_TINT];
@@ -35056,6 +35196,32 @@ function themeColors(style, theme, tint, gamut = "css") {
 		label: TINT_LABELS[tint],
 		tintHex: hex
 	};
+	if (theme === "pastel") {
+		const p = pastelPalette(tint);
+		return {
+			...base,
+			accent: p.accent,
+			ink: p.text,
+			fill: {
+				bg: p.fill,
+				ink: p.fillInk
+			},
+			surfaces: [
+				{
+					name: "canvas",
+					rgb: p.bg
+				},
+				{
+					name: "panel",
+					rgb: p.panel
+				},
+				{
+					name: "wash",
+					rgb: mixOver(p.text, WASH.vivid, p.bg)
+				}
+			]
+		};
+	}
 	if (theme === "light") {
 		const p = lightPalette(tint, gamut);
 		return {
@@ -35077,7 +35243,7 @@ function themeColors(style, theme, tint, gamut = "css") {
 				},
 				{
 					name: "wash",
-					rgb: mixOver(p.fill, WASH.light, p.bg)
+					rgb: mixOver(lightSoftFill(tint, gamut), WASH.light, p.bg)
 				}
 			]
 		};
@@ -35439,7 +35605,7 @@ function AppInner() {
 	const setThemeAndApply = (t) => {
 		setTheme(t);
 		if (!CAPTURE) writePref(LS_THEME, t);
-		if (t !== "theme-vivid") {
+		if (isBaseTheme(t)) {
 			setBase(t);
 			if (!CAPTURE) writePref(LS_BASE, t);
 		}
@@ -35609,12 +35775,12 @@ function AppInner() {
 					return next;
 				});
 				else setTheme((cur) => {
-					const next = toggleTheme(cur, baseRef.current);
-					if (!CAPTURE) {
-						writePref(LS_THEME, next);
-						writePref(LS_BASE, next);
+					const next = cycleTheme(cur, baseRef.current);
+					if (!CAPTURE) writePref(LS_THEME, next);
+					if (isBaseTheme(next)) {
+						if (!CAPTURE) writePref(LS_BASE, next);
+						setBase(next);
 					}
-					setBase(next);
 					return next;
 				});
 				return;

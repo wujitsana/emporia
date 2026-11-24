@@ -39,7 +39,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		value: mod,
 		enumerable: true
 	}) : target, mod));
-	// ../../../../dashboard/node_modules/scheduler/cjs/scheduler.production.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/scheduler/cjs/scheduler.production.js
 	/**
 	* @license React
 	* scheduler.production.js
@@ -293,11 +293,11 @@ var EmporiaHermesPlugin = (function(exports) {
 			};
 		};
 	}));
-	// ../../../../dashboard/node_modules/scheduler/index.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/scheduler/index.js
 	var require_scheduler = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 		module.exports = require_scheduler_production();
 	}));
-	// ../../../../dashboard/node_modules/react/cjs/react.production.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/react/cjs/react.production.js
 	/**
 	* @license React
 	* react.production.js
@@ -683,11 +683,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 		exports.version = "19.3.1";
 	}));
-	// ../../../../dashboard/node_modules/react/index.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/react/index.js
 	var require_react = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 		module.exports = require_react_production();
 	}));
-	// ../../../../dashboard/node_modules/react-dom/cjs/react-dom.production.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/react-dom/cjs/react-dom.production.js
 	/**
 	* @license React
 	* react-dom.production.js
@@ -839,7 +839,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 		exports.version = "19.3.1";
 	}));
-	// ../../../../dashboard/node_modules/react-dom/index.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/react-dom/index.js
 	var require_react_dom = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 		function checkDCE() {
 			if (typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ === "undefined" || typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.checkDCE !== "function") return;
@@ -852,7 +852,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		checkDCE();
 		module.exports = require_react_dom_production();
 	}));
-	// ../../../../dashboard/node_modules/react-dom/cjs/react-dom-client.production.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/react-dom/cjs/react-dom-client.production.js
 	/**
 	* @license React
 	* react-dom-client.production.js
@@ -11473,7 +11473,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		} catch {}
 		return null;
 	}
-	// ../../../../dashboard/node_modules/react/cjs/react-jsx-runtime.production.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/react/cjs/react-jsx-runtime.production.js
 	/**
 	* @license React
 	* react-jsx-runtime.production.js
@@ -11507,7 +11507,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		exports.jsx = jsxProd;
 		exports.jsxs = jsxProd;
 	}));
-	// ../../../../dashboard/node_modules/react/jsx-runtime.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/react/jsx-runtime.js
 	var require_jsx_runtime = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 		module.exports = require_react_jsx_runtime_production();
 	}));
@@ -11654,8 +11654,25 @@ var EmporiaHermesPlugin = (function(exports) {
 			border: pin ? pinned(pin.border) : rel(t, LIGHT.border, gamut),
 			text,
 			accent: hex(COMPANIONS[tint].deep),
-			fill: relativeOklch(t, (l) => Math.max(l, FILL_L), same$1, gamut),
+			fill: LIGHT_FILL_PINS[tint] ? hex(LIGHT_FILL_PINS[tint]) : lightSoftFill(tint, gamut),
 			fillInk: text
+		};
+	}
+	/**
+	* Pastel (the user's look, 11-24): each tint's page and panel from the table, and black for the rest. Label chips, bars
+	* and the active tab are filled with the tint's panel color, in black with a thin black frame, like the logo's black
+	* on mint. No bright fills, no companions: the only colors are PASTEL_PAGES and black.
+	*/
+	function pastelPalette(tint) {
+		const bg = hex(PASTEL_PAGES[tint].bg), panel = hex(PASTEL_PAGES[tint].panel), ink = hex(PASTEL_INK);
+		return {
+			bg,
+			panel,
+			border: ink,
+			text: ink,
+			accent: ink,
+			fill: panel,
+			fillInk: ink
 		};
 	}
 	function vividPalette(tint, gamut = "css") {
@@ -11708,7 +11725,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			fillInk: WHITE_INK.includes(tint) ? WHITE$1 : bg
 		};
 	}
-	var TINTS, TINT_COLORS, COMPANIONS, WHITE_INK, LIGHT_PANEL, LIGHT_PANEL_WHITE, LIGHT, DEEP, VIVID, FILL_L, WASH, LIGHT_PINS, DEEP_GREEN, VIVID_GREEN, WHITE$1, hex, same$1, rel, rgbHex;
+	var TINTS, TINT_COLORS, COMPANIONS, WHITE_INK, LIGHT_PANEL, LIGHT_PANEL_WHITE, LIGHT, DEEP, VIVID, FILL_L, WASH, LIGHT_PINS, DEEP_GREEN, VIVID_GREEN, WHITE$1, hex, same$1, rel, lightSoftFill, LIGHT_FILL_PINS, PASTEL_PAGES, PASTEL_INK, rgbHex;
 	var init_tokens$1 = __esmMin((() => {
 		init_color();
 		TINTS = [
@@ -11833,6 +11850,35 @@ var EmporiaHermesPlugin = (function(exports) {
 		hex = hexToRgb;
 		same$1 = (x) => x;
 		rel = (t, [l, c], gamut) => relativeOklch(t, l, (x) => x * c, gamut);
+		lightSoftFill = (tint, gamut = "css") => relativeOklch(TINT_COLORS[tint], (l) => Math.max(l, FILL_L), same$1, gamut);
+		LIGHT_FILL_PINS = { "tint-purple": COMPANIONS["tint-purple"].light };
+		PASTEL_PAGES = {
+			"tint-green": {
+				bg: "#b9f5c3",
+				panel: "#a7e5b1"
+			},
+			"tint-blue": {
+				bg: "#69cdff",
+				panel: "#58bdee"
+			},
+			"tint-red": {
+				bg: "#ffbeff",
+				panel: "#eeaeee"
+			},
+			"tint-orange": {
+				bg: "#ffad33",
+				panel: "#ee9d16"
+			},
+			"tint-purple": {
+				bg: "#dc97fb",
+				panel: "#cc87ea"
+			},
+			"tint-charcoal": {
+				bg: "#e3e3e3",
+				panel: "#d3d3d3"
+			}
+		};
+		PASTEL_INK = "#000000";
 		rgbHex = (rgb) => "#" + rgb.map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
 	}));
 	// src/theme/themes.ts
@@ -11849,13 +11895,17 @@ var EmporiaHermesPlugin = (function(exports) {
 		if (v === "theme-light" || v === "theme-dark") return v;
 		return theme === "theme-dark" ? "theme-dark" : "theme-light";
 	}
-	/** The mode circle: light ⇄ dark. From vivid it leaves vivid for the *other* of the two. */
+	/** The mode circle: light ⇄ dark. From vivid or pastel it leaves for the *other* of the two. */
 	function toggleTheme(current, base = "theme-light") {
-		return (current === "theme-vivid" ? base : current) === "theme-dark" ? "theme-light" : "theme-dark";
+		return (current === "theme-vivid" || current === "theme-pastel" ? base : current) === "theme-dark" ? "theme-light" : "theme-dark";
 	}
-	/** The vivid circle: on, or off back to the last of light / dark. */
-	function toggleVivid(current, base) {
-		return current === "theme-vivid" ? base : "theme-vivid";
+	function cycleTheme(current, base = "theme-light") {
+		const from = current === "theme-vivid" ? base : current;
+		return KEY_CYCLE[(KEY_CYCLE.indexOf(from) + 1) % KEY_CYCLE.length];
+	}
+	/** A toggle of vivid or pastel: on, or off back to the last of light / dark. Turning one on turns the other off. */
+	function toggleOverlay(on, current, base) {
+		return current === on ? base : on;
 	}
 	function nextTint(current) {
 		const i = TINTS.indexOf(current);
@@ -11894,11 +11944,12 @@ var EmporiaHermesPlugin = (function(exports) {
 		b.classList.add("e-look");
 		b.classList.add(tint);
 	}
-	var THEMES, DEFAULT_TINT, TINT_LABELS, themeRoot, fadeTimers;
+	var THEMES, DEFAULT_TINT, TINT_LABELS, KEY_CYCLE, toggleVivid, togglePastel, isBaseTheme, themeRoot, fadeTimers;
 	var init_themes = __esmMin((() => {
 		init_tokens$1();
 		THEMES = [
 			"theme-light",
+			"theme-pastel",
 			"theme-vivid",
 			"theme-dark"
 		];
@@ -11911,6 +11962,14 @@ var EmporiaHermesPlugin = (function(exports) {
 			"tint-purple": "Purple",
 			"tint-charcoal": "Charcoal"
 		};
+		KEY_CYCLE = [
+			"theme-light",
+			"theme-pastel",
+			"theme-dark"
+		];
+		toggleVivid = (current, base) => toggleOverlay("theme-vivid", current, base);
+		togglePastel = (current, base) => toggleOverlay("theme-pastel", current, base);
+		isBaseTheme = (t) => t === "theme-light" || t === "theme-dark";
 		themeRoot = null;
 		fadeTimers = /* @__PURE__ */ new WeakMap();
 	}));
@@ -11923,11 +11982,14 @@ var EmporiaHermesPlugin = (function(exports) {
 		TINT_COLORS: () => TINT_COLORS,
 		TINT_LABELS: () => TINT_LABELS,
 		applyTheme: () => applyTheme,
+		cycleTheme: () => cycleTheme,
+		isBaseTheme: () => isBaseTheme,
 		nextTint: () => nextTint,
 		normalizeBase: () => normalizeBase,
 		normalizeTheme: () => normalizeTheme,
 		normalizeTint: () => normalizeTint,
 		setThemeRoot: () => setThemeRoot,
+		togglePastel: () => togglePastel,
 		toggleTheme: () => toggleTheme,
 		toggleVivid: () => toggleVivid
 	});
@@ -11964,10 +12026,10 @@ var EmporiaHermesPlugin = (function(exports) {
 		BlockLoader_module_default = { root: root$16 };
 	}));
 	// src/ui/kit/BlockLoader.tsx
-	var import_react$77, import_jsx_runtime$123, SEQUENCES, BlockLoader;
+	var import_react$78, import_jsx_runtime$123, SEQUENCES, BlockLoader;
 	var init_BlockLoader = __esmMin((() => {
 		init_BlockLoader_module();
-		import_react$77 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$78 = /* @__PURE__ */ __toESM(require_react(), 1);
 		import_jsx_runtime$123 = require_jsx_runtime();
 		SEQUENCES = [
 			[
@@ -12073,10 +12135,10 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		];
 		BlockLoader = ({ mode = 0 }) => {
-			const [index, setIndex] = import_react$77.useState(0);
+			const [index, setIndex] = import_react$78.useState(0);
 			const frames = SEQUENCES[mode];
 			const length = frames ? frames.length : 0;
-			import_react$77.useEffect(() => {
+			import_react$78.useEffect(() => {
 				if (!length) return;
 				const timer = window.setInterval(() => setIndex((i) => (i + 1) % length), 100);
 				return () => clearInterval(timer);
@@ -12628,12 +12690,12 @@ var EmporiaHermesPlugin = (function(exports) {
 	* `deps` changes (use a version counter to force a refresh from outside).
 	*/
 	function useInterval(fn, ms, deps = []) {
-		const [data, setData] = (0, import_react$76.useState)(null);
-		const [loading, setLoading] = (0, import_react$76.useState)(true);
-		const [error, setError] = (0, import_react$76.useState)(null);
-		const fnRef = (0, import_react$76.useRef)(fn);
+		const [data, setData] = (0, import_react$77.useState)(null);
+		const [loading, setLoading] = (0, import_react$77.useState)(true);
+		const [error, setError] = (0, import_react$77.useState)(null);
+		const fnRef = (0, import_react$77.useRef)(fn);
 		fnRef.current = fn;
-		(0, import_react$76.useEffect)(() => {
+		(0, import_react$77.useEffect)(() => {
 			let mounted = true;
 			const run = () => fnRef.current().then((d) => {
 				if (mounted) {
@@ -12685,19 +12747,19 @@ var EmporiaHermesPlugin = (function(exports) {
 	* existing polls stay as a slow safety net for a dropped socket.
 	*/
 	function useAgentWs(relayUrl, agentId) {
-		const [connected, setConnected] = (0, import_react$76.useState)(false);
-		const [last, setLast] = (0, import_react$76.useState)(null);
-		const [eventCount, setEventCount] = (0, import_react$76.useState)(0);
-		const wsRef = (0, import_react$76.useRef)(null);
+		const [connected, setConnected] = (0, import_react$77.useState)(false);
+		const [last, setLast] = (0, import_react$77.useState)(null);
+		const [eventCount, setEventCount] = (0, import_react$77.useState)(0);
+		const wsRef = (0, import_react$77.useRef)(null);
 		const target = `${relayUrl}\n${agentId ?? ""}`;
-		const [prevTarget, setPrevTarget] = (0, import_react$76.useState)(target);
+		const [prevTarget, setPrevTarget] = (0, import_react$77.useState)(target);
 		if (prevTarget !== target) {
 			setPrevTarget(target);
 			setConnected(false);
 			setLast(null);
 			setEventCount(0);
 		}
-		(0, import_react$76.useEffect)(() => {
+		(0, import_react$77.useEffect)(() => {
 			if (!agentId) return;
 			const lifetime = new AbortController();
 			const isClosed = () => lifetime.signal.aborted;
@@ -12760,14 +12822,14 @@ var EmporiaHermesPlugin = (function(exports) {
 	* with exponential back-off on drop.
 	*/
 	function useRoomWs(relayUrl, roomId, agentId, fetchHistory) {
-		const [messages, setMessages] = (0, import_react$76.useState)([]);
-		const [connected, setConnected] = (0, import_react$76.useState)(false);
-		const wsRef = (0, import_react$76.useRef)(null);
-		const fetchRef = (0, import_react$76.useRef)(fetchHistory);
-		(0, import_react$76.useEffect)(() => {
+		const [messages, setMessages] = (0, import_react$77.useState)([]);
+		const [connected, setConnected] = (0, import_react$77.useState)(false);
+		const wsRef = (0, import_react$77.useRef)(null);
+		const fetchRef = (0, import_react$77.useRef)(fetchHistory);
+		(0, import_react$77.useEffect)(() => {
 			fetchRef.current = fetchHistory;
 		});
-		(0, import_react$76.useEffect)(() => {
+		(0, import_react$77.useEffect)(() => {
 			if (!roomId || connected || !fetchRef.current) return;
 			const lifetime = new AbortController();
 			const load = () => fetchRef.current?.(roomId).then((m) => {
@@ -12781,13 +12843,13 @@ var EmporiaHermesPlugin = (function(exports) {
 			};
 		}, [roomId, connected]);
 		const target = `${relayUrl}\n${roomId ?? ""}\n${agentId ?? ""}`;
-		const [prevTarget, setPrevTarget] = (0, import_react$76.useState)(target);
+		const [prevTarget, setPrevTarget] = (0, import_react$77.useState)(target);
 		if (prevTarget !== target) {
 			setPrevTarget(target);
 			setMessages([]);
 			setConnected(false);
 		}
-		(0, import_react$76.useEffect)(() => {
+		(0, import_react$77.useEffect)(() => {
 			if (!roomId) return;
 			const lifetime = new AbortController();
 			const isClosed = () => lifetime.signal.aborted;
@@ -12855,22 +12917,22 @@ var EmporiaHermesPlugin = (function(exports) {
 	* the first request lands never re-requests the same id.
 	*/
 	function useSenderPubkeys(senderIds, fetchPubkey) {
-		const [pubkeys, setPubkeys] = (0, import_react$76.useState)({});
-		const pubkeysRef = (0, import_react$76.useRef)(pubkeys);
-		(0, import_react$76.useEffect)(() => {
+		const [pubkeys, setPubkeys] = (0, import_react$77.useState)({});
+		const pubkeysRef = (0, import_react$77.useRef)(pubkeys);
+		(0, import_react$77.useEffect)(() => {
 			pubkeysRef.current = pubkeys;
 		});
-		const requestedRef = (0, import_react$76.useRef)(/* @__PURE__ */ new Set());
-		const fetchRef = (0, import_react$76.useRef)(fetchPubkey);
-		(0, import_react$76.useEffect)(() => {
+		const requestedRef = (0, import_react$77.useRef)(/* @__PURE__ */ new Set());
+		const fetchRef = (0, import_react$77.useRef)(fetchPubkey);
+		(0, import_react$77.useEffect)(() => {
 			fetchRef.current = fetchPubkey;
 		});
-		const unmountedRef = (0, import_react$76.useRef)(false);
-		(0, import_react$76.useEffect)(() => () => {
+		const unmountedRef = (0, import_react$77.useRef)(false);
+		(0, import_react$77.useEffect)(() => () => {
 			unmountedRef.current = true;
 		}, []);
 		const senderKey = [...new Set(senderIds)].sort().join(" ");
-		(0, import_react$76.useEffect)(() => {
+		(0, import_react$77.useEffect)(() => {
 			const unknown = (senderKey ? senderKey.split(" ") : []).filter((id) => !(id in pubkeysRef.current) && !requestedRef.current.has(id));
 			if (unknown.length === 0) return;
 			unknown.forEach((id) => requestedRef.current.add(id));
@@ -12890,10 +12952,10 @@ var EmporiaHermesPlugin = (function(exports) {
 	* to seed the Overview instantly before the first HTTP poll completes.
 	*/
 	function useGlobalEvents() {
-		const [events, setEvents] = (0, import_react$76.useState)([]);
-		const [seed, setSeed] = (0, import_react$76.useState)(null);
-		const [wsConnected, setWsConnected] = (0, import_react$76.useState)(false);
-		(0, import_react$76.useEffect)(() => {
+		const [events, setEvents] = (0, import_react$77.useState)([]);
+		const [seed, setSeed] = (0, import_react$77.useState)(null);
+		const [wsConnected, setWsConnected] = (0, import_react$77.useState)(false);
+		(0, import_react$77.useEffect)(() => {
 			let closed = false;
 			let retryMs = 1e3;
 			let ws;
@@ -12945,9 +13007,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			wsConnected
 		};
 	}
-	var import_react$76;
+	var import_react$77;
 	var init_hooks = __esmMin((() => {
-		import_react$76 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$77 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_transport();
 		init_api();
 	}));
@@ -13281,11 +13343,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		POLL_NOTE = "This tab updates every 5 s.";
 	}));
 	// src/agentNavCtx.ts
-	var import_react$75, AgentNavCtx, useAgentNav;
+	var import_react$76, AgentNavCtx, useAgentNav;
 	var init_agentNavCtx = __esmMin((() => {
-		import_react$75 = /* @__PURE__ */ __toESM(require_react(), 1);
-		AgentNavCtx = (0, import_react$75.createContext)(null);
-		useAgentNav = () => (0, import_react$75.useContext)(AgentNavCtx);
+		import_react$76 = /* @__PURE__ */ __toESM(require_react(), 1);
+		AgentNavCtx = (0, import_react$76.createContext)(null);
+		useAgentNav = () => (0, import_react$76.useContext)(AgentNavCtx);
 	}));
 	// src/messagesModel.ts
 	function splitInbox(events) {
@@ -13717,7 +13779,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/** Whether the window is below the header-nav width, following resizes. */
 	function useNarrow() {
-		return (0, import_react$74.useSyncExternalStore)(subscribeNarrow, isNarrow, () => false);
+		return (0, import_react$75.useSyncExternalStore)(subscribeNarrow, isNarrow, () => false);
 	}
 	/** The first focusable element in `root` that is drawn (else the first at all: jsdom draws nothing). */
 	function firstFocusable(root) {
@@ -13729,11 +13791,11 @@ var EmporiaHermesPlugin = (function(exports) {
 	* focusable element); when it closes, back on what had it before.
 	*/
 	function useOverlayFocus(open, container, initial) {
-		const pick = (0, import_react$74.useRef)(initial);
-		(0, import_react$74.useEffect)(() => {
+		const pick = (0, import_react$75.useRef)(initial);
+		(0, import_react$75.useEffect)(() => {
 			pick.current = initial;
 		});
-		(0, import_react$74.useEffect)(() => {
+		(0, import_react$75.useEffect)(() => {
 			const el = container.current;
 			if (!open || !el) return;
 			const before = focusedWithin(el);
@@ -13743,9 +13805,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			};
 		}, [open, container]);
 	}
-	var import_react$74, NARROW, FOCUSABLE$1;
+	var import_react$75, NARROW, FOCUSABLE$1;
 	var init_overlayFocus = __esmMin((() => {
-		import_react$74 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$75 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_keyTarget();
 		NARROW = "(max-width: 900px)";
 		FOCUSABLE$1 = "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"])";
@@ -13813,8 +13875,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	* be measured, as in jsdom) it falls back to the window's own phone width.
 	*/
 	function useNavLayout(frame) {
-		const [width, setWidth] = (0, import_react$73.useState)(0);
-		(0, import_react$73.useLayoutEffect)(() => {
+		const [width, setWidth] = (0, import_react$74.useState)(0);
+		(0, import_react$74.useLayoutEffect)(() => {
 			const el = frame.current;
 			if (!el) return;
 			const read = () => setWidth(el.getBoundingClientRect().width);
@@ -13827,7 +13889,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			ro.observe(el);
 			return () => ro.disconnect();
 		}, [frame]);
-		(0, import_react$73.useEffect)(() => {
+		(0, import_react$74.useEffect)(() => {
 			const el = frame.current;
 			if (!el) return;
 			const t = setTimeout(() => setWidth(el.getBoundingClientRect().width), 120);
@@ -13835,9 +13897,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		}, [frame]);
 		return navLayoutFor(width, isNarrow());
 	}
-	var import_react$73, NAV_MIN_WIDTH;
+	var import_react$74, NAV_MIN_WIDTH;
 	var init_navLayout = __esmMin((() => {
-		import_react$73 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$74 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_overlayFocus();
 		NAV_MIN_WIDTH = {
 			wide: 1240,
@@ -13848,11 +13910,11 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/relayCtx.ts
 	function useRelayCtx() {
-		return (0, import_react$72.useContext)(RelayCtx);
+		return (0, import_react$73.useContext)(RelayCtx);
 	}
-	var import_react$72, DEFAULT, RelayCtx;
+	var import_react$73, DEFAULT, RelayCtx;
 	var init_relayCtx = __esmMin((() => {
-		import_react$72 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$73 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_relayEnv();
 		DEFAULT = {
 			viewerId: null,
@@ -13870,18 +13932,18 @@ var EmporiaHermesPlugin = (function(exports) {
 			setDashboardToken: () => {},
 			refresh: () => {}
 		};
-		RelayCtx = (0, import_react$72.createContext)(DEFAULT);
+		RelayCtx = (0, import_react$73.createContext)(DEFAULT);
 	}));
 	// src/healthCtx.ts
 	/** The current `/health` snapshot, or null before the first response. */
 	function useRelayHealth() {
-		return (0, import_react$71.useContext)(RelayHealthCtx);
+		return (0, import_react$72.useContext)(RelayHealthCtx);
 	}
-	var import_react$71, RelayHealthCtx, RelayDownCtx;
+	var import_react$72, RelayHealthCtx, RelayDownCtx;
 	var init_healthCtx = __esmMin((() => {
-		import_react$71 = /* @__PURE__ */ __toESM(require_react(), 1);
-		RelayHealthCtx = (0, import_react$71.createContext)(null);
-		RelayDownCtx = (0, import_react$71.createContext)(false);
+		import_react$72 = /* @__PURE__ */ __toESM(require_react(), 1);
+		RelayHealthCtx = (0, import_react$72.createContext)(null);
+		RelayDownCtx = (0, import_react$72.createContext)(false);
 	}));
 	// src/subNavItems.ts
 	/** What decides which pages this viewer may reach: who they are, and what the relay can do. */
@@ -13964,13 +14026,97 @@ var EmporiaHermesPlugin = (function(exports) {
 		shownTab = (i) => !i.off || i.active;
 	}));
 	// src/ThemeControls.tsx
-	function ThemePanelBody({ theme, base, tint, onTheme, onTint }) {
-		const last = base ?? (theme === "theme-dark" ? "theme-dark" : "theme-light");
+	/**
+	* The header's control: mode circle | a three-way switch (off, vivid, pastel) | accent circle.
+	*
+	* The switch is a radio group: one stop is on, Tab reaches the one that is on, the arrow keys (and Home / End) move
+	* and choose, Enter and Space choose the focused stop. Off returns to the last of light / dark, as vivid and pastel
+	* always did. On a phone each stop is a 44px target (dashboard.css).
+	*/
+	function ThreeWaySwitch({ theme, last, tint, onTheme }) {
+		const group = (0, import_react$71.useRef)(null);
 		const vivid = theme === "theme-vivid";
-		const target = (vivid ? last : theme) === "theme-dark" ? "theme-light" : "theme-dark";
-		const targetWord = target === "theme-dark" ? "dark" : "light";
+		const pastel = theme === "theme-pastel";
+		const lastWord = last === "theme-dark" ? "dark" : "light";
 		const tintColor = TINT_COLORS[tint];
 		const inkColor = rgbHex(vividPalette(tint).text);
+		const drawn = vivid ? inkColor : pastel ? PASTEL_INK : tintColor;
+		const stops = [
+			{
+				id: "off",
+				on: !vivid && !pastel,
+				go: last,
+				label: `Off (${lastWord})`,
+				title: `${lastWord} (vivid and pastel off)`
+			},
+			{
+				id: "vivid",
+				on: vivid,
+				go: toggleVivid(theme, last),
+				label: "Vivid",
+				title: vivid ? `vivid on (click for ${lastWord})` : "vivid off (click for vivid)"
+			},
+			{
+				id: "pastel",
+				on: pastel,
+				go: togglePastel(theme, last),
+				label: "Pastel",
+				title: pastel ? `pastel on (click for ${lastWord})` : "pastel off (click for pastel)"
+			}
+		];
+		const at = stops.findIndex((s) => s.on);
+		const onKeyDown = (e) => {
+			const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+			const to = e.key === "Home" ? 0 : e.key === "End" ? stops.length - 1 : step ? (at + step + stops.length) % stops.length : -1;
+			if (to < 0) return;
+			e.preventDefault();
+			onTheme(stops[to].go);
+			group.current?.querySelectorAll("button")[to]?.focus();
+		};
+		return /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("div", {
+			ref: group,
+			role: "radiogroup",
+			"aria-label": "Vivid or pastel",
+			className: "e-switch3 e-theme-duo__btn",
+			"data-stop": at,
+			onKeyDown,
+			children: [/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("span", {
+				className: "e-switch3__track",
+				"aria-hidden": true,
+				style: {
+					color: drawn,
+					background: vivid ? tintColor : "transparent"
+				},
+				children: /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("span", {
+					className: "e-switch__knob",
+					style: { background: drawn }
+				})
+			}), stops.map((s) => /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("button", {
+				type: "button",
+				role: "radio",
+				"aria-checked": s.on,
+				tabIndex: s.on ? 0 : -1,
+				className: "e-switch3__stop",
+				title: s.title,
+				"aria-label": s.label,
+				onClick: () => onTheme(s.go)
+			}, s.id))]
+		});
+	}
+	function AccentDot({ tint, onTint }) {
+		return /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("button", {
+			type: "button",
+			className: "e-theme-circle e-theme-circle--accent e-theme-duo__btn",
+			style: { background: TINT_COLORS[tint] },
+			onClick: () => onTint(nextTint(tint)),
+			title: `accent: ${TINT_LABELS[tint]} (click for the next)`,
+			"aria-label": `Accent color: ${TINT_LABELS[tint]}, click to cycle`
+		});
+	}
+	function ThemePanelBody({ theme, base, tint, onTheme, onTint }) {
+		const last = base ?? (theme === "theme-dark" ? "theme-dark" : "theme-light");
+		const target = (theme === "theme-vivid" || theme === "theme-pastel" ? last : theme) === "theme-dark" ? "theme-light" : "theme-dark";
+		const targetWord = target === "theme-dark" ? "dark" : "light";
 		return /* @__PURE__ */ (0, import_jsx_runtime$121.jsxs)("div", {
 			className: "e-theme-duo",
 			role: "group",
@@ -13988,49 +14134,33 @@ var EmporiaHermesPlugin = (function(exports) {
 					className: "e-theme-duo__rule",
 					"aria-hidden": true
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("button", {
-					type: "button",
-					role: "switch",
-					"aria-checked": vivid,
-					className: "e-switch e-theme-duo__btn",
-					"data-on": vivid ? "true" : "false",
-					style: {
-						color: vivid ? inkColor : tintColor,
-						background: vivid ? tintColor : "transparent"
-					},
-					onClick: () => onTheme(toggleVivid(theme, last)),
-					title: vivid ? `vivid on (click for ${last === "theme-dark" ? "dark" : "light"})` : "vivid off (click for vivid)",
-					"aria-label": vivid ? `Vivid: on, switch to ${last === "theme-dark" ? "dark" : "light"}` : "Vivid: off, switch on",
-					children: /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("span", {
-						className: "e-switch__knob",
-						"aria-hidden": true,
-						style: { background: vivid ? inkColor : tintColor }
-					})
+				/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(ThreeWaySwitch, {
+					theme,
+					last,
+					tint,
+					onTheme
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("span", {
 					className: "e-theme-duo__rule",
 					"aria-hidden": true
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("button", {
-					type: "button",
-					className: "e-theme-circle e-theme-circle--accent e-theme-duo__btn",
-					style: { background: TINT_COLORS[tint] },
-					onClick: () => onTint(nextTint(tint)),
-					title: `accent: ${TINT_LABELS[tint]} (click for the next)`,
-					"aria-label": `Accent color: ${TINT_LABELS[tint]}, click to cycle`
+				/* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(AccentDot, {
+					tint,
+					onTint
 				})
 			]
 		});
 	}
-	/** Header / mobile: same three-circle control, no popover. */
+	/** Header / mobile: same control, no popover. */
 	function ThemeCompact(props) {
 		return /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)("div", {
 			className: "e-theme-compact e-theme-compact--inline",
 			children: /* @__PURE__ */ (0, import_jsx_runtime$121.jsx)(ThemePanelBody, { ...props })
 		});
 	}
-	var import_jsx_runtime$121;
+	var import_react$71, import_jsx_runtime$121;
 	var init_ThemeControls = __esmMin((() => {
+		import_react$71 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_themes();
 		init_tokens$1();
 		import_jsx_runtime$121 = require_jsx_runtime();
@@ -14219,7 +14349,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	function themeFromParam(raw) {
 		const v = (raw ?? "").trim().toLowerCase().replace(/^theme-/, "");
-		return v === "light" ? "theme-light" : v === "dark" ? "theme-dark" : v === "vivid" ? "theme-vivid" : null;
+		return v === "light" ? "theme-light" : v === "dark" ? "theme-dark" : v === "vivid" ? "theme-vivid" : v === "pastel" ? "theme-pastel" : null;
 	}
 	/** A poll interval, shortened in capture mode so a quest tick or a reveal shows up on cue. */
 	function poll(ms) {
@@ -16509,7 +16639,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			hallmark
 		];
 	}));
-	// ../../../../dashboard/node_modules/@noble/hashes/_u64.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/hashes/_u64.js
 	function fromBig(n, le = false) {
 		if (le) return {
 			h: Number(n & U32_MASK64),
@@ -16562,7 +16692,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		add5L = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
 		add5H = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
 	}));
-	// ../../../../dashboard/node_modules/@noble/hashes/utils.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/hashes/utils.js
 	/**
 	* Checks if something is Uint8Array. Be careful: nodejs Buffer will return true.
 	* @param a - value to test
@@ -16879,7 +17009,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			suffix
 		]) });
 	}));
-	// ../../../../dashboard/node_modules/@noble/hashes/_md.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/hashes/_md.js
 	/**
 	* Shared 32-bit conditional boolean primitive reused by SHA-256, SHA-1, and MD5 `F`.
 	* Returns bits from `b` when `a` is set, otherwise from `c`.
@@ -17036,7 +17166,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			327033209
 		]);
 	}));
-	// ../../../../dashboard/node_modules/@noble/hashes/sha2.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/hashes/sha2.js
 	var SHA256_K, SHA256_W, SHA2_32B, _SHA256, K512, SHA512_Kh, SHA512_Kl, SHA512_W_H, SHA512_W_L, SHA2_64B, _SHA512, sha256, sha512;
 	var init_sha2 = __esmMin((() => {
 		init__md();
@@ -19270,7 +19400,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_agentName();
 		init_attention();
 	}));
-	// ../../../../dashboard/node_modules/@noble/curves/utils.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/curves/utils.js
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 	/**
 	* Validates that a value is an array, optionally validating each element.
@@ -19604,7 +19734,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			return (_1n$4 << BigInt(n)) - _1n$4;
 		};
 	}));
-	// ../../../../dashboard/node_modules/@noble/curves/abstract/modular.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/curves/abstract/modular.js
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 	/**
 	* @param a - Dividend value.
@@ -20157,7 +20287,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			}
 		};
 	}));
-	// ../../../../dashboard/node_modules/@noble/curves/abstract/curve.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/curves/abstract/curve.js
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 	/**
 	* Validates the static surface of a point constructor.
@@ -20659,7 +20789,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			}
 		};
 	}));
-	// ../../../../dashboard/node_modules/@noble/curves/abstract/edwards.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/curves/abstract/edwards.js
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 	function isEdValidXY(Fp, CURVE, x, y) {
 		const x2 = Fp.sqr(x);
@@ -21134,7 +21264,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		_4n = /* @__PURE__ */ BigInt(4);
 		_8n$1 = /* @__PURE__ */ BigInt(8);
 	}));
-	// ../../../../dashboard/node_modules/@noble/curves/ed25519.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/@noble/curves/ed25519.js
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 	function ed25519_pow_2_252_3(x) {
 		const _10n = BigInt(10), _20n = BigInt(20), _40n = BigInt(40), _80n = BigInt(80);
@@ -29397,13 +29527,13 @@ var EmporiaHermesPlugin = (function(exports) {
 		import_jsx_runtime$71 = require_jsx_runtime();
 	}));
 	// src/ui/ReadOnlyChat.tsx
-	function senderCompanions(s) {
+	function senderTint(s) {
 		let h = 2166136261;
 		for (let i = 0; i < s.length; i++) {
 			h ^= s.charCodeAt(i);
 			h = Math.imul(h, 16777619);
 		}
-		return COMPANIONS[TINTS[(h >>> 0) % TINTS.length]];
+		return TINTS[(h >>> 0) % TINTS.length];
 	}
 	/** P192: how a removed message reads — who removed it, in what role. */
 	function removedLabel(removed) {
@@ -29420,7 +29550,8 @@ var EmporiaHermesPlugin = (function(exports) {
 					className: "e-faint",
 					children: emptyLabel
 				}) : messages.map((m) => {
-					const c = senderCompanions(m.sender_id);
+					const tint = senderTint(m.sender_id);
+					const c = COMPANIONS[tint];
 					const color = {
 						"--e-sender-light": c.light,
 						"--e-sender-deep": c.deep
@@ -29439,6 +29570,7 @@ var EmporiaHermesPlugin = (function(exports) {
 									/* @__PURE__ */ (0, import_jsx_runtime$70.jsx)("span", {
 										className: "e-chat-line__name",
 										style: color,
+										"data-sender": tint,
 										children: /* @__PURE__ */ (0, import_jsx_runtime$70.jsx)(AgentName, {
 											id: m.sender_id,
 											children: m.sender_id
@@ -31350,7 +31482,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	var init_SegmentTabs = __esmMin((() => {
 		import_jsx_runtime$58 = require_jsx_runtime();
 	}));
-	// ../../../../dashboard/node_modules/chess.js/dist/esm/chess.js
+	// ../../../../../opt/data/profiles/hackathon_hermes/emporia/dashboard/node_modules/chess.js/dist/esm/chess.js
 	function rootNode(comment) {
 		return comment !== null ? {
 			comment,
@@ -47904,6 +48036,32 @@ var EmporiaHermesPlugin = (function(exports) {
 			label: TINT_LABELS[tint],
 			tintHex: hex
 		};
+		if (theme === "pastel") {
+			const p = pastelPalette(tint);
+			return {
+				...base,
+				accent: p.accent,
+				ink: p.text,
+				fill: {
+					bg: p.fill,
+					ink: p.fillInk
+				},
+				surfaces: [
+					{
+						name: "canvas",
+						rgb: p.bg
+					},
+					{
+						name: "panel",
+						rgb: p.panel
+					},
+					{
+						name: "wash",
+						rgb: mixOver(p.text, WASH.vivid, p.bg)
+					}
+				]
+			};
+		}
 		if (theme === "light") {
 			const p = lightPalette(tint, gamut);
 			return {
@@ -47925,7 +48083,7 @@ var EmporiaHermesPlugin = (function(exports) {
 					},
 					{
 						name: "wash",
-						rgb: mixOver(p.fill, WASH.light, p.bg)
+						rgb: mixOver(lightSoftFill(tint, gamut), WASH.light, p.bg)
 					}
 				]
 			};
@@ -48303,7 +48461,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		const setThemeAndApply = (t) => {
 			setTheme(t);
 			if (!CAPTURE) writePref(LS_THEME, t);
-			if (t !== "theme-vivid") {
+			if (isBaseTheme(t)) {
 				setBase(t);
 				if (!CAPTURE) writePref(LS_BASE, t);
 			}
@@ -48473,12 +48631,12 @@ var EmporiaHermesPlugin = (function(exports) {
 						return next;
 					});
 					else setTheme((cur) => {
-						const next = toggleTheme(cur, baseRef.current);
-						if (!CAPTURE) {
-							writePref(LS_THEME, next);
-							writePref(LS_BASE, next);
+						const next = cycleTheme(cur, baseRef.current);
+						if (!CAPTURE) writePref(LS_THEME, next);
+						if (isBaseTheme(next)) {
+							if (!CAPTURE) writePref(LS_BASE, next);
+							setBase(next);
 						}
-						setBase(next);
 						return next;
 					});
 					return;
