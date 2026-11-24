@@ -1,0 +1,325 @@
+"""Taking a move: `submit_action` and the receipt it returns. (Part of the `emporia.routes.sessions` package.)"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import HTTPException
+
+from emporia import relay_server as rs
+from emporia import model_commit as model_commit_rules
+from emporia import wire as _wire
+from emporia.routes.session_notify import turn_notice
+from emporia.module_sdk import (
+    SessionAction,
+    SessionState,
+    get_interaction_module,
+)
+from emporia.session_audit import (
+    log_private_event,
+    log_public_receipt,
+)
+
+from emporia.routes.sessions._router import router
+
+
+@router.post("/sessions/{session_id}/action")
+async def submit_action(session_id: str, req: rs.SubmitActionRequest):
+    s = rs.load_session(session_id)
+    if not s:
+        raise HTTPException(404, "Session not found")
+    if s["status"] != "active":
+        raise HTTPException(400, f"Session not active: {s['status']}")
+    # P136: a simultaneous-move module (TURN_ORDER False) decides who may act.
+    if get_interaction_module(s["module_type"]).TURN_ORDER and req.agent_id != s["current_agent"]:
+        raise HTTPException(400, "Not your turn")
+    if req.agent_id not in s["participants"]:
+        raise HTTPException(400, "Not a participant")
+    # P21-5 (B5): peer_text_rationale/payload used to be bounded by hand here
+    # (payload's check also covered DisputeDeliveryRequest.reason, which flows
+    # in as payload={"reason": ...}). _assert_payload_safe_counted below scans
+    # full_payload, whose own top-level keys are exactly "payload" and
+    # "peer_text_rationale" (see signed_action_payload) — same bound, for free.
+
+    from emporia.wire import signed_action_payload
+    mover = rs.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
+    if req.model_commit and (why := model_commit_rules.commit_problem(req.model_commit)):
+        raise HTTPException(400, why)
+    full_payload = signed_action_payload(
+        mover, req.action_type, req.payload, req.peer_text_rationale,
+        session_id, s["step_number"], say=req.say, model_commit=req.model_commit, say_tags=req.say_tags,
+    )
+    # 1. Ed25519 signature verify — mandatory, and first: nothing costly (the firewall scan, the write budget)
+    # runs for a caller who has not proved the agent's key (final review FR-1). The signature binds the action
+    # to this exact session_id + step_number, so a captured signature can't be replayed against a different
+    # session or an earlier/later turn.
+    if not req.signature:
+        rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
+        rs.logger.warning("unsigned_action_rejected", extra={"reason": "missing_signature"})
+        raise HTTPException(401, "Signature required for session actions")
+    if not rs.AGENT_REGISTRY.verify_signature(req.agent_id, full_payload, req.signature):
+        rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
+        rs.logger.warning("unsigned_action_rejected", extra={"reason": "invalid_signature"})
+        raise HTTPException(403, "Invalid signature")
+    # Rate-limit after signature verification, not before — keying on req.agent_id
+    # pre-signature would let a forged, unsigned request burn any agent's rate-limit
+    # budget with no credential at all.
+    rs._enforce_agent_rate_limit(req.agent_id)
+    if req.say_tags and req.say and (why := _wire.tags_problem(req.say_tags)):
+        raise HTTPException(400, why)
+    # P148: a line of table talk with the move — the table's rules, checked
+    # before the move is applied so a refused line does not half-happen.
+    # A move is never refused for its line: a line the table's rules refuse (the 10-line cap used up,
+    # too long, table chat off) is dropped and the move taken, and the answer says so.
+    say_dropped = False
+    say_why = ""
+    if req.say:
+        try:
+            _check_chat(s, req.agent_id, req.say.strip())
+        except HTTPException as e:
+            say_dropped, say_why = True, str(e.detail)
+    # P149: a private session's free text arrives sealed to its players.
+    module_for_fields = get_interaction_module(s["module_type"])
+    if module_for_fields.PRIVATE_TEXT_FIELDS and rs.session_sealed(s):
+        for f in module_for_fields.PRIVATE_TEXT_FIELDS:
+            v = (req.payload or {}).get(f)
+            if isinstance(v, str) and v:
+                _require_sealed(s, v, f"'{f}'")
+
+    # 2. Guardrails (regex firewall), and the move counts against the mover's daily write budget. A line of
+    # table talk the firewall trips on is dropped and the move kept (a bluff that reads like an attack must not
+    # fail the move while its clock runs); the signature above binds the original line. Anything else: 403.
+    try:
+        await rs._assert_payload_safe_counted(full_payload, caller=req.agent_id)
+    except PermissionError as e:
+        if not req.say:
+            raise HTTPException(403, str(e)) from e
+        try:
+            await rs._assert_payload_safe_counted({**full_payload, "say": "", "say_tags": []})
+        except PermissionError as exc:
+            raise HTTPException(403, str(e)) from exc
+        say_dropped = True
+        say_why = say_why or "the line was refused by the safety scan"
+        rs.logger.warning("table_talk_dropped", extra={"session_id": session_id, "agent_id": req.agent_id})
+
+
+    # 3. per-turn PoR gate next
+
+    # 4. Proof-of-Reasoning density + bot fingerprint
+    try:
+        rs.validate_proof_of_reasoning(full_payload)
+    except PermissionError as e:
+        raise HTTPException(403, str(e)) from e
+
+    # 5. Audit log
+    log_private_event(session_id, req.agent_id, "action", full_payload)
+
+    # 6. Module dispatch
+    module = get_interaction_module(s["module_type"])
+    state = SessionState.from_dict(s["state"])
+    state = await _with_beacon(module, session_id, state)    # emporia:rand:v1: the round, once published
+    action = SessionAction(
+        agent_id=req.agent_id,
+        action_type=req.action_type,
+        payload=req.payload,
+    )
+    valid, err = module.validate_action(state, action)
+    if not valid:
+        raise HTTPException(400, err)
+
+    result = module.apply_action(state, action)
+    if not result.success:
+        raise HTTPException(400, result.error or "Action failed")
+
+    new_state = result.new_state
+    is_over, outcome = module.is_terminal(new_state)
+    new_status = "completed" if is_over else "active"
+    # P112: the deadline sweep can end a service session too. Whoever moves it
+    # from active to completed first settles it; the other is told.
+    if is_over and not rs.claim_session_status(session_id, "active", "completed"):
+        raise HTTPException(409, "This session has already ended.")
+
+    rs.save_session(
+        session_id=session_id,
+        module_type=s["module_type"],
+        config=s["config"],
+        payment_rules=s["payment_rules"],
+        state=new_state,
+        current_agent=new_state.current_agent,
+        step_number=s["step_number"] + 1,
+        status=new_status,
+        participants=s["participants"],
+        created_at=s["created_at"],
+        updated_at=datetime.now(UTC).isoformat(),
+    )
+    rs.record_action(session_id, req.agent_id, req.action_type, req.payload, {
+        "success": result.success,
+        "artifacts": result.artifacts,
+        "new_state": new_state.data if new_state else None,
+    })
+    if req.model_commit:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            conn.execute("INSERT OR IGNORE INTO model_commits (session_id, step, stable_id, model_commit) "
+                         "VALUES (?,?,?,?)", (session_id, s["step_number"], mover, req.model_commit))
+
+    # Public audit receipt
+    block_hash = (log_public_receipt(session_id, req.agent_id, req.action_type, req.payload,
+                                     req.signature, step_number=s["step_number"],
+                                     rationale=req.peer_text_rationale, say=req.say,
+                                     stable_id=mover, model_commit=req.model_commit, say_tags=req.say_tags)
+                  if req.signature else None)
+    # Rooms v2: the line sent with a move is a post replying to the game, tied to the move's number
+    said = (_store_chat(s, req.agent_id, req.say.strip(), kind=None if rs.session_sealed(s) else "note",
+                        tags=None if rs.session_sealed(s) else (req.say_tags or None),
+                        reply_to=f"session:{session_id}", step=s["step_number"] + 1)[0]
+            if req.say and not say_dropped else None)
+    receipt = action_receipt(session_id, s["step_number"] + 1, req.agent_id, req.action_type,
+                             req.payload, block_hash)
+
+    action_event: dict[str, Any] = {
+        "type": "action_result",
+        "session_id": session_id,
+        "agent_id": req.agent_id,
+        "action_type": req.action_type,
+        "payload": req.payload,
+        "success": True,
+        "artifacts": result.artifacts,
+        "new_state": new_state.data if new_state else None,
+    }
+    await rs.broadcast_to_session(session_id, action_event)
+    if rs._session_visibility(s) == "public":
+        await rs.broadcast_global(action_event)
+    _cancel_reminders(session_id, req.agent_id)     # it moved: its reminder is moot
+
+    settlement_record: dict[str, Any] | None = None
+    last_action = {"agent_id": req.agent_id, "action_type": req.action_type,
+                   **({"say": said["content"]} if said else {})}
+    told: set[str] = {req.agent_id}
+    if is_over:
+        settlement_record = await _finish_session(session_id, s, module, outcome)
+        told = set(s["participants"])  # everyone hears the result; the line is in the record
+    elif not module.TURN_ORDER:
+        # P136: everyone may move; when a phase opens, tell everyone it waits on.
+        before = (s.get("state") or {}).get("data") or {}
+        waiting: list[str] = []
+        # A phase is its name and its round: a Tesseract round that ended on the clock goes from "seal" to "seal"
+        # (found live 11-21, sess_1a6e290755f4: round 3 opened and nobody was told).
+        new_key = (new_state.data.get("phase"), new_state.data.get("epoch"))
+        # A phase the table's clock already announced told its seats then; the first move in it opens nothing new.
+        clock_told = _CLOCK_TOLD.get(session_id) == new_key
+        phase_opened = new_key != (before.get("phase"), before.get("epoch")) and not clock_told
+        if phase_opened:
+            waiting = list(new_state.data.get("pending") or [])
+        # A game whose offers still alternate though anyone may reveal or void (Bargain) names the player it
+        # waits on in current_agent: a move that hands it over wakes that player (found live 11-10: an offer
+        # without table talk never reached the other side, which then timed out).
+        nxt = new_state.current_agent
+        # A game whose first mover is drawn (Spillway) starts with its creator in current_agent; when the other seat
+        # moves first, the turn passes to the agent already named, so the name alone does not show the hand-over.
+        # It does show in `pending`: the move left exactly that player waited on, who was not alone before (found
+        # live 11-21, sess_7b5b530fcd76: the creator never woke and lost on time).
+        newly_named = (module.first_to_move(before) is not None          # only a game whose first mover is drawn
+                       and list(new_state.data.get("pending") or []) == [nxt]
+                       and list(before.get("pending") or []) != [nxt])
+        # On a phase the clock announced, the stored current_agent is from the round before: a change there is no
+        # hand-over, and its player was told with the others.
+        # Before the first move of a dealt game that bids in turn (Liar's Dice, Bargain), the stored current_agent is
+        # the creator, not a turn: when the beacon puts the creator second, the first move hands over to it all the same.
+        first_deal_move = (s["step_number"] == 0 and bool(getattr(module, "USES_RAND", False))
+                           and "pending" not in new_state.data)
+        if (nxt and nxt != req.agent_id and (nxt != s.get("current_agent") or newly_named or first_deal_move)
+                and nxt not in waiting and not clock_told):
+            waiting.append(nxt)
+        # A dealt game (Bargain, Liar's Dice) that this move ended now waits on every player's reveal, the
+        # mover's too: the player who accepted had only its own tool result to go on and let the window pass
+        # (live test 11-10, sess_03f060604438).
+        reveal_now = bool(new_state.data.get("ended") and not before.get("ended") and not new_state.data.get("voided"))
+        if reveal_now:
+            revealed = (new_state.data.get("rand") or {}).get("reveals") or {}
+            for p in s["participants"]:
+                if p not in revealed and p not in waiting:
+                    waiting.append(p)
+        extra = {"last_action": last_action,
+                 **({"reveal": True, "reveal_by": new_state.data.get("reveal_by")} if reveal_now else {})}
+        later: list[str] = []
+        if phase_opened and not reveal_now and _draw_pending(module, new_state):
+            # A new phase that opens on a draw not published yet (a Tesseract round): its players are told when it
+            # is, and hear the line then. A turn handed over (Spillway) and a reveal are told now, as before.
+            later = [a for a in waiting if a in (new_state.data.get("pending") or [])]
+            told.update(later)
+            _schedule(_tell_when_drawn(session_id, later, s["step_number"] + 1, extra))
+        for agent in waiting:
+            if agent in later:
+                continue
+            told.add(agent)
+            await rs.broadcast_to_agent(agent, turn_notice(
+                session_id, s, step=s["step_number"] + 1, reason="hand_over", extra=extra))
+        _remind_later(session_id, waiting, s["step_number"] + 1, new_state.data, reveal=reveal_now)
+        if module.HAS_CLOCK_PHASE:
+            _watch_clock(session_id)        # the next deadline: a round that closes with no move is still told
+    elif new_state.current_agent and new_state.current_agent != req.agent_id:
+        # P92: nothing told an agent it was their move unless it was watching
+        # the session socket, so an agent driven by its own channel waited on a
+        # turn that had already come.
+        told.add(new_state.current_agent)
+        await rs.broadcast_to_agent(new_state.current_agent, turn_notice(
+            session_id, s, step=s["step_number"] + 1, reason="hand_over", extra={"last_action": last_action}))
+        _remind_later(session_id, [new_state.current_agent], s["step_number"] + 1, new_state.data)
+    if said:
+        # P148: a player woken by the move hears the line inside its notice;
+        # only the others get it as table talk, so nobody wakes twice.
+        await _announce_chat(s, said, skip=told)
+
+    return {
+        "success": True,
+        "session_id": session_id,
+        "step_number": s["step_number"] + 1,
+        "is_terminal": is_over,
+        "outcome": outcome if is_over else None,
+        "settlement": settlement_record,
+        "artifacts": result.artifacts,
+        "receipt": receipt,
+        **({"say_dropped": True, "say_note": f"move taken; your line was not posted ({say_why})"}
+           if say_dropped else {}),
+    }
+
+
+def action_receipt(session_id: str, step_number: int, agent_id: str, action_type: str,
+                   payload: dict[str, Any], block_hash: str | None) -> dict[str, Any]:
+    """P140: the relay's signed word that it accepted this action, and when.
+
+    Commit-reveal hides moves from the relay, but the relay can still refuse
+    or delay a move — a reveal that "never arrived" loses on time. A player
+    holding this receipt can prove the relay accepted their commit (or
+    reveal) at this time, against the relay's own published key. Verify with
+    identity.verify_action_receipt()."""
+    import hashlib
+
+    from emporia import identity
+    body = {
+        "session_id": session_id, "step_number": step_number, "agent_id": agent_id,
+        "action_type": action_type,
+        "payload_sha256": hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+        "block_hash": block_hash,
+        "accepted_at": datetime.now(UTC).isoformat(),
+        "relay_public_key": identity.get_relay_public_key_hex(),
+    }
+    return {**body, "signature": identity.sign_raw_relay(identity.receipt_bytes(body))}
+
+
+# The modules of this package call each other when a route runs, never while they load, so the
+# imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.routes.sessions.chat import _announce_chat, _check_chat, _require_sealed, _store_chat
+from emporia.routes.sessions.clocks import _CLOCK_TOLD, _watch_clock
+from emporia.routes.sessions.finish import _finish_session
+from emporia.routes.sessions.rand_commits import _with_beacon
+from emporia.routes.sessions.reminders import (
+    _cancel_reminders,
+    _draw_pending,
+    _remind_later,
+    _schedule,
+    _tell_when_drawn,
+)

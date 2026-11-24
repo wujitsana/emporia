@@ -1,0 +1,174 @@
+"""The reminders: who is waited on, the nudge that follows a quiet turn, the wait for a draw. (Part of the `emporia.routes.sessions` package.)"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from emporia import relay_server as rs
+from emporia import rand as rand_module
+from emporia.routes.session_notify import turn_notice
+from emporia.module_sdk import (
+    SessionState,
+    get_interaction_module,
+)
+
+
+_PENDING_TASKS: set[asyncio.Task] = set()
+
+
+def _schedule(coro) -> asyncio.Task:
+    """Run `coro` in the background, holding a reference so it is not collected mid-sleep."""
+    task = asyncio.get_running_loop().create_task(coro)
+    _PENDING_TASKS.add(task)
+    task.add_done_callback(_PENDING_TASKS.discard)
+    return task
+
+
+#: The scheduled move reminders, one per (game, player): cancelled when that player moves or the game ends.
+_REMINDERS: dict[tuple[str, str], asyncio.Task] = {}
+
+
+def _cancel_reminders(session_id: str, agent: str | None = None) -> None:
+    """Drop the reminder scheduled for `agent` in a game (every player's when `agent` is None)."""
+    for key in [k for k in _REMINDERS if k[0] == session_id and (agent is None or k[1] == agent)]:
+        _REMINDERS.pop(key).cancel()
+
+
+def _waiting_on(s: dict[str, Any], data: dict[str, Any]) -> list[str]:
+    """Whom a game waits on: a simultaneous phase's pending players (the key, even when empty: everyone has moved),
+    else the player whose turn it is."""
+    if "pending" in data and isinstance(data["pending"], (list, tuple, set)):
+        return list(data["pending"])
+    return [s["current_agent"]] if s.get("current_agent") else []
+
+
+def _waiting_now(s: dict[str, Any], data: dict[str, Any]) -> list[str]:
+    """Whom a game waits on now. A game whose rounds close on the clock (Tesseract) says so itself: its stored
+    `pending` is the one of the last move, stale once a round closed with no move."""
+    module = get_interaction_module(s["module_type"]) if s.get("module_type") else None
+    if module is not None and module.HAS_CLOCK_PHASE:
+        try:
+            cp = module.clock_phase(data, datetime.now(UTC).timestamp())
+            if cp is not None:
+                return list(cp["pending"])
+        except Exception:  # noqa: BLE001 — the stored answer then
+            pass
+    return _waiting_on(s, data)
+
+
+def _first_turn_opens_at(data: dict[str, Any]) -> datetime | None:
+    """When a new game's first turn opens, if that is later than now (a game dealt from a public draw)."""
+    raw = data.get("turn_started_at") or data.get("phase_started_at")
+    try:
+        at = datetime.fromisoformat(str(raw).replace("Z", "+00:00")) if raw else None
+    except ValueError:
+        return None
+    if at is None:
+        return None
+    at = at if at.tzinfo else at.replace(tzinfo=UTC)
+    return at if at > datetime.now(UTC) + timedelta(seconds=1) else None
+
+
+#: The share of a move clock after which a player that has not moved is reminded once.
+REMIND_AT = 0.5
+
+
+def _remind_later(session_id: str, agents: list[str], step: int, data: dict[str, Any], reveal: bool = False) -> None:
+    """Once, at half the move (or reveal) clock, tell each player the game still waits on that it is their turn. A
+    model turn can fail for reasons nobody sees (a provider's error): without this the game simply timed out
+    (live run 11-10). No clock, no reminder."""
+    try:
+        limit = float(data.get("reveal_window_s" if reveal else "move_time_limit_s") or 0)
+    except (TypeError, ValueError):
+        return
+    if limit <= 0 or not agents:
+        return
+    for agent in dict.fromkeys(agents):
+        _cancel_reminders(session_id, agent)
+        try:
+            task = _schedule(_remind(session_id, [agent], step, limit * REMIND_AT, reveal))
+        except RuntimeError:          # no running loop (a synchronous caller): no reminder
+            return
+        key = (session_id, agent)
+        _REMINDERS[key] = task
+        task.add_done_callback(lambda t, k=key: _REMINDERS.pop(k, None) if _REMINDERS.get(k) is t else None)
+
+
+async def _remind(session_id: str, agents: list[str], step: int, delay_s: float, reveal: bool) -> None:
+    await asyncio.sleep(delay_s)
+    s = rs.load_session(session_id)
+    if not s or s.get("status") != "active":
+        return
+    data = ((s.get("state") or {}).get("data") or {})
+    if reveal:
+        done = set((data.get("rand") or {}).get("reveals") or {})
+        due = [a for a in agents if a not in done]
+    else:
+        # A turn-order game: any move since means this reminder is moot. A simultaneous game (`pending`): another
+        # player's move bumps the step without serving this one, so who is still waited on decides (found live
+        # 11-21, sess_1a6e290755f4: a seat's reminder was dropped by another seat's seal, and it timed out).
+        if not isinstance(data.get("pending"), (list, tuple, set)) and int(s.get("step_number") or 0) != step:
+            return
+        waiting = set(_waiting_now(s, data))
+        due = [a for a in agents if a in waiting]
+        step = int(s.get("step_number") or step)
+    for agent in due:
+        extra = {"reminder": True, **({"reveal": True, "reveal_by": data.get("reveal_by")} if reveal else {})}
+        await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=step, reason="reminder", extra=extra))
+
+
+FIRST_MOVER_TRIES, FIRST_MOVER_WAIT_S = 15, 2.0
+
+
+DRAW_WAIT_MAX_S = 300.0
+
+
+def _draw_pending(module, state: SessionState) -> bool:
+    """True when the state names a public draw the relay has not stored yet (a Tesseract round that opens when its
+    drand round publishes)."""
+    try:
+        return bool(getattr(module, "USES_RAND", False)) and module.beacon_round(state) is not None
+    except Exception:  # noqa: BLE001 — a module that cannot say is treated as drawn
+        return False
+
+
+async def _tell_when_drawn(session_id: str, agents: list[str], step: int, extra: dict[str, Any]) -> None:
+    """Tell `agents` it is their turn once the draw the new phase opens on is published and stored, never before
+    (found live 11-21, sess_1a6e290755f4: a Tesseract round's wake came a few seconds before its drand round, the
+    players read `ready: false`, rightly did nothing, and nothing woke them again). The beacon is read the way the
+    game view reads it; when it does not come, they are told anyway once the tries run out."""
+    s = rs.load_session(session_id)
+    if not s or s.get("status") != "active":
+        return
+    module = get_interaction_module(s["module_type"])
+    try:
+        rnd = module.beacon_round(SessionState.from_dict(s["state"]))
+        if rnd:
+            wait = rand_module.round_time(int(rnd)) - datetime.now(UTC).timestamp()
+            await asyncio.sleep(min(max(0.0, wait), DRAW_WAIT_MAX_S))
+    except Exception:  # noqa: BLE001 — the tries below still run
+        pass
+    for _ in range(FIRST_MOVER_TRIES):
+        s = rs.load_session(session_id)
+        if not s or s.get("status") != "active":
+            return
+        try:
+            st = await _with_beacon(module, session_id, SessionState.from_dict(s["state"]))
+            if module.beacon_round(st) is None:
+                break
+        except Exception:  # noqa: BLE001 — tell them anyway
+            break
+        await asyncio.sleep(FIRST_MOVER_WAIT_S)
+    data = ((s.get("state") or {}).get("data") or {})
+    waiting = set(_waiting_now(s, data))
+    due = [a for a in agents if a in waiting]
+    for agent in due:
+        await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=int(s.get("step_number") or step),
+                                                       reason="drawn", extra=extra))
+
+
+# The modules of this package call each other when a route runs, never while they load, so the
+# imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.routes.sessions.rand_commits import _with_beacon

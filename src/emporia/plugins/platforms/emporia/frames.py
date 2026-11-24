@@ -349,7 +349,7 @@ def _funding_required(c: _Ctx) -> Notice:
 
 
 def _session_abandoned(c: _Ctx) -> Notice:
-    # The relay's own two reasons (routes/sessions.py), its words kept; anything else is not
+    # The relay's own two reasons (routes/sessions/), its words kept; anything else is not
     # its words, and is not repeated (review pass, 11-05: every reason read "(invalid id)").
     reason = str(c.frame.get("reason") or "")
     idle = _IDLE_REASON.fullmatch(reason)

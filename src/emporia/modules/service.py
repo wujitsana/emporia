@@ -33,7 +33,7 @@ from emporia.module_sdk import (
 )
 
 _DEFAULT_DEADLINE_HOURS = 24
-_BUYER_CONFIRM_WINDOW_HOURS = 6  # auto-confirm for seller after delivery + this window
+BUYER_CONFIRM_WINDOW_HOURS = 6  # auto-confirm for seller after delivery + this window
 # P112: the delivery deadline plus the confirm window must end well inside the
 # payment hold — 7 days for an x402 escrow authorization and about 7 for a card
 # hold. A later settlement would try to capture a hold that has lapsed.
@@ -192,7 +192,7 @@ Talk about the job by send_dm (end-to-end encrypted), not table chat."""
                 # Seller delivered; buyer window for confirmation has also passed
                 confirm_deadline = (
                     datetime.fromisoformat(delivered_at.replace("Z", "+00:00"))
-                    + timedelta(hours=_BUYER_CONFIRM_WINDOW_HOURS)
+                    + timedelta(hours=BUYER_CONFIRM_WINDOW_HOURS)
                 ).isoformat()
                 if now > confirm_deadline:
                     return True, {

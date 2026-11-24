@@ -54,6 +54,7 @@ import json
 import threading
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
+from emporia.canonical import canonical_utf8 as canonical_json   # RFC 8785 for what a Privy request body holds; CDP's request hash sorts the same way
 
 ROLES = ("identity", "encryption", "evm", "svm")
 CAPABILITIES = ("identity", "open", "evm-typed-data", "evm-transaction", "solana", "make-keys")
@@ -508,12 +509,6 @@ def _json_ready(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_json_ready(v) for v in value]
     return value
-
-
-def canonical_json(value: Any) -> str:
-    """RFC 8785 for what a Privy request body holds (objects, arrays, strings,
-    integers, booleans): sorted keys, no spaces. CDP's request hash sorts the same way."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 class _Hosted(Backend):

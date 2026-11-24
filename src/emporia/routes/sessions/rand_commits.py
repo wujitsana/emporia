@@ -1,0 +1,111 @@
+"""`emporia:rand:v1`: a player's commitment, the recorded result and the beacon draw. (Part of the `emporia.routes.sessions` package.)"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
+
+from emporia import relay_server as rs
+from emporia import translog
+from emporia.routes import beacon as beacon_route
+from emporia.module_sdk import (
+    SessionState,
+)
+
+
+def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[str, Any] | None) -> dict[str, Any]:
+    """`emporia:rand:v1`: a player's signed commitment `sha256(s || nonce)` and the drand round it
+    names, with its create or join. The relay checks the shape, the signature and the round rule
+    (at least 10 rounds after the signing time) and stores it; it never sees the secret."""
+    from emporia import rand, wire
+    from emporia.routes.agents import _signed_at
+    c = commit if isinstance(commit, dict) else {}
+    if not c:
+        raise HTTPException(400, ("this game draws from the randomness service: carry rand_commit "
+                                  "{hash, beacon_round, at, signature} - a commitment sha256(s || nonce) to a "
+                                  "secret you keep, naming a drand round (your Emporia tools add it)"))
+    if set(c) != {"hash", "beacon_round", "at", "signature"} or not rand.is_hex(c["hash"], 32) \
+            or not isinstance(c["at"], str) or not isinstance(c["signature"], str):
+        raise HTTPException(400, "rand_commit is {hash: 64 hex, beacon_round: int, at: ISO time, signature}")
+    _signed_at(c["at"])
+    why = rand.commit_round_problem(c["at"], c["beacon_round"])
+    if why:
+        raise HTTPException(400, why)
+    # The relay's own clock too: a backdated `at` must not let a commitment name a round already published.
+    why = rand.relay_clock_problem(c["beacon_round"], datetime.now(UTC).timestamp())
+    if why:
+        raise HTTPException(400, why)
+    if not rs.AGENT_REGISTRY.verify_signature(agent_id, wire.signed_rand_commit_payload(
+            session_id, rs.AGENT_REGISTRY.get_stable_id(agent_id) or "", seat, c["hash"], c["beacon_round"],
+            c["at"]), c["signature"]):
+        raise HTTPException(403, "rand_commit's signature does not verify over this game, seat and your key")
+    return {"seat": seat, "stable_id": rs.AGENT_REGISTRY.get_stable_id(agent_id) or "",
+            **{k: c[k] for k in ("hash", "beacon_round", "at", "signature")}}
+
+
+def _record_rand_commits(session_id: str, config: dict[str, Any]) -> None:
+    """Keep each player's signed commitment as a row, so it is logged like every other signed act."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        for agent, c in (((config or {}).get("rand") or {}).get("commits") or {}).items():
+            conn.execute("INSERT OR IGNORE INTO rand_commits (session_id, agent_id, seat, hash, beacon_round, at, "
+                         "signature) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (session_id, agent, c["seat"], c["hash"], c["beacon_round"], c["at"], c["signature"]))
+
+
+def _record_rand_result(session_id: str, outcome: Any) -> None:
+    """How a game that drew from the beacon ended: logged, with the round and its signature."""
+    s = rs.load_session(session_id)
+    if s is None or not isinstance(outcome, dict):
+        return
+    data = (s.get("state") or {}).get("data") or {}
+    r = data.get("rand") or {}
+    r = {**r, "round": r.get("round") or data.get("weights_round")}     # dealt Blotto names its round at creation
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("INSERT OR IGNORE INTO rand_results (session_id, beacon_round, beacon_signature, termination, "
+                     "winner, outcome_hash, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (session_id, int(r.get("round") or 0), r.get("beacon_sig") or "",
+                      str(outcome.get("termination") or ""), outcome.get("winner") or "",
+                      translog.content_hash(json.dumps(outcome, sort_keys=True, default=str)),
+                      datetime.now(UTC).isoformat()))
+
+
+async def _with_beacon(module, session_id: str, state: SessionState) -> SessionState:
+    """`state` with the drand round(s) the module needs now, once published and verified (the relay is a
+    cache: every client checks the same signature). `module.with_beacon` stores each; a module that draws
+    per turn may name a further round once one is stored, so this asks again (at most 3 rounds).
+    Unchanged when not needed or not there."""
+    seen: set[int] = set()
+    for _ in range(3):
+        rnd = module.beacon_round(state)
+        if rnd is None or rnd in seen:
+            break
+        seen.add(rnd)
+        sig = await run_in_threadpool(beacon_route.signature, rnd)
+        if not sig:
+            break
+        state = module.with_beacon(state, rnd, sig)
+    return state
+
+
+async def _persist_beacon(session_id: str, module) -> None:
+    """A finished game keeps the round its result was computed from, in its state, so anyone
+    re-checks it without asking. Idempotent."""
+    s = rs.load_session(session_id)
+    if s is None:
+        return
+    state = SessionState.from_dict(s["state"])
+    if state.data.get("rand", {}).get("beacon_sig"):
+        return
+    rnd = (state.data.get("rand") or {}).get("round")
+    sig = await run_in_threadpool(beacon_route.signature, rnd) if rnd else None
+    if not sig:
+        return
+    state = SessionState(data={**state.data, "rand": {**state.data["rand"], "beacon_sig": sig}},
+                         current_agent=state.current_agent, step_number=state.step_number, metadata=state.metadata)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
+                     (json.dumps(state.to_dict()), session_id))

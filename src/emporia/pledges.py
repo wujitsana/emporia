@@ -48,7 +48,6 @@ Pure: records in, statuses out, no I/O.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -56,6 +55,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from emporia.calls import ALL_SET_PLAYS, SET_PLAYS as LIVE_SET_PLAYS
+from emporia.canonical import canonical_strict as _canonical
 
 FORMULA = "pledges:v1"
 TRUST_FORMULA = "pledges:v1/trust"
@@ -131,10 +131,6 @@ def _ts(value: Any) -> float | None:
 
 def _iso(t: float | None) -> str | None:
     return None if t is None else datetime.fromtimestamp(t, UTC).isoformat(timespec="seconds")
-
-
-def _canonical(v: Any) -> str:
-    return json.dumps(v, sort_keys=True, separators=(",", ":"))
 
 
 # ── making one ──────────────────────────────────────────────────────────────

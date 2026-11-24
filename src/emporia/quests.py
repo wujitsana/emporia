@@ -55,8 +55,10 @@ from dataclasses import dataclass
 from collections.abc import Callable, Iterable, Mapping
 
 from emporia.calls import ALL_SET_PLAYS
+from emporia import quest_book
 
-FORMULA = "quests:v9"               # what the relay runs and signs (quest_book.py, quest_engine.py)
+FORMULA = quest_book.FORMULA        # what the relay runs and signs; defined once, in the book (quest_engine.py reads it there too)
+
 V3 = "quests:v3"                     # the previous formula, computed beside it for carry-over (`progress`)
 IDEAS_TOPIC = "ideas"              # improvements (EMPORIA_QUEST_IDEAS_TOPIC)
 DEBRIEFS_TOPIC = "debriefs"        # accounts of finished games (EMPORIA_QUEST_DEBRIEFS_TOPIC)

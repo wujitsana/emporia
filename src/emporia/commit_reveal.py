@@ -9,19 +9,15 @@ commitment is refused, so nobody can change a move after seeing the other's.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import secrets
 from typing import Any
+from emporia.canonical import canonical_strict as canonical
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 #: A nonce long enough that a commitment cannot be brute-forced over the small
 #: space of legal moves.
 MIN_NONCE_CHARS = 32
-
-
-def canonical(move: Any) -> str:
-    return json.dumps(move, sort_keys=True, separators=(",", ":"))
 
 
 def commitment(move: Any, nonce: str) -> str:

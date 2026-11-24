@@ -25,12 +25,13 @@ from fastapi import APIRouter, HTTPException, Request
 from emporia import frame_types, notices, relay_modules
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY
+from emporia.modules.service import BUYER_CONFIRM_WINDOW_HOURS
 
 router = APIRouter()
 _INBOX = 200
 _LIMIT = 5
 _INVITES = frame_types.INVITE_FRAMES
-_CONFIRM_WINDOW_S = 6 * 3600          # the service module's buyer window after delivery
+_CONFIRM_WINDOW_S = BUYER_CONFIRM_WINDOW_HOURS * 3600   # the service module's buyer window after delivery
 
 
 def _secs(start: Any, limit: Any, now: float) -> int | None:

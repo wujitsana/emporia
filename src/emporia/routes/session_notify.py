@@ -1,6 +1,6 @@
 """The `your_turn` frame: one builder for every place the relay tells a player a turn is theirs.
 
-The six sites in `routes/sessions.py` (the opening, a hand-over after a move, a phase that opened, a reminder, a
+The six sites in `routes/sessions/` (the opening, a hand-over after a move, a phase that opened, a reminder, a
 first mover told when the draw is stored, a simultaneous phase) differ in who is told and when, never in what the
 frame holds. The type string is the frame registry's (`frame_types.FRAME_TYPES`); a test pins that it is registered.
 """

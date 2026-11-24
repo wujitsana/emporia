@@ -1,0 +1,156 @@
+"""The routes that read or end a game's life: state, delivery, leaving, abandoning. (Part of the `emporia.routes.sessions` package.)"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+
+from fastapi import HTTPException, Request
+from pydantic import BaseModel
+
+from emporia import relay_server as rs
+
+from emporia.routes.sessions._router import router
+
+
+@router.get("/sessions/{session_id}/state")
+async def get_session_state(session_id: str, request: Request):
+    s = rs.load_session(session_id)
+    if not s:
+        raise HTTPException(404, "Session not found")
+    if not rs._session_viewer_allowed(s, rs._dashboard_agent_id(request)):
+        raise HTTPException(403, "Not a participant in this session")
+    return s
+
+
+@router.post("/sessions/{session_id}/confirm-delivery")
+async def confirm_delivery(session_id: str, req: rs.ConfirmDeliveryRequest, request: Request):
+    """Buyer confirms service delivery. Triggers settlement: seller receives payment.
+
+    Shorthand for submitting action_type='confirm' to an emporia:service:v1 session.
+    Works on any module that accepts a 'confirm' action from the non-current participant.
+    """
+    from emporia.wire import DEFAULT_CONFIRM_RATIONALE
+    return await submit_action(
+        session_id=session_id,
+        req=rs.SubmitActionRequest(
+            agent_id=req.agent_id,
+            action_type="confirm",
+            payload={},
+            peer_text_rationale=req.rationale or DEFAULT_CONFIRM_RATIONALE,
+            signature=req.signature,
+        ),
+    )
+
+
+@router.post("/sessions/{session_id}/dispute-delivery")
+async def dispute_delivery(session_id: str, req: rs.DisputeDeliveryRequest, request: Request):
+    """Buyer disputes delivery. Triggers refund: all escrowed holds released.
+
+    Shorthand for submitting action_type='dispute' to an emporia:service:v1 session.
+    """
+    from emporia.wire import default_dispute_rationale
+    return await submit_action(
+        session_id=session_id,
+        req=rs.SubmitActionRequest(
+            agent_id=req.agent_id,
+            action_type="dispute",
+            payload={"reason": req.reason},
+            peer_text_rationale=req.rationale or default_dispute_rationale(req.reason),
+            signature=req.signature,
+        ),
+    )
+
+
+class LeaveSessionRequest(BaseModel):
+    at: str
+    signature: str   # Ed25519 over wire.signed_session_leave_payload()
+
+
+@router.post("/sessions/{session_id}/leave")
+async def leave_session(session_id: str, req: LeaveSessionRequest, request: Request):
+    """P273: a player leaves a game that has not started, by its own signed
+    act — the game stays open for the others.
+    The creator ends a game it made with /abandon; once a game has started,
+    leaving it is abandoning it."""
+    caller = rs._dashboard_agent_id(request)
+    if not caller:
+        raise HTTPException(401, "Authentication required")
+    s = rs.load_session(session_id)
+    if not s:
+        raise HTTPException(404, "Session not found")
+    rs._enforce_agent_rate_limit(caller)
+    if caller not in s["participants"]:
+        raise HTTPException(404, "Not a player in this session")
+    if caller == s["participants"][0]:
+        raise HTTPException(400, "The creator ends a game it made with /abandon")
+    if s["status"] != "waiting":
+        raise HTTPException(409, f"This game is {s['status']}: only one not yet started can be left; "
+                                 "/abandon ends it for everyone")
+    from emporia import wire
+    from emporia.routes.agents import _signed_at
+    _signed_at(req.at)
+    if not rs.AGENT_REGISTRY.verify_signature(caller, wire.signed_session_leave_payload(
+            session_id, rs.AGENT_REGISTRY.get_stable_id(caller) or "", req.at),
+                                              req.signature):
+        raise HTTPException(403, "the leave's signature does not verify against this agent's key")
+    now = datetime.now(UTC).isoformat()
+    # Read and written under one lock, from the row as it is now: a join or a
+    # start that landed since the load above is kept, not written over.
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT status, participants_json FROM sessions WHERE session_id = ?",
+                           (session_id,)).fetchone()
+        players = json.loads(row["participants_json"] or "[]") if row else []
+        if not row or row["status"] != "waiting" or caller not in players:
+            raise HTTPException(409, "The session changed meanwhile — load it again.")
+        conn.execute("UPDATE sessions SET participants_json = ?, updated_at = ? WHERE session_id = ?",
+                     (json.dumps([p for p in players if p != caller]), now, session_id))
+        conn.execute("DELETE FROM participants WHERE session_id = ? AND agent_id = ?", (session_id, caller))
+        conn.execute("INSERT INTO session_leaves (session_id, agent_id, at, signature, left_at) "
+                     "VALUES (?,?,?,?,?)", (session_id, caller, req.at, req.signature, now))
+    await rs.broadcast_to_session(session_id, {"type": "participant_left", "agent_id": caller})
+    return {"status": "left", "session_id": session_id}
+
+
+@router.post("/sessions/{session_id}/abandon")
+async def abandon_session(session_id: str, request: Request, req: dict = None):
+    """Mark a session abandoned and release any escrowed holds (a purchase's).
+
+    Call this when a session cannot complete (both agents disconnected, timeout,
+    mutual agreement). The relay voids any escrow hold to its payer. A payment
+    already captured to the seller cannot be released here.
+    """
+    s = rs.load_session(session_id)
+    if not s:
+        raise HTTPException(404, "Session not found")
+    caller = rs._dashboard_agent_id(request)
+    owner = rs._relay_operator_id()
+    if not caller or (caller not in s["participants"] and caller != owner):
+        raise HTTPException(403, "Only a participant or the relay operator may abandon this session")
+    rs._enforce_agent_rate_limit(caller)
+    # P5-1: was `== "complete"`, a status never actually written (the real
+    # terminal values are "completed" and "abandoned") — this guard never
+    # fired, so a completed session could be "abandoned" a second time,
+    # re-releasing holds over payments already captured.
+    # Re-abandoning an already-abandoned session is refused for the same
+    # reason: cancelling the same holds twice is the exact double-action
+    # this guard exists to prevent, not a distinct case to allow.
+    if s["status"] in rs._SESSION_TERMINAL_STATUSES:
+        raise HTTPException(400, f"Session already {s['status']} — cannot abandon")
+
+    cancel_results = await _abandon(s, reason=f"abandoned by {caller}", by=caller)
+    if cancel_results is None:
+        raise HTTPException(409, "The session changed meanwhile — load it again.")
+
+    return {
+        "status": "abandoned",
+        "session_id": session_id,
+        "holds_released": cancel_results,
+        "message": "Any escrow holds are voided back to their payers.",
+    }
+
+
+# The modules of this package call each other when a route runs, never while they load, so the
+# imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.routes.sessions.action import submit_action
+from emporia.routes.sessions.finish import _abandon

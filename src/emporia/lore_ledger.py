@@ -67,6 +67,9 @@ from emporia.modules import lore as C
 
 #: Events a quiet or failed chapter hands to the next one are kept this many epochs, so the carry cannot grow for ever.
 CARRY_EPOCHS = 3
+#: A signed `at` is within this many seconds of the relay's Lore clock (the relay's freshness rule for a join, a seal,
+#: a ballot); `scripts/verify_lore.py` allows a minute more when it checks a join's stamp against the signed time.
+SIGNED_AT_FRESH_S = 600
 #: A roster taken later than this after its slot's call is marked `late`: the call round, and so the draw, is public.
 SNAPSHOT_GRACE_S = 30
 #: What an event's line shows once the post, topic or room it was built from has been removed.

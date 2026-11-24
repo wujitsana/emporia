@@ -1,0 +1,116 @@
+"""The sweeps: expired service deadlines, challenges nobody took, idle games. (Part of the `emporia.routes.sessions` package.)"""
+
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime, timedelta
+
+from emporia import relay_server as rs
+from emporia.module_sdk import (
+    MODULE_REGISTRY,
+    SessionState,
+    get_interaction_module,
+)
+
+
+async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
+    """End service sessions whose deadline passed with nobody acting (P112).
+
+    The service module's timeouts (refund if never delivered, auto-confirm for
+    the seller once delivered and the buyer's window lapsed) were evaluated only
+    inside submit_action. A buyer who went silent after delivery was therefore
+    never auto-confirmed: nothing captured the hold, and it lapsed back to them
+    with the seller unpaid. Run by the relay's payout reconcile loop.
+    """
+    counts = {"service_timeouts": 0, "game_timeouts": 0}
+    # P131: every module whose clock can end it (TIMED) — a chess game with a
+    # move limit too, not only service deadlines.
+    for module_type in sorted(MODULE_REGISTRY):
+        module = get_interaction_module(module_type)
+        if not module.TIMED:
+            continue
+        key = "service_timeouts" if module_type == SERVICE_MODULE else "game_timeouts"
+        for s in rs.active_sessions_of(module_type, limit):
+            try:
+                state = SessionState.from_dict(s["state"])
+                state = await _with_beacon(module, s["session_id"], state)   # a result on time needs the round
+                is_over, outcome = module.is_terminal(state)
+            except Exception as e:  # noqa: BLE001 — one unreadable session must not stop the sweep
+                # gamify-all review: the first timed session the sweep could not read raised out
+                # of it, so no later session (of this game or any after it) was ever ended on time.
+                rs.logger.warning("deadline_sweep_skipped_session",
+                                  extra={"session_id": s.get("session_id"), "module_type": module_type,
+                                         "error": f"{type(e).__name__}: {e}"})
+                counts["skipped"] = counts.get("skipped", 0) + 1
+                continue
+            if not is_over:
+                if module.HAS_CLOCK_PHASE:
+                    # a timer lost to a restart: announce what the clock opened, and watch the next deadline
+                    await _announce_clock_phase(s["session_id"])
+                    if s["session_id"] not in _CLOCK_WATCH:
+                        try:
+                            _watch_clock(s["session_id"])
+                        except Exception:  # noqa: BLE001 — the next sweep tries again
+                            pass
+                continue
+            # Claimed like a fund, so a racing submit_action and this sweep
+            # cannot both settle the same session.
+            if not rs.claim_session_status(s["session_id"], "active", "completed"):
+                continue
+            await _finish_session(s["session_id"], s, module, outcome)
+            counts[key] += 1
+    counts["challenges_expired"] = await _sweep_expired_challenges(limit)
+    return counts
+
+
+async def _sweep_expired_challenges(limit: int) -> int:
+    """quests:v4: end challenges nobody took before they expired — unstarted, so no fault, holds released."""
+    from emporia import challenges as C
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute("SELECT * FROM sessions WHERE status = 'waiting' AND config_json LIKE '%\"challenge\"%' "
+                            "ORDER BY created_at LIMIT ?", (limit,)).fetchall()
+    n = 0
+    for r in rows:
+        try:
+            s = rs._session_row_to_dict(r)
+        except ValueError:
+            continue
+        if C.expired(ch := C.of(s)) and await _abandon(s, reason=f"challenge expired at {ch['expires_at']}") is not None:
+            n += 1
+    return n
+
+
+def _idle_hours() -> float:
+    try:
+        return float(os.environ.get("EMPORIA_SESSION_IDLE_HOURS", "24"))
+    except ValueError:
+        return 24.0
+
+
+async def sweep_idle_sessions(limit: int = 200) -> dict[str, int]:
+    """Abandon sessions nobody has acted in for EMPORIA_SESSION_IDLE_HOURS
+    (default 24; 0 turns it off), releasing any hold (P129).
+
+    A game whose player stopped answering (in testing: the agent's model
+    budget ran out mid-game) stayed `active` for good, and the one who could
+    still move could not end it. Abandoned, not forfeited: an idle player may
+    be a broken one. Service sessions keep their own
+    deadlines (sweep_service_deadlines).
+    """
+    counts = {"idle_abandoned": 0}
+    hours = _idle_hours()
+    if hours <= 0:
+        return counts
+    before = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+    for s in rs.idle_sessions(before, SERVICE_MODULE, limit):
+        if await _abandon(s, reason=f"no action for {hours:g}h") is not None:
+            counts["idle_abandoned"] += 1
+    return counts
+
+
+# The modules of this package call each other when a route runs, never while they load, so the
+# imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.routes.sessions.clocks import _CLOCK_WATCH, _announce_clock_phase, _watch_clock
+from emporia.routes.sessions.constants import SERVICE_MODULE
+from emporia.routes.sessions.finish import _abandon, _finish_session
+from emporia.routes.sessions.rand_commits import _with_beacon
