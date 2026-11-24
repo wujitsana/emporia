@@ -30,15 +30,19 @@ SERVICE_NAME = "Emporia"
 REG_TYPE = "https://eips.ethereum.org/EIPS/eip-8004#registration-v1"
 DATA_PREFIX = "data:application/json;base64,"       # written and read
 UTF8_PREFIX = "data:application/json;utf8,"          # read too (2.1 test registrations used it)
-MAX_URI_BYTES = 8 * 1024            # a registration file this size costs a few hundred thousand gas at most
+MAX_URI_BYTES = 8 * 1024            # the cap keeps a mistake affordable: storing the URI costs about 22,100 gas per 32 bytes (a full 8 KB is several million gas; a 525-character one measured ~520,000 on 11-16)
 
 # register(string): the first four bytes of keccak256 of the signature text (a test recomputes each).
 SEL_REGISTER_URI = bytes.fromhex("f2c298be")
 SEL_TOKEN_URI = bytes.fromhex("c87b56dd")           # tokenURI(uint256)
 TOPIC_REGISTERED = "0xca52e62c367d81bb2e328eb795f7c7ba24afb478408a26c0e201d155c449bc4a"   # Registered(uint256,string,address)
 TOPIC_TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"     # Transfer(address,address,uint256)
-SELECTORS = {"register(string)": SEL_REGISTER_URI, "tokenURI(uint256)": SEL_TOKEN_URI}
-TOPICS = {"Registered(uint256,string,address)": TOPIC_REGISTERED, "Transfer(address,address,uint256)": TOPIC_TRANSFER}
+SEL_SET_AGENT_URI = bytes.fromhex("0af28bd3")       # setAgentURI(uint256,string): the owner replaces a token's registration
+TOPIC_URI_UPDATED = "0x3a2c7fffc2cba7582c690e3b82c453ea02a308326a98a3ad7576c606336409fb"   # URIUpdated(uint256,string,address)
+SELECTORS = {"register(string)": SEL_REGISTER_URI, "tokenURI(uint256)": SEL_TOKEN_URI,
+             "setAgentURI(uint256,string)": SEL_SET_AGENT_URI}
+TOPICS = {"Registered(uint256,string,address)": TOPIC_REGISTERED, "Transfer(address,address,uint256)": TOPIC_TRANSFER,
+          "URIUpdated(uint256,string,address)": TOPIC_URI_UPDATED}
 
 # The only chains the own-wallet path builds a call for; every other chain needs the release owner's go.
 OPEN_CHAINS = ("eip155:84532",)
@@ -155,6 +159,43 @@ def names_agent(uri: str, stable_id: str) -> bool:
 def calldata(agent_uri: str) -> bytes:
     from eth_abi import encode
     return SEL_REGISTER_URI + encode(["string"], [agent_uri])
+
+
+def set_uri_calldata(agent_id: int | str, agent_uri: str) -> bytes:
+    from eth_abi import encode
+    return SEL_SET_AGENT_URI + encode(["uint256", "string"], [int(agent_id), agent_uri])
+
+
+def uri_from_receipt(receipt: dict | None, registry: str, tx_hash: str, agent_id: int | str) -> dict:
+    """`{agent_uri, updated_by, block_number, block_hash}` from the receipt of a successful `setAgentURI` on `registry`:
+    exactly one `URIUpdated` log the registry itself emitted for this agent. Raises RegisterError."""
+    if not isinstance(receipt, dict):
+        raise RegisterError("the chain has no receipt for that transaction yet (is the hash right, and is it mined?)")
+    if str(receipt.get("transactionHash", "")).lower() != tx_hash.lower():
+        raise RegisterError("the receipt is for another transaction")
+    if str(receipt.get("status", "")).lower() not in ("0x1", "1"):
+        raise RegisterError("that transaction failed on-chain: the registration was not changed")
+    from eth_abi import decode
+    found: list[tuple[str, str]] = []
+    for log in receipt.get("logs") or []:
+        if not isinstance(log, dict) or str(log.get("address", "")).lower() != registry.lower():
+            continue
+        topics = log.get("topics") or []
+        try:
+            if (len(topics) == 3 and str(topics[0]).lower() == TOPIC_URI_UPDATED
+                    and _topic_int(topics[1]) == int(agent_id)):
+                (uri,) = decode(["string"], bytes.fromhex(str(log.get("data", "0x"))[2:]))
+                found.append((uri, _topic_addr(topics[2])))
+        except (ValueError, TypeError, IndexError):
+            continue
+    if len(found) != 1:
+        raise RegisterError("that transaction did not change this agent's registration in this registry")
+    try:
+        block = int(str(receipt.get("blockNumber")), 16)
+    except (TypeError, ValueError):
+        raise RegisterError("the receipt names no block") from None
+    return {"agent_uri": found[0][0], "updated_by": found[0][1], "block_number": block,
+            "block_hash": str(receipt.get("blockHash", "")).lower()}
 
 
 def token_uri_calldata(agent_id: int) -> bytes:

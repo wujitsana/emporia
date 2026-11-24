@@ -932,6 +932,13 @@ identity's `agentWallet` at the agent's own wallet: the agent's wallet signs the
 sends the call (printed, `--browser`, or `--from-agent-wallet --max-gas N` when the agent's wallet is the owner), and
 `--tx HASH` reads `getAgentWallet` afterwards. Both are a person's commands, never an agent's; an agent can read identities
 (`verify(kind="identity")`, `agent_card`, `my_settings`) and ask its person.
+`emporia agent update-8004-image NAME --chain base-sepolia [--agent-id N]` replaces the picture inside an identity's
+existing registration with the agent's current generated picture (a new picture design does not reach a token by itself):
+it reads the token's owner and `data:` registration on-chain, checks it names the agent, and changes only `image`. By
+itself or with `--dry-run` it prints the call (`setAgentURI`, value 0) and the old and new registration files and sends
+nothing; `--browser` has the owner's browser wallet send it, `--from-agent-wallet --max-gas N` has the agent's own wallet
+send it when that wallet owns the identity. Afterwards it re-reads the token's URI and checks it equals the new
+registration. Without `--agent-id` it uses the agent's proven ERC-8004 link on its card. A person's command, never a tool.
 **With a signer.** When the agent's wallet is held by the signer (`emporia signer add NAME`), the agent-wallet
 paths of these commands (`register-8004 --from-agent-wallet`, `set-8004-wallet`) refuse: the signer has no
 ERC-8004 request yet (planned). `register-8004` and `link-8004` still work with your own wallet (the printed call,

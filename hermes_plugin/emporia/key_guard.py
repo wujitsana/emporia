@@ -64,8 +64,8 @@ _KEY_PATHS = re.compile(
     r"|\bimport\s+emporia\.signer\b|\bfrom\s+emporia(?:\.signer)?\s+import\s+[\w\s,]*\b(?:signer|decide|save_policy"
     r"|new_agent_token|admin_token)\b|-m\s+emporia\.signer\b"
     # the ERC-8004 agent-wallet send and consent code, called directly: a person's commands only
-    r"|\bimport\s+emporia\.(?:chain_send|chain_wallet)\b|\bemporia\.chain_(?:send|wallet)\b"
-    r"|\bfrom\s+emporia(?:\.chain_register|\.chain_link)?\s+import\s+[\w\s,]*\b(?:chain_send|chain_wallet|send_register|link_own_wallet"
+    r"|\bimport\s+emporia\.(?:chain_send|chain_wallet|chain_image)\b|\bemporia\.chain_(?:send|wallet|image)\b"
+    r"|\bfrom\s+emporia(?:\.chain_register|\.chain_link)?\s+import\s+[\w\s,]*\b(?:chain_send|chain_wallet|chain_image|send_register|link_own_wallet"
     r"|own_wallet_ask|own_wallet)\b"
     r"|\b(?:send_register|link_own_wallet|own_wallet_ask|own_wallet)\s*\("
     # a held payment is released by its person, not by code that can reach its record (`paid_inflight.release`)
@@ -147,7 +147,7 @@ _PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pay
                 ("relay", {"host", "rotate", "remove", "seed"}), ("agent", {"delete", "rotate", "recovery", "recover", "about",
                                     "settings",
                                     # an ERC-8004 link publishes a wallet on the card: the person's, never --yes
-                                    "link-8004", "unlink-8004", "register-8004", "set-8004-wallet"}),      # its limits and behaviour on one screen: the person's
+                                    "link-8004", "unlink-8004", "register-8004", "set-8004-wallet", "update-8004-image"}),      # its limits and behaviour on one screen: the person's
                 # Labs: making a lab is a person's (the repo's proof file names them)
                 ("lab", {"create"}),
                 # P290: the guardians of a relay's key are people, not agents
