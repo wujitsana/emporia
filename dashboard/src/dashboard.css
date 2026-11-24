@@ -2706,6 +2706,12 @@ body.theme-light {
   .e-phase-strip__step.is-now, .e-rail-item--card.is-selected, .e-section-tab.is-active
 ) { box-shadow: inset 0 0 0 1px var(--anim-line); }
 .e-look.theme-pastel .e-section-tab.is-active { opacity: 1; }
+/* The kit's alert banner fills with --theme-border, which is black on pastel, under black text: give it the panel and
+   the black frame instead. */
+body.theme-pastel [class*="AlertBanner_root"] {
+  background: var(--theme-background-modal);
+  box-shadow: inset 0 0 0 1px var(--theme-border), 1ch 1ch 0 0 var(--theme-border-subdued);
+}
 .e-look .e-section-tab__key { opacity: 1; color: color-mix(in srgb, var(--theme-text) min(100%, calc(80% + var(--e-ink-boost, 0%))), var(--theme-background)); }
 .e-look .e-section-tab.is-active .e-section-tab__key { color: var(--anim-ink); }
 
