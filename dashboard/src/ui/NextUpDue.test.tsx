@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RelayCtx, type RelayCtxValue } from "../relayCtx";
-import { dueCards, dueItems, NextUp } from "./NextUp";
+import { dueCards, dueItems } from "./nextCards";
+import { NextUp } from "./NextUp";
 
 // The part of the agent's own next-steps list that Home's "Needs alpha" draws: a reveal or a pledge that is due.
 // A move, an invite, a message or a deal is drawn from the inbox and the sessions already; a quest is not a wait.
@@ -40,7 +41,8 @@ describe("Home's due steps", () => {
 
   it("is not drawn a second time under Next steps", () => {
     render(<RelayCtx.Provider value={{ isSpectator: false } as RelayCtxValue}><NextUp agentId="alpha" facts={facts} error={null} /></RelayCtx.Provider>);
-    expect(screen.queryByText("Reveal now")).toBeNull();
-    expect(screen.getByText("Your move")).toBeTruthy();
+    // (the decode animation draws glyphs beside the real words: the screen-reader text is the headline)
+    const heads = [...document.querySelectorAll(".e-hcard__head")].map((e) => e.querySelector(".e-sr")?.textContent ?? e.textContent);
+    expect(heads).toEqual(["YOUR MOVE", "AN INVITE"]);   // the reveal is not among them
   });
 });

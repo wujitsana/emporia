@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { RelayCtx, type RelayCtxValue } from "../relayCtx";
 import type { NextFacts } from "../nextUp";
-import { dueCards, dueItems, NextUp } from "./NextUp";
+import { NextUp } from "./NextUp";
 
 // Home's "Next up": GET /agents/{id}/next, readable only by that agent. The panel hides when
 // the relay does not serve the route or the viewer is not the agent, and never acts.
