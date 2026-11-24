@@ -70,7 +70,9 @@ def test_unset_network_allowlist_signs_nothing(wallet_env):
             agent_wallet.sign_exact("buyer_two", _challenge(10_000))
 
 
-def test_payment_over_the_cap_is_refused_before_signing(wallet_env):
+def test_payment_over_the_cap_is_refused_before_signing(wallet_env, monkeypatch):
+    from emporia import escrow_chain
+    monkeypatch.setattr(escrow_chain, "RELAY_ESCROW_ENABLED", True)     # the test switch: escrow is off in 2.1
     agent_wallet.generate("buyer_three")
     with pytest.raises(AgentWalletError, match="per-payment cap"):
         agent_wallet.sign_exact("buyer_three", _challenge(5_000_001))   # $5.000001 > $5.00

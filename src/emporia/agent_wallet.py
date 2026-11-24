@@ -1077,8 +1077,14 @@ def _escrow_contracts(network: str) -> dict:
 
 def sign_escrow(agent_id: str, offer: dict, *, expected_amount: int) -> str:
     """A relay's escrow offer in, the PAYMENT-ESCROW value out — after the
-    network allowlist, the per-payment cap, and escrow.sign_offer's checks."""
+    network allowlist, the per-payment cap, and escrow.sign_offer's checks. Escrow is off in 2.1 (the relay's key would
+    decide who is paid), on the payer's side as on the relay's: the same switch, `escrow_chain.RELAY_ESCROW_ENABLED`.
+    A relay that offers a hold anyway is not obeyed; `reclaim_escrow` of an older hold is not affected."""
     no_desktop_control("an escrow hold")
+    from emporia import escrow_chain
+    if not escrow_chain.RELAY_ESCROW_ENABLED:
+        raise AgentWalletError("not paid: escrow holds are off in 2.1, whatever the relay offers (an older hold "
+                               "can still be reclaimed after its expiry)")
     if (r := remote()) is not None:
         _approve_before_signer(
             agent_id, positive_atomic(expected_amount, "hold amount"),

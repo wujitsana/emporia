@@ -97,3 +97,25 @@ def test_funding_against_a_relay_with_no_escrow_offer_is_refused_clearly(monkeyp
     out = mcp_server.fund_session("sess_x", agent_id="payer1", pay_with_x402=True)
     assert out["success"] is False and "escrow is off in 2.1" in out["error"]
     assert "reclaim_escrow" in out["error"] and "Nothing was signed" in out["error"]
+
+
+def test_a_payer_signs_no_escrow_hold_whatever_the_relay_offers(monkeypatch):
+    """K5: the payer's side of the switch: the agent wallet and so the signer's /v1/escrow and the MCP tool."""
+    import pytest
+
+    from emporia import agent_wallet
+    for k, v in SETTINGS.items():
+        monkeypatch.setenv(k, v)
+    offer = {"network": "eip155:84532", "escrow": SETTINGS["EMPORIA_ESCROW_CONTRACT"]}
+    with pytest.raises(agent_wallet.AgentWalletError, match="escrow holds are off"):
+        agent_wallet.sign_escrow("k5_agent", offer, expected_amount=1_000_000)
+
+
+def test_reclaiming_an_older_hold_is_not_behind_the_switch(monkeypatch):
+    """K5: reclaim_escrow goes on past the gate (it fails later, on the hold it was given, not on the switch)."""
+    import pytest
+
+    from emporia import agent_wallet
+    with pytest.raises(Exception) as e:
+        agent_wallet.reclaim_escrow("k5_agent", {})
+    assert "escrow holds are off" not in str(e.value)
