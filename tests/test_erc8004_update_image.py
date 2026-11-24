@@ -223,7 +223,9 @@ def test_it_is_not_an_mcp_tool_and_not_reachable_from_the_server_or_the_console(
             if f.name in {"chain_image.py", "agent_image_cli.py", "erc8004_register.py", "parser_agent.py", "key_guard.py"}:
                 continue
             text = f.read_text()
-            assert "chain_image" not in text and "update_8004_image" not in text, f.name
+            # An import of the new modules, not the word: the console's `chain_image` route (the cached link image) is older.
+            for needle in ("emporia.chain_image", "from .chain_image", "from . import chain_image", "agent_image_cli", "update_8004_image"):
+                assert needle not in text, f"{f.name}: {needle}"
     from emporia import autonomy
     assert not any("8004" in t for t in autonomy.MONEY_TOOLS | autonomy.WRITE_TOOLS)
     assert "update-8004-image" in (base / "hermes_plugin/emporia/key_guard.py").read_text()
