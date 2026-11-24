@@ -260,7 +260,8 @@ function AppInner() {
       setLabSlug(r.labSlug);
       if (r.sessionId) setSelectedSessionId(r.sessionId);
       // Back to a page with no match named: close the match that was open.
-      else if (r.view === "games") { setSelectedSessionId(null); setSelectedStep(null); }
+      // A match opened from a list never set `selectedSessionId`, so the Arena is told to leave it too.
+      else if (r.view === "games") { setSelectedSessionId(null); setSelectedStep(null); leave(); }
       setSelectedStep(r.sessionId ? stepFromHash() : null);
       setNavOpen(false);
     };
@@ -268,7 +269,7 @@ function AppInner() {
     const off = onRouteChange(onHash);
     if (!currentHash()) syncHash(routeFromHash().view);
     return off;
-  }, []);
+  }, [leave]);
 
   const goToView = useCallback(
     (id: View) => {
