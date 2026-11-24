@@ -48,3 +48,9 @@
   font-size: 0.78rem;
   line-height: 1.5;
 }
+
+/* The same table drawn for everyone (inside a fold such as "the board as a table"). */
+.tbl { border-collapse: collapse; font-size: 0.75rem; margin: 8px 0; max-width: 100%; }
+.tbl caption { text-align: left; font-weight: 700; padding: 2px 0; }
+.tbl th, .tbl td { border: 1px solid var(--board-rule); padding: 3px 6px; text-align: left; font-weight: inherit; }
+.tbl thead th { font-weight: 700; }

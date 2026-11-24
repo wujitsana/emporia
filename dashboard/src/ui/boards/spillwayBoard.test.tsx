@@ -38,7 +38,7 @@ describe("SpillwayBoard", () => {
     expect(container.textContent).toContain("Channel 4 was shut for the last drop.");
     expect(container.textContent).toContain("Last drop: beta, channel 1, row 2 (move 4).");
     expect(container.textContent).not.toContain("Four in a line");
-    expect(container.querySelector("[class*=gateWord]")?.textContent).toBe("shut");
+    expect(container.querySelector("[class*=gateWord]")?.textContent).toBe("4 shut");
     expect(tables(container)[1]).toHaveLength(4);
   });
 
@@ -70,7 +70,7 @@ describe("SpillwayBoard", () => {
 
   it("the drawing is hidden from a screen reader; the tables carry the facts", () => {
     const { container } = render(<SpillwayBoard {...spillwayFromView(view(SPILLWAY))} />);
-    expect(container.querySelector("[class*=grid]")?.getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   });
 });
 

@@ -10,7 +10,9 @@ import { SET_PLAY_NAMES } from "../setPlay";
 import { chessTimeline, type ChessTimeline } from "../replay/chessTimeline";
 import { ReplayFrame } from "../replay/ReplayFrame";
 import { useReplay } from "../replay/useReplay";
+import frameCss from "../replay/frame.module.css";
 import { ArenaFrame } from "./ArenaFrames";
+import { SpillwayLeft } from "./boards/SpillwayLeft";
 import { AuditBadge } from "./AuditBadge";
 import { VerifyBadge } from "./VerifyBadge";
 import { AfterTheGame } from "./GameTalk";
@@ -79,6 +81,8 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
   const { at, last } = replay;
   const atEnd = timeline.finished && at === last;
   const models = <ModelReveal session={session} book={book} />;
+  const frame = timeline.frameAt(at);
+  const name = (id: string) => playerName(id, book, 10);
   const unreadable = failed && actions.length === 0;
 
   return (
@@ -100,7 +104,10 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
             </span>
           </span>
         }
-        board={<ArenaFrame frame={timeline.frameAt(at)} book={book} />}
+        moments={timeline.moments}
+        board={<ArenaFrame frame={frame} book={book} part="main" />}
+        boardFoot={<ArenaFrame frame={frame} book={book} part="foot" />}
+        sideTop={frame.kind === "spillway" && frame.dealt ? <SpillwayLeft seats={[name(frame.seats[0] ?? "A"), name(frame.seats[1] ?? "B")]} left={frame.left} drops={frame.drops} /> : null}
         stageFoot={chess
           ? <>
               {loaded && !(timeline as ChessTimeline).playable ? <Text className="e-faint e-chess-warn">No legal moves in log — pick another session.</Text> : null}
@@ -109,7 +116,6 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
           : atEnd ? models : null}
         aside={<TableTalk talk={talk} said={said} book={book} at={at} onSeek={replay.go} />}
         asideFoot={chess || atEnd ? null : models}
-        foldMoves={timeline.finished}
       />
       {chess ? models : null}
       <AfterTheGame sessionId={session.session_id} book={book} participants={session.participants}
@@ -127,7 +133,7 @@ function MatchHeader({ session, book, profiles, onBack, live, children }: {
     <header className="e-arena-head">
       {onBack ? <button type="button" className="e-arena-back" onClick={onBack}>‹ Arena</button> : null}
       <div className="e-arena-head__row">
-        <Text className="e-arena-head__title">{name}</Text>
+        <Text className={`e-arena-head__title ${frameCss.title}`}>{name}</Text>
         <Text className="e-dim e-status-txt">{live ? "live" : sessionStatusLabel(session.status)}</Text>
         <Text className="e-faint"><IdText text={`…${session.session_id.slice(-8)}`} full={session.session_id} />{session.created_at ? ` · started ${whenText(session.created_at)}` : ""}</Text>
       </div>

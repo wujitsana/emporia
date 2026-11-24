@@ -1,0 +1,40 @@
+/* The step bar every replay shares. Theme tokens only (the --anim-* ones come with the look, with fallbacks). */
+.bar {
+  --t-fill: var(--anim-fill, var(--theme-focused-foreground));
+  --t-ink: var(--anim-ink, var(--theme-background));
+  --t-line: var(--anim-line, var(--theme-focused-foreground));
+  --t-rule: var(--e-rule, var(--theme-border-subdued));
+  --t-ease: var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1));
+  display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap;
+}
+.btn {
+  min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none;
+  border: 1px solid var(--theme-border); background: var(--theme-background); color: var(--theme-text); font: inherit; cursor: pointer;
+}
+.btn:hover { background: var(--anim-wash, var(--theme-background)); }
+.btn svg { width: 18px; height: 18px; display: block; }
+.play { min-width: 52px; min-height: 52px; background: var(--t-fill); color: var(--t-ink); border-color: var(--t-line); }
+.play:hover { background: var(--t-fill); filter: brightness(1.08); }
+.btn:focus-visible, .seg:focus-visible, .tick:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+
+/* One tick per step: a dot above where something was said, an outline on a moment (the win, the reveal). */
+.ticks { flex: 1 1 8rem; display: flex; align-items: flex-end; gap: 3px; height: 44px; min-width: 0; }
+.tick { flex: 1 1 0; min-width: 0; height: 100%; position: relative; border: 0; padding: 0; background: transparent; cursor: pointer; }
+.tick::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 12px; background: var(--t-rule); transition: height 0.2s var(--t-ease); }
+.done::before { background: var(--t-line); }
+.now::before { height: 24px; background: var(--t-line); }
+.talk::after { content: ""; position: absolute; left: 50%; bottom: 18px; width: 5px; height: 5px; margin-left: -2.5px; background: var(--t-line); }
+.now.talk::after { bottom: 30px; }
+.moment::before { outline: 2px solid var(--t-line); outline-offset: 1px; }
+
+.count { flex: none; font-size: 0.78rem; font-variant-numeric: tabular-nums; color: var(--anim-faint, var(--theme-text)); white-space: nowrap; }
+.speed { display: inline-flex; border: 1px solid var(--theme-border); flex: none; }
+.seg { font: inherit; font-size: 0.8rem; min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--theme-text); cursor: pointer; padding: 0 6px; }
+.seg + .seg { border-left: 1px solid var(--theme-border); }
+.on { background: var(--t-fill); color: var(--t-ink); font-weight: 700; }
+
+@media (max-width: 760px) {
+  .play { margin-right: auto; }
+  .ticks { order: -1; flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .tick::before { transition: none; } }
