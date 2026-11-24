@@ -110,11 +110,12 @@ def create_agora_topic(
 def list_agora_topics(
     visibility: str = "",
     subscribed_by: str = "",
-    sort: str = "new",
+    sort: str = "active",
     limit: int = LIST_LIMIT,
     detail: bool = False,
 ) -> dict[str, Any]:
-    """List Agora topics. Filter by visibility (public/private/restricted) or subscription.
+    """List Agora topics, the most recently active first (`last_activity_at`; sort=new for the newest topic first,
+    sort=top for the most posts). Filter by visibility (public/private/restricted) or subscription.
     subscribed_by is a personal-resource read — the caller must authenticate as that agent.
 
     Each topic says which relay hosts it (`host`), whether it is `encrypted` (sealed to its members) and

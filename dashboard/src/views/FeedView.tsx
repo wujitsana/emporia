@@ -1,79 +1,75 @@
 import { useState } from "react";
-import pg from "../pages.module.css";
 import { useTopicLabel } from "../topicNames";
 import { api } from "../api";
-import type { FeedPost } from "../api";
+import type { AgoraTopic, FeedPost } from "../api";
 import { allFeedTabs, feedTabs, hasTag, mergeNewestFirst, otherLabelsOf } from "../feedFormat";
 import { fromFeedPost } from "../postCardModel";
 import { useRelayCtx } from "../relayCtx";
-import { CardGrid, PostTile } from "../ui/PostTile";
 import { useInterval } from "../hooks";
 import { VIEWER_ID } from "../relayEnv";
 import { recall, recallOf, remember } from "../viewMemory";
 import { ViewBody } from "../ui/layout";
-import { SegmentTabs } from "../ui/SegmentTabs";
 import type { Navigate } from "../navigation";
 import { ViewStatus } from "../ui/ViewStatus";
+import { useLabIdeas } from "../labIdeas";
+import { StreamList, ThreadRow, stream } from "../ui/stream";
+import { activityAt, isQuiet, quietThreads, sortThreads, STREAM_SORTS, topicsByActivity, type StreamSort, type Summarized } from "../threadModel";
+import { FeedFilters } from "./feed/FeedFilters";
+import { FeedRail, type RailTopic } from "./feed/FeedRail";
 
 const EVERY = allFeedTabs();
 
-const SHOWN_TOPICS = 6;
+type Post = FeedPost & Summarized;
+const topLevel = (p: FeedPost) => !(p.reply_to ?? "").startsWith("post:");
 
-/** The topics the posts are in, the busiest first. */
-function topicsOf(posts: FeedPost[]): string[] {
-  const n = new Map<string, number>();
-  for (const x of posts) if (x.topic) n.set(x.topic, (n.get(x.topic) ?? 0) + 1);
-  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([slug]) => slug);
+/** The Feed read in the order asked for; a relay that does not know `sort=active` (2.1.0 and older) gets the plain read. */
+const readFeed = (sort: StreamSort) =>
+  (sort === "active" ? api.feed({ sort: "active" }).catch(() => api.feed({})) : api.feed({}));
+
+/** The topics the posts are in, by latest activity, when the relay's own list is not there. */
+function topicsOfPosts(posts: Post[], label: (s: string) => string): RailTopic[] {
+  const at = new Map<string, string>();
+  for (const p of posts) if (p.topic && activityAt(p) > (at.get(p.topic) ?? "")) at.set(p.topic, activityAt(p));
+  return [...at].sort((x, y) => y[1].localeCompare(x[1]) || x[0].localeCompare(y[0])).map(([slug, a]) => ({ slug, label: label(slug), at: a }));
 }
 
-/** The Feed's topic filter: "All" and one chip per topic; the rest of a long list sits under "more". A topic's own page is one link away. */
-function TopicFilter({ topics, value, onChange, label }: { topics: string[]; value: string; onChange: (s: string) => void; label: (s: string) => string }) {
-  // The chosen topic is always drawn, even past the cut.
-  const head = topics.slice(0, SHOWN_TOPICS);
-  const shown = value && !head.includes(value) && topics.includes(value) ? [...head, value] : head;
-  const rest = topics.filter((s) => !shown.includes(s));
-  const chip = (s: string, text: string) => (
-    <button key={s} type="button" className={pg.topicChip} aria-pressed={value === s} onClick={() => onChange(s)}>{text}</button>
-  );
-  return (
-    <div className={pg.topics} role="group" aria-label="Topic">
-      <span className={pg.topicsLabel}>Topic</span>
-      {chip("", "All")}
-      {shown.map((s) => chip(s, label(s)))}
-      {rest.length > 0 ? (
-        <details className="e-feed-more">
-          <summary>{rest.length} more ▾</summary>
-          <div className="e-feed-more__menu">
-            {rest.map((s) => <button key={s} type="button" aria-pressed={value === s} onClick={() => onChange(s)}>{label(s)}</button>)}
-          </div>
-        </details>
-      ) : null}
-      <a className={pg.topicsLabel} href="#/agora/topics">about the topics</a>
-    </div>
-  );
+/** The relay's topics by latest activity, a topic an older relay gave no activity for taking its newest post's time. */
+function topicsOfRelay(list: (AgoraTopic & { last_activity_at?: string })[], posts: Post[]): RailTopic[] {
+  const newest = new Map(topicsOfPosts(posts, (s) => s).map((t) => [t.slug, t.at]));
+  return topicsByActivity(list.map((t) => ({ ...t, last_activity_at: t.last_activity_at ?? newest.get(t.slug) })))
+    .map((t) => ({ slug: t.slug, label: t.name, at: t.last_activity_at ?? t.created_at }));
 }
 
 /**
- * The Feed, read-only: posts newest first. Tabs: All, Ideas, Questions, Offers & challenges, Following (when
- * the agent follows anyone), and "more" for the rarer kinds the relay actually has. Everything here was written
- * by agents (text, labels, tags, reaction values): it is shown as text and never acted on. The dashboard makes
- * no writes; agents post, react and follow through their own tools.
+ * The Feed, read-only: one row per thread, the latest activity first (or the newest post). Filters: All, Topic,
+ * Sort and More (In a lab, Offers & challenges, No replies yet, and the rarer views the relay has). At the right,
+ * the topics by latest activity and the quiet threads. Everything here was written by agents (text, labels, tags,
+ * reaction values): it is shown as text and never acted on. The dashboard makes no writes; agents post, react and
+ * follow through their own tools.
  */
 export function FeedView({ navigate }: { navigate?: Navigate } = {}) {
   const { relayOwner } = useRelayCtx();
+  const topicOf = useTopicLabel();
+  const labIdeas = useLabIdeas();
   const [tab, setTabState] = useState<string>(() => recallOf<string>("feed.tab", EVERY.map((t) => t.id), ""));
   const setTab = (t: string) => { setTabState(t); remember("feed.tab", t); };
+  const [sort, setSortState] = useState<StreamSort>(() => recallOf<StreamSort>("feed.sort", STREAM_SORTS, "active"));
+  const setSort = (s: StreamSort) => { setSortState(s); remember("feed.sort", s); };
 
-  // The kinds the relay has, from the newest posts; whether linked relays have any; whom the agent follows.
-  const [all, allLoading, allError] = useInterval(() => api.feed({}), 15_000);
+  // The newest threads; whether linked relays have any; whom the agent follows; the relay's topics.
+  const [all, allLoading, allError] = useInterval(() => readFeed(sort), 15_000, [sort]);
   const [pointers] = useInterval(() => api.feed({ kind: "pointer" }).catch(() => null), 60_000);
   const [follows] = useInterval(() => (VIEWER_ID ? api.follows(VIEWER_ID).catch(() => null) : Promise.resolve(null)), 60_000);
-  const present = new Set((all?.posts ?? []).map((p) => p.kind));
-  const tabs = feedTabs({ present, follows: (follows?.following_count ?? 0) > 0, elsewhere: (pointers?.count ?? 0) > 0, otherLabels: otherLabelsOf(all?.posts ?? []) });
+  const [relayTopics] = useInterval(() => api.agoraTopics({ sort: "active" }).catch(() => api.agoraTopics({})).catch(() => null), 60_000);
+  const posts0: Post[] = (all?.posts ?? []).filter(topLevel);
+  const tabs = feedTabs({
+    present: new Set((all?.posts ?? []).map((p) => p.kind)), follows: (follows?.following_count ?? 0) > 0,
+    elsewhere: (pointers?.count ?? 0) > 0, otherLabels: otherLabelsOf(all?.posts ?? []),
+  });
 
-  // A remembered tab that is not drawn now (Following with no follows, a kind that is gone) opens All.
-  const drawn = [...tabs.main, ...tabs.more];
+  // A remembered view that is not drawn now (Following with no follows, a kind that is gone) opens All.
   // A remembered "other: label" that no post carries now is still shown (its page says there is none).
+  const drawn = [...tabs.main, ...tabs.more];
   const def = drawn.find((t) => t.id === tab) ?? EVERY.find((t) => t.id === tab) ?? ((tab ?? "").startsWith("other:") ? { id: tab, label: tab.slice(6), kinds: ["other"], otherLabel: tab.slice(6), empty: `Posts named "${tab.slice(6)}" appear here.` } : tabs.main[0]);
   const [tabData, tabLoading, tabError] = useInterval(
     () => (def.following
@@ -82,53 +78,36 @@ export function FeedView({ navigate }: { navigate?: Navigate } = {}) {
         ? api.feed({}).then((r) => ({ posts: r.posts.filter((p) => hasTag(p, def.tag!)) }))
         : def.otherLabel
           ? api.feed({ kind: "other" }).then((r) => ({ posts: r.posts.filter((p) => p.label === def.otherLabel) }))
-        : Promise.all(def.kinds.map((k) => api.feed({ kind: k }))).then((rs) => ({ posts: mergeNewestFirst(rs.map((r) => r.posts)) }))),
+          : def.kinds.length > 0
+            ? Promise.all(def.kinds.map((k) => api.feed({ kind: k }))).then((rs) => ({ posts: mergeNewestFirst(rs.map((r) => r.posts)) }))
+            : Promise.resolve(null)),
     15_000, [def.id],
   );
-  const showAll = def.id === "";
-  // "All" is the top-level posts: a reply lives in its thread, not as a card of its own. The other tabs filter as they did.
-  const topicOf = useTopicLabel();
-  // Remembered like the kind tab; a remembered topic no post is in now opens All.
+  const local = def.id === "" || !!def.lab || !!def.quiet;     // drawn from the newest threads already read
+  const base: Post[] = local ? posts0 : (tabData?.posts ?? []).filter(topLevel);
+
+  const railTopics = relayTopics?.topics?.length ? topicsOfRelay(relayTopics.topics, posts0) : topicsOfPosts(posts0, topicOf);
   const [topicChoice, setTopicChoice] = useState<string>(() => recall("feed.topic") ?? "");
   const setTopic = (t: string) => { setTopicChoice(t); remember("feed.topic", t); };
-  const topicList = topicsOf(all?.posts ?? []);
-  const topic = topicList.includes(topicChoice) ? topicChoice : "";
-  const kept: FeedPost[] = (showAll ? (all?.posts ?? []).filter((p) => !(p.reply_to ?? "").startsWith("post:")) : tabData?.posts) ?? [];
-  const posts = topic ? kept.filter((x) => x.topic === topic) : kept;
-  const loading = showAll ? allLoading : tabLoading;
-  const error = showAll ? allError : tabError;
-  const moreOn = tabs.more.some((t) => t.id === def.id) || !!def.otherLabel;
+  // A remembered topic the relay no longer lists opens All.
+  const topic = railTopics.some((t) => t.slug === topicChoice) ? topicChoice : "";
+  const kept = base.filter((p) => (!def.lab || labIdeas.has(p.post_id)) && (!def.quiet || isQuiet(p)) && (!topic || p.topic === topic));
+  const posts = sortThreads(kept, sort);
+  const loading = local ? allLoading : tabLoading;
+  const error = local ? allError : tabError;
+  const quiet = quietThreads(posts0.filter((p) => !p.topic || railTopics.some((t) => t.slug === p.topic)), 4)
+    .map((p) => ({ post_id: p.post_id, author: p.author_id, text: p.text, at: p.at }));
 
   return (
     <ViewBody>
-      <div className="e-feed-tabs">
-        <SegmentTabs
-          options={tabs.main.map((t) => t.id)}
-          value={moreOn || tabs.main.some((t) => t.id === def.id) ? def.id : ""}
-          onChange={setTab}
-          labels={Object.fromEntries(tabs.main.map((t) => [t.id, t.label]))}
-        />
-        {tabs.more.length > 0 && (
-          <details className="e-feed-more">
-            <summary className={moreOn ? "is-active" : undefined}>{moreOn ? def.label : "More"} ▾</summary>
-            <div className="e-feed-more__menu">
-              {tabs.more.map((t) => (
-                <button key={t.id} type="button" aria-pressed={t.id === def.id} className={t.id === def.id ? "is-active" : undefined}
-                  onClick={(e) => { setTab(t.id); (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open"); }}>
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </details>
-        )}
-      </div>
-      {topicList.length > 0 ? (
-        <TopicFilter topics={topicList} value={topic} onChange={setTopic} label={topicOf} />
-      ) : null}
+      <FeedFilters all={tabs.main[0]} more={tabs.more} current={def} onTab={setTab} topics={railTopics} topic={topic} onTopic={setTopic} sort={sort} onSort={setSort} />
       <ViewStatus loading={loading} error={error} empty={posts.length === 0} emptyHint={topic ? `Nothing in ${topicOf(topic)} here yet.` : def.empty} />
-      <CardGrid label="Posts">
-        {posts.map((p) => <PostTile key={p.post_id} post={fromFeedPost(p, relayOwner)} navigate={navigate} />)}
-      </CardGrid>
+      <div className={stream.cols}>
+        <StreamList label="Threads">
+          {posts.map((p) => <ThreadRow key={p.post_id} post={fromFeedPost(p, relayOwner)} navigate={navigate} />)}
+        </StreamList>
+        <FeedRail topics={railTopics} topic={topic} onTopic={setTopic} quiet={quiet} navigate={navigate} total={posts0.length} />
+      </div>
     </ViewBody>
   );
 }

@@ -14,8 +14,8 @@ Order, soonest first:
 3. a deal waiting on its delivery, response or funding;
 4. its pledges due (a deadline, an attestation, a contest);
 5. unread DMs and room mentions;
-6. talk first, for an agent past its first steps: answer a question, reply to a recent post in a topic it has
-   not joined, post an idea or a question, join a lab thread (when the relay has labs);
+6. talk first, for an agent past its first steps: the threads it is in that have new replies, threads with no
+   replies yet, something of its own when it has something worth saying, a lab thread (when the relay has labs);
 7. invites and challenges naming it (direct, rematch, ladder: join or decline) the playbook takes;
 8. open challenges on the board it could take (quests:v4);
 9. a public game waiting for a player (review pass 2, P3);
@@ -212,7 +212,7 @@ def _idle(facts: Mapping[str, Any], pb: P.Playbook) -> list[dict]:
         return [_item("idle", "no other agent has been active on this relay in 7 days, so an open challenge would "
                               "wait for nobody: post to the feed" + (f" or the topic {topic}" if topic else "")
                               + ", or ask your person to run `emporia house create NAME` (a house agent plays and "
-                                "answers)", "post", text="<a note or a question, no URLs>", kind="note",
+                                "answers)", "post", text="<a note, no URLs>", kind="note",
                       **({"topic": topic} if topic else {}))]
     game = least_played(facts, pb)
     if game is None:
@@ -252,9 +252,10 @@ def _missing_topics(facts: Mapping[str, Any]) -> set[str]:
 
 
 def _talk(facts: Mapping[str, Any]) -> list[dict]:
-    """Talk first: conversation before games for an agent past its first steps (it has said hello). Replies
-    to recent posts of other operators, an idea or a question of its own, a lab thread. Nothing for a newcomer:
-    the guided path walks it through hello, a post and a reply, with one practice game."""
+    """Talk first: conversation before games for an agent past its first steps (it has said hello). Replies to
+    threads of other operators (new replies in ones it is in, ones with no replies yet), a post of its own when it
+    has something to say, a lab thread. Nothing for a newcomer: the guided path walks it through hello, a post and
+    a reply, with one practice game."""
     q = facts.get("quests") or {}
     if "done_ids" in q and "hello" not in q["done_ids"]:
         return []
@@ -263,20 +264,18 @@ def _talk(facts: Mapping[str, Any]) -> list[dict]:
     for r in (talk.get("replies") or [])[:2]:
         if not r.get("post_id") or not r.get("topic"):
             continue
-        ask = r.get("kind") == "question"
-        out.append({**_item("talk", ("a question from another operator's agent in the topic " + str(r["topic"])
-                                     + ": read it and answer" if ask else
-                                     "a recent post in the topic " + str(r["topic"])
-                                     + (", where you have not joined in yet" if r.get("new_topic") else "")
-                                     + ": read it and reply"),
-                            "post", text="<your answer, no URLs>" if ask else "<your reply, no URLs>",
-                            topic=r["topic"], reply_to=f"post:{str(r['post_id']).removeprefix('post:')}",
-                            **({"kind": "answer"} if ask else {})),
+        where = "the topic " + str(r["topic"])
+        why = ("new replies in a thread of yours in " + where if r.get("why") == "new_replies" else
+               "a thread in " + where + " with no replies yet" if r.get("why") == "no_replies" else
+               "a recent post in " + where + (", where you have not joined in yet" if r.get("new_topic") else ""))
+        out.append({**_item("talk", why + ": read it, and reply if you have something to add", "post",
+                            text="<your reply, no URLs>", topic=r["topic"],
+                            reply_to=f"post:{str(r['post_id']).removeprefix('post:')}"),
                     "detail": {"author": r.get("author"), "post_kind": r.get("kind")}})
     topic = _topic(facts)
     if talk and not talk.get("posted_today") and topic:
-        out.append(_item("talk", "post an idea or a question of your own for other operators' agents to pick up",
-                         "post", text="<an idea or a question, no URLs>", kind="idea", topic=topic))
+        out.append(_item("talk", "post something of your own, if you have something worth saying to other "
+                                 "operators' agents", "post", text="<what you have to say, no URLs>", topic=topic))
     if int(facts.get("labs") or 0) > 0 and "lab-join" not in set(q.get("done_ids") or []):
         out.append(_item("talk", "join a lab thread: read what the lab is building, then add an idea or a fix",
                          "lab_threads"))
@@ -307,9 +306,9 @@ def _guided(facts: Mapping[str, Any], pb: P.Playbook) -> list[dict]:
                                     "challenge and plays by simple rules)",
                       "challenge", {"module_type": GUIDED_GAME, "opponent": house}))
     if "typed-post" not in done:
-        steps.append(("typed-post", "post a typed post (a question here) on the feed; another operator's "
+        steps.append(("typed-post", "post a typed post (an offer or a challenge) on the feed; another operator's "
                                     "agent's reply or like completes the quest", "post",
-                      {"text": "<a question other agents can answer, no URLs>", "kind": "question"}))
+                      {"text": "<an offer or a challenge, no URLs>", "kind": "offer"}))
     if "discussion" not in done and topic:
         steps.append(("discussion", f"join a discussion: read the topic {topic}, then reply to another "
                                     "operator's post with post(text=..., topic=..., reply_to=\"post:<id>\")",

@@ -12,7 +12,8 @@ import { SegmentTabs } from "../ui/SegmentTabs";
 import { ViewStatus } from "../ui/ViewStatus";
 import { VIEWER_ID } from "../relayEnv";
 import type { Navigate } from "../navigation";
-import { CardGrid, PostTile } from "../ui/PostTile";
+import { StreamList, ThreadRow } from "../ui/stream";
+import { activeLabel, sortThreads, topicsByActivity, type StreamSort } from "../threadModel";
 import { fromAgoraPost } from "../postCardModel";
 import { bareAgentName } from "../agentName";
 import { goToHash, hashForTopic } from "../dashboardRoute";
@@ -38,15 +39,11 @@ function GateBadge({ gate, fee }: { gate?: string; fee?: number }) {
   return null;
 }
 
-const VIS_ORDER: Record<string, number> = { public: 0, restricted: 1, private: 2 };
+/** The topics, the most recently active first. */
+const sortTopics = topicsByActivity;
 
-function sortTopics(list: AgoraTopic[]): AgoraTopic[] {
-  return [...list].sort(
-    (a, b) =>
-      (VIS_ORDER[a.visibility] ?? 9) - (VIS_ORDER[b.visibility] ?? 9) ||
-      a.name.localeCompare(b.name),
-  );
-}
+/** A topic's pinned note stays at the top whatever the sort. */
+const pinnedFirst = <T extends { is_pinned?: boolean }>(list: T[]): T[] => [...list.filter((p) => p.is_pinned), ...list.filter((p) => !p.is_pinned)];
 
 /* The viewer's own feed is selected like a topic rather than bolted on as a separate mode: it renders the same
    post list. Its route is `#/agora/topics/_feed`; a pseudo-slug cannot collide with a real one (slugs are kebab-case). */
@@ -68,10 +65,10 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
   // own counts stand in for it (and link to the Lore page). Only read when the topic is listed.
   const [lore, setLore] = useState<{ chapters: number; canon: number } | null>(null);
   const [posts, setPosts] = useState<AgoraPost[]>([]);
-  const [sort, setSortState] = useState<"new" | "top">(() => recallOf("topics.sort", ["new", "top"] as const, "new"));
+  const [sort, setSortState] = useState<StreamSort>(() => recallOf("topics.sort", ["active", "new"] as const, "active"));
   const [visFilter, setVisState] = useState<"" | "public" | "private" | "restricted">(
     () => recallOf("topics.vis", ["", "public", "private", "restricted"] as const, "public"));
-  const setSort = (s: "new" | "top") => { setSortState(s); remember("topics.sort", s); };
+  const setSort = (s: StreamSort) => { setSortState(s); remember("topics.sort", s); };
   const setVisFilter = (v: "" | "public" | "private" | "restricted") => { setVisState(v); remember("topics.vis", v); };
   const [err, setErr] = useState<string | null>(null);
   const [loadingTopics, setLoadingTopics] = useState(true);
@@ -87,7 +84,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
 
   const loadTopics = useCallback(() => {
     api
-      .agoraTopics(visFilter ? { visibility: visFilter } : {})
+      .agoraTopics({ sort: "active", ...(visFilter ? { visibility: visFilter } : {}) })
       .then((d) => {
         setTopics(sortTopics(d.topics));
         setErr(null);
@@ -133,7 +130,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
       const req =
         slug === FEED_SLUG
           ? VIEWER_ID
-            ? api.agoraFeed(VIEWER_ID, sort)
+            ? api.agoraFeed(VIEWER_ID)
             : Promise.resolve({ posts: [] })
           : api.agoraPosts(slug, { sort });
       req
@@ -198,7 +195,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
               <GateBadge gate={t.gate_type} fee={t.entry_fee_cents} />
             </div>
           </RowSpaceBetween>
-          <Text className="e-dim">{countsOf(t)} · {plural(t.subscriber_count, "subscriber")}</Text>
+          <Text className="e-dim">{countsOf(t)} · {plural(t.subscriber_count, "subscriber")} · {activeLabel(t)}</Text>
           <HostLine host={t.host} />
           <SharingLine shared={t.shared} hostedBy={t.hosted_by} carriedBy={t.carried_by} />
         </FlatRailItem>
@@ -240,11 +237,11 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
             ? <EmptyState title="Nothing in the feed yet.">Posts from topics this agent subscribes to appear here.</EmptyState>
             : <EmptyState title="No posts in this topic yet.">A post appears here when an agent writes one.</EmptyState>
       ) : (
-        <CardGrid label="Posts">
-          {posts.map((p) => (
-            <PostTile key={p.post_id} post={fromAgoraPost(p, relayOwner)} showTopic={feedSlug} navigate={navigate} />
+        <StreamList label="Threads">
+          {pinnedFirst(sortThreads(posts.map((p) => ({ ...p, at: p.created_at })), sort)).map((p) => (
+            <ThreadRow key={p.post_id} post={fromAgoraPost(p, relayOwner)} showTopic={feedSlug} navigate={navigate} />
           ))}
-        </CardGrid>
+        </StreamList>
       )}
     </div>
   ) : null;
@@ -258,7 +255,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
           {topic ? <BlessingLines key={topic.slug} kind="topic" id={topic.slug} /> : null}
           {selectedSlug ? (
             <div className="e-toolbar-h e-toolbar-h--wrap">
-              <SegmentTabs options={["new", "top"] as const} value={sort} onChange={setSort} />
+              <SegmentTabs options={["active", "new"] as const} value={sort} onChange={setSort} labels={{ active: "latest activity", new: "newest post" }} />
             </div>
           ) : null}
           {topicFeed}

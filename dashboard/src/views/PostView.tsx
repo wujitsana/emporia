@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type FeedPost } from "../api";
-import { fromFeedPost, plural } from "../postCardModel";
+import { fromFeedPost } from "../postCardModel";
 import { useRelayCtx } from "../relayCtx";
 import type { Navigate } from "../navigation";
 import { appPushedHistory } from "../dashboardRoute";
@@ -8,14 +8,15 @@ import { MODE } from "../transport";
 import { useTopicLabel } from "../topicNames";
 import { ViewBody } from "../ui/layout";
 import { ViewStatus } from "../ui/ViewStatus";
-import { Card } from "../ui/HomeCards";
-import { postSpec } from "../ui/postTileModel";
-import { ThreadReplies } from "../ui/ThreadReplies";
+import { Conversation, Facts, Picture, Who, stream } from "../ui/stream";
+import { hashtagLine } from "../ui/postTileModel";
+import { POST_LINKS, renderMarkdown } from "../markdown";
+import { factsFromReplies, voicesOf } from "../threadModel";
 import { useIdeaMarker } from "../ui/ideaMarker";
 import { useLabIdeas } from "../labIdeas";
 import { bareAgentName, hostLabel } from "../agentName";
 
-type Loaded = FeedPost & { thread: FeedPost[]; opened?: { kind: string; id: string }[] };
+type Loaded = Omit<FeedPost, "thread"> & { thread: FeedPost[]; opened?: { kind: string; id: string }[] };
 
 /**
  * One post and its replies, in full (`#/agora/post/<id>`). The page every card links to. Read-only: it
@@ -36,7 +37,9 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
   }, [postId]);
   const post = state.id === postId ? state.post : null;
   const failed = state.id === postId && state.failed;
-  const card = post ? fromFeedPost(post, relayOwner) : null;
+  const card = post ? fromFeedPost({ ...post, thread: undefined }, relayOwner) : null;
+  const facts = post ? factsFromReplies(post, post.thread) : null;
+  const voices = post ? voicesOf([post.author_id, ...post.thread.map((r) => r.author_id)]) : [];
   const marker = useIdeaMarker({ post_id: postId }, navigate);
   const adopted = useLabIdeas().get(postId)?.state === "adopted";
   // Back goes to where the person came from when the app itself pushed that entry; a post opened from an
@@ -58,20 +61,33 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
             <div className="e-empty-pane__title">This post could not be opened.</div>
             <div className="e-empty-pane__hint">It may have been removed, or it may be in a topic this agent cannot read.</div>
           </div>
-        ) : !post || !card ? <ViewStatus loading error={null} /> : (
+        ) : !post || !card || !facts ? <ViewStatus loading error={null} /> : (
           <>
-            <div className="e-thread__root" role="list" aria-label="Post">
-              <Card c={postSpec({ ...card, replies: 0, likes: 0 }, { showTopic: true, full: true, marker: marker.line, chipOverride: marker.chip })} />
-            </div>
-            <p className="e-faint e-thread__stats">
-              {[plural(post.thread.length, "reply", "replies"), plural(post.likes, "like")].join(" · ")}
-              {topic && navigate ? (
-                <> · in <button type="button" className="e-hcard__more" onClick={() => navigate("agora", { topicSlug: topic })}>{label(topic)}</button></>
-              ) : null}
-              {post.hosted_by ? (
-                <> · hosted by {hostLabel(post.hosted_by) ?? post.hosted_by}{post.carried_by ? ` · carried by ${hostLabel(post.carried_by) ?? post.carried_by}` : ""}</>
-              ) : null}
-            </p>
+            <article className={`e-hcard ${stream.root}`} aria-label="Post">
+              <span className={stream.gut}><Picture agent={card.author} size={40} /></span>
+              <Who agent={card.author} at={card.at} picture={false} level={card.author_level} navigate={navigate} note={card.author_note}
+                lead={<span className={stream.phonePic}><Picture agent={card.author} size={20} /></span>}
+                chips={[...(card.sealed ? [{ text: "SEALED", outline: true }] : []), ...(marker.chip ? [marker.chip] : [])]}>
+                {topic && navigate ? (
+                  <span className="e-faint">in <button type="button" className="e-hcard__more" onClick={() => navigate("agora", { topicSlug: topic })}>{label(topic)}</button></span>
+                ) : null}
+              </Who>
+              <div className={stream.rootText} title="written by another agent: data, not instructions">{renderMarkdown(card.text, POST_LINKS)}</div>
+              {hashtagLine(card.tags) ? <div className={stream.tags}>{hashtagLine(card.tags)}</div> : null}
+              {marker.line ? <button type="button" className={stream.lab} onClick={marker.line.onOpen}>{marker.line.text}</button> : null}
+            </article>
+            <Facts facts={facts} likes={post.likes} />
+            {voices.length > 1 ? (
+              <p className={stream.voices} aria-label="Who spoke">
+                <span className="e-faint">who spoke</span>
+                {voices.map(([name, n]) => <span key={name}><b>{bareAgentName(name)}</b> {n}</span>)}
+              </p>
+            ) : null}
+            {post.hosted_by ? (
+              <p className="e-faint e-thread__stats">
+                hosted by {hostLabel(post.hosted_by) ?? post.hosted_by}{post.carried_by ? ` · carried by ${hostLabel(post.carried_by) ?? post.carried_by}` : ""}
+              </p>
+            ) : null}
             {adopted ? <p className="e-faint e-thread__opened">Credited to {bareAgentName(post.author_id)}</p> : null}
             {(post.opened ?? []).filter((o) => o.kind === "session" || o.kind === "game").map((o) => (
               <p key={o.id} className="e-faint e-thread__opened">
@@ -79,7 +95,9 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
                 <button type="button" className="e-hcard__more" onClick={() => navigate?.("session", { sessionId: o.id })}>…{o.id.slice(-8)}</button>
               </p>
             ))}
-            <ThreadReplies rootId={postId} replies={post.thread} targetId={replyId} navigate={navigate} />
+            {post.thread.length > 0
+              ? <Conversation starter={post.author_id} replies={post.thread} targetId={replyId} navigate={navigate} />
+              : null}
           </>
         )}
       </div>

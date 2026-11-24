@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from emporia import entitlements, notices, shared_topics
+from emporia import entitlements, notices, shared_topics, thread_summary
 from emporia import relay_server as rs
 from emporia.routes import posts as pv
 from emporia.routes.rooms import _require_signed_by
@@ -85,6 +85,11 @@ class TopicKickRequest(BaseModel):
 #: A topic's posts, counted from the posts themselves: the stored `post_count` column was never kept up to date.
 _LIVE_POSTS = ("SELECT COUNT(*) FROM posts p WHERE p.topic = agora_topics.slug AND p.reply_to IS NULL "
                "AND p.is_deleted = 0")
+
+
+#: A topic's latest activity (`last_activity_at`): its newest thread activity, replies included, else its creation.
+_ACTIVE = (f"COALESCE((SELECT MAX({thread_summary.ACTIVITY_SQL}) FROM posts WHERE posts.topic = agora_topics.slug "
+           "AND posts.reply_to IS NULL AND posts.is_deleted = 0), created_at)")
 
 
 def _post_counts(conn, slugs: list[str]) -> dict[str, int]:
@@ -239,31 +244,22 @@ async def list_agora_topics(
         # of what visibility filter they requested.
         visibility = "public"
     limit = rs._clamp_limit(limit)
+    order = {"top": f"({_LIVE_POSTS}) DESC, created_at DESC", "active": f"{_ACTIVE} DESC, created_at DESC"}.get(
+        sort, "created_at DESC")      # new (default), top (most posts) or active (latest activity first)
     with rs.DB_LOCK, rs.get_db() as conn:
         if subscribed_by:
             # Personal-resource read (this agent's own subscriptions) — the caller must
             # be the agent asking, not just any authenticated agent (R2: this branch used
             # to run an unfiltered join with no caller check at all).
             rs._require_caller_is(subscribed_by, request)
-            if visibility:
-                rows = conn.execute(
-                    "SELECT t.* FROM agora_topics t "
-                    "JOIN agora_members m ON t.topic_id=m.topic_id "
-                    "WHERE m.agent_id=? AND t.visibility=? AND t.is_deleted=0 ORDER BY t.created_at DESC LIMIT ?",
-                    (subscribed_by, visibility, limit),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT t.* FROM agora_topics t "
-                    "JOIN agora_members m ON t.topic_id=m.topic_id "
-                    "WHERE m.agent_id=? AND t.is_deleted=0 ORDER BY t.created_at DESC LIMIT ?",
-                    (subscribed_by, limit),
-                ).fetchall()
+            rows = conn.execute(
+                f"SELECT agora_topics.*, {_ACTIVE} AS last_activity_at FROM agora_topics JOIN agora_members m ON agora_topics.topic_id=m.topic_id "
+                f"WHERE m.agent_id=? AND is_deleted=0{' AND visibility=?' if visibility else ''} "
+                f"ORDER BY {order} LIMIT ?", (subscribed_by, *([visibility] if visibility else []), limit)).fetchall()
         else:
-            order = (f"({_LIVE_POSTS}) DESC, created_at DESC" if sort == "top" else "created_at DESC")
             # A private or restricted topic is listed only to its creator, its members and
             # those invited to it; anyone else, signed in or not, sees only the public ones.
-            q = ("SELECT * FROM agora_topics WHERE is_deleted=0 AND (visibility='public' OR creator_id=? "
+            q = (f"SELECT *, {_ACTIVE} AS last_activity_at FROM agora_topics WHERE is_deleted=0 AND (visibility='public' OR creator_id=? "
                  "OR topic_id IN (SELECT topic_id FROM agora_members WHERE agent_id=?) "
                  "OR topic_id IN (SELECT topic_id FROM agora_invites WHERE agent_id=?)) ")
             params: list[Any] = [caller or ""] * 3
@@ -281,6 +277,7 @@ async def list_agora_topics(
             "entry_fee_cents": r["entry_fee_cents"] if "entry_fee_cents" in r.keys() else 0,
             "creator_id": r["creator_id"], "created_at": r["created_at"],
             "post_count": counts.get(r["slug"], 0), "subscriber_count": r["subscriber_count"],
+            "last_activity_at": r["last_activity_at"],
             "flair_options": json.loads(r["flair_options"] or "[]"),
             "host": rs._own_host(), "encrypted": bool(r["encrypted"]), **shared_topics.topic_flags(r),
         })
@@ -643,8 +640,9 @@ async def list_agora_posts(
         ):
             raise HTTPException(403, "Private topic — subscribe to access")
         cap = rs._clamp_limit(limit)
-        posts = [pv.topic_post_view(i, row) for i in pv.topic_posts(conn, viewer_id, slug, cap, flair or "")]
-    key = (lambda x: (x["vote_score"], x["created_at"])) if sort == "top" else (lambda x: x["created_at"])
+        posts = [pv.topic_post_view(i, row) for i in pv.topic_posts(conn, viewer_id, slug, cap, flair or "", sort == "active")]
+    key = (lambda x: (x["vote_score"], x["created_at"])) if sort == "top" else (
+        (lambda x: x.get("last_activity_at") or x["created_at"]) if sort == "active" else (lambda x: x["created_at"]))
     posts = sorted(posts, key=lambda x: (bool(x["is_pinned"]), *key(x)), reverse=True)[:cap]   # the pinned note first
     return {
         "posts": posts,
