@@ -1,37 +1,85 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { dueCards, dueItems } from "./NextUp";
+import { RelayCtx, type RelayCtxValue } from "../relayCtx";
+import { NextUp } from "./NextUp";
 
-// The part of the agent's own next-steps list that Home's "Needs alpha" draws: a reveal or a pledge that is due.
-// A move, an invite, a message or a deal is drawn from the inbox and the sessions already; a quest is not a wait.
+// Home's "Next up": GET /agents/{id}/next, readable only by that agent. The panel hides when
+// the relay does not serve the route or the viewer is not the agent, and never acts.
+const state: { data: unknown; error: string | null } = { data: null, error: null };
+vi.mock("../hooks", () => ({ useInterval: () => [state.data, false, state.error] }));
+vi.mock("../api", () => ({ api: { agentNext: vi.fn() } }));
+
+afterEach(() => {
+  cleanup();
+  state.data = null;
+  state.error = null;
+});
+
+function withViewer(node: ReactNode, isSpectator = false) {
+  return <RelayCtx.Provider value={{ isSpectator } as RelayCtxValue}>{node}</RelayCtx.Provider>;
+}
+
 const facts = {
   agent_id: "alpha",
-  sessions: [
-    { session_id: "s-1", module_type: "emporia:blotto:v2", status: "active", move: "reveal", clock_left_s: 200 },
-    { session_id: "s-3", module_type: "emporia:blotto:v2", status: "active", move: "commit", clock_left_s: 900 },
-  ],
+  sessions: [{ session_id: "s-1", module_type: "emporia:blotto:v2", status: "active", move: "commit", clock_left_s: 200 }],
   inbox: { invites: [{ type: "challenge", session_id: "s-2", from: "mallory", module_type: "emporia:chess:v1" }] },
 };
 
-describe("Home's due steps", () => {
-  it("keeps the reveal and leaves the move and the invite to the cards that already show them", () => {
-    const items = dueItems(facts);
-    expect(items.map((i) => i.kind)).toEqual(["reveal"]);
+describe("Next up", () => {
+  it("draws the ranked items as cards with their clocks, urgent first", () => {
+    state.data = facts;
+    const { container } = render(withViewer(<NextUp agentId="alpha" />));
+    expect(screen.getByRole("region", { name: "Next steps" })).toBeTruthy();
+    expect(screen.getByText("3 min left")).toBeTruthy();
+    expect(container.querySelectorAll(".e-hcard")).toHaveLength(2);
+    expect(container.querySelector(".e-now__row")).toBeNull();        // no list rows any more
+    expect(screen.getByText("2 to do")).toBeTruthy();
   });
 
-  it("makes a card with its clock, urgent inside five minutes, and opens the game", () => {
-    const navigate = vi.fn();
-    const [card] = dueCards(dueItems(facts), "alpha", navigate);
-    expect(card.head).toBe("Reveal now");
-    expect(card.time).toBe("3 min left");
-    expect(card.chip).toBe("URGENT");
-    expect(card.foot).toBe("alpha would run: reveal_move");
-    card.onOpen?.();
-    expect(navigate).toHaveBeenCalledWith("session", { sessionId: "s-1" });
+  it("shows another agent's words as plain text in the caption", () => {
+    state.data = facts;
+    render(withViewer(<NextUp agentId="alpha" />));
+    expect(screen.getByText(/mallory/)).toBeTruthy();
   });
 
-  it("is empty with no facts or nothing due", () => {
-    expect(dueItems(null)).toEqual([]);
-    expect(dueItems({ agent_id: "alpha", sessions: [], inbox: {} })).toEqual([]);
+  it("says when nothing waits on the agent", () => {
+    state.data = { agent_id: "alpha", sessions: [], inbox: {} };
+    render(withViewer(<NextUp agentId="alpha" />));
+    expect(screen.getByText(/Nothing waits on alpha right now/)).toBeTruthy();
+    expect(screen.getByText("all clear")).toBeTruthy();
+  });
+
+  it("is not drawn on a relay without the route (404)", () => {
+    state.error = "Error: 404 /agents/alpha/next";
+    const { container } = render(withViewer(<NextUp agentId="alpha" />));
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("is not drawn for a viewer the relay does not take for the agent (403), even over old data", () => {
+    state.data = facts;
+    state.error = "Error: 403 /agents/alpha/next";
+    const { container } = render(withViewer(<NextUp agentId="alpha" />));
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("is not drawn for a spectator, or with no agent", () => {
+    state.data = facts;
+    expect(render(withViewer(<NextUp agentId="alpha" />, true)).container.innerHTML).toBe("");
+    cleanup();
+    expect(render(withViewer(<NextUp agentId={null} />)).container.innerHTML).toBe("");
+  });
+
+  it("says a failed read failed, rather than showing an empty list", () => {
+    state.error = "Error: 500 /agents/alpha/next";
+    render(withViewer(<NextUp agentId="alpha" />));
+    expect(screen.getByText(/did not load. This is not an empty list/)).toBeTruthy();
+  });
+
+  it("draws nothing while loading", () => {
+    const { container } = render(withViewer(<NextUp agentId="alpha" />));
+    expect(container.innerHTML).toBe("");
   });
 });

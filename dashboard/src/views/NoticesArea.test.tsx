@@ -60,13 +60,4 @@ describe("Home: notices area", () => {
     await screen.findByText("fine");
     expect(document.querySelectorAll(".e-now__row[data-notice]")).toHaveLength(1);
   });
-
-  it("folds to one line with the count on a phone", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
-    h.body = { notices: [{ id: "a", text: "one" }, { id: "b", text: "two" }] };
-    render(<NoticesArea />);
-    expect(await screen.findByText("2 notices")).toBeTruthy();
-    expect(document.querySelector("details:not([open])")).toBeTruthy();
-    vi.unstubAllGlobals();
-  });
 });

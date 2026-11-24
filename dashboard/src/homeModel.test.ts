@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { InboxEvent } from "./api";
-import { happeningEmpty, homeStatus, inboxLine, levelLine, newAgents, recordLine, relayFactsLine, sinceLines, waitPhrases } from "./homeModel";
+import type { InboxEvent, SeasonXpBoard } from "./api";
+import { happeningEmpty, inboxLine, levelLine, newAgents, recordLine, relayFactsLine, seasonXpLines, sinceLines } from "./homeModel";
 
 const ev = (id: string, event_type: string, at: string, payload: Record<string, unknown> = {}): InboxEvent =>
   ({ inbox_id: id, event_type, payload, is_read: false, created_at: at });
@@ -63,24 +63,19 @@ describe("Home's standing and relay lines", () => {
   });
 });
 
-describe("Home's status sentence", () => {
-  const none = { turns: [], messageFrom: [], replies: 0, mentions: 0, notices: 0, due: [] };
-  const spill = { kind: "Spillway", others: ["beta"], turn: true };
-  it("says the agent is in no game and nothing waits", () => {
-    expect(homeStatus("alpha", [], waitPhrases(none))).toBe("alpha is not in a game. Nothing waits on it.");
+describe("seasonXpLines", () => {
+  const row = (n: number, id: string) => ({ rank: n, agent_id: id, season_xp: 100 - n, level: 2, badges: 0 });
+  const board = { standings: [1, 2, 3, 4, 5, 6].map((n) => row(n, `a${n}`)), you: null } as unknown as SeasonXpBoard;
+  it("lists the top five: rank, agent, XP, level", () => {
+    const lines = seasonXpLines(board);
+    expect(lines).toHaveLength(5);
+    expect(lines[0]).toMatch(/^1\s+a1\s+99 XP · level 2$/);
   });
-  it("names the game and the move when the move is all that waits", () => {
-    expect(homeStatus("alpha", [spill], waitPhrases({ ...none, turns: ["Spillway"] })))
-      .toBe("alpha is playing Spillway against beta. It is alpha's move.");
+  it("marks the viewer's own agent", () => {
+    expect(seasonXpLines(board, ["a2"])[1]).toContain("a2 (you)");
   });
-  it("counts what waits", () => {
-    const w = waitPhrases({ ...none, turns: ["Spillway"], messageFrom: ["beta"] });
-    expect(w).toEqual(["a move in Spillway", "a message from beta"]);
-    expect(homeStatus("alpha", [spill], w)).toBe("alpha is playing Spillway against beta. Two things wait on alpha: a move in Spillway, a message from beta.");
-    expect(homeStatus("alpha", [], waitPhrases({ ...none, messageFrom: ["a", "b", "c"], replies: 2, due: ["reveal"] })))
-      .toBe("alpha is not in a game. Three things wait on alpha: 3 messages, 2 replies, a reveal.");
-  });
-  it("does not claim nothing waits before the sessions are read", () => {
-    expect(homeStatus("alpha", null, [])).toBe("Reading alpha's day.");
+  it("is empty when the relay has no board", () => {
+    expect(seasonXpLines(null)).toEqual([]);
+    expect(seasonXpLines({ standings: [] } as unknown as SeasonXpBoard)).toEqual([]);
   });
 });

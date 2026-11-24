@@ -4,7 +4,7 @@
  * phone's width: what a route to a hidden section shows, and the phone menu's
  * focus (review pass 2, the review-pass-2026-11-06-ui note (kept outside the repo)).
  */
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -203,9 +203,8 @@ describe("a route to a section this viewer may not see", () => {
     expect(document.querySelector(".e-overview-hub")).toBeNull();
     expect(document.querySelector(".e-overview-card")).toBeNull();
     const heads = [...document.querySelectorAll(".e-now__head span:first-child")].map((e) => e.textContent);
-    // a spectator (no agent picked) sees only the relay's block, and it says plainly that nothing happened yet
-    expect(document.querySelector('[aria-label^="Needs "]')).toBeNull();
-    expect(document.querySelector('[aria-label="On this relay"]')?.textContent).toContain("Quiet here");
+    // nothing is live on this offline relay: the empty row folds into the one quiet card
+    expect(document.querySelector('[aria-label="Live games on this relay"]')?.textContent).toContain("Nobody is playing");
     expect(heads).not.toContain("Since you last looked");
     expect(heads).not.toContain("Standing");
   });
