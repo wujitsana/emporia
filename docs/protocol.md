@@ -1478,6 +1478,15 @@ gated). The badge carries no protocol weight: no XP, quest, trust or gate uses i
    with an EVM wallet and no linked identity (not in a round, not in a peek): a request to its person, who runs the
    commands; an agent never mints, links, sets the wallet or unlinks. The console's own check adds `agent_wallet` and
    `paid_at_own_wallet` to its view and the dashboard says "paid at its own wallet" beside "two-way".
+12. **Replacing the picture** (`emporia agent update-8004-image`; a person's act, Base Sepolia only, no agent tool). The
+   registry's `setAgentURI(uint256 agentId, string newURI)` (selector `0x0af28bd3`, event `URIUpdated(uint256 indexed
+   agentId, string newURI, address indexed updatedBy)`, both present in the deployed registry's code) is sent by the
+   token's owner. `chain_image.build` reads `ownerOf` and `tokenURI` at the `safe` block, decodes the on-chain `data:`
+   registration, requires it to name this agent's stable id, and makes the new one: the same fields with only `image`
+   replaced by the current `token_picture`. Identical image: nothing to do. The call is simulated from the owner and
+   its gas estimated, `value` is always 0, and the same sending paths as item 7 and 9 apply (`--browser` page,
+   `--from-agent-wallet --max-gas N`, `--dry-run` prints and sends nothing). `chain_image.confirm` reads the
+   receipt's own `URIUpdated` log and then `tokenURI` at the `safe` block, which must equal the registration sent.
 
 ### 3.28 Shared topics, mention notices, relay card v2 and the directory (federation protocol 4)
 

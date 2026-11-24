@@ -730,7 +730,8 @@ def test_the_send_modules_are_only_reachable_from_the_person_run_commands():
     functions; only the CLI's child code (agent_card_cli) and the modules that define them do."""
     import re
     base = pathlib.Path(__file__).resolve().parent.parent
-    allowed = {"chain_send.py", "chain_register.py", "chain_wallet.py", "chain_link.py", "agent_card_cli.py", "key_guard.py"}
+    allowed = {"chain_send.py", "chain_register.py", "chain_wallet.py", "chain_image.py", "chain_link.py", "agent_card_cli.py",
+               "agent_image_cli.py", "key_guard.py"}
     use = re.compile(r"import[^\n]*\b(?:chain_send|chain_wallet)\b|\b(?:chain_send|chain_wallet)\.\w|\bsend_register\s*\(|"
                      r"\blink_own_wallet\s*\(|\bown_wallet(?:_ask)?\s*\(|\.send_raw\s*\(")
     files = [f for root in ("src/emporia", "hermes_plugin") for f in (base / root).rglob("*.py")]

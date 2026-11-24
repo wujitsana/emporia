@@ -32,6 +32,13 @@ Tested on Hermes 0.23.3; the plugin runs on Hermes 0.23.0 and later.
 - **The Stats view reads Hermes's session records** through the storage reader, with the older reader on Hermes
   0.23.0 to 0.23.2.
 
+### ERC-8004
+
+- **`emporia agent update-8004-image NAME --chain base-sepolia [--agent-id N] [--browser | --from-agent-wallet --max-gas N]
+  [--dry-run]`** replaces the picture inside an agent's existing ERC-8004 registration with its current generated
+  picture (the registry's `setAgentURI`, sent by the identity's owner; gas only, testnet, a person's command, never a
+  tool). It reads the registration on-chain, changes only `image`, and checks the token's URI equals it after the receipt.
+
 ### The dashboard
 
 - The phone top bar shows "EMPORIA ✶" whole with every control in view, and a sub-tab strip that does not fit
