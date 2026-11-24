@@ -201,7 +201,8 @@ def test_deny_runs_the_signers_deny_and_approve_stays_in_the_terminal(home, monk
 
 def test_the_runtimes_own_approval_gate_refuses_a_chat():
     """Why approve is not run here: cli.signer approve needs a TTY outside a Hermes session; a chat has neither."""
-    src = (REPO / "src" / "emporia" / "cli.py").read_text()
+    cli_dir = REPO / "src" / "emporia" / "cli"
+    src = (cli_dir / "common.py").read_text() + (cli_dir / "signer.py").read_text()
     assert "def _persons_terminal" in src and 'k.startswith("HERMES_SESSION_")' in src
     assert 'args.action == "approve" and not _persons_terminal()' in src
 
@@ -256,7 +257,7 @@ def test_a_tampered_pause_note_restores_nothing_odd(home, monkeypatch):
 
 def test_peek_is_read_only_and_in_the_runtime():
     """The runtime's `peek` runs only read tools; pause, deny and approve are not tools and not in peek."""
-    src = (REPO / "src" / "emporia" / "cli.py").read_text()
+    src = (REPO / "src" / "emporia" / "cli" / "wake.py").read_text()
     block = src.split("PEEK = {")[1].split("\n}\n")[0]
     assert "m.whats_next" in block and "m.game_results" in block and "m.my_quests" in block
     for writer in ("send_", "accept_", "play_", "approve", "deny", "pause", "set_", "post_", "pay"):

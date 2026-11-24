@@ -418,6 +418,9 @@ def _signer_audit(name: str = "") -> int:
 
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.cli._rest import _agent_profiles, _audit_text, _has_wallet, _host_steps, _service_install_command
+from emporia.cli.doctor import _agent_profiles
+from emporia.cli.relay_host import _host_steps
+from emporia.cli.roles import _has_wallet
 from emporia.cli.signer_add import _signer_add, _signer_backup, _signer_policy, _signer_restore
 from emporia.cli.signer_manage import _backends_lines, _signer_backend, _signer_daemon, _signer_remove
+from emporia.cli.update import _audit_text, _service_install_command

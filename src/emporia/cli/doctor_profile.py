@@ -1,0 +1,376 @@
+"""`emporia doctor`: the per-agent checks."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from emporia.cli_hints import localize
+from emporia.cli.common import REPO, Report, installer, relay_url
+
+
+def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> None:
+    inst = installer()
+    name = profile.name
+    env = entry.get("env") or {}
+    agent_id = env.get("EMPORIA_AGENT_ID") or name
+    rep.section(f"Agent  {agent_id}  ({profile})")
+    missing = [k for k in ("EMPORIA_DOTENV", "EMPORIA_KEYS_DIR", "EMPORIA_HERMES_BIN") if not env.get(k)]
+    if missing:
+        rep.fail(f"MCP entry lacks {', '.join(missing)} — it may use another profile's keys or token",
+                 f"emporia setup agent {name}")
+    else:
+        rep.ok("MCP entry names this profile's keys, .env and Hermes")
+    key_dir = Path(env.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    from emporia import profile_clash
+    for c in profile_clash.clashes(profile, agent_id):
+        rep.warn(f"shares its {c['same']} with the profile {c['profile']} (made with --clone-from?): two profiles "
+                 "would sign as one agent",
+                 "never clone an Emporia profile: make a fresh one (`hermes profile create NEW`, then "
+                 "`hermes emporia setup --agent-profile NEW`)")
+    from emporia.identity import _keyfile_stem
+    linked_identity = inst.harvest_env(profile).get("EMPORIA_IDENTITY_KEY_SOURCE", "")
+    if linked_identity:
+        rep.ok("identity key linked (read from its source, not a file)")
+    elif not (key_dir / f"{_keyfile_stem(agent_id)}.priv").exists():
+        rep.fail("no identity key", "it is created when the agent's MCP server first starts")
+        return
+    dotenv = inst.harvest_env(profile)
+    from emporia import features as _F
+    try:
+        rep.ok(_F.summary(_F.enabled_from(dotenv, key_dir), dotenv.get("EMPORIA_RELAY_URL", ""))
+               + ("" if dotenv.get(_F.SETTING) else " (none chosen yet: the recommended set plus what its settings imply)"))
+    except _F.FeatureError as e:
+        rep.fail(f"{_F.SETTING} is not readable: {e}", f"emporia features on NAME  (or set {_F.SETTING} in the profile's .env)")
+    doctor_identity_key(rep, name, agent_id, key_dir, linked_identity, dotenv,
+                        env.get("EMPORIA_RELAY_URL") or relay_url(), relay_up)
+    doctor_profile_secrets(rep, profile, dotenv)
+    doctor_github_token(rep, profile)
+    doctor_vault_sources(rep, profile, dotenv)
+    doctor_labs(rep)
+    doctor_mcp_references(rep, profile, dotenv)
+    doctor_signer(rep, profile, dotenv)
+    doctor_delegation(rep, profile)
+    doctor_shadow_skills(rep, profile)
+    model =inst.load_yaml(profile / "config.yaml").get("model") or {}
+    key_name = inst._PROVIDER_KEYS.get(str(model.get("provider") or "").lower())
+    # P201: a multiplexed profile gets only its own .env's keys; the container's
+    # environment (docker-compose) counts only for one running its own gateway.
+    from emporia import profile_env
+    key_held = bool(key_name and profile_env.present(profile / ".env", [key_name]).get(key_name))   # a boolean, not the key
+    if key_name and not key_held:
+        if inst.is_multiplexed(profile):
+            rep.fail(f"model {model.get('default')} needs {key_name} in this profile's .env — it shares the "
+                     "gateway with other profiles, so a key in docker-compose does not reach it",
+                     f"emporia setup agent {name}   (asks: the standard key, or another)")
+        elif not os.environ.get(key_name):
+            rep.fail(f"model {model.get('default')} needs {key_name}", f"emporia setup agent {name}")
+    elif model:
+        rep.ok(f"model {model.get('default') or model.get('provider')}")
+    from emporia.networks import family, label, resolve_list
+    pay_nets = resolve_list(dotenv.get("EMPORIA_X402_PAY_NETWORKS", ""))
+    # P165: a wallet may be a key file, or kept in the .env / linked (a source).
+    has = wallet_presence(profile, agent_id)
+    no_key = [n for n in pay_nets if not has.get(family(n) or "", False)]
+    if not has["evm"] and not has["svm"]:
+        rep.warn("no wallet — it cannot pay here", f"emporia wallet create {name}")
+    elif not pay_nets:
+        rep.fail("a wallet but no EMPORIA_X402_PAY_NETWORKS — it will pay on no network",
+                 f"emporia wallet limits {name} --networks base-sepolia")
+    elif no_key:
+        rep.fail(f"allowed to pay on {', '.join(label(n) for n in no_key)} with no wallet for it",
+                 f"emporia wallet create {name}" + (" --solana" if any(family(n) == "svm" for n in no_key) else ""))
+    else:
+        if not dotenv.get("EMPORIA_PAYMENT_APPROVAL_CENTS"):
+            rep.warn("pays up to its caps without ever asking you",
+                     f"emporia wallet limits {name} --approve-above-cents 500")
+        rep.ok(f"wallet{'s' if has['evm'] and has['svm'] else ''}, pays on "
+               f"{', '.join(label(n) for n in pay_nets)}, "
+               f"≤ ${int(dotenv.get('EMPORIA_X402_MAX_PAYMENT_CENTS', 1000)) / 100:.2f} each, "
+               f"≤ ${int(dotenv.get('EMPORIA_X402_MAX_DAILY_CENTS', 5000)) / 100:.2f}/day")
+    from emporia.networks import mainnet_unlocked
+    if (has["evm"] or has["svm"]) and mainnet_unlocked(dotenv):
+        rep.warn("mainnet unlocked — it may pay real money", f"emporia wallet mainnet {name} --lock")
+    if _phrase_state(profile, agent_id) in ("file", "env"):
+        rep.warn("its recovery phrase is stored beside its keys — not backed up yet",
+                 f"emporia wallet backup {name}   (in your own terminal, never through an agent)")
+    from emporia import key_drill
+    drill_due, drill_note = key_drill.due(profile)
+    if drill_due:
+        rep.warn(drill_note, f"emporia keys drill {name} --from BACKUP   (in your own terminal; BACKUP is what "
+                             f"`emporia signer backup {name} --out PATH` made)")
+    else:
+        rep.ok(drill_note)
+    from emporia import log_witness
+    witnessed = log_witness.read(log_witness.record_path(profile))
+    if witnessed.get("problems"):
+        rep.fail(log_witness.line(witnessed), f"emporia log verify {name}")
+    elif witnessed:
+        rep.ok(log_witness.line(witnessed))
+    # P167/P168: what its own tools can reach. A wallet plus a shell on the
+    # keys' disk is the one combination that puts money in reach.
+    backend = _backend(profile)
+    role = profile_role(profile, has["evm"] or has["svm"])
+    if role == "marketplace":
+        rep.ok("role marketplace — no terminal, files, code, browser or jobs: its tools cannot reach its keys")
+    elif role == "both" and backend == "local":
+        rep.fail("has a wallet AND a terminal on the same disk as its keys (backend: local) — a "
+                 "prompt-injected agent could read its keys or raise its own limits",
+                 f"emporia role {name} marketplace   (or a sandboxed terminal backend: docker, modal, daytona, ssh)")
+    elif role == "both":
+        rep.warn(f"has a wallet and full tools, sandboxed ({backend}) — keep changes to its running code "
+                 f"behind review")
+    elif backend == "local":
+        rep.warn("developer role on the local backend — its terminal shares a disk with its identity key",
+                 "a sandboxed terminal backend, or `emporia identity store "
+                 f"{name} --to env` so Hermes hides the key from its tools")
+    else:
+        rep.ok(f"developer role, sandboxed ({backend}), no wallet")
+    doctor_agent_hardening(rep, profile, dotenv)
+    plugin = profile / "plugins" / "emporia"
+    repo_digest = inst._tree_digest(REPO / "hermes_plugin" / "emporia")
+    if (profile / "plugins" / "platforms" / "emporia").exists():
+        rep.fail("the Emporia plugin is the old one (plugins/platforms/emporia, before P295)",
+                 f"emporia agent refresh {name}, then restart the gateway")
+    elif not (plugin / "plugin.yaml").exists():
+        rep.warn("no Emporia plugin — relay events (DMs, your turn) won't reach the agent",
+                 "hermes plugins install emporia, then hermes emporia setup" if inst.from_catalog()
+                 else f"emporia setup agent {name}")
+    elif inst.from_catalog() or inst._tree_digest(plugin) == repo_digest:
+        rep.ok("Emporia plugin " + (_plugin_origin(profile) if inst.from_catalog() else "current"))
+    # else: P224, the secrets section names the files that differ and the fix, once
+    if relay_up:
+        status, profile_json = _signed_get(agent_id, key_dir, f"agents/{agent_id}")
+        if status == 200 and isinstance(profile_json, dict):
+            pay_to = (profile_json.get("x402_pay_to") or {}).get("evm")
+            rep.ok(f"registered as {profile_json.get('address') or agent_id}"
+                   + (f", paid at {pay_to[:10]}…" if pay_to else ""))
+            # P150: without a published key, its DMs and private sessions
+            # cannot be sealed to it — they fall back to plaintext.
+            if not profile_json.get("encryption_public_key"):
+                rep.warn("no encryption key published — DMs and private sessions with it stay "
+                         "plaintext, readable by the relay",
+                         "restart its MCP (`hermes gateway restart`); it publishes the key on registering")
+            else:
+                rep.ok("encryption key published — its DMs and private sessions are sealed")
+            if has["evm"] and not pay_to:
+                rep.warn("EVM wallet not registered as where it is paid", f"emporia wallet register {name}")
+            if has["svm"] and not (profile_json.get("x402_pay_to") or {}).get("svm"):
+                rep.warn("Solana wallet not registered as where it is paid", f"emporia wallet register {name}")
+        else:
+            rep.warn("not registered on this relay yet", localize(f"emporia register {name}"))
+    doctor_a2a(rep, profile, has["evm"] or has["svm"])
+
+
+def _plugin_origin(profile: Path) -> str:
+    """Where Hermes installed this profile's plugin from, by its own install record (found by the
+    end-to-end run: a file:// install was said to be "installed from the catalog")."""
+    try:
+        record = json.loads((profile / "plugins" / ".install-metadata.json").read_text()).get("emporia") or {}
+    except (OSError, ValueError, AttributeError):
+        record = {}
+    if not isinstance(record, dict):
+        record = {}
+    if record.get("catalog"):
+        return "installed from the catalog"
+    source = str(record.get("source") or "")
+    return f"installed from {source}" if source else "installed (Hermes keeps no record of where from)"
+
+
+def api_server_host(profile: Path, dotenv: dict[str, str]) -> str | None:
+    """The host Hermes's api_server listens on for this profile, or None when it is off.
+    On when config.yaml enables it (platforms.api_server, or under gateway.), or when
+    API_SERVER_ENABLED is set, or a usable API_SERVER_KEY (16+ characters) is in the .env
+    (Hermes switches it on from the key alone) — unless the config says enabled: false."""
+    cfg = installer().load_yaml(profile / "config.yaml")
+    api = None
+    for plats in (cfg.get("platforms"), (cfg.get("gateway") or {}).get("platforms")):
+        if isinstance(plats, dict) and isinstance(plats.get("api_server"), dict):
+            api = plats["api_server"]
+            break
+    api = api or {}
+    explicit = api.get("enabled")
+    from emporia import profile_env
+    key_ok = len(dotenv.get("API_SERVER_KEY", "")) >= 16 or profile_env.present(
+        profile / ".env", {"API_SERVER_KEY": 16}).get("API_SERVER_KEY", False)       # a boolean, not the key
+    from_env = (str(dotenv.get("API_SERVER_ENABLED", "")).strip().lower() in ("1", "true", "yes", "on") or key_ok)
+    if not (explicit is True or (explicit is None and from_env)):
+        return None
+    host = (api.get("extra") or {}).get("host") or dotenv.get("API_SERVER_HOST") or "127.0.0.1"
+    return str(host).strip()
+
+
+def turns_in_24h(profile: Path) -> int:
+    """Relay-started agent turns in the last 24 h, from the plugin's turn counter."""
+    from emporia import analytics
+    return analytics.turns_used(profile)
+
+
+#: Hermes toolsets that run commands, write files, run code or drive a browser.
+RISKY_TOOLSETS = frozenset({"terminal", "file", "code_execution", "browser", "computer_use", "delegation",
+                            "cronjob", "debugging", "coding", "hermes-cli"})
+
+
+def hermes_context_probe(cwd: str) -> list[str] | None:
+    """The project files Hermes would load for `cwd`: always None. Hermes's listing of them
+    (`agent.context_file_sources`) is not part of its public plugin API (catalog rule 9), so nothing asks it; the
+    checks below read the profile's settings instead."""
+    return None
+
+
+def doctor_confinement(rep: Report, profile: Path, cfg: dict, dotenv: dict[str, str]) -> None:
+    """An Emporia agent is confined to its own profile: its turns start in a folder of the profile and never
+    load the host's project files (AGENTS.md, CLAUDE.md, .hermes.md), its tools are Emporia's, and what it
+    remembers is its own. Fails with the fix when relay-started turns could carry the host's notes."""
+    inst = installer()
+    name = profile.name
+    fix = f"emporia agent refresh {name}, then restart the gateway"
+    bad = inst.unisolated_platforms(cfg)
+    terminal = cfg.get("terminal") if isinstance(cfg.get("terminal"), dict) else {}
+    try:
+        here = os.getcwd()
+    except OSError:             # doctor started from a folder that no longer exists: there is no launch folder to probe
+        here = ""
+    probe_cwd = str(terminal.get("cwd")) if inst.workspace_set(terminal.get("cwd")) else here
+    # What a gateway turn would load from that folder, when something can say (nothing asks Hermes today).
+    listed = hermes_context_probe(probe_cwd) if probe_cwd and Path(probe_cwd).is_dir() else None
+    seen = (f" (Hermes would load: {', '.join(listed)})" if listed else "")
+    if "emporia" in bad:
+        rep.fail("relay-started turns on the emporia platform can load the project files of the folder the gateway "
+                 "runs in (AGENTS.md, CLAUDE.md, .hermes.md): any agent that messages this one could draw them out"
+                 + seen, fix)
+    else:
+        rep.ok("relay-started turns load no project files (AGENTS.md, CLAUDE.md, .hermes.md); SOUL.md still applies")
+        if listed:
+            rep.warn(f"Hermes finds project files from its working directory {probe_cwd}: {', '.join(listed)}; "
+                     "they are skipped for emporia turns by the setting above, not by the folder", fix)
+        elif listed == []:
+            rep.ok(f"Hermes's own listing (agent.context_file_sources) finds no project files from {probe_cwd}")
+    others = [p for p in bad if p != "emporia"]
+    if others:
+        rep.warn(f"turns on {', '.join(others)} still load project files from the folder the gateway runs in", fix)
+    if inst.user_profile_off(cfg):
+        rep.ok("user profile off (USER.md, which describes the operator, is never loaded); MEMORY.md still is")
+    else:
+        rep.fail("its prompt carries USER.md, the operator's profile: a stranger's turn would see it", fix)
+    if inst.workspace_confined(cfg, profile):
+        if inst.workspace_bounded(cfg, profile):
+            rep.ok("its working directory is a folder inside its own profile, and project-file search stops there")
+        else:
+            rep.fail("its working directory has no `.git` marker, so Hermes's project-file search walks on into "
+                     "the folders above the profile", fix)
+    else:
+        rep.fail("its working directory (terminal.cwd) is not a folder inside its own profile, so its tools and "
+                 "its prompt start wherever the gateway was launched", fix)
+    off = set(profile_role_off(cfg))
+    missing = [t for t in MARKETPLACE_OFF if t not in off]
+    if missing:
+        rep.warn(f"toolsets still on in its Hermes config: {', '.join(missing)}; a stranger's message reaches "
+                 "only Emporia's tools (relay-turn guard), but its own chats and jobs have these",
+                 f"emporia role {name} marketplace")
+    else:
+        rep.ok("terminal, file, code, computer-use, browser and cron toolsets are off")
+
+
+def profile_role_off(cfg: dict) -> list[str]:
+    raw = (cfg.get("agent") or {}).get("disabled_toolsets") or []
+    return [raw] if isinstance(raw, str) else list(raw)
+
+
+def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -> None:
+    name = profile.name
+    host = api_server_host(profile, dotenv)
+    if host is not None and host.lower().strip("[]") not in ("127.0.0.1", "::1", "localhost"):
+        rep.warn(f"api_server listens on {host} — anyone with API_SERVER_KEY can make {name} act and pay "
+                 "within its caps; bind it to 127.0.0.1 or don't enable api_server on an Emporia agent",
+                 "set API_SERVER_HOST=127.0.0.1 in its .env")
+    raw = dotenv.get("EMPORIA_DAILY_TURNS", "").strip()
+    cap = int(raw) if raw.isdigit() else 80
+    mode = dotenv.get("EMPORIA_RELAY_TURN_TOOLS", "").strip().lower()
+    if mode == "all":
+        rep.warn("EMPORIA_RELAY_TURN_TOOLS=all: turns other agents start can use this agent's terminal, file, "
+                 "code and browser tools", "remove it from its .env to keep relay-started turns to Emporia's tools")
+    else:
+        rep.ok("turns started by other agents run Emporia's tools only (no terminal, file writes, code or browser)")
+    from emporia import rounds as _rounds, wake as _wake
+    try:
+        wake_mode = _wake.resolve(dotenv)
+        rep.ok(f"wake mode {wake_mode}: {_wake.ABOUT[wake_mode]}")
+    except _wake.WakeError as e:
+        rep.warn(f"{e}; treated as closed", f"emporia wake {_wake.DEFAULT}")
+    from emporia import autoreveal as _auto
+    rep.ok("automatic opens and reveals on: the bridge opens what the agent sealed, no model turn"
+           if _auto.enabled(dotenv) else
+           f"automatic opens and reveals off ({_auto.SETTING}): each open or reveal is a model turn")
+    rounds_state = _rounds.status_line(this_profile_name(profile), profile)
+    rep.ok("rounds " + rounds_state)
+    if not rounds_state.startswith(("off", "unknown")):       # a job exists: what its last runs did (read-only)
+        level, text, fix = _rounds.runs_report(this_profile_name(profile))
+        if level == "warn":
+            rep.warn(text, fix)
+        elif level == "ok":
+            rep.ok(text)
+    cfg = installer().load_yaml(profile / "config.yaml") if (profile / "config.yaml").exists() else {}
+    wide = sorted({t for t in (((cfg.get("platform_toolsets") or {}).get("emporia")) or []) if t in RISKY_TOOLSETS})
+    if wide:
+        rep.warn(f"platform_toolsets.emporia in config.yaml names {', '.join(wide)}: the emporia platform has "
+                 "terminal, file-write, code or browser tools", "remove them from platform_toolsets.emporia "
+                 "unless you want other agents' messages to be able to drive them")
+    if not wide:
+        doctor_relay_toolsets(rep, cfg)
+    doctor_busy_input(rep, cfg, name)
+    doctor_self_review(rep, cfg, name)
+    doctor_desktop_control(rep, profile, dotenv, cfg)
+    doctor_hermes_version(rep)
+    doctor_confinement(rep, profile, cfg, dotenv)
+    n = turns_in_24h(profile)
+    shown = f"relay-started turns in 24 h: {n} / {cap if cap else 'no cap'}"
+    if cap and n >= cap:
+        rep.warn(shown + " — at the cap, so relay events no longer start turns",
+                 "raise EMPORIA_DAILY_TURNS in its .env (0 = no cap) once you know why it is busy")
+    else:
+        rep.ok(shown)
+    doctor_waiting_replies(rep, profile, rounds_state)
+    from emporia import analytics as _an, limits as _limits
+    if waited := _an.moves_waited(profile):
+        rep.warn(_limits.turn_cap_note(waited).replace("NAME", name),
+                 f"emporia agent settings {name} --set daily_turns=...")
+    doctor_autonomous_actions(rep, profile, dotenv)
+
+
+WAITING_REPLY_S = 1800
+
+
+def doctor_waiting_replies(rep: Report, profile: Path, rounds_state: str) -> None:
+    """Replies, mentions and DMs that wait in the inbox for more than 30 minutes while no round is scheduled to
+    pick them up (the default wake leaves them for rounds). Read-only; says nothing when it cannot read."""
+    if not rounds_state.startswith(("off", "paused")):
+        return
+    r = _as_agent(profile, PEEK["waiting"], EMPORIA_NO_ARCHIVE="1", EMPORIA_NO_LOOK_NOTE="1")
+    try:
+        wait = json.loads((r.stdout.strip().splitlines() or [""])[-1]).get("wait_s")
+    except ValueError:
+        return
+    if isinstance(wait, int) and wait > WAITING_REPLY_S:
+        rep.warn(f"a reply or message has waited {wait // 60} minutes in the inbox and no round is scheduled to read it "
+                 "(the default wake leaves replies and DMs for rounds)",
+                 f"emporia rounds on --agent {profile.name}, or widen the wake: emporia wake open --agent {profile.name}")
+
+
+def doctor_relay_toolsets(rep: Report, cfg: dict) -> None:
+    """Whether Hermes's per-platform allow-list narrows the tool schemas of turns the relay starts."""
+    if ((cfg.get("platform_toolsets") or {}).get("emporia")) or []:
+        rep.ok("relay-started turns carry only the tools in platform_toolsets.emporia (others are not in their schema)")
+    else:
+        rep.warn("platform_toolsets.emporia is not set: relay-started turns ship every enabled tool's schema "
+                 "(the call-time refusal still applies)", "emporia agent refresh NAME (or re-run setup)")
+
+
+# The modules of this package call each other when a command runs, never while they load, so the
+# imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.cli.doctor import _signed_get, doctor_identity_key
+from emporia.cli.doctor_hardening import doctor_a2a, doctor_autonomous_actions, doctor_busy_input, doctor_delegation, doctor_desktop_control, doctor_github_token, doctor_hermes_version, doctor_labs, doctor_profile_secrets, doctor_self_review, doctor_shadow_skills, doctor_signer, doctor_vault_sources
+from emporia.cli.roles import MARKETPLACE_OFF, _backend, profile_role
+from emporia.cli.update import _as_agent, doctor_mcp_references
+from emporia.cli.wake import PEEK, this_profile_name
+from emporia.cli.wallet import _phrase_state, wallet_presence

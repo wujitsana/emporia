@@ -391,7 +391,7 @@ def test_the_closing_block_line_comes_from_the_same_reading(tmp_path):
     assert level == "danger" and "computer_use" in text and "ERC-8004" in text
     assert dc.doctor_line(dc.detect(CONFIGS["none"]))[0] == "ok"
     assert dc.doctor_line(dc.detect(None))[0] == "warn"
-    assert "doctor_line" in (Path(__file__).resolve().parents[1] / "src" / "emporia" / "cli.py").read_text()
+    assert "doctor_line" in (Path(__file__).resolve().parents[1] / "src" / "emporia" / "cli" / "doctor_hardening.py").read_text()
 
 
 def test_the_setting_is_documented_and_declared():

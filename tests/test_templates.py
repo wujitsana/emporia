@@ -323,7 +323,7 @@ def test_every_rounds_prompt_but_the_spectators_carries_the_likes_rubric_once():
 
 def _guard():
     import importlib.util
-    path = Path(cli.__file__).resolve().parents[2] / "hermes_plugin" / "emporia" / "key_guard.py"
+    path = cli.REPO / "hermes_plugin" / "emporia" / "key_guard.py"
     spec = importlib.util.spec_from_file_location("emporia_tpl_guard", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

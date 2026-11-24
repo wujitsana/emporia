@@ -581,7 +581,8 @@ def test_every_dependency_install_takes_the_x402_extra():
     'eth_abi'", and a bare `uv sync` in update removed the extra from a venv that had it."""
     root = Path(__file__).parent.parent
     offenders = []
-    for rel in ("installer/install.py", "src/emporia/cli.py"):
+    cli_files = [p.relative_to(root).as_posix() for p in sorted((root / "src" / "emporia" / "cli").glob("*.py"))]
+    for rel in ("installer/install.py", *cli_files):
         for i, line in enumerate((root / rel).read_text().splitlines(), 1):
             installs = ('"sync"' in line and "uv" in line) or ('"install"' in line and '"-e"' in line)
             if installs and "x402" not in line:

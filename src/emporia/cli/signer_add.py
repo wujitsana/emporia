@@ -355,6 +355,8 @@ def _signer_add_identity(profile: Path, name: str) -> int:
 
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.cli._rest import _CMD_SOURCE_VARS, _approval_phrase, _as_agent, _mcp_env, _phrase_state, _print_seeded_policy, _unsafe_profile_key_dir, _write_profile_marker, _zero_and_unlink, merge_env_file
+from emporia.cli.setup_relay import merge_env_file
 from emporia.cli.signer import _reachable_anyway
 from emporia.cli.signer_manage import _signer_add_make, _signer_add_sources
+from emporia.cli.update import _CMD_SOURCE_VARS, _approval_phrase, _as_agent, _mcp_env, _print_seeded_policy, _unsafe_profile_key_dir, _write_profile_marker, _zero_and_unlink
+from emporia.cli.wallet import _phrase_state

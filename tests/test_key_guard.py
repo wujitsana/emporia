@@ -113,6 +113,8 @@ def test_a_remote_vault_token_is_never_read():
     "emporia identity --to env store alpha",
     "python -m emporia.cli role alpha both",
     ".venv/bin/python src/emporia/cli.py wallet import alpha",
+    ".venv/bin/python src/emporia/cli/__main__.py wallet import alpha",     # cli.py became a package
+    "python src/emporia/cli/signer.py role alpha both",
 ])
 def test_reordered_or_indirect_commands_still_need_the_operator(command):
     out = guard.pre_tool_call(tool_name="terminal", args={"command": command})
@@ -520,7 +522,8 @@ def test_211_every_rule_is_caught_however_the_command_is_wrapped(rows, cmd, acti
     assert _verdict("terminal", {"command": command}) == _expected(rows), command
 
 
-@pytest.mark.parametrize("start", ["python -m emporia.cli", ".venv/bin/python src/emporia/cli.py", "uv run emporia",
+@pytest.mark.parametrize("start", ["python -m emporia.cli", ".venv/bin/python src/emporia/cli.py",
+                                   ".venv/bin/python src/emporia/cli/__main__.py", "uv run emporia",
                                    "hermes emporia", "hermes -p shop emporia"])
 @pytest.mark.parametrize("rows,cmd,actions", _ALL_RULES, ids=_RULE_IDS)
 def test_211_every_way_to_start_the_cli_is_held_to_the_same_rules(rows, cmd, actions, start):

@@ -103,7 +103,9 @@ def mainnet_on() -> bool:
 
 
 def _is_emporia(path: Path) -> bool:
-    return (path / "src" / "emporia" / "cli.py").is_file() and (path / "pyproject.toml").is_file()
+    emporia = path / "src" / "emporia"      # cli.py until 2.1.1, the cli/ package after
+    return ((emporia / "cli.py").is_file() or (emporia / "cli" / "__init__.py").is_file()) \
+        and (path / "pyproject.toml").is_file()
 
 
 def catalog_runtime() -> Path | None:

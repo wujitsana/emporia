@@ -489,4 +489,7 @@ def _signer_add_sources(args: argparse.Namespace, url: str) -> int:
 
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.cli._rest import _as_agent, _expected_public, _is_our_pid, _mcp_env, _print_seeded_policy, _unsafe_profile_key_dir, _write_profile_marker, merge_env_file
+from emporia.cli.identity import _expected_public
+from emporia.cli.relay import _is_our_pid
+from emporia.cli.setup_relay import merge_env_file
+from emporia.cli.update import _as_agent, _mcp_env, _print_seeded_policy, _unsafe_profile_key_dir, _write_profile_marker
