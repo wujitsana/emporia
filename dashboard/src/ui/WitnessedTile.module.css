@@ -1,0 +1,63 @@
+/*
+ * The witnessed tile: the only slip in Emporia. A witnessed moment is the one thing drawn with it, so it means one thing:
+ * someone saw something here that the system cannot name. Nothing else (no body text, picture, number or control, no omen,
+ * no replay or Lore plate) uses these classes; a test holds them to this file and WitnessedTile.tsx.
+ *
+ * The headline is two layers of the same text. At rest the band at the foot of each line sits a few pixels aside, edged by
+ * the tint's light and deep companions, and one corner bracket sits one bracket-width off its corner. On first view the
+ * layers slip and settle once, 0.4 s, on the app's ease; then nothing moves. Colors: theme variables only.
+ */
+.tile {
+  --b: 9px; --bw: 2px;
+  position: relative; display: flex; flex-direction: column; gap: 5px; padding: 9px 12px; box-sizing: border-box; min-width: 0;
+  color: var(--theme-text);
+  background-color: color-mix(in srgb, var(--theme-text) 4%, transparent);
+}
+:global(.e-look.theme-dark) .tile { background-color: var(--e-panel); }
+
+.corner { position: absolute; width: var(--b); height: var(--b); border: 0 solid var(--anim-line, currentColor); pointer-events: none; }
+.corner:nth-of-type(1) { top: 0; left: 0; border-top-width: var(--bw); border-left-width: var(--bw); }
+.corner:nth-of-type(2) { top: 0; right: 0; border-top-width: var(--bw); border-right-width: var(--bw); }
+.corner:nth-of-type(3) { bottom: 0; left: 0; border-bottom-width: var(--bw); border-left-width: var(--bw); }
+/* the off corner */
+.corner:nth-of-type(4) { bottom: 0; right: 0; border-bottom-width: var(--bw); border-right-width: var(--bw);
+  transform: translate(var(--b), calc(-1 * var(--b))); }
+
+.glitch {
+  --lh: 1.2em; --cut: 0.86em; --end: 0.99em; --shift: 2px; --fringe: 1px;
+  display: grid; margin: 2px 0; font-family: var(--anim-pixel); text-transform: uppercase; font-size: 1.15rem; line-height: var(--lh);
+  letter-spacing: 0.04em; overflow-wrap: anywhere;
+}
+.glitch > span { grid-area: 1 / 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* the base text with the band cut out, and the band alone, set a little aside */
+.glitch > span:nth-child(1) {
+  -webkit-mask-image: repeating-linear-gradient(to bottom, var(--theme-text) 0 var(--cut), transparent var(--cut) var(--end), var(--theme-text) var(--end) var(--lh));
+  mask-image: repeating-linear-gradient(to bottom, var(--theme-text) 0 var(--cut), transparent var(--cut) var(--end), var(--theme-text) var(--end) var(--lh));
+}
+.glitch > span:nth-child(2) {
+  -webkit-mask-image: repeating-linear-gradient(to bottom, transparent 0 var(--cut), var(--theme-text) var(--cut) var(--end), transparent var(--end) var(--lh));
+  mask-image: repeating-linear-gradient(to bottom, transparent 0 var(--cut), var(--theme-text) var(--cut) var(--end), transparent var(--end) var(--lh));
+  transform: translateX(var(--shift));
+  text-shadow: calc(-1 * var(--fringe)) 0 var(--tint-light), var(--fringe) 0 var(--tint-deep);
+}
+/* pastel draws in black only: displacement alone, no fringe */
+:global(.e-look.theme-pastel) .glitch > span:nth-child(2) { text-shadow: none; }
+
+/* the motion: once, 0.4 s, only where motion is welcome and only after the tile was seen; never in capture (the tile is not given `play`) */
+@media (prefers-reduced-motion: no-preference) {
+  .play .glitch > span:nth-child(1) { animation: slipA 0.4s var(--anim-ease, ease-out) both; }
+  .play .glitch > span:nth-child(2) { animation: slipB 0.4s var(--anim-ease, ease-out) both; }
+}
+@keyframes slipA { 0% { transform: translateX(calc(-1.2 * var(--shift))); } 60% { transform: translateX(1px); } 100% { transform: none; } }
+@keyframes slipB { 0% { transform: translateX(calc(3.2 * var(--shift))); } 60% { transform: translateX(-1px); } 100% { transform: translateX(var(--shift)); } }
+
+.head { display: flex; align-items: center; gap: 8px; }
+.eye { flex: none; display: inline-block; vertical-align: middle; color: var(--theme-text); }
+.place { display: flex; gap: 8px; align-items: baseline; font-size: 0.76rem; line-height: 1.4; }
+.place > :first-child { flex: none; }
+.pair { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 30px; margin: 4px 0 2px; }
+.name { font-weight: 700; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.dim { font-size: 0.72rem; opacity: 0.8; }
+.said { font-size: 0.8rem; line-height: 1.45; margin: 6px 0 0; padding-left: 8px; border-left: 2px solid var(--anim-line, currentColor); overflow-wrap: anywhere; }
+.said .dim { display: block; }
+.foot { margin-top: auto; padding-top: 10px; }

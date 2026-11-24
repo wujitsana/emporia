@@ -1,0 +1,12 @@
+/* The Gallery page. Theme variables only. */
+.note { font-size: 0.82rem; line-height: 1.5; opacity: 0.86; max-width: 86ch; margin: 2px 0 10px; }
+div.grid { align-items: stretch; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
+.cell { display: flex; min-width: 0; }
+.cell > * { flex: 1 1 auto; min-width: 0; }
+.btn { font: inherit; font-size: 0.8rem; min-height: 44px; min-width: 44px; padding: 0 12px; background: transparent; color: var(--theme-text);
+  border: 1px solid var(--theme-border); cursor: pointer; }
+.btn:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.btn:disabled { opacity: 0.6; cursor: default; }
+.foot { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 22px; padding-top: 10px;
+  border-top: 1px solid var(--e-rule, var(--theme-border)); font-size: 0.74rem; opacity: 0.85; }
+.quote { font-style: italic; }

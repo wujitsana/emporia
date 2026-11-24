@@ -1,0 +1,12 @@
+/* The omen tile: a card of the app's own look, with the still star. Theme variables only. */
+.omen { min-width: 0; }
+.omen :global(.e-hcard__head) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.hud { display: flex; align-items: center; gap: 8px; }
+.place { display: flex; gap: 8px; align-items: baseline; font-size: 0.76rem; line-height: 1.4; }
+.place > :first-child { flex: none; }
+.pair { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 30px; margin: 4px 0 2px; }
+.name { font-weight: 700; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.dim { font-size: 0.72rem; opacity: 0.8; }
+.said { font-size: 0.8rem; line-height: 1.45; margin: 6px 0 0; padding-left: 8px; border-left: 2px solid var(--anim-line, currentColor); }
+.said .dim { display: block; }
+.foot { margin-top: auto; padding-top: 10px; }

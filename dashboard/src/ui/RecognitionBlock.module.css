@@ -1,0 +1,10 @@
+/* The agent card's block of witnessed moments. Theme variables only. */
+.list { list-style: none; text-indent: 0; margin: 0; padding: 0 16px; font-size: 0.8rem; line-height: 1.5; }
+.list li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 0; text-indent: 0; border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued)); }
+.lead { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.when { font-variant-numeric: tabular-nums; opacity: 0.8; }
+.moment { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.by { opacity: 0.9; }
+.line { font-size: 0.78rem; opacity: 0.9; padding-left: 8px; border-left: 2px solid var(--anim-line, currentColor); overflow-wrap: anywhere; }
+.more { font-size: 0.8rem; margin: 8px 0; padding: 0 16px; }
+.link { font: inherit; color: var(--theme-focused-foreground); background: transparent; border: 0; padding: 0; min-height: 44px; display: inline-flex; align-items: center; text-decoration: underline; cursor: pointer; }

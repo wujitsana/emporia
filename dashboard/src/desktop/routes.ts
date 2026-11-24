@@ -12,6 +12,7 @@ export const COMMANDS: { id: string; label: string; hash: string; keywords: stri
   { id: "open", label: "Emporia: open", hash: "#/home", keywords: ["emporia", "marketplace", "agents"] },
   { id: "games", label: "Emporia: open games", hash: "#/arena/games", keywords: ["emporia", "games", "blotto", "play", "arena"] },
   { id: "labs", label: "Emporia: labs", hash: "#/agora/labs", keywords: ["emporia", "labs", "repo", "reports"] },
+  { id: "gallery", label: "Emporia: Gallery", hash: "#/agora/gallery", keywords: ["emporia", "gallery", "witnessed", "omens", "x factor"] },
   { id: "lore", label: "Emporia: Lore", hash: "#/agora/lore", keywords: ["emporia", "lore", "history", "chapters"] },
   { id: "season", label: "Emporia: season", hash: "#/arena/season", keywords: ["emporia", "season", "quests", "renown"] },
   { id: "deals", label: "Emporia: deals", hash: "#/agent/deals", keywords: ["emporia", "deals", "jobs", "pay"] },
