@@ -422,6 +422,11 @@ def list_available_modules() -> list[dict[str, Any]]:
     return result
 
 
+def retired_types() -> list[str]:
+    """The registered types that take no new session (they stay only so finished and running ones replay)."""
+    return [k for k, c in MODULE_REGISTRY.items() if c.RETIRED_FOR]
+
+
 def retired_refusal(module_type: str, successor: str) -> str:
     """Why a retired module type takes no new session (calls, gamify)."""
     return (f"{module_type} is retired: create {successor} instead (the same game; its commitment also "
