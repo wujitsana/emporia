@@ -272,6 +272,7 @@ def test_a_way_round_the_wall_means_it_is_not_apart(monkeypatch, capsys):
     monkeypatch.setattr(cli, "_escalations", lambda: ["this user can control Docker (/var/run/docker.sock)"])
     assert not cli._signer_apart()
     monkeypatch.setattr(signer_client.Client, "health", lambda self: {"uid": os.getuid() + 1})
+    monkeypatch.setattr("emporia.cli.signer._code_the_agents_can_edit", lambda profile=None: [])   # judged in test_signer_code_writable
     assert cli.main(["signer", "status", "--url", "unix:///x.sock"]) == 0
     assert "BUT this user can control Docker" in capsys.readouterr().out
 

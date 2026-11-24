@@ -244,6 +244,13 @@ def recover_payer(info: PaymentInfo, signature: bytes, *, chain_id: int, escrow:
     return Account.recover_message(encode_typed_data(full_message=msg), signature=signature)
 
 
+def pinned_contracts(network: str, getenv) -> dict:
+    """S-4: the escrow and collector contracts this agent's person set for `network` (and no others)."""
+    if getenv("EMPORIA_ESCROW_NETWORK").strip() != network:
+        return {}
+    return {"escrow": getenv("EMPORIA_ESCROW_CONTRACT"), "collector": getenv("EMPORIA_ESCROW_COLLECTOR")}
+
+
 def _check_offer_terms(offer: dict, info: PaymentInfo, network: str, contracts: dict | None, *,
                        now: int | None = None) -> None:
     """S-4: what the signature is bound to — chain, token, collector, escrow contract, expiries — is the

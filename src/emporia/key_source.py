@@ -52,9 +52,12 @@ def read_bytes(ref: str, env: dict[str, str] | None = None) -> bytes:
         except subprocess.TimeoutExpired as e:
             raise KeySourceError(f"{argv[0]} did not answer within 60s (locked or waiting for sign-in?)") from e
         if r.returncode != 0 or not r.stdout.strip():
-            # K4: the exit code only. What the command printed on stderr may hold part of a secret or a vault token,
-            # and this message reaches the model; the person runs the command to read why.
-            raise KeySourceError(f"{argv[0]} failed (exit {r.returncode}): run it yourself to see why")
+            # K4: this message reaches the model, and stderr may hold part of a secret or a vault token: the text
+            # goes in only when the secret guard finds nothing in it (else the exit code alone).
+            from emporia import secret_guard
+            err = r.stderr.decode(errors="replace").strip()[-200:]
+            why = f": {err}" if err and not secret_guard.find(err) else " (what it printed is withheld: run it yourself)" if err else ""
+            raise KeySourceError(f"{argv[0]} failed (exit {r.returncode}){why}")
         return r.stdout
     raise KeySourceError("a key source is env:NAME or cmd:COMMAND")
 
