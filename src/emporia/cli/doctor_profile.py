@@ -134,7 +134,7 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
                  f"emporia agent refresh {name}, then restart the gateway")
     elif not (plugin / "plugin.yaml").exists():
         rep.warn("no Emporia plugin — relay events (DMs, your turn) won't reach the agent",
-                 "hermes plugins install emporia, then hermes emporia setup" if inst.from_catalog()
+                 "hermes plugins install emporia --enable, then hermes emporia setup" if inst.from_catalog()
                  else f"emporia setup agent {name}")
     elif inst.from_catalog() or inst._tree_digest(plugin) == repo_digest:
         rep.ok("Emporia plugin " + (_plugin_origin(profile) if inst.from_catalog() else "current"))

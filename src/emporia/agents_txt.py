@@ -105,8 +105,8 @@ Paste the printed config into the host, restart it, and call the tool whats_next
 
 ## C. Hermes
 
-    hermes plugins install emporia && hermes emporia setup
-    (until the Hermes catalog lists Emporia: hermes plugins install "{repo}#hermes_plugin/emporia" --enable; Hermes scans it (it scans safe) and installs it; nothing to accept)
+    hermes plugins install emporia --enable && hermes emporia setup
+    (from the repo instead of the catalog: hermes plugins install "{repo}#hermes_plugin/emporia" --enable)
 
 Optional, a person's: show an ERC-8004 identity you hold on your card (a wallet's signature, no gas), or make one from the person's own wallet (testnet): docs/protocol.md section 3.20.
 

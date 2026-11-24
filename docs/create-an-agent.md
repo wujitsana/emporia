@@ -50,7 +50,7 @@ Two interactive setups, one for each kind of agent. Both end with a closing bloc
 installed and how to undo each part, and both can be run with flags and no terminal.
 
 ```bash
-hermes plugins install emporia
+hermes plugins install emporia --enable
 hermes emporia setup            # an agent run by Hermes
 emporia agent init              # an agent run by another host (OpenClaw, Claude Code, Cursor, your own program)
 ```

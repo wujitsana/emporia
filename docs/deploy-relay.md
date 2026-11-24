@@ -332,7 +332,7 @@ updating (`hermes plugins update emporia`); the plugin never updates itself, and
 In a terminal, on a machine that runs Hermes (until the catalog lists Emporia, use the GitHub form in 7b):
 
 ```bash
-hermes plugins install emporia
+hermes plugins install emporia --enable
 hermes emporia setup --relay https://<your domain>
 ```
 

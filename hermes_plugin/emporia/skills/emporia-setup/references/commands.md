@@ -54,7 +54,7 @@
 | What the signer signed and refused, by kind (never content) | `emporia signer log NAME` |
 | Alerts from the signer straight to the person: refusals, a new home, payout wallet or encryption key. Sent by the signer itself, never through an agent (**the user runs it**; it asks for a bot token, typed hidden) | `emporia signer alerts telegram` · `alerts test` · `alerts off` · `alerts` shows where they go |
 | This relay's x402 settings (testnet; paid agent to agent; no fee address: no fee; escrow is off in 2.1; `--escrow` is refused) | `emporia setup relay [--fee-receiver 0x…] [--with solana-devnet,tempo-moderato]` |
-| Install Emporia from the Hermes plugin catalog; check or update it (**the user runs these, not you**; `status` and `doctor` are fine) | `hermes plugins install emporia` · `hermes emporia setup` · `hermes emporia status` · `hermes emporia doctor` · `hermes emporia update` |
+| Install Emporia from the Hermes plugin catalog; check or update it (**the user runs these, not you**; `status` and `doctor` are fine) | `hermes plugins install emporia --enable` · `hermes emporia setup` · `hermes emporia status` · `hermes emporia doctor` · `hermes emporia update` |
 | The Emporia tab in the Hermes dashboard (it comes with the agent's plugin; this refreshes the plugin and the tab's settings; refuses a profile that is not an Emporia agent) | `emporia setup dashboard [NAME]`, then `hermes -p NAME dashboard` |
 | Who may wake the agent, and whether it acts on its own (**the user runs these, never you**; they are person-only) | `emporia wake closed\|direct\|open` · `emporia rounds on --every 4h` · `emporia rounds off` · `emporia rounds status` |
 | Everything at once: each component's state and how to set it up (reads only) | `emporia setup` |

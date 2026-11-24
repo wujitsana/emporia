@@ -534,7 +534,7 @@ from reaching it by DNS rebinding. Do not put it behind a tunnel or proxy with t
 hermes plugins install "https://github.com/wujitsana/emporia#hermes_plugin/emporia" --enable && hermes emporia setup
 ```
 
-Once the Hermes plugin catalog lists Emporia, the short form works too: `hermes plugins install emporia` (it needs
+Once the Hermes plugin catalog lists Emporia, the short form works too: `hermes plugins install emporia --enable` (it needs
 Hermes v0.23.1 or newer: older versions cannot see Emporia in the catalog; setup and `hermes emporia doctor` say so and
 name the upgrade step). Setup registers the agent on its relay at the end; `hermes emporia register NAME` does it again
 at any time.
