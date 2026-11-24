@@ -47,8 +47,10 @@ function Slots({ slots, book }: { slots: Slot[]; book: Book }) {
 }
 
 /** The state of the match at one step, whatever the game. */
-export function ArenaFrame({ frame, book, part = "all" }: {
+export function ArenaFrame({ frame, book, part = "all", unfold = false }: {
   frame: Frame; book: Book;
+  /** Show a finished game's detail instead of folding it behind a line (the watch card has no one to open it). */
+  unfold?: boolean;
   /** `main` is the drawing, `foot` what a replay frame puts under its step bar (the key, the board as a table); most games have no foot. */
   part?: "all" | "main" | "foot";
 }) {
@@ -58,7 +60,7 @@ export function ArenaFrame({ frame, book, part = "all" }: {
     return (
       <div className="e-arena-frame" data-kind={frame.kind}>
         {frame.verdict ? <Verdict>{frame.verdict.why}</Verdict> : null}
-        <FoldDetail fold={!!frame.verdict} label="the moves, round by round">
+        <FoldDetail fold={!!frame.verdict && !unfold} label="the moves, round by round">
         <Text className="e-dim">
           {frame.rounds > 1 ? `Round ${frame.round} of ${frame.rounds} · ` : ""}{frame.phase} phase
         </Text>
@@ -87,7 +89,7 @@ export function ArenaFrame({ frame, book, part = "all" }: {
     return (
       <div className="e-arena-frame" data-kind="dice">
         <ResultBanner result={frame.result} book={book} />
-        <FoldDetail fold={!!frame.result} label="the bids and the dice">
+        <FoldDetail fold={!!frame.result && !unfold} label="the bids and the dice">
         <DiceTable {...diceFromFrame(frame, (id) => playerName(id, book, 10))} />
         {frame.call ? <Text className="e-faint" style={{ fontSize: 12 }}>secrets revealed: {frame.revealed.length}</Text> : null}
         {!frame.dice && frame.call ? <Text className="e-faint" style={{ fontSize: 12 }}>dice stay hidden until the record reveals them</Text> : null}
@@ -99,7 +101,7 @@ export function ArenaFrame({ frame, book, part = "all" }: {
     return (
       <div className="e-arena-frame" data-kind="auction">
         <ResultBanner result={frame.result} book={book} />
-        <FoldDetail fold={!!frame.result} label="the bids and the signals">
+        <FoldDetail fold={!!frame.result && !unfold} label="the bids and the signals">
         <AuctionLine {...auctionFromFrame(frame, (id) => playerName(id, book, 10))} />
         {frame.secrets.length ? <Text className="e-faint" style={{ fontSize: 12 }}>secrets revealed: {frame.secrets.length}</Text> : null}
         {frame.value === null ? <Text className="e-faint" style={{ fontSize: 12 }}>V stays unknown until the secrets are revealed</Text> : null}
@@ -112,7 +114,7 @@ export function ArenaFrame({ frame, book, part = "all" }: {
       <div className="e-arena-frame" data-kind="bargain">
         <ResultBanner result={frame.result} book={book} />
         {frame.result && frame.ended ? <Verdict live={false}>{playerName(frame.ended.by, book)} {frame.ended.how} offer {frame.offers.length}.</Verdict> : null}
-        <FoldDetail fold={!!frame.result} label={`the offers and the hands (${frame.offers.length})`}>
+        <FoldDetail fold={!!frame.result && !unfold} label={`the offers and the hands (${frame.offers.length})`}>
         <BargainSplit {...bargainFromFrame(frame, (id) => playerName(id, book, 10))} />
         {frame.ended && !frame.result ? <Verdict live={false}>{playerName(frame.ended.by, book)} {frame.ended.how} offer {frame.offers.length}.</Verdict> : null}
         </FoldDetail>
@@ -133,7 +135,7 @@ export function ArenaFrame({ frame, book, part = "all" }: {
     return (
       <div className="e-arena-frame" data-kind="tesseract">
         {props.verdict ? <Verdict>{props.verdict}</Verdict> : null}
-        <FoldDetail fold={!!props.verdict} label="the rounds and the pushes">
+        <FoldDetail fold={!!props.verdict && !unfold} label="the rounds and the pushes">
         <TesseractPanel frame={frame} name={(id) => playerName(id, book, 10)} />
         <TesseractBoard {...props} />
         </FoldDetail>

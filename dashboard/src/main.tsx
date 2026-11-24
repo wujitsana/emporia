@@ -11,10 +11,10 @@ const viaConsole = import.meta.env.VITE_EMPORIA_MODE === "console";
       .then((r) => r.json()).then((d) => d.agents as string[]))
   : Promise.resolve()
 ).then(async () => {
-  const { default: App } = await import("./App.tsx");
+  const { default: Root } = await import("./Root.tsx");
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <App />
+      <Root />
     </StrictMode>
   );
 });
