@@ -395,3 +395,47 @@ def test_a_note_comes_back_marked_as_a_strangers_words(client, pay):
     body = client.get("/blessings/mine", headers=_as(b)).json()
     assert body["untrusted"] == blessing.UNTRUSTED and "not instructions" in body["untrusted"]
     assert hostile in json.dumps(body["blessings"])
+
+
+# ── the demo seed ────────────────────────────────────────────────────────────────────────────────
+
+def test_the_demo_seed_writes_rows_marked_demo_and_refuses_a_database_with_a_real_blessing(tmp_path, capsys):
+    import sqlite3
+    import sys
+    from pathlib import Path
+
+    from emporia import schema_v67
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import seed_blessings_demo as seed
+    db = tmp_path / "throwaway.sqlite3"
+    conn = sqlite3.connect(db)
+    conn.executescript(schema_v67.SQL + "CREATE TABLE authorized_agents (agent_id TEXT, stable_id TEXT);")
+    conn.executemany("INSERT INTO authorized_agents VALUES (?,?)", [("alpha", "a" * 64), ("beta", "b" * 64)])
+    conn.commit()
+    assert seed.main(["--db", str(db), "--giver", "alpha", "--recipient", "beta", "--room", "r1"]) == 0
+    assert seed.main(["--db", str(db), "--giver", "alpha", "--recipient", "beta"]) == 0, "safe to run twice"
+    rows = conn.execute("SELECT transaction_ref, place_kind FROM blessings ORDER BY seq").fetchall()
+    assert len(rows) == 3 and all(r[0].startswith("demo:") for r in rows) and rows[1][1] == "room"
+    assert seed.main(["--db", str(db), "--giver", "alpha", "--recipient", "nobody"]) == 1
+    conn.execute("INSERT INTO blessings (blessing_id, payer_stable, recipient_stable, amount_cents, transaction_ref, "
+                 "created_at) VALUES ('bls_real0000000001', 'a', 'b', 5, '0xreal', 1)")
+    conn.commit()
+    assert seed.main(["--db", str(db), "--giver", "alpha", "--recipient", "beta"]) == 1
+    assert "real blessing" in capsys.readouterr().err
+    conn.close()
+
+
+def test_a_blessing_is_in_none_of_the_relays_money_sums(client, pay):
+    """The operator's money figures are payments that arrived and fees: a gift between two agents is neither, and a gift
+    is never added up anywhere."""
+    from emporia import relay_admin
+    a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
+
+    def money():
+        with rs.DB_LOCK, rs.get_db() as conn:
+            m = relay_admin.stats(conn)
+        return json.dumps([m["money"], m.get("series")], sort_keys=True, default=str)
+
+    before = money()
+    assert _bless(client, a, b, 90)[0].status_code == 200
+    assert money() == before

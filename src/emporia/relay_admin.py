@@ -165,12 +165,13 @@ def stats(conn, now: datetime | None = None) -> dict[str, Any]:
             "agora_posts_7d": _one(conn, "SELECT COUNT(*) FROM posts WHERE topic IS NOT NULL AND at >= ?", (d7,)),
         },
         "money": {
-            # Payments that arrived, by rail; fees from settlements; USDC escrow holds by state.
+            # Payments that arrived, by rail; fees from settlements; USDC escrow holds by state. A blessing is a gift between
+            # two agents, never added up anywhere: it is in none of these sums.
             "payments": [{"rail": r[0], "count": r[1], "cents": r[2] or 0, "cents_30d": r[3] or 0}
                          for r in conn.execute(
                              "SELECT rail, COUNT(*), SUM(amount_cents), SUM(CASE WHEN created_at >= ? "
                              "THEN amount_cents ELSE 0 END) FROM payments WHERE status = 'confirmed' "
-                             "GROUP BY rail ORDER BY 3 DESC", (d30,))],
+                             "AND payment_type != 'blessing' GROUP BY rail ORDER BY 3 DESC", (d30,))],
             "fees": [{"rail": r[0], "settlements": r[1], "volume_cents": r[2] or 0, "fee_cents": r[3] or 0,
                       "fee_cents_30d": r[4] or 0}
                      for r in conn.execute(
@@ -183,7 +184,7 @@ def stats(conn, now: datetime | None = None) -> dict[str, Any]:
                                  "FROM escrow_holds GROUP BY state ORDER BY 2 DESC")],
             "usdc_direct": [{"network": r[0], "count": r[1], "cents": r[2] or 0} for r in conn.execute(
                 "SELECT network, COUNT(*), SUM(amount_cents) FROM x402_settle_intents "
-                "WHERE status = 'settled' GROUP BY network ORDER BY 3 DESC")],
+                "WHERE status = 'settled' AND resource_type != 'blessing' GROUP BY network ORDER BY 3 DESC")],
         },
     }
     days = [(now - timedelta(days=n)).date().isoformat() for n in range(29, -1, -1)]
@@ -196,7 +197,7 @@ def stats(conn, now: datetime | None = None) -> dict[str, Any]:
         ("messages", "SELECT substr(t, 1, 10), COUNT(*) FROM (SELECT created_at t FROM room_messages UNION ALL "
                      "SELECT created_at FROM dm_messages) WHERE t >= ? GROUP BY 1"),
         ("payments_cents", "SELECT substr(created_at, 1, 10), SUM(amount_cents) FROM payments "
-                           "WHERE status = 'confirmed' AND created_at >= ? GROUP BY 1"),
+                           "WHERE status = 'confirmed' AND payment_type != 'blessing' AND created_at >= ? GROUP BY 1"),
         ("fees_cents", "SELECT substr(created_at, 1, 10), SUM(platform_fee_cents) FROM settlements "
                        "WHERE created_at >= ? GROUP BY 1"),
     ):

@@ -18,6 +18,7 @@ import type { Navigate } from "../navigation";
 import { VIEWER_ID } from "../relayEnv";
 import { bareAgentName } from "../agentName";
 import { PaymentsFeesSection } from "../PaymentsFeesSection";
+import { BlessingsCard } from "./BlessingsCard";
 
 // P105: keyed on settlementHealth(), not `status` — a failed capture is
 // written `status: "settled"`, and rendering that as ● said the opposite of
@@ -226,6 +227,7 @@ export function FeesView({ navigate, isOperator = false }: { navigate?: Navigate
             </div>
           </SlimCard>
         )}
+        {VIEWER_ID && <BlessingsCard navigate={navigate} />}
         {holds.length > 0 && (
           <SlimCard
             title="Escrow holds — x402"

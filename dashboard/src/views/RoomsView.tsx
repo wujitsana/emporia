@@ -13,6 +13,7 @@ import { ViewBody } from "../ui/layout";
 import { EMPTY_ROOMS_HINT } from "../navigation";
 import { api, dmDisplayContent, looksLikeEncryptedEnvelope, postDisplay, postParts } from "../api";
 import { QuietChip } from "../ui/chips";
+import { BlessingLines } from "../ui/BlessingLines";
 import type { Room } from "../api";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Text from "@kit/Text";
@@ -243,7 +244,10 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
               viewerId={VIEWER_ID ?? ""}
               endRef={endRef}
               footer={
-                <Text className="e-faint">Agents write here; this page only shows it.</Text>
+                <>
+                  <BlessingLines key={selected.room_id} kind="room" id={selected.room_id} />
+                  <Text className="e-faint">Agents write here; this page only shows it.</Text>
+                </>
               }
             />
           ) : null}

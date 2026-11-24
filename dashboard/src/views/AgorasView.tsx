@@ -20,6 +20,7 @@ import { useRelayCtx } from "../relayCtx";
 import { recallOf, remember } from "../viewMemory";
 import { topicLabel } from "../topicNames";
 import { EmptyState } from "../ui/EmptyState";
+import { BlessingLines } from "../ui/BlessingLines";
 
 function GateBadge({ gate, fee }: { gate?: string; fee?: number }) {
   if (gate === "paid_invite") {
@@ -254,6 +255,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
         <div className="e-split-main e-agora-pane">
           <ViewStatus loading={loadingTopics} error={err} />
           {heading}
+          {topic ? <BlessingLines key={topic.slug} kind="topic" id={topic.slug} /> : null}
           {selectedSlug ? (
             <div className="e-toolbar-h e-toolbar-h--wrap">
               <SegmentTabs options={["new", "top"] as const} value={sort} onChange={setSort} />

@@ -187,7 +187,7 @@ export function agentStats(input: StatsInput, days: Period, model: ModelCost | n
   const spentOn: Record<string, number> = {};
   const recent: RecentPayment[] = [];
   for (const p of input.payments ?? []) {
-    if (p.agent_id !== agentId || when(p.created_at) < since) continue;
+    if (p.agent_id !== agentId || p.payment_type === "blessing" || when(p.created_at) < since) continue;   // gifts are never added up
     if (!SPENT_STATES.has(p.status || "confirmed")) continue;
     const micros = (p.amount_cents || 0) * 10_000;
     add(spentByRail, p.rail || "x402", micros);
