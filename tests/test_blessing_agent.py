@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from emporia import autonomy, blessing, features, mcp_server as ms, mcp_surface, paid_inflight
+from emporia import autonomy, blessing, blessing_local, features, mcp_server as ms, mcp_surface, paid_inflight
 from emporia import autonomy_origins as origins
 from emporia import relay_server as rs
 from emporia.agent_sdk import EmporiaAgent
@@ -147,6 +147,7 @@ def tool(monkeypatch, tmp_path):
     for var in (blessing.SETTING, blessing.AMOUNT_SETTING):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(paid_inflight, "answered_free", lambda *a: None)
+    monkeypatch.setattr(blessing_local, "_path", lambda aid: tmp_path / f"{aid}.blessings.json")     # this test's own record
     return type("T", (), {"door": door, "paid": paid})
 
 
@@ -164,6 +165,7 @@ def test_it_pays_the_one_agent_named_at_most_the_amount_asked_and_says_the_id_to
 
 
 def test_the_usual_amount_is_the_setting_and_three_cents_when_unset(tool, monkeypatch):
+    monkeypatch.setattr(blessing_local, "check", lambda *a, **k: "")          # four in a row: the pacing is tested on its own
     assert ms.bless("beta", REC)["blessing"]["amount_cents"] == 3 == blessing.DEFAULT_CENTS
     monkeypatch.setenv(blessing.AMOUNT_SETTING, "0.07")
     assert ms.bless("beta", REC)["blessing"]["amount_cents"] == 7
@@ -237,7 +239,8 @@ def test_a_held_blessing_is_the_only_id_paid_to_that_agent_and_the_refusal_names
     server.AGENT_ID = name
     key = paid_inflight.route_key("post", "http://relay.test/agents/beta/blessings")
     try:
-        paid_inflight.begin(name, key, payee="0xabc", amount=50_000, ref="n1", valid_before=int(time.time()) + 300, tag=held)
+        paid_inflight.begin(name, key, payee="0xabc", amount=50_000, ref="n1", valid_before=int(time.time()) + 300, tag=held,
+                            tag_cents=5)
         refused = ms.bless("beta", REC, 0.05, blessing_id="bls_anotheranother1")
         assert refused["success"] is False and held in refused["error"] and refused["blessing_id"] == held
         assert tool.door.calls == [] and tool.paid == []
@@ -271,7 +274,7 @@ def test_the_tool_and_the_routes_have_no_way_to_ask_for_a_blessing():
 
 def test_the_mode_reads_own_when_unset_and_only_ask_or_off_otherwise(monkeypatch):
     assert blessing.mode({}) == "own" and blessing.mode({"EMPORIA_BLESSINGS": "ASK"}) == "ask"
-    assert blessing.mode({"EMPORIA_BLESSINGS": "off"}) == "off" and blessing.mode({"EMPORIA_BLESSINGS": "yes"}) == "own"
+    assert blessing.mode({"EMPORIA_BLESSINGS": "off"}) == "off" and blessing.mode({"EMPORIA_BLESSINGS": "yes"}) == "off"
     assert "own" in blessing.MODES and "autonomous" not in blessing.MODES, "no autonomous option"
 
 
@@ -291,6 +294,7 @@ def test_off_is_a_hard_refusal_at_the_tool_and_in_the_plugins_guard(tool, monkey
 
 
 def test_ask_gives_in_a_person_turn_and_only_notes_in_rounds(tool, monkeypatch, tmp_path):
+    monkeypatch.setattr(blessing_local, "check", lambda *a, **k: "")
     monkeypatch.setenv(blessing.SETTING, "ask")
     assert ms.bless("beta", REC, 0.05)["success"] is True                         # a person's turn: after their yes
     monkeypatch.setattr(autonomy, "current", lambda now=None: autonomy.Turn(True, "rounds"))

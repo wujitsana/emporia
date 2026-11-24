@@ -931,8 +931,7 @@ class EmporiaAgent(LessonMixin, RecognitionMixin, BlessingMixin):
             raise
         headers = {"PAYMENT-SIGNATURE": header}
         headers.update(await fee_leg(self, detail, requirement))
-        paid_inflight.begin(self.profile_id, key, **paid_inflight.x402_authorization(headers), tag=(gift or {}).get("tag", ""),
-                              tag_cents=(gift or {}).get("cents", 0))
+        paid_inflight.begin(self.profile_id, key, **paid_inflight.x402_authorization(headers), tag=(gift or {}).get("tag", ""), tag_cents=(gift or {}).get("cents", 0))
         with paid_inflight.sending(self.profile_id, key, check) as paid:
             paid_resp = await retry(headers)
             paid.answered(paid_resp)

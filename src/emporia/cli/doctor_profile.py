@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from emporia.cli.doctor_blessings import doctor_blessings
 from emporia.cli_hints import localize
 from emporia.cli.common import REPO, Report, installer, relay_url
 
@@ -126,7 +127,7 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
                  f"{name} --to env` so Hermes hides the key from its tools")
     else:
         rep.ok(f"developer role, sandboxed ({backend}), no wallet")
-    doctor_agent_hardening(rep, profile, dotenv)
+    doctor_agent_hardening(rep, profile, dotenv); doctor_blessings(rep, dotenv, name)
     plugin = profile / "plugins" / "emporia"
     repo_digest = inst._tree_digest(REPO / "hermes_plugin" / "emporia")
     if (profile / "plugins" / "platforms" / "emporia").exists():

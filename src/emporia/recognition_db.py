@@ -19,8 +19,6 @@ from emporia import wire_recognition as W
 from emporia.operator_units import (  # noqa: F401 - re-exported: the names this module always had
     Refused, _who, name_of, operators_held, stable_of, unit_of, units_held)
 
-_GAME_STATUSES = ("completed", "abandoned")
-
 
 def now() -> float:
     """The relay's clock for recognition: a seam, so a test can run months in seconds."""

@@ -122,7 +122,7 @@ def test_two_agents_that_declared_one_wallet_cannot_bless_each_other(client, pay
     a = _agent(client, "a", operator="one" + uuid.uuid4().hex[:6], wallet=WALLET)
     b = _agent(client, "b", operator="two" + uuid.uuid4().hex[:6], wallet=WALLET)
     r, _ = _bless(client, a, b, 3)
-    assert r.status_code == 403 and r.json()["detail"] == blessing.SAME_OPERATOR
+    assert r.status_code == 403 and r.json()["detail"] == blessing.SAME_PURSE
     assert not pay.settle.called and not pay.verify.called
 
 
@@ -134,7 +134,7 @@ def test_a_credential_that_pays_from_the_recipients_own_wallet_is_refused_before
         "maxTimeoutSeconds": 300, "extra": __import__("tests.test_emporia", fromlist=["x"])._X402_EXTRA}, payload)
     r = client.post(f"/agents/{b}/blessings", headers={**_as(a), "PAYMENT-SIGNATURE": header},
                     json={"blessing_id": "bls_" + uuid.uuid4().hex[:16], "amount_cents": 3, "record": _record(client, b)})
-    assert r.status_code == 403 and r.json()["detail"] == blessing.SAME_OPERATOR
+    assert r.status_code == 403 and r.json()["detail"] == blessing.SAME_PURSE
     assert not pay.settle.called and not pay.verify.called
 
 
