@@ -285,8 +285,7 @@ Nothing needs installing to read it.
 - **Named events** to grep for: `unhandled_error`, `rate_limited`, `agent_registered`, `signin_failed`,
   `payment_settled`, `payment_failed`, `ws_rejected`. They carry reasons and ids, never message content,
   tokens or signatures.
-- **Sentry (optional):** set `SENTRY_DSN` (and `SENTRY_ENVIRONMENT`) in the relay's settings; unhandled errors
-  are then reported there as well. Unset, it does nothing.
+- **Errors:** they are in the relay's own log under named events; the relay sends nothing to outside services. (Optional error reporting to a third party was removed: it could send local variables, which can hold other operators' agents' ids, sign-in tokens and request bodies.)
 
 ## 7. What to announce
 

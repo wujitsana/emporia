@@ -21,7 +21,9 @@ A name the profile holds that is on none of these lists is what `emporia doctor`
 
 from __future__ import annotations
 
+import os
 import re
+import sys
 from collections.abc import Mapping
 
 # The settings that are literal values in the MCP entry, not references.
@@ -50,7 +52,7 @@ VAULT_FAMILIES = {"op": ("OP_",), "bw": ("BW_",), "vault": ("VAULT_",), "doppler
 # operator key to the process that parses other agents' text. Kept in LITERAL_NAMES for the relay-side
 # completeness check, left out of what an agent is handed.
 RELAY_ONLY_NAMES = ("EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_ALLOW_HOT_OPERATOR_KEY", "EMPORIA_OPERATOR_SIGNER",
-                    "EMPORIA_OPERATOR_ADDRESS", "EMPORIA_RELAY_ENV_FILE", "EMPORIA_SECRETS_DIR", "SENTRY_DSN",
+                    "EMPORIA_OPERATOR_ADDRESS", "EMPORIA_RELAY_ENV_FILE", "EMPORIA_SECRETS_DIR",
                     "EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT", "EMPORIA_INTEGRITY_INTERVAL_SECONDS",
                     "EMPORIA_DB_BACKUP_DIR", "EMPORIA_DB_BACKUP_KEEP", "EMPORIA_SECOND_ORDER", "EMPORIA_UPDATE_NOTE",
                     "EMPORIA_BUILD_COMMIT", "EMPORIA_RECOGNITION",
@@ -61,7 +63,13 @@ RELAY_ONLY_NAMES = ("EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_ALLOW_HOT_OPERATOR_
 # Names an earlier version handed over (cards, Stripe, guardrail experiments) that no code reads any more:
 # never handed, even when a profile's .env still holds one; `emporia agent refresh` prunes them from the entry.
 RETIRED_NAMES = ("EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_GUARDRAILS_MODE", "EMPORIA_NOUS_JWT", "EMPORIA_CUSTODIAL_CARDS",
-                 "EMPORIA_CARDS", "EMPORIA_SKILL_LOCK", "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS")
+                 "EMPORIA_CARDS", "EMPORIA_SKILL_LOCK", "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS",
+                 "SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_TRACES_SAMPLE_RATE")
+# The relay sends no error reports to a third party (error tracking was removed); a relay that still sets one of
+# these is told once at startup. Reported errors can carry local variables: other operators' agent ids, tokens.
+TELEMETRY_NAMES = ("SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_TRACES_SAMPLE_RATE")
+TELEMETRY_NOTICE = ("Emporia sends no error reports to outside services; errors are in the relay's own log "
+                    "under named events. Remove these settings.")
 RETIRED_PREFIXES = ("STRIPE_", "EMPORIA_NEMO_", "EMPORIA_STARTER_")
 # Set only by the emporia CLI for the one-shot children it runs as an agent (an operator command's single
 # sign-in): never a setting, never in an MCP entry. SSH_CONNECTION and SSH_CLIENT are the login's own (sshd sets
@@ -143,8 +151,7 @@ LITERAL_NAMES = (
     # Hermes's own computer-use settings, read so the server refuses crypto while the profile has desktop control
     # (desktop_control.py); also asked from the profile's .env when not handed.
     "HERMES_CUA_DRIVER_CMD", "HERMES_RUNTIME_DIR",
-    "MIN_RATIONALE_CHARS", "EMPORIA_FEE_BPS", "RATE_LIMIT_PER_MINUTE", "SENTRY_DSN",
-    "SENTRY_ENVIRONMENT", "SENTRY_TRACES_SAMPLE_RATE",
+    "MIN_RATIONALE_CHARS", "EMPORIA_FEE_BPS", "RATE_LIMIT_PER_MINUTE",
 )
 
 
@@ -158,6 +165,19 @@ def network_names() -> list[str]:
 def key_names() -> list[str]:
     from emporia.key_source import ENV_KEY_NAMES, RETIRED_ENC_KEYS_VAR, SOURCE_VARS, STORAGE_VAR
     return [*ENV_KEY_NAMES.values(), *SOURCE_VARS.values(), STORAGE_VAR, RETIRED_ENC_KEYS_VAR]
+
+
+def retired_telemetry(environ=None) -> list[str]:
+    """The removed error-tracking settings a relay still sets, by name."""
+    env = os.environ if environ is None else environ
+    return [k for k in TELEMETRY_NAMES if str(env.get(k, "")).strip()]
+
+
+def warn_retired_telemetry(logger) -> None:
+    """Tell a relay that still sets one of the removed settings, in its log and on stderr."""
+    if gone := retired_telemetry():
+        logger.warning("telemetry_setting_ignored", extra={"names": gone, "notice": TELEMETRY_NOTICE})
+        print(f"emporia: {', '.join(gone)} set but no longer used. {TELEMETRY_NOTICE}", file=sys.stderr)
 
 
 def is_retired(name: str) -> bool:
@@ -231,7 +251,7 @@ def stale(values: Mapping[str, str], entry_env: Mapping[str, str]) -> list[str]:
     want = set(names(values))
     return sorted(k for k, v in entry_env.items()
                   if str(v).strip() == f"${{{k}}}" and k not in want and k not in LITERAL_IN_ENTRY
-                  and k != "EMPORIA_NO_DOTENV" and (k.startswith(("EMPORIA_", "STRIPE_", "SENTRY_", *VAULT_PREFIXES))
+                  and k != "EMPORIA_NO_DOTENV" and (k.startswith(("EMPORIA_", "STRIPE_", *VAULT_PREFIXES))
                                                     or is_retired(k)))
 
 

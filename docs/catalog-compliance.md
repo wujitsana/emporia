@@ -273,7 +273,7 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   What is read, exactly (nothing else of a profile's `.env` or secret sources is ever returned to Emporia):
   - the declared names: Emporia's own `EMPORIA_*` settings and keys (`emporia.agent_env`); the settings of an
     Emporia relay run from a profile (`FEDERATED_RELAYS`, `RATE_LIMIT_PER_MINUTE`, `MIN_RATIONALE_CHARS`,
-    `BOT_FINGERPRINTS`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE`); and `API_SERVER_HOST`
+    `BOT_FINGERPRINTS`); and `API_SERVER_HOST`
     and `API_SERVER_ENABLED` (not secrets; the doctor's hardening check);
   - presence only, as booleans, never a value: the model's provider key, `API_SERVER_KEY` (long enough to
     switch the api_server on), `A2A_TRUSTED_PEERS`, and whether a vault variable is held (the doctor);

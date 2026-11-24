@@ -29,11 +29,10 @@ dependencies = [
 [project.optional-dependencies]
 # Only a relay imports these (every import of them is lazy or inside relay-only modules): the
 # faster uvicorn event loop and parsers (uvloop, httptools, watchfiles, python-dotenv, pyyaml),
-# Sentry error reporting and the drand BLS check (py-ecc). Installed by the Dockerfile, CI and
+# the drand BLS check (py-ecc). Installed by the Dockerfile, CI and
 # the checkout installers.
 relay = [
     "uvicorn[standard]>=0.30.0,<1",
-    "sentry-sdk>=2.0.0,<3",
     "py-ecc>=8.0.0,<9",   # the randomness service verifies drand BLS signatures in pure Python (emporia.beacon)
 ]
 # P45: the x402 payer (src/emporia/x402_payer.py) needs EIP-712 signing, which

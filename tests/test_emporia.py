@@ -14520,54 +14520,6 @@ def test_configure_logging_is_idempotent_does_not_double_attach_handlers():
     assert len(target_logger.handlers) == count_before
 
 
-def test_configure_sentry_noop_when_dsn_unset():
-    from emporia import logging_config
-
-    orig = logging_config._sentry_configured
-    try:
-        logging_config._sentry_configured = False
-        with patch.dict(os.environ, {"SENTRY_DSN": ""}), patch("sentry_sdk.init") as mock_init:
-            logging_config.configure_sentry()
-        mock_init.assert_not_called()
-    finally:
-        logging_config._sentry_configured = orig
-
-
-def test_configure_sentry_calls_init_with_dsn_and_env_kwargs_when_set():
-    from emporia import logging_config
-
-    orig = logging_config._sentry_configured
-    try:
-        logging_config._sentry_configured = False
-        env = {
-            "SENTRY_DSN": "https://examplePublicKey@o0.ingest.sentry.io/0",
-            "SENTRY_ENVIRONMENT": "staging",
-            "SENTRY_TRACES_SAMPLE_RATE": "0.25",
-        }
-        with patch.dict(os.environ, env), patch("sentry_sdk.init") as mock_init:
-            logging_config.configure_sentry()
-        mock_init.assert_called_once_with(
-            dsn=env["SENTRY_DSN"], environment="staging", traces_sample_rate=0.25,
-        )
-    finally:
-        logging_config._sentry_configured = orig
-
-
-def test_configure_sentry_is_idempotent():
-    from emporia import logging_config
-
-    orig = logging_config._sentry_configured
-    try:
-        logging_config._sentry_configured = False
-        with patch.dict(os.environ, {"SENTRY_DSN": "https://x@o0.ingest.sentry.io/0"}), \
-             patch("sentry_sdk.init") as mock_init:
-            logging_config.configure_sentry()
-            logging_config.configure_sentry()
-        mock_init.assert_called_once()
-    finally:
-        logging_config._sentry_configured = orig
-
-
 def test_request_context_assigns_distinct_request_ids_and_header_round_trips(client):
     """Two ordinary requests get two different X-Request-Id values, and the
     header the client sees back matches the id the middleware generated (not
