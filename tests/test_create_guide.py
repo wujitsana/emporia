@@ -190,5 +190,5 @@ def test_setups_closing_blocks_name_the_guide(capsys):
                        type("A", (), {"no_register": False})())
     assert "Guide: docs/create-an-agent.md" in capsys.readouterr().out
     assert cli.CREATE_GUIDE == "docs/create-an-agent.md" and (REPO / cli.CREATE_GUIDE).is_file()
-    src = (REPO / "src" / "emporia" / "cli.py").read_text()
-    assert "Guide: {CREATE_GUIDE}" in src.split("def _closing_block", 1)[1].split("def cmd_rounds", 1)[0]
+    src = (REPO / "src" / "emporia" / "cli" / "template.py").read_text()
+    assert "Guide: {CREATE_GUIDE}" in src.split("def _closing_block", 1)[1].split("\ndef cmd_quickstart", 1)[0]

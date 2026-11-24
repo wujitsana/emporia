@@ -1,0 +1,373 @@
+"""`emporia doctor`: the relay, first-run, federation and identity checks."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+from typing import Any
+from emporia import __version__, hermes_layout
+from emporia.cli_hints import localize
+from emporia.cli.common import Report, health, installer, previous_release_line, relay_url
+
+
+# ─── doctor ──────────────────────────────────────────────────────────────────
+
+def _agent_profiles(root: Path) -> list[tuple[Path, dict]]:
+    """Hermes profiles wired to Emporia: (dir, its mcp_servers.emporia entry)."""
+    inst = installer()
+    out = []
+    # P295: the root profile too, when Emporia is set up there (`hermes emporia setup` in ~/.hermes).
+    cfgs = sorted(root.glob("*/config.yaml"))
+    if root.name == "profiles" and (root.parent / "config.yaml").exists():
+        cfgs.insert(0, root.parent / "config.yaml")
+    for cfg in cfgs:
+        entry = (inst.load_yaml(cfg).get("mcp_servers") or {}).get("emporia")
+        if isinstance(entry, dict):
+            out.append((cfg.parent, entry))
+    return out
+
+
+def doctor_unwired_profiles(rep: Report, root: Path) -> None:
+    """A profile that has Emporia's plugin or runtime but no `mcp_servers.emporia` entry lost its wiring.
+    `hermes profile update --force-config` does that: Hermes replaces the profile's config.yaml with the
+    distribution's (a plain `hermes profile update` keeps it, and never touches .env or plugin-data). Setup puts
+    the entries back and changes nothing else. (A plugin that is installed but not enabled is `doctor_profile_secrets`'s.)"""
+    inst = installer()
+    cfgs = sorted(root.glob("*/config.yaml"))
+    if root.name == "profiles" and (root.parent / "config.yaml").exists():
+        cfgs.insert(0, root.parent / "config.yaml")
+    for cfg in cfgs:
+        profile = cfg.parent
+        if not ((profile / "plugins" / "emporia").is_dir() or (profile / "plugin-data" / "emporia").is_dir()):
+            continue                  # never an Emporia profile
+        config = inst.load_yaml(cfg)
+        if isinstance((config.get("mcp_servers") or {}).get("emporia"), dict):
+            continue
+        lost = "mcp_servers.emporia"
+        dist = ("; this profile is a Hermes distribution, and `hermes profile update --force-config` replaces "
+                "config.yaml (a plain `hermes profile update` keeps it)") if (profile / "distribution.yaml").exists() \
+            else ""
+        rep.section(f"Wiring  ({profile})")
+        rep.warn(f"config.yaml has no {lost}{dist}",
+                 localize(f"emporia setup agent {hermes_layout.name_of(profile)}") + "  (puts the entries back, changes nothing else)")
+
+
+def _signed_get(agent_id: str, key_dir: Path, path: str, method: str = "GET",
+                body: dict | None = None) -> tuple[int, Any]:
+    """GET (or `method`) `path` on the relay as `agent_id`, signed with its own key;
+    `body` is sent as JSON."""
+    from emporia.console.agents import LocalAgent, discover
+    from emporia.console.relay import RelayClient
+    # Found by the end-to-end run: an identity key kept in its .env (not a file)
+    # was never read, so doctor said "not registered" of an agent that was.
+    agent = discover([key_dir]).get(agent_id) or LocalAgent(agent_id, key_dir)
+
+    async def go():
+        client = RelayClient(relay_url(), timeout=10)
+        try:
+            data = json.dumps(body).encode() if body is not None else b""
+            headers = {"Content-Type": "application/json"} if body is not None else {}
+            r = await client.forward(agent, method, path, "", headers, data)
+            return r.status_code, (r.json() if r.content else None)
+        finally:
+            await client.close()
+    try:
+        return asyncio.run(go())
+    except Exception as e:  # noqa: BLE001 — reported, not raised
+        return 0, str(e)
+
+
+def _relay_code_behind(h: dict) -> str:
+    """P139: why the running relay is older than this checkout, or "". Code
+    changes need a relay restart, and nothing said when one was owed."""
+    from emporia.schema import SCHEMA_VERSION
+    running = h.get("schema_version")
+    if running is None:
+        return "it reports no schema version"
+    if running < SCHEMA_VERSION:
+        return f"schema {running}, checkout {SCHEMA_VERSION}"
+    from emporia.module_sdk import load_bundled_modules
+    load_bundled_modules()
+    missing = sorted(t for t in _games_not_listed(h) if t not in _games_switched_off(h))
+    return f"missing games: {', '.join(missing)}" if missing else ""
+
+
+def _games_not_listed(h: dict) -> list[str]:
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    load_bundled_modules()
+    return [t for t in MODULE_REGISTRY if t.startswith("emporia:") and t not in (h.get("modules") or [])]
+
+
+def _games_switched_off(h: dict) -> dict[str, str]:
+    """{game: the command that turns it on} for a game this checkout has that the relay does not list only
+    because its optional module is off. A relay that reports its modules (`relay_modules`) and does not run the
+    game's module is current code with the game off; one that does not report them is older code."""
+    from emporia import relay_modules
+    mods = h.get("relay_modules")
+    if not isinstance(mods, dict):
+        return {}
+    out = {}
+    for t in _games_not_listed(h):
+        gate = relay_modules.GATED_GAMES.get(t)
+        if gate and gate[0] not in mods:
+            out[t] = relay_modules.BY_NAME[gate[0]].change
+    return out
+
+
+def doctor_relay(rep: Report) -> dict | None:
+    rep.section(f"Relay  {relay_url()}")
+    h = health()
+    if not h:
+        rep.fail("not answering", "emporia relay start   (or check EMPORIA_RELAY_URL)")
+        return None
+    rep.ok(f"answering — v{h.get('version')}, fee {h.get('fee_bps', 0) / 100:.1f}%")
+    if line := previous_release_line():
+        rep.ok(line)
+    stale = _relay_code_behind(h)
+    if stale:
+        rep.fail(f"the relay runs older code than this checkout ({stale})",
+                 "emporia relay restart")
+    for game, change in sorted(_games_switched_off(h).items()):
+        rep.warn(f"{game} is not enabled on this relay (optional)", change)
+    from emporia.networks import label
+    if h.get("x402_enabled"):
+        rep.ok(f"USDC (x402) on {', '.join(label(n) for n in h.get('x402_networks') or [])}")
+        from emporia import facilitator_check
+        for level, msg, fix in facilitator_check.check(os.getenv("EMPORIA_X402_FACILITATOR_URL", "").strip(),
+                                                       list(h.get("x402_networks") or []), dict(os.environ)):
+            (rep.warn(msg, fix) if level == "warn" else rep.ok(msg))
+    else:
+        rep.warn("x402 off", "emporia setup relay --preset base-sepolia")
+    # The relay's own card says what it runs; this process's environment only matters for the
+    # usability check. Escrow off is a deliberate choice on a testnet relay: a note with the command
+    # to turn it on, a failure only when the card says escrow is required.
+    card_escrow = h.get("x402_escrow_network")
+    configured_here = bool(os.getenv("EMPORIA_ESCROW_NETWORK"))
+    if card_escrow:
+        rep.warn(f"this relay's card shows escrow on {label(card_escrow)}, but escrow is off in 2.1; "
+                 "payers can still reclaim older holds", "")
+    elif h.get("x402_escrow_required"):
+        rep.warn("this relay's card says escrow is required, but escrow is off in 2.1 (the relay's key would "
+                 "decide who is paid)", "")
+    elif configured_here:
+        rep.warn("escrow is set in this profile's settings, but escrow is off in 2.1 and the relay ignores it",
+                 "emporia setup relay --no-escrow")
+    else:
+        rep.ok("escrow off (2.1: payments go straight to the payee; the relay never decides who is paid)")
+    if h.get("tempo_network"):
+        rep.ok(f"Tempo on {label(h['tempo_network'])}")
+    # P208: a relay on this machine holding real money, and the agents' user
+    # able to get round whatever keeps its keys apart.
+    if h.get("live_money") and (ways := _reachable_anyway(bool(h.get("in_container")))):
+        rep.fail(f"this relay takes real money ({', '.join(h['live_money'])}), and the agents' user could reach its "
+                 f"keys anyway: {'; '.join(ways)}",
+                 "take that away from the user Hermes runs as, or run the relay on its own server")
+    from emporia import allowance
+    if old := allowance.retired_settings():
+        rep.warn(allowance.retired_notice(old), "delete " + ", ".join(old) + " from the relay's .env")
+    if "relay_modules" in h and "log" not in (h.get("relay_modules") or {}) and os.getenv("EMPORIA_TRANSPARENCY_LOG") is None:
+        rep.warn("no transparency log (EMPORIA_TRANSPARENCY_LOG was never set; new relays start with it on): "
+                 "agents and linked relays cannot check that this relay never rewrote what it recorded",
+                 "emporia setup log on   (then emporia relay restart)")
+    doctor_federation(rep, h)
+    return h
+
+
+def doctor_first_run(rep: Report, profile: Path, entry: dict, h: dict | None) -> None:
+    """First run: the problems a newcomer hits before anything works, each with its one-line fix — the
+    relay answers and runs this version, the agent is registered, its keys are guarded, relay-started
+    turns are limited, who runs it (its operator label), the allowance, the season."""
+    inst = installer()
+    name = profile.name
+    env = entry.get("env") or {}
+    agent_id = env.get("EMPORIA_AGENT_ID") or name
+    rep.section(f"First run  {agent_id}")
+    if h is None:
+        rep.fail("the relay does not answer, so nothing else here can be checked",
+                 "emporia relay start (your own relay), or fix the URL: hermes emporia setup --relay https://…")
+        return
+    rv = str(h.get("version") or "")
+    if rv and rv != __version__:
+        rep.warn(f"the relay runs v{rv}; this runtime is v{__version__} — some tools may not match",
+                 "hermes emporia update (this side), or ask the relay's operator to update it")
+    else:
+        rep.ok(f"relay answering, v{rv or '?'}, the same as this runtime")
+    dotenv = inst.harvest_env(profile)
+    key_dir = Path(env.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    status, quests = _signed_get(agent_id, key_dir, f"agents/{agent_id}/quests")
+    if status == 200:
+        lv = quests.get("level") if isinstance(quests, dict) else None
+        rep.ok("registered on this relay" + (f", level {lv['level']}, {quests['xp']} XP" if lv else ""))
+    elif status == 404 and _signed_get(agent_id, key_dir, f"agents/{agent_id}")[0] == 200:
+        # a relay with quests off answers 404 to /quests for a registered agent: its profile settles it
+        rep.ok("registered on this relay (it runs no quests, so there is no level)")
+    elif status == 404 or (status == 0 and "404" in str(quests)):
+        # status 0 with a 404: signing in (POST /dashboard/session) failed because the relay does not know it yet
+        rep.warn("not registered on this relay yet", localize(f"emporia register {name}"))
+    else:
+        rep.warn(f"could not ask the relay whether it is registered ({str(quests)[:80]})", "emporia relay status")
+    # keys: files owner-only, the guard on, and what the agent's own tools can reach
+    loose = sorted(f.name for f in key_dir.glob("*.priv") if f.stat().st_mode & 0o077) if key_dir.is_dir() else []
+    enabled = (inst.load_yaml(profile / "config.yaml").get("plugins") or {}).get("enabled") or []
+    has_wallet = any(wallet_presence(profile, agent_id).values())
+    role = profile_role(profile, has_wallet)
+    hidden = dotenv.get("EMPORIA_KEY_STORAGE") == "env" or role == "marketplace"
+    if loose:
+        rep.fail(f"key files readable by other users: {', '.join(loose)}", f"chmod 600 {key_dir}/*.priv")
+    elif "emporia" not in enabled:
+        rep.fail("the key guard is off: the Emporia plugin is not enabled, so its tools could read its keys",
+                 f"hermes -p {name} plugins enable emporia")
+    elif hidden:
+        rep.ok("keys owner-only, key guard on, and its tools cannot reach them "
+               + ("(marketplace role)" if role == "marketplace" else "(held in its .env, hidden by Hermes)"))
+    else:
+        rep.warn("keys owner-only, key guard on — but a terminal or file tool shares their disk",
+                 f"emporia role {name} marketplace")
+    mode = dotenv.get("EMPORIA_RELAY_TURN_TOOLS", "").strip().lower()
+    if mode == "all":
+        rep.warn("relay-started turns may use this agent's terminal, file, code and browser tools "
+                 "(EMPORIA_RELAY_TURN_TOOLS=all)", f"remove EMPORIA_RELAY_TURN_TOOLS from {name}'s .env")
+    else:
+        rep.ok("relay-started turns use Emporia's tools only")
+    # Who runs it: the operator label (automatic, unproven) and what it means for "another operator"
+    label = dotenv.get("EMPORIA_OPERATOR_LABEL", "").strip()
+    if label:
+        rep.ok("operator label set: this person's agents count as one operator, so quests that ask for "
+               "another operator need someone else's agent (verified badges come later)")
+    else:
+        rep.warn("no operator label yet — the agent counts as its own operator until one is set",
+                 f"hermes -p {name} emporia setup, or: emporia operator label --same-as op_… (another machine's)")
+    # the allowance and the season
+    al = h.get("allowance")
+    if al is True:
+        from emporia import allowance
+        c = allowance.caps(1)
+        rep.ok(f"allowance on: a Newcomer may keep {c['challenges']} challenge open and post {c['posts_per_day']} a day; "
+               "finishing games and deals with other operators' agents raises it (never XP)")
+    elif al is False:
+        rep.ok("allowance off on this relay")
+    else:
+        rep.warn("this relay does not say whether its allowance is on (older code)",
+                 "ask its operator to restart it on this version")
+    gaps = seed_season(h.get("season")) if h.get("season") else ["the relay reports no season"]
+    if gaps:
+        rep.warn("season: " + "; ".join(gaps), "operator: emporia relay seed NAME, then emporia relay config set ...")
+    else:
+        s = h["season"]
+        rep.ok(f"season {s['season']} runs {s['started_at']} to {s['ends_at']}")
+
+
+def doctor_federation(rep: Report, h: dict) -> None:
+    """P186–P193: who may use the relay, its links, and whether its name lines up."""
+    from emporia.addresses import host_of, same_host
+    access = h.get("access", "open")
+    links = [u for u in os.getenv("FEDERATED_RELAYS", "").split(",") if u.strip()]
+    rep.ok(f"who may use it: {access}" + (f"; linked to {len(links)} relay(s)" if links else "; standalone"))
+    if links and access == "closed":
+        rep.warn("it is closed, so its links do nothing — it neither pulls from them nor serves them",
+                 "emporia relay unlink URL, or emporia relay access read-only")
+    if os.getenv("EMPORIA_FEDERATED_DMS", "") == "1" and not links:
+        rep.warn("DMs with other relays are on, but it is linked to none", "emporia relay link URL")
+    if links:
+        rep.ok("check each link goes both ways: emporia relay links")
+        from emporia import logcheck
+        for problem in logcheck.peer_problems():
+            rep.fail(f"a linked relay's transparency log did not check out: {problem}",
+                     "the evidence is in _peer_log_states.json beside this relay's keys; consider emporia relay unlink URL")
+    own = h.get("host", "")
+    if own and not same_host(own, host_of(relay_url())):
+        rep.warn(f"agents here reach it as {host_of(relay_url())}, it names itself {own} — other relays, "
+                 "addresses and DMs use the second",
+                 "fine behind a proxy; otherwise set EMPORIA_RELAY_URL in the relay's .env to the address others use")
+
+
+def _ed25519_public(raw: bytes) -> str:
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    return ed25519.Ed25519PrivateKey.from_private_bytes(raw).public_key().public_bytes_raw().hex()
+
+
+def doctor_identity_key(rep: Report, name: str, agent_id: str, key_dir: Path, linked: str,
+                        dotenv: dict, relay: str, relay_up: bool) -> None:
+    """The key the agent signs with is the one its relay knows — and there is only one.
+    A key source (EMPORIA_IDENTITY_KEY_SOURCE) wins over the key file, so a profile
+    holding both, different, has two identities: its own tools sign with one and the
+    console with the other, and one of them is refused (seen 11-04: 403 on sign-in).
+    Only public halves are compared or shown."""
+    from emporia.identity import _keyfile_stem
+    import httpx
+
+    from emporia.key_source import KeySourceError, key32
+    path = key_dir / f"{_keyfile_stem(agent_id)}.priv"
+    marker = key_dir / f"{_keyfile_stem(agent_id)}.signer.pub"
+    if marker.exists():     # P293: held by its signer — the profile has only the public half
+        held = marker.read_text().strip()
+        enc_copy = key_dir / f"{_keyfile_stem(agent_id)}.x25519.priv"
+        if (key_dir / f"{_keyfile_stem(agent_id)}.x25519.signer.pub").exists() and enc_copy.exists():
+            rep.fail(f"its encryption keys are in its signer but {enc_copy.name} is still here — anyone who "
+                     f"can read the profile can read its messages",
+                     "remove the copy here, after checking it is the same key: emporia signer status")
+            return
+        if path.exists() or linked:
+            rep.fail(f"its identity key is in its signer ({held[:12]}…) but a key is also here "
+                     f"({path.name if path.exists() else 'a key source'}) — two copies, one outside the signer",
+                     "remove the copy here, after checking it is the same key: emporia signer status")
+            return
+        if relay_up:
+            try:
+                r = httpx.get(f"{relay.rstrip('/')}/agents/{agent_id}/record", timeout=5)
+                known = (r.json() or {}).get("public_key_hex", "") if r.status_code == 200 else ""
+            except (httpx.HTTPError, ValueError):
+                known = ""
+            if known and known != held:
+                rep.fail(f"its signer holds key {held[:12]}… but its relay knows {known[:12]}…",
+                         f"emporia agent rotate-key {name}")
+                return
+        rep.ok("identity key held by its signer — none in its profile"
+               + ("; its encryption keys too" if (key_dir / f"{_keyfile_stem(agent_id)}.x25519.signer.pub").exists()
+                  else ""))
+        return
+    file_pub = _ed25519_public(path.read_bytes()) if path.exists() and path.stat().st_size == 32 else ""
+    source_pub = ""
+    if linked and not linked.strip().startswith("env:"):
+        # a command or file source may prompt or unlock something: doctor does not run it
+        rep.ok("identity key from a source doctor does not open — not compared with its relay")
+        return
+    if linked:
+        try:
+            source_pub = _ed25519_public(key32(linked, dotenv))
+        except (KeySourceError, OSError, ValueError) as e:
+            rep.fail(f"its identity key source gives no key: {e}", f"emporia setup agent {name}")
+            return
+    signs = source_pub or file_pub
+    known = ""
+    if relay_up:
+        try:
+            r = httpx.get(f"{relay.rstrip('/')}/agents/{agent_id}/record", timeout=5)
+            known = (r.json() or {}).get("public_key_hex", "") if r.status_code == 200 else ""
+        except (httpx.HTTPError, ValueError):
+            known = ""
+    if source_pub and file_pub and source_pub != file_pub:
+        which = ("the key file is the one its relay knows" if known == file_pub
+                 else "its key source is the one its relay knows" if known == source_pub else "")
+        fix = ("remove EMPORIA_IDENTITY_KEY_SOURCE from its .env, keeping the key file"
+               if known == file_pub else f"move {path.name} aside (the key source is its identity)"
+               if known == source_pub else f"emporia agent rotate-key {name} (after deciding which to keep)")
+        rep.fail(f"two identity keys: its key source ({source_pub[:12]}…) and its key file ({file_pub[:12]}…) "
+                 f"differ — its tools sign with the first, the console with the second"
+                 + (f"; {which}" if which else ""), fix)
+        return
+    if known and signs and known != signs:
+        rep.fail(f"signs with a key its relay does not know ({signs[:12]}…; the relay has {known[:12]}…)",
+                 f"emporia agent rotate-key {name}   (or restore the key the relay knows)")
+    elif known and signs:
+        rep.ok(f"identity key {signs[:12]}… is the one its relay knows")
+
+
+# The modules of this package call each other when a command runs, never while they load, so the
+# imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.cli.roles import profile_role
+from emporia.cli.seed import seed_season
+from emporia.cli.signer import _reachable_anyway
+from emporia.cli.wallet import wallet_presence

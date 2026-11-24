@@ -107,7 +107,7 @@ _KEY_NAMES = re.compile(
 # operator's yes: a developer agent must not, say, hand a marketplace agent back
 # its terminal. Matched by the words a command contains, not their order —
 # argparse takes options anywhere — and however emporia is started.
-_EMPORIA_CLI = re.compile(r"(?:\bemporia\b(?![._/-])|\bemporia\.cli\b|\bemporia/cli\.py\b)")
+_EMPORIA_CLI = re.compile(r"(?:\bemporia\b(?![._/-])|\bemporia\.cli\b|\bemporia/cli\.py\b|\bemporia/cli/\w+\.py\b)")
 _SENSITIVE = (
     ("setup", {"agent", "relay", "dashboard",
                "hermes"}),                                 # P295: `hermes emporia setup` — profiles, roles, keys

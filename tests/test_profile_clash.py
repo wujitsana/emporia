@@ -69,8 +69,10 @@ def test_register_refuses_a_clone_and_changes_nothing(tmp_path, monkeypatch, cap
 
 
 def test_doctor_and_setup_check_before_anything_is_written():
-    src_text = Path(cli.__file__).read_text()
+    package = Path(cli.__file__).parent
+    src_text = "".join(p.read_text() for p in sorted(package.glob("*.py")))
     assert "profile_clash.clashes(profile, agent_id)" in src_text and 'rep.warn(f"shares its' in src_text
+    src_text = (package / "setup.py").read_text()
     i = src_text.index("def _setup_agent_body")
     body = src_text[i:i + 12000]
     assert body.index("profile_clash.clashes(profile, agent_id)") < body.index('heading("Role and keys"')

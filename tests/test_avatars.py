@@ -117,6 +117,7 @@ def test_no_image_on_the_command_says_it_is_left_out(target, fake, capsys):
 
 
 def test_the_cli_has_the_flag():
-    from emporia import cli
     import inspect
-    assert "--no-image" in inspect.getsource(cli)
+
+    from emporia.cli import parser
+    assert "--no-image" in inspect.getsource(parser)

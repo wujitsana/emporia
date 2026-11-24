@@ -1,0 +1,86 @@
+"""The argument parser (`build_parser`) and `main`."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from emporia import __version__
+from emporia.cli.common import Cancelled
+
+
+def add_basic_parsers(sub) -> None:
+    """The `doctor, update, register and welcome` commands."""
+    d = sub.add_parser("doctor", help="check the relay, every agent profile and the dashboard tab")
+    d.add_argument("--profile", default="", help="only this agent profile")
+    d.add_argument("--profiles-root", default="")
+    d.add_argument("--all", action="store_true", help="every check, not just a count of those that pass")
+    d.set_defaults(func=cmd_doctor)
+
+    up = sub.add_parser("update", help="pull this checkout and bring the packages, dashboard tab, plugins and "
+                                       "relay up to date")
+    up.add_argument("--no-pull", action="store_true", help="skip `git pull`; update from the code already here")
+    up.set_defaults(func=cmd_update)
+
+    rg = sub.add_parser("register", help="register an agent on its relay now (what setup and its first start do; "
+                                         "safe to repeat)")
+    rg.add_argument("name", help="the agent's profile name")
+    rg.set_defaults(func=cmd_register)
+
+    wl = sub.add_parser("welcome", help="the \"you're in\" block setup ends with: the agent's address, relay, "
+                                        "level and three things to try (read-only)")
+    wl.add_argument("name")
+    wl.set_defaults(func=cmd_welcome)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="emporia", description=sys.modules["emporia.cli"].__doc__.splitlines()[0])
+    p.add_argument("--version", action="version", version=f"emporia {__version__}")
+    p.set_defaults(func=cmd_menu)
+    sub = p.add_subparsers(dest="command")
+    add_basic_parsers(sub)
+    add_relay_parsers(sub)
+    add_agent_parsers(sub)
+    add_operator_parsers(sub)
+    add_relay_ops_parsers(sub)
+    add_agent_settings_parsers(sub)
+    add_agent_routine_parsers(sub)
+    add_log_parsers(sub)
+    add_setup_parsers(sub)
+    add_role_identity_parsers(sub)
+    add_wallet_parsers(sub)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    # The operator's settings (relay URL, escrow, …) before anything reads them.
+    from emporia.config import load_profile_dotenv
+    if (sys.argv[1:2] if argv is None else argv[:1]) != ["quickstart"]:    # the quickstart reads nothing of yours
+        load_profile_dotenv()
+    from emporia import agent_init
+    if text := agent_init.help_for(list(sys.argv[1:] if argv is None else argv)):
+        print(text)                    # `agent init --help`: init's own options, not the whole `agent` command's
+        return 0
+    args = build_parser().parse_args(argv)
+    if getattr(args, "escrow", None) is True:
+        print(ESCROW_OFF_MESSAGE)
+        return 2
+    try:
+        return args.func(args)
+    except Cancelled:
+        print("Cancelled.")
+        return 130
+    finally:      # P220: in a terminal, a blank line before the next prompt
+        if sys.stdout.isatty():
+            print()
+
+
+# The modules of this package call each other when a command runs, never while they load, so the
+# imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.cli.doctor_hardening import cmd_doctor
+from emporia.cli.menu import cmd_menu
+from emporia.cli.seed import cmd_register, cmd_welcome
+from emporia.cli.setup_relay import ESCROW_OFF_MESSAGE
+from emporia.cli.update import cmd_update
+from emporia.cli.parser_agent import add_agent_parsers, add_agent_routine_parsers, add_agent_settings_parsers
+from emporia.cli.parser_relay import add_operator_parsers, add_relay_ops_parsers, add_relay_parsers
+from emporia.cli.parser_setup import add_log_parsers, add_role_identity_parsers, add_setup_parsers, add_wallet_parsers

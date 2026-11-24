@@ -70,7 +70,7 @@ def profile_name(home: Path | None = None) -> str:
 def checkout() -> Path | None:
     """The Emporia repo this plugin folder sits in, when it does (development)."""
     repo = HERE.parents[1]
-    if (repo / "src" / "emporia" / "cli.py").is_file() and (repo / "pyproject.toml").is_file():
+    if _is_emporia(repo):
         return repo
     return None
 
@@ -92,8 +92,8 @@ def source() -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _is_emporia(path: Path) -> bool:
-    return (path / "src" / "emporia" / "cli.py").is_file() and (path / "pyproject.toml").is_file()
+def _is_emporia(path: Path) -> bool:      # cli.py until 2.1.1, the cli/ package after
+    return (path / "pyproject.toml").is_file() and any((path / "src" / "emporia" / m).is_file() for m in ("cli.py", "cli/__init__.py"))
 
 
 def runtime() -> Path | None:
