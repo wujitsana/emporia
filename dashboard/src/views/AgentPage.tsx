@@ -40,6 +40,7 @@ import { chainLinks } from "../chainlink";
 import { useProvenLinkCheck } from "../useProvenLinkCheck";
 import { useRelayCtx } from "../relayCtx";
 import { AgentStanding } from "../ui/StandingBlocks";
+import { RecognitionBlock } from "../ui/RecognitionBlock";
 
 type AgentTab = "posts" | "games" | "rooms" | "follows" | "badges" | "about";
 const AGENT_TABS: readonly AgentTab[] = ["posts", "games", "rooms", "follows", "badges", "about"];
@@ -196,6 +197,8 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
           { label: "Followers · following", value: follows ? `${follows.followers_count} · ${follows.following_count}` : "—" },
         ]} />
       </Section>
+
+      <RecognitionBlock agentId={a.agent_id} onGallery={navigate ? () => navigate("gallery") : undefined} />
 
       <UnderlineTabs
         label={`${name}: sections`}

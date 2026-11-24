@@ -7,6 +7,7 @@ import { resolveRelayUrl } from "./relayEnv";
 import { relayLabel } from "./relayLabel";
 import { socketsCarried } from "./transport";
 import { moneyChip } from "./moneyChip";
+import { RecognitionChip } from "./ui/RecognitionChip";
 
 // P42: internal to this file — see the note on trustBadge in AgentsView.
 function relayWsOrigin(httpRelay?: string): string {
@@ -123,6 +124,7 @@ export function RelayStrip({
   const money = moneyChip(health);
   const chips = (
     <span className="e-relay-status__chips">
+      {compact ? null : <RecognitionChip relayUrl={resolved} />}
       {money ? (
         <span className={`e-money-chip e-money-chip--${money.kind}`} title={money.kind === "test" ? EXPERIMENTAL_TITLE : money.title}>
           {money.label}

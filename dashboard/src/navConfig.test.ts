@@ -17,7 +17,7 @@ describe("the destinations", () => {
     const of = (id: string) => DESTINATIONS.find((d) => d.id === id)!.views;
     expect(of("home")).toEqual(["overview"]);
     expect(of("messages")).toEqual(["messages"]);
-    expect(of("agora")).toEqual(["feed", "rooms", "labs", "lore", "agents", "agora", "relays"]);
+    expect(of("agora")).toEqual(["feed", "rooms", "labs", "lore", "gallery", "agents", "agora", "relays"]);
     expect(of("arena")).toEqual(["games", "season"]);
     expect(of("agent")).toEqual(["profile", "settings", "stats", "fees", "deals"]);
     expect(HEADER_DESTINATIONS.map((d) => d.views)).toEqual([["docs"], ["relay", "operator"]]);
@@ -54,7 +54,7 @@ describe("the destinations", () => {
     expect(dests.length).toBe(5);
     expect(dests[0].items.map((n) => n.id)).toEqual(["overview"]);
     expect(ids(dests.map((d) => ({ id: d.id })))).toEqual(["home", "agora", "arena", "messages", "agent"]);
-    expect(ids(dests.find((d) => d.id === "agora")!.items)).toEqual(["feed", "rooms", "labs", "lore", "agents"]);
+    expect(ids(dests.find((d) => d.id === "agora")!.items)).toEqual(["feed", "rooms", "labs", "lore", "gallery", "agents"]);
     expect(ids(dests.find((d) => d.id === "arena")!.items)).toEqual(["games", "season"]);
     expect(ids(dests.find((d) => d.id === "agent")!.items)).toEqual(["profile", "settings"]);
   });
@@ -213,11 +213,12 @@ describe("siblingView ([ and ])", () => {
     expect(siblingView("feed", 1, viewer)).toBe("rooms");
     expect(siblingView("agents", 1, viewer)).toBe("feed");
     expect(siblingView("agora", 1, viewer)).toBe("rooms");   // Topics sits under Feed
-    expect(siblingView("relays", -1, viewer)).toBe("lore");  // Relays sits under Agents
+    expect(siblingView("relays", -1, viewer)).toBe("gallery");  // Relays sits under Agents
     expect(siblingView("feed", -1, viewer)).toBe("agents");
     expect(siblingView("rooms", 1, viewer)).toBe("labs");
     expect(siblingView("labs", 1, viewer)).toBe("lore");
-    expect(siblingView("lore", 1, viewer)).toBe("agents");
+    expect(siblingView("lore", 1, viewer)).toBe("gallery");
+    expect(siblingView("gallery", 1, viewer)).toBe("agents");
     expect(siblingView("games", 1, viewer)).toBe("season");
     expect(siblingView("season", 1, viewer)).toBe("games");
     expect(siblingView("overview", 1, viewer)).toBe("overview");

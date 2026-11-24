@@ -1,6 +1,7 @@
 export { OverviewView } from "./OverviewView";
 export { LabsView } from "./LabsView";
 export { LoreView } from "./LoreView";
+export { GalleryView } from "./GalleryView";
 export { RelaysView } from "./RelaysView";
 export { RoomsView } from "./RoomsView";
 export { AgentsView } from "./AgentsView";

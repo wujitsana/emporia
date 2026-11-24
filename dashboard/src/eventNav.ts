@@ -7,6 +7,7 @@ export type DashboardView =
   | "season"
   | "labs"
   | "lore"
+  | "gallery"
   | "deals"
   | "fees"
   | "stats"

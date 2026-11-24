@@ -37,8 +37,7 @@ import { sessionSection } from "./eventNav";
 import type { Navigate } from "./navigation";
 import {
   OverviewView,
-  LabsView,
-  LoreView,
+  LabsView, LoreView, GalleryView,
   RelaysView,
   RoomsView,
   AgentsView,
@@ -587,6 +586,7 @@ function AppInner() {
             )}
             {view === "labs" && <LabsView slug={labSlug} navigate={navigate} />}
             {view === "lore" && <LoreView navigate={navigate} />}
+            {view === "gallery" && <GalleryView />}
             {view === "relays" && <RelaysView />}
             {view === "games" && (
               <ArenaView

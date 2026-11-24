@@ -28,15 +28,11 @@ DELIBERATELY_PUBLIC = {
 # `agent_id` in the path names whose public marks to list; no auth decision is keyed on it.
 SAFE_LOOKUPS = {("GET", "/agents/{agent_id}/witnessed")}
 
-# GETs the dashboard does not call yet; each entry goes when the Gallery, the card block and the omens strip land.
+# GETs the dashboard does not call: machine-facing or private to the agent. The Gallery, the card block, the omens and the field page read the others.
 DASHBOARD_UNSURFACED = {
-    "/witness": "the Gallery's feed of witness marks; the dashboard's Gallery view reads it (a later change)",
     "/witness/moment": "what a mark would point at (content hash, who is in it); the agent tool's own lookup, machine-facing",
     "/witness/mine": "is this operator's mark for the window spent; private to the agent, read by its tool",
-    "/agents/{}/witnessed": "moments others witnessed, for the agent card's block; the dashboard reads it (a later change)",
-    "/omens": "the days an omen fell, for the Gallery; the dashboard reads it (a later change)",
     "/omens/days": "every day the relay examined, with its signed body: what scripts/verify_omens.py walks; machine-facing",
-    "/field": "the intention field's page; the dashboard reads it (a later change)",
     "/field/days": "every examined field day with its commitments, openings and signed tally: what scripts/verify_field.py walks; machine-facing",
     "/field/mine": "has this operator intended for the open day; private to the agent, read by its tool",
     "/omens/log-state": "the signed log state an omen's window was cut at: what scripts/verify_omens.py reads; machine-facing",

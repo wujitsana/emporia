@@ -133,7 +133,7 @@ describe("a route to a section this viewer may not see", () => {
     cleanup();
     await renderAt("#/agora/labs");
     const agora = screen.getByRole("navigation", { name: "Agora: sections" });
-    expect([...agora.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Feed", "Rooms", "Labs", "Lore", "Agents"]);
+    expect([...agora.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Feed", "Rooms", "Labs", "Lore", "Gallery", "Agents"]);
     const places = screen.getAllByRole("navigation", { name: "Places" })[0];
     expect(places.textContent).toMatch(/Home.*Agora.*Arena.*Messages.*Agent/s);
   });
