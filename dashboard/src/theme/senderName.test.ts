@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { contrast, hexToRgb } from "../badges/color.ts";
-import { pastelInkNamePairs, pastelSenderName, vividSenderName, vividSenderPairs, SENDER_MIN_CONTRAST } from "./senderName.ts";
+import { vividSenderName, vividSenderPairs, SENDER_MIN_CONTRAST } from "./senderName.ts";
 import { COMPANIONS, PASTEL_INK, PASTEL_PAGES, TINTS, vividPalette } from "./tokens.ts";
 import { themeCss } from "./emitCss.ts";
 
@@ -32,18 +32,9 @@ describe("a chat name on a vivid page", () => {
     expect(r.kind).toBe("ink");
   });
 
-  it("on pastel a name is the sender's deep companion, or the pastel ink where that misses 4.5:1 on the page (36 pairs)", () => {
-    const fails: string[] = [];
-    for (const page of TINTS) for (const sender of TINTS) {
-      const bg = hexToRgb(PASTEL_PAGES[page].bg);
-      const deep = contrast(hexToRgb(COMPANIONS[sender].deep), bg);
-      const r = pastelSenderName(page, sender);
-      if (r === "deep" && deep < 4.5) fails.push(`${page} ${sender} deep ${deep.toFixed(2)}`);
-      if (r === "ink" && (deep >= 4.5 || contrast(hexToRgb(PASTEL_INK), bg) < 4.5)) fails.push(`${page} ${sender} ink`);
-    }
-    expect(fails).toEqual([]);
-    const css = themeCss();
-    for (const [page, sender] of pastelInkNamePairs()) expect(css).toContain(`body.e-look.theme-pastel.${page} .e-chat-line__name[data-sender="${sender}"]`);
+  it("on pastel every name is black (7:1 on every page) with a dot in the sender's deep companion", () => {
+    for (const page of TINTS) expect(contrast(hexToRgb(PASTEL_INK), hexToRgb(PASTEL_PAGES[page].bg)), page).toBeGreaterThanOrEqual(7);
+    expect(themeCss()).toContain('body.e-look.theme-pastel .e-chat-line__name {\n  color: var(--theme-text);\n  --e-name-dot: var(--e-sender-deep);');
   });
 
   it("the generated CSS writes one rule per group, and every pair is in exactly one", () => {

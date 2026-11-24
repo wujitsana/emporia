@@ -7,8 +7,8 @@
  *   tests, the badges and the theme control's circles;
  * - the agent pictures (`avatars.ts`) take the companions.
  *
- * - pastel: a colored page and panel per tint (PASTEL_PAGES) with the vivid accents (the bright tint for bars, chips and frames, the vivid
- *   text on them) and the deep companion for heads; a fourth theme beside light, vivid and dark.
+ * - pastel: a colored page and panel per tint (PASTEL_PAGES) and black for everything written or drawn on them; a
+ *   fourth theme beside light, vivid and dark.
  *
  * The ramps are OKLCH relative to the tint: `oklch(from <tint> L calc(c * C) h)`.
  *
@@ -18,7 +18,7 @@
  * - deep: the demo video's all-dark-green screens in OKLCH relative to the tint, green pinned to the video's
  *   colors with #2ae13f as the accent. The accent as text is the tint's light companion.
  */
-import { type Gamut, type RGB, contrast, hexToRgb, mixOver, relativeOklch } from "../badges/color.ts";
+import { type Gamut, type RGB, hexToRgb, mixOver, relativeOklch } from "../badges/color.ts";
 
 /** Green is the default tint (the no-tint fallback) and the first in the cycle. */
 export const TINTS = [
@@ -144,7 +144,6 @@ export interface Palette {
 
 const WHITE: RGB = [1, 1, 1];
 const hex = hexToRgb;
-const rgbEq = (a: RGB, b: RGB) => a.every((x, i) => Math.abs(x - b[i]) < 1e-6);
 const same = (x: number) => x;
 const rel = (t: string, [l, c]: Step, gamut: Gamut) => relativeOklch(t, l, (x) => x * c, gamut);
 
@@ -176,31 +175,20 @@ export const PASTEL_PAGES: Record<Tint, { bg: string; panel: string }> = {
   "tint-purple": { bg: "#dc97fb", panel: "#cc87ea" },
   "tint-charcoal": { bg: "#e3e3e3", panel: "#d3d3d3" },
 };
-/** Body text on pastel, and the fallback where a companion misses 4.5:1 (heads, chat names). */
-export const PASTEL_INK = "#111111";
-/** Shares of the frame color laid over the page (the hairline) and over the panel (the footer). */
+/** Everything written on pastel is black, like the logo: text, heads, labels, bar ink, frames, lines, chat names. */
+export const PASTEL_INK = "#000000";
+/** Shares of black laid over the page (the hairline) and over the panel (the footer). */
 export const PASTEL_SHARE = { hairline: 35, footer: 12 } as const;
 
 /**
- * Pastel: each tint's page and panel from the table, the vivid accents. Bars, chips, the active tab and the wash are
- * the bright tint, with the vivid theme's text on them. The frame (borders, lines) is the bright tint where it
- * reaches 3:1 on the page and the panel, else the deep companion. Heads (the accent as text) are the deep companion
- * where it reaches 4.5:1 on both, else the pastel ink.
+ * Pastel (the user's look, 11-24): each tint's page and panel from the table, and black for the rest. Label chips, bars
+ * and the active tab are filled with the tint's panel color, in black with a thin black frame, like the logo's black
+ * on mint. No bright fills, no companions: the only colors are PASTEL_PAGES and black.
  */
-export function pastelPalette(tint: Tint, gamut: Gamut = "css"): Palette {
-  const bg = hex(PASTEL_PAGES[tint].bg), panel = hex(PASTEL_PAGES[tint].panel);
-  const bright = hex(TINT_COLORS[tint]), deep = hex(COMPANIONS[tint].deep), ink = hex(PASTEL_INK);
-  const reaches = (c: RGB, min: number) => contrast(c, bg) >= min && contrast(c, panel) >= min;
-  return {
-    bg, panel, border: reaches(bright, 3) ? bright : deep, text: ink, accent: reaches(deep, 4.5) ? deep : ink,
-    fill: bright, fillInk: vividPalette(tint, gamut).text,
-  };
+export function pastelPalette(tint: Tint): Palette {
+  const bg = hex(PASTEL_PAGES[tint].bg), panel = hex(PASTEL_PAGES[tint].panel), ink = hex(PASTEL_INK);
+  return { bg, panel, border: ink, text: ink, accent: ink, fill: panel, fillInk: ink };
 }
-
-/** The tints whose frame is the deep companion on pastel (the bright tint is under 3:1). */
-export const PASTEL_DEEP_LINE: readonly Tint[] = TINTS.filter((t) => rgbEq(pastelPalette(t).border, hexToRgb(COMPANIONS[t].deep)));
-/** The tints whose heads are the deep companion (the rest are the pastel ink). */
-export const PASTEL_DEEP_HEAD: readonly Tint[] = TINTS.filter((t) => rgbEq(pastelPalette(t).accent, hexToRgb(COMPANIONS[t].deep)));
 
 export function vividPalette(tint: Tint, gamut: Gamut = "css"): Palette {
   const t = TINT_COLORS[tint];

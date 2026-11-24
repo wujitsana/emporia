@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { contrast, type Gamut } from "./badges/color.ts";
 import { TINTS, TINT_LABELS } from "./themeConfig.ts";
 import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, pastelPalette, vividPalette } from "./themePalette.ts";
-import { PASTEL_DEEP_HEAD, PASTEL_DEEP_LINE, PASTEL_INK, PASTEL_PAGES, TINT_COLORS } from "./theme/tokens.ts";
+import { PASTEL_INK, PASTEL_PAGES } from "./theme/tokens.ts";
 import { themeColors, type ThemeName } from "./badges/tokens.ts";
 import { COMPANIONS } from "./palette.ts";
 import { hexToRgb } from "./badges/color.ts";
@@ -143,44 +143,30 @@ describe("the chat sender names", () => {
   });
 });
 
-describe("pastel: a colored page and panel per tint, vivid accents", () => {
-  const NON_TEXT = 3;
-  for (const gamut of ["css", "clip"] as Gamut[]) {
-    it(`text ${AA}:1 (heads, bar ink, wash and hairline text too) and frames ${NON_TEXT}:1 on every tint's page and panel (${gamut} gamut)`, () => {
-      const fails: string[] = [];
-      for (const tint of TINTS) {
-        const p = pastelPalette(tint, gamut);
-        expect([rgbHex(p.bg), rgbHex(p.panel)], tint).toEqual([PASTEL_PAGES[tint].bg, PASTEL_PAGES[tint].panel]);
-        expect(rgbHex(p.fill), tint).toBe(TINT_COLORS[tint]);
-        expect(p.fillInk, tint).toEqual(vividPalette(tint, gamut).text);
-        expect(rgbHex(p.border), tint).toBe(PASTEL_DEEP_LINE.includes(tint) ? COMPANIONS[tint].deep : TINT_COLORS[tint]);
-        expect(rgbHex(p.accent), tint).toBe(PASTEL_DEEP_HEAD.includes(tint) ? COMPANIONS[tint].deep : PASTEL_INK);
-        const checks: [string, number, number][] = [["bar ink on the fill", contrast(p.fillInk, p.fill), AA]];
-        for (const [what, s] of [["page", p.bg], ["panel", p.panel]] as const) {
-          checks.push([`text on the ${what}`, contrast(p.text, s), AA], [`head on the ${what}`, contrast(p.accent, s), AA], [`frame on the ${what}`, contrast(p.border, s), NON_TEXT]);
+describe("pastel: a colored page and panel per tint, and black", () => {
+  const AAA = 7;
+  it(`black text, heads, labels, frames and lines reach ${AAA}:1 on every tint's page, panel and fill; every color is from PASTEL_PAGES or black`, () => {
+    const fails: string[] = [];
+    for (const tint of TINTS) {
+      const p = pastelPalette(tint);
+      expect([rgbHex(p.bg), rgbHex(p.panel)], tint).toEqual([PASTEL_PAGES[tint].bg, PASTEL_PAGES[tint].panel]);
+      // the fill (label chips, bars, the active tab) is the panel color; text, ink, frame and head are all black
+      expect([rgbHex(p.fill), rgbHex(p.text), rgbHex(p.fillInk), rgbHex(p.border), rgbHex(p.accent)], tint)
+        .toEqual([PASTEL_PAGES[tint].panel, PASTEL_INK, PASTEL_INK, PASTEL_INK, PASTEL_INK]);
+      for (const [what, bg] of [["page", p.bg], ["panel", p.panel], ["fill", p.fill]] as const) {
+        for (const [kind, c] of [["text", p.text], ["frame", p.border], ["head", p.accent], ["bar ink", p.fillInk]] as const) {
+          const r = contrast(c, bg);
+          if (r < AAA) fails.push(`${tint} ${kind} on the ${what}: ${r.toFixed(2)} < ${AAA}`);
         }
-        checks.push(["text on the panel (AAA, 7)", contrast(p.text, p.panel), 7]);
-        for (const [what, r, min] of checks) if (r < min) fails.push(`${tint} ${what}: ${r.toFixed(2)} < ${min}`);
       }
-      expect(fails).toEqual([]);
-    });
-  }
-
-  it("the generated CSS writes each tint's page and panel and the deep frame where the bright one is under 3:1", () => {
-    for (const t of TINTS) {
-      expect(DASH).toContain(`body.theme-pastel.${t} {\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: ${PASTEL_PAGES[t].bg};\n  --theme-background-modal: ${PASTEL_PAGES[t].panel};`);
     }
-    expect(DASH).toMatch(/body\.e-look\.theme-pastel\.tint-green \{[^}]*--theme-border: var\(--tint-deep, #006c00\);[^}]*--anim-fill: var\(--anim-tint\);[^}]*--anim-ink: #001b00;/);
-    expect(DASH).toMatch(/body\.e-look\.theme-pastel\.tint-blue \{[^}]*--anim-ink: #fff;/);
+    expect(fails).toEqual([]);
   });
 
-  it("prints the pastel table when asked", () => {
-    const rows = TINTS.map((tint) => {
-      const p = pastelPalette(tint);
-      return [TINT_LABELS[tint], rgbHex(p.bg), rgbHex(p.panel), rgbHex(p.border), rgbHex(p.accent), rgbHex(p.fill), rgbHex(p.fillInk),
-        contrast(p.text, p.panel).toFixed(2), contrast(p.fillInk, p.fill).toFixed(2), contrast(p.border, p.panel).toFixed(2), contrast(p.accent, p.panel).toFixed(2)].join(" | ");
-    });
-    if ((proc as unknown as { env: Record<string, string> }).env.THEME_CONTRAST_TABLE) console.info("tint | page | panel | frame | head | fill | bar ink | text/panel | ink/fill | frame/panel | head/panel\n" + rows.join("\n"));
-    expect(rows).toHaveLength(6);
+  it("the generated CSS writes each tint's page, panel, fill and black", () => {
+    for (const t of TINTS) {
+      expect(DASH).toContain(`body.theme-pastel.${t} {\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: ${PASTEL_PAGES[t].bg};\n  --theme-background-modal: ${PASTEL_PAGES[t].panel};`);
+      expect(DASH).toMatch(new RegExp(`body\\.e-look\\.theme-pastel\\.${t} \\{[^}]*--theme-border: ${PASTEL_INK};[^}]*--anim-fill: ${PASTEL_PAGES[t].panel};\\n  --anim-line: ${PASTEL_INK};\\n  --anim-ink: ${PASTEL_INK};`));
+    }
   });
 });

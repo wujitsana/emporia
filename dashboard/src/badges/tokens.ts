@@ -16,7 +16,7 @@
  */
 
 import { DEFAULT_TINT, TINT_LABELS } from "../theme/themes.ts";
-import { COMPANIONS, TINT_COLORS, TINTS, WASH, deepPalette, lightPalette, pastelPalette, vividPalette, type Tint } from "../theme/tokens.ts";
+import { COMPANIONS, PASTEL_INK, TINT_COLORS, TINTS, WASH, deepPalette, lightPalette, pastelPalette, vividPalette, type Tint } from "../theme/tokens.ts";
 import { type Gamut, type RGB, hexToRgb, mixOver } from "./color.ts";
 
 export type StyleName = "animatic";
@@ -29,7 +29,7 @@ export const DEFAULT_TINT_HEX = TINT_COLORS[DEFAULT_TINT];
 const LIGHT_ACCENT = "var(--tint-deep, #006c00)";
 export const ACCENT_CSS: Record<ThemeName, string> = {
   light: LIGHT_ACCENT,
-  pastel: LIGHT_ACCENT,
+  pastel: PASTEL_INK,
   vivid: "oklch(from var(--tint, #2ae13f) 0.192 calc(c * 0.243) h)",
   dark: "var(--tint-light, #2ae13f)",
 };
@@ -37,6 +37,7 @@ export const ACCENT_CSS: Record<ThemeName, string> = {
 export function accentFor(theme: ThemeName, tint: Tint, gamut: Gamut = "css"): RGB {
   if (theme === "vivid") return vividPalette(tint, gamut).accent;
   if (theme === "dark") return deepPalette(tint, gamut).accent;
+  if (theme === "pastel") return pastelPalette(tint).accent;
   return hexToRgb(COMPANIONS[tint].deep);
 }
 
@@ -58,8 +59,13 @@ export interface ThemeColors {
 export function themeColors(style: StyleName, theme: ThemeName, tint: Tint, gamut: Gamut = "css"): ThemeColors {
   const hex = TINT_COLORS[tint] || DEFAULT_TINT_HEX;
   const base = { style, theme, tint, label: TINT_LABELS[tint], tintHex: hex };
-  if (theme === "light" || theme === "pastel") {
-    const p = (theme === "light" ? lightPalette : pastelPalette)(tint, gamut);
+  if (theme === "pastel") {
+    const p = pastelPalette(tint);
+    return { ...base, accent: p.accent, ink: p.text, fill: { bg: p.fill, ink: p.fillInk }, surfaces: [
+      { name: "canvas", rgb: p.bg }, { name: "panel", rgb: p.panel }, { name: "wash", rgb: mixOver(p.text, WASH.vivid, p.bg) }] };   // pastel: the ink at 12 %
+  }
+  if (theme === "light") {
+    const p = lightPalette(tint, gamut);
     return { ...base, accent: p.accent, ink: p.text, fill: { bg: p.fill, ink: p.fillInk }, surfaces: [
       { name: "canvas", rgb: p.bg }, { name: "panel", rgb: p.panel }, { name: "wash", rgb: mixOver(p.fill, WASH.light, p.bg) }] };
   }

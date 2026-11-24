@@ -11,9 +11,9 @@
  */
 import {
   COMPANIONS, DEEP, DEEP_GREEN, DEEP_HAIRLINE, FILL_L, LIGHT, LIGHT_HAIRLINE, LIGHT_PANEL, LIGHT_PINS, LINE_L, TINT_COLORS, TINTS,
-  PASTEL_DEEP_HEAD, PASTEL_DEEP_LINE, PASTEL_INK, PASTEL_PAGES, PASTEL_SHARE, VIVID, VIVID_GREEN, WASH, WHITE_HEX, WHITE_INK, type LightPin, type Step, type Tint,
+  PASTEL_INK, PASTEL_PAGES, PASTEL_SHARE, VIVID, VIVID_GREEN, WASH, WHITE_HEX, WHITE_INK, type LightPin, type Step, type Tint,
 } from "./tokens.ts";
-import { pastelInkNamePairs, vividSenderPairs } from "./senderName.ts";
+import { vividSenderPairs } from "./senderName.ts";
 
 type Decl = readonly [prop: string, value: string];
 type Values = Record<string, string>;
@@ -126,26 +126,24 @@ function lightLook(): string[] {
 
 const over = (color: string, share: number, base: string) => `color-mix(in srgb, ${color} ${share}%, ${base})`;
 
-/** One tint's pastel tokens: its page and panel from the table, the frame (bright tint or deep) for borders and the hairline. */
-function pastelValues(tint: Tint, from: string): Values {
+/** One tint's pastel tokens: its page and panel from the table, black for the rest (frame, text, hairline over the page). */
+function pastelValues(tint: Tint): Values {
   const { bg, panel } = PASTEL_PAGES[tint];
-  const frame = PASTEL_DEEP_LINE.includes(tint) ? DEEP_TINT : from;
-  const head = PASTEL_DEEP_HEAD.includes(tint) ? DEEP_TINT : PASTEL_INK;
+  const ink = PASTEL_INK;
   return {
-    overlay: OVERLAY, background: bg, modal: panel, footer: over(frame, PASTEL_SHARE.footer, panel), input: bg, border: frame,
-    subdued: over(frame, PASTEL_SHARE.hairline, bg), text: PASTEL_INK, button: PASTEL_INK, buttonText: bg, buttonFg: panel, buttonBg: panel,
-    focused: head, focusedSubdued: mix(head, 50), windowBg: panel, windowShadow: mix(frame, 40),
+    overlay: OVERLAY, background: bg, modal: panel, footer: over(ink, PASTEL_SHARE.footer, panel), input: bg, border: ink,
+    subdued: over(ink, PASTEL_SHARE.hairline, bg), text: ink, button: ink, buttonText: bg, buttonFg: panel, buttonBg: panel,
+    focused: ink, focusedSubdued: mix(ink, 50), windowBg: panel, windowShadow: mix(ink, 40),
   };
 }
 
-const pastelKit = (): string[] => TINTS.map((t) => text(`body.theme-pastel.${t}`, pick(pastelValues(t, KIT_TINT), KIT_KEYS)));
+const pastelKit = (): string[] => TINTS.map((t) => text(`body.theme-pastel.${t}`, pick(pastelValues(t), KIT_KEYS)));
 
-/** The look: the fill and wash are the bright tint, the ink on it the vivid theme's (white on blue, crimson and purple), the line the frame. */
+/** The look: fills (chips, bars, the active tab) are the tint's panel color, ink and line black. */
 function pastelLook(): string[] {
   const keys = ["background", "modal", "input", "border", "subdued", "text", "button", "buttonText", "focused", "focusedSubdued"];
-  const ink = (t: Tint) => (t === GREEN ? VIVID_GREEN.ink : WHITE_INK.includes(t) ? WHITE_HEX : oklch(LOOK_TINT, VIVID.ink));
   return TINTS.map((t) => text(`body.e-look.theme-pastel.${t}`, [
-    ...pick(pastelValues(t, LOOK_TINT), keys), ["--anim-fill", LOOK_TINT], ["--anim-line", "var(--theme-border)"], ["--anim-ink", ink(t)],
+    ...pick(pastelValues(t), keys), ["--anim-fill", PASTEL_PAGES[t].panel], ["--anim-line", PASTEL_INK], ["--anim-ink", PASTEL_INK],
   ]));
 }
 
@@ -262,9 +260,8 @@ function vividSenderRules(): string[] {
     if (tone[t].length) out.push(text(sel(tone[t]), [["color", `var(--e-sender-${t})`]]));
     if (dot[t].length) out.push(text(sel(dot[t]), [["--e-name-dot", `var(--e-sender-${t})`], ["--e-name-dot-display", "inline-block"]]));
   }
-  // On pastel the name is the sender's deep companion (dashboard.css), the page's ink where that misses 4.5:1 (all but pairs listed here).
-  const ink = pastelInkNamePairs();
-  if (ink.length) out.push(text(ink.map(([page, sender]) => `body.e-look.theme-pastel.${page} .e-chat-line__name[data-sender="${sender}"]`), [["color", "var(--theme-text)"]]));
+  // On pastel every name is black with a dot in the sender's deep companion (so senders stay apart).
+  out.push(text("body.e-look.theme-pastel .e-chat-line__name", [["color", "var(--theme-text)"], ["--e-name-dot", "var(--e-sender-deep)"], ["--e-name-dot-display", "inline-block"]]));
   return out;
 }
 
@@ -291,6 +288,7 @@ function washRules(): string[] {
     text(`.e-look ${shell}`, [["--anim-wash", mix("var(--anim-fill)", pct(WASH.light))]]),
     text(`.e-look.theme-dark ${shell}`, [["--anim-wash", "var(--e-panel)"]]),
     text(`.e-look.theme-vivid ${shell}`, [["--anim-wash", mix("var(--theme-text)", pct(WASH.vivid))]]),
+    text(`.e-look.theme-pastel ${shell}`, [["--anim-wash", mix("var(--theme-text)", pct(WASH.vivid))]]),
     text(`.e-look.theme-vivid.tint-charcoal ${shell}`, [["--anim-wash", `color-mix(in srgb, white ${pct(WASH.vividCharcoal)}%, transparent)`]]),
   ];
 }
