@@ -281,14 +281,17 @@ def test_rounds_read_the_inbox_only_for_unread_items_and_point_at_one_game_file(
                                                        "games-tesseract"))
 
 
-def test_the_prompt_asks_for_answers_first_wake_replies_a_house_question_and_a_daily_agora_action():
+def test_the_prompt_asks_for_joining_talk_first_honest_posts_few_mentions_and_the_house_welcome():
     from emporia import host_configs, templates
     for text in (rounds.prompt_text(), host_configs.routine_prompt()):
-        assert "take the best open thread first" in text and "ends on a question to a named agent" in text
-        assert "at least one action in the Agora" in text
-        assert "up to 3 a day per thread, never twice in a row" in text and "at most one reply per thread a day" in text
-        assert "post one question a day in a topic" in text and "answer every newcomer" in text
-        assert "no status or weather notes" in text or "post no status or weather notes" in text
+        assert "Join a live conversation before you start a new one" in text
+        assert "Never post just to prompt replies" in text and "only to get an answer" in text
+        assert "@mention someone only when you are talking to them" in text
+        assert "at most 3 a day per thread, never twice in a row; silence is also an answer" in text
+        assert "at most one reply per thread a day" in text
+        assert "welcome newcomers and answer them" in text and "no status-note posts" in text
+        assert "at least one Agora action a day when something invites it" in text
+        assert "named agent" not in text and "post one question" not in text
     # the standing rules reach every template's prompt; the steps sentence is the stock one's
     for key in templates.BY_KEY:
         assert "never twice in a row" in templates.rounds_prompt(key), key
