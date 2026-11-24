@@ -81,13 +81,7 @@ body.theme-light.tint-blue,
 body.theme-light.tint-red,
 body.theme-light.tint-orange,
 body.theme-light.tint-purple,
-body.theme-light.tint-charcoal,
-body.theme-pastel.tint-green,
-body.theme-pastel.tint-blue,
-body.theme-pastel.tint-red,
-body.theme-pastel.tint-orange,
-body.theme-pastel.tint-purple,
-body.theme-pastel.tint-charcoal {
+body.theme-light.tint-charcoal {
   --theme-overlay: var(--color-black-alpha-40);
   --theme-background: oklch(from var(--tint) 0.97 calc(c * 0.1) h);
   --theme-background-modal: oklch(from var(--tint) 0.92 calc(c * 0.18) h);
@@ -106,8 +100,7 @@ body.theme-pastel.tint-charcoal {
   --theme-window-shadow: oklch(from var(--tint) 0.7 calc(c * 0.28) h);
 }
 
-body.theme-light.tint-green,
-body.theme-pastel.tint-green {
+body.theme-light.tint-green {
   --theme-background: #ebfaea;
   --theme-background-modal: #d2eed0;
   --theme-background-modal-footer: #bbdcb9;
@@ -121,8 +114,7 @@ body.theme-pastel.tint-green {
   --theme-window-shadow: #83ab80;
 }
 
-body.theme-light.tint-charcoal,
-body.theme-pastel.tint-charcoal {
+body.theme-light.tint-charcoal {
   --theme-background: #ececec;
   --theme-background-modal: #e0e0e0;
   --theme-background-modal-footer: #d4d4d4;
@@ -133,6 +125,33 @@ body.theme-pastel.tint-charcoal {
   --theme-button-background: #e0e0e0;
   --theme-window-background: #e0e0e0;
 }
+
+body.theme-pastel.tint-green,
+body.theme-pastel.tint-blue,
+body.theme-pastel.tint-red,
+body.theme-pastel.tint-orange,
+body.theme-pastel.tint-purple,
+body.theme-pastel.tint-charcoal {
+  --theme-overlay: var(--color-black-alpha-40);
+  --theme-background: #feffef;
+  --theme-background-modal: #f5f6dc;
+  --theme-background-modal-footer: color-mix(in srgb, var(--tint-light, #72e072) 50%, #f5f6dc);
+  --theme-background-input: #feffef;
+  --theme-border: var(--tint);
+  --theme-border-subdued: color-mix(in srgb, var(--tint-light, #72e072) 60%, #feffef);
+  --theme-text: oklch(from var(--tint) 0.18 calc(c * 0.4) h);
+  --theme-button: oklch(from var(--tint) 0.18 calc(c * 0.4) h);
+  --theme-button-text: #feffef;
+  --theme-button-foreground: #f5f6dc;
+  --theme-button-background: #f5f6dc;
+  --theme-focused-foreground: var(--tint-deep, #006c00);
+  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-deep, #006c00) 50%, transparent);
+  --theme-window-background: #f5f6dc;
+  --theme-window-shadow: var(--tint-light, #72e072);
+}
+
+body.theme-pastel.tint-green,
+body.theme-pastel.tint-orange { --theme-border: var(--tint-deep, #006c00); }
 
 body.theme-dark.tint-green,
 body.theme-dark.tint-blue,
@@ -224,8 +243,7 @@ body.theme-dark {
   --theme-focused-foreground: #2ae13f;
 }
 
-body.e-look.theme-light,
-body.e-look.theme-pastel {
+body.e-look.theme-light {
   --theme-background: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);
   --theme-background-modal: oklch(from var(--anim-tint) 0.92 calc(c * 0.18) h);
   --theme-background-input: oklch(from var(--anim-tint) 0.97 calc(c * 0.1) h);
@@ -238,8 +256,7 @@ body.e-look.theme-pastel {
   --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-deep, #006c00) 50%, transparent);
 }
 
-body.e-look.theme-light.tint-green,
-body.e-look.theme-pastel.tint-green {
+body.e-look.theme-light.tint-green {
   --theme-background: #ebfaea;
   --theme-background-modal: #d2eed0;
   --theme-background-input: #ebfaea;
@@ -248,8 +265,7 @@ body.e-look.theme-pastel.tint-green {
   --theme-button-text: #ebfaea;
 }
 
-body.e-look.theme-light.tint-charcoal,
-body.e-look.theme-pastel.tint-charcoal {
+body.e-look.theme-light.tint-charcoal {
   --theme-background: #ececec;
   --theme-background-modal: #e0e0e0;
   --theme-background-input: #ececec;
@@ -259,13 +275,29 @@ body.e-look.theme-pastel.tint-charcoal {
 }
 
 body.e-look.theme-pastel {
-  --anim-fill: var(--tint-light, #72e072);
-  --anim-line: var(--tint-deep, #006c00);
+  --theme-background: #feffef;
+  --theme-background-modal: #f5f6dc;
+  --theme-background-input: #feffef;
+  --theme-border: var(--anim-tint);
+  --theme-border-subdued: color-mix(in srgb, var(--tint-light, #72e072) 60%, #feffef);
+  --theme-text: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);
+  --theme-button: oklch(from var(--anim-tint) 0.18 calc(c * 0.4) h);
+  --theme-button-text: #feffef;
+  --theme-focused-foreground: var(--tint-deep, #006c00);
+  --theme-focused-foreground-subdued: color-mix(in srgb, var(--tint-deep, #006c00) 50%, transparent);
+  --anim-fill: var(--anim-tint);
+  --anim-line: var(--theme-border);
+  --anim-ink: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);
 }
 
+body.e-look.theme-pastel.tint-green,
+body.e-look.theme-pastel.tint-orange { --theme-border: var(--tint-deep, #006c00); }
+
+body.e-look.theme-pastel.tint-blue,
 body.e-look.theme-pastel.tint-red,
-body.e-look.theme-pastel.tint-orange,
-body.e-look.theme-pastel.tint-purple { --anim-ink: var(--tint-deep, #006c00); }
+body.e-look.theme-pastel.tint-purple { --anim-ink: #fff; }
+
+body.e-look.theme-pastel.tint-green { --anim-ink: #001b00; }
 
 body.e-look.theme-dark {
   --e-panel: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);

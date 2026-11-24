@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { contrast, type Gamut } from "./badges/color.ts";
 import { TINTS, TINT_LABELS } from "./themeConfig.ts";
 import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, lightPalette, pastelPalette, vividPalette } from "./themePalette.ts";
+import { PASTEL_DEEP_LINE, pastelHairline, TINT_COLORS } from "./theme/tokens.ts";
 import { themeColors, type ThemeName } from "./badges/tokens.ts";
 import { COMPANIONS } from "./palette.ts";
 import { hexToRgb } from "./badges/color.ts";
@@ -145,30 +146,40 @@ describe("the chat sender names", () => {
 describe("pastel: the light theme with the tint's light companion for its accents", () => {
   const NON_TEXT = 3;
   for (const gamut of ["css", "clip"] as Gamut[]) {
-    it(`has the light page, panel and border; the bar ink reaches ${AA}:1 on the fill and the line ${NON_TEXT}:1 on the page and panel (${gamut} gamut)`, () => {
+    it(`has the cream page and panel, the vivid accents; the bar ink reaches ${AA}:1 on the fill and the line ${NON_TEXT}:1 on the page and panel (${gamut} gamut)`, () => {
       const fails: string[] = [];
       for (const tint of TINTS) {
         const p = pastelPalette(tint, gamut), l = lightPalette(tint, gamut);
-        expect([p.bg, p.panel, p.border, p.text], tint).toEqual([l.bg, l.panel, l.border, l.text]);
-        expect(rgbHex(p.fill), tint).toBe(COMPANIONS[tint].light);
+        expect([rgbHex(p.bg), rgbHex(p.panel)], tint).toEqual(["#feffef", "#f5f6dc"]);
+        expect(p.text, tint).toEqual(l.text);
+        expect(rgbHex(p.fill), tint).toBe(TINT_COLORS[tint]);
+        expect(rgbHex(p.border), tint).toBe(PASTEL_DEEP_LINE.includes(tint) ? COMPANIONS[tint].deep : TINT_COLORS[tint]);
+        expect(p.fillInk, tint).toEqual(vividPalette(tint, gamut).text);
         const ink = contrast(p.fillInk, p.fill);
         if (ink < AA) fails.push(`${tint} ink on the fill: ${ink.toFixed(2)}`);
-        // The line (frames, ticks, game lines) is the deep companion; the bar ink is it where it reads, else the page's ink.
+        // The line (frames, borders, game lines) is the bright tint, the deep companion where that is under 3:1; heads are the deep one.
         for (const [what, surface] of [["page", p.bg], ["panel", p.panel]] as const) {
-          const r = contrast(p.accent, surface);
-          if (r < NON_TEXT) fails.push(`${tint} line on the ${what}: ${r.toFixed(2)}`);
+          for (const [kind, c] of [["border and line", p.border]] as const) {
+            const r = contrast(c, surface);
+            if (r < NON_TEXT) fails.push(`${tint} ${kind} on the ${what}: ${r.toFixed(2)}`);
+          }
+          const t = contrast(p.text, surface);
+          if (t < AA) fails.push(`${tint} text on the ${what}: ${t.toFixed(2)}`);
+          const a = contrast(p.accent, surface);
+          if (a < AA) fails.push(`${tint} head (the deep companion) on the ${what}: ${a.toFixed(2)}`);
         }
-        const deepInk = contrast(hexToRgb(COMPANIONS[tint].deep), p.fill) >= AA;
-        expect(rgbHex(p.fillInk), tint).toBe(deepInk ? COMPANIONS[tint].deep : rgbHex(p.text));
+        const hair = contrast(p.text, pastelHairline(tint, gamut));
+        if (hair < AA) fails.push(`${tint} text on the hairline: ${hair.toFixed(2)}`);
       }
       expect(fails).toEqual([]);
     });
   }
 
-  it("the generated CSS shares the light rules and writes the fill, the line and the deep ink", () => {
-    expect(DASH).toContain("body.theme-light.tint-green,\nbody.theme-pastel.tint-green {");
-    expect(DASH).toMatch(/body\.e-look\.theme-pastel \{\n  --anim-fill: var\(--tint-light, #72e072\);\n  --anim-line: var\(--tint-deep, #006c00\);/);
-    expect(DASH).toContain("{ --anim-ink: var(--tint-deep, #006c00); }");
+  it("the generated CSS writes the cream page, the bright fill and the deep border where the bright one is under 3:1", () => {
+    expect(DASH).toMatch(/body\.theme-pastel\.tint-blue,[^{]*\{\n  --theme-overlay: [^\n]*\n  --theme-background: #feffef;\n  --theme-background-modal: #f5f6dc;/);
+    expect(DASH).toMatch(/body\.e-look\.theme-pastel \{[^}]*--theme-border: var\(--anim-tint\);[^}]*--anim-fill: var\(--anim-tint\);\n  --anim-line: var\(--theme-border\);/);
+    expect(PASTEL_DEEP_LINE).toEqual(["tint-green", "tint-orange"]);
+    expect(DASH).toContain("body.e-look.theme-pastel.tint-green,\nbody.e-look.theme-pastel.tint-orange { --theme-border: var(--tint-deep, #006c00); }");
   });
 
   it("prints the pastel table when asked", () => {

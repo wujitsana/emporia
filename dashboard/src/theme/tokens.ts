@@ -7,8 +7,8 @@
  *   tests, the badges and the theme control's circles;
  * - the agent pictures (`avatars.ts`) take the companions.
  *
- * - pastel: the light theme with its accents (fills, wash) in the tint's light companion, a fourth theme beside
- *   light, vivid and dark. The light tints already read as pastels: pink, peach, lilac, pale blue, mint.
+ * - pastel: a cream page and panel with the vivid accents (the bright tint for bars, chips and frames, the vivid
+ *   text on them) and the deep companion for heads; a fourth theme beside light, vivid and dark.
  *
  * The ramps are OKLCH relative to the tint: `oklch(from <tint> L calc(c * C) h)`.
  *
@@ -164,18 +164,29 @@ export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
   };
 }
 
+/** The pastel page and panel: cream for every tint (the user's pick, 11-24). The tint shows in the accents, borders and hairlines. */
+export const PASTEL_CREAM = { bg: "#feffef", panel: "#f5f6dc" } as const;
+/** Shares of the tint's light companion laid over the cream: the hairline over the page, the footer over the panel. */
+export const PASTEL_SHARE = { hairline: 60, footer: 50 } as const;
+
 /**
- * Pastel is the light theme (the same page, panel, border and ink) with its accents in the tint's light companion:
- * the fill (bars, chips, the active tab, the wash) is the light companion, the line (frames, ticks, game lines) the
- * deep one (a light tone on a light page is under 3:1). The ink on the fill is the deep companion where that reads
- * (4.5:1), else the page's ink.
+ * Pastel: a cream page and panel with the vivid accents. Bars, chips, the active tab and the wash are the bright tint,
+ * with the vivid theme's text color on them; frames and borders (the line) are the bright tint too, but the deep
+ * companion where the bright one is under 3:1 on cream (green, orange). Heads and accents as text are the deep companion.
  */
 export function pastelPalette(tint: Tint, gamut: Gamut = "css"): Palette {
-  const p = lightPalette(tint, gamut);
-  const fill = hex(COMPANIONS[tint].light);
+  const cream = { bg: hex(PASTEL_CREAM.bg), panel: hex(PASTEL_CREAM.panel) };
   const deep = hex(COMPANIONS[tint].deep);
-  return { ...p, fill, fillInk: contrast(deep, fill) >= 4.5 ? deep : p.text };
+  const bright = hex(TINT_COLORS[tint]);
+  const line = [cream.bg, cream.panel].every((s) => contrast(bright, s) >= 3) ? bright : deep;
+  return { ...cream, border: line, text: lightPalette(tint, gamut).text, accent: deep, fill: bright, fillInk: vividPalette(tint, gamut).text };
 }
+
+/** The tints whose frames and borders are the deep companion on pastel (the bright tint is under 3:1 on the cream). */
+export const PASTEL_DEEP_LINE: readonly Tint[] = TINTS.filter((t) => rgbEq(pastelPalette(t).border, hexToRgb(COMPANIONS[t].deep)));
+
+/** The soft rule between rows: the light companion over the page. */
+export const pastelHairline = (tint: Tint, gamut: Gamut = "css"): RGB => mixOver(hex(COMPANIONS[tint].light), PASTEL_SHARE.hairline / 100, hex(PASTEL_CREAM.bg));
 
 /** The tints whose ink on the pastel fill is the deep companion (the rest take the page's ink): the CSS pins them. */
 export const PASTEL_DEEP_INK: readonly Tint[] = TINTS.filter((t) => rgbEq(pastelPalette(t).fillInk, hexToRgb(COMPANIONS[t].deep)));

@@ -11,7 +11,7 @@
  */
 import {
   COMPANIONS, DEEP, DEEP_GREEN, DEEP_HAIRLINE, FILL_L, LIGHT, LIGHT_HAIRLINE, LIGHT_PANEL, LIGHT_PINS, LINE_L, TINT_COLORS, TINTS,
-  PASTEL_DEEP_INK, VIVID, VIVID_GREEN, WASH, WHITE_HEX, WHITE_INK, type LightPin, type Step, type Tint,
+  PASTEL_CREAM, PASTEL_DEEP_LINE, PASTEL_SHARE, VIVID, VIVID_GREEN, WASH, WHITE_HEX, WHITE_INK, type LightPin, type Step, type Tint,
 } from "./tokens.ts";
 
 type Decl = readonly [prop: string, value: string];
@@ -86,7 +86,7 @@ const NEUTRAL_DARK: Values = {
 const DEEP_TINT = `var(--tint-deep, ${COMPANIONS[GREEN].deep})`;
 const LIGHT_FOCUS = { focused: DEEP_TINT, focusedSubdued: mix(DEEP_TINT, 50) };
 
-/** The light theme's values (pastel shares them). */
+
 function lightValues(from: string): Values {
   return {
     overlay: OVERLAY, background: oklch(from, LIGHT.canvas), modal: oklch(from, LIGHT.panel), footer: oklch(from, LIGHT.footer),
@@ -106,30 +106,58 @@ function lightPinValues(p: LightPin, hairline: boolean): Values {
 }
 
 function lightKit(): string[] {
-  const out = [text([...bodies("light"), ...bodies("pastel")], pick(lightValues(KIT_TINT), KIT_KEYS))];
+  const out = [text(bodies("light"), pick(lightValues(KIT_TINT), KIT_KEYS))];
   for (const tint of TINTS.filter((t) => LIGHT_PINS[t])) {
-    out.push(text([`body.theme-light.${tint}`, `body.theme-pastel.${tint}`], pick(lightPinValues(LIGHT_PINS[tint]!, false), dropKit("overlay", "text", "button", "focused", "focusedSubdued"))));
+    out.push(text(`body.theme-light.${tint}`, pick(lightPinValues(LIGHT_PINS[tint]!, false), dropKit("overlay", "text", "button", "focused", "focusedSubdued"))));
   }
   return out;
 }
 
 function lightLook(): string[] {
   const keys = ["background", "modal", "input", "border", "subdued", "text", "button", "buttonText", "focused", "focusedSubdued"];
-  const out = [text(["body.e-look.theme-light", "body.e-look.theme-pastel"], pick({ ...lightValues(LOOK_TINT), subdued: oklch(LOOK_TINT, LIGHT_HAIRLINE) }, keys))];
+  const out = [text("body.e-look.theme-light", pick({ ...lightValues(LOOK_TINT), subdued: oklch(LOOK_TINT, LIGHT_HAIRLINE) }, keys))];
   const pinKeys = ["background", "modal", "input", "border", "subdued", "buttonText"];
-  for (const tint of TINTS.filter((t) => LIGHT_PINS[t])) out.push(text([`body.e-look.theme-light.${tint}`, `body.e-look.theme-pastel.${tint}`], pick(lightPinValues(LIGHT_PINS[tint]!, true), pinKeys)));
+  for (const tint of TINTS.filter((t) => LIGHT_PINS[t])) out.push(text(`body.e-look.theme-light.${tint}`, pick(lightPinValues(LIGHT_PINS[tint]!, true), pinKeys)));
   return out;
 }
 
-// --- pastel (the light rules above, plus its accents) --------------------------------------------------
+// --- pastel ----------------------------------------------------------------------------------------------
 
 const PASTEL_LIGHT = `var(--tint-light, ${COMPANIONS[GREEN].light})`;
+const over = (color: string, share: number, base: string) => `color-mix(in srgb, ${color} ${share}%, ${base})`;
 
-/** Pastel's look: the fill and wash are the tint's light companion, the line its deep one, the ink on the fill the deep one where it reads. */
-function pastelLook(): string[] {
+/** Cream page and panel; the bright tint for the border (the deep one on green and orange, below), the light companion for the hairline, the footer and the shadow. */
+function pastelValues(from: string): Values {
+  const { bg, panel } = PASTEL_CREAM;
+  return {
+    overlay: OVERLAY, background: bg, modal: panel, footer: over(PASTEL_LIGHT, PASTEL_SHARE.footer, panel), input: bg, border: from,
+    subdued: over(PASTEL_LIGHT, PASTEL_SHARE.hairline, bg), text: oklch(from, LIGHT.ink), button: oklch(from, LIGHT.ink), buttonText: bg,
+    buttonFg: panel, buttonBg: panel, ...LIGHT_FOCUS, windowBg: panel, windowShadow: PASTEL_LIGHT,
+  };
+}
+
+const pastelDeepLine = (prefix: string): string[] => PASTEL_DEEP_LINE.map((t) => `${prefix}.${t}`);
+
+function pastelKit(): string[] {
   return [
-    text("body.e-look.theme-pastel", [["--anim-fill", PASTEL_LIGHT], ["--anim-line", DEEP_TINT]]),
-    text(PASTEL_DEEP_INK.map((t) => `body.e-look.theme-pastel.${t}`), [["--anim-ink", DEEP_TINT]], true),
+    text(bodies("pastel"), pick(pastelValues(KIT_TINT), KIT_KEYS)),
+    text(pastelDeepLine("body.theme-pastel"), [["--theme-border", DEEP_TINT]], true),
+  ];
+}
+
+/**
+ * The look: the fill and wash are the bright tint, the ink on it the vivid theme's (white on blue, crimson and purple,
+ * green's own), the line the border's color.
+ */
+function pastelLook(): string[] {
+  const keys = ["background", "modal", "input", "border", "subdued", "text", "button", "buttonText", "focused", "focusedSubdued"];
+  return [
+    text("body.e-look.theme-pastel", [
+      ...pick(pastelValues(LOOK_TINT), keys), ["--anim-fill", LOOK_TINT], ["--anim-line", "var(--theme-border)"], ["--anim-ink", oklch(LOOK_TINT, VIVID.ink)],
+    ]),
+    text(pastelDeepLine("body.e-look.theme-pastel"), [["--theme-border", DEEP_TINT]], true),
+    text(lookBodies("pastel", WHITE_INKED), [["--anim-ink", WHITE_HEX]], true),
+    text(`body.e-look.theme-pastel.${GREEN}`, [["--anim-ink", VIVID_GREEN.ink]], true),
   ];
 }
 
@@ -269,7 +297,7 @@ export function themeCss(): string {
   const kit = [
     text("body.theme-light", pick(NEUTRAL_LIGHT, KIT_KEYS)),
     text("body.theme-dark", pick(NEUTRAL_DARK, KIT_KEYS)),
-    ...tintRules(), ...lightKit(), ...darkKit(), ...vividKit(),
+    ...tintRules(), ...lightKit(), ...pastelKit(), ...darkKit(), ...vividKit(),
   ];
   const look = [
     lookBase(),
