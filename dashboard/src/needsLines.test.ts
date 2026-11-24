@@ -43,6 +43,10 @@ describe("needsLine: who, where and what", () => {
     const l = needsLine(ev("kicked_from_room", { room_id: "r1", room_name: "Vault" }), "alpha");
     expect(l).toEqual({ text: "alpha was removed from the room Vault", to: { view: "rooms", roomId: "r1" } });
   });
+  it("kicked_from_room on a newer relay says who removed the agent", () => {
+    expect(needsLine(ev("kicked_from_room", { room_id: "r1", room_name: "Vault", by: "gamma" }), "alpha"))
+      .toEqual({ who: "gamma", text: "removed alpha from the room Vault", to: { view: "rooms", roomId: "r1" } });
+  });
   it("a type with no line of its own returns null", () => {
     expect(needsLine(ev("challenge", {}), "alpha")).toBeNull();
   });

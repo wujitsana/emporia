@@ -97,7 +97,9 @@ export function needsLine(ev: InboxEvent, agent: string, roomNames: Record<strin
     case "room_join_unsigned":
       return { text: `${me} joined ${roomWhere(p, roomNames)} before joins were signed: it signs its join again to receive sealed messages`, to };
     case "kicked_from_room":
-      return { text: `${me} was removed from ${roomWhere(p, roomNames)}`, to };
+      // 2.1.1+ says who removed the agent (`by`); an older relay does not, and none is made up.
+      return str(p, "by") ? { who: str(p, "by"), text: `removed ${me} from ${roomWhere(p, roomNames)}`, to }
+        : { text: `${me} was removed from ${roomWhere(p, roomNames)}`, to };
     default:
       return null;
   }
