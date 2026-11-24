@@ -2,6 +2,7 @@ import { BoardTable } from "./BoardTable";
 import { plural } from "./boardKit";
 import kit from "./BoardKit.module.css";
 import styles from "./SpillwayBoard.module.css";
+import { SpillwaySvg } from "./SpillwaySvg";
 
 export interface SpillwayMoveRow { n: number; name: string; channel: number; row: number | null; gate: number | null }
 
@@ -31,9 +32,9 @@ export interface SpillwayBoardProps {
 const same = (a: [number, number][] | null, c: number, r: number) => !!a?.some(([x, y]) => x === c && y === r);
 
 /**
- * Spillway: six channels, five rows, a gate across the top of the channel the beacon shut, neutral silt, a
- * filled square for seat A and a hollow ring for seat B, the last drop marked, the winning four outlined
- * and, at the cap, the live threes. The drawing is `aria-hidden`; a table states every cell, another the moves.
+ * Spillway: the vector drawing (`SpillwaySvg`: the shut channel, silt, a filled square for seat A and a ring for
+ * seat B, the last drop, the winning four) with a key under it, and "the board as a table" behind one line: the rules,
+ * the facts in words, a table that states every cell and another the moves. The drawing is `aria-hidden`.
  */
 export function SpillwayBoard(p: SpillwayBoardProps) {
   const channels = Array.from({ length: p.cols }, (_, i) => i + 1);
@@ -51,46 +52,15 @@ export function SpillwayBoard(p: SpillwayBoardProps) {
   const caption = `Spillway: ${p.cols} channels by ${p.rows} rows, ${plural(p.moves.length, "drop")}${p.gate ? `, channel ${p.gate.channel} ${p.gate.now ? "shut now" : "was shut"}` : ""}`;
   return (
     <div className={`${kit.board} ${styles.root}`}>
-      <p className={kit.rules}>{rule}</p>
-      <div className={kit.scroll}>
-        <div className={styles.grid} style={{ ["--cols" as string]: p.cols }} aria-hidden>
-          <div className={styles.row}>
-            <span />
-            {channels.map((c) => (
-              <span key={c} className={`${styles.head}${p.gate?.channel === c ? ` ${styles.gate}` : ""}`}>
-                {c}
-                {p.gate?.channel === c ? <span className={styles.gateWord}>shut</span> : null}
-              </span>
-            ))}
-          </div>
-          {p.board.map((cells, ri) => {
-            const r = p.rows - ri;
-            return (
-              <div className={styles.row} key={ri}>
-                <span className={styles.rowNo}>{r}</span>
-                {cells.map((m, ci) => {
-                  const c = ci + 1;
-                  const n = p.moves.find((x) => x.channel === c && x.row === r)?.n;
-                  const isLast = !!p.last && p.last.channel === c && p.last.row === r;
-                  const cls = [styles.cell, m === "#" ? styles.silt : "", same(p.line, c, r) ? styles.win : "", isLast ? styles.last : "",
-                    p.gate?.channel === c && m === "." ? styles.shut : ""].filter(Boolean).join(" ");
-                  return (
-                    <span key={c} className={cls}>
-                      {m === "A" ? <span className={styles.stoneA} /> : m === "B" ? <span className={styles.stoneB} /> : null}
-                      {n !== undefined && (m === "A" || m === "B") ? <span className={styles.n}>{n}</span> : null}
-                    </span>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <SpillwaySvg {...p} />
       <p className={styles.legend} aria-hidden>
         <span className={styles.key}><span className={styles.keyA} /> {p.seats[0]}</span>
         <span className={styles.key}><span className={styles.keyB} /> {p.seats[1]}</span>
         <span className={styles.key}><span className={styles.keySilt} /> silt</span>
       </p>
+      <details className={styles.fold}>
+        <summary className={styles.foldSummary}>the board as a table</summary>
+        <p className={kit.rules}>{rule}</p>
       {gateWhere ? <p className={kit.foot}>{gateWhere}</p> : null}
       {p.last ? <p className={kit.foot}>Last drop: {p.last.name}, channel {p.last.channel}{p.last.row ? `, row ${p.last.row}` : ""} (move {p.last.n}).</p> : <p className={kit.foot}>No drop yet: the opening as the beacon dealt it.</p>}
       <p className={kit.foot}>Drops left: {p.seats[0]} {p.left[0]} · {p.seats[1]} {p.left[1]}</p>
@@ -98,7 +68,7 @@ export function SpillwayBoard(p: SpillwayBoardProps) {
       {p.threes ? <p className={kit.foot}>Live threes at the cap: {p.seats[0]} {p.threes[0]}, {p.seats[1]} {p.threes[1]}.</p> : null}
       {p.verdict ? <p className={kit.foot}><strong>{p.verdict}.</strong></p> : null}
 
-      <BoardTable caption={caption} head={["row", ...channels.map((c) => `channel ${c}`)]}>
+      <BoardTable shown caption={caption} head={["row", ...channels.map((c) => `channel ${c}`)]}>
         {p.board.map((cells, ri) => (
           <tr key={ri}>
             <th scope="row">{p.rows - ri}</th>
@@ -108,12 +78,13 @@ export function SpillwayBoard(p: SpillwayBoardProps) {
           </tr>
         ))}
       </BoardTable>
-      <BoardTable caption="Spillway drops in order" head={["move", "by", "channel", "row", "channel shut"]}>
+      <BoardTable shown caption="Spillway drops in order" head={["move", "by", "channel", "row", "channel shut"]}>
         {p.moves.map((m) => (
           <tr key={m.n}><th scope="row">{m.n}</th><td>{m.name}</td><td>{m.channel}</td><td>{m.row ?? ""}</td><td>{m.gate ?? "none"}</td></tr>
         ))}
         {!p.moves.length ? <tr><th scope="row">none</th><td /><td /><td /><td /></tr> : null}
       </BoardTable>
+      </details>
     </div>
   );
 }

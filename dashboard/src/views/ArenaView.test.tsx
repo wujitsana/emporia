@@ -129,8 +129,8 @@ describe("names, not raw ids", () => {
     render(view(BLOTTO.session.session_id, "live", 2));
     await waitFor(() => expect(stepText()).toContain("step 2 of 4"));
     expect(screen.queryByText(/^Table talk/)).toBeNull();
-    // under the move in the list, and on the step line, quoted
-    expect(document.querySelector(".e-arena-steps")?.textContent).toContain("“I value spice most”");
+    // the move in the list is marked "said", and the line is quoted beside the board for the step on screen
+    expect(document.querySelector(".e-arena-steps")?.textContent).toContain("· said");
     expect(document.querySelector(".e-arena-stepline")?.textContent).toContain("“I value spice most”");
     // a line with no step is placed by its time: before the first move here
     expect(document.querySelector(".e-arena-steps li:first-child")?.textContent).toContain("“a line said on its own”");
@@ -188,7 +188,7 @@ describe("a match opened by its address", () => {
     fireEvent.click(screen.getByRole("button", { name: "Previous move" }));
     await waitFor(() => expect(stepText()).toContain("step 3 of 4"));
     expect(shown).toHaveBeenLastCalledWith(BLOTTO.session.session_id, 3, 0);
-    fireEvent.change(screen.getByLabelText("Step"), { target: { value: "1" } });
+    fireEvent.click(screen.getByTestId("ticks").children[1]);
     expect(shown).toHaveBeenLastCalledWith(BLOTTO.session.session_id, 1, 0);
     fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
     expect(shown).toHaveBeenLastCalledWith(BLOTTO.session.session_id, null, 0);

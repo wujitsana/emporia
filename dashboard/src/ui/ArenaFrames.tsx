@@ -3,6 +3,7 @@ import Chessboard from "@kit/Chessboard";
 import type { Frame, Slot } from "../arena";
 import { playerName } from "../arena";
 import { fenToBoard } from "../fen";
+import { ResultBand } from "../replay/ResultBand";
 import { ResultBanner, Verdict } from "../replay/ResultBanner";
 import { FoldDetail } from "./FoldDetail";
 import { SetPlayBoard } from "./boards/SetPlayBoard";
@@ -116,11 +117,9 @@ export function ArenaFrame({ frame, book }: { frame: Frame; book: Book }) {
   if (frame.kind === "spillway") {
     const props = spillwayFromFrame(frame, (id) => playerName(id, book, 10));
     return (
-      <div className="e-arena-frame" data-kind="spillway">
-        {props.verdict ? <Verdict>{props.verdict}</Verdict> : null}
-        <FoldDetail fold={!!props.verdict} label="the board and the drops">
+      <div data-kind="spillway">
+        {props.verdict ? <ResultBand>{props.verdict}</ResultBand> : null}
         <SpillwayBoard {...props} />
-        </FoldDetail>
       </div>
     );
   }

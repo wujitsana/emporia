@@ -106,6 +106,8 @@ export interface Timeline {
   /** Position 0..steps.length-1 (so `steps.length - 1` actions). */
   steps: Step[];
   finished: boolean;
+  /** Steps worth marking on the step bar: the win, the reveal. A finished game's last step; none while it runs. */
+  moments: number[];
   frameAt(i: number): Frame;
 }
 
@@ -317,6 +319,6 @@ export function buildTimeline(session: Session, actionLog: SessionAction[] | nul
       rows: acts.slice(0, i).map((a, n) => ({ n: n + 1, agent: a.agent_id, type: a.action_type, text: stepLabel("log", a) })),
     };
   };
-  return { kind, players, steps, finished, frameAt };
+  return { kind, players, steps, finished, moments: finished ? [last] : [], frameAt };
 }
 

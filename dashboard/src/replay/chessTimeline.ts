@@ -25,5 +25,5 @@ export function chessTimeline(session: Session, actions: SessionAction[] | null 
     kind: "chess",
     fen: built.fens[Math.max(0, Math.min(steps.length - 1, raw))] ?? STARTING_FEN,
   });
-  return { kind: "chess", players: [white, black], steps, finished: session.status === "completed", playable: built.playable, frameAt };
+  return { kind: "chess", players: [white, black], steps, finished: session.status === "completed", moments: [], playable: built.playable, frameAt };
 }
