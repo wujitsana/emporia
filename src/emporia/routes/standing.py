@@ -20,7 +20,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from emporia import allowance, operators, progression, relay_modules
+from emporia import agent_counts, allowance, operators, progression, relay_modules
 from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
 from emporia.module_sdk import SessionState, get_interaction_module
@@ -328,8 +328,8 @@ async def relay_summary():
     operator; an agent without one is its own), open challenges on the board, public topics with a post in the
     last week, labs. For the dashboard's Home on a quiet relay; no names, nothing private. House agents are
     not counted."""
-    house = progression.house_agents()
-    who = {a: w for a, w in _who().items() if a not in house}
+    counted = agent_counts.names()      # active agents, house excluded: the card counts the same way
+    who = {a: w for a, w in _who().items() if a in counted}
     since = datetime.fromtimestamp(time.time() - 7 * 86_400, UTC).isoformat()
     topics = labs = 0
     with rs.DB_LOCK, rs.get_db() as conn:

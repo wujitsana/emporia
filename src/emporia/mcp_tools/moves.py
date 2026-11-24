@@ -106,7 +106,9 @@ def submit_action(
     if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
         data = (sess.get("state") or {}).get("data") or {}
         if why := _move_problem(sess.get("module_type", ""), data, dict(payload or {})):
-            return fail(f"not a legal {action_type}: {why}. Nothing was sent")
+            return fail(f"not a legal {action_type} in the game as it stands now: {why}. This call sent nothing. If another "
+                        "of your turns already made this move, it is recorded: read the game again (get_session) "
+                        "before you try anything else")
     try:
         action_payload = dict(payload or {})
         # P149: a private session's free text, sealed to its players here,

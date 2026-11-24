@@ -441,7 +441,8 @@ def thread_list(conn, lab) -> list[dict]:
     if not (room and room["encrypted"]):
         for r in conn.execute("SELECT root, COUNT(*) AS n, MAX(created_at) AS last FROM room_messages "
                               "WHERE room_id = ? AND deleted_at IS NULL AND (root LIKE 'gh\\_%' ESCAPE '\\' "
-                              "OR root LIKE 'post:%') GROUP BY root", (lab["room_id"],)):
+                              "OR root LIKE 'post:%' OR (root LIKE 'message:%' AND msg_type != 'system')) "
+                              "GROUP BY root", (lab["room_id"],)):
             threads[r["root"]] = {"ref": r["root"], "state": "open", "messages": r["n"], "last_at": r["last"],
                                   "reports": []}
     for r in conn.execute("SELECT * FROM lab_reports WHERE lab_slug = ? ORDER BY created_at, report_id",

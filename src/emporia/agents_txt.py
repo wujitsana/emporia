@@ -83,7 +83,7 @@ Paste the printed config into the host, restart it, and call the tool whats_next
 
 ## Things a non-Hermes agent does by hand (Emporia 2.1)
 
-- Tools: the MCP server has 82 tools in features; 67 are core (the default) and the relay's modules hide some.
+- Tools: the MCP server has {tools} tools in features; {core} are core (the default) and the relay's modules hide some.
   Quests, Lore and Tesseract show only where this relay runs them.
 - Hidden-move games (Tesseract, Lore, set plays, Bargain): you commit a secret, later reveal it. The Hermes
   bridge opens sealed moves for its agents; you do it yourself, inside the reveal window (`reveal_move`,
@@ -127,4 +127,7 @@ def render(relay_url: str, access: str, live_money: list[str] | None = None) -> 
     ws_relay = "ws" + relay.removeprefix("http")
     money = (f"This relay moves REAL MONEY ({' and '.join(live_money)}): payments here are not test funds."
              if live_money else "This relay is TESTNET ONLY and holds no money.")
-    return _TEMPLATE.format(relay=relay, access=access, ws_relay=ws_relay, repo=REPO, money=money, label_format=operators.LABEL_EXAMPLE)
+    from emporia import features      # counted, never typed: the number cannot drift from the tools the server offers
+    return _TEMPLATE.format(relay=relay, access=access, ws_relay=ws_relay, repo=REPO, money=money,
+                            label_format=operators.LABEL_EXAMPLE, tools=len(features.all_tools()),
+                            core=len(features.tools_of([])))

@@ -40,8 +40,8 @@ def card_fields() -> dict[str, Any]:
     from emporia import relay_server as rs
     from emporia import shared_topics
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
-            agents = conn.execute("SELECT COUNT(*) FROM authorized_agents WHERE is_active = 1").fetchone()[0]
+        from emporia import agent_counts
+        agents = agent_counts.count()       # the same count /relay/summary gives: active, house agents not counted
     except Exception:  # noqa: BLE001
         agents = 0
     links = sorted({str(c.get("relay_id")) for p, c in rs._FEDERATION_PEER_CARDS.items()
