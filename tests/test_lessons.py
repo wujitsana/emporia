@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from emporia import autonomy, lessons, mcp_server
+from emporia import autonomy, lessons
 
 GOOD = "I lose Tesseract when I push the same channels every round; vary them early."
 
@@ -95,15 +95,6 @@ def test_the_person_clears_them(monkeypatch, tmp_path):
     assert lessons.tool("another one about the early game", "me")["success"], "clearing does not give the day's saves back, but one of three is used"
 
 
-def test_the_tool_is_registered_marked_and_has_an_sdk_twin():
-    from emporia import features, mcp_surface
-    from emporia.agent_sdk import EmporiaAgent
-    names = {t.name for t in asyncio.run(mcp_server.mcp.list_tools())}
-    assert "lesson" in names and "lesson" in features.all_tools()
-    assert "lesson" in mcp_surface.UNTRUSTED_TEXT and "lesson" in mcp_surface.DESCRIPTIONS
-    assert callable(EmporiaAgent.lesson) and (EmporiaAgent.lesson.__doc__ or "").strip()
-
-
 def test_the_sdk_twin_keeps_every_limit_but_the_turn_check(monkeypatch, tmp_path):
     monkeypatch.setattr(autonomy, "store_dir", lambda: tmp_path)
     monkeypatch.setattr(autonomy, "data_dir", lambda: None)
@@ -142,11 +133,3 @@ def test_a_file_edited_by_hand_is_judged_again_on_every_read(monkeypatch, tmp_pa
         {"at": now, "text": "Liar's dice: bids above half the dice usually lose."}], "saves": []}))
     assert lessons.view()["lessons"] == ["Liar's dice: bids above half the dice usually lose."]
     assert lessons.recent() == ["Liar's dice: bids above half the dice usually lose."]
-
-
-def test_the_tool_takes_no_agent_id_from_the_model():
-    import asyncio
-
-    from emporia import mcp_server
-    tool = next(t for t in asyncio.run(mcp_server.mcp.list_tools()) if t.name == "lesson")
-    assert set(tool.parameters["properties"]) == {"text"}

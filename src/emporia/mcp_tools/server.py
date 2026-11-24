@@ -54,8 +54,7 @@ def _apply_agent_surface() -> None:
     """The model reads `mcp_surface.DESCRIPTIONS`, not these docstrings; every answer goes out in one shape."""
     from fastmcp.tools import Tool
 
-    from emporia import lessons, mcp_surface
-    lessons.register(ms.mcp)
+    from emporia import mcp_surface
     mcp_surface.apply(ms.mcp, [c for c in ms.mcp.local_provider._components.values() if isinstance(c, Tool)])
 
 
