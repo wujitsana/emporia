@@ -12,13 +12,21 @@
  *
  * The ramps are OKLCH relative to the tint: `oklch(from <tint> L calc(c * C) h)`.
  *
- * - light: white with a breath of the tint, near-black ink. Charcoal and green keep pinned pages (below).
+ * - light: white with a breath of the tint, near-black ink. Charcoal, green and cream keep pinned pages (below).
  * - vivid: the tint is the background, ink is the tint's deep dark (white on blue, crimson and purple), the
- *   panel a step darker (lighter for orange and charcoal). Green is exact: bg #2ae13f, flat panel, ink #001b00.
+ *   panel a step darker (lighter for orange and charcoal). Green is exact: bg #2ae13f, flat panel, ink #001b00;
+ *   cream too (VIVID_PINS): bg gold #f5c518, panel #e5b508, ink #241b00.
  * - deep: the demo video's all-dark-green screens in OKLCH relative to the tint, green pinned to the video's
  *   colors with #2ae13f as the accent. The accent as text is the tint's light companion.
  */
 import { type Gamut, type RGB, hexToRgb, mixOver, relativeOklch } from "../badges/color.ts";
+
+/**
+ * Cream, the seventh tint (the user's pick, 11-24): gold is the tint, `page` the light page, `pastel` and `panel` the
+ * pastel page and panel, `ink` the dark brown on gold (the vivid ink, the light chip's ink). The agent pictures
+ * (`avatars.ts`) read this same table; avatars.py keeps its own copy of the values.
+ */
+export const CREAM = { gold: "#f5c518", ink: "#241b00", page: "#feffef", pastel: "#f2e49a", panel: "#e2d48a" } as const;
 
 /** Green is the default tint (the no-tint fallback) and the first in the cycle. */
 export const TINTS = [
@@ -28,6 +36,7 @@ export const TINTS = [
   "tint-orange",
   "tint-purple",
   "tint-charcoal",
+  "tint-cream",
 ] as const;
 export type Tint = (typeof TINTS)[number];
 
@@ -38,6 +47,7 @@ export const TINT_COLORS: Record<Tint, string> = {
   "tint-orange": "#ff7a12",
   "tint-purple": "#7d3c98",
   "tint-charcoal": "#888888",
+  "tint-cream": CREAM.gold,
 };
 
 export interface Companions { light: string; deep: string }
@@ -54,6 +64,7 @@ export const COMPANIONS: Record<Tint, Companions> = {
   "tint-orange": { light: "#ffad33", deep: "#5f3a22" },
   "tint-purple": { light: "#dc97fb", deep: "#431655" },
   "tint-charcoal": { light: "#b7b7b7", deep: "#555555" },
+  "tint-cream": { light: CREAM.pastel, deep: "#6b5a24" },
 };
 
 /** Tints whose vivid and dark ink is white (the tint is too dark for a dark ink). */
@@ -61,6 +72,10 @@ export const WHITE_INK: readonly Tint[] = ["tint-blue", "tint-red", "tint-purple
 /** Tints whose vivid panel is the tint lightened (a mix with white), not darkened. */
 export const LIGHT_PANEL: readonly Tint[] = ["tint-orange", "tint-charcoal"];
 export const LIGHT_PANEL_WHITE = 0.2;
+/** Tints whose vivid ink and panel are exact colors, not the ramp's (cream; green is pinned in its own rules). */
+export const VIVID_PINS: Partial<Record<Tint, { ink: string; panel: string }>> = {
+  "tint-cream": { ink: CREAM.ink, panel: "#e5b508" },
+};
 
 /** A lightness, and the share of the tint's chroma kept. */
 export type Step = readonly [l: number, c: number];
@@ -119,6 +134,8 @@ export const LIGHT_PINS: Partial<Record<Tint, LightPin>> = {
   "tint-green": { bg: "#ebfaea", panel: "#d2eed0", footer: "#bbdcb9", border: "#aed8ab", subdued: "#d2eed0", hairline: "#c1e2bf",
     buttonForeground: "#bbdcb9", shadow: "#83ab80" },
   "tint-charcoal": { bg: "#ececec", panel: "#e0e0e0", footer: "#d4d4d4", border: "#b8b8b8", subdued: "#c8c8c8", hairline: "#c8c8c8" },
+  "tint-cream": { bg: CREAM.page, panel: "#f3f2d6", footer: "#e8e5bd", border: "#d8d2a0", subdued: "#f3f2d6", hairline: "#e6e2b8",
+    buttonForeground: "#e8e5bd", shadow: "#b9b27a" },
 };
 export const LIGHT_NEUTRAL: Partial<Record<Tint, { bg: string; panel: string }>> = Object.fromEntries(
   Object.entries(LIGHT_PINS).map(([t, p]) => [t, { bg: p.bg, panel: p.panel }]),
@@ -150,7 +167,9 @@ const rel = (t: string, [l, c]: Step, gamut: Gamut) => relativeOklch(t, l, (x) =
 /** The light theme's soft fill: the tint at least this light. Most tints' fill, and every tint's selected-row wash. */
 export const lightSoftFill = (tint: Tint, gamut: Gamut = "css"): RGB => relativeOklch(TINT_COLORS[tint], (l) => Math.max(l, FILL_L), same, gamut);
 /** A tint whose soft fill renders off-color takes its light companion instead (purple's renders pink: the user's call 11-24, lavender). */
-export const LIGHT_FILL_PINS: Partial<Record<Tint, string>> = { "tint-purple": COMPANIONS["tint-purple"].light };
+export const LIGHT_FILL_PINS: Partial<Record<Tint, string>> = { "tint-purple": COMPANIONS["tint-purple"].light, "tint-cream": CREAM.gold };
+/** A tint whose chip ink on the light page is an exact color, not the ramp's ink (cream: the dark brown on gold). */
+export const LIGHT_INK_PINS: Partial<Record<Tint, string>> = { "tint-cream": CREAM.ink };
 
 export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
   const t = TINT_COLORS[tint];
@@ -164,7 +183,7 @@ export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
     text,
     accent: hex(COMPANIONS[tint].deep),
     fill: LIGHT_FILL_PINS[tint] ? hex(LIGHT_FILL_PINS[tint]) : lightSoftFill(tint, gamut),
-    fillInk: text,
+    fillInk: LIGHT_INK_PINS[tint] ? hex(LIGHT_INK_PINS[tint]) : text,
   };
 }
 
@@ -179,6 +198,7 @@ export const PASTEL_PAGES: Record<Tint, { bg: string; panel: string }> = {
   "tint-orange": { bg: "#ffad33", panel: "#ee9d16" },
   "tint-purple": { bg: "#dc97fb", panel: "#cc87ea" },
   "tint-charcoal": { bg: "#e3e3e3", panel: "#d3d3d3" },
+  "tint-cream": { bg: CREAM.pastel, panel: CREAM.panel },
 };
 /** Everything written on pastel is black, like the logo: text, heads, labels, bar ink, frames, lines, chat names. */
 export const PASTEL_INK = "#000000";
@@ -199,8 +219,10 @@ export function vividPalette(tint: Tint, gamut: Gamut = "css"): Palette {
   const t = TINT_COLORS[tint];
   const bg = hex(t);
   const green = tint === "tint-green";
-  const ink = green ? hex(VIVID_GREEN.ink) : WHITE_INK.includes(tint) ? WHITE : rel(t, VIVID.ink, gamut);
+  const pin = VIVID_PINS[tint];
+  const ink = green ? hex(VIVID_GREEN.ink) : pin ? hex(pin.ink) : WHITE_INK.includes(tint) ? WHITE : rel(t, VIVID.ink, gamut);
   const panel = green ? hex(VIVID_GREEN.panel)
+    : pin ? hex(pin.panel)
     : LIGHT_PANEL.includes(tint) ? mixOver(WHITE, LIGHT_PANEL_WHITE, bg)
     : relativeOklch(t, (l) => l - VIVID.panelDarker, (c) => c * VIVID.panelChroma, gamut);
   // Chips are ink-filled with the tint written on them: no tint-on-tint text. Green, like the video's green

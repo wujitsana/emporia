@@ -1,7 +1,8 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
-import { CREAM, FAMILY, TINT, rooms, strata, tokenAvatar } from "./avatars";
+import { FAMILY, TINT, rooms, strata, tokenAvatar } from "./avatars";
 import { TINTS, TINT_COLORS } from "./themeConfig";
+import { CREAM } from "./theme/tokens.ts";
 import { COMPANIONS } from "./palette";
 import { themeColors } from "./badges/tokens";
 import { rgbHex } from "./themePalette";
@@ -19,7 +20,7 @@ const CUBE_PLACES = [2, 6, 9, 13];  // the last byte mod 16 that belongs to the 
 
 describe("the picture palette is the dashboard's", () => {
   it("every tint row is the tint, the dark theme's page background, the light theme's page background and accent, the dark theme's accent", () => {
-    TINTS.forEach((t, i) => {
+    TINTS.filter((t) => t !== "tint-cream").forEach((t, i) => {
       const light = themeColors("animatic", "light", t), dark = themeColors("animatic", "dark", t);
       expect(TINT[i].slice(0, 5), t).toEqual([TINT_COLORS[t], rgbHex(dark.surfaces[0].rgb), rgbHex(light.surfaces[0].rgb), rgbHex(light.accent), rgbHex(dark.accent)]);
     });
@@ -27,16 +28,23 @@ describe("the picture palette is the dashboard's", () => {
 });
 
 describe("cream, the seventh tint", () => {
-  // Cream is not in tokens.ts yet; when it is, this row check moves to the theme test above with it.
-  it("is one table of its five colors", () => {
+  it("is one table of its five colors, the theme's (theme/tokens.ts)", () => {
     expect(Object.values(CREAM).sort()).toEqual(["#241b00", "#e2d48a", "#f2e49a", "#f5c518", "#feffef"]);
+  });
+  it("is what the themes show: the tint, the light page, the pastel page and panel, the ink on gold", () => {
+    const light = themeColors("animatic", "light", "tint-cream"), pastel = themeColors("animatic", "pastel", "tint-cream");
+    expect(TINT_COLORS["tint-cream"]).toBe(CREAM.gold);
+    expect(rgbHex(light.surfaces[0].rgb)).toBe(CREAM.page);
+    expect(rgbHex(light.fill.ink)).toBe(CREAM.ink);
+    expect([rgbHex(pastel.surfaces[0].rgb), rgbHex(pastel.surfaces[1].rgb)]).toEqual([CREAM.pastel, CREAM.panel]);
+    expect(rgbHex(themeColors("animatic", "vivid", "tint-cream").ink)).toBe(CREAM.ink);
   });
 });
 
 describe("the picture colors", () => {
   it("every color in a picture is a tint shade or a companion of the palette, and FAMILY is palette.ts", () => {
     const allowed = new Set<string>([...TINT.flatMap((r) => r.slice(0, 5) as string[]), ...FAMILY.flat(), ...Object.values(CREAM)]);
-    expect(FAMILY).toEqual(TINTS.map((t) => [COMPANIONS[t].light, COMPANIONS[t].deep]));
+    expect(FAMILY).toEqual(TINTS.filter((t) => t !== "tint-cream").map((t) => [COMPANIONS[t].light, COMPANIONS[t].deep]));
     for (let i = 0; i < 1500; i++) {
       const id = bytesToHex(sha256(new TextEncoder().encode("accent-" + i)));
       for (const c of tokenAvatar(id).match(/#[0-9a-f]{6}/g) ?? []) expect(allowed.has(c), c).toBe(true);

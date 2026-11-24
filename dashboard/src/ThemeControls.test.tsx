@@ -56,13 +56,13 @@ describe("the theme control", () => {
     expect(screen.getByLabelText("Theme: switch to light").getAttribute("data-mode")).toBe("theme-light");
   });
 
-  it("the tint circle goes to the next tint, wrapping to green after charcoal", () => {
+  it("the tint circle goes to the next tint, wrapping to green after cream", () => {
     const a = setup("theme-light", "theme-light", "tint-green");
     fireEvent.click(screen.getByLabelText("Accent color: Green, click to cycle"));
     expect(a.onTint).toHaveBeenCalledWith("tint-blue");
     cleanup();
-    const b = setup("theme-light", "theme-light", "tint-charcoal");
-    fireEvent.click(screen.getByLabelText("Accent color: Charcoal, click to cycle"));
+    const b = setup("theme-light", "theme-light", "tint-cream");
+    fireEvent.click(screen.getByLabelText("Accent color: Cream, click to cycle"));
     expect(b.onTint).toHaveBeenCalledWith("tint-green");
   });
 

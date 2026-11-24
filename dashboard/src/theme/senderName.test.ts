@@ -39,7 +39,7 @@ describe("a chat name on a vivid page", () => {
 
   it("the generated CSS writes one rule per group, and every pair is in exactly one", () => {
     const { tone, dot } = vividSenderPairs();
-    expect(tone.light.length + tone.deep.length + dot.light.length + dot.deep.length).toBe(36);
+    expect(tone.light.length + tone.deep.length + dot.light.length + dot.deep.length).toBe(49);
     const css = themeCss();
     const [page, sender] = (tone.light[0] ?? tone.deep[0])!;
     expect(css).toContain(`body.e-look.theme-vivid.${page} .e-chat-line__name[data-sender="${sender}"]`);

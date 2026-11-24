@@ -1,5 +1,5 @@
 /**
- * The three themes × six tints, computed from the palette table (themePalette.ts) the CSS mirrors:
+ * The four themes × seven tints, computed from the palette table (themePalette.ts) the CSS mirrors:
  * text and accent-as-text reach WCAG AA (4.5:1) on the canvas and the panel, chips reach it too, and
  * dashboard.css / the kit's global.css / badges.css carry the same numbers. Set THEME_CONTRAST_TABLE=1
  * to print the table.
@@ -51,7 +51,7 @@ describe("contrast of every tint in every theme", () => {
         contrast(p.text, p.bg).toFixed(2), contrast(p.text, p.panel).toFixed(2),
         contrast(p.accent, p.bg).toFixed(2), contrast(p.accent, p.panel).toFixed(2), contrast(p.fillInk, p.fill).toFixed(2)].join(" | "));
     }
-    expect(rows).toHaveLength(13);
+    expect(rows).toHaveLength(15);
     if ((proc as unknown as { env: Record<string, string> }).env.THEME_CONTRAST_TABLE) console.info(rows.join("\n"));
   });
 });
@@ -203,4 +203,34 @@ describe("light: purple's fill is the lavender", () => {
       expect(DASH).not.toMatch(/body\.e-look\.theme-light\.tint-(green|blue|red|orange|charcoal) \{[^}]*--anim-fill/);
     });
   }
+});
+
+describe("cream, the seventh tint (the user's colors, 11-24)", () => {
+  const T = "tint-cream" as const;
+  it("is last in the cycle, gold, with the pastel color as its light companion and #6b5a24 as its deep", () => {
+    expect(TINTS[TINTS.length - 1]).toBe(T);
+    expect(TINT_COLORS[T]).toBe("#f5c518");
+    expect(COMPANIONS[T]).toEqual({ light: "#f2e49a", deep: "#6b5a24" });
+  });
+  for (const gamut of ["css", "clip"] as Gamut[]) {
+    it(`light: page #feffef, gold chip with #241b00 on it (${gamut} gamut)`, () => {
+      const p = lightPalette(T, gamut);
+      expect([rgbHex(p.bg), rgbHex(p.fill), rgbHex(p.fillInk)]).toEqual(["#feffef", "#f5c518", "#241b00"]);
+      expect(contrast(p.fillInk, p.fill)).toBeGreaterThanOrEqual(AA);
+      expect(DASH).toContain("body.e-look.theme-light.tint-cream { --anim-fill: #f5c518; --anim-ink: #241b00; }");
+    });
+    it(`vivid: gold page, #e5b508 panel, #241b00 ink (${gamut} gamut)`, () => {
+      const p = vividPalette(T, gamut);
+      expect([rgbHex(p.bg), rgbHex(p.panel), rgbHex(p.text)]).toEqual(["#f5c518", "#e5b508", "#241b00"]);
+      expect(DASH).toContain("body.e-look.theme-vivid.tint-cream { --vv-ink: #241b00; --vv-panel: #e5b508; }");
+    });
+  }
+  it("pastel: page #f2e49a, panel #e2d48a, black on both", () => {
+    const p = pastelPalette(T);
+    expect([rgbHex(p.bg), rgbHex(p.panel), rgbHex(p.text)]).toEqual(["#f2e49a", "#e2d48a", PASTEL_INK]);
+  });
+  it("dark: the deep ramp of gold, with the pastel color as the accent", () => {
+    expect(rgbHex(deepPalette(T).accent)).toBe("#f2e49a");
+    expect(DASH).toContain("body.tint-cream {\n  --tint: #f5c518;\n  --tint-light: #f2e49a;\n  --tint-deep: #6b5a24;");
+  });
 });

@@ -13,7 +13,7 @@
 // Cube is saved for the next release. Every random draw below is the one the full design makes (Rooms 5/16, Strata 5/16,
 // Cube 4/16, Seal 2/16), and a Cube id draws a fallback with its own bytes, so turning Cube on changes only the Cube ids' pictures.
 
-import { COMPANIONS } from "./palette";
+import { CREAM, COMPANIONS } from "./theme/tokens.ts";
 import { TINTS } from "./themeConfig";
 
 // ---- palette: the dashboard's palette (palette.ts), with exactly the colors its themes show ----------------------------------
@@ -29,11 +29,9 @@ export const TINT: (string | number)[][] = [
   ["#7d3c98", "#1a0f20", "#f9f2fc", "#431655", "#dc97fb", 0], // purple
   ["#888888", "#141414", "#ececec", "#555555", "#b7b7b7", 1], // charcoal
 ];
-// The companions per tint, [light, deep], in the same order: the accents come from these.
-export const FAMILY: string[][] = TINTS.map((t) => [COMPANIONS[t].light, COMPANIONS[t].deep]);
-// Cream, the seventh tint family: its five colors and nothing else. Not in the theme yet: this table moves to theme/tokens.ts
-// (and the avatars.test.ts row check covers it) with the cream tint. Cream has no deep shade, so its ink stands in for it.
-export const CREAM = { gold: "#f5c518", ink: "#241b00", page: "#feffef", pastel: "#f2e49a", panel: "#e2d48a" };
+// The companions per tint, [light, deep], in the same order: the accents come from these. Cream is the theme's seventh tint
+// (theme/tokens.ts, the same CREAM table); the pictures draw it as its own family below, so it is not in these six.
+export const FAMILY: string[][] = TINTS.filter((t) => t !== "tint-cream").map((t) => [COMPANIONS[t].light, COMPANIONS[t].deep]);
 
 // The seven tint rows the pictures draw from: TINT, then cream; the last column is a spare shade for a color used twice.
 const TINT7: (string | number)[][] = TINT.map((r, i) => r.concat([i === 0 ? FAMILY[0][0] : ""]))

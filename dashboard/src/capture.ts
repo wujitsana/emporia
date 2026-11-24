@@ -6,7 +6,7 @@
  *                     CSS px, and faster refreshes so changes appear on cue.
  *   ?tint=green       start on a tint: green (the default; "amber",
  *                     and "default" mean green too), blue, red, orange,
- *                     purple or charcoal (pink and yellow were removed: they load green). Not saved: the next plain load is unchanged.
+ *                     purple, charcoal or cream (pink and yellow were removed: they load green). Not saved: the next plain load is unchanged.
  *   ?theme=light|pastel|vivid|dark start on a theme.
  *   t / T (hotkeys)   next tint / light → pastel → dark (vivid and pastel are their own toggles), instantly (no fade), so a capture
  *                     script can switch on the beat. Never while typing.

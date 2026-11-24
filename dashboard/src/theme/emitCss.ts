@@ -10,8 +10,8 @@
  * The text of each value is the one the CSS had before it was generated (`themeBaseline.test.ts` holds it).
  */
 import {
-  COMPANIONS, DEEP, DEEP_GREEN, DEEP_HAIRLINE, FILL_L, LIGHT, LIGHT_HAIRLINE, LIGHT_FILL_PINS, LIGHT_PANEL, LIGHT_PINS, LINE_L, TINT_COLORS, TINTS,
-  PASTEL_INK, PASTEL_PAGES, PASTEL_SHARE, VIVID, VIVID_GREEN, WASH, WHITE_HEX, WHITE_INK, type LightPin, type Step, type Tint,
+  COMPANIONS, DEEP, DEEP_GREEN, DEEP_HAIRLINE, FILL_L, LIGHT, LIGHT_HAIRLINE, LIGHT_FILL_PINS, LIGHT_INK_PINS, LIGHT_PANEL, LIGHT_PINS, LINE_L, TINT_COLORS, TINTS,
+  PASTEL_INK, PASTEL_PAGES, PASTEL_SHARE, VIVID, VIVID_GREEN, VIVID_PINS, WASH, WHITE_HEX, WHITE_INK, type LightPin, type Step, type Tint,
 } from "./tokens.ts";
 import { vividSenderPairs } from "./senderName.ts";
 
@@ -119,7 +119,10 @@ function lightLook(): string[] {
   const out = [text("body.e-look.theme-light", pick({ ...lightValues(LOOK_TINT), subdued: oklch(LOOK_TINT, LIGHT_HAIRLINE) }, keys))];
   const pinKeys = ["background", "modal", "input", "border", "subdued", "buttonText"];
   for (const tint of TINTS.filter((t) => LIGHT_PINS[t])) out.push(text(`body.e-look.theme-light.${tint}`, pick(lightPinValues(LIGHT_PINS[tint]!, true), pinKeys)));
-  for (const [tint, fill] of Object.entries(LIGHT_FILL_PINS)) out.push(text(`body.e-look.theme-light.${tint}`, [["--anim-fill", fill]], true));
+  for (const [tint, fill] of Object.entries(LIGHT_FILL_PINS)) {
+    const ink = LIGHT_INK_PINS[tint as Tint];
+    out.push(text(`body.e-look.theme-light.${tint}`, ink ? [["--anim-fill", fill], ["--anim-ink", ink]] : [["--anim-fill", fill]], true));
+  }
   return out;
 }
 
@@ -224,6 +227,7 @@ function vividPins(prefix: (tints: readonly Tint[]) => string[], from: string): 
     text(prefix(WHITE_PANELED), [["--vv-panel", `color-mix(in srgb, ${from} ${VIVID.panelWhite}%, white)`]], true),
     text(prefix(WHITE_INKED), [["--vv-ink", WHITE_HEX]], true),
     text(prefix([GREEN]), [["--vv-ink", VIVID_GREEN.ink], ["--vv-panel", VIVID_GREEN.panel]], true),
+    ...Object.entries(VIVID_PINS).map(([t, p]) => text(prefix([t as Tint]), [["--vv-ink", p.ink], ["--vv-panel", p.panel]], true)),
   ];
 }
 

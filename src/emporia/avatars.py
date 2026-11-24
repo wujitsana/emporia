@@ -23,9 +23,9 @@ TINT7 = [
     ["#7d3c98", "#1a0f20", "#f9f2fc", "#431655", "#dc97fb", 0, ""],  # purple
     ["#888888", "#141414", "#ececec", "#555555", "#b7b7b7", 1, ""],  # charcoal
 ]
-# Cream, the seventh tint family: its five colors and nothing else. Not in the theme yet: this table moves to
-# dashboard/src/theme/tokens.ts (and the avatars.test.ts row check covers it) with the cream tint. Cream has no deep shade, so
-# its ink stands in for it.
+# Cream, the seventh tint family: its five colors and nothing else. The same table as CREAM in dashboard/src/theme/tokens.ts
+# (the theme's seventh tint; avatars.test.ts holds the two to each other). The pictures give cream no deep shade: its ink
+# stands in for it.
 CREAM = {"gold": "#f5c518", "ink": "#241b00", "page": "#feffef", "pastel": "#f2e49a", "panel": "#e2d48a"}
 TINT7.append([CREAM["gold"], CREAM["ink"], CREAM["page"], CREAM["ink"], CREAM["pastel"], 1, CREAM["panel"]])
 # The companions per tint, [light, deep], in the same order: the accents come from these.

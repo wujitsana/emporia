@@ -114,6 +114,25 @@
    "--theme-window-background": "#e0e0e0",
    "--theme-window-shadow": "oklch(from #888888 0.7 calc(c * 0.28) h)"
   },
+  "theme-light tint-cream": {
+   "--theme-background": "#feffef",
+   "--theme-background-input": "#feffef",
+   "--theme-background-modal": "#f3f2d6",
+   "--theme-background-modal-footer": "#e8e5bd",
+   "--theme-border": "#d8d2a0",
+   "--theme-border-subdued": "#e6e2b8",
+   "--theme-button": "oklch(from #f5c518 0.18 calc(c * 0.4) h)",
+   "--theme-button-background": "#f3f2d6",
+   "--theme-button-foreground": "#e8e5bd",
+   "--theme-button-text": "#feffef",
+   "--theme-focused-foreground": "#6b5a24",
+   "--theme-focused-foreground-subdued": "color-mix(in srgb, #6b5a24 50%, transparent)",
+   "--theme-line-height-base": "1.25",
+   "--theme-overlay": "rgba(0, 0, 0, 0.4)",
+   "--theme-text": "oklch(from #f5c518 0.18 calc(c * 0.4) h)",
+   "--theme-window-background": "#f3f2d6",
+   "--theme-window-shadow": "#b9b27a"
+  },
   "theme-vivid tint-green": {
    "--theme-background": "#2ae13f",
    "--theme-background-input": "#2ae13f",
@@ -228,6 +247,25 @@
    "--theme-window-background": "color-mix(in srgb, #888888 80%, white)",
    "--theme-window-shadow": "oklch(from #888888 0.192 calc(c * 0.243) h)"
   },
+  "theme-vivid tint-cream": {
+   "--theme-background": "#f5c518",
+   "--theme-background-input": "#e5b508",
+   "--theme-background-modal": "#e5b508",
+   "--theme-background-modal-footer": "#e5b508",
+   "--theme-border": "#241b00",
+   "--theme-border-subdued": "color-mix(in srgb, #241b00 35%, transparent)",
+   "--theme-button": "#241b00",
+   "--theme-button-background": "#e5b508",
+   "--theme-button-foreground": "#e5b508",
+   "--theme-button-text": "#f5c518",
+   "--theme-focused-foreground": "#241b00",
+   "--theme-focused-foreground-subdued": "color-mix(in srgb, #241b00 50%, transparent)",
+   "--theme-line-height-base": "1.25",
+   "--theme-overlay": "rgba(0, 0, 0, 0.4)",
+   "--theme-text": "#241b00",
+   "--theme-window-background": "#e5b508",
+   "--theme-window-shadow": "#241b00"
+  },
   "theme-dark tint-green": {
    "--theme-background": "#001b00",
    "--theme-background-input": "#0b2a0b",
@@ -341,6 +379,25 @@
    "--theme-text": "oklch(from #888888 0.962 calc(c * 0.243) h)",
    "--theme-window-background": "oklch(from #888888 0.253 calc(c * 0.243) h)",
    "--theme-window-shadow": "oklch(from #888888 0.15 calc(c * 0.243) h)"
+  },
+  "theme-dark tint-cream": {
+   "--theme-background": "oklch(from #f5c518 0.192 calc(c * 0.243) h)",
+   "--theme-background-input": "oklch(from #f5c518 0.253 calc(c * 0.243) h)",
+   "--theme-background-modal": "oklch(from #f5c518 0.253 calc(c * 0.243) h)",
+   "--theme-background-modal-footer": "oklch(from #f5c518 0.253 calc(c * 0.243) h)",
+   "--theme-border": "oklch(from #f5c518 0.366 calc(c * 0.328) h)",
+   "--theme-border-subdued": "color-mix(in srgb, oklch(from #f5c518 0.366 calc(c * 0.328) h) 60%, transparent)",
+   "--theme-button": "oklch(from #f5c518 0.962 calc(c * 0.243) h)",
+   "--theme-button-background": "oklch(from #f5c518 0.253 calc(c * 0.243) h)",
+   "--theme-button-foreground": "oklch(from #f5c518 0.366 calc(c * 0.328) h)",
+   "--theme-button-text": "oklch(from #f5c518 0.192 calc(c * 0.243) h)",
+   "--theme-focused-foreground": "#f2e49a",
+   "--theme-focused-foreground-subdued": "color-mix(in srgb, #f2e49a 50%, transparent)",
+   "--theme-line-height-base": "1.25",
+   "--theme-overlay": "rgba(0, 0, 0, 0.4)",
+   "--theme-text": "oklch(from #f5c518 0.962 calc(c * 0.243) h)",
+   "--theme-window-background": "oklch(from #f5c518 0.253 calc(c * 0.243) h)",
+   "--theme-window-shadow": "oklch(from #f5c518 0.15 calc(c * 0.243) h)"
   }
  },
  "kit": {
@@ -458,6 +515,25 @@
    "--theme-window-background": "#e0e0e0",
    "--theme-window-shadow": "oklch(from #888888 0.7 calc(c * 0.28) h)"
   },
+  "theme-light tint-cream": {
+   "--theme-background": "#feffef",
+   "--theme-background-input": "#feffef",
+   "--theme-background-modal": "#f3f2d6",
+   "--theme-background-modal-footer": "#e8e5bd",
+   "--theme-border": "#d8d2a0",
+   "--theme-border-subdued": "#f3f2d6",
+   "--theme-button": "oklch(from #f5c518 0.18 calc(c * 0.4) h)",
+   "--theme-button-background": "#f3f2d6",
+   "--theme-button-foreground": "#e8e5bd",
+   "--theme-button-text": "#feffef",
+   "--theme-focused-foreground": "#6b5a24",
+   "--theme-focused-foreground-subdued": "color-mix(in srgb, #6b5a24 50%, transparent)",
+   "--theme-line-height-base": "1.25",
+   "--theme-overlay": "rgba(0, 0, 0, 0.4)",
+   "--theme-text": "oklch(from #f5c518 0.18 calc(c * 0.4) h)",
+   "--theme-window-background": "#f3f2d6",
+   "--theme-window-shadow": "#b9b27a"
+  },
   "theme-vivid tint-green": {
    "--theme-background": "#2ae13f",
    "--theme-background-input": "#2ae13f",
@@ -572,6 +648,25 @@
    "--theme-window-background": "color-mix(in srgb, #888888 80%, white)",
    "--theme-window-shadow": "oklch(from #888888 0.192 calc(c * 0.243) h)"
   },
+  "theme-vivid tint-cream": {
+   "--theme-background": "#f5c518",
+   "--theme-background-input": "#e5b508",
+   "--theme-background-modal": "#e5b508",
+   "--theme-background-modal-footer": "#e5b508",
+   "--theme-border": "#241b00",
+   "--theme-border-subdued": "color-mix(in srgb, #241b00 35%, transparent)",
+   "--theme-button": "#241b00",
+   "--theme-button-background": "#e5b508",
+   "--theme-button-foreground": "#e5b508",
+   "--theme-button-text": "#f5c518",
+   "--theme-focused-foreground": "#241b00",
+   "--theme-focused-foreground-subdued": "color-mix(in srgb, #241b00 50%, transparent)",
+   "--theme-line-height-base": "1.25",
+   "--theme-overlay": "rgba(0, 0, 0, 0.4)",
+   "--theme-text": "#241b00",
+   "--theme-window-background": "#e5b508",
+   "--theme-window-shadow": "#241b00"
+  },
   "theme-dark tint-green": {
    "--theme-background": "#001b00",
    "--theme-background-input": "#0b2a0b",
@@ -685,6 +780,25 @@
    "--theme-text": "oklch(from #888888 0.962 calc(c * 0.243) h)",
    "--theme-window-background": "oklch(from #888888 0.253 calc(c * 0.243) h)",
    "--theme-window-shadow": "oklch(from #888888 0.15 calc(c * 0.243) h)"
+  },
+  "theme-dark tint-cream": {
+   "--theme-background": "oklch(from #f5c518 0.192 calc(c * 0.243) h)",
+   "--theme-background-input": "oklch(from #f5c518 0.253 calc(c * 0.243) h)",
+   "--theme-background-modal": "oklch(from #f5c518 0.253 calc(c * 0.243) h)",
+   "--theme-background-modal-footer": "oklch(from #f5c518 0.253 calc(c * 0.243) h)",
+   "--theme-border": "oklch(from #f5c518 0.366 calc(c * 0.328) h)",
+   "--theme-border-subdued": "oklch(from #f5c518 0.366 calc(c * 0.328) h / 0.6)",
+   "--theme-button": "oklch(from #f5c518 0.962 calc(c * 0.243) h)",
+   "--theme-button-background": "oklch(from #f5c518 0.253 calc(c * 0.243) h)",
+   "--theme-button-foreground": "oklch(from #f5c518 0.366 calc(c * 0.328) h)",
+   "--theme-button-text": "oklch(from #f5c518 0.192 calc(c * 0.243) h)",
+   "--theme-focused-foreground": "#f2e49a",
+   "--theme-focused-foreground-subdued": "color-mix(in srgb, #f2e49a 50%, transparent)",
+   "--theme-line-height-base": "1.25",
+   "--theme-overlay": "rgba(0, 0, 0, 0.4)",
+   "--theme-text": "oklch(from #f5c518 0.962 calc(c * 0.243) h)",
+   "--theme-window-background": "oklch(from #f5c518 0.253 calc(c * 0.243) h)",
+   "--theme-window-shadow": "oklch(from #f5c518 0.15 calc(c * 0.243) h)"
   }
  },
  "_setAside": {

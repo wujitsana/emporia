@@ -14,6 +14,7 @@ export const TINT_LABELS: Record<Tint, string> = {
   "tint-orange": "Orange",
   "tint-purple": "Purple",
   "tint-charcoal": "Charcoal",
+  "tint-cream": "Cream",
 };
 
 /** A saved or typed tint → a tint. The old default (`""`, "amber") and anything unknown load as green. */
