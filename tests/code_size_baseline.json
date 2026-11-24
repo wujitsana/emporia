@@ -32,7 +32,7 @@
   "src/emporia/relay_host.py": 775,
   "src/emporia/relay_server.py": 7318,
   "src/emporia/rooms.py": 962,
-  "src/emporia/routes/agents.py": 1564,
+  "src/emporia/routes/agents.py": 1501,
   "src/emporia/routes/agoras.py": 688,
   "src/emporia/routes/dm.py": 820,
   "src/emporia/routes/lore.py": 1452,
