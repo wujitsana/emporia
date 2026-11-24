@@ -128,6 +128,15 @@ export function siblingArenaStop(view: View, lens: ArenaLens, dir: 1 | -1): Aren
   return stops[(i + dir + stops.length) % stops.length];
 }
 
+/**
+ * The words under a place in the phone menu: its sub-row, as the desktop draws it. The Arena's sub-row is its
+ * pages (Now, Results, Rankings) and Season, not the names of the two sections that hold them.
+ */
+export function stripLabels(d: { id: Destination; items: NavItem[] }): string[] {
+  if (d.id !== "arena") return d.items.map((n) => n.label);
+  return [...ARENA_TABS.map((t) => t.label), ...d.items.filter((n) => n.id === "season").map((n) => n.label)];
+}
+
 export function isArenaLens(s: string): s is ArenaLens {
   return ARENA_LENSES.some((l) => l.id === s);
 }

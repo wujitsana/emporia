@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  destinationOf, visibleDestinations, visibleHeaderDestinations,
+  destinationOf, stripLabels, visibleDestinations, visibleHeaderDestinations,
   type ArenaLens, type Destination, type View,
 } from "./navConfig";
 import { arrowKeys } from "./arrowKeys";
@@ -70,7 +70,7 @@ export function SectionTabs({
             <span id={`e-place-tip-${variant}-${d.id}`} className="e-sr">{placeTip(d)}</span>
             <Count n={destBadge(d.views, badges)} />
             {variant === "drawer" ? (
-              <span className="e-section-tab__sub">{d.items.map((n) => n.label).join(" · ")}</span>
+              <span className="e-section-tab__sub">{stripLabels(d).join(" · ")}</span>
             ) : null}
           </button>
         );

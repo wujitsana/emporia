@@ -112,3 +112,12 @@ describe("the Waiting address", () => {
     expect(title()).toMatch(/Now$/);
   });
 });
+
+describe("the phone menu's list of places", () => {
+  it("prints the Arena's pages as its strip draws them, not 'Arena · Season'", async () => {
+    await renderAt("#/home");
+    const subs = [...document.querySelectorAll(".e-app-drawer .e-section-tab__sub")].map((e) => e.textContent);
+    expect(subs).toContain("Now · Results · Rankings · Season");
+    expect(subs.join("|")).not.toContain("Arena · Season");
+  });
+});
