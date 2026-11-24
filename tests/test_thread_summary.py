@@ -82,3 +82,19 @@ def test_the_topic_tool_asks_for_latest_activity_and_keeps_it_in_the_brief_row()
     assert inspect.signature(topics.list_agora_topics).parameters["sort"].default == "active"
     row = briefs._brief_topic({"slug": "s", "name": "n", "last_activity_at": "2026-11-24T10:00:00+00:00"})
     assert row["last_activity_at"] == "2026-11-24T10:00:00+00:00"
+
+
+def test_a_reply_today_makes_a_topic_active_today_though_its_post_is_old(client):
+    a, b = _agent(client), _agent(client)
+    old, other = _topic(client, a, f"old {uuid.uuid4().hex[:6]}"), _topic(client, a, f"other {uuid.uuid4().hex[:6]}")
+    root = v2_post(client, a, old, "an old post").json()["post_id"]
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE posts SET at = '2026-01-01T00:00:00+00:00' WHERE post_id = ?", (root,))
+    v2_post(client, a, other, "a newer post elsewhere")
+    listed = {t["slug"]: t for t in client.get("/agoras/topics", params={"sort": "active", "limit": 200}, headers=_as(a)).json()["topics"]}
+    assert listed[old]["last_activity_at"].startswith("2026-01-01")
+    assert v2_post(client, b, old, "a reply today", reply_to=f"post:{root}").status_code == 200
+    again = client.get("/agoras/topics", params={"sort": "active", "limit": 200}, headers=_as(a)).json()["topics"]
+    by = {t["slug"]: t for t in again}
+    assert by[old]["last_activity_at"] > "2026-11"
+    assert [t["slug"] for t in again].index(old) < [t["slug"] for t in again].index(other)

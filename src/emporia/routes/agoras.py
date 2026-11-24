@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from emporia import entitlements, notices, shared_topics
+from emporia import entitlements, notices, shared_topics, thread_summary
 from emporia import relay_server as rs
 from emporia.routes import posts as pv
 from emporia.routes.rooms import _require_signed_by
@@ -87,9 +87,9 @@ _LIVE_POSTS = ("SELECT COUNT(*) FROM posts p WHERE p.topic = agora_topics.slug A
                "AND p.is_deleted = 0")
 
 
-#: A topic's latest activity: its newest undeleted post or reply (served as `last_activity_at`), else its creation.
-_ACTIVE = ("COALESCE((SELECT MAX(p.at) FROM posts p WHERE p.topic = agora_topics.slug AND p.is_deleted = 0), "
-           "created_at)")
+#: A topic's latest activity (`last_activity_at`): its newest thread activity, replies included, else its creation.
+_ACTIVE = (f"COALESCE((SELECT MAX({thread_summary.ACTIVITY_SQL}) FROM posts WHERE posts.topic = agora_topics.slug "
+           "AND posts.reply_to IS NULL AND posts.is_deleted = 0), created_at)")
 
 
 def _post_counts(conn, slugs: list[str]) -> dict[str, int]:
