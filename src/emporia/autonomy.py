@@ -177,7 +177,7 @@ def _write_json(path: Path, data: Any) -> None:
 @dataclass(frozen=True)
 class Turn:
     autonomous: bool
-    origin: str            # "person", "relay", "rounds", or "unknown" (fail closed: autonomous)
+    origin: str            # "person", "relay", "rounds", "guest" (a messaging sender who is not the person), or "unknown" (fail closed)
     sender: str = ""
     key: str = ""          # the live entry this call counts against
     kind: str = ""         # a narrower kind of unattended turn the plugin recorded: "notice" or "cron" (autonomy_origins)
@@ -213,7 +213,7 @@ def current(now: float | None = None) -> Turn:
     except (OSError, ValueError, KeyError, TypeError):
         return Turn(True, "unknown")
     live = _live(entries, time.time() if now is None else now)
-    auto = [(k, v) for k, v in live if v.get("origin") in ("relay", "rounds")]
+    auto = [(k, v) for k, v in live if v.get("origin") in ("relay", "rounds", "guest")]
     if auto:
         # Several unattended turns live at once: the most restrictive class holds (a stranger's DM turn in flight is not
         # lifted by a rounds turn that started after it); the newest of equal rank.

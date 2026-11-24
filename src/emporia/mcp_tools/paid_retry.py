@@ -140,7 +140,7 @@ def _settlement(r: httpx.Response, body: dict[str, Any] | None = None) -> dict[s
 
 def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network: str = "",
                      payees: Collection[str] = (), max_cents: int | None = None, check: str = "",
-                     tag: str = "", fee: bool = True, **kwargs: Any) -> httpx.Response:
+                     tag: str = "", tag_cents: int = 0, fee: bool = True, **kwargs: Any) -> httpx.Response:
     """P104: answer a 402 by paying with this agent's x402 wallet, once.
 
     Signs only after agent_wallet's policy (network allowlist, per-payment cap);
@@ -190,7 +190,7 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
         raise agent_wallet.AgentWalletError("not paid: " + ("; ".join(dict.fromkeys(reasons)) or "nothing offered"))
     checked = {**body, "x402": {**(body.get("x402") or {}), "accepts": [req]}}
     headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network)   # + the fee leg
-    paid_inflight.begin(aid, key, **paid_inflight.x402_authorization(headers), tag=tag)
+    paid_inflight.begin(aid, key, **paid_inflight.x402_authorization(headers), tag=tag, tag_cents=tag_cents)
     with paid_inflight.sending(aid, key, check or _PAID_CHECK) as paid:
         resp = ms._bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
         paid.answered(resp)

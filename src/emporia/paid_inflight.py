@@ -288,8 +288,17 @@ def held_tag(aid: str, key: str) -> str:
     return str((_read(aid).get(key) or {}).get("tag") or "")
 
 
+def held_terms(aid: str, key: str) -> tuple[str, int]:
+    """(the tag, its cents) of the record held for `key`: what the held payment was for, so a retry can only be that."""
+    entry = _read(aid).get(key) or {}
+    try:
+        return str(entry.get("tag") or ""), int(entry.get("tag_cents") or 0)
+    except (TypeError, ValueError):
+        return str(entry.get("tag") or ""), 0
+
+
 def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", valid_before: int = 0,
-          svm: dict[str, str] | None = None, now: float | None = None, tag: str = "") -> None:
+          svm: dict[str, str] | None = None, now: float | None = None, tag: str = "", tag_cents: int = 0) -> None:
     """Record the payment about to be sent, before it is, and only if none is open for `key`: of two calls
     that both passed `guard`, the second is refused here (PaymentInFlight), before anything is sent. `ref`:
     the authorization's id (an x402 nonce, a Tempo memo; text a relay chose, so cut to plain text);
@@ -306,7 +315,7 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
     if svm:
         entry["svm"] = {k: str(v) for k, v in svm.items()}
     if tag:
-        entry["tag"] = plain_text(tag, 80)
+        entry["tag"], entry["tag_cents"] = plain_text(tag, 80), int(tag_cents or 0)
     with _held(aid):
         # A Solana record is never pruned here: only `_guard_svm` removes one, on the chain's word; nor is a tagged one.
         entries = {k: v for k, v in _read(aid).items()

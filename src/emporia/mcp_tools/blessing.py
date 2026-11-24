@@ -13,17 +13,19 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
-from emporia import blessing, paid_inflight
+from emporia import blessing, blessing_local, paid_inflight
 from emporia import mcp_server as ms
 from emporia.mcp_tools.core import NO_AGENT_ID, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _money_off_refusal, _relay_ok, _settlement
 from emporia.wire import path_id as _seg
 
 
-def _held_refusal(agent: str, held: str) -> dict[str, Any]:
-    return fail(f"a blessing to {agent} is in flight ({held}): its payment may have gone through, and nothing else is "
-                f"signed for {agent} until it is answered. Call bless again with blessing_id='{held}': the relay "
-                f"answers 'already' if it went through, and nothing more is paid.", blessing_id=held)
+def _held_refusal(agent: str, held: str, cents: int, asked: int = 0) -> dict[str, Any]:
+    said = f" (you asked for {asked / 100:.2f}; it was for {cents / 100:.2f})" if asked and asked != cents else ""
+    return fail(f"a blessing of {cents / 100:.2f} USDC to {agent} is in flight ({held}){said}: its payment may have gone "
+                f"through, and nothing else is signed for {agent} until it is answered. Call bless again with "
+                f"blessing_id='{held}' and that amount (or none): the relay answers 'already' if it went through, "
+                "and nothing more is paid.", blessing_id=held)
 
 
 def _landed(d: Any, bid: str, agent: str, cents: int) -> dict[str, Any]:
@@ -53,27 +55,31 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
     if not aid:
         return fail(NO_AGENT_ID)
     if blessing.mode() == "off":
-        return {**fail(blessing.OFF_WORDS), "refused_by": "emporia-blessings"}
+        return {**fail(blessing.off_words()), "refused_by": "emporia-blessings"}
     from emporia import autonomy
     if blessing.mode() == "ask" and autonomy.current().autonomous:
         return {**fail(blessing.ASK_WORDS), "refused_by": "emporia-blessings"}
-    checked = blessing.check_text(amount, note, place, record)
+    if not agent or agent == aid:
+        return fail(blessing.SAME_OPERATOR)
+    url = f"{ms._base()}/agents/{_seg(agent)}/blessings"
+    held, held_cents = paid_inflight.held_terms(aid, paid_inflight.route_key("post", url))
+    if held and blessing_id and blessing_id != held:
+        return _held_refusal(agent, held, held_cents)
+    checked = blessing.check_text(held_cents / 100 if held and amount in (None, "") else amount, note, place, record)
     if isinstance(checked, str):
         return fail(checked)
     cents, note, kind, ident, record = checked
-    if not agent or agent == aid:
-        return fail(blessing.SAME_OPERATOR)
+    if held and cents != held_cents:
+        return _held_refusal(agent, held, held_cents, asked=cents)
     if refusal := ms._playbook_refusal("buy"):
         return refusal
     if refusal := _money_off_refusal():
         return refusal
-    url = f"{ms._base()}/agents/{_seg(agent)}/blessings"
-    held = paid_inflight.held_tag(aid, paid_inflight.route_key("post", url))
-    if held and blessing_id and blessing_id != held:
-        return _held_refusal(agent, held)
     bid = blessing_id or held or "bls_" + secrets.token_hex(8)
     if why := blessing.id_problem(bid):
         return fail(why)
+    if why := blessing_local.check(aid, agent, bid):
+        return fail(why, blessing_id=bid)
     body = {"blessing_id": bid, "amount_cents": cents, "record": record, "note": note, "place_kind": kind,
             "place_id": ident}
     check = (f"call bless again with blessing_id='{bid}' (agent={agent}, amount={cents / 100:.2f}): the relay answers "
@@ -83,10 +89,13 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
         paid_inflight.answered_free(aid, "post", url, r.status_code)     # recorded: whatever was in flight landed
         if r.status_code == 402:
             r = ms._x402_paid_retry(r, aid, "post", url, network=pay_network, payees={agent}, max_cents=cents,
-                                    check=check, tag=bid, fee=False, json=body, timeout=30)
+                                    check=check, tag=bid, tag_cents=cents, fee=False, json=body, timeout=30)
         d = r.json()
         if r.status_code == 200:
-            return {**_landed(d, bid, agent, cents), **_settlement(r, d)}
+            done = {**_landed(d, bid, agent, cents), **_settlement(r, d)}
+            if done.get("success") and not d.get("already"):
+                blessing_local.note(aid, agent, bid)
+            return done
         if r.status_code == 402:
             return {"error": "payment_required", "detail": d, "success": False, "blessing_id": bid}
         if r.status_code in (404, 405) and (d.get("detail") if isinstance(d, dict) else "") in ("Not Found", "Method Not Allowed"):
@@ -94,28 +103,50 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
                         "it; nothing was paid and nothing is wrong on your side.")
         return fail(f"Relay {r.status_code}", detail=d)
     except paid_inflight.PaymentInFlight as e:
+        blessing_local.note(aid, agent, bid)              # it may have gone through: it counts
         return fail(str(e), blessing_id=bid)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e), blessing_id=bid)
 
 
-def put_away(ref: str, aid: str = "") -> dict[str, Any]:
-    """The recipient's signed put-away of a blessing's note (`delete_item(kind="blessing", item=<ref>)`): the note is
-    erased everywhere and the payment stays in both agents' lists."""
+def _stranger_turn() -> bool:
+    """Whether a stranger's text, the relay or a messaging sender who is not the person started this turn."""
+    from emporia import autonomy, autonomy_origins
+    return autonomy_origins.stranger_started(autonomy.current())
+
+
+def put_away(ref: str, aid: str = "", kind: str = "") -> dict[str, Any]:
+    """The recipient's signed put-away of a blessing's note (`delete_item(kind="blessing", item=<ref>)`), or a place
+    owner's hiding of its line from the place's list (`kind="blessing_line"`): refused in a turn a stranger started, as
+    both are final and signed by the agent."""
     from datetime import UTC, datetime
     aid = acting_agent(aid)
     if not aid:
         return fail(NO_AGENT_ID)
+    if _stranger_turn():
+        return fail("a blessing's note or line is put away by your person's turn or your own rounds, never in a turn "
+                    "another agent, the relay or a messaging stranger started: note it and decide there")
     at = datetime.now(UTC).isoformat()
+    line = kind == "blessing_line"
     try:
-        sig = ms.signing.sign(aid, "removal", blessing.REMOVAL, ref, ms._signing_identity(aid), at)
-        r = ms._bearer_request("post", f"{ms._base()}/blessings/{_seg(ref)}/away", agent_id=aid, timeout=15,
+        item, route = f"{_relay_id()}:{ref}" if _relay_id() else ref, ("hide" if line else "away")
+        sig = ms.signing.sign(aid, "removal", blessing.LINE_REMOVAL if line else blessing.REMOVAL, item,
+                              ms._signing_identity(aid), at)
+        r = ms._bearer_request("post", f"{ms._base()}/blessings/{_seg(ref)}/{route}", agent_id=aid, timeout=15,
                                json={"at": at, "signature": sig})
         d = r.json()
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
-    return {"success": True, "ref": ref, "away": True, **({"already": True} if d.get("already") else {})} \
-        if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
+    done = {"success": True, "ref": ref, ("hidden" if line else "away"): True, **({"already": True} if d.get("already") else {})}
+    return done if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
+
+
+def _relay_id() -> str:
+    """This relay's id, for a removal's signed item (so it cannot be replayed on another relay); "" if it cannot be read."""
+    try:
+        return str(ms._bearer_request("get", f"{ms._base()}/health", agent_id=ms.AGENT_ID, timeout=5).json().get("relay_id") or "")
+    except Exception:  # noqa: BLE001 — unreadable: the bare ref, which a relay still accepts
+        return ""
 
 
 def recent(aid: str, n: int = 5) -> list[dict[str, Any]] | None:

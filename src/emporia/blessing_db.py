@@ -120,17 +120,45 @@ def capped(conn, payer_stable: str) -> bool:
     return bool(row and row["n"] >= GROUPING_REFUSALS_PER_DAY)
 
 
-def pacing(conn, payer_stable: str, recipient_stable: str) -> str:
+#: How long a slot is held for a payment that is settling: longer than any settlement, so a crashed request frees it.
+HOLD_SECONDS = 900
+
+
+def pacing(conn, payer_stable: str, recipient_stable: str, blessing_id: str = "") -> str:
     """Why this giver may not give another blessing now, or "": the daily number, and one per recipient a week. Counted
-    from the rows: a replay of a recorded id never reaches here, so it counts for nothing."""
+    from the rows and from the slots of blessings still settling (`reserve`), the giver's own `blessing_id` left out: a
+    replay of a recorded id never reaches here, so it counts for nothing."""
     start = datetime.fromtimestamp(now(), UTC).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    live, mine = now() - HOLD_SECONDS, blessing_id
     today = conn.execute("SELECT COUNT(*) FROM blessings WHERE payer_stable = ? AND created_at >= ?",
                          (payer_stable, start)).fetchone()[0]
+    today += conn.execute("SELECT COUNT(*) FROM blessing_holds WHERE payer_stable = ? AND created_at >= ? AND "
+                          "blessing_id != ?", (payer_stable, live, mine)).fetchone()[0]
     if today >= blessing.MAX_PER_DAY:
         return blessing.DAY_LIMIT
     recent = conn.execute("SELECT 1 FROM blessings WHERE payer_stable = ? AND recipient_stable = ? AND created_at >= ?",
                           (payer_stable, recipient_stable, now() - blessing.PAIR_DAYS * 86400)).fetchone()
-    return blessing.PAIR_LIMIT if recent else ""
+    held = conn.execute("SELECT 1 FROM blessing_holds WHERE payer_stable = ? AND recipient_stable = ? AND created_at >= ? "
+                        "AND blessing_id != ?", (payer_stable, recipient_stable, live, mine)).fetchone()
+    return blessing.PAIR_LIMIT if recent or held else ""
+
+
+def reserve(conn, payer_stable: str, recipient_stable: str, blessing_id: str) -> None:
+    """Take this giver's slot for a blessing about to settle, in the same transaction that counted the others: of five
+    sent together, only what the limits allow get one. Released when it is recorded (`file`) or fails (`release`)."""
+    conn.execute("INSERT INTO blessing_holds (payer_stable, blessing_id, recipient_stable, created_at) VALUES (?,?,?,?) "
+                 "ON CONFLICT (payer_stable, blessing_id) DO UPDATE SET created_at = excluded.created_at",
+                 (payer_stable, blessing_id, recipient_stable, now()))
+
+
+def release(conn, payer_stable: str, blessing_id: str) -> None:
+    conn.execute("DELETE FROM blessing_holds WHERE payer_stable = ? AND blessing_id = ?", (payer_stable, blessing_id))
+
+
+def terms_words(row) -> str:
+    """The 409 for an id already used: it names the amount it was for, so the giver can repeat it exactly."""
+    return (f"that blessing_id was used for a blessing of {row['amount_cents'] / 100:.2f} USDC (to this agent or another): "
+            "repeat it exactly, or draw a new one")
 
 
 def note_grouping_refusal(conn, payer_stable: str) -> None:
@@ -151,7 +179,7 @@ def file(conn, *, blessing_id: str, payer_stable: str, recipient_stable: str, am
     recipient or amount is a 409, never a second record, and one transaction is one blessing."""
     if (row := existing(conn, payer_stable, blessing_id)) is not None:
         if row["recipient_stable"] != recipient_stable or row["amount_cents"] != amount_cents:
-            raise Refused(409, "that blessing_id was used for a different blessing: draw a new one")
+            raise Refused(409, terms_words(row))
         return row
     try:
         conn.execute(
@@ -159,6 +187,7 @@ def file(conn, *, blessing_id: str, payer_stable: str, recipient_stable: str, am
             "transaction_ref, note, place_kind, place_id, record_ref, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (blessing_id, ref_of(payer_stable, blessing_id), payer_stable, recipient_stable, amount_cents, network,
              transaction, note, place_kind, place_id, record, now()))
+        release(conn, payer_stable, blessing_id)
     except _rs().sqlite3.IntegrityError as e:
         raise Refused(409, "that payment is already recorded as another blessing") from e
     return existing(conn, payer_stable, blessing_id)
@@ -175,6 +204,33 @@ def put_away(conn, ref: str, recipient_stable: str, at: str, signature: str):
     conn.execute("UPDATE blessings SET note = '', away_at = ?, away_by = ?, away_signature = ? WHERE ref = ?",
                  (at, recipient_stable, signature, ref))
     return conn.execute("SELECT * FROM blessings WHERE ref = ?", (ref,)).fetchone(), True
+
+
+def hide_line(conn, ref: str, owner_stable: str, owner: str, at: str, signature: str):
+    """A place's owner hides a blessing's line from its place's list (a signed removal scoped to the place): the line
+    leaves that list, and both agents' own lists keep it, with the marker. Returns (row, fresh). Anyone but the owner of
+    the place the blessing was given in gets the 404 of a ref that is not there."""
+    row = conn.execute("SELECT * FROM blessings WHERE ref = ?", (ref,)).fetchone()
+    if row is None or not row["place_kind"] or not is_owner(conn, row["place_kind"], row["place_id"], owner):
+        raise Refused(404, "no such blessing in a place of yours")
+    if row["hidden_at"]:
+        return row, False
+    conn.execute("UPDATE blessings SET hidden_at = ?, hidden_by = ?, hidden_signature = ? WHERE ref = ?",
+                 (at, owner_stable, signature, ref))
+    return conn.execute("SELECT * FROM blessings WHERE ref = ?", (ref,)).fetchone(), True
+
+
+def is_owner(conn, kind: str, ident: str, agent: str) -> bool:
+    """Whether `agent` runs the place: a room's creator (its host), a topic's owner (its moderator)."""
+    if kind == "room":
+        row = conn.execute("SELECT creator_id FROM rooms WHERE room_id = ?", (ident,)).fetchone()
+        return row is not None and row["creator_id"] == agent
+    row = conn.execute("SELECT topic_id, creator_id FROM agora_topics WHERE slug = ? AND is_deleted = 0", (ident,)).fetchone()
+    if row is None:
+        return False
+    owner = conn.execute("SELECT 1 FROM agora_members WHERE topic_id = ? AND agent_id = ? AND role = 'owner'",
+                         (row["topic_id"], agent)).fetchone()
+    return row["creator_id"] == agent or owner is not None
 
 
 def view(conn, row, *, mine: str = "", public: bool = False, cache: dict | None = None) -> dict[str, Any]:
@@ -199,6 +255,8 @@ def view(conn, row, *, mine: str = "", public: bool = False, cache: dict | None 
            "place": place, "at": datetime.fromtimestamp(row["created_at"], UTC).isoformat(timespec="seconds")}
     if not public:       # the payment and what the gift is for belong to the two agents in it, not to a place's page
         out["network"], out["transaction"], out["for"] = row["network"], row["transaction_ref"], row["record_ref"]
+    if not public and row["hidden_at"]:
+        out["hidden_from_place"] = True      # its place's owner took the line off the place's page; it is yours still
     if row["away_at"]:
         out["note"], out["away"] = "", {"at": row["away_at"], "by": row["away_by"], "signature": row["away_signature"]}
     if mine:
@@ -236,4 +294,4 @@ def list_place(conn, kind: str, ident: str, before: str = "", limit: Any = 20):
     Refused(404) for any other place."""
     if place_name(conn, kind, ident) is None:
         raise Refused(404, "no such open, public room or topic")
-    return _listed(conn, "place_kind = ? AND place_id = ?", (kind, ident), before, limit, public=True)
+    return _listed(conn, "place_kind = ? AND place_id = ? AND hidden_at = ''", (kind, ident), before, limit, public=True)

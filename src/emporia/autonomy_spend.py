@@ -53,6 +53,8 @@ def relay_spend_cents() -> int:
 def spend_allowed_cents(turn=None) -> int:
     """The per-day autonomous spending for this turn's class (0: none)."""
     turn = turn or _a().current()
+    if turn_class(turn) == "guest":
+        return 0                    # a messaging sender who is not the person spends nothing
     if turn_class(turn) in STRANGER_CLASSES:
         return relay_spend_cents()
     from emporia import playbook

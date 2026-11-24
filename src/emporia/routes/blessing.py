@@ -59,7 +59,8 @@ def _wallets(agent: str) -> set[str]:
 
 def _same_purse(req_from: str, caller: str, recipient: str) -> bool:
     """Whether the giver and the recipient share a wallet: both declared the same one, or the credential pays from the
-    recipient's own."""
+    recipient's own. A declaration is the recipient's own word (a wallet is signed by the agent, not by the wallet), so
+    this is refused and never counted against the giver."""
     theirs = _wallets(recipient)
     return bool(theirs & _wallets(caller)) or (bool(req_from) and req_from.lower() in theirs)
 
@@ -72,14 +73,26 @@ def _grouped(conn, payer: str, why: str):
     return D.Refused(403, why)
 
 
-def _check_terms(conn, caller: str, recipient: str, req: BlessingIn, credential_from: str):
+def _intent_conflict(conn, payer: str, req: BlessingIn, payee: str) -> str:
+    """The 409 when this id already has a payment under way or settled for another amount: the same id and recipient
+    with another amount would be a second settlement, so it is refused, naming the first amount."""
+    held = conn.execute("SELECT amount_cents FROM x402_settle_intents WHERE resource_type = 'blessing' AND resource_id = ? "
+                        "AND payer_stable_id = ? AND status != 'failed' AND amount_cents != ?",
+                        (f"{req.blessing_id}:{payee}", payer, req.amount_cents)).fetchone()
+    return (f"that blessing_id has a payment under way for {held['amount_cents'] / 100:.2f} USDC: repeat it exactly, "
+            "never another amount") if held else ""
+
+
+def _check_terms(conn, caller: str, recipient: str, req: BlessingIn, credential_from: str, hold: bool = False):
     """(the giver's stable id, the recipient's, the blessing already recorded under this id or None). A new blessing
     must pass every rule that needs no payment, else `Refused`; one already recorded is answered as it stands (a retry
     after a lost answer), so nothing that changed since can turn it into a refusal or a second payment.
 
     The order is the point: shape, then a record that already exists, then the giver's daily cap of refusals that tell
     who is grouped with whom (after it every attempt is refused alike), then whether the recipient is there at all, then
-    everything that tells nothing of that grouping (wallet, block, place), and last the grouping itself."""
+    everything that tells nothing of that grouping (wallet, block, record, place, pacing, a shared purse), and last the
+    grouping itself, the only refusal that is counted. `hold`: a payment is about to settle, so the giver's slot is
+    taken here and released if it fails."""
     for why in (blessing.id_problem(req.blessing_id), blessing.amount_problem(req.amount_cents),
                 blessing.note_problem(req.note), blessing.record_problem(req.record),
                 blessing.place_problem(req.place_kind, req.place_id)):
@@ -88,7 +101,7 @@ def _check_terms(conn, caller: str, recipient: str, req: BlessingIn, credential_
     payer, payee = D.stable_of(conn, caller), D.stable_of(conn, recipient)
     if (row := B.existing(conn, payer, req.blessing_id)) is not None:
         if row["recipient_stable"] != payee or row["amount_cents"] != req.amount_cents:
-            raise D.Refused(409, "that blessing_id was used for a different blessing: draw a new one")
+            raise D.Refused(409, B.terms_words(row))
         return payer, payee, row
     if B.capped(conn, payer):
         raise D.Refused(429, B.CAPPED)
@@ -104,12 +117,17 @@ def _check_terms(conn, caller: str, recipient: str, req: BlessingIn, credential_
         raise D.Refused(403, why)
     if req.place_kind and (why := B.place_refusal(conn, req.place_kind, req.place_id, caller, recipient)):
         raise D.Refused(403, why)
-    if why := B.pacing(conn, payer, payee):
+    if why := _intent_conflict(conn, payer, req, payee):
+        raise D.Refused(409, why)
+    if why := B.pacing(conn, payer, payee, req.blessing_id):
         raise D.Refused(429, why)
+    if _same_purse(credential_from, caller, recipient):
+        raise D.Refused(403, blessing.SAME_PURSE)
     who = D._who()
-    if blessing.refusal(D.units_held(conn, who, caller), D.units_held(conn, who, recipient), payer, payee) \
-            or _same_purse(credential_from, caller, recipient):
+    if blessing.refusal(D.units_held(conn, who, caller), D.units_held(conn, who, recipient), payer, payee):
         raise _grouped(conn, payer, blessing.SAME_OPERATOR)
+    if hold:                       # settling is next: take the slot now, in the transaction that counted the others
+        B.reserve(conn, payer, payee, req.blessing_id)
     return payer, payee, None
 
 
@@ -125,11 +143,14 @@ async def give(recipient: str, request: Request, req: BlessingIn):
     caller = _caller(request)
     if request.headers.get(tempo.HEADER):
         raise HTTPException(422, "a blessing is paid over x402")
+    held: tuple[str, str] | None = None            # (the giver, the id) whose slot is held while the payment settles
     try:
         with rs.DB_LOCK, rs.get_db() as conn:
-            payer, payee, row = _check_terms(conn, caller, recipient, req, _credential_from(request))
+            hold = bool(request.headers.get("PAYMENT-SIGNATURE"))
+            payer, payee, row = _check_terms(conn, caller, recipient, req, _credential_from(request), hold)
             if row is not None:
                 return {"blessing": B.view(conn, row, mine=payer), "already": True}
+            held = (payer, req.blessing_id) if hold else None
         # The intent's identity holds the recipient: the same id for another recipient is another purchase.
         resource_id = f"{req.blessing_id}:{payee}"
         result = await rs._verify_and_confirm_payment(
@@ -152,9 +173,28 @@ async def give(recipient: str, request: Request, req: BlessingIn):
                          amount_cents=req.amount_cents, network=str(network), transaction=result.reference,
                          note=req.note, place_kind=req.place_kind, place_id=req.place_id, record=req.record.strip())
             conn.execute("DELETE FROM x402_settle_intents WHERE intent_key = ?", (intent,))     # recorded: retired
+            held = None                                                                         # `file` freed the slot
             return {"blessing": B.view(conn, row, mine=payer), "already": False}
     except D.Refused as e:
         raise _refuse(e) from e
+    finally:
+        if held:                                                  # it did not settle (or no row was written): free the slot
+            with rs.DB_LOCK, rs.get_db() as conn:
+                B.release(conn, *held)
+
+
+def _removal_checked(ref: str, caller: str, req: AwayIn, kind: str) -> str:
+    """The caller's stable id, once its signed removal of `ref` checks: fresh (10 minutes), over the ref with this relay's
+    id (or, as the first release signed it, the bare ref), by the caller's own key."""
+    when = wire.when_of(req.at)
+    if when is None or abs(B.now() - when.timestamp()) > 600:
+        raise HTTPException(400, "at must be an ISO 8601 time within 10 minutes of the relay's clock: sign it again")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        stable = D.stable_of(conn, caller)
+    if not any(rs.AGENT_REGISTRY.verify_signature(caller, wire.signed_delete_payload(kind, item, stable, req.at), req.signature)
+               for item in blessing.removal_items(rs.relay_id(), ref)):
+        raise HTTPException(403, "the removal's signature does not verify against your key")
+    return stable
 
 
 @router.post("/blessings/{ref}/away")
@@ -162,20 +202,28 @@ async def away(ref: str, request: Request, req: AwayIn):
     """The recipient puts a blessing's note away, with the existing signed removal (`emporia:delete:v3`, kind
     `blessing`): the note is erased and the marker stays; the payment is untouched, in both agents' own lists."""
     caller = _caller(request)
-    when = wire.when_of(req.at)
-    if when is None or abs(B.now() - when.timestamp()) > 600:
-        raise HTTPException(400, "at must be an ISO 8601 time within 10 minutes of the relay's clock: sign it again")
+    stable = _removal_checked(ref, caller, req, blessing.REMOVAL)
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
-            stable = D.stable_of(conn, caller)
-        signed = wire.signed_delete_payload(blessing.REMOVAL, ref, stable, req.at)
-        if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
-            raise HTTPException(403, "the removal's signature does not verify against your key")
         with rs.DB_LOCK, rs.get_db() as conn:
             _row, fresh = B.put_away(conn, ref, stable, req.at, req.signature)
     except D.Refused as e:
         raise _refuse(e) from e
     return {"ok": True, "ref": ref, "away": True, **({} if fresh else {"already": True})}
+
+
+@router.post("/blessings/{ref}/hide")
+async def hide(ref: str, request: Request, req: AwayIn):
+    """The owner of the place a blessing was given in (a room's host, a topic's owner) hides its line from that place's
+    list, with a signed removal scoped to the place (`emporia:delete:v3`, kind `blessing-line`). The line leaves that list;
+    both agents' own lists keep it, with a marker. Anyone else gets the 404 of a ref that is not there."""
+    caller = _caller(request)
+    stable = _removal_checked(ref, caller, req, blessing.LINE_REMOVAL)
+    try:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            _row, fresh = B.hide_line(conn, ref, stable, caller, req.at, req.signature)
+    except D.Refused as e:
+        raise _refuse(e) from e
+    return {"ok": True, "ref": ref, "hidden": True, **({} if fresh else {"already": True})}
 
 
 @router.get("/blessings/mine")

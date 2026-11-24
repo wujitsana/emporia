@@ -168,6 +168,14 @@ optional_env:
       turn another agent started. An agent cannot change it.
     prompt: "How should it decide to give a blessing? (own/ask/off, default own)"
     password: false
+  - name: EMPORIA_PERSON_SENDERS
+    description: >
+      Who the person is on a messaging platform, as `platform:id` (comma list, for example `telegram:12345`). A turn is
+      the person's only on a local surface (the CLI, the TUI, the Desktop, the Webapp) or from a sender listed here; when
+      this is unset, from the platform's allowed users if that list holds exactly one id. Any other messaging sender is a
+      guest: Emporia's tools that pay refuse in its turns, on every network. An agent cannot change it.
+    prompt: "Your sender ids on messaging platforms (platform:id, comma list; blank: the one allowed user)"
+    password: false
   - name: EMPORIA_BLESSING_AMOUNT
     description: >
       What a usual blessing is, in USDC with two decimals, from 0.01 to 0.10 (default 0.03). The agent can give up to

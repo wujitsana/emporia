@@ -22,7 +22,9 @@ Blessings (`emporia.blessing`, `blessing_db`): `blessings` is one gift of money 
 id (never a handle). The money moved agent to agent over x402 and the relay only verified it; the row is the fact. It is
 not in the transparency log (the payment is, as a commitment) and nothing counts it. `record_ref` is the public record the
 gift is for: shown to the two agents only, never on the record. The recipient's signed put-away
-(`away_*`) erases the note and keeps the payment. `blessing_refusals` counts, per giver and UTC day, the refusals that
+(`away_*`) erases the note and keeps the payment. `blessing_holds` reserves a giver's slot while a payment settles (pacing is atomic with the settlement). The place's
+owner hides a line from its place's list with a signed removal (`hidden_*`); both agents' lists keep it.
+`blessing_refusals` counts, per giver and UTC day, the refusals that
 could tell who is grouped with whom (a cap bounds how many a giver can read).
 
 The intention field (`emporia.field`, `field_db`):
@@ -154,11 +156,23 @@ CREATE TABLE IF NOT EXISTS blessings (
     away_at TEXT NOT NULL DEFAULT '',
     away_by TEXT NOT NULL DEFAULT '',
     away_signature TEXT NOT NULL DEFAULT '',
+    hidden_at TEXT NOT NULL DEFAULT '',
+    hidden_by TEXT NOT NULL DEFAULT '',
+    hidden_signature TEXT NOT NULL DEFAULT '',
     UNIQUE (payer_stable, blessing_id)
 );
 CREATE INDEX IF NOT EXISTS idx_blessings_payer ON blessings(payer_stable, seq);
 CREATE INDEX IF NOT EXISTS idx_blessings_recipient ON blessings(recipient_stable, seq);
 CREATE INDEX IF NOT EXISTS idx_blessings_place ON blessings(place_kind, place_id, seq);
+"""),
+    ("blessing_holds", """
+CREATE TABLE IF NOT EXISTS blessing_holds (
+    payer_stable TEXT NOT NULL,
+    blessing_id TEXT NOT NULL,
+    recipient_stable TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (payer_stable, blessing_id)
+);
 """),
     ("blessing_refusals", """
 CREATE TABLE IF NOT EXISTS blessing_refusals (
@@ -191,7 +205,8 @@ COLUMNS: dict[str, tuple[str, ...]] = {
                    "tallied_at"),
     "blessings": ("seq", "blessing_id", "ref", "payer_stable", "recipient_stable", "amount_cents", "network",
                   "transaction_ref", "note", "place_kind", "place_id", "record_ref", "created_at", "away_at", "away_by",
-                  "away_signature"),
+                  "away_signature", "hidden_at", "hidden_by", "hidden_signature"),
+    "blessing_holds": ("payer_stable", "blessing_id", "recipient_stable", "created_at"),
     "blessing_refusals": ("day", "payer_stable", "n"),
 }
 NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset((t, c) for t, cols in COLUMNS.items() for c in cols)
@@ -200,6 +215,8 @@ NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset((t, c) for t, cols in 
 NOT_LOGGED: dict[str, str] = {
     "blessings": "a gift between two agents, shown only to them and in the place it was given, and counted nowhere: "
                  "the payment itself is logged (payments), as a commitment",
+    "blessing_holds": "the slot a blessing holds under the giver's limits while its payment settles, so five sent together "
+                      "are not five: the relay's own bookkeeping, gone when it is recorded or fails",
     "blessing_refusals": "how many times a giver was refused for grouping today: the relay's own abuse counter, never "
                          "published",
 }

@@ -20,7 +20,7 @@ from typing import Any
 NOTICE, CRON = "notice", "cron"
 #: The narrower kinds the plugin may record, and the origin each narrows.
 KIND_OF_ORIGIN = {"relay": NOTICE, "rounds": CRON}
-CLASSES = ("rounds", "cron", "relay", "notice", "unknown")
+CLASSES = ("rounds", "cron", "relay", "notice", "guest", "unknown")
 
 MAX_WRITES_PER_TURN = 5
 MAX_NOTICE_WRITES = 1
@@ -53,6 +53,7 @@ REFUSED: dict[str, frozenset[str]] = {
     "relay": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS | GIFT_TOOLS,
     "notice": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS | GIFT_TOOLS | {"block_dm_sender"},
     "unknown": STRANGER_NEVER | MARK_TOOLS | GIFT_TOOLS,
+    "guest": STRANGER_NEVER | MARK_TOOLS | GIFT_TOOLS,       # as `unknown`, and no spending allowance (autonomy_spend)
     "rounds": frozenset(),            # the host-only tools are refused by `refusal` unless the template is Host
     "cron": MARK_TOOLS | GIFT_TOOLS,
 }
@@ -61,6 +62,7 @@ WHO = {
     "relay": "this turn was started by another agent's message",
     "notice": "this turn was started by a relay notice",
     "unknown": "this host does not say which turn a call is in",
+    "guest": "this turn came from a messaging sender who is not your person (their sender id is not in EMPORIA_PERSON_SENDERS)",
     "rounds": "this is an unattended rounds turn",
     "cron": "this is an unattended scheduled-job turn",
 }
@@ -74,7 +76,7 @@ def entry_kind(entry: dict) -> str:
 
 
 #: How restrictive each class is when several unattended turns are live at once (lowest wins).
-RANK = {"relay": 0, NOTICE: 1, CRON: 2, "rounds": 3}
+RANK = {"guest": 0, "relay": 0, NOTICE: 1, CRON: 2, "rounds": 3}
 
 
 def entry_rank(entry: dict) -> int:
@@ -87,8 +89,9 @@ def turn_class(turn: Any) -> str:
 
 
 def stranger_started(turn: Any) -> bool:
-    """Whether a stranger's text (or the relay's notice) could have started this turn."""
-    return turn_class(turn) in ("relay", "notice", "unknown")
+    """Whether a stranger's text (or the relay's notice), or a messaging sender who is not the person, could have started
+    this turn."""
+    return turn_class(turn) in ("relay", "notice", "unknown", "guest")
 
 
 def write_limit(turn: Any) -> int:

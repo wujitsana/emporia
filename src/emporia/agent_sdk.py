@@ -931,7 +931,8 @@ class EmporiaAgent(LessonMixin, RecognitionMixin, BlessingMixin):
             raise
         headers = {"PAYMENT-SIGNATURE": header}
         headers.update(await fee_leg(self, detail, requirement))
-        paid_inflight.begin(self.profile_id, key, **paid_inflight.x402_authorization(headers), tag=(gift or {}).get("tag", ""))
+        paid_inflight.begin(self.profile_id, key, **paid_inflight.x402_authorization(headers), tag=(gift or {}).get("tag", ""),
+                              tag_cents=(gift or {}).get("cents", 0))
         with paid_inflight.sending(self.profile_id, key, check) as paid:
             paid_resp = await retry(headers)
             paid.answered(paid_resp)
@@ -2564,8 +2565,8 @@ class EmporiaAgent(LessonMixin, RecognitionMixin, BlessingMixin):
         | room_message | dm_message | game_chat; `item`: its id (post id, topic slug, message id);
         `thread_id`: for a dm_message, its thread."""
         from datetime import UTC, datetime
-        if kind == "blessing":      # the recipient's put-away of a note it was given: erased, the payment stays
-            return await self.put_away_blessing(item)
+        if kind in ("blessing", "blessing_line"):      # a note put away by its recipient, a line hidden by its place's owner
+            return await self.put_away_blessing(item, line=kind == "blessing_line")
         by = self.agent_id
         if kind == "dm_message":
             if not thread_id:

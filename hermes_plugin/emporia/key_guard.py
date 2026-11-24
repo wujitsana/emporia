@@ -333,6 +333,9 @@ _PERSON_SETTINGS_WRITE = _setting_written(_names.PERSON_SETTINGS)
 # A setting the guard does not name is the person's too: any other EMPORIA_ name written to a config (see key_guard_names).
 _ANY_SETTING_WRITE = _setting_written((_names.ANY_SETTING,))
 _EMPORIA_NAME = re.compile(r"\bEMPORIA_\w+")
+#: A part of the blessing settings or of who the person is on a messaging platform, however an edit spells it
+#: (`sed -i 's/BLESSINGS=off/BLESSINGS=own/'`, `sed -i '/BLESS/d'`): deleting the line gives the most permissive default.
+_BLESS_TEXT = re.compile(r"BLESS|PERSON_SENDERS", re.I)
 # The quotes a shell drops: empty pairs and backslashes inside a word (`acc''ess`, `main\\net`), and a quote pair around a
 # single word (`'agent'`). Quoted text with spaces (display text, a message) keeps its quotes, so it is not read as a command.
 _INSIDE_WORD = re.compile(r"""(?<=\w)(?:''|""|\\)(?=\w)""")
@@ -411,7 +414,9 @@ def _deletes_setting(args: dict) -> bool:
     """A command that removes or rewrites lines of a profile's .env or config.yaml and names an EMPORIA_ setting
     (`sed -i '/EMPORIA_X/d' .env`): taking a line out restores its default, which is a change like any write."""
     texts = [t for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key))]
-    return any(_CONFIG_FILE.search(t) and _EMPORIA_NAME.search(t) and _names.DELETE_VERB.search(t) for t in _spellings(texts))
+    return any(_CONFIG_FILE.search(t) and (_EMPORIA_NAME.search(t) and _names.DELETE_VERB.search(t)
+                                           or _BLESS_TEXT.search(t) and (_names.DELETE_VERB.search(t) or _names.CHARACTER_WRITE.search(t)))
+               for t in _spellings(texts))
 
 
 def _disables_plugin(args: dict) -> bool:
