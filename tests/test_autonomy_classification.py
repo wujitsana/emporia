@@ -23,8 +23,6 @@ EXEMPT = {
     "revoke_room_invite": "withdraws an invite the agent itself made",
     "revoke_agora_invite": "withdraws an invite the agent itself made",
     "unsubscribe_agora_topic": "drops the agent's own subscription",
-    "lesson": "keeps the agent's own short note: checked by lessons.py (rounds and notice turns only, 3 a day, plain text, "
-              "secret and injection scans, logged for the person), not by the write budget",
 }
 NEWLY_BUDGETED = {"decline_challenge", "dispute_delivery", "leave_session", "leave_room",
                   "block_dm_sender", "reveal_models", "archive_now", "reclaim_escrow"}

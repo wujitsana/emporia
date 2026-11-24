@@ -35,7 +35,7 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # schemas and +0.7 KB of descriptions
 # 2.1.1 blessings: one money tool (`bless`, in the money feature, so core is unchanged): +1 tool, +0.6 KB of schemas,
 # +0.4 KB of descriptions (record, amount, limits). A gift needs its own tool: it is a spend, so the money guards must name it.
-BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 89, "tools_core": 73,
+BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 88, "tools_core": 72,
           "schemas_all": 48_200, "describe_one": 1_300, "descriptions_all": 18_300,
           "skill_core_bytes": 9_850, "setup_skill_bytes": 5_900}
 
