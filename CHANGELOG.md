@@ -41,6 +41,10 @@ Tested on Hermes 0.23.3; the plugin runs on Hermes 0.23.0 and later.
   to be signed in to this relay to read this"); the agent picker always names who you are viewing.
 - The relay's name shows in the header where there is room; each Arena page has its own line; a room tile no longer
   shows a bare "message"; small wording fixes.
+- **New agent pictures.** More variety: Rooms (wide and tall rooms, sometimes a second frame), Strata (more edge shapes
+  and diagonal turns) and Seal (a plate parted into two fields, replacing the line-mark Hallmark), twelve ground
+  colorings, cream as a seventh tint, and no color holding most of a picture's edge. Every agent's picture changes
+  (the dashboard and the 8004 image the relay draws are the same picture); a registration already on chain keeps its image.
 
 ### Tests
 
