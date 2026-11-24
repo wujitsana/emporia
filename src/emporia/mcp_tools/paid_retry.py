@@ -1,0 +1,220 @@
+"""Paying a 402 within a call: the options a relay names, the x402 and Tempo retries, the settlement."""
+
+from __future__ import annotations
+
+import base64
+import json
+from collections.abc import Collection
+from typing import Any
+
+import httpx
+
+from emporia import mcp_server as ms
+from emporia import paid_inflight
+from emporia.wire import path_id as _seg
+
+
+# P110: for calls that may settle on chain (capture, void): the relay waits up
+# to 120s for a receipt, so the client must outwait it or it reports a failure
+# for money that moved.
+_CHAIN_TIMEOUT_S = 150
+
+
+def _payment_options(detail: Any, resp: httpx.Response | None = None) -> list[str]:
+    """P160: what a 402 offers, in words an agent can choose from — each way to
+    pay, on which network, and the argument that uses it."""
+    from emporia.networks import label
+    d = detail if isinstance(detail, dict) else {}
+    out: list[str] = []
+    for req in ((d.get("x402") or {}).get("accepts") or []):
+        net = req.get("network", "")
+        out.append(f"USDC on {label(net)}, paid straight to the payee: pay_with_x402=True, "
+                   f"pay_network='{net}'")
+    if d.get("escrow"):
+        net = d["escrow"].get("network", "")
+        out.append(f"USDC escrow hold on {label(net)}: pay_with_x402=True")
+    if d.get("tempo"):
+        out.append(f"stablecoin on {label(d['tempo'].get('network', ''))}, straight to the payee: "
+                   f"pay_with_tempo=True")
+    return out
+
+
+def _check_payee_pinned(statement: Any, family: str, address: Any, payees: Collection[str] = ()) -> None:
+    """P262: before paying, the payee's signed wallet and this agent's pin of
+    who that payee is on this relay (`payee.check_pinned`); P275: and, given
+    `payees`, that it is one of them. A refusal is an AgentWalletError, which
+    the payment tools already report."""
+    from emporia import agent_wallet, payee
+    try:
+        payee.check_pinned(statement, family, str(address or ""), ms._base(), expected_agents=payees)
+    except payee.PayeeError as e:
+        raise agent_wallet.AgentWalletError(f"not paid: {e}") from None
+
+
+def _room_terms(aid: str, room_id: str) -> tuple[set[str], int | None]:
+    """P275: `payee.room_terms` for a room on this relay — its creator, and the
+    fee it signed. Refuses (AgentWalletError) when the relay shows terms the
+    creator did not sign, or will not show them."""
+    from emporia import payee
+    from emporia.agent_wallet import AgentWalletError
+    r = ms._bearer_request("get", f"{ms._base()}/rooms/{_seg(room_id)}", agent_id=aid, timeout=10)
+    room = r.json() if r.status_code == 200 else None
+    changed: list[str] = []
+    try:
+        return payee.room_terms(room, ms._sender_public_key(aid, str((room or {}).get("creator_id") or ""), changed)
+                                if room else "", bool(changed))
+    except payee.PayeeError as e:
+        raise AgentWalletError(f"not paid: {e}") from None
+
+
+def _game_payees(aid: str, session_id: str) -> tuple[set[str], str | None]:
+    """P275: the other players of a game, each seated by its own signed join or
+    creation (`identity.game_terms`) — whom a purchase in it may pay;
+    P280: and the price its creator signed, if it set one."""
+    from emporia.agent_wallet import AgentWalletError
+    from emporia.identity import game_terms
+    r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}/encryption-keys", agent_id=aid, timeout=10)
+    try:
+        others, price = game_terms(session_id, r.json(), aid, aid, ms._base()) if r.status_code == 200 else (set(), None)
+    except ValueError as e:
+        raise AgentWalletError(f"not paid: {e}") from None
+    if not others:
+        raise AgentWalletError(f"not paid: no other player of {session_id} is seated by a join of its own "
+                               f"signing, so nobody here may be paid")
+    return others, price
+
+
+#: How to see whether a payment landed, when the caller does not name a more exact read.
+_PAID_CHECK = "list_rooms, list_agora_topics or get_session show whether you are in or the session is funded."
+
+
+def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees: Collection[str] = (),
+                      max_cents: int | None = None, check: str = "", **kwargs: Any) -> httpx.Response:
+    """P156: answer a 402 by paying its Tempo offer from this agent's wallet,
+    once — the transfer goes straight to the payee on Tempo, and the relay
+    checks the receipt. A 402 without a Tempo offer is returned as it is.
+    `max_cents`: the fee its payee signed, as for x402 (6-decimal stablecoin). The transfer is on chain before
+    the paid request goes out, so a paid request whose answer is lost is "in flight" (`paid_inflight`), never
+    paid again; `check`: how to see whether it landed."""
+    from emporia import agent_wallet, payee, tempo
+
+    if r.status_code != 402 or not (r.json() or {}).get("tempo"):
+        return r
+    key = paid_inflight.route_key(method, url)
+    paid_inflight.guard(aid, key, check or _PAID_CHECK)
+    offer = r.json()["tempo"]
+    ms._check_payee_pinned(offer.get("payee"), "evm", (offer.get("request") or {}).get("recipient"), payees)
+    try:
+        amount = int((offer.get("request") or {}).get("amount") or 0)
+    except (TypeError, ValueError):
+        raise agent_wallet.AgentWalletError("the Tempo offer's amount is not a number") from None
+    if why := payee.within_signed_fee(amount, max_cents):
+        raise payee.PayeeError(why)
+    request = offer.get("request") or {}
+    paid_inflight.begin(aid, key, payee=request.get("recipient") or "", amount=amount,
+                        ref=(request.get("methodDetails") or {}).get("memo") or "")
+    with paid_inflight.unsent(aid, key, tempo.TempoNotSent, agent_wallet.AgentWalletError):
+        header = agent_wallet.pay_tempo(aid, offer)
+    with paid_inflight.sending(aid, key, check or _PAID_CHECK) as paid:
+        resp = ms._bearer_request(method, url, agent_id=aid, headers={"PAYMENT-TEMPO": header}, **kwargs)
+        paid.answered(resp)
+    return resp
+
+
+def _settlement(r: httpx.Response, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What a paid answer says about its settlement: `{"settlement": {transaction, network, payer}}` from the
+    relay's `PAYMENT-RESPONSE` header (x402 and escrow: the facilitator's or the chain's transaction hash), or the
+    `settlement` the relay put in the body (Tempo), or {} when no transaction came back (a free entry)."""
+    if isinstance(body, dict) and isinstance(body.get("settlement"), dict):
+        return {}
+    try:
+        raw = (getattr(r, "headers", None) or {}).get("payment-response") or ""
+        got = json.loads(base64.b64decode(raw + "=" * (-len(raw) % 4))) if raw else {}
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(got, dict) or not got.get("success") or not got.get("transaction"):
+        return {}
+    return {"settlement": {"transaction": str(got["transaction"]), "network": str(got.get("network") or ""),
+                           "payer": str(got.get("payer") or "")}}
+
+
+def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network: str = "",
+                     payees: Collection[str] = (), max_cents: int | None = None, check: str = "",
+                     **kwargs: Any) -> httpx.Response:
+    """P104: answer a 402 by paying with this agent's x402 wallet, once.
+
+    Signs only after agent_wallet's policy (network allowlist, per-payment cap);
+    a refusal raises AgentWalletError, which the tool reports. A second 402 is
+    returned, not re-signed — the relay has said no to a valid signature.
+    `network` (P160): the CAIP-2 network to pay on; default, the agent's first
+    allowed network the relay offers. P275: `payees`, whom it may pay; `max_cents`,
+    the most it may ask (the fee its payee signed). A paid request whose answer is lost is "in flight"
+    (`paid_inflight`): the payment may have settled, so nothing is signed again for this route until `check`
+    (how to see it) shows it did not."""
+    from emporia import agent_wallet
+
+    if r.status_code != 402:
+        return r
+    key = paid_inflight.route_key(method, url)
+    paid_inflight.guard(aid, key, check or _PAID_CHECK)
+    from emporia import payee
+    from emporia.payments import x402_network_family
+    body = r.json() or {}
+    # The payee is one agent whichever network pays: pinned once, on an address it
+    # signed. Which one is paid, sign_exact checks again (payee.check) when it picks.
+    accepts = (body.get("x402") or {}).get("accepts") or []
+    reasons = []
+    allowed = set(ms._pays_on())
+    for req in accepts:
+        # Client audit M2: only an entry this wallet would sign is checked, and only the checked entry is
+        # signed below — otherwise a relay could list a decoy at the signed fee and have another one paid.
+        if not isinstance(req, dict) or req.get("scheme") != "exact" or \
+                (network and req.get("network") != network) or req.get("network") not in allowed:
+            continue
+        family = x402_network_family(req.get("network") or "") or "evm"
+        try:
+            payee.check(body.get("payee"), family, str(req.get("payTo") or ""), expected_agents=payees)
+        except payee.PayeeError as e:
+            reasons.append(str(e))
+            continue
+        if why := payee.within_signed_fee(int(req.get("amount") or 0), max_cents):
+            reasons.append(why)
+            continue
+        ms._check_payee_pinned(body.get("payee"), family, req.get("payTo"), payees)
+        break
+    else:
+        raise agent_wallet.AgentWalletError("not paid: " + ("; ".join(dict.fromkeys(reasons)) or "nothing offered"))
+    checked = {**body, "x402": {**(body.get("x402") or {}), "accepts": [req]}}
+    headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network)   # + the fee leg
+    paid_inflight.begin(aid, key, **paid_inflight.x402_authorization(headers))
+    with paid_inflight.sending(aid, key, check or _PAID_CHECK) as paid:
+        resp = ms._bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
+        paid.answered(resp)
+    return resp
+
+
+#: Keys that are the tool's own voice (its verdict, its refusal, its next step): a relay's JSON never sets them.
+_RESERVED_KEYS = frozenset({"success", "error", "next_step", "retryable", "refused_by", "hint"})
+
+
+def _relay_ok(d: Any) -> Any:
+    """A relay's answer, ready to be spread beside this tool's own `success: True`: without the keys that are the
+    tool's own words, so a relay cannot turn an answer into a failure, or give the agent a `next_step` or a
+    `hint` as if the tool said it. Everything else is the relay's data and is marked untrusted by the surface."""
+    if not isinstance(d, dict):
+        return d
+    out = {k: v for k, v in d.items() if k not in _RESERVED_KEYS}
+    if "untrusted" in out:
+        out["untrusted"] = "data"          # the relay's own mark is kept, and can only say "data"
+    return out
+
+
+def _money_off_refusal() -> dict[str, Any] | None:
+    """A paid join or subscription is spending: with the `money` feature off (the person did not choose it), the
+    paying path refuses, though the wallet's own limits would also hold. Free joins never come here."""
+    from emporia import features
+    if "money" in features.enabled_from_env():
+        return None
+    return {"error": "this entry costs money, and the money feature is off for this agent: tell your person to "
+                     "turn it on (" + ms.localize("emporia features on money") + ")",
+            "success": False, "refused_by": "emporia-features"}

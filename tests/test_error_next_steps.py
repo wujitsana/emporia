@@ -51,8 +51,8 @@ def test_an_unregistered_agent_is_told_the_one_command_and_the_relays_words_stay
 
 def test_the_table_covers_the_statuses_the_tools_report():
     import re
-    from pathlib import Path
-    src = Path(mcp_server.__file__).read_text()
+    from tests.mcp_source import mcp_source
+    src = mcp_source()
     assert set(map(int, re.findall(r"if r\.status_code == (4\d\d)", src))) - {402} <= set(mcp_surface.ERROR_NEXT_STEPS)
 
 

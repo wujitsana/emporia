@@ -275,7 +275,8 @@ def test_relay_controls_wait_for_a_yes():
 
 def test_no_agent_tool_reaches_the_operators_write():
     """A snapshot is the person's command: no MCP tool posts one."""
-    src = (REPO / "src" / "emporia" / "mcp_server.py").read_text()
+    from tests.mcp_source import mcp_source
+    src = mcp_source()
     assert "/operator/snapshot" not in src
 
 

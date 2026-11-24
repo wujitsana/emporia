@@ -119,7 +119,9 @@ def _calls(path: Path) -> list[str]:
 
 @pytest.mark.parametrize("module", ["mcp_server.py", "agent_sdk.py"])
 def test_the_agent_signs_only_through_signing(module):
-    assert _calls(SRC / module) == [], f"{module} signs around signing.py"
+    from tests.mcp_source import mcp_files
+    paths = mcp_files() if module == "mcp_server.py" else [SRC / module]
+    assert [c for path in paths for c in _calls(path)] == [], f"{module} signs around signing.py"
 
 
 def test_every_id_emporia_derives_is_sha256(tmp_path):

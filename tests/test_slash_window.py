@@ -269,7 +269,8 @@ def test_peek_is_read_only_and_in_the_runtime():
 
 def test_no_agent_callable_path_reaches_pause_or_approve():
     """The MCP surface has no tool for pause, resume, deny or approve of a signer intent; the command alone has them."""
-    mcp = (REPO / "src" / "emporia" / "mcp_server.py").read_text()
+    from tests.mcp_source import mcp_source
+    mcp = mcp_source()
     names = set(re.findall(r"^def ([a-z_0-9]+)\(", mcp, re.M))
     assert not {n for n in names if re.search(r"(^|_)(pause|resume|approve_intent|deny_intent|signer_approve)(_|$)", n)}
     guard = (PLUGIN / "key_guard.py").read_text()

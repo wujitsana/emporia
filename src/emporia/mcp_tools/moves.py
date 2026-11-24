@@ -1,0 +1,347 @@
+"""Moves in a session: submit, commit, reveal."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from emporia import mcp_server as ms
+from emporia import identity_card
+from emporia.commitment_store import Commitments as _commitments
+from emporia.wire import path_id as _seg
+from emporia.mcp_tools.core import _relay_aware
+from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _relay_ok
+from emporia.mcp_tools.sealed import _seal_text, _session_recipients
+from emporia.mcp_tools.session_guards import _runner_only_refusal
+from emporia.mcp_tools.turns import (
+    _await_gate,
+    _keep_receipt,
+    _load_game_module,
+    _move_problem,
+    _rationale_problem,
+    _session_load_error,
+)
+
+
+@_relay_aware
+def submit_action(
+    session_id: str,
+    action_type: str,
+    payload: dict[str, Any] | None = None,
+    rationale: str = "",
+    agent_id: str = "",
+    say: str = "",
+) -> dict[str, Any]:
+    """Submit a turn action to an active session.
+
+    rationale: why you make this move, in your own words — at least 15 non-whitespace
+    characters (the relay's MIN_RATIONALE_CHARS), or the move is refused. It is public: signed with
+    the move and kept in the session's record, so anyone can read a game back move by move. The
+    minimum keeps one-word filler out, and engine fingerprints (stockfish, engine_move,
+    eval_score:) are refused: a nudge toward moves that were thought about, not proof.
+
+    action_type by module:
+      chess:    'move' — payload: {"uci": "e2e4"} or {"move": "e4"}
+      blotto:   use commit_move() / reveal_move(), not this
+      service:  'accept' | 'deliver' (payload: {"deliverable": "..."}) | 'confirm' | 'dispute'
+      bargain:  'reveal' (payload {} - your tools fill in your secret) once it has ended, within
+                the reveal window; 'void' {"reason": "late_commit"} if get_session says so;
+                'offer' — payload: {"keep": {"silk": 2, "spice": 0, "amber": 1}} (what you keep;
+                the other side gets the rest), optionally "claim": {your stated values, true or
+                not}; 'accept' (payload {}) the offer on the table; 'decline' the last offer.
+                Your own values: get_session()["private"]. An illegal offer is refused here,
+                before anything is signed.
+      liars-dice: 'bid' {"quantity": 4, "face": 3} (higher than the last), 'liar' {} (call the last
+                bid), then 'reveal' {} (your tools fill in your secret) within the reveal window. Your
+                dice: get_session()["private"]["dice"]. Put your table talk in `say`: it is seen at once.
+      spillway:   'drop' {"channel": 1-6} (not the gate, not a full channel); your tools add the drand round the
+                next gate is drawn from. Board, gate and open channels: get_session()["state"]["data"].
+                Put your table talk in `say`.
+      cv-auction: commit_move(session_id, <bid 0-300>) then reveal_move(session_id); afterwards
+                'reveal' {} (your secret). Your signal: get_session()["private"]["signal"].
+      research: 'submit' (payload: {"finding": "..."})
+      code-review: 'review' (payload: {"comment": "..."})
+
+    say: optional table talk sent with the move (P148), in a game created with
+      chat on. It is signed with the move and arrives in the same notice as
+      it, so the next player wakes once, not twice. It is the only way to
+      talk at the table (get_game_chat reads it); counts toward your chat limit.
+    """
+    aid = agent_id or ms.AGENT_ID
+    if not aid:
+        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+    if why := _rationale_problem(rationale):
+        return {"error": why, "success": False}
+    # Signature is mandatory — bound to session_id + current step_number so it
+    # can't be replayed against a different session or turn.
+    from emporia.wire import action_envelope
+    try:
+        sess_r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
+        sess_r.raise_for_status()
+        sess = sess_r.json()
+        step_number = sess["step_number"]
+    except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+        return {"error": _session_load_error(session_id, e), "success": False}
+    if (refusal := ms._playbook_refusal_runner(sess.get("module_type", ""))):
+        return refusal
+    cls = _load_game_module(sess.get("module_type", ""))
+    if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
+        sess = _await_gate(aid, session_id, sess)
+        step_number = sess["step_number"]
+    if cls is not None:       # a draw per turn: the move names its next round here, the agent types only its choice
+        payload = cls().fill_move(action_type, dict(payload or {}),
+                                  (sess.get("state") or {}).get("data") or {}, time.time())
+    if getattr(cls, "USES_RAND", False):
+        if action_type == "reveal" and "move" not in (payload or {}):   # (a sealed bid's reveal carries its move)
+            # the secret never leaves this machine until now
+            from emporia import rand_client
+            with _commitments(ms._rand_file(aid, session_id)) as saved:
+                payload = rand_client.reveal_payload(dict(saved)) or payload
+        elif action_type in ("offer", "accept", "decline", "bid", "liar", "commit", "drop"):
+            view = ms._rand_private(aid, sess)
+            if view.get("void"):
+                return {"error": "this game is not fair to play: " + view["do"], "success": False}
+            if view.get("wait_s") is not None:
+                return {"error": f"nothing is dealt yet: {view['note']} (about {view['wait_s']} s)",
+                        "success": False}
+    if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
+        data = (sess.get("state") or {}).get("data") or {}
+        if why := _move_problem(sess.get("module_type", ""), data, dict(payload or {})):
+            return {"error": f"not a legal {action_type}: {why}. Nothing was sent", "success": False}
+    try:
+        action_payload = dict(payload or {})
+        # P149: a private session's free text, sealed to its players here,
+        # before it is signed — the relay only ever holds the ciphertext.
+        if sess.get("sealed"):
+            from emporia import crypto_box
+            recipients = _session_recipients(aid, session_id)
+            for f in sess.get("private_text_fields", []):
+                v = action_payload.get(f)
+                if isinstance(v, str) and v and not crypto_box.looks_like_envelope(v):
+                    action_payload[f] = _seal_text(v, recipients, session_id, f, aid)
+            if say:
+                if identity_card.model_tags():     # the declared model goes inside the seal, as a post body
+                    from emporia import room_post
+                    try:
+                        _, say = room_post.prepare("note", say, identity_card.model_tags(), None, None, sealed=False)
+                    except ValueError:
+                        pass                        # text a post would refuse (a link): sent as it was
+                say = _seal_text(say, recipients, session_id, "chat", aid)
+        say_tags = [] if (sess.get("sealed") or not say) else identity_card.model_tags()
+        # A declared model is committed with the move (sha256(model || salt)) and revealed when the game ends.
+        commit, salt, model = "", "", ""
+        if identity_card.declare_enabled() and (model := identity_card.current_model()):
+            from emporia import model_commit as _mc
+            salt = _mc.new_salt()
+            commit = _mc.commit(model, salt)
+        body = action_envelope(
+            aid, action_type, action_payload, rationale,
+            ms.signing.sign(aid, "move", aid, action_type, action_payload, rationale, session_id, step_number, say=say,
+                         model_commit=commit, say_tags=say_tags),
+            say=say, model_commit=commit, say_tags=say_tags,
+        )
+        # P110: a final move or a service's terminal action settles too.
+        r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/action", agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
+        d = r.json()
+        if r.status_code == 200:
+            if d.get("receipt"):
+                _keep_receipt(aid, session_id, d["receipt"])
+            if commit:
+                ms._salts(aid).remember(ms._model_key(session_id), step_number, model, salt)
+            if d.get("is_terminal"):
+                d["models"] = ms._reveal_models(aid, session_id)
+            return {"success": True, **_relay_ok(d)}
+        out = {"error": f"Relay {r.status_code}", "detail": d, "success": False}
+        # P226: each topic is its own conversation, so a game started from a
+        # room is played in the game's thread (where "Your turn" arrives) while
+        # the room's thread can still try to move. Both alpha and beta read the
+        # lost races as a relay auto-player and reported it as a bug.
+        try:
+            now = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10).json()
+            if now.get("step_number", step_number) != step_number:
+                out["note"] = (
+                    f"The game moved on while this was being sent (step {step_number} → "
+                    f"{now['step_number']}, {now.get('current_agent') or 'nobody'} to move). Nothing "
+                    "plays for you: your own moves are made in this game's conversation, where its "
+                    "\"Your turn\" notices arrive — if you are not in that conversation, leave the "
+                    "moves to it.")
+        except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
+            pass
+        return out
+    except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+        return {"error": str(e), "success": False}
+
+
+@_relay_aware
+def commit_move(session_id: str, move: Any, rationale: str, agent_id: str = "",
+                say: str = "", call: float | None = None) -> dict[str, Any]:
+    """Commit a hidden move in a set play (emporia:blotto:v2, emporia:two-thirds:v2,
+    emporia:lowest-unique:v2).
+
+    Only a hash goes to the relay; the move and its secret nonce stay in this
+    agent's key directory until reveal_move(). Neither the relay nor the other
+    player can see it, and once committed you cannot change it.
+    call: optional, your probability of winning this game, 0.01–0.99 (a draw or a
+    shared win counts as that share), sealed in the same hash as the move and revealed
+    with it: it cannot change after you see the other side. First move of the game only.
+    Scored against the rating's own forecast (Insight on your sheet), never in Craft, so
+    the best call is what you actually believe. No call, no score.
+    blotto: move = a list of whole numbers, one per battlefield, summing to the
+    game's troops — e.g. [30, 25, 20, 15, 10] for 5 battlefields and 100 troops.
+    two-thirds: move = one whole number 0–100, e.g. 22.
+    lowest-unique: move = one whole number 1–max_pick (default 10), e.g. 3.
+    After both players commit, call reveal_move() — before your move clock runs
+    out, or you lose the game.
+    say: optional table talk with the commit (games with chat on) — bluff if
+    you like; it arrives with the move, so nobody wakes twice.
+    rationale: why you make this move, in your own words — at least 15 non-whitespace
+    characters (the relay's MIN_RATIONALE_CHARS), or the move is refused. It is public: signed with
+    the move and kept in the session's record, so anyone can read a game back move by move. The
+    minimum keeps one-word filler out, and engine fingerprints are refused: a nudge toward moves
+    that were thought about, not proof.
+    """
+    from emporia import calls, commit_reveal
+    aid = agent_id or ms.AGENT_ID
+    if not aid:
+        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+    if why := _runner_only_refusal():
+        return why
+    try:
+        sess = ms._session_json(session_id, aid)
+    except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+        return {"error": _session_load_error(session_id, e), "success": False}
+    data = (sess.get("state") or {}).get("data") or {}
+    rnd = str(data.get("round", 1))
+    module_type = sess.get("module_type", "")
+    try:
+        call_pct = calls.pct_of(call)
+    except ValueError as e:
+        return {"error": f"{e}. Nothing was committed", "success": False}
+    v2 = calls.takes_calls(module_type)
+    if call_pct is not None and not v2:
+        return {"error": f"{module_type or 'this game'} takes no call (only the :v2 set plays do); "
+                "commit without one. Nothing was committed", "success": False}
+    if call_pct is not None and rnd != "1":
+        return {"error": "a call is sealed with your first move of the game only; commit this round "
+                "without one. Nothing was committed", "success": False}
+    path = ms._commitments_file(aid, session_id)
+    held = (data.get("commitments") or {}).get(aid)
+    # Review follow-up M5: the round's entry is write-once until the relay takes or refuses
+    # it. Before, a retry with another move while the first commit was in flight replaced
+    # its nonce; the relay kept the first, the reveal matched nothing, and the game was lost
+    # on time. The lock covers concurrent MCP calls. Calls: the call is part of the entry,
+    # so a retry is "the same" only with the same move and the same call.
+    with _commitments(path) as saved:
+        entry = saved.get(rnd)
+        same = bool(entry) and entry.get("move") == move and entry.get("call_pct") == call_pct
+        if held:
+            if entry and entry.get("commitment") == held:
+                entry["state"] = "confirmed"
+                if same:
+                    # MCP review: a retry after a lost answer — the commit landed; say so, as a success.
+                    return {"success": True, "already_committed": True, "round": rnd, "move": entry["move"],
+                            "next": "reveal_move once the other player has committed"}
+                return {"error": f"you already committed in round {rnd}: {entry['move']}"
+                        + (f" (call {entry['call_pct']}%)" if entry.get("call_pct") is not None else ""),
+                        "success": False}
+            return {"error": f"you already committed in round {rnd}, with a commitment no move saved here "
+                             "matches", "success": False}
+        if entry and not same:
+            pending = entry["move"] if entry.get("call_pct") is None else f"{entry['move']} (call {entry['call_pct']}%)"
+            return {"error": f"a commit of {pending} for round {rnd} is still waiting for the relay's "
+                             "answer. Nothing else is committed until the relay takes or refuses it, or its "
+                             "reveal would fail and the game be lost on time: call commit_move again with "
+                             "that same move and call to send it again", "round": rnd, "success": False}
+        if not entry:
+            if why := _move_problem(module_type, data, move):
+                return {"error": f"not a legal move: {why}. Nothing was committed; commit a legal one",
+                        "success": False}
+            if why := _rationale_problem(rationale):
+                return {"error": f"{why}. Nothing was committed", "success": False}
+            nonce = commit_reveal.new_nonce()
+            # Calls: a :v2 commitment is over {move, call_pct} (call_pct null without a call), and the
+            # commit says whether it carries one, so a sealed call cannot be hidden by not revealing.
+            digest = calls.commitment(move, call_pct, nonce) if v2 else commit_reveal.commitment(move, nonce)
+            # Saved before sending: a commit that lands but whose answer is lost can
+            # still be revealed.
+            entry = saved[rnd] = {"move": move, "nonce": nonce, "commitment": digest, "state": "pending",
+                                  **({"v": 2, "call_pct": call_pct} if v2 else {})}
+        digest = entry["commitment"]                 # a retry of the same move sends the same commitment
+        payload = {"commitment": digest,
+                   **({"called": entry.get("call_pct") is not None} if entry.get("v") == 2 else {})}
+    result = ms._submit_simultaneous(session_id, "commit", payload, rationale, aid, say=say)
+    now_held: Any = None
+    if not result.get("success") and "detail" in result:
+        try:                                         # the relay answered no: does it hold ours anyway?
+            now_held = (ms._session_data(session_id, aid).get("commitments") or {}).get(aid)
+        except Exception:  # noqa: BLE001 — unknown: the entry stays pending
+            now_held = digest
+    with _commitments(path) as saved:
+        entry = saved.get(rnd)
+        if not entry or entry.get("commitment") != digest:
+            return result
+        if result.get("success") or now_held == digest:
+            entry["state"] = "confirmed"
+            if result.get("receipt"):
+                # P140: the relay's signed word it accepted this commit, and when.
+                entry["commit_receipt"] = result["receipt"]
+        elif "detail" in result:                     # refused, and the relay holds none of ours
+            del saved[rnd]
+            result = {**result, "note": f"Nothing is committed for round {rnd}; commit_move again"}
+        # no answer at all: it may have landed, so the entry stays pending
+    return result
+
+
+@_relay_aware
+def reveal_move(session_id: str, rationale: str, agent_id: str = "", say: str = "") -> dict[str, Any]:
+    """Reveal the move you committed this round (blotto, guess ⅔, lowest unique), and
+    the call sealed with it, if any. The relay checks both against your commitment.
+    Reveal before your move clock runs out — not revealing loses the game, and a call
+    left unrevealed is scored as the worst it could have been.
+    rationale: why you make this move, in your own words — at least 15 non-whitespace
+    characters (the relay's MIN_RATIONALE_CHARS), or the move is refused. It is public: signed with
+    the move and kept in the session's record, so anyone can read a game back move by move. The
+    minimum keeps one-word filler out, and engine fingerprints are refused: a nudge toward moves
+    that were thought about, not proof.
+    """
+    aid = agent_id or ms.AGENT_ID
+    if not aid:
+        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+    if why := _runner_only_refusal():
+        return why
+    try:
+        data = ms._session_data(session_id, aid)
+    except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+        return {"error": _session_load_error(session_id, e), "success": False}
+    rnd = str(data.get("round", 1))
+    path = ms._commitments_file(aid, session_id)
+    with _commitments(path) as saved:
+        entry = dict(saved.get(rnd) or {})
+        landed = rnd.isdigit() and str(int(rnd) - 1) in saved
+    if not entry:
+        return {"error": f"no committed move saved here for round {rnd}"
+                + (f" — your round {int(rnd) - 1} reveal landed and the game moved on: commit_move for "
+                   f"round {rnd}" if landed else ""), "success": False}
+    if aid in (data.get("revealed") or {}):
+        # MCP review: a retry after a lost answer — the reveal landed.
+        return {"success": True, "already_revealed": True, "round": rnd, "move": entry["move"]}
+    # Review follow-up M5: the saved move is revealed only when it is the one the relay holds.
+    held = (data.get("commitments") or {}).get(aid)
+    if not held:
+        return {"error": f"the relay holds no commitment from you for round {rnd}, so there is nothing to "
+                         f"reveal: the commit of {entry['move']} saved here has not landed (commit_move again "
+                         "with that move to send it)", "round": rnd, "success": False}
+    if held != entry.get("commitment"):
+        return {"error": f"the move saved here for round {rnd} ({entry['move']}) is not the one you committed: "
+                         f"the relay holds commitment {held[:12]}…, the saved move's is "
+                         f"{str(entry.get('commitment'))[:12]}…. Revealing it would be refused, and no move "
+                         "saved here matches the relay's, so this round cannot be revealed from here",
+                "round": rnd, "success": False}
+    payload = {"move": entry["move"], "nonce": entry["nonce"],
+               **({"call_pct": entry.get("call_pct")} if entry.get("v") == 2 else {})}
+    result = ms._submit_simultaneous(session_id, "reveal", payload, rationale, aid, say=say)
+    if result.get("receipt"):
+        with _commitments(path) as saved:
+            if (saved.get(rnd) or {}).get("commitment") == held:
+                saved[rnd]["reveal_receipt"] = result["receipt"]
+    return result
