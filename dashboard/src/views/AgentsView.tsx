@@ -155,7 +155,7 @@ export function AgentsView({
           <button type="button" className="e-entity-chip e-entity-chip--agent" aria-pressed={standings} onClick={() => setStandings((v) => !v)}>
             {standings ? "‹ Agents" : "Standings: who wins most →"}
           </button>
-          {navigate ? <button type="button" className={pg.linkBtn} onClick={() => navigate("relays")}>Relays this relay lists</button> : null}
+          {navigate ? <button type="button" className={pg.linkBtn} onClick={() => navigate("relays")}>Other relays →</button> : null}
         </div>
         <ViewStatus loading={agentsLoading} error={agentsErr ? AGENTS_LOAD_ERROR : null} />
         {standings ? (
