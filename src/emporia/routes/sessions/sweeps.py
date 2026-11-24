@@ -2,15 +2,33 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import UTC, datetime, timedelta
 
+from emporia import beacon, rand_game
 from emporia import relay_server as rs
 from emporia.module_sdk import (
     MODULE_REGISTRY,
     SessionState,
     get_interaction_module,
 )
+
+
+def _hold_for_beacon(module, s: dict, state: SessionState) -> SessionState:
+    """A round the game needs is published but the relay cannot read it (drand or the network is down): note the wait
+    in the stored game and start the players' move clock no earlier, so nobody is timed out for the relay's wait. The
+    sweep asks again next time; the game ends only if the round stays lost (`rand_game.BEACON_GIVE_UP_S`)."""
+    rnd, now_ts = module.beacon_round(state), rand_game.now().timestamp()
+    if not rnd or not beacon.available(rnd, now_ts):
+        return state
+    key = None if module.HAS_CLOCK_PHASE else next((k for k in ("turn_started_at", "phase_started_at") if state.data.get(k)), None)
+    stored = {**s["state"], "data": rand_game.note_wait(s["state"]["data"], rnd, now_ts, key)}
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
+                     (json.dumps(stored), s["session_id"], s["step_number"]))
+    return SessionState(data=rand_game.note_wait(state.data, rnd, now_ts, key), current_agent=state.current_agent,
+                        step_number=state.step_number, metadata=state.metadata)
 
 
 async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
@@ -34,6 +52,8 @@ async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
             try:
                 state = SessionState.from_dict(s["state"])
                 state = await _with_beacon(module, s["session_id"], state)   # a result on time needs the round
+                if module.USES_RAND:
+                    state = _hold_for_beacon(module, s, state)    # unread: wait, the clocks stand still
                 is_over, outcome = module.is_terminal(state)
             except Exception as e:  # noqa: BLE001 — one unreadable session must not stop the sweep
                 # gamify-all review: the first timed session the sweep could not read raised out

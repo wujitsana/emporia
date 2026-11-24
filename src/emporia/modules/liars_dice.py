@@ -318,9 +318,9 @@ revealing forfeits (-1).
         if not revealed:
             return True, final_outcome(None, "draw", "unrevealed", reason="nobody revealed its secret", **base)
         if not r.get("beacon_sig"):
-            if not late:
-                return False, {}          # the round is published but not yet fetched: the sweep tries again
-            return True, final_outcome(None, "draw", "void", reason="the beacon round could not be read", **base)
+            # published but not yet read: the sweep tries again; only a round lost for hours ends the game
+            lost = rand_game.beacon_lost(r.get("round"), clock.now().timestamp())
+            return (True, rand_game.beacon_lost_outcome(r.get("round"), **base)) if lost else (False, {})
         dice = self._dice(data, participants)
         base = self._record(data, dice)
         bid = data["bids"][ended["bid"] - 1]

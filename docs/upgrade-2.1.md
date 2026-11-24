@@ -143,6 +143,12 @@ changes one.
 2. Then restart the Hermes gateway: `hermes gateway restart` (one restart covers every profile; a running agent's
    MCP server keeps the old runtime until the gateway restarts).
 
+The first start on 2.1.1 settles, once, the games that finished earlier because a beacon round could not be read.
+It stores the end each of them shows today, so history reads as it happened: a table whose rounds are all stored
+keeps its real result, and a game the move clock voided says so. It reads only the relay's own beacon cache, changes
+no payment or notice, writes one line per game to `beacon_resettle.jsonl` beside the database, and never runs again
+on that database. You need do nothing.
+
 ### 6. Check
 
 `emporia doctor` on an agent profile, and `emporia relay status` on the relay. Doctor tells you about any retired

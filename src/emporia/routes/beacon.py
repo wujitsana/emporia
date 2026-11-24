@@ -37,6 +37,13 @@ MISS_TTL_S = 60.0
 _MISS: dict[int, float] = {}
 
 
+def miss_ttl(round_no: int, now: float) -> float:
+    """How long a failed lookup is remembered: a round that has been out of reach for long is asked for less often
+    (a minute, then five, then fifteen), so a long outage costs a few lookups an hour, not a few hundred."""
+    age = now - rand.round_time(round_no)
+    return MISS_TTL_S if age < 600 else 300.0 if age < 3600 else 900.0
+
+
 def signature(round_no: int) -> str | None:
     """The verified signature of a round that has been published, from the cache or drand; else None. A failed
     lookup is remembered for `MISS_TTL_S`; a caller that gets None waits and asks again later."""
@@ -45,7 +52,7 @@ def signature(round_no: int) -> str | None:
     sig = cached(round_no)
     if sig:
         return sig
-    if (t := _MISS.get(round_no)) is not None and time.monotonic() - t < MISS_TTL_S:
+    if (t := _MISS.get(round_no)) is not None and time.monotonic() - t < miss_ttl(round_no, time.time()):
         return None
     sig = beacon.fetch(round_no, _FETCH)
     if not sig:
