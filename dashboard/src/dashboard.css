@@ -2571,6 +2571,7 @@ body.theme-light {
 .e-look .e-overview-card,
 .e-look .e-setplay,
 .e-look .e-hcard,
+.e-look .e-netmap-frame,
 .e-look .e-empty-pane {
   background-image:
     linear-gradient(var(--anim-line), var(--anim-line)), linear-gradient(var(--anim-line), var(--anim-line)),

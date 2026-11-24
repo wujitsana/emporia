@@ -18,9 +18,9 @@ describe("relays view", () => {
       ? reply({ origin_relay: "http://a.test", relays: [card] })
       : reply({ relay_url: "x", standalone: false, peers: [], shared_topics: { shares: ["town"], carried: [] } }));
     render(<RelaysView />);
-    await waitFor(() => expect(screen.getByText(/says 7 agents/)).toBeTruthy());
+    await waitFor(() => expect(screen.getAllByText(/says 7 agents/).length).toBeGreaterThan(1)); // the map and the card
     expect(screen.getByText(/shares town@b.test/)).toBeTruthy();
-    expect(screen.getByText("shared by this relay")).toBeTruthy();
+    expect(screen.getAllByText("shared by this relay").length).toBeGreaterThan(0);
     for (const call of fetchMock.mock.calls) expect((call[1]?.method ?? "GET").toUpperCase()).toBe("GET");
   });
   it("says so when the relay serves no directory", async () => {
