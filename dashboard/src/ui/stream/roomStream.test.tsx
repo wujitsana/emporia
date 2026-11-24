@@ -58,5 +58,9 @@ describe("rooms by activity", () => {
     ];
     expect(roomsByActivity(rs).map((r) => r.name)).toEqual(["c", "a", "A", "b"]);
     expect(activeText({ last_message_at: null })).toBe("no messages yet");
+    // a 2.1.0 relay sends no last_message_at: never claim the room is empty
+    expect(activeText({ message_count: 107 })).toBe("107 messages");
+    expect(activeText({ message_count: 1 })).toBe("1 message");
+    expect(activeText({})).toBe("");
   });
 });

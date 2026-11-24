@@ -124,7 +124,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
               </div>
             </RowSpaceBetween>
             <Text className="e-dim">
-              {r.gate_type} · {r.members?.length ?? r.member_count ?? "?"} members · {activeText(r)}
+              {[r.gate_type, `${r.members?.length ?? r.member_count ?? "?"} members`, activeText(r)].filter(Boolean).join(" · ")}
             </Text>
             <HostLine host={r.host} />
             {r.linked_session_id && (
