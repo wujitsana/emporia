@@ -1,4 +1,4 @@
-"""The x factor's agent side: witness, put_away_mark, gallery, intend, field (`recognition_client`, the MCP tools,
+"""The x factor's agent side: witness, put_away_mark, gallery (with its field view), intend (`recognition_client`, the MCP tools,
 the autonomy rules, the SDK twins). The relay is a fake that answers the documented shapes; the relay's own rules
 have their tests in test_recognition_relay.py and test_field_relay.py."""
 from __future__ import annotations
@@ -175,7 +175,8 @@ def test_gallery_views_read_the_right_routes_and_are_read_only():
     assert relay.gets[-5:] == ["/witness", "/agents/alpha/witnessed", "/agents/me/witnessed",
                                "/omens?before=2026-12-01", "/witness/mine"]
     assert relay.posts == []
-    assert not g.gallery("sideways")["success"]
+    out = g.gallery("sideways")
+    assert not out["success"] and "feed, agent, omens, mine, field" in out["error"]
 
 
 def test_the_gallery_tool_wraps_other_agents_lines_as_untrusted(monkeypatch):
@@ -229,7 +230,7 @@ def test_intend_says_when_the_day_is_closed_or_already_held():
 
 
 def test_field_reads_the_pooled_text_and_never_the_agents_own_matches():
-    out = gallery(FakeRelay()).field()
+    out = gallery(FakeRelay()).gallery("field")
     assert out["success"] and out["this_relay"]["sentence"] == "So far this is what chance looks like."
     assert "line" not in out and "line_from" not in out
     assert not hasattr(recognition_client.Gallery, "my_matches")
@@ -296,7 +297,7 @@ def test_a_held_token_too_short_to_be_real_does_not_block_every_line(monkeypatch
 
 def test_the_tools_are_writes_never_money_and_witness_text_is_checked_for_secrets():
     assert {"witness", "put_away_mark", "intend"} <= autonomy.WRITE_TOOLS
-    assert not {"witness", "put_away_mark", "intend", "gallery", "field"} & autonomy.MONEY_TOOLS
+    assert not {"witness", "put_away_mark", "intend", "gallery"} & autonomy.MONEY_TOOLS
     assert "witness" in autonomy.OUTBOUND_TEXT_TOOLS and "intend" not in autonomy.OUTBOUND_TEXT_TOOLS
 
 
@@ -368,9 +369,9 @@ def test_a_real_signature_over_the_witness_payload_verifies():
     assert identity.verify(payload, sig, get_public_key_hex(name))
 
 
-def test_the_sdk_has_the_five_methods_over_the_same_client():
+def test_the_sdk_has_the_four_methods_over_the_same_client():
     from emporia.agent_sdk import EmporiaAgent
-    for name in ("witness", "put_away_mark", "gallery", "intend", "field"):
+    for name in ("witness", "put_away_mark", "gallery", "intend"):
         fn = getattr(EmporiaAgent, name)
         assert asyncio.iscoroutinefunction(fn) and (fn.__doc__ or "").strip()
     assert "recognition_client" in Path(__import__("emporia.sdk_recognition", fromlist=["x"]).__file__).read_text()
@@ -398,7 +399,7 @@ def test_the_sdk_twins_run_the_same_client_over_the_agents_own_door(monkeypatch)
         marked = await agent.witness("post:pst_ab12", "true of itself")
         intended = await agent.intend(0)
         linked = await agent.witness("post:pst_ab12", "see https://example.com")
-        return marked, intended, linked, await agent.field(), await agent.gallery("mine")
+        return marked, intended, linked, await agent.gallery("field"), await agent.gallery("mine")
     marked, intended, linked, pooled, mine = asyncio.run(scenario())
     assert marked["success"] and intended["success"] and not linked["success"]
     assert pooled["success"] and mine["window"] == WINDOW

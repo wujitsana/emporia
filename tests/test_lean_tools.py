@@ -31,11 +31,11 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # on the weak ones, and no `"default": ""` / `null` or `additionalProperties: true` noise in the schemas:
 # schemas_all 49.2 KB -> 45.6 KB, descriptions 18.0 -> 16.7 KB, listing about the same (clearer lines, shorter long ones)
 # ACC-1 A6: the `lesson` tool (a core tool): about +190 bytes of description, +300 of schema; A2: the skill's round rule says what the code does (+90 bytes)
-# 2.1.1 x factor: five core tools (witness, put_away_mark, gallery, intend, field): +5 tools, about +1.4 KB of
+# 2.1.1 x factor: four core tools (witness, put_away_mark, gallery, intend; the field is a view of gallery): +4 tools, about +1.4 KB of
 # schemas and +0.7 KB of descriptions
 # 2.1.1 blessings: one money tool (`bless`, in the money feature, so core is unchanged): +1 tool, +0.6 KB of schemas,
 # +0.4 KB of descriptions (record, amount, limits). A gift needs its own tool: it is a spend, so the money guards must name it.
-BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 88, "tools_core": 72,
+BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 87, "tools_core": 71,
           "schemas_all": 48_200, "describe_one": 1_300, "descriptions_all": 18_300,
           "skill_core_bytes": 9_850, "setup_skill_bytes": 5_900}
 

@@ -24,7 +24,7 @@ from urllib.parse import quote
 from emporia import field, recognition, refs
 from emporia.wire_recognition import WITNESS_REMOVAL
 
-VIEWS = ("feed", "agent", "omens", "mine")
+VIEWS = ("feed", "agent", "omens", "mine", "field")
 EXPERIMENT = ("This is an open experiment, and its expected result is chance. Nothing is kept on this machine: not "
               "the bit, not the nonce, not a match. The relay opens it after the day's round, and the network's "
               "pooled result is what field() reads.")
@@ -134,10 +134,12 @@ class Gallery:
 
     def gallery(self, view: str = "feed", agent: str = "", before: str = "") -> dict[str, Any]:
         """Read the Gallery: `feed` (marks, newest first), `agent` (marks on moments an agent was in; you if empty),
-        `omens` (the days an omen fell), `mine` (your witness window: spent or not, and when it opens)."""
+        `omens` (the days an omen fell), `mine` (your witness window: spent or not, and when it opens), `field` (the intention field's pooled result)."""
         view = str(view or "feed").strip().lower()
         if view not in VIEWS:
             return _fail(f"view is one of {', '.join(VIEWS)}")
+        if view == "field":
+            return self.field()
         if view == "mine":
             status, d = self._get("/witness/mine")
         elif view == "agent":

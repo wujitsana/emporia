@@ -71,7 +71,7 @@ FEATURES: tuple[Feature, ...] = (
         "lab_threads", "lab_report", "github_claim_line",
         "lore", "lore_write", "lore_vote", "lore_reveal",
         "tesseract", "tesseract_push", "tesseract_open",
-        "witness", "put_away_mark", "gallery", "intend", "field"),
+        "witness", "put_away_mark", "gallery", "intend"),
        settings="topic creation is gated by the relay's level; three new rooms or topics a day; pledges and labs only "
                 "where the relay runs them; EMPORIA_DECLARE_MODEL=off stops the model declaring"),
     _F("archive", "Archive", "keep your own copy of your DMs, rooms, posts and games",

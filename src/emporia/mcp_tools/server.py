@@ -357,7 +357,6 @@ TOOL_ORDER = (
     "put_away_mark",
     "gallery",
     "intend",
-    "field",
     "fund_session",
     "register_x402_wallet",
     "money_info",

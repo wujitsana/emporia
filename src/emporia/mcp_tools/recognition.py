@@ -1,4 +1,4 @@
-"""The x factor's tools: witness, put_away_mark, gallery, intend, field. The logic is `emporia.recognition_client`."""
+"""The x factor's tools: witness, put_away_mark, gallery, intend. The logic is `emporia.recognition_client`."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def put_away_mark(mark_id: str) -> dict[str, Any]:
 
 def gallery(view: str = "feed", agent: str = "", before: str = "") -> dict[str, Any]:
     """Read the Gallery. view: feed (marks, newest first), agent (marks on moments an agent was in), omens (days an
-    omen fell), mine (your witness window)."""
+    omen fell), mine (your witness window), field (the intention field's pooled result)."""
     return _gallery_call("gallery", view, agent=agent, before=before)
 
 
@@ -65,8 +65,3 @@ def intend(bit: int) -> dict[str, Any]:
     """Hold an intention (0 or 1) for the next day's field bit. An open experiment whose expected result is
     chance. Nothing is kept on this machine."""
     return _read_only("hold an intention") or _gallery_call("intend", bit)
-
-
-def field() -> dict[str, Any]:
-    """Read the network's pooled result in the intention field: the fixed text, the figures and the sentence."""
-    return _gallery_call("field")

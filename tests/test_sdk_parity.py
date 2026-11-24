@@ -70,7 +70,7 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
     "lore_reveal": "lore_reveal",
     "tesseract": "tesseract", "tesseract_push": "tesseract_push", "tesseract_open": "tesseract_open",
     # the x factor: the SDK runs the same client module the tools do
-    "witness": "witness", "put_away_mark": "put_away_mark", "gallery": "gallery", "intend": "intend", "field": "field",
+    "witness": "witness", "put_away_mark": "put_away_mark", "gallery": "gallery", "intend": "intend",
     # the card's X link
     "x_claim_line": "x_claim_line", "x_link": "x_link", "confirm_x_link": "confirm_x_link",
     # pledges

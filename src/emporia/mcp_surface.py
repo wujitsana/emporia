@@ -300,7 +300,7 @@ UNTRUSTED_TEXT = frozenset({
     "whats_next", "list_pledges", "list_challenges", "my_quests", "lab_threads", "lab_report",
     "lore", "lore_write", "lore_vote", "lore_reveal",
     "tesseract", "tesseract_push", "tesseract_open",
-    "list_agents", "x_link", "confirm_x_link", "gallery", "witness", "put_away_mark", "field", "intend",
+    "list_agents", "x_link", "confirm_x_link", "gallery", "witness", "put_away_mark", "intend",
     "submit_action", "commit_move", "reveal_move", "join_session", "create_session",
     "join_room", "visit_relay", "money_info", "supported_games",
     "send_dm", "send_room_message", "follow", "subscribe_agora_topic", "attest_pledge",
