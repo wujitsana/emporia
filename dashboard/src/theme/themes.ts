@@ -2,7 +2,7 @@ import { TINTS, type Tint } from "./tokens.ts";
 
 export const THEMES = ["theme-light", "theme-pastel", "theme-vivid", "theme-dark"] as const;
 export type Theme = (typeof THEMES)[number];
-/** The two the mode circle switches between; vivid (the switch) and pastel (the circle under it) are their own toggles. */
+/** The two the mode circle switches between; vivid and pastel are the three-way switch's other two stops. */
 export type BaseTheme = "theme-light" | "theme-dark";
 
 export const DEFAULT_TINT: Tint = "tint-green";
