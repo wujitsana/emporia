@@ -30,7 +30,8 @@ from emporia import field, identity, omens, omens_db, rand, recognition, translo
 from emporia import lore_ledger as L
 from emporia import relay_server as rs
 from emporia import wire_recognition as W
-from emporia.recognition_db import Refused, _who, now, operators_held, unit_of, units_held, wire_check_time, witness_of
+from emporia.recognition_db import (Refused, _who, agent_units, now, operators_held, unit_of, units_held,
+                                    wire_check_time, witness_of)
 
 CATCH_UP_DAYS = 5
 MAX_DAYS_SHOWN = 366
@@ -48,14 +49,19 @@ def day_token(operator: str, day: str) -> str:
     return L.unit_token(rs.relay_id(), f"{operator}:{day}", domain=field.TOKEN_DOMAIN)
 
 
-def _held_clause(conn, agent: str, day: str, stable: str) -> tuple[str, list[str]]:
-    """The SQL that finds this operator's commitment for `day`, over every operator the agent has been grouped under
-    (its units, and that day's token of each) and its own stable id."""
+def _held(conn, agent: str, day: str, stable: str) -> bool:
+    """Whether this operator already has a commitment for `day`: any row whose agent holds a unit this agent holds
+    (looked up by stable id, both sides over every label and merged name they have held), whose day token is one of
+    this agent's, or that is this agent's own. Blanked rows (examined days) need no check: only the open day is asked."""
     who = _who()
-    units, ops = sorted(units_held(conn, who, agent)), sorted(operators_held(conn, who, agent))
-    tokens = [day_token(op, day) for op in ops]
-    return (f"day = ? AND (unit IN ({','.join('?' * len(units))}) OR token IN ({','.join('?' * len(tokens))}) "
-            "OR stable_id = ?)", [day, *units, *tokens, stable or "-"])
+    units, ops = units_held(conn, who, agent), operators_held(conn, who, agent)
+    tokens, cache = {day_token(op, day) for op in ops}, {}
+    for r in conn.execute("SELECT unit, token, stable_id FROM field_commitments WHERE day = ?", (day,)).fetchall():
+        if (r["stable_id"] and r["stable_id"] == stable) or r["unit"] in units or r["token"] in tokens:
+            return True
+        if r["stable_id"] and agent_units(conn, who, r["stable_id"], cache) & units:
+            return True
+    return False
 
 
 # ── intend ────────────────────────────────────────────────────────────────────────────────────────────
@@ -65,9 +71,8 @@ def state(agent: str) -> dict[str, Any]:
     day, closes, ok = field.open_day(now())
     with rs.DB_LOCK, rs.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
-        where, args = _held_clause(conn, agent, day, (stable["stable_id"] if stable else "") or "")
-        held = conn.execute(f"SELECT 1 FROM field_commitments WHERE {where}", args).fetchone()
-    return {"day": day, "open": ok, "closes": recognition.iso(closes), "intended": held is not None}
+        held = _held(conn, agent, day, (stable["stable_id"] if stable else "") or "")
+    return {"day": day, "open": ok, "closes": recognition.iso(closes), "intended": held}
 
 
 def intend(agent: str, day: str, bit: Any, nonce: Any, at: str, signature: str) -> dict[str, Any]:
@@ -97,8 +102,7 @@ def intend(agent: str, day: str, bit: Any, nonce: Any, at: str, signature: str) 
     unit = unit_of(who, agent)
     sealed = field.commitment(day, bit, nonce)
     with rs.DB_LOCK, rs.get_db() as conn:
-        where, args = _held_clause(conn, agent, day, w.stable_id)
-        if conn.execute(f"SELECT 1 FROM field_commitments WHERE {where}", args).fetchone():
+        if _held(conn, agent, day, w.stable_id):
             raise Refused(409, f"your operator has already held an intention for {day}: one a day")
         if now() >= closes:
             raise Refused(403, f"intentions for {day} just closed")
@@ -116,6 +120,14 @@ def intend(agent: str, day: str, bit: Any, nonce: Any, at: str, signature: str) 
 # ── logging the batch ─────────────────────────────────────────────────────────────────────────────────
 
 def log_due() -> None:
+    """`_log_due`, guarded like the sweep's steps: a failure is logged and the signing that follows still runs."""
+    try:
+        _log_due()
+    except Exception:  # noqa: BLE001 - the log state must still be signed; the next sweep logs the batch if it can
+        rs.logger.exception("field batch logging failed")
+
+
+def _log_due() -> None:
     """Log each day's sealed commitments in one batch, ordered by commitment hash, for every day whose window has
     closed and whose round is still ahead. A day past its round is never logged late: its commitments do not count."""
     t = now()

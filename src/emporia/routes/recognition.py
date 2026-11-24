@@ -85,6 +85,9 @@ async def witness(request: Request, req: MarkIn):
                                  "(marks across several records arrive with spans, in a later release)")
         t = D.now()
         win = recognition.window_of(t)
+        signed_at = wire.when_of(req.at)
+        if signed_at is None or recognition.window_of(signed_at.timestamp()) != req.window:
+            raise D.Refused(422, "at is in another 30-day window than the one signed: sign it again, now")
         if req.window != win:
             raise D.Refused(422, f"the current window is {win}: sign it again with that")
         w = D.witness_of(caller)

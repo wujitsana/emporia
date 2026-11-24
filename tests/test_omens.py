@@ -149,6 +149,8 @@ class Relay:
     def get(self, path: str) -> dict:
         if path.startswith("/health"):
             return {"relay_id": RELAY, "relay_public_key": self.key}
+        if path == "/log/state":
+            return max(self.states.values(), key=lambda st: st["at"])
         if path.startswith("/omens/log-state"):
             return self.states[path.split("day=")[1]]
         if path.startswith("/log/entries"):

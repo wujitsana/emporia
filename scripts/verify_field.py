@@ -170,6 +170,19 @@ def check_state(day: str, cut: int, round_t: float, relay_key: str, get: Callabl
     return bad
 
 
+def check_no_larger_state(day: str, cut: int, round_t: float, get: Callable[[str], dict]) -> list[str]:
+    """No served signed log state dated at or before the round is larger than the cut the tally names. (Only the latest
+    state is listed by a relay, so this bites on a day not yet followed by a later state; the log scan catches the rest.)"""
+    try:
+        latest = get("/log/state")
+    except Exception:  # noqa: BLE001 - no state served: nothing to compare
+        return []
+    if isinstance(latest, dict) and (_ts(latest.get("at") or "") or float("inf")) <= round_t and latest.get("size", 0) > cut:
+        return [f"{day}: a signed log state of size {latest['size']} was dated before the round, larger than the cut "
+                f"({cut}) the tally names"]
+    return []
+
+
 def check_commitments(row: dict[str, Any], body: dict[str, Any], relay_key: str, get: Callable[[str], dict],
                       scanned: dict[str, dict[str, Any]] | None) -> tuple[list[str], dict[str, dict[str, Any]]]:
     """(problems, the counted commitments): those in the log below the cut the tally names, logged by the round, in one
@@ -184,6 +197,7 @@ def check_commitments(row: dict[str, Any], body: dict[str, Any], relay_key: str,
         cut = 0
     elif candidates and cut:
         bad += check_state(day, cut, round_t, relay_key, get)
+    bad += check_no_larger_state(day, cut, round_t, get)
     if [c["commitment"] for c in served_list] != sorted(served):
         bad.append(f"{day}: the commitments are not in the order the batch was logged in (by commitment hash)")
     if [o.get("commitment") for o in row.get("openings") or []] != sorted(o.get("commitment") for o in row.get("openings") or []):
@@ -196,11 +210,15 @@ def check_commitments(row: dict[str, Any], body: dict[str, Any], relay_key: str,
         elif entry["index"] >= cut:
             if c in served:
                 bad.append(f"{day}: commitment {c[:12]} entered the log at or after the cut ({cut}), so it does not count")
+            elif scanned is not None and entry["logged_at"] and (_ts(entry["logged_at"]) or float("inf")) <= round_t:
+                valid[c] = entry              # logged before the round yet above the cut: a day dropped, or a state held back
+                bad.append(f"{day}: commitment {c[:12]} was logged before the round but sits at or above the cut ({cut}) "
+                           "the relay named: counted as a miss")
         elif not entry["logged_at"] or (_ts(entry["logged_at"]) or 0.0) > round_t:
             bad.append(f"{day}: commitment {c[:12]} was logged after the round was published, so it does not count")
         elif entry.get("backward"):
             bad.append(f"{day}: commitment {c[:12]} is dated before an entry that precedes it in the log: its time is "
-                       "not the log's order, so it does not count")
+                       "not the log's order (a stepped clock can do this too), so it does not count")
         else:
             valid[c] = entry
             if scanned is not None and c not in served:

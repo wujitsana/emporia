@@ -20,7 +20,8 @@ It reads `/omens/days` (every day the relay examined, with its signed body) and,
 7. looks for days with no row: it recomputes each such day's fall from drand, and reports one on which an omen fell.
 
 What it does not check, and says so: the window's **records** (public things on the relay) and the **operator grouping**
-(private by design: units are per-day tokens of the relay's own) are the relay's word. Everything computed from them is checked.
+(private by design: units are per-day tokens of the relay's own) are the relay's word. The window does show which posters
+of that day share an operator (they sit under one token); it never links one day to another. Everything computed from them is checked.
 
 Exit 0 when every day agrees, 1 when any does not, 2 when the check could not run (py_ecc missing, an unreachable
 relay): that is not a finding about the relay.
@@ -112,13 +113,14 @@ def check_day(row: dict[str, Any], relay_id: str, relay_key: str, get: Callable[
     if not identity.verify_raw(body_bytes(body), row["signature"], relay_key):
         bad.append(f"{day}: the relay's signature on the day does not verify")
     if row["fell"]:
-        bad += check_window(row, relay_id, sig, get)
+        bad += check_window(row, relay_id, relay_key, sig, get)
     elif row["ref"] or row["window_hash"]:
         bad.append(f"{day}: a day no omen fell on names a record")
     return bad
 
 
-def check_window(row: dict[str, Any], relay_id: str, sig: bytes, get: Callable[[str], dict]) -> list[str]:
+def check_window(row: dict[str, Any], relay_id: str, relay_key: str, sig: bytes,
+                 get: Callable[[str], dict]) -> list[str]:
     day, w, bad = row["day"], row.get("window"), []
     if not isinstance(w, dict) or "units" not in w:
         return [f"{day}: an omen fell but the relay published no window to draw from"]
@@ -143,8 +145,20 @@ def check_window(row: dict[str, Any], relay_id: str, sig: bytes, get: Callable[[
         state = get(f"/omens/log-state?day={day}")
     except Exception as e:  # noqa: BLE001 - a missing state is a finding about this day, not a failed run
         return bad + [f"{day}: the log state the window was cut at is not served ({e})"]
-    if not identity.verify_raw(translog.state_bytes(state), state.get("signature", ""), state.get("relay_public_key", "")):
+    key = state.get("relay_public_key", "")
+    if not identity.verify_raw(translog.state_bytes(state), state.get("signature", ""), key):
         bad.append(f"{day}: the log state's signature does not verify")
+    elif key != relay_key and key not in {st.get(k) for st in get("/health").get("relay_key_history") or []
+                                          for k in ("key", "old", "new")}:
+        bad.append(f"{day}: the log state is signed by a key that was never this relay's")
+    try:
+        latest = get("/log/state")
+    except Exception:  # noqa: BLE001 - no state served: nothing to compare
+        latest = {}
+    if (isinstance(latest, dict) and latest.get("size", 0) > row["cut"]
+            and rand.to_ts(latest.get("at") or "9999-01-01") <= rand.round_time(row["round"])):
+        bad.append(f"{day}: a signed log state of size {latest['size']} was dated before the round, larger than the "
+                   f"window's cut ({row['cut']})")
     if state.get("size") != row["cut"]:
         bad.append(f"{day}: the log state is not the size the window was cut at")
     if rand.to_ts(state["at"]) > rand.round_time(row["round"]):

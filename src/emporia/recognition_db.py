@@ -80,10 +80,10 @@ def name_of(conn, stable: str) -> str:
 
 def age_start(conn, stable: str, registered_at: float | None) -> float | None:
     """When the agent's age counts from: its registration or its latest change of operator label, whichever is
-    later. A new label starts the 30 days again."""
+    later. A new label starts the 30 days again; the first one (nothing before it) does not."""
     if registered_at is None:
         return None
-    for r in conn.execute("SELECT recorded_at FROM operator_log WHERE stable_id = ?", (stable,)):
+    for r in conn.execute("SELECT recorded_at FROM operator_log WHERE stable_id = ? AND previous != ''", (stable,)):
         try:
             registered_at = max(registered_at, rand.to_ts(r["recorded_at"]))
         except ValueError:
@@ -195,8 +195,18 @@ def in_it(conn, mark_refs: list[str]) -> list[dict[str, Any]]:
 
 # ── marks ─────────────────────────────────────────────────────────────────────────────────────────────
 
+def agent_units(conn, who, stable: str, cache: dict[str, frozenset[str]]) -> frozenset[str]:
+    """The units the agent with this stable id holds now (empty if it is unknown here)."""
+    if stable not in cache:
+        name = name_of(conn, stable)
+        cache[stable] = units_held(conn, who, name) if name else frozenset()
+    return cache[stable]
+
+
 def past_marks(conn, since_win: int) -> list[recognition.Past]:
-    return [recognition.Past(r["stable_id"], r["unit"], r["win"], frozenset(json.loads(r["subject_units_json"])))
+    who, cache = _who(), {}
+    return [recognition.Past(r["stable_id"], r["unit"], r["win"], frozenset(json.loads(r["subject_units_json"])),
+                             agent_units(conn, who, r["stable_id"], cache))
             for r in conn.execute("SELECT stable_id, unit, win, subject_units_json FROM witness_marks WHERE win >= ?",
                                   (since_win,))]
 
@@ -310,7 +320,7 @@ def window_state(agent: str) -> dict[str, Any]:
     who = _who()
     with rs.DB_LOCK, rs.get_db() as conn:
         past = past_marks(conn, win)
-    spent = any(p.win == win and (p.unit in w.units or p.stable_id == w.stable_id) for p in past)
+    spent = any(p.win == win and (p.unit in w.units or p.units & w.units or p.stable_id == w.stable_id) for p in past)
     why = recognition.refusal(w, [recognition.Moment("", "", frozenset(), frozenset())], past, win, t,
                               others=other_operators(who, w.unit))
     return {"window": win, "opens": recognition.iso(lo), "closes": recognition.iso(hi), "spent": spent,

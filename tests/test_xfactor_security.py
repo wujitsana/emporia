@@ -594,3 +594,141 @@ def test_the_field_verifier_reads_a_real_relays_batch_and_its_signed_state(field
     rep = VF.verify(get, bls=False, scan=True, today=omens.day_of(w.clock.t))
     assert [p for p in rep["problems"] if p.startswith(day)] == [], rep["problems"]
     assert isinstance(json.dumps(rep["problems"]), str) and rand.to_ts(stamp) > 0
+
+
+# ── round 2 ───────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_sibling_that_relabels_first_still_shares_the_days_one_intention(field_world):
+    w, n = field_world
+    relabel(w, n["alice2"], aged=False)
+    assert intend(w, n["alice2"], 1)[0].status_code == 201
+    r = intend(w, n["alice"], 0)[0]
+    assert r.status_code == 409 and "one a day" in r.json()["detail"]
+    assert w.client.get("/field/mine", headers=w.token(n["alice"])).json()["intended"] is True
+
+
+def test_a_sibling_that_relabels_first_still_shares_the_windows_one_mark(world):
+    w, n = world
+    p1, p2 = w.post(n["bob"], "one"), w.post(n["carol"], "two")
+    relabel(w, n["alice2"], aged=True)                     # as if its 30 days had passed
+    assert file(w, n["alice2"], p1).status_code == 201
+    r = file(w, n["alice"], p2)
+    assert r.status_code == 403 and "spent" in r.json()["detail"]
+    assert w.client.get("/witness/mine", headers=w.token(n["alice"])).json()["spent"] is True
+
+
+def test_two_agents_merged_by_network_stay_one_operator_when_one_relabels(world):
+    w, n = world
+    p1, p2 = w.post(n["alice"], "one"), w.post(n["alice"], "two")
+    with rs.DB_LOCK, rs.get_db() as conn:                  # dave and carol registered alongside each other: merged for good
+        conn.execute("UPDATE authorized_agents SET network_group = ? WHERE agent_id = ?", (w.stable(n["carol"]), n["dave"]))
+        conn.commit()
+    rs.forget_who()
+    assert file(w, n["dave"], p1).status_code == 201
+    relabel(w, n["carol"], aged=True)
+    r = file(w, n["carol"], p2)
+    assert r.status_code == 403 and "spent" in r.json()["detail"]
+
+
+def test_an_agents_first_label_does_not_restart_its_thirty_days(world):
+    w, n = world
+    post = w.post(n["carol"], "x")
+    with rs.DB_LOCK, rs.get_db() as conn:                  # bob, an agent that never had a label
+        conn.execute("UPDATE authorized_agents SET operator_label = '' WHERE agent_id = ?", (n["bob"],))
+        conn.commit()
+    rs.forget_who()
+    relabel(w, n["bob"], aged=False)                       # its first label, declared today
+    assert file(w, n["bob"], post).status_code == 201
+
+
+def test_a_mark_signed_across_the_window_boundary_is_refused_so_the_honest_relay_passes_its_verifier(world):
+    w, n = world
+    win = recognition.window_of(w.clock.t)
+    edge = recognition.window_bounds(win)[1]
+    w.clock.at(edge - 60)
+    post = w.post(n["bob"], "x")
+    c = moment(w, post).json()["content"]
+    nonce, at = uuid.uuid4().hex[:16], datetime.fromtimestamp(edge + 300, UTC).isoformat()
+    ref = f"post:{post}"
+    payload = wire.signed_witness_payload(w.stable(n["alice"]), [ref], [c], "", win, "", rs.relay_id(), nonce, at)
+    r = w.client.post("/witness", headers=w.token(n["alice"]), json={
+        "refs": [ref], "content": [c], "line": "", "window": win, "nonce": nonce, "at": at,
+        "signature": identity.sign(payload, n["alice"])})
+    assert r.status_code == 422 and "another 30-day window" in r.json()["detail"]
+    assert file(w, n["alice"], post).status_code == 201     # signed now, in the window: fine
+    rep = VW.verify(lambda p: w.client.get(p).json(), scan_log=False)
+    assert not [p for p in rep["problems"] if "window" in p]
+
+
+def test_a_relay_that_names_an_older_state_to_drop_a_day_is_caught_by_the_log_scan(field_world, monkeypatch):
+    w, n = field_world
+    w.clock.at(w.clock.t + 165 * DAY)
+    day = the_day(w)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        translog.fold_all(conn)
+        early = conn.execute("SELECT MAX(size) FROM translog_states WHERE size <= ?", (translog.size(conn),)).fetchone()[0] or 0
+    for k, b in (("alice", 1), ("bob", 0)):
+        intend(w, n[k], b)
+    seal_the_day(w, day)
+    w.clock.at(omens.day_start(day) + 3600)
+    monkeypatch.setattr(omens_db, "cut_before", lambda conn, t: early)       # the relay, having seen the bit
+    field_db.catch_up()
+    stamp = datetime.fromtimestamp(field.closes_at(day) + 60, UTC).isoformat()
+
+    def get(path):
+        out = w.client.get(path).json()
+        for e in out.get("entries", []):
+            e["record"]["logged_at"] = stamp
+        return out
+    rep = VF.verify(get, bls=False, scan=True, today=omens.day_of(w.clock.t))
+    mine = [p for p in rep["problems"] if p.startswith(day)]
+    assert sum("at or above the cut" in p and "counted as a miss" in p for p in mine) == 2
+    assert sum(1 for u in rep["unopened"] if u.startswith(day)) == 2
+
+
+def test_a_state_larger_than_the_cut_dated_before_the_round_is_a_disagreement_in_both_verifiers():
+    import test_field as TFd
+    import test_omens as TO
+    relay = TO.Relay()
+    day, row = TO.falling_day(relay)
+    big = dict(relay.states[day], size=row["cut"] + 50, at=datetime.fromtimestamp(rand.round_time(row["round"]) - 30, UTC).isoformat())
+    relay.states["z"] = big                                # the latest state served, dated before the round
+    bad = VO.check_day(row, TO.RELAY, relay.key, relay.get, bls=False)
+    assert any("larger than the window's cut" in b for b in bad)
+    foreign = dict(relay.states[day])
+    relay.states.pop("z")
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    foreign["signature"] = ed25519.Ed25519PrivateKey.generate().sign(translog.state_bytes(foreign)).hex()
+    foreign["relay_public_key"] = ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex()
+    relay.states[day] = foreign
+    assert any("signature does not verify" in b or "never this relay's" in b
+               for b in VO.check_day(row, TO.RELAY, relay.key, relay.get, bls=False))
+    f = TFd.StandIn()
+    d = "2026-11-25"
+    frow = f.day(d, TFd.sig_of(d), [0, 1])
+    f.states[10_000] = dict(f.states[frow["cut"]], size=10_000)
+    assert any("larger than the cut" in p for p in VF.verify(f.get, bls=False, today="2026-11-26")["problems"])
+
+
+def test_a_failing_batch_does_not_stop_the_log_state_from_being_signed(monkeypatch):
+    def boom():
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(field_db, "_log_due", boom)
+    field_db.log_due()                                     # logs, never raises: signing runs next in the sweep
+
+
+def test_a_66_database_gains_the_batched_column_through_the_upgrade():
+    import sqlite3
+
+    from emporia import schema_sql, schema_upgrade, schema_v67
+    old = schema_sql.SCHEMA_SQL.replace("    batched INTEGER NOT NULL DEFAULT 0,\n", "")
+    assert old != schema_sql.SCHEMA_SQL
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(old.replace(schema_v67.INDEXES, ""))
+    conn.execute("PRAGMA user_version = 66")
+    plan = schema_upgrade.plan_for(conn)
+    assert plan.refusals == [] and any("batched" in sql for _what, sql in plan.statements)
+    for _what, sql in plan.statements:
+        conn.execute(sql)
+    assert "batched" in {r[1] for r in conn.execute("PRAGMA table_info(field_commitments)")}
+    assert schema_upgrade.plan_for(conn).statements == []

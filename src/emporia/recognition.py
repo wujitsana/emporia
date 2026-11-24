@@ -222,6 +222,9 @@ class Past:
     unit: str
     win: int
     subject_units: frozenset[str]
+    #: every unit the filer holds *now* (its labels over time, its network-merged name): compared with the caller's,
+    #: so a sibling that relabeled first is still the same operator
+    units: frozenset[str] = frozenset()
 
 
 def refusal(w: Witness, moments: list[Moment], past: list[Past], win: int, now: float, *, others: int) -> str:
@@ -239,12 +242,12 @@ def refusal(w: Witness, moments: list[Moment], past: list[Past], win: int, now: 
         if w.stable_id in m.agents or mine & m.units:
             return IN_IT
     for p in past:
-        if p.win == win and (p.unit in mine or p.stable_id == w.stable_id):
+        if p.win == win and (p.unit in mine or p.units & mine or p.stable_id == w.stable_id):
             return f"your operator's mark for this window is spent; the next window opens {iso(window_bounds(win)[1])}"
     held = repeat_windows(others)
     theirs = set().union(*(m.units for m in moments))
     for p in past:
-        if p.unit in mine and win - held < p.win <= win and p.subject_units & theirs:
+        if (p.unit in mine or p.units & mine) and win - held < p.win <= win and p.subject_units & theirs:
             return (f"you marked a moment of one of these operators within the last {held} window"
                     f"{'s' if held != 1 else ''}: mark someone else's")
     return ""

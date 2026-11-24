@@ -13,7 +13,8 @@ signature, keyed by the relay's id (`rand_game.pick`). A day with no eligible re
 **Posts only (`omens:v1`).** The window holds public posts (a reply and a Lore passage included), never a game: the
 transparency log holds a session only as a salted commitment, so no game can be shown to sit below a cut. Games come
 with a later formula. Membership is decided as of the cut (see `omens_db`), and each unit is named in the window by
-a token of its own for that day, never the Lore's stable unit token.
+a token of its own for that day, never the Lore's stable unit token. The published window therefore shows which posters
+of that day share an operator (their records sit under one token); it never links a poster across days.
 
 **Reusable beacon helpers.** `day_round(day)` and `domain_int(domain, signature)` are what anything else that
 derives a daily value from the beacon uses, each under its own hash domain (the intention field's daily bit is

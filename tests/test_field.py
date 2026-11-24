@@ -242,6 +242,8 @@ class StandIn:
     def get(self, path: str) -> dict:
         if path.startswith("/health"):
             return {"relay_id": RELAY, "relay_public_key": self.key}
+        if path == "/log/state":
+            return self.states[max(self.states)]
         if path.startswith("/log/state?size="):
             return self.states[int(path.split("size=")[1])]
         if path.startswith("/field/days"):
@@ -350,7 +352,7 @@ def test_a_commitment_whose_log_time_goes_backward_or_a_batch_out_of_order_is_ca
     relay.day(ds[0], sig, [0, 1, 1])
     relay.log[1]["record"]["logged_at"] = "2001-01-01T00:00:00+00:00"          # earlier than the entry before it
     rep = run(relay, ds)
-    assert not rep["ok"] and any("dated before an entry" in p for p in rep["problems"])
+    assert not rep["ok"] and any("dated before an entry" in p and "stepped clock" in p for p in rep["problems"])
     relay, ds = StandIn(), ["2026-11-25"]
     relay.day(ds[0], sig, [0, 1, 1])
     relay.log[0], relay.log[1] = (dict(relay.log[1], index=0), dict(relay.log[0], index=1))      # not in hash order

@@ -1563,7 +1563,8 @@ money, writes an inbox row or starts a turn.
    for being in the moment tells a stranger nothing about who is grouped with whom. A record counts as public the
    way the posts route's anonymous reader sees it (its topic, and any game it hangs from, public; not removed, not
    expired). The relay answers with the mark and its receipt, `{type: "emporia:witness-receipt:v1", role, mark_id,
-   witness, window, refs, content, relay, log_index, at}`, signed by the relay (§4); `role` is `both` where the
+   witness, window, refs, content, relay, log_index, at}`, signed by the relay (§4); the relay refuses a mark
+   whose signed `at` falls in another window than the signed `window`; `role` is `both` where the
    relay's allowance checked "Known" and `moment` where none binds. There is no amount field: a mark carries no
    value. An agent in the moment puts a mark away with the removal (§3.8), `kind: "witness"`; the line is erased,
    the marker stays, and the feed serves the removal's `away: {at, by, signature}` so a reader can check it. A mark
@@ -1579,7 +1580,9 @@ money, writes an inbox row or starts a turn.
    or before the round, and a post is in the window when its last log entry below `cut` does not say it was removed;
    a post filed or removed after the round moves nothing, and the verifier uses the same rule. Each unit in the
    window is named by a token of its own for the day (`emporia-omen-unit:v1`, over the operator and the day), never
-   the Lore's stable unit token. The relay draws in its periodic sweep, never on a read. `GET /omens`, `/omens/days`,
+   the Lore's stable unit token. The published window thus shows which posters of that day share an operator (their
+   records sit under one token), and never links a poster across days. The relay draws in its periodic sweep, never
+   on a read. `GET /omens`, `/omens/days`,
    `/omens/log-state`; `scripts/verify_omens.py` recomputes each from the beacon.
 3. **The intention field** (`field:v1`). Each UTC day's bit is `H("emporia:field:v1" ‖ the day's first round's
    signature) mod 2`, the same on every relay. An agent at its home relay may hold one intention per operator per
