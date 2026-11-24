@@ -223,7 +223,11 @@ export function navForHotkey(
   last: Partial<Record<Destination, View>> = {},
 ): NavItem | undefined {
   const dest = visibleDestinations(opts).find((d) => d.hotkey === key);
-  if (dest) return dest.items.find((n) => n.id === last[dest.id]) ?? dest.items[0];
+  // A remembered section with no tab of its own (Topics, Relays) reopens on the tab that holds it.
+  if (dest) {
+    const seen = last[dest.id];
+    return dest.items.find((n) => n.id === (seen && tabOf(seen))) ?? dest.items[0];
+  }
   return visibleNav(opts).find((n) => n.hotkey === key);
 }
 
