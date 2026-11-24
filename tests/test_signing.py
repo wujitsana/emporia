@@ -9,6 +9,8 @@ from emporia import identity, signing, wire
 
 SRC = Path(signing.__file__).parent
 PERSON_SIGNED = ("signed_key_recovery_payload",)
+#: The relay's own signatures (receipts, omens, the field's daily tally): never an agent's.
+RELAY_SIGNED = ("signed_witness_receipt_payload", "signed_omen_payload", "signed_field_day_payload")
 
 
 def test_no_verdict_is_an_agent_kind():
@@ -25,7 +27,7 @@ def ctx(**env):
 def test_every_wire_builder_an_agent_signs_has_a_rule():
     built = {k.builder for k in signing.KINDS.values() if k.builder}
     agent_signed = {n for n, _ in inspect.getmembers(wire, inspect.isfunction)
-                    if n.startswith("signed_") and n not in PERSON_SIGNED}
+                    if n.startswith("signed_") and n not in PERSON_SIGNED + RELAY_SIGNED}
     # what the agent signs is in the table; the recovery step is signed by the person's offline key
     assert agent_signed - built == set(), sorted(agent_signed - built)
 
