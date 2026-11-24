@@ -97,7 +97,13 @@ export type Frame =
     }
   | SpillwayFrame
   | TesseractFrame
-  | { kind: "chess"; /** The position; `chessTimeline` sets it (the placeholder frame of `buildTimeline` has none). */ fen?: string }
+  | {
+      kind: "chess";
+      /** The position; `chessTimeline` sets it (the placeholder frame of `buildTimeline` has none). */
+      fen?: string;
+      /** The relay's own result, on the last step of a finished game. */
+      result?: { winner: string | null; termination?: string } | null;
+    }
   | { kind: "log"; rows: { n: number; agent: string; type: string; text: string }[] };
 
 export interface Timeline {

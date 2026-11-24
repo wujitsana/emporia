@@ -1,4 +1,4 @@
-import { BoardTable } from "./BoardTable";
+import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import { plural } from "./boardKit";
 import kit from "./BoardKit.module.css";
 import styles from "./DiceTable.module.css";
@@ -20,6 +20,8 @@ export interface DiceTableProps {
   showed?: number | null;
   /** The relay's verdict on the called bid: true held, false failed; null when not known. */
   held?: boolean | null;
+  /** In a replay frame: `main` the drawing, `foot` the rules and the table. */
+  part?: BoardPart;
 }
 
 const FACES = [1, 2, 3, 4, 5, 6];
@@ -30,7 +32,7 @@ const counts = (v: number, face: number, wild: boolean) => v === face || (wild &
  * its bidder, the called bid outlined. After the reveal: each cup as die faces, the dice that count for
  * the called face filled, and "needed 4, showed 3" as a bar against a mark. Cups stay closed until `over`.
  */
-export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, held }: DiceTableProps) {
+export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, held, part = "all" }: DiceTableProps) {
   const top = Math.max(1, ...bids.map((b) => b.quantity));
   const rows = Array.from({ length: top }, (_, i) => top - i);
   const byCell = new Map(bids.map((b) => [`${b.quantity}:${b.face}`, b]));
@@ -43,12 +45,11 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
   const scale = called && count !== null ? Math.max(called.quantity, count, 1) : 1;
   const verdict = called && count !== null ? (held ?? count >= called.quantity) : null;
   const caption = `Liar's dice: ${plural(bids.length, "bid")}${call ? `, bid ${call.bid} called` : ""}`;
+  const rules = `${diceEach ? `${diceEach} dice each, ` : ""}bids rise: more dice, or a higher face${onesWild ? " · ones are wild" : ""}${over ? "" : " · every cup stays closed until the game ends"}`;
   return (
     <div className={`${kit.board} ${styles.root}`}>
-      <p className={kit.rules}>
-        {diceEach ? `${diceEach} dice each, ` : ""}bids rise: more dice, or a higher face{onesWild ? " · ones are wild" : ""}
-        {over ? "" : " · every cup stays closed until the game ends"}
-      </p>
+      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
+      {part !== "foot" ? <>
       {bids.length ? (
         <div className={kit.scroll}>
           <div className={styles.grid} aria-hidden>
@@ -98,7 +99,9 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
           <span className={styles.meterText}>needed {called.quantity}, showed {count}{verdict === null ? "" : verdict ? " — the bid held" : " — the bid failed"}</span>
         </div>
       ) : null}
+      </> : null}
 
+      <TableFold part={part} rules={rules}>
       <BoardTable caption={caption} head={["bid", "by", "claims at least", "status"]}>
         {bids.map((b) => (
           <tr key={b.n}>
@@ -117,6 +120,7 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
           <tr><th scope="row">result</th><td /><td>needed {called.quantity}, showed {count}</td><td>{verdict ? "the bid held" : "the bid failed"}</td></tr>
         ) : null}
       </BoardTable>
+      </TableFold>
     </div>
   );
 }

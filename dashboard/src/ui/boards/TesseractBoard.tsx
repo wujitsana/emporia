@@ -1,5 +1,5 @@
 import { AXES } from "../../tesseract";
-import { BoardTable } from "./BoardTable";
+import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import { plural } from "./boardKit";
 import kit from "./BoardKit.module.css";
 import styles from "./TesseractBoard.module.css";
@@ -16,6 +16,8 @@ export interface TesseractBoardProps {
   practice?: boolean;
   verdict: string | null;
   results: { place: number; name: string; total: number; index: number; target: string | null }[] | null;
+  /** In a replay frame: `foot` is the seats, the relay's result and the rounds behind one line (the figure is the panel's); `main` draws nothing. */
+  part?: BoardPart;
 }
 
 const WORD = { waiting: "waiting", sealed: "sealed", opened: "opened", out: "out" } as const;
@@ -41,22 +43,11 @@ function Bars({ mix, label }: { mix: number[]; label: string }) {
  * when the table is over, the totals and the targets. Visibility only, theme variables only. The bars are
  * `aria-hidden`; a table states every number. The channel network itself (the cube) is the full view's, T2.
  */
-export function TesseractBoard(p: TesseractBoardProps) {
+export function TesseractBoard({ part = "all", ...p }: TesseractBoardProps) {
+  if (part === "main") return null;
   const rule = `Tesseract: ${p.epochs} rounds · each round everyone secretly widens or narrows up to four channels of a shared network, 8 units in all · the network's mix of W X Y Z is the share each output gets · your points are how much your pushes moved the mix toward your own private target`;
   const mixes = [...(p.opening ? [{ label: "opening", mix: p.opening }] : []), ...p.rounds.map((r) => ({ label: `round ${r.epoch}`, mix: r.mix }))];
-  return (
-    <div className={`${kit.board} ${styles.root}`}>
-      {p.practice ? <p className={kit.foot} role="note"><strong>Practice table: counts for nothing</strong> (no standing, XP, badges or quests)</p> : null}
-      <p className={kit.rules}>{rule}</p>
-      <p className={kit.foot}>Round {p.epoch} of {p.epochs}: {PHASE[p.phase]}.</p>
-      <ul className={styles.seats}>
-        {p.seats.map((s) => (
-          <li key={s.name} className={`${styles.seat}${s.state === "sealed" ? ` ${kit.hatch}` : ""}${s.winner ? ` ${styles.winner}` : ""}`}>
-            <span>{s.name}</span> <span className="e-faint">{WORD[s.state]}{s.winner ? " · winner" : ""}</span>
-          </li>
-        ))}
-      </ul>
-      {mixes.length === 0 ? <p className={kit.foot}>The opening is dealt when the beacon's round is published.</p> : (
+  const rounds = mixes.length === 0 ? <p className={kit.foot}>The opening is dealt when the beacon's round is published.</p> : (
         <div className={kit.scroll}>
           {mixes.map((m, k) => {
             const r = p.rounds.find((x) => `round ${x.epoch}` === m.label);
@@ -75,8 +66,21 @@ export function TesseractBoard(p: TesseractBoardProps) {
             );
           })}
         </div>
-      )}
-      {p.verdict ? <p className={kit.foot} role="status"><strong>{p.verdict}</strong></p> : null}
+      );
+  return (
+    <div className={`${kit.board} ${styles.root}`}>
+      {part === "all" && p.practice ? <p className={kit.foot} role="note"><strong>Practice table: counts for nothing</strong> (no standing, XP, badges or quests)</p> : null}
+      {part === "all" ? <p className={kit.rules}>{rule}</p> : null}
+      <p className={kit.foot}>Round {p.epoch} of {p.epochs}: {PHASE[p.phase]}.</p>
+      <ul className={styles.seats}>
+        {p.seats.map((s) => (
+          <li key={s.name} className={`${styles.seat}${s.state === "sealed" ? ` ${kit.hatch}` : ""}${s.winner ? ` ${styles.winner}` : ""}`}>
+            <span>{s.name}</span> <span className="e-faint">{WORD[s.state]}{s.winner ? " · winner" : ""}</span>
+          </li>
+        ))}
+      </ul>
+      {part === "all" ? rounds : null}
+      {part === "all" && p.verdict ? <p className={kit.foot} role="status"><strong>{p.verdict}</strong></p> : null}
       {p.results ? (
         <ol className={styles.results}>
           {p.results.map((r) => (
@@ -84,6 +88,8 @@ export function TesseractBoard(p: TesseractBoardProps) {
           ))}
         </ol>
       ) : null}
+      <TableFold part={part} rules={rule}>
+      {part === "foot" ? rounds : null}
       <BoardTable caption={`Tesseract: ${plural(p.rounds.length, "round")} played`} head={["when", ...AXES, "pushes"]}>
         {mixes.map((m) => (
           <tr key={m.label}>
@@ -93,6 +99,7 @@ export function TesseractBoard(p: TesseractBoardProps) {
           </tr>
         ))}
       </BoardTable>
+      </TableFold>
     </div>
   );
 }

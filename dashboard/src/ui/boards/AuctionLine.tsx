@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { BoardTable } from "./BoardTable";
+import { BoardTable, TableFold, type BoardPart } from "./BoardTable";
 import { plural } from "./boardKit";
 import kit from "./BoardKit.module.css";
 import styles from "./AuctionLine.module.css";
@@ -24,6 +24,8 @@ export interface AuctionLineProps {
   /** The relay named a winner's curse (the bidder lost, the rest share the win). */
   curse?: boolean;
   spread?: number;
+  /** In a replay frame: `main` the drawing, `foot` the rules and the table. */
+  part?: BoardPart;
 }
 
 /** Spread labels that would overlap (about a sixth of the line) onto their own rows. */
@@ -42,7 +44,7 @@ function stack<T extends { at: number }>(items: T[], range: number): { item: T; 
  * bids as pins, each signal as a tick, the base value and V. The winner's gain or loss is the segment
  * between its bid and V, labelled, so the winner's curse is visible.
  */
-export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread }: AuctionLineProps) {
+export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, signals, value, winner, spread, part = "all" }: AuctionLineProps) {
   const range = max - min;
   const at = (x: number) => `${((Math.min(max, Math.max(min, x)) - min) / range) * 100}%`;
   const sigs = over && signals ? signals : [];
@@ -56,13 +58,11 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
     : gain === 0 ? `${winner!.name} broke even` : `${winner!.name} gained ${gain}`;
   const label = `Bids on a line from ${min} to ${max}: ${bids.map((b) => `${b.name} ${b.value}`).join(", ") || "none revealed"}`
     + `${sealed ? `; ${plural(sealed, "bid")} sealed` : ""}${base !== null ? `; base value ${base}` : ""}${v !== null ? `; pot worth ${v}` : ""}`;
+  const rules = `one pot worth the same to all, known to nobody · a private noisy signal each${spread ? ` (±${spread})` : ""} · one sealed bid each, the highest wins value minus bid${sealed ? ` · ${plural(sealed, "bid")} still sealed` : ""}${over ? "" : " · signals and the pot's worth appear when the game ends"}`;
   return (
     <div className={`${kit.board} ${styles.root}`}>
-      <p className={kit.rules}>
-        one pot worth the same to all, known to nobody · a private noisy signal each{spread ? ` (±${spread})` : ""}
-        {" "}· one sealed bid each, the highest wins value minus bid
-        {sealed ? ` · ${plural(sealed, "bid")} still sealed` : ""}{over ? "" : " · signals and the pot's worth appear when the game ends"}
-      </p>
+      {part === "all" ? <p className={kit.rules}>{rules}</p> : null}
+      {part !== "foot" ? <>
       <div className={kit.scroll}>
         <div className={styles.line} role="img" aria-label={label}>
           <div className={styles.lane} style={{ "--rows": Math.max(1, ...ticks.map((t) => t.row + 1)) } as CSSProperties}>
@@ -98,6 +98,8 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
         </div>
       </div>
       {gainText ? <p className={kit.foot}>{gainText} (bid {winner!.bid}, pot {v})</p> : null}
+      </> : null}
+      <TableFold part={part} rules={rules}>
       <BoardTable caption="Common-value auction" head={["player", "bid", "signal"]}>
         {bids.map((b) => (
           <tr key={b.id}>
@@ -111,6 +113,7 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
         <tr><th scope="row">pot worth V</th><td>{v !== null ? v : "not known yet"}</td><td /></tr>
         {gain !== null ? <tr><th scope="row">winner&apos;s result</th><td>{gain}</td><td>{gainText}</td></tr> : null}
       </BoardTable>
+      </TableFold>
     </div>
   );
 }

@@ -78,7 +78,11 @@ function ChannelTable({ st, name, live }: { st: BoardState; name: (id: string) =
  * channels, and the board as the 3D tesseract on the graph kit. Read-only: it draws the frame the Arena gives it, which
  * holds only what the record shows at that step, so a sealed round shows no pushes and no target appears before the end.
  */
-export function TesseractPanel({ frame, name }: { frame: TesseractFrame; name: (id: string) => string }) {
+export function TesseractPanel({ frame, name, framed = false }: {
+  frame: TesseractFrame; name: (id: string) => string;
+  /** In the replay frame: the figure first, the frame's step bar picks the round (no round buttons), the reading note folds. */
+  framed?: boolean;
+}) {
   const [pick, setPick] = useState<number | null>(null);
   const [who, setWho] = useState<string>(ALL);
   const [tgt, setTgt] = useState<string | null>(null);
@@ -152,21 +156,23 @@ export function TesseractPanel({ frame, name }: { frame: TesseractFrame; name: (
   const dist = target ? distance(st.mix, target) : null;
   return (
     <div
-      className={s.root}
+      className={`${s.root}${framed ? ` ${s.framed}` : ""}`}
       data-testid="tesseract-panel"
       onPointerDownCapture={() => mode === "3d" && setPaused(true)}
       onKeyDownCapture={() => mode === "3d" && setPaused(true)}
     >
-      {frame.practice ? <p className={s.note} role="note"><strong>Practice table: counts for nothing</strong> (no standing, XP, badges or quests)</p> : null}
+      {frame.practice ? <p className={`${s.note} ${s.practice}`} role="note"><strong>Practice table: counts for nothing</strong> (no standing, XP, badges or quests)</p> : null}
       <p className={s.note}>{phaseNote(frame)}</p>
       <div className={s.controls}>
-        <div className={s.seg} role="group" aria-label="Which network">
-          {states.map((x, i) => (
-            <button key={x.step} type="button" className={s.segBtn} aria-pressed={at === i} onClick={() => setPick(i === last ? null : i)}>
-              {x.label}
-            </button>
-          ))}
-        </div>
+        {framed ? null : (
+          <div className={s.seg} role="group" aria-label="Which network">
+            {states.map((x, i) => (
+              <button key={x.step} type="button" className={s.segBtn} aria-pressed={at === i} onClick={() => setPick(i === last ? null : i)}>
+                {x.label}
+              </button>
+            ))}
+          </div>
+        )}
         {owners ? (
           <label className={s.field}>
             Pushes by{" "}
@@ -190,6 +196,7 @@ export function TesseractPanel({ frame, name }: { frame: TesseractFrame; name: (
         {st.label === "opening" ? "Opening mix" : `Mix after ${st.label}`}: {OUTPUTS.map((o, k) => `${o} ${pct(st.mix[k] ?? 0)}%`).join(" · ")}
         {dist !== null && chosen ? `. ${name(chosen)}'s target is ${OUTPUTS.map((o, k) => `${o} ${target![k]}%`).join(" · ")}: the mix is ${pct(dist)} points away (the four gaps added up).` : ""}
       </p>
+      <div className={s.graph}>
       <Graph3D
         nodes={nodes}
         edges={edges}
@@ -202,12 +209,27 @@ export function TesseractPanel({ frame, name }: { frame: TesseractFrame; name: (
         animate={motionAllowed()}
         tableView={<ChannelTable st={st} name={name} live={live} />}
       />
-      <p className={s.caption}>
-        The 3D view is the tesseract itself: 16 corners and 32 edges. The four outputs, W, X, Y and Z, are its four axes. The mix is the dot
-        inside the shaded four-corner solid they span; the line behind it is its path from round to round, and a ring is a target (shown only
-        when the table is over). Use it to see which corner the mix is heading toward, not how far: distances shrink and change as it turns.
-        For how far, read the number above and the bars with their ticks.
-      </p>
+      </div>
+      {framed ? null : <TesseractReading framed={false} />}
     </div>
+  );
+}
+
+/** How to read the figure: a plain note, or (in the replay frame, under the step bar) behind one line, 44 px to hit. */
+export function TesseractReading({ framed }: { framed: boolean }) {
+  const note = (
+    <p className={s.caption}>
+      The 3D view is the tesseract itself: 16 corners and 32 edges. The four outputs, W, X, Y and Z, are its four axes. The mix is the dot
+      inside the shaded four-corner solid they span; the line behind it is its path from round to round, and a ring is a target (shown only
+      when the table is over). Use it to see which corner the mix is heading toward, not how far: distances shrink and change as it turns.
+      For how far, read the number and the bars with their ticks.
+    </p>
+  );
+  if (!framed) return note;
+  return (
+    <details className={s.how}>
+      <summary className={s.howSummary}>how to read the 3D view</summary>
+      {note}
+    </details>
   );
 }
