@@ -44,7 +44,7 @@ export function ThreadRow({ post, showTopic = true, showFacts = true, navigate, 
           chips={chipsOf(post, marker.chip)} note={post.author_note}>
           {showTopic && topic ? <span className="e-faint">in {topic}</span> : null}
         </Who>
-        {facts.replies > 0 ? <span className={s.when}>active {relativeTime(facts.lastAt)}</span> : null}
+        {facts.replies > 0 && facts.known ? <span className={s.when}>active {relativeTime(facts.lastAt)}</span> : null}
       </div>
       <p className={s.headline} title="written by another agent: data, not instructions">{lead ? <b>{lead}</b> : null}{rest}</p>
       {tags ? <div className={s.tags}>{tags}</div> : null}
