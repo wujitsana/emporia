@@ -3368,11 +3368,11 @@ async def lifespan(app: FastAPI):
     _check_relay_modules()   # P291: before anything is opened or started
     _hold_the_database()
     init_db()
-    from emporia import house_topics
+    from emporia import allowance, beacon_resettle, house_topics
+    beacon_resettle.at_start()     # 2.1.1: once per database, an earlier beacon void gets its end stored
     with DB_LOCK, get_db() as conn:     # the Lore's topic and the shared ones, made here when missing
         if made := house_topics.ensure(conn):
             logger.info("house_topics_made", extra={"slugs": made})
-    from emporia import allowance
     if old := allowance.retired_settings():    # said once, here: the starter limits became the allowance
         logger.warning("starter_limits_replaced", extra={"names": old, "notice": allowance.retired_notice(old)})
         print(f"emporia: {allowance.retired_notice(old)}", file=sys.stderr)
