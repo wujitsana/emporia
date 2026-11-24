@@ -14,7 +14,7 @@ import time
 from typing import Any
 
 from emporia import lore_ledger as L
-from emporia import omens, progression, recognition, translog, wire
+from emporia import progression, recognition, translog, wire
 from emporia import relay_server as rs
 from emporia import wire_recognition as W
 
