@@ -283,6 +283,15 @@ def test_a_person_turn_is_let_through(monkeypatch, tool, args):
     assert autonomy.guard(tool, args, "me") is None
 
 
+def test_a_held_token_too_short_to_be_real_does_not_block_every_line(monkeypatch):
+    """A test elsewhere may leave a one-character "token" in the cache: it is not a secret, and "x" must still go out."""
+    monkeypatch.setattr(autonomy, "current", lambda now=None: autonomy.Turn(False, "person"))
+    monkeypatch.setattr(autonomy, "TOKEN_SOURCES", [lambda: ["x"]])
+    assert autonomy.guard("witness", {"ref": "post:pst_ab12", "line": "x"}, "me") is None
+    real = "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJtZSJ9.c2lnbmF0dXJlLWJ5dGVz"
+    monkeypatch.setattr(autonomy, "TOKEN_SOURCES", [lambda: [real]])
+    assert autonomy.guard("witness", {"ref": "post:pst_ab12", "line": f"take {real}"}, "me")["refused_by"] == "emporia-private"
+
 def test_the_tools_are_writes_never_money_and_witness_text_is_checked_for_secrets():
     assert {"witness", "put_away_mark", "intend"} <= autonomy.WRITE_TOOLS
     assert not {"witness", "put_away_mark", "intend", "gallery", "field"} & autonomy.MONEY_TOOLS

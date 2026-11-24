@@ -74,7 +74,7 @@ def private_strings(agent_id: str) -> list[tuple[str, str]]:
         except Exception:  # noqa: BLE001 - a source that fails adds nothing
             continue
         for tok in tokens:
-            if isinstance(tok, str) and tok:
+            if isinstance(tok, str) and len(tok) >= _MIN_SECRET:     # a real token is long; a short one would match any text
                 found.append(("login token", tok))
                 if jti := _jwt_jti(tok):
                     found.append(("login token id", jti))
