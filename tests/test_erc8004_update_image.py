@@ -77,8 +77,8 @@ def test_the_dry_run_prints_the_call_and_both_files_and_sends_nothing(target, fa
                  "Registration now on-chain", "after the update", "Nothing was sent", OWNER):
         assert want in out, want
     assert R.token_picture(STABLE) in out
-    assert [c[0] for c in fake.calls] == ["simulate", "gas"], "only reads"
-    assert fake.calls[0][3] == OWNER and fake.calls[0][2][:4] == R.SEL_SET_AGENT_URI
+    assert [c[0] for c in fake.calls] == ["simulate", "simulate", "gas"], "only reads"
+    assert fake.calls[1][3] == OWNER and fake.calls[1][2][:4] == R.SEL_SET_AGENT_URI
 
 
 def test_build_changes_only_the_image_and_the_call_carries_the_new_registration(target, fake):
@@ -104,7 +104,7 @@ def test_a_wallet_that_is_not_the_owner_is_refused_from_the_agent_wallet_path(ta
     assert run(target, from_agent_wallet=True, max_gas=300_000) == 1
     out = capsys.readouterr().out
     assert "only the owner sends this" in out and "0x" + "22" * 20 in out
-    assert [c[0] for c in fake.calls] == ["simulate", "gas"], "nothing was sent"
+    assert [c[0] for c in fake.calls] == ["simulate", "simulate", "gas"], "nothing was sent"
 
 
 def test_a_call_the_registry_would_refuse_is_not_offered(target, fake, capsys):
