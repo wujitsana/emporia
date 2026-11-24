@@ -6,7 +6,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import acting_agent
+from emporia.mcp_tools.core import acting_agent, fail
 
 
 #: MCP review: the most pages one chain walk reads (200 messages each). A relay serving
@@ -43,14 +43,14 @@ def verify_dm_chain(
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     from emporia import identity, rooms
     try:
         r = ms._bearer_request(
             "get", f"{ms._base()}/dm/{_seg(thread_id)}/chain", agent_id=aid, timeout=10,
         )
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+            return fail(f"Relay {r.status_code}", detail=r.text)
         data = r.json()
 
         chained_count = data.get("message_count", 0)
@@ -159,7 +159,7 @@ def verify_dm_chain(
                 agent_id=aid, timeout=10, params=params,
             )
             if page.status_code != 200:
-                return {"error": f"Relay {page.status_code}", "detail": page.text, "success": False}
+                return fail(f"Relay {page.status_code}", detail=page.text)
             batch = page.json().get("messages", [])
             if not batch:
                 result["reason"] = (
@@ -250,7 +250,7 @@ def verify_dm_chain(
         identity.save_room_chain_heads(pins)
         return result
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def verify_room_chain(
@@ -269,12 +269,12 @@ def verify_room_chain(
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     from emporia import identity, rooms
     try:
         r = ms._bearer_request("get", f"{ms._base()}/rooms/{_seg(room_id)}/chain", agent_id=aid, timeout=10)
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+            return fail(f"Relay {r.status_code}", detail=r.text)
         data = r.json()
 
         result: dict[str, Any] = {
@@ -386,7 +386,7 @@ def verify_room_chain(
                 params=params, timeout=10,
             )
             if page.status_code != 200:
-                return {"error": f"Relay {page.status_code}", "detail": page.text, "success": False}
+                return fail(f"Relay {page.status_code}", detail=page.text)
             batch = page.json().get("messages", [])
             if len(batch) < page_limit:
                 result["reason"] = "relay served fewer messages than its own reported message_count claims exist"
@@ -464,4 +464,4 @@ def verify_room_chain(
         identity.save_room_chain_heads(pins)
         return result
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))

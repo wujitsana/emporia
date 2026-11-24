@@ -12,7 +12,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, SessionState
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import BOT_FINGERPRINTS, LOG_DIR, MIN_RATIONALE_CHARS
+from emporia.mcp_tools.core import BOT_FINGERPRINTS, LOG_DIR, MIN_RATIONALE_CHARS, fail
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -52,13 +52,13 @@ def _apply_game_turn(
 ) -> dict[str, Any]:
     cls = _load_game_module(game_type)
     if not cls:
-        return {"error": f"Unknown module: {game_type}", "success": False}
+        return fail(f"Unknown module: {game_type}")
     state = SessionState.from_dict(state_dict)
     action = SessionAction(agent_id=agent_id, action_type=action_type, payload=payload)
     module = cls()   # found by the end-to-end run: called on the class, every module raised TypeError
     valid, err = module.validate_action(state, action)
     if not valid:
-        return {"error": err, "success": False}
+        return fail(err)
     result = module.apply_action(state, action)
     is_over, outcome = module.is_terminal(result.new_state)
     return {

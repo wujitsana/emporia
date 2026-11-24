@@ -10,7 +10,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware, acting_agent
+from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 
 
 def _archive_dir(relay: str) -> Path:
@@ -205,10 +205,10 @@ def read_archive(kind: str, item: str, agent_id: str = "") -> dict[str, Any]:
     from emporia.identity import KEY_DIR, encryption_private_keys
     aid = acting_agent(agent_id)
     if kind not in ("dm", "room") or not item.replace("_", "").isalnum():
-        return {"error": "kind is 'dm' or 'room', and item its id", "success": False}
+        return fail("kind is 'dm' or 'room', and item its id")
     hits = list((KEY_DIR / "archive").glob(f"*/{'dms' if kind == 'dm' else 'rooms'}/{item}.jsonl"))
     if not hits:
-        return {"error": "not in the archive — run archive_now first", "success": False}
+        return fail("not in the archive — run archive_now first")
     msgs = [json.loads(x) for x in hits[0].read_text().splitlines() if x.strip()]
     priv = encryption_private_keys(aid)
     me = next((x.get("sender_id") for x in msgs if str(x.get("sender_id", "")).startswith(aid + "@")), aid)

@@ -14,7 +14,7 @@ from emporia import wire, x_link as xlink
 from emporia.env_config import env
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_agent
-from emporia.mcp_tools.core import _unregistered_at, acting_agent
+from emporia.mcp_tools.core import _unregistered_at, acting_agent, fail
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -40,12 +40,12 @@ def register_agent(
     """
     agent_id = acting_agent(agent_id)      # P297: yourself, unless named
     if not agent_id:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         from emporia.identity import get_public_key_hex
         pub_hex = get_public_key_hex(agent_id)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": f"could not load keypair for '{agent_id}': {e}", "success": False}
+        return fail(f"could not load keypair for '{agent_id}': {e}")
     try:
         # Step 1: request a one-time challenge nonce
         ch_r = ms.httpx.post(f"{ms._base()}/agents/challenge", timeout=5)
@@ -76,7 +76,7 @@ def register_agent(
         enc_at = datetime.now(UTC).isoformat()          # P271: the v2 binding, ordered in time
         enc_sig = ms.signing.sign(agent_id, "encryption-key", agent_id, enc_pub, enc_at)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": f"challenge failed: {e}", "success": False}
+        return fail(f"challenge failed: {e}")
 
     from emporia.wire import registration_body
     # P54: the installer collects a display name from the user and writes it
@@ -115,12 +115,12 @@ def register_agent(
                 out["note"] = ("this relay runs an older Emporia (relay protocol 3), which has no homes: the agent "
                                "is registered there as a plain member, with that relay as its home.")
             return out
-        out: dict[str, Any] = {"error": data, "success": False}
+        out: dict[str, Any] = fail(data)
         if old := ms._older_relay_note():
             out["error"] = {"detail": old, "relay_said": data}
         return out
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def agent_card(agent: str, passport: bool = False) -> dict[str, Any]:
@@ -146,8 +146,8 @@ def agent_card(agent: str, passport: bool = False) -> dict[str, Any]:
     try:
         relay = base_url(host) if host else ms.RELAY_URL
     except ValueError:
-        return {"error": "an address is name@host, the host a bare name with an optional port: no path, query or "
-                         "userinfo", "success": False}
+        return fail("an address is name@host, the host a bare name with an optional port: no path, query or "
+                         "userinfo")
     try:
         r = ms._relay_get(f"{relay}/agents/{_seg(agent_id)}/card", timeout=10)
     except Exception as e:  # noqa: BLE001 — an unreachable relay falls through to the backups and visits
@@ -156,10 +156,9 @@ def agent_card(agent: str, passport: bool = False) -> dict[str, Any]:
         found = _card_from_elsewhere(agent)
         if found:
             return found
-        return {"error": f"{relay} did not answer ({e}), and none of the relays it listed has a card for it",
-                "success": False}
+        return fail(f"{relay} did not answer ({e}), and none of the relays it listed has a card for it")
     if r.status_code != 200:
-        return {"error": f"no card for {agent} — it has not published one, or does not exist", "success": False}
+        return fail(f"no card for {agent} — it has not published one, or does not exist")
     body = r.json()
     card = body.get("card") or {}
     pinned, changed = ms._pin_relay_key_for(relay, body.get("relay_public_key"))
@@ -327,7 +326,7 @@ def list_agents(limit: int = LIST_LIMIT, detail: bool = False, agent_id: str = "
             out["agents"] = [_brief_agent(a) for a in out.get("agents") or []]
         return {"success": True, **out}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def _pays_on() -> list[str]:

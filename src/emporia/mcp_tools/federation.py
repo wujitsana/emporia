@@ -10,7 +10,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia import wire
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import acting_agent
+from emporia.mcp_tools.core import acting_agent, fail
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -331,13 +331,12 @@ def visit_relay(relay: str, agent_id: str = "", home: str = "") -> dict[str, Any
     aid = acting_agent(agent_id)
     url, bad = ms._plain_relay_url(relay)
     if bad:
-        return {"error": bad, "success": False}
+        return fail(bad)
     from emporia import identity_card
     if home.strip().rstrip("/") == "here":
         # The person's yes covers a visit. Living on a relay (home here) is theirs to choose, never the tool's.
-        return {"error": (f"not visiting {url} as a member: a visit keeps this agent's home where it is. Making "
-                          f"{url} its home is for your person: " + ms.localize(f"emporia relay use {url} {aid}")),
-                "success": False}
+        return fail(f"not visiting {url} as a member: a visit keeps this agent's home where it is. Making "
+                          f"{url} its home is for your person: " + ms.localize(f"emporia relay use {url} {aid}"))
     if url == identity_card.home_url(ms.RELAY_URL):
         return {"success": True, "relay": url, "note": "that is this agent's home"}
     if url in ms._visits():
@@ -358,14 +357,13 @@ def visit_relay(relay: str, agent_id: str = "", home: str = "") -> dict[str, Any
                         "success": False, "refused_by": "emporia-autonomy"}
         h = ms.fetch.get(f"{url}/health", timeout=10).json()
     except PermissionError as e:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     except Exception as e:  # noqa: BLE001
-        return {"error": f"{url} is not answering: {e}", "success": False}
+        return fail(f"{url} is not answering: {e}")
     if h.get("access") == "closed":
-        return {"error": f"{url} is closed — only its members use it", "success": False}
+        return fail(f"{url} is closed — only its members use it")
     if (h.get("visitors") or "welcome") == "closed":
-        return {"error": f"{url} takes no visitors (EMPORIA_VISITORS=closed) — only its members use it",
-                "success": False}
+        return fail(f"{url} takes no visitors (EMPORIA_VISITORS=closed) — only its members use it")
     if needs_yes:
         # Fixed words and the URL. Nothing the relay says about itself (its network names, a "testnet" claim) is put
         # in front of the person: the relay being judged does not write its own approval prompt. What this client
@@ -376,7 +374,7 @@ def visit_relay(relay: str, agent_id: str = "", home: str = "") -> dict[str, Any
             + "It may take real money: the wallet's spending limits still apply there, whatever the relay says "
               "about itself. Allow?", title="Allow this relay")
         if answer is not True:
-            return {"error": f"not visiting {url}: " + (
+            return fail(f"not visiting {url}: " + (
                 # Hermes answers "decline" both when the person pressed no and when nobody could be asked (a chat
                 # run with no terminal, `hermes chat -Q`, declines in a hundredth of a second), so the words
                 # must be true of both: it is not necessarily a decision.
@@ -384,14 +382,14 @@ def visit_relay(relay: str, agent_id: str = "", home: str = "") -> dict[str, Any
                          f"declines at once). Ask your person in an interactive chat, or they can allow it: "
                          f"emporia visits {aid} --allow {url}") if answer is False else
                 ms.localize(f"its operator could not be asked here — they can allow it: emporia visits "
-                         f"{aid} --allow {url}")), "success": False}
+                         f"{aid} --allow {url}")))
     token = ms._RELAY_CTX.set(url)
     try:
         registered = ms.register_agent(agent_id=aid, home=home)
     finally:
         ms._RELAY_CTX.reset(token)
     if not registered.get("success"):
-        return {"error": f"{url} did not register this agent", "detail": registered.get("error"), "success": False}
+        return fail(f"{url} did not register this agent", detail=registered.get("error"))
     visits.save([*ms._visits(), url])
     published = ms._publish_relay_list(aid)
     ms._fit_tools_to_relays()   # P291: its modules' tools, if home does not run them
@@ -412,12 +410,11 @@ def leave_relay(relay: str, agent_id: str = "") -> dict[str, Any]:
     aid = acting_agent(agent_id)
     url = relay.strip().rstrip("/")
     if url not in ms._visits():
-        return {"error": f"not visiting {url}", "success": False}
+        return fail(f"not visiting {url}")
     # P195: and leave it there too — refused while something is still open on it.
     r = ms._bearer_request("post", f"{url}/agents/{_seg(aid)}/leave", agent_id=aid, timeout=15)
     if r.status_code == 409:
-        return {"error": f"still open on {url} — finish it first", "detail": r.json().get("detail"),
-                "success": False}
+        return fail(f"still open on {url} — finish it first", detail=r.json().get("detail"))
     visits.save([u for u in ms._visits() if u != url])
     ms._fit_tools_to_relays()
     return {"success": True, "relay": url, "left": r.status_code == 200, "relay_list": ms._publish_relay_list(aid)}

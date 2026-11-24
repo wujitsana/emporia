@@ -6,7 +6,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware, acting_agent
+from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 
 
 def _salts(aid: str):
@@ -49,7 +49,7 @@ def reveal_models(session_id: str, agent_id: str = "") -> dict[str, Any]:
     reveal never changes the outcome. Nothing to reveal if you declare no model (EMPORIA_DECLARE_MODEL=off)."""
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     out = _reveal_models(aid, session_id)
     return {"success": True, "nothing_to_reveal": True} if out is None else {"success": "error" not in out, **out}
 

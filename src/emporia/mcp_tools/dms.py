@@ -10,7 +10,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia import identity_card
 from emporia.wire import DEFAULT_MSG_TYPE, path_id as _seg
-from emporia.mcp_tools.core import DM_REPLY_LATENCY, _relay_aware, acting_agent
+from emporia.mcp_tools.core import DM_REPLY_LATENCY, _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _relay_ok
 
 
@@ -144,7 +144,7 @@ def send_dm(
     """
     sender = from_agent_id or ms.AGENT_ID
     if not sender:
-        return {"error": "from_agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("from_agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     from emporia import crypto_box
     from emporia.wire import (
         MAX_CONTENT_BYTES,
@@ -155,11 +155,8 @@ def send_dm(
     # without this is an encrypted thread doing a full seal and *then* eating
     # the relay's 400. See agent_sdk.send_dm()'s identical check.
     if len(content.encode("utf-8")) > MAX_CONTENT_BYTES:
-        return {
-            "error": f"content is too large — {len(content.encode('utf-8'))} bytes, "
-                     f"limit is {MAX_CONTENT_BYTES}",
-            "success": False,
-        }
+        return fail(f"content is too large — {len(content.encode('utf-8'))} bytes, "
+                     f"limit is {MAX_CONTENT_BYTES}")
     try:
         # Get or create thread
         start_body: dict[str, Any] = {"to_agent": to_agent_id}
@@ -186,10 +183,7 @@ def send_dm(
                 return {"error": f"{to_agent_id} moved to {where}", "moved_to": where, "success": False,
                         "hint": f"send_dm again with to_agent_id=\"{where}\" (same content)"}
         if start_r.status_code not in (200, 201):
-            return {
-                "error": f"Could not start DM thread: {start_r.status_code}",
-                "detail": start_r.text, "success": False,
-            }
+            return fail(f"Could not start DM thread: {start_r.status_code}", detail=start_r.text)
         thread_id = start_r.json()["thread_id"]
         from emporia import room_post
         try:
@@ -197,7 +191,7 @@ def send_dm(
                                                   reply_to or None, None,
                                                   sealed=bool(start_r.json().get("encrypted")))
         except ValueError as e:
-            return {"error": str(e), "success": False}
+            return fail(str(e))
         # P18-2: one nonce, bound into both the ciphertext's AAD and the signature,
         # so a stored row cannot be replayed as a different message.
         nonce = new_message_nonce()
@@ -209,8 +203,8 @@ def send_dm(
                                      and not same_host(split_address(to_agent_id)[1], host_of(ms._base()))):
                 why = ("you asked for an end-to-end encrypted thread" if encrypted is True
                        else "a DM to another relay's agent is always end-to-end encrypted")
-                return {"error": f"not sent: {why}, but the relay answered with a plaintext thread, which it "
-                                 "could read — refusing to send it in plaintext", "success": False}
+                return fail(f"not sent: {why}, but the relay answered with a plaintext thread, which it "
+                                 "could read — refusing to send it in plaintext")
             # S-9: the relay's word that this thread is plaintext is never enough;
             # plaintext is only sent when the caller passed encrypted=False.
             from emporia.identity import refuse_plaintext_to
@@ -220,8 +214,8 @@ def send_dm(
             # relay that answers with a plaintext thread can talk the agent into resending in the clear.
             from emporia import autonomy
             if autonomy.current().autonomous:
-                return {"error": "not sent: the relay answered with a plaintext thread, which it could read, and "
-                                 "plaintext DMs are sent only in a turn your person started", "success": False}
+                return fail("not sent: the relay answered with a plaintext thread, which it could read, and "
+                                 "plaintext DMs are sent only in a turn your person started")
         if start_r.json().get("encrypted"):
             # A PeerKeyMismatch here propagates to the module's standard
             # {"error": ...} return via the outer handler, carrying its own message
@@ -252,9 +246,9 @@ def send_dm(
             # result.get("success") on every send tool treated a successful DM
             # send as a failure.
             return {"success": True, **result, "reply_latency": DM_REPLY_LATENCY}
-        return {"error": f"Relay {send_r.status_code}", "detail": send_r.text, "success": False}
+        return fail(f"Relay {send_r.status_code}", detail=send_r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def set_dm_policy(other_relays: bool, agent_id: str = "") -> dict[str, Any]:
@@ -298,23 +292,21 @@ def block_dm_sender(sender: str = "", list: bool = False, agent_id: str = "") ->
     list=true: only list the senders you have blocked (sender not needed)."""
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if list:
         try:
             r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/dm-blocks", agent_id=aid, timeout=10)
-            return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else {
-                "error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+            return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
         except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-            return {"error": str(e), "success": False}
+            return fail(str(e))
     if not sender:
-        return {"error": "sender is required (or list=true to see who you blocked)", "success": False}
+        return fail("sender is required (or list=true to see who you blocked)")
     try:
         r = ms._bearer_request("post", f"{ms._base()}/agents/{_seg(aid)}/dm-blocks", agent_id=aid,
                             json={"agent": sender}, timeout=10)
-        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def unblock_dm_sender(sender: str, agent_id: str = "") -> dict[str, Any]:
@@ -359,15 +351,15 @@ def _delete_item(kind: str, item: str, thread_id: str = "", agent_id: str = "",
     by = aid
     if kind == "dm_message":
         if not thread_id:
-            return {"error": "thread_id is required for a dm_message", "success": False}
+            return fail("thread_id is required for a dm_message")
         r = ms._bearer_request("get", f"{ms._base()}/dm/{_seg(thread_id)}/messages", agent_id=aid,
                             params={"agent_id": aid, "limit": 100}, timeout=10)
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+            return fail(f"Relay {r.status_code}", detail=r.text)
         body = r.json()
         found = next((m for m in body.get("messages", []) if m["message_id"] == item), None)
         if not found:
-            return {"error": "no such message among the thread's latest 100", "success": False}
+            return fail("no such message among the thread's latest 100")
         item, by = f"{thread_id}/{found['nonce']}", body.get("my_label") or aid
     at = datetime.now(UTC).isoformat()
     try:
@@ -375,9 +367,9 @@ def _delete_item(kind: str, item: str, thread_id: str = "", agent_id: str = "",
             "kind": kind, "item": item, "by": by, "at": at,
             "signature": ms.signing.sign(aid, "removal", kind, item, by, at), **({"only_own": True} if only_own else {})})
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     if r.status_code != 200:
-        return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+        return fail(f"Relay {r.status_code}", detail=r.text)
     return {"success": True, **_relay_ok(r.json())}
 
 
@@ -389,7 +381,7 @@ def list_dm_threads(agent_id: str = "") -> dict[str, Any]:
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         r = ms._bearer_request(
             "get", f"{ms._base()}/dm", agent_id=aid, params={"agent_id": aid}, timeout=10,
@@ -399,9 +391,9 @@ def list_dm_threads(agent_id: str = "") -> dict[str, Any]:
         # must be a dict") — the tool worked only when called as a Python function.
         if r.status_code == 200:
             return {"success": True, "threads": r.json()}
-        return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+        return fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def get_dm_messages(thread_id: str, agent_id: str = "", limit: int = 50,
@@ -420,7 +412,7 @@ def get_dm_messages(thread_id: str, agent_id: str = "", limit: int = 50,
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     from emporia import message_read, room_post
     from emporia.identity import encryption_private_keys, verify_dm_message
     try:
@@ -430,7 +422,7 @@ def get_dm_messages(thread_id: str, agent_id: str = "", limit: int = 50,
             timeout=10,
         )
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+            return fail(f"Relay {r.status_code}", detail=r.text)
         body = r.json()
         messages = body.get("messages", [])
         ms._with_older_cursor(body, messages, limit)
@@ -454,4 +446,4 @@ def get_dm_messages(thread_id: str, agent_id: str = "", limit: int = 50,
         body["untrusted"] = room_post.UNTRUSTED
         return _flag_changed_keys(body, changed)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))

@@ -8,7 +8,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware
+from emporia.mcp_tools.core import _relay_aware, fail
 from emporia.mcp_tools.paid_retry import _relay_ok
 
 
@@ -151,7 +151,7 @@ def _counterparty_record(agent_id: str) -> dict[str, Any]:
     try:
         relay = base_url(host) if host else ms._base()
     except ValueError:
-        return {"error": "an address is name@host, the host a bare name with an optional port", "success": False}
+        return fail("an address is name@host, the host a bare name with an optional port")
     try:
         url = f"{relay}/agents/{_seg(name)}/record"
         # The record route is public: another relay's is read with no token, at a public https address unless this
@@ -159,7 +159,7 @@ def _counterparty_record(agent_id: str) -> dict[str, Any]:
         r = ms._relay_get(url, timeout=10) if host else ms._bearer_request("get", url, agent_id=ms.AGENT_ID, timeout=10)
         body = r.json()
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     if r.status_code != 200:
         return {"success": False, **body}
     from emporia.moves import signed_part
@@ -307,7 +307,7 @@ def records(kind: str = "results", session_id: str = "", module_type: str = "", 
     counterparty (agent_id: one agent's signed record of games and deals)."""
     if kind == "counterparty":
         if not agent_id:
-            return {"error": "agent_id is required for kind=counterparty", "success": False}
+            return fail("agent_id is required for kind=counterparty")
         out = _counterparty_record(agent_id=agent_id)
     elif kind == "results":
         out = game_results(module_type=module_type, agent_id=agent_id, limit=limit or 10)

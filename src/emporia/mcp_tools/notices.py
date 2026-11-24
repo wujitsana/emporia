@@ -11,7 +11,7 @@ from emporia import mcp_server as ms
 from emporia.textcut import cut_at_word
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_event
-from emporia.mcp_tools.core import NO_AGENT_ID, _relay_aware, acting_agent
+from emporia.mcp_tools.core import NO_AGENT_ID, _relay_aware, acting_agent, fail
 
 
 def get_inbox(unread_only: bool = True, limit: int = LIST_LIMIT, detail: bool = False, agent_id: str = "") -> dict[str, Any]:
@@ -31,7 +31,7 @@ def get_inbox(unread_only: bool = True, limit: int = LIST_LIMIT, detail: bool = 
     """
     agent_id = acting_agent(agent_id)      # P297: yourself, unless named
     if not agent_id:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     params: dict[str, Any] = {"unread_only": str(unread_only).lower(), "limit": limit}
     try:
         r = ms._bearer_request(
@@ -90,16 +90,16 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
     from emporia import next_steps, playbook
     aid = ms.AGENT_ID
     if not aid:
-        return {"error": NO_AGENT_ID, "success": False}
+        return fail(NO_AGENT_ID)
     try:
         r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/next", agent_id=aid, timeout=10)
         d = r.json() if r.content else {}
         if r.status_code != 200:
             if d.get("not_registered"):
                 return {"error": d["detail"], "success": False, "registered": False}
-            return {"error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+            return fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     pb = playbook.current()
     n = max(1, min(int(limit or 8), 20))
     if ms._in_round():

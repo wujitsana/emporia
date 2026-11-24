@@ -10,6 +10,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia import wire
 from emporia.wire import path_id as _seg
+from emporia.mcp_tools.core import fail
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -87,8 +88,8 @@ def _playbook_refusal(what: str, module_type: str = "") -> dict[str, Any] | None
     from emporia.module_sdk import MODULE_REGISTRY
     if module_type and ":" not in module_type and module_type not in MODULE_REGISTRY:
         # A short name that is no game (a typo, an unknown one) is not a purchase: say what it is.
-        return {"error": f"unknown game {module_type!r}: supported_games lists the ids to use "
-                         "(for example emporia:blotto:v2)", "success": False}
+        return fail(f"unknown game {module_type!r}: supported_games lists the ids to use "
+                         "(for example emporia:blotto:v2)")
     game = bool(module_type) and module_type in game_module_types()
     if game and what in ("play", "join", "create", "fund"):
         why = playbook.runner_refusal(module_type) or playbook.may_play(pb, module_type)   # the house runner's games

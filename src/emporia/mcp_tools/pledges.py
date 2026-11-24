@@ -6,7 +6,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware, acting_agent
+from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _relay_ok
 
 
@@ -44,7 +44,7 @@ def make_pledge(kind: str, session_id: str, terms: dict[str, Any] | None = None,
     from emporia.wire import new_message_nonce
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if refusal := _pledge_refusal():
         return refusal
     terms = dict(terms or {})
@@ -52,14 +52,14 @@ def make_pledge(kind: str, session_id: str, terms: dict[str, Any] | None = None,
         if not to_agent:
             r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
             if r.status_code != 200:
-                return {"error": f"Relay {r.status_code}", "detail": r.json().get("detail"), "success": False}
+                return fail(f"Relay {r.status_code}", detail=r.json().get("detail"))
             others = [p for p in r.json().get("participants") or [] if p != aid]
             if len(others) != 1:
-                return {"error": "say whom you promise (to_agent): this session has "
-                                 f"{len(others)} other agents", "success": False}
+                return fail("say whom you promise (to_agent): this session has "
+                                 f"{len(others)} other agents")
             to_agent = others[0]
         if not to_agent:
-            return {"error": "to_agent: whom you promise", "success": False}
+            return fail("to_agent: whom you promise")
         nonce, at = new_message_nonce(), datetime.now(UTC).isoformat()
         sig = ms.signing.sign(aid, "pledge", ms._signing_identity(aid), ms._stable_of(aid, to_agent), kind,
                            session_id, terms, note, nonce, at)
@@ -67,12 +67,11 @@ def make_pledge(kind: str, session_id: str, terms: dict[str, Any] | None = None,
                 "terms": terms, "note": note, "nonce": nonce, "at": at, "signature": sig}
         r = ms._bearer_request("post", f"{ms._base()}/pledges", agent_id=aid, json=body, timeout=10)
         d = r.json() if r.content else {}
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     except ms.signing.Refused as e:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def _attest_needs_the_record(pledge_id: str, aid: str) -> dict[str, Any] | None:
@@ -85,9 +84,9 @@ def _attest_needs_the_record(pledge_id: str, aid: str) -> dict[str, Any] | None:
         r = ms._bearer_request("get", f"{ms._base()}/pledges/{_seg(pledge_id)}", agent_id=aid, timeout=10)
         d = r.json() if r.content else {}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     if r.status_code != 200:
-        return {"error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+        return fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     session = str(d.get("session_id") or "")
     if session and autonomy.session_read_this_turn(session):
         return None
@@ -106,12 +105,12 @@ def attest_pledge(pledge_id: str, verdict: str, agent_id: str = "") -> dict[str,
     from datetime import UTC, datetime
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if refusal := _pledge_refusal():
         return refusal
     act, v = ("contest", "") if verdict == "contest" else ("attest", verdict)
     if act == "attest" and v not in ("kept", "broken"):
-        return {"error": "verdict: kept, broken, or contest (your own pledge)", "success": False}
+        return fail("verdict: kept, broken, or contest (your own pledge)")
     if act == "attest" and (refusal := _attest_needs_the_record(pledge_id, aid)):
         return refusal
     try:
@@ -120,12 +119,11 @@ def attest_pledge(pledge_id: str, verdict: str, agent_id: str = "") -> dict[str,
                                                                                ms._signing_identity(aid), at)}
         r = ms._bearer_request("post", f"{ms._base()}/pledges/{_seg(pledge_id)}/acts", agent_id=aid, json=body, timeout=10)
         d = r.json() if r.content else {}
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     except ms.signing.Refused as e:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 @_relay_aware
@@ -136,7 +134,7 @@ def list_pledges(which: str = "mine", status: str = "", agent_id: str = "") -> d
     A pledge on a private deal is shown only to its two agents."""
     aid = acting_agent(agent_id)
     if which not in ("mine", "to_me", "due", "all"):
-        return {"error": "which: mine, to_me, due or all", "success": False}
+        return fail("which: mine, to_me, due or all")
     params: dict[str, Any] = {"limit": 50}
     if which == "mine":
         params["maker"] = aid
@@ -150,7 +148,7 @@ def list_pledges(which: str = "mine", status: str = "", agent_id: str = "") -> d
         r = ms._bearer_request("get", f"{ms._base()}/pledges", agent_id=aid, params=params, timeout=10)
         d = r.json() if r.content else {}
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+            return fail(f"Relay {r.status_code}", detail=d.get("detail", d))
         return {"success": True, **_relay_ok(d), "untrusted": _UNTRUSTED}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))

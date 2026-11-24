@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia.mcp_tools.core import _relay_aware, acting_agent
+from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.turns import _agent_dir
 
 
@@ -95,7 +95,7 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
                                                  timeout=15, **kw)
         session = get(f"/sessions/{session_id}").json()
         if "session_id" not in session:
-            return {"error": "could not load the session", "detail": session, "success": False}
+            return fail("could not load the session", detail=session)
         log = get(f"/sessions/{session_id}/audit").json().get("chain", [])
         keys, changed = {}, []
         for p in session.get("participants", []):
@@ -105,7 +105,7 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
         results = get("/results", params={"agent_id": session["participants"][0], "limit": 100}).json()
         verdict = next((r for r in results.get("results", []) if r["session_id"] == session_id), None)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": f"could not fetch the record: {e}", "success": False}
+        return fail(f"could not fetch the record: {e}")
     trusted, rotated = ms._trusted_relay_keys(ms._base(), current_key, health.get("relay_key_history") or [])
     pinned = trusted[-1] if trusted else None
     receipts = []
@@ -149,7 +149,7 @@ _VERIFY_KINDS = ("dm_chain", "room_chain", "room", "session", "relay_log", "iden
 
 
 def _bad_choice(what: str, got: str, valid: tuple[str, ...]) -> dict[str, Any]:
-    return {"error": f"unknown {what} {got!r}: one of {', '.join(valid)}", "success": False}
+    return fail(f"unknown {what} {got!r}: one of {', '.join(valid)}")
 
 
 @_relay_aware

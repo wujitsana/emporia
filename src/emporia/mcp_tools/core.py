@@ -52,6 +52,11 @@ def acting_agent(agent_id: str = "") -> str:
     return agent_id or ms.AGENT_ID
 
 
+def fail(error: Any, **extra: Any) -> dict[str, Any]:
+    """A refusal or failure: `{"error": ..., <extra, e.g. detail>, "success": False}`, in that key order."""
+    return {"error": error, **extra, "success": False}
+
+
 def _base() -> str:
     url = ms._RELAY_CTX.get() or ms.RELAY_URL
     if not url:
@@ -91,7 +96,7 @@ def _relay_aware(fn):
         return ms._RELAY_CTX.set(url)
 
     def refused(e: Exception) -> dict[str, Any]:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
     if inspect.iscoroutinefunction(fn):
         @functools.wraps(fn)

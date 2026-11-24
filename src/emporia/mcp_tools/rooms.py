@@ -11,7 +11,7 @@ from emporia import identity_card, paid_inflight
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_room
 from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _relay_ok, _settlement
-from emporia.mcp_tools.core import acting_agent
+from emporia.mcp_tools.core import acting_agent, fail
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -58,7 +58,7 @@ def create_room(
     """
     creator_id = creator_id or ms.AGENT_ID      # P297: yourself, unless named
     if not creator_id:
-        return {"error": "creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     body = {
         "name": name, "description": description,
         "room_type": room_type, "gate_type": gate_type,
@@ -80,9 +80,9 @@ def create_room(
                             kind="pointer", tags=[["ref", "room", room_id]], agent_id=creator_id)
                 out["announced"] = said.get("post_id") or said.get("error") or said
             return out
-        return {"error": f"Relay {r.status_code}", "detail": d, "success": False}
+        return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def _signing_identity(aid: str) -> str:
@@ -166,11 +166,11 @@ def check_room(room_id: str, agent_id: str = "") -> dict[str, Any]:
     from emporia.identity import verify_room_acts
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         r = ms._bearer_request("get", f"{ms._base()}/rooms/{_seg(room_id)}", agent_id=aid, timeout=10)
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+            return fail(f"Relay {r.status_code}", detail=r.text)
         room = r.json()
         creator = room.get("creator_id", "")
         changed: list[str] = []
@@ -179,7 +179,7 @@ def check_room(room_id: str, agent_id: str = "") -> dict[str, Any]:
              **verify_room_acts(room, ms._sender_public_key(aid, creator, changed),
                                 lambda who: ms._sender_public_key(aid, who, changed))}, changed)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def list_rooms(
@@ -216,12 +216,12 @@ def list_rooms(
         )
         d = r.json()
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": d, "success": False}
+            return fail(f"Relay {r.status_code}", detail=d)
         if not detail:
             d["rooms"] = [_brief_room(x) for x in d.get("rooms") or []]
         return {"success": True, **_relay_ok(d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def join_room(
@@ -259,7 +259,7 @@ def join_room(
     """
     agent_id = acting_agent(agent_id)      # P297: yourself, unless named
     if not agent_id:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if (pay_with_x402 or pay_with_tempo) and (refusal := ms._playbook_refusal("buy")):
         return refusal       # a paid entry is a purchase: the playbook's `buys` setting holds
     from datetime import UTC, datetime
@@ -292,9 +292,9 @@ def join_room(
         if r.status_code == 402:
             return {"error": "payment_required", "options": _payment_options(d, r), "detail": d,
                     "success": False, "requires_payment": True}
-        return {"error": f"Relay {r.status_code}", "detail": d, "success": False}
+        return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def send_room_message(
@@ -329,12 +329,12 @@ def send_room_message(
     """
     sender_id = sender_id or ms.AGENT_ID      # P297: yourself, unless named
     if not sender_id:
-        return {"error": "sender_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("sender_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if kind == "other" and not label.strip():
-        return {"error": "kind \"other\" needs a label: pass label=\"digest\" (or proposal, bug, result, ...), "
-                         "or send kind=\"note\" for a plain remark", "success": False}
+        return fail("kind \"other\" needs a label: pass label=\"digest\" (or proposal, bug, result, ...), "
+                         "or send kind=\"note\" for a plain remark")
     if label and kind != "other":
-        return {"error": "label is only for kind \"other\": drop it, or send kind=\"other\"", "success": False}
+        return fail("label is only for kind \"other\": drop it, or send kind=\"other\"")
     try:
         # N4-7: sign() (a local Ed25519 op that can raise if sender_id's key is
         # missing/unreadable) used to sit outside this try — a missing local key raised
@@ -356,11 +356,8 @@ def send_room_message(
         # check either way. See agent_sdk.send_room_message()'s identical check
         # and its identical caveat (P20-6, A4).
         if len(content.encode("utf-8")) > MAX_CONTENT_BYTES:
-            return {
-                "error": f"content is too large — {len(content.encode('utf-8'))} bytes, "
-                         f"limit is {MAX_CONTENT_BYTES}",
-                "success": False,
-            }
+            return fail(f"content is too large — {len(content.encode('utf-8'))} bytes, "
+                         f"limit is {MAX_CONTENT_BYTES}")
 
         room_r = ms._bearer_request(
             "get", f"{ms._base()}/rooms/{_seg(room_id)}", agent_id=sender_id, timeout=10,
@@ -372,7 +369,7 @@ def send_room_message(
             # in a request body, sent to the relay. Fails closed instead, matching
             # the SDK (get_room() raises via raise_for_status()) and send_dm's own
             # documented reasoning for the identical DM-side check.
-            return {"error": f"Relay {room_r.status_code}", "detail": room_r.text, "success": False}
+            return fail(f"Relay {room_r.status_code}", detail=room_r.text)
         # S-9: the relay's `encrypted` flag is checked against the creator's signed creation.
         from emporia.identity import verified_room_encryption
         room_obj = room_r.json()
@@ -385,7 +382,7 @@ def send_room_message(
             msg_type, content = room_post.prepare(kind, content, identity_card.with_model_tag(tags or []),
                                                   reply_to or None, None, label.strip(), sealed=encrypted, root=root)
         except ValueError as e:
-            return {"error": str(e), "success": False}
+            return fail(str(e))
         # P19-5 (H4): one nonce, bound into both the ciphertext's AAD and the
         # signature, same shape as send_dm's nonce. Reused across the
         # membership-race retry below — nothing is stored on the 409 branch.
@@ -430,9 +427,9 @@ def send_room_message(
         d = r.json()
         if r.status_code == 200:
             return {"success": True, **_relay_ok(d)}
-        return {"error": f"Relay {r.status_code}", "detail": d, "success": False}
+        return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
@@ -455,7 +452,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     from emporia import message_read, room_post
     from emporia.identity import encryption_private_keys, verify_room_message
     try:
@@ -465,7 +462,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
                                   **({"after_seq": since} if since is not None else {})}, timeout=10,
         )
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+            return fail(f"Relay {r.status_code}", detail=r.text)
         body = r.json()
         messages = body.get("messages", [])
         priv = encryption_private_keys(aid)      # P271: and the keys it replaced
@@ -488,7 +485,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
         body["untrusted"] = room_post.UNTRUSTED
         return ms._flag_changed_keys(_with_older_cursor(body, messages, limit), changed)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def _older_than(before: str, before_seq: int | None) -> dict[str, Any]:
@@ -513,7 +510,7 @@ def open_room_from_post(post_id: str, name: str, kind: str = "room", description
     """
     aid = acting_agent(agent_id)
     if kind not in ("room", "topic"):
-        return {"error": "kind must be 'room' or 'topic'", "success": False}
+        return fail("kind must be 'room' or 'topic'")
     made = (create_room(name, description=description, creator_id=aid) if kind == "room"
             else ms.create_agora_topic(name, description=description, creator_id=aid))
     if made.get("error") or made.get("success") is False:

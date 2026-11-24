@@ -8,7 +8,7 @@ from emporia import mcp_server as ms
 from emporia import wire, x_link as xlink
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.paid_retry import _relay_ok
-from emporia.mcp_tools.core import acting_agent
+from emporia.mcp_tools.core import acting_agent, fail
 
 
 def x_claim_line(handle: str, style: str = "plain", text: str = "", agent_id: str = "") -> dict[str, Any]:
@@ -20,7 +20,7 @@ def x_claim_line(handle: str, style: str = "plain", text: str = "", agent_id: st
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         ms.signing.remember_stable(aid, ms._signing_identity(aid))
         made = xlink.make_claim(aid, handle, ms._base(), key=aid)
@@ -28,9 +28,9 @@ def x_claim_line(handle: str, style: str = "plain", text: str = "", agent_id: st
         xlink.remember_claim(aid, made["handle"], made)
         return {"success": True, **out}
     except (ms.signing.Refused, ValueError) as e:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def x_link(handle: str, post_id: str = "bio", agent_id: str = "") -> dict[str, Any]:
@@ -43,12 +43,12 @@ def x_link(handle: str, post_id: str = "bio", agent_id: str = "") -> dict[str, A
 
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         clean = wire.clean_x_handle(handle)
         made = xlink.claims_of(aid).get(clean)
         if not made:
-            return {"error": f"no claim line for @{clean or handle} yet: call x_claim_line first", "success": False}
+            return fail(f"no claim line for @{clean or handle} yet: call x_claim_line first")
         at = datetime.now(UTC).isoformat()
         stable = ms._signing_identity(aid)
         body = {"site": "x", "handle": clean, "post_id": post_id, "claim": made["token"], "at": at,
@@ -56,13 +56,13 @@ def x_link(handle: str, post_id: str = "bio", agent_id: str = "") -> dict[str, A
         r = ms._bearer_request("post", f"{ms._base()}/agents/{_seg(aid)}/links", agent_id=aid, json=body, timeout=10)
         d = r.json()
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+            return fail(f"Relay {r.status_code}", detail=d.get("detail", d))
         xlink.note_proof(aid, clean, made["token"])
         return {"success": True, **_relay_ok(d)}
     except ms.signing.Refused as e:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def confirm_x_link(agent: str, seen_text: str, agent_id: str = "") -> dict[str, Any]:
@@ -79,14 +79,14 @@ def confirm_x_link(agent: str, seen_text: str, agent_id: str = "") -> dict[str, 
     from emporia.addresses import host_of, is_address, split_address
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     name = split_address(agent)[0] if is_address(agent) and split_address(agent)[1] == host_of(ms._base()) else agent
     if is_address(name):
-        return {"error": "confirm an agent on your own relay (a name here, or name@this-relay)", "success": False}
+        return fail("confirm an agent on your own relay (a name here, or name@this-relay)")
     try:
         pr = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(name)}", agent_id=aid, timeout=10)
         if pr.status_code != 200:
-            return {"error": f"no agent {name!r} on this relay", "success": False}
+            return fail(f"no agent {name!r} on this relay")
         profile = pr.json()
         parsed, link = xlink.link_to_confirm(profile, seen_text)
         at = datetime.now(UTC).isoformat()
@@ -98,9 +98,8 @@ def confirm_x_link(agent: str, seen_text: str, agent_id: str = "") -> dict[str, 
         r = ms._bearer_request("post", f"{ms._base()}/agents/{_seg(profile['agent_id'])}/x-confirmations", agent_id=aid,
                             json=body, timeout=10)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     except (ms.signing.Refused, ValueError) as e:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))

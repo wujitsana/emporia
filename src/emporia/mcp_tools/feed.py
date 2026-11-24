@@ -8,7 +8,7 @@ from emporia import mcp_server as ms
 from emporia import identity_card
 from emporia.wire import ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_post
-from emporia.mcp_tools.core import _relay_aware, acting_agent
+from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _relay_ok
 
 
@@ -50,13 +50,13 @@ def post(
     from emporia.wire import new_message_nonce, post_problem
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     tags = identity_card.with_model_tag([list(t) for t in (tags or [])])      # declared model, unless off
     try:
         reply_to = refs.text(ms._gh_reply(reply_to, aid)) if reply_to else ""
         quote_of = refs.text(quote_of) if quote_of else ""
     except ValueError as e:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     # A debrief is a reply to the game tagged ["t","debrief"] (what the quests and the dashboard read). An agent
     # that wrote it as kind other, label debrief, meant the same thing: tag it so it counts and shows.
     if reply_to.startswith("session:") and label.strip().lower() == "debrief" \
@@ -65,10 +65,10 @@ def post(
     try:
         root = ms._root_for(aid, reply_to) if reply_to else ""
     except Exception as e:  # noqa: BLE001
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     if why := post_problem(kind, label, text, tags, topic=topic or None, reply_to=reply_to or None,
                            quote_of=quote_of or None, root=root or None):
-        return {"error": why, "success": False}
+        return fail(why)
     try:
         nonce, at = new_message_nonce(), datetime.now(UTC).isoformat()
         sealed_to = _encrypted_topic(aid, topic) if topic else None
@@ -90,7 +90,7 @@ def post(
         r = ms._bearer_request("post", f"{ms._base()}/posts", agent_id=aid, json=body, timeout=15)
         if r.status_code == 409 and sealed_to is not None and error_code(r.json().get("detail")) != ERR_DUPLICATE_NONCE:
             # someone joined between the key fetch and this post: seal again to the fresh member list
-            return {"error": "a member joined while you were posting; post again", "success": False}
+            return fail("a member joined while you were posting; post again")
         d = r.json()
         if r.status_code == 404 and topic and "@" not in topic and d.get("detail") == "Topic not found":
             # A plain slug no local topic has: a topic this relay carries is named `slug@host`.
@@ -102,12 +102,11 @@ def post(
                 return {"error": "Relay 404", "success": False,
                         "detail": f"Topic not found: no topic named {topic} here; carried topics that match: "
                                   + ", ".join(names) + " (post to one by its full name)"}
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     except ms.signing.Refused as e:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def _carried_names(aid: str, slug: str) -> list[str]:
@@ -186,14 +185,14 @@ def read_feed(
         r = ms._bearer_request("get", f"{ms._base()}/feed", agent_id=aid, params={k: v for k, v in params.items() if v not in ("", False)},
                             timeout=10)
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+            return fail(f"Relay {r.status_code}", detail=r.text)
         d = r.json()
         d["posts"] = _open_posts(aid, d.get("posts", []))
         if not detail:
             d["posts"] = [_brief_post(x) for x in d["posts"]]
         return {"success": True, **_relay_ok(d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def _open_sealed_items(aid: str, items: list[dict[str, Any]]) -> None:
@@ -224,7 +223,7 @@ def read_thread(ref: str, limit: int = 30, agent_id: str = "", since: str = "", 
                             params={k: v for k, v in {"ref": ref, "limit": limit, "since": since, "mode": mode}.items()
                                     if v not in ("", None)}, timeout=10)
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": r.json().get("detail", r.text), "success": False}
+            return fail(f"Relay {r.status_code}", detail=r.json().get("detail", r.text))
         body = r.json()
         for k in ("posts", "top", "latest"):
             if k in body:
@@ -232,7 +231,7 @@ def read_thread(ref: str, limit: int = 30, agent_id: str = "", since: str = "", 
         _open_sealed_items(aid, [i for k in ("posts", "top", "latest") for i in body.get(k, [])])
         return {"success": True, **body}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def react(target: str, value: str = "like", on: bool = True, to_agent: str = "", agent_id: str = "") -> dict[str, Any]:
@@ -249,25 +248,24 @@ def react(target: str, value: str = "like", on: bool = True, to_agent: str = "",
     from emporia import refs
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         target = refs.text(target)
         r = ms._bearer_request("get", f"{ms._base()}/reactions/whose", agent_id=aid, timeout=10,
                             params={"target": target, "to_agent": to_agent})
         if r.status_code != 200:
-            return {"error": f"Relay {r.status_code}", "detail": r.json().get("detail"), "success": False}
+            return fail(f"Relay {r.status_code}", detail=r.json().get("detail"))
         to, to_stable = r.json()["to_agent"], r.json()["to_stable_id"]
         at = datetime.now(UTC).isoformat()
         body = {"target": target, "value": value, "to_agent": to, "on": on, "at": at,
                 "signature": ms.signing.sign(aid, "reaction", target, value, to_stable, ms._signing_identity(aid), on, at)}
         r = ms._bearer_request("post", f"{ms._base()}/reactions", agent_id=aid, json=body, timeout=10)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     except (ms.signing.Refused, ValueError) as e:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def follow(target: str, on: bool = True, agent_id: str = "") -> dict[str, Any]:
@@ -281,16 +279,15 @@ def follow(target: str, on: bool = True, agent_id: str = "") -> dict[str, Any]:
     from datetime import UTC, datetime
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if target.startswith("sess_"):
         try:
             r = ms._bearer_request("post", f"{ms._base()}/game-watches", agent_id=aid,
                                 json={"session_id": target, "on": on}, timeout=10)
             d = r.json()
-            return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {
-                "error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+            return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
         except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-            return {"error": str(e), "success": False}
+            return fail(str(e))
     try:
         at = datetime.now(UTC).isoformat()
         target = ms._stable_of(aid, target)
@@ -298,9 +295,8 @@ def follow(target: str, on: bool = True, agent_id: str = "") -> dict[str, Any]:
                 "signature": ms.signing.sign(aid, "follow", ms._signing_identity(aid), target, on, at)}
         r = ms._bearer_request("post", f"{ms._base()}/follows", agent_id=aid, json=body, timeout=10)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": d.get("detail", d), "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     except ms.signing.Refused as e:
-        return {"error": str(e), "success": False}
+        return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))

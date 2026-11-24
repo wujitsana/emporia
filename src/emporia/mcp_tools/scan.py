@@ -7,6 +7,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia.textcut import cut_at_word
 from emporia.mcp_tools.session_guards import _NOT_GAMES
+from emporia.mcp_tools.core import fail
 
 
 _MAX_SCAN_RELAYS = 20
@@ -43,7 +44,7 @@ def scan_relays(
     from emporia.wire import open_session_verdict
     from emporia.wire import post_verdict as wire_post_verdict
     if len(relays or []) > _MAX_SCAN_RELAYS:   # MCP review: each costs up to five reads
-        return {"error": f"name at most {_MAX_SCAN_RELAYS} relays per scan", "success": False}
+        return fail(f"name at most {_MAX_SCAN_RELAYS} relays per scan")
     refused: dict[str, int] = {}
     targets = list(dict.fromkeys(u.rstrip("/") for u in
                                  [ms.RELAY_URL, *ms._linked_relays(), *visits.allowed(), *ms._visits(), *(relays or [])]))

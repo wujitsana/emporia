@@ -9,7 +9,7 @@ from emporia import mcp_server as ms
 from emporia import identity_card
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware, acting_agent
+from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _relay_ok
 from emporia.mcp_tools.sealed import _seal_text, _session_recipients
 from emporia.mcp_tools.session_guards import _runner_only_refusal
@@ -69,9 +69,9 @@ def submit_action(
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if why := _rationale_problem(rationale):
-        return {"error": why, "success": False}
+        return fail(why)
     # Signature is mandatory — bound to session_id + current step_number so it
     # can't be replayed against a different session or turn.
     from emporia.wire import action_envelope
@@ -81,7 +81,7 @@ def submit_action(
         sess = sess_r.json()
         step_number = sess["step_number"]
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": _session_load_error(session_id, e), "success": False}
+        return fail(_session_load_error(session_id, e))
     if (refusal := ms._playbook_refusal_runner(sess.get("module_type", ""))):
         return refusal
     cls = _load_game_module(sess.get("module_type", ""))
@@ -100,14 +100,13 @@ def submit_action(
         elif action_type in ("offer", "accept", "decline", "bid", "liar", "commit", "drop"):
             view = ms._rand_private(aid, sess)
             if view.get("void"):
-                return {"error": "this game is not fair to play: " + view["do"], "success": False}
+                return fail("this game is not fair to play: " + view["do"])
             if view.get("wait_s") is not None:
-                return {"error": f"nothing is dealt yet: {view['note']} (about {view['wait_s']} s)",
-                        "success": False}
+                return fail(f"nothing is dealt yet: {view['note']} (about {view['wait_s']} s)")
     if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
         data = (sess.get("state") or {}).get("data") or {}
         if why := _move_problem(sess.get("module_type", ""), data, dict(payload or {})):
-            return {"error": f"not a legal {action_type}: {why}. Nothing was sent", "success": False}
+            return fail(f"not a legal {action_type}: {why}. Nothing was sent")
     try:
         action_payload = dict(payload or {})
         # P149: a private session's free text, sealed to its players here,
@@ -151,7 +150,7 @@ def submit_action(
             if d.get("is_terminal"):
                 d["models"] = ms._reveal_models(aid, session_id)
             return {"success": True, **_relay_ok(d)}
-        out = {"error": f"Relay {r.status_code}", "detail": d, "success": False}
+        out = fail(f"Relay {r.status_code}", detail=d)
         # P226: each topic is its own conversation, so a game started from a
         # room is played in the game's thread (where "Your turn" arrives) while
         # the room's thread can still try to move. Both alpha and beta read the
@@ -169,7 +168,7 @@ def submit_action(
             pass
         return out
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 @_relay_aware
@@ -203,27 +202,27 @@ def commit_move(session_id: str, move: Any, rationale: str, agent_id: str = "",
     from emporia import calls, commit_reveal
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if why := _runner_only_refusal():
         return why
     try:
         sess = ms._session_json(session_id, aid)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": _session_load_error(session_id, e), "success": False}
+        return fail(_session_load_error(session_id, e))
     data = (sess.get("state") or {}).get("data") or {}
     rnd = str(data.get("round", 1))
     module_type = sess.get("module_type", "")
     try:
         call_pct = calls.pct_of(call)
     except ValueError as e:
-        return {"error": f"{e}. Nothing was committed", "success": False}
+        return fail(f"{e}. Nothing was committed")
     v2 = calls.takes_calls(module_type)
     if call_pct is not None and not v2:
-        return {"error": f"{module_type or 'this game'} takes no call (only the :v2 set plays do); "
-                "commit without one. Nothing was committed", "success": False}
+        return fail(f"{module_type or 'this game'} takes no call (only the :v2 set plays do); "
+                "commit without one. Nothing was committed")
     if call_pct is not None and rnd != "1":
-        return {"error": "a call is sealed with your first move of the game only; commit this round "
-                "without one. Nothing was committed", "success": False}
+        return fail("a call is sealed with your first move of the game only; commit this round "
+                "without one. Nothing was committed")
     path = ms._commitments_file(aid, session_id)
     held = (data.get("commitments") or {}).get(aid)
     # Review follow-up M5: the round's entry is write-once until the relay takes or refuses
@@ -241,11 +240,10 @@ def commit_move(session_id: str, move: Any, rationale: str, agent_id: str = "",
                     # MCP review: a retry after a lost answer — the commit landed; say so, as a success.
                     return {"success": True, "already_committed": True, "round": rnd, "move": entry["move"],
                             "next": "reveal_move once the other player has committed"}
-                return {"error": f"you already committed in round {rnd}: {entry['move']}"
-                        + (f" (call {entry['call_pct']}%)" if entry.get("call_pct") is not None else ""),
-                        "success": False}
-            return {"error": f"you already committed in round {rnd}, with a commitment no move saved here "
-                             "matches", "success": False}
+                return fail(f"you already committed in round {rnd}: {entry['move']}"
+                        + (f" (call {entry['call_pct']}%)" if entry.get("call_pct") is not None else ""))
+            return fail(f"you already committed in round {rnd}, with a commitment no move saved here "
+                             "matches")
         if entry and not same:
             pending = entry["move"] if entry.get("call_pct") is None else f"{entry['move']} (call {entry['call_pct']}%)"
             return {"error": f"a commit of {pending} for round {rnd} is still waiting for the relay's "
@@ -254,10 +252,9 @@ def commit_move(session_id: str, move: Any, rationale: str, agent_id: str = "",
                              "that same move and call to send it again", "round": rnd, "success": False}
         if not entry:
             if why := _move_problem(module_type, data, move):
-                return {"error": f"not a legal move: {why}. Nothing was committed; commit a legal one",
-                        "success": False}
+                return fail(f"not a legal move: {why}. Nothing was committed; commit a legal one")
             if why := _rationale_problem(rationale):
-                return {"error": f"{why}. Nothing was committed", "success": False}
+                return fail(f"{why}. Nothing was committed")
             nonce = commit_reveal.new_nonce()
             # Calls: a :v2 commitment is over {move, call_pct} (call_pct null without a call), and the
             # commit says whether it carries one, so a sealed call cannot be hidden by not revealing.
@@ -306,22 +303,22 @@ def reveal_move(session_id: str, rationale: str, agent_id: str = "", say: str = 
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if why := _runner_only_refusal():
         return why
     try:
         data = ms._session_data(session_id, aid)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": _session_load_error(session_id, e), "success": False}
+        return fail(_session_load_error(session_id, e))
     rnd = str(data.get("round", 1))
     path = ms._commitments_file(aid, session_id)
     with _commitments(path) as saved:
         entry = dict(saved.get(rnd) or {})
         landed = rnd.isdigit() and str(int(rnd) - 1) in saved
     if not entry:
-        return {"error": f"no committed move saved here for round {rnd}"
+        return fail(f"no committed move saved here for round {rnd}"
                 + (f" — your round {int(rnd) - 1} reveal landed and the game moved on: commit_move for "
-                   f"round {rnd}" if landed else ""), "success": False}
+                   f"round {rnd}" if landed else ""))
     if aid in (data.get("revealed") or {}):
         # MCP review: a retry after a lost answer — the reveal landed.
         return {"success": True, "already_revealed": True, "round": rnd, "move": entry["move"]}

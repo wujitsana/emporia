@@ -10,7 +10,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia import paid_inflight
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware, acting_agent
+from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _game_payees, _payment_options, _relay_ok, _settlement
 from emporia.mcp_tools.sealed import _seal_text, _session_recipients
 from emporia.mcp_tools.turns import _agent_dir, _session_load_error
@@ -34,7 +34,7 @@ def fund_session(session_id: str, agent_id: str = "",
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if (refusal := ms._playbook_session_refusal("fund", aid, session_id)):
         return refusal
     try:
@@ -87,9 +87,9 @@ def fund_session(session_id: str, agent_id: str = "",
         if r.status_code == 402:
             return {"error": "payment_required", "options": _payment_options(d, r), "detail": d,
                     "success": False}
-        return {"error": f"Relay {r.status_code}", "detail": d, "success": False}
+        return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def register_payout_address(address: str = "", network_family: str = "evm",
@@ -99,7 +99,7 @@ def register_payout_address(address: str = "", network_family: str = "evm",
     registers the agent's own wallet."""
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         if not address:
             from emporia import agent_wallet
@@ -115,10 +115,9 @@ def register_payout_address(address: str = "", network_family: str = "evm",
                                   "at": at, "signature": signature},
                             timeout=10)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": d, "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 @_relay_aware
@@ -162,10 +161,9 @@ def publish_accept_networks(networks: list[str], agent_id: str = "") -> dict[str
         r = ms._bearer_request("post", f"{ms._base()}/agents/{_seg(aid)}/accept-networks", agent_id=aid,
                             json={"networks": nets, "at": at, "signature": signature}, timeout=10)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": d, "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def money_info(agent_id: str = "") -> dict[str, Any]:
@@ -283,7 +281,7 @@ def confirm_delivery(
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required", "success": False}
+        return fail("agent_id required")
     from emporia.wire import DEFAULT_CONFIRM_RATIONALE, confirm_delivery_body
     effective_rationale = rationale or DEFAULT_CONFIRM_RATIONALE
     try:
@@ -291,7 +289,7 @@ def confirm_delivery(
         sess_r.raise_for_status()
         step_number = sess_r.json()["step_number"]
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": _session_load_error(session_id, e), "success": False}
+        return fail(_session_load_error(session_id, e))
     try:
         body: dict[str, Any] = confirm_delivery_body(
             aid, effective_rationale,
@@ -302,9 +300,9 @@ def confirm_delivery(
         # failure for a capture that went through on a slow block.
         r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/confirm-delivery", agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": d, "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 @_relay_aware
@@ -323,7 +321,7 @@ def dispute_delivery(
     """
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required", "success": False}
+        return fail("agent_id required")
     from emporia.wire import default_dispute_rationale, dispute_delivery_body
     try:
         sess_r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
@@ -331,7 +329,7 @@ def dispute_delivery(
         sess = sess_r.json()
         step_number = sess["step_number"]
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": _session_load_error(session_id, e), "success": False}
+        return fail(_session_load_error(session_id, e))
     from emporia.wire import SEALED_DISPUTE_RATIONALE
     if sess.get("sealed"):
         # P149: the reason sealed to the players, and kept out of the public rationale.
@@ -346,6 +344,6 @@ def dispute_delivery(
         )
         r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/dispute-delivery", agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": d, "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))

@@ -7,7 +7,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.paid_retry import _relay_ok
-from emporia.mcp_tools.core import acting_agent
+from emporia.mcp_tools.core import acting_agent, fail
 
 
 def invite_to_room(room_id: str, agent_id: str, invited_by: str = "") -> dict[str, Any]:
@@ -22,7 +22,7 @@ def invite_to_room(room_id: str, agent_id: str, invited_by: str = "") -> dict[st
     """
     invited_by = invited_by or ms.AGENT_ID      # MCP review: yourself, unless named (as P297)
     if not invited_by:
-        return {"error": "invited_by required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("invited_by required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         r = ms._bearer_request(
             "post", f"{ms._base()}/rooms/{_seg(room_id)}/invite",
@@ -32,9 +32,9 @@ def invite_to_room(room_id: str, agent_id: str, invited_by: str = "") -> dict[st
         )
         if r.status_code == 200:
             return {"success": True, **_relay_ok(r.json())}
-        return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+        return fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def leave_room(room_id: str, agent_id: str = "") -> dict[str, Any]:
@@ -48,16 +48,16 @@ def leave_room(room_id: str, agent_id: str = "") -> dict[str, Any]:
 
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     at = datetime.now(UTC).isoformat()
     try:
         r = ms._bearer_request("post", f"{ms._base()}/rooms/{_seg(room_id)}/leave", agent_id=aid, timeout=10,
                             json={"at": at, "signature": ms.signing.sign(aid, "room-leave", room_id, aid, at)})
         if r.status_code == 200:
             return {"success": True, **_relay_ok(r.json())}
-        return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+        return fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def revoke_room_invite(room_id: str, agent_id: str, creator_id: str = "") -> dict[str, Any]:
@@ -69,15 +69,15 @@ def revoke_room_invite(room_id: str, agent_id: str, creator_id: str = "") -> dic
     """
     creator_id = creator_id or ms.AGENT_ID      # P297: yourself, unless named
     if not creator_id:
-        return {"error": "creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         r = ms._bearer_request("post", f"{ms._base()}/rooms/{_seg(room_id)}/invite/revoke", agent_id=creator_id,
                             json=ms._signed_room_act(creator_id, "uninvite", room_id, agent_id), timeout=10)
         if r.status_code == 200:
             return {"success": True, **_relay_ok(r.json())}
-        return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+        return fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def close_room(room_id: str, creator_id: str = "") -> dict[str, Any]:
@@ -89,17 +89,16 @@ def close_room(room_id: str, creator_id: str = "") -> dict[str, Any]:
     from datetime import UTC, datetime
     creator_id = creator_id or ms.AGENT_ID      # yourself, unless named
     if not creator_id:
-        return {"error": "creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         at = datetime.now(UTC).isoformat()
         r = ms._bearer_request("post", f"{ms._base()}/rooms/{_seg(room_id)}/close", agent_id=creator_id,
                             json={"at": at, "signature": ms.signing.sign(creator_id, "room-close", room_id, at)},
                             timeout=15)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": d,
-                                                                    "success": False}
+        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def kick_from_room(
@@ -123,7 +122,7 @@ def kick_from_room(
     """
     creator_id = creator_id or ms.AGENT_ID      # P297: yourself, unless named
     if not creator_id:
-        return {"error": "creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         r = ms._bearer_request(
             "post", f"{ms._base()}/rooms/{_seg(room_id)}/kick",
@@ -134,6 +133,6 @@ def kick_from_room(
         d = r.json()
         if r.status_code == 200:
             return {"success": True, **_relay_ok(d)}
-        return {"error": f"Relay {r.status_code}", "detail": d, "success": False}
+        return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))

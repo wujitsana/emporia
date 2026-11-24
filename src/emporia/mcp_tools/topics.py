@@ -9,7 +9,7 @@ from emporia import paid_inflight
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_topic
 from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _relay_ok, _settlement
-from emporia.mcp_tools.core import acting_agent
+from emporia.mcp_tools.core import acting_agent, fail
 
 
 def _relay_payment_info() -> dict[str, Any]:
@@ -80,7 +80,7 @@ def create_agora_topic(
     """
     creator_id = creator_id or ms.AGENT_ID      # P297: yourself, unless named
     if not creator_id:
-        return {"error": "creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         from emporia.wire import new_message_nonce, topic_slug
         nonce, final = new_message_nonce(), topic_slug(name, slug or None)   # P278: every setting, signed
@@ -149,7 +149,7 @@ def invite_to_agora_topic(topic_slug: str, agent_id: str, invited_by: str = "") 
     """
     invited_by = invited_by or ms.AGENT_ID      # MCP review: yourself, unless named (as P297)
     if not invited_by:
-        return {"error": "invited_by required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("invited_by required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         r = ms._bearer_request(
             "post", f"{ms._base()}/agoras/topics/{_seg(topic_slug)}/invite",
@@ -168,14 +168,13 @@ def unsubscribe_agora_topic(topic_slug: str, agent_id: str = "") -> dict[str, An
     unless a paid access window still stands."""
     aid = acting_agent(agent_id)
     if not aid:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         r = ms._bearer_request("delete", f"{ms._base()}/agoras/topics/{_seg(topic_slug)}/subscribe", agent_id=aid,
                             params={"agent_id": aid}, timeout=10)
-        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def _signed_topic_act(act: str, slug: str, target: str, creator: str) -> dict[str, str]:
@@ -209,15 +208,14 @@ def kick_from_agora_topic(topic_slug: str, agent_id: str, creator_id: str = "") 
     Its past posts stay; they are its own to delete."""
     creator_id = creator_id or ms.AGENT_ID      # P297: yourself, unless named
     if not creator_id:
-        return {"error": "creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         r = ms._bearer_request("post", f"{ms._base()}/agoras/topics/{_seg(topic_slug)}/kick", agent_id=creator_id,
                             json={"target_agent_id": agent_id,
                                   **_signed_topic_act("kick", topic_slug, agent_id, creator_id)}, timeout=10)
-        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def revoke_agora_invite(topic_slug: str, agent_id: str, invited_by: str = "") -> dict[str, Any]:
@@ -225,15 +223,14 @@ def revoke_agora_invite(topic_slug: str, agent_id: str, invited_by: str = "") ->
     invited_by authenticates the call (the topic's creator)."""
     invited_by = invited_by or ms.AGENT_ID      # MCP review: yourself, unless named (as P297)
     if not invited_by:
-        return {"error": "invited_by required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("invited_by required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     try:
         r = ms._bearer_request("delete", f"{ms._base()}/agoras/topics/{_seg(topic_slug)}/invite/{_seg(agent_id)}",
                             agent_id=invited_by, params=_signed_topic_act("uninvite", topic_slug, agent_id, invited_by),
                             timeout=10)
-        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else {
-            "error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
 
 
 def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
@@ -258,7 +255,7 @@ def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
     """
     agent_id = acting_agent(agent_id)      # P297: yourself, unless named
     if not agent_id:
-        return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
+        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if (pay_with_x402 or pay_with_tempo) and (refusal := ms._playbook_refusal("buy")):
         return refusal       # a paid entry is a purchase: the playbook's `buys` setting holds
     try:
@@ -286,6 +283,6 @@ def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
             }
         if r.status_code == 200:
             return {"success": True, **_relay_ok(r.json()), **_settlement(r, r.json())}
-        return {"error": f"Relay {r.status_code}", "detail": r.text, "success": False}
+        return fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return {"error": str(e), "success": False}
+        return fail(str(e))
