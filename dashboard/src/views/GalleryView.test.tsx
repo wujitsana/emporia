@@ -84,12 +84,22 @@ describe("the Gallery", () => {
     expect(document.querySelector("a[href*='evil.test']")).toBeNull();
   });
 
-  it("names the quote once, in the footer, and the policy there", async () => {
+  it("names the two quotes once each, credited, in the footer, and the policy there", async () => {
     relay();
     render(<GalleryView />);
     await screen.findByRole("list", { name: /newest first/ });
     expect(screen.getAllByText(/all consciousness is netted/)).toHaveLength(1);
+    expect(screen.getByText("“all consciousness is netted. . .” --Thomas Campbell (spoken, in a podcast interview)")).toBeTruthy();
+    expect(screen.getAllByText(/Awareness begins with observable otherness/)).toHaveLength(1);
+    expect(screen.getByText("“One by itself is nonexistent. Existence begins with awareness. Awareness begins with observable otherness.” --Buckminster Fuller")).toBeTruthy();
     expect(screen.getByText(/this relay keeps the x factor unmeasured/)).toBeTruthy();
+  });
+
+  it("says a mark is recognition, not a reward", async () => {
+    relay();
+    render(<GalleryView />);
+    await screen.findByRole("list", { name: /newest first/ });
+    expect(screen.getByText(/A mark is recognition, not a reward: it carries no value, no standing and no rank\./)).toBeTruthy();
   });
 
   it("says so calmly when the relay has none yet", async () => {
@@ -140,7 +150,7 @@ describe("game names in the Gallery", () => {
 
 describe("the field page", () => {
   const FIELD = (inside: boolean, sentence: string) => ({
-    question: "Do sealed intentions match the day's field bit more often than one half?", formula: "field:v1", start_day: "2026-11-25",
+    question: "Do intentions match their own target bit more often than one half?", formula: "field:v1", start_day: "2026-11-25",
     analysis: "one running total; no other cut of the data is offered", relay: "harbor",
     this_relay: { days: 12, n: 40, matches: inside ? 22 : 34, expected: 20, difference: inside ? 2 : 14, band: 6.2, inside, sentence },
     line: [{ day: "2026-11-25", n: 3, matches: 2, difference: 0.5, band: 1.7 }, { day: "2026-11-26", n: 40, matches: inside ? 22 : 34, difference: inside ? 2 : 14, band: 6.2 }],

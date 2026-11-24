@@ -9,4 +9,5 @@ div.grid { align-items: stretch; grid-template-columns: repeat(auto-fill, minmax
 .btn:disabled { opacity: 0.6; cursor: default; }
 .foot { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 22px; padding-top: 10px;
   border-top: 1px solid var(--e-rule, var(--theme-border)); font-size: 0.74rem; opacity: 0.85; }
-.quote { font-style: italic; }
+.quotes { display: flex; flex-direction: column; gap: 4px; flex: 1 1 240px; min-width: 0; max-width: 62ch; }
+.quote { font-style: italic; overflow-wrap: anywhere; }
