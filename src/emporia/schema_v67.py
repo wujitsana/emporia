@@ -21,9 +21,10 @@ Recognition (witness and omens, direction D1):
 The intention field (`emporia.field`, `field_db`):
 
 * `field_commitments`: one sealed intention a row. Only `day`, `token` (a one-day operator token) and `commitment`
-  are public (the log holds just those). `unit`, `stable_id`, `bit`, `nonce` and the signed request (`signed_at`,
-  `signature`) are private to the relay and never leave it before the day's round; `bit` and `nonce` are published
-  once, as an opening, after it.
+  are public (the log holds just those, filed in one batch, ordered by commitment, once the day's window has closed:
+  `batched` says it was). `unit`, `stable_id`, `bit`, `nonce` and the signed request (`signed_at`, `signature`) are
+  private to the relay and never leave it before the day's round; `bit` and `nonce` are published once, as an
+  opening, after it, and then `stable_id`, `signed_at` and `signature` are blanked and `unit` becomes the day's token.
 * `field_openings`: the relay's opening of a commitment after the round: token, bit and nonce. Public.
 * `field_days`: one row per UTC day examined: the round, the day's field bit and the relay-signed tally.
 """
@@ -97,6 +98,7 @@ CREATE TABLE IF NOT EXISTS field_commitments (
     nonce TEXT NOT NULL,
     signed_at TEXT NOT NULL,
     signature TEXT NOT NULL,
+    batched INTEGER NOT NULL DEFAULT 0,
     UNIQUE (day, unit)
 );
 CREATE INDEX IF NOT EXISTS idx_field_commitments_day ON field_commitments(day);
@@ -129,6 +131,10 @@ CREATE TABLE IF NOT EXISTS field_days (
 """),
 ]
 
+#: An index on an existing table (additive, nothing altered): the omens' window reads the day's posts by this column.
+#: `schema_sql` appends it after `SQL` (it needs `posts`, which `SQL` alone does not create).
+INDEXES = "CREATE INDEX IF NOT EXISTS idx_posts_recorded ON posts(recorded_at);\n"
+
 SQL = "".join(sql for _name, sql in TABLES)
 
 #: Columns that hold no agent handle (stable ids, hashes, times, text), as `relay_server._NON_AGENT_COLUMNS` wants.
@@ -140,7 +146,7 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     "omens": ("day", "round", "beacon_sig", "fell", "cut", "window_json", "window_hash", "ref", "body_json",
               "signature", "drawn_at"),
     "field_commitments": ("seq", "day", "token", "commitment", "committed_at", "unit", "stable_id", "bit", "nonce",
-                          "signed_at", "signature"),
+                          "signed_at", "signature", "batched"),
     "field_openings": ("seq", "day", "token", "commitment", "bit", "nonce", "opened_at"),
     "field_days": ("day", "round", "beacon_sig", "bit", "n", "opened", "matches", "body_json", "signature",
                    "tallied_at"),
@@ -181,7 +187,7 @@ def log_sources(public_row: Any) -> dict[str, tuple[str, Any, str, tuple[str, ..
                                                   "body_json", "signature")}
 
     return {"witness_mark": ("witness_marks", mark, "", ("mark_id",)),
-            "field_commitment": ("field_commitments", commitment, "", ("seq",)),
+            "field_commitment": ("field_commitments", commitment, "{row}.batched = 1", ("seq",)),
             "field_opening": ("field_openings", opening, "", ("seq",)),
             "field_day": ("field_days", day, "", ("day",)),
             "witness_receipt": ("witness_receipts", public_row("seq"), "", ("seq",)),
