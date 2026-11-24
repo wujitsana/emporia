@@ -120,11 +120,12 @@ export function voicesOf(authors: readonly string[]): [string, number][] {
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
-/** The first sentence of a text (the headline) and the rest; the text itself is never rewritten. */
+/** The first sentence of a text (the headline, to be bold) and the rest; the text itself is never rewritten.
+ *  A first sentence longer than `max` is not cut: nothing is the lead and the whole text comes back plain. */
 export function leadOf(text: string, max = 150): [string, string] {
   const m = /^[\s\S]{12,}?[?!.:](?=\s)|^[^\n]+/.exec(text);
   let n = m ? m[0].length : 0;
-  if (n > max) n = text.slice(0, max).replace(/\s+\S*$/, "").length;
+  if (n > max) return ["", text];
   return [text.slice(0, n), text.slice(n)];
 }
 

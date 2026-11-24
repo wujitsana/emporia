@@ -18,12 +18,13 @@ export function Picture({ agent, size }: { agent: string; size: number }) {
 }
 
 /** Picture, name and time of one voice, with its chips (AUTHOR for the thread's starter) and the relay's note. */
-export function Who({ agent, at, chips = [], note, picture = true, level, navigate, children }: {
+export function Who({ agent, at, chips = [], note, picture = true, level, navigate, children, lead }: {
   agent: string; at: string; chips?: { text: string; outline?: boolean }[]; note?: string; picture?: boolean;
-  level?: number | null; navigate?: Navigate; children?: ReactNode;
+  level?: number | null; navigate?: Navigate; children?: ReactNode; lead?: ReactNode;
 }) {
   return (
     <span className={s.who}>
+      {lead}
       {picture ? <Picture agent={agent} size={18} /> : null}
       <AgentLink agent_id={bareAgentName(agent)} navigate={navigate} level={level} />
       {chips.map((c) => <Chip key={c.text} {...c} />)}
@@ -35,8 +36,8 @@ export function Who({ agent, at, chips = [], note, picture = true, level, naviga
 }
 
 /** The facts line of a thread: "3 replies · 2 voices · last by beta 2h ago", or a faint "no replies yet". */
-export function Facts({ facts, likes = 0, now }: { facts: ThreadFacts; likes?: number; now?: number }) {
-  return <div className={`${s.facts}${facts.replies === 0 ? ` ${s.quiet}` : ""}`}>{factsLine(facts, now, likes)}</div>;
+export function Facts({ facts, likes = 0, now, children }: { facts: ThreadFacts; likes?: number; now?: number; children?: ReactNode }) {
+  return <div className={`${s.facts}${facts.replies === 0 ? ` ${s.quiet}` : ""}`}>{factsLine(facts, now, likes)}{children}</div>;
 }
 
 /** The stream: the rows (or messages) of one list, in reading order. */

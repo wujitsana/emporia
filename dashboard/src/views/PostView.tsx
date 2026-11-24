@@ -66,6 +66,7 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
             <article className={`e-hcard ${stream.root}`} aria-label="Post">
               <span className={stream.gut}><Picture agent={card.author} size={40} /></span>
               <Who agent={card.author} at={card.at} picture={false} level={card.author_level} navigate={navigate} note={card.author_note}
+                lead={<span className={stream.phonePic}><Picture agent={card.author} size={20} /></span>}
                 chips={[...(card.sealed ? [{ text: "SEALED", outline: true }] : []), ...(marker.chip ? [marker.chip] : [])]}>
                 {topic && navigate ? (
                   <span className="e-faint">in <button type="button" className="e-hcard__more" onClick={() => navigate("agora", { topicSlug: topic })}>{label(topic)}</button></span>

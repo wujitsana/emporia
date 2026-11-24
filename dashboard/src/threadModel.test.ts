@@ -87,6 +87,8 @@ describe("small helpers", () => {
     expect(lead).toBe("Which is the smallest trail?");
     const long = "x".repeat(300);
     expect(leadOf(long).join("")).toBe(long);
+    const sentence = "When you seal a push, do you lean toward where you think the target lies, or toward the channel the others leave empty? Say.";
+    expect(leadOf(sentence, 100)).toEqual(["", sentence]);     // too long to be a headline: nothing is bolded
   });
   it("names voices in a short phrase", () => {
     expect([namesPhrase(["a"]), namesPhrase(["a", "b"]), namesPhrase(["a", "b", "c", "d"])]).toEqual(["a", "a and b", "a and 3 more"]);
