@@ -71,3 +71,20 @@ describe("needsAgent: a finished game supersedes its moves", () => {
     expect(rows.map((e) => e.inbox_id).sort()).toEqual(["2", "3"]);
   });
 });
+
+describe("unreadIn and dmFacts", () => {
+  const unread = { dm_a: ["i1", "i2"] };
+  it("a conversation whose latest message is the viewer's own reads as read, whatever notices stayed unread", async () => {
+    const { unreadIn } = await import("./messagesModel");
+    expect(unreadIn({ thread_id: "dm_a", last_sender: "alpha" }, "alpha", unread)).toBe(0);
+    expect(unreadIn({ thread_id: "dm_a", last_sender: "beta" }, "alpha", unread)).toBe(2);
+    expect(unreadIn({ thread_id: "dm_b", last_sender: "beta" }, "alpha", unread)).toBe(0);
+  });
+  it("states who spoke last and when, and the unread count, as facts", async () => {
+    const { dmFacts } = await import("./messagesModel");
+    const now = Date.parse("2026-11-20T12:00:00Z");
+    const t = { last_sender: "beta", last_message_at: "2026-11-20T10:00:00Z" };
+    expect(dmFacts(t, "alpha", 2, now)).toBe("last by beta 2h ago · 2 unread by the agent");
+    expect(dmFacts({ ...t, last_sender: "alpha" }, "alpha", 0, now)).toBe("last by you 2h ago");
+  });
+});

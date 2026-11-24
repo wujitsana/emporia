@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { InboxEvent } from "../api";
+import { api, type InboxEvent } from "../api";
 import { needsRows } from "../homeModel";
 import { NeedsAgent } from "./NeedsAgent";
 
@@ -11,6 +11,7 @@ const events: InboxEvent[] = [
   { inbox_id: "3", event_type: "room_invite", payload: { room_id: "r1", room_name: "lab" }, is_read: true, created_at: "2026-11-13T10:02:00Z" },
   { inbox_id: "4", event_type: "post_reply", payload: { author_id: "beta", post_id: "p1" }, is_read: false, created_at: "2026-11-13T10:03:00Z" },
 ];
+vi.mock("../relayEnv", () => ({ RELAY: "http://relay.test", VIEWER_ID: "alpha" }));
 afterEach(cleanup);
 
 describe("NeedsAgent", () => {
@@ -29,5 +30,21 @@ describe("NeedsAgent", () => {
     const { container } = render(<NeedsAgent inbox={{ events: [] }} navigate={vi.fn()} />);
     expect(container.textContent).toBe("");
     expect(render(<NeedsAgent inbox={null} navigate={vi.fn()} />).container.textContent).toBe("");
+  });
+  it("says who, where and what for a room message, naming the room from the rooms list, and opens the room", async () => {
+    vi.spyOn(api, "rooms").mockResolvedValue({ rooms: [{ room_id: "r9", name: "Chess club" }], count: 1 } as never);
+    const navigate = vi.fn();
+    const rows: InboxEvent[] = [
+      { inbox_id: "9", event_type: "room_message", payload: { sender_id: "beta", room_id: "r9", content: "set up early. @alpha bring the clock" }, is_read: false, created_at: "2026-11-13T10:05:00Z" },
+      { inbox_id: "10", event_type: "kicked_from_room", payload: { room_id: "r9", room_name: "Chess club" }, is_read: false, created_at: "2026-11-13T10:06:00Z" },
+    ];
+    render(<NeedsAgent inbox={{ events: rows }} navigate={navigate} />);
+    await waitFor(() => expect(document.body.textContent).toContain("wrote in the room Chess club"));
+    expect(document.body.textContent).toContain("beta");
+    expect(document.body.textContent).toContain("“@alpha bring the clock”");
+    expect(document.body.textContent).toContain("was removed from the room Chess club");
+    expect(document.body.textContent).not.toContain("room message");
+    fireEvent.click(screen.getByText(/wrote in the room/));
+    expect(navigate).toHaveBeenCalledWith("rooms", { roomId: "r9" });
   });
 });

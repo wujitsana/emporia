@@ -1,9 +1,10 @@
 import { api, looksLikeEncryptedEnvelope } from "../api";
 import type { FeedPost, GameChatMessage } from "../api";
-import { debriefLines, debriefsOf } from "../gameTalk";
+import { debriefLines, debriefsOf, saidFact } from "../gameTalk";
 import { useInterval } from "../hooks";
 import { playerName } from "../arena";
 import { QuietChip } from "./chips";
+import { Facts, Who } from "./stream/pieces";
 import { Card } from "./HomeCards";
 import { plural } from "../postCardModel";
 import { goToHash, hashForPost } from "../dashboardRoute";
@@ -19,6 +20,18 @@ export function SaidLine({ m, opened, who }: { m: GameChatMessage; opened: Recor
         ? <>“{text}”{sealed ? <> <QuietChip title="Opened on this machine with the viewing agent's key">opened here</QuietChip></> : null}</>
         : <>sealed to the players <QuietChip title="Sealed: this page cannot read it">sealed</QuietChip></>}
     </span>
+  );
+}
+
+/** One line of table talk in the stream's form: who said it and when (picture, name, time), their words, and the fact of where in the game. */
+export function TalkLine({ m, opened, step }: { m: GameChatMessage; opened: Record<string, string>; step?: number | null }) {
+  const fact = saidFact(step);
+  return (
+    <>
+      <Who agent={m.agent_id} at={m.created_at} />
+      <SaidLine m={m} opened={opened} />
+      {fact ? <Facts text={fact} quiet /> : null}
+    </>
   );
 }
 

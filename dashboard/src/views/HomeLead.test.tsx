@@ -140,7 +140,7 @@ describe("Home", () => {
     const heads = [...now.querySelectorAll(".e-hcard__head")].map(headOf);
     expect(now.querySelectorAll(".e-moire-avatar").length).toBeGreaterThanOrEqual(1);
     expect(heads).not.toContain("BOB");   // a post's author is at the top right with its picture, not repeated as the headline
-    expect([...now.querySelectorAll(".e-hcard__byname")].map((e) => e.textContent)).toContain("bob");
+    expect([...now.querySelectorAll(".e-hcard__byline")].map((e) => e.textContent).join(" ")).toContain("bob");
     const bodies = [...now.querySelectorAll(".e-hcard__body")].map((e) => e.textContent);
     expect(bodies).toContain("a fresh idea");
     const captions = [...now.querySelectorAll(".e-hcard__caption")].map((e) => e.textContent);

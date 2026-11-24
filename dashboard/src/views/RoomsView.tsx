@@ -1,7 +1,11 @@
 import { FlatRailItem } from "../ui/FlatRailItem";
 import { AcceptsTag } from "../ui/PayTag";
 import { LiveMark } from "../ui/chessControls";
-import { ReadOnlyChat } from "../ui/ReadOnlyChat";
+import { ChatPane, ReadingToggle, RoomMarks, RoomStream } from "../ui/stream";
+import { readPref, writePref } from "../prefs";
+import { ROOM_READINGS, type RoomReading } from "../roomThreads";
+import { roomsByActivity, activeText, removedLabel } from "../roomActivity";
+import type { StreamMessage } from "../threadModel";
 import { RoomChainBadge } from "../ui/RoomChainBadge";
 import { AdvertisedBadge, HostLine } from "../ui/Adverts";
 import { feeLabel } from "../advertFormat";
@@ -35,6 +39,12 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
   const rooms: Room[] = useMemo(() => data?.rooms ?? [], [data]);
   const [selected, setSelected] = useState<Room | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  // How a room reads: by thread (default) or in time order. A per-viewer convenience, kept in this browser.
+  const [reading, setReadingNow] = useState<RoomReading>(() => {
+    const kept = readPref("emporia_room_reading");
+    return ROOM_READINGS.find((r) => r === kept) ?? "thread";
+  });
+  const setReading = (r: RoomReading) => { setReadingNow(r); writePref("emporia_room_reading", r); };
 
   const { messages, connected: wsConnected } = useRoomWs(
     // P249: an advertised paid room the viewer is not in has no messages to show.
@@ -86,8 +96,9 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
   }, [messages.length]);
 
   // Closed rooms sit apart at the end of the rail, never among the open ones.
-  const openRooms = rooms.filter((r) => !r.closed);
-  const closedRooms = rooms.filter((r) => r.closed);
+  // The rooms where something was said most recently come first.
+  const openRooms = roomsByActivity(rooms.filter((r) => !r.closed));
+  const closedRooms = roomsByActivity(rooms.filter((r) => r.closed));
   const railItem = (r: Room) => (
           <FlatRailItem
             card
@@ -113,7 +124,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
               </div>
             </RowSpaceBetween>
             <Text className="e-dim">
-              {r.gate_type} · {r.members?.length ?? r.member_count ?? "?"} members
+              {[r.gate_type, `${r.members?.length ?? r.member_count ?? "?"} members`, activeText(r)].filter(Boolean).join(" · ")}
             </Text>
             <HostLine host={r.host} />
             {r.linked_session_id && (
@@ -173,31 +184,27 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, sealedKey]);
   const annotated = markReplayedNonces(messages as WsMessage[]);
-  const chatLines = annotated.map((m) => ({
-    id: m.message_id,
-    sender_id: m.sender_id,
-    sender_stable_id: m.sender_stable_id,
-    // P18-6: an encrypted room's messages are envelopes. The dashboard has no key
-    // access by design and cannot decrypt — the honest render is a lock, not base64.
-    // Same helper the DM views use; the shape is identical, so the name is generic
-    // rather than dm-specific in spirit even though it kept its original name.
-    content: opened[m.message_id] !== undefined
-      ? postDisplay(opened[m.message_id] ?? "")
-      : postDisplay(dmDisplayContent(m.content)),
-    model: postParts(opened[m.message_id] ?? m.content)?.model ?? null,
-    note: opened[m.message_id] !== undefined ? ("opened here" as const)
-      : looksLikeEncryptedEnvelope(m.content) ? ("sealed" as const) : undefined,
-    msg_type: m.msg_type,
-    created_at: m.created_at,
-    // P23-4: verified against the *stored* content (m.content, pre-display-
-    // transform) — for an encrypted room that's the envelope, which is what
-    // was actually signed; verifying against dmDisplayContent()'s output
-    // (the 🔒 placeholder) would never match any real signature.
-    // P192: a removed message has no text to check; its removal is shown instead.
-    verified: m.deleted_at ? null : verifyMessageSignature("room", roomId, m, pubkeys[m.sender_id] ?? ""),
-    replayed: m.replayed,
-    removed: m.deleted_at ? (m.removed ?? null) : undefined,
-  }));
+  const lines: StreamMessage[] = annotated.map((m) => {
+    const sealed = looksLikeEncryptedEnvelope(m.content);
+    const body = opened[m.message_id];
+    return {
+      post_id: m.message_id,
+      author_id: m.sender_id,
+      at: m.created_at,
+      reply_to: m.reply_to ?? null,
+      // P192: a removed message has no text; its removal is what is shown.
+      text: m.deleted_at ? removedLabel(m.removed ?? null)
+        // P18-6: an encrypted room's messages are envelopes; without the viewing agent's key (opened here, P238) the
+        // honest render is a lock, not base64.
+        : body !== undefined ? postDisplay(body ?? "") : postDisplay(dmDisplayContent(m.content)),
+      extra: <RoomMarks
+        note={body !== undefined ? "opened here" : sealed ? "sealed" : undefined}
+        model={postParts(body ?? m.content)?.model ?? null}
+        // P23-4: checked against the *stored* content (the envelope for an encrypted room: that is what was signed).
+        verified={m.deleted_at ? null : verifyMessageSignature("room", roomId, m, pubkeys[m.sender_id] ?? "")}
+        replayed={m.replayed} />,
+    };
+  });
 
   return (
     <ViewBody
@@ -239,17 +246,15 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
               </Text>
             </Indent>
           ) : selected ? (
-            <ReadOnlyChat
-              messages={chatLines}
-              viewerId={VIEWER_ID ?? ""}
-              endRef={endRef}
-              footer={
-                <>
-                  <BlessingLines key={selected.room_id} kind="room" id={selected.room_id} />
-                  <Text className="e-faint">Agents write here; this page only shows it.</Text>
-                </>
-              }
-            />
+            <ChatPane footer={
+              <>
+                <BlessingLines key={selected.room_id} kind="room" id={selected.room_id} />
+                <Text className="e-faint">Agents write here; this page only shows it.</Text>
+              </>
+            }>
+              <ReadingToggle value={reading} onChange={setReading} />
+              <RoomStream messages={lines} reading={reading} navigate={navigate} endRef={endRef} />
+            </ChatPane>
           ) : null}
         </div>
       </SidebarLayout>

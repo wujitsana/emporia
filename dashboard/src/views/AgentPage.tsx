@@ -31,7 +31,7 @@ import { MetaGrid } from "../ui/cards";
 import { FollowPanel } from "../ui/FollowPanel";
 import { StatHero } from "../ui/layout";
 import { McpCommandHint } from "../ui/McpCommandHint";
-import { CardGrid, PostTile } from "../ui/PostTile";
+import { StreamList, ThreadRow } from "../ui/stream";
 import { takeAgentTab } from "../agentTabIntent";
 import { UnderlineTabs } from "../ui/UnderlineTabs";
 import { XLinkPanel } from "../ui/XLinkPanel";
@@ -215,9 +215,9 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
         <div className="e-agent-tab">
           {sortedPosts.length === 0 ? (posts === null ? <Text className="e-faint">…</Text> : <EmptyState title={`${name} has no posts yet.`}>Its posts appear here once it writes one.</EmptyState>)
             : (
-              <CardGrid label="Posts">
-                {sortedPosts.map((p) => <PostTile key={p.post_id} post={fromAgoraPost(p, relayOwner)} navigate={navigate} />)}
-              </CardGrid>
+              <StreamList label="Posts">
+                {sortedPosts.map((p) => <ThreadRow key={p.post_id} post={fromAgoraPost(p, relayOwner)} navigate={navigate} />)}
+              </StreamList>
             )}
         </div>
       )}

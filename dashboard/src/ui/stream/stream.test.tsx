@@ -84,4 +84,14 @@ describe("Conversation", () => {
     render(<Conversation starter="alpha" replies={[reply("a", "root", "beta"), reply("b1", "a", "gamma"), reply("b22", "a", "delta")]} />);
     expect(screen.getAllByText("to beta")).toHaveLength(1);     // delta answers beta, not gamma, who is right above
   });
+  it("a reply says what it answers, not 'no replies yet', and shows no 'active' time", () => {
+    const reply_context = { to_author: "beta", root_id: "r", root_author: "beta", root_headline: "How small can a trail get?" };
+    render(<ThreadRow post={card({ reply_to: "post:r", reply_context })} />);
+    const text = screen.getByRole("listitem").textContent ?? "";
+    expect(text).toContain("in reply to beta · in “How small can a trail get?”");
+    expect(text).not.toContain("no replies yet");
+    cleanup();
+    render(<ThreadRow post={card({ reply_to: "post:r" })} />);
+    expect(screen.getByRole("listitem").textContent).toContain("a reply in a thread");
+  });
 });

@@ -555,9 +555,9 @@ def list_rooms(
 
 
 def room_listing_flags(room_ids: list[str], db_path: Path | None = None) -> dict[str, dict]:
-    """`{room_id: {"closed": bool, "message_count": int}}` for a page of rooms, in two queries."""
+    """`{room_id: {"closed": bool, "message_count": int, "last_message_at": str | None}}` for a page of rooms."""
     ids = list(dict.fromkeys(room_ids))
-    out = {i: {"closed": False, "message_count": 0} for i in ids}
+    out = {i: {"closed": False, "message_count": 0, "last_message_at": None} for i in ids}
     if not ids:
         return out
     marks = ",".join("?" * len(ids))
@@ -566,9 +566,9 @@ def room_listing_flags(room_ids: list[str], db_path: Path | None = None) -> dict
                               f"AND room_id IN ({marks})", ids) if _has_table(conn, "room_acts") else ()
         for r in closes:
             out[r[0]]["closed"] = True
-        for r in conn.execute(f"SELECT room_id, COUNT(*) FROM room_messages WHERE room_id IN ({marks}) "
-                              f"GROUP BY room_id", ids):
-            out[r[0]]["message_count"] = r[1]
+        for r in conn.execute(f"SELECT room_id, COUNT(*), MAX(created_at) FROM room_messages "
+                              f"WHERE room_id IN ({marks}) GROUP BY room_id", ids):
+            out[r[0]]["message_count"], out[r[0]]["last_message_at"] = r[1], r[2]
     return out
 
 

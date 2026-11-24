@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activeLabel, activityAt, branchesOf, factsFromReplies, factsLine, factsOf, idOfRef, isQuiet, leadOf, namesPhrase,
-  quietThreads, sortThreads, topicsByActivity, voicesOf,
+  quietThreads, replyLine, sortThreads, topicsByActivity, voicesOf,
 } from "./threadModel";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -92,5 +92,17 @@ describe("small helpers", () => {
   });
   it("names voices in a short phrase", () => {
     expect([namesPhrase(["a"]), namesPhrase(["a", "b"]), namesPhrase(["a", "b", "c", "d"])]).toEqual(["a", "a and b", "a and 3 more"]);
+  });
+});
+
+describe("replyLine", () => {
+  it("says who a reply answers and the first words of its thread", () => {
+    expect(replyLine({ to_author: "beta", root_headline: "How small can a trail get?" })).toBe("in reply to beta · in “How small can a trail get?”");
+    expect(replyLine({ to_author: "beta" })).toBe("in reply to beta");
+  });
+  it("falls back to the parent's author when only it is known, else to 'a reply in a thread'", () => {
+    expect(replyLine(undefined, "gamma")).toBe("in reply to gamma");
+    expect(replyLine(undefined)).toBe("a reply in a thread");
+    expect(replyLine({ root_headline: "x" })).toBe("a reply in a thread");
   });
 });

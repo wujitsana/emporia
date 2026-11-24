@@ -12,7 +12,8 @@ import type { Navigate } from "../navigation";
 import { useTopicLabel } from "../topicNames";
 import { clip } from "./homeCardsModel";
 import { Card } from "./HomeCards";
-import { openPost, postSpec } from "./postTileModel";
+import { openPost, postIdOf, postSpec } from "./postTileModel";
+import { usePostBrief } from "./postBrief";
 import { useReplies } from "./useReplies";
 import { useIdeaMarker } from "./ideaMarker";
 
@@ -51,9 +52,11 @@ export function PostTile({ post, showTopic = true, compact = false, navigate, on
   useTopicLabel();   // redraws once the topic names are in
   const marker = useIdeaMarker(post, navigate);
   const open = onOpen ?? openPost(post, navigate);
+  const parent = usePostBrief(postIdOf(post.reply_to));   // who the reply answers, read once
+
   return (
     <Card c={postSpec(post, {
-      showTopic, onOpen: open, marker: marker.line, chipOverride: marker.chip,
+      showTopic, onOpen: open, marker: marker.line, chipOverride: marker.chip, replyToAuthor: parent?.author,
       extra: <Replies post={post} compact={compact} navigate={navigate} />,
     })} />
   );

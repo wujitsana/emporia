@@ -70,6 +70,9 @@ def test_invites_and_kicks_are_the_creators_signed_acts(client):
     assert client.post(f"/rooms/{room_id}/join", json={"agent_id": "sr_guest"}, headers=_as("sr_guest")).status_code == 200
     assert client.post(f"/rooms/{room_id}/kick", json=_signed_kick("sr_owner", room_id, {"target_agent_id": "sr_guest"}),
                        headers=_as("sr_owner")).status_code == 200
+    from tests.test_follow_notify import _inbox
+    (told,) = [e for e in _inbox("sr_guest", "kicked_from_room") if e["room_id"] == room_id]
+    assert told["by"] == "sr_owner" and told["room_name"], "the notice says who removed the agent, and from which room"
 
     room = client.get(f"/rooms/{room_id}", headers=_as("sr_owner")).json()
     check = verify_room_acts(room, get_public_key_hex("sr_owner"))

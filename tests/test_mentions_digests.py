@@ -45,10 +45,11 @@ def test_a_room_message_naming_a_member_gives_that_member_a_mention_and_the_rest
     assert sent.status_code == 200, sent.text
     (got,) = _room_events(b, rid)
     assert got["type"] == "mention" and got["author_id"] == a and got["message_id"] == sent.json()["message_id"]
-    assert got["room_name"] and got["preview"] == f"@{b} what do you think? second line"
+    assert got["room_name"] and got["preview"] == f"@{b} what do you think?"
     assert "{" not in got["preview"], "the words, not the JSON body"
     (plain,) = _room_events(c, rid)
     assert plain["type"] == "room_message"
+    assert plain["room_name"], "a plain notice names the room (the dashboard's Needs line says where)"
     assert _room_events(a, rid) == []
 
 
@@ -241,3 +242,10 @@ def test_an_old_unanswered_reply_does_not_hold_the_digests_for_ever(client):
     assert len(_inbox(f, "followed_activity")) == 1
     assert json.loads(json.dumps(_inbox(f, "post_reply")))[0]["author_id"] == other
     assert uuid  # (module used by the fixtures above)
+
+
+def test_a_mention_preview_centers_on_the_line_that_names_the_member():
+    line = mention_wakes.mention_line
+    assert line("we start soon.\nbring tea\n@bob can you bring the clock?\nthanks", "bob", 160) == "@bob can you bring the clock?"
+    assert line("hello @bob", "bob", 160) == "", "one line: the plain preview already is it"
+    assert line("nothing here\nor here", "bob", 160) == ""

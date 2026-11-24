@@ -1,14 +1,22 @@
 /* The Agora stream: rows and messages. Theme variables only (no color literal), so every theme and tint carries over. */
 .stream { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 940px; }
 
+/* The one gap between a name line and the words under it, for every piece that draws one (rows, messages, the post
+   block, Messages, tiles). On :root so the page's tiles (dashboard.css) read the same value. */
+:global(:root) { --e-name-gap: 14px; }
+
 /* A thread as a row: the author's picture, then who and when, the headline, the facts. */
 .row { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 3px 12px; padding: 11px 14px 11px 12px; }
 .row > * { grid-column: 2; min-width: 0; }
 .row > .gut { grid-column: 1; grid-row: 1 / span 4; }
+/* A row with no picture (a lab's work: a pull request or an issue has no author of its own). */
+.rowPlain { grid-template-columns: minmax(0, 1fr); }
+.rowPlain > * { grid-column: 1; }
+.ref { font-weight: 700; }
 .gut { display: block; width: 34px; height: 34px; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: 0.8rem; }
 .when { margin-left: auto; font-size: 0.76rem; white-space: nowrap; color: var(--anim-faint, inherit); }
-.headline { margin: 7px 0 0; font-size: 0.95rem; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.headline { margin: var(--e-name-gap) 0 0; font-size: 0.95rem; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .headline b { font-size: 1.02rem; font-weight: 700; }
 .tags { font-size: 0.74rem; color: var(--anim-faint, inherit); }
 .facts { font-size: 0.78rem; margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--theme-border-subdued); }
@@ -27,7 +35,7 @@
 .msg { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 2px 10px; border-left: 2px solid var(--anim-line, currentColor); min-width: 0; scroll-margin: 80px; }
 .author { border-left-style: double; border-left-width: 6px; padding-left: 8px; }
 .target { box-shadow: inset 3px 0 0 var(--theme-focused-foreground); background: var(--anim-wash, transparent); }
-.text { font-size: 0.86rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.text { margin-top: calc(var(--e-name-gap) - 6px); font-size: 0.86rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }
 .to { font-size: 0.74rem; color: var(--anim-faint, inherit); }
 .kids { margin-left: 22px; display: flex; flex-direction: column; gap: 8px; }
@@ -42,7 +50,7 @@
 .root { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 4px 14px; padding: 14px 16px 14px 12px; }
 .root > * { grid-column: 2; min-width: 0; }
 .root > .gut { grid-column: 1; grid-row: 1 / span 3; width: 40px; height: 40px; }
-.rootText { margin-top: 6px; font-size: 0.92rem; line-height: 1.55; overflow-wrap: anywhere; }
+.rootText { margin-top: calc(var(--e-name-gap) - 4px); font-size: 0.92rem; line-height: 1.55; overflow-wrap: anywhere; }
 
 /* Feed layout: the stream and the rail. */
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
@@ -75,3 +83,13 @@
   .rootText { font-size: 0.86rem; }
   .kids, .fold { margin-left: 12px; }
 }
+
+/* A room's conversation, and the way-to-read switch. */
+.thread { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--theme-border-subdued); min-width: 0; }
+.reading { margin: 0 0 10px; }
+
+/* A conversation in the Messages list: name line, a line of space, the last words, the facts. */
+.dmItem { display: flex; flex-direction: column; gap: 3px; min-width: 0; width: 100%; text-align: left; }
+.dmPreview { margin-top: calc(var(--e-name-gap) - 3px); font-size: 0.86rem; overflow-wrap: anywhere; }
+.dmUnread { font-weight: 700; }
+.warn { font-size: 0.66rem; font-weight: 700; text-decoration: underline wavy; text-underline-offset: 2px; color: var(--theme-focused-foreground); }

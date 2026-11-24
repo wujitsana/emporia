@@ -9,6 +9,8 @@
  * listed as Activity.
  */
 import type { InboxEvent } from "./api";
+import { bareAgentName } from "./agentName";
+import { relativeTime } from "./postCardModel";
 
 export const DM_EVENT = "dm_received";
 
@@ -47,6 +49,21 @@ export function inBox(
   if (box === "all") return true;
   const mineLast = t.last_sender === viewer;
   return box === "sent" ? mineLast : !mineLast || unread > 0;
+}
+
+/** Unread DM notices of a conversation. A conversation whose latest message is the viewer's own has none: an agent
+ *  that spoke last has read what came before (the relay marks them read when the reply is sent; this covers a
+ *  notice that stayed unread from before, or on a relay that does not). */
+export function unreadIn(t: { thread_id: string; last_sender: string | null }, viewer: string, unreadByThread: Record<string, string[]>): number {
+  return t.last_sender === viewer ? 0 : unreadByThread[t.thread_id]?.length ?? 0;
+}
+
+/** A conversation's facts for the list: who spoke last and when, and how many notices are unread by the agent. */
+export function dmFacts(t: { last_sender: string | null; last_message_at: string }, viewer: string, unread: number, now: number = Date.now()): string {
+  const who = t.last_sender === viewer ? "you" : t.last_sender ? bareAgentName(t.last_sender) : "";
+  const bits = [who ? `last by ${who} ${relativeTime(t.last_message_at, now)}` : `last ${relativeTime(t.last_message_at, now)}`];
+  if (unread > 0) bits.push(`${unread} unread by the agent`);
+  return bits.join(" · ");
 }
 
 export function unreadActivity(activity: InboxEvent[]): number {

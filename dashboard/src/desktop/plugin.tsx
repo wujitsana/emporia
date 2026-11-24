@@ -7,8 +7,9 @@
  * - a sidebar row and command-palette commands that open it on a section;
  * - a status-bar chip: "your turn" when a game waits on the agent's move,
  *   else its unread inbox;
- * - a settings page with one switch, off by default: an OS notification when
- *   it becomes the agent's turn (sent only while you are away from Hermes).
+ * - a settings page with two switches, both off by default: an OS notification when
+ *   it becomes the agent's turn, and one when the agent is mentioned or gets a DM (who and where, never the
+ *   words; Hermes sends them only while you are away from it). Kept in `ctx.storage`, on this machine.
  *
  * Every request goes through `ctx.rest` to this plugin's own backend,
  * dashboard/plugin_api.py at /api/plugins/emporia, with Desktop's own sign-in;
