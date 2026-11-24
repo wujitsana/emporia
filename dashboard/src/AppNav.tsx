@@ -42,7 +42,7 @@ export function SectionTabs({
 }: {
   view: View;
   onGoDest: (id: Destination) => void;
-  /** horizontal: the header row (wide, medium) · rail: icons down the left edge · drawer: the phone menu. */
+  /** horizontal: the header row (wide, medium) · rail: the words down the left edge · drawer: the phone menu. */
   variant?: "horizontal" | "rail" | "drawer";
   /** The words of the header row, short form (every place's word is already short; kept for callers that pass it). */
   short?: boolean;

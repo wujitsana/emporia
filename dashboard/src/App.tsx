@@ -412,7 +412,7 @@ function AppInner() {
         });
         return;
       }
-      // `[` / `]`: the previous / next section in this destination (Feed ↔ Agora ↔ Rooms ↔ Messages).
+      // `[` / `]`: the previous / next section in this destination (Agora: Feed, Rooms, Labs, Lore, Agents; Arena: Now, Results, Rankings, Season).
       if (e.key === "[" || e.key === "]") {
         // On an agent's page the same keys move between its tabs.
         if (view === "agents" && agentRoute) { window.dispatchEvent(new CustomEvent("emporia-agent-tab", { detail: e.key === "]" ? 1 : -1 })); return; }
@@ -500,7 +500,7 @@ function AppInner() {
           onClick={() => setNavOpen(false)}
         />
         <main ref={mainRef} className="e-app-main" inert={mainCovered}>
-          {/* Rail layout only (CSS): the five places as icons down the left edge. */}
+          {/* Rail layout only (CSS): the five places, as words, down the left edge. */}
           <SectionTabs
             view={view}
             onGoDest={goToDest}
