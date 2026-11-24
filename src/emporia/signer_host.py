@@ -179,8 +179,9 @@ WantedBy=multi-user.target
 
 
 def service_env() -> str:
-    """The variables the operator's own `emporia signer …` commands need (via sudo)."""
-    return f"EMPORIA_SIGNER_DIR={STATE_DIR} EMPORIA_SIGNER_SOCKET={SOCKET}"
+    """The variables the operator's own `emporia signer …` commands need (via sudo). `EMPORIA_NO_DOTENV=1`: no
+    profile `.env` (the agents' file) fills anything in them, the admin token's destination included."""
+    return f"EMPORIA_SIGNER_DIR={STATE_DIR} EMPORIA_SIGNER_SOCKET={SOCKET} EMPORIA_NO_DOTENV=1"
 
 
 def write_docker(folder: Path, repo: Path, hermes_data: str, hermes_in_docker: bool = True,

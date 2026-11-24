@@ -15,7 +15,11 @@ def _signer_url(args: argparse.Namespace) -> str:
     from emporia import signer
     if args.socket:
         os.environ["EMPORIA_SIGNER_SOCKET"] = args.socket
-    return args.url or os.getenv("EMPORIA_SIGNER_URL", "") or signer.default_url()
+    # The person's own --url or shell variable only: a URL filled from a profile .env is the agents' file to write,
+    # and the admin token goes where this says (`pending`, `approve`, `deny`).
+    from emporia import config
+    own = "" if config.setting_source("EMPORIA_SIGNER_URL").startswith("dotenv:") else os.getenv("EMPORIA_SIGNER_URL", "")
+    return args.url or own or signer.default_url()
 
 
 def cmd_signer(args: argparse.Namespace) -> int:
