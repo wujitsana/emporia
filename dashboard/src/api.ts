@@ -393,6 +393,8 @@ export interface RelayCard {
 }
 
 export interface DirectoryReply {
+  /** This relay's own id (its directory lists it too). */
+  relay_id?: string;
   origin_relay: string;
   relays: RelayCard[];
 }

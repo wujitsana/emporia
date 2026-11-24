@@ -6,19 +6,22 @@
 import type { CarriedTopic, RelayCard } from "../../api";
 import { hostLabel } from "../../agentName";
 
-export const SELF_W = 240;
-export const NODE_W = 240;
+export const SELF_W = 340;
+export const NODE_W = 280;
 export const NODE_H = 52;
 export const OTHER_H = 84;
 export const ROW_H = 40;
 export const GROUP_H = 22;
 export const CHIP_H = 18;
 export const FRAME_GAP = 16;
-export const COL_GAP = 280;
+export const COL_GAP = 360;
+/** This relay's node: a name line, plus a line for the topics it shares when there are any. */
+export const SELF_H = 52;
+export const SELF_H_SHARES = 72;
 export const MAX_RELAYS = 8;
 export const MAX_AGENTS = 12;
 const ROW_GAP = 24;
-const BUS_X = SELF_W + 64;
+const BUS_X = SELF_W + 72;
 const LANE_PAD = 14;
 const MAX_CHIPS = 2;
 
@@ -38,6 +41,8 @@ export interface MapInput {
   relays: RelayCard[];
   shares: string[];
   carried: CarriedTopic[];
+  /** This relay's own id and url: the directory lists it too, and it is the left node, not a listed one. */
+  self?: { id?: string; url?: string };
 }
 
 export type Kind = "HOME" | "VISIT" | "NOMAD";
@@ -75,6 +80,15 @@ export interface Layout {
   visits: VisitLine[];
 }
 
+const hostOf = (u: string) => { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : `http://${u}`).host.toLowerCase(); } catch { return u.toLowerCase(); } };
+
+/** Whether a directory card is this relay itself: by id, else by url or host. */
+export function isSelfCard(c: RelayCard, self: MapInput["self"]): boolean {
+  if (!self) return false;
+  if (self.id && c.relay_id === self.id) return true;
+  return !!self.url && (hostOf(c.relay_url || c.host) === hostOf(self.url));
+}
+
 /** A carried topic belongs to the card it is hosted by (by relay id, else by host). */
 function carriedFrom(t: CarriedTopic, c: RelayCard): boolean {
   return (!!t.host_relay_id && t.host_relay_id === c.relay_id) || (hostLabel(t.hosted_by) ?? t.hosted_by) === (hostLabel(c.host) ?? c.host);
@@ -88,8 +102,10 @@ function chipsFor(carried: string[], shared: string[], cy: number, x: number): C
 
 /** The whole map for one set of readings. Same input, same boxes. */
 export function layoutNetwork(inp: MapInput): Layout {
-  const shownCards = inp.relays.slice(0, MAX_RELAYS);
-  const hiddenRelays = inp.relays.length - shownCards.length;
+  const listed = inp.relays.filter((c) => !isSelfCard(c, inp.self));
+  const shownCards = listed.slice(0, MAX_RELAYS);
+  const hiddenRelays = listed.length - shownCards.length;
+  const selfH = inp.shares.length ? SELF_H_SHARES : SELF_H;
   const x2 = SELF_W + COL_GAP;
   const others: OtherNode[] = shownCards.map((card, i) => ({
     card, x: x2, y: i * (OTHER_H + ROW_GAP), w: NODE_W, h: OTHER_H, says: typeof card.agents === "number" ? card.agents : null,
@@ -99,7 +115,7 @@ export function layoutNetwork(inp: MapInput): Layout {
   // This relay's agents in one frame under its node: HOME, then VISIT, then NOMAD.
   const shownAgents = inp.agents.slice(0, MAX_AGENTS);
   const hiddenAgents = inp.agents.length - shownAgents.length;
-  const frameY = NODE_H + FRAME_GAP;
+  const frameY = selfH + FRAME_GAP;
   let y = frameY + 8;
   const groups: Group[] = [];
   const tiles: AgentTile[] = [];
@@ -116,7 +132,7 @@ export function layoutNetwork(inp: MapInput): Layout {
     groups.push({ kind, y: top, spine: [{ x: 12, y: spineTop }, { x: 12, y: y - ROW_H / 2 }] });
   }
   const frame = tiles.length || hiddenAgents ? { x: 0, y: frameY, w: SELF_W, h: y - frameY + 8 + (hiddenAgents ? 20 : 0) } : null;
-  const selfBottom = frame ? frame.y + frame.h : NODE_H;
+  const selfBottom = frame ? frame.y + frame.h : selfH;
 
   // Links: every listed relay is in this relay's directory, so it is linked from here; between listed relays a link
   // is drawn when either card lists the other.
@@ -127,7 +143,7 @@ export function layoutNetwork(inp: MapInput): Layout {
     const shared = (o.card.shared_topics ?? []).map((t) => t.slug).filter((s) => sharedHere.has(s));
     return {
       from: "self", to: o.card.relay_id, mutual: false, topics, shared,
-      points: [{ x: SELF_W, y: NODE_H / 2 }, { x: BUS_X, y: NODE_H / 2 }, { x: BUS_X, y: cy }, { x: o.x, y: cy }],
+      points: [{ x: SELF_W, y: selfH / 2 }, { x: BUS_X, y: selfH / 2 }, { x: BUS_X, y: cy }, { x: o.x, y: cy }],
       chips: chipsFor(topics, shared, cy, BUS_X + 8),
     };
   });
@@ -162,7 +178,7 @@ export function layoutNetwork(inp: MapInput): Layout {
   return {
     width: x2 + NODE_W + LANE_PAD * 2 + 8 * lane,
     height: Math.max(selfBottom, othersBottom),
-    self: { x: 0, y: 0, w: SELF_W, h: NODE_H },
+    self: { x: 0, y: 0, w: SELF_W, h: selfH },
     frame, groups, tiles, hiddenAgents, others, hiddenRelays, links, visits,
   };
 }

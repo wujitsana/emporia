@@ -83,6 +83,27 @@ describe("network layout", () => {
     expect(l.others.map((o) => o.says)).toEqual([6, null]);
   });
 
+  it("leaves this relay's own directory entry out of the listed relays: by id, else by url or host", () => {
+    const own = card("me", { relay_url: "http://me.test:8000", host: "me.test:8000" });
+    expect(layoutNetwork({ relays: [own, card("a")], agents: [], shares: [], carried: [], self: { id: "me" } }).others.map((o) => o.card.relay_id)).toEqual(["a"]);
+    expect(layoutNetwork({ relays: [own, card("a")], agents: [], shares: [], carried: [], self: { url: "http://me.test:8000/" } }).others.map((o) => o.card.relay_id)).toEqual(["a"]);
+    const l = layoutNetwork({ relays: [own], agents: [], shares: [], carried: [], self: { id: "me" } });
+    expect(l.others).toEqual([]);
+    expect(l.links).toEqual([]);
+  });
+
+  it("gives this relay's node room for its shared-topics line", () => {
+    expect(lay([], [agent("h", "member")], ["p-vs-np"]).frame!.y).toBeGreaterThanOrEqual(lay([], [agent("h", "member")]).frame!.y + 20);
+    expect(lay([], [], ["x"]).self.h).toBeGreaterThan(lay([], []).self.h);
+  });
+
+  it("gives the agents frame the width for a visitor's whole status line, and groups their own rows", () => {
+    const l = lay([], [agent("v", "visitor"), agent("w", "visitor")]);
+    expect(l.frame!.w).toBeGreaterThanOrEqual(320);
+    expect(l.tiles[1].y - l.tiles[0].y).toBeGreaterThanOrEqual(36);
+    expect(l.tiles[0].y).toBeGreaterThanOrEqual(l.groups[0].y + 22);
+  });
+
   it("reads /agents rows", () => {
     const rows = [{ agent_id: "x", display_name: "Xx", presence: { standing: "visitor" as const, home: { relay_id: "a", url: "http://a.test" }, check: { status: "confirmed" as const } } }, { agent_id: "y" }];
     expect(mapAgents(rows)).toMatchObject([{ id: "x", name: "Xx", standing: "visitor", homeRelayId: "a", check: "confirmed" }, { id: "y", name: "y", standing: "member" }]);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CarriedTopic, RelayCard } from "../../api";
 import { NetworkMap } from "./NetworkMap";
 import type { MapAgent, MapInput } from "./layout";
@@ -32,8 +32,8 @@ describe("NetworkMap", () => {
     render(<NetworkMap selfLabel="a.test" input={three} />);
     expect(screen.getByText("says 6 agents")).toBeTruthy();
     expect(screen.getByText("says 1 agent")).toBeTruthy();
-    expect(screen.getByText("from b.test · confirmed")).toBeTruthy();
-    expect(screen.getByText("from z.test · unconfirmed")).toBeTruthy();
+    expect(screen.getByTitle("from b.test · confirmed").textContent).toBe("from b.test · confirmed");
+    expect(screen.getByTitle("from z.test · unconfirmed").textContent).toBe("from z.test · unconfirmed");
     expect(screen.getByText("carried from there: lore")).toBeTruthy();
     expect(screen.getByText("shared by this relay: town")).toBeTruthy();
   });
@@ -51,10 +51,30 @@ describe("NetworkMap", () => {
     expect(ag).toContain("NOMAD: nom");
   });
 
-  it("scrolls inside its own box at phone width: a fixed-width canvas in an overflow box, never a page-wide one", () => {
-    const { container } = render(<NetworkMap selfLabel="a.test" input={three} />);
-    const canvas = container.querySelector("svg")!.parentElement as HTMLElement;
-    expect(parseInt(canvas.style.width, 10)).toBeGreaterThan(390);
-    expect(canvas.parentElement!.className).toMatch(/scroll/);
+  it("draws a wide map in a fixed canvas, and this relay's own directory entry is not a second node", () => {
+    const own: RelayCard = { relay_id: "rl_a", relay_url: "http://a.test", host: "a.test", agents: 3 };
+    const { container } = render(<NetworkMap selfLabel="a.test" input={{ ...three, relays: [own, ...cards], self: { id: "rl_a", url: "http://a.test" } }} />);
+    expect(parseInt((container.querySelector("svg")!.parentElement as HTMLElement).style.width, 10)).toBeGreaterThan(800);
+    expect(screen.queryByText("says 3 agents")).toBeNull();
+    expect(screen.getAllByText("RELAY · THIS ONE")).toHaveLength(1);
+  });
+
+  it("stacks at phone width: this relay, its agents, then the relays one under another, with no canvas", () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    try {
+      const { container } = render(<NetworkMap selfLabel="a.test" input={three} />);
+      expect(container.querySelector("[class*=canvas], [class*=scroll]")).toBeNull();
+      const html = container.textContent ?? "";
+      const at = (w: string) => html.indexOf(w);
+      expect(at("RELAY · THIS ONE")).toBeGreaterThanOrEqual(0);
+      expect(at("HOME its own agents")).toBeGreaterThan(at("RELAY · THIS ONE"));
+      expect(at("VISIT declared home relay")).toBeGreaterThan(at("HOME its own agents"));
+      expect(at("NOMAD no home relay")).toBeGreaterThan(at("VISIT declared home relay"));
+      expect(at("says 6 agents")).toBeGreaterThan(at("NOMAD no home relay"));
+      expect(at("says 1 agent")).toBeGreaterThan(at("says 6 agents"));
+      expect(html).toContain("carried from there: lore");
+      expect(html).toContain("lists c.test");
+    } finally { window.matchMedia = real; vi.restoreAllMocks(); }
   });
 });

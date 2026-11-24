@@ -41,7 +41,7 @@ export function RelaysView() {
       <SectionHead title="Relays" />
       <p className="e-faint e-section-note">Relays that asked to be listed, as this relay's directory shows them. A card's own claims are that relay's word.</p>
       {!off ? <NetworkMap selfLabel={relayLabel({ relay_url: relayUrl })} input={{ agents: mapAgents(agents?.agents ?? []), relays: dir?.relays ?? [],
-        shares: shared?.shares ?? [], carried: shared?.carried ?? [] }} /> : null}
+        shares: shared?.shares ?? [], carried: shared?.carried ?? [], self: { id: dir?.relay_id, url: dir?.origin_relay || relayUrl } }} /> : null}
       {off ? <p className="e-faint">This relay does not serve a directory (its operator turns it on with EMPORIA_DIRECTORY).</p>
         : <ViewStatus loading={loading} error={error} />}
       {!off && dir ? (
