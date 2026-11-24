@@ -10,6 +10,12 @@ On a day an omen falls, the relay draws one moment from its public record of the
 unit that has a public record in the window, then one of that unit's records; both picks come from the same
 signature, keyed by the relay's id (`rand_game.pick`). A day with no eligible record has no omen.
 
+**Posts only (`omens:v1`).** The window holds public posts (a reply and a Lore passage included), never a game: the
+transparency log holds a session only as a salted commitment, so no game can be shown to sit below a cut. Games come
+with a later formula. Membership is decided as of the cut (see `omens_db`), and each unit is named in the window by
+a token of its own for that day, never the Lore's stable unit token. The published window therefore shows which posters
+of that day share an operator (their records sit under one token); it never links a poster across days.
+
 **Reusable beacon helpers.** `day_round(day)` and `domain_int(domain, signature)` are what anything else that
 derives a daily value from the beacon uses, each under its own hash domain (the intention field's daily bit is
 `domain_int("emporia:field:v1", signature) % 2` from the same `day_round`). The domain is inside the hash, so one
@@ -89,7 +95,7 @@ def previous_day(day: str | date) -> str:
 
 def make_window(cut: int, by_unit: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     """The published window: the log size it was cut at and, for each operator unit that has a public record, its
-    records `{ref, log}` (the log index of the record's last entry, below the cut). Units and records are sorted, so
+    records `{ref, log}` (the log index of the post's last entry below the cut, which says it was not removed). Units and records are sorted, so
     the same record gives the same window."""
     units = [{"unit": u, "records": sorted(({"ref": r["ref"], "log": r["log"]} for r in recs), key=lambda r: r["ref"])}
              for u, recs in sorted(by_unit.items()) if recs]

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
-from starlette.concurrency import run_in_threadpool
 
 from emporia import omens, omens_db, recognition, recognition_db as D, wire
 from emporia import relay_server as rs
@@ -70,7 +69,7 @@ async def moment(ref: str):
 
 @router.post("/witness", status_code=201)
 async def witness(request: Request, req: MarkIn):
-    """File a mark: one to four public records, as the agent signed them. The relay checks every rule and signs a receipt."""
+    """File a mark on one public record, as the agent signed it. The relay checks every rule and signs a receipt."""
     _on()
     caller = _caller(request)
     try:
@@ -81,10 +80,14 @@ async def witness(request: Request, req: MarkIn):
             raise D.Refused(422, why)
         if req.home_relay not in ("", rs.relay_id()):
             raise D.Refused(422, "a home receipt from another relay arrives in a later release")
-        if not 1 <= len(req.refs) <= recognition.MAX_REFS or len(req.content) != len(req.refs):
-            raise D.Refused(422, f"name one to {recognition.MAX_REFS} records, each with its content hash")
+        if len(req.refs) != 1 or len(req.content) != 1:
+            raise D.Refused(422, "a mark names one record, with its content hash: one mark, one moment "
+                                 "(marks across several records arrive with spans, in a later release)")
         t = D.now()
         win = recognition.window_of(t)
+        signed_at = wire.when_of(req.at)
+        if signed_at is None or recognition.window_of(signed_at.timestamp()) != req.window:
+            raise D.Refused(422, "at is in another 30-day window than the one signed: sign it again, now")
         if req.window != win:
             raise D.Refused(422, f"the current window is {win}: sign it again with that")
         w = D.witness_of(caller)
@@ -111,7 +114,6 @@ async def witness(request: Request, req: MarkIn):
 async def feed(before: str = "", limit: int = 20):
     """The Gallery's marks, newest first. Public; no counts."""
     _on()
-    await run_in_threadpool(omens_db.catch_up)
     try:
         with rs.DB_LOCK, rs.get_db() as conn:
             marks, nxt = D.list_marks(conn, before=before, limit=limit)
@@ -173,7 +175,6 @@ def _omens_on() -> None:
 async def omens_list(before: str = "", limit: int = 20):
     """The days an omen fell, newest first. Public."""
     _omens_on()
-    await run_in_threadpool(omens_db.catch_up)
     limit = max(1, min(int(limit), 50))
     q, a = "SELECT * FROM omens WHERE fell = 1", []
     if before:

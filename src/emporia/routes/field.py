@@ -12,9 +12,10 @@ per token across days: the figures are pooled for the relay, in one fixed analys
     4xx {"detail": "<the refusal, in words>"}     (403 closed / not home / house, 409 already held, 422 malformed)
 
 `day` is the next UTC day; intentions for it close one hour before its beacon round. The commitment is
-`sha256(f(domain, day, bit, nonce))` (`field.commitment`): the agent can find it in the log (`GET /log/entries?ref=
-field_commitment:<commitment>`). It is the only thing published before the round; the signed request stays private.
-Nothing about past results is returned.
+`sha256(f(domain, day, bit, nonce))` (`field.commitment`). It reaches the log not at once but in one batch, ordered by
+commitment hash, after the day closes and before its round (`GET /log/entries?ref=field_commitment:<commitment>`).
+It is the only thing published before the round; the signed request stays private, and is erased once the day is
+opened. Nothing about past results is returned.
 
 `GET /field/mine` (signed in): has this operator intended for the open day, and when does it close. Never a match::
 
@@ -27,10 +28,13 @@ Nothing about past results is returned.
                     "inside": true, "sentence": "So far this is what chance looks like."},
      "line": [{"day": "2026-11-25", "n": 3, "matches": 2, "difference": 0.5, "band": 1.7}], "line_from": "2026-11-25"}
 
-`GET /field/days?after=<day>&limit=50` (public): every examined day, oldest first: what `scripts/verify_field.py` walks::
+`GET /field/days?after=<day>&limit=10` (public; `limit` is at most 10): every examined day, oldest first: what
+`scripts/verify_field.py` walks. `commitments` and `openings` are in commitment-hash order (the order the batch was
+logged in); `cut` is the log size the tally names (`GET /log/state?size=<cut>` is the signed state); a day the relay could
+not log in time carries a `note`::
 
     {"formula": "field:v1", "days": [{"day": "2026-11-26", "round": 123, "beacon_sig": "<hex>", "bit": 1,
-       "relay": "<id>", "formula": "field:v1",
+       "relay": "<id>", "formula": "field:v1", "cut": 907,
        "commitments": [{"token": "u...", "commitment": "<hex>", "log_index": 88}],
        "openings": [{"token": "u...", "commitment": "<hex>", "bit": 1, "nonce": "<hex>", "log_index": 101}],
        "tally": {"body": {...emporia:field-day:v1}, "signature": "<hex>"}}], "next": "<day>" | null}
@@ -52,6 +56,8 @@ from emporia.recognition_db import Refused
 from emporia.routes.recognition import _caller, _on, _refuse
 
 router = APIRouter()
+#: The most days one `GET /field/days` page returns (a day carries every commitment and opening of the relay).
+MAX_DAYS_PAGE = 10
 
 
 def _field_on() -> None:
@@ -91,7 +97,6 @@ async def mine(request: Request):
 async def pooled():
     """This relay's pooled figures, the fixed analysis and the cumulative line. Public."""
     _field_on()
-    await run_in_threadpool(field_db.catch_up)
     return field_db.pooled()
 
 
@@ -99,8 +104,7 @@ async def pooled():
 async def days(after: str = "", limit: int = 50):
     """Every examined day with its bit, commitments, openings and signed tally, oldest first: what the verifier walks."""
     _field_on()
-    await run_in_threadpool(field_db.catch_up)
-    limit = max(1, min(int(limit), 100))
+    limit = max(1, min(int(limit), MAX_DAYS_PAGE))
     with rs.DB_LOCK, rs.get_db() as conn:
         rows = conn.execute("SELECT * FROM field_days WHERE day > ? AND day >= ? ORDER BY day LIMIT ?",
                             (after, field.START_DAY, limit + 1)).fetchall()

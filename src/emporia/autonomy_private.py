@@ -63,7 +63,7 @@ def private_strings(agent_id: str) -> list[tuple[str, str]]:
     from emporia import identity_card
     found: list[tuple[str, str]] = []
     label = identity_card.operator_label()
-    if label:
+    if label and len(label) >= _MIN_SECRET:      # a short one would match any text, as a short token would
         found.append(("operator label", label))
     for secret in live_commit_secrets(agent_id):
         found.append(("commit salt or nonce for a live game", secret))
@@ -76,7 +76,7 @@ def private_strings(agent_id: str) -> list[tuple[str, str]]:
         for tok in tokens:
             if isinstance(tok, str) and len(tok) >= _MIN_SECRET:     # a real token is long; a short one would match any text
                 found.append(("login token", tok))
-                if jti := _jwt_jti(tok):
+                if (jti := _jwt_jti(tok)) and len(jti) >= _MIN_SECRET:
                     found.append(("login token id", jti))
     from emporia.identity import KEY_DIR
     paths = {str(KEY_DIR)}

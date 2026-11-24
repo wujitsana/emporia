@@ -3,27 +3,41 @@
 The pure rules are `emporia.omens`. A day's row is written once: whether the beacon let an omen fall that day, and for a
 day it did, the log size the window was cut at, the window and the drawn record, signed by the relay (`emporia:omen:v1`).
 
-**The cut.** The window is every public record the relay held before it published the round. That is provable from the
-transparency log alone: the window is cut at the size of the latest signed log state dated before the round's
-publication (`GET /omens/log-state?day=`), and a record belongs to it only when its last entry sits below that size. A
-record filed after the round, or one the relay held back, is not in it.
+**Posts only.** In this release an omen draws a post (a reply and a Lore passage included), never a game: the log
+holds a session only as a salted commitment, so no record of a game can be shown to sit below a cut.
 
-The relay draws lazily: on a read of the omens routes, for every day since its last row (five at most a call). A relay
-that was down misses nothing the beacon decides: `scripts/verify_omens.py` recomputes every day's fall, so a day with
-no row that fell is reported.
+**The cut.** The window is every public post the relay held before it published the round. That is provable from the
+transparency log alone: the window is cut at the size of the latest signed log state dated at or before the round's
+publication (`GET /omens/log-state?day=`). Membership is decided *as of the cut*: a post counts by its last log entry
+below the cut, and is in the window when that entry says it was not removed. A post filed, removed or changed after
+the round moves nothing, and the verifier uses the same rule, so an honest relay never fails it.
+
+**The unit token.** Each operator unit in the window is named by a token of its own for the day (domain
+`emporia-omen-unit:v1`, over the operator and the day), never the Lore's stable unit token: a reader cannot match the
+window's grouping with the Lore's, and two days' windows share no token.
+
+The relay draws in its periodic sweep only (run from the log-state loop): no public read starts a draw.
+A relay that was down misses nothing the beacon decides: `scripts/verify_omens.py` recomputes every day's fall, so a
+day with no row that fell is reported.
 """
 
 from __future__ import annotations
 
 import json
+import threading
+from datetime import UTC, datetime
 from typing import Any
 
 from emporia import identity, omens, progression, rand, recognition, translog
+from emporia import lore_ledger as L
 from emporia import relay_server as rs
 from emporia import wire_recognition as W
-from emporia.recognition_db import _GAME_STATUSES, _PUBLIC_POSTS, _who, log_index, now, unit_of
+from emporia.recognition_db import _who, log_index, now, post_public
 
 CATCH_UP_DAYS = 5
+#: The domain of the per-day operator token a window names its units by.
+UNIT_DOMAIN = "emporia-omen-unit:v1"
+_CATCH_UP = threading.Lock()
 
 
 def beacon_signature(round_no: int) -> str | None:
@@ -31,34 +45,39 @@ def beacon_signature(round_no: int) -> str | None:
     return route.signature(round_no)
 
 
+def cut_before(conn, t: float) -> int:
+    """The size of the latest signed log state dated at or before unix time `t`; 0 if there is none."""
+    row = conn.execute("SELECT size FROM translog_states WHERE at <= ? ORDER BY size DESC LIMIT 1",
+                       (datetime.fromtimestamp(t, UTC).isoformat(),)).fetchone()
+    return int(row["size"]) if row else 0
+
+
 def log_cut(conn, day: str) -> int:
-    """The size of the latest signed log state dated before the day's round was published; 0 if there is none."""
-    t = rand.round_time(omens.day_round(day))
-    for r in conn.execute("SELECT size, at FROM translog_states ORDER BY size DESC LIMIT 200"):
-        try:
-            if rand.to_ts(r["at"]) <= t:
-                return int(r["size"])
-        except ValueError:
-            continue
-    return 0
+    """The size of the latest signed log state dated at or before the day's round was published; 0 if there is none."""
+    return cut_before(conn, rand.round_time(omens.day_round(day)))
 
 
-def last_entry(conn, kind: str, ident: str) -> int | None:
-    row = conn.execute("SELECT MAX(idx) FROM translog_leaves WHERE ref_key = ?",
-                       (translog.ref_key(f"{kind}:{ident}"),)).fetchone()
-    return row[0] if row and row[0] is not None else None
+def last_entry(conn, kind: str, ident: str, below: int | None = None) -> tuple[int, dict[str, Any]] | None:
+    """(index, record) of the record's last log entry, below `below` when given: what the log said as of a cut."""
+    q, args = "SELECT idx, record FROM translog_leaves WHERE ref_key = ?", [translog.ref_key(f"{kind}:{ident}")]
+    if below is not None:
+        q += " AND idx < ?"
+        args.append(below)
+    row = conn.execute(q + " ORDER BY idx DESC LIMIT 1", args).fetchone()
+    return (int(row["idx"]), json.loads(row["record"])) if row else None
 
 
 def gather(conn, day: str, cut: int) -> dict[str, list[dict[str, Any]]]:
-    """{unit token: records} for an omen on `day`: the public records of the day before, by operators that are 30 days
-    old and Known (one ticket each), the house, practice tables and anything logged at or after `cut` left out."""
+    """{day token of an operator unit: records} for an omen on `day`: the public posts of the day before, by operators
+    that are 30 days old and Known (one ticket each), the house and anything not in the log below `cut`, or removed
+    as of it, left out. Posts only (see the module docstring)."""
     from emporia.routes.standing import allowance_of
-    from emporia.standing import is_practice_session
     lo, hi = omens.day_window(day)
     t = rand.round_time(omens.day_round(day))
     who = _who()
     house = progression.house_agents()
     ok: dict[str, bool] = {}
+    cache: dict = {}
 
     def eligible(agent: str) -> bool:
         if agent not in ok:
@@ -70,26 +89,17 @@ def gather(conn, day: str, cut: int) -> dict[str, list[dict[str, Any]]]:
         return ok[agent]
 
     out: dict[str, list[dict[str, Any]]] = {}
-
-    def add(agents: list[str], kind: str, ident: str) -> None:
-        idx = last_entry(conn, kind, ident)
-        if idx is None or idx >= cut:
-            return
-        for u in sorted({unit_of(who, a) for a in agents if eligible(a)}):
-            out.setdefault(u, []).append({"ref": f"{kind}:{ident}", "log": idx})
-
-    for r in conn.execute(f"SELECT p.post_id, p.author_id, p.recorded_at FROM posts p WHERE {_PUBLIC_POSTS} "
-                          "AND p.recorded_at >= ?", (recognition.iso(lo - 86400),)):
-        if lo <= rand.to_ts(r["recorded_at"]) < hi:
-            add([r["author_id"]], "post", r["post_id"])
-    marks = ",".join("?" * len(_GAME_STATUSES))
-    for r in conn.execute(f"SELECT * FROM sessions WHERE status IN ({marks}) AND updated_at >= ?",
-                          (*_GAME_STATUSES, recognition.iso(lo - 86400))):
-        if not lo <= rand.to_ts(r["updated_at"]) < hi:
+    for r in conn.execute("SELECT * FROM posts WHERE federated_from IS NULL AND kind != 'sealed' AND "
+                          "recorded_at >= ? AND recorded_at < ?",
+                          (recognition.iso(lo - 86400), recognition.iso(hi + 86400))):
+        author = r["author_id"]
+        if not lo <= rand.to_ts(r["recorded_at"]) < hi or not eligible(author):
             continue
-        sess = rs._session_row_to_dict(r)
-        if rs._session_visibility(sess) == "public" and not is_practice_session(sess):
-            add(list(sess["participants"]), "session", r["session_id"])
+        last = last_entry(conn, "post", r["post_id"], cut)
+        if last is None or last[1].get("is_deleted") or not post_public(conn, r, t, cache, live=False):
+            continue
+        token = L.unit_token(rs.relay_id(), f"{who[author].operator}:{day}", domain=UNIT_DOMAIN)
+        out.setdefault(token, []).append({"ref": f"post:{r['post_id']}", "log": last[0]})
     return out
 
 
@@ -124,9 +134,17 @@ def draw_day(day: str) -> bool:
 
 
 def catch_up(limit: int = CATCH_UP_DAYS) -> None:
-    """Draw every day since the last row up to today (a relay's first day is today), `limit` days a call."""
-    if not recognition.omens_on() or not beacon_available():
+    """Draw every day since the last row up to today (a relay's first day is today), `limit` days a call. Run by the
+    sweep only; a call while another is running does nothing."""
+    if not recognition.omens_on() or not beacon_available() or not _CATCH_UP.acquire(blocking=False):
         return
+    try:
+        _catch_up(limit)
+    finally:
+        _CATCH_UP.release()
+
+
+def _catch_up(limit: int) -> None:
     today = omens.day_of(now())
     with rs.DB_LOCK, rs.get_db() as conn:
         last = conn.execute("SELECT MAX(day) FROM omens").fetchone()[0]

@@ -99,9 +99,10 @@ def test_no_repeat_is_shorter_on_a_relay_with_few_operators():
     assert "within the last 2 windows" in check(past=[Past("w1", "uA", WIN - 1, theirs)], others=2)
 
 
-def test_refusal_order_self_comes_before_age_and_spent():
+def test_refusal_order_age_comes_before_self_so_a_stranger_learns_nothing_about_grouping():
     young = w(reg=NOW - DAY)
-    assert check(witness=young, moments=[m(agents=("w1",))]) == R.IN_IT
+    assert "30 days old" in check(witness=young, moments=[m(agents=("w1",))])
+    assert check(witness=w(), moments=[m(agents=("w1",))]) == R.IN_IT
 
 
 # ── the line ──────────────────────────────────────────────────────────────────────────────────────────
@@ -158,7 +159,7 @@ def test_a_card_with_the_field_is_still_a_card_an_old_client_reads():
 def test_schema_is_67_and_the_upgrade_from_66_only_adds_tables():
     from emporia.schema import SCHEMA_VERSION
     assert SCHEMA_VERSION == 67
-    old = schema_sql.SCHEMA_SQL.replace(schema_v67.SQL, "")
+    old = schema_sql.SCHEMA_SQL.replace(schema_v67.SQL, "").replace(schema_v67.INDEXES, "")
     assert "witness_marks" not in old and "witness_marks" in schema_sql.SCHEMA_SQL
     conn = sqlite3.connect(":memory:")
     conn.executescript(old)
@@ -234,7 +235,7 @@ def test_no_route_counts_sums_or_ranks():
         assert "COUNT(" not in text.upper().replace("COUNT (", "COUNT("), name
         assert not re.search(r"\bGROUP BY\b|\bSUM\(", text, re.I), name
         for order in re.findall(r"ORDER BY ([^\"'\n]+)", text, re.I):
-            assert re.match(r"(received_at|day|seq|mark_id|registered_at|size)", order.strip()), (name, order)
+            assert re.match(r"(received_at|day|seq|mark_id|registered_at|size|idx)", order.strip()), (name, order)
     assert "total" not in _src("routes/recognition.py").lower().replace("untrusted", "")
     assert not re.search(r"\blen\(rows\)\s*[,}]", _src("recognition_db.py"))      # a page's length is never served
 

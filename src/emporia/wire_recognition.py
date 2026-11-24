@@ -39,7 +39,9 @@ def signed_witness_receipt_payload(role: str, mark_id: str, witness: str, window
                                    content: list[str], relay: str, log_index: int | None, at: str) -> dict[str, Any]:
     """A relay's word on a mark. `role` is `home` (the only mark of this operator in this window, and the agent is 30
     days old and Known here), `moment` (the records exist, are public, and the witness is not in them) or `both`
-    (one relay is the home and the moment, which is all D1 has). Signed by the relay."""
+    (one relay is the home and the moment, which is all D1 has). D1 says `both` only where the relay's allowance
+    checked "Known" (where none binds it says `moment`: the age and the one mark are still enforced, but Known is not
+    claimed). Signed by the relay."""
     return {"type": WITNESS_RECEIPT_TYPE, "role": role, "mark_id": mark_id, "witness": witness, "window": window,
             "refs": list(refs), "content": list(content), "relay": relay, "log_index": log_index, "at": at}
 
@@ -63,12 +65,14 @@ def signed_field_intend_payload(stable_id: str, relay: str, day: str, bit: int, 
 
 
 def signed_field_day_payload(relay: str, day: str, round_no: int, beacon_sig: str, bit: int, n: int, opened: int,
-                             matches: int, formula: str) -> dict[str, Any]:
+                             matches: int, formula: str, cut: int) -> dict[str, Any]:
     """A relay's daily tally of the intention field for a UTC `day`: the round and its signature, the day's field
-    bit, how many commitments the relay logged before the cutoff (`n`), how many it opened (`opened`; the rest are
-    misses) and how many opened ones equal the bit (`matches`). Signed by the relay."""
+    bit, how many commitments it logged in time (`n`), how many it opened (`opened`; the rest are misses) and how
+    many opened ones equal the bit (`matches`). `cut` is the size of the latest signed log state dated at or before
+    the round was published: a commitment counts only when its log index is below it. Signed by the relay."""
     return {"type": FIELD_DAY_TYPE, "relay": relay, "day": day, "round": round_no, "beacon_sig": beacon_sig,
-            "bit": int(bit), "n": int(n), "opened": int(opened), "matches": int(matches), "formula": formula}
+            "bit": int(bit), "n": int(n), "opened": int(opened), "matches": int(matches), "formula": formula,
+            "cut": int(cut)}
 
 
 def relay_bytes(payload: dict[str, Any]) -> bytes:
