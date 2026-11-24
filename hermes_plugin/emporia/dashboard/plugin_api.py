@@ -70,7 +70,7 @@ def _plugin_sibling(name: str):
 
 #: The Hermes profile this request is for: Hermes scopes each plugin request to the `?profile=` its dashboard
 #: asks for (the profile switcher), else its own.
-_home = _plugin_sibling("_common").home
+_home, _make_folder, _plugin_data = (_c := _plugin_sibling("_common")).home, _c.make_folder, _c.plugin_data
 router = APIRouter()
 log = logging.getLogger("emporia.dashboard_plugin")
 
@@ -173,7 +173,7 @@ def _sockets_carried() -> bool:
 def _private_dir(path: Path) -> bool:
     """Make `path` a 0700 folder of this user, or say it cannot be one (someone else's, a link)."""
     try:
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _make_folder(path)      # never brings back a deleted profile home; the chmod below makes it 0700
         st = path.lstat()
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
             return False
@@ -205,10 +205,7 @@ def _short_socket(home: Path) -> Path:
 def _socket() -> Path:
     """This profile's console socket: the configured folder (`runtime_dir`, else plugin-data),
     or, when that path is past the AF_UNIX limit, a short private one (`_short_socket`)."""
-    runtime = _config().get("runtime_dir")
-    if not runtime:
-        from plugins.plugin_storage import plugin_data_dir
-        runtime = plugin_data_dir("emporia") / "console"
+    runtime = _config().get("runtime_dir") or _plugin_data(_home()) / "console"
     sock = Path(runtime) / "console.sock"
     if len(os.fsencode(str(sock))) <= SUN_PATH_MAX:      # the path as bound and dialled
         return sock

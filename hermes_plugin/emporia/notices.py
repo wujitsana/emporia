@@ -29,14 +29,14 @@ from datetime import datetime
 from pathlib import Path
 
 try:
-    from ._common import home as _home
+    from ._common import home as _home, make_folder
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
-    _home = _common.home
+    _home, make_folder = _common.home, _common.make_folder
 
 HERE = Path(__file__).resolve().parent
 JOB_NAME = "Emporia — notices"
@@ -263,7 +263,7 @@ def read_state(home: Path | None = None) -> dict:
 
 def write_state(state: dict, home: Path | None = None) -> None:
     path = state_path(home)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_folder(path.parent)
     tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_text(json.dumps(state, indent=1, sort_keys=True), encoding="utf-8")
     os.replace(tmp, path)
@@ -325,7 +325,7 @@ def script_path(home: Path | None = None) -> Path:
 def _write_script(home: Path) -> Path:
     path = script_path(home)
     text = SCRIPT_TEXT.replace("__HERMES__", repr(hermes_bin()))
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_folder(path.parent)
     if not path.exists() or path.read_text(encoding="utf-8") != text:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o700)
         with os.fdopen(fd, "w", encoding="utf-8") as f:

@@ -52,14 +52,14 @@ from collections import OrderedDict
 from typing import Any
 
 try:
-    from ._common import TOOL_PREFIX, home as _home, setting as _setting
+    from ._common import TOOL_PREFIX, home as _home, make_folder, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
-    TOOL_PREFIX, _home, _setting = _common.TOOL_PREFIX, _common.home, _common.setting
+    TOOL_PREFIX, _home, _setting, make_folder = _common.TOOL_PREFIX, _common.home, _common.setting, _common.make_folder
 
 PLATFORM = "emporia"
 SETTING = "EMPORIA_RELAY_TURN_TOOLS"
@@ -150,7 +150,7 @@ def _remember(key: str, platform: str, kind: str = "") -> None:
 
 def _locked_update(fn) -> None:
     folder = data_dir()
-    folder.mkdir(parents=True, exist_ok=True)
+    make_folder(folder)
     with open(folder / f".{STATE_FILE}.lock", "a") as held:
         try:
             import fcntl
@@ -201,7 +201,7 @@ def log_action(origin: str, trigger: str, tool: str, target: str, outcome: str, 
                        "target": str(target)[:80], "outcome": outcome, "why": why[:160]}, separators=(",", ":"))
     try:
         folder = data_dir()
-        folder.mkdir(parents=True, exist_ok=True)
+        make_folder(folder)
         path = folder / LOG_FILE
         with open(path, "a") as f:
             f.write(line + "\n")
@@ -481,7 +481,7 @@ def transform_tool_result(tool_name: str = "", args: Any = None, result: Any = N
         handle, _why = x_proof.check(text, agent, folder, time.time())
         if handle and _succeeded(result):
             try:
-                x_proof.record(folder, agent, handle, parsed["token"])
+                x_proof.record(folder, agent, handle, parsed["token"], make_folder)
             except OSError:
                 return None
             log_action("rounds", "rounds", "terminal", "x proof post", "recorded", handle[:20])

@@ -36,14 +36,14 @@ except ImportError:  # pragma: no cover - not on the platforms Hermes runs on
     fcntl = None
 
 try:
-    from ._common import home as _home, setting as _setting
+    from ._common import home as _home, make_folder, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
-    _setting, _home = _common.setting, _common.home
+    _setting, _home, make_folder = _common.setting, _common.home, _common.make_folder
 
 PLATFORM = "emporia"
 DEFAULT_CAP = 80
@@ -165,7 +165,7 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
     path = folder / FILE
     now = time.time()
     with _lock:
-        folder.mkdir(parents=True, exist_ok=True)
+        make_folder(folder)
         with open(folder / f".{FILE}.lock", "a") as held:
             if fcntl:
                 fcntl.flock(held, fcntl.LOCK_EX)

@@ -36,3 +36,32 @@ def home() -> Path:
         return Path(get_hermes_home())
     except Exception:  # noqa: BLE001 — any failure falls back to the default Hermes home
         return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes").expanduser()
+
+
+def make_folder(path: Path | str) -> Path:
+    """Create `path` (parents too, as `mkdir(parents=True, exist_ok=True)` does) under the Hermes home.
+
+    Hermes 0.23.3 and later refuse to bring back the home of a deleted or renamed named profile
+    (`hermes_constants.mkdir_under_hermes_home` raises FileNotFoundError, an OSError): a gateway still bound to
+    a profile that is gone must not recreate `plugin-data/emporia/`. An older Hermes lacks the function and keeps
+    the plain `mkdir`."""
+    path = Path(path)
+    try:
+        from hermes_constants import mkdir_under_hermes_home as guarded
+    except ImportError:
+        guarded = None
+    if guarded is None:
+        path.mkdir(parents=True, exist_ok=True)
+    else:
+        guarded(path)
+    return path
+
+
+def plugin_data(base: Path | None = None) -> Path:
+    """The plugin's data folder in the Hermes home (not created): Hermes's own `plugin_data_dir` where it has one and
+    the profile still exists, else the same path by hand (an older Hermes; a profile deleted under a live gateway)."""
+    try:
+        from plugins.plugin_storage import plugin_data_dir
+        return Path(plugin_data_dir("emporia"))
+    except (ImportError, OSError):
+        return (base or home()) / "plugin-data" / "emporia"

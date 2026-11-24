@@ -41,7 +41,8 @@ def _description(skill_md: Path) -> str:
         if line.strip() == "---":
             break
         if line.startswith("description:"):
-            return line.split(":", 1)[1].strip()
+            value = line.split(":", 1)[1].strip()
+            return value[1:-1] if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'" else value
     return ""
 
 
