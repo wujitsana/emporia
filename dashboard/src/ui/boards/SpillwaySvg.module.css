@@ -10,6 +10,10 @@
   --s-mono: var(--font-family-mono, monospace);
   display: block; width: 100%; height: auto; max-height: 62vh;
 }
+/* Desktop: the whole frame (band, board, step bar) fits the visible height. About 38rem is the chrome above and
+   around the board (page header, match header, stage padding, band, step bar); the board never gets under 18rem.
+   The drawing keeps its aspect ratio and is centered, so it still fills the column when there is room. */
+@media (min-width: 900px) { .svg { max-height: max(18rem, calc(100dvh - 38rem)); } }
 .ground { fill: var(--theme-background); }
 .cell { fill: none; stroke: var(--s-rule); stroke-width: 1.5; }
 .colNo { font-family: var(--s-mono); font-size: 20px; fill: var(--s-faint); text-anchor: middle; }

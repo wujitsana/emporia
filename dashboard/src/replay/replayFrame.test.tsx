@@ -113,6 +113,14 @@ function withoutBlock(css: string, head: string): string {
   return out;
 }
 
+describe("the board's height", () => {
+  it("is capped by the visible height on desktop, and keeps the phone's full width", () => {
+    const css = read("ui/boards/SpillwaySvg.module.css");
+    expect(css).toMatch(/@media \(min-width: 900px\) \{ \.svg \{ max-height: max\(18rem, calc\(100dvh - 38rem\)\); \} \}/);
+    expect(css).toMatch(/\.svg \{[^}]*width: 100%;[^}]*height: auto;[^}]*max-height: 62vh/);
+  });
+});
+
 describe("motion", () => {
   it("animates only when the viewer allows motion", () => {
     for (const rel of ["ui/boards/SpillwaySvg.module.css", "replay/frame.module.css"]) {
