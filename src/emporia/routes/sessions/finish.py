@@ -10,6 +10,7 @@ from emporia import relay_server as rs
 from emporia.standing import is_practice_session
 from emporia.module_sdk import (
     PRICE_PURCHASE,
+    SessionState,
 )
 
 
@@ -58,6 +59,19 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
     for p in s["participants"]:
         await rs.broadcast_to_agent(p, {k: v for k, v in event.items() if k != "cancel_results"})
     return cancel_results
+
+
+def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, Any]) -> dict[str, Any]:
+    """A game the clock ended keeps ONE end: the state its result was computed on (beacon rounds filled in), the
+    result (`clock_end`, read first by `is_terminal`) and no seat left to move. Returns the stored state."""
+    data = {**state.data, "clock_end": json.loads(json.dumps(outcome, default=str))}
+    if "pending" in data:
+        data["pending"] = []
+    new = SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
+                       metadata=state.metadata).to_dict()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?", (json.dumps(new), session_id))
+    return new
 
 
 async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -> dict[str, Any] | None:

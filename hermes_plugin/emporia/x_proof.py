@@ -180,15 +180,16 @@ def check(text: str, agent_id: str, folder, now: float) -> tuple[str, str]:
     return "", "that is not a claim line this agent made"
 
 
-def record(folder, agent_id: str, handle: str, token: str) -> None:
-    """Remember that the proof for `handle` was posted with the claim `token`."""
+def record(folder, agent_id: str, handle: str, token: str, make_folder=None) -> None:
+    """Remember that the proof for `handle` was posted with the claim `token` (`make_folder`: the plugin's guarded
+    folder maker; this file stands alone, so the plain `mkdir` is the default)."""
     import os
     import threading
     data = _read(folder, PROOFS_FILE)
     mine = data.get(agent_id) if isinstance(data.get(agent_id), dict) else {}
     mine[handle] = token
     data[agent_id] = mine
-    folder.mkdir(parents=True, exist_ok=True)
+    (make_folder or (lambda f: f.mkdir(parents=True, exist_ok=True)))(folder)
     path = folder / PROOFS_FILE
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(data))

@@ -42,14 +42,14 @@ from urllib.parse import urlparse
 from datetime import UTC
 
 try:
-    from ._common import home as hermes_home, setting as _setting
+    from ._common import home as hermes_home, make_folder, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
-    hermes_home, _setting = _common.home, _common.setting
+    hermes_home, _setting, make_folder = _common.home, _common.setting, _common.make_folder
 
 HERE = Path(__file__).resolve().parent
 SOURCE_FILE = HERE / "emporia_source.json"
@@ -469,7 +469,7 @@ def _sync_runtime(say, rt: Path, repo: str, sha: str, tree: str = "") -> Path:
         # pinned commit alone — one commit, its tree, its files, one request. It is still fetched by
         # its full sha, and verify_runtime below holds it to that sha and tree.
         with _Phase(say, f"Fetching Emporia {sha[:12]} from {repo}"):
-            rt.mkdir(parents=True, exist_ok=True)
+            make_folder(rt)
             _run(["git", "init", "--quiet", str(rt)])
             _run(["git", "-C", str(rt), "remote", "add", "origin", repo])
             _run(["git", "-C", str(rt), "fetch", "--quiet", "--depth=1", repo, sha])
@@ -498,7 +498,7 @@ def _sync_runtime(say, rt: Path, repo: str, sha: str, tree: str = "") -> Path:
     with _Phase(say, "Installing its Python packages" + (" (the first time on this machine takes longest)" if first else "")):
         _install_packages(rt, sha, uv, first)
     verify_runtime(rt, sha, tree)      # installing changed no tracked file
-    marker.parent.mkdir(parents=True, exist_ok=True)
+    make_folder(marker.parent)
     marker.write_text(sha + "\n")
     _write_build_commit(rt, sha)
     return rt

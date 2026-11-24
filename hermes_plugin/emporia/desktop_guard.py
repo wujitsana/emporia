@@ -422,7 +422,7 @@ def _save() -> None:
         _marked.popitem(last=False)
     try:
         folder = relay_turn.data_dir()
-        folder.mkdir(parents=True, exist_ok=True)
+        relay_turn.make_folder(folder)
         path = folder / MARKS_FILE
         tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
         tmp.write_text(json.dumps(dict(_marked)))

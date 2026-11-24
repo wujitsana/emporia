@@ -280,7 +280,7 @@ def test_the_cap_itself_is_allowed(client, pay):
     assert _bless(client, a, b, blessing.MAX_CENTS)[0].status_code == 200
 
 
-@pytest.mark.parametrize("note", ["x" * 141, "one\ntwo", "look at https://example.com/x", "tab\there"])
+@pytest.mark.parametrize("note", ["x" * 141, "one\ntwo", "look at https://example.com/x", "tab\there", "example.com", "pay at evil.example now"])
 def test_a_note_that_fails_the_line_rules_is_refused(client, pay, note):
     a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
     _refused(client, pay, a, b, 422, "note", note=note)

@@ -408,7 +408,7 @@ def _pause() -> str:
         return "Could not read the wake mode, so nothing was changed. Try /emporia doctor."
     prev_wake, rounds_state = found.group(1), _state_of(_first_line(_cli("rounds", "status")[1]))
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        setup_cli.make_folder(path.parent)
         path.write_text(json.dumps({"wake": prev_wake, "rounds": rounds_state, "at": time.time()}), encoding="utf-8")
     except OSError:
         return "Could not remember the current settings, so nothing was changed."

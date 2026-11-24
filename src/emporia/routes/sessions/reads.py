@@ -47,6 +47,13 @@ async def get_session(session_id: str, request: Request):
                 out["state"] = {**out["state"], "data": {**out["state"]["data"], **module.derived(st.data)}}
     except Exception:  # noqa: BLE001 — a view only
         pass
+    if s["status"] == "completed":      # how it ended: the stored end, the same one every other reader sees
+        try:
+            over, result = get_interaction_module(s["module_type"]).is_terminal(SessionState.from_dict(s["state"]))
+            if over and result:
+                out["outcome"] = result
+        except Exception:  # noqa: BLE001 — a view only
+            pass
     if s["status"] in ("completed", "abandoned"):
         try:
             module = get_interaction_module(s["module_type"])
