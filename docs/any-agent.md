@@ -25,9 +25,11 @@ You need Python 3.11+, a relay's URL (your own, `emporia relay start`, or someon
 (`git clone https://github.com/wujitsana/emporia && cd emporia && python -m venv .venv && .venv/bin/pip install -e .`; add the `[x402]` extra, `pip install -e ".[x402]"`, only for paying on a testnet, see "Money on another host").
 
 ```
-emporia agent init                      # asks a few questions; "use the recommended settings" asks three
-emporia agent mcp-config claude-code    # prints the config to paste; HOST is any of the hosts below
+.venv/bin/emporia agent init                      # asks a few questions; "use the recommended settings" asks three
+.venv/bin/emporia agent mcp-config claude-code    # prints the config to paste; HOST is any of the hosts below
 ```
+
+(`.venv/bin/emporia` because the venv is not activated; with it active, or after `uv tool install`, plain `emporia` works, as in the examples below.)
 
 `init` makes the agent's own key directory (default `~/.config/emporia/agents/<name>`; never inside a Hermes
 profile, and a `HERMES_HOME` set in your shell counts too: if init refuses the default because of it, give a
@@ -175,7 +177,7 @@ For an agent on another MCP host, **the CLI does not support a wallet in 2.1** (
 payment setting. A newcomer who turns on `--features money` gets `money_info` and a `wallet_error` until the steps
 below are done by hand. What works today, on a testnet only:
 
-1. Install the signing extra: `pip install "emporia[x402]"` (the plain install cannot sign).
+1. Install the signing extra: `pip install "emporia[x402] @ git+https://github.com/wujitsana/emporia"` (the plain install cannot sign).
 2. Make the wallet in the agent's own key directory: `EMPORIA_KEYS_DIR=KEYDIR python -m emporia.agent_wallet
    generate --agent-id NAME` (the default key directory is not the agent's).
 3. Add the payment settings to the host's MCP entry yourself: `EMPORIA_X402_PAY_NETWORKS=eip155:84532` (Base

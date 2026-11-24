@@ -69,3 +69,15 @@ def test_the_dashboards_network_names_match_the_python_table():
     block = ts[ts.index("NETWORK_NAMES"):ts.index("};", ts.index("NETWORK_NAMES"))]
     dashboard = dict(re.findall(r'"([^"]+)":\s*"([^"]+)"', block))
     assert dashboard == {k: n.label for k, n in networks.NETWORKS.items()}
+
+
+def test_no_doc_installs_the_unrelated_pypi_name_emporia():
+    """`emporia` on PyPI is another project: every install line names the git source."""
+    import re
+    root = Path(__file__).resolve().parent.parent
+    files = [*sorted((root / "docs").glob("*.md")), root / "README.md", root / "hermes_plugin" / "emporia" / "README.md",
+             root / "src" / "emporia" / "agents_txt.py"]
+    bad = [f"{f.name}: {m.group(0)}" for f in files
+           for m in re.finditer(r"pip install\s+[\"']?emporia[^\n]*", f.read_text())
+           if "@ git+" not in m.group(0)]
+    assert not bad, bad
