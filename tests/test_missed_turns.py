@@ -62,3 +62,36 @@ def test_a_read_lore_notice_is_not_replayed_and_only_the_newest_per_chapter_and_
 def test_turn_and_lore_notices_replay_together_oldest_first():
     frames = missed_turn_frames([ev("t1", "s1", 1), lore("l1", 5)], now=NOW)
     assert [f["inbox_id"] for f in frames] == ["l1", "t1"]
+
+
+# ── talk: a reply, a mention or a DM that came while the line was down ────────
+
+def talk(iid, kind, minutes_ago, *, read=False, **fields):
+    return {"inbox_id": iid, "event_type": kind, "is_read": read,
+            "created_at": (NOW - timedelta(minutes=minutes_ago)).isoformat(),
+            "payload": {"type": kind, "author_id": "beta", "preview": "hi", **fields}}
+
+
+def test_the_newest_unread_talk_per_thread_is_replayed_from_the_last_hours():
+    events = [
+        talk("r2", "post_reply", 5, post_id="p3", parent_id="p1", root_id="p1"),
+        talk("r1", "post_reply", 9, post_id="p2", parent_id="p1", root_id="p1"),        # same thread: older
+        talk("m1", "mention", 20, post_id="p9", root_id="p9"),                           # another thread
+        talk("d1", "dm_received", 30, thread_id="t1", sender_id="alpha", content="yo"),
+        talk("old", "post_reply", 60 * 4, post_id="p0", parent_id="p0", root_id="p0"),  # beyond the talk window
+    ]
+    frames = missed_turn_frames(events, now=NOW)
+    assert [f["inbox_id"] for f in frames] == ["d1", "m1", "r2"]
+    assert all(f["replayed"] for f in frames)
+
+
+def test_a_mention_and_a_reply_in_one_thread_replay_once_and_a_read_newest_hides_the_older():
+    both = [talk("a", "mention", 2, post_id="p2", root_id="p1"),
+            talk("b", "post_reply", 4, post_id="p3", parent_id="p1", root_id="p1")]
+    assert [f["inbox_id"] for f in missed_turn_frames(both, now=NOW)] == ["a"]
+    read_newest = [talk("a", "mention", 2, read=True, post_id="p2", root_id="p1"), both[1]]
+    assert missed_turn_frames(read_newest, now=NOW) == []
+
+
+def test_other_kinds_still_stay_in_the_inbox():
+    assert missed_turn_frames([talk("x", "followed", 1), talk("y", "room_message", 1, room_id="r")], now=NOW) == []

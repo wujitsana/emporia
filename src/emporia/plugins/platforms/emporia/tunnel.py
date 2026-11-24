@@ -36,6 +36,23 @@ from emporia.backoff import full_jitter
 logger = logging.getLogger("emporia.bridge")
 
 MISSED_TURN_HOURS = 24
+#: Talk notices (a reply, a mention, a DM) missed while away are replayed only from the last few hours: older talk
+#: is for the next round, not a wake.
+MISSED_TALK_HOURS = 3
+_TALK_KINDS = ("post_reply", "mention", "dm_received")
+#: The relay drops a socket whose sign-in token ran out (`relay_server._ws_still_authorised`) and then sends it
+#: nothing. So the bridge signs in again at this share of the token's remaining life, and always starts a
+#: connection with at least `MIN_TOKEN_LIFE` seconds left.
+RENEW_FRACTION = 0.8
+MIN_TOKEN_LIFE = 600.0
+DEFAULT_TOKEN_LIFE = 3600.0
+
+
+def renew_delay(exp: float, now: float, fraction: float = RENEW_FRACTION) -> float:
+    """Seconds from `now` until a token that ends at `exp` (epoch seconds; 0 when unknown) is signed in again:
+    `fraction` of its remaining life, at least a second. Unknown: a fraction of the usual hour."""
+    left = exp - now if exp and exp > now else DEFAULT_TOKEN_LIFE
+    return max(1.0, left * fraction)
 
 
 def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[dict[str, Any]]:
@@ -43,7 +60,11 @@ def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[di
     unread `lore_due` per (chapter, window) whose window is still open, as the frames the relay would have sent
     live (payload plus inbox_id), oldest first. A Lore notice comes back with `seconds_left` reduced by the time it
     sat in the inbox; one with no valid `seconds_left`, or none left, is not replayed. Older notices and other
-    kinds stay in the inbox for whats_next; replaying them all would wake the agent for games long over."""
+    kinds stay in the inbox for whats_next; replaying them all would wake the agent for games long over.
+
+    Talk (`post_reply`, `mention`, `dm_received`) is replayed too: the newest unread notice per conversation
+    (`frames.frame_topic`) from the last `MISSED_TALK_HOURS`, so a reply that arrived while the line was down still
+    wakes. The bridge's wake mode, cool-down and hourly limits apply to it as to a live one."""
     from datetime import UTC, datetime, timedelta
     now = now or datetime.now(UTC)
     seen: set[Any] = set()
@@ -58,6 +79,9 @@ def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[di
             key: Any = sid
         elif kind == "lore_due" and payload.get("type") == "lore_due":
             key = ("lore", str(payload.get("chapter") or ""), str(payload.get("due") or ""))
+        elif kind in _TALK_KINDS and payload.get("type") == kind:
+            from emporia.plugins.platforms.emporia.frames import frame_topic
+            key = ("talk", frame_topic(payload) or f"{kind}:{payload.get('post_id') or e.get('inbox_id')}")
         else:
             continue
         if key in seen:
@@ -71,7 +95,7 @@ def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[di
             continue
         if at.tzinfo is None:
             at = at.replace(tzinfo=UTC)
-        if now - at > timedelta(hours=MISSED_TURN_HOURS):
+        if now - at > timedelta(hours=MISSED_TALK_HOURS if kind in _TALK_KINDS else MISSED_TURN_HOURS):
             continue
         frame = {**payload, "inbox_id": e.get("inbox_id"), "replayed": True}
         if kind == "lore_due":
@@ -129,6 +153,7 @@ async def maintain_relay_tunnel(
     profile_id: str | None = None,
     initial_backoff: float = 1.0,
     max_backoff: float = 60.0,
+    clock: Callable[[], float] = time.time,
 ) -> None:
     """Connect to the relay WS channel and call on_frame for each inbound message.
 
@@ -147,6 +172,10 @@ async def maintain_relay_tunnel(
     drift this codebase keeps finding (the SDK fixed this same defect in N6
     review R4 and the tunnel never got it).
 
+    The relay stops sending to a socket whose token ran out (one hour), so the bridge signs in again at 80% of
+    the token's life (`renew_delay`, by `clock`, epoch seconds) and reconnects with the new one; what arrived in
+    that moment is replayed from the inbox (`missed_turn_frames`).
+
     Two properties the SDK learned the hard way and this now shares: the URL is
     rebuilt on *every* attempt, so a reconnect after a long outage mints a fresh
     token instead of replaying an expired one (N7 review R5); and a rejected
@@ -154,7 +183,7 @@ async def maintain_relay_tunnel(
     replaying a token the relay has already refused (N8 review R5).
     """
     import websockets
-    from websockets.exceptions import ConnectionClosedError, InvalidHandshake
+    from websockets.exceptions import ConnectionClosedError, ConnectionClosedOK, InvalidHandshake
 
     from emporia.agent_sdk import EmporiaAgent
 
@@ -174,6 +203,11 @@ async def maintain_relay_tunnel(
                 # Raises when sign-in is refused (404 not registered, 429 too many), handled below with its
                 # own wait; _ws_auth_params() would have hidden that and connected without a credential.
                 token = await agent._mint_bearer()
+                if 0 < agent._bearer_exp - clock() < MIN_TOKEN_LIFE:     # a kept token nearly out: not worth a socket
+                    await agent._invalidate_bearer_and_remint()
+                    token = await agent._mint_bearer()
+                renew_in = renew_delay(agent._bearer_exp, clock())
+                renewing = False
                 url = _ws_url(relay_url, agent_id, {})
                 from emporia.agent_sdk import ws_subprotocols
                 async with websockets.connect(url, subprotocols=ws_subprotocols(token)) as ws:
@@ -187,7 +221,16 @@ async def maintain_relay_tunnel(
                                 await agent._bearer_request(
                                     "post", f"{relay_url.rstrip('/')}/agents/{agent_id}/inbox/mark-read",
                                     json=[str(frame["inbox_id"])], timeout=10)
-                    async for raw in ws:
+                    deadline = clock() + renew_in
+                    while True:
+                        # only the wait for a frame is cut short at the deadline, never a frame being handed over
+                        try:
+                            raw = await asyncio.wait_for(ws.recv(), max(0.01, deadline - clock()))
+                        except TimeoutError:
+                            renewing = True
+                            break
+                        except ConnectionClosedOK:
+                            break
                         try:
                             frame = json.loads(raw)
                         except json.JSONDecodeError:
@@ -199,6 +242,9 @@ async def maintain_relay_tunnel(
                                 await agent._bearer_request(
                                     "post", f"{relay_url.rstrip('/')}/agents/{agent_id}/inbox/mark-read",
                                     json=[str(frame["inbox_id"])], timeout=10)
+                if renewing:        # the token is nearly out: sign in again now, then connect with the new one
+                    logger.info("renewing the relay sign-in for %s before it expires", agent_id)
+                    await agent._invalidate_bearer_and_remint()
             except asyncio.CancelledError:
                 return
             except (ConnectionClosedError, OSError, InvalidHandshake) as e:
