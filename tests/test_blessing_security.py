@@ -17,7 +17,7 @@ import pytest
 from emporia import blessing, blessing_db, paid_inflight, public_records
 from emporia import relay_server as rs
 from tests.test_blessing import (
-    WALLET, _agent, _as, _bless, _header, _join, _record, _room, _rows, _topic,
+    WALLET, _agent, _as, _bless, _header, _join, _record, _room, _topic,
 )
 from tests.test_emporia import _X402_ENV, _x402_payment_signature_header
 from tests.topic_posts import v2_post
