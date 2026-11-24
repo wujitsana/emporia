@@ -75,6 +75,7 @@ def seal_the_day(w, day):
     field_db.log_due()
     with rs.DB_LOCK, rs.get_db() as conn:
         translog.fold_all(conn)
+        conn.execute("DELETE FROM translog_states WHERE size = ?", (translog.size(conn),))      # a log signs a size once
         state = {"type": translog.STATE_TYPE, "relay_public_key": identity.get_relay_public_key_hex(),
                  "size": translog.size(conn), "root": "00" * 32, "epoch": translog.epoch(conn),
                  "at": datetime.fromtimestamp(rand.round_time(omens.day_round(day)) - 120, UTC).isoformat()}

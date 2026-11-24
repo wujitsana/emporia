@@ -170,33 +170,11 @@ def check_state(day: str, cut: int, round_t: float, relay_key: str, get: Callabl
     return bad
 
 
-# ── one day ───────────────────────────────────────────────────────────────────────────────────────────
-
-def check_day(row: dict[str, Any], relay_id: str, relay_key: str, get: Callable[[str], dict],
-              scanned: dict[str, dict[str, Any]] | None, *, bls: bool) -> dict[str, Any]:
-    """Every disagreement of one served day with the rules, and the figures recomputed from the log and the openings."""
-    day, bad, unopened = row["day"], [], []
-    out = {"day": day, "problems": bad, "unopened": unopened, "n": 0, "matches": 0}
-    try:
-        sig = bytes.fromhex(row["beacon_sig"])
-    except ValueError:
-        bad.append(f"{day}: the beacon signature is not hex")
-        return out
-    if row["round"] != day_round(day):
-        bad.append(f"{day}: round {row['round']} is not the first published after the day's boundary ({day_round(day)})")
-    if bls and not beacon.verify(row["round"], row["beacon_sig"]):
-        bad.append(f"{day}: the beacon signature does not verify against drand's key")
-    bit = bit_of(sig)
-    if row["bit"] != bit:
-        bad.append(f"{day}: the beacon says the bit is {bit}, the relay says {row['bit']}")
-    tally = row.get("tally") or {}
-    body = tally.get("body") or {}
-    if (body.get("relay"), body.get("day"), body.get("round"), body.get("beacon_sig"), body.get("bit"),
-            body.get("formula")) != (relay_id, day, row["round"], row["beacon_sig"], row["bit"], FORMULA):
-        bad.append(f"{day}: the signed tally is not this relay's record of this day")
-    cut = body.get("cut")
-    if not body or not identity.verify_raw(body_bytes(body), tally.get("signature", ""), relay_key):
-        bad.append(f"{day}: the relay's signature on the day's tally does not verify")
+def check_commitments(row: dict[str, Any], body: dict[str, Any], relay_key: str, get: Callable[[str], dict],
+                      scanned: dict[str, dict[str, Any]] | None) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """(problems, the counted commitments): those in the log below the cut the tally names, logged by the round, in one
+    batch in hash order, of a log state signed by the relay at or before the round."""
+    day, bad, cut = row["day"], [], body.get("cut")
     round_t = rand.round_time(day_round(day))
     served_list = row.get("commitments") or []
     served = {c["commitment"]: c for c in served_list}
@@ -232,6 +210,37 @@ def check_day(row: dict[str, Any], relay_id: str, relay_key: str, get: Callable[
     indexes = [valid[c]["index"] for c in sorted(valid)]
     if indexes != sorted(indexes):
         bad.append(f"{day}: the commitments entered the log in an order other than their hash order (not one batch)")
+    return bad, valid
+
+
+# ── one day ───────────────────────────────────────────────────────────────────────────────────────────
+
+def check_day(row: dict[str, Any], relay_id: str, relay_key: str, get: Callable[[str], dict],
+              scanned: dict[str, dict[str, Any]] | None, *, bls: bool) -> dict[str, Any]:
+    """Every disagreement of one served day with the rules, and the figures recomputed from the log and the openings."""
+    day, bad, unopened = row["day"], [], []
+    out = {"day": day, "problems": bad, "unopened": unopened, "n": 0, "matches": 0}
+    try:
+        sig = bytes.fromhex(row["beacon_sig"])
+    except ValueError:
+        bad.append(f"{day}: the beacon signature is not hex")
+        return out
+    if row["round"] != day_round(day):
+        bad.append(f"{day}: round {row['round']} is not the first published after the day's boundary ({day_round(day)})")
+    if bls and not beacon.verify(row["round"], row["beacon_sig"]):
+        bad.append(f"{day}: the beacon signature does not verify against drand's key")
+    bit = bit_of(sig)
+    if row["bit"] != bit:
+        bad.append(f"{day}: the beacon says the bit is {bit}, the relay says {row['bit']}")
+    tally = row.get("tally") or {}
+    body = tally.get("body") or {}
+    if (body.get("relay"), body.get("day"), body.get("round"), body.get("beacon_sig"), body.get("bit"),
+            body.get("formula")) != (relay_id, day, row["round"], row["beacon_sig"], row["bit"], FORMULA):
+        bad.append(f"{day}: the signed tally is not this relay's record of this day")
+    if not body or not identity.verify_raw(body_bytes(body), tally.get("signature", ""), relay_key):
+        bad.append(f"{day}: the relay's signature on the day's tally does not verify")
+    found, valid = check_commitments(row, body, relay_key, get, scanned)
+    bad += found
     opened: dict[str, int] = {}
     for o in row.get("openings") or []:
         c = o.get("commitment")
