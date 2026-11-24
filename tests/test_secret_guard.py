@@ -94,3 +94,18 @@ def test_the_sdk_refuses_too():
     agent = EmporiaAgent(relay_url="http://127.0.0.1:9", agent_id="sdk_agent", public_key_hex="00" * 32)
     with pytest.raises(secret_guard.SecretLeak, match="recovery phrase"):
         asyncio.run(agent._bearer_request("post", "http://127.0.0.1:9/x", json={"content": PHRASE}))
+
+
+def test_a_key_kept_as_an_env_source_is_known_before_any_payment_loaded_it(tmp_path, monkeypatch):
+    """K1: `env:NAME` key sources count as the agent's own keys at once; a `cmd:` source is never run for this."""
+    key = "0x" + "9a" * 32
+    monkeypatch.setenv("EMPORIA_X402_EVM_PRIVATE_KEY", key)
+    monkeypatch.setenv("EMPORIA_X402_EVM_KEY_SOURCE", "env:EMPORIA_X402_EVM_PRIVATE_KEY")
+    monkeypatch.setenv("EMPORIA_IDENTITY_KEY_SOURCE", "cmd:/nonexistent-never-run read x")
+    monkeypatch.setattr(agent_wallet, "_SOURCE_CACHE", {})
+    with patch.object(identity, "KEY_DIR", tmp_path):
+        with pytest.raises(secret_guard.SecretLeak, match="own keys"):
+            secret_guard.check("fresh_proc", {"content": f"my key is {key}"})
+        monkeypatch.setenv("EMPORIA_X402_EVM_PRIVATE_KEY", "0x" + "7b" * 32)       # a changed value is seen at once
+        with pytest.raises(secret_guard.SecretLeak, match="own keys"):
+            secret_guard.check("fresh_proc", "7b" * 32)

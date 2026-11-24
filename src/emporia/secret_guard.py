@@ -24,6 +24,7 @@ the failure this exists to stop. A false positive costs a rephrase.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterable
 from functools import lru_cache
@@ -120,11 +121,23 @@ def own_secrets(agent_id: str) -> list[str]:
              agent_wallet.wallet_path(agent_id), agent_wallet.solana_wallet_path(agent_id),
              agent_wallet.phrase_path(agent_id)]
     state = (agent_id, tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in files),
-             tuple(sorted(agent_wallet._SOURCE_CACHE)), tuple(sorted(identity._LINKED)))
+             tuple(sorted(agent_wallet._SOURCE_CACHE)), tuple(sorted(identity._LINKED)), _env_sources())
     if state not in _OWN_CACHE:
         _OWN_CACHE.clear()
         _OWN_CACHE[state] = _own_secrets_uncached(agent_id)
     return _OWN_CACHE[state]
+
+
+def _env_sources() -> tuple[tuple[str, str], ...]:
+    """(source setting, the environment variable's value) for every key source of the form `env:NAME`: a key
+    kept in the environment is this agent's own before any payment loaded it. A `cmd:` source is never run here."""
+    from emporia import key_source
+    out = []
+    for var in key_source.SOURCE_VARS.values():
+        ref = os.environ.get(var, "").strip()
+        if ref.startswith("env:"):
+            out.append((ref, os.environ.get(ref[4:].strip(), "")))
+    return tuple(sorted(out))
 
 
 def _own_secrets_uncached(agent_id: str) -> list[str]:
@@ -140,6 +153,13 @@ def _own_secrets_uncached(agent_id: str) -> list[str]:
     raws += list(agent_wallet._SOURCE_CACHE.values()) + list(identity._LINKED.values())
     if identity._enc_key_path(agent_id).exists():
         raws.append(identity._enc_key_path(agent_id).read_bytes())
+    from emporia import key_source
+    for ref, _value in _env_sources():
+        try:
+            raws.append(key_source.key32(ref))
+        except key_source.KeySourceError:
+            if text := " ".join(_value.split()):       # not a key: the recovery phrase's own source, or nothing
+                out.append(text)
     for raw in raws:
         if len(raw) == 32:
             out.append(raw.hex())
