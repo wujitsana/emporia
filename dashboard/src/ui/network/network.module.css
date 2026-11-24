@@ -38,7 +38,7 @@
 .note { display: flex; min-width: 0; font-size: 0.68rem; opacity: 0.85; white-space: nowrap; }
 /* A long host is cut; the status word never is. */
 .host { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.status { flex: none; }
+.status { flex: none; white-space: pre; }   /* a flex item drops its leading space; keep " · " */
 .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Visually hidden, still read by screen readers. */
