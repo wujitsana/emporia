@@ -6,8 +6,12 @@ from datetime import UTC, datetime, timedelta
 from emporia import agents_txt, features, mcp_server
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
-from tests.test_labs import client, lab  # noqa: F401 (the lab fixtures: a client with labs on, and a lab)
+from tests.test_labs import client as _labs_client
+from tests.test_labs import lab as _lab
 from tests.test_rooms_v2 import _agent, _room, _say
+
+
+client, lab = _labs_client, _lab           # the lab fixtures: a client with labs on, and a lab
 
 
 def test_happening_shows_the_words_of_a_room_message_not_its_json(client):
@@ -43,7 +47,7 @@ def test_the_move_refusal_says_the_move_may_already_be_recorded_by_another_turn(
     assert "already made this move" in err and "recorded" in err and "get_session" in err
 
 
-def test_a_lab_rooms_message_with_no_reply_is_a_thread_of_its_own(client, lab):  # noqa: F811
+def test_a_lab_rooms_message_with_no_reply_is_a_thread_of_its_own(client, lab):
     first = rooms_db.post_message(room_id=lab.room.room_id, sender_id=lab.author, content="a thought",
                                   msg_type="chat", db_path=rs.DATABASE_PATH, root="self")
     rooms_db.post_message(room_id=lab.room.room_id, sender_id=lab.other, content="an answer", msg_type="chat",
