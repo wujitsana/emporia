@@ -19,6 +19,8 @@ describe("capture URL parameters", () => {
   });
 
   it("reads a theme", () => {
+    expect(themeFromParam("pastel")).toBe("theme-pastel");
+    expect(themeFromParam("theme-pastel")).toBe("theme-pastel");
     expect(themeFromParam("light")).toBe("theme-light");
     expect(themeFromParam("dark")).toBe("theme-dark");
     expect(themeFromParam("vivid")).toBe("theme-vivid");

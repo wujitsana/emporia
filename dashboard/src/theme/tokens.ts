@@ -1,11 +1,14 @@
 /**
- * The one source of the theme's colors. The tints, their companions, the three ramps (light, vivid, deep =
+ * The one source of the theme's colors. The tints, their companions, the four ramps (light, pastel, vivid, deep =
  * the dark theme) and the pins that override a ramp are written here once. Three things read them:
  *
  * - `emitCss.ts` writes the CSS (`theme.generated.css`, `npm run build:theme`);
- * - `lightPalette` / `vividPalette` / `deepPalette` compute the same colors as numbers, for the contrast
+ * - `lightPalette` / `pastelPalette` / `vividPalette` / `deepPalette` compute the same colors as numbers, for the contrast
  *   tests, the badges and the theme control's circles;
  * - the agent pictures (`avatars.ts`) take the companions.
+ *
+ * - pastel: a colored page and panel per tint (PASTEL_PAGES) and black for everything written or drawn on them; a
+ *   fourth theme beside light, vivid and dark.
  *
  * The ramps are OKLCH relative to the tint: `oklch(from <tint> L calc(c * C) h)`.
  *
@@ -144,6 +147,11 @@ const hex = hexToRgb;
 const same = (x: number) => x;
 const rel = (t: string, [l, c]: Step, gamut: Gamut) => relativeOklch(t, l, (x) => x * c, gamut);
 
+/** The light theme's soft fill: the tint at least this light. Most tints' fill, and every tint's selected-row wash. */
+export const lightSoftFill = (tint: Tint, gamut: Gamut = "css"): RGB => relativeOklch(TINT_COLORS[tint], (l) => Math.max(l, FILL_L), same, gamut);
+/** A tint whose soft fill renders off-color takes its light companion instead (purple's renders pink: the user's call 11-24, lavender). */
+export const LIGHT_FILL_PINS: Partial<Record<Tint, string>> = { "tint-purple": COMPANIONS["tint-purple"].light };
+
 export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
   const t = TINT_COLORS[tint];
   const pin = LIGHT_PINS[tint];
@@ -155,9 +163,36 @@ export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
     border: pin ? pinned(pin.border) : rel(t, LIGHT.border, gamut),
     text,
     accent: hex(COMPANIONS[tint].deep),
-    fill: relativeOklch(t, (l) => Math.max(l, FILL_L), same, gamut),
+    fill: LIGHT_FILL_PINS[tint] ? hex(LIGHT_FILL_PINS[tint]) : lightSoftFill(tint, gamut),
     fillInk: text,
   };
+}
+
+/**
+ * The pastel table (the user's colors, 11-24): each tint's page and panel, a colored light theme darker than light
+ * (the page is about the depth of the logo's field, mint for green). The only literal colors pastel adds.
+ */
+export const PASTEL_PAGES: Record<Tint, { bg: string; panel: string }> = {
+  "tint-green": { bg: "#b9f5c3", panel: "#a7e5b1" },
+  "tint-blue": { bg: "#69cdff", panel: "#58bdee" },
+  "tint-red": { bg: "#ffbeff", panel: "#eeaeee" },
+  "tint-orange": { bg: "#ffad33", panel: "#ee9d16" },
+  "tint-purple": { bg: "#dc97fb", panel: "#cc87ea" },
+  "tint-charcoal": { bg: "#e3e3e3", panel: "#d3d3d3" },
+};
+/** Everything written on pastel is black, like the logo: text, heads, labels, bar ink, frames, lines, chat names. */
+export const PASTEL_INK = "#000000";
+/** Shares of black laid over the page (the hairline) and over the panel (the footer). */
+export const PASTEL_SHARE = { hairline: 35, footer: 12 } as const;
+
+/**
+ * Pastel (the user's look, 11-24): each tint's page and panel from the table, and black for the rest. Label chips, bars
+ * and the active tab are filled with the tint's panel color, in black with a thin black frame, like the logo's black
+ * on mint. No bright fills, no companions: the only colors are PASTEL_PAGES and black.
+ */
+export function pastelPalette(tint: Tint): Palette {
+  const bg = hex(PASTEL_PAGES[tint].bg), panel = hex(PASTEL_PAGES[tint].panel), ink = hex(PASTEL_INK);
+  return { bg, panel, border: ink, text: ink, accent: ink, fill: panel, fillInk: ink };
 }
 
 export function vividPalette(tint: Tint, gamut: Gamut = "css"): Palette {

@@ -2,7 +2,7 @@
  * Tokens → CSS: the body.theme-*.tint-* rules, written to `theme.generated.css` by `npm run build:theme`
  * (a test fails when the committed file is out of date). Two layers, in this order:
  *
- * 1. the kit's (`body.theme-X.tint-Y`, `--tint`): every `--theme-*` token of the 3 themes x 6 tints;
+ * 1. the kit's (`body.theme-X.tint-Y`, `--tint`): every `--theme-*` token of the 4 themes x 6 tints;
  * 2. the look's (`body.e-look.theme-X.tint-Y`, `--anim-tint`, which is `--tint` or green): what the look
  *    restates for the app, which wins over the kit's where both set a token (its hairlines, and the `--anim-*`
  *    and `--e-*` tokens the look derives from the same ramps).
@@ -10,9 +10,10 @@
  * The text of each value is the one the CSS had before it was generated (`themeBaseline.test.ts` holds it).
  */
 import {
-  COMPANIONS, DEEP, DEEP_GREEN, DEEP_HAIRLINE, FILL_L, LIGHT, LIGHT_HAIRLINE, LIGHT_PANEL, LIGHT_PINS, LINE_L, TINT_COLORS, TINTS,
-  VIVID, VIVID_GREEN, WASH, WHITE_HEX, WHITE_INK, type Step, type Tint,
+  COMPANIONS, DEEP, DEEP_GREEN, DEEP_HAIRLINE, FILL_L, LIGHT, LIGHT_HAIRLINE, LIGHT_FILL_PINS, LIGHT_PANEL, LIGHT_PINS, LINE_L, TINT_COLORS, TINTS,
+  PASTEL_INK, PASTEL_PAGES, PASTEL_SHARE, VIVID, VIVID_GREEN, WASH, WHITE_HEX, WHITE_INK, type LightPin, type Step, type Tint,
 } from "./tokens.ts";
+import { vividSenderPairs } from "./senderName.ts";
 
 type Decl = readonly [prop: string, value: string];
 type Values = Record<string, string>;
@@ -86,6 +87,7 @@ const NEUTRAL_DARK: Values = {
 const DEEP_TINT = `var(--tint-deep, ${COMPANIONS[GREEN].deep})`;
 const LIGHT_FOCUS = { focused: DEEP_TINT, focusedSubdued: mix(DEEP_TINT, 50) };
 
+
 function lightValues(from: string): Values {
   return {
     overlay: OVERLAY, background: oklch(from, LIGHT.canvas), modal: oklch(from, LIGHT.panel), footer: oklch(from, LIGHT.footer),
@@ -97,8 +99,7 @@ function lightValues(from: string): Values {
 }
 
 /** A pinned page: the same tokens as values, the kit's subdued or the look's hairline. */
-function lightPinValues(tint: Tint, hairline: boolean): Values {
-  const p = LIGHT_PINS[tint]!;
+function lightPinValues(p: LightPin, hairline: boolean): Values {
   return {
     background: p.bg, modal: p.panel, footer: p.footer, input: p.bg, border: p.border, subdued: hairline ? p.hairline : p.subdued,
     buttonText: p.bg, buttonFg: p.buttonForeground!, buttonBg: p.panel, windowBg: p.panel, windowShadow: p.shadow!,
@@ -108,7 +109,7 @@ function lightPinValues(tint: Tint, hairline: boolean): Values {
 function lightKit(): string[] {
   const out = [text(bodies("light"), pick(lightValues(KIT_TINT), KIT_KEYS))];
   for (const tint of TINTS.filter((t) => LIGHT_PINS[t])) {
-    out.push(text(`body.theme-light.${tint}`, pick(lightPinValues(tint, false), dropKit("overlay", "text", "button", "focused", "focusedSubdued"))));
+    out.push(text(`body.theme-light.${tint}`, pick(lightPinValues(LIGHT_PINS[tint]!, false), dropKit("overlay", "text", "button", "focused", "focusedSubdued"))));
   }
   return out;
 }
@@ -117,8 +118,34 @@ function lightLook(): string[] {
   const keys = ["background", "modal", "input", "border", "subdued", "text", "button", "buttonText", "focused", "focusedSubdued"];
   const out = [text("body.e-look.theme-light", pick({ ...lightValues(LOOK_TINT), subdued: oklch(LOOK_TINT, LIGHT_HAIRLINE) }, keys))];
   const pinKeys = ["background", "modal", "input", "border", "subdued", "buttonText"];
-  for (const tint of TINTS.filter((t) => LIGHT_PINS[t])) out.push(text(`body.e-look.theme-light.${tint}`, pick(lightPinValues(tint, true), pinKeys)));
+  for (const tint of TINTS.filter((t) => LIGHT_PINS[t])) out.push(text(`body.e-look.theme-light.${tint}`, pick(lightPinValues(LIGHT_PINS[tint]!, true), pinKeys)));
+  for (const [tint, fill] of Object.entries(LIGHT_FILL_PINS)) out.push(text(`body.e-look.theme-light.${tint}`, [["--anim-fill", fill]], true));
   return out;
+}
+
+// --- pastel ----------------------------------------------------------------------------------------------
+
+const over = (color: string, share: number, base: string) => `color-mix(in srgb, ${color} ${share}%, ${base})`;
+
+/** One tint's pastel tokens: its page and panel from the table, black for the rest (frame, text, hairline over the page). */
+function pastelValues(tint: Tint): Values {
+  const { bg, panel } = PASTEL_PAGES[tint];
+  const ink = PASTEL_INK;
+  return {
+    overlay: OVERLAY, background: bg, modal: panel, footer: over(ink, PASTEL_SHARE.footer, panel), input: bg, border: ink,
+    subdued: over(ink, PASTEL_SHARE.hairline, bg), text: ink, button: ink, buttonText: bg, buttonFg: panel, buttonBg: panel,
+    focused: ink, focusedSubdued: mix(ink, 50), windowBg: panel, windowShadow: mix(ink, 40),
+  };
+}
+
+const pastelKit = (): string[] => TINTS.map((t) => text(`body.theme-pastel.${t}`, pick(pastelValues(t), KIT_KEYS)));
+
+/** The look: fills (chips, bars, the active tab) are the tint's panel color, ink and line black. */
+function pastelLook(): string[] {
+  const keys = ["background", "modal", "input", "border", "subdued", "text", "button", "buttonText", "focused", "focusedSubdued"];
+  return TINTS.map((t) => text(`body.e-look.theme-pastel.${t}`, [
+    ...pick(pastelValues(t), keys), ["--anim-fill", PASTEL_PAGES[t].panel], ["--anim-line", PASTEL_INK], ["--anim-ink", PASTEL_INK],
+  ]));
 }
 
 // --- dark (deep) ---------------------------------------------------------------------------------------
@@ -223,6 +250,22 @@ function vividLook(): string[] {
   ];
 }
 
+// --- chat names on a vivid page (senderName.ts) ------------------------------------------------------------
+
+/** Per vivid page and sender tint: the name in the companion that reads, or the page's ink with a dot in the sender's color. */
+function vividSenderRules(): string[] {
+  const { tone, dot } = vividSenderPairs();
+  const sel = (pairs: [Tint, Tint][]) => pairs.map(([page, sender]) => `body.e-look.theme-vivid.${page} .e-chat-line__name[data-sender="${sender}"]`);
+  const out: string[] = [];
+  for (const t of ["light", "deep"] as const) {
+    if (tone[t].length) out.push(text(sel(tone[t]), [["color", `var(--e-sender-${t})`]]));
+    if (dot[t].length) out.push(text(sel(dot[t]), [["--e-name-dot", `var(--e-sender-${t})`], ["--e-name-dot-display", "inline-block"]]));
+  }
+  // On pastel every name is black with a dot in the sender's deep companion (so senders stay apart).
+  out.push(text("body.e-look.theme-pastel .e-chat-line__name", [["color", "var(--theme-text)"], ["--e-name-dot", "var(--e-sender-deep)"], ["--e-name-dot-display", "inline-block"]]));
+  return out;
+}
+
 // --- the tints, the look's base, the washes ------------------------------------------------------------
 
 function tintRules(): string[] {
@@ -244,8 +287,11 @@ function washRules(): string[] {
   const shell = ".e-dashboard-shell";
   return [
     text(`.e-look ${shell}`, [["--anim-wash", mix("var(--anim-fill)", pct(WASH.light))]]),
+    // Light's wash stays on the soft fill, whatever a tint's fill is pinned to.
+    text(`.e-look.theme-light ${shell}`, [["--anim-wash", mix(`oklch(from ${LOOK_TINT} max(l, ${FILL_L}) c h)`, pct(WASH.light))]]),
     text(`.e-look.theme-dark ${shell}`, [["--anim-wash", "var(--e-panel)"]]),
     text(`.e-look.theme-vivid ${shell}`, [["--anim-wash", mix("var(--theme-text)", pct(WASH.vivid))]]),
+    text(`.e-look.theme-pastel ${shell}`, [["--anim-wash", mix("var(--theme-text)", pct(WASH.vivid))]]),
     text(`.e-look.theme-vivid.tint-charcoal ${shell}`, [["--anim-wash", `color-mix(in srgb, white ${pct(WASH.vividCharcoal)}%, transparent)`]]),
   ];
 }
@@ -257,12 +303,12 @@ export function themeCss(): string {
   const kit = [
     text("body.theme-light", pick(NEUTRAL_LIGHT, KIT_KEYS)),
     text("body.theme-dark", pick(NEUTRAL_DARK, KIT_KEYS)),
-    ...tintRules(), ...lightKit(), ...darkKit(), ...vividKit(),
+    ...tintRules(), ...lightKit(), ...pastelKit(), ...darkKit(), ...vividKit(),
   ];
   const look = [
     lookBase(),
     text("body.theme-dark", [["--theme-focused-foreground", DEEP_GREEN.accent]]),
-    ...lightLook(), ...darkLook(), ...vividLook(), ...washRules(),
+    ...lightLook(), ...pastelLook(), ...darkLook(), ...vividLook(), ...vividSenderRules(), ...washRules(),
   ];
   return [GENERATED_HEADER, "/* The kit's rules (--tint) */", ...kit, "/* The look's rules (--anim-tint) */", ...look].join("\n\n") + "\n";
 }

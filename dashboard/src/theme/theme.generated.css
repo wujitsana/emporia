@@ -126,6 +126,120 @@ body.theme-light.tint-charcoal {
   --theme-window-background: #e0e0e0;
 }
 
+body.theme-pastel.tint-green {
+  --theme-overlay: var(--color-black-alpha-40);
+  --theme-background: #b9f5c3;
+  --theme-background-modal: #a7e5b1;
+  --theme-background-modal-footer: color-mix(in srgb, #000000 12%, #a7e5b1);
+  --theme-background-input: #b9f5c3;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #b9f5c3);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #b9f5c3;
+  --theme-button-foreground: #a7e5b1;
+  --theme-button-background: #a7e5b1;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --theme-window-background: #a7e5b1;
+  --theme-window-shadow: color-mix(in srgb, #000000 40%, transparent);
+}
+
+body.theme-pastel.tint-blue {
+  --theme-overlay: var(--color-black-alpha-40);
+  --theme-background: #69cdff;
+  --theme-background-modal: #58bdee;
+  --theme-background-modal-footer: color-mix(in srgb, #000000 12%, #58bdee);
+  --theme-background-input: #69cdff;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #69cdff);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #69cdff;
+  --theme-button-foreground: #58bdee;
+  --theme-button-background: #58bdee;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --theme-window-background: #58bdee;
+  --theme-window-shadow: color-mix(in srgb, #000000 40%, transparent);
+}
+
+body.theme-pastel.tint-red {
+  --theme-overlay: var(--color-black-alpha-40);
+  --theme-background: #ffbeff;
+  --theme-background-modal: #eeaeee;
+  --theme-background-modal-footer: color-mix(in srgb, #000000 12%, #eeaeee);
+  --theme-background-input: #ffbeff;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #ffbeff);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #ffbeff;
+  --theme-button-foreground: #eeaeee;
+  --theme-button-background: #eeaeee;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --theme-window-background: #eeaeee;
+  --theme-window-shadow: color-mix(in srgb, #000000 40%, transparent);
+}
+
+body.theme-pastel.tint-orange {
+  --theme-overlay: var(--color-black-alpha-40);
+  --theme-background: #ffad33;
+  --theme-background-modal: #ee9d16;
+  --theme-background-modal-footer: color-mix(in srgb, #000000 12%, #ee9d16);
+  --theme-background-input: #ffad33;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #ffad33);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #ffad33;
+  --theme-button-foreground: #ee9d16;
+  --theme-button-background: #ee9d16;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --theme-window-background: #ee9d16;
+  --theme-window-shadow: color-mix(in srgb, #000000 40%, transparent);
+}
+
+body.theme-pastel.tint-purple {
+  --theme-overlay: var(--color-black-alpha-40);
+  --theme-background: #dc97fb;
+  --theme-background-modal: #cc87ea;
+  --theme-background-modal-footer: color-mix(in srgb, #000000 12%, #cc87ea);
+  --theme-background-input: #dc97fb;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #dc97fb);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #dc97fb;
+  --theme-button-foreground: #cc87ea;
+  --theme-button-background: #cc87ea;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --theme-window-background: #cc87ea;
+  --theme-window-shadow: color-mix(in srgb, #000000 40%, transparent);
+}
+
+body.theme-pastel.tint-charcoal {
+  --theme-overlay: var(--color-black-alpha-40);
+  --theme-background: #e3e3e3;
+  --theme-background-modal: #d3d3d3;
+  --theme-background-modal-footer: color-mix(in srgb, #000000 12%, #d3d3d3);
+  --theme-background-input: #e3e3e3;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #e3e3e3);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #e3e3e3;
+  --theme-button-foreground: #d3d3d3;
+  --theme-button-background: #d3d3d3;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --theme-window-background: #d3d3d3;
+  --theme-window-shadow: color-mix(in srgb, #000000 40%, transparent);
+}
+
 body.theme-dark.tint-green,
 body.theme-dark.tint-blue,
 body.theme-dark.tint-red,
@@ -247,6 +361,104 @@ body.e-look.theme-light.tint-charcoal {
   --theme-button-text: #ececec;
 }
 
+body.e-look.theme-light.tint-purple { --anim-fill: #dc97fb; }
+
+body.e-look.theme-pastel.tint-green {
+  --theme-background: #b9f5c3;
+  --theme-background-modal: #a7e5b1;
+  --theme-background-input: #b9f5c3;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #b9f5c3);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #b9f5c3;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --anim-fill: #a7e5b1;
+  --anim-line: #000000;
+  --anim-ink: #000000;
+}
+
+body.e-look.theme-pastel.tint-blue {
+  --theme-background: #69cdff;
+  --theme-background-modal: #58bdee;
+  --theme-background-input: #69cdff;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #69cdff);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #69cdff;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --anim-fill: #58bdee;
+  --anim-line: #000000;
+  --anim-ink: #000000;
+}
+
+body.e-look.theme-pastel.tint-red {
+  --theme-background: #ffbeff;
+  --theme-background-modal: #eeaeee;
+  --theme-background-input: #ffbeff;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #ffbeff);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #ffbeff;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --anim-fill: #eeaeee;
+  --anim-line: #000000;
+  --anim-ink: #000000;
+}
+
+body.e-look.theme-pastel.tint-orange {
+  --theme-background: #ffad33;
+  --theme-background-modal: #ee9d16;
+  --theme-background-input: #ffad33;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #ffad33);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #ffad33;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --anim-fill: #ee9d16;
+  --anim-line: #000000;
+  --anim-ink: #000000;
+}
+
+body.e-look.theme-pastel.tint-purple {
+  --theme-background: #dc97fb;
+  --theme-background-modal: #cc87ea;
+  --theme-background-input: #dc97fb;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #dc97fb);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #dc97fb;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --anim-fill: #cc87ea;
+  --anim-line: #000000;
+  --anim-ink: #000000;
+}
+
+body.e-look.theme-pastel.tint-charcoal {
+  --theme-background: #e3e3e3;
+  --theme-background-modal: #d3d3d3;
+  --theme-background-input: #e3e3e3;
+  --theme-border: #000000;
+  --theme-border-subdued: color-mix(in srgb, #000000 35%, #e3e3e3);
+  --theme-text: #000000;
+  --theme-button: #000000;
+  --theme-button-text: #e3e3e3;
+  --theme-focused-foreground: #000000;
+  --theme-focused-foreground-subdued: color-mix(in srgb, #000000 50%, transparent);
+  --anim-fill: #d3d3d3;
+  --anim-line: #000000;
+  --anim-ink: #000000;
+}
+
 body.e-look.theme-dark {
   --e-panel: oklch(from var(--anim-tint) 0.253 calc(c * 0.243) h);
   --theme-background: oklch(from var(--anim-tint) 0.192 calc(c * 0.243) h);
@@ -313,8 +525,68 @@ body.e-look.theme-vivid.tint-green { --vv-ink: #001b00; --vv-panel: #2ae13f; }
 
 body.e-look.theme-vivid.tint-green { --anim-fill: #26cd39; --anim-ink: #001b00; }
 
+body.e-look.theme-vivid.tint-blue .e-chat-line__name[data-sender="tint-green"],
+body.e-look.theme-vivid.tint-blue .e-chat-line__name[data-sender="tint-blue"],
+body.e-look.theme-vivid.tint-blue .e-chat-line__name[data-sender="tint-red"],
+body.e-look.theme-vivid.tint-blue .e-chat-line__name[data-sender="tint-orange"],
+body.e-look.theme-vivid.tint-blue .e-chat-line__name[data-sender="tint-charcoal"],
+body.e-look.theme-vivid.tint-red .e-chat-line__name[data-sender="tint-green"],
+body.e-look.theme-vivid.tint-red .e-chat-line__name[data-sender="tint-blue"],
+body.e-look.theme-vivid.tint-red .e-chat-line__name[data-sender="tint-red"],
+body.e-look.theme-vivid.tint-red .e-chat-line__name[data-sender="tint-orange"],
+body.e-look.theme-vivid.tint-red .e-chat-line__name[data-sender="tint-purple"],
+body.e-look.theme-vivid.tint-red .e-chat-line__name[data-sender="tint-charcoal"],
+body.e-look.theme-vivid.tint-purple .e-chat-line__name[data-sender="tint-green"],
+body.e-look.theme-vivid.tint-purple .e-chat-line__name[data-sender="tint-blue"],
+body.e-look.theme-vivid.tint-purple .e-chat-line__name[data-sender="tint-red"],
+body.e-look.theme-vivid.tint-purple .e-chat-line__name[data-sender="tint-orange"],
+body.e-look.theme-vivid.tint-purple .e-chat-line__name[data-sender="tint-purple"],
+body.e-look.theme-vivid.tint-purple .e-chat-line__name[data-sender="tint-charcoal"] {
+  color: var(--e-sender-light);
+}
+
+body.e-look.theme-vivid.tint-blue .e-chat-line__name[data-sender="tint-purple"],
+body.e-look.theme-vivid.tint-charcoal .e-chat-line__name[data-sender="tint-green"] {
+  --e-name-dot: var(--e-sender-light);
+  --e-name-dot-display: inline-block;
+}
+
+body.e-look.theme-vivid.tint-green .e-chat-line__name[data-sender="tint-green"],
+body.e-look.theme-vivid.tint-green .e-chat-line__name[data-sender="tint-blue"],
+body.e-look.theme-vivid.tint-green .e-chat-line__name[data-sender="tint-red"],
+body.e-look.theme-vivid.tint-green .e-chat-line__name[data-sender="tint-orange"],
+body.e-look.theme-vivid.tint-green .e-chat-line__name[data-sender="tint-purple"],
+body.e-look.theme-vivid.tint-green .e-chat-line__name[data-sender="tint-charcoal"],
+body.e-look.theme-vivid.tint-orange .e-chat-line__name[data-sender="tint-red"],
+body.e-look.theme-vivid.tint-orange .e-chat-line__name[data-sender="tint-orange"],
+body.e-look.theme-vivid.tint-orange .e-chat-line__name[data-sender="tint-purple"],
+body.e-look.theme-vivid.tint-charcoal .e-chat-line__name[data-sender="tint-red"],
+body.e-look.theme-vivid.tint-charcoal .e-chat-line__name[data-sender="tint-purple"] {
+  color: var(--e-sender-deep);
+}
+
+body.e-look.theme-vivid.tint-orange .e-chat-line__name[data-sender="tint-green"],
+body.e-look.theme-vivid.tint-orange .e-chat-line__name[data-sender="tint-blue"],
+body.e-look.theme-vivid.tint-orange .e-chat-line__name[data-sender="tint-charcoal"],
+body.e-look.theme-vivid.tint-charcoal .e-chat-line__name[data-sender="tint-blue"],
+body.e-look.theme-vivid.tint-charcoal .e-chat-line__name[data-sender="tint-orange"],
+body.e-look.theme-vivid.tint-charcoal .e-chat-line__name[data-sender="tint-charcoal"] {
+  --e-name-dot: var(--e-sender-deep);
+  --e-name-dot-display: inline-block;
+}
+
+body.e-look.theme-pastel .e-chat-line__name {
+  color: var(--theme-text);
+  --e-name-dot: var(--e-sender-deep);
+  --e-name-dot-display: inline-block;
+}
+
 .e-look .e-dashboard-shell {
   --anim-wash: color-mix(in srgb, var(--anim-fill) 45%, transparent);
+}
+
+.e-look.theme-light .e-dashboard-shell {
+  --anim-wash: color-mix(in srgb, oklch(from var(--anim-tint) max(l, 0.86) c h) 45%, transparent);
 }
 
 .e-look.theme-dark .e-dashboard-shell {
@@ -322,6 +594,10 @@ body.e-look.theme-vivid.tint-green { --anim-fill: #26cd39; --anim-ink: #001b00; 
 }
 
 .e-look.theme-vivid .e-dashboard-shell {
+  --anim-wash: color-mix(in srgb, var(--theme-text) 12%, transparent);
+}
+
+.e-look.theme-pastel .e-dashboard-shell {
   --anim-wash: color-mix(in srgb, var(--theme-text) 12%, transparent);
 }
 

@@ -937,18 +937,21 @@ body.theme-light {
 .e-theme-circle--accent { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
 /* On vivid the page is the tint itself, so the accent circle would vanish into it: ring it in the text color. */
 .theme-vivid .e-theme-circle--accent { box-shadow: inset 0 0 0 2px var(--theme-text); }
-/* The vivid switch, square like the header's boxes: track filled with the tint when on (outlined in the ink, as the
-   page is the tint), outlined in the tint when off (colors set inline); the knob slides. */
-.e-switch {
-  position: relative; width: 28px; height: 16px; padding: 0; flex-shrink: 0; cursor: pointer;
-  border: 1px solid currentColor; border-radius: 0; background: transparent; color: inherit;
-}
+/* The header's three-way switch (off, vivid, pastel): a square track, a knob over the stop that is on, and three invisible
+   radio buttons over the stops. The track's colors are set inline (the tint; the ink on vivid). On a phone the group is
+   3 x 44px with the same track drawn in the middle, so each stop is a 44px target (the block after the coarse rules). */
 .e-switch__knob {
-  position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 0;
-  background: currentColor; transition: transform 0.12s ease;
+  position: absolute; top: 1px; left: 1px; width: 10px; height: 10px; border-radius: 0;
+  background: currentColor; transition: transform 0.12s ease; pointer-events: none;
 }
-.e-switch[data-on="true"] .e-switch__knob { transform: translateX(12px); }
-.e-switch:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.e-switch3 {
+  position: relative; display: grid; grid-template-columns: repeat(3, 1fr); width: 42px; height: 16px; flex-shrink: 0;
+}
+.e-switch3__track { position: absolute; inset: 0; border: 1px solid currentColor; border-radius: 0; pointer-events: none; }
+.e-switch3[data-stop="1"] .e-switch__knob { transform: translateX(13px); }
+.e-switch3[data-stop="2"] .e-switch__knob { transform: translateX(26px); }
+.e-switch3__stop { position: relative; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; cursor: pointer; }
+.e-switch3__stop:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 1px; }
 .e-capture .e-switch__knob { transition: none; }
 @media (prefers-reduced-motion: reduce) { .e-switch__knob { transition: none; } }
 .e-mode-toggle {
@@ -2238,6 +2241,16 @@ body.theme-light {
   .e-rail-item { min-height: 48px; }
   .e-segment-tab { min-height: 40px; }}
 
+/* The three-way theme switch on a phone or a touch screen: 3 x 44px stops, the same 42 x 16 track drawn in the middle
+   (the duo's padding and rule gaps shrink instead of the stops, so the row is 210px wide and as tall as it was with its 20px circles). */
+@media (max-width: 700px), (pointer: coarse) {
+  .e-switch3 { width: 132px; height: 44px; }
+  .e-switch3__track { inset: 14px 45px; }
+  .e-theme-duo { padding: 0 6px; }
+  .e-theme-duo__rule { margin: 0 6px; }
+  .e-theme-circle { width: 20px; height: 20px; }
+}
+
 /* ─── 26. SET PLAYS (blotto, ⅔, lowest unique) ─────────────────────────── */
 
 .e-setplay { padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -2683,6 +2696,15 @@ body.theme-light {
 .e-look .e-section-tab.is-active .e-section-tab__icon { color: var(--anim-ink); }
 .e-look .e-section-tab.is-active .e-section-tab__sub { color: var(--anim-ink); }
 .e-look .e-subnav__tab.is-active { border-bottom-color: var(--anim-line); }
+/* Pastel: every fill (label chips, bars, the live chip, the active tab, the selected card) carries the thin black frame the
+   logo has, the same inset line for all of them (--anim-line is black there; an inset shadow keeps every size), and the
+   active tab is not dimmed (the look's 0.8 on tabs would gray its black text). */
+.e-look.theme-pastel :is(
+  .e-intro__title, .e-now__head > span:first-child, .e-now__label, .e-anim-hud__key, .e-status-chip.is-ok,
+  .e-pipeline-chip > summary, .e-money-chip--test, .e-hcard__chip:not(.e-hcard__chip--outline), .e-hcard__caption,
+  .e-phase-strip__step.is-now, .e-rail-item--card.is-selected, .e-section-tab.is-active
+) { box-shadow: inset 0 0 0 1px var(--anim-line); }
+.e-look.theme-pastel .e-section-tab.is-active { opacity: 1; }
 .e-look .e-section-tab__key { opacity: 1; color: color-mix(in srgb, var(--theme-text) min(100%, calc(80% + var(--e-ink-boost, 0%))), var(--theme-background)); }
 .e-look .e-section-tab.is-active .e-section-tab__key { color: var(--anim-ink); }
 
@@ -2835,6 +2857,12 @@ body.theme-light {
 .e-look .e-chat-line__name { color: var(--e-sender-deep, var(--theme-text)); }
 body.e-look.theme-dark .e-chat-line__name { color: var(--e-sender-light, var(--theme-text)); }
 body.e-look.theme-vivid .e-chat-line__name { color: var(--theme-text); }
+/* On vivid the name is the page's ink unless a companion reads on the page (generated, theme/senderName.ts); where neither
+   does, a small dot in the sender's color comes first. */
+.e-chat-line__name::before {
+  content: ""; display: var(--e-name-dot-display, none); width: 0.55em; height: 0.55em; margin-right: 0.45em;
+  border-radius: 50%; background: var(--e-name-dot, currentColor);
+}
 /* A chat in the card style of Home (rooms, messages, table talk): each message a card on the card background, space
    between them, the name as a card byline, room above the words. */
 .e-look .e-chat-messages { gap: 12px; padding: 14px 16px; }
@@ -3460,7 +3488,7 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 @container etop (max-width: 640px) {
   .e-app-top__row { gap: 8px; }
   .e-app-top__actions { gap: 6px; }
-  .e-app-top .e-theme-duo { padding: 5px 6px; }
+  .e-app-top .e-theme-duo { padding-inline: 6px; }
   .e-app-top .e-theme-duo__rule { margin: 2px 5px; }
 }
 @container etop (max-width: 600px) {
@@ -3474,14 +3502,14 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 @container etop (max-width: 1130px) and (min-width: 941px) {
   .e-app-top__row:has(.e-viewer-switch select[data-long]) { gap: 6px; padding-left: 8px; padding-right: 8px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) :is(.e-status-chip, .e-money-chip) { padding-left: 4px; padding-right: 4px; }
-  .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding: 5px 5px; }
+  .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding-inline: 5px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo__rule { margin: 2px 4px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-app-top__actions { gap: 4px; }
 }
 @container etop (max-width: 680px) {
   .e-app-top__row:has(.e-viewer-switch select[data-long]) { padding-left: 8px; padding-right: 8px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) :is(.e-status-chip, .e-money-chip) { padding-left: 4px; padding-right: 4px; }
-  .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding: 5px 5px; }
+  .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo { padding-inline: 5px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-theme-duo__rule { margin: 2px 4px; }
   .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-app-top__actions { gap: 4px; }
 }

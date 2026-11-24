@@ -7,8 +7,8 @@
  *   ?tint=green       start on a tint: green (the default; "amber",
  *                     and "default" mean green too), blue, red, orange,
  *                     purple or charcoal (pink and yellow were removed: they load green). Not saved: the next plain load is unchanged.
- *   ?theme=light|vivid|dark start on a theme.
- *   t / T (hotkeys)   next tint / light ↔ dark (vivid is the middle circle's), instantly (no fade), so a capture
+ *   ?theme=light|pastel|vivid|dark start on a theme.
+ *   t / T (hotkeys)   next tint / light → pastel → dark (vivid and pastel are their own toggles), instantly (no fade), so a capture
  *                     script can switch on the beat. Never while typing.
  *
  * Like every control here, it changes only what is shown.
@@ -36,7 +36,7 @@ export function tintFromParam(raw: string | null | undefined): Tint | null {
 
 export function themeFromParam(raw: string | null | undefined): Theme | null {
   const v = (raw ?? "").trim().toLowerCase().replace(/^theme-/, "");
-  return v === "light" ? "theme-light" : v === "dark" ? "theme-dark" : v === "vivid" ? "theme-vivid" : null;
+  return v === "light" ? "theme-light" : v === "dark" ? "theme-dark" : v === "vivid" ? "theme-vivid" : v === "pastel" ? "theme-pastel" : null;
 }
 
 export const PARAM_TINT = tintFromParam(params().get("tint"));

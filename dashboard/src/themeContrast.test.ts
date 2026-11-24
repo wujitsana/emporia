@@ -7,7 +7,8 @@
 import { describe, expect, it } from "vitest";
 import { contrast, type Gamut } from "./badges/color.ts";
 import { TINTS, TINT_LABELS } from "./themeConfig.ts";
-import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, vividPalette } from "./themePalette.ts";
+import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, lightPalette, pastelPalette, vividPalette } from "./themePalette.ts";
+import { PASTEL_INK, PASTEL_PAGES, TINT_COLORS } from "./theme/tokens.ts";
 import { themeColors, type ThemeName } from "./badges/tokens.ts";
 import { COMPANIONS } from "./palette.ts";
 import { hexToRgb } from "./badges/color.ts";
@@ -21,7 +22,7 @@ const DASH = read("theme/theme.generated.css");
 const KIT = DASH;
 
 const AA = 4.5;
-const THEMES: ThemeName[] = ["light", "vivid", "dark"];
+const THEMES: ThemeName[] = ["light", "pastel", "vivid", "dark"];
 
 describe("contrast of every tint in every theme", () => {
   for (const gamut of ["css", "clip"] as Gamut[]) {
@@ -140,4 +141,66 @@ describe("the chat sender names", () => {
       expect(rgbHex(themeColors("animatic", "light", tint).accent), tint).toBe(COMPANIONS[tint].deep);
     }
   });
+});
+
+describe("pastel: a colored page and panel per tint, and black", () => {
+  const AAA = 7;
+  it(`black text, heads, labels, frames and lines reach ${AAA}:1 on every tint's page, panel and fill; every color is from PASTEL_PAGES or black`, () => {
+    const fails: string[] = [];
+    for (const tint of TINTS) {
+      const p = pastelPalette(tint);
+      expect([rgbHex(p.bg), rgbHex(p.panel)], tint).toEqual([PASTEL_PAGES[tint].bg, PASTEL_PAGES[tint].panel]);
+      // the fill (label chips, bars, the active tab) is the panel color; text, ink, frame and head are all black
+      expect([rgbHex(p.fill), rgbHex(p.text), rgbHex(p.fillInk), rgbHex(p.border), rgbHex(p.accent)], tint)
+        .toEqual([PASTEL_PAGES[tint].panel, PASTEL_INK, PASTEL_INK, PASTEL_INK, PASTEL_INK]);
+      for (const [what, bg] of [["page", p.bg], ["panel", p.panel], ["fill", p.fill]] as const) {
+        for (const [kind, c] of [["text", p.text], ["frame", p.border], ["head", p.accent], ["bar ink", p.fillInk]] as const) {
+          const r = contrast(c, bg);
+          if (r < AAA) fails.push(`${tint} ${kind} on the ${what}: ${r.toFixed(2)} < ${AAA}`);
+        }
+      }
+    }
+    expect(fails).toEqual([]);
+  });
+
+  it("the generated CSS writes each tint's page, panel, fill and black", () => {
+    for (const t of TINTS) {
+      expect(DASH).toContain(`body.theme-pastel.${t} {\n  --theme-overlay: var(--color-black-alpha-40);\n  --theme-background: ${PASTEL_PAGES[t].bg};\n  --theme-background-modal: ${PASTEL_PAGES[t].panel};`);
+      expect(DASH).toMatch(new RegExp(`body\\.e-look\\.theme-pastel\\.${t} \\{[^}]*--theme-border: ${PASTEL_INK};[^}]*--anim-fill: ${PASTEL_PAGES[t].panel};\\n  --anim-line: ${PASTEL_INK};\\n  --anim-ink: ${PASTEL_INK};`));
+    }
+  });
+});
+
+describe("pastel: the fills carry a black frame", () => {
+  const CSS = read("dashboard.css");
+  const rule = CSS.slice(CSS.indexOf(".e-look.theme-pastel :is("));
+  const head = rule.slice(0, rule.indexOf("}") + 1);
+
+  it("every chip, bar and the active tab draws the inset --anim-line frame (black on pastel), through one rule", () => {
+    for (const sel of [".e-now__label", ".e-intro__title", ".e-status-chip.is-ok", ".e-hcard__caption", ".e-section-tab.is-active", ".e-rail-item--card.is-selected"]) {
+      expect(head, sel).toContain(sel);
+    }
+    expect(head).toContain("box-shadow: inset 0 0 0 1px var(--anim-line);");
+    expect(DASH).toMatch(/body\.e-look\.theme-pastel\.tint-blue \{[^}]*--anim-line: #000000;/);
+  });
+
+  it("the active tab is not dimmed, so its black text stays black", () => {
+    expect(CSS).toContain(".e-look.theme-pastel .e-section-tab.is-active { opacity: 1; }");
+  });
+});
+
+describe("light: purple's fill is the lavender", () => {
+  for (const gamut of ["css", "clip"] as Gamut[]) {
+    it(`is #dc97fb (purple's light companion) with the light ink at ${AA}:1; the other fills stay soft, the wash too (${gamut} gamut)`, () => {
+      const p = lightPalette("tint-purple", gamut);
+      expect(rgbHex(p.fill)).toBe("#dc97fb");
+      expect(rgbHex(p.fill)).toBe(PASTEL_PAGES["tint-purple"].bg);
+      expect(contrast(p.fillInk, p.fill)).toBeGreaterThanOrEqual(AA);
+      expect(contrast(p.accent, p.fill)).toBeGreaterThanOrEqual(AA);
+      const blue = lightPalette("tint-blue", gamut);
+      expect(rgbHex(blue.fill)).not.toBe(TINT_COLORS["tint-blue"]);   // soft, not the bright tint
+      expect(DASH).toContain("body.e-look.theme-light.tint-purple { --anim-fill: #dc97fb; }");
+      expect(DASH).not.toMatch(/body\.e-look\.theme-light\.tint-(green|blue|red|orange|charcoal) \{[^}]*--anim-fill/);
+    });
+  }
 });

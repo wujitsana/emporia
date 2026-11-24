@@ -23,7 +23,7 @@ import { hermesProfile, MODE } from "./transport";
 import { clearRemovedPrefs, readPref, writePref } from "./prefs";
 import { DESKTOP_ROOT } from "./shadowScope";
 import { RelayDownCtx, RelayHealthCtx } from "./healthCtx";
-import { applyTheme, nextTint, normalizeBase, normalizeTheme, normalizeTint, toggleTheme, type BaseTheme, type Theme, type Tint } from "./themeConfig";
+import { applyTheme, cycleTheme, isBaseTheme, nextTint, normalizeBase, normalizeTheme, normalizeTint, type BaseTheme, type Theme, type Tint } from "./themeConfig";
 import { useAgentWs, useGlobalEvents, useInterval } from "./hooks";
 import { ARENA_LENSES, arenaTabOf, canSee, dealsAvailable, destById, destinationOf, navById, navForHotkey, siblingArenaStop, siblingView, type ArenaLens, type Destination, type View } from "./navConfig";
 import { GatedNote } from "./ui/GatedNote";
@@ -231,7 +231,7 @@ function AppInner() {
   const setThemeAndApply = (t: Theme) => {
     setTheme(t);
     if (!CAPTURE) writePref(LS_THEME, t);
-    if (t !== "theme-vivid") {
+    if (isBaseTheme(t)) {
       setBase(t);
       if (!CAPTURE) writePref(LS_BASE, t);
     }
@@ -395,7 +395,7 @@ function AppInner() {
       // On the Desktop page the window is the whole app's: only keys pressed in this page count.
       // (A click on the page focuses its root, `.e-desktop-root`, so that is where its keys land.)
       if (MODE === "desktop" && !(e.target instanceof Element && e.target.closest(`.${DESKTOP_ROOT}`))) return;
-      // t: next tint, T: light ↔ dark — instant, for a capture script on the beat.
+      // t: next tint, T: light → pastel → dark — instant, for a capture script on the beat.
       // Saved like the picker's choice, except in capture mode.
       if (e.key === "t" || e.key === "T") {
         instantNext.current = true;
@@ -405,9 +405,12 @@ function AppInner() {
           return next;
         });
         else setTheme((cur) => {
-          const next = toggleTheme(cur, baseRef.current);
-          if (!CAPTURE) { writePref(LS_THEME, next); writePref(LS_BASE, next); }
-          setBase(next as BaseTheme);
+          const next = cycleTheme(cur, baseRef.current);
+          if (!CAPTURE) writePref(LS_THEME, next);
+          if (isBaseTheme(next)) {
+            if (!CAPTURE) writePref(LS_BASE, next);
+            setBase(next);
+          }
           return next;
         });
         return;
