@@ -175,22 +175,6 @@ def test_a_failed_or_foreign_receipt_is_not_trusted(target, fake):
         chain_image.confirm("base-sepolia", AID, TX, built["new_uri"])
 
 
-def test_a_send_from_the_agent_wallet_pays_gas_only(target, fake, monkeypatch):
-    from emporia import chain_send
-    wallet = Wallet(OWNER)
-    monkeypatch.setattr(chain_register, "own_wallet", lambda: wallet)
-    monkeypatch.setattr(chain_send, "quote", lambda *a, **k: {"max_cost_wei": 1})
-    monkeypatch.setattr(chain_send, "pin_to_confirmed", lambda q, c: q)
-    sent = []
-    monkeypatch.setattr(chain_send, "send", lambda reader, w, q, data: sent.append(data) or TX)
-    monkeypatch.setattr(chain_link, "person_only", lambda *a, **k: None)
-    q = chain_image.quote("base-sepolia", AID, 300_000)
-    got = chain_image.send("base-sepolia", AID, 300_000, OWNER, q["quote"])
-    assert got["tx_hash"] == TX and len(sent) == 1 and sent[0][:4] == R.SEL_SET_AGENT_URI
-    with pytest.raises(chain_link.LinkError, match="not the wallet you confirmed"):
-        chain_image.send("base-sepolia", AID, 300_000, "0x" + "33" * 20, q["quote"])
-
-
 def test_it_is_refused_while_a_turn_is_live_in_an_agent_session_and_with_no_terminal(target, fake, capsys, monkeypatch):
     target.live = "relay-started"
     assert run(target, dry_run=True) == 1

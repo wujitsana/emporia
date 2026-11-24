@@ -30,7 +30,7 @@ SERVICE_NAME = "Emporia"
 REG_TYPE = "https://eips.ethereum.org/EIPS/eip-8004#registration-v1"
 DATA_PREFIX = "data:application/json;base64,"       # written and read
 UTF8_PREFIX = "data:application/json;utf8,"          # read too (2.1 test registrations used it)
-MAX_URI_BYTES = 8 * 1024            # a registration file this size costs a few hundred thousand gas at most
+MAX_URI_BYTES = 8 * 1024            # the cap keeps a mistake affordable: storing the URI costs about 22,100 gas per 32 bytes (a full 8 KB is several million gas; a 525-character one measured ~520,000 on 11-16)
 
 # register(string): the first four bytes of keccak256 of the signature text (a test recomputes each).
 SEL_REGISTER_URI = bytes.fromhex("f2c298be")

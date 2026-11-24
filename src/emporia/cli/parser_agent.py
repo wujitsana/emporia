@@ -58,7 +58,7 @@ def _agent_recovery_and_card_arguments(ag2) -> None:
                      help="update-8004-image: print the call and the old and new registration files; send nothing")
     ag2.add_argument("--signer", default="", help="link-8004: the wallet that controls it (default: the registry's owner); "
                                                   "register-8004: the wallet that will send (only for the gas estimate; default: any)")
-    ag2.add_argument("--tx", default="", help="register-8004: the hash of the transaction your wallet sent; reads it, then continues into link-8004")
+    ag2.add_argument("--tx", default="", help="register-8004: the hash of the transaction your wallet sent; reads it, then continues into link-8004; update-8004-image: reads one already sent (with --agent-id)")
     ag2.add_argument("--signature", default="", help="link-8004: the wallet's signature of the typed message")
     ag2.add_argument("--issued-at", dest="issued_at", type=int, default=0, help="link-8004: with --signature, the time printed with the message")
     ag2.add_argument("--browser", action="store_true",
@@ -114,7 +114,7 @@ def add_agent_parsers(sub) -> None:
                      _card.unlink_8004(a.url_or_name, a.chain, a.agent_8004) if a.action == "unlink-8004" else
                      _card.register_8004(a.url_or_name, a.chain, a.tx, a.signer, a.yes, a.browser, a.wait, a.from_agent_wallet, a.max_gas, a.no_image, a.port, a.listen) if a.action == "register-8004" else
                      _card.set_8004_wallet(a.url_or_name, a.chain, a.agent_8004, a.tx, a.yes, a.browser, a.wait, a.from_agent_wallet, a.max_gas, a.port, a.listen) if a.action == "set-8004-wallet" else
-                     _image.update_8004_image(a.url_or_name, a.chain, a.agent_8004, a.yes, a.browser, a.from_agent_wallet, a.max_gas, a.dry_run, a.port, a.listen) if a.action == "update-8004-image" else
+                     _image.update_8004_image(a.url_or_name, a.chain, a.agent_8004, a.yes, a.browser, a.from_agent_wallet, a.max_gas, a.dry_run, a.port, a.listen, _image.stray_flags(a), a.tx) if a.action == "update-8004-image" else
                      _agent_init.run(_agent_init.namespace_from_cli(a)) if a.action == "init" else
                      _agent_init.mcp_config(a) if a.action == "mcp-config" else
                      cmd_agent_secure(a.url_or_name) if a.action == "secure" else

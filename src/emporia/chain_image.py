@@ -1,4 +1,4 @@
-"""An agent's side of replacing the picture inside its ERC-8004 registration (docs/protocol.md section 3.20 item 10).
+"""An agent's side of replacing the picture inside its ERC-8004 registration (docs/protocol.md section 3.20 item 12).
 Run as the agent (its own settings) by `emporia agent update-8004-image`; a person's act, so there is no agent tool.
 
 The registry's `setAgentURI(uint256 agentId, string newURI)` (selector 0x0af28bd3, event `URIUpdated`; read off the
@@ -16,6 +16,8 @@ It pays gas and nothing else: every call built here has `value` 0 (`_checked_cal
 """
 from __future__ import annotations
 
+import base64
+import json
 import time
 from typing import Any
 
@@ -62,6 +64,41 @@ def _read(reader: Any, registry: str, agent_id: int) -> tuple[str, str]:
     return owner, uri
 
 
+def _no_dupes(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError(f"duplicate key {k!r}")
+        out[k] = v
+    return out
+
+
+def _no_number(text: str) -> Any:
+    raise ValueError(f"number {text!r} would not survive being written again")
+
+
+def strict_registration(uri: str) -> dict[str, Any]:
+    """The registration in an on-chain `data:` URI, read so that writing it again changes nothing but what we change:
+    refused when a key repeats, a number is not an integer (or is NaN/Infinity), or a string cannot be encoded
+    (a lone surrogate). Raises LinkError."""
+    from urllib.parse import unquote
+    for prefix in (reg.DATA_PREFIX, reg.UTF8_PREFIX, "data:application/json,"):
+        if isinstance(uri, str) and uri.startswith(prefix) and len(uri) <= 4 * reg.MAX_URI_BYTES:
+            try:
+                body = uri[len(prefix):]
+                raw = base64.b64decode(body, validate=True) if prefix == reg.DATA_PREFIX else unquote(body).encode()
+                doc = json.loads(raw, object_pairs_hook=_no_dupes, parse_float=_no_number, parse_constant=_no_number)
+                json.dumps(doc, ensure_ascii=False).encode()
+            except (ValueError, TypeError, RecursionError) as e:       # UnicodeError is a ValueError
+                raise LinkError(f"the registration on-chain cannot be rewritten without changing more than the picture "
+                                f"({type(e).__name__}: {str(e)[:80]}); not touching it") from None
+            if not isinstance(doc, dict):
+                raise LinkError("the registration on-chain is not a JSON object; not touching it")
+            return doc
+    raise LinkError("the registration is not an on-chain data: registration (it points elsewhere); this command "
+                    "only replaces the picture inside one")
+
+
 def new_registration(old: dict[str, Any], image: str) -> dict[str, Any]:
     """`old` with only `image` replaced."""
     if not (isinstance(image, str) and image[:11].lower() == "data:image/" and len(image) <= 2048):
@@ -88,10 +125,7 @@ def build(chain: str, agent_id: Any = "", *, read: Any = None, stable: str | Non
     registry = networks.ERC8004_REGISTRIES[caip2]
     reader = chain_register._reader(caip2, read, "safe")
     owner, old_uri = _read(reader, registry, int(aid))
-    old = reg.decode_data_uri(old_uri)
-    if old is None:
-        raise LinkError(f"ERC-8004 #{aid}'s registration is not an on-chain data: registration (it points elsewhere); "
-                        "this command only replaces the picture inside one")
+    old = strict_registration(old_uri)
     if not reg.names_agent(old_uri, stable_id):
         raise LinkError(f"ERC-8004 #{aid}'s registration does not name this agent ({me}, stable id {stable_id[:12]}...): "
                         "not touching it")
@@ -100,16 +134,32 @@ def build(chain: str, agent_id: Any = "", *, read: Any = None, stable: str | Non
         new = new_registration(old, pic)
         new_uri = reg.data_uri(new)
     except reg.RegisterError as e:
+        if "at most" in str(e):
+            raise LinkError(f"the registration with the new picture is too large for this command (over "
+                            f"{reg.MAX_URI_BYTES:,} bytes once written); nothing changed") from None
         raise LinkError(str(e)) from None
+    except UnicodeError:
+        raise LinkError("the registration holds text that cannot be written again; not touching it") from None
     out: dict[str, Any] = {"chain": caip2, "chain_label": networks.label(caip2), "chain_id": int(caip2.split(":", 1)[1]),
                            "registry": registry, "agent": me, "stable_id": stable_id, "agent_id": aid, "owner": owner,
                            "old_file": old, "new_file": new, "old_uri": old_uri, "new_uri": new_uri,
-                           "already": old.get("image") == new.get("image"), "value": 0, "explain": EXPLAIN,
+                           "already": old.get("image") == new.get("image"), "pending": False, "value": 0,
+                           "id_from_card": not str(agent_id or "").strip(),
+                           "form_changed": not old_uri.startswith(reg.DATA_PREFIX), "explain": EXPLAIN,
                            "selector": "0x" + reg.SEL_SET_AGENT_URI.hex(), "function": "setAgentURI(uint256,string)"}
     if out["already"]:
         return out
+    try:
+        latest_uri = _read(chain_register._reader(caip2, read, "latest"), registry, int(aid))[1]
+    except LinkError:
+        raise LinkError("the token's latest registration could not be read, so a pending update cannot be ruled out; "
+                        "nothing changed. Try again") from None
+    if latest_uri == new_uri:
+        out["pending"] = True       # sent already, not yet at the safe block: sending again would be a second update
+        return out
     call = _checked_call(registry, int(aid), new_uri)
     out["calldata"] = "0x" + call["data"].hex()
+    out["calldata_digest"] = chain_register._digest(call["data"])
     try:
         who = sender or owner
         reader.simulate(registry, call["data"], who)
@@ -119,10 +169,6 @@ def build(chain: str, agent_id: Any = "", *, read: Any = None, stable: str | Non
     except ChainUnknown as e:
         raise LinkError(f"the chain could not be asked ({e}); nothing changed") from None
     out["simulated"] = True
-    try:
-        out["owner_is_agent_wallet"] = W.same(chain_register.own_wallet().address, owner)
-    except Exception:  # noqa: BLE001 — no usable wallet here: the owner is simply someone else
-        out["owner_is_agent_wallet"] = False
     return out
 
 
@@ -132,7 +178,7 @@ def quote(chain: str, agent_id: Any, max_gas: Any, *, read: Any = None, signer: 
     from emporia import chain_send
     wallet = signer or chain_register.own_wallet()
     out = build(chain, agent_id, read=read, stable=stable, image=image)
-    if out["already"]:
+    if out["already"] or out["pending"]:
         return out
     if not W.same(out["owner"], wallet.address):
         raise LinkError(f"ERC-8004 agent #{out['agent_id']} is owned by {out['owner']}, not by this agent's wallet "
@@ -143,7 +189,7 @@ def quote(chain: str, agent_id: Any, max_gas: Any, *, read: Any = None, signer: 
     return out
 
 
-def send(chain: str, agent_id: Any, max_gas: Any, expect_owner: str, confirmed: dict[str, Any], *, read: Any = None,
+def send(chain: str, agent_id: Any, max_gas: Any, expect_owner: str, expect_digest: str, confirmed: dict[str, Any], *, read: Any = None,
          signer: Any = None, stable: str | None = None, image: str | None = None) -> dict[str, Any]:
     """Quote again, refuse if the owner is not the one the person confirmed, send one transaction from the agent's own
     wallet with the gas limit and max fee the person confirmed. The answer is the hash; `confirm` takes it from there."""
@@ -151,9 +197,13 @@ def send(chain: str, agent_id: Any, max_gas: Any, expect_owner: str, confirmed: 
     chain_link.person_only("sending from the agent's own wallet", chain_link.agent_profile())
     wallet = signer or chain_register.own_wallet()
     q = quote(chain, agent_id, max_gas, read=read, signer=wallet, stable=stable, image=image)
-    if q["already"]:
-        raise LinkError("the registration already carries this picture: nothing to send")
+    if q["already"] or q["pending"]:
+        raise LinkError("the registration already carries this picture (or an update is waiting to be final): "
+                        "nothing to send")
     pinned = chain_send.pin_to_confirmed(q["quote"], confirmed)
+    if q["calldata_digest"] != expect_digest:
+        raise LinkError("the registration on-chain or the picture changed since you confirmed it: nothing sent; run "
+                        "the command again")
     if not W.same(q["owner"], expect_owner):
         raise LinkError("the identity's owner is not the wallet you confirmed: nothing sent; run the command again")
     call = _checked_call(q["registry"], int(q["agent_id"]), q["new_uri"])
@@ -162,8 +212,11 @@ def send(chain: str, agent_id: Any, max_gas: Any, expect_owner: str, confirmed: 
             "max_cost_wei": pinned["max_cost_wei"]}
 
 
-def confirm(chain: str, agent_id: Any, tx_hash: str, expected_uri: str, *, read: Any = None) -> dict[str, Any]:
-    """The receipt at the `safe` block, then `tokenURI` there: it must equal `expected_uri`, the registration sent."""
+def confirm(chain: str, agent_id: Any, tx_hash: str, expected_uri: str = "", *, read: Any = None,
+            stable: str | None = None, image: str | None = None) -> dict[str, Any]:
+    """The receipt at the `safe` block, then `tokenURI` there: it must equal `expected_uri`, the registration sent.
+    With no `expected_uri` (`--tx`, a transaction sent earlier) the registration in the receipt must name this agent and
+    carry its current picture, and still be the token's URI."""
     caip2 = chain_register._chain(chain)
     aid = chain_link._agent_id(agent_id)
     registry = networks.ERC8004_REGISTRIES[caip2]
@@ -192,6 +245,17 @@ def confirm(chain: str, agent_id: Any, tx_hash: str, expected_uri: str, *, read:
         raise
     except Exception as e:  # noqa: BLE001
         raise LinkError(f"the chain's answer was not understood ({type(e).__name__}); nothing changed") from None
+    if not expected_uri:
+        _, stable_id = chain_link._me(stable)
+        try:
+            doc = strict_registration(got["agent_uri"])
+            pic = image if image is not None else reg.token_picture(stable_id)
+        except reg.RegisterError as e:
+            raise LinkError(str(e)) from None
+        if not reg.names_agent(got["agent_uri"], stable_id) or doc.get("image") != pic:
+            raise LinkError("that transaction did not put this agent's current picture into a registration that names "
+                            "it; not trusting it")
+        expected_uri = got["agent_uri"]
     if uri_now != expected_uri or got["agent_uri"] != expected_uri:
         raise LinkError(f"the token's registration on-chain (block {number}) is not the one that was sent: check "
                         f"transaction {tx_hash} on the explorer before sending anything again")

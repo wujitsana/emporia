@@ -457,10 +457,40 @@ the message below with the signer's wallet some other way and give it to the ter
 
 
 _SEL_REGISTER = "f2c298be"           # register(string)                          (erc8004_register.SEL_REGISTER_URI)
+_SEL_SET_URI = "0af28bd3"            # setAgentURI(uint256,string)                (erc8004_register.SEL_SET_AGENT_URI)
 _SEL_SET_WALLET = "2d1ef5ae"         # setAgentWallet(uint256,address,uint256,bytes) (erc8004_wallet.SEL_SET_AGENT_WALLET)
 _REG_SHOWN = {"name", "description", "services", "x402Support", "image", "type", "active", "registrations",
               "supportedTrust"}   # the keys the page shows, or the fixed ones it checks (see describe_call)
 _PICTURE = re.compile(r"data:image/(?:svg\+xml|png);base64,[A-Za-z0-9+/=]+")
+
+
+def _registration_rows(uri: str, raw: bytes) -> dict | None:
+    """The rows, picture and sizes of a registration given as an on-chain URI (what `register` and `setAgentURI`
+    carry), or None when it has more than the page can show honestly (the raw call only then)."""
+    from emporia.erc8004_register import REG_TYPE, decode_data_uri
+    doc = decode_data_uri(uri)
+    if doc is None:
+        return {"rows": [("Registration", "a link, not an on-chain file: " + uri[:200])], "image": None,
+                "data_bytes": len(raw), "image_bytes": 0}
+    services = doc.get("services") or []
+    if not isinstance(services, list) or len(services) > 1:
+        return None                 # a second service is not shown here: the raw call only
+    svc = next((x for x in services if isinstance(x, dict)), {})
+    if set(svc) - {"name", "endpoint", "stableId"}:
+        return None
+    image = doc.get("image") if isinstance(doc.get("image"), str) and _PICTURE.fullmatch(doc["image"]) else None
+    extra = sorted(set(doc) - _REG_SHOWN)
+    usual = {"type": REG_TYPE, "active": True, "registrations": [], "supportedTrust": []}
+    extra += [k for k, v in usual.items() if k in doc and doc[k] != v and k not in extra]
+    picture = ("below, stored on chain in this registration" if image
+               else "present, but not a small embedded image: not shown here" if doc.get("image") else "none")
+    rows = [("Name", str(doc.get("name") or "")), ("Description", str(doc.get("description") or "")),
+            ("Profile", str(svc.get("endpoint") or "")), ("Stable id", str(svc.get("stableId") or "")),
+            ("Accepts payments (x402)", "yes" if doc.get("x402Support") else "no"),
+            ("Picture", picture),
+            ("Also in the file (not shown here)", ", ".join(extra))]
+    return {"rows": [(k, v) for k, v in rows if v], "image": image, "data_bytes": len(raw),
+            "image_bytes": len(doc["image"].encode()) if isinstance(doc.get("image"), str) else 0}
 
 
 def describe_call(tx: dict) -> dict | None:
@@ -476,33 +506,21 @@ def describe_call(tx: dict) -> dict | None:
     sel, body = raw[:4].hex(), raw[4:]
     try:
         if sel == _SEL_REGISTER:
-            from emporia.erc8004_register import REG_TYPE, decode_data_uri
             (uri,) = decode(["string"], body)
             if bytes.fromhex(sel) + encode(["string"], [uri]) != raw:
                 return None
-            doc = decode_data_uri(uri)
-            if doc is None:
-                return {"kind": "register", "rows": [("Registration", "a link, not an on-chain file: " + uri[:200])],
-                        "image": None}
-            services = doc.get("services") or []
-            if not isinstance(services, list) or len(services) > 1:
-                return None                 # a second service is not shown here: the raw call only
-            svc = next((x for x in services if isinstance(x, dict)), {})
-            if set(svc) - {"name", "endpoint", "stableId"}:
+            shown = _registration_rows(uri, raw)
+            return None if shown is None else {"kind": "register", **shown}
+        if sel == _SEL_SET_URI:
+            agent_id, uri = decode(["uint256", "string"], body)
+            if bytes.fromhex(sel) + encode(["uint256", "string"], [agent_id, uri]) != raw:
                 return None
-            image = doc.get("image") if isinstance(doc.get("image"), str) and _PICTURE.fullmatch(doc["image"]) else None
-            extra = sorted(set(doc) - _REG_SHOWN)
-            usual = {"type": REG_TYPE, "active": True, "registrations": [], "supportedTrust": []}
-            extra += [k for k, v in usual.items() if k in doc and doc[k] != v and k not in extra]
-            picture = ("below, stored on chain in this registration" if image
-                       else "present, but not a small embedded image: not shown here" if doc.get("image") else "none")
-            rows = [("Name", str(doc.get("name") or "")), ("Description", str(doc.get("description") or "")),
-                    ("Profile", str(svc.get("endpoint") or "")), ("Stable id", str(svc.get("stableId") or "")),
-                    ("Accepts payments (x402)", "yes" if doc.get("x402Support") else "no"),
-                    ("Picture", picture),
-                    ("Also in the file (not shown here)", ", ".join(extra))]
-            return {"kind": "register", "rows": [(k, v) for k, v in rows if v], "image": image,
-                    "data_bytes": len(raw), "image_bytes": len(doc["image"].encode()) if isinstance(doc.get("image"), str) else 0}
+            shown = _registration_rows(uri, raw)
+            if shown is None:
+                return None
+            shown["rows"] = [("Identity", f"ERC-8004 agent #{agent_id}")] + shown["rows"] + [
+                ("Unchanged", "who owns the identity, and every balance; no value is sent")]
+            return {"kind": "set_uri", "agent_id": int(agent_id), **shown}
         if sel == _SEL_SET_WALLET:
             kinds = ["uint256", "address", "uint256", "bytes"]
             vals = decode(kinds, body)
@@ -532,9 +550,12 @@ def tx_page_html(tx: dict, *, chain_label: str, agent_name: str, summary: str, n
                                     "to (the registry)": tx["to"], "value": "0", "data (raw, as your wallet shows it)":
                                     tx["data"]}, indent=2))
     call = describe_call(tx)
-    fn_name = "setAgentWallet" if call and call["kind"] == "set_wallet" else "register"
+    fn_name = {"set_wallet": "setAgentWallet", "set_uri": "setAgentURI"}.get(call["kind"] if call else "", "register")
     name = html.escape(agent_name)
-    if call and call["kind"] == "set_wallet":
+    if call and call["kind"] == "set_uri":
+        title, head, button = ("Update the picture", f"Update the picture of {name}&rsquo;s ERC-8004 identity "
+                               f"#{call['agent_id']}", "Send the update")
+    elif call and call["kind"] == "set_wallet":
         title, head, button = "Set the agent wallet", f"Set where {name}&rsquo;s ERC-8004 identity is paid", "Send it"
     else:
         title, head, button = "Send the registration", f"Register {name} on ERC-8004", "Send the registration"
@@ -546,7 +567,7 @@ def tx_page_html(tx: dict, *, chain_label: str, agent_name: str, summary: str, n
     picture = (f'<div class="pic"><img src="{html.escape(call["image"], quote=True)}" alt="{name}&rsquo;s picture, as '
                f'registered" width="96" height="96"><span class="dim">The picture that goes on chain with this '
                'registration.</span></div>') if call and call.get("image") else ""
-    if call and call["kind"] == "register":
+    if call and call["kind"] in ("register", "set_uri"):
         inside = (f'{call["data_bytes"]:,} bytes: ' + (f'{call["image_bytes"]:,} of them are {name}&rsquo;s picture '
                   '(image data, which looks like random letters), ' if call["image_bytes"] else "")
                   + "the rest is the text above and the call&rsquo;s own framing. It holds no signature.")
@@ -590,6 +611,8 @@ CONN_TIMEOUT = 5.0                  # seconds a connection may sit silent before
 class SigningPage:
     """One page, one signature. `start()` binds; `wait()` serves until a signature arrives or the time is up.
     `SendPage` is the same page for sending one transaction: it overrides `render` and `accept` only."""
+
+    NOUN, NOUN_NOTE = "signature", ""
 
     def __init__(self, typed_data: dict, *, chain_label: str, agent_name: str, token: str | None = None,
                  timeout: float = TIMEOUT, port: int = 0, listen: str = HOST):
@@ -756,7 +779,8 @@ class SigningPage:
         try:
             while self.result is None:
                 if time.monotonic() - began >= self.timeout:
-                    raise BrowserSignError(f"no signature arrived in {int(self.timeout // 60) or 1} minutes: the page is closed")
+                    raise BrowserSignError(f"no {self.NOUN} arrived in {int(self.timeout // 60) or 1} minutes: the page is closed"
+                                       + self.NOUN_NOTE)
                 self._server.handle_request()
             return self.result
         finally:
@@ -770,6 +794,10 @@ class SigningPage:
 class SendPage(SigningPage):
     """One page, one transaction the person's wallet sends. The page returns only the transaction hash (and the account
     that sent it); the CLI then reads the chain itself, trusting nothing the page says. `tx` is `{chain_id, to, data}`."""
+
+    NOUN = "transaction"
+    NOUN_NOTE = (" here. Your wallet may still have sent it: look at its account on the block explorer before running "
+                 "the command again (a repeat could send a second transaction)")
 
     def __init__(self, tx: dict, *, chain_label: str, agent_name: str, summary: str, token: str | None = None,
                  timeout: float = TIMEOUT, port: int = 0, listen: str = HOST):

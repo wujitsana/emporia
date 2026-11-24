@@ -74,9 +74,9 @@ class PinnedReader:
             self.chain_id = int(caip2.split(":", 1)[1])
         except ValueError:
             raise ChainUnknown(f"not an EVM chain: {caip2}") from None
-        if tag not in ("finalized", "safe"):
+        if tag not in ("finalized", "safe", "latest"):
             raise ChainUnknown(f"unknown block tag {tag!r}")
-        self.tag = tag                  # which block the reader pins: `finalized`, or `safe` (minutes, not a quarter hour)
+        self.tag = tag                  # which block the reader pins: `finalized`, `safe` (minutes, not a quarter hour), or `latest`
         self.caip2 = caip2
         self.urls = list(urls) if urls else rpc_for(caip2)
         if not self.urls:

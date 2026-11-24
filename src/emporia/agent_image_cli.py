@@ -20,7 +20,20 @@ def _p(msg: str) -> None:
     print(f"agent update-8004-image: {msg}")
 
 
-def _check_flags(browser: bool, from_agent_wallet: bool, max_gas: int, dry_run: bool, port: int, listen: str, chain: str) -> str:
+def stray_flags(a: Any) -> list[str]:
+    """Options of other `emporia agent` actions that were given with this one (the parser takes them all)."""
+    return [f for f, v in (("--wait", a.wait), ("--signer", a.signer), ("--no-image", a.no_image),
+                           ("--signature", a.signature), ("--issued-at", a.issued_at), ("--handle", a.handle),
+                           ("--style", a.style), ("--text", a.text), ("--bio", a.bio), ("--post", a.post),
+                           ("--out", a.out), ("--draft", a.draft), ("--agent", a.agent)) if v]
+
+
+def _check_flags(browser: bool, from_agent_wallet: bool, max_gas: int, dry_run: bool, port: int, listen: str, chain: str,
+                 tx: str = "", agent_id: str = "", stray: Any = ()) -> str:
+    if stray:
+        return f"{', '.join(stray)} {'does' if len(stray) == 1 else 'do'} not apply to update-8004-image"
+    if tx and (browser or from_agent_wallet or dry_run or max_gas):
+        return "--tx reads a transaction already sent: do not give --browser, --from-agent-wallet, --max-gas or --dry-run with it"
     if (port or listen != "auto") and not browser:
         return "--port and --listen go with --browser"
     if not chain:
@@ -29,6 +42,8 @@ def _check_flags(browser: bool, from_agent_wallet: bool, max_gas: int, dry_run: 
         return "give one of --browser (your wallet owns the identity) or --from-agent-wallet (the agent's own wallet owns it)"
     if max_gas and not from_agent_wallet:
         return "--max-gas goes with --from-agent-wallet"
+    if (tx or ((browser or from_agent_wallet) and not dry_run)) and not str(agent_id or "").strip():
+        return "--agent-id N is required here (the card's number is not trusted to decide what gets sent or read)"
     return ""
 
 
@@ -40,7 +55,10 @@ def _print_files(out: dict[str, Any]) -> None:
 
 
 def _indent(doc: dict[str, Any]) -> str:
-    return "\n".join("    " + line for line in json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False).splitlines())
+    """The file as ASCII only (non-ASCII text as \\u escapes): what is on-chain is a stranger's text, and a control,
+    bidi or ANSI character must not reach the terminal."""
+    text = json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=True).replace("\x7f", "?")
+    return "\n".join("    " + line for line in text.splitlines())
 
 
 def _print_call(name: str, out: dict[str, Any]) -> bool:
@@ -49,9 +67,19 @@ def _print_call(name: str, out: dict[str, Any]) -> bool:
     print("  " + out["explain"] + "\n")
     print(f"    identity:   #{out['agent_id']}, owned by {out['owner']}")
     print(f"    registry:   {out['registry']}  (the ERC-8004 identity registry, chain id {out['chain_id']})")
+    if out.get("id_from_card"):
+        print(f"    (the number #{out['agent_id']} is from {name}'s card on its relay, which is not trusted for what gets "
+              "sent: sending needs --agent-id)")
     if out["already"]:
         print("\n  The registration already carries this picture: nothing to do.")
         return True
+    if out.get("pending"):
+        print("\n  The chain's latest block already holds the new registration; it is not at the safe block yet. "
+              "Nothing is sent. Read it once it is final with --tx HASH (the explorer lists the transaction).")
+        return True
+    if out.get("form_changed"):
+        print("    note:       the old registration is stored in a plain-text form; the new one is written in the usual "
+              "base64 form (the fields are the same)")
     print(f"    function:   {out['function']}, selector {out['selector']}")
     print("    value:      0 (gas only)")
     print(f"    checked:    the registry would accept it from the owner (simulated now); about {out['gas_estimate']:,} gas")
@@ -62,18 +90,24 @@ def _print_call(name: str, out: dict[str, Any]) -> bool:
 
 def update_8004_image(name: str, chain: str, agent_id: str = "", yes: bool = False, browser: bool = False,
                       from_agent_wallet: bool = False, max_gas: int = 0, dry_run: bool = False, port: int = 0,
-                      listen: str = "auto") -> int:
+                      listen: str = "auto", stray: Any = (), tx: str = "") -> int:
     t = C._link_target("update-8004-image", name)      # no such agent, or an unattended turn is live
     if t is None:
         return 1
     if C._refuse_in_agent_session("update-8004-image"):
         return 1
-    if why := _check_flags(browser, from_agent_wallet, max_gas, dry_run, port, listen, chain):
+    if why := _check_flags(browser, from_agent_wallet, max_gas, dry_run, port, listen, chain, tx, agent_id, stray):
         _p(why)
         return 1
     if not C._cli()._persons_terminal():
         _p("replacing a registration is the person's act: run it in your own terminal. (--yes does not stand in for it.)")
         return 1
+    if tx:
+        from emporia import erc8004_register as reg
+        if why := reg.tx_problem(tx):
+            _p(why)
+            return 1
+        return _after(t, name, chain, {"agent_id": str(agent_id).strip(), "new_uri": ""}, tx.strip())
     if browser and not dry_run and C._refuse_with_desktop_control("update-8004-image", "--browser has a browser wallet send", t):
         return 1
     if from_agent_wallet and not dry_run and C._refuse_with_desktop_control(
@@ -105,13 +139,16 @@ def _from_agent_wallet(t: C._Target, name: str, chain: str, out: dict[str, Any],
         print("    " + line)
     if not C._ask_to_send(f"Send it from {out['wallet']} on {out['chain_label']}? [y/N]"):
         return 0
-    sent = C._chain_run(t, "send", chain, out["agent_id"], max_gas, out["owner"], out["quote"], mod="chain_image")
+    sent = C._chain_run(t, "send", chain, out["agent_id"], max_gas, out["owner"], out["calldata_digest"], out["quote"],
+                        mod="chain_image")
     if not sent.get("success"):
         _p(str(sent.get("error")))
         if sent.get("timeout"):
             print(f"  The wallet is {out['wallet']}.")
+            print("  The wallet may already have sent the transaction. Look at its address on the block explorer before "
+                  "running this again: a repeat could send a second update.")
             if sent.get("tx_hash"):
-                print(f"  The transaction, if it was sent, is {sent['tx_hash']}: look it up on the block explorer.")
+                print(f"  The transaction, if it was sent, is {sent['tx_hash']}: read it with --tx {sent['tx_hash']}.")
         return 1
     print(f"  Sent transaction {sent['tx_hash']} from {sent['wallet']}.")
     return _after(t, name, chain, out, sent["tx_hash"])
@@ -148,11 +185,13 @@ def _in_browser(t: C._Target, name: str, chain: str, built: dict[str, Any], yes:
     try:
         got = page.wait()
     except browser_sign.BrowserSignError as e:
-        _p(f"{e}; nothing sent")
+        _p(str(e))
         return 1
     except KeyboardInterrupt:
         page.close()
-        print("\n  cancelled; nothing sent (if your wallet already sent it, look the transaction up on the explorer).")
+        print("\n  cancelled. Nothing was sent from here, but your wallet may already have sent the transaction: look at "
+              "its account on the block explorer before running this again (a repeat could send a second update). "
+              "If it did, read it with --tx HASH.")
         return 1
     print(f"  Your wallet sent transaction {got['tx_hash']} from {got['account']}.")
     return _after(t, name, chain, built, got["tx_hash"])
@@ -166,7 +205,8 @@ def _after(t: C._Target, name: str, chain: str, built: dict[str, Any], tx: str) 
         return C._chain_run(t, "confirm", chain, built["agent_id"], tx, built["new_uri"], mod="chain_image")
 
     out = C._wait_for(ask, lambda o: bool(o.get("success")) or not C._not_yet(o), "the transaction to be safe",
-                      f"look up {tx} on the block explorer (the update is not undone by waiting less)")
+                      f"emporia agent update-8004-image {name} --chain {C._cmd_chain(chain)} --agent-id {built['agent_id']} "
+                      f"--tx {tx}")
     if out is None:
         return 1
     if not out.get("success"):
