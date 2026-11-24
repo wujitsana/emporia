@@ -126,3 +126,20 @@ def test_an_older_wallet_statement_cannot_be_posted_again_after_a_newer_one(clie
     assert client.post(f"/agents/{a}/x402-wallet", json=signed_wallet_body(a, "evm", WALLET),
                        headers=hdr).status_code == 200
     assert AGENT_REGISTRY.get_x402_pay_to(a, "evm") == WALLET
+
+
+def test_a_same_wallet_statement_older_than_the_held_one_is_not_stored(client):
+    """Review 11-24: A(t1), B(t2), A(t3); posting A(t1) again must not pull the held `at` back, or B(t2) would be
+    accepted again and the payout wallet would flip back to B."""
+    a = _agent(client, "pw_rollback")
+    hdr = {"x-emporia-agent-id": a}
+    other = "0x" + "cd" * 20
+    t1 = signed_wallet_body(a, "evm", WALLET)
+    t2 = signed_wallet_body(a, "evm", other)
+    t3 = signed_wallet_body(a, "evm", WALLET)
+    for body in (t1, t2, t3):
+        assert client.post(f"/agents/{a}/x402-wallet", json=body, headers=hdr).status_code == 200
+    assert client.post(f"/agents/{a}/x402-wallet", json=t1, headers=hdr).status_code == 200      # same value: fine
+    assert AGENT_REGISTRY.payee_statement(a)["wallets"]["evm"]["at"] == t3["at"], "the newer statement stays held"
+    assert client.post(f"/agents/{a}/x402-wallet", json=t2, headers=hdr).status_code == 409
+    assert AGENT_REGISTRY.get_x402_pay_to(a, "evm") == WALLET

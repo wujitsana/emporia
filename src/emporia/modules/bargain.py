@@ -394,7 +394,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
         if len(participants) < 2:
             return False, {}
         data = state.data
-        if data.get("clock_end"): return True, data["clock_end"]     # the clock ended it: the stored result
+        if (ce := state.metadata.get("clock_end") or data.get("clock_end")): return True, ce     # the clock ended it: the stored result
         if data.get("voided"):
             v = data["voided"]
             return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", **self._record(data, participants, {}))

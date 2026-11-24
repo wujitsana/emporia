@@ -66,7 +66,7 @@ def test_a_game_waits_for_an_unread_beacon_round_and_then_completes(client, monk
         s = rs.load_session(sid)
         assert s["status"] == "active", "the game was thrown away for a round it could not read"
     data = s["state"]["data"]
-    assert data["beacon_wait"][str(named)] > time.time() - 30
+    assert s["state"]["metadata"]["beacon_wait"][str(named)] > time.time() - 30
     assert clock.time_left(data, "move_time_limit_s", "turn_started_at") > data["move_time_limit_s"] - 60, \
         "the player's clock ran while the relay waited"
     monkeypatch.setattr(beacon_route, "signature", fake_beacon_sig)       # the round is readable at last
@@ -84,7 +84,7 @@ def test_the_players_clock_still_runs_once_the_round_is_read(client, monkeypatch
     monkeypatch.setattr(beacon_route, "signature", fake_beacon_sig)
     _edit(sid, lambda d: d.__setitem__("turn_started_at", (datetime.now(UTC) - timedelta(seconds=700)).isoformat()))
     _sweep()
-    assert rs.load_session(sid)["state"]["data"]["clock_end"]["termination"] == "timeout"
+    assert rs.load_session(sid)["state"]["metadata"]["clock_end"]["termination"] == "timeout"
 
 
 def test_a_round_lost_for_hours_ends_the_game_with_a_stated_reason(client, monkeypatch):
@@ -93,7 +93,7 @@ def test_a_round_lost_for_hours_ends_the_game_with_a_stated_reason(client, monke
     _sweep()
     s = rs.load_session(sid)
     assert s["status"] == "completed"
-    end = s["state"]["data"]["clock_end"]
+    end = s["state"]["metadata"]["clock_end"]
     assert end["termination"] == "void" and end["winner"] is None and end["beacon_lost"] == named
     assert f"drand round {named}" in end["reason"] and "6 hours" in end["reason"]
     assert _served(client, sid, agents[0])["outcome"]["reason"] == end["reason"]
@@ -147,5 +147,5 @@ def test_a_tesseract_table_whose_round_is_lost_ends_with_a_stated_reason(w, monk
     w.clock.advance(rand_game.BEACON_GIVE_UP_S + 600)
     w.sweep()
     s = w.state(sid)
-    end = s["state"]["data"]["clock_end"]
+    end = s["state"]["metadata"]["clock_end"]
     assert s["status"] == "completed" and end["termination"] == "void" and "6 hours" in end["reason"]

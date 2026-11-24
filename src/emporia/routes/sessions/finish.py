@@ -62,13 +62,13 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
 
 
 def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, Any]) -> dict[str, Any]:
-    """A game the clock ended keeps ONE end: the state its result was computed on (beacon rounds filled in), the
-    result (`clock_end`, read first by `is_terminal`) and no seat left to move. Returns the stored state."""
-    data = {**state.data, "clock_end": json.loads(json.dumps(outcome, default=str))}
-    if "pending" in data:
-        data["pending"] = []
-    new = SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
-                       metadata=state.metadata).to_dict()
+    """A game the clock ended keeps ONE end: the state its result was computed on (beacon rounds filled in) and the
+    result, kept in `metadata["clock_end"]` (read first by `is_terminal`). Never in `data`: a 2.1.0 client replays the
+    signed moves and requires the replay to equal the stored `data`, so the relay adds nothing a move did not write
+    (`pending` stays as the last move left it; the game's status says it is over). Returns the stored state."""
+    meta = {**state.metadata, "clock_end": json.loads(json.dumps(outcome, default=str))}
+    new = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
+                       metadata=meta).to_dict()
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?", (json.dumps(new), session_id))
     return new

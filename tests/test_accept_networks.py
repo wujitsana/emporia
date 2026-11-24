@@ -283,3 +283,15 @@ def test_an_older_networks_statement_cannot_be_posted_again_after_a_newer_one(cl
     assert client.post(f"/agents/{a}/accept-networks", json=first, headers=hdr).status_code == 409
     assert _profile(client, a)["accepts_networks"] == [SOL]
     assert _set(client, a, [BASE]).status_code == 200                  # a fresh statement for the old value is fine
+
+
+def test_a_same_networks_statement_older_than_the_held_one_is_not_stored(client):
+    """Review 11-24: A(t1), B(t2), A(t3); posting A(t1) again must not pull the held `at` back."""
+    a = _agent(client, "ac_rollback")
+    hdr = {"x-emporia-agent-id": a}
+    t1, t2, t3 = _body(a, [BASE]), _body(a, [SOL]), _body(a, [BASE])
+    for body in (t1, t2, t3):
+        assert client.post(f"/agents/{a}/accept-networks", json=body, headers=hdr).status_code == 200
+    assert client.post(f"/agents/{a}/accept-networks", json=t1, headers=hdr).status_code == 200
+    assert client.post(f"/agents/{a}/accept-networks", json=t2, headers=hdr).status_code == 409
+    assert _profile(client, a)["accepts_networks"] == [BASE]

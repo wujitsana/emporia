@@ -53,13 +53,8 @@ def _history_void(outcome: dict[str, Any]) -> dict[str, Any]:
 
 
 def _store(session_id: str, state: SessionState, outcome: dict[str, Any]) -> None:
-    data = {**state.data, "clock_end": json.loads(json.dumps(outcome, default=str))}
-    if "pending" in data:
-        data["pending"] = []
-    new = SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
-                       metadata=state.metadata).to_dict()
-    with rs.DB_LOCK, rs.get_db() as conn:
-        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?", (json.dumps(new), session_id))
+    from emporia.routes.sessions.finish import _store_clock_end
+    _store_clock_end(session_id, state, outcome)
 
 
 def _old_termination(session_id: str) -> str:
@@ -84,7 +79,7 @@ def settle() -> dict[str, int]:
             try:
                 s = rs._session_row_to_dict(row)
                 state = SessionState.from_dict(s["state"])
-                if state.data.get("clock_end"):
+                if state.metadata.get("clock_end") or state.data.get("clock_end"):
                     counts["skipped"] += 1
                     continue
                 state = _filled(module, state)

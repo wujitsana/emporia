@@ -680,7 +680,7 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
         participants = state.metadata.get("participants", [])
         data = state.data
         if len(participants) < 2: return False, {}
-        if data.get("clock_end"): return True, data["clock_end"]     # the clock ended it: the stored result
+        if (ce := state.metadata.get("clock_end") or data.get("clock_end")): return True, ce     # the clock ended it: the stored result
         if data.get("voided"):
             v = data["voided"]
             return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", moves=len(data.get("moves") or []))

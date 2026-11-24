@@ -23,12 +23,14 @@ def _hold_for_beacon(module, s: dict, state: SessionState) -> SessionState:
     if not rnd or not beacon.available(rnd, now_ts):
         return state
     key = None if module.HAS_CLOCK_PHASE else next((k for k in ("turn_started_at", "phase_started_at") if state.data.get(k)), None)
-    stored = {**s["state"], "data": rand_game.note_wait(s["state"]["data"], rnd, now_ts, key)}
+    in_meta = bool(getattr(module, "REPLAY_WITH_RAND", False))
+    data, meta = rand_game.note_wait(s["state"]["data"], s["state"].get("metadata") or {}, rnd, now_ts, key, in_meta)
+    stored = {**s["state"], "data": data, "metadata": meta}
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
                      (json.dumps(stored), s["session_id"], s["step_number"]))
-    return SessionState(data=rand_game.note_wait(state.data, rnd, now_ts, key), current_agent=state.current_agent,
-                        step_number=state.step_number, metadata=state.metadata)
+    data, meta = rand_game.note_wait(state.data, state.metadata, rnd, now_ts, key, in_meta)
+    return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number, metadata=meta)
 
 
 async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
@@ -72,6 +74,10 @@ async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
                             _watch_clock(s["session_id"])
                         except Exception:  # noqa: BLE001 — the next sweep tries again
                             pass
+                continue
+            # The awaits above (a beacon fetch) let a move land: the end was computed on the state read before them.
+            now_row = rs.load_session(s["session_id"])
+            if not now_row or now_row["status"] != "active" or now_row["step_number"] != s["step_number"]:
                 continue
             # Claimed like a fund, so a racing submit_action and this sweep
             # cannot both settle the same session.

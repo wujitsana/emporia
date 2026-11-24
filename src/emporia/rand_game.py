@@ -143,10 +143,16 @@ def wait_mark(data: dict[str, Any], rnd: int | None) -> float:
     return float((data.get("beacon_wait") or {}).get(str(rnd), 0) or 0)
 
 
-def note_wait(data: dict[str, Any], rnd: int, now_ts: float, clock_key: str | None) -> dict[str, Any]:
-    """`data` with the wait on `rnd` noted at `now_ts`, and the move clock `clock_key` (an ISO start time, if the
-    game keeps one) started no earlier: a player is never timed out for the relay's wait."""
-    out = {**data, "beacon_wait": {**(data.get("beacon_wait") or {}), str(rnd): now_ts}}
-    if clock_key and out.get(clock_key):
-        out[clock_key] = max(datetime.fromisoformat(out[clock_key]), datetime.fromtimestamp(now_ts, UTC)).isoformat()
-    return out
+def note_wait(data: dict[str, Any], metadata: dict[str, Any], rnd: int, now_ts: float, clock_key: str | None,
+              in_metadata: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """`(data, metadata)` with the wait on `rnd` noted at `now_ts`, and the move clock `clock_key` (an ISO start time, if
+    the game keeps one) started no earlier: a player is never timed out for the relay's wait. A game whose signed log is
+    replayed against its stored `data` (`REPLAY_WITH_RAND`) keeps the mark in `metadata`: the replay compares `data`
+    and does not know the mark. (The clock key ends in `_at`, which the replay leaves out.)"""
+    if in_metadata:
+        metadata = {**metadata, "beacon_wait": {**(metadata.get("beacon_wait") or {}), str(rnd): now_ts}}
+    else:
+        data = {**data, "beacon_wait": {**(data.get("beacon_wait") or {}), str(rnd): now_ts}}
+    if clock_key and data.get(clock_key):
+        data = {**data, clock_key: max(datetime.fromisoformat(data[clock_key]), datetime.fromtimestamp(now_ts, UTC)).isoformat()}
+    return data, metadata

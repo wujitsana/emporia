@@ -50,10 +50,10 @@ def _one_move_at_a_time(fn):
 
 
 def _step_still(session_id: str, step: int) -> bool:
-    """The backstop under the lock: the stored step is still the one this move was checked against."""
+    """The backstop under the lock: the stored step is still the one this move was checked against, and the game is still active."""
     with rs.DB_LOCK, rs.get_db() as conn:
-        row = conn.execute("SELECT step_number FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
-    return bool(row) and row[0] == step
+        row = conn.execute("SELECT step_number, status FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+    return bool(row) and row[0] == step and row[1] == "active"
 
 
 def _require_step_still(session_id: str, step: int) -> None:

@@ -30,6 +30,10 @@ def _complete(sid):
         conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
 
 
+def _end(sid):
+    return rs.load_session(sid)["state"]["metadata"].get("clock_end")
+
+
 def _data(sid):
     return rs.load_session(sid)["state"]["data"]
 
@@ -48,20 +52,20 @@ def test_a_finished_table_with_all_its_rounds_gets_its_win_and_ledger_rows_once(
         sess = E.play(w, sid, names, {n: "lite" for n in names}, seed=3, say=True)
         assert sess["status"] == "completed"
         # as a table finished by the old code was left: no stored end, and no ledger rows (its void was recorded)
-        assert "clock_end" not in _data(sid)
+        assert not _end(sid)
         win = get_interaction_module(rs.load_session(sid)["module_type"]).is_terminal(SessionState.from_dict(rs.load_session(sid)["state"]))[1]
         with rs.DB_LOCK, rs.get_db() as conn:
             conn.execute("DELETE FROM tesseract_results WHERE session_id = ?", (sid,))
         assert _tesseract_rows(sid) == []
         beacon_resettle.settle()
-        stored = _data(sid)["clock_end"]
+        stored = _end(sid)
         assert stored["termination"] == "table" and stored["winner"]
         assert stored["winner"] == win["winner"]
         rows = _tesseract_rows(sid)
         assert len(rows) == 3 and sum(r["won"] for r in rows) == 1
         again = beacon_resettle.settle()
         assert again["changed"] == 0
-        assert _data(sid)["clock_end"] == stored and len(_tesseract_rows(sid)) == 3
+        assert _end(sid) == stored and len(_tesseract_rows(sid)) == 3
     finally:
         w.close()
 
@@ -78,7 +82,7 @@ def test_a_game_the_move_clock_voided_reads_as_that_and_not_as_a_lost_beacon(cli
     _edit(sid, stale)
     _complete(sid)
     beacon_resettle.settle()
-    end = _data(sid)["clock_end"]
+    end = _end(sid)
     assert end["termination"] == "void" and "beacon_lost" not in end
     assert end["reason"] == beacon_resettle.HISTORY_REASON
     state = SessionState.from_dict(rs.load_session(sid)["state"])
@@ -122,6 +126,6 @@ def test_a_voided_game_whose_round_was_read_later_is_not_turned_into_a_loss_on_t
     _complete(sid)
     monkeypatch.setattr(beacon_route, "cached", fake_beacon_sig)
     beacon_resettle.settle()
-    end = _data(sid)["clock_end"]
+    end = _end(sid)
     assert end["termination"] == "void" and end["winner"] is None
     assert end["reason"] == beacon_resettle.HISTORY_REASON
