@@ -348,6 +348,7 @@ import hmac as _hmac
 _JWT_TTL_SECONDS = 3600                  # 1-hour sessions
 _CHALLENGE_STORE: dict[str, tuple[str, float]] = {}   # challenge_id → (nonce, expires_at)
 _CHALLENGE_TTL = 300.0  # 5-minute window to complete sign
+_CHALLENGE_CEILING = 5000       # open challenges, all addresses together; past it a new one is 429
 
 
 def _jwt_encode(payload: dict) -> str:
@@ -5042,11 +5043,12 @@ async def dashboard_challenge(request: Request):
         body = None
     if isinstance(body, dict) and isinstance(body.get("agent_id"), str):
         _check_signin_agent_limit(request, body["agent_id"])
-    # Prune expired challenges
     now = time.time()
-    expired = [k for k, (_, exp) in _CHALLENGE_STORE.items() if exp < now]
-    for k in expired:
-        _CHALLENGE_STORE.pop(k, None)
+    if len(_CHALLENGE_STORE) >= _CHALLENGE_CEILING // 2:     # prune only when the store is filling up
+        for k in [k for k, (_, exp) in _CHALLENGE_STORE.items() if exp < now]:
+            _CHALLENGE_STORE.pop(k, None)
+        if len(_CHALLENGE_STORE) >= _CHALLENGE_CEILING:
+            raise HTTPException(429, "too many sign-in challenges are open; try again in a few minutes")
 
     challenge_id = secrets.token_urlsafe(16)
     nonce = secrets.token_hex(32)
@@ -6612,17 +6614,9 @@ async def ws_global_events(ws: WebSocket):
 
 @app.websocket("/ws/{session_id}")
 async def ws_session(ws: WebSocket, session_id: str):
-    """Live session feed. Gated the same way as GET /sessions/{id}/actions
-    (_session_viewer_allowed()) — public sessions (default, e.g. chess spectator/replay)
-    stay open to any connection; participants-only sessions (paid modules by default)
-    require the caller to be a participant or the operator.
-
-    N4-5 (N4 review R7): used to fail OPEN on an unknown session_id — `if s and not
-    _session_viewer_allowed(...)` skipped the gate entirely when `s` was falsy, so an
-    unrecognized id was accepted and registered into ws_connections[session_id], where
-    it would receive anything later broadcast to that key. ws_room already rejects an
-    unknown room_id; this now matches that fail-closed shape.
-    """
+    """Live session feed, gated as GET /sessions/{id}/actions (_session_viewer_allowed()): a public session is open
+    to any connection, a participants-only one to its participants and the operator, and every send re-checks
+    that. An unknown session_id is refused (N4-5: it used to fail open)."""
     if await _ws_refused(ws):
         return
     s = load_session(session_id)

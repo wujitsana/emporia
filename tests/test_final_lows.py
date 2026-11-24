@@ -203,3 +203,20 @@ def test_a_session_socket_is_registered_and_rechecked_after_the_agent_goes_or_th
         agent_routes.retire(a, operator_removal=True)
         assert not rs._ws_still_authorised(metas[a]), "a removed agent's session socket goes"
     assert not [w for w, m in rs._ws_auth.items() if m.get("session_id") == sid], "closed sockets are forgotten"
+
+
+def test_the_challenge_store_has_a_global_ceiling_and_frees_room_when_entries_expire(monkeypatch):
+    """Audit R4: sign-in challenges had no global cap; only many addresses could grow the store."""
+    import time
+    client = TestClient(app, client=("127.0.0.1", 51810))
+    monkeypatch.setattr(rs, "_CHALLENGE_CEILING", 6)
+    monkeypatch.setattr(rs, "_CHALLENGE_STORE", {})
+    for _ in range(6):
+        assert client.post("/dashboard/challenge").status_code == 200
+    full = client.post("/dashboard/challenge")
+    assert full.status_code == 429, full.text
+    assert len(rs._CHALLENGE_STORE) == 6
+    for k, (nonce, _) in list(rs._CHALLENGE_STORE.items()):
+        rs._CHALLENGE_STORE[k] = (nonce, time.time() - 1)           # all expired
+    assert client.post("/dashboard/challenge").status_code == 200
+    assert len(rs._CHALLENGE_STORE) == 1
