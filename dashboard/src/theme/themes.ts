@@ -1,8 +1,8 @@
 import { TINTS, type Tint } from "./tokens.ts";
 
-export const THEMES = ["theme-light", "theme-vivid", "theme-dark"] as const;
+export const THEMES = ["theme-light", "theme-pastel", "theme-vivid", "theme-dark"] as const;
 export type Theme = (typeof THEMES)[number];
-/** The two the mode circle switches between; vivid is the middle circle's own toggle. */
+/** The two the mode circle switches between; vivid (the switch) and pastel (the circle under it) are their own toggles. */
 export type BaseTheme = "theme-light" | "theme-dark";
 
 export const DEFAULT_TINT: Tint = "tint-green";
@@ -32,16 +32,31 @@ export function normalizeBase(v: string | null | undefined, theme?: Theme): Base
   return theme === "theme-dark" ? "theme-dark" : "theme-light";
 }
 
-/** The mode circle: light ⇄ dark. From vivid it leaves vivid for the *other* of the two. */
+/** Vivid and pastel sit beside light and dark: they are on or off, and off returns to the last of light / dark. */
+export type OverlayTheme = "theme-vivid" | "theme-pastel";
+
+/** The mode circle: light ⇄ dark. From vivid or pastel it leaves for the *other* of the two. */
 export function toggleTheme(current: Theme, base: BaseTheme = "theme-light"): Theme {
-  const from = current === "theme-vivid" ? base : current;
+  const from = current === "theme-vivid" || current === "theme-pastel" ? base : current;
   return from === "theme-dark" ? "theme-light" : "theme-dark";
 }
 
-/** The vivid circle: on, or off back to the last of light / dark. */
-export function toggleVivid(current: Theme, base: BaseTheme): Theme {
-  return current === "theme-vivid" ? base : "theme-vivid";
+/** The `T` key: light → pastel → dark → light. From vivid it goes on from the last of light / dark. */
+const KEY_CYCLE: readonly Theme[] = ["theme-light", "theme-pastel", "theme-dark"];
+export function cycleTheme(current: Theme, base: BaseTheme = "theme-light"): Theme {
+  const from = current === "theme-vivid" ? base : current;
+  return KEY_CYCLE[(KEY_CYCLE.indexOf(from) + 1) % KEY_CYCLE.length];
 }
+
+/** A toggle of vivid or pastel: on, or off back to the last of light / dark. Turning one on turns the other off. */
+function toggleOverlay(on: OverlayTheme, current: Theme, base: BaseTheme): Theme {
+  return current === on ? base : on;
+}
+export const toggleVivid = (current: Theme, base: BaseTheme): Theme => toggleOverlay("theme-vivid", current, base);
+export const togglePastel = (current: Theme, base: BaseTheme): Theme => toggleOverlay("theme-pastel", current, base);
+
+/** Light and dark are the bases; anything else (vivid, pastel) is laid over the last of them. */
+export const isBaseTheme = (t: Theme): t is BaseTheme => t === "theme-light" || t === "theme-dark";
 
 export function nextTint(current: Tint): Tint {
   const i = TINTS.indexOf(current);

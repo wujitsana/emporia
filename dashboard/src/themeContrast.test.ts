@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { contrast, type Gamut } from "./badges/color.ts";
 import { TINTS, TINT_LABELS } from "./themeConfig.ts";
-import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, vividPalette } from "./themePalette.ts";
+import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, lightPalette, pastelPalette, vividPalette } from "./themePalette.ts";
 import { themeColors, type ThemeName } from "./badges/tokens.ts";
 import { COMPANIONS } from "./palette.ts";
 import { hexToRgb } from "./badges/color.ts";
@@ -21,7 +21,7 @@ const DASH = read("theme/theme.generated.css");
 const KIT = DASH;
 
 const AA = 4.5;
-const THEMES: ThemeName[] = ["light", "vivid", "dark"];
+const THEMES: ThemeName[] = ["light", "pastel", "vivid", "dark"];
 
 describe("contrast of every tint in every theme", () => {
   for (const gamut of ["css", "clip"] as Gamut[]) {
@@ -139,5 +139,45 @@ describe("the chat sender names", () => {
       expect(rgbHex(deepPalette(tint).accent), tint).toBe(tint === "tint-green" ? "#2ae13f" : COMPANIONS[tint].light);
       expect(rgbHex(themeColors("animatic", "light", tint).accent), tint).toBe(COMPANIONS[tint].deep);
     }
+  });
+});
+
+describe("pastel: the light theme with the tint's light companion for its accents", () => {
+  const NON_TEXT = 3;
+  for (const gamut of ["css", "clip"] as Gamut[]) {
+    it(`has the light page, panel and border; the bar ink reaches ${AA}:1 on the fill and the line ${NON_TEXT}:1 on the page and panel (${gamut} gamut)`, () => {
+      const fails: string[] = [];
+      for (const tint of TINTS) {
+        const p = pastelPalette(tint, gamut), l = lightPalette(tint, gamut);
+        expect([p.bg, p.panel, p.border, p.text], tint).toEqual([l.bg, l.panel, l.border, l.text]);
+        expect(rgbHex(p.fill), tint).toBe(COMPANIONS[tint].light);
+        const ink = contrast(p.fillInk, p.fill);
+        if (ink < AA) fails.push(`${tint} ink on the fill: ${ink.toFixed(2)}`);
+        // The line (frames, ticks, game lines) is the deep companion; the bar ink is it where it reads, else the page's ink.
+        for (const [what, surface] of [["page", p.bg], ["panel", p.panel]] as const) {
+          const r = contrast(p.accent, surface);
+          if (r < NON_TEXT) fails.push(`${tint} line on the ${what}: ${r.toFixed(2)}`);
+        }
+        const deepInk = contrast(hexToRgb(COMPANIONS[tint].deep), p.fill) >= AA;
+        expect(rgbHex(p.fillInk), tint).toBe(deepInk ? COMPANIONS[tint].deep : rgbHex(p.text));
+      }
+      expect(fails).toEqual([]);
+    });
+  }
+
+  it("the generated CSS shares the light rules and writes the fill, the line and the deep ink", () => {
+    expect(DASH).toContain("body.theme-light.tint-green,\nbody.theme-pastel.tint-green {");
+    expect(DASH).toMatch(/body\.e-look\.theme-pastel \{\n  --anim-fill: var\(--tint-light, #72e072\);\n  --anim-line: var\(--tint-deep, #006c00\);/);
+    expect(DASH).toContain("{ --anim-ink: var(--tint-deep, #006c00); }");
+  });
+
+  it("prints the pastel table when asked", () => {
+    const rows = TINTS.map((tint) => {
+      const p = pastelPalette(tint);
+      return [TINT_LABELS[tint], rgbHex(p.bg), rgbHex(p.panel), rgbHex(p.border), rgbHex(p.text), rgbHex(p.fill), rgbHex(p.fillInk),
+        contrast(p.fillInk, p.fill).toFixed(2), contrast(p.text, p.bg).toFixed(2), contrast(p.accent, p.bg).toFixed(2), contrast(p.accent, p.panel).toFixed(2)].join(" | ");
+    });
+    if ((proc as unknown as { env: Record<string, string> }).env.THEME_CONTRAST_TABLE) console.info("tint | page | panel | border | text | fill | bar ink | ink/fill | text/page | line/page | line/panel\n" + rows.join("\n"));
+    expect(rows).toHaveLength(6);
   });
 });

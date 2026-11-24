@@ -13,6 +13,7 @@ import postcss, { type Rule } from "postcss";
 import { describe, expect, it } from "vitest";
 import { contrast, mixOver, relativeOklch, type Gamut } from "./badges/color.ts";
 import { allThemes } from "./badges/tokens.ts";
+import { LINE_L } from "./theme/tokens.ts";
 
 type Fs = { readFileSync(p: string, enc: "utf8"): string };
 const proc = (globalThis as unknown as { process: { cwd(): string; getBuiltinModule(m: string): unknown } }).process;
@@ -25,7 +26,7 @@ const AA = 4.5;
 
 describe("the look's text tokens", () => {
   for (const gamut of ["css", "clip"] as Gamut[]) {
-    it(`reach ${AA}:1 on the canvas in all three themes and all 6 tints (${gamut} gamut)`, () => {
+    it(`reach ${AA}:1 on the canvas in all four themes and all 6 tints (${gamut} gamut)`, () => {
       const fails: string[] = [];
       for (const t of allThemes(gamut)) {
         const canvas = t.surfaces.find((s) => s.name === "canvas")!.rgb;
@@ -49,7 +50,6 @@ describe("the look's text tokens", () => {
 });
 
 /** P10: the look's graphics line (brackets, the active sub-tab's underline, rules) as the CSS writes it. */
-const LINE_L = { light: 0.58, dark: 0.72 } as const;   // vivid: the line is the ink (checked below)
 
 describe("the look's graphics line (P10)", () => {
   it("is written in the generated theme CSS with the lightness checked here", () => {
@@ -63,10 +63,10 @@ describe("the look's graphics line (P10)", () => {
   // their own, the sub-tab underline sits on the header. (L 0.62 measured 2.89:1 under the
   // green tint; 0.58 is the smallest step that clears 3:1 in every tint, both gamuts.)
   for (const gamut of ["css", "clip"] as Gamut[]) {
-    it(`reaches 3:1 on the canvas in all three themes and all 6 tints (${gamut} gamut)`, () => {
+    it(`reaches 3:1 on the canvas in all four themes and all 6 tints (${gamut} gamut)`, () => {
       const fails: string[] = [];
       for (const t of allThemes(gamut)) {
-        const line = t.theme === "vivid" ? t.ink : relativeOklch(t.tintHex, LINE_L[t.theme], (c) => c, gamut);
+        const line = t.theme === "vivid" ? t.ink : t.theme === "pastel" ? t.accent : relativeOklch(t.tintHex, LINE_L[t.theme], (c) => c, gamut);
         const canvas = t.surfaces.find((s) => s.name === "canvas")!.rgb;
         const r = contrast(line, canvas);
         if (r < 3) fails.push(`${t.theme} ${t.label} line on the canvas: ${r.toFixed(2)}`);

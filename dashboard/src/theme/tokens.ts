@@ -1,11 +1,14 @@
 /**
- * The one source of the theme's colors. The tints, their companions, the three ramps (light, vivid, deep =
+ * The one source of the theme's colors. The tints, their companions, the four ramps (light, pastel, vivid, deep =
  * the dark theme) and the pins that override a ramp are written here once. Three things read them:
  *
  * - `emitCss.ts` writes the CSS (`theme.generated.css`, `npm run build:theme`);
- * - `lightPalette` / `vividPalette` / `deepPalette` compute the same colors as numbers, for the contrast
+ * - `lightPalette` / `pastelPalette` / `vividPalette` / `deepPalette` compute the same colors as numbers, for the contrast
  *   tests, the badges and the theme control's circles;
  * - the agent pictures (`avatars.ts`) take the companions.
+ *
+ * - pastel: the light theme with its accents (fills, wash) in the tint's light companion, a fourth theme beside
+ *   light, vivid and dark. The light tints already read as pastels: pink, peach, lilac, pale blue, mint.
  *
  * The ramps are OKLCH relative to the tint: `oklch(from <tint> L calc(c * C) h)`.
  *
@@ -15,7 +18,7 @@
  * - deep: the demo video's all-dark-green screens in OKLCH relative to the tint, green pinned to the video's
  *   colors with #2ae13f as the accent. The accent as text is the tint's light companion.
  */
-import { type Gamut, type RGB, hexToRgb, mixOver, relativeOklch } from "../badges/color.ts";
+import { type Gamut, type RGB, contrast, hexToRgb, mixOver, relativeOklch } from "../badges/color.ts";
 
 /** Green is the default tint (the no-tint fallback) and the first in the cycle. */
 export const TINTS = [
@@ -141,6 +144,7 @@ export interface Palette {
 
 const WHITE: RGB = [1, 1, 1];
 const hex = hexToRgb;
+const rgbEq = (a: RGB, b: RGB) => a.every((x, i) => Math.abs(x - b[i]) < 1e-6);
 const same = (x: number) => x;
 const rel = (t: string, [l, c]: Step, gamut: Gamut) => relativeOklch(t, l, (x) => x * c, gamut);
 
@@ -159,6 +163,22 @@ export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
     fillInk: text,
   };
 }
+
+/**
+ * Pastel is the light theme (the same page, panel, border and ink) with its accents in the tint's light companion:
+ * the fill (bars, chips, the active tab, the wash) is the light companion, the line (frames, ticks, game lines) the
+ * deep one (a light tone on a light page is under 3:1). The ink on the fill is the deep companion where that reads
+ * (4.5:1), else the page's ink.
+ */
+export function pastelPalette(tint: Tint, gamut: Gamut = "css"): Palette {
+  const p = lightPalette(tint, gamut);
+  const fill = hex(COMPANIONS[tint].light);
+  const deep = hex(COMPANIONS[tint].deep);
+  return { ...p, fill, fillInk: contrast(deep, fill) >= 4.5 ? deep : p.text };
+}
+
+/** The tints whose ink on the pastel fill is the deep companion (the rest take the page's ink): the CSS pins them. */
+export const PASTEL_DEEP_INK: readonly Tint[] = TINTS.filter((t) => rgbEq(pastelPalette(t).fillInk, hexToRgb(COMPANIONS[t].deep)));
 
 export function vividPalette(tint: Tint, gamut: Gamut = "css"): Palette {
   const t = TINT_COLORS[tint];

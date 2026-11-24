@@ -81,7 +81,7 @@ describe("tints", () => {
 
 describe("themes", () => {
   it("are light, vivid, dark", () => {
-    expect([...THEMES]).toEqual(["theme-light", "theme-vivid", "theme-dark"]);
+    expect([...THEMES]).toEqual(["theme-light", "theme-pastel", "theme-vivid", "theme-dark"]);
   });
 
   it("the mode circle swaps light and dark; from vivid it leaves for the other of the last two", () => {
