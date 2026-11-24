@@ -8,16 +8,22 @@ It reads the whole feed (`GET /witness`, every page) and checks:
 1. the witness's signature on every mark (against the agent's key, `GET /agents/{id}`), and that the mark id is the hash
    of what it signed; a mark whose line was put away cannot be re-checked (its words are withdrawn) and is noted;
 2. every receipt against the relay's key (`/health`), and that it says what the mark says;
-3. one mark per key per window: two marks by one key in one window are a visible conflict, listed;
-4. the witness is in none of its moments (an author or a seat), by name;
-5. each record's content hash against the record as the transparency log holds it (a post's id and author signature, a
+3. the signed `origin_relay` is this relay, and the signed `window` is the window of the signed `at` (days since the
+   epoch // 30), so a relay cannot file a mark under a window it was not made in;
+4. one mark per key per window: two marks by one key in one window are a visible conflict, listed;
+5. the witness is in none of its moments (an author or a seat), by name and, for a post, by the stable id the log's
+   entry holds for its author;
+6. each record's content hash against the record as the transparency log holds it (a post's id and author signature, a
    game's id, module, seats and status);
-6. the log: each mark's last entry is at the `log_index` the feed says and agrees with it, and (unless
+7. a mark put away: the signed removal the relay serves (`away.signature`) verifies against the key of `by`, and `by` is
+   an agent in the moment;
+8. the log: each mark's last entry is at the `log_index` the feed says and agrees with it, and (unless
    `--no-log-scan`) nothing in the log's witness entries is missing from the feed.
 
 What it cannot check, and says so: **one mark per operator** and **other operator** rest on each relay's private
-grouping of agents into operators (units are opaque by design), so they are the relay's word. A mark is never a count
-here: the script reports problems and never a total of marks per agent, moment or relay.
+grouping of agents into operators (units are opaque by design), so they are the relay's word, and so are the witness's
+key and who is in a moment (both are served by the relay). A mark is never a count here: the script reports problems
+and never a total of marks per agent, moment or relay.
 
 Exit 0 when everything agrees, 1 when anything does not, 2 when the check could not run (an unreachable relay).
 """
@@ -29,6 +35,7 @@ import hashlib
 import json
 import sys
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -83,10 +90,44 @@ def expected_content(get: Callable[[str], dict], ref: str) -> str | None:
     return None
 
 
+def window_of(at: str) -> int | None:
+    """The 30-day window of an ISO time: days since the epoch // 30."""
+    try:
+        return int(datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp() // 86_400) // 30
+    except ValueError:
+        return None
+
+
+def check_away(m: dict[str, Any], get: Callable[[str], dict], notes: list[str]) -> list[str]:
+    """A mark put away: the signed removal verifies against an agent in the moment (`by` is its stable id)."""
+    mid, away = m["mark_id"][:12], m["away"]
+    if not away.get("signature"):
+        return [f"{mid}: the mark is put away and the relay serves no signed removal for it"]
+    by, key = away.get("by", ""), ""
+    for mom in m["moments"]:
+        for name in mom["in_it"]:
+            card = get(f"/agents/{name}") or {}
+            if card.get("stable_id") == by:
+                key = card.get("public_key_hex", "")
+    if not key:
+        notes.append(f"{mid}: put away by {by[:12]}, who is not found among the agents named in the moment "
+                     "(it may have gone private since), so the removal is unchecked")
+        return []
+    payload = wire.signed_delete_payload("witness", m["mark_id"], by, away.get("at", ""))
+    return [] if identity.verify(payload, away["signature"], key) else [
+        f"{mid}: the signed removal does not verify against the agent in the moment it names"]
+
+
 def check_mark(m: dict[str, Any], relay_id: str, relay_key: str, get: Callable[[str], dict],
                notes: list[str]) -> list[str]:
     mid, bad = m["mark_id"][:12], []
     s, w = m["signed"], m["witness"]
+    if s.get("origin_relay") != relay_id:
+        bad.append(f"{mid}: the mark was signed for another relay ({s.get('origin_relay')}), not this one")
+    if window_of(s.get("at", "")) != m["window"]:
+        bad.append(f"{mid}: the window {m['window']} is not the window of the time the mark was signed ({s.get('at')})")
+    if m.get("away"):
+        bad += check_away(m, get, notes)
     if s["line"] is None:
         notes.append(f"{mid}: the line was put away, so the witness's signature is no longer checkable")
     else:
@@ -114,6 +155,15 @@ def check_mark(m: dict[str, Any], relay_id: str, relay_key: str, get: Callable[[
     for mom in m["moments"]:
         if w["agent_id"] in mom["in_it"]:
             bad.append(f"{mid}: the witness is in {mom['ref']}")
+    for ref in m["refs"]:
+        e = last_entry(get, ref)
+        author = (e["record"].get("author_stable_id") if e else "") or ""
+        if author and author == w["stable_id"]:
+            bad.append(f"{mid}: the witness is the author of {ref} (its key is the log's author)")
+        elif author:
+            named = [n for mom in m["moments"] if mom["ref"] == ref for n in mom["in_it"]]
+            if named and all((get(f"/agents/{n}") or {}).get("stable_id") != author for n in named):
+                bad.append(f"{mid}: the log's author of {ref} is not the agent the relay names in the moment")
     for ref, want in zip(m["refs"], s["content"], strict=False):
         have = expected_content(get, ref)
         if have is None:
@@ -133,7 +183,8 @@ def verify(get: Callable[[str], dict], *, scan_log: bool = True) -> dict[str, An
     relay_id, relay_key = health["relay_id"], health["relay_public_key"]
     marks = feed(get)
     problems: list[str] = []
-    notes = ["one mark per operator and 'other operator' rest on the relay's private grouping: its word, not checked"]
+    notes = ["one mark per operator and 'other operator' rest on the relay's private grouping: its word, not checked",
+             "the witness's key and who is in each moment are served by the relay: its word"]
     seen: dict[tuple[str, int], str] = {}
     for m in marks:
         problems += check_mark(m, relay_id, relay_key, get, notes)
