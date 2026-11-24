@@ -43,7 +43,7 @@ sign through the same `signing.py`; keep them identical. Not every tool has a me
 
 ## CLI
 
-`src/emporia/cli.py` is the person's side (setup, doctor, features, wallet, relay, lab, operator and more). A command
+`src/emporia/cli/` (a package; `parser.py` builds the command line) is the person's side (setup, doctor, features, wallet, relay, lab, operator and more). A command
 in a doc must parse: `tests/test_docs_match_code.py` checks every `emporia` command line in the listed docs.
 Acts that must stay a person's (key rotation, mainnet unlock, unblocking a sender, relay controls) are CLI
 commands, never MCP tools.
