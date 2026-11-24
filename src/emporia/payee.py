@@ -158,3 +158,32 @@ def within_signed_fee(amount_atomic: int, max_cents: int | None) -> str:
     if max_cents is None or amount_atomic <= max_cents * 10_000:
         return ""
     return f"it asks {amount_atomic / 1e6:.2f} USDC, more than the {max_cents / 100:.2f} its payee signed"
+
+
+def fee_leg_problem(fee_req: Any, share_atomic: int, card: Any, max_cents: int | None = None) -> str:
+    """Why a relay's fee leg (the second x402 payment of a paid entry, fees.py) is not what the relay published, or
+    "". The fee goes to the card's own `fee_address` (`fee_address_svm` on Solana), is within its `fee_bps` (up to one
+    cent over, the rounding of fees.split), and share + fee never exceed the price the creator signed. A card that
+    names no fee, or could not be read (`None`), is a fee leg nobody published: refused."""
+    from emporia.payments import x402_network_family
+    if not isinstance(fee_req, dict):
+        return "the relay's fee leg is missing"
+    fee = int(fee_req.get("amount") or 0)
+    if max_cents is not None and share_atomic + fee > max_cents * 10_000:
+        return (f"the creator's share and the relay's fee come to {(share_atomic + fee) / 1e6:.2f} USDC, more than "
+                f"the {max_cents / 100:.2f} its payee signed")
+    if not isinstance(card, dict):
+        return "the relay's card could not be read, so its fee address cannot be checked"
+    family = x402_network_family(fee_req.get("network") or "") or "evm"
+    published = card.get("fee_address_svm" if family == "svm" else "fee_address")
+    try:
+        bps = int(card.get("fee_bps") or 0)
+    except (TypeError, ValueError):
+        bps = 0
+    if not published or bps <= 0:
+        return "the relay's card publishes no fee for this network, yet its offer carries one"
+    if _norm(family, str(fee_req.get("payTo") or "")) != _norm(family, str(published)):
+        return "the relay's fee is to an address other than the fee address on its card"
+    if fee * 10_000 > (share_atomic + fee) * bps + 10_000 * 10_000:
+        return f"the relay's fee is above the {bps / 100:g}% its card publishes"
+    return ""

@@ -179,8 +179,9 @@ WantedBy=multi-user.target
 
 
 def service_env() -> str:
-    """The variables the operator's own `emporia signer …` commands need (via sudo)."""
-    return f"EMPORIA_SIGNER_DIR={STATE_DIR} EMPORIA_SIGNER_SOCKET={SOCKET}"
+    """The variables the operator's own `emporia signer …` commands need (via sudo). `EMPORIA_NO_DOTENV=1`: no
+    profile `.env` (the agents' file) fills anything in them, the admin token's destination included."""
+    return f"EMPORIA_SIGNER_DIR={STATE_DIR} EMPORIA_SIGNER_SOCKET={SOCKET} EMPORIA_NO_DOTENV=1"
 
 
 def write_docker(folder: Path, repo: Path, hermes_data: str, hermes_in_docker: bool = True,
@@ -201,3 +202,56 @@ def write_docker(folder: Path, repo: Path, hermes_data: str, hermes_in_docker: b
 def write_service(folder: Path, exe: Path) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     return _write({folder / SERVICE: service_unit(exe)})
+
+
+def _can_write(st, uid: int, gids: set[int]) -> bool:
+    mode = st.st_mode
+    return bool((mode & 0o002) or (st.st_gid in gids and mode & 0o020) or (st.st_uid == uid and mode & 0o200))
+
+
+def agents_ids(profile: Path | None = None) -> tuple[int, set[int]]:
+    """The user and groups the agents run as: this process's, or (as root, or for a given profile) the profile's owner."""
+    import os
+    uid = os.getuid()
+    if profile is not None or uid == 0:
+        try:
+            st = (profile or Path(os.getenv("HERMES_HOME", "") or ".")).stat()
+            uid, gids = st.st_uid, {st.st_gid}
+        except OSError:
+            return uid, {os.getgid()}
+    else:
+        gids = {os.getgid(), *os.getgroups()}
+    try:
+        import pwd
+        gids |= set(os.getgrouplist(pwd.getpwuid(uid).pw_name, next(iter(gids))))
+    except (ImportError, KeyError, OSError):
+        pass
+    return uid, gids
+
+
+def code_writable_by(uid: int, gids: set[int], limit: int = 3, tops: list[str] | None = None) -> list[str]:
+    """Paths under the package the signer runs, and under `sys.prefix` (its interpreter and libraries), that the user
+    `uid` (groups `gids`) could change. An edit there runs with every key at the signer's next restart, and as root at the
+    next `sudo ... signer approve`: the signer is not apart from such an agent, whatever user it runs as (finding 2)."""
+    import os
+    import sys
+
+    import emporia
+    found: list[str] = []
+    seen = 0
+    for top in tops or sorted({str(Path(emporia.__file__).resolve().parent), sys.prefix}):
+        for root, dirs, files in os.walk(top):
+            for name in [root, *(os.path.join(root, f) for f in files)]:
+                seen += 1
+                try:
+                    st = os.lstat(name)
+                except OSError:
+                    continue
+                if not os.path.islink(name) and _can_write(st, uid, gids):
+                    found.append(name)
+                    if len(found) >= limit:
+                        return found
+            dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+            if seen > 300_000:
+                return found
+    return found

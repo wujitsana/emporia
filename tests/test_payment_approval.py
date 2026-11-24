@@ -161,6 +161,8 @@ def test_behind_a_signer_mainnet_is_asked_here_before_the_hand_over(monkeypatch,
     pay_tempo/sign_exact/sign_escrow handed over before require_approval. Now the operator is asked first."""
     monkeypatch.delenv("EMPORIA_X402_MAINNET", raising=False)
     monkeypatch.delenv("EMPORIA_PAYMENT_APPROVAL_CENTS", raising=False)
+    from emporia import escrow_chain
+    monkeypatch.setattr(escrow_chain, "RELAY_ESCROW_ENABLED", True)     # the test switch: escrow is off in 2.1
     signer, seen = _Signer(mainnet), []
     monkeypatch.setattr(agent_wallet, "remote", lambda: signer)
     monkeypatch.setattr(agent_wallet, "APPROVER", lambda m: seen.append(m) or True)

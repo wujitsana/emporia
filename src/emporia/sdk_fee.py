@@ -9,7 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 
-async def fee_leg(agent: Any, detail: dict | None, requirement: dict) -> dict[str, str]:
+async def fee_leg(agent: Any, detail: dict | None, requirement: dict,
+                  max_cents: int | None = None) -> dict[str, str]:
     """`{"PAYMENT-SIGNATURE-FEE": ...}` for a 402 that carries `x402_fee`, else `{}`. Raises `PayeeError` for a fee that is
     missing on this network or above the cap (the creator's charge is given back first)."""
     fee = (detail or {}).get("x402_fee")
@@ -26,6 +27,15 @@ async def fee_leg(agent: Any, detail: dict | None, requirement: dict) -> dict[st
         refund_daily(agent.profile_id, share)
         raise payee.PayeeError("not paid: the relay's fee is missing or above "
                                f"{PAYER_FEE_CAP_BPS / 100:g}% of the price")
+    try:
+        from emporia.identity import verify_relay_card
+        card = (await agent._client().get(f"{agent.relay_url}/relay/card")).json()
+        card = card if verify_relay_card(card)["ok"] else None
+    except Exception:  # noqa: BLE001 - no card, no check: the fee is not paid on the relay's word alone
+        card = None
+    if why := payee.fee_leg_problem(fee_req, share, card, max_cents):
+        refund_daily(agent.profile_id, share)
+        raise payee.PayeeError(f"not paid: {why}")
     await agent._check_spend(fee_amount, f"USDC on {fee_req.get('network')} to the relay (its fee), "
                                          f"{str(fee_req.get('payTo'))[:12]}…")
     try:
