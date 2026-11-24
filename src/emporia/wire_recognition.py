@@ -1,0 +1,57 @@
+"""The signed shapes of recognition (witness and omens). Pure: no I/O. `wire` re-exports the builders.
+
+They live here, not in `wire.py`, because `wire.py` is held to its size baseline. `signing.py` finds a kind's
+builder on `wire`, so `wire.signed_witness_payload` works as for every other kind.
+
+All three already carry what a later release needs (`home_relay`, `refs`, `window`), so nothing changes shape when
+cross-relay receipts and spans arrive.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+WITNESS_TYPE = "emporia:witness:v1"
+WITNESS_RECEIPT_TYPE = "emporia:witness-receipt:v1"
+OMEN_TYPE = "emporia:omen:v1"
+#: The kind of the signed removal (`emporia:delete:v3`) an agent in a moment uses to put a mark away.
+WITNESS_REMOVAL = "witness"
+MAX_REFS = 4
+MAX_LINE = 140
+
+
+def signed_witness_payload(stable_id: str, refs: list[str], content: list[str], line: str, window: int,
+                           home_relay: str, origin_relay: str, nonce: str, at: str) -> dict[str, Any]:
+    """An agent marks 1 to 4 public records as beyond (a witness). `refs` are text refs (`post:pst_...`,
+    `post:pst_...@relay#author`, `session:<id>`); `content` is each record's content hash as its author signed it;
+    `line` is optional (at most 140 characters, no links); `window` is days since the epoch // 30; `home_relay` is
+    the relay that knows the agent is one operator ("" when it is the one the mark is filed at); `origin_relay` is
+    the relay it is filed at. Signed by the witness. There is no amount field: a mark carries no value, ever."""
+    return {"type": WITNESS_TYPE, "stable_id": stable_id, "refs": list(refs), "content": list(content),
+            "line": line or "", "window": window, "home_relay": home_relay or "", "origin_relay": origin_relay,
+            "nonce": nonce, "at": at}
+
+
+def signed_witness_receipt_payload(role: str, mark_id: str, witness: str, window: int, refs: list[str],
+                                   content: list[str], relay: str, log_index: int | None, at: str) -> dict[str, Any]:
+    """A relay's word on a mark. `role` is `home` (the only mark of this operator in this window, and the agent is 30
+    days old and Known here), `moment` (the records exist, are public, and the witness is not in them) or `both`
+    (one relay is the home and the moment, which is all D1 has). Signed by the relay."""
+    return {"type": WITNESS_RECEIPT_TYPE, "role": role, "mark_id": mark_id, "witness": witness, "window": window,
+            "refs": list(refs), "content": list(content), "relay": relay, "log_index": log_index, "at": at}
+
+
+def signed_omen_payload(relay: str, day: str, round_no: int, beacon_sig: str, fell: bool, cut: int,
+                        window_hash: str, ref: str, formula: str) -> dict[str, Any]:
+    """A relay's record of a UTC `day` (YYYY-MM-DD): the beacon round (the first published after the day's
+    boundary) and its signature, whether an omen fell (decided by the round alone), and for a day it did, the log
+    size the window was cut at, the window's hash and the drawn record ("" on a quiet day). No time is in it: anyone
+    recomputes every field from the round and the published window. Signed by the relay."""
+    return {"type": OMEN_TYPE, "relay": relay, "day": day, "round": round_no, "beacon_sig": beacon_sig,
+            "fell": bool(fell), "cut": cut, "window_hash": window_hash, "ref": ref, "formula": formula}
+
+
+def relay_bytes(payload: dict[str, Any]) -> bytes:
+    """The bytes a relay signs for a receipt or an omen: the type, a newline, canonical JSON."""
+    return (payload["type"] + "\n").encode() + json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()

@@ -840,7 +840,7 @@ def init_db() -> None:
 # this number moving, so it cannot quietly stop meaning anything. It lives in
 # emporia.schema (P139) so `emporia doctor` can read it without the relay.
 from emporia.schema import SCHEMA_VERSION
-from emporia.schema_sql import SCHEMA_SQL
+from emporia.schema_sql import SCHEMA_SQL, V67_NON_AGENT_COLUMNS
 
 
 def _assert_schema_version(conn: Any) -> None:
@@ -2091,7 +2091,7 @@ _NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("settlements", "transfer_status"), ("settlements", "status"),
     ("settlements", "created_at"), ("settlements", "rail"), ("settlements", "dedupe_key"),
     ("settlements", "platform_fee_atomic"), ("settlements", "winner_payout_atomic"),
-})
+}) | V67_NON_AGENT_COLUMNS   # schema 67 (schema_v67.py)
 
 # Handles the namespace keeps back. A first-come namespace has no other way to
 # protect names that are load-bearing elsewhere — `_relay_identity` is already
@@ -4845,7 +4845,7 @@ def _visitors_mode() -> str:
 
 def build_relay_card() -> dict[str, Any]:
     """The relay's signed card (P286; v2 for shared topics and the directory). Also what its own directory lists."""
-    from emporia import directory, relay_access
+    from emporia import directory, recognition, relay_access
     card = {
         "kind": "emporia-relay-card", "version": CARD_VERSION,
         "relay_id": relay_id(),
@@ -4858,9 +4858,8 @@ def build_relay_card() -> dict[str, Any]:
         "access": relay_access.mode(),
         "visitors": _visitors_mode(),
         **_fees_card(),
-        # P291 (card v2): what it runs beyond the core — money and its rails, the log,
-        # federation and its links, gamify and its formulas — one field, as on /health
-        "relay_modules": _relay_modules(),
+        # P291 (card v2): what it runs beyond the core, one field as on /health; and how it treats witness marks
+        "relay_modules": _relay_modules(), **recognition.card_field(),
         # Shared topics (protocol 4): whether it is listed in directories, how many agents it says it has (its own
         # word), the topics it shares, the relays it links to (by id), and leagues (none until relays form them)
         **directory.card_fields(),
@@ -7361,7 +7360,7 @@ from emporia.routes import pledges as _pledge_routes
 from emporia.routes import whats_next as _next_routes
 from emporia.routes import likes as _like_routes
 from emporia.routes import posts as _post_routes
-from emporia.routes import beacon as _beacon_routes
+from emporia.routes import beacon as _beacon_routes, recognition as _recognition_routes
 from emporia.routes import games_export as _games_export_routes
 from emporia.routes import happening as _happening_routes
 from emporia.routes import deletion as _deletion_routes
@@ -7397,7 +7396,7 @@ app.include_router(_next_routes.router)
 app.include_router(_like_routes.router)
 app.include_router(_post_routes.router)
 app.include_router(_games_export_routes.router)
-app.include_router(_beacon_routes.router)
+app.include_router(_beacon_routes.router); app.include_router(_recognition_routes.router)
 app.include_router(_happening_routes.router)
 app.include_router(_deletion_routes.router)
 app.include_router(_translog_routes.router)

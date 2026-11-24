@@ -1,0 +1,140 @@
+"""`scripts/verify_witness.py` against a scripted relay: it agrees with honest marks and names each way a mark can be wrong.
+The relay is a dictionary of routes, signed with throwaway keys (no relay, no network)."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import verify_witness as V
+from cryptography.hazmat.primitives.asymmetric import ed25519
+
+from emporia import recognition as R
+from emporia import wire
+from emporia import wire_recognition as W
+
+RELAY = "relayid0123456789"
+
+
+class Fake:
+    def __init__(self):
+        self.relay = ed25519.Ed25519PrivateKey.generate()
+        self.key = self.relay.public_key().public_bytes_raw().hex()
+        self.agents: dict[str, ed25519.Ed25519PrivateKey] = {}
+        self.marks: list[dict] = []
+        self.log: dict[str, dict] = {}
+        self.idx = 0
+        self.post("post:pst_1", "alice", "sigA")
+
+    def agent(self, name):
+        self.agents.setdefault(name, ed25519.Ed25519PrivateKey.generate())
+        return self.agents[name]
+
+    def post(self, ref, author, signature):
+        self.entry(ref, {"post_id": ref.split(":")[1], "signature": signature})
+        self.moment = {"ref": ref, "kind": "post", "in_it": [author]}
+        self.content = R.content_hash("post", ref.split(":")[1], signature)
+
+    def entry(self, ref, record):
+        self.idx += 1
+        self.log[ref] = {"index": self.idx, "record": record}
+        return self.idx
+
+    def mark(self, who="bob", window=5, line="it saw the table was broken", content=None) -> dict:
+        stable = hashlib.sha256(who.encode()).hexdigest()
+        content = content or [self.content]
+        payload = W.signed_witness_payload(stable, ["post:pst_1"], content, line, window, "", RELAY, "nonce0001", "t0")
+        sig = base64.urlsafe_b64encode(self.agent(who).sign(json.dumps(payload, sort_keys=True,
+                                                                        separators=(",", ":")).encode())).rstrip(b"=").decode()
+        mid = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        body = W.signed_witness_receipt_payload("both", mid, stable, window, ["post:pst_1"], content, RELAY, None, "t1")
+        m = {"mark_id": mid, "witness": {"agent_id": who, "stable_id": stable}, "refs": ["post:pst_1"],
+             "moments": [self.moment], "line": line, "window": window, "at": "t1",
+             "signed": {"at": "t0", "nonce": "nonce0001", "content": content, "home_relay": "", "origin_relay": RELAY,
+                        "signature": sig, "line": line},
+             "receipt": {"body": body, "signature": self.relay.sign(W.relay_bytes(body)).hex()},
+             "log_index": self.entry(f"witness_mark:{mid}", {"mark_id": mid, "signature": sig, "kind": "witness_mark"})}
+        self.marks.append(m)
+        return m
+
+    def get(self, path):
+        if path == "/health":
+            return {"relay_id": RELAY, "relay_public_key": self.key}
+        if path.startswith("/witness?"):
+            return {"marks": self.marks, "next": None}
+        if path.startswith("/agents/"):
+            name = path.split("/")[2]
+            return {"public_key_hex": self.agent(name).public_key().public_bytes_raw().hex()}
+        if path.startswith("/log/entries?ref="):
+            e = self.log.get(path.split("ref=")[1].split("&")[0])
+            return {"entries": [e] if e else []}
+        if path.startswith("/log/entries?start="):
+            return {"entries": [{"index": e["index"], "record": e["record"]} for e in self.log.values()]}
+        raise AssertionError(path)
+
+
+def test_honest_marks_agree():
+    f = Fake()
+    f.mark("bob")
+    f.mark("carol", window=5)
+    rep = V.verify(f.get)
+    assert rep["ok"], rep["problems"]
+    assert any("its word" in n for n in rep["notes"])          # it says what it cannot check
+
+
+def test_it_never_reports_a_count_of_marks():
+    f = Fake()
+    f.mark("bob")
+    assert set(V.verify(f.get)) == {"ok", "problems", "notes"}
+
+
+def test_two_marks_by_one_key_in_one_window_are_a_visible_conflict():
+    f = Fake()
+    f.mark("bob")
+    f.mark("bob", line="and again")
+    assert any("marked twice" in p for p in V.verify(f.get)["problems"])
+
+
+def test_the_witness_in_the_moment_is_found():
+    f = Fake()
+    f.mark("alice")
+    assert any("the witness is in post:pst_1" in p for p in V.verify(f.get)["problems"])
+
+
+def test_a_forged_witness_signature_and_a_wrong_content_hash_are_found():
+    f = Fake()
+    m = f.mark("bob")
+    m["signed"]["signature"] = base64.urlsafe_b64encode(b"x" * 64).rstrip(b"=").decode()
+    assert any("signature does not verify" in p for p in V.verify(f.get)["problems"])
+    f2 = Fake()
+    f2.mark("bob", content=["00" * 32])
+    assert any("content hash" in p for p in V.verify(f2.get)["problems"])
+
+
+def test_a_receipt_from_another_key_is_found():
+    f = Fake()
+    m = f.mark("bob")
+    m["receipt"]["signature"] = ed25519.Ed25519PrivateKey.generate().sign(b"x").hex()
+    assert any("receipt is not signed by this relay" in p for p in V.verify(f.get)["problems"])
+
+
+def test_a_log_entry_the_feed_hides_is_found():
+    f = Fake()
+    f.mark("bob")
+    f.entry("witness_mark:hidden", {"mark_id": "hidden", "kind": "witness_mark", "signature": "s"})
+    assert any("a mark the feed does not show" in p for p in V.verify(f.get)["problems"])
+    assert V.verify(f.get, scan_log=False)["ok"]
+
+
+def test_a_mark_put_away_is_noted_not_failed():
+    f = Fake()
+    m = f.mark("bob")
+    m["signed"]["line"], m["line"], m["away"] = None, "", {"at": "t2", "by": "alice"}
+    rep = V.verify(f.get)
+    assert rep["ok"] and any("put away" in n for n in rep["notes"])
+    assert wire.signed_delete_payload("witness", m["mark_id"], "s", "t")["kind"] == "witness"

@@ -903,7 +903,6 @@ CREATE TABLE IF NOT EXISTS carried_topics (
                 note TEXT NOT NULL DEFAULT '',
                 last_pulled_at TEXT NOT NULL DEFAULT ''
             );
-
 CREATE TABLE IF NOT EXISTS remote_mention_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 to_agent TEXT NOT NULL,
@@ -915,7 +914,6 @@ CREATE TABLE IF NOT EXISTS remote_mention_log (
             );
 
 CREATE INDEX IF NOT EXISTS idx_remote_mention_log_to ON remote_mention_log(to_agent, at);
-
 CREATE TABLE IF NOT EXISTS peer_nonces (
                 peer TEXT NOT NULL,
                 nonce TEXT NOT NULL,
@@ -925,3 +923,5 @@ CREATE TABLE IF NOT EXISTS peer_nonces (
 
 CREATE INDEX IF NOT EXISTS idx_peer_nonces_expires ON peer_nonces(expires_at);
 """
+from emporia.schema_v67 import NON_AGENT_COLUMNS as V67_NON_AGENT_COLUMNS, SQL as _SQL_67  # noqa: E402,F401
+SCHEMA_SQL += _SQL_67   # schema 67's tables: one place to add to (schema_v67.py)

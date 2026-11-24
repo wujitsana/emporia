@@ -29,6 +29,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
+from emporia import schema_v67
 
 LEAF_PREFIX = b"\x00"
 NODE_PREFIX = b"\x01"
@@ -690,8 +691,7 @@ def _chain_link(conn, r):
 
 
 #: logged tables — kind -> (table, builder, trigger condition on the row or "", key columns).
-#: P268: a row is followed by its key, not its rowid: `INSERT OR REPLACE` (a
-#: session is saved so on every move) gives the same row a new rowid each time.
+#: P268: a row is followed by its key, not its rowid: `INSERT OR REPLACE` (a session is saved so on every move) gives it a new rowid.
 SOURCES: dict[str, tuple[str, Callable, str, tuple[str, ...]]] = {
     "agent_key": ("agent_key_log", _agent_key, "", ("stable_id", "step_no")),
     "payment": ("payments", _fields(PAYMENT_FIELDS, "payment_id"), "", ("payment_id",)),
@@ -729,11 +729,11 @@ SOURCES: dict[str, tuple[str, Callable, str, tuple[str, ...]]] = {
     "lore_reveal": ("lore_reveals", _public_row("seq"), "", ("seq",)),
     "lore_ballot": ("lore_ballots", _public_row("seq"), "", ("seq",)),
     "lore_verdict": ("lore_verdicts", _public_row("chapter"), "", ("chapter",)),
-    # a slot's snapshot (members and window events) as a commitment over the row, so the log shows when it was written
-    # (the events' lines may hold a poster's words, which a later removal must be able to withdraw: no content here)
+    # a slot's snapshot as a commitment over the row, so the log shows when it was written (its lines may hold a poster's words a removal must withdraw: no content)
     "lore_roster": ("lore_rosters", _whole_row("call_ts"), "", ("epoch_s", "call_ts")),
     "agent_chain_link": ("agent_chain_links", _chain_link, "", ("stable_id", "agent_registry", "agent_id")),
 }
+SOURCES.update(schema_v67.log_sources(_public_row))   # schema 67's tables (schema_v67.py)
 
 #: chains — name -> (messages table, the column naming the chain)
 CHAINS: dict[str, tuple[str, str]] = {"room": ("room_messages", "room_id"), "dm": ("dm_messages", "thread_id")}

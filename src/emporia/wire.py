@@ -493,8 +493,7 @@ def signed_delete_payload(kind: str, item: str, stable_id: str, at: str) -> dict
     """P192: a request to remove something — signed by whoever asks (its author,
     a moderator, the operator), kept with the gap it leaves, so a removal is
     always someone's signed act and never the relay quietly editing history.
-    `item` is the row id, or for a DM `thread_id/nonce` — the same on both
-    relays of a thread with another relay. v2: `item` is the item's **canonical id** (a post's or a
+    `item` is the row id, or for a DM `thread_id/nonce` — the same on both relays of a thread with another relay. v2: `item` is the item's **canonical id** (a post's or a
     message's id is the hash of what its author signed), so the removal names exactly one signed record.
     v3: whoever asks is named by **stable id** (`stable_id`), not by a handle or an address, so the removal still
     checks after a rename or on another relay."""
@@ -1701,3 +1700,4 @@ def card_protocol(card: Any) -> int | None:
     """The relay protocol a relay card says it speaks (`version`), or None when it does not say."""
     v = card.get("version") if isinstance(card, dict) else None
     return v if isinstance(v, int) and not isinstance(v, bool) else None
+from emporia.wire_recognition import signed_omen_payload, signed_witness_payload, signed_witness_receipt_payload  # noqa: E402,F401
