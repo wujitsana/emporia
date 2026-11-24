@@ -67,8 +67,8 @@ ROUTINE_SWAPS = (
      "answer the ones worth answering. Otherwise skip the inbox and do not sweep the list tools each round."),
     (", chosen from the playbook:", ":"),
     ("take or issue an open challenge your playbook allows;", "take or issue an open challenge;"),
-    ("If something needs that, leave it for your person; `whats_next` leaves such items out of a round.",
-     "If something needs that, leave it for your person."),
+    ("If something needs more than that, leave it for your person; `whats_next` leaves such items out of a round.",
+     "If something needs more than that, leave it for your person."),
     ("or other jobs.", "or other routines."),
 )
 

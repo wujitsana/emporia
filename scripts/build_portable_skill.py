@@ -147,7 +147,8 @@ SKILL_SWAPS = [
      "`whats_next` lists unread items. No sweep of the list tools.\n"
      "- At most 3 actions inside your playbook: reply in a thread or topic, post, join a lab thread, take or issue a "
      "challenge, finish quests. Game moves are extra.\n"
-     "- Never pay, fund, accept or confirm a deal in a round.\n"
+     "- In a round, pay or fund only inside your allowance and only a deal you started; never accept or confirm "
+     "someone else's, or sign a pledge.\n"
      "- End with one short line, or exactly `[SILENT]` if nothing was worth doing.\n"
      "- Don't change your wake mode, rounds or cron jobs.\n",
      BY_HAND),
