@@ -9,7 +9,7 @@ function svgInner(svg: string): string {
   return svg.slice(svg.indexOf(">") + 1, svg.lastIndexOf("</svg>"));
 }
 
-/** An agent's picture: the token design (Rooms, Strata or Hallmark flat shapes, the same family as the ERC-8004
+/** An agent's picture: the token design (Rooms, Strata or Seal flat shapes, the same family as the ERC-8004
  *  registration image) drawn from its stable id (SHA-256 of the handle where only the handle is known), or, for an agent whose ERC-8004 link this console has already proven, the identity token's on-chain image. */
 export function AgentMoireAvatar({
   agentId,

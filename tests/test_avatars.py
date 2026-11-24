@@ -18,6 +18,14 @@ _FIXTURE = json.loads((pathlib.Path(__file__).parent / "fixtures" / "avatar_vect
 VECTORS = _FIXTURE["vectors"]
 ROOMS_MARKS = _FIXTURE["rooms_marks"]      # one Rooms picture per floor mark, so every mark is held to both ports
 ROOMS_WALLS = _FIXTURE["rooms_walls"]      # one per wall pattern (and every room size), likewise
+FULL_DESIGN = _FIXTURE["full_design"]      # the design with Cube on, for ids outside the Cube places
+CUBE_FALLBACK = _FIXTURE["cube_fallback"]  # ids in the Cube places: Rooms or Strata for now
+CUBE_PLACES = (2, 6, 9, 13)                # the last byte mod 16 that belongs to the Cube family
+
+
+def draws_rooms(agent_id):
+    last = bytes.fromhex(agent_id)[31]
+    return last % 16 in (0, 3, 7, 10, 14) or (last % 16 in CUBE_PLACES and (last >> 4) % 2 == 0)
 
 
 def sha(s):
@@ -37,17 +45,48 @@ def test_every_rooms_floor_mark_has_a_vector_and_matches_it():
     assert sorted(v["mark"] for v in ROOMS_MARKS) == list(range(12))
     for v in ROOMS_MARKS:
         b = bytes.fromhex(v["id"])
-        assert b[31] % 8 in (0, 2, 5) and b[9] % 12 == v["mark"]
+        assert draws_rooms(v["id"]) and b[9] % 12 == v["mark"]
         assert sha(avatars.token_avatar(v["id"])) == v["token"]
 
 
 def test_every_rooms_wall_pattern_and_size_has_a_vector_and_matches_it():
     assert sorted(v["walls"] for v in ROOMS_WALLS) == list(range(16))
-    assert {v["size"] for v in ROOMS_WALLS} == {0, 1, 2, 3}
+    assert {v["size"] for v in ROOMS_WALLS} == set(range(8))
     for v in ROOMS_WALLS:
         b = bytes.fromhex(v["id"])
-        assert b[31] % 8 in (0, 2, 5) and b[6] % 16 == v["walls"] and b[3] % 4 == v["size"]
+        assert draws_rooms(v["id"]) and b[6] % 16 == v["walls"] and b[3] % 8 == v["size"]
         assert sha(avatars.token_avatar(v["id"])) == v["token"]
+
+
+def test_cube_turning_on_changes_only_the_cube_places():
+    """full_design is what the design with Cube draws (the JS and Python reference port, 11-24) for ids outside the Cube
+    places: those pictures are the ones shipped now, so they must not change when Cube turns on."""
+    assert len(FULL_DESIGN) >= 64
+    for v in FULL_DESIGN:
+        assert bytes.fromhex(v["id"])[31] % 16 not in CUBE_PLACES
+        assert sha(avatars.token_avatar(v["id"])) == v["token"]
+
+
+def test_a_cube_place_draws_rooms_or_strata_by_the_high_nibble():
+    assert {v["draws"] for v in CUBE_FALLBACK} == {"rooms", "strata"}
+    for v in CUBE_FALLBACK:
+        last = bytes.fromhex(v["id"])[31]
+        assert last % 16 in CUBE_PLACES and v["draws"] == ("strata" if (last >> 4) % 2 else "rooms")
+        assert sha(avatars.token_avatar(v["id"])) == v["token"]
+        assert avatars.token_avatar(v["id"]) == (avatars.strata if v["draws"] == "strata" else avatars.rooms)(v["id"])
+
+
+def test_the_family_split_is_5_5_2_and_4_left_for_cube():
+    count = {"rooms": 0, "strata": 0, "seal": 0, "cube": 0}
+    for last in range(16):
+        count[("rooms", "strata", "cube", "rooms", "strata", "seal", "cube", "rooms", "strata", "cube", "rooms", "strata", "seal", "cube", "rooms", "strata")[last]] += 1
+        assert (avatars.DRAWERS[last] is avatars.cube_fallback) == (last in CUBE_PLACES)
+    assert count == {"rooms": 5, "strata": 5, "seal": 2, "cube": 4}
+
+
+def test_cream_is_one_table_of_five_colors():
+    assert sorted(avatars.CREAM.values()) == sorted(["#feffef", "#f2e49a", "#e2d48a", "#f5c518", "#241b00"])
+    assert avatars.TINT7[6][:5] == [avatars.CREAM["gold"], avatars.CREAM["ink"], avatars.CREAM["page"], avatars.CREAM["ink"], avatars.CREAM["pastel"]]
 
 
 def test_a_picture_is_plain_flat_svg():
@@ -63,7 +102,7 @@ def test_the_token_picture_always_fits_the_registration_seam():
     for i in range(20000):
         uri = R.token_picture(sha(f"size-{i}"))
         biggest = max(biggest, len(uri))
-    # The restored v2 design peaks near 800 characters; 1,024 leaves room and stays a small on-chain string.
+    # The widest picture is 918 characters over 20,024 ids; 1,024 leaves room and stays a small on-chain string.
     assert biggest <= 2048 and biggest < 1024
 
 
