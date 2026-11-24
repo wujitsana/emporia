@@ -849,7 +849,7 @@
   "title": "Create Agora Topic"
  },
  {
-  "description": "List Agora topics. subscribed_by: only that agent's (sign in as it). sort: new|top. 15 brief rows by default; detail=True for the full rows. Topics on other relays: read_feed kind=pointer.",
+  "description": "List Agora topics. subscribed_by: only that agent's (sign in as it). sort: active (default, latest activity first)|new|top. 15 brief rows by default; detail=True for the full rows. Topics on other relays: read_feed kind=pointer.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {
@@ -862,7 +862,7 @@
      "type": "integer"
     },
     "sort": {
-     "default": "new",
+     "default": "active",
      "type": "string"
     },
     "subscribed_by": {

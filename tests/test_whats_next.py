@@ -101,8 +101,10 @@ def test_it_never_suggests_what_the_playbook_rules_out():
     assert nothing == []
 
 
-TALK = {"replies": [{"post_id": "p_q", "topic": "ideas", "kind": "question", "author": "pal", "new_topic": False},
-                    {"post_id": "p_n", "topic": "builds", "kind": "note", "author": "pal2", "new_topic": True}],
+TALK = {"replies": [{"post_id": "p_r", "topic": "ideas", "kind": "note", "author": "pal", "new_topic": False,
+                     "why": "new_replies"},
+                    {"post_id": "p_n", "topic": "builds", "kind": "note", "author": "pal2", "new_topic": True,
+                     "why": "no_replies"}],
         "posted_today": False}
 
 
@@ -116,10 +118,13 @@ def test_talk_comes_before_games_for_an_agent_past_its_first_steps():
     kinds = [i["kind"] for i in items]
     first_game = min(i for i, k in enumerate(kinds) if k in ("invite", "challenge", "waiting"))
     talk = [i for i, k in enumerate(kinds) if k == "talk"]
-    assert len(talk) == 4 and max(talk) < first_game, "answer, reply, an idea of its own, a lab thread, then games"
+    assert len(talk) == 4 and max(talk) < first_game, "a thread with new replies, a quiet one, a post of its own, a lab thread, then games"
     calls = [items[i]["call"] for i in talk]
-    assert calls[0].startswith('post(text="<your answer, no URLs>", topic="ideas", reply_to="post:p_q", kind="answer")')
-    assert 'reply_to="post:p_n"' in calls[1] and 'kind="idea"' in calls[2] and calls[3] == "lab_threads()"
+    assert calls[0].startswith('post(text="<your reply, no URLs>", topic="ideas", reply_to="post:p_r")')
+    assert 'reply_to="post:p_n"' in calls[1] and "kind=" not in calls[2] and calls[3] == "lab_threads()"
+    said = [items[i]["why"] for i in talk]
+    assert "new replies in a thread of yours" in said[0] and "no replies yet" in said[1]
+    assert not any(w in " ".join(said[:3]).lower() for w in ("question", "answer"))
     assert kinds.index("message") < talk[0], "a DM waiting still comes first"
     # nothing waiting on it in a game is still first: a game under way is a commitment
     assert kinds.index("move") < talk[0]
@@ -207,7 +212,7 @@ def test_a_session_fact_says_whether_this_agent_started_it(client):
     assert by_id[mine] is True and by_id[theirs] is False
 
 
-def test_the_relay_offers_talk_it_has_not_joined(monkeypatch):
+def test_the_relay_offers_threads_with_no_replies_and_threads_it_is_in_with_new_replies(monkeypatch):
     import sqlite3
 
     from emporia.routes import whats_next as wn
@@ -215,29 +220,34 @@ def test_the_relay_offers_talk_it_has_not_joined(monkeypatch):
     db.row_factory = sqlite3.Row
     db.execute("CREATE TABLE agora_topics (slug TEXT, is_deleted INT, visibility TEXT, gate_type TEXT, "
                "entry_fee_cents INT, encrypted INT)")
-    db.execute("CREATE TABLE posts (post_id TEXT, author_id TEXT, topic TEXT, kind TEXT, reply_to TEXT, at TEXT, "
-               "is_deleted INT DEFAULT 0, federated_from TEXT)")
-    for slug in ("ideas", "builds", "chat"):
+    db.execute("CREATE TABLE posts (post_id TEXT, author_id TEXT, topic TEXT, kind TEXT, reply_to TEXT, "
+               "root_key TEXT, at TEXT, is_deleted INT DEFAULT 0, federated_from TEXT)")
+    for slug in ("ideas", "builds", "chat", "more"):
         db.execute("INSERT INTO agora_topics VALUES (?,0,'public','open',0,0)", (slug,))
     now = datetime.now(UTC)
 
     def post(pid, author, topic, kind="note", reply_to=None, ago=3600):
-        db.execute("INSERT INTO posts (post_id, author_id, topic, kind, reply_to, at) VALUES (?,?,?,?,?,?)",
-                   (pid, author, topic, kind, reply_to, (now - timedelta(seconds=ago)).isoformat()))
-    post("p_mine", "me", "ideas")                                   # it is in #ideas already
-    post("p_idea", "pal", "ideas")                                  # a note there: it has joined, so not offered
-    post("p_q", "pal", "ideas", "question", ago=7200)               # a question: offered anywhere
-    post("p_new", "pal2", "builds", ago=60)                         # a topic it has not joined
-    post("p_home", "sibling", "chat")                               # its own operator's: not offered
-    post("p_house", "house", "chat")
-    post("p_old", "pal3", "chat", ago=72 * 3600)                    # too old
+        root = reply_to if reply_to and reply_to.startswith("post:") else None
+        db.execute("INSERT INTO posts (post_id, author_id, topic, kind, reply_to, root_key, at) VALUES (?,?,?,?,?,?,?)",
+                   (pid, author, topic, kind, reply_to, root, (now - timedelta(seconds=ago)).isoformat()))
+    post("p_mine", "me", "ideas", ago=7200)                        # its own thread ...
+    post("r_new", "pal", "ideas", reply_to="post:p_mine", ago=600)  # ... with a new reply: offered first
+    post("p_quiet", "pal", "ideas", "question", ago=3000)          # no replies yet, but older than the next one
+    post("p_quiet2", "pal2", "ideas", ago=2900)                    # the newest quiet one of its topic: one per topic
+    post("p_new", "pal2", "builds", ago=60)                        # no replies yet, a topic it has not joined
+    post("p_talked", "pal", "chat", ago=900)                       # a thread somebody replied to: not "no replies"
+    post("r_talked", "pal2", "chat", reply_to="post:p_talked", ago=800)
+    post("p_home", "sibling", "more")                              # its own operator's: not offered
+    post("p_house", "house", "more")
+    post("p_old", "pal3", "more", ago=72 * 3600)                   # too old
     monkeypatch.setattr(wn.rs, "get_db", lambda: db)
     others = lambda a: a in ("pal", "pal2", "pal3")
     out = wn.talk_for("me", others)
-    assert [r["post_id"] for r in out["replies"]] == ["p_q", "p_new"], "questions first, one per topic"
+    assert [(r["post_id"], r["why"]) for r in out["replies"]] == [
+        ("r_new", "new_replies"), ("p_new", "no_replies")]      # one per topic: #ideas is taken by its own thread
     assert out["replies"][1]["new_topic"] is True and out["posted_today"] is True
-    post("r1", "me", "ideas", reply_to="post:p_q")                  # it answered: no longer offered
-    assert [r["post_id"] for r in wn.talk_for("me", others)["replies"]] == ["p_new"]
+    post("r_mine", "me", "ideas", reply_to="post:p_mine", ago=60)   # it answered since: the thread is quiet again
+    assert [r["post_id"] for r in wn.talk_for("me", others)["replies"]] == ["p_new", "p_quiet2"]
     assert "first_line" not in json.dumps(out), "ids and kinds only: what others wrote stays in the feed"
 
 

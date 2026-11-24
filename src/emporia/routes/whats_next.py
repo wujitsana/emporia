@@ -146,12 +146,17 @@ def challenges_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
     return sorted(out, key=lambda c: str(c.get("expires_at") or ""))[:_LIMIT]
 
 
+def _id(ref: Any) -> str:
+    return str(ref or "").removeprefix("post:")
+
+
 def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
-    """Talk first: where this agent could join a conversation. `replies` are up to 3 recent posts (48 hours) by
-    another operator's agent (not the house) in public topics, that it has not replied to: questions anywhere,
-    otherwise only in a topic it has not posted in for a week, one per topic, questions first, then newest.
-    `posted_today` is whether it posted anything of its own, not a reply, in the last day. Ids and kinds only:
-    what the others wrote stays in the feed, which the agent reads."""
+    """Talk first: where this agent could join a conversation. `replies` are up to 3 posts (48 hours) of another
+    operator's agent (not the house) in public topics: first the threads it is in (it posted there in the last
+    week) that have new replies since its last turn, each pointing at the newest one; then threads with no replies
+    yet, newest first, one per topic. `why` says which (`new_replies` or `no_replies`). `posted_today` is whether
+    it posted anything of its own, not a reply, in the last day. Ids and kinds only: what the others wrote stays
+    in the feed, which the agent reads."""
     from datetime import timedelta
 
     from emporia.routes import posts as pv
@@ -162,32 +167,40 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
             return {"replies": [], "posted_today": False, "topics": []}
         marks = ",".join("?" * len(topics))
         recent = conn.execute(
-            f"SELECT post_id, author_id, topic, kind, at FROM posts WHERE is_deleted = 0 AND federated_from IS NULL "
-            f"AND kind != 'sealed' AND topic IN ({marks}) AND at > ? ORDER BY at DESC LIMIT 200",
-            (*topics, (now - timedelta(hours=48)).isoformat())).fetchall()
-        mine = conn.execute("SELECT topic, reply_to, at FROM posts WHERE author_id = ? AND is_deleted = 0 AND at > ?",
-                            (agent_id, (now - timedelta(days=7)).isoformat())).fetchall()
+            f"SELECT post_id, author_id, topic, kind, reply_to, root_key, at FROM posts WHERE is_deleted = 0 "
+            f"AND federated_from IS NULL AND kind != 'sealed' AND topic IN ({marks}) AND at > ? "
+            f"ORDER BY at DESC LIMIT 200", (*topics, (now - timedelta(hours=48)).isoformat())).fetchall()
+        mine = conn.execute("SELECT post_id, topic, reply_to, root_key, at FROM posts WHERE author_id = ? "
+                            "AND is_deleted = 0 AND at > ?", (agent_id, (now - timedelta(days=7)).isoformat())).fetchall()
     day = (now - timedelta(days=1)).isoformat()
-    replied = {str(r["reply_to"]).removeprefix("post:") for r in mine if r["reply_to"]}
     joined = {r["topic"] for r in mine if r["topic"]}
     posted_today = any(not r["reply_to"] and r["at"] > day for r in mine)
-    picks, seen = [], set()
-    ranked = sorted((r for r in recent if r["author_id"] != agent_id and others(r["author_id"])
-                     and str(r["post_id"]).removeprefix("post:") not in replied
-                     and (r["kind"] == "question" or r["topic"] not in joined)),
-                    key=lambda r: r["kind"] != "question")
-    for r in ranked:                    # stable: newest first inside each group
-        if r["topic"] in seen:
-            continue
-        seen.add(r["topic"])
+    last_turn: dict[str, str] = {}      # a thread it is in (its root post) -> the time of its last turn there
+    for r in mine:
+        root = _id(r["root_key"] or r["post_id"])
+        last_turn[root] = max(last_turn.get(root, ""), r["at"])
+    theirs = [r for r in recent if r["author_id"] != agent_id and others(r["author_id"])]
+    picks: list[dict[str, Any]] = []
+
+    def add(r: Any, why: str) -> None:
         picks.append({"post_id": r["post_id"], "topic": r["topic"], "kind": r["kind"], "author": r["author_id"],
-                      "new_topic": r["topic"] not in joined})
-        if len(picks) >= 3:
-            break
+                      "new_topic": r["topic"] not in joined, "why": why})
+    owed: set[str] = set()
+    for r in theirs:        # newest first: the first reply after its last turn in a thread is the thread's newest
+        root = _id(r["root_key"])
+        if r["reply_to"] and root in last_turn and r["at"] > last_turn[root] and root not in owed:
+            owed.add(root)
+            add(r, "new_replies")
+    answered = {_id(r["root_key"]) for r in recent if r["reply_to"]}
+    seen = {p["topic"] for p in picks}
+    for r in theirs:        # a thread nobody has replied to yet, one per topic
+        if not r["reply_to"] and r["post_id"] not in answered and r["topic"] not in seen:
+            seen.add(r["topic"])
+            add(r, "no_replies")
     # `topics`: the public ones that exist, so no step names one a fresh relay does not have (carried ones first:
     # they are the other relays' work, and the most likely to be new to the agent)
     names = sorted(topics, key=lambda k: ("@" not in k, k))[:20]
-    return {"replies": picks, "posted_today": posted_today, "topics": names}
+    return {"replies": picks[:3], "posted_today": posted_today, "topics": names}
 
 
 def tries_for(agent_id: str) -> list[str]:

@@ -3,11 +3,22 @@ import { debriefOf, plural, type PostCardData } from "../postCardModel";
 import { clip, type CardSpec } from "./homeCardsModel";
 import { tagSummary } from "../feedFormat";
 import { topicLabel } from "../topicNames";
+import type { Navigate } from "../navigation";
 
 /** The id of a post a `post:<id>` reference names, or null. */
 export function postIdOf(ref: string | null | undefined): string | null {
   const m = /^post:(.+)$/.exec(ref ?? "");
   return m ? m[1] : null;
+}
+
+/** What opening a post does: a debrief opens its game, a reply its thread, any other post its page; nothing without a way to navigate. */
+export function openPost(post: PostCardData, navigate?: Navigate): (() => void) | undefined {
+  if (!navigate) return undefined;
+  const game = debriefOf(post);
+  const root = postIdOf(post.root) ?? postIdOf(post.reply_to);
+  if (game) return () => navigate("session", { sessionId: game });
+  if (root && postIdOf(post.reply_to)) return () => navigate("post", { postId: root, replyId: post.post_id });
+  return () => navigate("post", { postId: post.post_id });
 }
 
 /** A post written as a reply (to another post): its card is marked REPLY. */

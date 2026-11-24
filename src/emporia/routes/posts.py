@@ -22,6 +22,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from emporia import notices, refs, translog, wire
+from emporia import thread_summary as ts
+from emporia.thread_summary import reply_counts as _reply_counts
 from emporia import rooms as rooms_db
 from emporia.addresses import same_host
 from emporia.textcut import cut_at_word
@@ -205,7 +207,8 @@ def topic_post_view(item: dict[str, Any], topic: Any) -> dict[str, Any]:
         "reply_to": item["reply_to"], "root": item["root"], "quote_of": item["quote_of"], "sealed": sealed,
         "reactions": item["reactions"], "tool_marks": item["tool_marks"],
         "author_address": item.get("author_address") or item["author_id"], "elsewhere": item.get("elsewhere"),
-        **{k: item[k] for k in ("hosted_by", "carried_by", "author_unverified", "author_note") if k in item},
+        **{k: item[k] for k in ("hosted_by", "carried_by", "author_unverified", "author_note", "thread",
+                                "last_activity_at") if k in item},
         **({"author_level": item["author_level"]} if "author_level" in item else {}),
     }
     if sealed:
@@ -230,32 +233,30 @@ def topic_comment_view(item: dict[str, Any], post_id: str) -> dict[str, Any]:
     return out
 
 
-def topic_posts(conn, caller: str | None, slug: str, limit: int, flair: str = "") -> list[dict[str, Any]]:
-    """The top-level post:v2 posts of a topic the caller may read: the pinned first, then newest first, decorated."""
+def topic_posts(conn, caller: str | None, slug: str, limit: int, flair: str = "", active: bool = False) -> list[dict[str, Any]]:
+    """The top-level post:v2 posts of a topic the caller may read: the pinned first, then newest first (or by the
+    thread's latest activity), decorated with each thread's summary."""
     host = rs._own_host()
     rows = conn.execute("SELECT * FROM posts WHERE topic = ? AND reply_to IS NULL AND is_deleted = 0 "
-                        f"AND (expires_at IS NULL OR expires_at > ?) ORDER BY {PINNED_SQL} DESC, at DESC, rowid DESC "
+                        f"AND (expires_at IS NULL OR expires_at > ?) ORDER BY {PINNED_SQL} DESC, "
+                        f"{ts.ACTIVITY_SQL if active else 'at'} DESC, rowid DESC "
                         "LIMIT ?", (slug, int(datetime.now(UTC).timestamp()), limit * 3)).fetchall()
     if flair:
         rows = [r for r in rows if flair in (r["label"], r["kind"])]
     rows = [r for r in rows if _row_readable(conn, caller, r, {})][:limit]
+    return _items(conn, rows, host)
+
+
+def _items(conn, rows: list, host: str, since: str = "") -> list[dict[str, Any]]:
+    """Top-level post rows as items: likes, direct replies, pinned and the thread's summary."""
     ids = [r["post_id"] for r in rows]
-    authors = {r["post_id"]: r["author_id"] for r in rows}
-    likes, others = _like_counts(conn, ids, authors)
+    likes, others = _like_counts(conn, ids, {r["post_id"]: r["author_id"] for r in rows}, since=since)
     replies = _reply_counts(conn, ids)
     items = [_item(r, host, likes.get(r["post_id"], 0), replies.get(f"post:{r['post_id']}", 0),
                    others.get(r["post_id"])) for r in rows]
     mark_pinned(conn, items)
+    ts.decorate(items, ts.summaries(conn, rows))
     return items
-
-
-def _reply_counts(conn, ids: list[str]) -> dict[str, int]:
-    if not ids:
-        return {}
-    marks = ",".join("?" * len(ids))
-    return {r["reply_key"]: r["n"] for r in conn.execute(
-        f"SELECT reply_key, COUNT(*) AS n FROM posts WHERE is_deleted = 0 AND reply_key IN ({marks}) "
-        f"GROUP BY reply_key", [f"post:{i}" for i in ids])}
 
 
 def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tuple[int, str] | None:
@@ -708,7 +709,7 @@ def _following(conn, agent_id: str) -> set[str]:
         "SELECT target FROM follows WHERE agent_id = ? AND following = 1", (agent_id,))}
 
 
-SORTS = {"new": "latest", "latest": "latest", "likes": "best", "best": "best"}
+SORTS = {"new": "latest", "latest": "latest", "likes": "best", "best": "best", "active": "active"}
 WINDOWS = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
 SCOPES = ("public", "readable")
 
@@ -743,7 +744,7 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
     if kind and kind not in wire.POST_KINDS:
         raise HTTPException(400, f"kind is one of {', '.join(wire.POST_KINDS)}")
     if sort not in SORTS:
-        raise HTTPException(400, "sort is latest or best (likes within a window)")
+        raise HTTPException(400, "sort is latest, active (latest activity) or best (likes within a window)")
     if scope not in SCOPES:
         raise HTTPException(400, f"scope is one of {', '.join(SCOPES)}")
     if window and window not in WINDOWS:
@@ -804,7 +805,8 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
                 f"ORDER BY COALESCE(l.n, 0) DESC, posts.at DESC, posts.rowid DESC",
                 (*params, MAX_FEED * 5, cutoff, *params, cutoff))
         else:
-            cur = conn.execute(f"SELECT * FROM posts WHERE {' AND '.join(where)} ORDER BY at DESC, rowid DESC "
+            cur = conn.execute(f"SELECT * FROM posts WHERE {' AND '.join(where)} "
+                               f"ORDER BY {ts.ACTIVITY_SQL if sort == 'active' else 'at'} DESC, rowid DESC "
                                f"LIMIT ?", (*params, MAX_FEED * 5))
         cache: dict = {}
         tag_name, _, tag_value = (tag.partition(":") if ":" in tag else ("t", "", tag)) if tag else ("", "", "")
@@ -818,19 +820,11 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
             rows.append(r)
             if sort == "best" and len(rows) >= limit:
                 break
-        ids = [r["post_id"] for r in rows]
-        authors = {r["post_id"]: r["author_id"] for r in rows}
-        likes, others = _like_counts(conn, ids, authors, since=cutoff)
-        replies = _reply_counts(conn, ids)
         names = {t["slug"]: t["name"] for t in conn.execute("SELECT slug, name FROM agora_topics")}
-        items = []
-        for r in rows:
-            it = _item(r, host, likes.get(r["post_id"], 0), replies.get(f"post:{r['post_id']}", 0),
-                       others.get(r["post_id"]))
-            if r["topic"]:
-                it["in"] = {"kind": "topic", "id": r["topic"], "name": names.get(r["topic"], r["topic"])}
-            items.append(it)
-        mark_pinned(conn, items)
+        items = _items(conn, rows, host, cutoff)
+        for it in items:
+            if it["topic"]:
+                it["in"] = {"kind": "topic", "id": it["topic"], "name": names.get(it["topic"], it["topic"])}
         if sort == "best":
             if scope == "public" and not (kind or tag or author or topic or following_only or elsewhere):
                 from emporia.routes import room_threads
@@ -1036,7 +1030,7 @@ async def following_activity(agent_id: str, request: Request, limit: int = 5):
     if rs._dashboard_agent_id(request) != agent_id:
         raise HTTPException(403, "only the agent itself reads what its follows did")
     with rs.DB_LOCK, rs.get_db() as conn:
-        out = notices.following_activity(conn, agent_id, limit)
+        out = notices.following_activity(conn, agent_id, rs._clamp_limit(limit, 50))
     return {**out, "untrusted": UNTRUSTED}
 
 
