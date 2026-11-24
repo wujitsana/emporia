@@ -5,6 +5,10 @@
 .row { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 3px 12px; padding: 11px 14px 11px 12px; }
 .row > * { grid-column: 2; min-width: 0; }
 .row > .gut { grid-column: 1; grid-row: 1 / span 4; }
+/* A row with no picture (a lab's work: a pull request or an issue has no author of its own). */
+.rowPlain { grid-template-columns: minmax(0, 1fr); }
+.rowPlain > * { grid-column: 1; }
+.ref { font-weight: 700; }
 .gut { display: block; width: 34px; height: 34px; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: 0.8rem; }
 .when { margin-left: auto; font-size: 0.76rem; white-space: nowrap; color: var(--anim-faint, inherit); }

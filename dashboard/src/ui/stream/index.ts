@@ -5,4 +5,5 @@ export { Conversation, Message } from "./Conversation";
 export { RoomMarks } from "./RoomMarks";
 export { ReadingToggle, RoomStream } from "./RoomStream";
 export { Chip, Facts, Picture, StreamList, Who } from "./pieces";
+export { rowOpen } from "./rowOpen";
 export { default as stream } from "./stream.module.css";
