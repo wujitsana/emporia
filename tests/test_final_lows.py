@@ -81,7 +81,8 @@ def test_an_agents_own_leave_still_waits_for_its_open_sessions():
 # ---- FR-5a ---------------------------------------------------------------
 
 @pytest.mark.parametrize("tool", ["kick_from_room", "kick_from_agora_topic"])
-def test_kicks_are_refused_in_a_relay_turn(monkeypatch, tmp_path, tool):
+def test_kicks_are_refused_in_a_relay_turn_and_in_rounds_unless_the_template_is_host(monkeypatch, tmp_path, tool):
+    from emporia import autonomy_origins
     monkeypatch.setattr(autonomy, "store_dir", lambda: tmp_path)
     monkeypatch.setattr(autonomy, "data_dir", lambda: tmp_path)
     monkeypatch.delenv("EMPORIA_UNTRACKED_TURNS", raising=False)
@@ -91,7 +92,10 @@ def test_kicks_are_refused_in_a_relay_turn(monkeypatch, tmp_path, tool):
             "origin": origin, "sender": "eve", "at": time.time(), "writes": 0, "new_dms": []}}}))
     turn("relay")
     assert autonomy.guard(tool, {"target_agent_id": "x"}, "me")["refused_by"] == "emporia-autonomy"
-    turn("rounds")
+    turn("rounds")                       # ACC-1 A8: rounds moderate only under the Host template
+    monkeypatch.setattr(autonomy_origins, "is_host", lambda: False)
+    assert autonomy.guard(tool, {"target_agent_id": "x"}, "me")["refused_by"] == "emporia-autonomy"
+    monkeypatch.setattr(autonomy_origins, "is_host", lambda: True)
     assert autonomy.guard(tool, {"target_agent_id": "x"}, "me") is None
 
 

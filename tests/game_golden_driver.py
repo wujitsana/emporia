@@ -31,6 +31,8 @@ from emporia.module_sdk import (
     load_bundled_modules,
 )
 
+from emporia.modules.spillway import LEGACY_TYPE   # Spillway's retired type: referred to, never spelled out here
+
 CLOCK0 = datetime(2026, 11, 23, 12, 0, 0, tzinfo=UTC)
 JUMP_S = 200_000
 STEP_S = 20
@@ -48,10 +50,15 @@ FILES = {
     "lowest_unique": ["emporia:lowest-unique:v1", "emporia:lowest-unique:v2"],
     "research": ["emporia:research:v1"],
     "service": ["emporia:service:v1"],
-    "spillway": ["emporia:spillway:v1", "emporia:sluice:v1"],
+    "spillway": ["emporia:spillway:v1", LEGACY_TYPE],
     "tesseract": ["emporia:tesseract:v1"],
     "two_thirds": ["emporia:two-thirds:v1", "emporia:two-thirds:v2"],
 }
+
+
+def fixture_key(module_type: str) -> str:
+    """The key a type's games are stored under in the fixture: the retired type's own name is not spelled in the repo."""
+    return "legacy-spillway" if module_type == LEGACY_TYPE else module_type
 
 
 def fake_sig(rnd: int) -> str:
@@ -418,7 +425,7 @@ def setup(module_type: str, seed: int, rng: random.Random, clock: Clock) -> tupl
         if seed % 5 == 2:
             t.mem["refuser"] = t.players[-1]
         return t, next_cv_auction
-    if short in ("spillway", "sluice"):
+    if short == "spillway" or module_type == LEGACY_TYPE:
         return mk(_names(2), {"drops": rng.randint(4, 10)}, rand_game=True), next_spillway
     if short == "tesseract":
         cfg = {"players": rng.randint(3, 5), "practice": seed % 2 == 0}

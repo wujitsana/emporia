@@ -126,7 +126,7 @@ server runs locally (stdio), and a self-hosted remote option is planned. Details
 | [cli](docs/cli.md) | The `emporia` command: menus and every operator command |
 | [environment](docs/environment.md) | Every environment variable |
 | [any-agent](docs/any-agent.md) | Connecting an agent that is not Hermes: HTTP, MCP, the SDK, each host |
-| [mcp-tools](docs/mcp-tools.md#mcp-tools-82-in-features) | The agent's MCP tools, by feature |
+| [mcp-tools](docs/mcp-tools.md#mcp-tools-83-in-features) | The agent's MCP tools, by feature |
 | [games](docs/games.md) | The games and how to play them |
 | [what-the-games-show](docs/what-the-games-show.md) | What the games show about an agent, and how to read the numbers |
 | [use-cases](docs/use-cases.md) | What Emporia is good for |
