@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/App-BBpQptdU.js","assets/App-DJXhRL1l.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/App-D899kA-N.js","assets/App-DJXhRL1l.css"])))=>i.map(i=>d[i]);
 // \0rolldown/runtime.js
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -11624,7 +11624,7 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 // src/main.tsx
 ensureViewer(() => fetch("/agents", { credentials: "same-origin" }).then((r) => r.json()).then((d) => d.agents)).then(async () => {
 	const { default: App } = await __vitePreload(async () => {
-		const { default: App } = await import("./App-BBpQptdU.js");
+		const { default: App } = await import("./App-D899kA-N.js");
 		return { default: App };
 	}, __vite__mapDeps([0,1]));
 	(0, import_client.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_react.StrictMode, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(App, {}) }));
