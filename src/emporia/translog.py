@@ -30,6 +30,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 from emporia import schema_v67
+from emporia.canonical import canonical_strict
 
 LEAF_PREFIX = b"\x00"
 NODE_PREFIX = b"\x01"
@@ -42,7 +43,7 @@ COMMIT_LABEL = "emporia:log-commit:v2:"
 
 def canonical(obj: Any) -> bytes:
     """Protocol §2's canonical JSON."""
-    return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+    return canonical_strict(obj).encode()
 
 
 def _sha(data: bytes) -> bytes:

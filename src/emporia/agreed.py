@@ -15,20 +15,16 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 import re
 from collections.abc import Mapping
 from typing import Any
+from emporia.canonical import canonical_lenient as canonical
 
 FORMAT = "emporia:agreed:v1"
 COVERS = "game id, module, time and money terms; not the settings (their hashes are the relay's record)"
 
 _NO_CALL = re.compile(r"\b(no|without|skip|never)\s+(a\s+)?calls?\b", re.I)
 _CALL = re.compile(r"\bcalls?\b", re.I)
-
-
-def canonical(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
 
 
 def sha256(value: Any) -> str:

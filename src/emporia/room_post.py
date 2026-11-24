@@ -21,6 +21,7 @@ import json
 from typing import Any
 
 from emporia import wire
+from emporia.canonical import canonical_utf8 as canonical
 
 KINDS = tuple(sorted(wire.CLIENT_MSG_TYPES - {wire.SEALED_MSG_TYPE}))
 _KEYS = {"kind", "label", "text", "tags", "reply_to", "quote_of", "root"}
@@ -32,11 +33,6 @@ def body(kind: str, text: str, tags: Any = (), reply_to: str | None = None, quot
          label: str = "", root: str | None = None) -> dict[str, Any]:
     return {"kind": kind, "label": label or "", "text": text, "tags": [list(t) for t in (tags or [])],
             "reply_to": reply_to or None, "quote_of": quote_of or None, "root": root or None}
-
-
-def canonical(b: dict[str, Any]) -> str:
-    """The one text a body is signed, sealed and stored as: sorted keys, no spaces."""
-    return json.dumps(b, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def parse(content: str) -> dict[str, Any] | None:
