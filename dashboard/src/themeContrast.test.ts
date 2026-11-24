@@ -7,8 +7,8 @@
 import { describe, expect, it } from "vitest";
 import { contrast, type Gamut } from "./badges/color.ts";
 import { TINTS, TINT_LABELS } from "./themeConfig.ts";
-import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, lightPalette, pastelPalette, vividPalette } from "./themePalette.ts";
-import { PASTEL_INK, PASTEL_PAGES, TINT_COLORS } from "./theme/tokens.ts";
+import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, pastelPalette, vividPalette } from "./themePalette.ts";
+import { PASTEL_INK, PASTEL_PAGES } from "./theme/tokens.ts";
 import { themeColors, type ThemeName } from "./badges/tokens.ts";
 import { COMPANIONS } from "./palette.ts";
 import { hexToRgb } from "./badges/color.ts";
@@ -186,31 +186,5 @@ describe("pastel: the fills carry a black frame", () => {
 
   it("the active tab is not dimmed, so its black text stays black", () => {
     expect(CSS).toContain(".e-look.theme-pastel .e-section-tab.is-active { opacity: 1; }");
-  });
-});
-
-describe("light: vivid accents on every tint but green", () => {
-  for (const gamut of ["css", "clip"] as Gamut[]) {
-    it(`the fill is the bright tint with the vivid theme's text on it (${AA}:1); green keeps its soft fill (${gamut} gamut)`, () => {
-      const fails: string[] = [];
-      for (const tint of TINTS) {
-        const p = lightPalette(tint, gamut), l = lightPalette(tint, gamut);
-        if (tint === "tint-green") {
-          expect(rgbHex(p.fill), tint).toBe("#4cf858");
-          expect(p.fillInk, tint).toEqual(l.text);
-        } else {
-          expect(rgbHex(p.fill), tint).toBe(TINT_COLORS[tint]);
-          expect(p.fillInk, tint).toEqual(vividPalette(tint, gamut).text);
-        }
-        const r = contrast(p.fillInk, p.fill);
-        if (r < AA) fails.push(`${tint} ink on the fill: ${r.toFixed(2)}`);
-      }
-      expect(fails).toEqual([]);
-    });
-  }
-
-  it("the page, panel, border and text are the light theme's: the CSS fill rule is per tint and leaves green alone", () => {
-    expect(DASH).toContain("body.e-look.theme-light.tint-blue { --anim-fill: var(--anim-tint); --anim-ink: #fff; }");
-    expect(DASH).not.toMatch(/body\.e-look\.theme-light\.tint-green \{[^}]*--anim-fill/);
   });
 });

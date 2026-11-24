@@ -147,9 +147,6 @@ const hex = hexToRgb;
 const same = (x: number) => x;
 const rel = (t: string, [l, c]: Step, gamut: Gamut) => relativeOklch(t, l, (x) => x * c, gamut);
 
-/** The light theme's soft fill: the tint at least this light. Green's fill, and every tint's selected-row wash. */
-export const lightSoftFill = (tint: Tint, gamut: Gamut = "css"): RGB => relativeOklch(TINT_COLORS[tint], (l) => Math.max(l, FILL_L), same, gamut);
-
 export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
   const t = TINT_COLORS[tint];
   const pin = LIGHT_PINS[tint];
@@ -161,9 +158,8 @@ export function lightPalette(tint: Tint, gamut: Gamut = "css"): Palette {
     border: pin ? pinned(pin.border) : rel(t, LIGHT.border, gamut),
     text,
     accent: hex(COMPANIONS[tint].deep),
-    // Green keeps its soft fill; every other tint's fill (chips, bars, the active tab) is the bright tint with the vivid theme's text.
-    ...(tint === "tint-green" ? { fill: lightSoftFill(tint, gamut), fillInk: text }
-      : { fill: hex(t), fillInk: vividPalette(tint, gamut).text }),
+    fill: relativeOklch(t, (l) => Math.max(l, FILL_L), same, gamut),
+    fillInk: text,
   };
 }
 

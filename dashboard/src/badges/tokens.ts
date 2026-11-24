@@ -16,7 +16,7 @@
  */
 
 import { DEFAULT_TINT, TINT_LABELS } from "../theme/themes.ts";
-import { COMPANIONS, PASTEL_INK, TINT_COLORS, TINTS, WASH, deepPalette, lightPalette, lightSoftFill, pastelPalette, vividPalette, type Tint } from "../theme/tokens.ts";
+import { COMPANIONS, PASTEL_INK, TINT_COLORS, TINTS, WASH, deepPalette, lightPalette, pastelPalette, vividPalette, type Tint } from "../theme/tokens.ts";
 import { type Gamut, type RGB, hexToRgb, mixOver } from "./color.ts";
 
 export type StyleName = "animatic";
@@ -67,7 +67,7 @@ export function themeColors(style: StyleName, theme: ThemeName, tint: Tint, gamu
   if (theme === "light") {
     const p = lightPalette(tint, gamut);
     return { ...base, accent: p.accent, ink: p.text, fill: { bg: p.fill, ink: p.fillInk }, surfaces: [
-      { name: "canvas", rgb: p.bg }, { name: "panel", rgb: p.panel }, { name: "wash", rgb: mixOver(lightSoftFill(tint, gamut), WASH.light, p.bg) }] };
+      { name: "canvas", rgb: p.bg }, { name: "panel", rgb: p.panel }, { name: "wash", rgb: mixOver(p.fill, WASH.light, p.bg) }] };
   }
   const p = theme === "vivid" ? vividPalette(tint, gamut) : deepPalette(tint, gamut);
   return { ...base, accent: p.accent, ink: p.text, fill: { bg: p.fill, ink: p.fillInk }, surfaces: [
