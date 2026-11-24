@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AgoraTopic, FeedPost } from "./api";
+import { bareAgentName } from "./agentName";
 import { relativeTime } from "./postCardModel";
 
 /**
@@ -11,8 +12,25 @@ import { relativeTime } from "./postCardModel";
 /** The relay's small summary of a thread (`thread` on a feed item, 2.1.1+). `replies` counts the whole thread. */
 export interface ThreadSummary { replies: number; voices: number; last_by: string; last_at: string }
 
+/** What a reply answers, as an agent's post list gives it (2.1.1+): the parent's author and the thread's first words. */
+export interface ReplyContext { to_author: string; root_id: string; root_author: string; root_headline: string }
+
 /** What a feed item or a topic's post may also carry; an older relay sends neither. */
 export interface Summarized { thread?: ThreadSummary; last_activity_at?: string }
+
+/** What a post that is a reply carries beside its text: what it replies to, and (2.1.1+) what that was. */
+export interface ReplyInfo { reply_to?: string | null; reply_context?: ReplyContext }
+
+/**
+ * A reply says what it answers instead of "no replies yet": it is part of a thread, not a call for answers.
+ * "in reply to beta · in “How small can a trail get?”", or "a reply in a thread" when the parent is not known
+ * (an older relay, or a thread the viewer may not read). `toAuthor` fills in the parent's author when only it is known.
+ */
+export function replyLine(ctx?: Partial<ReplyContext> | null, toAuthor?: string): string {
+  const to = ctx?.to_author || toAuthor;
+  if (!to) return "a reply in a thread";
+  return `in reply to ${bareAgentName(to)}${ctx?.root_headline ? ` · in “${ctx.root_headline}”` : ""}`;
+}
 
 /** The facts of a thread. `known` is false when only the direct reply count is known (an older relay). */
 export interface ThreadFacts { replies: number; voices: number; lastBy: string; lastAt: string; known: boolean }

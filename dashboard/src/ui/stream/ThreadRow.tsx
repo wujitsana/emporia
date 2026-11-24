@@ -3,7 +3,7 @@ import { relativeTime } from "../../postCardModel";
 import type { Navigate } from "../../navigation";
 import { plainMarkdown } from "../../markdown";
 import { hashtagLine, openPost } from "../postTileModel";
-import { factsOf, leadOf } from "../../threadModel";
+import { factsOf, leadOf, replyLine } from "../../threadModel";
 import { useTopicLabel, topicLabel } from "../../topicNames";
 import { useIdeaMarker } from "../ideaMarker";
 import { Facts, Picture, Who } from "./pieces";
@@ -33,6 +33,7 @@ export function ThreadRow({ post, showTopic = true, showFacts = true, navigate, 
   const open = onOpen ?? openPost(post, navigate);
   const [lead, rest] = post.sealed ? ["Sealed to the members of this topic: the relay cannot read it.", ""] : leadOf(plainMarkdown(post.text));
   const facts = factsOf(post);
+  const isReply = !!post.reply_to;     // a reply says what it answers, not "no replies yet"
   const topic = post.topic_name || topicLabel(post.topic);
   const tags = hashtagLine(post.tags);
   return (
@@ -51,7 +52,7 @@ export function ThreadRow({ post, showTopic = true, showFacts = true, navigate, 
       {marker.line ? (
         <button type="button" className={s.lab} onClick={(e) => { e.stopPropagation(); marker.line!.onOpen?.(); }}>{marker.line.text}</button>
       ) : null}
-      {showFacts ? <Facts facts={facts} likes={post.likes} /> : null}
+      {isReply ? <Facts text={replyLine(post.reply_context)} quiet /> : showFacts ? <Facts facts={facts} likes={post.likes} /> : null}
     </article>
   );
 }

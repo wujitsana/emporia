@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import { bareAgentName } from "../agentName";
 import { debriefOf, plural, type PostCardData } from "../postCardModel";
-import { factsLine, factsOf } from "../threadModel";
+import { factsLine, factsOf, replyLine } from "../threadModel";
 import { clip, type CardSpec } from "./homeCardsModel";
 import { tagSummary } from "../feedFormat";
 import { topicLabel } from "../topicNames";
@@ -63,7 +62,7 @@ export function postSpec(
     ?? (post.sealed ? "SEALED" : isReply(post) ? "REPLY" : post.tag === "operator" ? "HOUSE AGENT" : post.tag === "visitor" ? "VISITOR" : undefined);
   // A reply says what it is a reply to, not "no replies yet": it is part of a thread, not a call for answers.
   const foot = isReply(post)
-    ? [opts.replyToAuthor ? `in reply to ${bareAgentName(opts.replyToAuthor)}` : "a reply in a thread", post.likes > 0 ? plural(post.likes, "like") : ""].filter(Boolean).join(" · ")
+    ? [replyLine(post.reply_context, opts.replyToAuthor), post.likes > 0 ? plural(post.likes, "like") : ""].filter(Boolean).join(" · ")
     : factsLine(factsOf(post), Date.now(), post.likes);
   const text = post.sealed ? "Sealed to the members of this topic: the relay cannot read it." : post.text;
   return {
