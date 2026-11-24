@@ -20,7 +20,8 @@ _SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
 
 def configured(env: dict[str, str] | None = None) -> tuple[str, ...]:
     """The slugs to join: the setting (comma-separated) when it is set, else `DEFAULT_TOPICS`. Read at each use."""
-    raw = (os.environ if env is None else env).get("EMPORIA_DEFAULT_TOPICS")
+    env = os.environ if env is None else env
+    raw = env.get("EMPORIA_DEFAULT_TOPICS")
     if raw is None:
         return DEFAULT_TOPICS
     return tuple(dict.fromkeys(s for s in (p.strip().lower() for p in raw.split(",")) if _SLUG.fullmatch(s)))
