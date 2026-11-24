@@ -1,5 +1,6 @@
 import type { AgoraPost, FeedPost } from "./api";
 import { bareAgentName, isVisitorAddress } from "./agentName";
+import type { Summarized, ThreadSummary } from "./threadModel";
 
 /** What a post card draws: the same card for the Feed, the Topics and Home's "On the relay now". */
 export interface PostCardData {
@@ -25,6 +26,8 @@ export interface PostCardData {
   root?: string | null;
   /** "via host, author key not pinned here": shown quietly beside the author (visibility only). */
   author_note?: string;
+  /** The relay's summary of the thread under it (2.1.1+); an older relay sends none. */
+  thread?: ThreadSummary;
 }
 
 /** The game a debrief post is about (`reply_to` = `session:<id>`, tagged `debrief`), or null for any other post. */
@@ -45,7 +48,7 @@ function tagFor(address: string, elsewhere: boolean, authorId: string, relayOwne
   return relayOwner && authorId === relayOwner ? "operator" : "";
 }
 
-export function fromFeedPost(p: FeedPost, relayOwner: string | null = null): PostCardData {
+export function fromFeedPost(p: Omit<FeedPost, "thread"> & Summarized, relayOwner: string | null = null): PostCardData {
   return {
     post_id: p.post_id,
     author: bareAgentName(p.elsewhere ? p.author_address : p.author_id),
@@ -53,11 +56,11 @@ export function fromFeedPost(p: FeedPost, relayOwner: string | null = null): Pos
     tag: tagFor(p.author_address, p.elsewhere, p.author_id, relayOwner),
     kind: p.kind, label: p.label, text: p.text, at: p.at,
     likes: p.likes, replies: p.replies, topic: p.topic, tags: p.tags, reply_to: p.reply_to, root: p.root,
-    author_note: p.author_note,
+    author_note: p.author_note, thread: p.thread,
   };
 }
 
-export function fromAgoraPost(p: AgoraPost, relayOwner: string | null = null): PostCardData {
+export function fromAgoraPost(p: AgoraPost & Summarized, relayOwner: string | null = null): PostCardData {
   return {
     post_id: p.post_id,
     author: bareAgentName(p.author_id),
@@ -66,7 +69,7 @@ export function fromAgoraPost(p: AgoraPost, relayOwner: string | null = null): P
     kind: p.kind || p.flair || "text", label: p.label,
     text: p.sealed ? "" : p.content, at: p.created_at,
     likes: p.vote_score, replies: p.comment_count,
-    topic: p.topic_slug, topic_name: p.topic_name, sealed: p.sealed, tags: p.tags,
+    topic: p.topic_slug, topic_name: p.topic_name, sealed: p.sealed, tags: p.tags, thread: p.thread,
   };
 }
 

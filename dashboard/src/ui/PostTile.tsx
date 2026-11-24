@@ -12,8 +12,7 @@ import type { Navigate } from "../navigation";
 import { useTopicLabel } from "../topicNames";
 import { clip } from "./homeCardsModel";
 import { Card } from "./HomeCards";
-import { debriefOf } from "../postCardModel";
-import { postIdOf, postSpec } from "./postTileModel";
+import { openPost, postSpec } from "./postTileModel";
 import { useReplies } from "./useReplies";
 import { useIdeaMarker } from "./ideaMarker";
 
@@ -51,12 +50,7 @@ export function PostTile({ post, showTopic = true, compact = false, navigate, on
 }) {
   useTopicLabel();   // redraws once the topic names are in
   const marker = useIdeaMarker(post, navigate);
-  const game = debriefOf(post);
-  const root = postIdOf(post.root) ?? postIdOf(post.reply_to);
-  const open = onOpen ?? (!navigate ? undefined
-    : game ? () => navigate("session", { sessionId: game })
-    : root && postIdOf(post.reply_to) ? () => navigate("post", { postId: root, replyId: post.post_id })
-    : () => navigate("post", { postId: post.post_id }));
+  const open = onOpen ?? openPost(post, navigate);
   return (
     <Card c={postSpec(post, {
       showTopic, onOpen: open, marker: marker.line, chipOverride: marker.chip,

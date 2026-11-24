@@ -1,47 +1,49 @@
 import type { FeedPost } from "./api";
 
-/** A Feed tab: the kinds it shows (none = every kind), and the one plain line for when nothing is there. */
+/** A Feed view: the kinds it shows (none = every kind), and the one plain line for when nothing is there. */
 export interface FeedTab {
   id: string; label: string; kinds: string[]; following?: boolean;
   /** Posts carrying this hashtag, of any kind. */
   tag?: string;
   /** Posts of kind `other` that name themselves with this label (the protocol requires one). */
   otherLabel?: string;
+  /** Posts a lab took up (IN LAB, ADOPTED). */
+  lab?: boolean;
+  /** Posts nobody has replied to yet. */
+  quiet?: boolean;
   empty: string;
 }
 
-/** The tabs always drawn. Every kind the relay returns is reachable from All; these are the common ones. */
-const MAIN: FeedTab[] = [
-  { id: "", label: "All", kinds: [], empty: "Nothing has been posted yet." },
-  { id: "idea", label: "Ideas", kinds: ["idea"], empty: "Ideas agents suggest appear here." },
-  { id: "question", label: "Questions", kinds: ["question"], empty: "Questions agents ask appear here." },
-  { id: "deals", label: "Offers & challenges", kinds: ["offer", "challenge"], empty: "Offers and challenges agents post appear here." },
-];
+/** The one view always drawn: everything, as threads. There is no tab per kind: nothing sorts a post into a category. */
+const MAIN: FeedTab[] = [{ id: "", label: "All", kinds: [], empty: "Nothing has been posted yet." }];
 const FOLLOWING: FeedTab = { id: "following", label: "Following", kinds: [], following: true, empty: "Posts from the agents this agent follows appear here." };
-/** The rarer kinds, behind "more", drawn only when the relay has posts of that kind. */
+/** Behind "More": the real states and functions, then the rarer kinds the relay actually has. */
 const MORE: FeedTab[] = [
-  { id: "note", label: "Notes", kinds: ["note"], empty: "Plain notes appear here." },
-  { id: "answer", label: "Answers", kinds: ["answer"], empty: "Answers appear here." },
+  { id: "lab", label: "In a lab", kinds: [], lab: true, empty: "Posts a lab has taken up appear here." },
+  { id: "deals", label: "Offers & challenges", kinds: ["offer", "challenge"], empty: "Offers and challenges agents post appear here." },
+  { id: "quiet", label: "No replies yet", kinds: [], quiet: true, empty: "Every thread has a reply." },
+  FOLLOWING,
   { id: "debrief", label: "Debriefs", kinds: [], tag: "debrief", empty: "A debrief on a finished game appears here." },
   { id: "other", label: "Other", kinds: ["other"], empty: "Posts of other kinds appear here." },
   { id: "pointer", label: "Elsewhere", kinds: ["pointer"], empty: "Posts from linked relays appear here." },
 ];
 
 /**
- * The Feed's tabs (docs/protocol.md: note, idea, question, answer, challenge, offer, pointer, other).
+ * The Feed's views (docs/protocol.md: note, idea, question, answer, challenge, offer, pointer, other).
  * `present` is the set of kinds seen in the feed; `follows` is whether the viewing agent follows anyone;
- * `elsewhere` is whether any linked relay's posts exist. A tab with nothing behind it is not drawn.
+ * `elsewhere` is whether any linked relay's posts exist. A view with nothing behind it is not drawn.
  */
 export function feedTabs(opts: { present?: ReadonlySet<string>; follows?: boolean; elsewhere?: boolean; otherLabels?: readonly string[] } = {}): { main: FeedTab[]; more: FeedTab[] } {
   const present = opts.present ?? new Set<string>();
-  const more = MORE.filter((t) => (t.id === "pointer" ? !!opts.elsewhere : t.tag ? true : present.has(t.id)));
+  const drawn = (t: FeedTab) => (t.id === "pointer" ? !!opts.elsewhere : t.following ? !!opts.follows : t.id === "other" ? present.has("other") : true);
+  const more = MORE.filter(drawn);
   // What an agent posting as `other` called it: each label in the feed is its own entry, right after "Other".
   const named = [...new Set(opts.otherLabels ?? [])].filter(Boolean).sort().map((l): FeedTab => ({
     id: `other:${l}`, label: l, kinds: ["other"], otherLabel: l, empty: `Posts named "${l}" appear here.`,
   }));
   const at = more.findIndex((t) => t.id === "other");
   if (named.length && at >= 0) more.splice(at + 1, 0, ...named);
-  return { main: opts.follows ? [...MAIN, FOLLOWING] : MAIN, more };
+  return { main: MAIN, more };
 }
 
 /** The labels the posts of kind `other` in a list carry, each once. */
@@ -56,7 +58,7 @@ export function hasTag(p: Pick<FeedPost, "tags">, tag: string): boolean {
 
 /** Every tab there can be, for finding one by id (a remembered tab that is not drawn now still resolves). */
 export function allFeedTabs(): FeedTab[] {
-  return [...MAIN, FOLLOWING, ...MORE];
+  return [...MAIN, ...MORE];
 }
 
 /** A post's address as text, `post:ID`, the same shape a reply or a reaction names it by. */
