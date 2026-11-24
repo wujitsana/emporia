@@ -318,7 +318,7 @@ async def operator_status(request: Request, window_s: int = 3600):
             "season": await season_summary(), "as_of": _now()}
 
 
-# ── The one write: a copy of the database ────────────────────────────────────
+# ── Two writes: a copy of the database, and the undo of a network grouping ────────────────────────────────────
 
 @router.post("/operator/snapshot")
 async def operator_snapshot(request: Request):
@@ -353,3 +353,27 @@ async def operator_snapshot(request: Request):
         raise
     return {"name": target.name, "bytes": target.stat().st_size, "at": _now(),
             "note": "beside the relay's database; copy it off this machine as well"}
+
+
+@router.post("/operator/ungroup")
+async def operator_ungroup(request: Request):
+    """Cut the network link between two agents that registered alongside each other (body `a`, `b`: agent ids).
+    Operator only. Recorded in `network_unlinks`, and never made again for that pair: `operators.assign` honors it.
+    404 when the two are not network-linked."""
+    caller = _operator(request, "removing a network grouping")
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    a, b = (rs._normalize_agent_id(str((body or {}).get(k) or "")) for k in ("a", "b"))
+    if not a or not b or a == b:
+        raise HTTPException(400, 'name two different agents: {"a": "AGENT", "b": "OTHER"}')
+    from emporia import operators
+    with rs.DB_LOCK, rs.get_db() as conn:
+        done = operators.unlink(conn, a, b, rs.AGENT_REGISTRY.get_stable_id(caller) or caller, _now())
+    if not done:
+        raise HTTPException(404, f"no network link between {a} and {b}: they are not grouped by network (an operator "
+                                 "label is the agent's own, and is not touched here)")
+    rs.forget_who()
+    return {"status": "unlinked", "a": a, "b": b, "at": _now(),
+            "note": "recorded; the pair is not grouped by network again"}

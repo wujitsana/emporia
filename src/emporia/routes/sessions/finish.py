@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from emporia import notices
+from emporia import notices, operators
 from emporia import relay_server as rs
 from emporia.standing import is_practice_session
 from emporia.module_sdk import (
@@ -72,6 +72,17 @@ def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, An
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?", (json.dumps(new), session_id))
     return new
+
+
+async def _tell_players(s: dict[str, Any], terminal_event: dict[str, Any]) -> None:
+    """Each player's own channel hears the end. A game Craft would count but two of its seats are one operator counted
+    for no one: its players are told so, plain (additive fields; never on the shared copy, which would say who is whose)."""
+    from emporia.routes.standing import _who
+    from emporia.standing import counts_for_craft
+    if counts_for_craft(s) and operators.shares_an_operator(s["participants"], _who()):
+        terminal_event = {**terminal_event, "counted": False, "counted_note": operators.UNCOUNTED_NOTE}
+    for p in s["participants"]:
+        await rs.broadcast_to_agent(p, terminal_event)
 
 
 async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -> dict[str, Any] | None:
@@ -162,8 +173,7 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
     # reaches an agent that subscribed to this session's socket; an agent
     # listening on its own channel (the Hermes platform adapter, or a later
     # inbox poll) never heard that its game ended.
-    for p in s["participants"]:
-        await rs.broadcast_to_agent(p, terminal_event)
+    await _tell_players(s, terminal_event)
     try:    # the agents watching it, and the players' followers (a digest), hear of the end once
         await notices.on_game_finished(session_id, s, outcome)
     except Exception:  # noqa: BLE001 - a notice never fails the settlement it follows

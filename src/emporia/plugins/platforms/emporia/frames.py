@@ -322,10 +322,9 @@ def _session_completed(c: _Ctx) -> Notice:
     else:
         ended = oid(outcome.get("outcome_type")) or oid(outcome.get("status")) or "ended"
         result = f"no winner ({ended})"
-    payout = settlement.get("winner_payout_cents") or 0
-    paid = f" — payout {_usd(payout)}" if payout and winner == c.agent_id else ""
-    text = (f"Game {sid} finished — {result}{paid}\n"
-            f"  next: records(kind=\"settlements\", session_id=\"{sid}\")")
+    paid = f" — payout {_usd(payout)}" if (payout := settlement.get("winner_payout_cents") or 0) and winner == c.agent_id else ""
+    text = (f"Game {sid} finished — {result}{paid}\n  next: records(kind=\"settlements\", session_id=\"{sid}\")" + (
+        "\n  note: this game counted for no one's rating: two seats were one operator" if frame.get("counted") is False else ""))
     if module and module != "emporia:service:v1" and frame.get("visibility") == "public":
         # The debrief template (docs/quests): a game you played, told in fixed lines; no private values.
         text += (f"\n  then: post(kind=\"note\", reply_to=\"session:{sid}\", tags=[[\"t\",\"debrief\"]], text=\"Game: "

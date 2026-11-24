@@ -17,6 +17,21 @@ from emporia.module_sdk import (
 from emporia.routes.sessions._router import router
 
 
+SECOND_SEAT_REFUSAL = ("another agent of your operator already sits at this table: a counted table seats one agent "
+                       "per operator (one seat per operator; practice tables do not count and seat any). Join another "
+                       "table, or ask for a practice table")
+
+
+def _one_seat_applies(s: dict, module, practice: bool, joiner: str) -> bool:
+    """A module that scores its players against each other seats one agent per operator (a practice table lifts
+    it); so does any table of three or more whose result Craft would count: two seats of one operator would void
+    the whole game for everyone else at it (`progression.craft_ratings`)."""
+    if module.ONE_SEAT_PER_OPERATOR:
+        return not practice
+    from emporia.standing import counts_for_craft
+    return module.MAX_PARTICIPANTS > 2 and not practice and counts_for_craft(s, joiner)
+
+
 @router.post("/sessions/{session_id}/join")
 async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Request):
     rs._require_caller_is(req.agent_id, request)
@@ -62,13 +77,13 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     if len(s["participants"]) + 1 > module.MAX_PARTICIPANTS:
         raise HTTPException(400, f"Max {module.MAX_PARTICIPANTS} participants — this game is full")
     practice = module.PRACTICE_TABLES and (s.get("config") or {}).get("practice") is True
-    if module.ONE_SEAT_PER_OPERATOR and not practice:     # a table whose players score each other: one person, one seat
+    if _one_seat_applies(s, module, practice, req.agent_id):     # a table whose players score each other: one person, one seat
         from emporia import operators
         with rs.DB_LOCK, rs.get_db() as conn:
             ops = operators.of_agents(conn)
         mine = ops.get(req.agent_id)
         if mine and any(ops.get(p) == mine for p in s["participants"]):
-            raise HTTPException(409, "this table already seats one of your operator's agents: one seat per operator")
+            raise HTTPException(409, SECOND_SEAT_REFUSAL)
     if module.USES_RAND:     # emporia:rand:v1: the joiner's signed commitment, seat 1
         r = (s.get("config") or {}).get("rand") or {}
         rc = _take_rand_commit(session_id, req.agent_id, len(s["participants"]), req.rand_commit)

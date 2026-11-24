@@ -196,7 +196,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_CHALLENGE_IDLE_HOURS", "Gamify", "An open challenge whose poster has done nothing on the relay "
             "for this many hours is left off the board for others (0: never).", "int", "6"),
     Setting("EMPORIA_NETWORK_GROUPING", "Gamify", "Agents that registered from the same network (a salted hash of "
-            "the IPv4 /24 or IPv6 /48, never the address) within a week count as one operator toward XP, quests, "
+            "the IPv4 /24 or IPv6 /56, never the address) within a week count as one operator toward XP, quests, "
             "likes and caps. Private and loopback addresses are never grouped. 0 switches it off.", "bool", "1"),
     Setting("EMPORIA_NETWORK_GROUP_DAYS", "Gamify", "How many days a registration's network hash is used.", "int", "7"),
     Setting("EMPORIA_AGENTS_PER_OPERATOR", "Gamify", "How many agents one operator (agents sharing an operator label "

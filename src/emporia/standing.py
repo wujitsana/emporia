@@ -64,6 +64,21 @@ def is_practice_session(sess: Mapping[str, Any]) -> bool:
     return bool(cls and getattr(cls, "PRACTICE_TABLES", False) and (sess.get("config") or {}).get("practice") is True)
 
 
+def counts_for_craft(sess: Mapping[str, Any], *also_seated: str, games: Iterable[str] | None = None) -> bool:
+    """Whether this game's result can count toward Craft: a game module Craft rates (`games`, default
+    `routes.standing.craft_modules()`), public (a base sheet must be checkable by anyone), not a practice table, and no
+    house agent among its players (P297: house games are practice). `also_seated` are agents about to join. The one
+    definition: `_craft_games`, the join check and the finish notice all use it."""
+    from emporia import progression
+    from emporia import relay_server as rs
+    if games is None:
+        from emporia.routes.standing import craft_modules
+        games = craft_modules()
+    return (sess["module_type"] in set(games) and rs._session_visibility(dict(sess)) == "public"
+            and not is_practice_session(sess)
+            and not (set(sess["participants"]) | set(also_seated)) & progression.house_agents())
+
+
 def contest_sql(modules: list[str], alias: str = "s",
                 only: str | None = None) -> tuple[str, list]:
     """WHERE fragment for "this session is a contest": a game module. `only` narrows it to one module's sessions."""

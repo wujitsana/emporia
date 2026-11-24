@@ -19,7 +19,7 @@ Verified badges (a person's attested identity) come later and will be a separate
 **Network grouping** (`EMPORIA_NETWORK_GROUPING`, on by default): a label costs nothing, so agents that
 registered from the same network within `EMPORIA_NETWORK_GROUP_DAYS` (7) days of each other count as one operator
 **for good**, in addition to the label rule. At registration the relay stores `network_hash`: a salted hash of the
-client's network (the IPv4 /24 or IPv6 /48 of the address the relay already resolves behind its trusted proxy),
+client's network (the IPv4 /24 or IPv6 /56 of the address the relay already resolves behind its trusted proxy),
 never the address itself. The salt is a random secret of this relay, made once and kept in its database (never
 logged, never in any answer), so a hash means nothing off this relay. If the new agent's hash matches a live one
 (another agent registered within the window), the relay records `network_group` on the new agent: the other agent's
@@ -103,7 +103,8 @@ def group_days() -> float:
 
 
 def network_of(ip: str | None) -> str:
-    """The network an address belongs to for grouping: its IPv4 /24 or IPv6 /48 as text; "" for a loopback or
+    """The network an address belongs to for grouping: its IPv4 /24 or IPv6 /56 as text (a /64 is one customer's
+    subnet; a /48 is often a whole provider's block, so it would group strangers); "" for a loopback or
     private address, or one that is not an address (a test client, a unix socket)."""
     try:
         addr = ipaddress.ip_address(str(ip or "").strip().split("%")[0])
@@ -113,7 +114,7 @@ def network_of(ip: str | None) -> str:
         addr = addr.ipv4_mapped
     if any(addr in net for net in _LOCAL if net.version == addr.version):
         return ""
-    return str(ipaddress.ip_network(f"{addr}/{24 if addr.version == 4 else 48}", strict=False))
+    return str(ipaddress.ip_network(f"{addr}/{24 if addr.version == 4 else 56}", strict=False))
 
 
 def network_hash(ip: str | None, salt: str) -> str:
@@ -134,54 +135,126 @@ def _ts(at: Any) -> float | None:
     return (d if d.tzinfo else d.replace(tzinfo=UTC)).timestamp()
 
 
-def assign(rows: Iterable[Any], now: float | None = None) -> dict[str, str]:
+def _get(r: Any, key: str) -> Any:
+    """A column of an `authorized_agents` row (or a plain dict that lacks it): "" when it is not there."""
+    keys = r.keys() if hasattr(r, "keys") else r
+    return (r[key] if key in keys else "") or ""
+
+
+def _name(r: Any) -> str:
+    """How `network_group` and the removal log name an agent: its stable id, else its agent id (a row with none)."""
+    return str(_get(r, "stable_id") or r["agent_id"])
+
+
+def assign(rows: Iterable[Any], now: float | None = None, labels: dict[str, set[str]] | None = None,
+           unlinked: Iterable[frozenset[str]] = ()) -> dict[str, str]:
     """{agent_id: operator} for these `authorized_agents` rows: each agent's label or key, merged with every
-    agent whose live `network_hash` matches (both registered within `group_days()` of `now`). A merged set is
-    named by its smallest base operator, so the answer does not depend on row order."""
+    label it has ever held (`labels`: {stable_id: labels}, from `held_labels`, so a new label frees nobody) and with
+    every agent whose live `network_hash` matches (both registered within `group_days()` of `now`) or that it was
+    linked to at registration. `unlinked` is the pairs the relay operator cut (`unlinked_pairs`): those two are
+    never merged by a link or a hash. A merged set is named by its smallest member, so the answer does not
+    depend on row order."""
     rows = list(rows)
     now = time.time() if now is None else now
     base = {r["agent_id"]: operator_of_row(r) for r in rows}
     parent = {b: b for b in base.values()}
+    cut = set(unlinked)
 
     def find(x: str) -> str:
         while parent[x] != x:
             parent[x] = parent[parent[x]]
             x = parent[x]
         return x
+
+    def union(x: str, y: str) -> None:
+        a, b = find(x), find(y)
+        if a != b:
+            parent[max(a, b)] = min(a, b)
+    for r in rows:      # every label the agent has held is still its operator: a fresh one starts nothing new
+        for label in (labels or {}).get(str(_get(r, "stable_id")), ()):
+            node = f"label:{label}"
+            parent.setdefault(node, node)
+            union(base[r["agent_id"]], node)
     if grouping_on():
         # a permanent link: the agent registered alongside another within the window (`network_group` names that
         # agent by stable id, else agent id). Transitive, so A~B and B~C make A, B and C one operator for good.
-        by_name = {}
+        by_name = {_name(r): base[r["agent_id"]] for r in rows}
         for r in rows:
-            keys = r.keys() if hasattr(r, "keys") else r
-            # `network_group` names an agent by stable id (agent id only for a row with none), so key by the
-            # stable id when there is one: an agent whose handle looks like another's stable id merges nobody.
-            sid = r["stable_id"] if "stable_id" in keys else ""
-            by_name[sid or r["agent_id"]] = base[r["agent_id"]]
-        for r in rows:
-            keys = r.keys() if hasattr(r, "keys") else r
-            link = (r["network_group"] if "network_group" in keys else "") or ""
-            if link in by_name:
-                a, b = find(base[r["agent_id"]]), find(by_name[link])
-                if a != b:
-                    parent[max(a, b)] = min(a, b)
+            link = _get(r, "network_group")
+            if link in by_name and frozenset((_name(r), link)) not in cut:
+                union(base[r["agent_id"]], by_name[link])
         cutoff = now - group_days() * 86_400
-        first: dict[str, str] = {}
+        seen: dict[str, list[tuple[str, str]]] = {}
         for r in rows:
-            keys = r.keys() if hasattr(r, "keys") else r
-            h = (r["network_hash"] if "network_hash" in keys else "") or ""
-            at = _ts(r["registered_at"]) if "registered_at" in keys else None
+            h = _get(r, "network_hash")
+            at = _ts(_get(r, "registered_at")) if _get(r, "registered_at") else None
             if not h or at is None or at < cutoff:
                 continue
             mine = base[r["agent_id"]]
-            other = first.setdefault(h, mine)
-            a, b = find(mine), find(other)
-            if a != b:
-                parent[max(a, b)] = min(a, b)
+            for other_name, other in seen.setdefault(h, []):
+                if frozenset((_name(r), other_name)) not in cut:
+                    union(mine, other)
+            seen[h].append((_name(r), mine))
     return {agent: find(op) for agent, op in base.items()}
+
+
+def held_labels(conn: Any, stable: str | None = None) -> dict[str, set[str]]:
+    """{stable_id: every operator label the agent has held} from the relay's `operator_log` (its current label is
+    not in it unless it was ever declared). The one reader: `assign`, the witness and the blessing all use it."""
+    sql, args = "SELECT stable_id, previous, label FROM operator_log", ()
+    if stable is not None:
+        sql, args = sql + " WHERE stable_id = ?", (stable,)
+    out: dict[str, set[str]] = {}
+    for r in conn.execute(sql, args):
+        out.setdefault(str(r["stable_id"]), set()).update(x for x in (str(r["previous"] or ""), str(r["label"] or "")) if x)
+    return out
+
+
+def unlinked_pairs(conn: Any) -> set[frozenset[str]]:
+    """The agent pairs the relay operator cut apart (`network_unlinks`): never grouped by network again."""
+    return {frozenset((r["a"], r["b"])) for r in conn.execute("SELECT a, b FROM network_unlinks")}
+
+
+def unlink(conn: Any, a_id: str, b_id: str, by: str, at: str) -> bool:
+    """The relay operator cuts the network link between two agents (by agent id): the link on whichever holds it is
+    cleared, both hashes are dropped, and the pair is kept in `network_unlinks` (who, when), so `assign` never
+    merges the two by network again. False when the two are not network-linked at all (nothing is written)."""
+    rows = {r["agent_id"]: r for r in conn.execute(
+        "SELECT agent_id, stable_id, network_hash, network_group FROM authorized_agents WHERE agent_id IN (?, ?)",
+        (a_id, b_id))}
+    if len(rows) != 2:
+        return False
+    a, b = rows[a_id], rows[b_id]
+    held = [r for r, other in ((a, b), (b, a)) if r["network_group"] and r["network_group"] == _name(other)]
+    hashed = bool(a["network_hash"]) and a["network_hash"] == b["network_hash"]
+    if not held and not hashed:
+        return False
+    conn.execute("UPDATE authorized_agents SET network_group = '', network_hash = '' WHERE agent_id IN (?, ?) "
+                 "AND (network_group IN (?, ?) OR network_hash != '')", (a_id, b_id, _name(a), _name(b)))
+    x, y = sorted((_name(a), _name(b)))
+    conn.execute("INSERT OR REPLACE INTO network_unlinks (a, b, removed_by, removed_at) VALUES (?,?,?,?)",
+                 (x, y, by, at))
+    return True
+
+
+def shares_an_operator(participants: Iterable[str], who: Any) -> bool:
+    """Whether two of these players are one operator, by `who` ({agent: standing with `.operator`}): a game seating
+    two of one operator counts for no one (`progression.craft_ratings`)."""
+    seated = [p for p in dict.fromkeys(participants) if p]
+    return len({(who[p].operator if who and p in who else p) for p in seated}) < len(seated)
+
+
+#: what the players of a finished game are told when it counted for no one (`shares_an_operator`)
+UNCOUNTED_NOTE = ("this game counted for no one's rating: two of its seats were one operator (a shared label or "
+                  "network). A counted table seats one agent per operator.")
+
+
+def history(conn: Any) -> dict[str, Any]:
+    """What `assign` reads besides the agents' rows, from a relay database: `assign(rows, **history(conn))`."""
+    return {"labels": held_labels(conn), "unlinked": unlinked_pairs(conn)}
 
 
 def of_agents(conn: Any) -> dict[str, str]:
     """`assign` over every agent of a relay's database."""
     return assign(conn.execute("SELECT agent_id, operator_label, stable_id, registered_at, network_hash, "
-                               "network_group FROM authorized_agents").fetchall())
+                               "network_group FROM authorized_agents").fetchall(), **history(conn))

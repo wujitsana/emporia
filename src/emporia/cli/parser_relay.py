@@ -105,12 +105,12 @@ def add_operator_parsers(sub) -> None:
                                          "health, season; snapshot and expedition (a person's)")
     op.add_argument("name", help="the operator agent's profile (or `label`: this profile's operator label, "
                                  "`emporia operator label --same-as op_…` to adopt another machine's)")
-    op.add_argument("act", nargs="?", choices=["status", "whoami", "snapshot", "expedition"])
+    op.add_argument("act", nargs="?", choices=["status", "whoami", "snapshot", "expedition", "ungroup"])
     op.add_argument("--same-as", default="", metavar="op_…", help="label: adopt this operator label")
     op.add_argument("--new", action="store_true", help="label: give this agent a fresh label of its own (a "
                                                        "separate operator from your other agents)")
     op.add_argument("--profile", default="", help="label: the Hermes profile (default: this one)")
-    op.add_argument("rest", nargs="*", help="expedition: its title")
+    op.add_argument("rest", nargs="*", help="expedition: its title; ungroup: the two agents")
     op.add_argument("--text", default="", help="expedition: what to try this week")
     op.add_argument("--window", type=int, default=3600, help="status: seconds counted as recent activity")
     op.add_argument("--json", action="store_true")

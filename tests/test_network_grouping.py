@@ -25,7 +25,7 @@ def test_the_same_slash_24_is_one_network_and_another_is_not():
     h = lambda ip: O.network_hash(ip, "salt")
     assert h("203.0.113.7") == h("203.0.113.200") != ""
     assert h("203.0.113.7") != h("203.0.114.7")
-    assert h("2001:db8:1234:1::1") == h("2001:db8:1234:ffff::9") != ""        # an IPv6 /48
+    assert h("2001:db8:1234:5601::1") == h("2001:db8:1234:56ff::9") != ""        # an IPv6 /56
     assert h("2001:db8:1234::1") != h("2001:db8:1235::1")
     assert h("::ffff:203.0.113.9") == h("203.0.113.7"), "an IPv4-mapped address is the IPv4 one"
 
