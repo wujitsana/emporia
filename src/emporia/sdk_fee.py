@@ -1,0 +1,37 @@
+"""The relay's fee leg of a paid entry, signed by an SDK agent (`EmporiaAgent._pay_and_retry_x402`).
+
+A paid entry carries the relay's fee as a second payment (fees.py), on the same network, never above the share a payer
+accepts of the whole price. Both legs are signed or neither is: a refused fee leg gives the creator's daily charge back.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+async def fee_leg(agent: Any, detail: dict | None, requirement: dict) -> dict[str, str]:
+    """`{"PAYMENT-SIGNATURE-FEE": ...}` for a 402 that carries `x402_fee`, else `{}`. Raises `PayeeError` for a fee that is
+    missing on this network or above the cap (the creator's charge is given back first)."""
+    fee = (detail or {}).get("x402_fee")
+    if not fee:
+        return {}
+    from emporia import payee
+    from emporia.agent_wallet import refund_daily
+    from emporia.fees import PAYER_FEE_CAP_BPS
+    from emporia.x402_payer import build_payment_payload, payment_signature_header
+    fee_req = next((r for r in (fee.get("accepts") or []) if r.get("network") == requirement.get("network")), None)
+    share = int(requirement.get("amount") or 0)
+    fee_amount = int((fee_req or {}).get("amount") or 0)
+    if not fee_req or fee_amount * 10_000 > (share + fee_amount) * PAYER_FEE_CAP_BPS:
+        refund_daily(agent.profile_id, share)
+        raise payee.PayeeError("not paid: the relay's fee is missing or above "
+                               f"{PAYER_FEE_CAP_BPS / 100:g}% of the price")
+    await agent._check_spend(fee_amount, f"USDC on {fee_req.get('network')} to the relay (its fee), "
+                                         f"{str(fee_req.get('payTo'))[:12]}…")
+    try:
+        return {"PAYMENT-SIGNATURE-FEE": payment_signature_header(
+            build_payment_payload(fee_req, agent._x402_private_key, resource=fee.get("resource")))}
+    except Exception:
+        refund_daily(agent.profile_id, share)
+        refund_daily(agent.profile_id, fee_amount)
+        raise

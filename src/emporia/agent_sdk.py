@@ -28,6 +28,7 @@ from emporia import backoff as backoff_mod
 from emporia import paid_inflight, session_cache, signing
 from emporia.lessons import LessonMixin
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin
+from emporia.sdk_fee import fee_leg
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
 
 
@@ -869,6 +870,7 @@ class EmporiaAgent(LessonMixin, RecognitionMixin, BlessingMixin):
         retry: Callable[[dict[str, str]], Awaitable[httpx.Response]],
         payees: Collection[str] = (),
         max_cents: int | None = None,
+        gift: dict[str, str] | None = None,
     ) -> httpx.Response:
         """Turn one 402 into a paid retry. Shared by all three paid-entry
         methods rather than written into each — the relay's own history is full
@@ -894,7 +896,7 @@ class EmporiaAgent(LessonMixin, RecognitionMixin, BlessingMixin):
         # A payment sent for this route whose answer never came back may have settled: sign nothing more
         # until a check shows it did not (paid_inflight.py).
         key = paid_inflight.route_key(resp.request.method, resp.request.url)
-        check = getattr(self, "_paid_check", "") or "get_rooms() / get_room(room_id) show whether you are a member; get_session(session_id) whether it is funded."
+        check = (gift or {}).get("check") or "get_rooms() / get_room(room_id) show whether you are a member; get_session(session_id) whether it is funded."
         paid_inflight.guard(self.profile_id, key, check)
         # Imported here, not at module scope: signing lives in the optional
         # `x402` extra, and an SDK user who never pays with x402 must not need
@@ -909,6 +911,8 @@ class EmporiaAgent(LessonMixin, RecognitionMixin, BlessingMixin):
         from emporia import payee
         from emporia.payments import x402_network_family
         detail = _payment_detail(resp)
+        if gift and ((detail or {}).get("x402_fee") or (detail or {}).get("terms")):      # a gift has no fee: sign nothing more
+            raise payee.PayeeError("not paid: this payment has no fee and the relay asked for one")
         label = payee.check_pinned((detail or {}).get("payee"),
                                    x402_network_family(requirement.get("network") or "") or "evm",
                                    str(requirement.get("payTo") or ""), self.relay_url, expected_agents=payees)
@@ -926,30 +930,8 @@ class EmporiaAgent(LessonMixin, RecognitionMixin, BlessingMixin):
             refund_daily(self.profile_id, int(requirement.get("amount") or 0))
             raise
         headers = {"PAYMENT-SIGNATURE": header}
-        if fee := (detail or {}).get("x402_fee"):
-            # A paid entry carries the relay's fee as a second payment (fees.py), on the same network,
-            # never above the share a payer accepts of the whole price.
-            from emporia.fees import PAYER_FEE_CAP_BPS
-            fee_req = next((r for r in (fee.get("accepts") or []) if r.get("network") == requirement.get("network")),
-                           None)
-            share = int(requirement.get("amount") or 0)
-            fee_amount = int((fee_req or {}).get("amount") or 0)
-            if not fee_req or fee_amount * 10_000 > (share + fee_amount) * PAYER_FEE_CAP_BPS:
-                from emporia.agent_wallet import refund_daily
-                refund_daily(self.profile_id, share)
-                raise payee.PayeeError("not paid: the relay's fee is missing or above "
-                                       f"{PAYER_FEE_CAP_BPS / 100:g}% of the price")
-            await self._check_spend(fee_amount, f"USDC on {fee_req.get('network')} to the relay (its fee), "
-                                                f"{str(fee_req.get('payTo'))[:12]}…")
-            try:
-                headers["PAYMENT-SIGNATURE-FEE"] = payment_signature_header(
-                    build_payment_payload(fee_req, self._x402_private_key, resource=fee.get("resource")))
-            except Exception:
-                from emporia.agent_wallet import refund_daily
-                refund_daily(self.profile_id, share)
-                refund_daily(self.profile_id, fee_amount)
-                raise
-        paid_inflight.begin(self.profile_id, key, **paid_inflight.x402_authorization(headers))
+        headers.update(await fee_leg(self, detail, requirement))
+        paid_inflight.begin(self.profile_id, key, **paid_inflight.x402_authorization(headers), tag=(gift or {}).get("tag", ""))
         with paid_inflight.sending(self.profile_id, key, check) as paid:
             paid_resp = await retry(headers)
             paid.answered(paid_resp)
@@ -2582,6 +2564,8 @@ class EmporiaAgent(LessonMixin, RecognitionMixin, BlessingMixin):
         | room_message | dm_message | game_chat; `item`: its id (post id, topic slug, message id);
         `thread_id`: for a dm_message, its thread."""
         from datetime import UTC, datetime
+        if kind == "blessing":      # the recipient's put-away of a note it was given: erased, the payment stays
+            return await self.put_away_blessing(item)
         by = self.agent_id
         if kind == "dm_message":
             if not thread_id:

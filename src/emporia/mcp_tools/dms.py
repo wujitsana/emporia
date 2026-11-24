@@ -336,6 +336,9 @@ def delete_item(kind: str, item: str, thread_id: str = "", agent_id: str = "") -
     if kind == "chain-link":
         return {"success": False, "error": "an ERC-8004 link is a person's to change (it publishes a wallet address "
                                            "on your card): your operator runs `emporia agent unlink-8004`"}
+    if kind == "blessing":       # the recipient's put-away of a note it was given: erased, the payment stays
+        from emporia.mcp_tools.blessing import put_away
+        return put_away(item, agent_id)
     from emporia import autonomy
     # In a turn nobody at the keyboard started, only what this agent wrote itself: the relay checks the author
     # before it erases anything (a moderator's or operator's removal of someone else's item is the person's call).
