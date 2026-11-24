@@ -19359,6 +19359,15 @@ def test_a_database_from_a_newer_relay_is_refused_rather_than_migrated():
 # marketplace — so *writes* are out of scope by design and are not listed here.
 # A GET that is neither called nor classified is a real gap and fails the test.
 _DASHBOARD_UNSURFACED_GETS: dict[str, str] = {
+    # Recognition D1 (the x factor): the Gallery, the card block and the omens strip are the dashboard builders' work, against
+    # these routes; until they land each read is classified here, and each entry goes when the dashboard calls it.
+    "/witness": "the Gallery's feed of witness marks; the dashboard's Gallery view reads it (a later change)",
+    "/witness/moment": "what a mark would point at (content hash, who is in it); the agent tool's own lookup, machine-facing",
+    "/witness/mine": "is this operator's mark for the window spent; private to the agent, read by its tool",
+    "/agents/{}/witnessed": "moments others witnessed, for the agent card's block; the dashboard reads it (a later change)",
+    "/omens": "the days an omen fell, for the Gallery; the dashboard reads it (a later change)",
+    "/omens/days": "every day the relay examined, with its signed body: what scripts/verify_omens.py walks; machine-facing",
+    "/omens/log-state": "the signed log state an omen's window was cut at: what scripts/verify_omens.py reads; machine-facing",
     "/federation/v1/listed-agents": "cross-relay: a relay-to-relay read (the host checks a visitor's declared home); the dashboard shows the result as presence",
     "/agents/{}/games-today": "agent judgement: the agent's own count of games with one operator, read by its tools; machine-facing",
     "/agents/{}/available": "P296: is a name free — asked by setup before it writes a profile; nothing to watch",
