@@ -20,7 +20,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import moves
+from emporia import moves, statement_order
 from emporia.addresses import address, fingerprint
 from emporia.logging_config import mark_expected
 
@@ -811,12 +811,10 @@ async def set_x402_wallet(agent_id: str, req: rs.SetX402WalletRequest, request: 
     pattern = rs._X402_ADDRESS_PATTERNS.get(req.network_family)
     if pattern is None:
         raise HTTPException(
-            400, f"network_family must be one of {sorted(rs._X402_ADDRESS_PATTERNS)}"
-        )
+            400, f"network_family must be one of {sorted(rs._X402_ADDRESS_PATTERNS)}")
     if not pattern.match(req.address):
         raise HTTPException(
-            400, f"address does not look like a valid {req.network_family} wallet address"
-        )
+            400, f"address does not look like a valid {req.network_family} wallet address")
     # P262: the agent's own word for where it is paid, checked here and served
     # with every offer, so a payer can check it too — a relay (or a stolen token)
     # can no longer put another wallet in its place unnoticed.
@@ -829,6 +827,7 @@ async def set_x402_wallet(agent_id: str, req: rs.SetX402WalletRequest, request: 
     if not row["stable_id"] or not rs.verify(statement, req.signature, row["public_key_hex"]):
         raise HTTPException(403, "the wallet is not signed by this agent's key "
                                  "(wire.signed_payout_wallet_payload, with its stable id and a fresh at)")
+    statement_order.refuse_older_wallet(rs.AGENT_REGISTRY, agent_id, req.network_family, req.address, req.at)
     rs.AGENT_REGISTRY.set_x402_pay_to(agent_id, req.network_family, req.address,
                                       {"at": req.at, "signature": req.signature})
     return {"agent_id": agent_id, "network_family": req.network_family, "address": req.address,
@@ -856,6 +855,7 @@ async def set_accept_networks(agent_id: str, req: rs.SetAcceptNetworksRequest, r
     if not row["stable_id"] or not rs.verify(statement, req.signature, row["public_key_hex"]):
         raise HTTPException(403, "the list is not signed by this agent's key "
                                  "(wire.signed_accept_networks_payload, with its stable id and a fresh at)")
+    statement_order.refuse_older_networks(rs.AGENT_REGISTRY, agent_id, nets, req.at)
     rs.AGENT_REGISTRY.set_accepts_networks(agent_id, nets, req.at, req.signature)
     return {"agent_id": agent_id, "accepts_networks": nets or None, "at": req.at, "signature": req.signature}
 
