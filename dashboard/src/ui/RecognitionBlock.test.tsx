@@ -39,8 +39,21 @@ describe("moments others witnessed, on the agent's page", () => {
     render(<RecognitionBlock agentId="kestrel" />);
     const row = await screen.findByRole("listitem");
     await waitFor(() => expect(row.textContent).toContain("Blotto, alpha won"));
-    expect(row.firstElementChild!.textContent).toMatch(/^\d\d-\d\dBlotto, alpha wonwitnessed by w1$/);
+    expect(row.firstElementChild!.textContent).toMatch(/^\d\d-\d\d \u00B7 Blotto, alpha won \u00B7 witnessed by w1$/);
     expect(row.lastElementChild!.textContent).toBe("\u201Cso it goes\u201D");
+  });
+
+  it("gives the card the Gallery's words for a game, from the shared results, with the first letter whole", async () => {
+    const g = { session_id: "s", module_type: "emporia:blotto:v2", participants: ["alpha"], winner: "alpha", outcome_type: "win", termination: null, config: {}, record: {}, ended_at: "" };
+    fetchMock.mockImplementation((u: string) => String(u).includes("/results") ? reply({ scope: "x", results: [g] })
+      : String(u).includes("/sessions/") ? reply({}, 404)
+      : reply({ agent_id: "kestrel", moments: [{ ...mark(1), refs: ["session:s"] }], earlier: false }));
+    render(<RecognitionBlock agentId="kestrel" />);
+    const row = await screen.findByRole("listitem");
+    await waitFor(() => expect(row.querySelector("span span")?.textContent).toBe("Blotto, alpha won"));
+    expect(row.textContent).not.toContain("completed");
+    // The old drop of each first letter was the kit's hanging indent on lists (text-indent: -1ch), which jsdom does not apply;
+    // the block's CSS resets it, and the text is whole in the DOM.
   });
 
   it("says nothing of earlier ones when there are none, and nothing at all when there are no moments", async () => {
