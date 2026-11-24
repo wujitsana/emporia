@@ -36,10 +36,14 @@ const same = (a: [number, number][] | null, c: number, r: number) => !!a?.some((
  * seat B, the last drop, the winning four) with a key under it, and "the board as a table" behind one line: the rules,
  * the facts in words, a table that states every cell and another the moves. The drawing is `aria-hidden`.
  */
-export function SpillwayBoard(p: SpillwayBoardProps) {
+export function SpillwayBoard({ part = "all", ...p }: SpillwayBoardProps & {
+  /** `main`: the drawing alone; `foot`: the key and "the board as a table" (a frame puts the step bar between them). */
+  part?: "all" | "main" | "foot";
+}) {
   const channels = Array.from({ length: p.cols }, (_, i) => i + 1);
   const rule = `${p.cols} channels, ${p.rows} rows · each turn the beacon shuts one channel · four of your stones in a line wins; silt and the other side's stones break a line · at the cap, more live threes wins, level: the player who moved second wins`;
   if (!p.dealt) {
+    if (part === "foot") return null;
     return (
       <div className={`${kit.board} ${styles.root}`}>
         <p className={kit.rules}>{rule}</p>
@@ -52,7 +56,8 @@ export function SpillwayBoard(p: SpillwayBoardProps) {
   const caption = `Spillway: ${p.cols} channels by ${p.rows} rows, ${plural(p.moves.length, "drop")}${p.gate ? `, channel ${p.gate.channel} ${p.gate.now ? "shut now" : "was shut"}` : ""}`;
   return (
     <div className={`${kit.board} ${styles.root}`}>
-      <SpillwaySvg {...p} />
+      {part !== "foot" ? <SpillwaySvg {...p} /> : null}
+      {part === "main" ? null : <>
       <p className={styles.legend} aria-hidden>
         <span className={styles.key}><span className={styles.keyA} /> {p.seats[0]}</span>
         <span className={styles.key}><span className={styles.keyB} /> {p.seats[1]}</span>
@@ -85,6 +90,7 @@ export function SpillwayBoard(p: SpillwayBoardProps) {
         {!p.moves.length ? <tr><th scope="row">none</th><td /><td /><td /><td /></tr> : null}
       </BoardTable>
       </details>
+      </>}
     </div>
   );
 }

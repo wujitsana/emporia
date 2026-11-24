@@ -22,6 +22,8 @@ export interface ReplayFrameProps {
   status: ReactNode;
   /** Slot: the board, the hero of the page. */
   board: ReactNode;
+  /** Slot: under the step bar, before `stageFoot` (the board's key and its table). */
+  boardFoot?: ReactNode;
   /** Slot: the result band, above the board (a board may carry its own). */
   banner?: ReactNode;
   /** Slot: under "this move" and the quote (drops left, for a game that has them). */
@@ -39,7 +41,7 @@ export interface ReplayFrameProps {
  * The one stage every game's replay stands on. Left: the result band, the board as the hero, one step bar.
  * Right (below it on a phone): "this move", what was said at it, then the move list (click to seek).
  */
-export function ReplayFrame({ replay, steps, moments, said, opened, book, status, board, banner, sideTop, aside, stageFoot, asideFoot, notice }: ReplayFrameProps) {
+export function ReplayFrame({ replay, steps, moments, said, opened, book, status, board, banner, boardFoot, sideTop, aside, stageFoot, asideFoot, notice }: ReplayFrameProps) {
   const { at, go } = replay;
   const stepInfo = steps[at];
   const talkAt = useMemo(() => new Set([...said].filter(([, m]) => m.length > 0).map(([i]) => i)), [said]);
@@ -52,6 +54,7 @@ export function ReplayFrame({ replay, steps, moments, said, opened, book, status
             {banner}
             {board}
             <Transport replay={replay} status={status} talkAt={talkAt} moments={moments} />
+            {boardFoot}
             {stageFoot}
           </>
         )}

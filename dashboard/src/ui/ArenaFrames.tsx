@@ -47,7 +47,12 @@ function Slots({ slots, book }: { slots: Slot[]; book: Book }) {
 }
 
 /** The state of the match at one step, whatever the game. */
-export function ArenaFrame({ frame, book }: { frame: Frame; book: Book }) {
+export function ArenaFrame({ frame, book, part = "all" }: {
+  frame: Frame; book: Book;
+  /** `main` is the drawing, `foot` what a replay frame puts under its step bar (the key, the board as a table); most games have no foot. */
+  part?: "all" | "main" | "foot";
+}) {
+  if (part === "foot" && frame.kind !== "spillway") return null;
   if (frame.kind === "blotto" || frame.kind === "two-thirds" || frame.kind === "lowest-unique") {
     const unit = frame.kind === "blotto" ? "fields" : "pick";
     return (
@@ -117,9 +122,9 @@ export function ArenaFrame({ frame, book }: { frame: Frame; book: Book }) {
   if (frame.kind === "spillway") {
     const props = spillwayFromFrame(frame, (id) => playerName(id, book, 10));
     return (
-      <div data-kind="spillway">
-        {props.verdict ? <ResultBand>{props.verdict}</ResultBand> : null}
-        <SpillwayBoard {...props} />
+      <div data-kind={part === "foot" ? undefined : "spillway"}>
+        {props.verdict && part !== "foot" ? <ResultBand>{props.verdict}</ResultBand> : null}
+        <SpillwayBoard {...props} part={part} />
       </div>
     );
   }

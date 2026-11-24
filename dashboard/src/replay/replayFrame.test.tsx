@@ -22,7 +22,8 @@ function frame(at: number, over: Partial<Replay> = {}) {
   const said = new Map([[2, [msg("m1", "alpha", "hold the left")]]]);
   const utils = render(
     <ReplayFrame replay={replay} steps={timeline.steps} moments={timeline.moments} said={said} opened={{}} book={undefined} status="step"
-      board={<ArenaFrame frame={timeline.frameAt(at)} book={undefined} />} />,
+      board={<ArenaFrame frame={timeline.frameAt(at)} book={undefined} part="main" />}
+      boardFoot={<ArenaFrame frame={timeline.frameAt(at)} book={undefined} part="foot" />} />,
   );
   return { go, replay, ...utils };
 }
@@ -36,6 +37,15 @@ describe("the replay frame", () => {
     expect(stage.querySelector('[data-kind="spillway"]')!.compareDocumentPosition(stage.querySelector('[role="toolbar"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector("aside")?.textContent).toContain("This move");
     expect(container.querySelector("aside")?.textContent).toContain("moves · click to seek");
+  });
+
+  it("puts the step bar directly under the board, before the key and the board as a table", () => {
+    const { container } = frame(3);
+    const after = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const svg = container.querySelector("svg")!, bar = container.querySelector('[role="toolbar"]')!, sum = container.querySelector("summary")!;
+    expect(after(svg, bar)).toBe(true);
+    expect(after(bar, sum)).toBe(true);
+    expect(container.querySelectorAll("svg[data-testid=spillway-svg]")).toHaveLength(1);
   });
 
   it("names every transport button and gives the speed as three segments", () => {
