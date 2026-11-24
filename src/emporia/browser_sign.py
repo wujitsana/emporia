@@ -456,7 +456,7 @@ the message below with the signer's wallet some other way and give it to the ter
 """
 
 
-from emporia.browser_sign_calls import describe_call  # noqa: E402,F401  (the call decoder; tests and callers import it from here)
+from emporia.browser_sign_calls import describe_call  # the call decoder; tests and callers import it from here
 
 
 def tx_page_html(tx: dict, *, chain_label: str, agent_name: str, summary: str, nonce: str, code: str = "") -> str:

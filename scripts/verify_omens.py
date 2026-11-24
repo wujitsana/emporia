@@ -43,7 +43,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO / "src") not in sys.path:
     sys.path.insert(0, str(REPO / "src"))
 
-from emporia import beacon, identity, rand, translog  # noqa: E402
+from emporia import beacon, identity, rand, translog
 
 FORMULA = "omens:v1"
 DOMAIN_FALL = "emporia:omen:v1:fall"

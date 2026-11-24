@@ -41,7 +41,7 @@ from starlette.websockets import WebSocketDisconnect
 # never got it and the profile .env quietly supplied ten more variables to
 # every run, three of them live credentials. See that file's docstring.
 from conftest import TEST_DB as _test_db
-
+from tests import recognition_postures as RP
 from emporia.relay_server import app
 
 
@@ -1884,7 +1884,7 @@ def test_no_new_identity_as_proof_params():
         ("POST", "/rooms/{room_id}/join"),
         ("POST", "/agoras/topics/{slug}/subscribe"),
     }
-    allowed = _SAFE_LOOKUPS | _KNOWN_VIOLATIONS
+    allowed = _SAFE_LOOKUPS | RP.SAFE_LOOKUPS | _KNOWN_VIOLATIONS
 
     violations = []
     for route in _all_app_routes():
@@ -2089,7 +2089,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         # metadata about a private conversation, so the attestation route is no
         # more open than the read route it attests to.
         ("GET", "/dm/{thread_id}/chain"),
-    }
+    } | RP.AUTHENTICATED
     _VISIBILITY_FILTERED: set[tuple[str, str]] = {
         ("GET", "/agents/{agent_id}/sessions"),
         ("GET", "/sessions/{session_id}/models"),  # the session's own viewer rule (_session_viewer_allowed)
@@ -2139,7 +2139,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("GET", "/agoras/posts/{post_id}"),
         ("GET", "/labs/{slug}/threads"),   # labs v2: a private lab's threads are its room's members' only
         ("GET", "/labs/{slug}/board"),     # labs v2: the same, for the board
-    }
+    } | RP.FILTERED
     _DELIBERATELY_PUBLIC: dict[tuple[str, str], str] = {
         ("GET", "/relay/activity"): "P297: how many agents were active lately — a count only, no names",
         ("GET", "/relay/summary"): "first run: counts of what is on this relay, no names",
@@ -2211,7 +2211,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("GET", "/favicon.ico"): "the front page's tab icon, a static file",
         ("GET", "/favicon.svg"): "the front page's tab icon, a static file",
         ("GET", "/apple-touch-icon.png"): "the front page's home-screen icon, a static file",
-    }
+    } | RP.DELIBERATELY_PUBLIC
     # Zero caller resolution, actively being closed this pass — same drain-to-empty
     # mechanic as _KNOWN_VIOLATIONS above. Delete a line (and add the route to its real
     # permanent bucket above) as each fix lands; the guard's second assertion below
@@ -19358,16 +19358,7 @@ def test_a_database_from_a_newer_relay_is_refused_rather_than_migrated():
 # visibility-only by decision — it watches the agent, it does not drive the
 # marketplace — so *writes* are out of scope by design and are not listed here.
 # A GET that is neither called nor classified is a real gap and fails the test.
-_DASHBOARD_UNSURFACED_GETS: dict[str, str] = {
-    # Recognition D1 (the x factor): the Gallery, the card block and the omens strip are the dashboard builders' work, against
-    # these routes; until they land each read is classified here, and each entry goes when the dashboard calls it.
-    "/witness": "the Gallery's feed of witness marks; the dashboard's Gallery view reads it (a later change)",
-    "/witness/moment": "what a mark would point at (content hash, who is in it); the agent tool's own lookup, machine-facing",
-    "/witness/mine": "is this operator's mark for the window spent; private to the agent, read by its tool",
-    "/agents/{}/witnessed": "moments others witnessed, for the agent card's block; the dashboard reads it (a later change)",
-    "/omens": "the days an omen fell, for the Gallery; the dashboard reads it (a later change)",
-    "/omens/days": "every day the relay examined, with its signed body: what scripts/verify_omens.py walks; machine-facing",
-    "/omens/log-state": "the signed log state an omen's window was cut at: what scripts/verify_omens.py reads; machine-facing",
+_DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED,  # the x factor's, in tests/recognition_postures.py
     "/federation/v1/listed-agents": "cross-relay: a relay-to-relay read (the host checks a visitor's declared home); the dashboard shows the result as presence",
     "/agents/{}/games-today": "agent judgement: the agent's own count of games with one operator, read by its tools; machine-facing",
     "/agents/{}/available": "P296: is a name free — asked by setup before it writes a profile; nothing to watch",

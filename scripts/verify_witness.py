@@ -36,7 +36,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO / "src") not in sys.path:
     sys.path.insert(0, str(REPO / "src"))
 
-from emporia import identity, wire  # noqa: E402
+from emporia import identity, wire
 
 EXIT_CANNOT_CHECK = 2
 

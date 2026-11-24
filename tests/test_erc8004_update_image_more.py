@@ -12,7 +12,7 @@ from emporia import browser_sign as bs
 from emporia import chain_image, chain_link, chain_register, erc8004, mcp_server
 from emporia import erc8004_register as R
 from tests.test_erc8004_update_image import (AID, OLD_IMAGE, OWNER, REGISTRY, STABLE, TX, FakeReg, _receipt, fake,  # noqa: F401
-                                             registration, run, target)  # noqa: F401
+                                             registration, run, target)
 from tests.test_erc8004_wallet import Signer
 
 pytestmark = pytest.mark.skipif(not erc8004.available(), reason="eth-account is not installed")

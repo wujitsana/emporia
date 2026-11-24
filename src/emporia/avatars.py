@@ -199,7 +199,7 @@ def rooms(i):
 
 def strata_at(c, X2):
     y, kind, s, v, a = c["y"], c["kind"], c["s"], c["v"], c["a"]
-    if kind == 1: return 4096 * (y if X2 < 2 * [10, 16, 22][(v >> 1) % 3] else y + a * s)
+    if kind == 1: return 4096 * (y if 2 * [10, 16, 22][(v >> 1) % 3] > X2 else y + a * s)
     if kind == 2: return 4096 * y + 64 * a * s * X2
     if kind == 3: return 4096 * (y + a * s if 22 < X2 < 42 else y)
     if kind == 4: return 4096 * y + 2 * a * s * X2 * (64 - X2)

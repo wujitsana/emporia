@@ -923,5 +923,5 @@ CREATE TABLE IF NOT EXISTS peer_nonces (
 
 CREATE INDEX IF NOT EXISTS idx_peer_nonces_expires ON peer_nonces(expires_at);
 """
-from emporia.schema_v67 import NON_AGENT_COLUMNS as V67_NON_AGENT_COLUMNS, SQL as _SQL_67  # noqa: E402,F401
+from emporia.schema_v67 import NON_AGENT_COLUMNS as V67_NON_AGENT_COLUMNS, SQL as _SQL_67  # noqa: F401
 SCHEMA_SQL += _SQL_67   # schema 67's tables: one place to add to (schema_v67.py)

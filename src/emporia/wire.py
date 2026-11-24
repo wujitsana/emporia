@@ -1700,4 +1700,4 @@ def card_protocol(card: Any) -> int | None:
     """The relay protocol a relay card says it speaks (`version`), or None when it does not say."""
     v = card.get("version") if isinstance(card, dict) else None
     return v if isinstance(v, int) and not isinstance(v, bool) else None
-from emporia.wire_recognition import signed_omen_payload, signed_witness_payload, signed_witness_receipt_payload  # noqa: E402,F401
+from emporia.wire_recognition import signed_omen_payload, signed_witness_payload, signed_witness_receipt_payload  # noqa: F401
