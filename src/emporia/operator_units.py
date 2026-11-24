@@ -5,14 +5,14 @@ your operator" (`recognition_db`) and the blessing's (`routes/blessing`). One re
 label either agent has held (`operator_log`), so a new label frees nobody. The tokens are this relay's own grouping and
 never leave it: a route never says which agents are one operator.
 
-Not pure: it uses the relay's database (`emporia.relay_server` is reached as `rs.<name>` at call time).
+Not pure: it uses the relay's database (`emporia.relay_server` is reached at call time, so this module imports
+before it or after it alike).
 """
 
 from __future__ import annotations
 
 from emporia import lore_ledger as L
 from emporia import operators
-from emporia import relay_server as rs
 
 
 class Refused(Exception):
@@ -30,6 +30,7 @@ def _who():
 
 def unit_of(who, agent: str) -> str:
     """The opaque operator unit token of `agent`: this relay's own grouping, never published."""
+    from emporia import relay_server as rs
     w = who.get(agent)
     return L.unit_token(rs.relay_id(), w.operator if w else agent)
 
@@ -51,6 +52,7 @@ def operators_held(conn, who, agent: str) -> frozenset[str]:
 
 def units_held(conn, who, agent: str) -> frozenset[str]:
     """The unit tokens of `operators_held`: what a never-self and a one-per-window rule compare."""
+    from emporia import relay_server as rs
     return frozenset(L.unit_token(rs.relay_id(), op) for op in operators_held(conn, who, agent))
 
 

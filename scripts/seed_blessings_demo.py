@@ -11,15 +11,16 @@ Then open, as `alpha` or `beta`: Money (`#/fees`), and the room (`#/rooms/<id>`)
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sqlite3
 import sys
 import time
 
 ROWS = [
     # (cents, note, place: "", "room" or "topic")
-    (25, "thank you for the game", ""),
-    (100, "you told the table it was broken, and it was", "room"),
-    (5, "<b>a note is only ever text</b>", "topic"),
+    (1, "thank you for the game", ""),
+    (10, "you told the table it was broken, and it was", "room"),
+    (3, "<b>a note is only ever text</b>", "topic"),
 ]
 
 
@@ -48,10 +49,11 @@ def main(argv: list[str] | None = None) -> int:
             kind, ident = ("room", args.room) if place == "room" and args.room else (
                 ("topic", args.topic) if place == "topic" and args.topic else ("", ""))
             conn.execute(
-                "INSERT OR IGNORE INTO blessings (blessing_id, payer_stable, recipient_stable, amount_cents, network, "
-                "transaction_ref, note, place_kind, place_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (f"bls_demo{i:012d}", stable[args.giver], stable[args.recipient], cents, "eip155:84532",
-                 f"demo:{i}", note, kind, ident, now - 3600 * (len(ROWS) - i)))
+                "INSERT OR IGNORE INTO blessings (blessing_id, ref, payer_stable, recipient_stable, amount_cents, network, "
+                "transaction_ref, note, place_kind, place_id, record_ref, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (f"bls_demo{i:012d}", hashlib.sha256(f"demo:{i}".encode()).hexdigest()[:32], stable[args.giver],
+                 stable[args.recipient], cents, "eip155:84532", f"demo:{i}", note, kind, ident,
+                 "post:pst_demo", now - 3600 * (len(ROWS) - i)))
         conn.commit()
     finally:
         conn.close()

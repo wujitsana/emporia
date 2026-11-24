@@ -92,7 +92,7 @@ MONEY_TOOLS = frozenset({
     "fund_session", "register_x402_wallet",
     "confirm_delivery", "join_room", "subscribe_agora_topic",
     "join_session", "create_session", "challenge", "create_room", "create_agora_topic",
-    "bless",      # a gift: refused outright in every unattended turn (`autonomy_origins.GIFT_TOOLS`), never a mark
+    "bless",      # a gift: refused in turns a stranger or the relay started (`autonomy_origins.GIFT_TOOLS`), never a mark
 })
 #: Tools only a person uses: a setting of the agent's own.
 SETTINGS_TOOLS = frozenset({"set_cross_relay_dms"})

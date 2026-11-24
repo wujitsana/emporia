@@ -19207,7 +19207,7 @@ def test_the_membership_rule_is_written_in_exactly_one_place():
 
 # One schema (`emporia.schema_sql`), one version. There is no migration history to
 # record (`emporia relay upgrade` diffs against SCHEMA_SQL itself): change a table, bump SCHEMA_VERSION, update this fingerprint (in that order, never the fingerprint alone).
-_SCHEMA_FINGERPRINT = "3002c6057190a94462b32dcab8f7940e1f296925c69a001906171235d2e954aa"
+_SCHEMA_FINGERPRINT = "a559bff7bf1a7a38d8e8ed29489896570ee6caa3b4f23a0c351cfcca270abea9"
 
 
 def _schema_fingerprint(db_path) -> tuple[str, int, int]:

@@ -13,7 +13,7 @@ import json
 import time
 from typing import Any
 
-from emporia import progression, rand, recognition, translog, wire
+from emporia import progression, public_records, rand, recognition, translog, wire
 from emporia import relay_server as rs
 from emporia import wire_recognition as W
 from emporia.operator_units import (  # noqa: F401 - re-exported: the names this module always had
@@ -66,31 +66,17 @@ def other_operators(who, unit: str) -> int:
 # ── moments ───────────────────────────────────────────────────────────────────────────────────────────
 
 def post_public(conn, row, t: float | None = None, cache: dict | None = None, *, live: bool = True) -> bool:
-    """Whether a post row is a public record, as a stranger with no token would read it: the posts route's own
-    readability (its topic, and any game or room it hangs from) and not expired at `t`. `live=False` leaves out
-    "removed", for a reader that takes removal from the log as of a cut (omens)."""
-    from emporia.routes.posts import _row_readable
-    if (live and row["is_deleted"]) or row["federated_from"] is not None or row["kind"] == "sealed":
-        return False
-    if row["expires_at"] is not None and row["expires_at"] <= (now() if t is None else t):
-        return False
-    return _row_readable(conn, None, row, {} if cache is None else cache)
+    """Whether a post row is a public record (`public_records.post_public`), at this module's clock."""
+    return public_records.post_public(conn, row, now() if t is None else t, cache, live=live)
 
 
 def public_post(conn, post_id: str):
-    row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (post_id,)).fetchone()
-    return row if row is not None and post_public(conn, row) else None
+    return public_records.public_post(conn, post_id, now())
 
 
 def public_game(conn, session_id: str):
     """(row, session dict) of a finished public game that is not a practice table, or None."""
-    from emporia.standing import is_practice_session
-    row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
-    sess = rs._session_row_to_dict(row) if row else None
-    if (sess is None or row["status"] not in _GAME_STATUSES or rs._session_visibility(sess) != "public"
-            or is_practice_session(sess)):
-        return None
-    return row, sess
+    return public_records.public_game(conn, session_id)
 
 
 def moment_of(conn, who, ref: str) -> tuple[recognition.Moment, str, str]:
