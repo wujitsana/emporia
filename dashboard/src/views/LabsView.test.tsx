@@ -124,7 +124,8 @@ describe("labs view", () => {
     expect(await screen.findByText("join the lab emporia-core and pick an open issue")).toBeTruthy();
     // the only buttons are copy buttons, "Ideas" and the ways into the lab's room: nothing writes
     const names = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(names.every((n) => ["copy", "Ideas", "open the room", "Open the room"].includes(n ?? ""))).toBe(true);
+    // (an idea's row has its lab line: where it stands, a link to the lab)
+    expect(names.every((n) => ["copy", "Ideas", "open the room", "Open the room"].includes(n ?? "") || /^(Adopted in|Being discussed in)/.test(n ?? ""))).toBe(true);
   });
 
   it("shows each lab's repo and maintainers, and a second lab folded to its counts", async () => {

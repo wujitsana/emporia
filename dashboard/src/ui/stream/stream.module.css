@@ -88,3 +88,4 @@
 .dmItem { display: flex; flex-direction: column; gap: 3px; min-width: 0; width: 100%; text-align: left; }
 .dmPreview { margin-top: 5px; font-size: 0.86rem; overflow-wrap: anywhere; }
 .dmUnread { font-weight: 700; }
+.warn { font-size: 0.66rem; font-weight: 700; text-decoration: underline wavy; text-underline-offset: 2px; color: var(--theme-focused-foreground); }
