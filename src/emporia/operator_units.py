@@ -40,9 +40,7 @@ def operators_held(conn, who, agent: str) -> frozenset[str]:
     (`operator_log`), so a change of label never makes a sibling a stranger."""
     row = conn.execute("SELECT stable_id, operator_label FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
     stable = str((row["stable_id"] if row else "") or "")
-    labels = {"", str((row["operator_label"] if row else "") or "")}
-    for r in conn.execute("SELECT previous, label FROM operator_log WHERE stable_id = ?", (stable,)):
-        labels.update((str(r["previous"] or ""), str(r["label"] or "")))
+    labels = {"", str((row["operator_label"] if row else "") or ""), *operators.held_labels(conn, stable).get(stable, ())}
     held = {operators.operator_of(label, stable, agent) for label in labels}
     w = who.get(agent)
     if w:

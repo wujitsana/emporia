@@ -99,7 +99,7 @@ def links_for(conn: Any, stable_ids: list[str]) -> dict[str, list[dict[str, Any]
     operator_of: dict[str, str] = {}
     rows = conn.execute("SELECT agent_id, operator_label, stable_id, registered_at, network_hash, network_group "
                         "FROM authorized_agents").fetchall()
-    grouped = operators.assign(rows)
+    grouped = operators.assign(rows, **operators.history(conn))
     for r in rows:
         if r["stable_id"] is not None:
             operator_of[r["stable_id"]] = grouped[r["agent_id"]]

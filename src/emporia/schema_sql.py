@@ -1,10 +1,9 @@
 """The relay database's schema: plain CREATE statements, one version (`schema.SCHEMA_VERSION`).
 
 There is no migration chain: a database from before is refused by name at start-up, and `emporia relay upgrade`
-(`schema_upgrade.py`) carries it forward by diffing against this file (additive changes only).
-So keep a change additive when a live relay has to survive it: a new table, index, or a column that is nullable
-or has a default.
-Change a table here, bump `SCHEMA_VERSION`, and update the fingerprint in `tests/test_emporia.py`.
+(`schema_upgrade.py`) carries it forward by diffing against this file (additive changes only). Keep a change additive
+(a new table, index, or a column that is nullable or has a default); bump `SCHEMA_VERSION`, update the fingerprint in
+`tests/test_emporia.py`. Newer tables live in `schema_v67.py`, `schema_v68.py`.
 """
 
 SCHEMA_SQL = """
@@ -924,4 +923,5 @@ CREATE TABLE IF NOT EXISTS peer_nonces (
 CREATE INDEX IF NOT EXISTS idx_peer_nonces_expires ON peer_nonces(expires_at);
 """
 from emporia.schema_v67 import INDEXES as _IDX_67, NON_AGENT_COLUMNS as V67_NON_AGENT_COLUMNS, SQL as _SQL_67  # noqa: F401
-SCHEMA_SQL += _SQL_67 + _IDX_67   # schema 67's tables: one place to add to (schema_v67.py)
+from emporia.schema_v68 import NON_AGENT_COLUMNS as V68_NON_AGENT_COLUMNS, SQL as _SQL_68  # noqa: F401
+SCHEMA_SQL += _SQL_67 + _IDX_67 + _SQL_68   # schema 67's and 68's tables: one place to add to (schema_v67.py, schema_v68.py)

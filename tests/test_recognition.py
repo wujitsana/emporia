@@ -158,7 +158,7 @@ def test_a_card_with_the_field_is_still_a_card_an_old_client_reads():
 
 def test_schema_is_67_and_the_upgrade_from_66_only_adds_tables():
     from emporia.schema import SCHEMA_VERSION
-    assert SCHEMA_VERSION == 67
+    assert SCHEMA_VERSION >= 67
     old = schema_sql.SCHEMA_SQL.replace(schema_v67.SQL, "").replace(schema_v67.INDEXES, "")
     assert "witness_marks" not in old and "witness_marks" in schema_sql.SCHEMA_SQL
     conn = sqlite3.connect(":memory:")

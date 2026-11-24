@@ -29,7 +29,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
-from emporia import schema_v67
+from emporia import schema_v67, schema_v68
 from emporia.canonical import canonical_strict
 
 LEAF_PREFIX = b"\x00"
@@ -772,7 +772,7 @@ NOT_LOGGED: dict[str, str] = {
     "model_reveals": "an end-of-game reveal, kept with its signature and checked against the commits; declared, never verified, and no outcome rests on it",
     "token_revocations": "short-lived session bookkeeping: a signed-out token's id until it would have expired",
     "token_floors": "when an agent last revoked all its session tokens: session bookkeeping",
-} | schema_v67.NOT_LOGGED   # schema 67 tables that say why not (schema_v67.py)
+} | schema_v67.NOT_LOGGED | schema_v68.NOT_LOGGED   # schema 67, 68 tables that say why not
 
 
 _SEP = "\x1f"     # between the columns of a key

@@ -842,7 +842,7 @@ def init_db() -> None:
 # this number moving, so it cannot quietly stop meaning anything. It lives in
 # emporia.schema (P139) so `emporia doctor` can read it without the relay.
 from emporia.schema import SCHEMA_VERSION
-from emporia.schema_sql import SCHEMA_SQL, V67_NON_AGENT_COLUMNS
+from emporia.schema_sql import SCHEMA_SQL, V67_NON_AGENT_COLUMNS, V68_NON_AGENT_COLUMNS
 
 
 def _assert_schema_version(conn: Any) -> None:
@@ -2093,7 +2093,7 @@ _NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("settlements", "transfer_status"), ("settlements", "status"),
     ("settlements", "created_at"), ("settlements", "rail"), ("settlements", "dedupe_key"),
     ("settlements", "platform_fee_atomic"), ("settlements", "winner_payout_atomic"),
-}) | V67_NON_AGENT_COLUMNS   # schema 67 (schema_v67.py)
+}) | V67_NON_AGENT_COLUMNS | V68_NON_AGENT_COLUMNS   # schemas 67, 68 (schema_v67.py, schema_v68.py)
 
 # Handles the namespace keeps back. A first-come namespace has no other way to
 # protect names that are load-bearing elsewhere — `_relay_identity` is already

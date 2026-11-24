@@ -24,7 +24,7 @@ from emporia import agent_counts, allowance, operators, progression, relay_modul
 from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
 from emporia.module_sdk import SessionState, get_interaction_module
-from emporia.standing import compute_standings, contest_sql, game_module_types, is_practice_session, wins_sql
+from emporia.standing import compute_standings, contest_sql, counts_for_craft, game_module_types, is_practice_session, wins_sql
 
 router = APIRouter()
 
@@ -138,9 +138,7 @@ def _craft_games() -> list[dict]:
     out = []
     for r in rows:
         sess = rs._session_row_to_dict(r)
-        if rs._session_visibility(sess) != "public" or is_practice_session(sess):
-            continue
-        if set(sess["participants"]) & progression.house_agents():   # P297: practice, counts nothing
+        if not counts_for_craft(sess, games=games):
             continue
         if sess["status"] == "abandoned":
             # Walking away is a loss: a started game left on a player's own turn.
@@ -214,8 +212,9 @@ def _who() -> dict[str, progression.Who]:
             return cached
         rows = conn.execute("SELECT agent_id, operator_label, stable_id, registered_at, network_hash, network_group "
                             "FROM authorized_agents").fetchall()
+        extra = operators.history(conn)
     out = {}
-    grouped = operators.assign(rows)          # label or key, merged by registration network (operators.py)
+    grouped = operators.assign(rows, **extra)   # label or key, every label held, merged by registration network
     for r in rows:
         try:
             at = datetime.fromisoformat(str(r["registered_at"]).replace("Z", "+00:00")).timestamp()
@@ -938,7 +937,8 @@ def operator_agents(agent_id: str) -> list[str]:
     with rs.DB_LOCK, rs.get_db() as conn:
         rows = conn.execute("SELECT agent_id, operator_label, stable_id, registered_at, network_hash, network_group, "
                             "is_active FROM authorized_agents").fetchall()
-    grouped = operators.assign(rows)          # every agent, so a link through a retired one still holds
+        extra = operators.history(conn)
+    grouped = operators.assign(rows, **extra)   # every agent, so a link through a retired one still holds
     active = {r["agent_id"] for r in rows if r["is_active"]}
     exempt = _exempt()
     mine = grouped.get(agent_id) or operators.operator_of(None, None, agent_id)
@@ -1030,7 +1030,7 @@ def newcomer_spend(conn, per: dict[str, int]) -> int:
         return 0
     rows = conn.execute("SELECT agent_id, operator_label, stable_id, registered_at, network_hash, network_group, "
                         "is_active FROM authorized_agents").fetchall()
-    grouped = operators.assign(rows)
+    grouped = operators.assign(rows, **operators.history(conn))
     by_op: dict[str, int] = {}
     for a, n in newcomers.items():
         op = grouped.get(a) or operators.operator_of(None, None, a)

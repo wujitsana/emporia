@@ -20,7 +20,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import moves, statement_order, thread_view
+from emporia import moves, network_link, statement_order, thread_view
 from emporia.addresses import address, fingerprint
 from emporia.logging_config import mark_expected
 
@@ -216,7 +216,7 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
         "display_name": profile["display_name"],
         "operator_label": profile["operator_label"],
         "about": profile["about"],
-        "client": profile["client"],
+        "client": profile["client"], **network_link.notice(canonical_id),   # additive: only a grouped agent hears it
     }
 @router.get("/agents")
 async def list_agents(request: Request, limit: int = 100, search: str | None = None,

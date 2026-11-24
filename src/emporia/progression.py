@@ -55,6 +55,7 @@ import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from emporia import operators
 
 FORMULA = "progression:v2/craft"   # v2 (11-20): a table with two seats of one operator is no result
 
@@ -264,8 +265,7 @@ def craft_ratings(games: Iterable[Mapping], who: Mapping[str, Who] | None = None
     table: dict[str, dict[str, Rating]] = {}
     pairs: dict[tuple[str, str, str], int] = {}
     for game in ordered:
-        seated = [p for p in dict.fromkeys(game.get("participants") or []) if p]
-        if len({_operator(who, p) for p in seated}) < len(seated):
+        if operators.shares_an_operator(game.get("participants") or [], who):
             continue        # two seats of one operator: no result for anyone (they could play for each other)
         scores = _scores(game)
         if not scores:

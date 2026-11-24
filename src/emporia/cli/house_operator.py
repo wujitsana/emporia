@@ -252,6 +252,19 @@ def _operator_label_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
+def _operator_ungroup(profile: Path, args: argparse.Namespace) -> int:
+    """`emporia operator NAME ungroup AGENT OTHER`: the relay operator cuts the network grouping of two agents."""
+    if len(args.rest) != 2:
+        print("operator ungroup: emporia operator NAME ungroup AGENT OTHER  (cuts the network grouping of the two)")
+        return 1
+    status, d = _operator_call(profile, "POST", "/operator/ungroup", {"a": args.rest[0], "b": args.rest[1]})
+    if status != 200:
+        print(f"operator ungroup: {_relay_refusal(status, d)}")
+        return 1
+    print(f"operator ungroup: {d.get('a')} and {d.get('b')} are no longer grouped by network ({d.get('note')})")
+    return 0
+
+
 def cmd_operator(args: argparse.Namespace) -> int:
     """Operator section: `emporia operator NAME` — the relay's operator desk, as NAME, when NAME
     is the relay's operator (EMPORIA_AGENT_ID there; the relay checks NAME's signed sign-in,
@@ -299,6 +312,8 @@ def cmd_operator(args: argparse.Namespace) -> int:
             return 1
         print(f"operator snapshot: {d.get('name')} ({d.get('bytes')} bytes) — {d.get('note')}")
         return 0
+    if act == "ungroup":
+        return _operator_ungroup(profile, args)
     if act == "expedition":
         title = " ".join(args.rest).strip()
         if not title or not (args.text or "").strip():
@@ -328,7 +343,7 @@ def cmd_operator(args: argparse.Namespace) -> int:
             return 1
         print(f"operator expedition: posted in `{topic}` — {out.get('post_id') or (out.get('post') or {}).get('post_id')}")
         return 0
-    print("operator: status, whoami, snapshot or expedition")
+    print("operator: status, whoami, snapshot, expedition or ungroup")
     return 2
 
 
