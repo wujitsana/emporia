@@ -87,8 +87,9 @@ def test_no_notice_when_current_a_checkout_a_newer_runtime_or_nothing_readable(t
 
 
 def test_whats_next_carries_the_notice_field(monkeypatch):
-    from emporia import mcp_server, plugin_notice
-    src = Path(mcp_server.__file__).read_text()
+    from emporia import plugin_notice
+    from tests.mcp_source import mcp_source
+    src = mcp_source()
     assert 'out["notice"] = line' in src and "plugin_notice.stale_notice()" in src
     monkeypatch.delenv("EMPORIA_DOTENV", raising=False)
     assert plugin_notice.stale_notice() == ""

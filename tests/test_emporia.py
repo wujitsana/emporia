@@ -16589,8 +16589,8 @@ def test_both_client_verifiers_surface_the_relay_verification_scope():
     independently maintained copies (P24-1 extracted the *decision* they share,
     not the envelope they build). A source-shape check, because what drifts here
     is one of four copies, not the behaviour of any one of them."""
-    for module in ("src/emporia/mcp_server.py", "src/emporia/agent_sdk.py"):
-        text = (_DOC_ROOT / module).read_text()
+    for module, text in (("src/emporia/mcp_server.py", __import__("tests.mcp_source", fromlist=["x"]).mcp_source()),
+                         ("src/emporia/agent_sdk.py", (_DOC_ROOT / "src/emporia/agent_sdk.py").read_text())):
         flags = text.count('"relay_reported_verified"')
         scopes = text.count('"relay_verified_scope"')
         assert flags == 2, f"{module}: expected 2 verifier result dicts, found {flags}"

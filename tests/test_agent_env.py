@@ -144,7 +144,8 @@ def test_relay_only_names_are_read_by_no_agent_side_module():
                 "key_source.py", "signing.py"):
         path = REPO / "src" / "emporia" / mod
         if path.exists():
-            text = path.read_text()
+            from tests.mcp_source import mcp_source
+            text = mcp_source() if mod == "mcp_server.py" else path.read_text()
             for n in agent_env.RELAY_ONLY_NAMES:
                 assert n not in text, (mod, n)
 

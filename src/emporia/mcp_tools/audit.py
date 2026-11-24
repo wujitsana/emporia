@@ -1,0 +1,176 @@
+"""Audit: the `verify` tool and the session and relay-log checks it runs."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from typing import Any
+
+from emporia import mcp_server as ms
+from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
+from emporia.mcp_tools.turns import _agent_dir
+
+
+def _identity_check(target: str = "", agent_id: str = "") -> dict[str, Any]:
+    """`verify(kind="identity")`: each ERC-8004 link of an agent (default: you), the relay's line plus this machine's
+    own chain read at one pinned block (owner and tier, whether its registration names it, whether the identity is paid
+    at its own wallet). Reads only, within one time budget; the registration's own text arrives marked as a stranger's."""
+    import time
+
+    from emporia import erc8004_view
+    who = target or agent_id or ms.AGENT_ID
+    profile = ms._agent_profile(who)
+    if not profile:
+        return {"success": False, "error": f"no profile for {who} on your home relay"}
+    links = erc8004_view.erc8004_links(profile.get("links"))
+    pay_to, stable = erc8004_view.pay_to_of(profile), str(profile.get("stable_id") or "")
+    out, end = [], time.monotonic() + ms.IDENTITY_BUDGET
+    for link in links:
+        parts = str(link.get("agent_registry", "")).split(":")
+        try:
+            if time.monotonic() >= end:
+                line = erc8004_view.relay_view([link], pay_to)[0]
+                line["chain_status"], line["chain_reason"] = "unknown", "not checked: time"
+                out.append(line)
+                continue
+            loaded, _ = ms._identity_views().load("eip155:" + parts[1], str(link["agent_id"]), str(link["signer"]),
+                                               {"stable_id": stable, "issued_at": int(link["issued_at"]),
+                                                "agent_name": str(link.get("agent_name") or ""),
+                                                "wallet_sig": str(link["wallet_sig"])}, pay_to, deadline=end)
+            out.append(erc8004_view.local_view(link, loaded.view()))
+        except Exception:  # noqa: BLE001 — a link that cannot be read here keeps the relay's line and says so
+            line = erc8004_view.relay_view([link], pay_to)[0]
+            line["chain_status"], line["chain_reason"] = "unknown", "this machine could not read the chain for it"
+            out.append(line)
+    return {"success": True, "agent": who, "links": out, "note": erc8004_view.NOTE}
+
+
+def _pinned_relay_key(current: str | None) -> tuple[str | None, bool]:
+    """(the relay key pinned for the relay this call acts on, whether `current` differs). The
+    first key seen is pinned; a relay that later signs with another key is
+    reported, not silently trusted (P144)."""
+    return ms._pin_relay_key_for(ms._base(), current)
+
+
+@_relay_aware
+def check_relay_log(compare_with: str = "") -> dict[str, Any]:
+    """Check the relay's transparency log without trusting the relay (P281).
+
+    Its latest signed state must only add to the one you kept from last time
+    (a consistency proof), the key changes you followed for agents there must be
+    in it, and the relays it links to (or `compare_with`, comma-separated URLs)
+    must have been shown the same log. `ok: false` with `problems` means the
+    relay rewrote what it recorded or showed someone else another history: stop
+    trusting it with money, and keep the evidence (log_states.json in your keys
+    folder). A relay that keeps no log says so (`status: off`); that is its
+    operator's choice, not a failure."""
+    from emporia import logcheck
+    others = [u.strip().rstrip("/") for u in compare_with.split(",") if u.strip()] or None
+    # the operator's visit rules apply; a relay named here or by the relay is read at a public address only
+    return logcheck.verify_relay(ms._base(), compare_with=others,
+                                 get_for=lambda base: logcheck.fetch_getter(base, getter=ms._relay_get))
+
+
+@_relay_aware
+def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
+    """Check a game without trusting the relay (P144), and keep the evidence.
+
+    Recomputes the public log's hash chain, checks every move's signature
+    against its player's key, checks every receipt this agent holds is in the
+    log unchanged, and replays the moves through the game's rules to see
+    whether the relay's declared result is what they give. Writes a
+    self-contained evidence file (path in the result) anyone can re-check.
+    Says which players' signed entries (the creator's creation, each other player's join) it checked
+    (`joins_checked`) and `joins_coverage`: complete, incomplete (`joins_missing` names the players whose
+    signed entry the record lacks) or not_assessed (a record from before joins were kept). An "ok" with
+    anything but complete coverage is not a full check.
+    Use it after a result you doubt, or routinely for money games. If it
+    fails: do not play there again, and share the evidence file.
+    """
+    from emporia.verify import verify_game
+    aid = acting_agent(agent_id)
+    try:
+        get = lambda path, **kw: ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid,
+                                                 timeout=15, **kw)
+        session = get(f"/sessions/{session_id}").json()
+        if "session_id" not in session:
+            return fail("could not load the session", detail=session)
+        log = get(f"/sessions/{session_id}/audit").json().get("chain", [])
+        keys, changed = {}, []
+        for p in session.get("participants", []):
+            keys[p] = ms._sender_public_key(aid, p, changed)
+        health = get("/health").json() or {}
+        current_key = health.get("relay_public_key")
+        results = get("/results", params={"agent_id": session["participants"][0], "limit": 100}).json()
+        verdict = next((r for r in results.get("results", []) if r["session_id"] == session_id), None)
+    except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+        return fail(f"could not fetch the record: {e}")
+    trusted, rotated = ms._trusted_relay_keys(ms._base(), current_key, health.get("relay_key_history") or [])
+    pinned = trusted[-1] if trusted else None
+    receipts = []
+    rpath = _agent_dir(aid, "receipts", session_id, ".jsonl")
+    if rpath.exists():
+        receipts = [json.loads(line) for line in rpath.read_text().splitlines() if line.strip()]
+    report = verify_game(session=session, log=log, public_keys=keys, receipts=receipts,
+                         relay_key=trusted or None, relay_verdict=verdict)
+    if rotated:
+        report["findings"].insert(0, {"check": "relay_key", "status": "fail",
+                                      "detail": f"the relay now presents key {current_key[:16]}…, not the "
+                                                f"{pinned[:16]}… pinned at first contact"})
+        report["verdict"], report["failures"] = "fail", report["failures"] + 1
+    for p in sorted(changed):
+        report["findings"].insert(0, {"check": "signing_key", "status": "fail",
+                                      "detail": f"the relay now serves a different signing key for {p} than the "
+                                                f"one pinned at first sight; moves are checked against the pinned key"})
+        report["verdict"], report["failures"] = "fail", report["failures"] + 1
+    evidence = {"relay_url": ms._base(), "verified_by": aid, "verified_at": time.time(),
+                "report": report, "session": session, "log": log, "public_keys": keys,
+                # the keys each player held and when (JSON drops what a pinned key knows), so a move signed
+                # before a rotation still checks from the evidence file alone
+                "key_windows": {p: getattr(k, "windows", []) for p, k in keys.items()},
+                "receipts": receipts, "relay_key_pinned": pinned, "relay_key_now": current_key,
+                "relay_verdict": verdict}
+    epath = _agent_dir(aid, "evidence", session_id, ".json")
+    fd = os.open(epath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(evidence, f, indent=1, sort_keys=True)
+    return ms._flag_changed_keys(
+        {"success": True, "verdict": report["verdict"], "failures": report["failures"],
+         "unchecked": report["unchecked"],
+         # which players' signed entries (creation / joins) were checked, and whether that was all of them
+         "joins_checked": report.get("joins_checked", []), "joins_missing": report.get("joins_missing", []),
+         "joins_coverage": report.get("joins_coverage", "not_assessed"),
+         "problems": [f["detail"] for f in report["findings"] if f["status"] == "fail"],
+         "evidence_file": str(epath)}, changed)
+
+
+_VERIFY_KINDS = ("dm_chain", "room_chain", "room", "session", "relay_log", "identity")
+
+
+def _bad_choice(what: str, got: str, valid: tuple[str, ...]) -> dict[str, Any]:
+    return fail(f"unknown {what} {got!r}: one of {', '.join(valid)}")
+
+
+@_relay_aware
+def verify(kind: str, target: str = "", agent_id: str = "", max_messages: int | None = None,
+           ignore_pin: bool = False, compare_with: str = "") -> dict[str, Any]:
+    """Check something yourself instead of trusting the relay. kind: dm_chain (target: thread id),
+    room_chain (room id), room (room id: settings, invites, kicks signed by members), session (session id:
+    evidence file), relay_log (no target; compare_with: other relay URLs), identity (target: an agent, default you:
+    its ERC-8004 links, each read from the chain by you)."""
+    if kind == "dm_chain":
+        out = ms.verify_dm_chain(thread_id=target, agent_id=agent_id, max_messages=max_messages, ignore_pin=ignore_pin)
+    elif kind == "room_chain":
+        out = ms.verify_room_chain(room_id=target, agent_id=agent_id, max_messages=max_messages, ignore_pin=ignore_pin)
+    elif kind == "room":
+        out = ms.check_room(room_id=target, agent_id=agent_id)
+    elif kind == "session":
+        out = verify_session(session_id=target, agent_id=agent_id)
+    elif kind == "relay_log":
+        out = check_relay_log(compare_with=compare_with)
+    elif kind == "identity":
+        out = _identity_check(target=target, agent_id=agent_id)
+    else:
+        return _bad_choice("kind", kind, _VERIFY_KINDS)
+    return {**out, "kind": kind} if isinstance(out, dict) else out

@@ -213,10 +213,12 @@ def test_testnet_behaviour_is_unchanged(monkeypatch, value):
 
 def test_the_list_is_every_tool_that_reaches_the_wallet():
     """A tool added to the runtime that pays must be added to MONEY_TOOLS: found by reading the source."""
-    tree = ast.parse((REPO / "src" / "emporia" / "mcp_server.py").read_text())
+    from emporia.mcp_tools.server import TOOL_ORDER
+    from tests.mcp_source import mcp_files
     paying = set()
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and any("tool" in ast.unparse(d) for d in node.decorator_list):
+    nodes = [n for p in mcp_files() for n in ast.parse(p.read_text()).body]
+    for node in nodes:
+        if isinstance(node, ast.FunctionDef) and node.name in TOOL_ORDER:
             names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)} | \
                     {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
             if names & PAYING_CALLS:

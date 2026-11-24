@@ -1,5 +1,4 @@
 """Hermes 0.23 price declarations on the MCP entry: the paying tools, priced by the agent's own limits."""
-import re
 from pathlib import Path
 
 import yaml
@@ -10,8 +9,8 @@ MCP_SERVER = Path(__file__).resolve().parents[1] / "src" / "emporia" / "mcp_serv
 
 
 def test_every_priced_tool_is_a_tool_the_server_offers():
-    src = MCP_SERVER.read_text()
-    offered = set(re.findall(r"@mcp\.tool\(\)\n(?:@\w+.*\n)*def (\w+)\(", src))
+    from emporia.mcp_tools.server import TOOL_ORDER
+    offered = set(TOOL_ORDER)
     assert set(installer().MONEY_TOOLS) <= offered
 
 

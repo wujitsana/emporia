@@ -111,8 +111,8 @@ def test_a_successful_answer_of_a_passthrough_tool_is_marked_and_a_dict_detail_m
 
 def test_no_tool_puts_the_relays_text_in_error():
     import re
-    from pathlib import Path
-    src = (Path(mcp_server.__file__)).read_text()
+    from tests.mcp_source import mcp_source
+    src = mcp_source()
     assert not re.findall(r'"error": (?:\w+\.)?(?:r|resp|page)\.text\b', src), "relay text goes in `detail`"
 
 

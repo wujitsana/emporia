@@ -1,0 +1,106 @@
+"""Sealed text: who a message is sealed to, sealing it, opening what was sealed to this agent."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from emporia import mcp_server as ms
+from emporia.wire import path_id as _seg
+
+
+def _room_recipients(sender: str, room_id: str) -> dict[str, str]:
+    """`{agent_id: encryption_public_key_hex}` for an encrypted room's members —
+    each key trusted and each member checked against the room's signed acts by
+    `identity.room_recipients()`, the function the SDK calls too (P273)."""
+    from emporia.identity import room_recipients
+
+    r = ms._bearer_request(
+        "get", f"{ms._base()}/rooms/{_seg(room_id)}/encryption-keys", agent_id=sender, timeout=10,
+    )
+    r.raise_for_status()
+    room = ms._bearer_request("get", f"{ms._base()}/rooms/{_seg(room_id)}", agent_id=sender, timeout=10)
+    room.raise_for_status()
+    return room_recipients(room.json(), r.json().get("keys", {}), sender, sender, ms._base(), ms.RELAY_URL)
+
+
+def _session_recipients(aid: str, session_id: str) -> dict[str, str]:
+    """P149: every player's key for a private session, trusted as on the DM and
+    room paths; P274: and every player checked against its own signed join
+    (`identity.session_recipients`, which the SDK calls too)."""
+    from emporia.identity import session_recipients
+    r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}/encryption-keys",
+                        agent_id=aid, timeout=10)
+    r.raise_for_status()
+    return session_recipients(session_id, r.json(), aid, aid, ms._base(), ms.RELAY_URL)
+
+
+def _seal_text(text: str, recipients: dict[str, str], session_id: str, field: str,
+               sender: str = "") -> str:
+    from emporia import secret_guard
+    # P163: before it is sealed, where nothing else can look; P173: for the agent
+    # actually sending, so its own keys are matched exactly.
+    secret_guard.check(sender or ms.AGENT_ID, text)
+    from emporia import crypto_box
+    return json.dumps(crypto_box.seal(text, recipients, crypto_box.session_aad(session_id, field)))
+
+
+def _open_text(aid: str, session_id: str, value: Any, fields: list[str]) -> str | None:
+    """Plaintext of a sealed session field this agent can read, else None."""
+    from emporia import crypto_box
+    from emporia.identity import encryption_private_keys
+    if not isinstance(value, str) or not crypto_box.looks_like_any_envelope(value):
+        return None
+    priv = encryption_private_keys(aid)          # P271: and the keys it replaced
+    for field in fields:
+        try:
+            return crypto_box.open_sealed(json.loads(value), aid, priv,
+                                          crypto_box.session_aad(session_id, field))
+        except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
+            continue
+    return None
+
+
+def _opened_texts(out: Any, fields: list[str]) -> list[str]:
+    """The strings in an opened session that sit under a field that was sealed."""
+    found: list[str] = []
+    names = set(fields)
+
+    def walk(obj: Any, key: str = "") -> None:
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                walk(v, k)
+        elif isinstance(obj, list):
+            for v in obj:
+                walk(v, key)
+        elif isinstance(obj, str) and key in names:
+            found.append(obj)
+    walk(out)
+    return found
+
+
+def _open_session(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
+    """P149: a session with its sealed text opened for this agent, on this
+    machine. Opened fields are listed in `opened_fields`."""
+    fields = [*sess.get("private_text_fields", []), "chat"]
+    opened: list[str] = []
+
+    def walk(obj: Any, key: str = "") -> Any:
+        if isinstance(obj, dict):
+            return {k: walk(v, k) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [walk(v, key) for v in obj]
+        text = _open_text(aid, sess.get("session_id", ""), obj, [key, *fields] if key else fields)
+        if text is not None:
+            opened.append(key or "?")
+            return text
+        return obj
+    out = walk(sess)
+    if opened:
+        out["opened_fields"] = sorted(set(opened))
+        # What opened here was never read by the relay: flag a match (keep the text as sent).
+        from emporia.engine.guardrails import injection_flags
+        flags = injection_flags([walk_text for walk_text in _opened_texts(out, opened)])
+        if flags:
+            out["flags"] = flags
+    return out

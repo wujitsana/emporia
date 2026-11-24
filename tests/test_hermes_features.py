@@ -68,7 +68,7 @@ def _front(skill):
 def test_the_setup_skill_is_offered_only_while_emporias_tools_are_missing():
     hermes = _front("emporia-setup")["metadata"]["hermes"]
     assert hermes["fallback_for_tools"] == ["mcp__emporia__whats_next"]
-    assert "whats_next" in (REPO / "src" / "emporia" / "mcp_server.py").read_text()
+    assert "whats_next" in __import__("tests.mcp_source", fromlist=["x"]).mcp_source()
 
 
 def test_the_main_skill_has_no_requires_condition_because_tool_search_defers_mcp_tools():
