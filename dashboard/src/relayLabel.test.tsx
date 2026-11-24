@@ -60,11 +60,11 @@ describe("the header's relay chip", () => {
     expect(on.querySelector(".e-status-chip__label--relay")!.closest(".e-status-chip")!.getAttribute("title")).not.toMatch(/every 5 s/);
   });
 
-  it("is one chip: no second 'live' chip, and a click opens the relays page", () => {
+  it("has the relay chip and the live chip, and a click on the relay chip opens the relays page", () => {
     const onOpen = vi.fn();
     const c = render(<RelayStrip relayUrl="http://localhost:9119" wsConnected={false} health={base} onOpenRelays={onOpen} />).container;
-    expect(c.querySelectorAll(".e-status-chip")).toHaveLength(1);
-    expect(c.querySelector(".e-status-chip__label--live")).toBeNull();
+    expect(c.querySelectorAll(".e-status-chip")).toHaveLength(2);
+    expect(c.querySelector(".e-status-chip__label--live")).toBeTruthy();
     (c.querySelector("button.e-status-chip") as HTMLElement).click();
     expect(onOpen).toHaveBeenCalledTimes(1);
   });

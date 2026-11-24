@@ -227,6 +227,12 @@ body.theme-light {
 .e-app-shell[data-nav="rail"] .e-relay-status__meta,
 .e-app-shell[data-nav="medium"] .e-header-link__word,
 .e-app-shell[data-nav="rail"] .e-header-link__word { display: none; }
+/* The live chip keeps its dot and its title; its word is for a roomy header only. */
+.e-app-shell[data-nav="medium"] .e-status-chip__label--live,
+.e-app-shell[data-nav="rail"] .e-status-chip__label--live,
+.e-app-shell[data-nav="phone"] .e-status-chip__label--live {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
 .e-app-shell[data-nav="medium"] .e-status-chip__label--relay { max-width: 22ch; }
 .e-app-shell[data-nav="rail"] .e-status-chip__label--relay { max-width: 22ch; }
 
@@ -881,15 +887,6 @@ body.theme-light {
 
 /* ─── 10. THEME PICKER ───────────────────────────────────────────────────── */
 
-/* The header's "look" button and the small panel under it. */
-.e-look-button { position: relative; flex-shrink: 0; }
-.e-look-button__panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 60;
-  padding: 10px;
-}
 .e-theme-compact { position: relative; }
 .e-theme-compact--inline { display: flex; align-items: center; }
 /* Fixed, but inside the frame's `contain: layout paint`: it covers the frame, never the page around it. */
@@ -1890,8 +1887,8 @@ body.theme-light {
   display: flex;
   flex-direction: column;
 }
-/* One popup surface: the tab strip's "more" menu and the header's look panel. */
-.e-subnav-menu, .e-look-button__panel {
+/* The tab strip's "more" menu: one popup surface. */
+.e-subnav-menu {
   border: 1px solid var(--theme-border, var(--e-rule));
   background: var(--theme-background);
   box-shadow: 0 6px 18px rgba(0,0,0,0.25);
@@ -2106,6 +2103,8 @@ body.theme-light {
 .e-mobile-top .e-relay-status__host { display: none; }
 .e-mobile-top .e-relay-status__chips { gap: 6px; }
 .e-mobile-top .e-status-chip { padding: 4px; }
+/* The phone's bar has no live square: the relay's dot says it is up, its hover says how the tab updates. */
+.e-mobile-top .e-status-chip:has(.e-status-chip__label--live) { display: none; }
 /* The relay's name gives way to its dot on a phone (the title and screen readers still have it): the page name needs the room. */
 .e-mobile-top .e-status-chip__label--relay {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
@@ -3453,6 +3452,9 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 }
 @container etop (max-width: 1240px) {
   .e-app-top .e-viewer-switch > .e-faint { display: none; }
+  .e-app-top .e-status-chip__label--live {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
 }
 @container etop (max-width: 1100px) {
   .e-app-top__actions { gap: 8px; }
@@ -3486,8 +3488,9 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
   .e-app-top__row:has(.e-viewer-switch select[data-long]) .e-app-top__actions { gap: 4px; }
 }
 
-/* No keyboard (a phone, a tablet): the foot is the one short line, no key hints. */
-@media (max-width: 480px), (hover: none) {
+/* A small phone: the foot is one short line, no key hints (there is no keyboard). */
+@media (max-width: 480px) {
+  .e-look .e-anim-hud--foot > span:first-child,
   .e-anim-hud__keys { display: none; }
 }
 

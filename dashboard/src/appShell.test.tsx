@@ -156,28 +156,23 @@ describe("a route to a section this viewer may not see", () => {
     }
   });
 
-  it("has one relay chip and one look button in the header, and the chip opens the relays page", async () => {
+  it("keeps the 2.1.0 header (theme dots, relay and live chips), and the relay chip opens the relays page", async () => {
     narrowWindow(false);
     await renderAt("#/home");
     const top = document.querySelector(".e-app-top")!;
-    expect(top.querySelectorAll(".e-status-chip")).toHaveLength(1);
-    expect(top.querySelector(".e-theme-duo")).toBeNull();
-    const look = within(top as HTMLElement).getByRole("button", { name: "look" });
-    expect(document.querySelector(".e-look-button__panel")).toBeNull();
-    fireEvent.click(look);
-    expect(document.querySelector(".e-look-button__panel .e-theme-duo")).toBeTruthy();
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(document.querySelector(".e-look-button__panel")).toBeNull();
+    expect(top.querySelectorAll(".e-status-chip")).toHaveLength(2);
+    expect(top.querySelector(".e-status-chip__label--live")).toBeTruthy();
+    expect(top.querySelector(".e-theme-duo, .e-theme-compact")).toBeTruthy();
     fireEvent.click(top.querySelector("button.e-status-chip")!);
     expect(window.location.hash).toBe("#/agora/relays");
   });
 
-  it("ends the page with a plain foot: who it views as, and the keys", async () => {
+  it("ends the page with the 2.1.0 foot: the clock, who it views as, the place and the keys", async () => {
     narrowWindow(false);
     await renderAt("#/agora/feed");
     const foot = document.querySelector(".e-anim-hud--foot")!;
-    expect(foot.textContent).toBe("Viewing as spectator · watch only" + "Keys: 1–5 places, [ ] pages, ? help");
-    expect(foot.textContent).not.toMatch(/T\+\d/);
+    expect(foot.textContent).toMatch(/^T\+\d{2}:\d{2} · spectator/);
+    expect(foot.textContent).toContain("watch only");
   });
 
   it("draws no empty band under the header on Home, which has no sub-tabs", async () => {

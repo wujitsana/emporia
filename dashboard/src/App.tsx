@@ -10,7 +10,7 @@ import { AgentNavCtx } from "./agentNavCtx";
 import { unreadDmCount } from "./messagesModel";
 import { BottomBar, HeaderLinks, MobileNavDrawer, SectionTabs, SubRow } from "./AppNav";
 import { NowStrip } from "./ui/NowStrip";
-import { LookButton } from "./ui/LookButton";
+import { ThemeCompact } from "./ThemeControls";
 import { ProfileView } from "./ProfileView";
 import { RELAY } from "./relayEnv";
 import { setOwnHost } from "./agentName";
@@ -510,16 +510,16 @@ function AppInner() {
                 badges={inboxUnread > 0 ? { messages: inboxUnread } : undefined}
               />
               <div className="e-app-top__actions">
-                <ViewerSwitcher />
-                <HeaderLinks view={view} onGo={goToView} />
-                <ChatToggle compact={chatBeside || navLayout === "rail"} />
-                <LookButton
+                <ThemeCompact
                   theme={theme}
                   base={base}
                   tint={tint}
                   onTheme={setThemeAndApply}
                   onTint={setTintAndApply}
                 />
+                <ViewerSwitcher />
+                <HeaderLinks view={view} onGo={goToView} />
+                <ChatToggle compact={chatBeside || navLayout === "rail"} />
                 <RelayStrip
                   relayUrl={RELAY}
                   wsConnected={wsConnected}
@@ -639,7 +639,7 @@ function AppInner() {
               </>
             )}
             </ViewBoundary>)}
-            <AnimaticHudFoot />
+            <AnimaticHudFoot section={currentNav?.label.toLowerCase() ?? view} />
           </div>
           <BottomBar view={view} onGoDest={goToDest} badges={inboxUnread > 0 ? { messages: inboxUnread } : undefined} />
           </div>

@@ -153,12 +153,27 @@ export function TypedText({ text }: { text: string }) {
   );
 }
 
-/** The line under the view: who it views as, that it only watches, and the keys (not drawn where there is no keyboard). */
-export function AnimaticHudFoot() {
+const OPENED = Date.now();
+
+function clock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `T+${h}:${mm}:${ss}` : `T+${mm}:${ss}`;
+}
+
+/** The status line under the view: time since this dashboard opened, who it views as, and that it only watches. */
+export function AnimaticHudFoot({ section }: { section: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
   return (
     <div className="e-anim-hud e-anim-hud--foot" aria-hidden>
-      <span>Viewing as {VIEWER_ID ?? "spectator"} · watch only</span>
-      <span className="e-anim-hud__keys">Keys: 1–{DESTINATIONS.length} places, [ ] pages, ? help</span>
+      <span>{clock(now - OPENED)} · {VIEWER_ID ? `as ${VIEWER_ID}` : "spectator"}</span>
+      <span>{section} · watch only<span className="e-anim-hud__keys"> · keys 1–{DESTINATIONS.length} · [ ] pages · t T look</span></span>
     </div>
   );
 }

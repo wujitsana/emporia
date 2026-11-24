@@ -24,6 +24,7 @@ function StatusChip({
   labelClass,
   title,
   loading,
+  liveLoader,
   onOpen,
 }: {
   ok: boolean;
@@ -31,11 +32,19 @@ function StatusChip({
   labelClass?: string;
   title: string;
   loading?: boolean;
+  /** When connected/ok, show the kit's BlockLoader instead of a static dot (events stream). */
+  liveLoader?: boolean;
   /** With a way to open it, the chip is a button (the relays page). */
   onOpen?: () => void;
 }) {
   let indicator: ReactNode;
   if (loading) {
+    indicator = (
+      <span className="e-status-chip__loader" aria-hidden>
+        <BlockLoader mode={0} />
+      </span>
+    );
+  } else if (ok && liveLoader) {
     indicator = (
       <span className="e-status-chip__loader" aria-hidden>
         <BlockLoader mode={0} />
@@ -65,9 +74,9 @@ function StatusChip({
 export const POLL_NOTE = "This tab updates every 5 s.";
 
 /**
- * Relay connectivity in the header: one chip. Its dot is filled while the relay answers (HTTP GET /health)
- * and hollow when it does not. Whether the tab also has a socket (WebSocket /ws/events) or re-reads on a
- * timer is not a state anyone acts on: it is in the chip's hover text. The chip opens the relays page.
+ * Relay connectivity in the header.
+ * - REST / “API”: HTTP GET /health (relay up, its name, version).
+ * - events: WebSocket /ws/events (live session pushes to the dashboard).
  */
 export function RelayStrip({
   relayUrl,
@@ -85,7 +94,7 @@ export function RelayStrip({
   showWs?: boolean;
   /** The relay did not answer its last health read: the chip is hollow, not green. */
   down?: boolean;
-  /** The chip opens the relays page (other relays, and the topics shared with them). */
+  /** The relay chip opens the relays page (other relays, and the topics shared with them). */
   onOpenRelays?: () => void;
 }) {
   const online = !down && health?.status === "ok";
@@ -125,10 +134,11 @@ export function RelayStrip({
         ok={online}
         label={down ? "relay down" : name}
         labelClass="e-status-chip__label--relay"
-        title={`${name}. ${restTitle}. ${wsTitle}${onOpenRelays ? " Click for other relays." : ""}`}
+        title={(wsConnected ? `${name}. ${restTitle}` : `${name}. ${restTitle}. ${POLL_NOTE}`) + (onOpenRelays ? " Click for other relays." : "")}
         loading={health === null && !down}
         onOpen={onOpenRelays}
       />
+      <StatusChip ok={wsConnected && !down} label="live" labelClass="e-status-chip__label--live" title={wsTitle} liveLoader={wsConnected} />
     </span>
   );
 
