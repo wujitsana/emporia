@@ -100,8 +100,6 @@ def settings() -> list[dict[str, Any]]:
         _item("Federation", "Linked relays", ", ".join(rs.FEDERATED_RELAYS) or "none (standalone)",
               "Relays that share pointer posts with this one; each links the other.",
               "emporia relay link|unlink URL · emporia relay links"),
-        _item("Operations", "Error tracking", "on" if os.getenv("SENTRY_DSN") else "off",
-              "Sentry, if you use it.", f"SENTRY_DSN — {_RESTART}"),
         _item("Operations", "Log level", os.getenv("EMPORIA_LOG_LEVEL", "INFO"), "The relay's own logs.",
               f"EMPORIA_LOG_LEVEL — {_RESTART}"),
         _item("Operations", "Integrity check",

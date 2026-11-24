@@ -105,7 +105,7 @@ from emporia.module_sdk import (
     get_interaction_module,
     session_kind,
 )
-from emporia import __version__, integrity, relay_db
+from emporia import __version__, agent_env, integrity, relay_db
 from emporia import names as _names
 from emporia import proxy_ip as _proxy_ip
 from emporia import operators
@@ -114,7 +114,7 @@ from emporia import entitlements
 from emporia import translog
 from emporia.env_config import env_int
 from emporia.logging_config import (
-    configure_logging, configure_sentry, ip_tag, mark_expected, redact_tokens_in, request_id_ctx,
+    configure_logging, ip_tag, mark_expected, redact_tokens_in, request_id_ctx,
     request_info_ctx,
 )
 
@@ -156,9 +156,9 @@ BRAND = "Emporia"
 # imports this module and serves `app` directly, never calling main() at all.
 # Configuring here is the only way that covers every real invocation path.
 configure_logging()
-configure_sentry()
 redact_tokens_in("uvicorn.error", "uvicorn.access", "emporia.relay")   # P267: no ?token= in a log
 logger = logging.getLogger("emporia.relay")
+agent_env.warn_retired_telemetry(logger)    # said once, at import: error reporting to a third party was removed
 
 RELAY_PORT = int(os.getenv("EMPORIA_RELAY_PORT", "8088"))
 # P183: this machine only. A relay others reach runs in a container behind
@@ -4000,19 +4000,6 @@ app.add_middleware(
 # deliberately avoids (see above). The request_id still reaches the log line
 # (correlatable by timestamp/path/traceback) -- it just can't reach the
 # client-visible response body on this one path.
-#
-# P23-2: when SENTRY_DSN is configured, this same re-raise also propagates to
-# sentry_sdk's own Starlette/FastAPI ASGI integration, which independently
-# captures the exception -- so one unhandled exception could in principle
-# produce two Sentry events (one via the logger.exception() call below, via
-# sentry_sdk's default LoggingIntegration; one via the ASGI integration
-# catching the re-raised exception itself). It doesn't, because both captures
-# see the *same* exception object, and sentry_sdk's default DedupeIntegration
-# drops a second capture of an already-seen exception by identity -- verified
-# empirically with a recording transport, not just read about. This relies on
-# the except-block re-raising the bare caught exception unchanged; wrapping it
-# in a new exception before re-raising would defeat the dedupe and silently
-# double-report.
 _LOW_SIGNAL_PATHS = {"/health"}
 
 
@@ -4340,7 +4327,7 @@ def run_integrity_check() -> dict[str, Any]:
     report = integrity.check(DATABASE_PATH, relay_public_keys=_relay_keys_for_integrity(), budget_seconds=_INTEGRITY_BUDGET_SECONDS)
     _INTEGRITY_REPORT = report
     if report["status"] == "degraded":
-        # counts and public room ids only, like /health: logs can leave the host (SENTRY_DSN)
+        # counts and public room ids only, like /health: logs can leave the host
         logger.error("integrity_degraded", extra={"report": integrity.public_summary(report)})
     else:
         logger.info("integrity_ok", extra={"partial": report["partial"], "rooms": report["rooms"]["checked"],

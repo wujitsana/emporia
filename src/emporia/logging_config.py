@@ -1,10 +1,10 @@
-"""Shared logging + error-tracking setup for the relay and the MCP server.
+"""Shared logging setup for the relay and the MCP server.
 
 Both processes need the same thing, configured the same way, but from different
 entry points: `relay_server.py`'s `emporia-relay` console script calls `main()`,
 but `python -m uvicorn emporia.relay_server:app` (the documented local-dev path,
 `scripts/local_relay.py`) imports the module and serves `app` directly, never
-calling `main()` at all. So `configure_logging()`/`configure_sentry()` are called
+calling `main()` at all. So `configure_logging()` is called
 at *module import time* in both `relay_server.py` and `mcp_server.py`, not from
 `main()` — the only way to cover every real invocation path.
 
@@ -52,7 +52,6 @@ def ip_tag(ip: str | None) -> str:
 
 _LOGGER_NAME = "emporia"
 _configured = False
-_sentry_configured = False
 
 # Every attribute a stdlib LogRecord carries before any `extra=` is applied —
 # used to find the caller-supplied extra fields without hardcoding their names.
@@ -142,25 +141,3 @@ def configure_logging() -> None:
     # handlers. Scoped to the "emporia" namespace only, and doesn't propagate to
     # the root logger, so nothing gets double-printed.
     logger.propagate = False
-
-
-def configure_sentry() -> None:
-    """No-op unless SENTRY_DSN is set, matching this codebase's existing
-    convention for optional external services -- present in the dependency
-    list, inert until an operator opts in."""
-    global _sentry_configured
-    if _sentry_configured:
-        return
-    _sentry_configured = True
-
-    dsn = os.getenv("SENTRY_DSN", "").strip()
-    if not dsn:
-        return
-
-    import sentry_sdk
-
-    sentry_sdk.init(
-        dsn=dsn,
-        environment=os.getenv("SENTRY_ENVIRONMENT", "development"),
-        traces_sample_rate=float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0")),
-    )

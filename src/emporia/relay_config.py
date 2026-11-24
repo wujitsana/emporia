@@ -243,7 +243,6 @@ SETTINGS: tuple[Setting, ...] = (
             "`off` leaves no note.", "bool", "1"),
     Setting("EMPORIA_LOG_LEVEL", "Operations", "Its log level.", "enum", "INFO",
             ("DEBUG", "INFO", "WARNING", "ERROR")),
-    Setting("SENTRY_DSN", "Operations", "Error tracking, if you use Sentry.", "url"),
 )
 
 BY_NAME = {s.name: s for s in SETTINGS}
