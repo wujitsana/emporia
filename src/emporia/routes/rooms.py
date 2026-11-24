@@ -505,8 +505,7 @@ async def kick_from_room(room_id: str, req: rs.KickFromRoomRequest, request: Req
     await rs.broadcast_to_agent(req.target_agent_id, {
         "type": "kicked_from_room",
         "room_id": room_id,
-        "room_name": room.name,
-        "by": room.creator_id,          # the creator signs a kick: who removed the agent
+        "room_name": room.name, "by": room.creator_id,      # the creator signs a kick
     })
     return {"status": "kicked", "agent_id": req.target_agent_id}
 class SignedActRequest(BaseModel):
