@@ -56,6 +56,11 @@ def _step_still(session_id: str, step: int) -> bool:
     return bool(row) and row[0] == step
 
 
+def _require_step_still(session_id: str, step: int) -> None:
+    if not _step_still(session_id, step):
+        raise HTTPException(409, "Another move landed first; read the new state and move again.")
+
+
 @router.post("/sessions/{session_id}/action")
 @_one_move_at_a_time
 async def submit_action(session_id: str, req: rs.SubmitActionRequest):
@@ -138,7 +143,6 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
 
 
     # 3. per-turn PoR gate next
-
     # 4. Proof-of-Reasoning density + bot fingerprint
     try:
         rs.validate_proof_of_reasoning(full_payload)
@@ -168,8 +172,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     new_state = result.new_state
     is_over, outcome = module.is_terminal(new_state)
     new_status = "completed" if is_over else "active"
-    if not _step_still(session_id, s["step_number"]):
-        raise HTTPException(409, "Another move landed first; read the new state and move again.")
+    _require_step_still(session_id, s["step_number"])
     # P112: the deadline sweep can end a service session too. Whoever moves it
     # from active to completed first settles it; the other is told.
     if is_over and not rs.claim_session_status(session_id, "active", "completed"):

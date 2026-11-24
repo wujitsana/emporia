@@ -810,9 +810,11 @@ async def set_x402_wallet(agent_id: str, req: rs.SetX402WalletRequest, request: 
     rs._enforce_agent_rate_limit(agent_id)
     pattern = rs._X402_ADDRESS_PATTERNS.get(req.network_family)
     if pattern is None:
-        raise HTTPException(400, f"network_family must be one of {sorted(rs._X402_ADDRESS_PATTERNS)}")
+        raise HTTPException(
+            400, f"network_family must be one of {sorted(rs._X402_ADDRESS_PATTERNS)}")
     if not pattern.match(req.address):
-        raise HTTPException(400, f"address does not look like a valid {req.network_family} wallet address")
+        raise HTTPException(
+            400, f"address does not look like a valid {req.network_family} wallet address")
     # P262: the agent's own word for where it is paid, checked here and served
     # with every offer, so a payer can check it too — a relay (or a stolen token)
     # can no longer put another wallet in its place unnoticed.
