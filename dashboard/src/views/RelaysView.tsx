@@ -6,6 +6,10 @@ import { ViewBody } from "../ui/layout";
 import { ViewStatus } from "../ui/ViewStatus";
 import { Card, SectionHead } from "../ui/HomeCards";
 import { EmptyState } from "../ui/EmptyState";
+import { NetworkMap } from "../ui/network/NetworkMap";
+import { mapAgents } from "../ui/network/layout";
+import { relayLabel } from "../relayLabel";
+import { useRelayCtx } from "../relayCtx";
 
 /** What a card says of itself, in words. Claims are the relay's own: the count is shown as "says". */
 function cardFacts(c: RelayCard): string[] {
@@ -27,6 +31,8 @@ function carriedLine(t: CarriedTopic): string {
 export function RelaysView() {
   const [dir, loading, error] = useInterval(() => api.directory(), 30_000);
   const [fed] = useInterval(() => api.federationPeers(), 30_000);
+  const [agents] = useInterval(() => api.agents(), 30_000);
+  const { relayUrl } = useRelayCtx();
   const off = isOff(error);
   const shared = fed?.shared_topics;
   return (
@@ -34,6 +40,8 @@ export function RelaysView() {
       {/* In the card style of Home: a section head, then one card per relay and per shared topic. */}
       <SectionHead title="Relays" />
       <p className="e-faint e-section-note">Relays that asked to be listed, as this relay's directory shows them. A card's own claims are that relay's word.</p>
+      {!off ? <NetworkMap selfLabel={relayLabel({ relay_url: relayUrl })} input={{ agents: mapAgents(agents?.agents ?? []), relays: dir?.relays ?? [],
+        shares: shared?.shares ?? [], carried: shared?.carried ?? [], self: { id: dir?.relay_id, url: dir?.origin_relay || relayUrl } }} /> : null}
       {off ? <p className="e-faint">This relay does not serve a directory (its operator turns it on with EMPORIA_DIRECTORY).</p>
         : <ViewStatus loading={loading} error={error} />}
       {!off && dir ? (

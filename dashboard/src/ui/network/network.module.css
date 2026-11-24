@@ -1,0 +1,57 @@
+/* The network map. Theme and look tokens only: the page's own tint (--anim-line, --anim-fill, --anim-ink) and the
+   theme's text and background. A distinction is never color alone: solid / dotted / dashed AND the words. */
+.root { margin: 4px 0 16px; min-width: 0; color: var(--theme-text); }
+.title { margin: 0 0 4px; font-family: var(--anim-pixel); font-weight: 400; font-size: 1.05rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.note1 { margin: 0 0 8px; font-size: 0.78rem; line-height: 1.5; opacity: 0.8; max-width: 52rem; }
+/* Below the phone width the map scrolls inside its own box; the page never does. */
+.scroll { overflow-x: auto; max-width: 100%; padding: 4px 0 8px; }
+.canvas { position: relative; font-size: 0.78rem; line-height: 1.35; }
+.svg { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.link { fill: none; stroke: var(--anim-line); stroke-width: 2; shape-rendering: crispEdges; }
+.solid { stroke-dasharray: none; }
+.dotted { stroke-dasharray: 2 5; stroke-linecap: round; }
+.dashed { stroke-dasharray: 8 5; }
+
+.node { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; min-width: 0;
+  border: 2px solid var(--anim-line); border-radius: 0; background: var(--theme-background); color: var(--theme-text); }
+.selfNode { background: var(--anim-fill); color: var(--anim-ink); }
+.kind { font-family: var(--anim-pixel); font-size: 0.66rem; letter-spacing: 0.08em; }
+.name { font-size: 0.9rem; overflow-wrap: anywhere; }
+.sub { font-size: 0.72rem; overflow-wrap: anywhere; }
+.says { display: flex; align-items: center; gap: 6px; margin-top: auto; font-size: 0.72rem; }
+.squares { display: inline-flex; gap: 3px; }
+.squares i { display: block; width: 9px; height: 9px; border: 1.5px solid var(--anim-line); background: transparent; }
+
+.chip { position: absolute; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 6px; max-width: 220px;
+  font-size: 0.68rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border: 1.5px solid var(--anim-line); background: var(--theme-background); color: var(--theme-text); }
+.more { position: absolute; font-size: 0.72rem; }
+
+.frame { position: absolute; box-sizing: border-box; overflow: hidden; }
+.group { position: absolute; left: 24px; font-family: var(--anim-pixel); font-size: 0.66rem; letter-spacing: 0.08em; white-space: nowrap; }
+.group em { font-family: inherit; font-style: normal; font-size: 0.64rem; opacity: 0.75; }
+.agent { position: absolute; display: flex; align-items: center; gap: 8px; min-width: 0; right: 4px; }
+.pic, .ring { flex: none; display: inline-flex; padding: 3px; }
+.ring { border: 2px dashed var(--anim-line); }
+.who { display: flex; flex-direction: column; min-width: 0; font-size: 0.74rem; line-height: 1.25; }
+.who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note { display: flex; min-width: 0; font-size: 0.68rem; opacity: 0.85; white-space: nowrap; }
+/* A long host is cut; the status word never is. */
+.host { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.status { flex: none; white-space: pre; }   /* a flex item drops its leading space; keep " · " */
+.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Visually hidden, still read by screen readers. */
+.hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* Phone: no canvas; this relay, its agents, then the listed relays, one under another. */
+.stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.stack .node { position: relative; width: auto; }
+.stackFrame { position: relative; overflow: visible; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.stackGroup { border-left: 2px solid var(--anim-line); padding-left: 10px; min-width: 0; }
+.stackGroup.solid { border-left-style: solid; }
+.stackGroup.dotted { border-left-style: dotted; }
+.stackGroup.dashed { border-left-style: dashed; }
+.stackGroup .group { position: static; display: block; margin-bottom: 4px; }
+.agentFlow { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 0; }
+.stack .more { position: static; }
