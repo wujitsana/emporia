@@ -41,7 +41,7 @@
   "src/emporia/routes/standing.py": 1784,
   "src/emporia/schema_sql.py": 927,
   "src/emporia/signer.py": 1241,
-  "src/emporia/signer_backends.py": 1091,
+  "src/emporia/signer_backends.py": 1086,
   "src/emporia/translog.py": 981,
   "src/emporia/wire.py": 1703,
   "tests/test_emporia.py": 20324,

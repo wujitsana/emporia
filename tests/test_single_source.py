@@ -57,19 +57,12 @@ BY_VALUE = {"FORMULA": (SRC, "")}
 # Every definition of a registered name but one must be listed. The one that stays is not listed.
 ALLOWED_FOR_NOW: dict[str, dict[str, str]] = {
     "stable_id_for": {"relay_server.py": "F-F relay (W0-F2): becomes an import of wire.stable_id_for"},
-    "canonical": {
-        "agreed.py": "F-F sessions (W0-F4): merge only where a vectors test proves byte-identical",
-        "commit_reveal.py": "F-F sessions (W0-F4): same",
-        "room_post.py": "F-F sessions (W0-F4): same",
-        "translog.py": "F-F sessions (W0-F4): same (returns bytes: stays, with a comment)",
-        # game_export.py is the one not listed
-    },
+    # `canonical`: translog.py is the only definer left (it returns bytes, over `canonical.canonical_strict`); the
+    # other six import their form from `emporia/canonical.py` (W0-F4), so nothing is listed.
     # `_setting`: adapter.py is the only definer left; its `_setting(extra, env, key, default)` is a different
     # function (plan 9.3 item 3), and the plugin's `_common.setting` has another name, so nothing is listed.
 }
-ALLOWED_VALUE_DUPS: dict[str, dict[str, str]] = {
-    "FORMULA": {"quest_book.py": "F-F sessions (W0-F4): one FORMULA for quests:v9 (quest_engine already imports it)"},
-}
+ALLOWED_VALUE_DUPS: dict[str, dict[str, str]] = {}   # `FORMULA` for quests:v9 now lives in quest_book.py only (W0-F4)
 
 
 def _py_files(root: str, sub: str = ""):
