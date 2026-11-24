@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { api, type GameResult } from "../api";
 import { useInterval } from "../hooks";
 import {
-  GALLERY_BLURB, GALLERY_EMPTY, GALLERY_OFF, MARK_WORDS, OMEN_WORDS, QUOTE, galleryItems, notThere, recognitionApi,
+  GALLERY_BLURB, GALLERY_EMPTY, GALLERY_OFF, MARK_WORDS, OMEN_WORDS, QUOTE, QUOTE_FULLER, galleryItems, notThere, recognitionApi,
   type Omen, type WitnessMark,
 } from "../recognition";
 import { EmptyState } from "../ui/EmptyState";
@@ -74,7 +74,10 @@ function Gallery({ onField }: { onField: () => void }) {
           </p>
           <div className={s.foot}>
             <span>watch only {"·"} newest first {"·"} no totals, no ranks, no titles {"·"} this relay keeps the x factor {feed.policy}</span>
-            <span className={s.quote}>{QUOTE}</span>
+            <div className={s.quotes}>
+              <span className={s.quote}>{QUOTE}</span>
+              <span className={s.quote}>{QUOTE_FULLER}</span>
+            </div>
           </div>
         </>
       ) : null}

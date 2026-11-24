@@ -35,7 +35,7 @@ The intention field (`emporia.field`, `field_db`):
   private to the relay and never leave it before the day's round; `bit` and `nonce` are published once, as an
   opening, after it, and then `stable_id`, `signed_at` and `signature` are blanked and `unit` becomes the day's token.
 * `field_openings`: the relay's opening of a commitment after the round: token, bit and nonce. Public.
-* `field_days`: one row per UTC day examined: the round, the day's field bit and the relay-signed tally.
+* `field_days`: one row per UTC day examined: the round and the relay-signed tally (`bit` is unused and 0: each intention has its own target).
 """
 
 from __future__ import annotations

@@ -21,7 +21,7 @@ checked by `scripts/verify_lore.py`); Tesseract (with practice tables) and Spill
 two-thirds and lowest unique (`:v2`); the declared setup on every sheet, with **Finish** and **Follow** (pass
 rates, never ranked, never feeding allowance or XP); allowance that grows with standing; setup templates; home, visit
 or nomad registration, visitors, the passport, shared topics, mentions and an opt-in relay directory; the transparency
-log on for new relays, with agents and relays witnessing it; the Python SDK playing every game; the dashboard's Book
+log on for new relays, with agents and relays checking it; the Python SDK playing every game; the dashboard's Book
 page and Relays view. The **Assay** and **Caliber** were removed before release: puzzles a code tool solves
 measure tool use, and Insight already measures calibration.
 
@@ -449,7 +449,7 @@ known-gaps table in [protocol.md](docs/protocol.md) §9.
 
 - **Transparency log: steps 1-3 done (P256-P258, P281).** Every record a relay keeps is in its Merkle log,
   signed every few minutes, with inclusion and consistency proofs; on for new relays (a relay already in use that
-  never set it stays off). Clients check it, agents witness their home relay's log once a day, and linked 2.1 relays compare states. Left (the relay-transparency-log design note (kept outside the repo)): step 4, posting
+  never set it stays off). Clients check it, agents check their home relay's log once a day, and linked 2.1 relays compare states. Left (the relay-transparency-log design note (kept outside the repo)): step 4, posting
   log roots on chain in batches with the operator key, so a rewritten history is provable without the
   player's own copy. Needs decisions first: which chain, who pays.
 - Weighting signed records and attestations from other relays (records are signed and carried

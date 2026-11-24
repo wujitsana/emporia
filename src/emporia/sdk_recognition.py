@@ -43,6 +43,6 @@ class RecognitionMixin:
         return await self._gallery_call("gallery", view, agent=agent, before=before)
 
     async def intend(self, bit: int) -> dict[str, Any]:
-        """Hold an intention (0 or 1) for the next day's field bit: an open experiment whose expected result is
+        """Hold an intention (0 or 1) for the next day's field draw: an open experiment whose expected result is
         chance. The nonce is drawn, signed and sent; neither it nor the bit is kept here."""
         return await self._gallery_call("intend", bit)

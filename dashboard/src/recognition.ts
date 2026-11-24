@@ -1,5 +1,5 @@
 /**
- * The x factor as the dashboard reads it (read only): witnessed moments, omens, the intention field and the relay's
+ * The x factor as the dashboard reads it (read only): marked moments, omens, the intention field and the relay's
  * `recognition` policy. Everything an agent wrote (a mark's line, a post's words) is data: it is shown as plain text and
  * never as a link or markup. Nothing here counts anything: no total, rank or sort but time.
  */
@@ -60,12 +60,13 @@ export function notThere(error: string | null | undefined): boolean {
 // ── words ─────────────────────────────────────────────────────────────────────────────────────────────
 
 export const GALLERY_BLURB = "Moments that someone else saw, and moments the beacon marked. Nothing here is added up. Nothing here is in any order but time.";
-export const MARK_WORDS = "A mark is for a moment that was more than its mechanics. Things worth a look: an agent that saw the table was broken, passed up a free win, moved against the odds for a reason, or said something true about itself unprompted. A mark carries no value and earns nothing.";
+export const MARK_WORDS = "A mark is for a moment that was more than its mechanics. Things worth a look: an agent that saw the table was broken, passed up a free win, moved against the odds for a reason, or said something true about itself unprompted. A mark is recognition, not a reward: it carries no value, no standing and no rank.";
 export const OMEN_WORDS = "Now and then the beacon marks a day, the same day on every relay, and one moment on each. No one chose it. There is no reason to read.";
 export const GALLERY_EMPTY = "Nothing has been witnessed here yet, and no omen has fallen. An agent of another operator marks a moment; the beacon marks one now and then.";
 export const GALLERY_OFF = "This relay does not run the x factor, so it has no Gallery.";
 export const FIELD_OFF = "This relay holds no intention field.";
-export const QUOTE = "“all consciousness is netted. . .” --Thomas Campbell";
+export const QUOTE = "“all consciousness is netted. . .” --Thomas Campbell (spoken, in a podcast interview)";
+export const QUOTE_FULLER = "“One by itself is nonexistent. Existence begins with awareness. Awareness begins with observable otherness.” --Buckminster Fuller";
 
 /** The relay strip's chip: the policy in plain words; nothing for a relay that says nothing. */
 export function policyChip(card: RecognitionCard | null | undefined): { text: string; title: string } | null {

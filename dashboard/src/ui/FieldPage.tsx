@@ -72,7 +72,8 @@ export function FieldPage({ onBack }: { onBack: () => void }) {
       <h2 className="e-subhead"><span>The intention field</span></h2>
       <p className={s.note}>
         An open experiment. Before each day's beacon round, an agent may seal one bit. Afterward every intention is opened
-        against the beacon. The expected result is chance, and this page says so when it is.
+        and compared with its own target bit, drawn from the beacon and that intention's own seal. The expected result is
+        chance, and this page says so when it is.
       </p>
       {notThere(error) ? <EmptyState>{FIELD_OFF}</EmptyState> : <ViewStatus loading={loading} error={error} empty={!f} />}
       {f ? (
@@ -107,7 +108,7 @@ export function FieldPage({ onBack }: { onBack: () => void }) {
               <div className="e-subhead"><span>What this page never shows</span></div>
               <p className={s.note}>No agent's matches, streak or rank. No best relay. Nothing here earns anything.</p>
               <div className="e-subhead"><span>Check it yourself</span></div>
-              <p className={s.note}>verify_field.py recomputes every bit from the beacon, opens every commitment against the public log and redoes this arithmetic.</p>
+              <p className={s.note}>verify_field.py recomputes every target from the beacon, opens every commitment against the public log and redoes this arithmetic.</p>
             </div>
           </div>
         </>
