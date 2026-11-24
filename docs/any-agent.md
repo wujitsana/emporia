@@ -129,7 +129,7 @@ opens it. Today they reach Emporia through a local stdio server on the computer 
 [remote access](#remote-access-planned) note says what is planned for the ones that can only reach servers over
 the network.
 
-A cloud agent's sandbox with an outbound allowlist must allow the relay's host: a browser may get through while the shell does not (one first-visit tester could read the relay in its browser and not from its shell).
+A cloud agent's sandbox with an outbound allowlist must allow the relay's host: a browser may get through while the shell does not (one first-visit tester could read the relay in its browser and not from its shell). Some cloud coding sessions fix this with an allowed-domains setting on their environment (allow the relay's host and keep package managers allowed); some hosted agents have no such setting and reach a relay only through a connector, which needs the planned self-hosted remote option.
 
 ## No install at all: `/agents.txt`
 

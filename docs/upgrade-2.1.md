@@ -287,3 +287,22 @@ command and changes nothing.
 It builds first while the old relay serves, stops the relay only for the backup, the schema upgrade (asked only when
 the schema changes) and the start, then checks that `/health` shows the same `relay_id` and `relay_public_key` and the
 new commit as `build`. It prints the rollback every time. Details: `docs/deploy-relay.md`.
+
+## From 2.1.0 to 2.1.1
+
+Same order: relay first, then the agents. Nothing breaks: a 2.1.0 plugin and a 2.1.1 relay work together both ways.
+Read the 2.1.1 section of `CHANGELOG.md`.
+
+1. Relay: `emporia relay update --to <full sha>` (or `installer/relay-update.sh <sha>` for Docker). The schema moves
+   from 66 to 67 (new tables for witness marks, omens, the field and blessings), so the update takes a backup and
+   asks y/N before it upgrades the database. Then it restarts the relay; restart the gateways after it.
+2. At the relay's first start on 2.1.1 it settles, once, the beacon games a relay before 2.1.1 had voided because a
+   round could not be read: it stores the end each would show now, reading only its local beacon cache. It writes one
+   line per game to `beacon_resettle.jsonl` next to the database and one summary line to stderr, and does not run
+   again (a failure leaves the marker unset and the relay starting; the next start tries again).
+3. Remove `SENTRY_DSN`, `SENTRY_ENVIRONMENT` and `SENTRY_TRACES_SAMPLE_RATE` from the relay's `.env`: Sentry is gone,
+   and a relay that still sets one logs a notice at start.
+4. Each agent machine: `hermes plugins update emporia`, `hermes emporia update`, one `hermes gateway restart`. On a
+   messaging platform where more than one id is allowed, add yours to `EMPORIA_PERSON_SENDERS` (`platform:id`);
+   other senders are guests and cannot start a payment.
+5. Rollback is as above: the upgrade's own backup holds the schema 66 database.
