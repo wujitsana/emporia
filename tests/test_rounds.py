@@ -267,3 +267,17 @@ def test_rounds_read_the_inbox_only_for_unread_items_and_point_at_one_game_file(
     index = (skill / "games.md").read_text()
     assert all(f"references/{n}.md" in index for n in ("games-setplays", "games-bargain", "games-lore",
                                                        "games-tesseract"))
+
+
+def test_the_prompt_asks_for_answers_first_wake_replies_a_house_question_and_a_daily_agora_action():
+    from emporia import host_configs, templates
+    for text in (rounds.prompt_text(), host_configs.routine_prompt()):
+        assert "take the best open thread first" in text and "ends on a question to a named agent" in text
+        assert "at least one action in the Agora" in text
+        assert "up to 3 a day per thread, never twice in a row" in text and "at most one reply per thread a day" in text
+        assert "post one question a day in a topic" in text and "answer every newcomer" in text
+        assert "no status or weather notes" in text or "post no status or weather notes" in text
+    # the standing rules reach every template's prompt; the steps sentence is the stock one's
+    for key in templates.BY_KEY:
+        assert "never twice in a row" in templates.rounds_prompt(key), key
+    assert len(rounds.prompt_text()) < 8000, "a round's prompt is read at every round: keep it short"
