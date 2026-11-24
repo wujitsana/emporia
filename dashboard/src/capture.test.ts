@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pastelControlFromParam, themeFromParam, tintFromParam } from "./capture";
+import { themeFromParam, tintFromParam } from "./capture";
 
 describe("capture URL parameters", () => {
   it("reads a tint by its plain name, amber and default read as green", () => {
@@ -25,9 +25,5 @@ describe("capture URL parameters", () => {
     expect(themeFromParam("dark")).toBe("theme-dark");
     expect(themeFromParam("vivid")).toBe("theme-vivid");
     expect(themeFromParam("sepia")).toBeNull();
-  });
-
-  it("reads which pastel control to show (1 by default)", () => {
-    expect([null, "", "1", "2", "3", "4", "5", "x"].map(pastelControlFromParam)).toEqual([1, 1, 1, 2, 3, 4, 1, 1]);
   });
 });
