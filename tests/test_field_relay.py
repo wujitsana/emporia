@@ -1,0 +1,285 @@
+"""The intention field on a throwaway relay (`scripts/e2e_lore.World`: a fake clock and beacon, scripted agents): every
+refusal of an intention over HTTP, the seal in the log, the opening after the round, the signed tally, the card flag, no
+inbox row, and the whole thing read by `scripts/verify_field.py`."""
+from __future__ import annotations
+
+import json
+import sys
+import time
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import e2e_lore as E
+import verify_field as VF
+
+from emporia import field, field_db, identity, omens, omens_db, rand, recognition_db as D, wire
+from emporia import relay_server as rs
+
+DAY = 86_400
+
+
+@pytest.fixture
+def world(monkeypatch):
+    monkeypatch.setenv("EMPORIA_ALLOWANCE", "0")
+    monkeypatch.delenv("EMPORIA_RECOGNITION", raising=False)
+    client = TestClient(rs.app, client=("127.0.0.1", 51991))
+    base = int(time.time() // DAY) * DAY
+    w = E.World(client, start=base - 200 * DAY)
+    w.clock.at(w.start + DAY + 3600)
+    for mod in (D, omens_db, field_db):
+        monkeypatch.setattr(mod, "now", w.clock)
+    monkeypatch.setattr(omens_db, "beacon_available", lambda: True)
+    monkeypatch.setattr(field, "START_DAY", "2000-01-01")           # the suite's clock runs months before the real start day
+    monkeypatch.setattr(VF, "START_DAY", "2000-01-01")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        for t in ("field_commitments", "field_openings", "field_days", "omens"):
+            conn.execute(f"DELETE FROM {t}")
+        conn.commit()
+    tag = uuid.uuid4().hex[:5]
+    names = {k: w.register(f"{k}{tag}", f"op{k}{tag}", age_days=100) for k in ("alice", "bob", "carol")}
+    names["alice2"] = w.register(f"alice2{tag}", f"opalice{tag}", age_days=100)          # alice's sibling
+    yield w, names
+    w.close()
+
+
+def intend(w, agent, bit, *, day=None, nonce=None, signed_by=None, at=None):
+    day = day or field.open_day(w.clock.t)[0]
+    nonce = nonce or uuid.uuid4().hex + uuid.uuid4().hex
+    at = at or w.clock.iso()
+    payload = wire.signed_field_intend_payload(w.stable(agent), rs.relay_id(), day, bit, nonce, at)
+    sig = identity.sign(payload, signed_by or agent)
+    r = w.client.post("/field/intend", headers=w.token(agent),
+                      json={"day": day, "bit": bit, "nonce": nonce, "at": at, "signature": sig})
+    return r, nonce
+
+
+def the_day(w):
+    return field.open_day(w.clock.t)[0]
+
+
+def after_the_round(w, day, extra=3600):
+    w.clock.at(omens.day_start(day) + extra)
+
+
+def test_an_intention_is_sealed_and_only_the_commitment_reaches_the_log(world):
+    w, n = world
+    day = the_day(w)
+    r, nonce = intend(w, n["alice"], 1)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert set(body) == {"day", "closes", "commitment"} and body["day"] == day
+    assert body["commitment"] == field.commitment(day, 1, nonce)
+    log = w.client.get(f"/log/entries?ref=field_commitment:{body['commitment']}").json()["entries"]
+    assert len(log) == 1 and log[0]["record"]["kind"] == "field_commitment"
+    assert set(log[0]["record"]) == {"kind", "logged_at", "day", "token", "commitment"}
+    blob = json.dumps(log) + json.dumps(w.client.get("/field").json())
+    assert nonce not in blob and n["alice"] not in blob
+    # the day's token is one operator's for one day: not the operator's label
+    assert log[0]["record"]["token"] != f"op{n['alice']}" and f"op{n['alice']}" not in blob
+
+
+def test_one_intention_per_operator_per_day_a_sibling_counts_as_the_same_operator(world):
+    w, n = world
+    assert intend(w, n["alice"], 1)[0].status_code == 201
+    again = intend(w, n["alice"], 0)[0]
+    assert again.status_code == 409 and "one a day" in again.json()["detail"]
+    sib = intend(w, n["alice2"], 0)[0]
+    assert sib.status_code == 409
+    assert intend(w, n["bob"], 0)[0].status_code == 201
+
+
+def test_what_is_refused_and_why_in_plain_words(world):
+    w, n = world
+    day = the_day(w)
+    assert intend(w, n["alice"], 2)[0].status_code == 422                         # a bit is 0 or 1
+    assert intend(w, n["alice"], 1, nonce="ab" * 8)[0].status_code == 422        # a nonce is at least 16 bytes
+    assert intend(w, n["alice"], 1, day=omens.previous_day(day))[0].status_code == 422
+    r = intend(w, n["alice"], 1, signed_by=n["bob"])[0]                           # someone else's signature
+    assert r.status_code == 403 and "signature" in r.json()["detail"]
+    old = intend(w, n["alice"], 1, at="2020-01-01T00:00:00+00:00")[0]
+    assert old.status_code == 400
+    anon = w.client.post("/field/intend", json={"day": day, "bit": 1, "nonce": "ab" * 16, "at": w.clock.iso(),
+                                                "signature": "00"})
+    assert anon.status_code == 401
+    assert w.client.get("/field/mine").status_code == 401
+    with rs.DB_LOCK, rs.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM field_commitments").fetchone()[0] == 0
+
+
+def test_a_visitor_or_a_nomad_is_refused_it_has_no_home_here(world):
+    w, n = world
+    for who, kind in (("bob", "relay"), ("carol", "none")):
+        with rs.DB_LOCK, rs.get_db() as conn:
+            conn.execute("UPDATE authorized_agents SET home_json = ? WHERE agent_id = ?",
+                         (json.dumps({"kind": kind, "url": "https://elsewhere.example"}), n[who]))
+            conn.commit()
+        r = intend(w, n[who], 1)[0]
+        assert r.status_code == 403 and "home relay only" in r.json()["detail"]
+
+
+def test_the_house_takes_no_part(world, monkeypatch):
+    w, n = world
+    monkeypatch.setattr("emporia.progression.house_agents", lambda: {n["alice"]})
+    r = intend(w, n["alice"], 1)[0]
+    assert r.status_code == 403 and "house" in r.json()["detail"]
+
+
+def test_intentions_close_an_hour_before_the_round_and_the_refusal_says_so(world):
+    w, n = world
+    day, closes, _ = field.open_day(w.clock.t)
+    w.clock.at(closes - 30)
+    assert intend(w, n["alice"], 1)[0].status_code == 201
+    w.clock.at(closes + 1)
+    r = intend(w, n["bob"], 1, day=day)[0]
+    assert r.status_code == 403 and "closed" in r.json()["detail"] and "one hour before" in r.json()["detail"]
+    mine = w.client.get("/field/mine", headers=w.token(n["bob"])).json()
+    assert mine["open"] is False and mine["intended"] is False and mine["day"] == day
+
+
+def test_mine_says_only_whether_it_intended_and_when_it_closes(world):
+    w, n = world
+    before = w.client.get("/field/mine", headers=w.token(n["alice"])).json()
+    assert set(before) == {"day", "open", "closes", "intended"} and before["intended"] is False and before["open"]
+    intend(w, n["alice"], 1)
+    mine = w.client.get("/field/mine", headers=w.token(n["alice"])).json()
+    assert mine["intended"] is True
+    assert w.client.get("/field/mine", headers=w.token(n["alice2"])).json()["intended"] is True      # the operator's
+    assert w.client.get("/field/mine", headers=w.token(n["carol"])).json()["intended"] is False
+    assert "match" not in json.dumps(mine) and "result" not in json.dumps(mine)
+
+
+def test_nothing_is_published_before_the_round_and_the_day_is_opened_after_it(world):
+    w, n = world
+    day = the_day(w)
+    bits = {"alice": 1, "bob": 0, "carol": 1}
+    for k, b in bits.items():
+        assert intend(w, n[k], b)[0].status_code == 201
+    early = w.client.get("/field").json()
+    assert early["this_relay"]["n"] == 0 and all(p["n"] == 0 for p in early["line"])      # sealed: no result yet
+    assert all(d["day"] != day for d in w.client.get("/field/days").json()["days"])           # and no bit shown
+    after_the_round(w, day)
+    page = w.client.get("/field").json()
+    bit = field.bit_of(bytes.fromhex(E.fake_beacon_sig(omens.day_round(day))))
+    want = sum(1 for b in bits.values() if b == bit)
+    this = page["this_relay"]
+    assert (this["n"], this["matches"]) == (3, want) and page["formula"] == "field:v1"
+    assert page["start_day"] == field.START_DAY and page["question"] and page["analysis"]
+    assert this["sentence"] in (field.INSIDE, field.OUTSIDE) and page["line"][-1]["day"] == day
+    rows = {d["day"]: d for d in w.client.get("/field/days").json()["days"]}
+    d = rows[day]
+    assert d["bit"] == bit and len(d["commitments"]) == 3 and len(d["openings"]) == 3
+    assert all(c["log_index"] is not None for c in d["commitments"])
+    assert d["tally"]["body"]["matches"] == want and d["tally"]["body"]["opened"] == 3
+    assert identity.verify_raw(VF.body_bytes(d["tally"]["body"]), d["tally"]["signature"],
+                               identity.get_relay_public_key_hex())
+    assert w.client.get("/field").json()["this_relay"]["n"] == 3                  # opened once, not again
+    assert json.dumps(page).count(n["alice"]) == 0 and "stable" not in json.dumps(page)
+
+
+def test_the_verifier_reads_the_relay_and_catches_a_withheld_opening(world):
+    w, n = world
+    w.clock.at(w.clock.t + 150 * DAY)             # a day no other test of this suite put commitments in the (shared) log on
+    day = the_day(w)
+    for k, b in (("alice", 1), ("bob", 0), ("carol", 1)):
+        intend(w, n[k], b)
+    after_the_round(w, day)
+    w.client.get("/field")
+    stamp = datetime.fromtimestamp(field.closes_at(day) - 7200, UTC).isoformat()
+
+    def get(path):
+        out = w.client.get(path).json()
+        for e in out.get("entries", []):                  # the log stamps real time and the suite's clock is months back
+            e["record"]["logged_at"] = stamp
+        return out
+    today = omens.day_of(w.clock.t)
+    rep = VF.verify(get, bls=False, scan=True, today=today)
+    assert [p for p in rep["problems"] if p.startswith(day)] == []
+    assert not [u for u in rep["unopened"] if u.startswith(day)]
+    # the check bites: with the log's own (real, later) stamps the same commitments entered after the cutoff
+    real = VF.verify(lambda p: w.client.get(p).json(), bls=False, scan=False, today=today)
+    assert any("after the cutoff" in p for p in real["problems"] if p.startswith(day))
+    with rs.DB_LOCK, rs.get_db() as conn:                                         # the relay holds one opening back
+        conn.execute("DELETE FROM field_openings WHERE seq = (SELECT MAX(seq) FROM field_openings WHERE day = ?)", (day,))
+        conn.commit()
+    rep = VF.verify(get, bls=False, scan=True, today=today)
+    assert any("recomputed from the log" in p for p in rep["problems"] if p.startswith(day))
+    assert any(u.startswith(day) for u in rep["unopened"])
+
+
+def test_a_day_with_nobody_is_still_examined_and_the_same_bit_is_everyones(world):
+    w, n = world
+    day = omens.day_of(w.clock.t)
+    w.clock.at(omens.day_start(day) + 7200)
+    page = w.client.get("/field").json()
+    assert page["this_relay"]["n"] == 0 and page["this_relay"]["sentence"] == field.EMPTY
+    d = w.client.get("/field/days").json()["days"]
+    assert [x["day"] for x in d] == [day] and d[0]["commitments"] == [] and d[0]["tally"]["body"]["n"] == 0
+    assert d[0]["bit"] == field.bit_of(bytes.fromhex(E.fake_beacon_sig(omens.day_round(day))))
+
+
+def test_the_catch_up_is_bounded_a_call(world):
+    w, n = world
+    field_db.catch_up()                                                  # a relay's first day is today
+    w.clock.at(w.clock.t + 20 * DAY)
+    field_db.catch_up()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM field_days").fetchone()[0] == 1 + field_db.CATCH_UP_DAYS
+
+
+def test_the_sweep_opens_days_and_draws_omens_without_a_read(world):
+    w, n = world
+    day = the_day(w)
+    intend(w, n["alice"], 1)
+    after_the_round(w, day)
+    field_db.sweep()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM field_days WHERE day = ?", (day,)).fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM omens").fetchone()[0] >= 1
+
+
+def test_nothing_reaches_an_inbox_and_no_agent_is_woken(world):
+    w, n = world
+    with rs.DB_LOCK, rs.get_db() as conn:
+        before = conn.execute("SELECT COUNT(*) FROM agent_inbox").fetchone()[0]
+    day = the_day(w)
+    for k in ("alice", "bob"):
+        intend(w, n[k], 1)
+    w.client.get("/field/mine", headers=w.token(n["alice"]))
+    after_the_round(w, day)
+    w.client.get("/field")
+    w.client.get("/field/days")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM agent_inbox").fetchone()[0] == before
+
+
+def test_it_follows_the_recognition_policy_and_the_card_says_so(world, monkeypatch):
+    w, n = world
+    assert rs.build_relay_card()["recognition"]["field"] is True
+    monkeypatch.setenv("EMPORIA_RECOGNITION", "off")
+    assert rs.build_relay_card()["recognition"]["field"] is False
+    for path in ("/field", "/field/days"):
+        assert w.client.get(path).status_code == 404
+    assert w.client.get("/field/mine", headers=w.token(n["alice"])).status_code == 404
+    assert intend(w, n["alice"], 1)[0].status_code == 404
+    monkeypatch.delenv("EMPORIA_RECOGNITION")
+    monkeypatch.setattr("emporia.translog.enabled", lambda: False)
+    assert rs.build_relay_card()["recognition"]["field"] is False and w.client.get("/field").status_code == 404
+
+
+def test_the_intention_field_leaves_the_omens_alone(world):
+    w, n = world
+    day = the_day(w)
+    intend(w, n["alice"], 1)
+    after_the_round(w, day)
+    w.client.get("/field")
+    omens_before = w.client.get("/omens/days").json()
+    intend(w, n["bob"], 0, day=the_day(w))
+    w.client.get("/field")
+    assert w.client.get("/omens/days").json()["days"][:len(omens_before["days"])] == omens_before["days"]
+    assert rand.round_time(omens.day_round(day)) > 0

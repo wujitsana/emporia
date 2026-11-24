@@ -73,8 +73,12 @@ mark_id, stable_id, at)`, the existing `emporia:delete:v3`): puts the mark away.
 its signed body: what `scripts/verify_omens.py` walks. `GET /omens/log-state?day=<day>`: the signed log state the
 window was cut at.
 
-The relay card carries ``"recognition": {"v": 1, "policy": "unmeasured" | "off", "omens": true | false}``
-(`relay-policies.md`). A 2.1.0 client sees one more card field and nothing else; nothing it knows changes.
+`POST /field/intend`, `GET /field/mine`, `GET /field`, `GET /field/days`: the intention field (`emporia.field`,
+`field_db`, `routes/field`). Its shapes, with examples, are at the top of `routes/field.py`.
+
+The relay card carries ``"recognition": {"v": 1, "policy": "unmeasured" | "off", "omens": true | false,
+"field": true | false}`` (`relay-policies.md`). A 2.1.0 client sees one more card field and nothing else; nothing it
+knows changes.
 """
 
 from __future__ import annotations
@@ -135,9 +139,15 @@ def omens_on() -> bool:
     return translog.enabled()
 
 
+def field_on() -> bool:
+    """The intention field (`emporia.field`) follows the recognition policy as omens do: off with recognition, and off
+    without the transparency log (its commitments are logged before the cutoff). No setting of its own."""
+    return omens_on()
+
+
 def card_field() -> dict[str, Any]:
     """What the signed relay card adds. Always present, so a visitor reads the rules before it acts."""
-    return {"recognition": {"v": 1, "policy": mode(), "omens": omens_on()}}
+    return {"recognition": {"v": 1, "policy": mode(), "omens": omens_on(), "field": field_on()}}
 
 
 # ── windows and words ─────────────────────────────────────────────────────────────────────────────────

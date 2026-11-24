@@ -17,6 +17,15 @@ Recognition (witness and omens, direction D1):
 * `witness_receipts`: a relay-signed `emporia:witness-receipt:v1` for a mark (D1: one receipt, role `both`).
 * `omens`: one row per UTC day the relay examined: whether the beacon let an omen fall, and for a day it did, the
   drawn record and the window it was drawn from, signed (`emporia:omen:v1`).
+
+The intention field (`emporia.field`, `field_db`):
+
+* `field_commitments`: one sealed intention a row. Only `day`, `token` (a one-day operator token) and `commitment`
+  are public (the log holds just those). `unit`, `stable_id`, `bit`, `nonce` and the signed request (`signed_at`,
+  `signature`) are private to the relay and never leave it before the day's round; `bit` and `nonce` are published
+  once, as an opening, after it.
+* `field_openings`: the relay's opening of a commitment after the round: token, bit and nonce. Public.
+* `field_days`: one row per UTC day examined: the round, the day's field bit and the relay-signed tally.
 """
 
 from __future__ import annotations
@@ -75,6 +84,49 @@ CREATE TABLE IF NOT EXISTS omens (
     drawn_at REAL NOT NULL
 );
 """),
+    ("field_commitments", """
+CREATE TABLE IF NOT EXISTS field_commitments (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL,
+    token TEXT NOT NULL,
+    commitment TEXT NOT NULL UNIQUE,
+    committed_at REAL NOT NULL,
+    unit TEXT NOT NULL,
+    stable_id TEXT NOT NULL,
+    bit INTEGER NOT NULL,
+    nonce TEXT NOT NULL,
+    signed_at TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    UNIQUE (day, unit)
+);
+CREATE INDEX IF NOT EXISTS idx_field_commitments_day ON field_commitments(day);
+"""),
+    ("field_openings", """
+CREATE TABLE IF NOT EXISTS field_openings (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL,
+    token TEXT NOT NULL,
+    commitment TEXT NOT NULL UNIQUE,
+    bit INTEGER NOT NULL,
+    nonce TEXT NOT NULL,
+    opened_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_field_openings_day ON field_openings(day);
+"""),
+    ("field_days", """
+CREATE TABLE IF NOT EXISTS field_days (
+    day TEXT PRIMARY KEY,
+    round INTEGER NOT NULL,
+    beacon_sig TEXT NOT NULL,
+    bit INTEGER NOT NULL,
+    n INTEGER NOT NULL,
+    opened INTEGER NOT NULL,
+    matches INTEGER NOT NULL,
+    body_json TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    tallied_at REAL NOT NULL
+);
+"""),
 ]
 
 SQL = "".join(sql for _name, sql in TABLES)
@@ -87,6 +139,11 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     "witness_receipts": ("seq", "mark_id", "role", "relay_id", "body_json", "signature"),
     "omens": ("day", "round", "beacon_sig", "fell", "cut", "window_json", "window_hash", "ref", "body_json",
               "signature", "drawn_at"),
+    "field_commitments": ("seq", "day", "token", "commitment", "committed_at", "unit", "stable_id", "bit", "nonce",
+                          "signed_at", "signature"),
+    "field_openings": ("seq", "day", "token", "commitment", "bit", "nonce", "opened_at"),
+    "field_days": ("day", "round", "beacon_sig", "bit", "n", "opened", "matches", "body_json", "signature",
+                   "tallied_at"),
 }
 NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset((t, c) for t, cols in COLUMNS.items() for c in cols)
 
@@ -112,6 +169,20 @@ def log_sources(public_row: Any) -> dict[str, tuple[str, Any, str, tuple[str, ..
         return True, r["day"], {k: r[k] for k in ("day", "round", "beacon_sig", "fell", "cut", "window_hash", "ref",
                                                   "body_json", "signature")}
 
+    def commitment(conn, r):
+        # the sealed bit, the nonce, the operator unit and the signed request stay out: a day, a token, a commitment
+        return True, r["commitment"], {k: r[k] for k in ("day", "token", "commitment")}
+
+    def opening(conn, r):
+        return True, r["commitment"], {k: r[k] for k in ("day", "token", "commitment", "bit", "nonce")}
+
+    def day(conn, r):
+        return True, r["day"], {k: r[k] for k in ("day", "round", "beacon_sig", "bit", "n", "opened", "matches",
+                                                  "body_json", "signature")}
+
     return {"witness_mark": ("witness_marks", mark, "", ("mark_id",)),
+            "field_commitment": ("field_commitments", commitment, "", ("seq",)),
+            "field_opening": ("field_openings", opening, "", ("seq",)),
+            "field_day": ("field_days", day, "", ("day",)),
             "witness_receipt": ("witness_receipts", public_row("seq"), "", ("seq",)),
             "omen": ("omens", omen, "", ("day",))}

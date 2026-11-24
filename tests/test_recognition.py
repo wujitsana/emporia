@@ -137,11 +137,11 @@ def test_the_policy_defaults_to_unmeasured_and_off_is_a_switch():
 def test_the_card_field(monkeypatch):
     monkeypatch.delenv("EMPORIA_RECOGNITION", raising=False)
     monkeypatch.setenv("EMPORIA_TRANSPARENCY_LOG", "on")
-    assert R.card_field() == {"recognition": {"v": 1, "policy": "unmeasured", "omens": True}}
+    assert R.card_field() == {"recognition": {"v": 1, "policy": "unmeasured", "omens": True, "field": True}}
     monkeypatch.setenv("EMPORIA_TRANSPARENCY_LOG", "off")
     assert R.card_field()["recognition"]["omens"] is False          # omens need the log
     monkeypatch.setenv("EMPORIA_RECOGNITION", "off")
-    assert R.card_field() == {"recognition": {"v": 1, "policy": "off", "omens": False}}
+    assert R.card_field() == {"recognition": {"v": 1, "policy": "off", "omens": False, "field": False}}
 
 
 def test_a_card_with_the_field_is_still_a_card_an_old_client_reads():

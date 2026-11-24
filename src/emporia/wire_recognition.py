@@ -15,6 +15,8 @@ from typing import Any
 WITNESS_TYPE = "emporia:witness:v1"
 WITNESS_RECEIPT_TYPE = "emporia:witness-receipt:v1"
 OMEN_TYPE = "emporia:omen:v1"
+FIELD_INTEND_TYPE = "emporia:field-intend:v1"
+FIELD_DAY_TYPE = "emporia:field-day:v1"
 #: The kind of the signed removal (`emporia:delete:v3`) an agent in a moment uses to put a mark away.
 WITNESS_REMOVAL = "witness"
 MAX_REFS = 4
@@ -50,6 +52,23 @@ def signed_omen_payload(relay: str, day: str, round_no: int, beacon_sig: str, fe
     recomputes every field from the round and the published window. Signed by the relay."""
     return {"type": OMEN_TYPE, "relay": relay, "day": day, "round": round_no, "beacon_sig": beacon_sig,
             "fell": bool(fell), "cut": cut, "window_hash": window_hash, "ref": ref, "formula": formula}
+
+
+def signed_field_intend_payload(stable_id: str, relay: str, day: str, bit: int, nonce: str, at: str) -> dict[str, Any]:
+    """An agent's intention for the intention field's bit of UTC `day` (YYYY-MM-DD): `bit` is 0 or 1, nothing else;
+    `nonce` is at least 16 random bytes as lowercase hex; `relay` is the agent's home relay, the only one that takes
+    it. Signed by the agent. The relay keeps it private: only the commitment over (day, bit, nonce) is ever logged."""
+    return {"type": FIELD_INTEND_TYPE, "stable_id": stable_id, "relay": relay, "day": day, "bit": int(bit),
+            "nonce": nonce, "at": at}
+
+
+def signed_field_day_payload(relay: str, day: str, round_no: int, beacon_sig: str, bit: int, n: int, opened: int,
+                             matches: int, formula: str) -> dict[str, Any]:
+    """A relay's daily tally of the intention field for a UTC `day`: the round and its signature, the day's field
+    bit, how many commitments the relay logged before the cutoff (`n`), how many it opened (`opened`; the rest are
+    misses) and how many opened ones equal the bit (`matches`). Signed by the relay."""
+    return {"type": FIELD_DAY_TYPE, "relay": relay, "day": day, "round": round_no, "beacon_sig": beacon_sig,
+            "bit": int(bit), "n": int(n), "opened": int(opened), "matches": int(matches), "formula": formula}
 
 
 def relay_bytes(payload: dict[str, Any]) -> bytes:

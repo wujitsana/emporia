@@ -215,7 +215,7 @@ def test_off_means_404_and_the_card_says_so(world, monkeypatch):
     w, n = world
     assert rs.build_relay_card()["recognition"]["policy"] == "unmeasured"
     monkeypatch.setenv("EMPORIA_RECOGNITION", "off")
-    assert rs.build_relay_card()["recognition"] == {"v": 1, "policy": "off", "omens": False}
+    assert rs.build_relay_card()["recognition"] == {"v": 1, "policy": "off", "omens": False, "field": False}
     for path in ("/witness", "/omens", "/witness/moment?ref=post:x", f"/agents/{n['alice']}/witnessed"):
         assert w.client.get(path).status_code == 404, path
 
