@@ -24,7 +24,6 @@ from emporia import relay_server as rs
 from tests.test_blessing import WALLET, _agent, _as, _bless, _header, _join, _record, _room, _rows, _topic
 from tests.test_blessing_agent import REC, Door, Reply, _pair, _PAYER_KEY  # noqa: F401
 from tests.test_emporia import _X402_ENV, _X402_EXTRA, _x402_payment_signature_header
-from tests.topic_posts import v2_post
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 OTHER = "0x" + "cd" * 20
@@ -165,7 +164,7 @@ def test_doctor_says_which_platforms_count_as_the_person(tmp_path):
     class Rep:
         def __init__(self):
             self.lines: list[str] = []
-        ok = warn = lambda self, line, fix="": self.lines.append(line)  # noqa: E731
+        ok = warn = lambda self, line, fix="": self.lines.append(line)
 
     rep = Rep()
     doctor_blessings(rep, {"TELEGRAM_ALLOWED_USERS": "42"}, "shop")
@@ -291,8 +290,8 @@ def test_an_amount_setting_that_is_not_in_range_is_three_cents_never_higher_and_
     seen: list[str] = []
 
     class Rep:
-        ok = lambda self, line, fix="": None  # noqa: E731
-        warn = lambda self, line, fix="": seen.append(line)  # noqa: E731
+        ok = lambda self, line, fix="": None
+        warn = lambda self, line, fix="": seen.append(line)
     doctor_blessings(Rep(), {**env, "EMPORIA_BLESSINGS": "maybe"}, "shop")
     assert any("'maybe' is not own, ask or off" in ln for ln in seen) and any("0.03 is used" in ln for ln in seen)
 
