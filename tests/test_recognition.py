@@ -243,7 +243,12 @@ def test_no_route_counts_sums_or_ranks():
 def test_marks_and_blessings_never_read_each_other():
     """Two wall tests, one each way: no recognition code reads a blessing, and no blessing code reads a mark."""
     for name in SOURCES:
+        if name == "schema_v67.py":      # one file holds every table of schema 67: see the table check below
+            continue
         assert "bless" not in _src(name).lower(), name
+    tables = _src("schema_v67.py").split('("blessings", """')
+    gift = tables[1].split('"""),')[0]      # the blessings table, and nothing of the recognition tables, in it
+    assert "bless" not in tables[0].split("Blessings (")[0].lower() and not re.search(r"witness|omen|field|mark", gift)
     src = ROOT / "src" / "emporia"
     for p in src.rglob("*.py"):
         if "bless" in p.name:

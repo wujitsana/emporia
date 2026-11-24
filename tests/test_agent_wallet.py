@@ -187,6 +187,7 @@ def test_mcp_money_info_returns_no_key_material(wallet_env):
     # P160: each network in words — allowed here, the wallet it needs is present.
     assert info.pop("key_storage") == {"evm": "key file"}
     assert info.pop("mainnet").startswith("locked"), "P177: testnets only until unlocked"
+    assert info.pop("blessing_policy").startswith("blessings:"), "how it blesses and the usual amount ride along"
     [net] = info.pop("networks")
     assert (net["network"], net["name"], net["allowed"], net["wallet"]) == \
         (NET, "Base Sepolia (testnet)", True, True)

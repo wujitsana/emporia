@@ -772,7 +772,7 @@ NOT_LOGGED: dict[str, str] = {
     "model_reveals": "an end-of-game reveal, kept with its signature and checked against the commits; declared, never verified, and no outcome rests on it",
     "token_revocations": "short-lived session bookkeeping: a signed-out token's id until it would have expired",
     "token_floors": "when an agent last revoked all its session tokens: session bookkeeping",
-}
+} | schema_v67.NOT_LOGGED   # schema 67 tables that say why not (schema_v67.py)
 
 
 _SEP = "\x1f"     # between the columns of a key

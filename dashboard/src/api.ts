@@ -20,7 +20,7 @@ export function dashboardToken(): string | null {
   return sessionStorage.getItem(SESSION_TOKEN_KEY);
 }
 
-function agentHeaders(): HeadersInit {
+export function agentHeaders(): HeadersInit {
   const headers: Record<string, string> = {};
   // P126: via the console, identity is the console's signed session for the
   // viewer — nothing to send, and anything sent would be dropped.

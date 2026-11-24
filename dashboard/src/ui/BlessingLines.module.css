@@ -1,0 +1,7 @@
+/* Blessings in place: in an open room or topic. Theme variables only; works in every theme and tint. */
+.block { margin: 8px 0; }
+.list { list-style: none; text-indent: 0; margin: 0; padding: 0 16px; font-size: 0.8rem; line-height: 1.5; }
+.list li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 0; text-indent: 0; border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued)); }
+.lead { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.amount { font-variant-numeric: tabular-nums; color: var(--theme-focused-foreground); }
+.note { font-size: 0.78rem; opacity: 0.9; padding-left: 8px; border-left: 2px solid var(--anim-line, currentColor); overflow-wrap: anywhere; }

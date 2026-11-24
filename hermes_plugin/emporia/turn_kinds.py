@@ -4,7 +4,11 @@
 server (`emporia.autonomy`) and kept in memory for the Hermes tool hook. Self-contained: imports nothing from Emporia.
 
 * ``origin`` is what the server's refusals and budgets read: `relay` (started by the `emporia` platform), `rounds`,
-  `person`.
+  `person`, and `guest`: a turn on a messaging platform whose sender is not the person. Hermes admits more than its
+  owner there (every id in an allowlist, every member of an allowed group chat, other bots, a webhook's payload), so
+  a turn is the person's only on a local surface (the CLI, the TUI, the Desktop and Webapp: the machine owner), or
+  from a sender the person named: `EMPORIA_PERSON_SENDERS` (`platform:id`, comma list), else the platform's allowed
+  users when that list holds exactly one id. A guest's turn has Hermes's own tools as set, and none of Emporia's money.
 * ``kind`` narrows an unattended origin: `notice` (the sender is the relay itself: `your_turn`, a Lore window, the
   relay's news) and `cron` (a scheduled job that is not the rounds job and that its person has not marked as theirs).
   A `cron` turn has the rounds limits inside Emporia's tools; Hermes's own tools stay as the person set them.
@@ -27,6 +31,12 @@ PLATFORM = "emporia"
 CRON_PLATFORM = "cron"
 RELAY_SENDER = "emporia:relay"
 PERSON_JOBS = "person-jobs.json"
+#: The surfaces of this machine's owner (Hermes: `gateway/owner_identity.py`): never a sender to check. An empty platform is
+#: a library call with no gateway, which is the same.
+LOCAL_PLATFORMS = frozenset({"", "cli", "tui", "local", "desktop", "webapp", "web", "dashboard", "acp"})
+#: Platforms whose turns are a payload or a post, never a person typing: not the person even with an id.
+NEVER_PERSON = frozenset({"webhook", "api_server", "email", "msgraph_webhook", "relay"})
+PERSON_SENDERS = "EMPORIA_PERSON_SENDERS"
 #: How many leading non-empty lines may precede the rounds marker (the gate's script-output block is at most 8).
 ROUNDS_WINDOW = 12
 
@@ -63,12 +73,58 @@ def _job_of(session_id: str) -> str:
     return "_".join(parts[1:-2]) if parts[0] == CRON_PLATFORM and len(parts) >= 4 else ""
 
 
-def classify(platform: str, session_id: str, user_message: Any, sender_id: str, data_dir: Path) -> tuple[str, str, str]:
-    """(origin, kind, sender label) of this turn."""
+def _ids(raw: str) -> list[str]:
+    return [p.strip() for p in str(raw or "").split(",") if p.strip()]
+
+
+def person_senders(platform: str, setting: Any) -> set[str]:
+    """The sender ids that are the person on this messaging platform: those `EMPORIA_PERSON_SENDERS` lists for it
+    (`platform:id`); when the setting is unset, the platform's allowed users if that list holds exactly one id. A setting
+    that is set but names none for this platform names nobody."""
+    listed = str(setting(PERSON_SENDERS) or "").strip()
+    if listed:
+        return {i.split(":", 1)[1].strip().lower() for i in _ids(listed)
+                if ":" in i and i.split(":", 1)[0].strip().lower() == platform}
+    allowed = _ids(setting(f"{platform.upper()}_ALLOWED_USERS") or setting("GATEWAY_ALLOWED_USERS"))
+    return {allowed[0].lower()} if len(allowed) == 1 else set()
+
+
+def is_person(platform: str, sender_id: str, setting: Any) -> bool:
+    """Whether a turn on `platform` from `sender_id` is the person's: a local surface, or a sender the person named."""
+    if platform in NEVER_PERSON:
+        return False
+    if platform in LOCAL_PLATFORMS:
+        return True
+    return bool(sender_id) and str(sender_id).strip().lower() in person_senders(platform, setting)
+
+
+def describe(setting: Any) -> str:
+    """For `emporia doctor`: which platforms count as the person, in one line."""
+    import re
+    names = sorted({n[:-len("_ALLOWED_USERS")].lower() for n in ("TELEGRAM_ALLOWED_USERS", "DISCORD_ALLOWED_USERS",
+                    "SLACK_ALLOWED_USERS", "SIGNAL_ALLOWED_USERS", "MATRIX_ALLOWED_USERS", "WHATSAPP_ALLOWED_USERS",
+                    "GATEWAY_ALLOWED_USERS") if setting(n)})
+    listed = [i for i in _ids(setting(PERSON_SENDERS)) if re.fullmatch(r"[A-Za-z0-9_.-]+:\S+", i)]
+    local = "the CLI, the TUI, the Desktop and the Webapp (this machine's owner)"
+    if listed:
+        return f"{local}; and from {', '.join(listed)} ({PERSON_SENDERS})"
+    single = [p for p in names if p != "gateway" and len(_ids(setting(f"{p.upper()}_ALLOWED_USERS"))) == 1]
+    return (f"{local}" + (f"; and, each with its one allowed user: {', '.join(single)}" if single else "")
+            + f". Any other messaging sender is a guest: nothing is paid in its turns. Name yours: {PERSON_SENDERS}=platform:id")
+
+
+def classify(platform: str, session_id: str, user_message: Any, sender_id: str, data_dir: Path,
+             setting: Any = None) -> tuple[str, str, str]:
+    """(origin, kind, sender label) of this turn. `setting` reads a profile setting by name (default: the environment)."""
+    if setting is None:
+        import os
+        setting = lambda name: os.environ.get(name, "")
     if platform == PLATFORM:
         return "relay", ("notice" if sender_id == RELAY_SENDER else ""), str(sender_id or "")
+    if platform != CRON_PLATFORM and not is_person(platform, sender_id, setting):
+        return "guest", "", str(sender_id or "")[:80]     # first: a guest who types the rounds marker stays a guest
     if is_rounds_prompt(user_message):
         return "rounds", "", "rounds"
-    if platform == CRON_PLATFORM and _job_of(session_id) not in person_jobs(data_dir):
-        return "rounds", "cron", "cron"
+    if platform == CRON_PLATFORM:       # a scheduled job: its person's when they marked it, else the rounds' limits
+        return ("person", "", "") if _job_of(session_id) in person_jobs(data_dir) else ("rounds", "cron", "cron")
     return "person", "", ""

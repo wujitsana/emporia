@@ -359,6 +359,7 @@ from emporia.mcp_tools.lore import (  # noqa: F401 - re-exports
     lore_vote,
     lore_write,
 )
+from emporia.mcp_tools.blessing import bless  # noqa: F401 - re-export
 from emporia.mcp_tools.recognition import (  # noqa: F401 - re-exports
     field,
     gallery,

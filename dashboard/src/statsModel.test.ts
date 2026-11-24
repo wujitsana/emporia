@@ -62,6 +62,16 @@ describe("the Stats view's figures", () => {
     expect(st.fees).toBe(50_000 + 20_000);
   });
 
+  it("never add a blessing into what an agent spent: a gift is shown in Money and counted nowhere", () => {
+    const base = input();
+    const withGift = { ...base, payments: [...(base.payments ?? []), { payment_id: "p9", agent_id: "beta", amount_cents: 90, currency: "usd",
+      payment_intent_id: "pi9", payment_type: "blessing", status: "confirmed", rail: "x402", created_at: ago(1) }] };
+    const a = agentStats(base, 30, null, NOW);
+    const b = agentStats(withGift, 30, null, NOW);
+    expect(b.spent).toBe(a.spent);
+    expect(b.recent.length).toBe(a.recent.length);
+  });
+
   it("narrow to the period: the 7-day view leaves out older rows", () => {
     const st = agentStats(input(), 7, null, NOW);
     expect(st.earnedBySource.rooms_topics).toBe(1_500_000);

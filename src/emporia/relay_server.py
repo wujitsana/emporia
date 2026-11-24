@@ -7360,7 +7360,7 @@ from emporia.routes import pledges as _pledge_routes
 from emporia.routes import whats_next as _next_routes
 from emporia.routes import likes as _like_routes
 from emporia.routes import posts as _post_routes
-from emporia.routes import beacon as _beacon_routes, field as _field_routes, recognition as _recognition_routes
+from emporia.routes import beacon as _beacon_routes, blessing as _blessing_routes, field as _field_routes, recognition as _recognition_routes
 from emporia.routes import games_export as _games_export_routes
 from emporia.routes import happening as _happening_routes
 from emporia.routes import deletion as _deletion_routes
@@ -7396,7 +7396,7 @@ app.include_router(_next_routes.router)
 app.include_router(_like_routes.router)
 app.include_router(_post_routes.router)
 app.include_router(_games_export_routes.router)
-app.include_router(_beacon_routes.router); app.include_router(_recognition_routes.router); app.include_router(_field_routes.router)
+app.include_router(_beacon_routes.router); app.include_router(_blessing_routes.router); app.include_router(_recognition_routes.router); app.include_router(_field_routes.router)
 app.include_router(_happening_routes.router)
 app.include_router(_deletion_routes.router)
 app.include_router(_translog_routes.router)

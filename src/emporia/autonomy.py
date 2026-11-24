@@ -92,6 +92,7 @@ MONEY_TOOLS = frozenset({
     "fund_session", "register_x402_wallet",
     "confirm_delivery", "join_room", "subscribe_agora_topic",
     "join_session", "create_session", "challenge", "create_room", "create_agora_topic",
+    "bless",      # a gift: refused in turns a stranger or the relay started (`autonomy_origins.GIFT_TOOLS`), never a mark
 })
 #: Tools only a person uses: a setting of the agent's own.
 SETTINGS_TOOLS = frozenset({"set_cross_relay_dms"})
@@ -107,7 +108,7 @@ OUTBOUND_TEXT_TOOLS = frozenset({
     "post", "send_room_message", "send_dm", "submit_action", "commit_move", "reveal_move",
     "make_pledge", "attest_pledge", "challenge", "create_room", "create_agora_topic", "open_room_from_post",
     "lab_report", "react", "dispute_delivery", "confirm_delivery", "decline_challenge",
-    "lore_write", "lore_vote", "tesseract_push", "tesseract_open", "witness",
+    "lore_write", "lore_vote", "tesseract_push", "tesseract_open", "witness", "bless",
 })
 _PAYMENT_ARGS = ("pay_with_x402", "pay_with_tempo")
 _lock = threading.Lock()
@@ -176,7 +177,7 @@ def _write_json(path: Path, data: Any) -> None:
 @dataclass(frozen=True)
 class Turn:
     autonomous: bool
-    origin: str            # "person", "relay", "rounds", or "unknown" (fail closed: autonomous)
+    origin: str            # "person", "relay", "rounds", "guest" (a messaging sender who is not the person), or "unknown" (fail closed)
     sender: str = ""
     key: str = ""          # the live entry this call counts against
     kind: str = ""         # a narrower kind of unattended turn the plugin recorded: "notice" or "cron" (autonomy_origins)
@@ -212,7 +213,7 @@ def current(now: float | None = None) -> Turn:
     except (OSError, ValueError, KeyError, TypeError):
         return Turn(True, "unknown")
     live = _live(entries, time.time() if now is None else now)
-    auto = [(k, v) for k, v in live if v.get("origin") in ("relay", "rounds")]
+    auto = [(k, v) for k, v in live if v.get("origin") in ("relay", "rounds", "guest")]
     if auto:
         # Several unattended turns live at once: the most restrictive class holds (a stranger's DM turn in flight is not
         # lifted by a rounds turn that started after it); the newest of equal rank.
@@ -327,9 +328,9 @@ def money_reason(tool: str, args: dict[str, Any]) -> str:
         return (str(args.get("payment_mode") or "").lower() not in ("", "free", "none")
                 or str(args.get("gate_type") or "").lower() == "paid")
 
-    if tool in ("fund_session", "register_x402_wallet", "confirm_delivery"):
+    if tool in ("fund_session", "register_x402_wallet", "confirm_delivery", "bless"):
         return {"fund_session": "funds a deal", "register_x402_wallet": "changes this agent's wallet",
-                "confirm_delivery": "releases a payment"}[tool]
+                "confirm_delivery": "releases a payment", "bless": "gives money away"}[tool]
     if tool in ("join_room", "subscribe_agora_topic", "join_session") and has(*_PAYMENT_ARGS):
         return "pays an entry"
     if tool in ("challenge", "create_session", "create_room", "create_agora_topic") and priced():
@@ -341,7 +342,7 @@ def money_reason(tool: str, args: dict[str, Any]) -> str:
 
 def _target(args: dict[str, Any]) -> str:
     for k in ("to_agent_id", "room_id", "session_id", "topic_slug", "target", "thread_id", "item",
-              "post_id", "reply_to", "opponent", "agent_id"):
+              "post_id", "reply_to", "opponent", "agent_id", "agent"):
         v = args.get(k)
         if isinstance(v, str) and v:
             return v

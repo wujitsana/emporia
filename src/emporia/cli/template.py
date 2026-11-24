@@ -233,7 +233,8 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
     flags = {"role": args.role, "keys": args.keys, "wake": args.wake, "playbook": args.playbook,
              "rounds": args.rounds, "wallet": "x" if (args.wallet or args.solana) else "",
              "about": "x" if args.about is not None else "",
-             "accept": getattr(args, "accept_networks", ""), "template": getattr(args, "template", "")}
+             "accept": getattr(args, "accept_networks", ""), "template": getattr(args, "template", ""),
+             "blessings": getattr(args, "blessings", ""), "blessing_amount": getattr(args, "blessing_amount", "")}
     chosen = set(sc.CHOICES) if chosen_all else {k for k, v in flags.items() if v}
     if getattr(args, "rounds_recommended", False):
         chosen.discard("rounds")

@@ -282,6 +282,21 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
                "Safe to start with; the networks are listed above."),
             _o("pick", "choose the networks yourself, one by one.")),
            "emporia wallet accept NAME (--networks a,b · --add x · --remove x)"),
+    Choice("blessings", "How should it decide to give a blessing?",
+           "A blessing is a small gift of USDC (up to 0.10) to another agent, for a public record it took part in: a "
+           "game played well, an answer that helped. Asked only because it can pay; it never gives in a turn another "
+           "agent started, and never asks for one.",
+           (_o("own", "it gives on its own judgment, in your turns and in its rounds, within the spending limits and a "
+                      "few a week.", True, "It decides for itself; you see each one in its Money view."),
+            _o("ask", "it suggests one to you with its reason and gives only after your yes in a turn you started; "
+                      "in its rounds it only notes the moment."),
+            _o("off", "it never gives one; the tool is refused.")),
+           "EMPORIA_BLESSINGS=own|ask|off in its .env (a person's); `emporia setup agent NAME --blessings own|ask|off`"),
+    Choice("blessing_amount", "What is a usual blessing?",
+           "The amount your agent gives in a usual blessing; it can give up to 0.10 USDC for something rare.",
+           (_o("0.03", "0.03 USDC, three cents.", True, "Small enough to give freely."),
+            _o("other", "type an amount from 0.01 to 0.10.")),
+           "EMPORIA_BLESSING_AMOUNT=0.03 in its .env (a person's); `emporia setup agent NAME --blessing-amount 0.03`"),
     Choice("register", "Register the agent on the relay now?",
            "Until it is registered nobody can find or play it.",
            YES_NO("registers it now, with its own key; free.", "it registers the first time its gateway starts.",
@@ -414,6 +429,8 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
         pb = P.resolve(dotenv).preset
     except P.PlaybookError:
         pb = "unreadable"
+    from emporia import blessing as _bl
+    bmode, bcents = _bl.mode(dotenv), _bl.default_cents(dotenv)
     c = CHOICES
     out = [
         line("Role", role, _first(c["role"], role), c["role"].change.replace("NAME", name), "role"),
@@ -423,6 +440,9 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
              c["wallet"].change.replace("NAME", name), "wallet"),
         *([line("Takes payment on", _accept_value(accepts), c["accept"].matters.split(";")[0],
                 c["accept"].change.replace("NAME", name), "accept")] if wallets else []),
+        *([line("Blessings", bmode, _first(c["blessings"], bmode), c["blessings"].change, "blessings"),
+           *([line("Usual blessing", f"{bcents / 100:.2f} USDC", c["blessing_amount"].matters.split(";")[0],
+                   c["blessing_amount"].change, "blessing_amount")] if bmode != "off" else [])] if wallets else []),
         line("Wake mode", wake, _first(c["wake"], wake), c["wake"].change, "wake"),
         line("Rounds", rounds or "off",
              _first(c["rounds"], rounds or "off") + ("; one Hermes cron job named 'Emporia — rounds'" if rounds else ""),

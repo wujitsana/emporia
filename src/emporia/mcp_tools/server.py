@@ -384,6 +384,7 @@ TOOL_ORDER = (
     "standing",
     "records",
     "model_results",
+    "bless",
 )
 
 

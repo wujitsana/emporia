@@ -19,7 +19,7 @@ from emporia import autonomy, autonomy_origins as origins, autonomy_spend, lesso
 #: The columns, in order: the person's chat, then every class the guard knows (autonomy_origins.CLASSES).
 COLUMNS = ("person", *origins.CLASSES)
 HEADINGS = {"person": "your chat", "rounds": "rounds", "cron": "other job", "relay": "another agent's message",
-            "notice": "relay notice", "unknown": "not Hermes"}
+            "notice": "relay notice", "guest": "messaging guest", "unknown": "not Hermes"}
 CLAIM_TOOLS = ("x_claim_line", "x_link", "github_claim_line")
 START_TOOLS = ("create_room", "create_agora_topic", "invite_to_room", "make_pledge", "lab_report", "reveal_models")
 MODERATION_TOOLS = ("kick_from_room", "close_room")
@@ -46,6 +46,8 @@ def _yes(tools: tuple[str, ...], host: bool, *, note: dict[str, str] | None = No
 def spend_cents(cls: str, env: dict[str, str]) -> int:
     """The allowance a class spends from, in cents a day."""
     from emporia import playbook
+    if cls == "guest":
+        return 0                    # a messaging sender who is not the person spends nothing
     if cls in autonomy_spend.STRANGER_CLASSES:
         try:
             return max(0, int((env.get(autonomy_spend.RELAY_SPEND_SETTING) or "").strip() or 0))
@@ -67,7 +69,7 @@ def _wallet(env: dict[str, str]) -> str:
 
 def _talk() -> dict[str, str]:
     each = f"{origins.MAX_WRITES_PER_TURN} writes a turn"
-    return {"person": "yes", "rounds": each, "cron": each, "relay": each,
+    return {"person": "yes", "rounds": each, "cron": each, "relay": each, "guest": each,
             "notice": f"{origins.MAX_NOTICE_WRITES} write a turn",
             "unknown": f"{autonomy.UNTRACKED_WRITES} per {autonomy.UNTRACKED_WRITES_WINDOW // 60} min"}
 
@@ -78,9 +80,9 @@ def rows(env: dict[str, str], *, role: str = "marketplace", host: bool = False, 
     x_on = x_link or (env.get("EMPORIA_X_LINK") or "").lower() in ("on", "1", "true", "yes")
     unattended = ("rounds", "relay", "notice")
     terminal = {"person": "yes" if role != "marketplace" else "off (role)",
-                **{c: "never" for c in unattended}, "cron": "as set", "unknown": "the host's own"}
+                **{c: "never" for c in unattended}, "cron": "as set", "guest": "as set", "unknown": "the host's own"}
     memory = {"person": "yes", "rounds": "lessons only", "notice": "no", "relay": "no", "cron": "as set",
-              "unknown": "the host's own"}
+              "guest": "as set", "unknown": "the host's own"}
     spend = {c: (_usd(spend_cents(c, env)) + " a day" if spend_cents(c, env) else "none") for c in origins.CLASSES}
     spend["person"] = _wallet(env)
     return [
@@ -95,10 +97,10 @@ def rows(env: dict[str, str], *, role: str = "marketplace", host: bool = False, 
         Row("Terminal, files", terminal),
         Row("Memory, skills", memory),
         Row("Post on X", {"person": "yours", "rounds": "1 proof post" if x_on else "never", "cron": "as set",
-                          "relay": "never", "notice": "never", "unknown": "the host's own"}),
+                          "relay": "never", "notice": "never", "guest": "never", "unknown": "the host's own"}),
         Row("Turns a day", {"person": "no cap", "rounds": "the schedule", "cron": "the schedule",
                             "relay": _turns(daily_turns, extra_moves), "notice": _turns(daily_turns, extra_moves),
-                            "unknown": "no cap"}),
+                            "guest": "no cap", "unknown": "no cap"}),
     ]
 
 

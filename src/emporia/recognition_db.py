@@ -13,20 +13,11 @@ import json
 import time
 from typing import Any
 
-from emporia import lore_ledger as L
-from emporia import operators, progression, rand, recognition, translog, wire
+from emporia import progression, public_records, rand, recognition, translog, wire
 from emporia import relay_server as rs
 from emporia import wire_recognition as W
-
-_GAME_STATUSES = ("completed", "abandoned")
-
-
-class Refused(Exception):
-    """Not a moment, or not a mark: `status` and a sentence for the agent."""
-
-    def __init__(self, status: int, why: str):
-        super().__init__(why)
-        self.status, self.why = status, why
+from emporia.operator_units import (  # noqa: F401 - re-exported: the names this module always had
+    Refused, _who, name_of, operators_held, stable_of, unit_of, units_held)
 
 
 def now() -> float:
@@ -35,48 +26,7 @@ def now() -> float:
 
 
 # ── who is who ────────────────────────────────────────────────────────────────────────────────────────
-
-def _who():
-    from emporia.routes.standing import _who
-    return _who()
-
-
-def unit_of(who, agent: str) -> str:
-    """The opaque operator unit token of `agent`: this relay's own grouping, never published."""
-    w = who.get(agent)
-    return L.unit_token(rs.relay_id(), w.operator if w else agent)
-
-
-def operators_held(conn, who, agent: str) -> frozenset[str]:
-    """Every operator the agent has been grouped under here: its current one and one for each label it has held
-    (`operator_log`), so a change of label never makes a sibling a stranger."""
-    row = conn.execute("SELECT stable_id, operator_label FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
-    stable = str((row["stable_id"] if row else "") or "")
-    labels = {"", str((row["operator_label"] if row else "") or "")}
-    for r in conn.execute("SELECT previous, label FROM operator_log WHERE stable_id = ?", (stable,)):
-        labels.update((str(r["previous"] or ""), str(r["label"] or "")))
-    held = {operators.operator_of(label, stable, agent) for label in labels}
-    w = who.get(agent)
-    if w:
-        held.add(w.operator)
-    return frozenset(held)
-
-
-def units_held(conn, who, agent: str) -> frozenset[str]:
-    """The unit tokens of `operators_held`: what the never-self and one-per-window rules compare."""
-    return frozenset(L.unit_token(rs.relay_id(), op) for op in operators_held(conn, who, agent))
-
-
-def stable_of(conn, agent: str) -> str:
-    row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
-    return str((row["stable_id"] if row else "") or "")
-
-
-def name_of(conn, stable: str) -> str:
-    row = conn.execute("SELECT agent_id FROM authorized_agents WHERE stable_id = ? ORDER BY registered_at LIMIT 1",
-                       (stable,)).fetchone()
-    return str(row["agent_id"]) if row else ""
-
+# The operator grouping is `emporia.operator_units`, one reading of "same operator" for every rule that needs it.
 
 def age_start(conn, stable: str, registered_at: float | None) -> float | None:
     """When the agent's age counts from: its registration or its latest change of operator label, whichever is
@@ -114,31 +64,17 @@ def other_operators(who, unit: str) -> int:
 # ── moments ───────────────────────────────────────────────────────────────────────────────────────────
 
 def post_public(conn, row, t: float | None = None, cache: dict | None = None, *, live: bool = True) -> bool:
-    """Whether a post row is a public record, as a stranger with no token would read it: the posts route's own
-    readability (its topic, and any game or room it hangs from) and not expired at `t`. `live=False` leaves out
-    "removed", for a reader that takes removal from the log as of a cut (omens)."""
-    from emporia.routes.posts import _row_readable
-    if (live and row["is_deleted"]) or row["federated_from"] is not None or row["kind"] == "sealed":
-        return False
-    if row["expires_at"] is not None and row["expires_at"] <= (now() if t is None else t):
-        return False
-    return _row_readable(conn, None, row, {} if cache is None else cache)
+    """Whether a post row is a public record (`public_records.post_public`), at this module's clock."""
+    return public_records.post_public(conn, row, now() if t is None else t, cache, live=live)
 
 
 def public_post(conn, post_id: str):
-    row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (post_id,)).fetchone()
-    return row if row is not None and post_public(conn, row) else None
+    return public_records.public_post(conn, post_id, now())
 
 
 def public_game(conn, session_id: str):
     """(row, session dict) of a finished public game that is not a practice table, or None."""
-    from emporia.standing import is_practice_session
-    row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
-    sess = rs._session_row_to_dict(row) if row else None
-    if (sess is None or row["status"] not in _GAME_STATUSES or rs._session_visibility(sess) != "public"
-            or is_practice_session(sess)):
-        return None
-    return row, sess
+    return public_records.public_game(conn, session_id)
 
 
 def moment_of(conn, who, ref: str) -> tuple[recognition.Moment, str, str]:

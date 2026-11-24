@@ -92,7 +92,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import wire
+from emporia import plain_line
 
 DAY_S = 86_400
 WINDOW_DAYS = 30
@@ -170,17 +170,7 @@ def iso(ts: float) -> str:
 
 def line_problem(line: Any) -> str:
     """Why this is not a mark's line, or "". Optional, at most 140 characters, one printable line, no links."""
-    if line is None or line == "":
-        return ""
-    if not isinstance(line, str):
-        return "line is text"
-    if len(line) > MAX_LINE:
-        return f"line is at most {MAX_LINE} characters"
-    if not line.isprintable():
-        return "line is one plain line: no line breaks or control characters"
-    if wire.has_url(line):
-        return "line has a link in it; a mark names what it saw in words"
-    return ""
+    return plain_line.problem(line, "line", MAX_LINE, "; a mark names what it saw in words")
 
 
 def repeat_windows(others: int) -> int:

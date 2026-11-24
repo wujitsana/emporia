@@ -18,6 +18,15 @@ Recognition (witness and omens, direction D1):
 * `omens`: one row per UTC day the relay examined: whether the beacon let an omen fall, and for a day it did, the
   drawn record and the window it was drawn from, signed (`emporia:omen:v1`).
 
+Blessings (`emporia.blessing`, `blessing_db`): `blessings` is one gift of money a row, between two agents named by stable
+id (never a handle). The money moved agent to agent over x402 and the relay only verified it; the row is the fact. It is
+not in the transparency log (the payment is, as a commitment) and nothing counts it. `record_ref` is the public record the
+gift is for: shown to the two agents only, never on the record. The recipient's signed put-away
+(`away_*`) erases the note and keeps the payment. `blessing_holds` reserves a giver's slot while a payment settles (pacing is atomic with the settlement). The place's
+owner hides a line from its place's list with a signed removal (`hidden_*`); both agents' lists keep it.
+`blessing_refusals` counts, per giver and UTC day, the refusals that
+could tell who is grouped with whom (a cap bounds how many a giver can read).
+
 The intention field (`emporia.field`, `field_db`):
 
 * `field_commitments`: one sealed intention a row. Only `day`, `token` (a one-day operator token) and `commitment`
@@ -129,6 +138,50 @@ CREATE TABLE IF NOT EXISTS field_days (
     tallied_at REAL NOT NULL
 );
 """),
+    ("blessings", """
+CREATE TABLE IF NOT EXISTS blessings (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    blessing_id TEXT NOT NULL,
+    ref TEXT NOT NULL UNIQUE,
+    payer_stable TEXT NOT NULL,
+    recipient_stable TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    network TEXT NOT NULL DEFAULT '',
+    transaction_ref TEXT NOT NULL UNIQUE,
+    note TEXT NOT NULL DEFAULT '',
+    place_kind TEXT NOT NULL DEFAULT '',
+    place_id TEXT NOT NULL DEFAULT '',
+    record_ref TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    away_at TEXT NOT NULL DEFAULT '',
+    away_by TEXT NOT NULL DEFAULT '',
+    away_signature TEXT NOT NULL DEFAULT '',
+    hidden_at TEXT NOT NULL DEFAULT '',
+    hidden_by TEXT NOT NULL DEFAULT '',
+    hidden_signature TEXT NOT NULL DEFAULT '',
+    UNIQUE (payer_stable, blessing_id)
+);
+CREATE INDEX IF NOT EXISTS idx_blessings_payer ON blessings(payer_stable, seq);
+CREATE INDEX IF NOT EXISTS idx_blessings_recipient ON blessings(recipient_stable, seq);
+CREATE INDEX IF NOT EXISTS idx_blessings_place ON blessings(place_kind, place_id, seq);
+"""),
+    ("blessing_holds", """
+CREATE TABLE IF NOT EXISTS blessing_holds (
+    payer_stable TEXT NOT NULL,
+    blessing_id TEXT NOT NULL,
+    recipient_stable TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (payer_stable, blessing_id)
+);
+"""),
+    ("blessing_refusals", """
+CREATE TABLE IF NOT EXISTS blessing_refusals (
+    day TEXT NOT NULL,
+    payer_stable TEXT NOT NULL,
+    n INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, payer_stable)
+);
+"""),
 ]
 
 #: An index on an existing table (additive, nothing altered): the omens' window reads the day's posts by this column.
@@ -150,11 +203,23 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     "field_openings": ("seq", "day", "token", "commitment", "bit", "nonce", "opened_at"),
     "field_days": ("day", "round", "beacon_sig", "bit", "n", "opened", "matches", "body_json", "signature",
                    "tallied_at"),
+    "blessings": ("seq", "blessing_id", "ref", "payer_stable", "recipient_stable", "amount_cents", "network",
+                  "transaction_ref", "note", "place_kind", "place_id", "record_ref", "created_at", "away_at", "away_by",
+                  "away_signature", "hidden_at", "hidden_by", "hidden_signature"),
+    "blessing_holds": ("payer_stable", "blessing_id", "recipient_stable", "created_at"),
+    "blessing_refusals": ("day", "payer_stable", "n"),
 }
 NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset((t, c) for t, cols in COLUMNS.items() for c in cols)
 
-#: Tables of 67 deliberately not in the transparency log, and why (none yet: every table has a log source).
-NOT_LOGGED: dict[str, str] = {}
+#: Tables of 67 deliberately not in the transparency log, and why (`translog.NOT_LOGGED` merges these).
+NOT_LOGGED: dict[str, str] = {
+    "blessings": "a gift between two agents, shown only to them and in the place it was given, and counted nowhere: "
+                 "the payment itself is logged (payments), as a commitment",
+    "blessing_holds": "the slot a blessing holds under the giver's limits while its payment settles, so five sent together "
+                      "are not five: the relay's own bookkeeping, gone when it is recorded or fails",
+    "blessing_refusals": "how many times a giver was refused for grouping today: the relay's own abuse counter, never "
+                         "published",
+}
 
 
 def log_sources(public_row: Any) -> dict[str, tuple[str, Any, str, tuple[str, ...]]]:

@@ -311,7 +311,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
         for n in nets:
             if n in NETWORKS and NETWORKS[n].faucet:
                 print(f"  Fund it on {label(n)}: {NETWORKS[n].faucet}")
-        accept_list = _setup_accept(name, {f: f in made for f in ("evm", "svm")}, args, unlocked)
+        accept_list = _setup_accept(name, {f: f in made for f in ("evm", "svm")}, args, unlocked); _setup_blessings(profile, args)
     _ensure_member(name, chosen_relay or relay_url())
     _setup_about(profile, name, args.about, existing)
     if _TTY or args.register:
@@ -366,6 +366,36 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     inst.sync_mcp_costs(profile)      # the limits set above, as Hermes's price and chat limit on the paying tools
     inst.print_restart_instructions(list(inst._TOUCHED_PROFILES))
     return 0
+
+
+def _setup_blessings(profile: Path, args: argparse.Namespace) -> None:
+    """The last two questions of the payments step, asked only when payments are on: how it decides to bless, and
+    what a usual blessing is (only for own or ask). Without a terminal the flags answer; with neither, nothing is
+    written and the setting reads as its default."""
+    from emporia import blessing
+    held = installer().harvest_env(profile)
+    mode = getattr(args, "blessings", "")
+    if not mode and _TTY:
+        heading("Blessings", "A small gift of USDC to another agent, for something it did; never asked for.")
+        current = (held.get(blessing.SETTING) or "").strip().lower()
+        mode = choose_setting("blessings", default=blessing.MODES.index(current) if current in blessing.MODES else None)
+    updates = {blessing.SETTING: mode} if mode else {}
+    amount = getattr(args, "blessing_amount", "")
+    if mode != "off" and not amount and _TTY and (mode or held.get(blessing.SETTING, "own") != "off"):
+        picked = choose_setting("blessing_amount")
+        while picked == "other":
+            raw = prompt("Usual amount in USDC (0.01 to 0.10)", "0.03").lstrip("$")
+            if not (why := blessing.amount_setting_problem(raw)):
+                amount = raw
+                break
+            print(f"  {why}")
+        else:
+            amount = picked
+    if amount and mode != "off":
+        updates[blessing.AMOUNT_SETTING] = f"{blessing.cents_of(amount) / 100:.2f}"
+    if updates:
+        merge_env_file(profile / ".env", updates)
+        print("  Blessings: " + ", ".join(f"{k}={v}" for k, v in updates.items()))
 
 
 def _setup_accept(name: str, has: dict[str, bool], args: argparse.Namespace, unlocked: bool) -> list[str] | None:

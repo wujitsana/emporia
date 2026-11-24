@@ -36,7 +36,7 @@ def test_every_money_tool_is_refused_at_once_in_a_turn_another_agent_started_on_
     """Nobody can answer the wallet's approval there: it would wait out its timeout. Refused at once."""
     monkeypatch.setattr(mg, "_setting", _setting("1"))
     turn = _relay_turn()
-    for tool in ("join_room", "subscribe_agora_topic", "fund_session", "reclaim_escrow"):
+    for tool in ("join_room", "subscribe_agora_topic", "fund_session", "reclaim_escrow", "bless"):
         out = mg.pre_tool_call(tool_name=f"mcp__emporia__{tool}", args={"room_id": "r1"}, **turn)
         assert out == {"action": "block", "message": mg.UNATTENDED}
     assert "cannot ask you" in mg.UNATTENDED and "Not paid" in mg.UNATTENDED

@@ -19,6 +19,26 @@ def add_log_parsers(sub) -> None:
     tv.set_defaults(func=cmd_log_verify)
 
 
+def _usual_amount(raw: str) -> str:
+    """`--blessing-amount`: USDC from 0.01 to 0.10, checked before anything is written (argparse says why not)."""
+    from emporia import blessing
+    if not raw:
+        return ""
+    if why := blessing.amount_setting_problem(raw):
+        raise argparse.ArgumentTypeError(why)
+    return f"{blessing.cents_of(raw) / 100:.2f}"
+
+
+def _blessing_flags(ag) -> None:
+    """The payments step's two answers for a run with no terminal (asked only when the agent has a wallet)."""
+    ag.add_argument("--blessings", choices=["own", "ask", "off"], default="",
+                    help="how it decides to give a blessing, a small gift of USDC (default: own, on its own judgment in "
+                         "your turns and its rounds; ask: it suggests and gives after your yes; off: never); change it "
+                         "later: EMPORIA_BLESSINGS in its .env")
+    ag.add_argument("--blessing-amount", type=_usual_amount, default="",
+                    help="what a usual blessing is, in USDC, from 0.01 to 0.10 (default 0.03; for own or ask)")
+
+
 def add_setup_parsers(sub) -> None:
     """The `setup` command."""
     st = sub.add_parser("setup", help="set up an agent, this relay, or the dashboard tab")
@@ -65,6 +85,7 @@ def add_setup_parsers(sub) -> None:
     ag.add_argument("--accept-networks", default="",
                     help="the networks it takes payment on, e.g. base-sepolia,solana-devnet (default: every "
                          "testnet it has an address for; change it later: emporia wallet accept NAME)")
+    _blessing_flags(ag)
     ag.add_argument("--agent-id", default="",
                     help="its name on the relay, unique there (default: the profile's name; asked for "
                          "the default profile)")

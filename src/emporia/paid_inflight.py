@@ -109,6 +109,11 @@ def _forget(aid: str, key: str) -> None:
 def _words(entry: dict[str, Any], check: str) -> str:
     if entry.get("svm"):
         return _svm_words(entry, "open", None, check)
+    if entry.get("tag"):
+        return (f"in flight: the payment for {entry['tag']} may have gone through. A payment of {entry['amount']} (atomic) "
+                f"to {entry['payee'] or 'the payee'} for {entry['route']} was sent and its answer never came back "
+                f"(authorization {entry['ref'] or 'unknown'}). Only {entry['tag']} is paid on this route until it is "
+                f"answered: {check} Nothing else is signed here, however long it takes.")
     return (f"in flight: the payment may have gone through. A payment of {entry['amount']} (atomic) to "
             f"{entry['payee'] or 'the payee'} for {entry['route']} was sent and its answer never came back "
             f"(authorization {entry['ref'] or 'unknown'}). Check before paying again: {check} "
@@ -141,6 +146,9 @@ def _svm_words(entry: dict[str, Any], state: str, detail: str | None, check: str
 def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
     """Before anything is signed for `key`: refuse (PaymentInFlight) while an earlier payment for it is open.
     One that has run out is dropped here, and the caller may pay: the route still asked, so it did not settle.
+    A record with a `tag` (a blessing's id) is the exception: that route asks for every new id, so its asking says
+    nothing about the held one. It is never dropped here; only the same tag may be paid again (`begin`), and only
+    the relay's answer (`answered_free`), a refusal, or its person (`release`) ends it.
     A Solana payment is looked up on chain first (`_guard_svm`)."""
     now = time.time() if now is None else now
     entry = _read(aid).get(key)
@@ -154,6 +162,8 @@ def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
             return
         if float(entry.get("expires") or 0) > now:
             raise PaymentInFlight(_words(entry, check))
+        if entry.get("tag"):
+            return
         del entries[key]
         _write(aid, entries)
 
@@ -272,14 +282,31 @@ def answered_free(aid: str, method: str, url: Any, status: int) -> None:
         _forget(aid, route_key(method, url))
 
 
+def held_tag(aid: str, key: str) -> str:
+    """The `tag` of the record held for `key` (a blessing's id), whether or not its authorization has run out; "" when
+    nothing is held or the record has none."""
+    return str((_read(aid).get(key) or {}).get("tag") or "")
+
+
+def held_terms(aid: str, key: str) -> tuple[str, int]:
+    """(the tag, its cents) of the record held for `key`: what the held payment was for, so a retry can only be that."""
+    entry = _read(aid).get(key) or {}
+    try:
+        return str(entry.get("tag") or ""), int(entry.get("tag_cents") or 0)
+    except (TypeError, ValueError):
+        return str(entry.get("tag") or ""), 0
+
+
 def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", valid_before: int = 0,
-          svm: dict[str, str] | None = None, now: float | None = None) -> None:
+          svm: dict[str, str] | None = None, now: float | None = None, tag: str = "", tag_cents: int = 0) -> None:
     """Record the payment about to be sent, before it is, and only if none is open for `key`: of two calls
     that both passed `guard`, the second is refused here (PaymentInFlight), before anything is sent. `ref`:
     the authorization's id (an x402 nonce, a Tempo memo; text a relay chose, so cut to plain text);
     `valid_before`: when an x402 authorization stops being valid, if it has one. `svm`: a Solana payment's
     {network, account (the payee's token account), memo, slot, last_valid (block height), and for a split
-    entry fee_account, fee_memo}: what it is looked up by, and the chain's clock it is judged on."""
+    entry fee_account, fee_memo}: what it is looked up by, and the chain's clock it is judged on. `tag`: what the
+    payment is for, when the route asks for a new thing each time (a blessing's id): a held record with a tag is kept
+    past its authorization and is replaced only by a payment with the same tag."""
     from emporia.agent_wallet import plain_text
     now = time.time() if now is None else now
     expires = (valid_before + _GRACE_S) if valid_before else (now + WINDOW_S)
@@ -287,11 +314,15 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
              "ref": plain_text(str(ref or ""), 80), "at": now, "expires": max(expires, now + _GRACE_S)}
     if svm:
         entry["svm"] = {k: str(v) for k, v in svm.items()}
+    if tag:
+        entry["tag"], entry["tag_cents"] = plain_text(tag, 80), int(tag_cents or 0)
     with _held(aid):
-        # A Solana record is never pruned here: only `_guard_svm` removes one, on the chain's word.
-        entries = {k: v for k, v in _read(aid).items() if v.get("svm") or float(v.get("expires") or 0) > now}
-        if key in entries:
-            raise PaymentInFlight(_words(entries[key], "read your membership or funding first."))
+        # A Solana record is never pruned here: only `_guard_svm` removes one, on the chain's word; nor is a tagged one.
+        entries = {k: v for k, v in _read(aid).items()
+                   if v.get("svm") or v.get("tag") or float(v.get("expires") or 0) > now}
+        held = entries.get(key)
+        if held and (float(held.get("expires") or 0) > now or held.get("tag") != entry.get("tag")):
+            raise PaymentInFlight(_words(held, "read your membership or funding first."))
         entries[key] = entry
         _write(aid, entries)
 

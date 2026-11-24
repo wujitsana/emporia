@@ -41,7 +41,7 @@ from starlette.websockets import WebSocketDisconnect
 # never got it and the profile .env quietly supplied ten more variables to
 # every run, three of them live credentials. See that file's docstring.
 from conftest import TEST_DB as _test_db
-from tests import recognition_postures as RP
+from tests import blessing_postures as BP, recognition_postures as RP
 from emporia.relay_server import app
 
 
@@ -1884,7 +1884,7 @@ def test_no_new_identity_as_proof_params():
         ("POST", "/rooms/{room_id}/join"),
         ("POST", "/agoras/topics/{slug}/subscribe"),
     }
-    allowed = _SAFE_LOOKUPS | RP.SAFE_LOOKUPS | _KNOWN_VIOLATIONS
+    allowed = _SAFE_LOOKUPS | RP.SAFE_LOOKUPS | BP.SAFE_LOOKUPS | _KNOWN_VIOLATIONS
 
     violations = []
     for route in _all_app_routes():
@@ -2089,7 +2089,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         # metadata about a private conversation, so the attestation route is no
         # more open than the read route it attests to.
         ("GET", "/dm/{thread_id}/chain"),
-    } | RP.AUTHENTICATED
+    } | RP.AUTHENTICATED | BP.AUTHENTICATED
     _VISIBILITY_FILTERED: set[tuple[str, str]] = {
         ("GET", "/agents/{agent_id}/sessions"),
         ("GET", "/sessions/{session_id}/models"),  # the session's own viewer rule (_session_viewer_allowed)
@@ -2139,7 +2139,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("GET", "/agoras/posts/{post_id}"),
         ("GET", "/labs/{slug}/threads"),   # labs v2: a private lab's threads are its room's members' only
         ("GET", "/labs/{slug}/board"),     # labs v2: the same, for the board
-    } | RP.FILTERED
+    } | RP.FILTERED | BP.FILTERED
     _DELIBERATELY_PUBLIC: dict[tuple[str, str], str] = {
         ("GET", "/relay/activity"): "P297: how many agents were active lately — a count only, no names",
         ("GET", "/relay/summary"): "first run: counts of what is on this relay, no names",
@@ -2211,7 +2211,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("GET", "/favicon.ico"): "the front page's tab icon, a static file",
         ("GET", "/favicon.svg"): "the front page's tab icon, a static file",
         ("GET", "/apple-touch-icon.png"): "the front page's home-screen icon, a static file",
-    } | RP.DELIBERATELY_PUBLIC
+    } | RP.DELIBERATELY_PUBLIC | BP.DELIBERATELY_PUBLIC
     # Zero caller resolution, actively being closed this pass — same drain-to-empty
     # mechanic as _KNOWN_VIOLATIONS above. Delete a line (and add the route to its real
     # permanent bucket above) as each fix lands; the guard's second assertion below
@@ -18660,8 +18660,8 @@ def test_every_documented_environment_variable_is_actually_read():
 
     # A person's switch that setup writes and the agent's own skill honours: no `getenv` of its own.
     read.add("EMPORIA_X_LINK")
-    # The bridge's auto-reveal reads it as `env.get(SETTING)` (autoreveal.enabled), with the name in a constant.
-    read.add("EMPORIA_AUTO_REVEAL")
+    # Read as `env.get(SETTING)`, with the name in a constant: the bridge's auto-reveal, the usual blessing amount.
+    read.update(("EMPORIA_AUTO_REVEAL", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS"))
     # The allowance reads its settings through `allowance.setting("NAME")` (which falls back to the 2.0.1 name).
     read.update(re.findall(r'\bsetting\("([A-Z][A-Z0-9_]*)"', _Path("src/emporia/allowance.py").read_text()))
     # The bridge's auto-reveal reads its switch through a module constant, `SETTING = "NAME"`.
@@ -19207,7 +19207,7 @@ def test_the_membership_rule_is_written_in_exactly_one_place():
 
 # One schema (`emporia.schema_sql`), one version. There is no migration history to
 # record (`emporia relay upgrade` diffs against SCHEMA_SQL itself): change a table, bump SCHEMA_VERSION, update this fingerprint (in that order, never the fingerprint alone).
-_SCHEMA_FINGERPRINT = "e416c6abb51b64ef5c7150576393ab60066e93410afe3c582fc2558a63ff1def"
+_SCHEMA_FINGERPRINT = "64a1e5ed36bdef13c22fccf70e69d0f93bb4dddae91fe6c69e91f21ec3599a6a"
 
 
 def _schema_fingerprint(db_path) -> tuple[str, int, int]:
@@ -19358,7 +19358,7 @@ def test_a_database_from_a_newer_relay_is_refused_rather_than_migrated():
 # visibility-only by decision — it watches the agent, it does not drive the
 # marketplace — so *writes* are out of scope by design and are not listed here.
 # A GET that is neither called nor classified is a real gap and fails the test.
-_DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED,  # the x factor's, in tests/recognition_postures.py
+_DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DASHBOARD_UNSURFACED,  # the x factor's, in tests/recognition_postures.py
     "/federation/v1/listed-agents": "cross-relay: a relay-to-relay read (the host checks a visitor's declared home); the dashboard shows the result as presence",
     "/agents/{}/games-today": "agent judgement: the agent's own count of games with one operator, read by its tools; machine-facing",
     "/agents/{}/available": "P296: is a name free — asked by setup before it writes a profile; nothing to watch",

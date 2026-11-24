@@ -221,7 +221,7 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
         with _lock:
             platform = _origin.get(parent_session_id, "")
     kind, narrow, sender = turn_kinds.classify(platform, session_id or parent_session_id, user_message, sender_id,
-                                               data_dir())
+                                               data_dir(), _setting)
     # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
     tool_kind = "cron" if narrow == "cron" else kind      # `cron`: Hermes's own tools stay as set, config files do not
     if parent_session_id and not session_id:
@@ -245,15 +245,15 @@ def post_llm_call(session_id: str = "", **_ignored: Any) -> None:
     return None
 
 
-def autonomous_kind(session_id: str = "", task_id: str = "") -> str:
-    """"relay", "rounds", or "" (a person's turn, or a session never seen)."""
+def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False) -> str:
+    """"relay", "rounds", or "" (a person's turn, or none seen); with `guest`, "guest": a sender who is not the person."""
     with _lock:
         kinds = [_kind.get(k) for k in (session_id, task_id) if k]
     if "relay" in kinds:
         return "relay"
     if "rounds" in kinds:
         return "rounds"
-    return ""
+    return "guest" if guest and "guest" in kinds else ""
 
 
 # ── the verification post: the one X action ───────────────────────────────────────────

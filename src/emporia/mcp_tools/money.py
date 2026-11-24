@@ -232,6 +232,11 @@ def money_info(agent_id: str = "") -> dict[str, Any]:
         out["registered_on_relay"] = None
         out["note"] = ("This wallet exists and can pay. It is not yet registered as where you are "
                        "paid — run register_x402_wallet to be payable over x402.")
+    from emporia import blessing
+    from emporia.mcp_tools.blessing import recent
+    out["blessing_policy"] = blessing.policy_line()
+    if blessings := recent(aid):
+        out["blessings"] = blessings      # your latest gifts given and received: shown as they are, never added up
     return out
 
 

@@ -31,9 +31,9 @@ except ImportError:                                  # loaded as a bare file (te
 
 #: The tools that can move money, from the runtime's tool surface: join_room and subscribe_agora_topic
 #: (pay_with_x402 / pay_with_tempo for an entry fee), fund_session (an escrow hold) and reclaim_escrow
-#: (takes a hold back with an on-chain transaction from the agent's wallet). tests/test_money_guard.py
+#: (takes a hold back with an on-chain transaction from the agent's wallet) and bless (a gift to another agent). tests/test_money_guard.py
 #: checks this list against the runtime's source: a tool that reaches the wallet must be on it.
-MONEY_TOOLS = frozenset({"join_room", "subscribe_agora_topic", "fund_session", "reclaim_escrow"})
+MONEY_TOOLS = frozenset({"join_room", "subscribe_agora_topic", "fund_session", "reclaim_escrow", "bless"})
 try:                                               # the turn's origin is relay_turn's to know: one state, not two
     from . import relay_turn
 except ImportError:                                # loaded as a bare file (tests, tools)
@@ -199,13 +199,42 @@ def stale_runtime_notice() -> str:
             "gateway (`hermes gateway restart`).")
 
 
-def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", **_: Any) -> dict | None:
+BLESSINGS_OFF = ("Emporia: blessings are off for this agent (EMPORIA_BLESSINGS=off in its profile). Not paid. Its person "
+                 "turns them on again with `emporia setup agent` or by setting EMPORIA_BLESSINGS=own or ask in its .env.")
+GUEST = ("Emporia: this turn came from a messaging sender that is not this agent's person (it is not a local surface and "
+         "its sender is not in EMPORIA_PERSON_SENDERS or the platform's single allowed user), so nothing is paid in it. "
+         "Not paid. Its person can add their sender id (platform:id) to EMPORIA_PERSON_SENDERS in its .env.")
+
+
+def blessings_words(raw: str) -> str:
+    """The refusal for `bless` when its person's setting is `off`, or is not one of the three words (so it reads as off)."""
+    return BLESSINGS_OFF if raw == "off" else (
+        f"Emporia: EMPORIA_BLESSINGS={raw!r} is not own, ask or off, so blessings are off. Not paid. Set it to own or ask in the .env.")
+
+
+def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", args: dict | None = None,
+                  **_: Any) -> dict | None:
     """On mainnet, refuse an Emporia payment tool in an unattended turn, and in any turn when the runtime is
-    not the pinned one (it may not ask)."""
+    not the pinned one (it may not ask). Every payment tool is refused, on every network, in a turn that came from a
+    messaging sender that is not the person (`guest`). `bless` is refused in every turn when its person set blessings
+    off (or to anything but own or ask), and under `ask` it goes to Hermes's own approval prompt: the person says yes
+    to each one."""
     if not isinstance(tool_name, str) or not tool_name.startswith(TOOL_PREFIX) or tool_name[len(TOOL_PREFIX):] not in MONEY_TOOLS:
         return None
+    blessing = tool_name[len(TOOL_PREFIX):] == "bless"
+    raw = _setting("EMPORIA_BLESSINGS").strip().lower() if blessing else ""
+    if raw and raw not in ("own", "ask"):
+        return {"action": "block", "message": blessings_words(raw)}
+    if relay_turn.autonomous_kind(session_id, task_id, guest=True) == "guest":
+        return {"action": "block", "message": GUEST}
     unattended = bool(relay_turn.autonomous_kind(session_id, task_id))
     stale = runtime_is_stale()
-    if not (unattended or stale) or not mainnet_on():
-        return None
-    return {"action": "block", "message": STALE if stale else UNATTENDED}
+    if (unattended or stale) and mainnet_on():
+        return {"action": "block", "message": STALE if stale else UNATTENDED}
+    if raw == "ask" and not unattended:
+        a = args if isinstance(args, dict) else {}
+        said = ", ".join(f"{k}={a[k]}" for k in ("agent", "amount", "record") if a.get(k) not in (None, ""))
+        return {"action": "approve", "rule_key": f"emporia-bless-{time.time_ns()}",      # never an "always": a new key each
+                "message": f"Emporia: your agent wants to give a blessing ({said or 'no details'}). EMPORIA_BLESSINGS=ask: "
+                           "it is given only if you say yes here."}
+    return None
