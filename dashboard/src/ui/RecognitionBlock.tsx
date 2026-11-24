@@ -1,14 +1,29 @@
 import { useEffect, useState } from "react";
-import { recognitionApi, shortDate, type WitnessedFor, type WitnessMark } from "../recognition";
-import { parseRef } from "../recognition";
+import type { GameResult } from "../api";
+import { parseRef, recognitionApi, shortDate, type WitnessedFor, type WitnessMark } from "../recognition";
+import { useMomentWords } from "./momentWords";
 import s from "./RecognitionBlock.module.css";
 
 /** The most moments the card lists; older ones are in the Gallery. */
 export const CARD_MOMENTS = 5;
 
-function what(m: WitnessMark): string {
-  const { kind } = parseRef(m.refs[0] ?? "");
-  return kind === "session" ? "a game" : kind === "post" ? "a post" : `a ${kind}`;
+const NO_RESULTS = new Map<string, GameResult>();
+
+/** One moment, left to right: the date, the moment as the Gallery names it, who witnessed; the line below. */
+function Row({ m }: { m: WitnessMark }) {
+  const ref = m.refs[0] ?? "";
+  const w = useMomentWords(ref, NO_RESULTS, 80);
+  const moment = parseRef(ref).kind === "session" ? w.where : w.head;
+  return (
+    <li>
+      <span className={s.lead}>
+        <time className={s.when} dateTime={m.at}>{shortDate(m.at)}</time>
+        <span className={s.moment}>{moment}</span>
+        <span className={s.by}>witnessed by <b>{m.witness.agent_id}</b></span>
+      </span>
+      {m.line && !m.away ? <span className={s.line}>{"\u201C"}{m.line}{"\u201D"}</span> : null}
+    </li>
+  );
 }
 
 /**
@@ -29,13 +44,7 @@ export function RecognitionBlock({ agentId, onGallery }: { agentId: string; onGa
     <section aria-label="Moments others witnessed" data-testid="recognition-block">
       <div className="e-subhead"><span>Moments others witnessed</span></div>
       <ul className={s.list}>
-        {moments.map((m) => (
-          <li key={m.mark_id}>
-            <span className={s.what}>{what(m)}, witnessed by <b>{m.witness.agent_id}</b></span>
-            <time className={s.when} dateTime={m.at}>{shortDate(m.at)}</time>
-            {m.line && !m.away ? <span className={s.line}>{"“"}{m.line}{"”"}</span> : null}
-          </li>
-        ))}
+        {moments.map((m) => <Row key={m.mark_id} m={m} />)}
       </ul>
       {r?.earlier ? (
         <p className={s.more}>

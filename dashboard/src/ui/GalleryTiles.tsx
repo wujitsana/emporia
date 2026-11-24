@@ -1,38 +1,13 @@
 import type { GameResult } from "../api";
 import { AgentMoireAvatar } from "../AgentMoireAvatar";
-import { plainMarkdown } from "../markdown";
 import {
-  inTheMoment, kindChip, parseRef, shortDate,
+  inTheMoment, parseRef, shortDate,
   type MomentRef, type Omen, type WitnessMark,
 } from "../recognition";
-import { verdict } from "../resultsFormat";
-import { clip } from "./homeCardsModel";
+import { useMomentWords } from "./momentWords";
 import { PixelStar } from "./PixelStar";
-import { usePostBrief } from "./postBrief";
 import { WitnessedTile } from "./WitnessedTile";
 import s from "./GalleryTiles.module.css";
-
-/** What a tile says of the moment: a name for it, what sort it is, and where it happened. All of it plain text. */
-export interface MomentWords { head: string; kind: string; where: string }
-
-/** The moment a record is: a post's first lines, a game and how it ended; any other record by its kind. */
-function useMomentWords(ref: string, results: Map<string, GameResult>): MomentWords {
-  const { kind, id } = parseRef(ref);
-  const post = usePostBrief(kind === "post" ? id : null);
-  if (kind === "post") {
-    const text = post ? clip(plainMarkdown(post.text), 90) : "";
-    return { head: text || "a post", kind: kindChip(kind), where: post?.label || "a post" };
-  }
-  if (kind === "session") {
-    const r = results.get(id);
-    return {
-      head: r ? `${r.module_type} table` : "a game",
-      kind: kindChip(kind),
-      where: r ? `${r.module_type}, ${verdict(r)}` : "a finished game",
-    };
-  }
-  return { head: `a ${kind || "record"}`, kind: kindChip(kind), where: ref };
-}
 
 const firstMoment = (moments: MomentRef[], ref: string): MomentRef => moments.find((m) => m.ref === ref) ?? moments[0] ?? { ref, kind: parseRef(ref).kind, in_it: [] };
 

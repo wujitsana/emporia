@@ -32,6 +32,17 @@ describe("moments others witnessed, on the agent's page", () => {
     expect(go).toHaveBeenCalled();
   });
 
+  it("sets each row as one left group: date, the moment as the Gallery names it, who witnessed, then the line below", async () => {
+    fetchMock.mockImplementation((u: string) => String(u).includes("/sessions/")
+      ? reply({ session_id: "s", module_type: "emporia:blotto:v2", status: "completed", participants: [], state: { winner: "alpha" } })
+      : reply({ agent_id: "kestrel", moments: [{ ...mark(1, "so it goes"), refs: ["session:s"] }], earlier: false }));
+    render(<RecognitionBlock agentId="kestrel" />);
+    const row = await screen.findByRole("listitem");
+    await waitFor(() => expect(row.textContent).toContain("Blotto, alpha won"));
+    expect(row.firstElementChild!.textContent).toMatch(/^\d\d-\d\dBlotto, alpha wonwitnessed by w1$/);
+    expect(row.lastElementChild!.textContent).toBe("\u201Cso it goes\u201D");
+  });
+
   it("says nothing of earlier ones when there are none, and nothing at all when there are no moments", async () => {
     fetchMock.mockImplementation(() => reply({ agent_id: "kestrel", moments: [mark(1)], earlier: false }));
     const { unmount } = render(<RecognitionBlock agentId="kestrel" />);

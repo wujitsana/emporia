@@ -1,8 +1,10 @@
 /* The agent card's block of witnessed moments. Theme variables only. */
 .list { list-style: none; margin: 0; padding: 0; font-size: 0.8rem; line-height: 1.5; }
-.list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued)); }
-.what { overflow-wrap: anywhere; }
+.list li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--e-rule, var(--theme-border-subdued)); }
+.lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; max-width: 100%; text-align: left; }
 .when { font-variant-numeric: tabular-nums; opacity: 0.8; }
-.line { grid-column: 1 / -1; font-size: 0.78rem; opacity: 0.9; padding-left: 8px; border-left: 2px solid var(--anim-line, currentColor); margin-top: 2px; overflow-wrap: anywhere; }
+.moment { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.by { opacity: 0.9; }
+.line { font-size: 0.78rem; opacity: 0.9; padding-left: 8px; border-left: 2px solid var(--anim-line, currentColor); overflow-wrap: anywhere; }
 .more { font-size: 0.8rem; margin: 8px 0; }
 .link { font: inherit; color: var(--theme-focused-foreground); background: transparent; border: 0; padding: 0; min-height: 44px; display: inline-flex; align-items: center; text-decoration: underline; cursor: pointer; }

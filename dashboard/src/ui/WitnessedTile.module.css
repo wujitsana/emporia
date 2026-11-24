@@ -28,7 +28,7 @@
   display: grid; margin: 2px 0; font-family: var(--anim-pixel); text-transform: uppercase; font-size: 1.15rem; line-height: var(--lh);
   letter-spacing: 0.04em; overflow-wrap: anywhere;
 }
-.glitch > span { grid-area: 1 / 1; }
+.glitch > span { grid-area: 1 / 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 /* the base text with the band cut out, and the band alone, set a little aside */
 .glitch > span:nth-child(1) {
   -webkit-mask-image: repeating-linear-gradient(to bottom, var(--theme-text) 0 var(--cut), transparent var(--cut) var(--end), var(--theme-text) var(--end) var(--lh));

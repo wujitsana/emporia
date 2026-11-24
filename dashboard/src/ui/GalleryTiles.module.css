@@ -1,5 +1,6 @@
 /* The omen tile: a card of the app's own look, with the still star. Theme variables only. */
 .omen { min-width: 0; }
+.omen :global(.e-hcard__head) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .hud { display: flex; align-items: center; gap: 8px; }
 .place { display: flex; gap: 8px; align-items: baseline; font-size: 0.76rem; line-height: 1.4; }
 .place > :first-child { flex: none; }

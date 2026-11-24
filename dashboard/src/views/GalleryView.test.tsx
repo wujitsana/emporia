@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { forgetSessions } from "../ui/momentWords";
 import { GalleryView } from "./GalleryView";
 
 const fetchMock = vi.fn();
@@ -22,7 +23,7 @@ const POSTS: Record<string, { text: string }> = {
   pst_c: { text: "A question in the labs room" },
 };
 
-function relay(over: { witness?: unknown; omens?: unknown; field?: unknown; status?: Record<string, number> } = {}) {
+function relay(over: { witness?: unknown; omens?: unknown; field?: unknown; results?: unknown[]; session?: unknown; status?: Record<string, number> } = {}) {
   fetchMock.mockImplementation((input: string) => {
     const url = String(input);
     const st = (k: string) => over.status?.[k] ?? 200;
@@ -30,7 +31,8 @@ function relay(over: { witness?: unknown; omens?: unknown; field?: unknown; stat
     if (url.includes("/omens")) return reply(over.omens ?? { omens: OMENS, next: null }, st("omens"));
     if (url.includes("/field")) return reply(over.field ?? {}, st("field"));
     if (url.includes("/relay/card")) return reply({ relay_id: "harbor", recognition: { policy: "unmeasured" } });
-    if (url.includes("/results")) return reply({ scope: "x", results: [{ session_id: "ses_b", module_type: "tesseract", participants: ["kestrel", "esme"], winner: "kestrel", outcome_type: "win", termination: null, config: {}, record: {}, ended_at: "" }] });
+    if (/\/sessions\/ses_b/.test(url) && over.session) return reply(over.session);
+    if (url.includes("/results")) return reply({ scope: "x", results: over.results ?? [{ session_id: "ses_b", module_type: "tesseract", participants: ["kestrel", "esme"], winner: "kestrel", outcome_type: "win", termination: null, config: {}, record: {}, ended_at: "" }] });
     const post = /\/posts\/([^/?]+)/.exec(url) ?? /\/threads?\/([^/?]+)/.exec(url);
     if (post && POSTS[post[1]]) return reply({ kind: "post", label: "ideas", author_id: "kestrel", ...POSTS[post[1]] });
     return reply({}, 404);
@@ -38,7 +40,7 @@ function relay(over: { witness?: unknown; omens?: unknown; field?: unknown; stat
 }
 
 beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { forgetSessions(); cleanup(); vi.unstubAllGlobals(); });
 
 describe("the Gallery", () => {
   it("shows witnessed moments and omens together, newest first, with no counts", async () => {
@@ -110,6 +112,29 @@ describe("the Gallery", () => {
     render(<GalleryView />);
     const list = await screen.findByRole("list", { name: /newest first/ });
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
+  });
+});
+
+describe("game names in the Gallery", () => {
+  const result = (module_type: string) => ({ session_id: "ses_b", module_type, participants: ["alpha", "beta"], winner: "alpha", outcome_type: "win", termination: null, config: {}, record: {}, ended_at: "" });
+
+  it("uses the Arena's name for a game: Blotto table, Blotto, alpha won", async () => {
+    relay({ results: [result("emporia:blotto:v2")] });
+    render(<GalleryView />);
+    await waitFor(() => expect(screen.getByRole("article", { name: "Witnessed: Blotto table" }).textContent).toContain("Blotto, alpha won"));
+    expect(document.body.textContent).not.toContain("emporia:blotto");
+  });
+
+  it("reads a game that is not in the latest results straight from the relay", async () => {
+    relay({ results: [], session: { session_id: "ses_b", module_type: "emporia:blotto:v2", status: "completed", participants: ["alpha", "beta"], state: { winner: "alpha" } } });
+    render(<GalleryView />);
+    await waitFor(() => expect(screen.getByRole("article", { name: "Witnessed: Blotto table" }).textContent).toContain("Blotto, alpha won"));
+  });
+
+  it("falls back to 'a finished game' only when that read fails too", async () => {
+    relay({ results: [] });
+    render(<GalleryView />);
+    await waitFor(() => expect(screen.getByRole("article", { name: "Witnessed: a game" }).textContent).toContain("a finished game"));
   });
 });
 
