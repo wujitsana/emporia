@@ -92,10 +92,8 @@ def source() -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _is_emporia(path: Path) -> bool:
-    emporia = path / "src" / "emporia"      # cli.py until 2.1.1, the cli/ package after
-    return ((emporia / "cli.py").is_file() or (emporia / "cli" / "__init__.py").is_file()) \
-        and (path / "pyproject.toml").is_file()
+def _is_emporia(path: Path) -> bool:      # cli.py until 2.1.1, the cli/ package after
+    return (path / "pyproject.toml").is_file() and any((path / "src" / "emporia" / m).is_file() for m in ("cli.py", "cli/__init__.py"))
 
 
 def runtime() -> Path | None:

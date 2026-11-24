@@ -67,6 +67,9 @@ _MODULES = (
     "identity",
     "menu",
     "parser",
+    "parser_relay",
+    "parser_agent",
+    "parser_setup",
 )
 
 
