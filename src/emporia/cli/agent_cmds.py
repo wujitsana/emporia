@@ -79,6 +79,8 @@ def cmd_rounds(args: argparse.Namespace) -> int:
                       "cursor. `emporia rounds on --no-skip-quiet` runs every round.")
             else:
                 print("  Every round runs, even when nothing is new (`emporia rounds on --skip-quiet` skips quiet ones).")
+            from emporia.cli.wake import _setup_self_review
+            _setup_self_review(profile, True, True, ask=False)     # rounds are unattended: no background review of them
             print("  Rounds work on small models: every round reads `whats_next`, takes at most three actions "
                   "and ends in one line, so --model can name a cheap one.")
             print("  Each round is the agent's own turn; it never pays or accepts a deal. `emporia rounds off` removes it.")

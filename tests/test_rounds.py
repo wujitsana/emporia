@@ -138,6 +138,18 @@ def test_a_failing_hermes_is_an_error_not_a_crash(monkeypatch):
     assert rounds.status_line("shop").startswith("unknown")
 
 
+def test_rounds_on_turns_hermes_background_review_off_only_where_the_profile_names_no_value(hermes, profile, capsys):
+    import yaml
+    assert cli.cmd_rounds(_args("on", "12h")) == 0
+    assert yaml.safe_load((profile / "config.yaml").read_text())["auxiliary"]["background_review"]["enabled"] is False
+    assert "auxiliary.background_review.enabled: false" in capsys.readouterr().out
+    # a value the person set is never changed, whichever it is
+    (profile / "config.yaml").write_text(yaml.dump({"auxiliary": {"background_review": {"enabled": True}}}))
+    assert cli.cmd_rounds(_args("on", "12h")) == 0
+    assert yaml.safe_load((profile / "config.yaml").read_text())["auxiliary"]["background_review"]["enabled"] is True
+    assert "auxiliary.background_review" not in capsys.readouterr().out
+
+
 def test_the_cli_builds_the_commands(hermes, profile, capsys):
     assert cli.cmd_rounds(_args("on", "12h")) == 0
     assert "every 12h" in hermes.calls[-1]

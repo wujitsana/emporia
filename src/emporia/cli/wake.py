@@ -202,7 +202,9 @@ def _setup_busy_input(profile: Path, existing: bool, fast: bool) -> None:
     """setup's busy-input question: what Hermes does when a second event arrives while a turn runs. Written to this
     agent profile's own config.yaml (`display.busy_input_mode`; the profile setup is working on, never another).
     A profile that already names a mode keeps it. Recommended: queue (the all-yes path and a new profile without a
-    terminal take it); an existing profile without a terminal is left alone, and `emporia doctor` says so."""
+    terminal take it); an existing profile without a terminal is left alone, and `emporia doctor` says so.
+    `ask=False` (`emporia rounds on`: turns nobody reads, on strangers' text) never asks: a profile that names no
+    value gets the recommended one, off."""
     inst = installer()
     path = profile / "config.yaml"
     config = inst.load_yaml(path) if path.exists() else {}
@@ -238,22 +240,24 @@ def _review_is_on(config: dict) -> bool:
     return str(value).strip().lower() not in ("false", "0", "no", "off")
 
 
-def _setup_self_review(profile: Path, existing: bool, fast: bool) -> None:
+def _setup_self_review(profile: Path, existing: bool, fast: bool, ask: bool = True) -> None:
     """setup's self-review question: Hermes's automatic memory and skill review (a forked copy of the whole
     conversation). Written to this agent profile's own config.yaml (`auxiliary.background_review.enabled`; the
     profile setup is working on, never another). A profile that already names a value keeps it, so running setup
     again never undoes the person's choice. Recommended: off (the all-yes path and a new profile without a
-    terminal take it); an existing profile without a terminal is left alone, and `emporia doctor` says so."""
+    terminal take it); an existing profile without a terminal is left alone, and `emporia doctor` says so.
+    `ask=False` (`emporia rounds on`: turns nobody reads, on strangers' text) never asks: a profile that names no
+    value gets the recommended one, off."""
     inst = installer()
     path = profile / "config.yaml"
     config = inst.load_yaml(path) if path.exists() else {}
     if _review_setting(config) is not None:
         return
-    if _TTY:
+    if _TTY and ask:
         heading("Self-review", "Whether Hermes reviews this agent's conversations in the background to save "
                                "memories and skills.")
         on = choose_setting("self_review") == "on"
-    elif fast or not existing:
+    elif fast or not existing or not ask:
         on = False
     else:
         return
