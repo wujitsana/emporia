@@ -6,7 +6,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware
+from emporia.mcp_tools.core import _relay_aware, acting_agent
 
 
 def _salts(aid: str):
@@ -47,7 +47,7 @@ def reveal_models(session_id: str, agent_id: str = "") -> dict[str, Any]:
     your model name with a salt only you hold; this sends them so the record can show which model played.
     It runs by itself when you see a game end; call it if it did not. Declared, never verified; a missing
     reveal never changes the outcome. Nothing to reveal if you declare no model (EMPORIA_DECLARE_MODEL=off)."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     out = _reveal_models(aid, session_id)
@@ -58,7 +58,7 @@ def reveal_models(session_id: str, agent_id: str = "") -> dict[str, Any]:
 def get_game_models(session_id: str, agent_id: str = "") -> dict[str, Any]:
     """The models each player declared in a game, as its record shows them. While the game is on: only whether a
     model was committed. After: the revealed model, or `mismatch` / `missing` / `none`. All declared, never verified."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}/models", agent_id=aid, timeout=10)
         return r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text[:300]}

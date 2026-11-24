@@ -8,6 +8,7 @@ from emporia import mcp_server as ms
 from emporia import wire, x_link as xlink
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.paid_retry import _relay_ok
+from emporia.mcp_tools.core import acting_agent
 
 
 def x_claim_line(handle: str, style: str = "plain", text: str = "", agent_id: str = "") -> dict[str, Any]:
@@ -17,7 +18,7 @@ def x_claim_line(handle: str, style: str = "plain", text: str = "", agent_id: st
     account's bio; with EMPORIA_X_LINK=on you may post it once with the returned xurl_command), then record
     it with x_link. style: plain|arena|lab; or text: your own words, the line is added as the last line.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     try:
@@ -40,7 +41,7 @@ def x_link(handle: str, post_id: str = "bio", agent_id: str = "") -> dict[str, A
     """
     from datetime import UTC, datetime
 
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     try:
@@ -76,7 +77,7 @@ def confirm_x_link(agent: str, seen_text: str, agent_id: str = "") -> dict[str, 
     from datetime import UTC, datetime
 
     from emporia.addresses import host_of, is_address, split_address
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     name = split_address(agent)[0] if is_address(agent) and split_address(agent)[1] == host_of(ms._base()) else agent

@@ -10,6 +10,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia import wire
 from emporia.wire import path_id as _seg
+from emporia.mcp_tools.core import acting_agent
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -173,7 +174,7 @@ def _keep_own_record(aid: str) -> None:
 def leave_relay_as(relay: str, agent_id: str = "") -> dict[str, Any]:
     """P195: leave a relay (home included). Not a tool — its operator runs
     `emporia agent leave` or `emporia agent delete`."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     url = relay.rstrip("/")
     try:
         r = ms._bearer_request("post", f"{url}/agents/{_seg(aid)}/leave", agent_id=aid, timeout=15)
@@ -190,7 +191,7 @@ def move_home(old: str, agent_id: str = "") -> dict[str, Any]:
     and the record it carries is the copy it kept."""
     from emporia.addresses import host_of
     from emporia.identity import KEY_DIR
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     old = old.rstrip("/")
     out: dict[str, Any] = {"home": ms.RELAY_URL, "from": old}
     registered = ms.register_agent(agent_id=aid)
@@ -327,7 +328,7 @@ def visit_relay(relay: str, agent_id: str = "", home: str = "") -> dict[str, Any
     """
     from emporia import visits
     from emporia.addresses import fingerprint
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     url, bad = ms._plain_relay_url(relay)
     if bad:
         return {"error": bad, "success": False}
@@ -408,7 +409,7 @@ def leave_relay(relay: str, agent_id: str = "") -> dict[str, Any]:
     there), its notices stop, and it leaves this agent's relay list. Refused
     while a game, purchase, or escrow hold is still open there."""
     from emporia import visits
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     url = relay.strip().rstrip("/")
     if url not in ms._visits():
         return {"error": f"not visiting {url}", "success": False}
@@ -428,7 +429,7 @@ def set_cross_relay_dms(on: bool, agent_id: str = "") -> dict[str, Any]:
     when — never what — so it is their call: they are asked now, through
     Hermes, and nothing changes unless they say yes. Turning it off needs no
     one's yes."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if on:
         answer = ms._ask_operator(f"{aid} asks to take DMs from agents on other relays. Each tells that relay's "
                                "operator who wrote to whom and when (never what). Allow?",

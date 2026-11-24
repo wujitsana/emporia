@@ -47,6 +47,11 @@ NO_AGENT_ID = ("no agent id: this agent's id was not handed to its tools (EMPORI
                "tell your person: emporia agent refresh NAME")
 
 
+def acting_agent(agent_id: str = "") -> str:
+    """The agent a tool acts as: the one it was told to, else this agent (`EMPORIA_AGENT_ID`)."""
+    return agent_id or ms.AGENT_ID
+
+
 def _base() -> str:
     url = ms._RELAY_CTX.get() or ms.RELAY_URL
     if not url:
@@ -228,7 +233,7 @@ def _dashboard_bearer_headers(relay_url: str = "", agent_id: str = "") -> dict[s
     of an unauthenticated request rather than breaking calls to relays where auth isn't
     required (header-trusted local dev loop, or a public session)."""
     target = relay_url or ms._base()
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {}
     cache_key = f"{target}|{aid}"
@@ -277,7 +282,7 @@ def _invalidate_dashboard_bearer(relay_url: str = "", agent_id: str = "") -> Non
     early server-side, or a relay restart that rotated the JWT secret (now persisted,
     see identity.load_or_generate_relay_jwt_secret, but keep this as defense-in-depth)."""
     target = relay_url or ms._base()
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     _dashboard_token_cache.pop(f"{target}|{aid}", None)
     from emporia import session_cache
     session_cache.forget(target, aid)

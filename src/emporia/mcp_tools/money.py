@@ -10,7 +10,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia import paid_inflight
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware
+from emporia.mcp_tools.core import _relay_aware, acting_agent
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _game_payees, _payment_options, _relay_ok, _settlement
 from emporia.mcp_tools.sealed import _seal_text, _session_recipients
 from emporia.mcp_tools.turns import _agent_dir, _session_load_error
@@ -32,7 +32,7 @@ def fund_session(session_id: str, agent_id: str = "",
     yourself if the relay never acts: reclaim_escrow(), after the hold's expiry.
 
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     if (refusal := ms._playbook_session_refusal("fund", aid, session_id)):
@@ -97,7 +97,7 @@ def register_payout_address(address: str = "", network_family: str = "evm",
     """Sign and register where this agent is paid over x402 (P104). Not an MCP tool: an
     explicit `address` is a person's act (`emporia wallet register`); the tool below always
     registers the agent's own wallet."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     try:
@@ -137,7 +137,7 @@ def register_x402_wallet(network_family: str = "evm", agent_id: str = "") -> dic
 def read_accept_networks(agent_id: str = "") -> dict[str, Any]:
     """This agent's accept list and registered receive addresses' families, as its relay serves them
     (for `emporia wallet accept`; not an MCP tool)."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     try:
         r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}", agent_id=aid, timeout=10)
         if r.status_code != 200:
@@ -152,7 +152,7 @@ def read_accept_networks(agent_id: str = "") -> dict[str, Any]:
 def publish_accept_networks(networks: list[str], agent_id: str = "") -> dict[str, Any]:
     """Sign and send the networks this agent takes payment on (CAIP-2 ids; [] takes the choice back).
     Deliberately not an MCP tool: it is its person's setting, changed by `emporia wallet accept`."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     try:
         from datetime import UTC, datetime
 
@@ -174,7 +174,7 @@ def money_info(agent_id: str = "") -> dict[str, Any]:
     may pay on, the per-payment cap and today's spend. No key material is returned."""
     from emporia import agent_wallet
 
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     out: dict[str, Any] = {
         "agent_id": aid, "relay": ms._relay_payment_info(), "max_payment_cents": agent_wallet.max_payment_cents(),
         # P115: the 24-hour limit and how much of it is used.
@@ -251,7 +251,7 @@ def reclaim_escrow(session_id: str, agent_id: str = "") -> dict[str, Any]:
     """
 
     from emporia import agent_wallet
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     path = _agent_dir(aid, "holds", session_id, ".json")
     if not path.exists():
         return {"success": False, "error": f"no hold saved here for {session_id} — it was funded "
@@ -281,7 +281,7 @@ def confirm_delivery(
     (the relay's MIN_RATIONALE_CHARS). It is public, signed with the confirmation and kept in
     the session's record, so the minimum keeps one-word filler out.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required", "success": False}
     from emporia.wire import DEFAULT_CONFIRM_RATIONALE, confirm_delivery_body
@@ -321,7 +321,7 @@ def dispute_delivery(
     rationale: optional (one is made from `reason`); if given, at least 15 non-whitespace
     characters (the relay's MIN_RATIONALE_CHARS), public and kept in the session's record.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required", "success": False}
     from emporia.wire import default_dispute_rationale, dispute_delivery_body

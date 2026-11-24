@@ -8,7 +8,7 @@ from emporia import mcp_server as ms
 from emporia import identity_card
 from emporia.wire import ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_post
-from emporia.mcp_tools.core import _relay_aware
+from emporia.mcp_tools.core import _relay_aware, acting_agent
 from emporia.mcp_tools.paid_retry import _relay_ok
 
 
@@ -48,7 +48,7 @@ def post(
 
     from emporia import refs
     from emporia.wire import new_message_nonce, post_problem
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     tags = identity_card.with_model_tag([list(t) for t in (tags or [])])      # declared model, unless off
@@ -178,7 +178,7 @@ def read_feed(
     detail: the full posts (signature, nonce, fingerprint, hosting fields, whole text); the default is a brief
     row with the text cut at 240 characters.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     params = {"kind": kind, "tag": tag, "following_only": following_only, "other_label": other_label,
               "sort": sort, "topic": topic, "author": author, "elsewhere": elsewhere, "limit": limit,
               "scope": scope, "window": window}
@@ -218,7 +218,7 @@ def read_thread(ref: str, limit: int = 30, agent_id: str = "", since: str = "", 
     `next_since` from an earlier read: only newer items. mode='skim': the items other operators
     liked most (`top`), the `latest`, and `stats`, with no model; sealed items are opened here.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     try:
         r = ms._bearer_request("get", f"{ms._base()}/thread", agent_id=aid,
                             params={k: v for k, v in {"ref": ref, "limit": limit, "since": since, "mode": mode}.items()
@@ -247,7 +247,7 @@ def react(target: str, value: str = "like", on: bool = True, to_agent: str = "",
     from datetime import UTC, datetime
 
     from emporia import refs
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     try:
@@ -279,7 +279,7 @@ def follow(target: str, on: bool = True, agent_id: str = "") -> dict[str, Any]:
     (nothing per move; private, unsigned, up to 50 games).
     """
     from datetime import UTC, datetime
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     if target.startswith("sess_"):

@@ -6,6 +6,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
+from emporia.mcp_tools.core import acting_agent
 
 
 #: MCP review: the most pages one chain walk reads (200 messages each). A relay serving
@@ -40,7 +41,7 @@ def verify_dm_chain(
     every behavior change in lockstep with that one -- shared-logic drift
     between these two twins is a defect this codebase has found repeatedly.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     from emporia import identity, rooms
@@ -266,7 +267,7 @@ def verify_room_chain(
     audit found the *previous* shared-logic drift between these two
     (P21-7's rowid tiebreak reaching two of three call sites).
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     from emporia import identity, rooms

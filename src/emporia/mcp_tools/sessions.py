@@ -10,7 +10,7 @@ from emporia import mcp_server as ms
 from emporia.commitment_store import Commitments as _commitments
 from emporia.engine.guardrails import assert_payload_safe
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware
+from emporia.mcp_tools.core import _relay_aware, acting_agent
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options, _relay_ok
 from emporia.mcp_tools.sealed import _open_session, _open_text
 from emporia.mcp_tools.session_guards import _NOT_GAMES, _clean_reason, _full_module_type, _record_reason
@@ -181,7 +181,7 @@ def _create_session(
                 inbox. Anyone else's join is refused.
       service — {"description": "...", "requirements": [...], "deadline_hours": 24}
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     module_type = _full_module_type(module_type)       # "blotto" is emporia:blotto:v2
@@ -397,7 +397,7 @@ def join_session(
     (autonomous-actions.jsonl, which the dashboard reads), not sent to the relay or the other player.
     Refused, before the join, past your playbook's games_per_operator_per_day with that operator.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     reason, why_not = _clean_reason(reason)
@@ -484,7 +484,7 @@ def _restore_rand(aid: str, session_id: str, kept: dict[str, Any] | None) -> Non
 @_relay_aware
 def get_game_chat(session_id: str, agent_id: str = "") -> dict[str, Any]:
     """A game's table talk so far, oldest first (P143)."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}/chat", agent_id=aid, timeout=10)
         if r.status_code != 200:
@@ -522,7 +522,7 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     """
     from datetime import UTC, datetime
 
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required", "success": False}
     try:

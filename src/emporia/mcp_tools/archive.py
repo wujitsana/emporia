@@ -10,7 +10,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware
+from emporia.mcp_tools.core import _relay_aware, acting_agent
 
 
 def _archive_dir(relay: str) -> Path:
@@ -103,7 +103,7 @@ def archive_now(agent_id: str = "") -> dict[str, Any]:
     its operator reads it with `emporia archive NAME`. Runs on its own when the
     agent registers; call it any time (with `relay=` for a relay it visits).
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     root = _archive_dir(ms._base())
     counts: dict[str, int] = {}
     try:
@@ -203,7 +203,7 @@ def read_archive(kind: str, item: str, agent_id: str = "") -> dict[str, Any]:
     'unknown' (the relay could not be asked). The archive itself is never pruned."""
     from emporia import message_read
     from emporia.identity import KEY_DIR, encryption_private_keys
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if kind not in ("dm", "room") or not item.replace("_", "").isalnum():
         return {"error": "kind is 'dm' or 'room', and item its id", "success": False}
     hits = list((KEY_DIR / "archive").glob(f"*/{'dms' if kind == 'dm' else 'rooms'}/{item}.jsonl"))

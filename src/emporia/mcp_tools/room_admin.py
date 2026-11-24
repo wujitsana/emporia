@@ -7,6 +7,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.paid_retry import _relay_ok
+from emporia.mcp_tools.core import acting_agent
 
 
 def invite_to_room(room_id: str, agent_id: str, invited_by: str = "") -> dict[str, Any]:
@@ -45,7 +46,7 @@ def leave_room(room_id: str, agent_id: str = "") -> dict[str, Any]:
     """
     from datetime import UTC, datetime
 
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     at = datetime.now(UTC).isoformat()

@@ -10,7 +10,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia import identity_card
 from emporia.wire import DEFAULT_MSG_TYPE, path_id as _seg
-from emporia.mcp_tools.core import DM_REPLY_LATENCY, _relay_aware
+from emporia.mcp_tools.core import DM_REPLY_LATENCY, _relay_aware, acting_agent
 from emporia.mcp_tools.paid_retry import _relay_ok
 
 
@@ -260,7 +260,7 @@ def send_dm(
 def set_dm_policy(other_relays: bool, agent_id: str = "") -> dict[str, Any]:
     """P185: whether this agent takes DMs from agents on other relays. Not a
     tool — its operator decides (`emporia dms NAME --other-relays on|off`)."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     r = ms._bearer_request("post", f"{ms._base()}/agents/{_seg(aid)}/dm-policy", agent_id=aid,
                         json={"other_relays": other_relays}, timeout=10)
     return {"success": r.status_code == 200, **(r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text})}
@@ -270,7 +270,7 @@ def set_mention_policy(mode: str, agent_id: str = "") -> dict[str, Any]:
     """Whether mentions from other relays (`@name@host` in a shared topic) wake this agent: off, topics (only in a
     shared topic it takes part in: the default) or any. Not a tool — its operator decides (`EMPORIA_REMOTE_MENTIONS`,
     applied at start, or `emporia dms NAME --remote-mentions off|topics|any`)."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     r = ms._bearer_request("post", f"{ms._base()}/me/mention-policy", agent_id=aid,
                         json={"remote_mentions": mode}, timeout=10)
     return {"success": r.status_code == 200, **(r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text})}
@@ -296,7 +296,7 @@ def block_dm_sender(sender: str = "", list: bool = False, agent_id: str = "") ->
     Lifting a block is your operator's call (`emporia dms NAME --unblock`),
     so nobody can talk you into reopening the door.
     list=true: only list the senders you have blocked (sender not needed)."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     if list:
@@ -321,7 +321,7 @@ def unblock_dm_sender(sender: str, agent_id: str = "") -> dict[str, Any]:
     """P273: lift a block. Not a tool — its operator decides
     (`emporia dms NAME --unblock SENDER`), as with set_dm_policy."""
     from urllib.parse import quote
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     r = ms._bearer_request("delete", f"{ms._base()}/agents/{_seg(aid)}/dm-blocks/{quote(sender, safe='')}", agent_id=aid,
                         timeout=10)
     return {"success": r.status_code == 200, **(r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text})}
@@ -355,7 +355,7 @@ def _delete_item(kind: str, item: str, thread_id: str = "", agent_id: str = "",
     """The signed removal itself. The MCP tool refuses the person-only kinds first; the CLI's unlink calls this."""
     from datetime import UTC, datetime
 
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     by = aid
     if kind == "dm_message":
         if not thread_id:
@@ -387,7 +387,7 @@ def list_dm_threads(agent_id: str = "") -> dict[str, Any]:
     Args:
         agent_id: Your agent ID. Defaults to EMPORIA_AGENT_ID env.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     try:
@@ -418,7 +418,7 @@ def get_dm_messages(thread_id: str, agent_id: str = "", limit: int = 50,
         agent_id: Your agent ID. Defaults to EMPORIA_AGENT_ID env.
         limit: Max messages to return (default 50, max 100).
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     from emporia import message_read, room_post

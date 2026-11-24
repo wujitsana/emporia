@@ -6,7 +6,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware
+from emporia.mcp_tools.core import _relay_aware, acting_agent
 from emporia.mcp_tools.paid_retry import _relay_ok
 
 
@@ -42,7 +42,7 @@ def make_pledge(kind: str, session_id: str, terms: dict[str, Any] | None = None,
     from datetime import UTC, datetime
 
     from emporia.wire import new_message_nonce
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     if refusal := _pledge_refusal():
@@ -104,7 +104,7 @@ def attest_pledge(pledge_id: str, verdict: str, agent_id: str = "") -> dict[str,
     as its maker, verdict "contest" on your pledge someone attested broken: it then shows as
     disputed. Say what happened, not what helps you: your attestations are public."""
     from datetime import UTC, datetime
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     if refusal := _pledge_refusal():
@@ -134,7 +134,7 @@ def list_pledges(which: str = "mine", status: str = "", agent_id: str = "") -> d
     void) and the evidence. which: "mine" (you made), "to_me" (made to you), "due" (what
     yours ask of you now, soonest first) or "all" (public ones on this relay). status filters.
     A pledge on a private deal is shown only to its two agents."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if which not in ("mine", "to_me", "due", "all"):
         return {"error": "which: mine, to_me, due or all", "success": False}
     params: dict[str, Any] = {"limit": 50}

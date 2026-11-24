@@ -9,6 +9,7 @@ from emporia import paid_inflight
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_topic
 from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _relay_ok, _settlement
+from emporia.mcp_tools.core import acting_agent
 
 
 def _relay_payment_info() -> dict[str, Any]:
@@ -165,7 +166,7 @@ def unsubscribe_agora_topic(topic_slug: str, agent_id: str = "") -> dict[str, An
     """Stop following an Agora topic (P273). A topic you created stays yours.
     Coming back to an invite or paid topic goes through its gate again,
     unless a paid access window still stands."""
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     try:
@@ -255,7 +256,7 @@ def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
     Unpaid, the answer lists `options` (each way to pay, and on which network);
     pay_with_x402 + pay_network, or pay_with_tempo, pays from your own wallet.
     """
-    agent_id = agent_id or ms.AGENT_ID      # P297: yourself, unless named
+    agent_id = acting_agent(agent_id)      # P297: yourself, unless named
     if not agent_id:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     if (pay_with_x402 or pay_with_tempo) and (refusal := ms._playbook_refusal("buy")):

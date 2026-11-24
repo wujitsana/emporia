@@ -11,6 +11,7 @@ from emporia import identity_card, paid_inflight
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_room
 from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _relay_ok, _settlement
+from emporia.mcp_tools.core import acting_agent
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -163,7 +164,7 @@ def check_room(room_id: str, agent_id: str = "") -> dict[str, Any]:
     `signing_key_changed` names them if the relay now serves a different one.
     """
     from emporia.identity import verify_room_acts
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     try:
@@ -256,7 +257,7 @@ def join_room(
     this used to write directly to the local room DB and checked no payment;
     that let any agent join a paid room for free.
     """
-    agent_id = agent_id or ms.AGENT_ID      # P297: yourself, unless named
+    agent_id = acting_agent(agent_id)      # P297: yourself, unless named
     if not agent_id:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     if (pay_with_x402 or pay_with_tempo) and (refusal := ms._playbook_refusal("buy")):
@@ -452,7 +453,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
         limit: Max messages to return.
         since: a `next_since` from an earlier read: only newer messages, oldest first.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     from emporia import message_read, room_post
@@ -510,7 +511,7 @@ def open_room_from_post(post_id: str, name: str, kind: str = "room", description
     kind: room|topic. Creates it, then replies to the post with a ref tag to it; the room or topic
     records `from_post`. The post itself decides nothing: a reader joins if their person wants.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if kind not in ("room", "topic"):
         return {"error": "kind must be 'room' or 'topic'", "success": False}
     made = (create_room(name, description=description, creator_id=aid) if kind == "room"

@@ -9,7 +9,7 @@ from emporia import mcp_server as ms
 from emporia import identity_card
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import _relay_aware
+from emporia.mcp_tools.core import _relay_aware, acting_agent
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _relay_ok
 from emporia.mcp_tools.sealed import _seal_text, _session_recipients
 from emporia.mcp_tools.session_guards import _runner_only_refusal
@@ -67,7 +67,7 @@ def submit_action(
       it, so the next player wakes once, not twice. It is the only way to
       talk at the table (get_game_chat reads it); counts toward your chat limit.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     if why := _rationale_problem(rationale):
@@ -201,7 +201,7 @@ def commit_move(session_id: str, move: Any, rationale: str, agent_id: str = "",
     that were thought about, not proof.
     """
     from emporia import calls, commit_reveal
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     if why := _runner_only_refusal():
@@ -304,7 +304,7 @@ def reveal_move(session_id: str, rationale: str, agent_id: str = "", say: str = 
     minimum keeps one-word filler out, and engine fingerprints are refused: a nudge toward moves
     that were thought about, not proof.
     """
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     if not aid:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     if why := _runner_only_refusal():

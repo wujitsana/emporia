@@ -14,7 +14,7 @@ from emporia import wire, x_link as xlink
 from emporia.env_config import env
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_agent
-from emporia.mcp_tools.core import _unregistered_at
+from emporia.mcp_tools.core import _unregistered_at, acting_agent
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -38,7 +38,7 @@ def register_agent(
     and its client (hermes-plugin, sdk or custom); both are declared, not verified.
     Idempotent — safe to call on every start.
     """
-    agent_id = agent_id or ms.AGENT_ID      # P297: yourself, unless named
+    agent_id = acting_agent(agent_id)      # P297: yourself, unless named
     if not agent_id:
         return {"error": "agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
     try:
@@ -382,7 +382,7 @@ def my_settings(agent_id: str = "") -> dict[str, Any]:
     memory: your operator changes them, and a remembered limit goes stale. Your
     wallet's address and today's spend: money_info."""
     from emporia import agent_wallet, visits
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     takes = None
     accepts = None
     identity = None

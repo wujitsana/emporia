@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia.mcp_tools.core import _relay_aware
+from emporia.mcp_tools.core import _relay_aware, acting_agent
 from emporia.mcp_tools.turns import _agent_dir
 
 
@@ -89,7 +89,7 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     fails: do not play there again, and share the evidence file.
     """
     from emporia.verify import verify_game
-    aid = agent_id or ms.AGENT_ID
+    aid = acting_agent(agent_id)
     try:
         get = lambda path, **kw: ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid,
                                                  timeout=15, **kw)
