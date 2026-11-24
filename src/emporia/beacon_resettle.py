@@ -25,6 +25,9 @@ MARKER = "beacon_resettle_2_1_1"
 LOG_NAME = "beacon_resettle.jsonl"
 HISTORY_REASON = ("a beacon round was not read before the clock ran out (relay before 2.1.1), so the game ended with "
                   "no result")
+#: Ends a clock decides. A game the old relay voided is given one of these now only because its round was read later,
+#: long after its players waited on it: that is the relay's lateness, never a player's, so it stays a void.
+CLOCK_ENDS = frozenset({"timeout", "unrevealed", "no_reveals", "forfeit"})
 
 
 def _filled(module, state: SessionState) -> SessionState:
@@ -93,6 +96,8 @@ def settle() -> dict[str, int]:
                 old = _old_termination(sid)
                 if outcome.get("termination") == "void" and outcome.get("beacon_lost") is not None:
                     outcome = _history_void(outcome)
+                elif old in ("void", "unrecorded") and outcome.get("termination") in CLOCK_ENDS:
+                    outcome = _history_void(outcome)    # a round read late must not time out a player who waited on it
                 _store(sid, state, outcome)
                 if outcome.get("termination") != "void":
                     from emporia.routes.sessions.rand_commits import _record_rand_result

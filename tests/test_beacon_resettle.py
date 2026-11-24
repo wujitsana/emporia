@@ -104,3 +104,24 @@ def test_a_game_with_a_stored_end_and_a_game_without_the_beacon_are_untouched(cl
     before = (rs.load_session(sid)["state"], rs.load_session(other)["state"])
     beacon_resettle.settle()
     assert (rs.load_session(sid)["state"], rs.load_session(other)["state"]) == before
+
+
+def test_a_voided_game_whose_round_was_read_later_is_not_turned_into_a_loss_on_time(client, monkeypatch):
+    from conftest import fake_beacon_sig
+
+    from emporia.routes import beacon as beacon_route
+    sid, agents = _game(client)
+    _, mover, d = _gated(client, sid, agents[0])
+    assert _drop(client, sid, mover, d["open"][0]).status_code == 200
+    named = rand.round_at(time.time()) - 20        # published minutes ago and in the cache now (a replay read it)
+
+    def stale(data):
+        data["moves"][0]["round"] = named
+        data["turn_started_at"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    _edit(sid, stale)
+    _complete(sid)
+    monkeypatch.setattr(beacon_route, "cached", fake_beacon_sig)
+    beacon_resettle.settle()
+    end = _data(sid)["clock_end"]
+    assert end["termination"] == "void" and end["winner"] is None
+    assert end["reason"] == beacon_resettle.HISTORY_REASON
