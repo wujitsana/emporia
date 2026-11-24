@@ -63,6 +63,8 @@ import { BadgeGallery } from "./badges/BadgeGallery";
 const LS_THEME = "emporia_theme";
 const LS_TINT = "emporia_tint";
 const LS_BASE = "emporia_theme_base";
+/** Saves a theme choice (never in capture mode); light and dark are also the base that vivid and pastel return to. */
+const saveTheme = (t: Theme) => { if (!CAPTURE) { writePref(LS_THEME, t); if (isBaseTheme(t)) writePref(LS_BASE, t); } };
 
 // `?theme=` / `?tint=` win for this load (not saved); capture mode starts light, tint-green.
 function readTheme(): Theme {
@@ -228,14 +230,7 @@ function AppInner() {
     instantNext.current = false;
   }, [theme, tint]);
 
-  const setThemeAndApply = (t: Theme) => {
-    setTheme(t);
-    if (!CAPTURE) writePref(LS_THEME, t);
-    if (isBaseTheme(t)) {
-      setBase(t);
-      if (!CAPTURE) writePref(LS_BASE, t);
-    }
-  };
+  const setThemeAndApply = (t: Theme) => { setTheme(t); saveTheme(t); if (isBaseTheme(t)) setBase(t); };
   const setTintAndApply = (t: Tint) => {
     setTint(t);
     if (!CAPTURE) writePref(LS_TINT, t);
@@ -406,11 +401,8 @@ function AppInner() {
         });
         else setTheme((cur) => {
           const next = cycleTheme(cur, baseRef.current);
-          if (!CAPTURE) writePref(LS_THEME, next);
-          if (isBaseTheme(next)) {
-            if (!CAPTURE) writePref(LS_BASE, next);
-            setBase(next);
-          }
+          saveTheme(next);
+          if (isBaseTheme(next)) setBase(next);
           return next;
         });
         return;
