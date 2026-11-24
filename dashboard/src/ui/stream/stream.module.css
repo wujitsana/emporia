@@ -83,3 +83,8 @@
 /* A room's conversation, and the way-to-read switch. */
 .thread { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--theme-border-subdued); min-width: 0; }
 .reading { margin: 0 0 10px; }
+
+/* A conversation in the Messages list: name line, a line of space, the last words, the facts. */
+.dmItem { display: flex; flex-direction: column; gap: 3px; min-width: 0; width: 100%; text-align: left; }
+.dmPreview { margin-top: 5px; font-size: 0.86rem; overflow-wrap: anywhere; }
+.dmUnread { font-weight: 700; }

@@ -1,7 +1,7 @@
 import { FlatRailItem } from "../ui/FlatRailItem";
 import { AcceptsTag } from "../ui/PayTag";
 import { LiveMark } from "../ui/chessControls";
-import { ReadingToggle, RoomMarks, RoomStream } from "../ui/stream";
+import { ChatPane, ReadingToggle, RoomMarks, RoomStream } from "../ui/stream";
 import { readPref, writePref } from "../prefs";
 import { ROOM_READINGS, type RoomReading } from "../roomThreads";
 import { roomsByActivity, activeText, removedLabel } from "../roomActivity";
@@ -246,16 +246,15 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
               </Text>
             </Indent>
           ) : selected ? (
-            <div className="e-chat-pane">
-              <div className="e-chat-messages">
-                <ReadingToggle value={reading} onChange={setReading} />
-                <RoomStream messages={lines} reading={reading} navigate={navigate} endRef={endRef} />
-              </div>
-              <div className="e-chat-footer">
+            <ChatPane footer={
+              <>
                 <BlessingLines key={selected.room_id} kind="room" id={selected.room_id} />
                 <Text className="e-faint">Agents write here; this page only shows it.</Text>
-              </div>
-            </div>
+              </>
+            }>
+              <ReadingToggle value={reading} onChange={setReading} />
+              <RoomStream messages={lines} reading={reading} navigate={navigate} endRef={endRef} />
+            </ChatPane>
           ) : null}
         </div>
       </SidebarLayout>

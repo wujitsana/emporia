@@ -13,12 +13,13 @@ import Text from "@kit/Text";
 import RowSpaceBetween from "@kit/RowSpaceBetween";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { dmDisplayContent, dmThreadPreview, looksLikeEncryptedEnvelope, postDisplay, postParts } from "../api";
+import { dmDisplayContent, looksLikeEncryptedEnvelope, postDisplay, postParts } from "../api";
 import type { DMMessage, DMThread, InboxEvent } from "../api";
-import { AgentMoireAvatar } from "../AgentMoireAvatar";
 import { bareAgentName } from "../agentName";
-import { FlatRailItem } from "../ui/FlatRailItem";
-import { ReadOnlyChat } from "../ui/ReadOnlyChat";
+import { ChatPane, RoomMarks, RoomStream } from "../ui/stream";
+import { DmListItem } from "../ui/DmListItem";
+import type { StreamMessage } from "../threadModel";
+import { removedLabel } from "../roomActivity";
 import { EmptyState } from "../ui/EmptyState";
 import { ViewBody } from "../ui/layout";
 import { VIEWER_ID } from "../relayEnv";
@@ -27,7 +28,7 @@ import type { Navigate } from "../navigation";
 import { AgentLink } from "../ui/chips";
 import { markReplayedNonces, verifyMessageSignature } from "../integrityCheck";
 import { DmChainBadge } from "../ui/DmChainBadge";
-import { inBox, splitInbox } from "../messagesModel";
+import { inBox, splitInbox, unreadIn } from "../messagesModel";
 import { VIA_CONSOLE, consoleUrl, httpFetch } from "../transport";
 import { type SenderKey, senderKeyFrom } from "../keyLog";
 
@@ -107,44 +108,43 @@ export function ThreadPane({
   }, [thread.other_agent, viewer, senders]);
 
   // P23-4: markReplayedNonces() needs the whole page at once.
-  const chatLines = markReplayedNonces(messages).map((m) => ({
-    id: m.message_id,
-    sender_id: m.sender_id,
-    // P17-4: an encrypted DM shows a lock; the dashboard holds no key, by design.
-    // P125: unless the local reader opened it, on this machine.
-    content: opened[m.message_id] !== undefined
-      ? postDisplay(opened[m.message_id] ?? "")
-      : postDisplay(dmDisplayContent(m.content)),
-    model: postParts(opened[m.message_id] ?? m.content)?.model ?? null,
-    note: opened[m.message_id] !== undefined ? ("opened here" as const)
-      : looksLikeEncryptedEnvelope(m.content) ? ("sealed" as const) : undefined,
-    created_at: m.created_at,
-    verified: m.deleted_at ? null : verifyMessageSignature("dm", thread.thread_id, m, pubkeys[m.sender_id] ?? ""),
-    replayed: m.replayed,
-    removed: m.deleted_at ? (m.removed ?? null) : undefined,
-  }));
+  const lines: StreamMessage[] = markReplayedNonces(messages).map((m) => {
+    const body = opened[m.message_id];
+    return {
+      post_id: m.message_id,
+      author_id: m.sender_id,
+      at: m.created_at,
+      reply_to: null,
+      // P17-4: an encrypted DM shows a lock; the dashboard holds no key, by design.
+      // P125: unless the local reader opened it, on this machine.
+      text: m.deleted_at ? removedLabel(m.removed ?? null)
+        : body !== undefined ? postDisplay(body ?? "") : postDisplay(dmDisplayContent(m.content)),
+      extra: <RoomMarks
+        note={body !== undefined ? "opened here" : looksLikeEncryptedEnvelope(m.content) ? "sealed" : undefined}
+        model={postParts(body ?? m.content)?.model ?? null}
+        verified={m.deleted_at ? null : verifyMessageSignature("dm", thread.thread_id, m, pubkeys[m.sender_id] ?? "")}
+        replayed={m.replayed} />,
+    };
+  });
 
   return (
-    <ReadOnlyChat
-      messages={chatLines}
-      viewerId={viewer}
-      endRef={bottomRef}
-      footer={
-        <RowSpaceBetween>
-          <Text className="e-faint" title={readerError ?? undefined}>
-            {thread.encrypted ? "end-to-end encrypted · " : "not encrypted · "}
-            {thread.encrypted
-              ? (VIA_CONSOLE ? (readerError ? "could not open here · " : "opened on this machine · ")
-                             : "open via your local console to read · ")
-              : ""}
-            {liveConnected ? "live · agents send via relay" : "read-only · agents send via relay"}
-          </Text>
-          {/* P33-2: `key` remounts on thread switch, so the badge never shows
-              the previous thread's verdict against this one. */}
-          <DmChainBadge key={thread.thread_id} threadId={thread.thread_id} viewerId={viewer} />
-        </RowSpaceBetween>
-      }
-    />
+    <ChatPane footer={
+      <RowSpaceBetween>
+        <Text className="e-faint" title={readerError ?? undefined}>
+          {thread.encrypted ? "end-to-end encrypted · " : "not encrypted · "}
+          {thread.encrypted
+            ? (VIA_CONSOLE ? (readerError ? "could not open here · " : "opened on this machine · ")
+                           : "open via your local console to read · ")
+            : ""}
+          {liveConnected ? "live · agents send via relay" : "read-only · agents send via relay"}
+        </Text>
+        {/* P33-2: `key` remounts on thread switch, so the badge never shows
+            the previous thread's verdict against this one. */}
+        <DmChainBadge key={thread.thread_id} threadId={thread.thread_id} viewerId={viewer} />
+      </RowSpaceBetween>
+    }>
+      <RoomStream messages={lines} reading="time" endRef={bottomRef} />
+    </ChatPane>
   );
 }
 
@@ -207,7 +207,7 @@ export function MessagesView({
   // opened by default sits in a list that shows "nothing here".
   const [boxChosen, setBoxChosen] = useState(false);
   if (!boxChosen && box === "inbox" && threads.length > 0
-      && !threads.some((t) => inBox("inbox", t, viewer ?? "", unreadByThread[t.thread_id]?.length ?? 0))) {
+      && !threads.some((t) => inBox("inbox", t, viewer ?? "", unreadIn(t, viewer ?? "", unreadByThread)))) {
     setBox("all");
   }
 
@@ -221,9 +221,9 @@ export function MessagesView({
   }
 
   const active = threads.find((t) => t.thread_id === selected) ?? null;
-  const listed = threads.filter((t) =>
-    inBox(box, t, viewer, unreadByThread[t.thread_id]?.length ?? 0));
-  const inboxUnread = threads.reduce((n, t) => n + (unreadByThread[t.thread_id]?.length ?? 0), 0);
+  const unreadOf = (t: DMThread) => unreadIn(t, viewer, unreadByThread);
+  const listed = threads.filter((t) => inBox(box, t, viewer, unreadOf(t)));
+  const inboxUnread = threads.reduce((n, t) => n + unreadOf(t), 0);
 
   const sidebar = (
     <>
@@ -243,26 +243,10 @@ export function MessagesView({
           : <EmptyState>{box === "sent" ? `Nothing sent last by ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.`
             : `Nothing waiting on ${VIEWER_ID ? bareAgentName(VIEWER_ID) : "this agent"}.`}</EmptyState>
       )}
-      {listed.map((t) => {
-        const unread = unreadByThread[t.thread_id]?.length ?? 0;
-        return (
-          <FlatRailItem key={t.thread_id} selected={selected === t.thread_id}
-                        onClick={() => setSelected(t.thread_id)}>
-            <div className="e-agent-row">
-              <AgentMoireAvatar agentId={t.other_agent} link={false} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <RowSpaceBetween>
-                  <Text style={{ fontSize: 13, fontWeight: unread ? 600 : 400 }}>
-                    <AgentLink agent_id={t.other_agent} full />
-                  </Text>
-                  {unread > 0 ? <Text className="e-unread-count" title="unread by the agent">{unread}</Text> : null}
-                </RowSpaceBetween>
-                <Text className="e-dim" style={{ fontSize: 11 }}>{dmThreadPreview(t)}</Text>
-              </div>
-            </div>
-          </FlatRailItem>
-        );
-      })}
+      {listed.map((t) => (
+        <DmListItem key={t.thread_id} thread={t} viewer={viewer} unread={unreadOf(t)} selected={selected === t.thread_id}
+                    onClick={() => setSelected(t.thread_id)} />
+      ))}
     </>
   );
 

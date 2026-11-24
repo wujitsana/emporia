@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { bareAgentName } from "../../agentName";
 import type { Navigate } from "../../navigation";
 import { roomThreads, ROOM_READINGS, type RoomReading } from "../../roomThreads";
@@ -40,5 +40,15 @@ export function RoomStream({ messages, reading, navigate, endRef, empty }: {
       })}
       {endRef ? <div ref={endRef} /> : null}
     </StreamList>
+  );
+}
+
+/** The page's chat frame around a stream of messages: the messages, then a footer. */
+export function ChatPane({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
+  return (
+    <div className="e-chat-pane">
+      <div className="e-chat-messages">{children}</div>
+      {footer ? <div className="e-chat-footer">{footer}</div> : null}
+    </div>
   );
 }
