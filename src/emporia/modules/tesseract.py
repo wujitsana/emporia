@@ -670,8 +670,8 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
         participants = state.metadata.get("participants", [])
         data = state.data
-        if len(participants) < data.get("players", 99):
-            return False, {}
+        if len(participants) < data.get("players", 99): return False, {}
+        if data.get("clock_end"): return True, data["clock_end"]     # the clock ended it: the stored result
         if data.get("voided"):
             v = data["voided"]
             return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}")

@@ -345,6 +345,7 @@ revealing forfeits (-1).
         data = state.data
         if len(participants) < data.get("players", 99):
             return False, {}
+        if data.get("clock_end"): return True, data["clock_end"]     # the clock ended it: the stored result
         if data.get("voided"):
             v = data["voided"]
             return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", **self._record(data, {}))
