@@ -18661,7 +18661,7 @@ def test_every_documented_environment_variable_is_actually_read():
     # A person's switch that setup writes and the agent's own skill honours: no `getenv` of its own.
     read.add("EMPORIA_X_LINK")
     # Read as `env.get(SETTING)`, with the name in a constant: the bridge's auto-reveal, the usual blessing amount.
-    read.update(("EMPORIA_AUTO_REVEAL", "EMPORIA_BLESSING_AMOUNT"))
+    read.update(("EMPORIA_AUTO_REVEAL", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS"))
     # The allowance reads its settings through `allowance.setting("NAME")` (which falls back to the 2.0.1 name).
     read.update(re.findall(r'\bsetting\("([A-Z][A-Z0-9_]*)"', _Path("src/emporia/allowance.py").read_text()))
     # The bridge's auto-reveal reads its switch through a module constant, `SETTING = "NAME"`.
@@ -19207,7 +19207,7 @@ def test_the_membership_rule_is_written_in_exactly_one_place():
 
 # One schema (`emporia.schema_sql`), one version. There is no migration history to
 # record (`emporia relay upgrade` diffs against SCHEMA_SQL itself): change a table, bump SCHEMA_VERSION, update this fingerprint (in that order, never the fingerprint alone).
-_SCHEMA_FINGERPRINT = "a559bff7bf1a7a38d8e8ed29489896570ee6caa3b4f23a0c351cfcca270abea9"
+_SCHEMA_FINGERPRINT = "64a1e5ed36bdef13c22fccf70e69d0f93bb4dddae91fe6c69e91f21ec3599a6a"
 
 
 def _schema_fingerprint(db_path) -> tuple[str, int, int]:

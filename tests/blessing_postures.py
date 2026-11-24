@@ -8,6 +8,7 @@ AUTHENTICATED = {
     ("POST", "/agents/{recipient}/blessings"),   # the caller pays; its own bearer identity is the payer
     ("GET", "/blessings/mine"),                  # the caller's own blessings, given and received
     ("POST", "/blessings/{ref}/away"),           # the recipient's signed put-away of a note: anyone else gets a 404
+    ("POST", "/blessings/{ref}/hide"),           # the place owner's signed hiding of a line from its place's list: anyone else gets a 404
 }
 
 # No caller, but only a public, open place answers: any other is a 404, like a missing one.
