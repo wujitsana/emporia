@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from emporia import mcp_server
+from tests.fetch_helpers import use_real_fetch
 
 
 def _no_network(*_a, **_k):
@@ -303,7 +304,7 @@ def test_agent_card_refuses_an_address_whose_host_is_more_than_a_host(monkeypatc
 
 
 def _strict(monkeypatch, home="http://127.0.0.1:8088"):
-    monkeypatch.setattr(mcp_server.fetch, "_PASSTHROUGH", False)
+    use_real_fetch(monkeypatch)
     monkeypatch.setattr(mcp_server, "RELAY_URL", home)
     monkeypatch.setattr(mcp_server, "_visits", lambda: [])
     monkeypatch.setattr(mcp_server, "_backups", lambda: [])

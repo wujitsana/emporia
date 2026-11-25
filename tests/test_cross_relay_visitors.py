@@ -21,6 +21,7 @@ import e2e_tesseract as E
 from emporia import identity, identity_card, operators, passport, signing, visitors, wire
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from tests.fetch_helpers import use_real_fetch
 
 HOME = "http://home-relay.test"
 HOME_ID = "rl_homerelay0001"
@@ -493,7 +494,7 @@ def test_the_home_check_never_calls_a_private_address_and_tells_nothing_of_why(m
     called; the check says it cannot be made (one text for every such address), and a call that went out and failed says
     one other thing whatever went wrong."""
     from emporia import fetch
-    monkeypatch.setattr(fetch, "_PASSTHROUGH", False)
+    use_real_fetch(monkeypatch)
     called: list[str] = []
     monkeypatch.setattr(fetch, "get", lambda url, **kw: called.append(url))
     for url in ("https://127.0.0.1", "https://10.0.0.5:8080", "https://169.254.169.254", "https://192.168.1.1",
@@ -511,7 +512,7 @@ def test_an_operator_listed_local_home_is_checked_and_an_unlisted_one_says_it_ca
     said "register again". EMPORIA_TRUSTED_LOCAL_HOSTS (the relay operator's own list) lets the check call a listed
     host; unset, nothing changes; the 403 says when the check cannot run."""
     from emporia import fetch
-    monkeypatch.setattr(fetch, "_PASSTHROUGH", False)
+    use_real_fetch(monkeypatch)
     monkeypatch.delenv("EMPORIA_TRUSTED_LOCAL_HOSTS", raising=False)
     assert visitors.target_problem("http://127.0.0.1:18622") == "not an https address"
     assert visitors.target_problem("https://127.0.0.1:18622") == "not a public address"
@@ -541,8 +542,7 @@ def test_an_operator_listed_local_home_is_checked_and_an_unlisted_one_says_it_ca
 def test_a_failed_name_lookup_is_a_retryable_no_answer_not_a_refused_address(monkeypatch):
     import socket
 
-    from emporia import fetch
-    monkeypatch.setattr(fetch, "_PASSTHROUGH", False)
+    use_real_fetch(monkeypatch)
 
     def gai(*a, **k):
         raise socket.gaierror("temporary failure")

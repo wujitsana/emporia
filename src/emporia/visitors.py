@@ -170,15 +170,13 @@ def target_problem(url: str) -> str:
     can aim: https only, a host name or public address (no loopback, private, link-local, unspecified or metadata
     address, by the address itself or by any address its name resolves to; `fetch.is_public_address` is the one
     rule, which also sees an IPv4 address carried inside an IPv6 one). The tests that stand in for other relays
-    patch the fetch (`fetch._PASSTHROUGH`) and skip this."""
+    replace this and `fetch.get` (tests/fetch_helpers.py) and skip it."""
     return _resolve(url)[0]
 
 
 def _resolve(url: str) -> tuple[str, list[str]]:
     """(why not, "") or ("", addresses): the name is resolved here once, and the call connects to one of these."""
     from emporia import fetch
-    if fetch._PASSTHROUGH:
-        return "", []
     # a home on the machine's own network is checked only where the operator listed it (EMPORIA_TRUSTED_LOCAL_HOSTS)
     return fetch.resolve_public(url, allow_trusted_local=True)
 

@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import fetch
+from tests.fetch_helpers import use_real_fetch
 
 
 class _Hostile(BaseHTTPRequestHandler):
@@ -47,7 +48,7 @@ class _Hostile(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def hostile(monkeypatch):
-    monkeypatch.setattr(fetch, "_PASSTHROUGH", False)
+    use_real_fetch(monkeypatch)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Hostile)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -130,3 +131,12 @@ def test_one_address_cannot_hold_more_than_its_share_of_websockets(monkeypatch):
     assert rs._WS_OPEN.get("203.0.113.50", 0) == 0           # closed sockets are given back
     with far.websocket_connect("/ws/events"):
         pass
+
+
+def test_production_code_holds_no_test_bypass_switch():
+    """The fetch limits and the public-address check have no switch in src: tests swap the functions
+    (tests/fetch_helpers.py). Fails if a pass-through name comes back."""
+    from pathlib import Path
+    src = Path(fetch.__file__).parent
+    offenders = [p.name for p in src.rglob("*.py") if "_PASSTHROUGH" in p.read_text()]
+    assert offenders == []

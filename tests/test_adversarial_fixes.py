@@ -5,6 +5,7 @@ import pytest
 
 from emporia import federation_dm as fd
 from tests import test_shared_topics as T
+from tests.fetch_helpers import use_real_fetch
 
 B_URL = T.B_URL
 client, host, carrier = T.client, T.host, T.carrier       # the shared-topics fixtures, reused
@@ -67,8 +68,8 @@ def test_a_name_that_answers_differently_the_second_time_reaches_nothing(monkeyp
     """DNS rebinding: the name was public when checked and loopback when connected."""
     import socket
 
-    from emporia import fetch, visitors
-    monkeypatch.setattr(fetch, "_PASSTHROUGH", False)
+    from emporia import visitors
+    use_real_fetch(monkeypatch)
     real_gai = socket.getaddrinfo
     lookups: list[int] = []
     dialed: list[tuple] = []
@@ -95,7 +96,7 @@ def test_the_pinned_call_keeps_the_name_as_host_and_tls_server_name(monkeypatch)
     import httpx
 
     from emporia import fetch
-    monkeypatch.setattr(fetch, "_PASSTHROUGH", False)
+    use_real_fetch(monkeypatch)
     seen = {}
 
     def stream(self, method, url, **kw):
@@ -128,8 +129,8 @@ def test_public_addresses_still_pass(raw):
 
 
 def test_the_home_check_refuses_those_as_hosts(monkeypatch):
-    from emporia import fetch, visitors
-    monkeypatch.setattr(fetch, "_PASSTHROUGH", False)
+    from emporia import visitors
+    use_real_fetch(monkeypatch)
     for u in ("https://[64:ff9b::7f00:1]", "https://[::7f00:1]", "https://[::ffff:0:7f00:1]", "https://[fec0::1]",
               "https://[2002:a00:1::1]"):
         assert visitors.target_problem(u) == "not a public address", u

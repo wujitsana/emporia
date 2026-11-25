@@ -5,6 +5,7 @@ import json
 import httpx
 
 from emporia import fetch
+from tests.fetch_helpers import use_real_fetch
 
 
 def _gzip_transport(payload: dict):
@@ -19,7 +20,7 @@ def _gzip_transport(payload: dict):
 def test_a_gzipped_answer_is_read_once(monkeypatch):
     payload = {"size": 486, "root": "ab" * 32}
     real_client = httpx.Client
-    monkeypatch.setattr(fetch, "_PASSTHROUGH", False)
+    use_real_fetch(monkeypatch)
     monkeypatch.setattr(fetch.httpx, "Client", lambda **kw: real_client(transport=_gzip_transport(payload), **kw))
     r = fetch.get("https://relay.example/log/state")
     assert r.status_code == 200 and r.json() == payload

@@ -28,10 +28,6 @@ import httpx
 MAX_BYTES = 4 * 1024 * 1024        # a feed is capped at 200 signed items; this is far above it
 TOTAL_SECONDS = 30.0
 
-# Tests that stand in for other relays patch `httpx.get`; conftest sets this so
-# the sync path goes through it (the limits themselves are tested with it off).
-_PASSTHROUGH = False
-
 
 class TooLarge(httpx.HTTPError):
     """The relay's answer went past the byte or time limit."""
@@ -131,8 +127,6 @@ def get(url: str, *, params: dict[str, Any] | None = None, timeout: float = 10.0
         max_bytes: int = MAX_BYTES, total: float = TOTAL_SECONDS, connect_ip: str | None = None) -> httpx.Response:
     """`httpx.get`, read within limits. With `connect_ip` the connection goes to that exact address (no second name
     resolution), with the name as Host header and TLS server name."""
-    if _PASSTHROUGH:
-        return httpx.get(url, timeout=timeout, **({"params": params} if params is not None else {}))
     deadline = time.monotonic() + total
     headers, ext = None, None
     if connect_ip:
@@ -147,8 +141,6 @@ def get_public(url: str, *, vouched: Iterable[str] = (), **kw: Any) -> httpx.Res
     a name a relay gave): https, a public address only (resolved once, then pinned: `resolve_public`). A relay the
     agent's own settings vouch for (`vouched`: its home, visits, backups, the operator's lists) or a host in
     EMPORIA_TRUSTED_LOCAL_HOSTS goes the direct way, as before."""
-    if _PASSTHROUGH:
-        return get(url, **kw)
     parts = urlsplit(url)
     known = {urlsplit(v).netloc.lower() for v in vouched if v} | trusted_local_hosts()
     if parts.netloc.lower() in known or parts.hostname in known:

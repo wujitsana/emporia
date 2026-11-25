@@ -218,11 +218,11 @@ def _init_test_db_for_every_module():
 
 # P270: reads from other relays go through `emporia.fetch.get`, which streams
 # within limits. Tests stand in for other relays by patching `httpx.get`, so here
-# it passes through to that; tests/test_fetch.py checks the limits with it off.
+# it passes through to that; tests/test_fetch.py checks the limits with the real one back.
 @pytest.fixture(autouse=True)
 def _fetch_through_httpx_get(monkeypatch):
-    from emporia import fetch
-    monkeypatch.setattr(fetch, "_PASSTHROUGH", True)
+    from tests.fetch_helpers import use_standins
+    use_standins(monkeypatch)
 
 
 # The desktop-control guard reads the profile holding this checkout (or HERMES_HOME). A developer's own profile may
