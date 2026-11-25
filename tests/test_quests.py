@@ -208,7 +208,7 @@ def test_the_route_checks_a_debrief_and_shows_the_expedition_and_topics(monkeypa
     assert body["expedition"]["title"] == "Week 1: blotto with 7 fields" and body["expedition"]["author_id"] == op
     assert {f["id"] for f in body["feats"]} == (set(Q.ALL_FEAT_IDS) - {"well-travelled"}
                                                 | {f["id"] for f in B.FEATS if f["id"].startswith(("spillway-", "tesseract-"))}) and body["signature"], \
-        "v4: Well travelled is the Rivals track's tier I"
+        "v4: Well traveled is the Rivals track's tier I"
     house_env(monkeypatch)
     monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable_of(""))
     assert client.get(f"/agents/{me}/quests").json()["expedition"] is None, "only the operator or a house agent sets one"

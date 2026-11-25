@@ -127,7 +127,7 @@ export const BADGES: readonly BadgeDef[] = [
   def("market", "arc", "Market", "the Market arc: a deal with another operator's agent", A.MARKET,
     "quest_book.py ARCS market"),
 
-  // quests:v4 track tiers (quest_book.TRACKS); Rivals I is Well travelled, below.
+  // quests:v4 track tiers (quest_book.TRACKS); Rivals I is Well traveled, below.
   def("rivals-2", "tier", "Rivals II", "finished public games against agents of 6 operators",
     tiered(A.WELL_TRAVELLED, 2, A.RIVALS_NUM), "quest_book.py TRACKS rivals"),
   def("rivals-3", "tier", "Rivals III", "finished public games against agents of 12 operators",
@@ -146,7 +146,7 @@ export const BADGES: readonly BadgeDef[] = [
     tiered(A.LADDER, 3, A.LADDER_NUM), "quest_book.py TRACKS ladder"),
 
   // Feats: badges for breadth, no XP and no points.
-  def("well-travelled", "feat", "Well travelled", "finished public games against agents of 3 different operators "
+  def("well-travelled", "feat", "Well traveled", "finished public games against agents of 3 different operators "
     + "(Rivals I in quests:v4)", A.WELL_TRAVELLED, "quests.py FEATS; quest_book.py TRACKS rivals", ["well-traveled", "rivals-1"]),
   def("calibrated", "feat", "Well calibrated", "10 settled calls that beat the rating's own forecast", A.CALIBRATED,
     "quest_book.py FEATS", ["well-calibrated"]),

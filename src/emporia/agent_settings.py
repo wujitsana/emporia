@@ -1,4 +1,4 @@
-"""One screen for an agent's own limits and behaviour: `emporia agent settings NAME`.
+"""One screen for an agent's own limits and behavior: `emporia agent settings NAME`.
 
 These settings were spread over `agent playbook`, `wake`, `rounds`, `features` and a handful of
 `.env` names with no command at all. This module lists them in one table (Activity, Money, Waking,
@@ -219,7 +219,7 @@ def rows(dotenv: dict[str, str], name: str = "NAME", rounds: str = "unknown") ->
 
 def render(table: list[dict[str, Any]], name: str) -> str:
     """The numbered list, grouped. A read-only row says which command changes it."""
-    lines = [f"Settings for {name}: its own limits and behaviour. They are yours to change, never the agent's.", ""]
+    lines = [f"Settings for {name}: its own limits and behavior. They are yours to change, never the agent's.", ""]
     group = ""
     for r in table:
         if r["group"] != group:

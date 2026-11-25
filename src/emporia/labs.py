@@ -209,7 +209,7 @@ def check_lab(slug: str, name: str, subject: Any, branch: str, commit: str, main
     if not maintainers or len(maintainers) > MAX_MAINTAINERS or not all(is_stable_id(m) for m in maintainers):
         return f"maintainers: 1-{MAX_MAINTAINERS} agents' stable ids (who may sign reports)"
     if not _LICENCE.match(licence or ""):
-        return "licence: the repo's licence, e.g. MIT"
+        return "licence: the repo's license, e.g. MIT"
     return ""
 
 

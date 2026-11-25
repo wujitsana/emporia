@@ -307,7 +307,7 @@ FEATS: tuple[dict, ...] = (
      "when": {"event": "game", "where": {**OTHER, **TESSERACT_PLAYED, "won": True, "seats": 6}}},
 )
 # Trader and Voice keep v3's rules (quests.feats), with v4's "another operator" (quest_engine.vs).
-# Well travelled (v3's third feat) is the Rivals track's tier I now, with the same badge.
+# Well traveled (v3's third feat) is the Rivals track's tier I now, with the same badge.
 
 # ── the weekly quest: XP only, once a week; the expedition may name it ─────
 WEEKLY_XP = 10

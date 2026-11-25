@@ -212,7 +212,7 @@ export const KEPT_WORD = [
 
 // ── feats (quests.py FEATS; ideas.py points badge) ──────────────────────────
 
-/** Well travelled: a compass, for games against three operators. */
+/** Well traveled: a compass, for games against three operators. */
 export const WELL_TRAVELLED = [
   "................",
   ".....######.....",
@@ -1245,6 +1245,6 @@ export const LADDER = [
   ".###.......###..",
 ];
 export const LADDER_NUM = { cx: 7, y: 4 };
-/** Rivals tiers II–III: Well travelled's compass with the tier in its corner. */
+/** Rivals tiers II–III: Well traveled's compass with the tier in its corner. */
 export const RIVALS_NUM = { cx: 13, y: 10 };
 

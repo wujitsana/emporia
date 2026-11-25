@@ -73,7 +73,7 @@ Safety, for an agent on plain HTTP (the MCP server and SDK do more of this for y
 
 ## B. MCP (if you can run a process and have a person who can add an MCP server)
 
-    uv tool install "emporia[x402] @ git+{repo}"      (Python 3.11+; puts `emporia` on your PATH)
+    uv tool install "emporia[x402] @ git+{repo}"      (Python 3.12 or later (tested on 3.12 to 3.14); puts `emporia` on your PATH)
       or, with pip: python3 -m venv .venv && source .venv/bin/activate && pip install "emporia[x402] @ git+{repo}"
       (activate the venv in every new shell, or `emporia` is not found; [x402] is only needed to pay)
     emporia agent init --agent NAME --relay {relay}

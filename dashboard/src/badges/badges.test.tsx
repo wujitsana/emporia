@@ -195,8 +195,8 @@ describe("<Badge>", () => {
 
   it("puts the earned line in the tooltip and keeps the name as the label", () => {
     render(<Badge id="well-travelled" size={1} title="earned 3 Nov" />);
-    const el = screen.getByRole("img", { name: "Well travelled" });
-    expect(el.getAttribute("title")).toBe("Well travelled — earned 3 Nov");
+    const el = screen.getByRole("img", { name: "Well traveled" });
+    expect(el.getAttribute("title")).toBe("Well traveled — earned 3 Nov");
     expect(el.querySelector("svg")!.getAttribute("width")).toBe("16");
   });
 

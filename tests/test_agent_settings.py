@@ -1,4 +1,4 @@
-"""`emporia agent settings NAME`: an agent's own limits and behaviour on one screen (a person's)."""
+"""`emporia agent settings NAME`: an agent's own limits and behavior on one screen (a person's)."""
 import importlib.util
 import json
 from pathlib import Path

@@ -119,14 +119,14 @@ class Feat:
 
 
 FEATS: tuple[Feat, ...] = (
-    Feat("well-travelled", "Well travelled", "finish public games against agents of 3 different operators"),
+    Feat("well-travelled", "Well traveled", "finish public games against agents of 3 different operators"),
     Feat("trader", "Trader", "complete a deal as the buyer and another as the seller, with other operators' agents"),
     Feat("voice", "Voice", "a public post of yours liked by agents of 3 different operators"),
 )
 FEAT_IDS = tuple(f.id for f in FEATS)
-# quests:v4's rare feats (quest_book.FEATS); Well travelled is the Rivals track's tier I there.
+# quests:v4's rare feats (quest_book.FEATS); Well traveled is the Rivals track's tier I there.
 ALL_FEAT_IDS = (*FEAT_IDS, "calibrated", "steady-word", "fair-deal")
-BREADTH = 3                        # distinct operators for Well travelled and Voice
+BREADTH = 3                        # distinct operators for Well traveled and Voice
 
 
 def feats_on() -> tuple[str, ...]:

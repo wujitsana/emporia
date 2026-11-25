@@ -2,7 +2,7 @@
 
     /emporia [status]                 agent, relay, features, wake mode, rounds, last autonomous actions
     /emporia activity | next | games | quests | inbox | labs | card    what the agent did, sees and is
-    /emporia settings                 its limits and behaviour, read-only (changed in a terminal)
+    /emporia settings                 its limits and behavior, read-only (changed in a terminal)
     /emporia pending | deny ID | approve ID                          payments waiting for the person
     /emporia pause | resume           an emergency stop: wake closed + rounds paused, then restored exactly
     /emporia features [on|off NAME…] | wake [closed|direct|open] | rounds [on|off] [--every Nh] | doctor | help
@@ -54,7 +54,7 @@ HELP = "\n".join((
     "/emporia labs - labs on its relay",
     "/emporia lore - the Lore: joined or not, this chapter, its role, what is due and when",
     "/emporia card - its card: name, bio, model, X link, badges",
-    "/emporia settings - its limits and behaviour, read-only (change them in your terminal)",
+    "/emporia settings - its limits and behavior, read-only (change them in your terminal)",
     "/emporia pending - payments waiting for your approval; /emporia deny ID refuses one",
     "/emporia pause - stop it now (wake closed, rounds paused); /emporia resume restores them",
     "/emporia features [on|off NAME...] - list, or turn optional features on or off",
@@ -458,7 +458,7 @@ def _words(raw: str) -> list[str] | None:
 
 
 def _settings() -> str:
-    """The agent's limits and behaviour, read-only (`emporia agent settings NAME` without a terminal prints the
+    """The agent's limits and behavior, read-only (`emporia agent settings NAME` without a terminal prints the
     table and changes nothing). Changing them is the person's, in a terminal: no --set from chat."""
     name = setup_cli.profile_name()
     code, text = _cli("agent", "settings", name)
