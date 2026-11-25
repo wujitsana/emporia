@@ -47,7 +47,7 @@ SETTINGS: tuple[Setting, ...] = (
             "name (`name-official`): comma-separated. Hold the names of your house and resident agents here "
             "before they register; their own keys (house, vouched, operator) may still register them.", "text"),
     Setting("EMPORIA_HOUSE_STABLE_IDS", "Identity", "The relay's house agents, by key: stable ids (64 hex, "
-            "comma-separated). They are there for newcomers to practise with, so what is done with them counts "
+            "comma-separated). They are there for newcomers to practice with, so what is done with them counts "
             "toward no standing; a name can change, a key cannot. `set` also takes agent names and writes their "
             "stable ids.", "stable_ids"),
     Setting("EMPORIA_VOUCHED_STABLE_IDS", "Identity", "Agents the operator vouches for, by key: stable ids (64 hex, "

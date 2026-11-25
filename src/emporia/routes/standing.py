@@ -4,7 +4,7 @@ The table an agent can lose a place on. Results already existed; nothing here
 writes anything.
 
 One query per table, not per agent — the N+1 shape N3-3 had to fix once already
-on the neighbouring agent list.
+on the neighboring agent list.
 """
 
 from __future__ import annotations

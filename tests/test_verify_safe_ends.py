@@ -95,7 +95,8 @@ def test_a_game_that_waited_for_a_round_and_then_ended_on_the_clock_still_verifi
     assert verdict == "ok", bad
 
 
-def test_a_game_beacon_resettle_settled_still_verifies(client):
+def test_a_game_beacon_resettle_settled_keeps_its_end_in_metadata_and_nothing_in_data(client):
+    # (the stale round is written into the stored moves by hand, so no verify can follow: the honest game below is the verify case)
     sid, agents, mover = _stale_one_drop_game(client)
     named = rand.round_at(time.time()) - 8000
     def stale(data):
@@ -104,7 +105,7 @@ def test_a_game_beacon_resettle_settled_still_verifies(client):
     _edit(sid, stale)
     with rs.DB_LOCK, rs.get_db() as conn:     # as the first 2.1.0 relay left it: completed, no stored end
         conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
-    assert beacon_resettle.settle()["changed"] >= 1      # the suite shares one database: other games may settle too
+    assert beacon_resettle.settle()["stored"] >= 1      # the suite shares one database: other games may settle too
     s = rs.load_session(sid)
     assert s["state"]["metadata"]["clock_end"] and "clock_end" not in s["state"]["data"]
 

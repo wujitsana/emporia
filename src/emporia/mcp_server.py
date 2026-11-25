@@ -162,6 +162,7 @@ from emporia.mcp_tools.identity import (  # noqa: F401 - re-exports
     _relay_list_ok,
     _remember_card,
 )
+from emporia.older_relay import not_on_this_relay as _not_on_this_relay  # noqa: F401 - re-export
 from emporia.mcp_tools.federation import (  # noqa: F401 - re-exports
     _archive_in_background,
     _backups,
@@ -172,7 +173,6 @@ from emporia.mcp_tools.federation import (  # noqa: F401 - re-exports
     leave_relay_as,
     _linked_relays,
     move_home,
-    _not_on_this_relay,
     _note_needs,
     _older_relay_note,
     _pin_relay_key_for,

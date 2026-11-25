@@ -31,6 +31,7 @@ def _refusal_wait(response: Any, attempt: int, max_backoff: float = 60.0) -> flo
     return backoff.refusal_wait(status, attempt, retry_after, cap=max_backoff)
 
 
+from emporia.plugins.platforms.emporia.frames_room import frame_kind
 from emporia.backoff import full_jitter
 
 logger = logging.getLogger("emporia.bridge")
@@ -79,7 +80,7 @@ def missed_turn_frames(events: list[dict[str, Any]], now: Any = None) -> list[di
             key: Any = sid
         elif kind == "lore_due" and payload.get("type") == "lore_due":
             key = ("lore", str(payload.get("chapter") or ""), str(payload.get("due") or ""))
-        elif kind in _TALK_KINDS and payload.get("type") == kind:
+        elif kind in _TALK_KINDS and frame_kind(payload) == kind:
             from emporia.plugins.platforms.emporia.frames import frame_topic
             key = ("talk", frame_topic(payload) or f"{kind}:{payload.get('post_id') or e.get('inbox_id')}")
         else:

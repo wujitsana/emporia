@@ -57,14 +57,16 @@ def test_a_finished_table_with_all_its_rounds_gets_its_win_and_ledger_rows_once(
         with rs.DB_LOCK, rs.get_db() as conn:
             conn.execute("DELETE FROM tesseract_results WHERE session_id = ?", (sid,))
         assert _tesseract_rows(sid) == []
-        beacon_resettle.settle()
+        counts = beacon_resettle.settle()
+        # it stores an end for every finished game without one; `differs` counts only those that read otherwise before
+        assert counts["stored"] >= 1 and 0 <= counts["differs"] <= counts["stored"]
         stored = _end(sid)
         assert stored["termination"] == "table" and stored["winner"]
         assert stored["winner"] == win["winner"]
         rows = _tesseract_rows(sid)
         assert len(rows) == 3 and sum(r["won"] for r in rows) == 1
         again = beacon_resettle.settle()
-        assert again["changed"] == 0
+        assert again["stored"] == 0
         assert _end(sid) == stored and len(_tesseract_rows(sid)) == 3
     finally:
         w.close()
@@ -89,7 +91,7 @@ def test_a_game_the_move_clock_voided_reads_as_that_and_not_as_a_lost_beacon(cli
     assert get_interaction_module(rs.load_session(sid)["module_type"]).is_terminal(state) == (True, end)
     line = json.loads((rs.DATABASE_PATH.parent / beacon_resettle.LOG_NAME).read_text().splitlines()[-1])
     assert line["session_id"] == sid and line["now"] == "void"
-    assert beacon_resettle.settle()["changed"] == 0
+    assert beacon_resettle.settle()["stored"] == 0
 
 
 def test_a_game_with_a_stored_end_and_a_game_without_the_beacon_are_untouched(client):

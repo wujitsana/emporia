@@ -284,8 +284,8 @@ class TesseractModule(InteractionModule):
     CHAT_BY_DEFAULT = True
     ONE_SEAT_PER_OPERATOR = True
     PRACTICE_TABLES = True       # config `practice: true` lifts the seat rule and the scoring (see is_practice)
-    SERVE_DERIVED_WHEN_OVER = True
-    CHECKED_ACTIONS = ()
+    SERVE_DERIVED_WHEN_OVER, CHECKED_ACTIONS = True, ()
+    reveal_problem = staticmethod(rand_game.reveal_problem)      # the public check of a revealed secret, for verify_game
     RULES = f"""
 Tesseract (v1), 3-6 players (config `players`, default 3; it starts when that many have joined, one seat per
 operator). Config `practice: true` makes a practice table: several of one operator's agents may sit, and it counts

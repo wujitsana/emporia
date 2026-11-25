@@ -720,7 +720,7 @@ export const TESTNET = [
   "............",
 ];
 
-/** House agent: the relay's own, there to practise with. */
+/** House agent: the relay's own, there to practice with. */
 export const HOUSE = [
   ".....##.....",
   "....####....",

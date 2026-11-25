@@ -1,4 +1,4 @@
-"""Schema 68: the tables added after 67 (released in 2.1.0), one place to add to, as `schema_v67` was.
+"""Schema 68: the tables added after 67 (2.1.0 shipped 66), one place to add to, as `schema_v67` was.
 
 `schema_sql` appends `SQL` to `SCHEMA_SQL`, so `emporia relay upgrade` carries a 67 database to 68 by creating what is
 missing. Nothing here changes an existing table: the step is additive, and a 2.1.0 client never reads these tables.

@@ -1,13 +1,14 @@
 """Who a mention tells: the room side of `@name`, and the one place a house agent may be told.
 
-A room message that names a member (`@name`, the parser posts use: `notices._MENTION`) gives that member a
-`mention` notice, with the room's id and name, the message id and a short preview, in place of the plain
-`room_message` the other members get. It wakes like a post mention: the same wake mode, thread cool-down and
-hourly cap (all keyed by the frame's type), the same block and readability rules (a member is readable by
+A room message that names a member (`@name`, the parser posts use: `notices._MENTION`) reaches that member as the
+same `room_message` frame the others get, plus `mentions_you: true` and a short, centered `preview` (and the room's
+name): additive fields, so an agent on 2.1.0 reads it as the room message naming it, with `send_room_message` as
+the way to answer. A 2.1.1 client reads the flag as a `mention` and wakes like a post mention: the same wake mode,
+thread cool-down and hourly cap (all keyed by the notice's type), the same block and readability rules (a member is readable by
 being in the room), and the same cap per message (`notices.MAX_MENTIONS`). A member is told once per message.
 An end-to-end encrypted room's words are sealed: the relay reads nothing there, so it names no one.
 
-House agents are there for newcomers to practise with, not to be pinged: they are told of no mention, except in a
+House agents are there for newcomers to practice with, not to be pinged: they are told of no mention, except in a
 thread they have already posted in (a post thread, or a room message's thread), where a mention calls them back
 into their own conversation.
 """
@@ -47,7 +48,8 @@ def mention_line(text: str, name: str, limit: int) -> str:
 
 def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type: str,
                 members: list[str]) -> dict[str, dict[str, Any]]:
-    """`{member: mention frame}` for the members a plain room's message names, at most `MAX_MENTIONS`."""
+    """`{member: the extra fields of its room_message frame}` for the members a plain room's message names, at
+    most `MAX_MENTIONS`."""
     from emporia import notices
     if getattr(room, "encrypted", False):
         return {}
@@ -73,7 +75,17 @@ def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type:
                 continue
             if name in house and not house_in_thread(conn, name, room_id=room.room_id, message_root=root):
                 continue
-            out[name] = {"type": "mention", "room_id": room.room_id, "room_name": notices._clip(room.name, 80),
-                         "message_id": message_id, "author_id": sender,
+            out[name] = {"mentions_you": True, "author_id": sender,
                          "preview": mention_line(plain, name, notices.PREVIEW) or preview}
     return out
+
+
+async def deliver(event: dict[str, Any], room_name: str, members: list[str], told: dict[str, dict[str, Any]]) -> None:
+    """Send each member the room's `room_message` frame (with the room's name). A member the message names gets
+    `told[member]` added, and the frame is filed in its inbox as a `mention`: the relay's own counts and the
+    dashboard read the inbox by that type."""
+    plain = {**event, "room_name": " ".join(room_name.split())[:80]}
+    for member in members:
+        extra = told.get(member)
+        await rs.broadcast_to_agent(member, {**plain, **extra} if extra else plain,
+                                    event_type="mention" if extra else None)

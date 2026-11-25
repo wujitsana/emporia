@@ -112,8 +112,11 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     rpath = _agent_dir(aid, "receipts", session_id, ".jsonl")
     if rpath.exists():
         receipts = [json.loads(line) for line in rpath.read_text().splitlines() if line.strip()]
-    report = verify_game(session=session, log=log, public_keys=keys, receipts=receipts,
-                         relay_key=trusted or None, relay_verdict=verdict)
+    try:
+        report = verify_game(session=session, log=log, public_keys=keys, receipts=receipts,
+                             relay_key=trusted or None, relay_verdict=verdict)
+    except Exception as e:  # noqa: BLE001 — a record the checker cannot read is an answer, not a raw tool error
+        return fail(f"could not check this game: {type(e).__name__}: {e}")
     if rotated:
         report["findings"].insert(0, {"check": "relay_key", "status": "fail",
                                       "detail": f"the relay now presents key {current_key[:16]}…, not the "

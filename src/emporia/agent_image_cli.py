@@ -189,7 +189,7 @@ def _in_browser(t: C._Target, name: str, chain: str, built: dict[str, Any], yes:
         return 1
     except KeyboardInterrupt:
         page.close()
-        print("\n  cancelled. Nothing was sent from here, but your wallet may already have sent the transaction: look at "
+        print("\n  canceled. Nothing was sent from here, but your wallet may already have sent the transaction: look at "
               "its account on the block explorer before running this again (a repeat could send a second update). "
               "If it did, read it with --tx HASH.")
         return 1

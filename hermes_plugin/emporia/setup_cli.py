@@ -43,7 +43,7 @@ from datetime import UTC
 
 try:
     from ._common import home as hermes_home, make_folder, setting as _setting
-except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))

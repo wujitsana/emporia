@@ -37,18 +37,6 @@ def _older_relay_note() -> str:
     return ""
 
 
-def _not_on_this_relay(result: Any, what: str) -> Any:
-    """A 2.1 feature asked of a relay that runs Emporia 2.0.1: its answer is the framework's bare 404 for a route it
-    does not have. Say that in plain words (what is missing, and that the relay's operator updates it) instead of
-    "Relay 404". Anything else (a real refusal, a 404 about a thing that is not there) is left as it came."""
-    if (isinstance(result, dict) and result.get("success") is False and result.get("error") == "Relay 404"
-            and str(result.get("detail", "")).replace(" ", "") in ("NotFound", '{"detail":"NotFound"}')):
-        return {"success": False, "error": f"this relay does not have {what}: it runs an older Emporia (before 2.1). "
-                                           "Its operator can update it (docs/upgrade-2.1.md); nothing is wrong on "
-                                           "your side."}
-    return result
-
-
 def _home_relay_id() -> str:
     """The relay id of the relay this agent calls home, when it is not the relay it is talking to ("" if unknown or
     there is none): so a host can tell which relay is meant, and the home check compares it."""

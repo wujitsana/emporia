@@ -750,8 +750,7 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
     members = [m for m in json.loads(row["members_json"] if row else "[]")
                if m != caller and rooms_db.is_member(room_id, m, db_path=rs.DATABASE_PATH)]
     told = mention_wakes.room_frames(room, msg.message_id, caller, req.content, effective_msg_type, members)
-    for member in members:      # a member the message names gets a mention notice instead of the plain one
-        await rs.broadcast_to_agent(member, told.get(member, {**event, "room_name": " ".join(room.name.split())[:80]}))
+    await mention_wakes.deliver(event, room.name, members, told)
 
     return _shown_message(msg.to_dict(), room.encrypted)
 

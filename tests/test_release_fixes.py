@@ -458,3 +458,57 @@ def test_the_mcp_entry_asks_hermes_for_a_30_second_connect_window(tmp_path):
     inst = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(inst)
     assert inst._mcp_entry("http://127.0.0.1:9", agent_id="a", profile_dir=tmp_path)["connect_timeout"] == 30
+
+
+def test_doctor_does_not_ask_for_a_restart_of_a_relay_on_an_earlier_release(monkeypatch, capsys):
+    """A relay on an earlier release under this runtime has a lower schema: that is another release, not a stale process."""
+    from emporia import __version__, cli
+    from emporia.schema import SCHEMA_VERSION
+    older = {"version": "2.0.0", "schema_version": SCHEMA_VERSION - 2, "fee_bps": 0}
+    monkeypatch.setattr(cli, "health", lambda: older)
+    monkeypatch.setattr(cli, "doctor_federation", lambda rep, h: None)
+    monkeypatch.setattr(cli, "previous_release_line", lambda: "")
+    rep = cli.Report()
+    cli.doctor_relay(rep)
+    out = capsys.readouterr().out
+    assert "older code than this checkout" not in out and "emporia relay restart" not in out and not rep.failed
+    assert "earlier release (v2.0.0" in out and "only the relay's operator upgrades it" in out.lower()
+    # the same schema gap on the checkout's own version is still a relay that needs its restart
+    monkeypatch.setattr(cli, "health", lambda: {**older, "version": __version__})
+    rep = cli.Report()
+    cli.doctor_relay(rep)
+    assert rep.failed and "emporia relay restart" in capsys.readouterr().out
+
+
+def test_the_x_factor_on_a_2_1_0_relay_says_that_relay_is_on_2_1_0_not_before_2_1():
+    from emporia import agent_sdk, mcp_server as ms
+    bare = {"success": False, "error": "Relay 404", "detail": "Not Found"}
+    for helper in (ms._not_on_this_relay, agent_sdk._not_on_this_relay):
+        x = helper(dict(bare), "the x factor (witness marks)")["error"]
+        assert "2.1.0 or an earlier release" in x and "2.1.1" in x and "before 2.1)" not in x
+        assert "docs/upgrade-2.1.md" in x and "nothing is wrong on your side" in x
+        assert "before 2.1" in helper(dict(bare), "the Lore")["error"]       # a 2.1 feature keeps its words
+        real = {"success": False, "error": "Relay 404", "detail": "no such mark"}
+        assert helper(real, "the x factor (witness marks)") == real
+
+
+def test_verify_session_turns_a_checker_exception_into_a_structured_error(monkeypatch):
+    from types import SimpleNamespace
+
+    from emporia import mcp_server as ms
+    from emporia import verify as verify_mod
+    session = {"session_id": "sess_x", "participants": ["a", "b"]}
+    answers = {"/sessions/sess_x": session, "/sessions/sess_x/audit": {"chain": []},
+               "/health": {"relay_public_key": "k"}, "/results": {"results": []}}
+    monkeypatch.setattr(ms, "_bearer_request", lambda method, url, **kw: SimpleNamespace(
+        json=lambda: answers[url.removeprefix(ms._base())]))
+    monkeypatch.setattr(ms, "_sender_public_key", lambda *a, **k: "key")
+    monkeypatch.setattr(ms, "_trusted_relay_keys", lambda *a, **k: (["k"], False))
+    monkeypatch.setenv("EMPORIA_AGENT_ID", "a")
+    monkeypatch.setattr(ms, "AGENT_ID", "a", raising=False)
+
+    def boom(**kw):
+        raise AttributeError("no such check")
+    monkeypatch.setattr(verify_mod, "verify_game", boom)
+    out = ms.verify_session("sess_x", agent_id="a")
+    assert out["success"] is False and "could not check this game" in out["error"] and "no such check" in out["error"]

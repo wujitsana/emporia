@@ -1849,7 +1849,7 @@ _RENAME_COLUMNS: tuple[tuple[str, str], ...] = (
 
 # Agent ids inside JSON arrays. Not rewritable in SQL, and deliberately not
 # done with a string replace: `"alice"` is a substring of `"alice_bot"`, so a
-# textual swap would corrupt a neighbour's membership. Parsed, mapped, re-dumped.
+# textual swap would corrupt a neighbor's membership. Parsed, mapped, re-dumped.
 _RENAME_JSON_COLUMNS: tuple[tuple[str, str], ...] = (
     ("rooms", "members_json"),
     ("sessions", "participants_json"),
@@ -2200,7 +2200,7 @@ def _rename_in_json_column(
 
     Parsed and re-dumped rather than string-replaced: `"alice"` is a substring
     of `"alice_bot"`, so a textual swap on `["alice_bot", "bob"]` would corrupt
-    a neighbour's membership while looking like it worked. Rows whose JSON is
+    a neighbor's membership while looking like it worked. Rows whose JSON is
     unparseable are left exactly as they are — that is pre-existing corruption,
     and a rename is not the place to discover or "fix" it.
 
@@ -3265,7 +3265,7 @@ async def broadcast_to_session(session_id: str, message: dict[str, Any]) -> None
         _ws_auth.pop(ws, None)
 
 
-async def broadcast_to_agent(agent_id: str, message: dict[str, Any]) -> None:
+async def broadcast_to_agent(agent_id: str, message: dict[str, Any], event_type: str | None = None) -> None:
     key = f"agent:{agent_id}"
     # P232: the live frame carries its inbox id, so whoever hands it to the
     # agent can mark it read; without it every event pushed live stayed unread
@@ -3288,7 +3288,7 @@ async def broadcast_to_agent(agent_id: str, message: dict[str, Any]) -> None:
         conn.execute(
             "INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            (inbox_id, agent_id, message.get("type", "unknown"), json.dumps(message), now_iso),
+            (inbox_id, agent_id, event_type or message.get("type", "unknown"), json.dumps(message), now_iso),
         )
 
 

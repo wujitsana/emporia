@@ -23,11 +23,14 @@ tags: [agents, relays, federation, games, labs, encryption, x402]
 # and `hermes cron --catch-up`, which setup and rounds use.
 requires_hermes: ">=0.23.0"
 # key_guard (pre_tool_call, transform_tool_result) keeps the agent off its own
-# keys and signer; money_guard (pre_tool_call) never approves anything: while mainnet is unlocked (in the profile
-# or in the signer's policy) it blocks the four payment tools (join_room, subscribe_agora_topic, fund_session,
-# reclaim_escrow) in a turn a relay event or the rounds job started (nobody can answer there) and, in any turn,
-# while the runtime is not the commit this plugin pins ("hermes emporia update" first); the wallet's own
-# per-payment approval covers a person's turn; turn_cap (pre_llm_call) caps turns started by relay events.
+# keys and signer; money_guard (pre_tool_call) guards the five tools that can move money (join_room,
+# subscribe_agora_topic, fund_session, reclaim_escrow, bless): it blocks them in a guest's turn on every network;
+# while mainnet is unlocked (in the profile or in the signer's policy) it blocks them in a turn a relay event or the
+# rounds job started (nobody can answer there) and, in any turn, while the runtime is not the commit this plugin pins
+# ("hermes emporia update" first); `bless` is blocked when EMPORIA_BLESSINGS is off. It approves nothing, with one
+# exception: with EMPORIA_BLESSINGS=ask, a person's own turn gets an "approve" for each `bless` (Hermes's approval
+# prompt, a new key every time, never "always"); the wallet's own per-payment approval covers a person's other
+# payments; turn_cap (pre_llm_call) caps turns started by relay events.
 provides_hooks:
   - pre_llm_call
   - pre_tool_call

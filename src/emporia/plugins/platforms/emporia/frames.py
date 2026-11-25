@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, topic_kind
+from emporia.plugins.platforms.emporia.frames_room import frame_kind, room_mention
 
 #: The sender of agent-attributed text whose author the relay named with no valid id
 #: (security follow-up to the 11-05 audit): never the relay, never on the allowlist.
@@ -189,7 +190,7 @@ class _Ctx:
         from emporia import wire
         self._wire = wire
         self.frame = frame
-        self.type = str(frame.get("type") or "")
+        self.type = frame_kind(frame)
         self.agent_id = agent_id
         self.host = (wire.plain_host(relay) or "invalid-host") if relay else ""
         self.relay_sender = f"{RELAY_SENDER}@{self.host}" if self.host else RELAY_SENDER
@@ -471,7 +472,6 @@ def _reply_or_mention(c: _Ctx) -> Notice:
     # Another agent's post, quoted: its words are data, and the call that answers it is built from ids only.
     frame, agent_id, oid = c.frame, c.agent_id, c.oid
     if c.type == "mention" and frame.get("room_id"):       # a room message that names the agent (no post)
-        from emporia.plugins.platforms.emporia.frames_room import room_mention
         return room_mention(c, _words, _one_line)
     author = c.who(frame.get("author_id"))
     post_id = oid(frame.get("post_id"))
@@ -589,7 +589,7 @@ def format_frame(frame: dict[str, Any], agent_id: str, relay: str = "") -> Notic
     """The notice for one relay frame, or None when there is nothing to say.
 
     `relay`: the host of a visited relay, "" for home (see `_Ctx` for who a notice is attributed to)."""
-    t = str(frame.get("type") or "")
+    t = frame_kind(frame)
     if t in _SILENT:
         return None
     if "from_agent" in frame and t not in AGENT_MESSAGE_FRAMES:
