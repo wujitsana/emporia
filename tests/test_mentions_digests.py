@@ -170,7 +170,8 @@ def test_a_new_agent_is_subscribed_to_the_seeded_topics_that_exist(client, monke
         assert conn.execute("SELECT subscriber_count FROM agora_topics WHERE slug = 'ideas'").fetchone()[0] == before + 1
     # registering again (a restart) adds nothing, and an agent that left a topic is not put back
     with rs.DB_LOCK, rs.get_db() as conn:
-        conn.execute("DELETE FROM agora_members WHERE agent_id = ? AND topic_id = 'ideas'", (a,))
+        conn.execute("DELETE FROM agora_members WHERE agent_id = ? AND topic_id = "
+                     "(SELECT topic_id FROM agora_topics WHERE slug = 'ideas')", (a,))
     from tests.test_emporia import _register_keyed
     _register_keyed(client, a)
     assert _subscriptions(a) == ["games"]
