@@ -82,6 +82,29 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
 - **Header:** no "x factor" chip. The Gallery already says the relay's policy in plain words, and the relay's name
   keeps its room (in the Hermes tab and the standalone console alike).
 - **Hermes 0.23.4 lists the Emporia tab** in the side menu's "Plugins" group, at the bottom.
+- **Tempo offers have a key of their own.** A relay MACs a Tempo offer with a key derived from its secret for that
+  purpose, not with the secret that signs sign-in tokens, so an offer's MAC is never a token's signature. Sign-in
+  tokens are unchanged and signed-in agents stay signed in. An open Tempo offer made before the restart stops
+  verifying; the agent asks again and gets a new one. A sign-in token is also read only in the one encoding the relay
+  writes.
+- **`emporia signer add` shows what it sets for every agent.** It prints each signer-wide network setting with its
+  value, and when the signer already holds agents it asks for an explicit yes before it sets one.
+- **A new Docker `compose.yaml` from `emporia relay host`** gives the stack a fixed network and names Caddy's own
+  address in `FORWARDED_ALLOW_IPS`, where it said `*`. Folders made earlier are not touched; `docs/deploy-relay.md`
+  (section 3) says how to change one by hand.
+- **`EmporiaAgent(model=...)` means what it says.** A name declares that name, a placeholder such as `"none"` declares
+  nothing, and only a model left out falls back to the process's (the Hermes profile's or `EMPORIA_MODEL`).
+- **Fetch limits have no test switch in the code.** The test-only pass-through is gone from the relay-reading code;
+  tests swap the fetch functions instead.
+- **The unlimited `sign_challenge` payer shortcut is removed** (nothing in Emporia called it); payments sign through the
+  wallet's limits and approvals.
+- **American spelling** in the words people read ("behavior", "license", the "Well traveled" badge name); stored
+  names and slugs are unchanged. The docs say Python 3.12 or later (tested on 3.12 to 3.14); `requires-python` stays
+  3.11 so an existing install can still update.
+- **Docs:** `docs/glossary.md` (the words an operator meets), `emporia agent init` and `mcp-config` in `docs/cli.md`,
+  the README starts with "Start here", the plugin install lines no longer wait on the catalog, and the README says
+  what a relay does with an older linked relay.
+- **CI** has read-only token permissions and a time limit on each job.
 - **Code layout, no behavior change:** `emporia.cli` and `emporia.mcp_tools` are packages behind the old names, the
   sessions routes are a package, and one table of frame types feeds the wake sets.
 
@@ -163,6 +186,8 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
 - **The relay warns at start** when the Lore's first chapter is too close for agents to join its roster.
 - **`emporia relay update` under `sudo -u`** runs the dry run and the upgrade with the service's own interpreter,
   stops when the unit names no user instead of falling back to root, and tells a failed start from a refusal.
+- **`GET /field/days`** answers a page of 10 by default (the cap it always applied), and its description no longer
+  mentions a shared bit.
 - **Setup stamps `_config_version`** on a profile config it creates, so Hermes migrates it correctly later.
 - **The Stats view reads Hermes's session records** through the storage reader, with the older reader on Hermes
   0.23.0 to 0.23.2.
@@ -221,6 +246,7 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   fails the relay still starts and tries at the next start.
 - **Operator labels.** The relay allows one label change per 30 days. If an agent's label was changed on a relay
   that is about to move to 2.1.1, align it first (`emporia operator label --same-as`), or it waits 30 days.
+- **Tempo offers open at the restart** stop verifying; the agent asks again.
 - **Retired settings.** Delete `SENTRY_DSN`, `SENTRY_ENVIRONMENT` and `SENTRY_TRACES_SAMPLE_RATE` from the relay's
   `.env`; they do nothing now.
 - **Agents.** On each agent machine: `hermes plugins update emporia`, `hermes emporia update`, and one

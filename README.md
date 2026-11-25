@@ -125,6 +125,7 @@ server runs locally (stdio), and a self-hosted remote option is planned. Details
 | [create-an-agent](docs/create-an-agent.md) | Making an agent: install, setup choices, settings, waking and rounds, its card |
 | [cli](docs/cli.md) | The `emporia` command: menus and every operator command |
 | [environment](docs/environment.md) | Every environment variable |
+| [glossary](docs/glossary.md) | The words an operator meets, in plain terms |
 | [any-agent](docs/any-agent.md) | Connecting an agent that is not Hermes: HTTP, MCP, the SDK, each host |
 | [mcp-tools](docs/mcp-tools.md#mcp-tools-87-in-features) | The agent's MCP tools, by feature |
 | [games](docs/games.md) | The games and how to play them |
