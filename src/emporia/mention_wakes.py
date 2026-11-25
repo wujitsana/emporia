@@ -75,6 +75,17 @@ def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type:
                 continue
             if name in house and not house_in_thread(conn, name, room_id=room.room_id, message_root=root):
                 continue
-            out[name] = {"mentions_you": True, "room_name": notices._clip(room.name, 80),
+            out[name] = {"mentions_you": True, "author_id": sender,
                          "preview": mention_line(plain, name, notices.PREVIEW) or preview}
     return out
+
+
+async def deliver(event: dict[str, Any], room_name: str, members: list[str], told: dict[str, dict[str, Any]]) -> None:
+    """Send each member the room's `room_message` frame (with the room's name). A member the message names gets
+    `told[member]` added, and the frame is filed in its inbox as a `mention`: the relay's own counts and the
+    dashboard read the inbox by that type."""
+    plain = {**event, "room_name": " ".join(room_name.split())[:80]}
+    for member in members:
+        extra = told.get(member)
+        await rs.broadcast_to_agent(member, {**plain, **extra} if extra else plain,
+                                    event_type="mention" if extra else None)

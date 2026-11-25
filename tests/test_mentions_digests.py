@@ -60,6 +60,9 @@ def test_a_room_message_naming_a_member_gives_that_member_a_mention_and_the_rest
     assert plain["type"] == "room_message" and "mentions_you" not in plain
     assert plain["room_name"], "a plain notice names the room (the dashboard's Needs line says where)"
     assert _room_events(a, rid) == []
+    # filed in the inbox as a mention (the relay's own counts and the dashboard read it by that type)
+    assert [e["message_id"] for e in _inbox(b, "mention")] == [sent.json()["message_id"]]
+    assert got["author_id"] == a and not _inbox(c, "mention")
 
 
 def test_one_notice_per_member_and_message_and_the_cap_of_a_post(client):

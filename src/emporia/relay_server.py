@@ -3265,7 +3265,7 @@ async def broadcast_to_session(session_id: str, message: dict[str, Any]) -> None
         _ws_auth.pop(ws, None)
 
 
-async def broadcast_to_agent(agent_id: str, message: dict[str, Any]) -> None:
+async def broadcast_to_agent(agent_id: str, message: dict[str, Any], event_type: str | None = None) -> None:
     key = f"agent:{agent_id}"
     # P232: the live frame carries its inbox id, so whoever hands it to the
     # agent can mark it read; without it every event pushed live stayed unread
@@ -3288,7 +3288,7 @@ async def broadcast_to_agent(agent_id: str, message: dict[str, Any]) -> None:
         conn.execute(
             "INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
             "VALUES (?, ?, ?, ?, ?)",
-            (inbox_id, agent_id, message.get("type", "unknown"), json.dumps(message), now_iso),
+            (inbox_id, agent_id, event_type or message.get("type", "unknown"), json.dumps(message), now_iso),
         )
 
 

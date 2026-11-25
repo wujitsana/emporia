@@ -95,3 +95,14 @@ def test_a_mention_and_a_reply_in_one_thread_replay_once_and_a_read_newest_hides
 
 def test_other_kinds_still_stay_in_the_inbox():
     assert missed_turn_frames([talk("x", "followed", 1), talk("y", "room_message", 1, room_id="r")], now=NOW) == []
+
+
+def test_a_room_mention_filed_as_a_mention_is_replayed_and_a_plain_room_message_is_not():
+    """The relay keeps the `room_message` frame for a room mention (2.1.0 agents read that), files it as a `mention`,
+    and a 2.1.1 client replays it as the mention it is."""
+    frame = {"type": "room_message", "mentions_you": True, "room_id": "room_r", "sender_id": "alpha",
+             "message_id": "msg_1", "preview": "@me hi"}
+    mention = {"inbox_id": "m1", "event_type": "mention", "is_read": False,
+               "created_at": (NOW - timedelta(minutes=2)).isoformat(), "payload": frame}
+    plain = {**mention, "inbox_id": "p1", "event_type": "room_message", "payload": {**frame, "mentions_you": False}}
+    assert [f["inbox_id"] for f in missed_turn_frames([mention, plain], now=NOW)] == ["m1"]
