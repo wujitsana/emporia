@@ -279,7 +279,7 @@ def test_the_committed_tab_bundle_is_built_from_the_dashboard_as_it_is():
     # a bundle built through a symlinked node_modules carries its builder's path in the comments (2.1.1 release read)
     built = [*dist.iterdir(), *DESKTOP.iterdir(), *(REPO / "src" / "emporia" / "console" / "ui").rglob("*")]
     leaks = [f.relative_to(REPO).as_posix() for f in built if f.is_file() and f.suffix in (".js", ".css", ".html")
-             and "opt/data" in f.read_text(errors="replace")]
+             and "opt/data/profiles" in f.read_text(errors="replace")]       # (the console's embedded docs say `/opt/data` once, as Hermes's Docker path)
     assert not leaks, f"a bundle names the builder's own path (build with a real npm ci, not a symlink): {leaks}"
 
 
