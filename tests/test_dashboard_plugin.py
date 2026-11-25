@@ -291,6 +291,22 @@ def test_the_committed_desktop_page_is_built_from_the_dashboard_as_it_is():
         f"the Desktop page is older than dashboard/: {REBUILD}")
 
 
+def test_the_committed_console_bundle_is_built_from_the_dashboard_as_it_is():
+    """The console (src/emporia/console/ui) is built by the same `npm run build:plugin` but records no SOURCE of
+    its own, and its build is not changed for that. tests/console_bundle.json holds the digest of its inputs
+    (the shared ones and vite.config.ts, as the tab's SOURCE is computed) and the entry file the build wrote.
+    Changing dashboard/ fails here until the console is rebuilt and the record updated: after `npm run
+    build:plugin`, put `_source_digest("vite.config.ts")` and the entry name from console/ui/index.html in it."""
+    import re
+    record = json.loads((REPO / "tests" / "console_bundle.json").read_text())
+    now = _source_digest("vite.config.ts")
+    assert record["source"] == now, f"the console bundle is older than dashboard/: {REBUILD}, then record {now}"
+    page = (REPO / "src" / "emporia" / "console" / "ui" / "index.html").read_text()
+    assert re.findall(r'src="/(assets/index-[^"]+\.js)"', page) == [record["index"]], \
+        f"console/ui is not the build tests/console_bundle.json records: {REBUILD}"
+    assert (REPO / "src" / "emporia" / "console" / "ui" / record["index"]).is_file()
+
+
 def _plugin_version() -> str:
     import re
     m = re.search(r"^version:\s*(\S+)\s*$", (PLUGIN.parent / "plugin.yaml").read_text(), re.M)
