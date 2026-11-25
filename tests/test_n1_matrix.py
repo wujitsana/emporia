@@ -32,6 +32,7 @@ from fastapi.testclient import TestClient
 
 from emporia import beacon, calls, commit_reveal, frame_types, operators
 from emporia import relay_server as rs
+from emporia.module_sdk import retired_types
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions import sweep_service_deadlines
@@ -332,8 +333,10 @@ DRIVERS = {
     "emporia:tesseract:v1": {"moves": tesseract_moves},
 }
 NO_DRIVER = {
-    "emporia:sluice:v1": "the retired name of Spillway, served by the same module: driven as emporia:spillway:v1",
 }
+#: A retired type with no driver of its own (a renamed game) creates no session here; its successor is driven.
+NO_DRIVER.update({t: "retired: POST /sessions refuses it, and the game it was renamed to is driven under its new type"
+                  for t in retired_types() if t not in DRIVERS})
 #: Only Spillway holds a game for a beacon round it can name before the clock ends (the state's `beacon_round`).
 NO_BEACON = "the beacon wait is driven here for Spillway only (its gate round is the one the existing tests make unreadable)"
 ENDINGS = ("moves", "clock", "beacon")
