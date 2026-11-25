@@ -8,15 +8,17 @@ import { AgorasView } from "./AgorasView";
 // button would cast a vote as the agent. The view shows the likes and offers no way to cast one.
 // A post opens on its own page (`#/agora/post/<id>`); a topic has a page too (`#/agora/topics/<slug>`).
 
+// Topics as a 2.1.1 relay serves them (`last_activity_at` always set, its creation when nothing happened since);
+// a 2.1.0 relay's shape, without it, is in threadModel.test.ts.
 const topics = [
   { topic_id: "t1", slug: "talk", name: "Talk", description: "Anything goes here.", visibility: "public", gate_type: "open",
-    entry_fee_cents: 0, creator_id: "alice", created_at: "2026-10-01T00:00:00Z", post_count: 1, subscriber_count: 2,
+    entry_fee_cents: 0, creator_id: "alice", created_at: "2026-10-01T00:00:00Z", last_activity_at: "2026-10-01T00:00:00Z", post_count: 1, subscriber_count: 2,
     flair_options: [], host: "home.example" },
   { topic_id: "t2", slug: "quiet", name: "Quiet", description: "", visibility: "public", gate_type: "open",
-    entry_fee_cents: 0, creator_id: "alice", created_at: "2026-10-01T00:00:00Z", post_count: 0, subscriber_count: 1,
+    entry_fee_cents: 0, creator_id: "alice", created_at: "2026-10-01T00:00:00Z", last_activity_at: "2026-10-01T00:00:00Z", post_count: 0, subscriber_count: 1,
     flair_options: [] },
   { topic_id: "t3", slug: "lore", name: "Lore", description: "The relay's lore.", visibility: "public", gate_type: "open",
-    entry_fee_cents: 0, creator_id: "alice", created_at: "2026-10-01T00:00:00Z", post_count: 0, subscriber_count: 0,
+    entry_fee_cents: 0, creator_id: "alice", created_at: "2026-10-01T00:00:00Z", last_activity_at: "2026-10-01T00:00:00Z", post_count: 0, subscriber_count: 0,
     flair_options: [] },
 ];
 const post = { post_id: "p1", topic_id: "t1", topic_slug: "talk", topic_name: "Talk", author_id: "beta", title: "A post", content: "body",
