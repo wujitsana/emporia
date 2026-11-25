@@ -64,6 +64,12 @@ def config() -> dict[str, Any] | None:
     return {"network": network, "chain_id": chain_id, "token": token.lower(), "rpc": rpc}
 
 
+def offer_key(secret: bytes) -> bytes:
+    """The key an offer is MAC'd with: the relay secret under its own domain label, so an offer's MAC
+    is never a sign-in token's signature (which uses the secret itself) and the reverse."""
+    return hmac.new(secret, b"emporia:tempo-offer:v1", hashlib.sha256).digest()
+
+
 def _atomic(amount_cents: int) -> int:
     return amount_cents * 10_000    # TIP-20 stablecoins carry 6 decimals
 
@@ -87,7 +93,7 @@ def build_offer(*, amount_cents: int, resource: str, recipient: str, payer_id: s
         "recipient": recipient.lower(), "chainId": cfg["chain_id"],
         "expires": (int(time.time()) if now is None else now) + OFFER_TTL_S,
     }
-    mac = hmac.new(secret, _binding(fields), hashlib.sha256).hexdigest()
+    mac = hmac.new(offer_key(secret), _binding(fields), hashlib.sha256).hexdigest()
     return {
         "method": "tempo", "intent": "charge", "network": cfg["network"], "binding": fields,
         "mac": mac,
@@ -119,12 +125,12 @@ def verify(credential: str, *, payer_id: str, resource: str, amount_cents: int,
            now: int | None = None) -> str:
     """The transaction hash, once the receipt shows this exact payment."""
     try:
-        sent = json.loads(base64.b64decode(credential))
+        sent = json.loads(base64.b64decode(credential, validate=True))
         offer, payload = sent["offer"], sent["payload"]
         fields = offer["binding"]
     except Exception as e:
         raise TempoError(f"{HEADER} must be base64(JSON {{offer, payload}})") from e
-    if not hmac.compare_digest(hmac.new(secret, _binding(fields), hashlib.sha256).hexdigest(),
+    if not hmac.compare_digest(hmac.new(offer_key(secret), _binding(fields), hashlib.sha256).hexdigest(),
                                str(offer.get("mac", ""))):
         raise TempoError("this offer was not issued by this relay, or was altered")
     expected = {"payer": payer_id, "resource": resource, "amount": str(_atomic(amount_cents)),

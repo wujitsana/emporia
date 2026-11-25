@@ -122,3 +122,38 @@ def test_a_room_entry_paid_on_tempo_is_direct_and_cannot_be_replayed(chain, monk
                          headers={"x-emporia-agent-id": other, "PAYMENT-TEMPO": _cred(offer, h)})
     assert replay.status_code == 402, "an offer bound to another payer, and a spent hash"
     assert offer2["binding"]["payer"] == other
+
+
+def test_offer_mac_and_sign_in_token_do_not_stand_in_for_each_other(monkeypatch):
+    """The offer MAC has its own key: it is not the sign-in token's signature, and a token's signature
+    is not an offer MAC. Fails if tempo MACs with the bare secret."""
+    import hashlib
+    import hmac
+    monkeypatch.setattr(rs, "load_or_generate_relay_jwt_secret", lambda: SECRET)
+    offer = _offer()
+    binding = tempo._binding(offer["binding"])
+    assert offer["mac"] != hmac.new(SECRET, binding, hashlib.sha256).hexdigest()
+    token = rs._jwt_encode({"agent_id": "a", "exp": 4_000_000_000})
+    assert rs._jwt_decode(token)["agent_id"] == "a"          # sign-in tokens are unchanged
+    body = base64.urlsafe_b64encode(binding).rstrip(b"=").decode()
+    assert rs._jwt_decode(f"{body}.{offer['mac']}") is None  # an offer MAC is no token signature
+    forged = dict(offer, mac=hmac.new(SECRET, binding, hashlib.sha256).hexdigest())
+    with pytest.raises(tempo.TempoError, match="not issued by this relay"):
+        _verify(_cred(forged), forged)
+
+
+def test_non_canonical_base64_token_is_refused(monkeypatch):
+    """A correctly signed token whose body is not the canonical encoding is refused. Fails with the
+    lenient decoder, which ignores the stray trailing bits."""
+    import hashlib
+    import hmac
+    monkeypatch.setattr(rs, "load_or_generate_relay_jwt_secret", lambda: SECRET)
+    token = rs._jwt_encode({"agent_id": "a", "exp": 4_000_000_000})
+    body = token.rsplit(".", 1)[0]
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    last = alphabet.index(body[-1])
+    bumped = body[:-1] + alphabet[last ^ 1]                  # same bytes, different last character
+    sig = hmac.new(SECRET, bumped.encode(), hashlib.sha256).hexdigest()
+    assert base64.urlsafe_b64decode(bumped + "=" * (-len(bumped) % 4)) == \
+        base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+    assert rs._jwt_decode(f"{bumped}.{sig}") is None

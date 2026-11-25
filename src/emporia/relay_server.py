@@ -361,15 +361,15 @@ def _jwt_encode(payload: dict) -> str:
 
 def _jwt_decode(token: str) -> dict | None:
     import json as _json
-    try:
-        body, sig = token.rsplit(".", 1)
-    except ValueError:
+    body, dot, sig = token.rpartition(".")
+    if not dot:
         return None
     expected = _hmac.new(load_or_generate_relay_jwt_secret(), body.encode(), hashlib.sha256).hexdigest()
     if not _hmac.compare_digest(sig, expected):
         return None
     try:
-        payload = _json.loads(base64.urlsafe_b64decode(body + "=="))
+        raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))     # only the canonical encoding this relay writes:
+        payload = _json.loads(raw) if base64.urlsafe_b64encode(raw).rstrip(b"=").decode() == body else {}
     except Exception:  # noqa: BLE001 — any failure answers nothing found; the caller handles None
         return None
     if payload.get("exp", 0) < time.time():
