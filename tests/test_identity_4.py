@@ -193,7 +193,7 @@ def test_the_relay_operator_can_release_one_label_of_one_agent(client, monkeypat
     assert client.post("/operator/release-label", json=body, headers=as_(op)).status_code == 404
 
 
-def test_a_second_label_change_inside_30_days_is_refused_with_plain_text(client):
+def test_a_second_label_change_inside_30_days_keeps_the_held_label(client):
     from emporia import identity
     (a,) = _agents(client, "a")
     pub = identity.get_public_key_hex(a)
@@ -205,8 +205,8 @@ def test_a_second_label_change_inside_30_days_is_refused_with_plain_text(client)
     assert reg(l1).status_code == 200, "the same label again is no change"
     assert reg(l2).status_code == 200, "one change"
     r = reg(l3)
-    assert r.status_code == 429 or r.status_code == 409 or r.status_code == 403, r.text
-    assert "30 days" in r.text and "label" in r.text
+    assert r.status_code == 200 and r.json()["operator_label"] == l2, "round 5: the held label is kept, not a 403"
+    assert "30 days" in r.json()["label_note"] and "label" in r.json()["label_note"]
     with rs.DB_LOCK, rs.get_db() as conn:     # a month later the next change is allowed
         conn.execute("UPDATE operator_log SET recorded_at = ? WHERE stable_id = ?",
                      ((datetime.now(UTC) - timedelta(days=31)).isoformat(), stable_of(a)))

@@ -67,8 +67,8 @@ def vouched(me: str, other: str, at, ctx: Ctx) -> bool:
     if reg is not None and t - reg < ctx.new_agent_s:
         return False
     mine, theirs = ctx.operator(me), ctx.operator(other)
-    return any(c != other and c not in ctx.house and ctx.operator(c) not in (mine, theirs)
-               for c in (ctx.contacts or {}).get(other, ()))
+    third = (lambda c: not ctx.same(c, me) and not ctx.same(c, other)) if ctx.same else (lambda c: ctx.operator(c) not in (mine, theirs))
+    return any(c != other and c not in ctx.house and third(c) for c in (ctx.contacts or {}).get(other, ()))
 
 
 def vs(me: str, other: str | None, ctx: Ctx, at=None) -> str:

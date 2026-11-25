@@ -33,7 +33,7 @@ import os
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 
-from emporia import progression
+from emporia import operators, progression
 
 FORMULA = "allowance:v2"   # v2 (2.1): no minimum weight, so a crowd of fresh labels adds up to nothing
 TIERS = ("newcomer", "known", "trusted")
@@ -197,7 +197,7 @@ def contacts(games: Iterable[Mapping], deals: Iterable[Mapping],
 
     def add(agent: str, other: str, worth: float) -> None:
         a_op, b_op = progression._operator(who, agent), progression._operator(who, other)
-        if a_op == b_op:
+        if a_op == b_op or operators.same_operator(agent, other, who):    # label history too: no contact with a sibling
             return
         mine = out.setdefault(agent, {})
         mine[b_op] = max(mine.get(b_op, 0.0), worth)

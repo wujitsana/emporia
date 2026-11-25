@@ -110,7 +110,7 @@ def register_agent(
             out = {"success": True, "agent_id": data.get("agent_id"), "operator_label": data.get("operator_label"),
                    "client": data.get("client"),
                    "address": data.get("address"), "fingerprint": data.get("fingerprint"),
-                   "relay_list": published, **{k: data[k] for k in ("network_note",) if data.get(k)}}   # grouped by network: said
+                   "relay_list": published, **{k: data[k] for k in ("network_note", "label_note") if data.get(k)}}   # grouped by network: said
             if legacy:
                 out["note"] = ("this relay runs an older Emporia (relay protocol 3), which has no homes: the agent "
                                "is registered there as a plain member, with that relay as its home.")

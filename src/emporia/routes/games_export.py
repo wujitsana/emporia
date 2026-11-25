@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
 
-from emporia import game_export
+from emporia import game_export, operators
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.session_audit import get_public_log
@@ -29,7 +29,6 @@ def _seats(s: dict[str, Any]) -> list[dict[str, Any]]:
     from emporia.routes.standing import _who
     who = _who()
     players = s["participants"]
-    ops = {p: (who[p].operator if p in who else p) for p in players}
     out = []
     with rs.DB_LOCK, rs.get_db() as conn:
         for i, p in enumerate(players):
@@ -39,7 +38,7 @@ def _seats(s: dict[str, Any]) -> list[dict[str, Any]]:
             out.append({"seat": i, "agent_id": p, "stable_id": stable,
                         "public_key_hex": (row["public_key_hex"] if row else "") or "",
                         "key_log": rs.agent_key_log(conn, stable),
-                        "operator_distinct": all(ops[p] != ops[q] for q in players if q != p)})
+                        "operator_distinct": not any(operators.same_operator(p, q, who) for q in players if q != p)})
     return out
 
 

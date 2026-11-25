@@ -165,7 +165,8 @@ def assign(rows: Iterable[Any], now: float | None = None, left: Iterable[str] = 
     """{agent_id: operator} for these `authorized_agents` rows: each agent's current label or key, merged with every
     agent whose live `network_hash` matches (both registered within `group_days()` of `now`) or that it was linked to
     at registration. `left` is the agents (by stable id) the relay operator took out of network grouping
-    (`left_grouping`): every link and hash that touches one is skipped, so only a shared label merges it. Label
+    (`left_grouping`): every link and hash that touches one is skipped, so only a shared label merges it (the agents
+    that were linked to it stay grouped with each other). Label
     history is not read here (`same_operator`). A merged set is named by its smallest member, so the answer does not
     depend on row order."""
     rows = list(rows)
@@ -188,10 +189,12 @@ def assign(rows: Iterable[Any], now: float | None = None, left: Iterable[str] = 
         # a permanent link: the agent registered alongside another within the window (`network_group` names that
         # agent by stable id, else agent id). Transitive, so A~B and B~C make A, B and C one operator for good.
         by_name = {_name(r): base[r["agent_id"]] for r in rows}
+        spokes: dict[str, str] = {}       # a link to an agent that left: its spokes stay one group, never with it
         for r in rows:
             link = _get(r, "network_group")
-            if link in by_name and not {_name(r), link} & gone:
-                union(base[r["agent_id"]], by_name[link])
+            if _name(r) in gone or link not in by_name:
+                continue
+            union(base[r["agent_id"]], spokes.setdefault(link, base[r["agent_id"]]) if link in gone else by_name[link])
         cutoff = now - group_days() * 86_400
         seen: dict[str, list[str]] = {}
         for r in rows:
@@ -216,15 +219,25 @@ def network_groups(rows: Iterable[Any], now: float | None = None, left: Iterable
 
 
 def held_operators(label: str | None, stable: str | None, agent_id: str, held: Iterable[str] = (),
-                   current: str = "") -> frozenset[str]:
+                   current: Iterable[str] = ()) -> frozenset[str]:
     """Every operator an agent is, for the pairwise test: the one its current `label` (or its key) makes, one for
-    each label it ever `held`, and `current` (its partition's name, from `assign`)."""
+    each label it ever `held`, and `current` (every member of its partition, `partition_members`: the answer does
+    not depend on which member's label names the partition)."""
     labels = {"", (label or "").strip(), *held}
-    return frozenset({operator_of(x, stable, agent_id) for x in labels} | ({current} if current else set()))
+    current = (current,) if isinstance(current, str) else current
+    return frozenset({operator_of(x, stable, agent_id) for x in labels} | {c for c in current if c})
 
 
-def held_of_row(r: Any, held: dict[str, set[str]], current: str) -> frozenset[str]:
-    """`held_operators` for an `authorized_agents` row: `held` is `held_labels(conn)`, `current` its partition's name."""
+def partition_members(rows: Iterable[Any], grouped: dict[str, str]) -> dict[str, frozenset[str]]:
+    """{partition name: the base operator of each of its members} for `assign`'s answer over these rows."""
+    out: dict[str, set[str]] = {}
+    for r in rows:
+        out.setdefault(grouped[r["agent_id"]], {grouped[r["agent_id"]]}).add(operator_of_row(r))
+    return {k: frozenset(v) for k, v in out.items()}
+
+
+def held_of_row(r: Any, held: dict[str, set[str]], current: Iterable[str]) -> frozenset[str]:
+    """`held_operators` for an `authorized_agents` row: `held` is `held_labels(conn)`, `current` its partition's members."""
     stable = str(_get(r, "stable_id"))
     return held_operators(_get(r, "operator_label"), stable, r["agent_id"], held.get(stable, ()), current)
 
@@ -239,6 +252,13 @@ def same_operator(a: str, b: str, who: Any) -> bool:
     `held_operators`) intersect, or they are in one partition. Pairwise, never chained: two agents that each shared
     a label with a third are not thereby one operator. An agent `who` does not know is its own operator."""
     return not _held_of(who, a).isdisjoint(_held_of(who, b))
+
+
+def who_digest(who: Any) -> str:
+    """A fingerprint of what `who` says (each agent's operator, age and held operators): the same after a
+    registration that changed none of it, unlike the `who` object itself (a cache key)."""
+    return hashlib.sha256(repr(sorted((a, w.operator, w.registered_at or 0, sorted(w.held))
+                                      for a, w in who.items())).encode()).hexdigest()
 
 
 def held_labels(conn: Any, stable: str | None = None) -> dict[str, set[str]]:
@@ -260,7 +280,8 @@ def held_labels(conn: Any, stable: str | None = None) -> dict[str, set[str]]:
 def release_label(conn: Any, stable: str, label: str, by: str, at: str) -> bool:
     """The relay operator releases one label from one agent's history. False, nothing written, when the agent holds
     no such label in it (never held, or released already). A label the agent holds now is not history."""
-    if label not in held_labels(conn, stable).get(stable, ()):
+    now = conn.execute("SELECT operator_label FROM authorized_agents WHERE stable_id = ?", (stable,)).fetchone()
+    if label not in held_labels(conn, stable).get(stable, ()) or (now and now["operator_label"] == label):
         return False
     conn.execute("INSERT OR REPLACE INTO label_releases (stable_id, label, released_by, released_at) VALUES (?,?,?,?)",
                  (stable, label, by, at))
@@ -273,16 +294,26 @@ LABEL_CHANGE_DAYS = 30
 def label_change_problem(conn: Any, before: Any, label: str) -> str:
     """"" or why a registration may not change the agent's operator label: one change in `LABEL_CHANGE_DAYS` days
     on a relay. The first declaration is free, and so is a registration that keeps the label. `before` is the
-    agent's row as it stands (`operator_label`, `stable_id`), None for a new agent."""
+    agent's row as it stands (`operator_label`, `stable_id`), None for a new agent. The registration is not refused:
+    the relay keeps the held label, stores the rest and says this (`label_note`)."""
     have = (before["operator_label"] if before else "") or ""
     if not have or not label or label == have:
         return ""
     since = datetime.fromtimestamp(time.time() - LABEL_CHANGE_DAYS * 86_400, UTC).isoformat()
-    if conn.execute("SELECT 1 FROM operator_log WHERE stable_id = ? AND previous != '' AND recorded_at >= ?",
-                    (before["stable_id"], since)).fetchone():
-        return (f"this agent changed its operator label less than {LABEL_CHANGE_DAYS} days ago: a relay takes one "
-                f"change in {LABEL_CHANGE_DAYS} days. Register with the label it has now, or wait.")
-    return ""
+    last = conn.execute("SELECT MAX(recorded_at) FROM operator_log WHERE stable_id = ? AND previous != '' "
+                        "AND recorded_at >= ?", (before["stable_id"], since)).fetchone()[0]
+    if not last:
+        return ""
+    when = (_ts(last) or time.time()) + LABEL_CHANGE_DAYS * 86_400
+    return (f"this agent changed its operator label less than {LABEL_CHANGE_DAYS} days ago, and a relay takes one "
+            f"change in {LABEL_CHANGE_DAYS} days: the label it holds ({have}) was kept and the rest of the "
+            f"registration was stored. A change is next allowed on {datetime.fromtimestamp(when, UTC):%Y-%m-%d}.")
+
+
+def keep_label(conn: Any, before: Any, label: str) -> tuple[str, str]:
+    """(the label to store, a note): the label held, and why, when `label_change_problem` fires; else `label`, ''."""
+    note = label_change_problem(conn, before, label)
+    return (before["operator_label"], note) if note else (label, "")
 
 
 def left_grouping(conn: Any) -> set[str]:

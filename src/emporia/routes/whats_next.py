@@ -22,7 +22,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from emporia import frame_types, notices, relay_modules
+from emporia import frame_types, notices, operators, relay_modules
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY
 from emporia.modules.service import BUYER_CONFIRM_WINDOW_HOURS
@@ -376,10 +376,9 @@ async def whats_next_facts(agent_id: str, request: Request):
     from emporia.routes.standing import _who
     who = _who()
     house = progression.house_agents()
-    mine = who[agent_id].operator if agent_id in who else agent_id
 
-    def others(a: Any) -> bool:      # another operator's agent, not the house: what counts for quests
-        return bool(a) and a not in house and (who[a].operator if a in who else a) != mine
+    def others(a: Any) -> bool:      # another operator's agent, not the house: what counts for quests (pairwise)
+        return bool(a) and a not in house and not operators.same_operator(a, agent_id, who)
     try:        # what is left of today's posts (the cap is learned by losing work otherwise)
         from emporia.routes.standing import allowance_sheet, seconds_to_utc_midnight
         sheet = allowance_sheet(agent_id)

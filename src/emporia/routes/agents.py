@@ -77,8 +77,8 @@ def record_network(agent_id: str, ip: str | None) -> None:
         if digest and me and str(me["registered_at"] or "") >= cutoff and me["stable_id"] not in operators.left_grouping(conn):
             # registered alongside a live agent from this network: a permanent link, kept after the hash is gone
             mate = conn.execute("SELECT agent_id, stable_id FROM authorized_agents WHERE network_hash = ? "
-                                "AND agent_id != ? AND registered_at >= ? ORDER BY registered_at, agent_id LIMIT 1",
-                                (digest, agent_id, cutoff)).fetchone()
+                                "AND agent_id != ? AND registered_at >= ? AND stable_id NOT IN (SELECT a FROM network_unlinks) "
+                                "ORDER BY registered_at, agent_id LIMIT 1", (digest, agent_id, cutoff)).fetchone()
             link = (mate["stable_id"] or mate["agent_id"]) if mate else ""
             conn.execute("UPDATE authorized_agents SET network_hash = ?, network_group = CASE WHEN ? != '' "
                          "THEN ? ELSE network_group END WHERE agent_id = ? AND network_hash = ''",
@@ -216,7 +216,7 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
         "display_name": profile["display_name"],
         "operator_label": profile["operator_label"],
         "about": profile["about"],
-        "client": profile["client"], **network_link.notice(canonical_id),   # additive: only a grouped agent hears it
+        "client": profile["client"], **network_link.notice(canonical_id), **{k: v for k, v in profile.items() if k == "label_note"},   # additive notes
     }
 @router.get("/agents")
 async def list_agents(request: Request, limit: int = 100, search: str | None = None,
