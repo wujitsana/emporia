@@ -22,7 +22,7 @@ DELIBERATELY_PUBLIC = {
     ("GET", "/omens/days"): "every day examined with its signed body: what scripts/verify_omens.py walks",
     ("GET", "/omens/log-state"): "the signed log state a window was cut at: what scripts/verify_omens.py reads",
     ("GET", "/field"): "the intention field's pooled figures for this relay and its fixed text: no per-agent, per-token or per-day-of-week cut",
-    ("GET", "/field/days"): "every examined day with its bit, commitments, openings (one-day tokens) and signed tally: what scripts/verify_field.py walks",
+    ("GET", "/field/days"): "every examined day with its commitments, openings (one-day tokens) and signed tally: what scripts/verify_field.py walks",
 }
 
 # `agent_id` in the path names whose public marks to list; no auth decision is keyed on it.

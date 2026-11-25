@@ -333,3 +333,12 @@ def test_the_intention_field_leaves_the_omens_alone(world):
     field_db.catch_up()
     assert w.client.get("/omens/days").json()["days"][:len(omens_before["days"])] == omens_before["days"]
     assert rand.round_time(omens.day_round(day)) > 0
+
+
+def test_days_page_default_is_the_page_cap():
+    """The route's own default is the cap the page applies (10), and its docstring no longer speaks of a shared bit."""
+    import inspect
+
+    from emporia.routes import field as route
+    assert inspect.signature(route.days).parameters["limit"].default == route.MAX_DAYS_PAGE == 10
+    assert "its bit" not in route.days.__doc__

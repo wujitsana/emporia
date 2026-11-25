@@ -101,8 +101,9 @@ async def pooled():
 
 
 @router.get("/field/days")
-async def days(after: str = "", limit: int = 50):
-    """Every examined day with its bit, commitments, openings and signed tally, oldest first: what the verifier walks."""
+async def days(after: str = "", limit: int = MAX_DAYS_PAGE):
+    """Examined days, oldest first, at most MAX_DAYS_PAGE a page (`next` is the cursor): each with its beacon signature,
+    commitments, openings and signed tally, what the verifier walks."""
     _field_on()
     limit = max(1, min(int(limit), MAX_DAYS_PAGE))
     with rs.DB_LOCK, rs.get_db() as conn:
