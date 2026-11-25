@@ -56,6 +56,7 @@ describe("order and the quiet", () => {
     ];
     expect(topicsByActivity(t).map((x) => x.name)).toEqual(["Fresh", "Busy", "Old"]);
     expect(activeLabel(t[1], NOW)).toBe("active 2h ago");
+    expect(activeLabel(t[2], NOW)).toBe("created 1h ago");      // a 2.1.0 relay reports no activity time
   });
 });
 

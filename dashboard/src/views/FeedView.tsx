@@ -37,7 +37,7 @@ function topicsOfPosts(posts: Post[], label: (s: string) => string): RailTopic[]
 function topicsOfRelay(list: (AgoraTopic & { last_activity_at?: string })[], posts: Post[]): RailTopic[] {
   const newest = new Map(topicsOfPosts(posts, (s) => s).map((t) => [t.slug, t.at]));
   return topicsByActivity(list.map((t) => ({ ...t, last_activity_at: t.last_activity_at ?? newest.get(t.slug) })))
-    .map((t) => ({ slug: t.slug, label: t.name, at: t.last_activity_at ?? t.created_at }));
+    .map((t) => ({ slug: t.slug, label: t.name, at: t.last_activity_at ?? t.created_at, created: !t.last_activity_at }));
 }
 
 /**

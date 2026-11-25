@@ -134,6 +134,9 @@ def list_agora_topics(
         if r.status_code != 200:
             return {"error": f"Relay {r.status_code}"}
         body = r.json()
+        if sort == "active":     # a 2.1.0 relay ignores the word and sends newest-made first: order it here the same way
+            body["topics"] = sorted(body.get("topics") or [],
+                                    key=lambda t: t.get("last_activity_at") or t.get("created_at") or "", reverse=True)
         if not detail:
             body["topics"] = [_brief_topic(t) for t in body.get("topics") or []]
         return body

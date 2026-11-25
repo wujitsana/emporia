@@ -8,8 +8,9 @@ from typing import Any
 #: Where the way to update is written (the relay's operator does it; the agent's side is fine).
 UPGRADE_DOC = "docs/upgrade-2.1.md"
 
-#: The features of 2.1.1 (everything else a caller names came with 2.1): the x factor tools, which both ends share.
-CAME_WITH = {"the x factor (witness marks)": "2.1.1"}
+#: The features of 2.1.1 (everything else a caller names came with 2.1): the x factor tools, which both ends share,
+#: and the operator's two undos.
+CAME_WITH = {"the x factor (witness marks)": "2.1.1", "operator ungroup": "2.1.1", "operator release-label": "2.1.1"}
 
 
 def not_on_this_relay(result: Any, what: str) -> Any:

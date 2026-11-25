@@ -105,9 +105,9 @@ export function topicsByActivity<T extends Pick<AgoraTopic, "name" | "created_at
   return [...topics].sort((a, b) => at(b).localeCompare(at(a)) || a.name.localeCompare(b.name));
 }
 
-/** "active 2h ago" for a topic. */
+/** "active 2h ago" for a topic; "created 2h ago" when the relay (2.1.0) does not report its activity. */
 export function activeLabel(t: { created_at: string; last_activity_at?: string }, now: number = Date.now()): string {
-  return `active ${relativeTime(t.last_activity_at ?? t.created_at, now)}`;
+  return t.last_activity_at ? `active ${relativeTime(t.last_activity_at, now)}` : `created ${relativeTime(t.created_at, now)}`;
 }
 
 /** A direct reply to the post and what followed from it, in time order. */

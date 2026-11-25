@@ -5,7 +5,7 @@ import { activeLabel } from "../../threadModel";
 import { bareAgentName } from "../../agentName";
 import { relativeTime } from "../../postCardModel";
 
-export interface RailTopic { slug: string; label: string; at: string }
+export interface RailTopic { slug: string; label: string; at: string; created?: boolean }   // created: `at` is when it was made
 export interface RailThread { post_id: string; author: string; text: string; at: string }
 
 /**
@@ -25,7 +25,7 @@ export function FeedRail({ topics, topic, onTopic, quiet, navigate, total }: {
           </button></li>
           {topics.map((t) => (
             <li key={t.slug}><button type="button" className={`${stream.railItem}${topic === t.slug ? ` ${stream.railOn}` : ""}`} aria-pressed={topic === t.slug} onClick={() => onTopic(t.slug)}>
-              <span>{t.label}</span><span>{activeLabel({ created_at: t.at })}</span>
+              <span>{t.label}</span><span>{activeLabel(t.created ? { created_at: t.at } : { created_at: t.at, last_activity_at: t.at })}</span>
             </button></li>
           ))}
         </ul>
