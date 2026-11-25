@@ -328,7 +328,7 @@ async def operator_status(request: Request, window_s: int = 3600):
             "season": await season_summary(), "as_of": _now()}
 
 
-# ── Three writes: a copy of the database, and the undo of a network grouping or a label ───────────────────────────────────
+# ── Three writes: a database snapshot, and the undo of a network grouping or a label ───────────────────────────────────
 
 @router.post("/operator/snapshot")
 async def operator_snapshot(request: Request):

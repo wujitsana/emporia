@@ -6,8 +6,7 @@
   "scripts/e2e.py|* a copy of `hermes_plugin/emporia` at HEAD whose `emporia_source.json` pins the https repo, HEAD's": 1,
   "src/emporia/cli/doctor_hardening.py|\"\"\"Hermes forks a copy of the whole conversation after a few turns to save memories and skills. On an agent": 1,
   "src/emporia/mcp_tools/federation.py|logger.info(\"could not keep a copy of this agent's record\", exc_info=True)": 1,
-  "src/emporia/modules/spillway.py|\"\"\"A copy of `grid` with a `mark` dropped into `channel`, and the row it took. Raises when the channel is full.\"\"\"": 1,
-  "src/emporia/routes/operator.py|# \u2500\u2500 The one write: a copy of the database \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500": 1
+  "src/emporia/modules/spillway.py|\"\"\"A copy of `grid` with a `mark` dropped into `channel`, and the row it took. Raises when the channel is full.\"\"\"": 1
  },
  "route_game_literals": {
   "src/emporia/routes/beacon.py|emporia:rand:v1": 1,
