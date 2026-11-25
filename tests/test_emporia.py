@@ -2001,13 +2001,10 @@ def test_every_route_has_a_reviewed_auth_posture():
         # P179: the relay operator only (_require_operator) — settings and aggregates.
         ("GET", "/operator/overview"),
         # Operator section: whoami answers for the signed-in caller only; status and
-        # snapshot are the relay operator's alone (_require_operator).
+        # snapshot, ungroup and release-label are the relay operator's alone (_require_operator).
         ("GET", "/operator/whoami"),
         ("GET", "/operator/status"),
-        ("POST", "/operator/snapshot"),
-        # Undoing a network grouping or releasing a held label: the relay operator alone (_operator).
-        ("POST", "/operator/ungroup"),
-        ("POST", "/operator/release-label"),
+        ("POST", "/operator/snapshot"), ("POST", "/operator/ungroup"), ("POST", "/operator/release-label"),
         # P143: table talk — the caller must be a player in that game.
         ("POST", "/sessions/{session_id}/chat"),
         # P149: the players' encryption keys for sealing — players only.
