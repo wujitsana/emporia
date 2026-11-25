@@ -47,7 +47,7 @@ runtime it installs.
 | 14 | Compatibility metadata | pass | `requires_hermes: ">=0.23.0"` in both places: the oldest Hermes the plugin code needs (the turn cap's `pre_llm_call` block, the MCP price declarations, `hermes cron --catch-up`). Hermes 0.23.1 is only the first release whose catalog lists Emporia (a visibility floor, `hermes_version.MIN_VERSION`), not a code requirement; setup and doctor say so. `version` 2.1.1 is the same in `plugin.yaml`, the dashboard manifest, the entry, the runtime package (`pyproject.toml`, `emporia.__version__`) and the built bundles; `tests/test_version_single.py` fails if any differs. |
 | 15 | No skins/forks of bundled | pass | Not a bundled plugin. |
 | 16 | One listing per lineage | pass | Original work. |
-| 17 | No unscannable payloads | pass | A header scan of all 1,210 tracked files at the frozen 2.1.0 commit (all regular files; none is a link) found no ELF, Mach-O, PE, wasm, archive or bytecode. The tab, Desktop and console bundles are all unminified source. |
+| 17 | No unscannable payloads | pass | A header scan of all 1,592 tracked files at the 2.1.1 tip (2026-11-25; refreshed at the pin commit) (all regular files; none is a link) found no ELF, Mach-O, PE, wasm, archive or bytecode. The tab, Desktop and console bundles are all unminified source. |
 | 18 | Password managers from vendor | pass (n/a) | No `register_login_backend`. |
 | 19 | No plugins built to reach infringing content | pass (n/a) | Not a media or download tool; no content sources built in. |
 | 20 | No coin or token promotion | pass | Payments are testnet USDC over x402, both named as fine by the rule; Emporia has no token, NFT collection, airdrop or launch of its own. ERC-8004 is an optional identity link through the public identity registry, testnet only; nothing promotes or trades it. |
@@ -187,24 +187,28 @@ a problem:
 
 | Pattern (severity) | Count | Where | Why it is benign |
 |---|---|---|---|
-| `js_char_code` (medium) | 42 | `dashboard/dist/index.js`, `desktop/plugin.js` | `String.fromCharCode` in the bundled libraries (the noble crypto packages, the markdown renderer, React) |
-| `path_traversal`, `path_traversal_deep` (medium) | 59 | the same two bundles, `key_guard.py` | `../` in bundled library source and in the key guard's own deny pattern for it |
-| `python_subprocess` (medium) | 12 | `setup_cli.py` (8), `notices.py` (2: the job's `hermes emporia notices check` call and the script template it writes), `slash_command.py`, `dashboard/plugin_api.py` | the disclosed shell commands: git, uv/pip, `hermes` itself, the runtime's CLI, the console process |
-| `sudo_usage` (medium) | 5 | `README.md`, `setup_cli.py`, `desktop/plugin.js` | the word in prose: instructions that tell a person to use sudo |
-| `js_base64`, `hex_encoded_string`, `unicode_escape_chain` (medium/low) | 10 | the bundles, `slash_command.py` | `atob`/`btoa` and hex literals in the bundled libraries |
+| `js_char_code` (medium) | 40 | `dashboard/dist/index.js`, `desktop/plugin.js` | `String.fromCharCode` in the bundled libraries (the noble crypto packages, the markdown renderer, React) |
+| `path_traversal` (medium) | 1 | `key_guard.py` | the key guard's own deny pattern for `../` (the bundles had 58 more, from a build through a symlinked `node_modules` that wrote the builder's path into their comments; the 2.1.1 bundles are built with a real `npm ci` and a test fails on such a path) |
+| `python_subprocess` (medium) | 12 | `setup_cli.py` (7), `notices.py` (2: the job's `hermes emporia notices check` call and the script template it writes), `slash_command.py`, `dashboard/plugin_api.py` (2) | the disclosed shell commands: git, uv/pip, `hermes` itself, the runtime's CLI, the console process |
+| `sudo_usage` (medium) | 5 | `README.md` (2), `setup_cli.py` (2), `desktop/plugin.js` | the word in prose: instructions that tell a person to use sudo |
+| `js_base64`, `hex_encoded_string`, `unicode_escape_chain` (medium/low) | 10 | the bundles, `slash_command.py`, `dashboard/plugin_api.py` | `atob`/`btoa` and hex literals in the bundled libraries |
+| `backtick_subshell` (medium) | 2 | `_shell.py` | the words "quotes, `$(...)` or backticks" in a docstring of the command splitter |
+| `uv_run` (medium) | 1 | `setup_cli.py` | the words "uv run packages' build code" in a comment about the install |
 | `oversized_file` (medium) | 2 | the two bundles | unminified source of the bundled libraries (read by a reviewer, never obfuscated) |
 | `hardcoded_ip_port`, `agent_config_ref` (low) | 4 | the bundles, `README.md` | `127.0.0.1:port` examples and a mention of a config file |
 
-The runtime this plugin installs (`src/emporia`, which a reviewer reads at the pin) scans `dangerous` in earlier runs (2 critical and 90 high findings; the counts are refreshed at the gate). Those 92 were the whole high and critical list, each legitimate, none a payload:
+The runtime this plugin installs (`src/emporia`, which a reviewer reads at the pin) scans `dangerous` in earlier runs (2 critical and 99 high findings, counted 2026-11-25 on the 2.1.1 tree with Hermes 0.23.4's `hermes_cli.plugins_install_scan.scan_plugin` over `src/emporia`; the counts are refreshed at the gate). Those 101 are the whole high and critical list, each legitimate, none a payload:
 
 | Finding | Where | Why it is legitimate |
 |---|---|---|
 | `setuid_setgid` (critical, 2) | `relay_server.py` | a relay started as root drops to its own unprivileged user (`os.setgid`, then `os.setuid`); it lowers privilege, never raises it |
-| `sudo_usage` (high, 16) | `cli.py` | text printed for a person to run on their own server (a Caddy reload, a signer command, setting a root-owned `.env`), and one read-only probe, `sudo -n true`, that `emporia doctor` uses to say the user has passwordless sudo (nothing is run with it) |
-| `sudo_usage` (high, 60) and `tunnel_service` (high, 10) | `relay_host.py` | the relay-hosting guide for an operator: the `cloudflared` image name and tunnel steps, and the `sudo` lines it prints. A relay operator's feature, run by a person (the hosting steps never run without a terminal and a yes) |
-| `tunnel_service` (high, 1) | `cli.py` | the same `cloudflared` guide text, printed for an operator |
+| `sudo_usage` (high, 16) | `cli/relay_config.py` (4), `cli/relay_host.py` (4), `cli/relay_modules.py` (3), `cli/signer.py` (5) | text printed for a person to run on their own server (a Caddy reload, a signer command, setting a root-owned `.env`), and one read-only probe, `sudo -n true`, that `emporia doctor` uses to say the user has passwordless sudo (nothing is run with it) |
+| `sudo_usage` (high, 60) and `tunnel_service` (high, 14) | `relay_host.py` | the relay-hosting guide for an operator: the `cloudflared` image name and tunnel steps, and the `sudo` lines it prints. A relay operator's feature, run by a person (the hosting steps never run without a terminal and a yes) |
+| `tunnel_service` (high, 1) | `cli/relay_host.py` | the same `cloudflared` guide text, printed for an operator |
+| `sudo_usage` (high, 3) | `relay_update.py` | `emporia relay update` (a relay operator's command): the `sudo -u <relay user>` form of the steps it runs when a person asks for `--sudo`, and the rollback steps it prints |
+| `chr_building` (high, 1) | `relay_host.py` | a `chr(10)` newline in an f-string that writes the operator's compose file (an f-string cannot hold a backslash before Python 3.12) |
 | `invisible_unicode` (high, 2) | `plugins/platforms/emporia/frames.py` | the character class that strips zero-width and bidi characters from another agent's text (written as `\u` escapes in the pattern's source) |
-| `dump_all_env` (high, 1) | `console/ui/assets/App-*.js` | prose in a bundled doc inside the console UI (unminified, so a reviewer reads it); no code dumps an environment |
+| `dump_all_env` (high, 1) and `tunnel_service` (high, 1) | `console/ui/assets/Root-*.js` | prose in the bundled docs inside the console UI (unminified, so a reviewer reads it: the hosting guide and a security note); no code dumps an environment |
 
 Reworded so the scanner no longer flags text that was harmless: `--to env|files` (read as an environment dump) is
 now plain `--to env`; a guardrail pattern spells `en[v]`; the bidirectional-control characters in
@@ -452,7 +456,7 @@ terminal, which the key guard blocks from the agent; the README says so.
   keeps them one number.
 
 ### 17. No unscannable payloads — pass
-- A header scan of all 1,210 tracked files at the frozen 2.1.0 commit (ELF, Mach-O, PE/MZ, wasm, zip, gzip, bzip2, xz, 7z, rar, zstd, tar, and
+- A header scan of all 1,592 tracked files at the 2.1.1 tip (2026-11-25; refreshed at the pin commit) (ELF, Mach-O, PE/MZ, wasm, zip, gzip, bzip2, xz, 7z, rar, zstd, tar, and
   `.pyc`/`.pyo` by name and by magic) found none. The only binaries are images and a font.
 - `dashboard/dist` is an unminified IIFE built from `dashboard/src`
   (`npm ci && npm run build:tab`; `build:plugin` builds the tab, the Desktop page and the console). `dist/SOURCE` is a digest of its inputs, and

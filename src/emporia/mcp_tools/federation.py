@@ -9,7 +9,6 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia import wire
-from emporia.older_relay import not_on_this_relay as _not_on_this_relay
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import acting_agent, fail
 
