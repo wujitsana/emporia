@@ -394,7 +394,7 @@ def _calls_internals(args: dict) -> bool:
 
 UNATTENDED_CONFIG = ("Blocked by Emporia: a turn nobody at the keyboard started does not edit this profile's .env or "
                      "config.yaml, whatever it names. Your person does that in their own session.")
-_PATCH_CONFIG = re.compile(r"\*\*\*\s*(?:Update|Add|Delete|Move(?:\s+to)?)\s*:?\s*(?:File:)?[^\n]*(?:\.env|config\.ya?ml)\b", re.I)
+_PATCH_CONFIG = re.compile(r"\*\*\*\s*(?:Update|Add|Delete|Move(?:\s+to)?)\s*:?\s*(?:File:)?[^\n]*(?:config\.ya?ml|\.env)\b", re.I)
 
 
 def edits_config(tool_name: str, args: Any) -> bool:
