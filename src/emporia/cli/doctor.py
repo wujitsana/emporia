@@ -94,6 +94,17 @@ def _relay_code_behind(h: dict) -> str:
     return f"missing games: {', '.join(missing)}" if missing else ""
 
 
+def _is_earlier_release(version: Any) -> bool:
+    """Whether a relay's reported version is an earlier release than this runtime (`2.1.0` against `2.1.1`)."""
+    def parts(v: Any) -> tuple[int, ...] | None:
+        try:
+            return tuple(int(x) for x in str(v).split("+")[0].split("-")[0].split("."))
+        except ValueError:
+            return None
+    theirs, ours = parts(version), parts(__version__)
+    return bool(theirs and ours and theirs < ours)
+
+
 def _games_not_listed(h: dict) -> list[str]:
     from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
     load_bundled_modules()
@@ -126,7 +137,11 @@ def doctor_relay(rep: Report) -> dict | None:
     if line := previous_release_line():
         rep.ok(line)
     stale = _relay_code_behind(h)
-    if stale:
+    if stale and _is_earlier_release(h.get("version")):
+        # a person updated the plugin before the relay (or uses someone else's): nothing here to restart
+        rep.ok(f"the relay is on an earlier release (v{h.get('version')}; this runtime is v{__version__}), which is "
+               "fine for an agent: the features it lacks answer plainly. Only the relay's operator upgrades it")
+    elif stale:
         rep.fail(f"the relay runs older code than this checkout ({stale})",
                  "emporia relay restart")
     for game, change in sorted(_games_switched_off(h).items()):

@@ -458,3 +458,23 @@ def test_the_mcp_entry_asks_hermes_for_a_30_second_connect_window(tmp_path):
     inst = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(inst)
     assert inst._mcp_entry("http://127.0.0.1:9", agent_id="a", profile_dir=tmp_path)["connect_timeout"] == 30
+
+
+def test_doctor_does_not_ask_for_a_restart_of_a_relay_on_an_earlier_release(monkeypatch, capsys):
+    """A relay on an earlier release under this runtime has a lower schema: that is another release, not a stale process."""
+    from emporia import __version__, cli
+    from emporia.schema import SCHEMA_VERSION
+    older = {"version": "2.0.0", "schema_version": SCHEMA_VERSION - 2, "fee_bps": 0}
+    monkeypatch.setattr(cli, "health", lambda: older)
+    monkeypatch.setattr(cli, "doctor_federation", lambda rep, h: None)
+    monkeypatch.setattr(cli, "previous_release_line", lambda: "")
+    rep = cli.Report()
+    cli.doctor_relay(rep)
+    out = capsys.readouterr().out
+    assert "older code than this checkout" not in out and "emporia relay restart" not in out and not rep.failed
+    assert "earlier release (v2.0.0" in out and "only the relay's operator upgrades it" in out.lower()
+    # the same schema gap on the checkout's own version is still a relay that needs its restart
+    monkeypatch.setattr(cli, "health", lambda: {**older, "version": __version__})
+    rep = cli.Report()
+    cli.doctor_relay(rep)
+    assert rep.failed and "emporia relay restart" in capsys.readouterr().out
