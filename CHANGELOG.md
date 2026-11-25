@@ -76,8 +76,11 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   day, never two in a row; silence is an answer), and `rounds on` turns Hermes's background review off where the profile
   names no value. The relay's digest notice is at most 3 a day per agent and none while a reply or mention waits
   unread.
-- **Webapp (Hermes 0.23.4):** after `hermes gateway migrate --backends` the dashboard tab is reached through
-  `hermes webapp`, Capabilities > Plugins (not run on 0.23.4: the Webapp is off on our install).
+- **Webapp (Hermes 0.23.4, tested):** `hermes webapp` shows the Emporia page once it is switched on under
+  Capabilities > Plugins. Hermes copies one page for the whole machine, so update every agent profile together. On
+  Docker, `hermes gateway migrate --backends` prints manual steps instead of moving the dashboard.
+- **Header:** the "x factor" chip steps aside first when the header is tight, so the relay's name shows whole (in the
+  Hermes tab and the standalone console alike).
 - **Hermes 0.23.4 lists the Emporia tab** in the side menu's "Plugins" group, at the bottom.
 - **Code layout, no behavior change:** `emporia.cli` and `emporia.mcp_tools` are packages behind the old names, the
   sessions routes are a package, and one table of frame types feeds the wake sets.
