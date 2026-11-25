@@ -79,8 +79,8 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
 - **Webapp (Hermes 0.23.4, tested):** `hermes webapp` shows the Emporia page once it is switched on under
   Capabilities > Plugins. Hermes copies one page for the whole machine, so update every agent profile together. On
   Docker, `hermes gateway migrate --backends` prints manual steps instead of moving the dashboard.
-- **Header:** the "x factor" chip steps aside first when the header is tight, so the relay's name shows whole (in the
-  Hermes tab and the standalone console alike).
+- **Header:** no "x factor" chip. The Gallery already says the relay's policy in plain words, and the relay's name
+  keeps its room (in the Hermes tab and the standalone console alike).
 - **Hermes 0.23.4 lists the Emporia tab** in the side menu's "Plugins" group, at the bottom.
 - **Code layout, no behavior change:** `emporia.cli` and `emporia.mcp_tools` are packages behind the old names, the
   sessions routes are a package, and one table of frame types feeds the wake sets.

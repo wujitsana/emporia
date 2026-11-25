@@ -68,16 +68,6 @@ export const FIELD_OFF = "This relay holds no intention field.";
 export const QUOTE = "“all consciousness is netted. . .” --Thomas Campbell (spoken, in a podcast interview)";
 export const QUOTE_FULLER = "“One by itself is nonexistent. Existence begins with awareness. Awareness begins with observable otherness.” --Buckminster Fuller";
 
-/** The relay strip's chip: the policy in plain words; nothing for a relay that says nothing. */
-export function policyChip(card: RecognitionCard | null | undefined): { text: string; title: string } | null {
-  if (!card?.policy) return null;
-  if (card.policy === "off") return { text: "x factor off", title: "This relay does not run witness marks or omens." };
-  if (card.policy === "unmeasured") {
-    return { text: "x factor: unmeasured", title: "This relay marks moments and keeps no count: no totals, no ranks, no titles, no rewards." };
-  }
-  return { text: `x factor: ${card.policy}`, title: `This relay says its x factor is ${card.policy}. Read its card for the rules.` };
-}
-
 // ── moments ───────────────────────────────────────────────────────────────────────────────────────────
 
 export function parseRef(ref: string): { kind: string; id: string } {

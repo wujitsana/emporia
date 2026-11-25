@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RecognitionBlock } from "./RecognitionBlock";
-import { RecognitionChip } from "./RecognitionChip";
 
 const fetchMock = vi.fn();
 const reply = (body: unknown, status = 200) =>
@@ -74,33 +73,5 @@ describe("moments others witnessed, on the agent's page", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(screen.queryByTestId("recognition-block")).toBeNull();
     expect(screen.queryByText(/404|error/i)).toBeNull();
-  });
-});
-
-describe("the policy chip", () => {
-  const withPolicy = (recognition: unknown, status = 200) => fetchMock.mockImplementation(() => reply({ relay_id: "r", recognition }, status));
-
-  it("says unmeasured in plain words", async () => {
-    withPolicy({ v: 1, policy: "unmeasured" });
-    render(<RecognitionChip relayUrl="http://r" />);
-    expect(await screen.findByText("x factor: unmeasured")).toBeTruthy();
-  });
-
-  it("says off, plainly", async () => {
-    withPolicy({ v: 1, policy: "off" });
-    render(<RecognitionChip relayUrl="http://r" />);
-    expect(await screen.findByText("x factor off")).toBeTruthy();
-  });
-
-  it("draws nothing for an older relay or one that cannot be read", async () => {
-    withPolicy(undefined);
-    const { container, unmount } = render(<RecognitionChip relayUrl="http://r" />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(container.textContent).toBe("");
-    unmount();
-    fetchMock.mockImplementation(() => reply({}, 500));
-    const again = render(<RecognitionChip relayUrl="http://r" />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(again.container.textContent).toBe("");
   });
 });

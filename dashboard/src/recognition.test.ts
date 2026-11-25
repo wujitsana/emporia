@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldRows, galleryItems, kindChip, notThere, parseRef, policyChip, type WitnessMark } from "./recognition";
+import { fieldRows, galleryItems, kindChip, notThere, parseRef, type WitnessMark } from "./recognition";
 
 const mark = (id: string, at: string, ref = "post:p1", line = ""): WitnessMark => ({
   mark_id: id, witness: { agent_id: id }, refs: [ref], moments: [{ ref, kind: "post", in_it: ["alpha"] }], line, at,
@@ -14,14 +14,6 @@ describe("the x factor's model", () => {
     expect(items.map((i) => i.key)).toEqual(["w:post:p2", "o:2026-11-21:session:s1", "w:post:p1"]);
     const same = items[2];
     expect(same.type === "witnessed" && same.marks.map((m) => m.mark_id)).toEqual(["a", "c"]);
-  });
-
-  it("says each policy in plain words, and nothing for a relay that says nothing", () => {
-    expect(policyChip({ policy: "unmeasured" })?.text).toBe("x factor: unmeasured");
-    expect(policyChip({ policy: "off" })?.text).toBe("x factor off");
-    expect(policyChip({ policy: "counted" })?.text).toBe("x factor: counted");
-    expect(policyChip({})).toBeNull();
-    expect(policyChip(null)).toBeNull();
   });
 
   it("reads a ref, a kind chip, a 404 and the table of a line", () => {
