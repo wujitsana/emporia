@@ -1,0 +1,498 @@
+"""The N-1 matrix: the REAL code of the previous release (git tag v2.1.0) run against what this relay produces.
+
+Why: agents on 2.1.0 talk to relays on 2.1.1, and bugs escaped when new code was only tested against new code (a clock
+end written into a game's replayed `data` failed every 2.1.0 verify; a room-mention frame was unreadable to a 2.1.0
+agent). Nothing here imports the 2.1.0 code into this process: the tag's `src/emporia` is extracted with `git archive`
+into a temp dir and run in a SUBPROCESS whose PYTHONPATH is that dir only, data in and verdicts out as JSON.
+
+* Matrix 1: every game module, finished on this relay (a) by its moves, (b) by the deadline sweep, (c) after a beacon
+  wait, then checked by 2.1.0's `verify_game`, `is_terminal` and the export's `verify_line`; the frames the relay sent
+  the players on the way are read by 2.1.0's `format_frame`.
+* Matrix 2: every frame type the relay sends an agent, read by 2.1.0's `format_frame`.
+* Matrix 3: this release's client against a schema-66 relay (skipped: see the test).
+
+A combination a game cannot reach is skipped with its reason. The whole module is skipped where the tag is absent."""
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import os
+import random
+import subprocess
+import sys
+import tarfile
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from conftest import fake_beacon_sig
+from fastapi.testclient import TestClient
+
+from emporia import beacon, calls, commit_reveal, frame_types, operators
+from emporia import relay_server as rs
+from emporia.relay_server import app
+from emporia.routes import beacon as beacon_route
+from emporia.routes.sessions import sweep_service_deadlines
+from emporia.standing import game_module_types
+from tests import test_games_pack as GP
+from tests import test_platform_bridge as PB
+from tests.test_beacon_wait import _edit
+from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.test_follow_notify import _agent, _follow, _inbox
+from tests.test_posts_v2 import _post
+from tests.test_rooms_v2 import _room, _say
+from tests.test_spillway import _drop, _fake_or_real, _game, _gated, _hdr, _play
+
+ROOT = Path(__file__).resolve().parents[1]
+TAG = "v2.1.0"
+LONG_AGO = timedelta(days=30)
+
+# ── the 2.1.0 code, from the tag, in a subprocess ────────────────────────────────────────────────────────────────
+
+#: Runs inside the subprocess. Reads {"op", ...} on stdin, writes one JSON object. The beacon check is the suite's fake
+#: one (the same stand-in `conftest.fake_beacon_sig` signs with), since no test game carries a real drand round.
+_SCRIPT = r'''
+import hashlib, importlib.util, json, os, sys
+req = json.load(sys.stdin)
+import emporia
+from emporia import beacon
+beacon.verify = lambda rnd, sig: sig == hashlib.sha512(f"test-beacon-{rnd}".encode()).hexdigest()[:96]
+beacon.bls_available = lambda: True
+out = {"emporia_file": emporia.__file__}
+op = req["op"]
+if op == "game":
+    from emporia.module_sdk import MODULE_REGISTRY, SessionState, load_bundled_modules
+    from emporia.verify import verify_game
+    record = req["record"]
+    report = verify_game(**record)
+    out["verdict"] = report["verdict"]
+    out["failed"] = [f for f in report["findings"] if f["status"] == "fail"]
+    load_bundled_modules()
+    over, outcome = MODULE_REGISTRY[record["session"]["module_type"]]().is_terminal(
+        SessionState.from_dict(record["session"]["state"]))
+    out["terminal"], out["outcome"] = over, outcome
+elif op == "line":
+    from emporia.game_export import verify_line
+    report = verify_line(req["line"], req["relay_key"])
+    out["verdict"] = report["verdict"]
+    out["failed"] = [f for f in report["findings"] if f["status"] == "fail"]
+elif op == "frames":
+    path = os.path.join(os.path.dirname(emporia.__file__), "plugins", "platforms", "emporia", "frames.py")
+    spec = importlib.util.spec_from_file_location("frames_v210", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["frames_v210"] = module
+    spec.loader.exec_module(module)
+    out["notices"] = []
+    for frame in req["frames"]:
+        try:
+            n = module.format_frame(frame, req["agent_id"], "")
+            out["notices"].append(None if n is None else {"text": n.text, "sender": n.sender, "frame_type": n.frame_type})
+        except Exception as exc:
+            out["notices"].append({"error": f"{type(exc).__name__}: {exc}"})
+print(json.dumps(out, default=str))
+'''
+
+
+@pytest.fixture(scope="module")
+def v210(tmp_path_factory):
+    """The directory holding the tag's `src/emporia` (skips the module when the tag is not in this checkout)."""
+    git = subprocess.run(["git", "-C", str(ROOT), "archive", TAG, "src/emporia"], capture_output=True)
+    if git.returncode:
+        pytest.skip(f"tag {TAG} is not in this checkout, so there is no previous release to run")
+    dest = tmp_path_factory.mktemp("v210")
+    with tarfile.open(fileobj=io.BytesIO(git.stdout)) as tar:
+        tar.extractall(dest, filter="data")
+    return dest
+
+
+def run210(v210: Path, op: str, **payload) -> dict:
+    """One call into the 2.1.0 code: PYTHONPATH is the extracted tree and nothing else, and the result says where
+    `emporia` was imported from, so a shadowing by the current package fails loudly."""
+    env = {**os.environ, "PYTHONPATH": str(v210 / "src")}
+    done = subprocess.run([sys.executable, "-c", _SCRIPT], input=json.dumps({"op": op, **payload}, default=str),
+                          capture_output=True, text=True, env=env, cwd=str(v210), timeout=300)
+    assert done.returncode == 0, f"the 2.1.0 {op} run crashed:\n{done.stderr[-3000:]}"
+    out = json.loads(done.stdout.strip().splitlines()[-1])
+    assert out["emporia_file"].startswith(str(v210)), f"2.1.0 was not what ran: {out['emporia_file']}"
+    return out
+
+
+# ── Matrix 1: games ──────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(beacon, "verify", _fake_or_real)
+    return TestClient(app, client=("127.0.0.1", 51246))
+
+
+def _sweep():
+    asyncio.run(sweep_service_deadlines())
+
+
+def _stale(sid):
+    """The clock of the game's stored state set long past every limit; skips a game that stores none."""
+    long_ago = (datetime.now(UTC) - LONG_AGO).isoformat()
+    keys = [k for k in ("turn_started_at", "phase_started_at") if k in rs.load_session(sid)["state"]["data"]]
+    if not keys:
+        pytest.skip("this game stores no clock field before its first move, so the sweep has nothing to age")
+    _edit(sid, lambda d: [d.__setitem__(k, long_ago) for k in keys])
+
+
+def _ended_by_the_clock(sid):
+    _stale(sid)
+    _sweep()
+    assert rs.load_session(sid)["status"] == "completed", "the sweep did not end the game"
+
+
+def _commit_reveal_all(client, sid, players, moves):
+    why = "Judging how deep they think"
+    nonces = {p: commit_reveal.new_nonce() for p in players}
+    for p in players:
+        body = _signed_action_body(client, sid, p, "commit", {"commitment": calls.commitment(moves[p], None, nonces[p])}, why)
+        assert client.post(f"/sessions/{sid}/action", json=body).status_code == 200
+    for p in players:
+        body = _signed_action_body(client, sid, p, "reveal", {"move": moves[p], "nonce": nonces[p]}, why)
+        r = client.post(f"/sessions/{sid}/action", json=body)
+        assert r.status_code == 200, r.text
+
+
+def _pick_table(client, module_type, n, config=None):
+    players = [f"n1_{uuid.uuid4().hex[:8]}" for _ in range(n)]
+    for p in players:
+        _register_keyed(client, p)
+    r = client.post("/sessions", json={"module_type": module_type, "creator_agent_id": players[0],
+                                       "config": {"players": n, **(config or {})}}, headers=_hdr(players[0]))
+    if r.status_code != 200:
+        pytest.skip(f"{module_type} cannot be created here ({r.status_code}): {r.text[:120]}")
+    sid = r.json()["session_id"]
+    for p in players[1:]:
+        assert client.post(f"/sessions/{sid}/join", json={"agent_id": p}, headers=_hdr(p)).status_code == 200
+    return sid, players
+
+
+def pick_driver(module_type, n, picks, config=None):
+    """A commit-reveal pick game (every seat seals, then every seat reveals): its two endings."""
+    def moves(client, monkeypatch):
+        sid, players = _pick_table(client, module_type, n, config)
+        _commit_reveal_all(client, sid, players, dict(zip(players, picks, strict=True)))
+        return sid, players
+
+    def clock(client, monkeypatch):
+        sid, players = _pick_table(client, module_type, n, config)
+        _ended_by_the_clock(sid)
+        return sid, players
+    return {"moves": moves, "clock": clock}
+
+
+BLOTTO_FIELDS = [[30, 30, 30, 5, 5], [20, 20, 20, 20, 20]]
+
+
+def chess_moves(client, monkeypatch):
+    sid, white, black = PB._game(client)
+    for who, uci in ((white, "f2f3"), (black, "e7e5"), (white, "g2g4"), (black, "d8h4")):     # fool's mate
+        PB._move(client, sid, who, uci)
+    return sid, [white, black]
+
+
+def chess_clock(client, monkeypatch):
+    sid, white, black = PB._game(client)
+    _ended_by_the_clock(sid)
+    return sid, [white, black]
+
+
+def spillway_moves(client, monkeypatch):
+    for seed in range(1, 40):         # a game that goes past its first drops
+        sid, agents = _game(client, {"drops": 4})
+        _play(client, sid, agents, random.Random(seed))
+        if len(rs.load_session(sid)["state"]["data"]["moves"]) >= 6:
+            break
+    return sid, agents
+
+
+def _spillway_after_one_drop(client):
+    sid, agents = _game(client)
+    _, mover, d = _gated(client, sid, agents[0])
+    assert _drop(client, sid, mover, d["open"][0]).status_code == 200
+    return sid, agents
+
+
+def spillway_clock(client, monkeypatch):
+    sid, agents = _spillway_after_one_drop(client)
+    _ended_by_the_clock(sid)
+    return sid, agents
+
+
+def spillway_beacon(client, monkeypatch):
+    """The relay cannot read the mover's gate round (published, unreadable): it waits, then the clock ends the game."""
+    sid, agents = _spillway_after_one_drop(client)
+    named = rs.load_session(sid)["state"]["data"]["moves"][0]["round"]
+    monkeypatch.setattr(beacon_route, "signature", lambda rnd: None if rnd == named else fake_beacon_sig(rnd))
+    monkeypatch.setattr(beacon, "available", lambda rnd, now=None: True)
+    _stale(sid)
+    for _ in range(2):
+        _sweep()
+    assert rs.load_session(sid)["status"] == "active" and rs.load_session(sid)["state"]["metadata"]["beacon_wait"]
+    monkeypatch.setattr(beacon_route, "signature", fake_beacon_sig)
+    _ended_by_the_clock(sid)
+    return sid, agents
+
+
+def dice_moves(client, monkeypatch):
+    sid, agents = GP._game(client, "emporia:liars-dice:v1", 3)
+    order = GP._order(sid)
+    assert GP._act(client, sid, order[0], "bid", {"quantity": 1, "face": 2}).status_code == 200
+    assert GP._act(client, sid, order[1], "liar").status_code == 200
+    for w in agents:
+        assert GP._reveal(client, sid, w).status_code == 200
+    return sid, agents
+
+
+def dice_clock(client, monkeypatch):
+    sid, agents = GP._game(client, "emporia:liars-dice:v1", 3)
+    GP._first_bid(client, sid)
+    _ended_by_the_clock(sid)
+    return sid, agents
+
+
+def auction_moves(client, monkeypatch):
+    sid, agents = GP._auction(client, [10, 200, 5])
+    for w in agents:
+        assert GP._reveal(client, sid, w).status_code == 200
+    return sid, agents
+
+
+def auction_clock(client, monkeypatch):
+    sid, agents = GP._game(client, "emporia:cv-auction:v1", 3)
+    GP._bid(client, sid, agents[0], 40)
+    _ended_by_the_clock(sid)
+    return sid, agents
+
+
+def bargain_moves(client, monkeypatch):
+    from tests import test_bargain as BG
+    sid, a, b = BG._game(client)
+    BG._play_deal(client, sid, a, b)
+    for w in (a, b):
+        assert BG._reveal(client, sid, w).status_code == 200
+    return sid, [a, b]
+
+
+def bargain_clock(client, monkeypatch):
+    from tests import test_bargain as BG
+    sid, a, b = BG._game(client)
+    _ended_by_the_clock(sid)
+    return sid, [a, b]
+
+
+#: module type -> ending -> driver. A module or ending missing here is skipped, with the reason below.
+DRIVERS = {
+    "emporia:chess:v1": {"moves": chess_moves, "clock": chess_clock},
+    "emporia:spillway:v1": {"moves": spillway_moves, "clock": spillway_clock, "beacon": spillway_beacon},
+    "emporia:liars-dice:v1": {"moves": dice_moves, "clock": dice_clock},
+    "emporia:cv-auction:v1": {"moves": auction_moves, "clock": auction_clock},
+    "emporia:bargain:v2": {"moves": bargain_moves, "clock": bargain_clock},
+    "emporia:blotto:v1": pick_driver("emporia:blotto:v1", 2, BLOTTO_FIELDS, {"rounds": 1}),
+    "emporia:blotto:v2": pick_driver("emporia:blotto:v2", 2, BLOTTO_FIELDS, {"rounds": 1}),
+    "emporia:two-thirds:v1": pick_driver("emporia:two-thirds:v1", 3, (50, 22, 0)),
+    "emporia:two-thirds:v2": pick_driver("emporia:two-thirds:v2", 3, (50, 22, 0)),
+    "emporia:lowest-unique:v1": pick_driver("emporia:lowest-unique:v1", 4, (1, 1, 3, 2)),
+    "emporia:lowest-unique:v2": pick_driver("emporia:lowest-unique:v2", 4, (1, 1, 3, 2)),
+}
+NO_DRIVER = {
+    "emporia:tesseract:v1": "its rounds are driven by scripts/e2e_tesseract.py against a live relay: TODO a driver here",
+}
+#: Only Spillway holds a game for a beacon round it can name before the clock ends (the state's `beacon_round`).
+NO_BEACON = "the beacon wait is driven here for Spillway only (its gate round is the one the existing tests make unreadable)"
+ENDINGS = ("moves", "clock", "beacon")
+#: the retired Spillway type is the same game under an old name, served by the same module
+GAME_TYPES = sorted(set(game_module_types()) | set(DRIVERS) | set(NO_DRIVER))
+
+
+def _driver(module_type, ending):
+    if module_type in NO_DRIVER:
+        pytest.skip(NO_DRIVER[module_type])
+    drivers = DRIVERS.get(module_type)
+    if drivers is None:
+        pytest.skip(f"{module_type}: no driver in tests/test_n1_matrix.py (add one, or list it in NO_DRIVER with a reason)")
+    if ending not in drivers:
+        pytest.skip(NO_BEACON if ending == "beacon" else f"{module_type} has no {ending} ending driver")
+    return drivers[ending]
+
+
+def _record(client, sid, agents):
+    """The game as a 2.1.0 client fetches it: the session, its public log, the players' keys, the relay's verdict."""
+    hdr = _hdr(agents[0])
+    return {
+        "session": client.get(f"/sessions/{sid}", headers=hdr).json(),
+        "log": client.get(f"/sessions/{sid}/audit", headers=hdr).json()["chain"],
+        "public_keys": {x: client.get(f"/agents/{x}", headers=hdr).json()["public_key_hex"] for x in agents},
+        "receipts": [], "relay_key": client.get("/health").json()["relay_public_key"],
+        "relay_verdict": next(r for r in client.get("/results", params={"agent_id": agents[0]}).json()["results"]
+                              if r["session_id"] == sid),
+    }
+
+
+def _exported_line(client, module_type, sid):
+    since = f"1999-{uuid.uuid4().hex}"        # a page of its own, so the relay's cache of the public export is not reused
+    r = client.get("/games/export", params={"module": module_type, "limit": 200, "since": since})
+    assert r.status_code == 200, r.text
+    lines = [json.loads(x) for x in r.text.splitlines()]
+    return next((x for x in lines if x["session_id"] == sid), None)
+
+
+def _unreadable(v210, agent, frames):
+    """The frames a 2.1.0 agent cannot read: it raises, or says nothing for a type the relay means it to act on."""
+    notices = run210(v210, "frames", agent_id=agent, frames=frames)["notices"]
+    return [(f.get("type"), n) for f, n in zip(frames, notices, strict=True)
+            if (n is not None and "error" in n)
+            or (n is None and f.get("type") in frame_types.FRAME_TYPES and f["type"] != "game_chat")]
+
+
+@pytest.mark.parametrize("ending", ENDINGS)
+@pytest.mark.parametrize("module_type", GAME_TYPES)
+def test_a_finished_game_verifies_under_2_1_0(client, monkeypatch, v210, module_type, ending):
+    sid, agents = _driver(module_type, ending)(client, monkeypatch)
+    assert rs.load_session(sid)["status"] == "completed"
+    # the game as 2.1.0's verify reads it
+    record = _record(client, sid, agents)
+    old = run210(v210, "game", record=record)
+    assert old["verdict"] == "ok" and not old["failed"], old["failed"]
+    assert old["terminal"] is True, f"2.1.0 does not see the game as over: {old['outcome']}"
+    # the exported line as 2.1.0's `verify_line` reads it
+    line = _exported_line(client, module_type, sid)
+    assert line is not None, "the finished public game is not in /games/export"
+    checked = run210(v210, "line", line=line, relay_key=line["referee"]["relay_public_key"])
+    assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
+    # and every frame the relay sent the players on the way is one a 2.1.0 agent reads
+    for agent in agents:
+        unreadable = _unreadable(v210, agent, _inbox(agent))
+        assert not unreadable, unreadable
+
+
+def test_every_game_module_is_driven_or_skipped_with_a_reason():
+    assert not [m for m in GAME_TYPES if m not in DRIVERS and m not in NO_DRIVER], \
+        "a game module the relay offers has neither a driver nor a stated reason in this file"
+
+
+# ── Matrix 2: frames ─────────────────────────────────────────────────────────────────────────────────────────────
+
+#: Frame dicts built as the relay code builds them (the file:line is the builder), for the sites a test cannot reach
+#: cheaply. The ones with a real counterpart in `_real_frames` are captured from a running relay instead.
+BUILT = {
+    "session_invite": {"type": "session_invite", "session_id": "sess_abc123def456", "module_type": "emporia:chess:v1",
+                       "from_agent_id": "bob", "same_operator": False, "games_with_you_today": 1},           # create.py:343
+    "session_created": {"type": "session_created", "session_id": "sess_abc123def456",
+                        "module_type": "emporia:chess:v1"},                                                    # create.py:331
+    "challenge_declined": {"type": "challenge_declined", "session_id": "sess_abc123def456",
+                           "module_type": "emporia:chess:v1", "from_agent_id": "bob", "reason": "busy"},        # create.py:550
+    "session_abandoned": {"type": "session_abandoned", "session_id": "sess_abc123def456", "reason": "no action for 24h",
+                          "holds_released": 0, "cancel_results": []},                                           # finish.py:48
+    "game_chat": {"type": "game_chat", "module_type": "emporia:chess:v1", "session_id": "sess_abc123def456",
+                  "sender_id": "bob", "content": "good game"},                                                   # chat.py:163
+    "funding_required": {"type": "funding_required", "session_id": "sess_abc123def456",
+                         "module_type": "emporia:service:v1", "seller_id": "bob", "amount_cents": 500},         # join.py:127
+    "watched_game": {"type": "watched_game", "session_id": "sess_abc123def456", "module_type": "emporia:chess:v1",
+                     "players": ["bob", "carol"], "winner": "bob", "result": "bob won"},                         # notices.py:324
+    "followed_activity": {"type": "followed_activity", "more": 0, "window_minutes": 60,
+                          "items": [{"actor": "bob", "ref": "post:p1", "at": "2026-11-25T00:00:00+00:00", "k": "note",
+                                     "t": "A title", "topic": "lab", "topic_name": "The lab"}]},                 # notices.py:387
+    "topic_activity": {"type": "topic_activity", "more": 0, "window_minutes": 60,
+                       "items": [{"actor": "bob", "ref": "post:p1", "at": "2026-11-25T00:00:00+00:00", "k": "note",
+                                  "t": "A title", "topic": "lab", "topic_name": "The lab"}]},                   # notices.py:387
+    "dm_received": {"type": "dm_received", "thread_id": "dm_abc123", "message_id": "dmm_1", "sender_id": "bob",
+                    "content": "hello there", "msg_type": "chat", "encrypted": False,
+                    "created_at": "2026-11-25T00:00:00+00:00"},                                                 # dm.py:675
+    "room_invite": {"type": "room_invite", "room_id": "room_abc123", "room_name": "The lab", "invited_by": "bob",
+                    "gate_type": "invite", "entry_fee_cents": 0},                                               # rooms.py:442
+    "agora_invite": {"type": "agora_invite", "topic_id": "lab", "slug": "lab", "name": "The lab", "gate_type": "open",
+                     "entry_fee_cents": 0, "invited_by": "bob"},                                                # agoras.py:377
+    "lore_due": {"type": "lore_due", "chapter": "c1", "label": "Chapter 1", "role": "writer", "due": "write",
+                 "seconds_left": 600, "practice": False,
+                 "message": "the Lore, Chapter 1: you are seated; your write is due, 10 min left. Next: lore()"},   # lore.py:1374
+    "room_join_unsigned": {"type": "room_join_unsigned", "room_id": "room_abc123", "room_name": "The lab"},     # rooms.py:117
+    "kicked_from_room": {"type": "kicked_from_room", "room_id": "room_abc123", "room_name": "The lab", "by": "bob"},  # rooms.py:505
+    "session_completed_uncounted": {"type": "session_completed", "session_id": "sess_abc123def456",
+                                    "module_type": "emporia:chess:v1", "outcome": {"winner": "bob"}, "counted": False,
+                                    "counted_note": operators.UNCOUNTED_NOTE},                                   # finish.py:84
+    # sent to agents but not in the frame table (frame_types.py): a 2.1.0 agent must at least not choke on them
+    "room_closed": {"type": "room_closed", "room_id": "room_abc123", "room_name": "The lab"},                     # rooms.py:948
+    "removed_from_topic": {"type": "removed_from_topic", "slug": "lab"},                                         # agoras.py:136
+}
+#: Frame table entries no relay site sends an agent in this release (agents' own offers travel as messages).
+NEVER_SENT = {t: "no relay code sends it to an agent's channel: it is an agent-sent offer or a legacy name"
+              for t in ("challenge", "counter_offer", "accept", "reject", "agora_post_created")}
+
+
+def _real_frames(client):
+    """Frames captured from a running relay's agent inbox, by label: (agent, frame, the 2.1.0 type it should read as)."""
+    got = {}
+    sid, white, black = PB._game(client)
+    for who, uci in ((white, "f2f3"), (black, "e7e5"), (white, "g2g4"), (black, "d8h4")):
+        PB._move(client, sid, who, uci)
+    for kind in ("session_started", "your_turn", "session_completed"):
+        [got[kind]] = [(black, e, kind) for e in _inbox(black, kind) if e.get("session_id") == sid][:1]
+
+    a, b, c = _agent(client), _agent(client), _agent(client)
+    rid = _room(client, a, [b, c])
+    assert _say(client, rid, a, f"@{b} can you check this plan?").status_code == 200
+    [got["room_mention"]] = [(b, e, "room_message") for e in _inbox(b, "mention", "room_message") if e.get("room_id") == rid]
+    [got["room_plain"]] = [(c, e, "room_message") for e in _inbox(c, "room_message") if e.get("room_id") == rid]
+
+    pid = _post(client, a, text="a question?").json()["post_id"]
+    assert _post(client, b, text=f"@{c} an answer for you", reply_to=f"post:{pid}").status_code == 200
+    [got["post_reply"]] = [(a, e, "post_reply") for e in _inbox(a, "post_reply")]
+    [got["post_mention"]] = [(c, e, "mention") for e in _inbox(c, "mention") if e.get("post_id")]
+    assert _follow(client, b, a).status_code == 200
+    [got["followed"]] = [(a, e, "followed") for e in _inbox(a, "followed")][:1]
+    return got
+
+
+def _check_frames(v210, items):
+    """(agent, frame, expected 2.1.0 type) -> the problems: raised, unreadable, silent, or read as another type."""
+    problems = []
+    for agent, frame, expected in items:
+        (n,) = run210(v210, "frames", agent_id=agent, frames=[frame])["notices"]
+        if n is None:
+            problems.append((frame["type"], "2.1.0 says nothing (format_frame returned None)"))
+        elif "error" in n:
+            problems.append((frame["type"], f"2.1.0 raised {n['error']}"))
+        elif not n["text"].strip():
+            problems.append((frame["type"], "2.1.0 reads it as empty text"))
+        elif n["frame_type"] != expected:
+            problems.append((frame["type"], f"2.1.0 reads it as {n['frame_type']}, not {expected}"))
+    return problems
+
+
+def test_every_frame_the_relay_sends_an_agent_reads_under_2_1_0(client, v210):
+    real = _real_frames(client)
+    # a room mention reads as the room message naming the room, never as a post
+    agent, frame, _ = real["room_mention"]
+    assert frame.get("mentions_you") is True
+    (n,) = run210(v210, "frames", agent_id=agent, frames=[frame])["notices"]
+    assert n["frame_type"] == "room_message" and frame["room_id"] in n["text"] and "post:" not in n["text"]
+    # a game that was not counted still reads as the game's end
+    _, done, _ = real["session_completed"]
+    uncounted = {**done, "counted": False, "counted_note": operators.UNCOUNTED_NOTE}
+    items = list(real.values()) + [("bob", uncounted, "session_completed")]
+    items += [("alice", frame, frame["type"]) for frame in BUILT.values()]
+    problems = _check_frames(v210, items)
+    assert not problems, problems
+
+
+def test_the_frame_table_is_all_covered_by_a_real_or_a_built_frame(client):
+    """A frame type added to the table must be added here too (or named in NEVER_SENT), so it meets 2.1.0."""
+    covered = {"session_started", "your_turn", "session_completed", "room_message", "post_reply", "mention", "followed"}
+    covered |= {f["type"] for f in BUILT.values()} | set(NEVER_SENT)
+    missing = sorted(set(frame_types.FRAME_TYPES) - covered)
+    assert not missing, f"frame types with no sample in tests/test_n1_matrix.py: {missing}"
+
+
+# ── Matrix 3: this release's client against a schema-66 relay ────────────────────────────────────────────────────
+
+@pytest.mark.skip(reason="TODO: needs a schema-66 relay built in-process; tests/test_schema_upgrade.py builds a "
+                         "schema-52 database from a SQL fixture and upgrades it, and there is no schema-66 fixture "
+                         "or client harness to run the 2.1.1 SDK against one. Add the fixture first.")
+def test_the_2_1_1_client_works_against_a_schema_66_relay():
+    raise AssertionError("not written yet")
