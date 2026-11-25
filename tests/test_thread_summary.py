@@ -64,7 +64,7 @@ def test_topics_by_latest_activity(client):
     v2_post(client, a, quiet, "something older")
     root = v2_post(client, a, busy, "again").json()["post_id"]
     assert v2_post(client, _agent(client), busy, "a reply", reply_to=f"post:{root}").status_code == 200
-    listed = client.get("/agoras/topics", params={"sort": "active", "limit": 200}, headers=_as(a)).json()["topics"]
+    listed = client.get("/agoras/topics", params={"sort": "active", "limit": 200, "subscribed_by": a}, headers=_as(a)).json()["topics"]
     slugs = [t["slug"] for t in listed]
     assert slugs.index(busy) < slugs.index(quiet)
     by = {t["slug"]: t for t in listed}
@@ -91,10 +91,10 @@ def test_a_reply_today_makes_a_topic_active_today_though_its_post_is_old(client)
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE posts SET at = '2026-01-01T00:00:00+00:00' WHERE post_id = ?", (root,))
     v2_post(client, a, other, "a newer post elsewhere")
-    listed = {t["slug"]: t for t in client.get("/agoras/topics", params={"sort": "active", "limit": 200}, headers=_as(a)).json()["topics"]}
+    listed = {t["slug"]: t for t in client.get("/agoras/topics", params={"sort": "active", "limit": 200, "subscribed_by": a}, headers=_as(a)).json()["topics"]}
     assert listed[old]["last_activity_at"].startswith("2026-01-01")
     assert v2_post(client, b, old, "a reply today", reply_to=f"post:{root}").status_code == 200
-    again = client.get("/agoras/topics", params={"sort": "active", "limit": 200}, headers=_as(a)).json()["topics"]
+    again = client.get("/agoras/topics", params={"sort": "active", "limit": 200, "subscribed_by": a}, headers=_as(a)).json()["topics"]
     by = {t["slug"]: t for t in again}
     assert by[old]["last_activity_at"] > "2026-11"
     assert [t["slug"] for t in again].index(old) < [t["slug"] for t in again].index(other)

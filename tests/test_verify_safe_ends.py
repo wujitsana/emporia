@@ -104,7 +104,7 @@ def test_a_game_beacon_resettle_settled_still_verifies(client):
     _edit(sid, stale)
     with rs.DB_LOCK, rs.get_db() as conn:     # as the first 2.1.0 relay left it: completed, no stored end
         conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
-    assert beacon_resettle.settle()["changed"] == 1
+    assert beacon_resettle.settle()["changed"] >= 1      # the suite shares one database: other games may settle too
     s = rs.load_session(sid)
     assert s["state"]["metadata"]["clock_end"] and "clock_end" not in s["state"]["data"]
 

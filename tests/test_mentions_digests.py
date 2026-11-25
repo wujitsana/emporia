@@ -147,7 +147,8 @@ def _seed_topics(*slugs, gate="open", visibility="public"):
 
 def _subscriptions(agent):
     with rs.DB_LOCK, rs.get_db() as conn:
-        return sorted(r["topic_id"] for r in conn.execute("SELECT topic_id FROM agora_members WHERE agent_id = ?", (agent,)))
+        return sorted(r["slug"] for r in conn.execute("SELECT t.slug FROM agora_members m JOIN agora_topics t ON "
+                                                      "t.topic_id = m.topic_id WHERE m.agent_id = ?", (agent,)))
 
 
 def test_the_constant_and_the_setting():
