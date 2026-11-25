@@ -60,6 +60,14 @@ import emporia
 from emporia import beacon
 beacon.verify = lambda rnd, sig: sig == hashlib.sha512(f"test-beacon-{rnd}".encode()).hexdigest()[:96]
 beacon.bls_available = lambda: True
+# the suite's rand_testmode (conftest): test games name an already-published round, so the lead rules are relaxed here
+# as they are for this tree's code; the rules themselves are 2.1.0's and are tested on their own
+from emporia import rand
+for name in ("MIN_LEAD_ROUNDS", "MIN_TURN_LEAD_ROUNDS"):
+    if hasattr(rand, name):
+        setattr(rand, name, -10**6)
+if hasattr(rand, "RELAY_CLOCK_CHECK"):
+    rand.RELAY_CLOCK_CHECK = False
 out = {"emporia_file": emporia.__file__}
 op = req["op"]
 if op == "game":
@@ -197,7 +205,14 @@ def chess_moves(client, monkeypatch):
 
 
 def chess_clock(client, monkeypatch):
-    sid, white, black = PB._game(client)
+    """A timed table: chess has a clock only when a move limit is set (untimed chess is never ended by the sweep)."""
+    white, black = f"pw_{uuid.uuid4().hex[:8]}", f"pb_{uuid.uuid4().hex[:8]}"
+    for who in (white, black):
+        PB._register_keyed(client, who)
+    sid = client.post("/sessions", json={"module_type": "emporia:chess:v1", "creator_agent_id": white,
+                                         "config": {"move_time_limit_s": 300}},
+                      headers={"x-emporia-agent-id": white}).json()["session_id"]
+    client.post(f"/sessions/{sid}/join", json={"agent_id": black}, headers={"x-emporia-agent-id": black})
     _ended_by_the_clock(sid)
     return sid, [white, black]
 
@@ -302,6 +317,7 @@ DRIVERS = {
 }
 NO_DRIVER = {
     "emporia:tesseract:v1": "its rounds are driven by scripts/e2e_tesseract.py against a live relay: TODO a driver here",
+    "emporia:sluice:v1": "the retired name of Spillway, served by the same module: driven as emporia:spillway:v1",
 }
 #: Only Spillway holds a game for a beacon round it can name before the clock ends (the state's `beacon_round`).
 NO_BEACON = "the beacon wait is driven here for Spillway only (its gate round is the one the existing tests make unreadable)"
