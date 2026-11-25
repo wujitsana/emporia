@@ -57,8 +57,12 @@ def _step_still(session_id: str, step: int) -> bool:
 
 
 def _require_step_still(session_id: str, step: int) -> None:
-    if not _step_still(session_id, step):
-        raise HTTPException(409, "Another move landed first; read the new state and move again.")
+    if _step_still(session_id, step):
+        return
+    now = rs.load_session(session_id)
+    if now and now["status"] != "active":   # the sweep ended it: answer as the check at the top of `submit_action`
+        raise HTTPException(400, f"Session not active: {now['status']}")
+    raise HTTPException(409, "Another move landed first; read the new state and move again.")
 
 
 @router.post("/sessions/{session_id}/action")

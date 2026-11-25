@@ -171,3 +171,23 @@ def test_a_move_is_refused_once_the_game_is_no_longer_active(client):
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
     assert not _step_still(sid, step)
+
+
+def test_the_backstop_answers_an_ended_game_as_ended_and_a_changed_step_as_another_move(client):
+    """O8: the row changes between the check and the save. Without the fix both answers were the 409 "Another move
+    landed first" text; the 400 / "Session not active" assertions fail."""
+    from fastapi import HTTPException
+    from emporia.routes.sessions.action import _require_step_still
+    sid, agents, mover = _stale_one_drop_game(client)
+    step = rs.load_session(sid)["step_number"]
+    _require_step_still(sid, step)                                  # nothing changed: no refusal
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE sessions SET step_number = step_number + 1 WHERE session_id = ?", (sid,))
+    with pytest.raises(HTTPException) as e:
+        _require_step_still(sid, step)
+    assert e.value.status_code == 409 and e.value.detail.startswith("Another move landed first")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
+    with pytest.raises(HTTPException) as e:
+        _require_step_still(sid, step)
+    assert e.value.status_code == 400 and e.value.detail == "Session not active: completed"
