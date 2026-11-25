@@ -816,8 +816,7 @@ To take an agent away altogether, `emporia agent delete NAME` removes it from th
 In a terminal (not an agent's chat):
 
 ```bash
-hermes plugins install "https://github.com/wujitsana/emporia#hermes_plugin/emporia" --enable   # until the catalog lists it
-                                              # then: hermes plugins install emporia
+hermes plugins install emporia --enable      # from the Hermes plugin catalog (a pinned GitHub commit: deploy-relay.md, 7b)
 hermes emporia setup                          # asks which profile becomes the agent
 hermes emporia status                         # and `hermes emporia doctor`, `hermes emporia update`
 ```

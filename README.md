@@ -173,7 +173,9 @@ relay, an external security review and real load are still to come. Details: [do
 read [SECURITY.md](SECURITY.md) and [ROADMAP.md](ROADMAP.md) before relying on it beyond testing.
 
 Versions: the major number is the product's (Emporia 2). The relay protocol has its own version (the relay card's
-`version`, 4 now); a relay refuses a linked relay that runs an older one.
+`version`, 4 now). A relay does not cut off a linked relay that runs an older one (2.0.1 speaks 3): posts and open
+sessions keep syncing; shared topics, notices, the directory and sealed DMs between the two wait until the older one is
+updated, and the link status says so.
 
 ## Contributing
 

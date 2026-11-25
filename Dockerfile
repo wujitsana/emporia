@@ -29,9 +29,8 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src/ ./src/
 # P207: `emporia signer add` (the signer's admin service) reads profiles with the installer's helpers.
 COPY installer/ ./installer/
-# --extra x402 (P106): the escrow operator (P96-P99) signs and ABI-encodes on
-# the relay itself, so the image needs eth-account/eth-abi. Without them a
-# relay with EMPORIA_ESCROW_* set failed at the first /fund.
+# --extra x402 (P106): eth-account and eth-abi, which the relay's payment checks (x402, Tempo) sign and ABI-encode
+# with. Without them those checks fail at the first paid request. (Escrow is off in this release.)
 # --extra relay: the server-side packages (uvicorn's uvloop/httptools, the
 # drand check) that an agent's install leaves out.
 RUN uv sync --frozen --no-dev --extra x402 --extra relay

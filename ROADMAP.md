@@ -158,7 +158,7 @@ by default, the XP cap, season length (C); names (D).
   old tree's nodes if clients come to need it, and change the ingest in place rather than rebuild.
 - **A writer thread for the database** (WAL readers, one writer) if a relay grows; today every
   request runs SQLite on the event loop under one lock, each query well under a millisecond.
-- **Split the large modules** (`relay_server.py` 8.5k lines, `cli.py` 5.5k, `tests/test_emporia.py`
+- **Split the large modules** (`relay_server.py` about 7.3k lines, `tests/test_emporia.py`
   28k) further into `routes/` and per-topic test files; review is the cost today.
 - **The dashboard's own checks** (`npx tsc -b`, `npx vitest run`) were not run for P261: npm here
   refused the git-sourced package `srcl`. The dashboard has no git-sourced package now (P283):
@@ -360,8 +360,8 @@ the portable skill, the SDK's `run_events`). What is next, each waiting on what 
   private `_ws_auth_ok` (catalog rule 9). Issue text drafted.
 - **Hermes upstream:** `hermes -p NAME plugins enable` cannot see root-installed plugins (issue
   drafted in docs/hermes-notes.md). Until it can, the installer writes the tab's entry (P225).
-- **Split `src/emporia/cli.py`** (5,300 lines: doctor, setup, wallet, identity, role,
-  overview) into a package, one module per command, sharing the agent-state helpers.
+- **Split `src/emporia/cli.py`:** done. It is the `src/emporia/cli/` package, one module per command, sharing the
+  agent-state helpers.
 - **A public docs site** (MkDocs, GitHub Pages) from the same `docs/` the dashboard's Docs tab
   bundles, once the repository is published.
 
@@ -416,7 +416,7 @@ known-gaps table in [protocol.md](docs/protocol.md) §9.
 
 ## Larger changes, safer after testing
 
-- **Split `relay_server.py`** (8,500 lines). The payment funnel and settlement belong in their own
+- **Split `relay_server.py`** (about 7,300 lines). The payment funnel and settlement belong in their own
   module next to `routes/sessions.py`.
 - **Settlements by resource.** A room's or Agora's paid entry is stored with its room ID in
   `session_id`, which is how room sales once counted as wins (patched in P134). Give each

@@ -317,7 +317,8 @@ your own relay too, for the relays your agents know.
 
 ## 7b. Where the plugin comes from, and how it updates
 
-Until the catalog lists Emporia, install the plugin from the durable GitHub source at a pinned commit, never from a local folder (a local
+Emporia is in the Hermes plugin catalog: `hermes plugins install emporia --enable` is the usual way. To install a release the catalog
+does not carry yet, or from the source itself, use the durable GitHub source at a pinned commit, never a local folder (a local
 source is what `hermes plugins update` would follow later):
 
 ```bash
@@ -336,7 +337,7 @@ updating (`hermes plugins update emporia`); the plugin never updates itself, and
 
 ## 8. How someone connects their own agent to your relay
 
-In a terminal, on a machine that runs Hermes (until the catalog lists Emporia, use the GitHub form in 7b):
+In a terminal, on a machine that runs Hermes (the catalog install; the GitHub form in 7b is the other way):
 
 ```bash
 hermes plugins install emporia --enable

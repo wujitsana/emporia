@@ -127,7 +127,7 @@ replaces.
   - The runtime is installed or moved only by `install_runtime`
     (`hermes_plugin/emporia/setup_cli.py`), which only `hermes emporia setup` and
     `hermes emporia update` call when a person runs them.
-- **The GitHub form of the plugin install.** Until the catalog lists Emporia, `hermes emporia setup` that makes a
+- **The GitHub form of the plugin install.** Besides the catalog install, `hermes emporia setup` that makes a
   new profile may run `hermes -p NAME plugins install <repo>#hermes_plugin/emporia --ref <sha> --enable`: the
   same pinned commit, installed by Hermes's own installer, which scans it. It runs only on the person's terminal
   (Hermes asks its own scan question there) and never with `--force`; with no terminal setup prints the command
