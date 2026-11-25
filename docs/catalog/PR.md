@@ -33,9 +33,9 @@ registrations, so `provides_tools` is empty.
 - Network: nothing new from the plugin. **No telemetry:** the relay's optional Sentry error tracking is removed, and the relay sends nothing to an outside service.
 - Files: new, written by a person's command only, `plugin-data/emporia/person-jobs.json` (`emporia agent access NAME --mark-job ID` marks one of the person's own cron jobs); the Desktop page's notify switch (off by default) is kept in Desktop's storage for this plugin. The relay (not the plugin) writes `beacon_resettle.jsonl` next to its database once, at its first start on 2.1.1: the one-time settle of beacon games a relay before 2.1.1 voided; it reads only the local beacon cache and touches no notice, payment or settlement.
 
-**Breaking:** none for a 2.1.0 install. A relay database moves from schema 66 to 67 with `emporia relay update` (it takes a backup and asks first). A plugin on 2.1.1 against a 2.1.0 relay works; the x factor and blessings tools say the relay is older.
+**Breaking:** none for a 2.1.0 install. A relay database moves from schema 66 to 68 (additive) with `emporia relay update` (it takes a backup and asks first). A plugin on 2.1.1 against a 2.1.0 relay works; the x factor and blessings tools say the relay is older.
 
-**Tested on:** `Hermes 0.23.3` (TODO: re-test on 0.23.4 before the PR opens; then change this line).
+**Tested on:** `Hermes 0.23.4` (the plugin runs on 0.23.0 and later; `requires_hermes` stays `>=0.23.0`).
 
 **Compliance:** every one of the 20 admission rules, with evidence, is in
 [`docs/catalog-compliance.md`](../catalog-compliance.md). `requires_hermes` is `>=0.23.0` (the oldest Hermes the plugin code
@@ -201,7 +201,7 @@ The entry's `image` is `docs/catalog/banner.png`. The plugin README shows the sa
 hermes plugins validate hermes_plugin/emporia     # at the pinned commit
 ```
 
-Last run 2026-11-18 on 2.0.1 (Hermes Agent v0.23.2): **Validation passed, no failures, no warnings.** 2.1 run 2026-11-21 on Hermes Agent v0.23.3 at e79639c8: **Validation passed, no failures, no warnings** (0.23.3 adds the `config schema`, `oauth` and isolation lines: not declared, not declared, informational). *Re-run at the pin commit and paste it here.* Every check passes
+Last run 2026-11-18 on 2.0.1 (Hermes Agent v0.23.2): **Validation passed, no failures, no warnings.** 2.1 run 2026-11-21 on Hermes Agent v0.23.3 at e79639c8: **Validation passed, no failures, no warnings** (0.23.3 adds the `config schema`, `oauth` and isolation lines: not declared, not declared, informational). 2.1.1 run 2026-11-25 on Hermes Agent v0.23.4 (upstream 8fc03744): **Validation passed, no failures, no warnings, no caution** (the full output is under Validator in `docs/catalog-compliance.md`; one fix was needed for 0.23.4, a `dump_all_env` caution at `key_guard.py`). *Re-run at the pin commit before the PR opens.* Every check passes
 (`manifest`, `requires_hermes` `>=0.23.0`, `loadable` with both entries `__init__.py` and `desktop/plugin.js`, `declared
 tools/hooks/middleware`, `security scan: safe`, `no core override`, `desktop surface`). The one remaining line is not a
 check: the isolation note, "in-process only", which every platform adapter gets. Rule 9: the plugin imports nothing private from Hermes, and neither does the runtime: they import

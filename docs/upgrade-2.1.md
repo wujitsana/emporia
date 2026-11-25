@@ -294,7 +294,7 @@ Same order: relay first, then the agents. Nothing breaks: a 2.1.0 plugin and a 2
 Read the 2.1.1 section of `CHANGELOG.md`.
 
 1. Relay: `emporia relay update --to <full sha>` (or `installer/relay-update.sh <sha>` for Docker). The schema moves
-   from 66 to 67 (new tables for witness marks, omens, the field and blessings), so the update takes a backup and
+   from 66 to 68 (new tables for witness marks, omens, the field and blessings, an undone network grouping and a released label; additive), so the update takes a backup and
    asks y/N before it upgrades the database. Then it restarts the relay; restart the gateways after it.
 2. At the relay's first start on 2.1.1 it settles, once, the beacon games a relay before 2.1.1 had voided because a
    round could not be read: it stores the end each would show now, reading only its local beacon cache. It writes one

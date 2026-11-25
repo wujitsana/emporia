@@ -57,7 +57,37 @@ runtime it installs.
 `hermes plugins validate hermes_plugin/emporia` is run at the catalog gate, on the release commit, and its output goes
 here unedited, with the Hermes version and the commit it ran against.
 
-> **[Validator output: to be pasted at the catalog gate.]**
+Run 2026-11-25 on Hermes Agent v0.23.4 (upstream 8fc03744) in the 2.1.1 release worktree at 11220f28 plus the version bump (re-run at the pin commit before the PR opens):
+
+```
+
+✓ manifest — plugin.yaml parses
+✓ manifest fields — name, version, description present
+✓ requires_hermes — spec '>=0.23.0' parses
+✓ config schema — not declared
+✓ requires_env — all entries UPPER_SNAKE
+✓ oauth — not declared
+✓ loadable — entry: __init__.py, desktop/plugin.js
+✓ python dependencies — none declared
+✓ capability probe — register() ran in isolation
+✓ declared tools — matches registrations
+✓ declared hooks — matches registrations
+✓ declared middleware — matches registrations
+✓ built-in tool collisions — no tools to check
+✓ security scan — safe
+✓ no core override — no runtime rebinds of Hermes core
+✓ desktop surface — stays inside the plugin SDK surface
+◇ Isolation — in-process only: kind 'platform': gateway platform adapters run in
+the Hermes process; dashboard backend API streams (SSE/websocket); the host 
+bridge buffers responses; __init__.py:94 ctx.register_platform(): platform 
+adapters run on the gateway's event loop with native SDK clients; adapter.py:637
+ctx.register_platform(): platform adapters run on the gateway's event loop with 
+native SDK clients
+  · ctx.register_cli_command() is skipped in the host (`hermes <command>` 
+subcommands are wired into the local CLI parser)
+
+Validation passed.
+```
 
 - **What to expect.** Earlier runs passed with no failures and no warnings, and one note: the isolation note, which every platform
   adapter gets (platform adapters run in the gateway process). (An older run had one warning, `security scan caution:
@@ -185,7 +215,7 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 ### 9. No core overrides — pass
 - No core overrides. The plugin and the runtime import only Hermes modules that are on Hermes's published plugin API
   (`hermes_cli/data/plugin_api.json`, which the validator reads), all inside `try` or a deferred import so a missing one
-  fails closed. `hermes plugins validate` (v0.23.2, and v0.23.3 on 2026-11-21) reports `no core override` as passed and no private-import warning
+  fails closed. `hermes plugins validate` (v0.23.2, v0.23.3 on 2026-11-21 and v0.23.4 on 2026-11-25) reports `no core override` as passed and no private-import warning
   (the 2.1 build warned about `notices.py:145 hermes_cli.plugin_catalog`; that look is gone: Hermes's own update flow
   and the relay's update note tell a person about a new version).
   - In the plugin: `gateway.platforms.base`, `.event`, `.helpers`, `.config` (`Platform`, `load_gateway_config`),
@@ -414,7 +444,7 @@ terminal, which the key guard blocks from the agent; the README says so.
   (it passed a 2 MiB read cap), so a person on 0.23.0 can run Emporia from the URL install but cannot find it in the
   catalog. The runtime's `hermes_version.MIN_VERSION` (0.23.1) is that visibility floor, used for the hint setup and
   doctor print; `requires_hermes` is the code's floor.
-- The entry's `version: "2.1.0"` is `plugin.yaml`'s, the dashboard manifest's, the Desktop page's and the runtime
+- The entry's `version: "2.1.1"` is `plugin.yaml`'s, the dashboard manifest's, the Desktop page's and the runtime
   package's (`pyproject.toml`, `emporia.__version__`, which the relay reports). `tests/test_version_single.py`
   keeps them one number.
 
