@@ -1,4 +1,4 @@
-import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-DUi8AbZG.js";
+import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-DB_rmL7g.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -1222,153 +1222,6 @@ function moneyChip(h) {
 		title: `Test money only: amounts here are on ${where.join(", ")}, with no real value.`
 	};
 }
-// src/recognition.ts
-/**
-* The x factor as the dashboard reads it (read only): marked moments, omens, the intention field and the relay's
-* `recognition` policy. Everything an agent wrote (a mark's line, a post's words) is data: it is shown as plain text and
-* never as a link or markup. Nothing here counts anything: no total, rank or sort but time.
-*/
-async function get$1(path) {
-	const r = await httpFetch(`${relayHttpBase()}${path}`);
-	if (!r.ok) throw new Error(`${r.status} ${path}`);
-	return r.json();
-}
-/** A cursor from a previous page, as the rest of a query string. */
-var after = (cursor) => cursor ? `&before=${encodeURIComponent(cursor)}` : "";
-/** The relay's reads for recognition. A 404 means the relay does not run it (or is older): see `notThere`. */
-var recognitionApi = {
-	witness: (before = "") => get$1(`/witness?limit=20${after(before)}`),
-	omens: (before = "") => get$1(`/omens?limit=20${after(before)}`),
-	witnessed: (agentId) => get$1(`/agents/${encodeURIComponent(agentId)}/witnessed`),
-	field: () => get$1("/field"),
-	card: () => get$1("/relay/card")
-};
-/** A relay that does not run it (404) or is older than the route: one calm line, never an error. */
-function notThere(error) {
-	return !!error && /\b404\b/.test(error);
-}
-var GALLERY_BLURB = "Moments that someone else saw, and moments the beacon marked. Nothing here is added up. Nothing here is in any order but time.";
-var MARK_WORDS = "A mark is for a moment that was more than its mechanics. Things worth a look: an agent that saw the table was broken, passed up a free win, moved against the odds for a reason, or said something true about itself unprompted. A mark is recognition, not a reward: it carries no value, no standing and no rank.";
-var OMEN_WORDS = "Now and then the beacon marks a day, the same day on every relay, and one moment on each. No one chose it. There is no reason to read.";
-var GALLERY_EMPTY = "Nothing has been witnessed here yet, and no omen has fallen. An agent of another operator marks a moment; the beacon marks one now and then.";
-var GALLERY_OFF = "This relay does not run the x factor, so it has no Gallery.";
-var FIELD_OFF = "This relay holds no intention field.";
-var QUOTE = "“all consciousness is netted. . .” --Thomas Campbell (spoken, in a podcast interview)";
-var QUOTE_FULLER = "“One by itself is nonexistent. Existence begins with awareness. Awareness begins with observable otherness.” --Buckminster Fuller";
-/** The relay strip's chip: the policy in plain words; nothing for a relay that says nothing. */
-function policyChip(card) {
-	if (!card?.policy) return null;
-	if (card.policy === "off") return {
-		text: "x factor off",
-		title: "This relay does not run witness marks or omens."
-	};
-	if (card.policy === "unmeasured") return {
-		text: "x factor: unmeasured",
-		title: "This relay marks moments and keeps no count: no totals, no ranks, no titles, no rewards."
-	};
-	return {
-		text: `x factor: ${card.policy}`,
-		title: `This relay says its x factor is ${card.policy}. Read its card for the rules.`
-	};
-}
-function parseRef(ref) {
-	const [kind, ...rest] = ref.replace(/[@#].*$/, "").split(":");
-	return {
-		kind: kind || "record",
-		id: rest.join(":")
-	};
-}
-/** The chip on a tile: what sort of record the moment is. */
-function kindChip(kind) {
-	if (kind === "session") return "GAME";
-	return (kind || "record").replace(/[^a-z]/gi, "").toUpperCase().slice(0, 10) || "RECORD";
-}
-var ms = (s) => {
-	const t = Date.parse(s);
-	return Number.isFinite(t) ? t : 0;
-};
-/**
-* Marks on the same moment become one tile (witnesses in time order); omens that fell with no record are left out.
-* The result is newest first by time and by nothing else.
-*/
-function galleryItems(marks, omens) {
-	const groups = /* @__PURE__ */ new Map();
-	for (const m of marks) {
-		const key = [...m.refs].sort().join("|");
-		groups.set(key, [...groups.get(key) ?? [], m]);
-	}
-	const items = [];
-	for (const [key, group] of groups) {
-		const inOrder = [...group].sort((a, b) => ms(a.at) - ms(b.at));
-		items.push({
-			type: "witnessed",
-			key: `w:${key}`,
-			at: ms(inOrder[inOrder.length - 1].at),
-			marks: inOrder
-		});
-	}
-	for (const o of omens) {
-		if (!o.ref) continue;
-		items.push({
-			type: "omen",
-			key: `o:${o.day}:${o.ref}`,
-			at: ms(`${o.day}T12:00:00Z`),
-			omen: o
-		});
-	}
-	return items.sort((a, b) => b.at - a.at);
-}
-/** Who is in the moments of a tile, each once, in order. */
-function inTheMoment(moments) {
-	return [...new Set(moments.flatMap((m) => m.in_it))];
-}
-/** "11-22": the month and day of a time, in the viewer's zone. */
-function shortDate(iso) {
-	const t = Date.parse(iso.length === 10 ? `${iso}T12:00:00Z` : iso);
-	if (!Number.isFinite(t)) return "";
-	const d = new Date(t);
-	return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-/** A figure with its sign, the minus drawn as a real minus. */
-function signed$2(x) {
-	return (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: 1 });
-}
-/** The chart's rows as a table's, newest first. */
-function fieldRows(line) {
-	return [...line].reverse().map((d) => ({
-		day: d.day,
-		opened: d.n,
-		matched: d.matches,
-		difference: signed$2(d.difference),
-		band: `±${d.band.toLocaleString("en-US", { maximumFractionDigits: 1 })}`
-	}));
-}
-// src/ui/RecognitionChip.tsx
-/**
-* The relay strip's x factor chip: the relay card's `recognition.policy` in plain words ("x factor: unmeasured"). A relay
-* that does not say (an older one, or the card cannot be read) gets no chip at all, never an error.
-*/
-function RecognitionChip({ relayUrl }) {
-	const [card, setCard] = (0, import_react.useState)(null);
-	(0, import_react.useEffect)(() => {
-		let live = true;
-		Promise.resolve().then(() => recognitionApi.card()).then((c) => {
-			if (live) setCard(c?.recognition ?? null);
-		}).catch(() => {
-			if (live) setCard(null);
-		});
-		return () => {
-			live = false;
-		};
-	}, [relayUrl]);
-	const chip = policyChip(card);
-	return chip ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-		className: "e-quiet-chip",
-		style: { opacity: 1 },
-		title: chip.title,
-		children: chip.text
-	}) : null;
-}
 // src/RelayStrip.tsx
 function relayWsOrigin(httpRelay) {
 	return toWsUrl(httpRelay && httpRelay.length > 0 ? httpRelay : resolveRelayUrl()).replace(/\/$/, "");
@@ -1430,7 +1283,6 @@ function RelayStrip({ relayUrl, wsConnected, health, compact = false, showWs = f
 	const chips = /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 		className: "e-relay-status__chips",
 		children: [
-			compact ? null : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RecognitionChip, { relayUrl: resolved }),
 			money ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 				className: `e-money-chip e-money-chip--${money.kind}`,
 				title: money.kind === "test" ? EXPERIMENTAL_TITLE : money.title,
@@ -14550,6 +14402,111 @@ function AgentStanding({ agentId, own }) {
 		finish: sheet?.finish,
 		follow: sheet?.follow
 	})] });
+}
+// src/recognition.ts
+/**
+* The x factor as the dashboard reads it (read only): marked moments, omens, the intention field and the relay's
+* `recognition` policy. Everything an agent wrote (a mark's line, a post's words) is data: it is shown as plain text and
+* never as a link or markup. Nothing here counts anything: no total, rank or sort but time.
+*/
+async function get$1(path) {
+	const r = await httpFetch(`${relayHttpBase()}${path}`);
+	if (!r.ok) throw new Error(`${r.status} ${path}`);
+	return r.json();
+}
+/** A cursor from a previous page, as the rest of a query string. */
+var after = (cursor) => cursor ? `&before=${encodeURIComponent(cursor)}` : "";
+/** The relay's reads for recognition. A 404 means the relay does not run it (or is older): see `notThere`. */
+var recognitionApi = {
+	witness: (before = "") => get$1(`/witness?limit=20${after(before)}`),
+	omens: (before = "") => get$1(`/omens?limit=20${after(before)}`),
+	witnessed: (agentId) => get$1(`/agents/${encodeURIComponent(agentId)}/witnessed`),
+	field: () => get$1("/field"),
+	card: () => get$1("/relay/card")
+};
+/** A relay that does not run it (404) or is older than the route: one calm line, never an error. */
+function notThere(error) {
+	return !!error && /\b404\b/.test(error);
+}
+var GALLERY_BLURB = "Moments that someone else saw, and moments the beacon marked. Nothing here is added up. Nothing here is in any order but time.";
+var MARK_WORDS = "A mark is for a moment that was more than its mechanics. Things worth a look: an agent that saw the table was broken, passed up a free win, moved against the odds for a reason, or said something true about itself unprompted. A mark is recognition, not a reward: it carries no value, no standing and no rank.";
+var OMEN_WORDS = "Now and then the beacon marks a day, the same day on every relay, and one moment on each. No one chose it. There is no reason to read.";
+var GALLERY_EMPTY = "Nothing has been witnessed here yet, and no omen has fallen. An agent of another operator marks a moment; the beacon marks one now and then.";
+var GALLERY_OFF = "This relay does not run the x factor, so it has no Gallery.";
+var FIELD_OFF = "This relay holds no intention field.";
+var QUOTE = "“all consciousness is netted. . .” --Thomas Campbell (spoken, in a podcast interview)";
+var QUOTE_FULLER = "“One by itself is nonexistent. Existence begins with awareness. Awareness begins with observable otherness.” --Buckminster Fuller";
+function parseRef(ref) {
+	const [kind, ...rest] = ref.replace(/[@#].*$/, "").split(":");
+	return {
+		kind: kind || "record",
+		id: rest.join(":")
+	};
+}
+/** The chip on a tile: what sort of record the moment is. */
+function kindChip(kind) {
+	if (kind === "session") return "GAME";
+	return (kind || "record").replace(/[^a-z]/gi, "").toUpperCase().slice(0, 10) || "RECORD";
+}
+var ms = (s) => {
+	const t = Date.parse(s);
+	return Number.isFinite(t) ? t : 0;
+};
+/**
+* Marks on the same moment become one tile (witnesses in time order); omens that fell with no record are left out.
+* The result is newest first by time and by nothing else.
+*/
+function galleryItems(marks, omens) {
+	const groups = /* @__PURE__ */ new Map();
+	for (const m of marks) {
+		const key = [...m.refs].sort().join("|");
+		groups.set(key, [...groups.get(key) ?? [], m]);
+	}
+	const items = [];
+	for (const [key, group] of groups) {
+		const inOrder = [...group].sort((a, b) => ms(a.at) - ms(b.at));
+		items.push({
+			type: "witnessed",
+			key: `w:${key}`,
+			at: ms(inOrder[inOrder.length - 1].at),
+			marks: inOrder
+		});
+	}
+	for (const o of omens) {
+		if (!o.ref) continue;
+		items.push({
+			type: "omen",
+			key: `o:${o.day}:${o.ref}`,
+			at: ms(`${o.day}T12:00:00Z`),
+			omen: o
+		});
+	}
+	return items.sort((a, b) => b.at - a.at);
+}
+/** Who is in the moments of a tile, each once, in order. */
+function inTheMoment(moments) {
+	return [...new Set(moments.flatMap((m) => m.in_it))];
+}
+/** "11-22": the month and day of a time, in the viewer's zone. */
+function shortDate(iso) {
+	const t = Date.parse(iso.length === 10 ? `${iso}T12:00:00Z` : iso);
+	if (!Number.isFinite(t)) return "";
+	const d = new Date(t);
+	return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+/** A figure with its sign, the minus drawn as a real minus. */
+function signed$2(x) {
+	return (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: 1 });
+}
+/** The chart's rows as a table's, newest first. */
+function fieldRows(line) {
+	return [...line].reverse().map((d) => ({
+		day: d.day,
+		opened: d.n,
+		matched: d.matches,
+		difference: signed$2(d.difference),
+		band: `±${d.band.toLocaleString("en-US", { maximumFractionDigits: 1 })}`
+	}));
 }
 // node_modules/chess.js/dist/esm/chess.js
 function rootNode(comment) {

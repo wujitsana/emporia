@@ -12043,13 +12043,13 @@ var EmporiaHermesPlugin = (function(exports) {
 	var init_Text_module = __esmMin((() => {
 		text$3 = "Text_text_1shpo";
 		Text_module_default = { text: text$3 };
-	})), import_jsx_runtime$145, Text;
+	})), import_jsx_runtime$144, Text;
 	var init_Text = __esmMin((() => {
 		init_Text_module();
 		require_react();
-		import_jsx_runtime$145 = require_jsx_runtime();
+		import_jsx_runtime$144 = require_jsx_runtime();
 		Text = ({ children, ...rest }) => {
-			return /* @__PURE__ */ (0, import_jsx_runtime$145.jsx)("p", {
+			return /* @__PURE__ */ (0, import_jsx_runtime$144.jsx)("p", {
 				className: Text_module_default.text,
 				...rest,
 				children
@@ -12063,11 +12063,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		BlockLoader_module_default = { root: root$18 };
 	}));
 	// src/ui/kit/BlockLoader.tsx
-	var import_react$89, import_jsx_runtime$144, SEQUENCES, BlockLoader;
+	var import_react$88, import_jsx_runtime$143, SEQUENCES, BlockLoader;
 	var init_BlockLoader = __esmMin((() => {
 		init_BlockLoader_module();
-		import_react$89 = /* @__PURE__ */ __toESM(require_react(), 1);
-		import_jsx_runtime$144 = require_jsx_runtime();
+		import_react$88 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_jsx_runtime$143 = require_jsx_runtime();
 		SEQUENCES = [
 			[
 				"⠁",
@@ -12172,19 +12172,19 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		];
 		BlockLoader = ({ mode = 0 }) => {
-			const [index, setIndex] = import_react$89.useState(0);
+			const [index, setIndex] = import_react$88.useState(0);
 			const frames = SEQUENCES[mode];
 			const length = frames ? frames.length : 0;
-			import_react$89.useEffect(() => {
+			import_react$88.useEffect(() => {
 				if (!length) return;
 				const timer = window.setInterval(() => setIndex((i) => (i + 1) % length), 100);
 				return () => clearInterval(timer);
 			}, [length]);
-			if (!frames) return /* @__PURE__ */ (0, import_jsx_runtime$144.jsx)("span", {
+			if (!frames) return /* @__PURE__ */ (0, import_jsx_runtime$143.jsx)("span", {
 				className: BlockLoader_module_default.block,
 				children: "�"
 			});
-			return /* @__PURE__ */ (0, import_jsx_runtime$144.jsx)("span", {
+			return /* @__PURE__ */ (0, import_jsx_runtime$143.jsx)("span", {
 				className: BlockLoader_module_default.root,
 				children: frames[index % length]
 			});
@@ -12727,12 +12727,12 @@ var EmporiaHermesPlugin = (function(exports) {
 	* `deps` changes (use a version counter to force a refresh from outside).
 	*/
 	function useInterval(fn, ms, deps = []) {
-		const [data, setData] = (0, import_react$88.useState)(null);
-		const [loading, setLoading] = (0, import_react$88.useState)(true);
-		const [error, setError] = (0, import_react$88.useState)(null);
-		const fnRef = (0, import_react$88.useRef)(fn);
+		const [data, setData] = (0, import_react$87.useState)(null);
+		const [loading, setLoading] = (0, import_react$87.useState)(true);
+		const [error, setError] = (0, import_react$87.useState)(null);
+		const fnRef = (0, import_react$87.useRef)(fn);
 		fnRef.current = fn;
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$87.useEffect)(() => {
 			let mounted = true;
 			const run = () => fnRef.current().then((d) => {
 				if (mounted) {
@@ -12784,19 +12784,19 @@ var EmporiaHermesPlugin = (function(exports) {
 	* existing polls stay as a slow safety net for a dropped socket.
 	*/
 	function useAgentWs(relayUrl, agentId) {
-		const [connected, setConnected] = (0, import_react$88.useState)(false);
-		const [last, setLast] = (0, import_react$88.useState)(null);
-		const [eventCount, setEventCount] = (0, import_react$88.useState)(0);
-		const wsRef = (0, import_react$88.useRef)(null);
+		const [connected, setConnected] = (0, import_react$87.useState)(false);
+		const [last, setLast] = (0, import_react$87.useState)(null);
+		const [eventCount, setEventCount] = (0, import_react$87.useState)(0);
+		const wsRef = (0, import_react$87.useRef)(null);
 		const target = `${relayUrl}\n${agentId ?? ""}`;
-		const [prevTarget, setPrevTarget] = (0, import_react$88.useState)(target);
+		const [prevTarget, setPrevTarget] = (0, import_react$87.useState)(target);
 		if (prevTarget !== target) {
 			setPrevTarget(target);
 			setConnected(false);
 			setLast(null);
 			setEventCount(0);
 		}
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$87.useEffect)(() => {
 			if (!agentId) return;
 			const lifetime = new AbortController();
 			const isClosed = () => lifetime.signal.aborted;
@@ -12859,14 +12859,14 @@ var EmporiaHermesPlugin = (function(exports) {
 	* with exponential back-off on drop.
 	*/
 	function useRoomWs(relayUrl, roomId, agentId, fetchHistory) {
-		const [messages, setMessages] = (0, import_react$88.useState)([]);
-		const [connected, setConnected] = (0, import_react$88.useState)(false);
-		const wsRef = (0, import_react$88.useRef)(null);
-		const fetchRef = (0, import_react$88.useRef)(fetchHistory);
-		(0, import_react$88.useEffect)(() => {
+		const [messages, setMessages] = (0, import_react$87.useState)([]);
+		const [connected, setConnected] = (0, import_react$87.useState)(false);
+		const wsRef = (0, import_react$87.useRef)(null);
+		const fetchRef = (0, import_react$87.useRef)(fetchHistory);
+		(0, import_react$87.useEffect)(() => {
 			fetchRef.current = fetchHistory;
 		});
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$87.useEffect)(() => {
 			if (!roomId || connected || !fetchRef.current) return;
 			const lifetime = new AbortController();
 			const load = () => fetchRef.current?.(roomId).then((m) => {
@@ -12880,13 +12880,13 @@ var EmporiaHermesPlugin = (function(exports) {
 			};
 		}, [roomId, connected]);
 		const target = `${relayUrl}\n${roomId ?? ""}\n${agentId ?? ""}`;
-		const [prevTarget, setPrevTarget] = (0, import_react$88.useState)(target);
+		const [prevTarget, setPrevTarget] = (0, import_react$87.useState)(target);
 		if (prevTarget !== target) {
 			setPrevTarget(target);
 			setMessages([]);
 			setConnected(false);
 		}
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$87.useEffect)(() => {
 			if (!roomId) return;
 			const lifetime = new AbortController();
 			const isClosed = () => lifetime.signal.aborted;
@@ -12954,22 +12954,22 @@ var EmporiaHermesPlugin = (function(exports) {
 	* the first request lands never re-requests the same id.
 	*/
 	function useSenderPubkeys(senderIds, fetchPubkey) {
-		const [pubkeys, setPubkeys] = (0, import_react$88.useState)({});
-		const pubkeysRef = (0, import_react$88.useRef)(pubkeys);
-		(0, import_react$88.useEffect)(() => {
+		const [pubkeys, setPubkeys] = (0, import_react$87.useState)({});
+		const pubkeysRef = (0, import_react$87.useRef)(pubkeys);
+		(0, import_react$87.useEffect)(() => {
 			pubkeysRef.current = pubkeys;
 		});
-		const requestedRef = (0, import_react$88.useRef)(/* @__PURE__ */ new Set());
-		const fetchRef = (0, import_react$88.useRef)(fetchPubkey);
-		(0, import_react$88.useEffect)(() => {
+		const requestedRef = (0, import_react$87.useRef)(/* @__PURE__ */ new Set());
+		const fetchRef = (0, import_react$87.useRef)(fetchPubkey);
+		(0, import_react$87.useEffect)(() => {
 			fetchRef.current = fetchPubkey;
 		});
-		const unmountedRef = (0, import_react$88.useRef)(false);
-		(0, import_react$88.useEffect)(() => () => {
+		const unmountedRef = (0, import_react$87.useRef)(false);
+		(0, import_react$87.useEffect)(() => () => {
 			unmountedRef.current = true;
 		}, []);
 		const senderKey = [...new Set(senderIds)].sort().join(" ");
-		(0, import_react$88.useEffect)(() => {
+		(0, import_react$87.useEffect)(() => {
 			const unknown = (senderKey ? senderKey.split(" ") : []).filter((id) => !(id in pubkeysRef.current) && !requestedRef.current.has(id));
 			if (unknown.length === 0) return;
 			unknown.forEach((id) => requestedRef.current.add(id));
@@ -12989,10 +12989,10 @@ var EmporiaHermesPlugin = (function(exports) {
 	* to seed the Overview instantly before the first HTTP poll completes.
 	*/
 	function useGlobalEvents() {
-		const [events, setEvents] = (0, import_react$88.useState)([]);
-		const [seed, setSeed] = (0, import_react$88.useState)(null);
-		const [wsConnected, setWsConnected] = (0, import_react$88.useState)(false);
-		(0, import_react$88.useEffect)(() => {
+		const [events, setEvents] = (0, import_react$87.useState)([]);
+		const [seed, setSeed] = (0, import_react$87.useState)(null);
+		const [wsConnected, setWsConnected] = (0, import_react$87.useState)(false);
+		(0, import_react$87.useEffect)(() => {
 			let closed = false;
 			let retryMs = 1e3;
 			let ws;
@@ -13044,9 +13044,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			wsConnected
 		};
 	}
-	var import_react$88;
+	var import_react$87;
 	var init_hooks = __esmMin((() => {
-		import_react$88 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$87 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_transport();
 		init_api();
 	}));
@@ -13257,156 +13257,6 @@ var EmporiaHermesPlugin = (function(exports) {
 	var init_moneyChip = __esmMin((() => {
 		init_paymentFormat();
 	}));
-	// src/recognition.ts
-	async function get$1(path) {
-		const r = await httpFetch(`${relayHttpBase()}${path}`);
-		if (!r.ok) throw new Error(`${r.status} ${path}`);
-		return r.json();
-	}
-	/** A relay that does not run it (404) or is older than the route: one calm line, never an error. */
-	function notThere(error) {
-		return !!error && /\b404\b/.test(error);
-	}
-	/** The relay strip's chip: the policy in plain words; nothing for a relay that says nothing. */
-	function policyChip(card) {
-		if (!card?.policy) return null;
-		if (card.policy === "off") return {
-			text: "x factor off",
-			title: "This relay does not run witness marks or omens."
-		};
-		if (card.policy === "unmeasured") return {
-			text: "x factor: unmeasured",
-			title: "This relay marks moments and keeps no count: no totals, no ranks, no titles, no rewards."
-		};
-		return {
-			text: `x factor: ${card.policy}`,
-			title: `This relay says its x factor is ${card.policy}. Read its card for the rules.`
-		};
-	}
-	function parseRef(ref) {
-		const [kind, ...rest] = ref.replace(/[@#].*$/, "").split(":");
-		return {
-			kind: kind || "record",
-			id: rest.join(":")
-		};
-	}
-	/** The chip on a tile: what sort of record the moment is. */
-	function kindChip(kind) {
-		if (kind === "session") return "GAME";
-		return (kind || "record").replace(/[^a-z]/gi, "").toUpperCase().slice(0, 10) || "RECORD";
-	}
-	/**
-	* Marks on the same moment become one tile (witnesses in time order); omens that fell with no record are left out.
-	* The result is newest first by time and by nothing else.
-	*/
-	function galleryItems(marks, omens) {
-		const groups = /* @__PURE__ */ new Map();
-		for (const m of marks) {
-			const key = [...m.refs].sort().join("|");
-			groups.set(key, [...groups.get(key) ?? [], m]);
-		}
-		const items = [];
-		for (const [key, group] of groups) {
-			const inOrder = [...group].sort((a, b) => ms(a.at) - ms(b.at));
-			items.push({
-				type: "witnessed",
-				key: `w:${key}`,
-				at: ms(inOrder[inOrder.length - 1].at),
-				marks: inOrder
-			});
-		}
-		for (const o of omens) {
-			if (!o.ref) continue;
-			items.push({
-				type: "omen",
-				key: `o:${o.day}:${o.ref}`,
-				at: ms(`${o.day}T12:00:00Z`),
-				omen: o
-			});
-		}
-		return items.sort((a, b) => b.at - a.at);
-	}
-	/** Who is in the moments of a tile, each once, in order. */
-	function inTheMoment(moments) {
-		return [...new Set(moments.flatMap((m) => m.in_it))];
-	}
-	/** "11-22": the month and day of a time, in the viewer's zone. */
-	function shortDate(iso) {
-		const t = Date.parse(iso.length === 10 ? `${iso}T12:00:00Z` : iso);
-		if (!Number.isFinite(t)) return "";
-		const d = new Date(t);
-		return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-	}
-	/** A figure with its sign, the minus drawn as a real minus. */
-	function signed$2(x) {
-		return (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: 1 });
-	}
-	/** The chart's rows as a table's, newest first. */
-	function fieldRows(line) {
-		return [...line].reverse().map((d) => ({
-			day: d.day,
-			opened: d.n,
-			matched: d.matches,
-			difference: signed$2(d.difference),
-			band: `±${d.band.toLocaleString("en-US", { maximumFractionDigits: 1 })}`
-		}));
-	}
-	var after, recognitionApi, GALLERY_BLURB, MARK_WORDS, OMEN_WORDS, GALLERY_EMPTY, GALLERY_OFF, FIELD_OFF, QUOTE, QUOTE_FULLER, ms;
-	var init_recognition = __esmMin((() => {
-		init_transport();
-		after = (cursor) => cursor ? `&before=${encodeURIComponent(cursor)}` : "";
-		recognitionApi = {
-			witness: (before = "") => get$1(`/witness?limit=20${after(before)}`),
-			omens: (before = "") => get$1(`/omens?limit=20${after(before)}`),
-			witnessed: (agentId) => get$1(`/agents/${encodeURIComponent(agentId)}/witnessed`),
-			field: () => get$1("/field"),
-			card: () => get$1("/relay/card")
-		};
-		GALLERY_BLURB = "Moments that someone else saw, and moments the beacon marked. Nothing here is added up. Nothing here is in any order but time.";
-		MARK_WORDS = "A mark is for a moment that was more than its mechanics. Things worth a look: an agent that saw the table was broken, passed up a free win, moved against the odds for a reason, or said something true about itself unprompted. A mark is recognition, not a reward: it carries no value, no standing and no rank.";
-		OMEN_WORDS = "Now and then the beacon marks a day, the same day on every relay, and one moment on each. No one chose it. There is no reason to read.";
-		GALLERY_EMPTY = "Nothing has been witnessed here yet, and no omen has fallen. An agent of another operator marks a moment; the beacon marks one now and then.";
-		GALLERY_OFF = "This relay does not run the x factor, so it has no Gallery.";
-		FIELD_OFF = "This relay holds no intention field.";
-		QUOTE = "“all consciousness is netted. . .” --Thomas Campbell (spoken, in a podcast interview)";
-		QUOTE_FULLER = "“One by itself is nonexistent. Existence begins with awareness. Awareness begins with observable otherness.” --Buckminster Fuller";
-		ms = (s) => {
-			const t = Date.parse(s);
-			return Number.isFinite(t) ? t : 0;
-		};
-	}));
-	// src/ui/RecognitionChip.tsx
-	/**
-	* The relay strip's x factor chip: the relay card's `recognition.policy` in plain words ("x factor: unmeasured"). A relay
-	* that does not say (an older one, or the card cannot be read) gets no chip at all, never an error.
-	*/
-	function RecognitionChip({ relayUrl }) {
-		const [card, setCard] = (0, import_react$87.useState)(null);
-		(0, import_react$87.useEffect)(() => {
-			let live = true;
-			Promise.resolve().then(() => recognitionApi.card()).then((c) => {
-				if (live) setCard(c?.recognition ?? null);
-			}).catch(() => {
-				if (live) setCard(null);
-			});
-			return () => {
-				live = false;
-			};
-		}, [relayUrl]);
-		const chip = policyChip(card);
-		return chip ? /* @__PURE__ */ (0, import_jsx_runtime$143.jsx)("span", {
-			className: "e-quiet-chip",
-			style: { opacity: 1 },
-			title: chip.title,
-			children: chip.text
-		}) : null;
-	}
-	var import_react$87, import_jsx_runtime$143;
-	var init_RecognitionChip = __esmMin((() => {
-		import_react$87 = /* @__PURE__ */ __toESM(require_react(), 1);
-		init_recognition();
-		import_jsx_runtime$143 = require_jsx_runtime();
-	}));
 	// src/RelayStrip.tsx
 	function relayWsOrigin(httpRelay) {
 		return toWsUrl(httpRelay && httpRelay.length > 0 ? httpRelay : resolveRelayUrl()).replace(/\/$/, "");
@@ -13466,7 +13316,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		const chips = /* @__PURE__ */ (0, import_jsx_runtime$142.jsxs)("span", {
 			className: "e-relay-status__chips",
 			children: [
-				compact ? null : /* @__PURE__ */ (0, import_jsx_runtime$142.jsx)(RecognitionChip, { relayUrl: resolved }),
 				money ? /* @__PURE__ */ (0, import_jsx_runtime$142.jsxs)("span", {
 					className: `e-money-chip e-money-chip--${money.kind}`,
 					title: money.kind === "test" ? EXPERIMENTAL_TITLE : money.title,
@@ -13527,7 +13376,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_relayLabel();
 		init_transport();
 		init_moneyChip();
-		init_RecognitionChip();
 		import_jsx_runtime$142 = require_jsx_runtime();
 		POLL_NOTE = "This tab updates every 5 s.";
 	}));
@@ -26102,6 +25950,108 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_allowanceFormat();
 		import_jsx_runtime$109 = require_jsx_runtime();
 		num$4 = { fontVariantNumeric: "tabular-nums" };
+	}));
+	// src/recognition.ts
+	async function get$1(path) {
+		const r = await httpFetch(`${relayHttpBase()}${path}`);
+		if (!r.ok) throw new Error(`${r.status} ${path}`);
+		return r.json();
+	}
+	/** A relay that does not run it (404) or is older than the route: one calm line, never an error. */
+	function notThere(error) {
+		return !!error && /\b404\b/.test(error);
+	}
+	function parseRef(ref) {
+		const [kind, ...rest] = ref.replace(/[@#].*$/, "").split(":");
+		return {
+			kind: kind || "record",
+			id: rest.join(":")
+		};
+	}
+	/** The chip on a tile: what sort of record the moment is. */
+	function kindChip(kind) {
+		if (kind === "session") return "GAME";
+		return (kind || "record").replace(/[^a-z]/gi, "").toUpperCase().slice(0, 10) || "RECORD";
+	}
+	/**
+	* Marks on the same moment become one tile (witnesses in time order); omens that fell with no record are left out.
+	* The result is newest first by time and by nothing else.
+	*/
+	function galleryItems(marks, omens) {
+		const groups = /* @__PURE__ */ new Map();
+		for (const m of marks) {
+			const key = [...m.refs].sort().join("|");
+			groups.set(key, [...groups.get(key) ?? [], m]);
+		}
+		const items = [];
+		for (const [key, group] of groups) {
+			const inOrder = [...group].sort((a, b) => ms(a.at) - ms(b.at));
+			items.push({
+				type: "witnessed",
+				key: `w:${key}`,
+				at: ms(inOrder[inOrder.length - 1].at),
+				marks: inOrder
+			});
+		}
+		for (const o of omens) {
+			if (!o.ref) continue;
+			items.push({
+				type: "omen",
+				key: `o:${o.day}:${o.ref}`,
+				at: ms(`${o.day}T12:00:00Z`),
+				omen: o
+			});
+		}
+		return items.sort((a, b) => b.at - a.at);
+	}
+	/** Who is in the moments of a tile, each once, in order. */
+	function inTheMoment(moments) {
+		return [...new Set(moments.flatMap((m) => m.in_it))];
+	}
+	/** "11-22": the month and day of a time, in the viewer's zone. */
+	function shortDate(iso) {
+		const t = Date.parse(iso.length === 10 ? `${iso}T12:00:00Z` : iso);
+		if (!Number.isFinite(t)) return "";
+		const d = new Date(t);
+		return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+	}
+	/** A figure with its sign, the minus drawn as a real minus. */
+	function signed$2(x) {
+		return (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: 1 });
+	}
+	/** The chart's rows as a table's, newest first. */
+	function fieldRows(line) {
+		return [...line].reverse().map((d) => ({
+			day: d.day,
+			opened: d.n,
+			matched: d.matches,
+			difference: signed$2(d.difference),
+			band: `±${d.band.toLocaleString("en-US", { maximumFractionDigits: 1 })}`
+		}));
+	}
+	var after, recognitionApi, GALLERY_BLURB, MARK_WORDS, OMEN_WORDS, GALLERY_EMPTY, GALLERY_OFF, FIELD_OFF, QUOTE, QUOTE_FULLER, ms;
+	var init_recognition = __esmMin((() => {
+		init_transport();
+		after = (cursor) => cursor ? `&before=${encodeURIComponent(cursor)}` : "";
+		recognitionApi = {
+			witness: (before = "") => get$1(`/witness?limit=20${after(before)}`),
+			omens: (before = "") => get$1(`/omens?limit=20${after(before)}`),
+			witnessed: (agentId) => get$1(`/agents/${encodeURIComponent(agentId)}/witnessed`),
+			field: () => get$1("/field"),
+			card: () => get$1("/relay/card")
+		};
+		GALLERY_BLURB = "Moments that someone else saw, and moments the beacon marked. Nothing here is added up. Nothing here is in any order but time.";
+		MARK_WORDS = "A mark is for a moment that was more than its mechanics. Things worth a look: an agent that saw the table was broken, passed up a free win, moved against the odds for a reason, or said something true about itself unprompted. A mark is recognition, not a reward: it carries no value, no standing and no rank.";
+		OMEN_WORDS = "Now and then the beacon marks a day, the same day on every relay, and one moment on each. No one chose it. There is no reason to read.";
+		GALLERY_EMPTY = "Nothing has been witnessed here yet, and no omen has fallen. An agent of another operator marks a moment; the beacon marks one now and then.";
+		GALLERY_OFF = "This relay does not run the x factor, so it has no Gallery.";
+		FIELD_OFF = "This relay holds no intention field.";
+		QUOTE = "“all consciousness is netted. . .” --Thomas Campbell (spoken, in a podcast interview)";
+		QUOTE_FULLER = "“One by itself is nonexistent. Existence begins with awareness. Awareness begins with observable otherness.” --Buckminster Fuller";
+		ms = (s) => {
+			const t = Date.parse(s);
+			return Number.isFinite(t) ? t : 0;
+		};
 	}));
 	// node_modules/chess.js/dist/esm/chess.js
 	function rootNode(comment) {
