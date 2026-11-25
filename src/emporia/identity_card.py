@@ -94,8 +94,8 @@ def shared_label(profile: Path) -> tuple[str, str]:
 def assign_operator(profile: Path, *, same_as: str = "", new: bool = False) -> tuple[str, str]:
     """Make sure the profile has an operator label: (label, how), how being `kept` (it had one), `adopted`
     (`same_as`, or reused from another Emporia profile under the same Hermes root) or `minted` (new and random).
-    Written through Hermes. `same_as` replaces a label the profile has; `new` replaces it with a fresh one (a
-    separate operator from the person's other agents)."""
+    Written through Hermes. `same_as` replaces a label the profile has; `new` replaces it with a fresh one (an agent not yet
+    registered is a separate operator; a relay that knew its old label counts the two together)."""
     from emporia import profile_env
     profile = Path(profile)
     if not (new or same_as) and (why := setting_problem(profile)):

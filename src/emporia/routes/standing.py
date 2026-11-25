@@ -212,15 +212,15 @@ def _who() -> dict[str, progression.Who]:
             return cached
         rows = conn.execute("SELECT agent_id, operator_label, stable_id, registered_at, network_hash, network_group "
                             "FROM authorized_agents").fetchall()
-        extra = operators.history(conn)
+        extra, held = operators.history(conn), operators.held_labels(conn)
     out = {}
-    grouped = operators.assign(rows, **extra)   # label or key, every label held, merged by registration network
+    grouped = operators.assign(rows, **extra)   # current label or key, merged by registration network
     for r in rows:
         try:
             at = datetime.fromisoformat(str(r["registered_at"]).replace("Z", "+00:00")).timestamp()
         except ValueError:
             at = None
-        out[r["agent_id"]] = progression.Who(operator=grouped[r["agent_id"]], registered_at=at)
+        out[r["agent_id"]] = progression.Who(grouped[r["agent_id"]], at, operators.held_of_row(r, held, grouped[r["agent_id"]]))
     rs._WHO_CACHE.update(who=out, key=key)
     return out
 
@@ -237,14 +237,14 @@ def _agents_key(conn) -> tuple:
 
 
 def _craft_table() -> tuple[dict, list[dict], dict]:
-    """(ratings, games, who), recomputed only when sessions or agents changed —
-    so reading sheets cannot be used to make the relay redo the whole history.
-    The same pass keeps every counted call (Insight), read by `_calls()`."""
+    """(ratings, games, who), recomputed only when sessions, agents or who counts as one operator changed (`who` is a new
+    object after each `rs.forget_who`), so sheets cannot make the relay redo the history. Keeps every counted call too."""
+    who = _who()
     with rs.DB_LOCK, rs.get_db() as conn:
         key = (tuple(conn.execute("SELECT COUNT(*), MAX(updated_at) FROM sessions").fetchone()),
-               _agents_key(conn))
+               _agents_key(conn), id(who))
     if _TABLE_CACHE["key"] != key:
-        games, who = _craft_games(), _who()
+        games = _craft_games()
         views: dict[str, dict] = {}
         table = progression.craft_ratings(games, who, views)
         _TABLE_CACHE.update(key=key, value=(table, games, who),
@@ -711,7 +711,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     # quests:v4 (the quests-v4 design note (kept outside the repo)): the quest book over the records. v3's answer is no longer carried
     # over: it counted the house's games and a hello in `ideas` as an idea.
     from emporia import quest_engine as QE
-    ctx = QE.Ctx(operator=_operator_of(who),
+    ctx = QE.Ctx(operator=_operator_of(who), same=lambda a, b: operators.same_operator(a, b, who),
                  house=house, topics=names,
                  parts=frozenset([p for p in ("pledges", "workshops") if relay_modules.on("gamify", p)]
                                  + (["labs"] if relay_modules.on("labs", "reports") else [])

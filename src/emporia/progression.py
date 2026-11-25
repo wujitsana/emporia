@@ -78,11 +78,11 @@ MIN_RAMP = 0.1
 
 @dataclass(frozen=True)
 class Who:
-    """What the relay knows of an agent's standing: its operator (agents with the
-    same value are one operator; the agent itself when unknown), and
-    when it registered."""
+    """What the relay knows of an agent's standing: its operator (agents with the same value are one operator; the
+    agent itself when unknown), when it registered, and every operator it is (`held`, `operators.same_operator`)."""
     operator: str
     registered_at: float | None = None
+    held: frozenset[str] = frozenset()
 
 
 def _operator(who: Mapping[str, Who] | None, agent: str) -> str:

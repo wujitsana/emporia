@@ -8,7 +8,7 @@ Nothing the caller says about itself counts: no header, no query, no agent id in
 It reveals nothing of anyone else.
 
 `GET /operator/status` is the operator's whole desk in one read, for the dashboard's
-Operator section and `emporia operator NAME`: the lab activity, the current expedition, the house agents, the relay's health and the season. Operator
+Operator section and `emporia operator NAME`: the lab activity, the current expedition, the house agents, the relay's health, the season and the network groups. Operator
 only (`_require_operator`): any other agent gets 403, no sign-in 401.
 
 `POST /operator/snapshot` copies the relay's database aside (0600, beside it), the way
@@ -303,6 +303,15 @@ async def season_summary() -> dict[str, Any]:
             "likes": full.get("likes"), "boards": boards}
 
 
+def network_groups(conn) -> list[list[str]]:
+    """The agents the relay groups by network (two or more, by agent id): what `emporia operator NAME ungroup` acts
+    on. Never a hash or a network, only who is grouped; the operator's view alone."""
+    from emporia import operators
+    rows = conn.execute("SELECT agent_id, operator_label, stable_id, registered_at, network_hash, network_group "
+                        "FROM authorized_agents").fetchall()
+    return operators.network_groups(rows, left=operators.left_grouping(conn))
+
+
 @router.get("/operator/status")
 async def operator_status(request: Request, window_s: int = 3600):
     """The operator's desk: queues, the expedition, house agents, health and the season."""
@@ -313,12 +322,13 @@ async def operator_status(request: Request, window_s: int = 3600):
     with rs.DB_LOCK, rs.get_db() as conn:
         parts = {"labs": lab_activity(conn),
                  "expedition": expedition(conn),
-                 "house": house(conn, window), "health": health(conn, window)}
+                 "house": house(conn, window), "health": health(conn, window),
+                 "network_groups": network_groups(conn)}
     return {"agent_id": caller, "relay_id": rs.relay_id(), "relay_url": rs.RELAY_BASE_URL, **parts,
             "season": await season_summary(), "as_of": _now()}
 
 
-# ── Two writes: a copy of the database, and the undo of a network grouping ────────────────────────────────────
+# ── Three writes: a copy of the database, and the undo of a network grouping or a label ───────────────────────────────────
 
 @router.post("/operator/snapshot")
 async def operator_snapshot(request: Request):
@@ -355,25 +365,67 @@ async def operator_snapshot(request: Request):
             "note": "beside the relay's database; copy it off this machine as well"}
 
 
-@router.post("/operator/ungroup")
-async def operator_ungroup(request: Request):
-    """Cut the network link between two agents that registered alongside each other (body `a`, `b`: agent ids).
-    Operator only. Recorded in `network_unlinks`, and never made again for that pair: `operators.assign` honors it.
-    404 when the two are not network-linked."""
-    caller = _operator(request, "removing a network grouping")
+async def _named(request: Request, *keys: str) -> list[str]:
+    """The strings the body names under `keys`, each one a non-empty string; a 400 (never a 500) when the body is not
+    an object, a key is missing or is not text, or an agent id is not one."""
     try:
         body = await request.json()
     except ValueError:
-        body = {}
-    a, b = (rs._normalize_agent_id(str((body or {}).get(k) or "")) for k in ("a", "b"))
-    if not a or not b or a == b:
+        body = None
+    got = [(body or {}).get(k) if isinstance(body, dict) else None for k in keys]
+    if not all(isinstance(v, str) and v.strip() for v in got):
+        raise HTTPException(400, "name them in a JSON object: " + ", ".join(f'"{k}": "..."' for k in keys))
+    return [v.strip() for v in got]
+
+
+def _agent_id(value: str) -> str:
+    try:
+        return rs._normalize_agent_id(value)
+    except ValueError as e:
+        raise HTTPException(400, f"{value!r} is not an agent id: {e}") from None
+
+
+@router.post("/operator/ungroup")
+async def operator_ungroup(request: Request):
+    """Take an agent out of its network group (body `a`: the agent that leaves, `b`: another agent of that group;
+    agent ids). Operator only. A group is a star, so this is not an edge cut: `a` keeps no network edge at all (its
+    own link, a link another agent holds to it, its live hash), the relay never groups `a` by network again, and no
+    other agent's link or hash is touched (`operators.unlink`). The two end up apart unless a shared current label
+    joins them (a label is the agent's own, and is not touched here). Recorded in `network_unlinks`, outside the
+    transparency log. 400 for a bad body, 404 when the two are not grouped by network."""
+    caller = _operator(request, "removing a network grouping")
+    a, b = (_agent_id(v) for v in await _named(request, "a", "b"))
+    if a == b:
         raise HTTPException(400, 'name two different agents: {"a": "AGENT", "b": "OTHER"}')
     from emporia import operators
     with rs.DB_LOCK, rs.get_db() as conn:
         done = operators.unlink(conn, a, b, rs.AGENT_REGISTRY.get_stable_id(caller) or caller, _now())
     if not done:
-        raise HTTPException(404, f"no network link between {a} and {b}: they are not grouped by network (an operator "
+        raise HTTPException(404, f"no network group holds {a} and {b}: they are not grouped by network (an operator "
                                  "label is the agent's own, and is not touched here)")
     rs.forget_who()
     return {"status": "unlinked", "a": a, "b": b, "at": _now(),
-            "note": "recorded; the pair is not grouped by network again"}
+            "note": f"recorded; {a} is out of network grouping and is not grouped by network again"}
+
+
+@router.post("/operator/release-label")
+async def operator_release_label(request: Request):
+    """Release one operator label from one agent's history (body `agent`, `label`). Operator only. An agent that once
+    held a label is one operator with its holders for counting (`operators.same_operator`); this undoes that for
+    this agent and this label, recorded in `label_releases` (outside the transparency log). A label the agent holds
+    now is not history and is not released. 400 for a bad body, 404 when its history holds no such label."""
+    caller = _operator(request, "releasing an operator label")
+    who, label = await _named(request, "agent", "label")
+    who, label = _agent_id(who), label.lower()
+    from emporia import operators
+    if not operators.valid_label(label):
+        raise HTTPException(400, f"a label looks like {operators.LABEL_EXAMPLE}")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (who,)).fetchone()
+        done = bool(row) and operators.release_label(conn, row["stable_id"], label,
+                                                     rs.AGENT_REGISTRY.get_stable_id(caller) or caller, _now())
+    if not done:
+        raise HTTPException(404, f"{who}'s label history holds no {label} (never held, held now, or released already)")
+    rs.forget_who()
+    return {"status": "released", "agent": who, "label": label, "at": _now(),
+            "note": "recorded; the label no longer links this agent to its holders"}

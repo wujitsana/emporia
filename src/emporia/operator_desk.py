@@ -146,6 +146,13 @@ def render(status: dict[str, Any], name: str) -> list[str]:
                    f" · {a.get('open_games', 0)} open games" + ("" if a.get("registered") else " · not registered"))
         cmds(house_commands(a["agent_id"]))
 
+    groups = [g for g in ([a for a in g if safe_id(a)] for g in status.get("network_groups") or []) if len(g) > 1]
+    out.append("")
+    out.append(f"Network groups: {len(groups) or 'none'} (agents that registered from one network count as one operator)")
+    out.extend("  " + ", ".join(g) for g in groups)
+    if groups:
+        out.append(f"      emporia operator {name} ungroup AGENT OTHER      # AGENT leaves its group; OTHER is one it was grouped with")
+
     s = status.get("season") or {}
     out.append("")
     out.append(f"Season {s.get('season')} (from {s.get('started_at') or 'the start'}"

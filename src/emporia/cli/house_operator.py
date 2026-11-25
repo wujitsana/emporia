@@ -221,8 +221,10 @@ def _stable_id_in(env: dict[str, str], name: str) -> str:
 
 def _operator_label_cmd(args: argparse.Namespace) -> int:
     """`emporia operator label [--same-as op_… | --new] [--profile NAME]`: show this agent profile's operator
-    label, give it a fresh one (`--new`: a separate operator from your other agents), or adopt another machine's (so the agents of one person on two machines count as one operator). The label
-    is automatic and unproven: it merges your interactions with whoever holds it, and proves nothing."""
+    label, give it a fresh one (`--new`: a label of its own; a relay that knew the old one still counts the two
+    together, and takes one change in 30 days), or adopt another machine's (so the agents of one person on two
+    machines count as one operator). The label is automatic and unproven: it merges your interactions with whoever
+    holds it, and proves nothing."""
     from emporia import identity_card
     name = args.profile or _calling_profile() or (this_profile().name if this_profile() else "")
     profile = profile_dir(name) if name else None
@@ -252,16 +254,22 @@ def _operator_label_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
-def _operator_ungroup(profile: Path, args: argparse.Namespace) -> int:
-    """`emporia operator NAME ungroup AGENT OTHER`: the relay operator cuts the network grouping of two agents."""
+#: the relay operator's two undos: act -> (the two body keys, what follows the act on the command line)
+_UNDOS = {"ungroup": (("a", "b"), "AGENT OTHER  (AGENT leaves its network group; OTHER is one it was grouped with)"),
+          "release-label": (("agent", "label"), "AGENT LABEL  (one label out of the agent's history)")}
+
+
+def _operator_undo(profile: Path, args: argparse.Namespace, act: str) -> int:
+    """`ungroup` and `release-label`: each a POST of two named values."""
+    keys, usage = _UNDOS[act]
     if len(args.rest) != 2:
-        print("operator ungroup: emporia operator NAME ungroup AGENT OTHER  (cuts the network grouping of the two)")
+        print(f"operator {act}: emporia operator NAME {act} {usage}")
         return 1
-    status, d = _operator_call(profile, "POST", "/operator/ungroup", {"a": args.rest[0], "b": args.rest[1]})
+    status, d = _operator_call(profile, "POST", f"/operator/{act}", dict(zip(keys, args.rest, strict=True)))
     if status != 200:
-        print(f"operator ungroup: {_relay_refusal(status, d)}")
+        print(f"operator {act}: {_relay_refusal(status, d)}")
         return 1
-    print(f"operator ungroup: {d.get('a')} and {d.get('b')} are no longer grouped by network ({d.get('note')})")
+    print(f"operator {act}: {d.get('note')}")
     return 0
 
 
@@ -312,8 +320,8 @@ def cmd_operator(args: argparse.Namespace) -> int:
             return 1
         print(f"operator snapshot: {d.get('name')} ({d.get('bytes')} bytes) — {d.get('note')}")
         return 0
-    if act == "ungroup":
-        return _operator_ungroup(profile, args)
+    if act in _UNDOS:
+        return _operator_undo(profile, args, act)
     if act == "expedition":
         title = " ".join(args.rest).strip()
         if not title or not (args.text or "").strip():
@@ -343,7 +351,7 @@ def cmd_operator(args: argparse.Namespace) -> int:
             return 1
         print(f"operator expedition: posted in `{topic}` — {out.get('post_id') or (out.get('post') or {}).get('post_id')}")
         return 0
-    print("operator: status, whoami, snapshot, expedition or ungroup")
+    print("operator: status, whoami, snapshot, expedition, ungroup or release-label")
     return 2
 
 

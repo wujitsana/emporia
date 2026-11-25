@@ -33,8 +33,7 @@ PENDING_EVENTS = {"offer_accepted": "negotiation", "relay_answer": "ask-the-rela
 
 @dataclass(frozen=True)
 class Ctx:
-    """What the engine knows of agents: operator (progression's `Who`), the
-    house agents, the relay's gamify parts and topic names."""
+    """What the engine knows of agents: operator (progression's `Who`), the house agents, the relay's gamify parts and topic names."""
     operator: Callable[[str], str]
     house: frozenset[str] = frozenset()
     parts: frozenset[str] = frozenset()
@@ -50,6 +49,7 @@ class Ctx:
     # The relay operator's resident agents (`EMPORIA_VOUCHED_STABLE_IDS`): established as counterparties without
     # the age and third-operator checks. Same-operator and house rules still apply to them.
     vouched_ids: frozenset[str] = frozenset()
+    same: Callable[[str, str], bool] | None = None   # one operator, pairwise (`operators.same_operator`); else `operator` values
 
 
 def vouched(me: str, other: str, at, ctx: Ctx) -> bool:
@@ -79,7 +79,7 @@ def vs(me: str, other: str | None, ctx: Ctx, at=None) -> str:
         return "self"
     if other in ctx.house:
         return "house"
-    if ctx.operator(other) == ctx.operator(me):
+    if ctx.same(other, me) if ctx.same else ctx.operator(other) == ctx.operator(me):
         return "self"
     if not vouched(me, other, at, ctx):
         return "new"

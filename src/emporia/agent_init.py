@@ -167,7 +167,7 @@ def _keys_in(key_dir: Path):
             os.environ["EMPORIA_KEYS_DIR"] = held_env
 
 
-NEW_LABEL = "new"        # `--operator-label new`: a separate operator, on purpose
+NEW_LABEL = "new"        # `--operator-label new`: a label of its own, for an agent not yet registered
 
 
 def existing_label(skip: Path | None = None) -> tuple[str, str]:
@@ -367,7 +367,7 @@ _OPTIONS: list[tuple[str, dict[str, Any], dict[str, str]]] = [
                 "default: the recommended set)"}),
     ("--no-declare-model", {"action": "store_true"}, {"init": "declare no model, even with --model"}),
     ("--operator-label", {"default": ""}, {
-        "init": "use this operator label (op_...), or `new` for a separate operator (default: the label this machine "
+        "init": "use this operator label (op_...), or `new` for a label of its own (default: the label this machine "
                 "already has, else a new one)"}),
     ("--same-as", {"default": ""}, {
         "init": "share the operator of another of your agents: its label, or its key directory"}),
