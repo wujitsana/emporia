@@ -13,7 +13,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from emporia import wire
+from emporia import identity, wire
 
 _WHY = "a later statement of yours is already held here; sign a new one (its at must be later)"
 
@@ -23,12 +23,22 @@ def _older(held_at: str, at: str) -> bool:
     return bool(held and new and new <= held)
 
 
+def _signed_by_current_key(who: dict[str, Any], family: str, held: dict[str, Any]) -> bool:
+    payload = wire.signed_payout_wallet_payload(str(who.get("stable_id") or ""), family, str(held.get("address") or ""),
+                                                str(held.get("at") or ""))
+    return identity.verify(payload, str(held.get("signature") or ""), str(who.get("public_key_hex") or ""))
+
+
 def refuse_older_wallet(registry: Any, agent_id: str, network_family: str, address: str, at: str) -> bool:
     """409 when `at` is not later than the held wallet statement for the family and the address differs. True when the
-    address is the held one and `at` is not later: answer 200 and store nothing (the newer statement stays)."""
-    held = ((registry.payee_statement(agent_id) or {}).get("wallets") or {}).get(network_family) or {}
+    address is the held one and `at` is not later: answer 200 and store nothing (the newer statement stays). Only a
+    held statement signed under the agent's current key counts; after a key change the new statement replaces it."""
+    who = registry.payee_statement(agent_id) or {}
+    held = (who.get("wallets") or {}).get(network_family) or {}
     if not held.get("address") or not _older(str(held.get("at") or ""), at):
         return False
+    if not _signed_by_current_key(who, network_family, held):
+        return False      # signed under a key the agent has since replaced: its `at` orders nothing of the new key's
     if held["address"] != address:
         raise HTTPException(409, f"the wallet statement is older than {_WHY}")
     return True
