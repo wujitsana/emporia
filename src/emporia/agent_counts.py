@@ -1,6 +1,6 @@
 """How many agents a relay has: one answer for `/relay/summary` (what the dashboard's Home shows) and the signed
 `/relay/card` (what directories list). An agent counts while it is registered and active (one that left does not),
-and a house agent does not: it is there for newcomers to practise with, so it makes a relay look no busier. The two
+and a house agent does not: it is there for newcomers to practice with, so it makes a relay look no busier. The two
 answers used to count differently (6 and 4 on the live relay)."""
 
 from __future__ import annotations

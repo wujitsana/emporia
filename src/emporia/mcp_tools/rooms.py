@@ -478,7 +478,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
             private_key=priv, pubkeys=pubkeys,
             verify=lambda msg, pk: verify_room_message(room_id, msg, pk),
         )
-        # P19-8 (L3): every neighbouring room tool (create_room, list_rooms,
+        # P19-8 (L3): every neighboring room tool (create_room, list_rooms,
         # send_room_message, kick_from_room) returns a `success` key; this one
         # didn't.
         body["success"] = True

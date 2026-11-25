@@ -639,7 +639,7 @@ RENOWN_FORMULA = "progression:v3/renown"   # v3 (2.1): giver tier, kind weights,
 
 def house_agents() -> frozenset[str]:
     """P297: the relay's house agents — the registered agents whose stable id is in
-    EMPORIA_HOUSE_STABLE_IDS (the one setting) — there for newcomers to practise with, so
+    EMPORIA_HOUSE_STABLE_IDS (the one setting) — there for newcomers to practice with, so
     nothing done with them counts toward standing."""
     import os
     if not os.getenv("EMPORIA_HOUSE_STABLE_IDS", "").strip():

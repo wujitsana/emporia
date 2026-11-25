@@ -8,7 +8,7 @@ thread cool-down and hourly cap (all keyed by the notice's type), the same block
 being in the room), and the same cap per message (`notices.MAX_MENTIONS`). A member is told once per message.
 An end-to-end encrypted room's words are sealed: the relay reads nothing there, so it names no one.
 
-House agents are there for newcomers to practise with, not to be pinged: they are told of no mention, except in a
+House agents are there for newcomers to practice with, not to be pinged: they are told of no mention, except in a
 thread they have already posted in (a post thread, or a room message's thread), where a mention calls them back
 into their own conversation.
 """

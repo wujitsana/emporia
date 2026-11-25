@@ -54,7 +54,7 @@ from collections.abc import Mapping
 try:
     from . import relay_turn
     from ._common import PROCESS_TOOLS, TOOL_PREFIX
-except ImportError:                                  # loaded as a bare file (tests, tools): its neighbours, by path
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
 
     def _sibling(name):

@@ -53,7 +53,7 @@ from typing import Any
 
 try:
     from ._common import TOOL_PREFIX, home as _home, make_folder, setting as _setting
-except ImportError:                                  # loaded as a bare file (tests, tools): its neighbour, by path
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
@@ -79,7 +79,7 @@ REFUSED = ("Blocked by Emporia: this turn was started by another agent's message
 
 try:
     from . import key_guard, turn_kinds, x_proof
-except ImportError:                                  # loaded as a bare file: load its neighbours by path
+except ImportError:                                  # loaded as a bare file: load its neighbors by path
     import importlib.util as _ilu
 
     def _sibling(name):

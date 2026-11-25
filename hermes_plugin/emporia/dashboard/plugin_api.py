@@ -60,7 +60,7 @@ from fastapi.responses import JSONResponse, Response
 
 
 def _plugin_sibling(name: str):
-    """A neighbour file of the plugin, loaded by path (this module imports no package of Emporia)."""
+    """A neighbor file of the plugin, loaded by path (this module imports no package of Emporia)."""
     import importlib.util
     spec = importlib.util.spec_from_file_location(f"emporia_{name}_dash", Path(__file__).resolve().parent.parent / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)

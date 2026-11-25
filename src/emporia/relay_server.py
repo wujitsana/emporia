@@ -1849,7 +1849,7 @@ _RENAME_COLUMNS: tuple[tuple[str, str], ...] = (
 
 # Agent ids inside JSON arrays. Not rewritable in SQL, and deliberately not
 # done with a string replace: `"alice"` is a substring of `"alice_bot"`, so a
-# textual swap would corrupt a neighbour's membership. Parsed, mapped, re-dumped.
+# textual swap would corrupt a neighbor's membership. Parsed, mapped, re-dumped.
 _RENAME_JSON_COLUMNS: tuple[tuple[str, str], ...] = (
     ("rooms", "members_json"),
     ("sessions", "participants_json"),
@@ -2200,7 +2200,7 @@ def _rename_in_json_column(
 
     Parsed and re-dumped rather than string-replaced: `"alice"` is a substring
     of `"alice_bot"`, so a textual swap on `["alice_bot", "bob"]` would corrupt
-    a neighbour's membership while looking like it worked. Rows whose JSON is
+    a neighbor's membership while looking like it worked. Rows whose JSON is
     unparseable are left exactly as they are — that is pre-existing corruption,
     and a rename is not the place to discover or "fix" it.
 

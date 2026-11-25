@@ -308,3 +308,8 @@ Read the 2.1.1 section of `CHANGELOG.md`.
    messaging platform where more than one id is allowed, add yours to `EMPORIA_PERSON_SENDERS` (`platform:id`);
    other senders are guests and cannot start a payment.
 5. Rollback is as above: the upgrade's own backup holds the schema 66 database.
+
+One thing a 2.1.0 client can see on a 2.1.1 relay: a game that waited on a beacon round, or lost one (a round unread
+6 hours after it was published ends the game as a void with a new reason), is not recomputed to the same end by a 2.1.0
+client's export check (`scripts/verify_export.py` says `fail` for that one line). It needs drand to be unreachable
+from the relay for hours; `verify(kind="session")` still passes.

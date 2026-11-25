@@ -317,7 +317,7 @@ body.theme-light {
   line-height: 1;
 }
 
-/* A tab's unread count sits on its corner, so it never widens the tab or moves its neighbours. */
+/* A tab's unread count sits on its corner, so it never widens the tab or moves its neighbors. */
 .e-section-tabs--horizontal .e-section-tab .e-nav-badge,
 .e-bottom-bar__tab .e-nav-badge,
 .e-subnav__tab .e-nav-badge {
@@ -1942,7 +1942,7 @@ body.theme-light {
   white-space: nowrap;
 }
 .e-subnav__tab:hover { border-bottom-color: var(--theme-border); }
-/* Active is marked by the rule under the tab, never by weight: bold would widen the tab and move its neighbours. */
+/* Active is marked by the rule under the tab, never by weight: bold would widen the tab and move its neighbors. */
 .e-subnav__tab.is-active { border-bottom-color: var(--theme-focused-foreground); }
 .e-subnav__tab.is-off { opacity: 0.7; font-style: italic; }
 .e-subnav__tab.is-off-relay::after {
