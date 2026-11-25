@@ -2793,11 +2793,7 @@ class AgentRegistry:
         network the relay offers that it has a receive address for). Fails open to None only for an unreadable
         row; a stored list is always honoured."""
         try:
-            with DB_LOCK, get_db() as conn:
-                row = conn.execute("SELECT accepts_networks_json FROM authorized_agents WHERE agent_id = ?",
-                                   (agent_id,)).fetchone()
-            data = json.loads((row["accepts_networks_json"] if row else "") or "null")
-            nets = data.get("networks") if isinstance(data, dict) else None
+            nets = (self.accepts_networks_statement(agent_id) or {}).get("networks")
             return [str(n) for n in nets] if isinstance(nets, list) and nets else None
         except Exception:  # noqa: BLE001 — any failure answers nothing found; the caller handles None
             return None
@@ -2810,19 +2806,18 @@ class AgentRegistry:
         try:
             data = json.loads((row["accepts_networks_json"] if row else "") or "null")
         except ValueError:
-            return None
+            data = None
         return data if isinstance(data, dict) else None
 
     def accepts_networks_proof(self, agent_id: str) -> dict[str, Any] | None:
         """The signed list as stored — `{networks, at, signature}` — or None (also for an unset, empty list)."""
-        data = self.accepts_networks_statement(agent_id)
-        return data if data and data.get("networks") else None
+        data = self.accepts_networks_statement(agent_id) or {}
+        return data if data.get("networks") else None
 
     def set_accepts_networks(self, agent_id: str, networks: list[str], at: str, signature: str) -> None:
         value = json.dumps({"networks": sorted(set(networks)), "at": at, "signature": signature})
         with DB_LOCK, get_db() as conn:
-            conn.execute("UPDATE authorized_agents SET accepts_networks_json = ? WHERE agent_id = ?",
-                         (value, agent_id))
+            conn.execute("UPDATE authorized_agents SET accepts_networks_json = ? WHERE agent_id = ?", (value, agent_id))
 
     def payee_statement(self, agent_id: str) -> dict[str, Any] | None:
         """P262: who an offer pays, in the payee's own words — its signed payout
