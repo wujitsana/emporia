@@ -1,6 +1,7 @@
 """`emporia relay upgrade`: a live database (the schema-52 relay) carried to this schema, additively, backup first.
 
-The fixture `tests/fixtures/schema_52.sql` is the live relay's SCHEMA_SQL (commit 82ffb5ef), verbatim."""
+The fixture `tests/fixtures/schema_52.sql` is the live relay's SCHEMA_SQL (commit 82ffb5ef), verbatim;
+`schema_66.sql` is 2.1.0's (tag v2.1.0; `tests/fixtures/make_schema_fixture.py` makes it)."""
 from __future__ import annotations
 
 import os
@@ -15,7 +16,8 @@ from emporia import integrity, relay_db
 from emporia import schema_upgrade as U
 from emporia.schema import SCHEMA_VERSION
 
-FIXTURE = Path(__file__).parent / "fixtures" / "schema_52.sql"
+FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURE = FIXTURES / "schema_52.sql"
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -33,7 +35,7 @@ def _fill(conn, table, **given):
 def make_old(path: Path, version: int = 52) -> Path:
     conn = sqlite3.connect(path)
     conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript(FIXTURE.read_text())
+    conn.executescript((FIXTURES / f"schema_{version}.sql").read_text())
     for who in ("alice", "bob"):
         _fill(conn, "authorized_agents", agent_id=who, public_key_hex=who * 8, display_name=who.title(),
               registered_at="2026-11-01T00:00:00+00:00", stable_id=who * 4)
@@ -322,3 +324,34 @@ def test_the_upgrade_does_not_touch_a_log_that_was_already_there(old, tmp_path):
     conn.commit()
     conn.close()
     assert not U.dry_run(old).refusals
+
+
+# ─── from 2.1.0's schema (66) as well as from 52 ─────────────────────────────
+
+@pytest.mark.parametrize("version", [52, 66])
+def test_a_database_of_either_released_schema_is_carried_to_this_one_with_its_data(tmp_path, version):
+    path = tmp_path / "relay" / "emporia.sqlite3"
+    path.parent.mkdir()
+    make_old(path, version)
+    tables = ("authorized_agents", "posts", "sessions", "participants", "rooms", "reactions", "pledges")
+    before = {t: rows(path, t) for t in tables}
+    plan = U.dry_run(path)
+    assert plan.from_version == version and plan.to_version == SCHEMA_VERSION and not plan.refusals, plan.refusals
+    result = U.upgrade(path)
+    assert result.backup.name.startswith(f"emporia.pre-upgrade-s{version}-")
+    conn = sqlite3.connect(path)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    conn.close()
+    for t in tables:
+        assert [r[:len(before[t][0])] for r in rows(path, t)] == before[t], t
+    assert U.upgrade(path).plan.noop
+
+
+def test_the_schema_66_fixture_is_what_2_1_0_made_and_needs_only_the_later_additions(tmp_path):
+    path = tmp_path / "relay" / "emporia.sqlite3"
+    path.parent.mkdir()
+    make_old(path, 66)
+    text = "\n".join(U.dry_run(path).lines())
+    assert "tesseract_results" not in text and "idx_agent_setups_stable" not in text      # 2.1.0 already had these
