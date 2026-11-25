@@ -218,6 +218,8 @@ def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str],
     if not beacon.verify(rnd, sig):
         return "rand", FAIL, f"the stored beacon for round {rnd} is not drand's signature (pinned key)"
     for p, rev in (r.get("reveals") or {}).items():
+        if not hasattr(module, "reveal_problem"):
+            return "rand", UNCHECKED, "this game's module has no check of a revealed secret"
         if why := module.reveal_problem(commits[p], rev):
             return "rand", FAIL, f"{p}'s reveal: {why}"
     if why := module.rand_problem(data, players, relay_verdict):

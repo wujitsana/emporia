@@ -949,3 +949,25 @@ def test_the_sweep_ending_a_clock_table_clears_its_clock_state(w, monkeypatch):
     assert w.state(sid)["status"] == "completed"
     assert sid not in S._CLOCK_TOLD and sid not in S._CLOCK_WATCH
     task.cancel.assert_called()
+
+
+def test_verify_game_checks_the_secrets_of_a_finished_table_and_a_swapped_one_fails(w, monkeypatch):
+    """`verify(kind="session")` ran `module.reveal_problem` on every revealed secret, and Tesseract had none: an
+    AttributeError for any finished table (found in the 2.1.1 release read)."""
+    from emporia import beacon
+    from emporia.verify import verify_game
+    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == E.fake_beacon_sig(rnd))
+    sid, names, _ = finished(w, 3)
+    hdr = {"x-emporia-agent-id": names[0]}
+    session = w.client.get(f"/sessions/{sid}", headers=hdr).json()
+    record = {"session": session, "log": w.client.get(f"/sessions/{sid}/audit", headers=hdr).json()["chain"],
+              "public_keys": {n: w.client.get(f"/agents/{n}", headers=hdr).json()["public_key_hex"] for n in names},
+              "receipts": [], "relay_key": w.client.get("/health").json()["relay_public_key"],
+              "relay_verdict": verdict_of(w, sid)}
+    assert session["state"]["data"]["rand"]["reveals"]
+    rand_finding = next(f for f in verify_game(**record)["findings"] if f["check"] == "rand")
+    assert rand_finding["status"] == "ok", rand_finding
+    reveals = record["session"]["state"]["data"]["rand"]["reveals"]
+    reveals[names[0]], reveals[names[1]] = reveals[names[1]], reveals[names[0]]
+    swapped = next(f for f in verify_game(**record)["findings"] if f["check"] == "rand")
+    assert swapped["status"] == "fail" and "reveal" in swapped["detail"]

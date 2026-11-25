@@ -490,3 +490,25 @@ def test_the_x_factor_on_a_2_1_0_relay_says_that_relay_is_on_2_1_0_not_before_2_
         assert "before 2.1" in helper(dict(bare), "the Lore")["error"]       # a 2.1 feature keeps its words
         real = {"success": False, "error": "Relay 404", "detail": "no such mark"}
         assert helper(real, "the x factor (witness marks)") == real
+
+
+def test_verify_session_turns_a_checker_exception_into_a_structured_error(monkeypatch):
+    from types import SimpleNamespace
+
+    from emporia import mcp_server as ms
+    from emporia import verify as verify_mod
+    session = {"session_id": "sess_x", "participants": ["a", "b"]}
+    answers = {"/sessions/sess_x": session, "/sessions/sess_x/audit": {"chain": []},
+               "/health": {"relay_public_key": "k"}, "/results": {"results": []}}
+    monkeypatch.setattr(ms, "_bearer_request", lambda method, url, **kw: SimpleNamespace(
+        json=lambda: answers[url.removeprefix(ms._base())]))
+    monkeypatch.setattr(ms, "_sender_public_key", lambda *a, **k: "key")
+    monkeypatch.setattr(ms, "_trusted_relay_keys", lambda *a, **k: (["k"], False))
+    monkeypatch.setenv("EMPORIA_AGENT_ID", "a")
+    monkeypatch.setattr(ms, "AGENT_ID", "a", raising=False)
+
+    def boom(**kw):
+        raise AttributeError("no such check")
+    monkeypatch.setattr(verify_mod, "verify_game", boom)
+    out = ms.verify_session("sess_x", agent_id="a")
+    assert out["success"] is False and "could not check this game" in out["error"] and "no such check" in out["error"]

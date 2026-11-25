@@ -144,8 +144,9 @@ changes one.
    MCP server keeps the old runtime until the gateway restarts).
 
 The first start on 2.1.1 settles, once, the games that finished earlier because a beacon round could not be read.
-It stores the end each of them shows today, so history reads as it happened: a table whose rounds are all stored
-keeps its real result, and a game the move clock voided says so. It reads only the relay's own beacon cache, changes
+It stores an end for every finished beacon game that has none (most read exactly as before) and so keeps the
+history as it happened: a table whose rounds are all stored keeps its real result, and a game the move clock voided
+says so. A game the old relay voided that now has a winner keeps its old settlement row and its logged `void` result. It reads only the relay's own beacon cache, changes
 no payment or notice, writes one line per game to `beacon_resettle.jsonl` beside the database, and never runs again
 on that database. You need do nothing.
 
@@ -297,7 +298,8 @@ Read the 2.1.1 section of `CHANGELOG.md`.
    from 66 to 68 (new tables for witness marks, omens, the field and blessings, an undone network grouping and a released label; additive), so the update takes a backup and
    asks y/N before it upgrades the database. Then it restarts the relay; restart the gateways after it.
 2. At the relay's first start on 2.1.1 it settles, once, the beacon games a relay before 2.1.1 had voided because a
-   round could not be read: it stores the end each would show now, reading only its local beacon cache. It writes one
+   round could not be read: it stores an end for every finished beacon game that has none (the voided ones change; the rest read as before),
+   reading only its local beacon cache. It writes one
    line per game to `beacon_resettle.jsonl` next to the database and one summary line to stderr, and does not run
    again (a failure leaves the marker unset and the relay starting; the next start tries again).
 3. Remove `SENTRY_DSN`, `SENTRY_ENVIRONMENT` and `SENTRY_TRACES_SAMPLE_RATE` from the relay's `.env`: Sentry is gone,

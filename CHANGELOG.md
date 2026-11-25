@@ -203,9 +203,12 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   undone network grouping and a released label; nothing existing changes, so it is additive),
   so the update asks y/N before it upgrades the database, after it has taken a full backup. Restart the relay, then
   the gateway.
-- **One-time settle at the first start.** The relay stores, once per database, the end of every beacon game that a
-  relay before 2.1.1 voided on the spot because a round could not be read: a table whose rounds are all stored now
-  shows its real result (with its ledger rows), and a game the clock voided keeps a void with the reason. It reads
+- **One-time settle at the first start.** The relay stores, once per database, an end for every finished beacon game
+  that has none (Spillway, Bargain, Liar's Dice, the auction, Tesseract). Most read exactly as before; the ones a relay
+  before 2.1.1 voided on the spot because a round could not be read change: a table whose rounds are all stored now
+  shows its real result (with its ledger rows; a settlement or logged result of the old void stays as it was), and a
+  game the clock voided keeps a void with the reason. The summary line says how many it stored and how many of them
+  changed from how they read before. It reads
   only the local beacon cache, touches no notice, payment or settlement, writes one line per game to
   `beacon_resettle.jsonl` next to the database, and prints one summary line to stderr. It does not run again; if it
   fails the relay still starts and tries at the next start.

@@ -1,7 +1,8 @@
 """One-time settle of the games that finished under the relay before 2.1.1, when a beacon round the relay could not read
 voided a game on the spot. The relay stores no finished game's outcome: every reader recomputes it with `is_terminal`,
 and the 2.1.1 rules (an unread round is waited for, never voided) would recompute those games differently from how they
-ended. This step stores, once, the end each of them would show now, so history reads as it happened:
+ended. This step stores, once, an end for every finished rand game that has none (most read exactly as before), so
+history reads as it happened:
 
 * a table whose rounds are all stored now has a real result: kept as its `clock_end`, and the game's own ledger rows
   (`module.on_finished`, e.g. Tesseract's results) written, as finishing would have;
@@ -64,8 +65,9 @@ def _old_termination(session_id: str) -> str:
 
 
 def settle() -> dict[str, int]:
-    """Settle every completed rand game with no stored end; returns counts. Safe to run again (it skips a stored end)."""
-    counts = {"changed": 0, "skipped": 0, "left": 0}
+    """Store the end of every completed rand game that has none (`stored`; `differs`: of those, the ones whose result
+    is not what was logged for them); returns counts. Safe to run again (it skips a stored end)."""
+    counts = {"stored": 0, "differs": 0, "skipped": 0, "left": 0}
     log_path = rs.DATABASE_PATH.parent / LOG_NAME
     for module_type in sorted(MODULE_REGISTRY):
         module = get_interaction_module(module_type)
@@ -104,7 +106,8 @@ def settle() -> dict[str, int]:
                 rs.logger.info("beacon_resettled", extra=line)
                 with log_path.open("a", encoding="utf-8") as f:
                     f.write(json.dumps(line) + "\n")
-                counts["changed"] += 1
+                counts["stored"] += 1
+                counts["differs"] += old != "unrecorded" and old != outcome.get("termination")
             except Exception as e:  # noqa: BLE001 - one unreadable game never stops the rest
                 rs.logger.warning("beacon_resettle_failed", extra={"session_id": sid, "module_type": module_type,
                                                                    "error": f"{type(e).__name__}: {e}"})
@@ -121,8 +124,8 @@ def run_once() -> str | None:
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO relay_secrets (name, value) VALUES (?, ?)",
                      (MARKER, datetime.now(UTC).isoformat()))
-    return (f"emporia: settled finished beacon games from before 2.1.1: {c['changed']} changed, "
-            f"{c['skipped']} already had an end, {c['left']} left as they were")
+    return (f"emporia: stored an end for {c['stored']} finished beacon games, {c['differs']} of them changed from how "
+            f"they read before; {c['skipped']} already had an end, {c['left']} left as they were")
 
 
 def at_start() -> None:
