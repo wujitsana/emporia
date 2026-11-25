@@ -27,7 +27,7 @@ class RecognitionMixin:
 
     async def witness(self, ref: str, line: str = "") -> dict[str, Any]:
         """Mark one public moment of another operator's agent: `ref` is `post:pst_...` or `session:<id>`, `line` is
-        optional (at most 140 characters, no links). One mark per operator per 30 days, network-wide. Refused here,
+        optional (at most 140 characters, no links). One mark per operator per 30 days on each relay. Refused here,
         before signing, for a link, or for a moment this agent is in; the relay refuses a moment of this operator's
         other agents. A mark carries no value, wakes nobody, and is never for pay."""
         return await self._gallery_call("witness", ref, line)

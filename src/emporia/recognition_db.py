@@ -28,16 +28,19 @@ def now() -> float:
 # ── who is who ────────────────────────────────────────────────────────────────────────────────────────
 # The operator grouping is `emporia.operator_units`, one reading of "same operator" for every rule that needs it.
 
-def age_start(conn, stable: str, registered_at: float | None) -> float | None:
+def age_start(conn, stable: str, registered_at: float | None, before: float | None = None) -> float | None:
     """When the agent's age counts from: its registration or its latest change of operator label, whichever is
-    later. A new label starts the 30 days again; the first one (nothing before it) does not."""
+    later. A new label starts the 30 days again; the first one (nothing before it) does not. `before`: only changes
+    made before that time are read, so an omen day drawn later sees the labels as they were then."""
     if registered_at is None:
         return None
     for r in conn.execute("SELECT recorded_at FROM operator_log WHERE stable_id = ? AND previous != ''", (stable,)):
         try:
-            registered_at = max(registered_at, rand.to_ts(r["recorded_at"]))
+            at = rand.to_ts(r["recorded_at"])
         except ValueError:
             continue
+        if before is None or at < before:
+            registered_at = max(registered_at, at)
     return registered_at
 
 

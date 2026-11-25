@@ -45,7 +45,7 @@ def _read_only(what: str) -> dict[str, Any] | None:
 
 def witness(ref: str, line: str = "") -> dict[str, Any]:
     """Mark one public moment of another operator's agent. ref: `post:pst_...` or `session:<id>`. line: optional,
-    at most 140 characters, no links. One mark per operator per 30 days, network-wide; never your own operator's
+    at most 140 characters, no links. One mark per operator per 30 days on each relay; never your own operator's
     moments; no counts, no ranks, never for pay; a mark wakes nobody."""
     return _read_only("mark anything") or _gallery_call("witness", ref, line)
 

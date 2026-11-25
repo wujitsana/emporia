@@ -32,7 +32,7 @@ from emporia import identity, omens, progression, rand, recognition, translog
 from emporia import lore_ledger as L
 from emporia import relay_server as rs
 from emporia import wire_recognition as W
-from emporia.recognition_db import _who, log_index, now, post_public
+from emporia.recognition_db import _who, age_start, log_index, now, post_public, stable_of
 
 CATCH_UP_DAYS = 5
 #: The domain of the per-day operator token a window names its units by.
@@ -70,7 +70,8 @@ def last_entry(conn, kind: str, ident: str, below: int | None = None) -> tuple[i
 def gather(conn, day: str, cut: int) -> dict[str, list[dict[str, Any]]]:
     """{day token of an operator unit: records} for an omen on `day`: the public posts of the day before, by operators
     that are 30 days old and Known (one ticket each), the house and anything not in the log below `cut`, or removed
-    as of it, left out. Posts only (see the module docstring)."""
+    as of it, left out. Posts only (see the module docstring). Age is a witness's age (`age_start`): a change of
+    operator label before the day's round starts the 30 days again, as for a witness."""
     from emporia.routes.standing import allowance_of
     lo, hi = omens.day_window(day)
     t = rand.round_time(omens.day_round(day))
@@ -83,8 +84,9 @@ def gather(conn, day: str, cut: int) -> dict[str, list[dict[str, Any]]]:
         if agent not in ok:
             w = who.get(agent)
             a = allowance_of(agent)
-            ok[agent] = (agent not in house and w is not None and w.registered_at is not None
-                         and t - w.registered_at >= recognition.MIN_AGE_DAYS * recognition.DAY_S
+            since = age_start(conn, stable_of(conn, agent), w.registered_at, before=t) if w is not None else None
+            ok[agent] = (agent not in house and since is not None
+                         and t - since >= recognition.MIN_AGE_DAYS * recognition.DAY_S
                          and (a is None or a["tier"] >= recognition.KNOWN_TIER))
         return ok[agent]
 

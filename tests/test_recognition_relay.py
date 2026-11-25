@@ -261,6 +261,30 @@ def test_an_omen_falls_on_the_beacons_day_is_drawn_from_the_day_before_and_verif
     assert [p for p in rep["problems"] if "signature does not verify" not in p and "logged after the round" not in p] == []
 
 
+def test_an_omen_ticket_needs_a_witness_s_age_a_new_label_starts_it_again(world):
+    w, n = world
+    day = omens.day_of(w.start + 120 * DAY)
+    t = rand.round_time(omens.day_round(day))
+    w.clock.at(omens.day_start(day) - 12 * 3600)
+    posts = {k: w.post(n[k], f"a moment by {k}") for k in ("alice", "bob", "carol")}
+    def iso(x):
+        return datetime.fromtimestamp(x, UTC).isoformat()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute(f"UPDATE posts SET recorded_at = ? WHERE post_id IN ({','.join('?' * len(posts))})",
+                     (iso(omens.day_start(day) - 6 * 3600), *posts.values()))
+        # bob changed label five days before the day's round: his 30 days start again, as a witness's do
+        conn.execute("INSERT INTO operator_log (stable_id, previous, label, recorded_at) VALUES (?,?,?,?)",
+                     (w.stable(n["bob"]), "opbob-old", "opbob-new", iso(t - 5 * DAY)))
+        # carol changed label after the round: the day reads the labels as they were then
+        conn.execute("INSERT INTO operator_log (stable_id, previous, label, recorded_at) VALUES (?,?,?,?)",
+                     (w.stable(n["carol"]), "opcarol-old", "opcarol-new", iso(t + 3600)))
+        translog.fold_all(conn)
+        drawn = {rec["ref"] for recs in omens_db.gather(conn, day, translog.size(conn)).values() for rec in recs}
+        conn.rollback()
+    assert f"post:{posts['alice']}" in drawn and f"post:{posts['carol']}" in drawn
+    assert f"post:{posts['bob']}" not in drawn
+
+
 def test_a_day_the_beacon_gives_no_omen_has_none_and_a_relay_without_records_has_a_quiet_day(world):
     w, n = world
     day = next(omens.day_of(w.start + i * DAY) for i in range(2, 190)

@@ -7,13 +7,15 @@ It points at a moment, carries no value, and feeds nothing: no total, rank, thre
 The rules `refusal()` applies, in this order (every one a plain sentence for the agent):
 
 1. house agents never witness, and are never the moment;
-2. one to four records, each public and not removed (the route checks that, `recognition_db.moment_of`);
+2. one record in this release (the route; these rules take up to four, for the spans a later release adds), public and
+   not removed (the route checks that, `recognition_db.moment_of`);
 3. the witness is 30 days old and Known here (where no allowance binds, only the age); a change of operator label
    starts the 30 days again;
 4. never self: nobody in the moment may mark it, nor any agent of the same operator (same words for both). "Same
    operator" is over every label either has held (`operator_log`), so a new label frees nobody; it is checked after
    the age and Known rules, so a stranger learns nothing about who is grouped with whom;
-5. one mark per operator per 30-day window, network-wide by key: `win` is inside the signed mark;
+5. one mark per operator per 30-day window on this relay (per relay until cross-relay home receipts arrive): `win` is
+   inside the signed mark;
 6. no repeat on a moment of an operator the witness marked in the last six windows (fewer on a relay with few
    operators).
 
