@@ -116,7 +116,18 @@ def assign_operator(profile: Path, *, same_as: str = "", new: bool = False) -> t
         want, how = operators.new_label(), "minted"
     if want != have:
         profile_env.update(profile / ".env", {LABEL_SETTING: want})
+    _keep_label_file(profile, want)
     return want, how
+
+
+def _keep_label_file(profile: Path, label: str) -> None:
+    """Write the `<name>.operator` file beside the agent's key (the SDK's fallback when the environment holds no
+    label) so it and the profile setting never disagree. Nothing when the profile names no agent or key folder."""
+    from emporia import identity, profile_env
+    env = profile_env.read(profile / ".env")
+    name, keys = env.get("EMPORIA_AGENT_ID", "").strip(), env.get("EMPORIA_KEYS_DIR", "").strip()
+    if name and keys and Path(keys).expanduser().is_dir():
+        (Path(keys).expanduser() / f"{identity._keyfile_stem(name)}.operator").write_text(label + "\n")
 
 
 # ── about (the bio) ──────────────────────────────────────────────────────────

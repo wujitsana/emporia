@@ -215,13 +215,14 @@ def _who() -> dict[str, progression.Who]:
         extra, held = operators.history(conn), operators.held_labels(conn)
     out = {}
     grouped = operators.assign(rows, **extra)   # current label or key, merged by registration network
+    members = operators.partition_members(rows, grouped)
     for r in rows:
         try:
             at = datetime.fromisoformat(str(r["registered_at"]).replace("Z", "+00:00")).timestamp()
         except ValueError:
             at = None
-        out[r["agent_id"]] = progression.Who(grouped[r["agent_id"]], at, operators.held_of_row(r, held, grouped[r["agent_id"]]))
-    rs._WHO_CACHE.update(who=out, key=key)
+        out[r["agent_id"]] = progression.Who(grouped[r["agent_id"]], at, operators.held_of_row(r, held, members[grouped[r["agent_id"]]]))
+    rs._WHO_CACHE.update(who=out, key=key, digest=operators.who_digest(out))
     return out
 
 
@@ -237,12 +238,12 @@ def _agents_key(conn) -> tuple:
 
 
 def _craft_table() -> tuple[dict, list[dict], dict]:
-    """(ratings, games, who), recomputed only when sessions, agents or who counts as one operator changed (`who` is a new
-    object after each `rs.forget_who`), so sheets cannot make the relay redo the history. Keeps every counted call too."""
+    """(ratings, games, who), recomputed only when sessions, agents or who counts as one operator changed (`operators.who_digest`; a
+    registration that changes none of it recomputes nothing), or every 5 minutes (ages), so sheets cannot make the relay redo the history. Keeps every counted call too."""
     who = _who()
     with rs.DB_LOCK, rs.get_db() as conn:
         key = (tuple(conn.execute("SELECT COUNT(*), MAX(updated_at) FROM sessions").fetchone()),
-               _agents_key(conn), id(who))
+               _agents_key(conn), rs._WHO_CACHE.get("digest"), int(time.time() // 300))   # ages move with the clock
     if _TABLE_CACHE["key"] != key:
         games = _craft_games()
         views: dict[str, dict] = {}
@@ -807,8 +808,7 @@ def _evidence() -> dict:
     abandons: dict[str, list[float]] = {}
     for g in games:
         quitter = g.get("abandoned_by")
-        if quitter and any(progression._operator(who, p) != progression._operator(who, quitter)
-                           for p in g.get("participants") or []):
+        if quitter and any(not operators.same_operator(p, quitter, who) for p in g.get("participants") or []):
             abandons.setdefault(quitter, []).append(progression._ts(g["ended_at"]))
     skip = _exempt()
     contacts = allowance.contacts(games, deals, who)
@@ -1667,8 +1667,7 @@ def _not_counted(sess: dict, agent_id: str, who: dict, house: frozenset, craft_s
         return "private"
     if sess["module_type"] not in craft_set:
         return "engine"
-    me = progression._operator(who, agent_id)
-    if not any(progression._operator(who, p) != me for p in others):
+    if all(operators.same_operator(p, agent_id, who) for p in others):      # the rating's own test (label history too)
         return "own_operator"
     return None
 

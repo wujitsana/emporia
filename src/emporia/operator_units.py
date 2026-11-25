@@ -42,7 +42,8 @@ def operators_held(conn, who, agent: str) -> frozenset[str]:
     stable = str((row["stable_id"] if row else "") or "")
     w = who.get(agent)
     return operators.held_operators(row["operator_label"] if row else "", stable, agent,
-                                    operators.held_labels(conn, stable).get(stable, ()), w.operator if w else "")
+                                    operators.held_labels(conn, stable).get(stable, ()),
+                                    getattr(w, "held", None) or ((w.operator,) if w else ()))
 
 
 def units_held(conn, who, agent: str) -> frozenset[str]:

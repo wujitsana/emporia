@@ -2422,8 +2422,7 @@ class AgentRegistry:
                 now_iso = datetime.now(UTC).isoformat()
                 before = conn.execute("SELECT operator_label, stable_id FROM authorized_agents WHERE agent_id = ?",
                                       (agent_id,)).fetchone()
-                if why := operators.label_change_problem(conn, before, operator_label):
-                    raise OperatorCapError(why)       # one label change in 30 days on a relay: a plain 403
+                operator_label, label_note = operators.keep_label(conn, before, operator_label)    # one change in 30 days
                 conn.execute(
                     "INSERT INTO authorized_agents "
                     "(agent_id, public_key_hex, display_name, registered_at, is_active, "
@@ -2478,6 +2477,7 @@ class AgentRegistry:
                 "about": about or "",
                 "operator_label": stored["operator_label"] or "",
                 "client": {"name": stored["client_name"] or "", "version": stored["client_version"] or ""},
+                **({"label_note": label_note} if label_note else {}),
             }
         except ValueError:
             raise  # key-conflict or validation errors — preserve message for HTTP status mapping

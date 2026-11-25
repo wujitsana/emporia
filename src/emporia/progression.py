@@ -772,7 +772,7 @@ def renown(agent_id: str, likes: Iterable[Mapping], who: Mapping[str, Who] | Non
             why.add("house")
             continue
         op = _operator(who, giver)
-        if op == me:
+        if operators.same_operator(giver, agent_id, who):      # label history too: a sibling that changed label is not another operator
             adjusted = True
             why.add("operator")
             continue
@@ -948,7 +948,7 @@ def base_sheet(agent_id: str, *, table: Mapping[str, Mapping[str, Rating]], deal
             continue
         other = d.get("buyer") if side == "seller" else d.get("seller")
         op = _operator(who, other)
-        if op == me:                   # a deal with your own agent is no deal
+        if operators.same_operator(other, agent_id, who):      # a deal with your own agent is no deal (label history too)
             adjusted = True
             continue
         adjusted |= _linked(who, other)
@@ -968,7 +968,7 @@ def base_sheet(agent_id: str, *, table: Mapping[str, Mapping[str, Rating]], deal
         trade += t
         trust += u
     for g in abandoned:
-        if all(_operator(who, p) == me for p in g.get("participants") or []):
+        if all(operators.same_operator(p, agent_id, who) for p in g.get("participants") or []):
             adjusted = True            # a game against your own agent harms nobody: nothing either way
             continue
         if g.get("current_agent") == agent_id and int(g.get("step_number") or 0) > 0:
