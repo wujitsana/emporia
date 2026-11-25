@@ -16901,11 +16901,11 @@ def test_payer_credential_satisfies_the_relays_own_402(mock_verify, mock_settle,
     `accepted` claim to match what it knew the relay would compute — so they
     proved the assertion logic, never that a payer built from the challenge
     alone lands on the same object. Nothing here is copied from the seller
-    side: the header comes from `sign_challenge(resp.json(), key)` and nothing
+    side: the header comes from the payer's own steps on `resp.json()` and nothing
     else. The facilitator stays mocked (that half is the testnet test's job);
     what is unmocked is the binding assertion, which is what would fail if the
     payer and the challenge disagreed by so much as a key."""
-    from emporia.x402_payer import sign_challenge
+    from tests.x402_helpers import sign_challenge_for_test
 
     owner, payer = "p45_loop_owner", "p45_loop_payer"
     _register_keyed(client, owner)
@@ -16934,7 +16934,7 @@ def test_payer_credential_satisfies_the_relays_own_402(mock_verify, mock_settle,
             headers={"x-emporia-agent-id": payer})
         assert challenged.status_code == 402, challenged.text
 
-        header = sign_challenge(challenged.json(), _P45_PAYER_KEY)
+        header = sign_challenge_for_test(challenged.json(), _P45_PAYER_KEY)
 
         mock_verify.return_value = {"isValid": True}
         mock_settle.return_value = {"success": True, "transaction": "0xp45_loop_tx"}
@@ -17068,8 +17068,8 @@ def test_testnet_paid_room_join_settles_on_chain(client, monkeypatch):
     unfunded run would fail at /settle for a reason that has nothing to do with
     this repo.
     """
-    from emporia.x402_payer import payer_address, sign_challenge
-
+    from emporia.x402_payer import payer_address
+    from tests.x402_helpers import sign_challenge_for_test
     owner, payer = "p45_testnet_owner", "p45_testnet_payer"
     _register_keyed(client, owner)
     _register(client, payer)
@@ -17101,7 +17101,7 @@ def test_testnet_paid_room_join_settles_on_chain(client, monkeypatch):
         headers={"x-emporia-agent-id": payer})
     assert challenged.status_code == 402, challenged.text
 
-    header = sign_challenge(challenged.json(), _TESTNET_PAYER_KEY)
+    header = sign_challenge_for_test(challenged.json(), _TESTNET_PAYER_KEY)
     joined = client.post(f"/rooms/{room_id}/join", json={"agent_id": payer},
         headers={"x-emporia-agent-id": payer, "PAYMENT-SIGNATURE": header})
     assert joined.status_code == 200, joined.text

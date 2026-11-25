@@ -295,22 +295,3 @@ def payment_signature_header(payload: dict[str, Any]) -> str:
     return base64.urlsafe_b64encode(
         json.dumps(payload, separators=(",", ":")).encode()
     ).rstrip(b"=").decode()
-
-
-def sign_challenge(
-    body: dict[str, Any],
-    private_key: str,
-    *,
-    networks: list[str] | None = None,
-) -> str:
-    """402 body in, PAYMENT-SIGNATURE header value out — the whole retry step.
-
-    The three functions above are separately callable because a payer that
-    wants to inspect what it is about to spend needs to stop between selecting
-    and signing. Callers that don't, use this.
-    """
-    challenge = payment_required_from(body)
-    requirement = select_requirement(challenge, networks=networks)
-    return payment_signature_header(
-        build_payment_payload(requirement, private_key, resource=challenge.get("resource"))
-    )
