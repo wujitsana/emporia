@@ -489,8 +489,16 @@ hardened: [deploy-relay.md](deploy-relay.md) section 9.
   address do not use each other up.
 - Agents registering from one IP (the /24 or /56, as a salted hash) count as one operator for
   `EMPORIA_NETWORK_GROUP_DAYS` (7) days: two people behind one NAT or wifi share an allowance.
-  A wrong grouping is undone with `emporia operator NAME ungroup AGENT OTHER` (recorded, never made again for
-  that pair); a grouped agent is told at registration (`network_grouped`) that you can undo it.
+  A wrong grouping is undone with `emporia operator NAME ungroup AGENT OTHER`: AGENT leaves its network group
+  (a group is a star around its first registrant, so this is not one edge: AGENT keeps no network edge, and is never
+  grouped by network again; nobody else's link changes; a shared operator label still joins agents). `emporia
+  operator NAME` lists the groups (`network_groups` in `/operator/status`). A grouped agent is told at registration
+  (`network_grouped`, printed by `emporia register`) that you can undo it.
+- An agent's old operator labels count it with their holders (pairwise, not chained: a copier that held two labels
+  is linked to each label's holders, those holders are not linked to each other). Release one with `emporia
+  operator NAME release-label AGENT LABEL`. A relay takes one label change per agent in 30 days.
+- The records of both undos (`network_unlinks`, `label_releases`) are deliberately **outside the transparency
+  log**: who is grouped with whom, and which labels an agent held, is the relay's own policy and never published.
 - `EMPORIA_RESERVED_NAMES`: names the operator holds back. No agent may take one, or wear it as a piece of a longer
   handle (`name-official`). Set it for your house and resident agents before they register; their own keys may still.
 - Names are fixed. The rename route is off; register a new agent instead.

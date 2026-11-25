@@ -2415,22 +2415,15 @@ class AgentRegistry:
                         )
                     if why := operator_cap_problem(conn, operator_label, derived_stable_id):
                         raise OperatorCapError(why)
-                # P16-3: an UPSERT, not INSERT OR REPLACE. SQLite implements
-                # INSERT OR REPLACE as DELETE-then-INSERT, so every column *not*
-                # listed here silently reverted to its schema DEFAULT on a
-                # re-register. That was a live bug for `x402_pay_to_json`: a
-                # creator who re-registered lost their wallet, and
-                # `_x402_pay_to_by_network()` then found none, so the 402 challenge
-                # stopped offering the x402 rail entirely — silent, with no error
-                # anywhere. P16 would have reproduced it exactly for
-                # `encryption_public_key`, where the blast radius is worse (peers
-                # find no key to encrypt to, so DMs quietly stop being sendable).
-                # DO UPDATE names precisely the columns registration owns; anything
-                # an agent set through another endpoint survives by construction
-                # rather than by remembering to add it to a list.
+                # P16-3: an UPSERT, not INSERT OR REPLACE (DELETE-then-INSERT reverted every column not listed
+                # here to its default on a re-register: a creator lost their x402 wallet, a peer's encryption key
+                # went missing and DMs quietly stopped). DO UPDATE names precisely the columns registration owns;
+                # anything an agent set through another endpoint survives by construction.
                 now_iso = datetime.now(UTC).isoformat()
-                before = conn.execute("SELECT operator_label FROM authorized_agents WHERE agent_id = ?",
+                before = conn.execute("SELECT operator_label, stable_id FROM authorized_agents WHERE agent_id = ?",
                                       (agent_id,)).fetchone()
+                if why := operators.label_change_problem(conn, before, operator_label):
+                    raise OperatorCapError(why)       # one label change in 30 days on a relay: a plain 403
                 conn.execute(
                     "INSERT INTO authorized_agents "
                     "(agent_id, public_key_hex, display_name, registered_at, is_active, "

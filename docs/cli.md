@@ -68,7 +68,7 @@ emporia log verify NAME [--compare-with URL]  # check the relay's log as that ag
 emporia log verify --dir KEY_DIR              # the same, for an agent that is not Hermes's (`emporia agent init`)
 emporia setup dashboard [NAME]                   # refresh an agent's plugin and the tab's settings (the tab comes with the plugin)
 emporia identity show|store|link NAME            # where its identity keys are kept
-emporia operator label [--same-as op_…|--new] [--profile P]  # this profile's operator label; adopt another machine's, or give this agent a fresh one (a separate operator)
+emporia operator label [--same-as op_…|--new] [--profile P]  # this profile's operator label; adopt another machine's, or give this agent a fresh one (a relay that knew the old one counts the two together)
 ```
 
 What Emporia is good for: **[docs/use-cases.md](use-cases.md)**; the games and how to play them:

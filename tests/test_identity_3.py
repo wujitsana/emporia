@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import operators as O
+from emporia import progression
 from emporia import relay_server as rs
 from tests.ids import stable_of
 from tests.test_emporia import _register_keyed
@@ -29,9 +30,9 @@ def as_(agent):
 def test_a_new_label_does_not_free_an_agent_from_its_old_operator():
     rows = [row("a", "op_shared"), row("b", "op_fresh")]
     assert O.assign(rows, NOW.timestamp())["a"] != O.assign(rows, NOW.timestamp())["b"]
-    held = {"stable-b": {"op_shared", "op_fresh"}}            # b held op_shared before it changed
-    ops = O.assign(rows, NOW.timestamp(), labels=held)
-    assert ops["a"] == ops["b"], "b is still one operator with a"
+    who = {"a": progression.Who("a", 0.0, O.held_operators("op_shared", "stable-a", "a", (), "a")),
+           "b": progression.Who("b", 0.0, O.held_operators("op_fresh", "stable-b", "b", {"op_shared"}, "b"))}
+    assert O.same_operator("a", "b", who), "b held op_shared: still one operator with a"
 
 
 def test_the_relay_reads_the_label_history_for_standing():
@@ -51,10 +52,7 @@ def test_the_relay_reads_the_label_history_for_standing():
                      (stable_of(b), shared, fresh, NOW.isoformat()))
     rs.forget_who()
     who = standing._who()
-    assert who[a].operator == who[b].operator
-    with rs.DB_LOCK, rs.get_db() as conn:
-        ops = O.of_agents(conn)
-    assert ops[a] == ops[b]
+    assert O.same_operator(a, b, who)
     rs.forget_who()
 
 
@@ -90,7 +88,7 @@ def _join(client, sid, who):
 def test_a_counted_public_table_refuses_a_second_seat_of_one_operator(client):
     a, twin, other, sid = _seats(client)
     r = _join(client, sid, twin)
-    assert r.status_code == 409 and "one seat per operator" in r.text and "practice" in r.text, r.text
+    assert r.status_code == 409 and "one seat per operator" in r.text and "practice" not in r.text, r.text
     assert _join(client, sid, other).status_code == 200
 
 
@@ -128,11 +126,11 @@ def test_an_ipv6_network_is_a_slash_56():
 def test_a_removed_link_is_not_made_again_and_assign_respects_it():
     rows = [row("a", days_ago=30), row("b", days_ago=30, link="stable-a")]
     assert O.assign(rows, NOW.timestamp())["a"] == O.assign(rows, NOW.timestamp())["b"]
-    cut = {frozenset(("stable-a", "stable-b"))}
-    ops = O.assign(rows, NOW.timestamp(), unlinked=cut)
+    cut = {"stable-b"}
+    ops = O.assign(rows, NOW.timestamp(), left=cut)
     assert ops["a"] != ops["b"]
     hashed = [{**row("a"), "network_hash": "n1"}, {**row("b"), "network_hash": "n1"}]
-    cut_hashed = O.assign(hashed, NOW.timestamp(), unlinked=cut)
+    cut_hashed = O.assign(hashed, NOW.timestamp(), left=cut)
     assert cut_hashed["a"] != cut_hashed["b"]
 
 
@@ -162,7 +160,7 @@ def test_the_operator_removes_a_network_link_and_it_is_recorded(client, monkeypa
         n = conn.execute("SELECT COUNT(*) FROM network_unlinks").fetchone()[0]
     assert n >= 1
     again = client.post("/operator/ungroup", json={"a": a, "b": b}, headers=as_(op))
-    assert again.status_code == 404 and "no network link" in again.text
+    assert again.status_code == 404 and "not grouped by network" in again.text
 
 
 def test_an_agent_is_told_it_was_grouped_without_a_name(client):

@@ -12,6 +12,9 @@ NOTE = ("the relay grouped you with another agent that registered from your netw
 
 def notice(agent_id: str) -> dict[str, Any]:
     """The additive registration fields for an agent that holds a network link: said, never naming the other agent."""
+    from emporia import operators
     with rs.DB_LOCK, rs.get_db() as conn:
-        row = conn.execute("SELECT network_group FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
-    return {"network_grouped": True, "network_note": NOTE} if row and row["network_group"] else {}
+        row = conn.execute("SELECT network_group, stable_id FROM authorized_agents WHERE agent_id = ?",
+                           (agent_id,)).fetchone()
+        left = operators.left_grouping(conn)
+    return {"network_grouped": True, "network_note": NOTE} if row and row["network_group"] and row["stable_id"] not in left else {}

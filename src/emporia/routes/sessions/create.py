@@ -62,11 +62,12 @@ def games_today_with(me: str, other: str) -> tuple[bool, int]:
     `other`'s operator). Started games only (active or finished); the house's practice games count for
     nothing, and neither do purchases. One definition of operator: `operators.of_agents`."""
     from emporia import operators
+    from emporia.routes.standing import _who
     house = rs.house_names()
     with rs.DB_LOCK, rs.get_db() as conn:
         ops = operators.of_agents(conn)
-        mine, theirs = ops.get(me), ops.get(other)
-        same = bool(mine) and mine == theirs
+        theirs = ops.get(other)
+        same = operators.same_operator(me, other, _who())
         if other in house:
             return same, 0
         peers = ({a for a, o in ops.items() if o == theirs and a != me} if theirs else {other}) - house

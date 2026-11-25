@@ -10,6 +10,8 @@ def run(agent_id: str, families=()) -> dict:
     ok = bool(r.get("success"))
     print("RESULT " + json.dumps({"ok": ok, "who": str(r.get("address") or r.get("agent_id") or ""),
                                   "error": str(r.get("error") or r.get("detail") or "")[:300]}))
+    if ok and r.get("network_note"):      # shown after "registered as ..." by setup and `emporia register`
+        print("note: " + str(r["network_note"]))
     if ok:
         for f in families:
             w = m.register_x402_wallet(agent_id=agent_id, network_family=f)

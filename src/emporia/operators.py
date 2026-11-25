@@ -30,11 +30,25 @@ fc00::/7), link-local and unparseable addresses get no hash, so local developmen
 everyone; the same network registered more than the window apart is not grouped. With grouping off nothing is
 merged by hash or by link. Several agents of one operator stay allowed; each still earns from other operators.
 
+**Two readings.** `assign` partitions agents by their *current* label and by network grouping: what is per-operator
+by nature (allowances, caps, a quest's counterparty set). Label *history* is not part of that partition. It is read
+**pairwise** by `same_operator(a, b, who)`, the one test for "are these two specific agents one operator" (Craft
+counting, a second seat, the "counted for no one" note, the quests' counterparty rule; witness and blessing compare
+the same held sets). An agent that held two labels is linked to the holders of each, never the two sets of holders to
+each other, so a copier that knows two labels merges only itself. `label_releases` is the relay operator's undo of one
+(agent, label) pair, and a label changes at most once in 30 days (`label_change_problem`).
+
+**Undoing a network grouping** (`unlink`): the relay operator names an agent that left its network group. A group is
+a star (each new agent links to the earliest live one), so cutting one edge is the wrong unit: the named agent keeps
+no network edge at all (its own link, a link another agent holds to it, its live hash), the relay never groups it
+again, and no other agent's link or hash is touched. A shared current label still joins agents (a label is the
+agent's own).
+
 `assign` is the one place that turns rows into operators; every route that needs "the same operator" for many
 agents goes through it (or `of_agents` for a database connection).
 
 `operator_of`/`operator_of_row` give one agent's base operator (label or key) with no I/O; `assign` merges
-bases by network and reads only the environment settings above.
+bases by network and reads only the environment settings above and the agents that left.
 """
 
 from __future__ import annotations
@@ -46,6 +60,7 @@ import os
 import re
 import secrets
 import time
+from datetime import UTC, datetime
 from typing import Any
 from collections.abc import Iterable
 
@@ -146,19 +161,18 @@ def _name(r: Any) -> str:
     return str(_get(r, "stable_id") or r["agent_id"])
 
 
-def assign(rows: Iterable[Any], now: float | None = None, labels: dict[str, set[str]] | None = None,
-           unlinked: Iterable[frozenset[str]] = ()) -> dict[str, str]:
-    """{agent_id: operator} for these `authorized_agents` rows: each agent's label or key, merged with every
-    label it has ever held (`labels`: {stable_id: labels}, from `held_labels`, so a new label frees nobody) and with
-    every agent whose live `network_hash` matches (both registered within `group_days()` of `now`) or that it was
-    linked to at registration. `unlinked` is the pairs the relay operator cut (`unlinked_pairs`): those two are
-    never merged by a link or a hash. A merged set is named by its smallest member, so the answer does not
+def assign(rows: Iterable[Any], now: float | None = None, left: Iterable[str] = ()) -> dict[str, str]:
+    """{agent_id: operator} for these `authorized_agents` rows: each agent's current label or key, merged with every
+    agent whose live `network_hash` matches (both registered within `group_days()` of `now`) or that it was linked to
+    at registration. `left` is the agents (by stable id) the relay operator took out of network grouping
+    (`left_grouping`): every link and hash that touches one is skipped, so only a shared label merges it. Label
+    history is not read here (`same_operator`). A merged set is named by its smallest member, so the answer does not
     depend on row order."""
     rows = list(rows)
     now = time.time() if now is None else now
     base = {r["agent_id"]: operator_of_row(r) for r in rows}
     parent = {b: b for b in base.values()}
-    cut = set(unlinked)
+    gone = set(left)
 
     def find(x: str) -> str:
         while parent[x] != x:
@@ -170,78 +184,132 @@ def assign(rows: Iterable[Any], now: float | None = None, labels: dict[str, set[
         a, b = find(x), find(y)
         if a != b:
             parent[max(a, b)] = min(a, b)
-    for r in rows:      # every label the agent has held is still its operator: a fresh one starts nothing new
-        for label in (labels or {}).get(str(_get(r, "stable_id")), ()):
-            node = f"label:{label}"
-            parent.setdefault(node, node)
-            union(base[r["agent_id"]], node)
     if grouping_on():
         # a permanent link: the agent registered alongside another within the window (`network_group` names that
         # agent by stable id, else agent id). Transitive, so A~B and B~C make A, B and C one operator for good.
         by_name = {_name(r): base[r["agent_id"]] for r in rows}
         for r in rows:
             link = _get(r, "network_group")
-            if link in by_name and frozenset((_name(r), link)) not in cut:
+            if link in by_name and not {_name(r), link} & gone:
                 union(base[r["agent_id"]], by_name[link])
         cutoff = now - group_days() * 86_400
-        seen: dict[str, list[tuple[str, str]]] = {}
+        seen: dict[str, list[str]] = {}
         for r in rows:
             h = _get(r, "network_hash")
             at = _ts(_get(r, "registered_at")) if _get(r, "registered_at") else None
-            if not h or at is None or at < cutoff:
+            if not h or at is None or at < cutoff or _name(r) in gone:
                 continue
             mine = base[r["agent_id"]]
-            for other_name, other in seen.setdefault(h, []):
-                if frozenset((_name(r), other_name)) not in cut:
-                    union(mine, other)
-            seen[h].append((_name(r), mine))
+            for other in seen.setdefault(h, []):
+                union(mine, other)
+            seen[h].append(mine)
     return {agent: find(op) for agent, op in base.items()}
+
+
+def network_groups(rows: Iterable[Any], now: float | None = None, left: Iterable[str] = ()) -> list[list[str]]:
+    """The agents grouped by network alone (a current label ignored), by agent id, groups of two or more, sorted:
+    what `unlink` checks and what the relay operator's status lists. Nothing here names a network or a hash."""
+    by_set: dict[str, list[str]] = {}
+    for agent, op in assign([{**dict(r), "operator_label": ""} for r in rows], now, left).items():
+        by_set.setdefault(op, []).append(agent)
+    return sorted(sorted(g) for g in by_set.values() if len(g) > 1)
+
+
+def held_operators(label: str | None, stable: str | None, agent_id: str, held: Iterable[str] = (),
+                   current: str = "") -> frozenset[str]:
+    """Every operator an agent is, for the pairwise test: the one its current `label` (or its key) makes, one for
+    each label it ever `held`, and `current` (its partition's name, from `assign`)."""
+    labels = {"", (label or "").strip(), *held}
+    return frozenset({operator_of(x, stable, agent_id) for x in labels} | ({current} if current else set()))
+
+
+def held_of_row(r: Any, held: dict[str, set[str]], current: str) -> frozenset[str]:
+    """`held_operators` for an `authorized_agents` row: `held` is `held_labels(conn)`, `current` its partition's name."""
+    stable = str(_get(r, "stable_id"))
+    return held_operators(_get(r, "operator_label"), stable, r["agent_id"], held.get(stable, ()), current)
+
+
+def _held_of(who: Any, agent: str) -> frozenset[str]:
+    w = who.get(agent) if who else None
+    return frozenset({agent}) if w is None else frozenset(getattr(w, "held", ()) or ()) | {w.operator}
+
+
+def same_operator(a: str, b: str, who: Any) -> bool:
+    """Whether two specific agents are one operator for counting: their held sets (`Who.held`, from
+    `held_operators`) intersect, or they are in one partition. Pairwise, never chained: two agents that each shared
+    a label with a third are not thereby one operator. An agent `who` does not know is its own operator."""
+    return not _held_of(who, a).isdisjoint(_held_of(who, b))
 
 
 def held_labels(conn: Any, stable: str | None = None) -> dict[str, set[str]]:
     """{stable_id: every operator label the agent has held} from the relay's `operator_log` (its current label is
-    not in it unless it was ever declared). The one reader: `assign`, the witness and the blessing all use it."""
+    not in it unless it was ever declared), less the pairs the relay operator released (`label_releases`). The one
+    reader: the relay's `who`, the witness and the blessing all use it."""
     sql, args = "SELECT stable_id, previous, label FROM operator_log", ()
     if stable is not None:
         sql, args = sql + " WHERE stable_id = ?", (stable,)
+    released = {(r["stable_id"], r["label"]) for r in conn.execute("SELECT stable_id, label FROM label_releases")}
     out: dict[str, set[str]] = {}
     for r in conn.execute(sql, args):
-        out.setdefault(str(r["stable_id"]), set()).update(x for x in (str(r["previous"] or ""), str(r["label"] or "")) if x)
+        sid = str(r["stable_id"])
+        out.setdefault(sid, set()).update(x for x in (str(r["previous"] or "").strip(), str(r["label"] or "").strip())
+                                          if x and (sid, x) not in released)
     return out
 
 
-def unlinked_pairs(conn: Any) -> set[frozenset[str]]:
-    """The agent pairs the relay operator cut apart (`network_unlinks`): never grouped by network again."""
-    return {frozenset((r["a"], r["b"])) for r in conn.execute("SELECT a, b FROM network_unlinks")}
+def release_label(conn: Any, stable: str, label: str, by: str, at: str) -> bool:
+    """The relay operator releases one label from one agent's history. False, nothing written, when the agent holds
+    no such label in it (never held, or released already). A label the agent holds now is not history."""
+    if label not in held_labels(conn, stable).get(stable, ()):
+        return False
+    conn.execute("INSERT OR REPLACE INTO label_releases (stable_id, label, released_by, released_at) VALUES (?,?,?,?)",
+                 (stable, label, by, at))
+    return True
+
+
+LABEL_CHANGE_DAYS = 30
+
+
+def label_change_problem(conn: Any, before: Any, label: str) -> str:
+    """"" or why a registration may not change the agent's operator label: one change in `LABEL_CHANGE_DAYS` days
+    on a relay. The first declaration is free, and so is a registration that keeps the label. `before` is the
+    agent's row as it stands (`operator_label`, `stable_id`), None for a new agent."""
+    have = (before["operator_label"] if before else "") or ""
+    if not have or not label or label == have:
+        return ""
+    since = datetime.fromtimestamp(time.time() - LABEL_CHANGE_DAYS * 86_400, UTC).isoformat()
+    if conn.execute("SELECT 1 FROM operator_log WHERE stable_id = ? AND previous != '' AND recorded_at >= ?",
+                    (before["stable_id"], since)).fetchone():
+        return (f"this agent changed its operator label less than {LABEL_CHANGE_DAYS} days ago: a relay takes one "
+                f"change in {LABEL_CHANGE_DAYS} days. Register with the label it has now, or wait.")
+    return ""
+
+
+def left_grouping(conn: Any) -> set[str]:
+    """The agents (stable ids) the relay operator took out of network grouping (`network_unlinks.a`)."""
+    return {r["a"] for r in conn.execute("SELECT a FROM network_unlinks")}
 
 
 def unlink(conn: Any, a_id: str, b_id: str, by: str, at: str) -> bool:
-    """The relay operator cuts the network link between two agents (by agent id): the link on whichever holds it is
-    cleared, both hashes are dropped, and the pair is kept in `network_unlinks` (who, when), so `assign` never
-    merges the two by network again. False when the two are not network-linked at all (nothing is written)."""
-    rows = {r["agent_id"]: r for r in conn.execute(
-        "SELECT agent_id, stable_id, network_hash, network_group FROM authorized_agents WHERE agent_id IN (?, ?)",
-        (a_id, b_id))}
-    if len(rows) != 2:
+    """The relay operator takes agent `a_id` out of its network group, named against `b_id` (agent ids): from now
+    `assign` skips every network edge of `a_id` (its own link, a link another agent holds to it, its live hash) and
+    `record_network` never groups it again. Nothing of any other agent changes. False, nothing written, when the
+    two are not grouped by network (a shared label is not touched here)."""
+    rows = conn.execute("SELECT agent_id, operator_label, stable_id, registered_at, network_hash, network_group "
+                        "FROM authorized_agents").fetchall()
+    if not any({a_id, b_id} <= set(g) for g in network_groups(rows, left=left_grouping(conn))):
         return False
-    a, b = rows[a_id], rows[b_id]
-    held = [r for r, other in ((a, b), (b, a)) if r["network_group"] and r["network_group"] == _name(other)]
-    hashed = bool(a["network_hash"]) and a["network_hash"] == b["network_hash"]
-    if not held and not hashed:
-        return False
-    conn.execute("UPDATE authorized_agents SET network_group = '', network_hash = '' WHERE agent_id IN (?, ?) "
-                 "AND (network_group IN (?, ?) OR network_hash != '')", (a_id, b_id, _name(a), _name(b)))
-    x, y = sorted((_name(a), _name(b)))
+    a, b = (next(r for r in rows if r["agent_id"] == x) for x in (a_id, b_id))
     conn.execute("INSERT OR REPLACE INTO network_unlinks (a, b, removed_by, removed_at) VALUES (?,?,?,?)",
-                 (x, y, by, at))
+                 (_name(a), _name(b), by, at))
     return True
 
 
 def shares_an_operator(participants: Iterable[str], who: Any) -> bool:
-    """Whether two of these players are one operator, by `who` ({agent: standing with `.operator`}): a game seating
-    two of one operator counts for no one (`progression.craft_ratings`)."""
+    """Whether two of these players are one operator (`same_operator`, pairwise), by `who` ({agent: standing}): a
+    game seating two of one operator counts for no one (`progression.craft_ratings`)."""
     seated = [p for p in dict.fromkeys(participants) if p]
-    return len({(who[p].operator if who and p in who else p) for p in seated}) < len(seated)
+    return any(same_operator(a, b, who) for i, a in enumerate(seated) for b in seated[i + 1:])
 
 
 #: what the players of a finished game are told when it counted for no one (`shares_an_operator`)
@@ -251,7 +319,7 @@ UNCOUNTED_NOTE = ("this game counted for no one's rating: two of its seats were 
 
 def history(conn: Any) -> dict[str, Any]:
     """What `assign` reads besides the agents' rows, from a relay database: `assign(rows, **history(conn))`."""
-    return {"labels": held_labels(conn), "unlinked": unlinked_pairs(conn)}
+    return {"left": left_grouping(conn)}
 
 
 def of_agents(conn: Any) -> dict[str, str]:
