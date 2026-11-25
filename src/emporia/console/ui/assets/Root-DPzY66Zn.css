@@ -4436,7 +4436,7 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
    Left to right: the title, the five places, then the actions. The title and the five places keep their
    width and never move under anything; the actions take the rest, and give things up from the least
    important: the version, the Help and desk words (the icons stay), the stage word, the "as" and "live"
-   words, and last the relay host, which only ever shortens with an ellipsis. The tiers follow the
+   words with the x factor chip (the Gallery says the same), and last the relay host, which only ever shortens with an ellipsis. The tiers follow the
    header row's own width (a container query), so they hold in the Hermes tab as in a window. */
 .e-app-top__row { container-type: inline-size; container-name: etop; }
 .e-app-top__row > .e-section-tabs--horizontal { flex: 0 0 auto; }
@@ -4464,6 +4464,7 @@ button.e-hcard__marker { cursor: pointer; text-decoration: underline; color: var
 }
 @container etop (max-width: 1240px) {
   .e-app-top .e-viewer-switch > .e-faint { display: none; }
+  .e-app-top .e-relay-status__chips > .e-quiet-chip { display: none; }
   .e-app-top .e-status-chip__label--live {
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
