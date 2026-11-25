@@ -121,6 +121,9 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
             note("result", UNCHECKED, "the final state does not by itself decide the game")
         elif canonical(again) == canonical(result):
             note("result", OK, "recomputing the result from the final state gives the exported result")
+        elif _earlier_beacon_void(result, again):
+            note("result", UNCHECKED, "an earlier relay voided this game for an unread beacon round; "
+                                      "this check cannot recompute that end")
         else:
             note("result", FAIL, "the exported result is not what the rules give from the final state")
     ref = line.get("referee") or {}
@@ -137,6 +140,13 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
         note("referee", OK, "the relay signed this result" + ("" if relay_key else
                                                               " (under the key the line carries: not pinned)"))
     return _report(sid, findings, report.get("joins_coverage", "not_assessed"))
+
+
+def _earlier_beacon_void(exported: dict[str, Any], recomputed: dict[str, Any]) -> bool:
+    """A 2.1.0 relay voided a game whose beacon round it could not read, with its own wording and no `beacon_lost`;
+    these rules call the same end `beacon_lost`. The old line cannot be told from a wrong one by recomputing."""
+    return (recomputed.get("termination") == "void" and recomputed.get("beacon_lost") is not None
+            and exported.get("termination") == "void" and exported.get("beacon_lost") is None)
 
 
 def _report(session_id: str, findings: list[dict[str, Any]], joins_coverage: str = "not_assessed") -> dict[str, Any]:

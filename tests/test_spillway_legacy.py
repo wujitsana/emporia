@@ -46,3 +46,21 @@ def test_a_finished_game_stored_under_the_old_type_reads_exports_and_verifies(fi
     # that was signed under the old name
     assert statuses["replay"] == "ok" and statuses["beacons_bls"] == "ok"
     assert [f["check"] for f in rep["findings"] if f["status"] == "fail"] in ([], ["referee"]), rep["findings"]
+
+
+def test_a_game_an_earlier_relay_voided_for_an_unread_round_is_unchecked_not_failed(finished, monkeypatch):
+    """O9: 2.1.0 wrote that void with its own reason and no `beacon_lost`; these rules recompute `beacon_lost`. The
+    `result` finding was `fail` (this assertion fails without the fix); a wrong result still fails."""
+    from emporia import rand_game
+    c, sid, _, _ = finished
+    r = c.get("/games/export", params={"module": "emporia:spillway:v1", "limit": 200})
+    line = next(json.loads(x) for x in r.text.splitlines() if json.loads(x)["session_id"] == sid)
+    n = len(line["final_state"]["data"]["moves"])
+    monkeypatch.setattr(S.SpillwayModule, "is_terminal",
+                        lambda self, state: (True, rand_game.beacon_lost_outcome(7, moves=n)))
+    line["result"] = {"winner": None, "outcome_type": "draw", "termination": "void", "moves": n,    # as 2.1.0 wrote it
+                      "reason": "the beacon round could not be read, so no gate was drawn"}
+    found = next(f for f in game_export.verify_line(line)["findings"] if f["check"] == "result")
+    assert found["status"] == "unchecked" and "an earlier relay voided this game" in found["detail"], found
+    line["result"] = {**line["result"], "winner": "someone", "outcome_type": "won", "termination": "timeout"}
+    assert next(f for f in game_export.verify_line(line)["findings"] if f["check"] == "result")["status"] == "fail"
