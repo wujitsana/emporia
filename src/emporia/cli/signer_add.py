@@ -196,6 +196,24 @@ def _signer_policy(args: argparse.Namespace) -> int:
     return 0
 
 
+def _confirm_signer_settings(name: str, dotenv: dict) -> int | None:
+    """Network settings are the signer's, for every agent it holds. Show each one this agent would set;
+    when the signer already has agents, set them only on an explicit yes. None: go on; else the exit code."""
+    from emporia import signer, signer_settings
+    pending = signer_settings.pending(dotenv, signer.settings_path())
+    if not pending:
+        return None
+    print(f"  The signer will take these network settings from {name}, for every agent it holds "
+          f"(in {signer.settings_path()}):")
+    for key, value in pending.items():
+        print(f"    {key}={value}")
+    if signer_settings.has_agents(signer.signer_dir()) and prompt("The signer already has agents; set these for all of them? Type yes").strip().lower() != "yes":
+        print(f"signer add: not moved; {name} stays as it is. Set the signer's network settings yourself in "
+              f"{signer.settings_path()} first, then add it again.")
+        return 1
+    return None
+
+
 def _signer_add(args: argparse.Namespace, url: str) -> int:
     """Move an agent's wallet keys and limits into the signer and point it there."""
     import json as _json
@@ -234,7 +252,6 @@ def _signer_add(args: argparse.Namespace, url: str) -> int:
         print(f"signer add: {name}'s recovery phrase is still stored here. Write it down and remove it first: "
               f"emporia wallet backup {name}")
         return 1
-    # The keys, as the agent's own process reads them (files or its .env).
     r = _as_agent(profile, "import json\nfrom emporia import agent_wallet as w\nout={}\n"
                   f"aid={name!r}\n"
                   "for f in w._families(aid):\n"
@@ -248,6 +265,8 @@ def _signer_add(args: argparse.Namespace, url: str) -> int:
     if not keys:
         print(f"signer add: {name} has no wallet to move")
         return 1
+    if (code := _confirm_signer_settings(name, dotenv)) is not None:
+        return code
     from emporia import agent_wallet
     scope = agent_wallet.Scope(env={}, key_dir=signer.agent_dir(name) / "keys")
     with agent_wallet.scope(scope):
@@ -263,8 +282,7 @@ def _signer_add(args: argparse.Namespace, url: str) -> int:
     signer.save_policy(name, seeded)
     _print_seeded_policy(name, seeded)
     token = signer.new_agent_token(name)
-    if added := signer.add_settings(dotenv):   # P206: the RPCs it paid through
-        print(f"  The signer takes {name}'s network settings: {', '.join(added)} (in {signer.settings_path()})")
+    signer.add_settings(dotenv)                # P206: the RPCs it paid through (named and shown above)
     if os.getuid() == 0:     # run as root in the signer's container: its files are the signer's user's
         owner = signer.signer_dir().stat()
         for path in [signer.agent_dir(name), *signer.agent_dir(name).rglob("*")]:

@@ -392,3 +392,38 @@ def test_doctor_escrow_off_is_a_note_even_when_the_relays_card_asks_for_it(monke
     rep = cli.Report()
     cli.doctor_relay(rep)
     assert not rep.failed and "escrow is off in 2.1" in capsys.readouterr().out
+
+
+def _agent_with_network_settings(profiles, name, settings, monkeypatch, tmp_path):
+    from emporia import cli
+    root, _ = profiles
+    with patch.dict(os.environ):
+        assert cli.main(["setup", "agent", name, "--relay-url", "http://127.0.0.1:9", "--keys", "files", "--wallet"]) == 0
+    with open(root / name / ".env", "a") as f:
+        f.write("".join(f"{k}={v}\n" for k, v in settings.items()))
+    monkeypatch.setattr(cli, "profiles_root", lambda: root)
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)
+    monkeypatch.setenv("EMPORIA_SIGNER_DIR", str(tmp_path / "sig"))
+
+
+def test_signer_add_prints_each_network_setting_value(profiles, tmp_path, monkeypatch, capsys):
+    """The first agent sets the signer-wide settings; each name AND value is printed (fails if only names are)."""
+    from emporia import cli
+    _agent_with_network_settings(profiles, "firstnet", {"EMPORIA_TEMPO_NETWORK": "eip155:42431"}, monkeypatch, tmp_path)
+    assert cli.main(["signer", "add", "firstnet", "--url", "unix:///run/s.sock"]) == 0
+    assert "EMPORIA_TEMPO_NETWORK=eip155:42431" in capsys.readouterr().out
+
+
+def test_signer_add_asks_before_changing_settings_of_a_signer_with_agents(profiles, tmp_path, monkeypatch, capsys):
+    """With agents already held, new signer-wide settings need an explicit yes; a no moves nothing."""
+    from emporia import cli
+    _agent_with_network_settings(profiles, "oldhand", {}, monkeypatch, tmp_path)
+    assert cli.main(["signer", "add", "oldhand", "--url", "unix:///run/s.sock"]) == 0
+    _agent_with_network_settings(profiles, "newcomer", {"EMPORIA_TEMPO_NETWORK": "eip155:42431"}, monkeypatch, tmp_path)
+    monkeypatch.setattr("emporia.cli.signer_add.prompt", lambda q, d="": "")
+    assert cli.main(["signer", "add", "newcomer", "--url", "unix:///run/s.sock"]) == 1     # fails without the confirm
+    assert not signer.agent_dir("newcomer").exists()
+    assert not signer.settings_path().exists() or "EMPORIA_TEMPO_NETWORK" not in signer.settings_path().read_text()
+    monkeypatch.setattr("emporia.cli.signer_add.prompt", lambda q, d="": "yes")
+    assert cli.main(["signer", "add", "newcomer", "--url", "unix:///run/s.sock"]) == 0
+    assert "EMPORIA_TEMPO_NETWORK=eip155:42431" in signer.settings_path().read_text()

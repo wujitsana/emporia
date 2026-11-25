@@ -169,9 +169,9 @@ def load_settings() -> None:
 
 def add_settings(values: dict) -> list[str]:
     """Network settings from an agent being added, where signer.env has none. Names added."""
+    from emporia.signer_settings import pending
     path = settings_path()
-    have = {ln.partition("=")[0] for ln in (path.read_text().splitlines() if path.exists() else [])}
-    new = {k: v for k, v in values.items() if k in NETWORK_SETTINGS and v and k not in have}
+    new = pending(values, path)
     if new:
         lines = (path.read_text().splitlines() if path.exists() else []) + [f"{k}={v}" for k, v in new.items()]
         signer_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
