@@ -11,7 +11,7 @@ def main(tag: str, version: str) -> Path:
     source = subprocess.run(["git", "show", f"{tag}:src/emporia/schema_sql.py"], check=True, capture_output=True,
                             text=True).stdout
     scope: dict = {}
-    exec(compile(source, f"{tag}:schema_sql.py", "exec"), scope)      # noqa: S102 — our own file at a release tag
+    exec(compile(source, f"{tag}:schema_sql.py", "exec"), scope)
     out = Path(__file__).parent / f"schema_{version}.sql"
     out.write_text(f"-- schema_sql.SCHEMA_SQL of tag {tag} (schema version {version}), verbatim. "
                    f"Made by tests/fixtures/make_schema_fixture.py.\n{scope['SCHEMA_SQL']}")

@@ -122,8 +122,7 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
         elif canonical(again) == canonical(result):
             note("result", OK, "recomputing the result from the final state gives the exported result")
         elif _earlier_beacon_void(result, again):
-            note("result", UNCHECKED, "an earlier relay voided this game for an unread beacon round; "
-                                      "this check cannot recompute that end")
+            note("result", UNCHECKED, EARLIER_BEACON_VOID)
         else:
             note("result", FAIL, "the exported result is not what the rules give from the final state")
     ref = line.get("referee") or {}
@@ -140,6 +139,9 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
         note("referee", OK, "the relay signed this result" + ("" if relay_key else
                                                               " (under the key the line carries: not pinned)"))
     return _report(sid, findings, report.get("joins_coverage", "not_assessed"))
+
+
+EARLIER_BEACON_VOID = "an earlier relay voided this game for an unread beacon round; this check cannot recompute that end"
 
 
 def _earlier_beacon_void(exported: dict[str, Any], recomputed: dict[str, Any]) -> bool:

@@ -555,7 +555,8 @@ def relay210(v210, tmp_path):
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith(("EMPORIA_", "HERMES_"))}
     env.update(EMPORIA_NO_DOTENV="1", EMPORIA_DB_PATH=str(home / "emporia.sqlite3"), EMPORIA_KEYS_DIR=str(home / "keys"),
-               EMPORIA_LOG_DIR=str(home / "logs"), HOME=str(home), PYTHONPATH=str(v210 / "src"))
+               EMPORIA_LOG_DIR=str(home / "logs"), HOME=str(home), PYTHONPATH=str(v210 / "src"),
+               EMPORIA_RELAY_URL=f"http://127.0.0.1:{port}")   # its own address, which every sign-in names
     with open(home / "relay.log", "w") as log:
         proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "emporia.relay_server:app", "--host", "127.0.0.1",
                                  "--port", str(port), "--log-level", "warning"], env=env, cwd=str(home),

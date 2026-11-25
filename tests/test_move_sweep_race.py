@@ -25,7 +25,8 @@ def client(monkeypatch):
 def test_a_move_in_flight_when_the_sweep_ends_the_game_is_told_so_and_the_sweeps_end_stands(client, monkeypatch):
     sid, agents, first = _stale_one_drop_game(client)
     _, mover, d = _gated(client, sid, agents[0])
-    before = rs.load_session(sid)["state"]["data"]
+    row = rs.load_session(sid)
+    before, step_before = row["state"]["data"], row["step_number"]
     real, swept = action_mod._with_beacon, []
 
     async def sweep_lands_first(module, session_id, state):
@@ -40,7 +41,9 @@ def test_a_move_in_flight_when_the_sweep_ends_the_game_is_told_so_and_the_sweeps
     assert r.status_code == 400 and r.json()["detail"] == "Session not active: completed", r.text   # 409 before O8
     s = rs.load_session(sid)
     assert s["status"] == "completed" and s["state"]["metadata"]["clock_end"]["termination"] == "timeout"
-    assert s["state"]["data"] == before and len(s["state"]["data"]["moves"]) == 1      # the move left no mark
+    # the move left no mark: the moves and the step are the ones before it (the clock this test aged and the beacon
+    # draw the sweep read are the sweep's, and the replay check below holds the data to the signed moves)
+    assert s["state"]["data"]["moves"] == before["moves"] and s["step_number"] == step_before
     assert _replayed_equals_stored(client, sid, agents)
     verdict, bad = _verdict(client, sid, agents)
     assert verdict == "ok", bad
