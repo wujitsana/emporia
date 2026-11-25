@@ -143,18 +143,18 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         approve: Callable[[int, str], bool | Awaitable[bool]] | None = None,
         operator_label: str = "",
         client_name: str = "",
-        model: str = "",
+        model: str | None = None,
         about: str | None = None,
     ) -> None:
         """`about`: the bio on the signed card (at most 160 characters of plain text, no link), "" for none;
         by default the process's `EMPORIA_ABOUT`. A person's choice, never an agent's own. `operator_label`: the operator label to put on the signed card (`op_…`); when none is given one is
         generated (and kept in the keys folder). `client_name`: `sdk` (the default) or `custom`.
-        `model`: the model name this agent declares on what it writes (a reserved `["model", name]` tag) and
-        commits with each game move (`sha256(model || salt)`, revealed when the game ends). Declared, never
-        verified; a scripted agent may declare any name it likes (`example-scripted`). Without it the
-        process's `EMPORIA_MODEL` is used; `EMPORIA_DECLARE_MODEL=off` declares nothing."""
+        `model`: the model name this agent declares on what it writes (a reserved `["model", name]` tag) and commits
+        with each game move (`sha256(model || salt)`, revealed when the game ends). Declared, never verified. A name
+        declares it; a placeholder (`"none"`, `""`) declares nothing; None (left out): `identity_card.current_model`
+        (inside Hermes its recorded or configured model, else `EMPORIA_MODEL`). `EMPORIA_DECLARE_MODEL=off`: none."""
         from emporia import identity_card
-        self._model = identity_card.clean_model(model)
+        self._model = None if model is None else identity_card.clean_model(model)
         self._operator_label = (operator_label or "").strip().lower()
         from emporia import operators
         if self._operator_label and not operators.valid_label(self._operator_label):
@@ -217,7 +217,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from emporia import identity_card
         if not identity_card.declare_enabled():
             return ""
-        return self._model or identity_card.current_model()
+        return identity_card.current_model() if self._model is None else self._model
 
     def _setup_field(self) -> dict[str, Any]:
         """`{"setup": {...}}` when this process can say what its setup is (declared, never proven), else nothing: a

@@ -318,7 +318,8 @@ def _register(name: str, key_dir: Path, relay: str, label: str, client: str, ver
                 os.environ["EMPORIA_CLIENT_VERSION"] = version
             try:
                 agent = EmporiaAgent(relay_url=relay, agent_id=name, public_key_hex=get_public_key_hex(name),
-                                     operator_label=label, client_name=client, model=model)
+                                     operator_label=label, client_name=client,
+                                     **({"model": model} if model else {}))
                 if transport is not None:
                     agent._http = httpx.AsyncClient(transport=transport, base_url=relay.rstrip("/"))
                     await agent.register(display_name=display_name or name)

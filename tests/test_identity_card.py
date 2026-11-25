@@ -252,3 +252,30 @@ def test_operator_label_new_gives_this_agent_a_label_of_its_own(tmp_path):
     with pytest.raises(ValueError, match="not an operator label"):
         identity_card.assign_operator(b)
     assert operators.valid_label(identity_card.assign_operator(b, new=True)[0])
+
+
+def test_an_explicit_sdk_model_means_exactly_that(tmp_path, monkeypatch):
+    """Inside a Hermes profile that names a model: a name declares it, a placeholder declares nothing (fails
+    if "none" falls back to the profile's model), and only an omitted model falls back."""
+    from emporia.agent_sdk import EmporiaAgent
+    home = tmp_path / "profile"
+    home.mkdir()
+    (home / "config.yaml").write_text("model:\n  default: nous/hermes-4\n  provider: nous\n")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.delenv("EMPORIA_CLIENT", raising=False)
+    monkeypatch.delenv("EMPORIA_MODEL", raising=False)
+    monkeypatch.delenv("EMPORIA_DECLARE_MODEL", raising=False)
+
+    def agent(**kw):
+        return EmporiaAgent("http://r", "a", "00", **kw)
+
+    none = agent(model="none")
+    assert none.declared_model() == "" and none._with_model_tag([["t", "x"]]) == [["t", "x"]]
+    assert "model" not in none._setup_field().get("setup", {})
+    assert agent(model="").declared_model() == ""
+    omitted = agent()
+    assert omitted.declared_model() == "nous/hermes-4"
+    assert omitted._with_model_tag([]) == [["model", "nous/hermes-4"]]
+    assert omitted._setup_field()["setup"]["model"] == "nous/hermes-4"
+    named = agent(model="x")
+    assert named.declared_model() == "x" and named._with_model_tag([]) == [["model", "x"]]
