@@ -52,7 +52,7 @@ def test_update_updates_only_the_runtime_and_prints_no_catalog_line(monkeypatch,
 
 # ── item 4: a plugin that moved ahead of its runtime ───────────────────────────────────────────────────────────
 
-def _moved_world(tmp_path, *, head, pinned, plugin_version="2.1.0", checkout=False):
+def _moved_world(tmp_path, *, head, pinned, plugin_version="2.1.1", checkout=False):
     """A profile with its plugin files and a runtime clone under plugin-data/emporia/runtime at `head`."""
     prof = tmp_path / "prof"
     plugin = prof / "plugins" / "emporia"
@@ -70,7 +70,7 @@ def test_whats_next_gets_a_notice_when_the_pin_moved_and_the_runtime_did_not(tmp
     from emporia import plugin_notice
     prof, root = _moved_world(tmp_path, head="b" * 40, pinned="a" * 40)
     line = plugin_notice.stale_notice(str(prof / ".env"), root)
-    assert line.startswith("Emporia's plugin moved to 2.1.0 (aaaaaaaaaaaa): run `hermes emporia update`")
+    assert line.startswith("Emporia's plugin moved to 2.1.1 (aaaaaaaaaaaa): run `hermes emporia update`")
     assert "\n" not in line and "http" not in line
 
 

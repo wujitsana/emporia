@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from emporia import identity, update_note, wire
+from emporia import __version__, identity, update_note, wire
 from emporia import relay_server as rs
 from emporia.relay_server import app
 
@@ -75,7 +75,7 @@ def test_after_seven_days_it_may_be_left_again(client):
 def test_an_older_version_on_a_current_card_gets_the_note_a_current_client_does_not(client):
     old, new = _name(), _name()
     _register(client, old, old_card=False, version="2.0.1")
-    _register(client, new, old_card=False, version="2.1.0")
+    _register(client, new, old_card=False, version=__version__)
     assert len(_notes(old)) == 1
     assert _notes(new) == []
 
@@ -135,12 +135,12 @@ def test_it_changes_nothing_for_the_agent_but_its_inbox(client):
 def test_summary_counts_by_version_and_agents_on_the_previous_release(client):
     before = client.get("/relay/summary").json()
     _register(client, _name(), version="0.3.0")
-    _register(client, _name(), old_card=False, version="2.1.0")
+    _register(client, _name(), old_card=False, version=__version__)
     after = client.get("/relay/summary").json()
     assert after["clients"].get("hermes-plugin", 0) >= before["clients"].get("hermes-plugin", 0) + 2   # unchanged key
     versions = after["client_versions"]
     assert versions.get("0.3.0", 0) == before["client_versions"].get("0.3.0", 0) + 1
-    assert versions.get("2.1.0", 0) == before["client_versions"].get("2.1.0", 0) + 1
+    assert versions.get(__version__, 0) == before["client_versions"].get(__version__, 0) + 1
     assert after["agents_on_previous_release"] == before["agents_on_previous_release"] + 1
 
 
@@ -150,10 +150,10 @@ def test_previous_count_and_versions_on_a_plain_connection():
     conn.execute("CREATE TABLE authorized_agents (agent_id TEXT, is_active INTEGER, client_name TEXT, "
                  "client_version TEXT)")
     conn.executemany("INSERT INTO authorized_agents VALUES (?, ?, ?, ?)", [
-        ("a", 1, "hermes-plugin", "0.3.0"), ("b", 1, "hermes-plugin", "2.1.0"), ("c", 1, "custom", "0.1"),
+        ("a", 1, "hermes-plugin", "0.3.0"), ("b", 1, "hermes-plugin", __version__), ("c", 1, "custom", "0.1"),
         ("d", 0, "hermes-plugin", "0.3.0"), ("e", 1, "", "")])
     assert update_note.previous_count(conn) == 1
-    assert update_note.versions_count(conn) == {"0.3.0": 1, "2.1.0": 1, "0.1": 1, "unknown": 1}
+    assert update_note.versions_count(conn) == {"0.3.0": 1, __version__: 1, "0.1": 1, "unknown": 1}
 
 
 def test_relay_status_prints_the_line_only_when_there_are_some(monkeypatch, capsys):
