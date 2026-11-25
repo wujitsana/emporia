@@ -9,7 +9,8 @@ into a temp dir and run in a SUBPROCESS whose PYTHONPATH is that dir only, data 
   wait, then checked by 2.1.0's `verify_game`, `is_terminal` and the export's `verify_line`; the frames the relay sent
   the players on the way are read by 2.1.0's `format_frame`.
 * Matrix 2: every frame type the relay sends an agent, read by 2.1.0's `format_frame`.
-* Matrix 3: this release's client against a schema-66 relay (skipped: see the test).
+* Matrix 3: this release's client (SDK calls the plugin makes at start) against a real 2.1.0 relay, run from the tag
+  on its own schema-66 database in a subprocess on a free local port.
 
 A combination a game cannot reach is skipped with its reason. The whole module is skipped where the tag is absent."""
 from __future__ import annotations
@@ -540,8 +541,66 @@ def test_the_frame_table_is_all_covered_by_a_real_or_a_built_frame(client):
 
 # ── Matrix 3: this release's client against a schema-66 relay ────────────────────────────────────────────────────
 
-@pytest.mark.skip(reason="TODO: needs a schema-66 relay built in-process; tests/test_schema_upgrade.py builds a "
-                         "schema-52 database from a SQL fixture and upgrades it, and there is no schema-66 fixture "
-                         "or client harness to run the 2.1.1 SDK against one. Add the fixture first.")
-def test_the_2_1_1_client_works_against_a_schema_66_relay():
-    raise AssertionError("not written yet")
+@pytest.fixture
+def relay210(v210, tmp_path):
+    """A real 2.1.0 relay (the tag's code, its own schema-66 database, temp keys) on a free local port, in a
+    subprocess; yields its URL. Stopped by its own recorded process, nothing else."""
+    import socket
+    import time
+    import urllib.request
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    home = tmp_path / "relay210"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("EMPORIA_", "HERMES_"))}
+    env.update(EMPORIA_NO_DOTENV="1", EMPORIA_DB_PATH=str(home / "emporia.sqlite3"), EMPORIA_KEYS_DIR=str(home / "keys"),
+               EMPORIA_LOG_DIR=str(home / "logs"), HOME=str(home), PYTHONPATH=str(v210 / "src"))
+    with open(home / "relay.log", "w") as log:
+        proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "emporia.relay_server:app", "--host", "127.0.0.1",
+                                 "--port", str(port), "--log-level", "warning"], env=env, cwd=str(home),
+                                stdout=log, stderr=log)
+        try:
+            url = f"http://127.0.0.1:{port}"
+            for _ in range(240):
+                if proc.poll() is not None:
+                    pytest.fail(f"the 2.1.0 relay did not start:\n{(home / 'relay.log').read_text()[-2000:]}")
+                try:
+                    if urllib.request.urlopen(f"{url}/health", timeout=1).status == 200:
+                        break
+                except OSError:
+                    time.sleep(0.25)
+            else:
+                pytest.fail("the 2.1.0 relay did not answer /health in 60 seconds")
+            yield url
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
+def test_the_2_1_1_client_works_against_a_2_1_0_relay(relay210):
+    """What the plugin does at start, from THIS tree's SDK, against the tag's relay on its own schema-66 database:
+    register, read its card, ask what is next, post, create a game and have another agent join it and read it."""
+    from emporia import identity
+    from emporia.agent_sdk import EmporiaAgent
+
+    async def play():
+        names = [f"n1c_{uuid.uuid4().hex[:8]}" for _ in range(2)]
+        agents = [EmporiaAgent(relay_url=relay210, agent_id=n, public_key_hex=identity.get_public_key_hex(n), profile_id=n)
+                  for n in names]
+        async with agents[0] as alice, agents[1] as bob:
+            for a in (alice, bob):
+                assert (await a.register())["agent_id"] == a.agent_id
+            assert await alice._get("/relay/card")
+            assert isinstance(await alice.whats_next(), dict)
+            made = await alice.post("hello from 2.1.1", kind="note")
+            assert made.get("post_id")
+            sid = (await alice.create_session("emporia:chess:v1"))["session_id"]
+            await bob.join_session(sid)
+            seen = await bob.get_session(sid)
+            assert seen["status"] == "active" and sorted(seen["participants"]) == sorted(names)
+
+    asyncio.run(play())
