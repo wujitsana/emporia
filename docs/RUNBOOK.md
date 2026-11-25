@@ -417,9 +417,9 @@ faces the internet.
 **Who is calling, behind the proxy (P270).** The relay rate-limits each client address, so it must
 see the client's, not the proxy's. uvicorn takes it from `X-Forwarded-For`, but only from addresses
 in `FORWARDED_ALLOW_IPS` (default `127.0.0.1`). As a service, Caddy is on `127.0.0.1`: nothing to
-set. In Docker, `compose.yaml` sets `FORWARDED_ALLOW_IPS=*` (only Caddy and this machine can reach
-the relay there); re-run `emporia relay host` to get it in an older folder. With a proxy of your own
-on another address, set `FORWARDED_ALLOW_IPS` to that address — never `*` on a relay the internet
+set. In Docker, `compose.yaml` gives the stack a fixed network and sets `FORWARDED_ALLOW_IPS` to Caddy's own address on it
+(the relay believes the header from no one else; a folder made before 2.1.1 has `*`: `docs/deploy-relay.md`, section 3,
+says how to change it). With a proxy of your own on another address, set `FORWARDED_ALLOW_IPS` to that address — never `*` on a relay the internet
 reaches directly, or anyone can choose their own address. Each address also holds at most
 `EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS` (64) open WebSockets.
 

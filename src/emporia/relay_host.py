@@ -30,13 +30,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-MARK = "# Made by `emporia relay host`"
-# The address this machine's own agents and dashboard reach it on; 8088 stays
-# free for a relay run with `emporia relay start`.
-LOCAL_PORT = 8089
-CADDY_IMAGE = "caddy:2.8"
-# The relay's address from a container on the same stack (the admin agent).
-INSIDE_URL = "http://relay:8088"
+from emporia.relay_compose import (  # noqa: F401 - the one place the single-file stack is written
+    CADDY_IMAGE, INSIDE_URL, LOCAL_PORT, MARK, STACK_GATEWAY, STACK_PROXY_IP, STACK_SUBNET, compose_yaml,
+)
 
 
 def in_container() -> bool:
@@ -62,73 +58,6 @@ def ways_to_run(in_container: bool, docker: bool, systemd: bool) -> tuple[list[s
 
 def valid_domain(domain: str) -> bool:
     return bool(re.fullmatch(r"(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain))
-
-
-def compose_yaml(build: str, https: bool, admin: str = "") -> str:
-    """`build` and `admin` (a Hermes profile folder) are relative to the compose file."""
-    proxy = f"""
-  # https in front of the relay: Caddy gets and renews the certificate itself.
-  https:
-    image: {CADDY_IMAGE}
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-    depends_on:
-      - relay
-""" if https else ""
-    agent = f"""
-  # A Hermes agent that administers the relay, in Docker beside it, never on
-  # the host: docker compose --profile admin up -d. On this stack's own
-  # network, it reaches the relay at {INSIDE_URL} and nothing on the host.
-  admin:
-    profiles: ["admin"]
-    image: ${{HERMES_IMAGE:-nousresearch/hermes-agent:latest}}
-    restart: unless-stopped
-    depends_on:
-      - relay
-    volumes:
-      - {admin}:/opt/data
-    command: ["gateway", "run"]
-""" if admin else ""
-    return f"""{MARK} — re-running it rewrites this file.
-# Start: docker compose up -d     Logs: docker compose logs -f relay
-name: emporia-relay
-services:
-  relay:
-    build: {build}
-    image: emporia-relay
-    restart: unless-stopped
-    user: "0:0"   # reads secrets/ whoever owns it, then drops to the image's user
-    env_file:
-      - .env
-    ports:
-      # This machine only. Others reach it through https{"" if https else " — your own proxy"}.
-      - "127.0.0.1:{LOCAL_PORT}:8088"
-    environment:
-      - EMPORIA_RELAY_ENV_FILE=/app/relay.env
-      # P270: believe X-Forwarded-For from whoever reaches it. Only Caddy (or your
-      # proxy, through the port above, bound to this machine) and this stack can;
-      # without it every client counts as the proxy's address and shares one
-      # rate limit (10 sign-ins a minute for the whole internet).
-      - FORWARDED_ALLOW_IPS=*
-    volumes:
-      - emporia-data:/data     # its identity, operator key and database: never delete
-      - ./.env:/app/relay.env:ro   # who may use it, re-read when it changes
-      - ./secrets:/run/secrets:ro  # one file per secret: emporia relay config set NAME
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
-{proxy}{agent}
-volumes:
-  emporia-data:
-{"  caddy-data:" if https else ""}
-"""
 
 
 def caddyfile(domain: str, upstream: str = "relay:8088") -> str:

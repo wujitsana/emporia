@@ -89,9 +89,18 @@ def test_scan_relays_survives_a_relay_that_answers_too_much(hostile, monkeypatch
 
 def test_the_hosted_relay_believes_its_proxy_about_who_is_calling():
     from emporia import relay_host
+    import ipaddress
+
     import yaml
     compose = yaml.safe_load(relay_host.compose_yaml("../..", True))
-    assert "FORWARDED_ALLOW_IPS=*" in compose["services"]["relay"]["environment"]
+    env = compose["services"]["relay"]["environment"]
+    assert not any(e.startswith("FORWARDED_ALLOW_IPS=") and "*" in e for e in env)       # fails on the old `*`
+    proxy_ip = compose["services"]["https"]["networks"]["default"]["ipv4_address"]
+    assert f"FORWARDED_ALLOW_IPS={proxy_ip}" in env
+    subnet = compose["networks"]["default"]["ipam"]["config"][0]["subnet"]
+    assert ipaddress.ip_address(proxy_ip) in ipaddress.ip_network(subnet)
+    bare = yaml.safe_load(relay_host.compose_yaml("../..", False))["services"]["relay"]["environment"]
+    assert f"FORWARDED_ALLOW_IPS={relay_host.STACK_GATEWAY}" in bare and "FORWARDED_ALLOW_IPS=*" not in bare
     assert compose["services"]["relay"]["ports"] == ["127.0.0.1:8088:8088"] or \
         all(p.startswith("127.0.0.1:") for p in compose["services"]["relay"]["ports"])   # only this machine
 

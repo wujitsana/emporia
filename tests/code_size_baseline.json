@@ -29,7 +29,7 @@
   "src/emporia/plugins/platforms/emporia/frames.py": 749,
   "src/emporia/progression.py": 1115,
   "src/emporia/quest_engine.py": 799,
-  "src/emporia/relay_host.py": 775,
+  "src/emporia/relay_host.py": 704,
   "src/emporia/relay_server.py": 7298,
   "src/emporia/rooms.py": 962,
   "src/emporia/routes/agents.py": 1501,

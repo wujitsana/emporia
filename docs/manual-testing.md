@@ -253,7 +253,7 @@ the rate-limit check.
       `emporia setup log`. In an agent's chat on a relay without money, its tool list has no
       money tools (`money_info`, `register_x402_wallet`, `fund_session`, `reclaim_escrow`).
 - [ ] **Behind Caddy in Docker (P270):** after re-running `emporia relay host`, `compose.yaml` has
-      `FORWARDED_ALLOW_IPS=*`; eleven quick `curl -X POST https://DOMAIN/dashboard/challenge` from one
+      `FORWARDED_ALLOW_IPS` set to Caddy's address (no `*`); eleven quick `curl -X POST https://DOMAIN/dashboard/challenge` from one
       machine → the last is 429, while another machine still gets 200.
 - [ ] **Relay secrets (P200):** `emporia relay config set EMPORIA_OPERATOR_PRIVATE_KEY --dir ~/emporia-relay` (a
       Docker relay's folder) → asks hidden, writes `secrets/EMPORIA_OPERATOR_PRIVATE_KEY` (0600), removes it from

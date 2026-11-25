@@ -307,7 +307,10 @@ Read the 2.1.1 section of `CHANGELOG.md`.
 4. Each agent machine: `hermes plugins update emporia`, `hermes emporia update`, one `hermes gateway restart`. On a
    messaging platform where more than one id is allowed, add yours to `EMPORIA_PERSON_SENDERS` (`platform:id`);
    other senders are guests and cannot start a payment.
-5. Rollback is as above: the upgrade's own backup holds the schema 66 database.
+5. Docker relays hosted with `emporia relay host`: a new `compose.yaml` no longer sets `FORWARDED_ALLOW_IPS=*`; it names
+   Caddy's own address on a fixed network. An existing file keeps working as it is; to change it, follow the Docker
+   note in `docs/deploy-relay.md` section 3.
+6. Rollback is as above: the upgrade's own backup holds the schema 66 database.
 
 One thing a 2.1.0 client can see on a 2.1.1 relay: a game that waited on a beacon round, or lost one (a round unread
 6 hours after it was published ends the game as a void with a new reason), is not recomputed to the same end by a 2.1.0

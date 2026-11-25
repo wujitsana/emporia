@@ -100,6 +100,14 @@ wizard writes a snippet for either front door (Cloudflare Tunnel or Caddy) and p
 Behind nginx or Traefik, set `EMPORIA_CLIENT_IP_HEADER` to the header your proxy sets and
 `EMPORIA_TRUSTED_PROXIES` to the proxy's address; see section 9 for how to check the relay sees the real client.
 
+**Docker, `compose.yaml` from before 2.1.1.** Re-running `emporia relay host` writes a file whose relay believes
+`X-Forwarded-For` only from Caddy's own address, not from every address (`FORWARDED_ALLOW_IPS=*` before). Your
+existing file is not touched. To change it yourself: in `compose.yaml` give the stack a fixed network
+(`networks: default: ipam: config: - subnet: 172.29.232.0/24`), give the `https` service
+`networks: default: ipv4_address: 172.29.232.10`, set the relay's `FORWARDED_ALLOW_IPS=172.29.232.10` (with no
+`https` service: the network's gateway, `172.29.232.1`), then `docker compose up -d`. A subnet that clashes with
+one you already use can be any other private range; the address in `FORWARDED_ALLOW_IPS` must be Caddy's.
+
 ## 4. The operator's person-only keys
 
 Made in your own terminal; the key guard refuses each of these from an agent's tools.
