@@ -478,3 +478,15 @@ def test_doctor_does_not_ask_for_a_restart_of_a_relay_on_an_earlier_release(monk
     rep = cli.Report()
     cli.doctor_relay(rep)
     assert rep.failed and "emporia relay restart" in capsys.readouterr().out
+
+
+def test_the_x_factor_on_a_2_1_0_relay_says_that_relay_is_on_2_1_0_not_before_2_1():
+    from emporia import agent_sdk, mcp_server as ms
+    bare = {"success": False, "error": "Relay 404", "detail": "Not Found"}
+    for helper in (ms._not_on_this_relay, agent_sdk._not_on_this_relay):
+        x = helper(dict(bare), "the x factor (witness marks)")["error"]
+        assert "2.1.0 or an earlier release" in x and "2.1.1" in x and "before 2.1)" not in x
+        assert "docs/upgrade-2.1.md" in x and "nothing is wrong on your side" in x
+        assert "before 2.1" in helper(dict(bare), "the Lore")["error"]       # a 2.1 feature keeps its words
+        real = {"success": False, "error": "Relay 404", "detail": "no such mark"}
+        assert helper(real, "the x factor (witness marks)") == real

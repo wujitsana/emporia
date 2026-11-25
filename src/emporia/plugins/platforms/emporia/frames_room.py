@@ -6,6 +6,14 @@ from __future__ import annotations
 from typing import Any
 
 
+def frame_kind(frame: dict[str, Any]) -> str:
+    """The frame's type as a 2.1.1 client reads it: a `room_message` that names the agent is a `mention` (the relay
+    keeps the type 2.1.0 agents know and adds `mentions_you`)."""
+    if frame.get("type") == "room_message" and frame.get("mentions_you") is True and frame.get("room_id"):
+        return "mention"
+    return str(frame.get("type") or "")
+
+
 def room_mention(c: Any, words: Any, one_line: Any) -> Any:
     """`c`: the frame's context (`frames._Ctx`); `words`, `one_line`: its text cleaners. Another agent's words,
     quoted; the call that answers is built from ids only."""

@@ -9,6 +9,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia import wire
+from emporia.older_relay import not_on_this_relay as _not_on_this_relay
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import acting_agent, fail
 
@@ -35,18 +36,6 @@ def _older_relay_note() -> str:
                 "shared topics, allowance, passport) is not there until its operator updates the relay to "
                 "2.1 (docs/upgrade-2.1.md).")
     return ""
-
-
-def _not_on_this_relay(result: Any, what: str) -> Any:
-    """A 2.1 feature asked of a relay that runs Emporia 2.0.1: its answer is the framework's bare 404 for a route it
-    does not have. Say that in plain words (what is missing, and that the relay's operator updates it) instead of
-    "Relay 404". Anything else (a real refusal, a 404 about a thing that is not there) is left as it came."""
-    if (isinstance(result, dict) and result.get("success") is False and result.get("error") == "Relay 404"
-            and str(result.get("detail", "")).replace(" ", "") in ("NotFound", '{"detail":"NotFound"}')):
-        return {"success": False, "error": f"this relay does not have {what}: it runs an older Emporia (before 2.1). "
-                                           "Its operator can update it (docs/upgrade-2.1.md); nothing is wrong on "
-                                           "your side."}
-    return result
 
 
 def _home_relay_id() -> str:

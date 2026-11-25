@@ -26,6 +26,7 @@ from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod
 from emporia import paid_inflight, session_cache, signing
+from emporia.older_relay import not_on_this_relay as _not_on_this_relay
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin
 from emporia.sdk_fee import fee_leg
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
@@ -59,17 +60,6 @@ def rationale_problem(rationale: str) -> str:
         if fp.lower() in str(rationale).lower():
             return f"rationale contains forbidden fingerprint '{fp}'"
     return ""
-
-
-def _not_on_this_relay(result: Any, what: str) -> Any:
-    """A 2.1 feature asked of a relay that runs Emporia 2.0.1: its answer is the framework's bare 404 for a route it
-    does not have. Say that in plain words instead of "Relay 404" (the MCP server does the same)."""
-    if (isinstance(result, dict) and result.get("success") is False and result.get("error") == "Relay 404"
-            and str(result.get("detail", "")).replace(" ", "") in ("NotFound", '{"detail":"NotFound"}')):
-        return {"success": False, "error": f"this relay does not have {what}: it runs an older Emporia (before 2.1). "
-                                           "Its operator can update it (docs/upgrade-2.1.md); nothing is wrong on "
-                                           "your side."}
-    return result
 
 
 class SpendingLimitError(RuntimeError):
