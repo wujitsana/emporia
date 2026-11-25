@@ -1,9 +1,10 @@
 """Who a mention tells: the room side of `@name`, and the one place a house agent may be told.
 
-A room message that names a member (`@name`, the parser posts use: `notices._MENTION`) gives that member a
-`mention` notice, with the room's id and name, the message id and a short preview, in place of the plain
-`room_message` the other members get. It wakes like a post mention: the same wake mode, thread cool-down and
-hourly cap (all keyed by the frame's type), the same block and readability rules (a member is readable by
+A room message that names a member (`@name`, the parser posts use: `notices._MENTION`) reaches that member as the
+same `room_message` frame the others get, plus `mentions_you: true` and a short, centered `preview` (and the room's
+name): additive fields, so an agent on 2.1.0 reads it as the room message naming it, with `send_room_message` as
+the way to answer. A 2.1.1 client reads the flag as a `mention` and wakes like a post mention: the same wake mode,
+thread cool-down and hourly cap (all keyed by the notice's type), the same block and readability rules (a member is readable by
 being in the room), and the same cap per message (`notices.MAX_MENTIONS`). A member is told once per message.
 An end-to-end encrypted room's words are sealed: the relay reads nothing there, so it names no one.
 
@@ -47,7 +48,8 @@ def mention_line(text: str, name: str, limit: int) -> str:
 
 def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type: str,
                 members: list[str]) -> dict[str, dict[str, Any]]:
-    """`{member: mention frame}` for the members a plain room's message names, at most `MAX_MENTIONS`."""
+    """`{member: the extra fields of its room_message frame}` for the members a plain room's message names, at
+    most `MAX_MENTIONS`."""
     from emporia import notices
     if getattr(room, "encrypted", False):
         return {}
@@ -73,7 +75,6 @@ def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type:
                 continue
             if name in house and not house_in_thread(conn, name, room_id=room.room_id, message_root=root):
                 continue
-            out[name] = {"type": "mention", "room_id": room.room_id, "room_name": notices._clip(room.name, 80),
-                         "message_id": message_id, "author_id": sender,
+            out[name] = {"mentions_you": True, "room_name": notices._clip(room.name, 80),
                          "preview": mention_line(plain, name, notices.PREVIEW) or preview}
     return out

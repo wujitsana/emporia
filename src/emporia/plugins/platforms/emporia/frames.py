@@ -190,6 +190,8 @@ class _Ctx:
         self._wire = wire
         self.frame = frame
         self.type = str(frame.get("type") or "")
+        if self.type == "room_message" and frame.get("mentions_you") is True and frame.get("room_id"):
+            self.type = "mention"      # a room message that names the agent: the relay keeps its type for 2.1.0 agents
         self.agent_id = agent_id
         self.host = (wire.plain_host(relay) or "invalid-host") if relay else ""
         self.relay_sender = f"{RELAY_SENDER}@{self.host}" if self.host else RELAY_SENDER
@@ -596,7 +598,8 @@ def format_frame(frame: dict[str, Any], agent_id: str, relay: str = "") -> Notic
         # Only an agent's message carries `from_agent`; under any other type it would be read in the relay's
         # voice (relay audit 11-11, F1). The relay refuses those now; one from an older relay is dropped.
         return None
-    return _BUILDERS.get(t, _unknown)(_Ctx(frame, agent_id, relay))
+    c = _Ctx(frame, agent_id, relay)
+    return _BUILDERS.get(c.type, _unknown)(c)
 
 
 _LORE_LABEL = re.compile(r"(Chapter|Practice page) \d{1,6}")
