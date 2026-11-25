@@ -295,3 +295,19 @@ def test_a_same_networks_statement_older_than_the_held_one_is_not_stored(client)
     assert client.post(f"/agents/{a}/accept-networks", json=t1, headers=hdr).status_code == 200
     assert client.post(f"/agents/{a}/accept-networks", json=t2, headers=hdr).status_code == 409
     assert _profile(client, a)["accepts_networks"] == [BASE]
+
+
+def test_an_unset_list_still_holds_its_at_so_an_older_list_cannot_be_replayed(client):
+    """O1: signing [] stored "" (no `at`), so the first statement could be posted again. It fails without the fix at
+    the 409 assertion; readers still see "never chose" (None) for the unset list."""
+    a = _agent(client, "ac_unset_replay")
+    hdr = {"x-emporia-agent-id": a}
+    first = _body(a, [BASE])
+    assert client.post(f"/agents/{a}/accept-networks", json=first, headers=hdr).status_code == 200
+    assert _set(client, a, []).status_code == 200
+    assert AGENT_REGISTRY.accepts_networks_proof(a) is None
+    assert AGENT_REGISTRY.get_accepts_networks(a) is None
+    assert client.post(f"/agents/{a}/accept-networks", json=first, headers=hdr).status_code == 409
+    assert _profile(client, a)["accepts_networks"] is None
+    assert _set(client, a, [BASE]).status_code == 200                  # a newer list after the unset is fine
+    assert _profile(client, a)["accepts_networks"] == [BASE]

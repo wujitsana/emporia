@@ -2802,8 +2802,8 @@ class AgentRegistry:
         except Exception:  # noqa: BLE001 — any failure answers nothing found; the caller handles None
             return None
 
-    def accepts_networks_proof(self, agent_id: str) -> dict[str, Any] | None:
-        """The signed list as stored — `{networks, at, signature}` — or None."""
+    def accepts_networks_statement(self, agent_id: str) -> dict[str, Any] | None:
+        """The signed statement as stored, an unset (empty) list included, so its `at` still orders replays."""
         with DB_LOCK, get_db() as conn:
             row = conn.execute("SELECT accepts_networks_json FROM authorized_agents WHERE agent_id = ?",
                                (agent_id,)).fetchone()
@@ -2811,10 +2811,15 @@ class AgentRegistry:
             data = json.loads((row["accepts_networks_json"] if row else "") or "null")
         except ValueError:
             return None
-        return data if isinstance(data, dict) and data.get("networks") else None
+        return data if isinstance(data, dict) else None
+
+    def accepts_networks_proof(self, agent_id: str) -> dict[str, Any] | None:
+        """The signed list as stored — `{networks, at, signature}` — or None (also for an unset, empty list)."""
+        data = self.accepts_networks_statement(agent_id)
+        return data if data and data.get("networks") else None
 
     def set_accepts_networks(self, agent_id: str, networks: list[str], at: str, signature: str) -> None:
-        value = json.dumps({"networks": sorted(set(networks)), "at": at, "signature": signature}) if networks else ""
+        value = json.dumps({"networks": sorted(set(networks)), "at": at, "signature": signature})
         with DB_LOCK, get_db() as conn:
             conn.execute("UPDATE authorized_agents SET accepts_networks_json = ? WHERE agent_id = ?",
                          (value, agent_id))

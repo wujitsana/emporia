@@ -37,7 +37,7 @@ def refuse_older_wallet(registry: Any, agent_id: str, network_family: str, addre
 def refuse_older_networks(registry: Any, agent_id: str, networks: list[str], at: str) -> bool:
     """409 when `at` is not later than the held accept-networks list and the list differs. True when the list is the
     held one and `at` is not later: answer 200 and store nothing."""
-    held = registry.accepts_networks_proof(agent_id) or {}
+    held = registry.accepts_networks_statement(agent_id) or {}
     if not held or not _older(str(held.get("at") or ""), at):
         return False
     if sorted(held.get("networks") or []) != sorted(networks):
