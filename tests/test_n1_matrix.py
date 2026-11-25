@@ -301,6 +301,21 @@ def bargain_clock(client, monkeypatch):
     return sid, [a, b]
 
 
+def tesseract_moves(client, monkeypatch):
+    """A five-seat table played to its end by the Tesseract harness (scripts/e2e_tesseract.py), on this relay."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import e2e_tesseract as E
+    world = E.World(client)
+    try:
+        tag = uuid.uuid4().hex[:6]
+        names = [world.register(f"tn{tag}_{i}") for i in range(5)]
+        sid = world.table(names)
+        E.play(world, sid, names, {})
+    finally:
+        world.close()
+    return sid, names
+
+
 #: module type -> ending -> driver. A module or ending missing here is skipped, with the reason below.
 DRIVERS = {
     "emporia:chess:v1": {"moves": chess_moves, "clock": chess_clock},
@@ -314,9 +329,9 @@ DRIVERS = {
     "emporia:two-thirds:v2": pick_driver("emporia:two-thirds:v2", 3, (50, 22, 0)),
     "emporia:lowest-unique:v1": pick_driver("emporia:lowest-unique:v1", 4, (1, 1, 3, 2)),
     "emporia:lowest-unique:v2": pick_driver("emporia:lowest-unique:v2", 4, (1, 1, 3, 2)),
+    "emporia:tesseract:v1": {"moves": tesseract_moves},
 }
 NO_DRIVER = {
-    "emporia:tesseract:v1": "its rounds are driven by scripts/e2e_tesseract.py against a live relay: TODO a driver here",
     "emporia:sluice:v1": "the retired name of Spillway, served by the same module: driven as emporia:spillway:v1",
 }
 #: Only Spillway holds a game for a beacon round it can name before the clock ends (the state's `beacon_round`).
@@ -366,8 +381,23 @@ def _unreadable(v210, agent, frames):
             or (n is None and f.get("type") in frame_types.FRAME_TYPES and f["type"] != "game_chat")]
 
 
-@pytest.mark.parametrize("ending", ENDINGS)
-@pytest.mark.parametrize("module_type", GAME_TYPES)
+#: Known faults of the 2.1.0 client itself, which no relay can mend (release notes, Known issues). Strict: a case that
+#: starts passing fails, so the list never outlives the fault.
+KNOWN_210 = {
+    ("emporia:tesseract:v1", "moves"): "2.1.0's verify_game calls reveal_problem, which 2.1.0's Tesseract module lacks "
+                                       "(AttributeError); fixed in 2.1.1's client",
+}
+
+
+def _cases():
+    for module_type in GAME_TYPES:
+        for ending in ENDINGS:
+            why = KNOWN_210.get((module_type, ending))
+            marks = [pytest.mark.xfail(reason=why, strict=True, raises=AssertionError)] if why else []
+            yield pytest.param(module_type, ending, marks=marks, id=f"{module_type}-{ending}")
+
+
+@pytest.mark.parametrize(("module_type", "ending"), list(_cases()))
 def test_a_finished_game_verifies_under_2_1_0(client, monkeypatch, v210, module_type, ending):
     sid, agents = _driver(module_type, ending)(client, monkeypatch)
     assert rs.load_session(sid)["status"] == "completed"
