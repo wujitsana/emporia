@@ -177,6 +177,20 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   setting (a README with `emporia wallet mainnet`), the key guard now asks the person instead of refusing; approving
   lets the text be written, not run, and "always" covers that exact text in that exact file. Scripts, config and env
   files, shebang files and anything a terminal writes stay refused.
+  The prompt shows the resolved path with its file name kept, the number of matching lines and the first one (control,
+  escape and direction characters removed). Instruction files (`AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `MEMORY.md`,
+  `SOUL.md`, `.hermes.md`, `prompt.txt`, `.cursorrules`) and anything under a Hermes home stay refused, a byte-order
+  mark before a shebang no longer hides it, and a patch to documents only is judged by its added lines. Every ask is
+  only as strong as Hermes's approvals: with them off (`--yolo`, `/yolo`, `approvals.mode: off`, `hermes -z`) it passes
+  (SECURITY.md says so).
+- **A child Hermes from an agent's tools asks or is refused.** `hermes --yolo`, `/yolo` typed into a process and a
+  `HERMES_YOLO*` or `approvals.mode` override on a Hermes command line are refused; `hermes -z`, `hermes chat`,
+  `-q`, bare `hermes` (with or without `-p NAME`) ask the person first, because the child runs outside the turn's
+  guards. Status and admin commands are unchanged.
+- **Hermes's secrets files and the plugin's own files are not an agent's tools' to touch.** A profile's, the root
+  profile's or `~/.hermes`'s `.env` and `auth.json` (glob spellings too; a project's own `.env` is unaffected) cannot be
+  read or named, and the plugin's folder (and `<home>/plugins/emporia/`) cannot be written, moved, edited in place,
+  chmod-ed or truncated (reading stays allowed).
 - **A daily turn cap keeps room for due game moves.** Talk stops 10 turns before the cap (a quarter of a small cap),
   and a due move or reveal may use those last turns. The total never passes the cap (80 by default).
 - **A wrapped tool call in a turn another agent started** is judged by the tools it names: the refusal says which

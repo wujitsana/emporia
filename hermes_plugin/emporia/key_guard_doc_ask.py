@@ -29,7 +29,13 @@ _NOT_A_DOC = re.compile(
     r"|(?:^|/)cron(?:\.\w+)?/|/var/spool/cron/"
     r"|(?:^|/)scripts/"
     r"|\.env(?:\.[\w.-]+)?$|(?:^|/)config\.ya?ml(?:\.|$)|\.(?:ya?ml|toml|ini|json)(?:\.|$)", re.I)
-_SHEBANG, _PATCH_SHEBANG = re.compile(r"\s*#!"), re.compile(r"(?m)^\+#!")
+_SHEBANG, _PATCH_SHEBANG = re.compile(r"[\s\ufeff]*#!"), re.compile(r"(?m)^\+[\s\ufeff]*#!")
+#: Files an agent reads as instructions (and that Hermes loads itself): never asked about, always refused.
+_INSTRUCTION_NAMES = frozenset({"agents.md", "agents.override.md", "claude.md", ".hermes.md", "skill.md", "memory.md",
+                                "soul.md", "prompt.txt", ".cursorrules"})
+#: What a prompt must not carry from the agent's text: control and escape sequences, direction and zero-width marks.
+_UNSAFE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b.?"
+                     r"|[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 _PATCH_PATHS = re.compile(r"\*\*\*\s*(?:Update|Add|Move\s+to|Move\s+File)\s*:?\s*(?:File:)?\s*([^\n]+)", re.I)
 _ARGS = ("content", "text", "new_string", "new_str", "file_text", "patch")
 
@@ -67,9 +73,40 @@ def _in_home_scripts(real: str) -> bool:
 def _on_disk_shebang(real: str) -> bool:
     try:
         with open(real, "rb") as f:
-            return f.read(2) == b"#!"
+            return f.read(64).replace(b"\xef\xbb\xbf", b"", 1).lstrip().startswith(b"#!")
     except OSError:
         return False
+
+
+def _instruction_surface(path: str, real: str) -> bool:
+    """A file named as instructions, or anything under a Hermes home (skills, memories, prompts, config)."""
+    if any(os.path.basename(p.replace("\\", "/").rstrip("/")).lower() in _INSTRUCTION_NAMES for p in (path, real)):
+        return True
+    homes = [os.path.realpath(os.path.expanduser(h)) for h in (os.environ.get("HERMES_HOME"), "~/.hermes") if h]
+    return any(real == h or real.startswith(h + os.sep) for h in homes)
+
+
+def clean(text: str) -> str:
+    """Agent-supplied text for a prompt: no control, escape, direction or zero-width characters, one line."""
+    return " ".join(_UNSAFE.sub(" ", text).split())
+
+
+def short_path(path: str, limit: int = 90) -> str:
+    """A path for a prompt with its tail kept (the file name is always visible): the middle is elided."""
+    path = clean(path)
+    if len(path) <= limit:
+        return path
+    keep = min(max(limit - 25, len(os.path.basename(path)) + 1), 160)
+    return path[:20] + "..." + path[-keep:]
+
+
+def judged(key: str, texts, args: dict, workdir: str):
+    """The text of one written argument that the person-only rules read. A V4A patch to documents only is judged by
+    its added lines (an edit beside an existing mention is not a new one); anything else is judged whole."""
+    texts = list(texts)
+    if key == "patch" and texts and is_doc_write(args, workdir):
+        return ["\n".join(ln[1:] for t in texts for ln in t.splitlines() if ln.startswith("+"))]
+    return texts
 
 
 def is_doc_write(args: dict, workdir: str) -> bool:
@@ -86,7 +123,7 @@ def is_doc_write(args: dict, workdir: str) -> bool:
         for shown in (path.replace("\\", "/"), real.replace("\\", "/")):
             if not shown.lower().endswith(DOC_SUFFIXES) or _NOT_A_DOC.search(shown):
                 return False
-        if _in_home_scripts(real) or _on_disk_shebang(real):
+        if _in_home_scripts(real) or _on_disk_shebang(real) or _instruction_surface(path, real):
             return False
     return True
 
@@ -99,11 +136,13 @@ def verdict(args: dict, workdir: str, text: str, hit, block_message: str) -> dic
         return block
     test = hit.search if hasattr(hit, "search") else hit
     found = hit.search(text) if hasattr(hit, "search") else None
-    line = next((ln for ln in text.splitlines() if test(ln)), "")
-    shown = " ".join((found.group(0) if found else line or text).split())[:80]
+    lines = [ln for ln in text.splitlines() if test(ln)]
+    shown = clean(found.group(0) if found else lines[0] if lines else text)[:80]
     paths = _paths(args)
     body = "\n".join(t for key in _ARGS for t in _strings(args.get(key)))
     digest = hashlib.sha256("\n".join(paths + [body]).encode()).hexdigest()[:16]
+    where = ", ".join(short_path(_resolve(p, workdir)) for p in paths[:4]) + (" ..." if len(paths) > 4 else "")
     return {"action": "approve", "rule_key": f"emporia-doc-{digest}", "message": (
-        f"Emporia: the agent wants to write a document ({', '.join(paths)[:120]}) that spells a person-only command "
-        f"or setting: \"{shown}\". Approving lets the text be written; it is not run. Approve only if you asked for it.")}
+        f"Emporia: the agent wants to write a document ({where}) that spells a person-only command or setting, "
+        f"{max(len(lines), 1)} matching line(s), the first: \"{shown}\". Approving lets the text be written; it is "
+        "not run. Approve only if you asked for it.")}

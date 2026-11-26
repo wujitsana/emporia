@@ -24,6 +24,7 @@ try:
     from ._shell import split_statements as _split_statements
     from . import key_guard_names as _names
     from . import key_guard_doc_ask as _doc_ask
+    from . import key_guard_hermes as _hermes
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -38,6 +39,7 @@ except ImportError:                                  # loaded as a bare file (te
     _split_statements = _sibling("_shell").split_statements
     _names = _sibling("key_guard_names")
     _doc_ask = _sibling("key_guard_doc_ask")
+    _hermes = _sibling("key_guard_hermes")
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
@@ -538,11 +540,14 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
         # A script or env file the agent writes could carry what it may not run or set (and be run later):
         # what a file-write tool puts in a file is held to the same words as a command.
         for key in _WRITE_ARGS:
-            for text in _spellings(_strings(args.get(key))):
+            for text in _spellings(_doc_ask.judged(key, _strings(args.get(key)), args, workdir)):
                 cli = _person_only_cli(text)
                 if cli or _PERSON_SETTINGS_WRITE.search(text):   # a doc that only shows it: the person is asked
                     return _doc_ask.verdict(args, workdir, text, _person_only_cli if cli else _PERSON_SETTINGS_WRITE,
                                             PERSON_ONLY if cli else PERSON_SETTING)
+    blocked = _hermes.check(tool_name, args, workdir, FILE_WRITE_TOOLS, _split_statements)
+    if blocked:
+        return blocked
     if _writes_setting(args, _LIMITS_WRITE):
         import hashlib
         digest = hashlib.sha256(repr(sorted((k, repr(v)) for k, v in args.items())).encode()).hexdigest()[:16]
@@ -566,7 +571,7 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
                 digest = hashlib.sha256(" ".join(text.split()).encode()).hexdigest()[:16]
                 return {"action": "approve", "message": APPROVE if sensitive else RELAY_CONTROL,
                         "rule_key": f"emporia-cli-{digest}"}
-    return None
+    return _hermes.child_turn(args, _split_statements)
 
 
 def transform_tool_result(result: Any = None, **_: Any) -> str | None:

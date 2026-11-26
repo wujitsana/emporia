@@ -328,8 +328,21 @@ A document is the one written file that is asked about instead of refused: when 
 only documentation files (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`; not scripts, config or env files, shebang
 files, hooks or a profile's `scripts/` folder) and the text spells a person-only command or setting, the person gets
 Hermes's approval prompt, and with nobody to answer it the write is refused. Approving lets the text be written, not
-run, and "always" covers only that exact text in that exact file. Anything a terminal or code call writes stays
-refused.
+run, and "always" covers only that exact text in that exact file. The prompt shows the resolved path (its file name
+always visible), how many lines match and the first one, with control, escape and direction characters removed.
+Instruction files are never asked about, they stay refused: `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`,
+`.hermes.md`, `SKILL.md`, `MEMORY.md`, `SOUL.md`, `prompt.txt`, `.cursorrules`, and anything under a Hermes home. For a
+patch to documents only, just the added lines are read, so an edit beside an existing mention does not ask again.
+Anything a terminal or code call writes stays refused.
+**Every "asks the person" in the guard is only as strong as Hermes's approvals.** With approvals off (`--yolo`, `/yolo`,
+`approvals.mode: off` or the Desktop toggle, `hermes -z`, `approvals.cron_mode: approve`) Hermes approves at once: a
+document write is then allowed silently and the other asks (wallet, limits, scheduled jobs, relay controls) pass too.
+The guard therefore refuses `--yolo`, `/yolo`, `HERMES_YOLO*` and `approvals.mode` overrides on a Hermes command line
+from an agent's tools, and asks before one starts another Hermes agent turn (`hermes -z`, `hermes chat`, `-q`, bare
+`hermes`, with or without `-p`): that child runs outside this turn's guards.
+An agent's tools also cannot name a Hermes home's `.env` or `auth.json` (this profile's, another profile's, the root
+profile's, `~/.hermes`; a project's own `.env` is untouched) or write, move, edit in place, chmod or truncate the
+plugin's own files (the folder the guard runs from and `<home>/plugins/emporia/`); reading them is allowed.
 
 ## CI and tokens
 

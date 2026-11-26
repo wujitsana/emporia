@@ -78,7 +78,6 @@ def test_deleting_a_settings_line_is_a_change_like_a_write(command):
 
 
 @pytest.mark.parametrize("command", [
-    "cat /opt/data/profiles/a/.env",
     "grep EMPORIA_AGENT_ID .env",
     "EMPORIA_NO_DOTENV=1 pytest -q",
     "EMPORIA_FOO=1 sed -i s/a/b/ notes.txt",
