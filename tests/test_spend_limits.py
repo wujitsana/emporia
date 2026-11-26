@@ -14,7 +14,7 @@ SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "emporia"
 def test_the_wallet_and_setup_use_the_same_daily_cap():
     assert agent_wallet.DEFAULT_MAX_DAILY_CENTS == spend_limits.DEFAULT_MAX_DAILY_CENTS == 2500
     args = build_parser().parse_args(["setup", "agent", "x"])
-    assert args.max_daily_cents == spend_limits.DEFAULT_MAX_DAILY_CENTS
+    assert args.max_daily_cents is None              # not given: setup takes the agent's own, else the built-in
 
 
 def test_no_other_daily_cap_number_is_written_in_the_code():
@@ -38,3 +38,14 @@ def test_agent_settings_prints_the_real_defaults():
     by_key = {s.key: s for s in agent_settings.SETTINGS}
     assert by_key["max_daily_cents"].recommended.startswith(f"{spend_limits.DEFAULT_MAX_DAILY_CENTS} ")
     assert by_key["max_payment_cents"].recommended.startswith(f"{spend_limits.DEFAULT_MAX_PAYMENT_CENTS} ")
+
+
+def test_a_limit_flag_equal_to_the_built_in_still_wins_over_a_stored_one(tmp_path, monkeypatch):
+    """`--max-daily-cents 2500` on an agent whose settings say 5000 sets 2500 (it once looked "not given")."""
+    from emporia.cli import setup as s
+    args = build_parser().parse_args(["setup", "agent", "x", "--max-daily-cents", "2500"])
+    stored = {"EMPORIA_X402_MAX_DAILY_CENTS": "5000", "EMPORIA_X402_MAX_PAYMENT_CENTS": "700"}
+    s._resolve_limits(args, stored)
+    assert args.max_daily_cents == 2500                       # given: wins, even at the built-in value
+    assert args.max_payment_cents == 700                      # not given: the agent's own
+    assert args.approve_above_cents == 500                    # not given, nothing stored: the built-in

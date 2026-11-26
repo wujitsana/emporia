@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
 import argparse
 
 
@@ -49,8 +48,8 @@ def add_setup_parsers(sub) -> None:
     ag.add_argument("name", nargs="?", default="")
     ag.add_argument("--wallet", action="store_true", help="give it an EVM wallet (USDC on Base, Tempo)")
     ag.add_argument("--solana", action="store_true", help="give it a Solana wallet (USDC on Solana)")
-    ag.add_argument("--approve-above-cents", type=int, default=500,
-                    help="ask the operator before any payment above this (default $5)")
+    ag.add_argument("--approve-above-cents", type=int, default=None,
+                    help="ask the operator before any payment above this (default $5, or the agent's own)")
     ag.add_argument("--role", choices=["marketplace", "developer", "both"], default="",
                     help="marketplace (wallet, no terminal/files — recommended for money), developer "
                          "(tools, no wallet) or both (not recommended on the local backend)")
@@ -98,8 +97,8 @@ def add_setup_parsers(sub) -> None:
                          "--home-relay, default its current relay) or nomad (no home). Asked when an agent that "
                          "lives on one relay is pointed at another; default here")
     ag.add_argument("--home-relay", default="", help="with --home visit: the relay that stays its home")
-    ag.add_argument("--max-payment-cents", type=int, default=1000)
-    ag.add_argument("--max-daily-cents", type=int, default=DEFAULT_MAX_DAILY_CENTS)
+    ag.add_argument("--max-payment-cents", type=int, default=None)       # None: the agent's own, else the built-in
+    ag.add_argument("--max-daily-cents", type=int, default=None)
     ag.add_argument("--sync-model", action=argparse.BooleanOptionalAction, default=None,
                     help="a NEW profile uses this profile's model (never its API key; asked if neither flag "
                          "is given). An existing profile's model is never changed by setup")

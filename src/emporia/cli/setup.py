@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
+from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 import argparse
 import os
 import re
@@ -108,6 +108,16 @@ def _tools_still_on(profile: Path) -> bool:
     from emporia.cli.roles import MARKETPLACE_OFF
     off = set(profile_role_off(installer().load_yaml(profile / "config.yaml")))
     return any(t not in off for t in MARKETPLACE_OFF)
+
+
+def _resolve_limits(args: argparse.Namespace, current: dict[str, str]) -> None:
+    """P216: a limit flag not given (None) takes the agent's own value, else the built-in one. A flag given always wins,
+    even when it equals the built-in (it once looked "not given", so a stored 5000 survived `--max-daily-cents 2500`)."""
+    for attr, var, built_in in (("max_payment_cents", "EMPORIA_X402_MAX_PAYMENT_CENTS", DEFAULT_MAX_PAYMENT_CENTS),
+                                ("max_daily_cents", "EMPORIA_X402_MAX_DAILY_CENTS", DEFAULT_MAX_DAILY_CENTS),
+                                ("approve_above_cents", "EMPORIA_PAYMENT_APPROVAL_CENTS", 500)):
+        if getattr(args, attr, None) is None:
+            setattr(args, attr, int(current[var]) if current.get(var, "").isdigit() else built_in)
 
 
 class _StopSetup(Exception):
@@ -304,13 +314,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     accept_list: list[str] | None = None     # the networks it takes payment on, once chosen
     accept_sent = False
     from emporia.networks import label as label_of
-    if existing:   # P216: its own limits are the defaults, not the built-in ones
-        current = inst.harvest_env(profile)
-        for attr, var, built_in in (("max_payment_cents", "EMPORIA_X402_MAX_PAYMENT_CENTS", 1000),
-                                    ("max_daily_cents", "EMPORIA_X402_MAX_DAILY_CENTS", DEFAULT_MAX_DAILY_CENTS),
-                                    ("approve_above_cents", "EMPORIA_PAYMENT_APPROVAL_CENTS", 500)):
-            if getattr(args, attr) == built_in and current.get(var, "").isdigit():
-                setattr(args, attr, int(current[var]))
+    _resolve_limits(args, inst.harvest_env(profile) if existing else {})
     if wallet and _TTY and not (args.wallet or args.solana):
         heading("Spending limits", "It never pays more than these, whatever it is asked.")
         args.max_payment_cents = prompt_cents("Largest single payment", args.max_payment_cents)

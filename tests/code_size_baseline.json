@@ -81,7 +81,7 @@
   "src/emporia/cli/relay_ops.py::_lab_create": 112,
   "src/emporia/cli/seed.py::cmd_relay_seed": 125,
   "src/emporia/cli/settings.py::agent_settings": 242,
-  "src/emporia/cli/setup.py::_setup_agent_body": 256,
+  "src/emporia/cli/setup.py::_setup_agent_body": 250,
   "src/emporia/cli/signer.py::_signer_host": 88,
   "src/emporia/cli/signer_add.py::_signer_add": 108,
   "src/emporia/cli/signer_add.py::_signer_policy": 92,
