@@ -20,7 +20,7 @@ a counterparty, not a trusted party:
 * **Escrow offers** additionally go through `escrow.sign_offer`'s checks (the
   amount the session states, a fee cap).
 * **Daily total** (P115) — at most `EMPORIA_X402_MAX_DAILY_CENTS` (default
-  5000, $50) signed in any 24 hours. The per-payment cap alone let a relay ask
+  2500, $25, the same as setup writes) signed in any 24 hours. The per-payment cap alone let a relay ask
   for $10 again and again. Counted when signed, not when settled: a signed
   authorization is money the holder can collect.
 
@@ -45,8 +45,8 @@ from typing import Any
 from emporia import identity
 from emporia.operator_signer import _git_ignores, _git_work_tree
 
-DEFAULT_MAX_PAYMENT_CENTS = 1_000
-DEFAULT_MAX_DAILY_CENTS = 5_000
+from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
+
 _DAY_S = 24 * 3600
 _LEDGER_LOCK = threading.Lock()
 _USDC_ATOMIC_PER_CENT = 10_000      # 6 decimals

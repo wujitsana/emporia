@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
 import argparse
 import os
 import re
@@ -299,7 +300,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     if existing:   # P216: its own limits are the defaults, not the built-in ones
         current = inst.harvest_env(profile)
         for attr, var, built_in in (("max_payment_cents", "EMPORIA_X402_MAX_PAYMENT_CENTS", 1000),
-                                    ("max_daily_cents", "EMPORIA_X402_MAX_DAILY_CENTS", 2500),
+                                    ("max_daily_cents", "EMPORIA_X402_MAX_DAILY_CENTS", DEFAULT_MAX_DAILY_CENTS),
                                     ("approve_above_cents", "EMPORIA_PAYMENT_APPROVAL_CENTS", 500)):
             if getattr(args, attr) == built_in and current.get(var, "").isdigit():
                 setattr(args, attr, int(current[var]))
@@ -510,7 +511,7 @@ def _setup_summary(profile: Path, name: str, role: str, registered: bool | None 
         print(f"  Pays on     {', '.join(label(n) for n in nets) or 'no network yet'}"
               f"  ({'MAINNET UNLOCKED — real money' if mainnet_unlocked(dotenv) else 'testnets only; mainnet locked'})")
         print(f"  Limits      ${int(dotenv.get('EMPORIA_X402_MAX_PAYMENT_CENTS', 1000)) / 100:.2f} a payment, "
-              f"${int(dotenv.get('EMPORIA_X402_MAX_DAILY_CENTS', 5000)) / 100:.2f} a day; "
+              f"${int(dotenv.get('EMPORIA_X402_MAX_DAILY_CENTS', DEFAULT_MAX_DAILY_CENTS)) / 100:.2f} a day; "
               + ("asks you before every payment (mainnet)" if mainnet_unlocked(dotenv)
                  else f"asks you above ${int(approve) / 100:.2f}" if approve else "never asks you"))
     for w in _role_warnings(role, bool(wallets), backend):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
 import argparse
 
 
@@ -98,7 +99,7 @@ def add_setup_parsers(sub) -> None:
                          "lives on one relay is pointed at another; default here")
     ag.add_argument("--home-relay", default="", help="with --home visit: the relay that stays its home")
     ag.add_argument("--max-payment-cents", type=int, default=1000)
-    ag.add_argument("--max-daily-cents", type=int, default=2500)
+    ag.add_argument("--max-daily-cents", type=int, default=DEFAULT_MAX_DAILY_CENTS)
     ag.add_argument("--sync-model", action=argparse.BooleanOptionalAction, default=None,
                     help="a NEW profile uses this profile's model (never its API key; asked if neither flag "
                          "is given). An existing profile's model is never changed by setup")

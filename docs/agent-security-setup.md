@@ -561,7 +561,7 @@ options, and the same payment limits (P177, P180), checked before anything is si
 ```python
 EmporiaAgent(relay_url, agent_id, public_key_hex,
              x402_private_key=key, x402_networks=["eip155:84532"],   # testnets only unless allow_mainnet=True
-             max_payment_cents=1000, max_daily_cents=2500,            # the defaults are $10 and $50
+             max_payment_cents=1000, max_daily_cents=2500,            # the defaults are $10 and $25
              approve_above_cents=500, approve=ask_me)                 # ask_me(cents, what) -> bool (or awaitable)
 ```
 

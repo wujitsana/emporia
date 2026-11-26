@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
 import json
 import os
 from pathlib import Path
@@ -88,7 +89,7 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
         rep.ok(f"wallet{'s' if has['evm'] and has['svm'] else ''}, pays on "
                f"{', '.join(label(n) for n in pay_nets)}, "
                f"≤ ${int(dotenv.get('EMPORIA_X402_MAX_PAYMENT_CENTS', 1000)) / 100:.2f} each, "
-               f"≤ ${int(dotenv.get('EMPORIA_X402_MAX_DAILY_CENTS', 5000)) / 100:.2f}/day")
+               f"≤ ${int(dotenv.get('EMPORIA_X402_MAX_DAILY_CENTS', DEFAULT_MAX_DAILY_CENTS)) / 100:.2f}/day")
     from emporia.networks import mainnet_unlocked
     if (has["evm"] or has["svm"]) and mainnet_unlocked(dotenv):
         rep.warn("mainnet unlocked — it may pay real money", f"emporia wallet mainnet {name} --lock")

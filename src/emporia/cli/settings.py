@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
 import json
 from pathlib import Path
 from typing import Any
@@ -313,7 +314,7 @@ def agent_settings(profile: Path, agent_id: str) -> list[dict[str, Any]]:
             money("Largest single payment", "EMPORIA_X402_MAX_PAYMENT_CENTS", 1000, "per payment",
                   "Anything bigger is refused before it is signed.",
                   f"emporia wallet limits {name} --max-payment-cents 1000"),
-            money("Most in 24 hours", "EMPORIA_X402_MAX_DAILY_CENTS", 5000, "per day",
+            money("Most in 24 hours", "EMPORIA_X402_MAX_DAILY_CENTS", DEFAULT_MAX_DAILY_CENTS, "per day",
                   "The most it can spend in a day, even if someone takes it over.",
                   f"emporia wallet limits {name} --max-daily-cents 2500"),
             item(_G_MONEY, "Asks you above", f"${approve_c / 100:.2f} per payment" if approve else "never asks",

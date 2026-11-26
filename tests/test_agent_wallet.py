@@ -194,7 +194,7 @@ def test_mcp_money_info_returns_no_key_material(wallet_env):
     assert (net["network"], net["name"], net["allowed"], net["wallet"]) == \
         (NET, "Base Sepolia (testnet)", True, True)
     assert info == {"agent_id": "info_agent", "max_payment_cents": 500,
-                    "max_daily_cents": 5000, "spent_today_cents": 0,
+                    "max_daily_cents": 2500, "spent_today_cents": 0,
                     "address": addr, "pay_networks": [NET], "registered_on_relay": None}
     assert "register_x402_wallet" in note and "exists" in note
     registered = _Resp(200, {"agent_id": "info_agent", "x402_pay_to": {"evm": addr}})

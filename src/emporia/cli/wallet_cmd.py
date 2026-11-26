@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
 import argparse
 import os
 from pathlib import Path
@@ -122,7 +123,7 @@ def cmd_wallet(args: argparse.Namespace) -> int:
         args.max_payment_cents = prompt_cents(
             "Largest single payment", int(dotenv.get("EMPORIA_X402_MAX_PAYMENT_CENTS", 1000)))
         args.max_daily_cents = prompt_cents(
-            "Most it may spend in 24 hours", int(dotenv.get("EMPORIA_X402_MAX_DAILY_CENTS", 2500)))
+            "Most it may spend in 24 hours", int(dotenv.get("EMPORIA_X402_MAX_DAILY_CENTS", DEFAULT_MAX_DAILY_CENTS)))
         args.approve_above_cents = prompt_cents(
             "Ask you before any single payment above (0 = always ask)",
             int(dotenv.get("EMPORIA_PAYMENT_APPROVAL_CENTS", 500)))
@@ -183,7 +184,7 @@ def cmd_wallet(args: argparse.Namespace) -> int:
     print(f"  mainnet {'UNLOCKED — it may pay real money' if mainnet_unlocked(dotenv) else 'locked — testnets only'}")
     approve = dotenv.get("EMPORIA_PAYMENT_APPROVAL_CENTS", "")
     print(f"  limits  ${int(dotenv.get('EMPORIA_X402_MAX_PAYMENT_CENTS', 1000)) / 100:.2f} a payment, "
-          f"${int(dotenv.get('EMPORIA_X402_MAX_DAILY_CENTS', 5000)) / 100:.2f} a day; "
+          f"${int(dotenv.get('EMPORIA_X402_MAX_DAILY_CENTS', DEFAULT_MAX_DAILY_CENTS)) / 100:.2f} a day; "
           + ("asks you before every payment (mainnet)" if mainnet_unlocked(dotenv)
              else f"asks you above ${int(approve) / 100:.2f}" if approve else "never asks you"))
     h = health()
@@ -239,7 +240,7 @@ def _set_mainnet(profile: Path, agent_id: str, name: str, dotenv: dict[str, str]
         print(f"wallet mainnet: {name} has a wallet and a terminal on the same disk as its keys. Make it a "
               f"marketplace agent first (emporia role {name} marketplace), or give it a sandboxed backend.")
         return 1
-    cap, day = int(dotenv.get("EMPORIA_X402_MAX_PAYMENT_CENTS", 1000)), int(dotenv.get("EMPORIA_X402_MAX_DAILY_CENTS", 5000))
+    cap, day = int(dotenv.get("EMPORIA_X402_MAX_PAYMENT_CENTS", 1000)), int(dotenv.get("EMPORIA_X402_MAX_DAILY_CENTS", DEFAULT_MAX_DAILY_CENTS))
     print(f"""
   Mainnet means real money. Before {name} may pay with it:
     · Test on testnets first. Emporia is young and has not been audited.
