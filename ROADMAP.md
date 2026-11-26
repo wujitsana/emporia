@@ -314,7 +314,7 @@ the portable skill, the SDK's `run_events`). What is next, each waiting on what 
   P160–P161). Add a signer interface so a hosted agent wallet can sign instead, keys never on the
   machine, its own policy on top of ours: Privy (EVM and Solana; a skill is already installed),
   MetaMask Agent Wallet (EVM; server-held keys, simulation, 2FA, a "bring your own phrase" mode
-  that matches ours), Phantom's MCP server (Solana and EVM; browser sign-in), Coinbase Developer
+  that matches ours), a browser-sign-in wallet's MCP server (Solana and EVM), Coinbase Developer
   Platform server wallets (EVM and Solana; server-side spending policies; Coinbase also runs an x402
   facilitator). 11-04: these plug in as **back ends behind our signer** (its limits still apply, the
   provider's policy adds a second set the agent can't change). Signer phase 2a defines that back-end
@@ -331,7 +331,7 @@ the portable skill, the SDK's `run_events`). What is next, each waiting on what 
     limits of the back end's own because MetaMask's outflow limit does not count signatures; its
     "bring your own phrase" mode is not used (signer-phase-2.md § 3.1).
 
-  Next: each tried live on testnet, then Phantom checked the same way.
+  Next: each tried live on testnet, then the browser-sign-in wallet checked the same way.
   Solana Pay is a payment rail for a separate wallet plugin, not a signer back end.
 - **Encrypting the phrase and keys at rest** with a passphrase (today: 0600 files, or linked to
   a password manager since P162).
