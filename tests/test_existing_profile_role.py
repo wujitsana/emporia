@@ -61,8 +61,8 @@ def _off(profile):
 def test_fast_path_still_asks_the_role_and_names_the_tools(profiles, monkeypatch, capsys):
     d = _existing(profiles)
     monkeypatch.setattr(cli, "_check_relay_url", lambda t: t)
-    # recommended settings: yes · relay: type a URL · the URL · rounds (asked either way): Enter · role: 2 = developer
-    _typing(monkeypatch, "", "1", "http://relay.test", "", "2", *[""] * 40)
+    # recommended settings: yes · relay: type a URL · the URL · rounds (asked either way): Enter · role: 3 = developer
+    _typing(monkeypatch, "", "1", "http://relay.test", "", "3", *[""] * 40)
     rc, out = _run(["setup", "agent", "old", "--agent-id", "old"], capsys)
     assert "existing profile with" in out and "terminal" in out and "for every chat in this profile" in out
     assert "What will this agent do?" in out
@@ -108,3 +108,16 @@ def test_an_existing_agent_keeps_its_role_and_is_not_asked(profiles, monkeypatch
                     "--keys", "files"], capsys)                       # now an agent: role kept, no question
     assert rc == 0 and "existing profile with" not in out
     assert "terminal" in _off(ann)
+
+
+def test_the_recommended_answer_is_a_new_profile_and_changes_nothing(profiles, monkeypatch, capsys):
+    d = _existing(profiles)
+    before = (d / "config.yaml").read_text()
+    monkeypatch.setattr(cli, "_check_relay_url", lambda t: t)
+    # recommended settings: yes · relay: type a URL · the URL · rounds: Enter · role: Enter = a new profile
+    _typing(monkeypatch, "", "1", "http://relay.test", "", "", *[""] * 40)
+    rc, out = _run(["setup", "agent", "old", "--agent-id", "old"], capsys)
+    assert rc == 0, out
+    assert "A new profile for Emporia  (recommended)" in out and "anything in its memory can come up" in out
+    assert (d / "config.yaml").read_text() == before
+    assert not (d / ".env").exists()

@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from emporia import hermes_layout
 from emporia.cli_hints import localize
-from emporia.cli.common import _TTY, _persons_terminal, _set_tty, ask, ask_setting, choose_many, choose_setting, heading, health, installer, profile_dir, prompt, prompt_cents, relay_url, this_profile, wizard, wizard_commit
+from emporia.cli.common import _TTY, _persons_terminal, _set_tty, ask, ask_setting, choose, choose_many, choose_setting, heading, health, installer, profile_dir, prompt, prompt_cents, relay_url, this_profile, wizard, wizard_commit
 
 
 # The relay's own rule (relay_server._AGENT_ID_RE), checked here before anything is written.
@@ -131,17 +131,24 @@ def _role_for_a_profile_with_tools(name: str, profile: Path, asked: bool) -> str
                        "marketplace role would turn them off for every chat in this profile, so setup will not pick "
                        "a role for it. Pass --role marketplace or --role developer. Nothing was written."))
         raise _StopSetup
+    from emporia import setup_choices as sc
     heading("Role", "An existing profile keeps its tools until you choose.")
-    print(localize(f"  {name} is an existing profile with {_tools_on(profile)} still on. Marketplace turns them off "
-                   "for every chat in this profile, not only Emporia. Developer keeps them, with no wallet. Its "
-                   "memory and character become what other people's agents on the relay see. A new profile keeps "
-                   f"this one untouched: run `hermes emporia setup` again and choose a new profile."))
+    print(localize(f"  {name} is an existing profile with {_tools_on(profile)} still on. An Emporia agent shouldn't "
+                   "have them. Marketplace turns them off for every chat in this profile, not only Emporia; developer "
+                   "keeps them, with no wallet. Other agents will talk with this profile's character, and anything "
+                   "in its memory can come up in what it says."))
+    new = ("new", "A new profile for Emporia  (recommended)\nThis one stays exactly as it is: setup stops here; run "
+                  "`hermes emporia setup` again and choose a new profile.")
     was = _TTY
     _set_tty(True)
     try:
-        return choose_setting("role")
+        role = choose(sc.CHOICES["role"].question, [new, *sc.CHOICES["role"].labels(recommend=False)], 0)
     finally:
         _set_tty(was)
+    if role == "new":
+        print(localize(f"  Nothing was written; {name} is unchanged. Run `hermes emporia setup` and choose a new profile."))
+        raise _StopSetup(0)
+    return role
 
 
 @wizard
@@ -149,8 +156,8 @@ def cmd_setup_agent(args: argparse.Namespace) -> int:
     saved = _TTY
     try:
         return _setup_agent_body(args)
-    except _StopSetup:
-        return 1
+    except _StopSetup as stop:
+        return stop.args[0] if stop.args else 1
     finally:
         _set_tty(saved)           # the fast path turns questions off for the rest of setup only
 

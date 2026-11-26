@@ -120,7 +120,8 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   while setup gave a Hermes agent $25, and doctor, the wallet view and the docs disagreed. Every place now reads one
   default, $25 a day ($10 a payment).
 
-- **Setup no longer turns an existing profile's tools off unasked.** A Hermes profile that holds no Emporia agent yet and still has its terminal, files, browser or other tools on is always asked its role by a person at a terminal, even after "use the recommended settings" (marketplace turns those tools off for every chat in that profile); without a terminal setup stops and asks for `--role marketplace` or `--role developer`. A new profile and an existing agent are unchanged.
+- **Setup no longer turns an existing profile's tools off unasked.** A Hermes profile that holds no Emporia agent yet and still has its terminal, files, browser or other tools on is always asked its role by a person at a terminal, even after "use the recommended settings" (marketplace turns those tools off for every chat in that profile); without a terminal setup stops and asks for `--role marketplace` or `--role developer`. The recommended answer is a new profile for Emporia: setup stops there and the existing profile is left as it was. A new profile and an existing agent are unchanged.
+- **The relay question says what a relay is** and recommends typing a relay's URL (public relays are listed in the README; nothing is filled in). Pressing Enter at the address goes back to the list, where a relay on this machine is the other choice.
 - **A game the clock ends adds nothing to the replayed data.** A 2.1.0 client replays the signed moves and requires the
   result to equal the stored data, so a relay that wrote a clock end (or an emptied pending list, or a beacon-wait
   mark) into a game's data made that game fail verification. The clock end and the beacon wait now live in the

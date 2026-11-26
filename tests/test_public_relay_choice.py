@@ -42,7 +42,15 @@ def test_menu_lists_the_typed_option_first(monkeypatch):
 def test_empty_answer_never_returns_a_url(monkeypatch):
     asked = _pick_remote(monkeypatch, [])
     assert relay_host._choose_relay() == ""
-    assert len(asked) == 3 and set(asked) == {""}          # asked again, no prefilled value
+    assert len(asked) == 5 and set(asked) == {""}          # Enter goes back to the list twice, then re-asks; never prefilled
+
+
+def test_enter_goes_back_to_the_list(monkeypatch):
+    menus = []
+    _pick_remote(monkeypatch, [""])
+    monkeypatch.setattr(relay_host, "choose", lambda q, options, default=0: menus.append(1) or ("remote" if len(menus) == 1 else "later"))
+    relay_host._choose_relay("http://127.0.0.1:9")
+    assert len(menus) == 2                                   # the empty answer showed the list again
 
 
 def test_typed_address_is_returned(monkeypatch):

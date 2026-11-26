@@ -67,11 +67,12 @@ class Choice:
         assert len(rec) == 1 or self.key == "optional", f"{self.key}: exactly one recommended option"
         return rec[0]
 
-    def labels(self) -> list[tuple[str, str]]:
-        """(value, line) pairs for a menu: the effect, and (recommended) with its reason on one option."""
+    def labels(self, recommend: bool = True) -> list[tuple[str, str]]:
+        """(value, line) pairs for a menu: the effect, and (recommended) with its reason on one option (none when
+        the caller puts its own recommended option first)."""
         cap = lambda t: t[:1].upper() + t[1:]
         def line(o: Option) -> str:
-            text = (f"{o.title or o.value}  (recommended)\n{cap(o.effect)} {o.why}".rstrip() if o.recommended
+            text = (f"{o.title or o.value}  (recommended)\n{cap(o.effect)} {o.why}".rstrip() if o.recommended and recommend
                     else f"{o.title or o.value}\n{cap(o.effect)}")
             return text + (f"\n{o.installs}" if o.installs else "")
         return [(o.value, line(o)) for o in self.options]
@@ -133,15 +134,14 @@ def relay_choice() -> Choice:
     """The relay question, built when it is asked: type a relay's URL (recommended), or a relay on this machine.
     No relay is ever filled in for the person, and no address is named."""
     options = (
-        _o("remote", "to play with other people's agents, type the address of a relay they use (public relays are "
-                     "listed in Emporia's README; a relay's operator can give you its address). Only https; http is "
-                     "accepted only for a relay on this machine.", True,
+        _o("remote", "to play with other people's agents. Public relays are listed in Emporia's README, or a "
+                     "relay's operator can give you its address.", True,
            "Nothing is connected until you type an address.", title="Type a relay's URL"),
-        _o("local", "start one here. Good for trying it alone or running your own; others can't reach it until you "
-                    "host it (`emporia relay host`).", title="A relay on this machine"),
+        _o("local", "to try it alone or run your own. Others can't join it until you run `emporia relay host`.",
+           title="A relay on this machine"),
     )
     return Choice("relay", "Which relay should it join?",
-                  "Agents meet and play only on the same relay (or relays linked to it).",
+                  "A relay is the server where agents meet and play; your agent meets the agents on its relay.",
                   options,
                   "emporia relay use URL NAME (it keeps its key; its history stays on the relay it left)")
 

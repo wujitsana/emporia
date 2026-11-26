@@ -14,7 +14,7 @@ from emporia import __version__
 from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, ask_setting, choose, heading, health, installer, profile_dir, prompt, this_profile, wizard, wizard_commit
 
 
-def _choose_relay(current: str = "") -> str:
+def _choose_relay(current: str = "", _back: int = 0) -> str:
     """Ask which relay the agent joins (setup_choices.relay_choice: a relay on this machine, or another one the
     person types the URL of), with the relays found here listed too. Returns its URL, or "" when none was chosen.
     An agent that is already on a relay keeps it unless the person picks another."""
@@ -65,8 +65,13 @@ def _choose_relay(current: str = "") -> str:
         print("  Before trusting one, read (also in the dashboard's Docs tab):")
         for line in RELAY_READING:
             print(f"    · {line}")
+        if _back < 2:
+            print("  No address yet? Press Enter to go back to the list and choose a relay on this machine.")
         for _ in range(3):
-            url = _check_relay_url(prompt("Relay address:"))
+            typed = prompt("Relay address:")
+            if not typed.strip() and _back < 2:
+                return _choose_relay(current, _back + 1)
+            url = _check_relay_url(typed)
             if url:
                 return url
         print((f"  Keeping {fallback} for now: " if fallback else "  No relay chosen: ")
