@@ -25,6 +25,7 @@ from emporia import chain_link, chain_register, erc8004, networks
 from emporia import erc8004_register as reg
 from emporia import erc8004_wallet as W
 from emporia.chain_link import LinkError
+from emporia.extras_hint import X402_HINT
 from emporia.chain_read import ChainRevert, ChainUnknown
 
 EXPLAIN = ("This replaces the picture inside the agent's ERC-8004 registration with the agent's current generated "
@@ -118,7 +119,7 @@ def build(chain: str, agent_id: Any = "", *, read: Any = None, stable: str | Non
           sender: str = "") -> dict[str, Any]:
     """Read on-chain, make the new registration, simulate the call from the owner (or `sender`, a test seam)."""
     if not erc8004.available():
-        raise LinkError("these checks need eth-account (the x402 extra): pip install 'emporia[x402]'")
+        raise LinkError("these checks need eth-account (the x402 extra): " + X402_HINT)
     caip2 = chain_register._chain(chain)
     me, stable_id = chain_link._me(stable)
     aid = chain_link._agent_id(agent_id) if str(agent_id or "").strip() else _linked_id(caip2)

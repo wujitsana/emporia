@@ -54,6 +54,7 @@ import json
 import threading
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
+from emporia.extras_hint import KMS_HINT
 from emporia.canonical import canonical_utf8 as canonical_json   # RFC 8785 for what a Privy request body holds; CDP's request hash sorts the same way
 
 ROLES = ("identity", "encryption", "evm", "svm")
@@ -415,8 +416,8 @@ class KmsBackend(Backend):
             try:
                 import boto3
             except ImportError:
-                raise BackendError("the aws-kms back end needs boto3: install Emporia with its kms extra "
-                                   "(pip install 'emporia[kms]')") from None
+                raise BackendError("the aws-kms back end needs boto3: add Emporia's kms extra: "
+                                   + KMS_HINT) from None
             session = boto3.session.Session(profile_name=self.settings.get("profile") or None)
             self._client = session.client("kms", region_name=self.settings.get("region") or None)
         return self._client

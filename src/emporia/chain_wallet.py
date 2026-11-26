@@ -22,6 +22,7 @@ from emporia import chain_link, chain_register, erc8004, networks
 from emporia import erc8004_register as reg
 from emporia import erc8004_wallet as W
 from emporia.chain_link import LinkError
+from emporia.extras_hint import X402_HINT
 from emporia.chain_read import ChainRevert, ChainUnknown
 
 EXPLAIN = ("This sets where the ERC-8004 identity says it is paid: the agent's own Emporia wallet. The registry needs "
@@ -56,7 +57,7 @@ def _read_owner(reader: Any, registry: str, agent_id: int) -> tuple[str, str]:
 def build(chain: str, agent_id: Any, *, read: Any = None, signer: Any = None, now: float | None = None) -> dict[str, Any]:
     """The consent, the call, and the registry's own answer to a simulation of it from the owner."""
     if not erc8004.available():
-        raise LinkError("these checks need eth-account (the x402 extra): pip install 'emporia[x402]'")
+        raise LinkError("these checks need eth-account (the x402 extra): " + X402_HINT)
     caip2, aid, registry = _target(chain, agent_id)
     chain_link.person_only("signing the consent with the agent's own wallet", chain_link.agent_profile())
     me, _ = chain_link._me(None)

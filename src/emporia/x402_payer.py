@@ -40,6 +40,7 @@ import secrets
 import time
 from typing import Any
 
+from emporia.extras_hint import X402_HINT
 from emporia.payments import x402_network_family
 
 try:
@@ -47,7 +48,7 @@ try:
 except ModuleNotFoundError as exc:  # pragma: no cover - exercised by the import test
     raise ModuleNotFoundError(
         "emporia.x402_payer needs EIP-712 signing, which ships in the optional "
-        "'x402' extra: `uv sync --extra x402` (or `pip install 'emporia[x402]'`). "
+        "'x402' extra: " + X402_HINT + ". "
         "The relay itself never signs, so its image deliberately omits it."
     ) from exc
 

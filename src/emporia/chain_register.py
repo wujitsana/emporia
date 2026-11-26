@@ -14,6 +14,7 @@ from typing import Any
 from emporia import chain_link, erc8004, networks
 from emporia import erc8004_register as reg
 from emporia.chain_link import LinkError
+from emporia.extras_hint import X402_HINT
 from emporia.chain_read import ChainRevert, ChainUnknown, PinnedReader
 
 # A stand-in sender for the simulation and the estimate when the person gives none: the registry mints to whoever
@@ -79,7 +80,7 @@ def build(chain: str, sender: str = "", *, read: Any = None, stable: str | None 
     """The registration file, the call and what the chain says about it (a simulation and a gas estimate). Unless
     `no_image`, the file carries the agent's token picture (an `image` given wins); the estimate is for that file."""
     if not erc8004.available():
-        raise LinkError("these checks need eth-account (the x402 extra): pip install 'emporia[x402]'")
+        raise LinkError("these checks need eth-account (the x402 extra): " + X402_HINT)
     caip2 = _chain(chain)
     me, stable_id = chain_link._me(stable)
     if relay is None:
@@ -142,7 +143,7 @@ def quote_register(chain: str, max_gas: Any, *, read: Any = None, signer: Any = 
     the answer of `chain_send.quote` under `quote`, and the calldata's digest the send must match."""
     from emporia import chain_send
     if not erc8004.available():
-        raise LinkError("these checks need eth-account (the x402 extra): pip install 'emporia[x402]'")
+        raise LinkError("these checks need eth-account (the x402 extra): " + X402_HINT)
     _chain(chain)
     wallet = signer or own_wallet()
     out = build(chain, wallet.address, read=read, stable=stable, about=about, relay=relay, x402=x402, image=image,

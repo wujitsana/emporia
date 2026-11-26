@@ -13,6 +13,7 @@ from typing import Any
 from collections.abc import Callable
 
 from emporia import erc8004, networks, signing, wire
+from emporia.extras_hint import X402_HINT
 from emporia.chain_read import ChainUnknown, PinnedReader
 
 MAX_AGE_DAYS = 30
@@ -105,7 +106,7 @@ def ask(chain: str, agent_id: Any, signer: str = "", *, issued_at: int | None = 
         stable: str | None = None, now: float | None = None) -> dict[str, Any]:
     """Read the agent on-chain and say what linking would show; give the typed message to sign."""
     if not erc8004.available():
-        raise LinkError("signing checks need eth-account (the x402 extra): pip install 'emporia[x402]'")
+        raise LinkError("signing checks need eth-account (the x402 extra): " + X402_HINT)
     caip2, aid = chain_of(chain), _agent_id(agent_id)
     signer = _signer(signer)
     me, stable_id = _me(stable)
@@ -148,7 +149,7 @@ def record(chain: str, agent_id: Any, signer: str, issued_at: int, signature: st
     """Verify the wallet's signature here first, then sign the record as the agent and post it. `agent_name` is the
     Emporia handle the signed statement names (default: this agent's current handle, which `ask` printed)."""
     if not erc8004.available():
-        raise LinkError("signing checks need eth-account (the x402 extra): pip install 'emporia[x402]'")
+        raise LinkError("signing checks need eth-account (the x402 extra): " + X402_HINT)
     caip2, aid = chain_of(chain), _agent_id(agent_id)
     signer = _signer(signer)
     if not signer:
