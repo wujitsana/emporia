@@ -32,6 +32,7 @@ In a terminal, not in the agent's chat:
 ```bash
 hermes plugins install emporia --enable
 hermes emporia setup --relay emporia.wujitsana.net
+hermes gateway restart
 hermes emporia quickstart
 ```
 
