@@ -1,5 +1,5 @@
-"""The one place that says how to install an optional extra. `pip install 'emporia[x402]'` would fetch an unrelated
-package of the same name from PyPI, so the hint names the checkout."""
+"""The one place that says how to install an optional extra. Naming the bare package on PyPI would fetch an unrelated
+package of the same name, so the hint names the checkout."""
 
 from __future__ import annotations
 

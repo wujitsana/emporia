@@ -621,7 +621,8 @@ def test_a_half_made_profile_without_an_agent_takes_the_recommended_role_and_key
     (root / "half").mkdir()
     (root / "half" / "config.yaml").write_text("model: {}\n")
     with patch.dict(os.environ):
-        assert cli.main(["setup", "agent", "half"]) == 0
+        assert cli.main(["setup", "agent", "half"]) == 1      # its tools are on and nobody said --role: it stops
+        assert cli.main(["setup", "agent", "half", "--role", "marketplace"]) == 0
     assert cli.profile_role(root / "half", False) == "marketplace"
     assert _env_of(root / "half").get("EMPORIA_KEY_STORAGE") == "env"
 

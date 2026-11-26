@@ -311,7 +311,7 @@ def test_without_boto3_the_kms_back_end_says_how_to_get_it(monkeypatch):
     real = builtins.__import__
     monkeypatch.setattr(builtins, "__import__", lambda n, *a, **k: (_ for _ in ()).throw(ImportError(n))
                         if n == "boto3" else real(n, *a, **k))
-    with pytest.raises(sb.BackendError, match=r"emporia\[kms\]"):
+    with pytest.raises(sb.BackendError, match=r"uv sync --extra kms"):
         sb.KmsBackend("k", {"region": "us-east-1"}).public("a", "evm", "arn:x")
 
 

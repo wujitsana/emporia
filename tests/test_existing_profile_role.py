@@ -60,6 +60,7 @@ def _off(profile):
 
 def test_fast_path_still_asks_the_role_and_names_the_tools(profiles, monkeypatch, capsys):
     d = _existing(profiles)
+    monkeypatch.setattr(cli, "_check_relay_url", lambda t: t)
     # recommended settings: yes · relay: type a URL · the URL · then the role question: 2 = developer
     _typing(monkeypatch, "", "1", "http://relay.test", "2", *[""] * 40)
     rc, out = _run(["setup", "agent", "old", "--agent-id", "old"], capsys)

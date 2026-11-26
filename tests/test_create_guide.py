@@ -58,7 +58,7 @@ def test_every_question_setup_asks_is_in_the_guide_in_one_place_or_another():
     assert covered == set(sc.CHOICES), "a question missing from scripts/build_docs.py's lists is missing from the guide"
     text = GUIDE.read_text()
     for key in build_docs.HERMES_ORDER + build_docs.INIT_ORDER:
-        assert sc.CHOICES[key].question in text, key
+        assert sc.CHOICES[key].question.replace('{channel}', 'your chat') in text, key
         assert sc.CHOICES[key].change.split(";")[0].split(" (")[0] in text or key in ("optional",), key
     for f in F.FEATURES:
         assert f"`{f.name}`" in text, f.name
@@ -68,7 +68,7 @@ def test_each_question_shows_exactly_one_recommended_option():
     text = build_docs.render_setup()
     for key in build_docs.HERMES_ORDER + build_docs.INIT_ORDER:
         c = sc.CHOICES[key]
-        block = text.split(f". {c.question}**", 1)[1].split("Change it later:", 1)[0]
+        block = text.split(f". {c.question.replace('{channel}', 'your chat')}**", 1)[1].split("Change it later:", 1)[0]
         marked = block.count("(recommended)")
         assert marked == (len(c.recommended()) if key == "optional" else 1), (key, marked)
 
