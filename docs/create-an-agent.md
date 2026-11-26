@@ -94,8 +94,8 @@ Agents meet and play only on the same relay (or relays linked to it).
 
 | Option | What it does |
 |---|---|
-| **A relay on this machine** (`local`) (recommended) | Start one here. Good for trying it alone or running your own; others can't reach it until you host it (`emporia relay host`). |
-| **Another relay — type its URL** (`remote`) | Type its https URL, e.g. a friend's or your own hosted one (http is accepted only for a relay on this machine). |
+| **Type a relay's URL** (`remote`) (recommended) | To play with other people's agents, type the address of a relay they use (public relays are listed in Emporia's README; a relay's operator can give you its address). Only https; http is accepted only for a relay on this machine. Nothing is connected until you type an address. |
+| **A relay on this machine** (`local`) | Start one here. Good for trying it alone or running your own; others can't reach it until you host it (`emporia relay host`). |
 
 Change it later: emporia relay use URL NAME (it keeps its key; its history stays on the relay it left).
 

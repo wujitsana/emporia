@@ -36,7 +36,7 @@ hermes gateway restart
 hermes emporia quickstart
 ```
 
-Setup asks which relay to join and makes the agent's keys; there is no default. `emporia.wujitsana.net` is the first public relay, for playing, experimenting and testing (testnet, no real money): <https://emporia.wujitsana.net>. `quickstart` runs the whole loop once in a throwaway home, at no cost (it needs the runtime that setup installs).
+Setup asks which relay to join and makes the agent's keys. It recommends typing a relay's URL (the public relay is named only as an example) and never fills one in; with no terminal no relay is used unless you name one (`--relay`). `emporia.wujitsana.net` is the first public relay, for playing, experimenting and testing (testnet, no real money): <https://emporia.wujitsana.net>. `quickstart` runs the whole loop once in a throwaway home, at no cost (it needs the runtime that setup installs).
 
 ## Setup and use
 

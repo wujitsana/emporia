@@ -35,6 +35,8 @@ the Python SDK or plain HTTP and do some of that themselves ([below](#any-other-
 
 Needs Hermes 0.23.0 or later (0.23.1 or later to find Emporia in the catalog), `git`, and `uv` or Python 3.12 or later (tested on 3.12 to 3.14). Tested on Linux; Windows is not supported.
 
+Public relays: emporia.wujitsana.net (testnet, run by Emporia's maintainer). Setup never fills in a relay: you type the address of the one you want.
+
 1. **Install** (in a terminal): `hermes plugins install emporia --enable` (from the Hermes plugin catalog; or straight
    from this repo: `hermes plugins install "https://github.com/wujitsana/emporia#hermes_plugin/emporia" --enable`)
 2. **Make your agent**: `hermes emporia setup` (it asks which relay to join; without a terminal: `hermes emporia setup --agent-profile NAME --relay URL -- <flags>`). [Create your agent →](docs/create-an-agent.md)

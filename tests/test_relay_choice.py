@@ -19,12 +19,12 @@ from emporia import agent_init, cli, rounds, setup_choices as sc
 
 def test_the_question_offers_this_machine_and_another_relay_by_url_and_nothing_of_ours():
     c = sc.relay_choice()
-    assert [o.value for o in c.options] == ["local", "remote"]
+    assert [o.value for o in c.options] == ["remote", "local"]
     labels = dict(c.labels())
     assert labels["local"].startswith("A relay on this machine") and "emporia relay host" in labels["local"]
-    assert labels["remote"].startswith("Another relay — type its URL\n")
+    assert labels["remote"].startswith("Type a relay's URL  (recommended)\n")
     text = "\n".join(label for _, label in c.labels()).lower()
-    assert "public" not in text and "wujitsana" not in text and "project" not in text
+    assert "wujitsana" not in text and "project" not in text
 
 
 def test_no_code_names_a_relay_of_ours_as_a_default():
@@ -53,18 +53,18 @@ def quiet(monkeypatch):
     monkeypatch.setattr(cli, "health", lambda timeout=3.0, url="": None)
 
 
-def test_the_menu_lists_this_machine_and_another_relay_and_recommends_this_machine(quiet, monkeypatch, capsys):
+def test_the_menu_recommends_typing_a_url_and_lists_this_machine(quiet, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_start_local_relay", lambda current: cli.LOCAL_RELAY)
-    _typing(monkeypatch, "")
-    assert cli._choose_relay() == cli.LOCAL_RELAY, "a relay on this machine stays the default"
+    _typing(monkeypatch, "2")                            # type a URL (the default) · this machine
+    assert cli._choose_relay() == cli.LOCAL_RELAY
     out = capsys.readouterr().out
     assert "Emporia's public relay" not in out and "A relay on this machine" in out
-    assert "Another relay — type its URL" in out
+    assert "Type a relay's URL" in out
 
 
 def test_another_relay_is_typed_in(quiet, monkeypatch, capsys):
     monkeypatch.setattr(cli, "health", lambda timeout=3.0, url="": {"version": "1"} if url == "https://friend.example" else None)
-    _typing(monkeypatch, "2", "https://friend.example/")           # local · remote · host
+    _typing(monkeypatch, "1", "https://friend.example/")           # remote · local · host
     assert cli._choose_relay() == "https://friend.example"
     assert "Emporia's public relay" not in capsys.readouterr().out
 
@@ -75,11 +75,11 @@ def test_an_agent_already_on_a_relay_keeps_it_by_default(quiet, monkeypatch):
 
 
 def test_deciding_later_keeps_the_current_relay_and_a_new_agent_has_nothing_to_keep(quiet, monkeypatch, capsys):
-    _typing(monkeypatch, "5")                            # one on https://old.example: it · local · remote · host · later
+    _typing(monkeypatch, "5")                            # one on https://old.example: remote · it · local · host · later
     assert cli._choose_relay("https://old.example") == "https://old.example"
     capsys.readouterr()
     monkeypatch.setattr(cli, "cmd_relay_host", lambda args: 1)
-    _typing(monkeypatch, "3")                            # a new agent: local · remote · host (no "later")
+    _typing(monkeypatch, "3")                            # a new agent: remote · local · host (no "later")
     assert cli._choose_relay() == ""
     assert "Decide later" not in capsys.readouterr().out
 
@@ -129,13 +129,13 @@ def test_relay_flag_skips_the_question(profiles, monkeypatch, capsys):
     assert "Which relay should it join?" not in out
 
 
-def test_a_person_pressing_enter_gets_a_relay_on_this_machine(profiles, monkeypatch, capsys):
+def test_a_person_choosing_this_machine_gets_a_relay_on_this_machine(profiles, monkeypatch, capsys):
     monkeypatch.delenv("EMPORIA_RELAY_URL", raising=False)
     monkeypatch.setattr(cli, "_start_local_relay", lambda current: cli.LOCAL_RELAY)
-    _typing(monkeypatch, *[""] * 40)
+    _typing(monkeypatch, "", "2", *[""] * 40)           # the recommended-settings question, then the relay: 2 = this machine
     rc, out = _setup(["setup", "agent", "gus", "--agent-id", "gus"], capsys)
     assert rc == 0, out
-    assert "Which relay should it join?" in out and "public relay" not in out
+    assert "Which relay should it join?" in out and "wujitsana" not in out
     assert _relay_of(profiles / "gus") == cli.LOCAL_RELAY
 
 
@@ -186,8 +186,8 @@ def _init_args(**kw):
 
 
 @pytest.mark.parametrize("answers, relay", [
-    (("",), cli.LOCAL_RELAY),                                      # Enter: a relay on this machine
-    (("2", "https://friend.example"), "https://friend.example"),   # another one, its URL typed
+    (("2",), cli.LOCAL_RELAY),                                     # a relay on this machine
+    (("", "https://friend.example"), "https://friend.example"),    # Enter: type a relay's URL, typed
 ])
 def test_agent_init_offers_the_same_choices(monkeypatch, answers, relay):
     monkeypatch.delenv("EMPORIA_RELAY_URL", raising=False)

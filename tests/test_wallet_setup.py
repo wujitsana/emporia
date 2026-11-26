@@ -835,11 +835,11 @@ def test_choose_relay_offers_the_one_in_use_then_local_remote_later(profiles, mo
     assert cli._choose_relay() == "https://relay.example"
     out = capsys.readouterr().out
     assert "used by alpha" in out and "Base Sepolia (testnet)" in out and "A relay on this machine" in out
-    _typing(monkeypatch, "3", "http://203.0.113.9:8088", "n", "https://relay.example")   # remote · plain http refused
+    _typing(monkeypatch, "1", "http://203.0.113.9:8088", "n", "https://relay.example")   # remote · plain http refused
     assert cli._choose_relay() == "https://relay.example"
     out = capsys.readouterr().out
     assert "Not https" in out and "SECURITY.md" in out
-    _typing(monkeypatch, "6")      # its current one, the one in use, local, remote, host · later
+    _typing(monkeypatch, "6")      # remote, its current one, the one in use, local, host · later
     assert cli._choose_relay("https://old.example") == "https://old.example"
     assert "https://old.example  (current, not running" in capsys.readouterr().out
 
@@ -864,7 +864,7 @@ def test_a_local_relay_starts_with_its_payments_or_keeps_the_current_one(profile
     access = []
     monkeypatch.setattr(cli, "cmd_relay_access", lambda a: access.append(a.url) or 0)
     with patch.dict(os.environ):
-        _typing(monkeypatch, "", "", "")               # local (the default) · closed · payments yes
+        _typing(monkeypatch, "2", "", "")              # local · closed · payments yes
         assert cli._choose_relay() == cli.LOCAL_RELAY
         assert started == ["start"] and payments == ["base-sepolia"] and access == ["closed"]
         assert "emporia relay host" in capsys.readouterr().out

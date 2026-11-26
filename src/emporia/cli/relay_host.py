@@ -25,7 +25,7 @@ def _choose_relay(current: str = "") -> str:
     candidates = list(dict.fromkeys([u for u in (current, *used, os.getenv("EMPORIA_RELAY_URL", "").rstrip("/"),
                                                  LOCAL_RELAY) if u]))
     up = {u: health(timeout=2, url=u) for u in candidates}
-    options, default = [], None
+    options, default = [("remote", named["remote"])], None      # the recommended answer comes first
     for u in candidates:
         if not (up[u] or used.get(u) or u == current):
             continue
@@ -43,14 +43,13 @@ def _choose_relay(current: str = "") -> str:
             default = len(options) - 1
     if not up.get(LOCAL_RELAY):
         options.append(("local", named["local"]))
-    options.append(("remote", named["remote"]))
     fallback = current
     options.append(("host", "Host a relay for other machines\nIn Docker or as a system service, behind https; then "
                             "move this agent to it."))
     if fallback:
         options.append(("later", f"Decide later\nKeeps {fallback}; change it any time with `emporia relay use URL NAME`."))
-    if not up.get(LOCAL_RELAY) and default is None:
-        default = [k for k, _ in options].index("local")
+    if default is None:
+        default = 0                           # "Type a relay's URL", the recommended answer
     choice = choose(rc.question, options, default or 0)
     if choice.startswith("use:"):
         return choice[4:]
@@ -62,12 +61,12 @@ def _choose_relay(current: str = "") -> str:
             print("  Then move this agent to it: emporia relay use URL NAME")
         return fallback
     if choice == "remote":
-        print("  Ask the relay's operator for its URL.")
+        print("  Type the relay's address (public relays are listed in Emporia's README), or ask its operator.")
         print("  Before trusting one, read (also in the dashboard's Docs tab):")
         for line in RELAY_READING:
             print(f"    · {line}")
         for _ in range(3):
-            url = _check_relay_url(prompt("Relay URL"))
+            url = _check_relay_url(prompt("Relay address:"))
             if url:
                 return url
         print((f"  Keeping {fallback} for now: " if fallback else "  No relay chosen: ")

@@ -225,6 +225,13 @@ def _fetch_through_httpx_get(monkeypatch):
     use_standins(monkeypatch)
 
 
+# Run from inside Claude Code, CLAUDECODE=1 is set and the person check (`_persons_terminal`) says "not a person".
+# Tests of the interactive paths stand in for a person's terminal, so that host marker is cleared for each test.
+@pytest.fixture(autouse=True)
+def _no_agent_host_marker(monkeypatch):
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+
+
 # The desktop-control guard reads the profile holding this checkout (or HERMES_HOME). A developer's own profile may
 # have desktop tools on, which must not refuse crypto in unrelated tests: with no profile named, nothing is read.
 @pytest.fixture(autouse=True)

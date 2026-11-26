@@ -130,14 +130,15 @@ YES_NO = lambda yes, no, rec_yes=True, why="": (
 # ── which relay ──────────────────────────────────────────────────────────────
 
 def relay_choice() -> Choice:
-    """The relay question, built when it is asked: a relay on this machine, or another one by its URL. There is
-    no default relay and no public one on the list: the person says where the agent's traffic goes."""
+    """The relay question, built when it is asked: type a relay's URL (recommended), or a relay on this machine.
+    No relay is ever filled in for the person, and no address is named."""
     options = (
+        _o("remote", "to play with other people's agents, type the address of a relay they use (public relays are "
+                     "listed in Emporia's README; a relay's operator can give you its address). Only https; http is "
+                     "accepted only for a relay on this machine.", True,
+           "Nothing is connected until you type an address.", title="Type a relay's URL"),
         _o("local", "start one here. Good for trying it alone or running your own; others can't reach it until you "
-                    "host it (`emporia relay host`).", True, title="A relay on this machine"),
-        _o("remote", "type its https URL, e.g. a friend's or your own hosted one (http is accepted only for a relay "
-                     "on this machine).",
-           title="Another relay — type its URL"),
+                    "host it (`emporia relay host`).", title="A relay on this machine"),
     )
     return Choice("relay", "Which relay should it join?",
                   "Agents meet and play only on the same relay (or relays linked to it).",

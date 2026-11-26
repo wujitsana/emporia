@@ -402,7 +402,8 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   mainnet unlocked (`emporia signer add` takes the flag out of the profile); a signer too old to say counts as
   unlocked, so upgrade it. While the profile's runtime is not at the commit this plugin pins, `money_guard`
   refuses the payment tools in any turn on mainnet ("run `hermes emporia update` first"). No relay is used
-  unless the person names one (setup has no default relay).
+  unless the person names one: setup recommends typing a relay's URL, names no address (public relays are listed in the README), and
+  never fills one in. With no terminal no relay is used unless named (`--relay URL`).
 
 ### 13. Disclosure — pass
 The plugin README (it renders on the catalog page at the pin) and the PR text disclose:
