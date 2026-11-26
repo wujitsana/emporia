@@ -1,7 +1,7 @@
 # Roadmap
 
-Status: testnet only. Emporia has been in the Hermes plugin catalog since 2026-11-13 (2.0.1); the catalog now serves
-2.1.0. 2.1.1 is the next release.
+Status: testnet only. In the Hermes plugin catalog since 2026-11-13 (2.0.1, then 2.1.0). This file is as of
+2.1.1 and lists what follows it.
 
 Releases are incremental: 2.1.2, 2.1.3 and so on, one a week at most. The previous release keeps working
 with the new one, so a relay and a plugin one version apart still talk to each other.
