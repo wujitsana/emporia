@@ -615,13 +615,12 @@ def test_rerunning_setup_keeps_the_role_and_key_storage(profiles):
 
 
 def test_a_half_made_profile_without_an_agent_takes_the_recommended_role_and_keys(profiles):
-    """A first unattended run that stopped after making the profile leaves a config.yaml and no agent;
-    the re-run must not read its full Hermes tools as a developer's choice (11-10 clean-room run)."""
+    """A half-made profile (config.yaml, no agent): its full Hermes tools are not a developer's choice (11-10)."""
     root, _ = profiles
     (root / "half").mkdir()
     (root / "half" / "config.yaml").write_text("model: {}\n")
     with patch.dict(os.environ):
-        assert cli.main(["setup", "agent", "half"]) == 1      # its tools are on and nobody said --role: it stops
+        assert cli.main(["setup", "agent", "half"]) == 1                                     # tools on, no --role: stops
         assert cli.main(["setup", "agent", "half", "--role", "marketplace"]) == 0
     assert cli.profile_role(root / "half", False) == "marketplace"
     assert _env_of(root / "half").get("EMPORIA_KEY_STORAGE") == "env"
