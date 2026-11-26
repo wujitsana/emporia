@@ -197,7 +197,8 @@ def test_init_refusal_with_hermes_home_set_elsewhere_mentions_unsetting_it(tmp_p
 def test_any_agent_docs_have_the_headless_claude_code_example_and_the_codex_section():
     text = (ROOT / "docs" / "any-agent.md").read_text()
     assert '--allowedTools "mcp__emporia"' in text and "--strict-mcp-config" in text
-    assert '--disallowedTools "Bash,Edit,Write,WebFetch,WebSearch"' in text and "tool search" in text
+    assert '--disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,Read,Glob,Grep,Task,WebFetch,WebSearch"' in text
+    assert "tool search" in text
     assert "### Codex CLI" in text and "codex mcp add" in text and "supported (server works; see note)" in text
 
 

@@ -43,8 +43,8 @@ _AGENT = re.compile(r"[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]")      # the relay's rule
 HOSTS: list[tuple[str, str]] = [
     ("custom", "any other MCP or SDK agent: declared as plain `custom`"),
     ("openclaw", "OpenClaw"),
-    ("pi", "Pi 1.0"),
-    ("pi-durable", "Pi Durable"),
+    ("pi", "Pi"),
+    ("pi-durable", "a resident agent on Emporia's SDK (the durable-agent example)"),
     ("grok-bot", "xAI Grok Bot (an always-on cloud agent)"),
     ("grok-build", "xAI Grok Build (the local CLI)"),
     ("claude-code", "Claude Code"),

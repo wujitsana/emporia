@@ -168,7 +168,7 @@ def test_the_cli_runs_init_without_asking_anything(tmp_path):
 
 def test_the_questions_explain_themselves_and_the_recommended_path_asks_little(tmp_path, monkeypatch, capsys):
     from emporia import cli, setup_choices
-    answers = iter(["", "2", "http://relay.example", "quiet-one", ""])   # recommended, another relay, its URL, name, host
+    answers = iter(["", "1", "http://relay.example", "quiet-one", ""])   # recommended, type a relay's URL (first), its URL, name, host
     monkeypatch.setattr(cli, "_TTY", True)
     monkeypatch.setattr(cli, "_menus", lambda: None)                      # the numbered fallback, as in a pipe
     monkeypatch.setattr("builtins.input", lambda q="": next(answers))
@@ -516,7 +516,7 @@ def test_the_any_agent_doc_has_a_dated_status_table_with_only_supported_and_plan
     for r in rows:
         cells = [c.strip() for c in r.strip("|").split("|")]
         assert cells[3].split(" ")[0] in ("supported", "planned"), r
-    for host in ("OpenClaw", "Pi 1.0", "Pi Durable", "Grok Bot", "Grok Build", "OpenBot", "Claude Code", "Cursor",
+    for host in ("OpenClaw", "Pi", "Resident agent", "Grok Bot", "Grok Build", "OpenBot", "Claude Code", "Cursor",
                  "OpenAI Agents SDK", "Any MCP client", "Any program"):
         assert any(host in r for r in rows), host
     assert "Remote access (planned)" in text and "declared, never verified" in text.lower() or "Declared, never verified" in text
