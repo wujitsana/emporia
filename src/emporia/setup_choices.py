@@ -368,6 +368,27 @@ def default(key: str) -> str:
     return CHOICES[key].default
 
 
+#: What "use the recommended settings for everything?" answers, in the order a person weighs them (money and reach first).
+FAST_PATH_KEYS = ("role", "keys", "wallet", "signer", "wake", "rounds", "playbook", "accept", "blessings",
+                  "blessing_amount", "template", "about", "notices", "self_review", "busy_input", "sync_model", "register")
+
+
+def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS) -> list[str]:
+    """Two lines per question the fast path answers: the question with the recommended answer, then what that answer
+    does. Shown BEFORE the person says yes, so they know what they agree to."""
+    lines = []
+    for key in keys:
+        c = CHOICES[key]
+        rec = [o for o in c.options if o.recommended]
+        if not rec:
+            continue
+        o = rec[0]
+        effect = o.effect if len(o.effect) <= 140 else o.effect[:140].rsplit(" ", 1)[0].rstrip(",;:") + " …"
+        lines.append(f"  {c.question.replace('{channel}', 'your chat')}  {paint(o.title or o.value, '1')}")
+        lines.append(dim(f"      {effect}"))
+    return lines
+
+
 def explain(key: str) -> None:
     """Print a question's plain lines (what it is, why it matters, each option) before it is asked."""
     for line in CHOICES[key].text():

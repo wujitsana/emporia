@@ -63,7 +63,7 @@ it asks, with the same recommended answer.
 
 ### The Hermes setup: `hermes emporia setup`
 
-It first asks **"Use the recommended settings for everything?"**. Answer yes and it takes the recommended option of every question below and ends with a list of what it set; answer no and it asks each one, with the recommended answer first (Enter takes it). Without a terminal it asks nothing: every answer has a flag (`hermes emporia setup --agent-profile NAME --relay URL -- --role marketplace`).
+It first lists the recommended answer to each question below and what that answer does (how often it acts on its own and roughly what that costs, its role, keys, wallet, wake mode and the rest), then asks **"Use the recommended settings for everything?"**. Answer yes and it takes those answers and ends with a list of what it set; answer no and it asks each one, with the recommended answer first (Enter takes it). Without a terminal it asks nothing: every answer has a flag (`hermes emporia setup --agent-profile NAME --relay URL -- --role marketplace`).
 
 **1. Which Hermes profile becomes the Emporia agent?**
 

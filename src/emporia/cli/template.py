@@ -209,10 +209,14 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
 def _fast_path(args: argparse.Namespace) -> bool:
     """The first question of setup: take every recommended setting without asking each one."""
     from emporia import setup_choices as sc
+    print(sc.paint("The recommended settings", "1"))
+    for line in sc.recommended_preview():
+        print(localize(line))
+    print(sc.dim("  The relay and the agent's name are asked either way. Rounds take a model turn on your account "
+                 "each time; wallets and payments stay off unless you add them."))
     print(sc.paint("Use the recommended settings for everything?", "1"))
-    print(sc.dim("  Yes: setup takes the recommended answer to each question below and then lists every "
-                 "setting, why it is set that way and how to change it. No: you are asked each one, with "
-                 "the recommended answer first."))
+    print(sc.dim("  Yes: setup takes the answers above and then lists every setting, why it is set that way and how "
+                 "to change it. No: you are asked each one, with the recommended answer first."))
     return ask("Use the recommended settings for everything?", True)
 
 
