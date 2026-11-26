@@ -70,7 +70,7 @@
   "src/emporia/browser_sign.py::SigningPage.start": 93,
   "src/emporia/cli/agent.py::cmd_agent_settings": 126,
   "src/emporia/cli/doctor.py::doctor_first_run": 82,
-  "src/emporia/cli/doctor_profile.py::doctor_agent": 151,
+  "src/emporia/cli/doctor_profile.py::doctor_agent": 133,
   "src/emporia/cli/house_operator.py::cmd_house": 85,
   "src/emporia/cli/relay.py::cmd_relay": 84,
   "src/emporia/cli/relay_config.py::cmd_relay_config": 160,

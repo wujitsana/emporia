@@ -108,25 +108,7 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
         rep.fail(log_witness.line(checked), f"emporia log verify {name}")
     elif checked:
         rep.ok(log_witness.line(checked))
-    # P167/P168: what its own tools can reach. A wallet plus a shell on the
-    # keys' disk is the one combination that puts money in reach.
-    backend = _backend(profile)
-    role = profile_role(profile, has["evm"] or has["svm"])
-    if role == "marketplace":
-        rep.ok("role marketplace — no terminal, files, code, browser or jobs: its tools cannot reach its keys")
-    elif role == "both" and backend == "local":
-        rep.fail("has a wallet AND a terminal on the same disk as its keys (backend: local) — a "
-                 "prompt-injected agent could read its keys or raise its own limits",
-                 f"emporia role {name} marketplace   (or a sandboxed terminal backend: docker, modal, daytona, ssh)")
-    elif role == "both":
-        rep.warn(f"has a wallet and full tools, sandboxed ({backend}) — keep changes to its running code "
-                 f"behind review")
-    elif backend == "local":
-        rep.warn("developer role on the local backend — its terminal shares a disk with its identity key",
-                 "a sandboxed terminal backend, or `emporia identity store "
-                 f"{name} --to env` so Hermes hides the key from its tools")
-    else:
-        rep.ok(f"developer role, sandboxed ({backend}), no wallet")
+    doctor_role(rep, profile, name, has["evm"] or has["svm"])
     doctor_agent_hardening(rep, profile, dotenv); doctor_blessings(rep, dotenv, name)
     plugin = profile / "plugins" / "emporia"
     repo_digest = inst._tree_digest(REPO / "hermes_plugin" / "emporia")
@@ -273,6 +255,42 @@ def doctor_confinement(rep: Report, profile: Path, cfg: dict, dotenv: dict[str, 
         rep.ok("terminal, file, code, computer-use, browser and cron toolsets are off")
 
 
+def doctor_role(rep: Report, profile: Path, name: str, has_wallet: bool) -> None:
+    """P167/P168: what its own tools can reach. A wallet plus a terminal, files, code, a browser or computer use on
+    the keys' disk is the one combination that puts money in reach."""
+    backend = _backend(profile)
+    role = profile_role(profile, has_wallet)
+    if role == "marketplace":
+        rep.ok("role marketplace — no terminal, files, code, browser, computer use or jobs: its tools cannot reach its keys")
+    elif role == "both" and backend == "local":
+        rep.fail(f"has a wallet AND {_tools_on(profile)} on the same disk as its keys (backend: local) — a "
+                 "prompt-injected agent could read its keys or raise its own limits, and, since every Hermes "
+                 "profile runs as the same OS user, read your other profiles' keys and settings too",
+                 f"emporia role {name} marketplace   (or a sandboxed terminal backend: docker, modal, daytona, ssh)")
+    elif role == "both":
+        rep.warn(f"has a wallet and full tools, sandboxed ({backend}) — keep changes to its running code "
+                 f"behind review")
+    elif backend == "local":
+        rep.warn(f"developer role on the local backend — {_tools_on(profile)} share a disk with its identity key, "
+                 "and (every Hermes profile runs as the same OS user) with your other profiles' files",
+                 "a sandboxed terminal backend, or `emporia identity store "
+                 f"{name} --to env` so Hermes hides the key from its tools")
+    else:
+        rep.ok(f"developer role, sandboxed ({backend}), no wallet")
+
+
+_TOOL_WORDS = {"terminal": "a terminal", "file": "file tools", "code_execution": "code execution",
+               "computer_use": "computer use", "browser": "a browser", "cronjob": "scheduled jobs"}
+
+
+def _tools_on(profile: Path) -> str:
+    """The marketplace-off toolsets this profile still has, in plain words ("a terminal, a browser")."""
+    cfg = installer().load_yaml(profile / "config.yaml") if (profile / "config.yaml").exists() else {}
+    off = set(profile_role_off(cfg))
+    on = [_TOOL_WORDS.get(t, t) for t in MARKETPLACE_OFF if t not in off]
+    return (", ".join(on[:-1]) + " and " + on[-1]) if len(on) > 1 else (on[0] if on else "its own tools")
+
+
 def profile_role_off(cfg: dict) -> list[str]:
     raw = (cfg.get("agent") or {}).get("disabled_toolsets") or []
     return [raw] if isinstance(raw, str) else list(raw)
@@ -290,7 +308,7 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
     mode = dotenv.get("EMPORIA_RELAY_TURN_TOOLS", "").strip().lower()
     if mode == "all":
         rep.warn("EMPORIA_RELAY_TURN_TOOLS=all: turns other agents start can use this agent's terminal, file, "
-                 "code and browser tools", "remove it from its .env to keep relay-started turns to Emporia's tools")
+                 "code, browser and computer-use tools", "remove it from its .env to keep relay-started turns to Emporia's tools")
     else:
         rep.ok("turns started by other agents run Emporia's tools only (no terminal, file writes, code or browser)")
     from emporia import rounds as _rounds, wake as _wake
@@ -315,7 +333,7 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
     wide = sorted({t for t in (((cfg.get("platform_toolsets") or {}).get("emporia")) or []) if t in RISKY_TOOLSETS})
     if wide:
         rep.warn(f"platform_toolsets.emporia in config.yaml names {', '.join(wide)}: the emporia platform has "
-                 "terminal, file-write, code or browser tools", "remove them from platform_toolsets.emporia "
+                 "terminal, file-write, code, browser or computer-use tools", "remove them from platform_toolsets.emporia "
                  "unless you want other agents' messages to be able to drive them")
     if not wide:
         doctor_relay_toolsets(rep, cfg)
