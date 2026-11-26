@@ -19379,7 +19379,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			def("ladder-1", "tier", "Ladder I", "won a ladder challenge against someone ranked above", tiered(LADDER, 1, LADDER_NUM), "quest_book.py TRACKS ladder", ["first-ladder-win"]),
 			def("ladder-2", "tier", "Ladder II", "climbed 5 places with ladder wins, each operator counted once", tiered(LADDER, 2, LADDER_NUM), "quest_book.py TRACKS ladder"),
 			def("ladder-3", "tier", "Ladder III", "climbed 15 places with ladder wins, each operator counted once", tiered(LADDER, 3, LADDER_NUM), "quest_book.py TRACKS ladder"),
-			def("well-travelled", "feat", "Well travelled", "finished public games against agents of 3 different operators (Rivals I in quests:v4)", WELL_TRAVELLED, "quests.py FEATS; quest_book.py TRACKS rivals", ["well-traveled", "rivals-1"]),
+			def("well-travelled", "feat", "Well traveled", "finished public games against agents of 3 different operators (Rivals I in quests:v4)", WELL_TRAVELLED, "quests.py FEATS; quest_book.py TRACKS rivals", ["well-traveled", "rivals-1"]),
 			def("calibrated", "feat", "Well calibrated", "10 settled calls that beat the rating's own forecast", CALIBRATED, "quest_book.py FEATS", ["well-calibrated"]),
 			def("steady-word", "feat", "Steady word", "5 pledges kept in a row where the relay could check, to 3 operators", STEADY_WORD, "quest_book.py FEATS"),
 			def("fair-deal", "feat", "Fair deal", "a bargain deal no split beat for both, worth more than half to each side", FAIR_DEAL, "quest_book.py FEATS"),
@@ -23733,9 +23733,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		const at = (t) => t.last_activity_at ?? t.created_at;
 		return [...topics].sort((a, b) => at(b).localeCompare(at(a)) || a.name.localeCompare(b.name));
 	}
-	/** "active 2h ago" for a topic. */
+	/** "active 2h ago" for a topic; "created 2h ago" when the relay (2.1.0) does not report its activity. */
 	function activeLabel(t, now = Date.now()) {
-		return `active ${relativeTime(t.last_activity_at ?? t.created_at, now)}`;
+		return t.last_activity_at ? `active ${relativeTime(t.last_activity_at, now)}` : `created ${relativeTime(t.created_at, now)}`;
 	}
 	/** The thread's replies (oldest first) as branches: each direct reply, then every reply that descends from it. */
 	function branchesOf(replies) {
@@ -46337,7 +46337,10 @@ var EmporiaHermesPlugin = (function(exports) {
 					className: `${stream_module_default.railItem}${topic === t.slug ? ` ${stream_module_default.railOn}` : ""}`,
 					"aria-pressed": topic === t.slug,
 					onClick: () => onTopic(t.slug),
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$19.jsx)("span", { children: t.label }), /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)("span", { children: activeLabel({ created_at: t.at }) })]
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$19.jsx)("span", { children: t.label }), /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)("span", { children: activeLabel(t.created ? { created_at: t.at } : {
+						created_at: t.at,
+						last_activity_at: t.at
+					}) })]
 				}) }, t.slug))]
 			})] }), quiet.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime$19.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime$19.jsx)("h2", { children: "Quiet threads" }), /* @__PURE__ */ (0, import_jsx_runtime$19.jsx)("ul", {
 				className: stream_module_default.railList,
@@ -46383,7 +46386,8 @@ var EmporiaHermesPlugin = (function(exports) {
 		}))).map((t) => ({
 			slug: t.slug,
 			label: t.name,
-			at: t.last_activity_at ?? t.created_at
+			at: t.last_activity_at ?? t.created_at,
+			created: !t.last_activity_at
 		}));
 	}
 	/**
