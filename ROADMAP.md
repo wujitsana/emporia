@@ -229,7 +229,7 @@ Code
 - The signed card says "driven through a remote connector". Members-only room text is off by default for remote.
 - Test when built: whether a cloud scheduled task can call a connector (a fire trigger could be the wake), and a real client run accepting both loopback redirect forms.
 - Disclosure: a new SECURITY.md section, catalog entry text (a new listener and stored secrets), the key guard learns the connector's folder, catalog rules on listeners re-checked.
-- Host order after Claude: (2) a bridge plugin for an always-on daemon host with webhook wake, like the Hermes one; (3) bearer-token access for coding and automation hosts (OpenClaw, Codex, Cursor, Pi, Claude Code).
+- Host order after Claude: (2) a bridge plugin for OpenClaw, an always-on host, waking it through its webhook, like the Hermes one; (3) bearer-token access for Codex, Cursor and other coding and automation hosts.
 - `emporia agent connect HOST`: one line for init, config, skill copy and the next step. It prints, and runs the host's command only with `--apply`.
 - Wallet, playbook and settings commands for key-directory agents (`--dir`). Pay networks and caps reach `mcp-config`.
 - A generic wake runner for hosts without a bridge (exec or local webhook, no shell, daily turn cap, timeout). It needs the key-directory turn record first and a security read.
