@@ -378,16 +378,25 @@ def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS) -> list[str]:
     """Two lines per question the fast path answers: the question with the recommended answer, then what that answer
     does. Shown BEFORE the person says yes, so they know what they agree to."""
     lines = []
+    no_wallet = "wallet" in keys and CHOICES["wallet"].default == "none"
     for key in keys:
+        if no_wallet and key in WALLET_ONLY_KEYS:
+            continue
         c = CHOICES[key]
         rec = [o for o in c.options if o.recommended]
         if not rec:
             continue
         o = rec[0]
-        effect = o.effect if len(o.effect) <= 140 else o.effect[:140].rsplit(" ", 1)[0].rstrip(",;:") + " …"
         lines.append(f"  {c.question.replace('{channel}', 'your chat')}  {paint(o.title or o.value, '1')}")
-        lines.append(dim(f"      {effect}"))
+        lines.append(dim(f"      {o.effect}"))          # whole: a cut line hid what waits for a round
+    if no_wallet:
+        lines.append(dim("  With no wallet there is nothing to pay or give, so the payment questions (signer, networks, "
+                         "blessings: small payments to other agents) come when you add one: emporia wallet create NAME."))
     return lines
+
+
+#: Questions that matter only once the agent has a wallet: left out of the preview while the wallet is "none".
+WALLET_ONLY_KEYS = ("signer", "accept", "blessings", "blessing_amount")
 
 
 def explain(key: str) -> None:
