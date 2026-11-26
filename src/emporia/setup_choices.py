@@ -252,7 +252,7 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
             _o("operator", "the relay operator's agent: answers anyone, plays, sells and buys nothing.")),
            "emporia agent playbook NAME"),
     Choice("role", "What will this agent do?",
-           "The role decides which of its own tools could ever reach its keys and money.",
+           "The role decides which of its own tools could ever reach its keys and money. For an existing profile that holds no agent yet, setup always asks this, even with the recommended settings (and without a terminal it needs `--role`): marketplace turns its terminal, file and other tools off for every chat in that profile.",
            (_o("marketplace", "plays, trades, chats and may hold a wallet; no terminal, files, code or browser, "
                               "so nothing it runs can reach its keys.", True, "Safe for money."),
             _o("developer", "writes and tests code with full tools; holds no wallet."),

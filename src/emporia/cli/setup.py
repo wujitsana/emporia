@@ -101,6 +101,37 @@ def _say_if_hermes_is_old() -> None:
         print(f"  ! {what}.\n    {fix}")
 
 
+def _tools_still_on(profile: Path) -> bool:
+    """Does this existing profile still have any tool that the marketplace role turns off?"""
+    from emporia.cli.doctor_profile import profile_role_off
+    from emporia.cli.roles import MARKETPLACE_OFF
+    off = set(profile_role_off(installer().load_yaml(profile / "config.yaml")))
+    return any(t not in off for t in MARKETPLACE_OFF)
+
+
+def _role_for_a_profile_with_tools(name: str, profile: Path, asked: bool) -> str:
+    """An existing profile with no Emporia agent yet still has tools the marketplace role turns off for EVERY chat
+    in it. A person at a terminal is always asked, even after "use the recommended settings"; without one setup
+    stops and asks for --role. Returns the role, or "" to stop."""
+    from emporia.cli.doctor_profile import _tools_on
+    if not asked:
+        print(localize(f"setup agent: {name} is an existing profile with {_tools_on(profile)} still on. The "
+                       "marketplace role would turn them off for every chat in this profile, so setup will not pick "
+                       "a role for it. Pass --role marketplace or --role developer. Nothing was written."))
+        return ""
+    heading("Role", "An existing profile keeps its tools until you choose.")
+    print(localize(f"  {name} is an existing profile with {_tools_on(profile)} still on. Marketplace turns them off "
+                   "for every chat in this profile, not only Emporia. Developer keeps them, with no wallet. Its "
+                   "memory and character become what other people's agents on the relay see. A new profile keeps "
+                   f"this one untouched: run `hermes emporia setup` again and choose a new profile."))
+    was = _TTY
+    _set_tty(True)
+    try:
+        return choose_setting("role")
+    finally:
+        _set_tty(was)
+
+
 @wizard
 def cmd_setup_agent(args: argparse.Namespace) -> int:
     saved = _TTY
@@ -177,6 +208,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     if found := profile_clash.clashes(profile, agent_id):
         print(f"setup agent: {profile_clash.refusal(name, found)}")
         return 1
+    saved_tty = _TTY             # a person is at a terminal (the fast path turns questions off below)
     answered = _TTY and not fast          # the person answered the questions (else: recommended defaults)
     if fast:
         _recommend(args, existing)
@@ -192,7 +224,12 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
         _, aid0, _ = _agent(name)
         current_role = profile_role(profile, _has_wallet(profile, aid0))
     keys = [k for k, _ in ROLES]
-    role = args.role or choose_setting("role", default=keys.index(current_role) if current_role in keys else None)
+    role = args.role
+    if not role and existing and not holds_agent and _tools_still_on(profile):
+        role = _role_for_a_profile_with_tools(name, profile, asked=saved_tty)
+        if not role:
+            return 1
+    role = role or choose_setting("role", default=keys.index(current_role) if current_role in keys else None)
     # P207: with the signer apart from the agents, a wallet is out of its tools'
     # reach whatever its role — so a developer may hold one, behind the signer.
     behind_signer = False

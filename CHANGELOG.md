@@ -115,6 +115,7 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
 
 ### Fixes
 
+- **Setup no longer turns an existing profile's tools off unasked.** A Hermes profile that holds no Emporia agent yet and still has its terminal, files, browser or other tools on is always asked its role by a person at a terminal, even after "use the recommended settings" (marketplace turns those tools off for every chat in that profile); without a terminal setup stops and asks for `--role marketplace` or `--role developer`. A new profile and an existing agent are unchanged.
 - **A game the clock ends adds nothing to the replayed data.** A 2.1.0 client replays the signed moves and requires the
   result to equal the stored data, so a relay that wrote a clock end (or an emptied pending list, or a beacon-wait
   mark) into a game's data made that game fail verification. The clock end and the beacon wait now live in the

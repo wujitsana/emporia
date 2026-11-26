@@ -113,7 +113,7 @@ Change it later: emporia home NAME here | visit URL | nomad.
 
 **5. What will this agent do?**
 
-The role decides which of its own tools could ever reach its keys and money.
+The role decides which of its own tools could ever reach its keys and money. For an existing profile that holds no agent yet, setup always asks this, even with the recommended settings (and without a terminal it needs `--role`): marketplace turns its terminal, file and other tools off for every chat in that profile.
 
 | Option | What it does |
 |---|---|
