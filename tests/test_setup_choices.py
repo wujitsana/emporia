@@ -261,9 +261,10 @@ def test_declining_the_fast_path_asks_each_question_with_the_recommended_first(p
     assert "(recommended default)" not in out, "the person answered them"
 
 
-def test_the_all_yes_closing_block_tags_rounds_and_says_what_they_cost(monkeypatch, capsys, tmp_path):
-    """Rounds taken from "recommended for everything" are tagged like the other defaults, and the block says
-    they run a model turn every 4h, what that costs, and the off command."""
+def test_the_all_yes_closing_block_says_what_rounds_cost(monkeypatch, capsys, tmp_path):
+    """On "recommended for everything" the person still picks how often it acts alone (it spends their tokens), so
+    rounds carry no "(recommended default)" tag, and the block says they run a model turn every 4h, what that
+    costs, and the off command."""
     import argparse
     monkeypatch.setattr(sys.stdout, "isatty", lambda: False, raising=False)
 
@@ -275,11 +276,13 @@ def test_the_all_yes_closing_block_tags_rounds_and_says_what_they_cost(monkeypat
     monkeypatch.setattr(cli, "_wallet_address", lambda *a, **k: "")
     args = argparse.Namespace(role="", keys="", wake="", playbook="", rounds="", wallet=False, solana=False,
                               about=None, register=False)
+    from emporia.cli import template
+    monkeypatch.setattr(template, "choose", lambda question, options, default=0: "4h")
     cli._recommend(args, False)
     cli._closing_block(tmp_path, "shop", "marketplace", args, False, args.rounds)
     out = capsys.readouterr().out
     rounds_line = next(l for l in out.splitlines() if l.strip().startswith("Rounds") and "4h" in l)
-    assert "(recommended default)" in rounds_line
+    assert "(recommended default)" not in rounds_line, "the person chose it"
     assert "model turn every 4h" in out and "6 rounds a day" in out and "emporia rounds off" in out
     # a person who passed --rounds themselves: no tag
     args2 = argparse.Namespace(**{**vars(args), "rounds": "8h", "rounds_recommended": False})

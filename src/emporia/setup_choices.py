@@ -369,8 +369,9 @@ def default(key: str) -> str:
     return CHOICES[key].default
 
 
-#: What "use the recommended settings for everything?" answers, in the order a person weighs them (money and reach first).
-FAST_PATH_KEYS = ("role", "keys", "wallet", "signer", "wake", "rounds", "playbook", "accept", "blessings",
+#: What "use the recommended settings for everything?" answers, in the order a person weighs them (money and reach
+#: first). Rounds are not here: what it spends in tokens is asked either way (cli/template._ask_rounds).
+FAST_PATH_KEYS = ("role", "keys", "wallet", "signer", "wake", "playbook", "accept", "blessings",
                   "blessing_amount", "template", "about", "notices", "self_review", "busy_input", "sync_model", "register")
 
 

@@ -14,7 +14,7 @@ def test_the_preview_names_every_answer_the_fast_path_takes():
         rec = next(o for o in c.options if o.recommended)
         assert c.question.replace("{channel}", "your chat") in text, key
         assert (rec.title or rec.value) in text, key
-    assert "tokens a day" in text                       # what rounds cost is said before the yes
+    assert "How often should it act on its own?" not in text    # rounds are asked either way (_ask_rounds)
     assert "{channel}" not in text
     assert "emporia wallet create NAME" in text and "…" not in text   # what waits, and no line cut short
 
@@ -30,4 +30,29 @@ def test_setup_shows_the_preview_before_it_asks(monkeypatch, capsys):
     assert template._fast_path(None) is True
     shown = asked[0]
     assert shown.index("What will this agent do?") < shown.index("Use the recommended settings for everything?")
-    assert "How often should it act on its own?" in shown
+    assert "asked either way" in shown and "model turn on your account" in shown
+
+
+def test_the_recommended_path_still_asks_how_often_it_acts_alone(monkeypatch):
+    """Rounds spend the person's tokens, so the one yes does not choose them: the question is asked, with off."""
+    import argparse
+    seen = {}
+
+    def fake_choose(question, options, default=0):
+        seen["question"], seen["values"] = question, [v for v, _ in options]
+        return "off"
+
+    monkeypatch.setattr(template, "choose", fake_choose)
+    args = argparse.Namespace(rounds="", register=False)
+    template._recommend(args, existing=False)
+    assert seen["question"] == "How often should it act on its own?"
+    assert "off" in seen["values"] and "4h" in seen["values"]
+    assert args.rounds == "off" and args.register is True
+
+
+def test_a_rounds_flag_is_not_asked_again(monkeypatch):
+    import argparse
+    monkeypatch.setattr(template, "choose", lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked")))
+    args = argparse.Namespace(rounds="8h", register=False)
+    template._recommend(args, existing=False)
+    assert args.rounds == "8h"

@@ -6,7 +6,7 @@ import argparse
 import time
 from pathlib import Path
 from emporia.cli_hints import localize
-from emporia.cli.common import _TTY, ask, choose_many, choose_setting, heading, installer
+from emporia.cli.common import _TTY, ask, choose, choose_many, choose_setting, heading, installer
 
 
 def _setup_template(profile: Path, name: str, args: argparse.Namespace, existing: bool) -> str:
@@ -212,8 +212,8 @@ def _fast_path(args: argparse.Namespace) -> bool:
     print(sc.paint("The recommended settings", "1"))
     for line in sc.recommended_preview():
         print(localize(line))
-    print(sc.dim("  The relay and the agent's name are asked either way. Rounds take a model turn on your account "
-                 "each time; wallets and payments stay off unless you add them."))
+    print(sc.dim("  The relay, the agent's name and how often it acts on its own are asked either way: each round "
+                 "is a model turn on your account. Wallets and payments stay off unless you add them."))
     print(sc.paint("Use the recommended settings for everything?", "1"))
     print(sc.dim("  Yes: setup takes the answers above and then lists every setting, why it is set that way and how "
                  "to change it. No: you are asked each one, with the recommended answer first."))
@@ -222,10 +222,27 @@ def _fast_path(args: argparse.Namespace) -> bool:
 
 def _recommend(args: argparse.Namespace, existing: bool) -> None:
     """The fast path's answers, as the flags a person could have passed (never over one they did)."""
-    from emporia import setup_choices as sc
-    args.rounds_recommended = not args.rounds     # the default, not the person's answer: the closing block tags it
-    args.rounds = args.rounds or sc.default("rounds")
+    args.rounds_recommended = False
+    if not args.rounds:                          # what it costs in tokens is the person's call, even on this path
+        args.rounds = _ask_rounds()
     args.register = True if not args.register else args.register
+
+
+def _ask_rounds() -> str:
+    """How often it acts on its own, asked on the recommended path too: rounds are the one recommended setting that
+    spends the person's tokens. "off" = it acts only when woken or spoken to."""
+    from emporia import setup_choices as sc
+    c = sc.CHOICES["rounds"]
+    heading("Model use", "What your agent costs in tokens, on your own account.")
+    print(sc.dim(f"  {c.matters} Turns other agents start (who can wake it) are capped at {_turn_cap()} a day."))
+    options = c.labels() + [("off", "off\nIt acts only when someone wakes it or you talk to it: no rounds cost.")]
+    return choose(c.question, options, c.index())
+
+
+def _turn_cap() -> str:
+    """The relay-started turn cap a new agent gets (the closing block's EMPORIA_DAILY_TURNS line)."""
+    from emporia import setup_choices as sc
+    return sc.FIXED["EMPORIA_DAILY_TURNS"][0]
 
 
 def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace, chosen_all: bool,

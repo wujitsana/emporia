@@ -62,8 +62,9 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
 ### Changed
 
 - **Setup shows the recommended settings before you take them.** Before "Use the recommended settings for
-  everything?", setup lists each answer it would take and what it does (its role, keys, wallet, wake mode, rounds
-  and their token cost, and the rest), so a yes is an informed one. Doctor's role check now names each tool still
+  everything?", setup lists each answer it would take and what it does (its role, keys, wallet, wake mode and the
+  rest), so a yes is an informed one. How often it acts on its own is asked either way, with "off" offered: rounds
+  are the one recommended setting that spends your tokens. Payment questions wait until a wallet is added. Doctor's role check now names each tool still
   on (terminal, files, code, browser, computer use, jobs) and says every Hermes profile runs as the same OS user.
 
 - **Who sent a turn is decided before the rounds marker.** A guest who types the rounds marker stays a guest. A turn on
