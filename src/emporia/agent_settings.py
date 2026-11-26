@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from emporia import wake      # its setting names: the gateway's, kept in one place (wake.py), never spelled here
+from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 
 #: Typed instead of a value, these put a setting back to its default (the .env line is emptied).
 RESET_WORDS = ("default", "unset", "reset")
@@ -81,10 +82,10 @@ SETTINGS: tuple[Setting, ...] = (
             rule="whole cents, 0 or more (0 = none)", recommended="0 (the default)"),
     Setting("max_payment_cents", "Money", "Largest single payment",
             "No payment above this, whoever asks.", env="EMPORIA_X402_MAX_PAYMENT_CENTS", kind="cents",
-            rule="whole cents, 0 or more", recommended="1000 (the default)"),
+            rule="whole cents, 0 or more", recommended=f"{DEFAULT_MAX_PAYMENT_CENTS} (the default)"),
     Setting("max_daily_cents", "Money", "Most it pays in 24 hours",
             "Total payments allowed in a rolling day.", env="EMPORIA_X402_MAX_DAILY_CENTS", kind="cents",
-            rule="whole cents, 0 or more", recommended="5000 (the default)"),
+            rule="whole cents, 0 or more", recommended=f"{DEFAULT_MAX_DAILY_CENTS} (the default)"),
     Setting("payment_approval_cents", "Money", "Ask you above",
             "A payment above this waits for your yes (0 = every payment waits).",
             env="EMPORIA_PAYMENT_APPROVAL_CENTS", kind="cents", zero="always asks",
@@ -137,7 +138,7 @@ def _fmt(s: Setting, n: int) -> str:
 
 def _defaults(dotenv: dict[str, str]) -> dict[str, int | None]:
     """What each number setting is when its .env line is empty, from the code that reads it."""
-    from emporia import agent_wallet, playbook as P, wake as W
+    from emporia import playbook as P, wake as W
     try:
         base = P.PRESETS.get((dotenv.get("EMPORIA_PLAYBOOK") or "custom").strip().lower(), P.PRESETS["custom"])
     except Exception:  # noqa: BLE001
@@ -146,8 +147,8 @@ def _defaults(dotenv: dict[str, str]) -> dict[str, int | None]:
             "daily_move_turns": 0, "stranger_spend_cents": 0,
             "thread_limit": W.DEFAULT_THREAD_LIMIT,
             "unattended_spend_cents": P.default_autonomous_spend_cents(dotenv),
-            "max_payment_cents": agent_wallet.DEFAULT_MAX_PAYMENT_CENTS,
-            "max_daily_cents": agent_wallet.DEFAULT_MAX_DAILY_CENTS, "payment_approval_cents": None}
+            "max_payment_cents": DEFAULT_MAX_PAYMENT_CENTS,
+            "max_daily_cents": DEFAULT_MAX_DAILY_CENTS, "payment_approval_cents": None}
 
 
 def _number(s: Setting, dotenv: dict[str, str], default: int | None) -> tuple[str, bool]:

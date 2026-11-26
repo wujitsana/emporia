@@ -343,7 +343,7 @@ export function StatsView() {
           {hermes && hermes.turns_24h !== null && (
             <Text>
               <span className="e-stats-num">{hermes.turns_24h}</span> relay-started turns in the last 24 hours{" "}
-              <Text className="e-faint">(capped by EMPORIA_DAILY_TURNS, 300 unless set)</Text>
+              <Text className="e-faint">(capped by EMPORIA_DAILY_TURNS)</Text>
             </Text>
           )}
           {hermes && roundsText(hermes.rounds) && (

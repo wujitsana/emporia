@@ -1,9 +1,11 @@
-"""One built-in daily cap: setup, the wallet, doctor and the signer views agree (a Hermes agent and an SDK agent used to
-get $25 and $50)."""
+"""One built-in daily cap: setup, the wallet, doctor, the SDK and the signer views agree (a Hermes agent and an SDK agent
+used to get $25 and $50)."""
+import inspect
 import pathlib
 import re
 
-from emporia import agent_wallet, spend_limits
+from emporia import agent_settings, agent_wallet, spend_limits
+from emporia.agent_sdk import EmporiaAgent
 from emporia.cli.parser import build_parser
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "emporia"
@@ -21,6 +23,18 @@ def test_no_other_daily_cap_number_is_written_in_the_code():
         if path.name == "spend_limits.py":          # the one place it is defined
             continue
         for n, line in enumerate(path.read_text().splitlines(), 1):
-            if "MAX_DAILY_CENTS" in line and re.search(r"\b(?:5000|5_000|2500|2_500)\b", line):
+            if re.search(r"max_(?:daily|payment)_cents", line, re.I) and re.search(r"\b(?:5000|5_000|2500|2_500)\b", line):
                 bad.append(f"{path.relative_to(SRC)}:{n}")
     assert bad == [], "use spend_limits.DEFAULT_MAX_DAILY_CENTS"
+
+
+def test_an_sdk_agent_gets_the_same_limits():
+    params = inspect.signature(EmporiaAgent.__init__).parameters
+    assert params["max_daily_cents"].default == spend_limits.DEFAULT_MAX_DAILY_CENTS
+    assert params["max_payment_cents"].default == spend_limits.DEFAULT_MAX_PAYMENT_CENTS
+
+
+def test_agent_settings_prints_the_real_defaults():
+    by_key = {s.key: s for s in agent_settings.SETTINGS}
+    assert by_key["max_daily_cents"].recommended.startswith(f"{spend_limits.DEFAULT_MAX_DAILY_CENTS} ")
+    assert by_key["max_payment_cents"].recommended.startswith(f"{spend_limits.DEFAULT_MAX_PAYMENT_CENTS} ")

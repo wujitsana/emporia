@@ -28,7 +28,7 @@ from emporia import backoff as backoff_mod
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin
-from emporia.sdk_fee import fee_leg
+from emporia.sdk_fee import fee_leg; from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
 
 
@@ -137,8 +137,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         x402_private_key: str | None = None,
         x402_networks: list[str] | None = None,
         allow_mainnet: bool = False,
-        max_payment_cents: int = 1_000,
-        max_daily_cents: int = 5_000,
+        max_payment_cents: int = DEFAULT_MAX_PAYMENT_CENTS,
+        max_daily_cents: int = DEFAULT_MAX_DAILY_CENTS,
         approve_above_cents: int | None = None,
         approve: Callable[[int, str], bool | Awaitable[bool]] | None = None,
         operator_label: str = "",
