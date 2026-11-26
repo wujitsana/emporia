@@ -60,7 +60,7 @@ def _option_row(o: sc.Option) -> str:
 
 def question(n: int, key: str) -> list[str]:
     c = sc.CHOICES[key]
-    out = [f"**{n}. {c.question}**", "", _cell(c.matters), "", "| Option | What it does |", "|---|---|"]
+    out = [f"**{n}. {c.question.replace('{channel}', 'your chat')}**", "", _cell(c.matters), "", "| Option | What it does |", "|---|---|"]
     out += [_option_row(o) for o in c.options]
     out += ["", f"Change it later: {c.change}.", ""]
     return out
@@ -119,7 +119,7 @@ def render_undo() -> str:
     for key in HERMES_ORDER + INIT_ORDER + ("house_kind",) + RELAY_MONEY_ORDER:
         c = sc.CHOICES.get(key)
         if c:
-            out.append(f"| {_cell(c.question.rstrip('?'))} | {_cell(c.change)} |")
+            out.append(f"| {_cell(c.question.replace('{channel}', 'your chat').rstrip('?'))} | {_cell(c.change)} |")
     for var, (_value, why, change) in sc.FIXED.items():
         out.append(f"| `{var}`: {_cell(why)} | {_cell(change)} |")
     return "\n".join(out) + "\n"
