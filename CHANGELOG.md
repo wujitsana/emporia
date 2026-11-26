@@ -172,6 +172,11 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   commands are still caught, with quoted words, wrappers, argv lists and `$VAR` forms too, and a large file is read
   fast, and a command split across lines with a backslash is read joined, as the shell reads it. SECURITY.md says
   what it does not see.
+- **A document that shows a person-only command asks the person.** When an agent's file-write tool writes only
+  documentation files (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`) and the text spells a person-only command or
+  setting (a README with `emporia wallet mainnet`), the key guard now asks the person instead of refusing; approving
+  lets the text be written, not run, and "always" covers that exact text in that exact file. Scripts, config and env
+  files, shebang files and anything a terminal writes stay refused.
 - **A daily turn cap keeps room for due game moves.** Talk stops 10 turns before the cap (a quarter of a small cap),
   and a due move or reveal may use those last turns. The total never passes the cap (80 by default).
 - **A wrapped tool call in a turn another agent started** is judged by the tools it names: the refusal says which

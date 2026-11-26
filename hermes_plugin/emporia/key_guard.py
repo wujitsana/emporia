@@ -1,24 +1,15 @@
-"""Keep Emporia's keys away from the agent's own tools (P167).
+"""What Emporia's key guard does (P167): the Hermes `pre_tool_call` hook, and `transform_tool_result`.
 
-Emporia's MCP tools sign with the agent's keys and return only signatures; no
-tool ever gives a key to the model. The way a key could still reach the model
-is the agent's *other* tools — its terminal, file reading, code execution —
-which on Hermes's `local` terminal backend run on the same disk as the keys.
+It keeps keys from the agent's own tools (terminal, file reading, code execution): a call whose command, path or
+code names the keys folder, a key file or variable, or another process's environment is refused, and a key
+assignment that reaches a tool result is hidden. It keeps the person's decisions theirs, in commands and in written
+files: person-only commands, settings, wake, rounds, the home relay, opening a relay, turning the plugin off, the
+character file and state files. It asks the person (Hermes's approval prompt) before key, wallet or signer
+commands, spending-limit settings, scheduled jobs, relay operator controls, and a document that spells a
+person-only command (key_guard_doc_ask).
 
-Two Hermes hooks narrow that:
-
-* ``pre_tool_call`` vetoes a call whose command, path or code names the keys
-  folder, a key file, a key variable, or a password-manager session token,
-  or reads another process's environment (``/proc/<pid>/environ``, ``ps e``),
-  where Emporia's processes are handed their keys. Only what a tool *reads or runs* is inspected (command, path, code), never
-  what it writes, so editing Emporia's own source stays possible.
-* ``transform_tool_result`` hides the value of a key assignment that reaches a
-  tool result anyway.
-
-Neither is a wall on the `local` backend — a command can be disguised. The
-wall is a sandboxed terminal backend (docker, modal, daytona, ssh), where the
-agent's tools never share a disk with the keys. `emporia doctor` says which a
-profile has.
+On the `local` backend this is a speed bump: a command can be disguised. The wall is a sandboxed terminal backend
+(docker, modal, daytona, ssh) plus the signer. `emporia doctor` says which a profile has.
 
 Self-contained: imports nothing from Emporia (see plugin.yaml).
 """
@@ -32,6 +23,7 @@ try:
     from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS
     from ._shell import split_statements as _split_statements
     from . import key_guard_names as _names
+    from . import key_guard_doc_ask as _doc_ask
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -45,6 +37,7 @@ except ImportError:                                  # loaded as a bare file (te
     FILE_WRITE_TOOLS, PROCESS_TOOLS = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS
     _split_statements = _sibling("_shell").split_statements
     _names = _sibling("key_guard_names")
+    _doc_ask = _sibling("key_guard_doc_ask")
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
@@ -546,10 +539,10 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
         # what a file-write tool puts in a file is held to the same words as a command.
         for key in _WRITE_ARGS:
             for text in _spellings(_strings(args.get(key))):
-                if _person_only_cli(text):
-                    return {"action": "block", "message": PERSON_ONLY}
-                if _PERSON_SETTINGS_WRITE.search(text):
-                    return {"action": "block", "message": PERSON_SETTING}
+                cli = _person_only_cli(text)
+                if cli or _PERSON_SETTINGS_WRITE.search(text):   # a doc that only shows it: the person is asked
+                    return _doc_ask.verdict(args, workdir, text, _person_only_cli if cli else _PERSON_SETTINGS_WRITE,
+                                            PERSON_ONLY if cli else PERSON_SETTING)
     if _writes_setting(args, _LIMITS_WRITE):
         import hashlib
         digest = hashlib.sha256(repr(sorted((k, repr(v)) for k, v in args.items())).encode()).hexdigest()[:16]

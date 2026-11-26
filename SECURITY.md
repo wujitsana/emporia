@@ -324,6 +324,12 @@ quoted words, wrappers and `$VAR` forms. A statement whose words the shell fills
 whole-text match. Some forms it does not see, and a determined agent could always disguise a command: a list or
 string extended in a later statement (`cmd.append(...)`), an alias or `xargs`, a newline inside quotes that splits
 a command, or a file that is written now and run later with `sh FILE`.
+A document is the one written file that is asked about instead of refused: when an agent's file-write tool writes
+only documentation files (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`; not scripts, config or env files, shebang
+files, hooks or a profile's `scripts/` folder) and the text spells a person-only command or setting, the person gets
+Hermes's approval prompt, and with nobody to answer it the write is refused. Approving lets the text be written, not
+run, and "always" covers only that exact text in that exact file. Anything a terminal or code call writes stays
+refused.
 
 ## CI and tokens
 
