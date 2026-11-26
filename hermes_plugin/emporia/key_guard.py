@@ -379,10 +379,10 @@ def _writes_character(tool_name: str, args: dict) -> bool:
 
 def _spellings(texts):
     """Each text as written and with its quotes and backslashes removed: `acc''ess` and `main\net` are the words the
-    shell reads (a word bag over the raw text is split by them)."""
+    shell reads (a word bag over the raw text is split by them); a backslash-newline is joined, as the shell joins it."""
     for text in texts:
         yield text
-        plain = _ONE_WORD.sub(r"\2", _INSIDE_WORD.sub("", text))
+        plain = _ONE_WORD.sub(r"\2", _INSIDE_WORD.sub("", text.replace("\\\r\n", "").replace("\\\n", "")))
         if plain != text:
             yield plain
 

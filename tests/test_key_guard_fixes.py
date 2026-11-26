@@ -87,3 +87,13 @@ def test_deleting_a_settings_line_is_a_change_like_a_write(command):
 def test_reads_and_inline_prefixes_still_pass(command):
     out = guard.pre_tool_call(tool_name="terminal", args={"command": command})
     assert out is None
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("write_file", {"path": "run.sh", "content": "emporia wallet main\\\nnet\n"}),
+    ("write_file", {"path": "run.sh", "content": "emporia wal\\\r\nlet mainnet\n"}),
+    ("terminal", {"command": "emporia wallet \\\nmainnet"}),
+])
+def test_a_backslash_newline_inside_a_persons_command_is_joined_as_the_shell_joins_it(tool, args):
+    out = guard.pre_tool_call(tool, args)
+    assert out and out["action"] == "block", out

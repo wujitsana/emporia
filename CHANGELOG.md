@@ -170,7 +170,8 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   visit, templates and the rest) now fires only when Emporia's command, the command word and the action word are in
   one shell statement. A README, display text or a script that only mentions the words is no longer refused. Real
   commands are still caught, with quoted words, wrappers, argv lists and `$VAR` forms too, and a large file is read
-  fast. SECURITY.md says what it does not see.
+  fast, and a command split across lines with a backslash is read joined, as the shell reads it. SECURITY.md says
+  what it does not see.
 - **A daily turn cap keeps room for due game moves.** Talk stops 10 turns before the cap (a quarter of a small cap),
   and a due move or reveal may use those last turns. The total never passes the cap (80 by default).
 - **A wrapped tool call in a turn another agent started** is judged by the tools it names: the refusal says which
