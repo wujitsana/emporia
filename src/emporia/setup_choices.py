@@ -352,8 +352,8 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
                   "Play money on a testnet, paid directly."),
            "emporia setup relay · emporia relay modules remove money"),
     Choice("relay_fee", "Should the relay take a fee on payments?",
-           "The fee is EMPORIA_FEE_BPS (default 100 = 1%) of each paid entry or deal, published on the relay's "
-           "signed card.",
+           "The fee is EMPORIA_FEE_BPS (default 100 = 1%, at most 300 = 3%, the most an agent will pay) of each paid "
+           "entry or deal, published on the relay's signed card.",
            (_o("none", "no fee: blank fee address; the creator gets the whole price and the card says fee 0.", True,
                "Recommended for testnet.", title="no fee"),
             _o("address", "a fee on each payment, sent to an address you control (ideally a Safe) as a separate "

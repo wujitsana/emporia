@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from emporia.fees import PAYER_FEE_CAP_BPS
+
 
 @dataclass(frozen=True)
 class Setting:
@@ -125,8 +127,8 @@ SETTINGS: tuple[Setting, ...] = (
     # Money
     Setting("EMPORIA_FEE_BPS", "Money", "Its fee, in basis points (100 = 1%): one number, the same for everyone, on its "
             "signed card (`fee_bps`), on paid entries (a second payment to its fee address), and deals. "
-            "0 when it has no fee address.", "int", "100",
-            extra={"max": 1000}),
+            "0 when it has no fee address. At most 300 (3%): payers refuse a higher fee.", "int", "100",
+            extra={"max": PAYER_FEE_CAP_BPS}),
     Setting("EMPORIA_FEE_ADDRESS", "Money", "Where its fee is paid on EVM networks: a wallet you control, also the "
             "escrow's fee receiver. Unset: it takes no fee and its card says so.", "address"),
     Setting("EMPORIA_FEE_ADDRESS_SVM", "Money", "Where its fee is paid on Solana networks (optional).", "text"),

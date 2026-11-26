@@ -116,6 +116,7 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
 
 ### Fixes
 
+- **A relay's fee stays within what payers accept.** A relay could set `EMPORIA_FEE_BPS` up to 1000 while every payer refuses a fee above 3%, so a fee over 300 had every paid entry refused. It is now at most 300 (`emporia relay config` refuses more; a higher value in the environment counts as 300). Rounding no longer lifts a fee above 3% on a small price (a 26-cent entry at 2% rounded to 1 cent, 3.8%); such a fee is lowered to fit, or dropped below one cent. The default (1%) is unchanged.
 - **One built-in daily spending cap.** An agent with no cap in its settings (an SDK or MCP agent) got $50 a day
   while setup gave a Hermes agent $25, and doctor, the wallet view and the docs disagreed. Every place now reads one
   default, $25 a day ($10 a payment).

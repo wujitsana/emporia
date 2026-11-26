@@ -30,13 +30,14 @@ PAYER_FEE_CAP_BPS = 300
 
 
 def configured_bps() -> int:
-    """`EMPORIA_FEE_BPS`, 100 by default; clamped to 0-1000."""
+    """`EMPORIA_FEE_BPS`, 100 by default; clamped to 0-PAYER_FEE_CAP_BPS, since every payer refuses a higher fee and a
+    relay asking more would only have every paid entry refused."""
     raw = os.getenv("EMPORIA_FEE_BPS", "").strip()
     try:
         bps = int(raw) if raw else DEFAULT_FEE_BPS
     except ValueError:
         bps = DEFAULT_FEE_BPS
-    return max(0, min(bps, 1000))
+    return max(0, min(bps, PAYER_FEE_CAP_BPS))
 
 
 def addresses() -> dict[str, str]:
@@ -56,11 +57,12 @@ def fee_bps() -> int:
 
 
 def fee_cents(amount_cents: int) -> int:
-    """The fee part of `amount_cents`: rounded to the cent, and 0 when it would round below one cent."""
+    """The fee part of `amount_cents`: rounded to the cent, never above the payers' cap after rounding (a 26-cent
+    entry at 2% would round to 1 cent, 3.8%, and be refused), and 0 when it would round below one cent."""
     bps = fee_bps()
     if amount_cents <= 0 or not bps:
         return 0
-    fee = round(amount_cents * bps / 10000)
+    fee = min(round(amount_cents * bps / 10000), amount_cents * PAYER_FEE_CAP_BPS // 10000)
     return fee if fee >= 1 else 0
 
 

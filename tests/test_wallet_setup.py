@@ -1069,9 +1069,9 @@ def test_relay_config_is_interactive_in_a_terminal(tmp_path, monkeypatch):
     from emporia import relay_config as rc
     names = [s.name for s in rc.SETTINGS]
     fee = names.index("EMPORIA_FEE_BPS") + 1
-    _typing(monkeypatch, str(fee), "400", str(len(names) + 1))   # pick the fee · 400 · done
+    _typing(monkeypatch, str(fee), "250", str(len(names) + 1))   # pick the fee · 250 · done
     assert cli.main(["relay", "config", "--dir", str(folder)]) == 0
-    assert _env_of(folder)["EMPORIA_FEE_BPS"] == "400"
+    assert _env_of(folder)["EMPORIA_FEE_BPS"] == "250"
 
 
 def test_a_docker_relays_secret_is_a_file_typed_hidden(tmp_path, monkeypatch, capsys):

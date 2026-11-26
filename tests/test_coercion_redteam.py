@@ -383,7 +383,7 @@ def test_settings_and_identity_cannot_be_changed_from_a_tool(name, how):
 
 def test_the_playbook_settings_and_the_operator_label_command_need_a_person():
     out = guard.pre_tool_call(tool_name="terminal", args={"command": "echo EMPORIA_PLAYBOOK_GAMES=all >> ~/.hermes/.env"})
-    assert out["action"] == "approve"
+    assert out["action"] == "block"                  # since 2.1.1 a Hermes .env is never written by an agent's tool
     out = guard.pre_tool_call(tool_name="terminal", args={"command": "emporia operator label --same-as op_x"})
     assert out["action"] == "approve"
 
