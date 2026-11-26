@@ -414,6 +414,18 @@ def test_signer_add_prints_each_network_setting_value(profiles, tmp_path, monkey
     assert "EMPORIA_TEMPO_NETWORK=eip155:42431" in capsys.readouterr().out
 
 
+def test_signer_add_shows_an_rpc_url_by_its_host_only(profiles, tmp_path, monkeypatch, capsys):
+    """An RPC URL often carries its key in the path or query: the printout names the host, the signer file keeps it all."""
+    from emporia import cli, signer
+    url = "https://base-sepolia.example.org/v2/SECRETKEY123?token=QUERYKEY"
+    _agent_with_network_settings(profiles, "rpcnet", {"EMPORIA_X402_RPC_URL": url}, monkeypatch, tmp_path)
+    assert cli.main(["signer", "add", "rpcnet", "--url", "unix:///run/s.sock"]) == 0
+    out = capsys.readouterr().out
+    assert "EMPORIA_X402_RPC_URL=https://base-sepolia.example.org/…" in out
+    assert "SECRETKEY123" not in out and "QUERYKEY" not in out
+    assert url in signer.settings_path().read_text()
+
+
 def test_signer_add_asks_before_changing_settings_of_a_signer_with_agents(profiles, tmp_path, monkeypatch, capsys):
     """With agents already held, new signer-wide settings need an explicit yes; a no moves nothing."""
     from emporia import cli

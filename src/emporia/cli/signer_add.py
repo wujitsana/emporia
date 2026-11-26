@@ -206,7 +206,7 @@ def _confirm_signer_settings(name: str, dotenv: dict) -> int | None:
     print(f"  The signer will take these network settings from {name}, for every agent it holds "
           f"(in {signer.settings_path()}):")
     for key, value in pending.items():
-        print(f"    {key}={value}")
+        print(f"    {key}={signer_settings.shown(value)}")
     if signer_settings.has_agents(signer.signer_dir()) and prompt("The signer already has agents; set these for all of them? Type yes").strip().lower() != "yes":
         print(f"signer add: not moved; {name} stays as it is. Set the signer's network settings yourself in "
               f"{signer.settings_path()} first, then add it again.")
