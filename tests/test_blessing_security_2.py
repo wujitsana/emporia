@@ -544,10 +544,13 @@ def test_an_edit_of_the_env_that_touches_the_text_of_the_settings_is_refused_wha
     assert out and out["action"] == "block", command
 
 
-def test_an_ordinary_edit_of_the_env_and_a_read_of_it_still_pass():
+def test_an_ordinary_edit_of_a_project_env_and_a_read_still_pass():
     kg = _load("key_guard")
-    for command in ("sed -i 's/FOO=1/FOO=2/' /home/u/.hermes/profiles/a/.env", "grep BLESS notes.md", "ls -la"):
+    for command in ("sed -i 's/FOO=1/FOO=2/' ./myapp/.env", "grep BLESS notes.md", "ls -la"):
         assert kg.pre_tool_call(tool_name="terminal", args={"command": command}) is None, command
+    # Since 2.1.1 a Hermes profile's .env is never reached by an agent's tool, whatever the edit.
+    out = kg.pre_tool_call(tool_name="terminal", args={"command": "sed -i 's/FOO=1/FOO=2/' /home/u/.hermes/profiles/a/.env"})
+    assert out and out["action"] == "block"
 
 
 # ── a place owner may take a line off the place's page ───────────────────────────────────────────

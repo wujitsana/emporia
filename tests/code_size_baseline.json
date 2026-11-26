@@ -14,7 +14,7 @@
   "hermes_plugin/emporia/adapter.py": 661,
   "hermes_plugin/emporia/dashboard/plugin_api.py": 716,
   "hermes_plugin/emporia/setup_cli.py": 1142,
-  "installer/install.py": 1920,
+  "installer/install.py": 1919,
   "scripts/e2e.py": 1566,
   "scripts/sim_tesseract.py": 732,
   "src/emporia/agent_card_cli.py": 1175,

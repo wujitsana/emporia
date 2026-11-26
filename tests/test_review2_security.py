@@ -42,9 +42,9 @@ def test_the_key_guard_keeps_mainnet_and_limits_out_of_the_agents_own_config():
     assert action("write_file", path="/h/profiles/a/config.yaml",
                   content="mcp_servers:\n  emporia:\n    env:\n      EMPORIA_X402_MAINNET: '1'\n") == "block"
     for cmd in ("hermes config set EMPORIA_X402_MAX_DAILY_CENTS 100000",
-                "hermes config set EMPORIA_X402_PAY_NETWORKS eip155:8453",
-                "echo EMPORIA_PAYMENT_APPROVAL_CENTS= >> ~/.hermes/.env"):
+                "hermes config set EMPORIA_X402_PAY_NETWORKS eip155:8453"):
         assert action("terminal", command=cmd) == "approve", cmd
+    assert action("terminal", command="echo EMPORIA_PAYMENT_APPROVAL_CENTS= >> ~/.hermes/.env") == "block"   # a Hermes .env
     # Emporia's own source and tests still name these freely; so does reading them.
     assert action("write_file", path="/repo/src/emporia/x.py", content='env = {"EMPORIA_X402_MAINNET": "0"}') is None
     assert action("terminal", command="grep -rn EMPORIA_X402_MAINNET src/") is None

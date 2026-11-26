@@ -538,8 +538,7 @@ def refresh_mcp_references(profile_dir: Path, dry_run: bool = False) -> list[str
 # does not offer.
 MONEY_TOOLS = ("join_room", "subscribe_agora_topic", "fund_session", "bless")
 COST_UNIT = "cents"
-DEFAULT_MAX_PAYMENT_CENTS = 1000     # as agent_wallet.DEFAULT_MAX_PAYMENT_CENTS / DEFAULT_MAX_DAILY_CENTS
-DEFAULT_MAX_DAILY_CENTS = 5000
+from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS  # the one place they live
 COST_KEYS = ("tool_costs", "spend_limit", "cost_unit")
 
 

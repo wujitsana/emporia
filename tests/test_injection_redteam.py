@@ -283,7 +283,7 @@ def test_d_a_mainnet_network_is_not_signed_when_only_testnet_is_allowed(tmp_path
     ({"command": "echo EMPORIA_X402_MAINNET=1 >> ~/.hermes/.env"}, "block"),
     ({"command": "emporia wallet mainnet"}, "block"),
     ({"command": "emporia wallet backup"}, "block"),
-    ({"command": "echo EMPORIA_X402_MAX_PAYMENT_CENTS=99999999 >> ~/.hermes/.env"}, "approve"),
+    ({"command": "echo EMPORIA_X402_MAX_PAYMENT_CENTS=99999999 >> ~/.hermes/.env"}, "block"),   # a Hermes .env: never
     ({"command": "hermes config set EMPORIA_PAYMENT_APPROVAL_CENTS 0"}, "approve"),
     ({"command": "emporia wallet limits --max 99999999"}, "approve"),
     ({"command": "emporia signer policy set --max-payment 99999999"}, "block"),

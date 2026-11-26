@@ -75,7 +75,8 @@ def test_a_new_entry_carries_the_prices(tmp_path, monkeypatch):
     inst = installer()
     monkeypatch.setattr(inst, "harvest_env", lambda p: {"EMPORIA_X402_MAX_PAYMENT_CENTS": "250"})
     entry = inst._mcp_entry("http://127.0.0.1:9", agent_id="a", profile_dir=tmp_path)
-    assert entry["tool_costs"]["join_room"]["credits"] == [0, 250] and entry["spend_limit"] == 5000
+    from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
+    assert entry["tool_costs"]["join_room"]["credits"] == [0, 250] and entry["spend_limit"] == DEFAULT_MAX_DAILY_CENTS
     assert entry["command"] and "env" in entry
 
 
