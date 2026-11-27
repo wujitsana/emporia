@@ -230,7 +230,9 @@ export function StatsView() {
   const current = hermes && (hermes.model.days === undefined || hermes.model.days === days) ? hermes : null;
   const st = agentStats(parts.input, days, current?.model ?? null);
   const testMoney = allTestMoney(health);
-  const rails = [...new Set([...Object.keys(st.earnedByRail), ...Object.keys(st.spentByRail), ...(health?.payment_rails ?? [])])];
+  // `payment_rails` always lists "free" (a free entry takes no payment): it is no rail money moves on.
+  const rails = [...new Set([...Object.keys(st.earnedByRail), ...Object.keys(st.spentByRail), ...(health?.payment_rails ?? [])])]
+    .filter((r) => r !== "free");
   const sourceTotal = SOURCES.reduce((a, s) => a + st.earnedBySource[s], 0);
   const g = st.games, b = st.asBuyer, s = st.asSeller;
   // A free relay takes no payment: nothing to earn, spend or owe, so the money cards would only be zeros.

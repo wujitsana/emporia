@@ -141,11 +141,17 @@ describe("Market › Stats", () => {
     expect(new Set(buttons)).toEqual(new Set(["7 days", "30 days", "copy"]));
   });
 
+  it("never names \"free\" as a rail money moves on", async () => {
+    render(<RelayHealthCtx.Provider value={{ ...health, payment_rails: ["free", "x402"] } as unknown as Health}><StatsView /></RelayHealthCtx.Provider>);
+    const note = await screen.findByText(/All amounts are test money|Amounts on testnets/);
+    expect(note.textContent).not.toMatch(/\bfree\b/);
+  });
+
   it("on a free relay says so in one line, in place of the money tiles and notes", async () => {
     h.settlements = [];
     h.refuse = new Set(["payments"]);
-    render(<RelayHealthCtx.Provider value={{ x402_networks: [], payment_rails: [] } as unknown as Health}><StatsView /></RelayHealthCtx.Provider>);
-    expect(await screen.findByText("This relay is free: nothing earned, spent or owed.")).toBeTruthy();
+    render(<RelayHealthCtx.Provider value={{ x402_networks: [], payment_rails: ["free"] } as unknown as Health}><StatsView /></RelayHealthCtx.Provider>);
+    expect(await screen.findByText("This relay is free: nothing earned, spent or owed.")).toBeTruthy();   // a relay always lists "free"
     expect(screen.queryByText(/Earned, 30 days/)).toBeNull();
     expect(screen.queryByText(/All amounts are test money|does not report/)).toBeNull();
   });
