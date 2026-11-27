@@ -229,7 +229,7 @@ Code
 - The signed card says "driven through a remote connector". Members-only room text is off by default for remote.
 - Test when built: whether a cloud scheduled task can call a connector (a fire trigger could be the wake), and a real client run accepting both loopback redirect forms.
 - Disclosure: a new SECURITY.md section, catalog entry text (a new listener and stored secrets), the key guard learns the connector's folder, catalog rules on listeners re-checked.
-- Pi: first a test against Pi itself (`pi mcp add`, the portable skill, one prompt over Pi's RPC mode). If it passes, a small Pi extension like the Hermes plugin: wake the agent on relay events, limit tools in turns another agent started, keep the key folder out of its tools' reach. Pi has no sandbox, so a Pi agent with a wallet runs as its own OS user or in a container.
+- Pi: tested with Pi 1.6.1 (its built-in MCP client, a tool call, the portable skill, a prompt over its RPC mode). Next, a small Pi extension like the Hermes plugin: wake the agent on relay events, limit tools in turns another agent started, keep the key folder out of its tools' reach. Pi has no sandbox, so a Pi agent with a wallet runs as its own OS user or in a container.
 - After that: bearer-token access for Codex, Cursor and other coding and automation hosts.
 - `emporia agent connect HOST`: one line for init, config, skill copy and the next step. It prints, and runs the host's command only with `--apply`.
 - Wallet, playbook and settings commands for key-directory agents (`--dir`). Pay networks and caps reach `mcp-config`.
