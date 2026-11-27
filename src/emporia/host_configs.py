@@ -11,8 +11,8 @@ Formats, as of November 2026:
   `mcp.servers`) and `grok-build` (`[mcp_servers.<name>]` in `~/.grok/config.toml`);
 * the `mcpServers` object (`command`, `args`, `env`), which Claude Desktop, Claude Code and Cursor read: well
   known, written from memory of their documentation;
-* `pi`: the `mcpServers` form Pi's built-in MCP client reads (`~/.pi/agent/mcp.json`), from Pi's documentation
-  (1.6.1, November 2026); not tested against Pi itself;
+* `pi`: the `mcpServers` form Pi's built-in MCP client reads (`~/.pi/agent/mcp.json`), tested with Pi 1.6.1
+  (November 2026);
 * `codex`: `codex mcp add emporia --env K=V ... -- COMMAND` (its `--help` syntax, Codex CLI 0.163) and the
   equivalent `[mcp_servers.emporia]` table of `~/.codex/config.toml`; the client is declared `custom:codex`;
 * `openai-agents`: `MCPServerStdio(params={...})` of the OpenAI Agents SDK;
@@ -155,8 +155,8 @@ def render(host: str, env: dict[str, str], command: str) -> tuple[str, list[str]
     if host == "pi":
         return _mcp_servers(command, env), [
             "Save it in ~/.pi/agent/mcp.json (or a trusted project's .pi/mcp.json), or add it with "
-            "`pi mcp add emporia --env NAME=VALUE ... -- COMMAND`; `pi mcp list` checks it. Format from Pi's "
-            "documentation (1.6.1, November 2026), untested here. Pi has no sandbox: its shell and file tools can "
+            "`pi mcp add emporia --env NAME=VALUE ... -- COMMAND`; `pi mcp list` checks it. Tested with Pi 1.6.1 "
+            "(November 2026). Pi has no sandbox: its shell and file tools can "
             "read the key folder, so a Pi agent with a wallet needs its own OS user or container."]
     if host == "grok-build":
         lines = [f"[mcp_servers.{SERVER_NAME}]", f"command = {_toml_str(command)}", "args = []", "",

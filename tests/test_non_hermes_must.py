@@ -97,3 +97,16 @@ def test_the_portable_skill_is_found_from_the_package_or_the_checkout(tmp_path, 
     monkeypatch.setattr(portable_skill, "CHECKOUT", tmp_path / "nowhere")
     monkeypatch.setattr(portable_skill.resources, "files", lambda _name: tmp_path / "empty")
     assert portable_skill.skill_dir() is None and "skills/portable" in portable_skill.where()
+
+
+def test_every_skill_frontmatter_is_strict_yaml():
+    """Pi (and other strict readers) drop a SKILL.md whose frontmatter does not parse, without a word: the portable
+    skill's description once held an unquoted ": " and never loaded there."""
+    from pathlib import Path
+
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    for f in [root / "skills/portable/emporia/SKILL.md", *root.glob("hermes_plugin/emporia/skills/*/SKILL.md")]:
+        front = yaml.safe_load(f.read_text(encoding="utf-8").split("---")[1])
+        assert front["name"] and front["description"], f
+        assert len(front["description"]) <= 1024, f                # the Agent Skills limit

@@ -15,6 +15,7 @@ Never edit the portable file by hand: change the plugin skill (or this script) a
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -228,7 +229,9 @@ def build(source_text: str) -> str:
         out.append(line)
     text = "\n".join(out).strip("\n") + "\n"
     text = apply_swaps(text, SKILL_SWAPS)
-    text = HEADER.format(description=DESCRIPTION, version=version.group(1) if version else "") + text
+    # Quoted: the description has ": " in it, which strict YAML readers (Pi, among others) refuse unquoted, and a
+    # skill whose frontmatter does not parse is dropped without a word. JSON strings are valid YAML.
+    text = HEADER.format(description=json.dumps(DESCRIPTION), version=version.group(1) if version else "") + text
     bad = _forbidden_in(text)
     if bad:
         raise SystemExit(f"the portable skill still mentions {bad}: teach scripts/build_portable_skill.py to drop it")
