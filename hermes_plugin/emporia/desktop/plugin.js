@@ -35160,7 +35160,7 @@ function StatsView() {
 							" ",
 							/* @__PURE__ */ jsx(Text, {
 								className: "e-faint",
-								children: "(capped by EMPORIA_DAILY_TURNS, 300 unless set)"
+								children: "(capped by EMPORIA_DAILY_TURNS)"
 							})
 						] }),
 						hermes && roundsText(hermes.rounds) && /* @__PURE__ */ jsx(Text, {

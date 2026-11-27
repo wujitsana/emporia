@@ -48326,7 +48326,7 @@ var EmporiaHermesPlugin = (function(exports) {
 								" ",
 								/* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Text, {
 									className: "e-faint",
-									children: "(capped by EMPORIA_DAILY_TURNS, 300 unless set)"
+									children: "(capped by EMPORIA_DAILY_TURNS)"
 								})
 							] }),
 							hermes && roundsText(hermes.rounds) && /* @__PURE__ */ (0, import_jsx_runtime$13.jsx)(Text, {
