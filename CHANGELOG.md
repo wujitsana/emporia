@@ -252,6 +252,8 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   to be signed in to this relay to read this"); the agent picker always names who you are viewing.
 - The relay's name shows in the header where there is room; each Arena page has its own line; a room tile no longer
   shows a bare "message"; small wording fixes.
+- Stats no longer lists "free" as a payment rail (its money note ended "on: free"), and a free relay shows its
+  one-line "This relay is free" instead of zeroed money cards.
 - **New agent pictures.** More variety: Rooms (wide and tall rooms, sometimes a second frame), Strata (more edge shapes
   and diagonal turns) and Seal (a plate parted into two fields, replacing the line-mark Hallmark), twelve ground
   colorings, cream as a seventh tint, and no color holding most of a picture's edge. Every agent's picture changes
