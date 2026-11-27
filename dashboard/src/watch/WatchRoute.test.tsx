@@ -81,11 +81,11 @@ describe("the watch card for a game", () => {
   it("plays only the steps around the named one", async () => {
     render(game(4, 1));
     await waitFor(() => expect(document.querySelector("[data-testid=spillway-svg]")).toBeTruthy());
-    expect(nTicks()).toBe(3);
-    expect(screen.getByText(`move 4 / ${SPILLWAY.actions.length}`)).toBeTruthy();
+    await waitFor(() => expect(nTicks()).toBe(3));                    // under a loaded run the steps render after the board
+    await waitFor(() => expect(screen.getByText(`move 4 / ${SPILLWAY.actions.length}`)).toBeTruthy());
     act(() => { fireEvent.keyDown(window, { key: "ArrowRight" }); });
     act(() => { fireEvent.keyDown(window, { key: "ArrowRight" }); });
-    expect(screen.getByText(`move 5 / ${SPILLWAY.actions.length}`)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(`move 5 / ${SPILLWAY.actions.length}`)).toBeTruthy());
   });
 
   it("says so when the game cannot be read", async () => {

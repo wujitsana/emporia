@@ -1,4 +1,4 @@
-import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-DQCSEXsg.js";
+import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-DWo4EQuQ.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -34918,7 +34918,7 @@ function StatsView() {
 		...Object.keys(st.earnedByRail),
 		...Object.keys(st.spentByRail),
 		...health?.payment_rails ?? []
-	])];
+	])].filter((r) => r !== "free");
 	const sourceTotal = SOURCES.reduce((a, s) => a + st.earnedBySource[s], 0);
 	const g = st.games, b = st.asBuyer, s = st.asSeller;
 	const free = st.quiet && rails.length === 0;

@@ -34909,7 +34909,7 @@ function StatsView() {
 		...Object.keys(st.earnedByRail),
 		...Object.keys(st.spentByRail),
 		...health?.payment_rails ?? []
-	])];
+	])].filter((r) => r !== "free");
 	const sourceTotal = SOURCES.reduce((a, s) => a + st.earnedBySource[s], 0);
 	const g = st.games, b = st.asBuyer, s = st.asSeller;
 	const free = st.quiet && rails.length === 0;
