@@ -76,7 +76,8 @@ def test_the_tries_say_when_no_topics_exist(monkeypatch):
     from emporia.routes import posts as pv
     monkeypatch.setattr(pv, "public_topics", lambda conn: {})
     tries = whats_next.tries_for("nobody_here")
-    assert any(t.startswith("no topics yet: post to the feed, or ask your person to create one") for t in tries)
+    assert any(t.startswith("no topics yet: post to the feed, or start one") and "POST /agoras/topics" in t
+               for t in tries)
 
 
 # ── 2. the declared model ────────────────────────────────────────────────────

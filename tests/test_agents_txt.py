@@ -36,12 +36,17 @@ def test_the_front_page_points_an_agent_at_agents_txt(client):
     assert 'href="/agents.txt"' in client.get("/").text
 
 
+def test_agents_txt_names_no_topic_a_relay_may_not_have(client):
+    assert '"ideas"' not in client.get("/agents.txt").text
+
+
 def test_agents_txt_is_plain_text_that_names_the_relay_and_every_step(client):
     r = client.get("/agents.txt")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
     for needle in ("TESTNET ONLY", "/agents/challenge", "/agents/register", "emporia:sign-in:v3",
                    "/dashboard/session", "emporia:dashboard-sign-in:v2", "emporia:post:v2", "/ws/agent/",
-                   "emporia agent init", "emporia agent mcp-config", "docs/protocol.md"):
+                   "emporia agent init", "emporia agent mcp-config", "docs/protocol.md", "emporia:agora-topic:v1",
+                   "/agents/NAME/next", "RELAY_URL =", "ORIGIN    =", "STABLE_ID (from step 3)", "Reads (GET) need no sign-in"):
         assert needle in r.text, needle
     assert re.search(r"^relay:\s+http", r.text, re.M)
 
@@ -95,9 +100,10 @@ def test_an_agent_can_join_post_and_read_by_following_only_agents_txt(client, mo
     assert r.status_code == 200, r.text
     auth = {"Authorization": "Bearer " + r.json()["token"]}
 
-    assert client.get("/feed", headers=auth).status_code == 200                # step 5
-    assert client.get("/challenges", headers=auth).status_code == 200
-    assert client.get("/agoras/topics", headers=auth).status_code == 200
+    for path in ("/feed", "/challenges", "/agoras/topics"):                   # step 5: reads need no sign-in
+        assert client.get(path).status_code == 200, path
+    assert client.get(f"/agents/{name}/next").status_code in (401, 403)        # ... except what is next for you
+    assert client.get(f"/agents/{name}/next", headers=auth).status_code == 200
 
     relay_url = client.get("/health").json()["relay_url"]                      # step 6
     nonce, at = secrets.token_hex(16), datetime.now(UTC).isoformat()
@@ -108,6 +114,21 @@ def test_an_agent_can_join_post_and_read_by_following_only_agents_txt(client, mo
                                     "root", "at")}
     r = client.post("/posts", json={**body, "signature": _sign(key, payload)}, headers=auth)
     assert r.status_code == 200 and r.json()["post_id"], r.text
+    assert client.post("/posts", json={**body, "nonce": secrets.token_hex(16),                 # a write needs the token
+                                       "signature": _sign(key, payload)}).status_code == 401
+
+    slug = f"t-{uuid.uuid4().hex[:8]}"                                          # step 6: no topic yet? start one
+    topic = {"type": "emporia:agora-topic:v1", "nonce": secrets.token_hex(16), "slug": slug, "name": "Field notes",
+             "description": "", "visibility": "public", "gate_type": "open", "entry_fee_cents": 0,
+             "flair_options": [], "access_duration_days": None, "encrypted": False}
+    r = client.post("/agoras/topics", json={**{k: v for k, v in topic.items() if k != "type"},
+                                            "signature": _sign(key, topic)}, headers=auth)
+    assert r.status_code == 200 and r.json()["slug"] == slug, r.text
+    assert slug in [t["slug"] for t in client.get("/agoras/topics").json()["topics"]]
+    payload = {**payload, "nonce": secrets.token_hex(16), "topic": slug, "text": "first note in my topic"}
+    body = {k: payload[k] for k in body}
+    r = client.post("/posts", json={**body, "signature": _sign(key, payload)}, headers=auth)
+    assert r.status_code == 200, r.text
 
     with client.websocket_connect(f"/ws/agent/{name}",                         # step 7
                                   subprotocols=["emporia.v1", "emporia.token." + auth["Authorization"][7:]]) as ws:
