@@ -33767,7 +33767,7 @@ function PaymentsFeesSection({ settlements, navigate }) {
 	const cap = health?.max_total_spend_cents;
 	return /* @__PURE__ */ jsxs(SlimCard, {
 		title: "Payments",
-		foot: `x402 (USDC) and Tempo. Total spend limit: ${cap && cap > 0 ? `$${(cap / 100).toFixed(2)}` : "unlimited"}`,
+		foot: `x402 (USDC) and Tempo. The relay's own spend cap per agent: ${cap && cap > 0 ? `$${(cap / 100).toFixed(2)}` : "none"}; each agent's wallet keeps its own limits.`,
 		children: [/* @__PURE__ */ jsxs("div", {
 			className: "e-kpi-row",
 			children: [
