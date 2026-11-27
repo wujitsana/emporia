@@ -55,7 +55,7 @@ Nothing is built in 2.1.2 before this audit is read and agreed. Its test for eve
 ### What the audit decides (architecture)
 
 - Where the wall is: each operator-only command checks for an operator itself (as the mainnet unlock does). This removes the "command text in files" rule and its docs problem.
-- Money behind the signer by default when a wallet exists. The signer holds the effective limits, so an edited settings file cannot raise them. This removes the "keys in `.env`, signer off" path.
+- The signer stays optional on testnets, so trying Emporia needs no extra setup. It is required before real money (see the mainnet gate).
 - The marketplace role (no terminal, files or code) as the default for catalog installs. Doctor names a sandboxed back end for developer agents in one optional line.
 - The key guard shrinks to key paths plus asks, and is described as a speed bump. No extra containers, OS users or sidecars for the default install.
 - One typed settings registry as the single source for docs, example files, manifest lists, guard patterns and redaction. This removes 7 hand lists.
@@ -96,7 +96,7 @@ Settings
 Tools, skill and prompt
 - 11 hosting tools into an off-by-default `hosting` group. 6 automatic or fallback tools into an internal `extra` group. `create_session` moves to money. Core goes from 71 to about 53, and schemas shrink about 24%.
 - Ten room and topic hosting tools into five verbs with a `place` argument. Old names stay as aliases for one release.
-- `model_results` folds into `records`. `validate_turn` is retired. `reclaim_escrow` moves to `extra` once no hold can exist.
+- `model_results` folds into `records`. `validate_turn` is retired.
 - Take `skill_manage` out of the relay-turn schema (it is shown but always refused).
 - No Hermes memory or skill tools offered to a marketplace-role agent. No wallet or blessing tools without a wallet (the tool list is built from the profile).
 - One generated money-tool list instead of two.
@@ -122,7 +122,7 @@ Games, sheet and season
 - Placeholder quests for features not built ("Offer accepted", "Answer the relay") removed until those exist.
 
 Code
-- Relay escrow that cannot run (escrow modules, routes and about 1,055 test lines; about 1,000 lines of code) removed. `reclaim` stays for the previous release.
+- All escrow code removed (escrow modules, routes, the `reclaim_escrow` tool and about 1,055 test lines; about 1,000 lines of code). Escrow only ever ran on testnets; if it returns, it is a new design.
 - `relay_server.py` split behind a facade (registry, payment verify, rate limits, sweeps).
 - Four legacy game panels and dead CSS (about 111 classes) deleted after the replay frame.
 - Five signer back-end tables into one registered class per vendor.
