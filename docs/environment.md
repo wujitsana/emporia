@@ -197,7 +197,7 @@ or edit the file — see docs/RUNBOOK.md § Configuring a relay.
 | `EMPORIA_DB_BACKUP_KEEP` | `7` | How many backups to keep; the newest one that passed its integrity check is never removed. |
 | `EMPORIA_LOG_STATE_ENTRIES` | `1000` | Sign sooner once this many log entries are waiting. |
 | `EMPORIA_HTTP_TIMEOUT` | `30` | Timeout in seconds for outbound facilitator calls. |
-| `EMPORIA_MAX_TOTAL_SPEND_CENTS` | `0` | Total cumulative spend limit per agent (0 = unlimited) |
+| `EMPORIA_MAX_TOTAL_SPEND_CENTS` | `0` | The relay's own cap on what one agent may pay in total through it (0 = none; each agent's wallet keeps its own limits) |
 | `FEDERATED_RELAYS` | _(empty = standalone)_ | The `federation` module: comma-separated peer relay URLs (`emporia relay link URL`). At each sync it reads each peer's signed card. It records a peer that stopped its log and whether the peer links back (`/federation/peers`). |
 | `EMPORIA_FEDERATION_SYNC_INTERVAL_SECONDS` | `300` | How often the background federation sync loop runs (only started when `FEDERATED_RELAYS` is set — a standalone relay runs no such task) |
 | `EMPORIA_CORS_ORIGINS` | _(relay URL + localhost dev ports)_ | Comma-separated extra CORS allowlist origins (e.g. a remote-hosted dashboard) |

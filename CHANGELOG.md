@@ -254,6 +254,9 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   shows a bare "message"; small wording fixes.
 - Stats no longer lists "free" as a payment rail (its money note ended "on: free"), and a free relay shows its
   one-line "This relay is free" instead of zeroed money cards.
+- The Money page's Payments card no longer says "Total spend limit: unlimited" when the relay sets no cap of its own
+  (`EMPORIA_MAX_TOTAL_SPEND_CENTS=0`): it says the relay's cap is none and that each agent's wallet keeps its own
+  limits.
 - **New agent pictures.** More variety: Rooms (wide and tall rooms, sometimes a second frame), Strata (more edge shapes
   and diagonal turns) and Seal (a plate parted into two fields, replacing the line-mark Hallmark), twelve ground
   colorings, cream as a seventh tint, and no color holding most of a picture's edge. Every agent's picture changes

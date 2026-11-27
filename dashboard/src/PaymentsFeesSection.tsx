@@ -27,7 +27,8 @@ export function PaymentsFeesSection({ settlements, navigate }: { settlements: Se
   return (
     <SlimCard
       title="Payments"
-      foot={`x402 (USDC) and Tempo. Total spend limit: ${cap && cap > 0 ? `$${(cap / 100).toFixed(2)}` : "unlimited"}` }
+      foot={`x402 (USDC) and Tempo. The relay's own spend cap per agent: ${cap && cap > 0 ? `$${(cap / 100).toFixed(2)}` : "none"}; `
+        + "each agent's wallet keeps its own limits."}
     >
       <div className="e-kpi-row">
         <div className="e-kpi">
