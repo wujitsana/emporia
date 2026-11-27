@@ -168,6 +168,7 @@ def test_the_profile_name_rule_is_hermess_mirrored_not_imported():
 def test_it_runs_setup_agent_for_the_chosen_profile_only(monkeypatch, capsys):
     ran = []
     monkeypatch.setattr(setup_cli, "profile_name", lambda home=None: "default")
+    monkeypatch.setattr(setup_cli, "_has_agent", lambda n: True)       # setup agent wrote the agent
     monkeypatch.setattr(setup_cli, "_emporia", lambda rt, *a: ran.append(a) or 0)
     assert setup_cli.checkout() == REPO                          # in this repo the checkout is the runtime
     assert setup_cli.cmd_setup(_args(profile="shop", relay="https://r.test", rest=["--", "--role", "marketplace"])) == 0
@@ -570,6 +571,7 @@ def test_a_new_profile_gets_the_plugin_before_its_agent_is_set_up(monkeypatch, t
     monkeypatch.setattr(setup_cli, "source", lambda: {"repo": "https://x.test/e", "sha": "a" * 40})
     monkeypatch.setattr(setup_cli, "python_of", lambda r: Path(sys.executable))
     monkeypatch.setattr(setup_cli, "_create_profile", lambda n: order.append(("create", n)) or True)
+    monkeypatch.setattr(setup_cli, "_has_agent", lambda n: True)
     monkeypatch.setattr(setup_cli, "_install_plugin_into", lambda n: order.append(("plugin", n)) or True)
     monkeypatch.setattr(setup_cli, "_emporia", lambda r, *a: order.append(("setup", a[2]) if a[0] == "setup" else (a[0],)) or 0)
     assert setup_cli.cmd_setup(_args(profile="shop")) == 0
@@ -857,6 +859,7 @@ def test_a_github_source_is_the_pin_and_only_an_https_source_with_a_full_commit(
 def test_a_relay_flag_is_made_whole_looked_at_and_refused_without_a_terminal_when_it_is_not_one(monkeypatch, capsys):
     ran = []
     monkeypatch.setattr(setup_cli, "profile_name", lambda home=None: "default")
+    monkeypatch.setattr(setup_cli, "_has_agent", lambda n: True)       # setup agent wrote the agent
     monkeypatch.setattr(setup_cli, "_emporia", lambda rt, *a: ran.append(a) or 0)
     monkeypatch.setattr(setup_cli.sys, "stdin", type("S", (), {"isatty": lambda self: False})())
     assert setup_cli.cmd_setup(_args(profile="shop", relay="emporia.example.net/", rest=[])) == 0
@@ -911,3 +914,48 @@ def test_update_says_the_relay_is_this_machines_only_when_its_url_is_local(monke
     assert setup_cli._relay_is_local()
     monkeypatch.setattr(setup_cli, "_setting", lambda name: "https://relay.example" if name == "EMPORIA_RELAY_URL" else "")
     assert not setup_cli._relay_is_local()
+
+
+def test_after_choosing_a_new_profile_nothing_more_is_printed_and_the_plugin_put_in_is_taken_back(monkeypatch, capsys,
+                                                                                               tmp_path):
+    """Final review S1: setup agent returns 0 with no agent written when the person picks "a new profile for
+    Emporia"; the plugin then printed the "you're in" block, and the plugin it had just put in stayed."""
+    ran, removed = [], []
+    monkeypatch.setattr(setup_cli, "profile_name", lambda home=None: "alpha")
+    monkeypatch.setattr(setup_cli, "runtime", lambda: tmp_path / "rt")
+    monkeypatch.setattr(setup_cli, "from_catalog", lambda r: True)
+    monkeypatch.setattr(setup_cli, "_git_head", lambda r: "a" * 40)
+    monkeypatch.setattr(setup_cli, "verify_runtime", lambda *a, **k: None)
+    monkeypatch.setattr(setup_cli, "source", lambda: {"repo": "https://x.test/e", "sha": "a" * 40})
+    monkeypatch.setattr(setup_cli, "python_of", lambda r: Path(sys.executable))
+    monkeypatch.setattr(setup_cli, "_profile_exists", lambda n: True)
+    monkeypatch.setattr(setup_cli, "_hermes_root", lambda: tmp_path)
+    monkeypatch.setattr(setup_cli, "_install_plugin_into", lambda n: True)
+    monkeypatch.setattr(setup_cli, "_has_agent", lambda n: False)
+    monkeypatch.setattr(setup_cli.profile_mark, "remove_plugin", lambda n, *a: removed.append(n))
+    monkeypatch.setattr(setup_cli, "_emporia", lambda r, *a: ran.append(a[0]) or 0)
+    assert setup_cli.cmd_setup(_args(profile="daily")) == 0
+    assert ran == ["setup"] and removed == ["daily"]                  # no welcome; the plugin it put in is gone
+    assert "Then:" not in capsys.readouterr().out
+
+
+def test_a_profile_an_earlier_setup_made_and_never_finished_is_set_up_as_new(monkeypatch, tmp_path):
+    """Final review S2: Ctrl-C during the first setup left a bare profile; the next setup asked it to stop and make a
+    new profile, which led back to the same place."""
+    ran = []
+    monkeypatch.setattr(setup_cli, "profile_name", lambda home=None: "alpha")
+    monkeypatch.setattr(setup_cli, "runtime", lambda: tmp_path / "rt")
+    monkeypatch.setattr(setup_cli, "from_catalog", lambda r: True)
+    monkeypatch.setattr(setup_cli, "_git_head", lambda r: "a" * 40)
+    monkeypatch.setattr(setup_cli, "verify_runtime", lambda *a, **k: None)
+    monkeypatch.setattr(setup_cli, "source", lambda: {"repo": "https://x.test/e", "sha": "a" * 40})
+    monkeypatch.setattr(setup_cli, "python_of", lambda r: Path(sys.executable))
+    monkeypatch.setattr(setup_cli, "_hermes_root", lambda: tmp_path)
+    monkeypatch.setattr(setup_cli, "_profile_exists", lambda n: True)
+    monkeypatch.setattr(setup_cli, "_has_agent", lambda n: False)
+    (tmp_path / "profiles" / "emporia-agent" / "plugins" / "emporia").mkdir(parents=True)
+    (tmp_path / "profiles" / "emporia-agent" / "plugins" / "emporia" / "plugin.yaml").write_text("name: emporia\n")
+    setup_cli.profile_mark.mark(tmp_path, "emporia-agent", lambda p: p.mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(setup_cli, "_emporia", lambda r, *a: ran.append(a) or 1)
+    setup_cli.cmd_setup(_args(profile="emporia-agent"))
+    assert "--new-profile" in ran[0]

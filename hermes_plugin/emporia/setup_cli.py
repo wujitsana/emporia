@@ -42,14 +42,16 @@ from urllib.parse import urlparse
 from datetime import UTC
 
 try:
-    from ._common import home as hermes_home, make_folder, setting as _setting
-except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    from . import _common, profile_mark
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
-    _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
-    _common = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(_common)
-    hermes_home, _setting, make_folder = _common.home, _common.setting, _common.make_folder
+    def _neighbor(name: str):
+        spec = _ilu.spec_from_file_location(f"emporia_{name.strip('_')}", _Path(__file__).with_name(f"{name}.py"))
+        spec.loader.exec_module(mod := _ilu.module_from_spec(spec))
+        return mod
+    _common, profile_mark = _neighbor("_common"), _neighbor("profile_mark")
+hermes_home, _setting, make_folder = _common.home, _common.setting, _common.make_folder
 
 HERE = Path(__file__).resolve().parent
 SOURCE_FILE = HERE / "emporia_source.json"
@@ -737,8 +739,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
                   "relay.example.net is fine; no user name or password). Nothing was set up.")
             return 2
     if not tty:
-        # No one to ask: a relay that is not an Emporia relay (or not up, unless it is this machine's) is refused
-        # here, before a profile is made or the runtime installed (the runtime looks again, and asks, with a terminal).
+        # No one to ask: a relay that is not an Emporia relay (or not up, unless this machine's) is refused before anything is made.
         for flag, value in (("--relay", args.relay), ("--relay-url", typed)):
             if value is None:
                 continue
@@ -789,29 +790,28 @@ def cmd_setup(args: argparse.Namespace) -> int:
         extra = ["--relay-url", shown, *extra]
     # P296: a new profile gets the plugin before the agent is set up, so the restart
     # setup asks for last is the only one needed, and comes after everything it covers.
-    made = ""
+    made, installed_now = "", False
     if new and from_catalog(rt):
         made = _create_profile(name)
-        if not made:
+        if not made or not _install_plugin_into(name):
+            _ = made == "made" and _remove_profile(name)
             return 1
-        if not _install_plugin_into(name):
-            if made == "made":
-                _remove_profile(name)
-            return 1
-        if made == "made":
-            # Found by the end-to-end run: the profile made just now has a config.yaml,
-            # so setup agent took it for an existing one — role from its full tools
-            # (developer), keys left in files. It is a new agent.
+        if made == "made":      # a new agent, though it has a config.yaml; the mark lets a stopped setup finish it
+            profile_mark.mark(_hermes_root(), name, make_folder)
             extra = ["--new-profile", *extra]
-    elif from_catalog(rt) and name != here and not (_hermes_root() / "profiles" / name / "plugins" / "emporia"
-                                                    / "plugin.yaml").is_file():
-        if not _install_plugin_into(name):       # an existing profile without it
-            return 1
+    elif from_catalog(rt):
+        if profile_mark.made(_hermes_root(), name) and not _has_agent(name):
+            extra = ["--new-profile", *extra]        # an earlier setup made it and stopped part way: still new
+        if name != here and not (_hermes_root() / "profiles" / name / "plugins" / "emporia" / "plugin.yaml").is_file():
+            if not (installed_now := _install_plugin_into(name)):       # an existing profile without it
+                return 1
     code = _emporia(rt, "setup", "agent", name, *extra)
-    if code == 0:
+    if code == 0 and _has_agent(name):
         _next_steps(name, rt)
         _labs_line(name)
-    elif made == "made":
+    elif code == 0 and installed_now:             # the person chose a new profile instead: leave this one as it was
+        profile_mark.remove_plugin(name, _TIMEOUT_S, _child_env())
+    elif code != 0 and made == "made":
         _remove_profile(name)          # only if setup agent stopped before writing the agent
     return code
 

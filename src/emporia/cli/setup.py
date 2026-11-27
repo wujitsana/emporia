@@ -139,7 +139,8 @@ def _role_for_a_profile_with_tools(name: str, profile: Path, asked: bool) -> str
     if not asked:
         print(localize(f"setup agent: {name} is an existing profile with {_tools_on(profile)} still on. The "
                        "marketplace role would turn them off for every chat in this profile, so setup will not pick "
-                       "a role for it. Pass --role marketplace or --role developer. Nothing was written."))
+                       "a role for it. Pass --role marketplace or --role developer (through `hermes emporia setup`, after `--`: "
+                       "`hermes emporia setup -- --role marketplace`). Nothing was written."))
         raise _StopSetup
     from emporia import setup_choices as sc
     heading("Role", "An existing profile keeps its tools until you choose.")
@@ -241,7 +242,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
         return 1
     answered = _TTY and not fast          # the person answered the questions (else: recommended defaults)
     if fast:
-        _recommend(args, existing)
+        _recommend(args, existing, profile)
         _set_tty(False)         # from here every question takes its recommended answer
     heading("Role and keys", "Its role decides which of its own tools could ever reach its keys.")
     # An existing agent keeps its role unless told otherwise: re-running setup

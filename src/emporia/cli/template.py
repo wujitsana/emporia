@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import time
 from pathlib import Path
 from emporia.cli_hints import localize
@@ -194,6 +195,8 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
             print(localize("  X: the agent may post one verification post (its claim line) once you make it "
                            "(emporia agent x-claim); it needs the xurl skill. Turn off: EMPORIA_X_LINK=off in its .env."))
     if not every:
+        if existing and args.rounds == "off" and R.jobs_or_none(this_profile_name(profile)):
+            print("  " + R.turn_off(this_profile_name(profile), profile_dir=profile))   # the person said off: off
         return ""
     try:
         print("  " + R.turn_on(this_profile_name(profile), every, profile_dir=profile, skip_quiet=None,
@@ -220,23 +223,38 @@ def _fast_path(args: argparse.Namespace) -> bool:
     return ask("Use the recommended settings for everything?", True)
 
 
-def _recommend(args: argparse.Namespace, existing: bool) -> None:
+def _recommend(args: argparse.Namespace, existing: bool, profile: Path | None = None) -> None:
     """The fast path's answers, as the flags a person could have passed (never over one they did)."""
     args.rounds_recommended = False
     if not args.rounds:                          # what it costs in tokens is the person's call, even on this path
-        args.rounds = _ask_rounds()
+        args.rounds = _ask_rounds(_current_rounds(profile) if existing and profile is not None else None)
     args.register = True if not args.register else args.register
 
 
-def _ask_rounds() -> str:
+def _current_rounds(profile: Path) -> str | None:
+    """An existing agent's rounds as an answer to the question: "off", an interval such as "4h", or None (unknown)."""
+    from emporia import rounds as R
+    try:
+        found = R.jobs(this_profile_name(profile))
+    except Exception:  # noqa: BLE001 - no Hermes, or one we cannot read: the question keeps its own default
+        return None
+    if not found:
+        return "off"
+    m = re.search(r"every\s+(\d+)h", found[0].schedule or "")
+    return f"{m.group(1)}h" if m else None
+
+
+def _ask_rounds(current: str | None = None) -> str:
     """How often it acts on its own, asked on the recommended path too: rounds are the one recommended setting that
-    spends the person's tokens. "off" = it acts only when woken or spoken to."""
+    spends the person's tokens. "off" = it acts only when woken or spoken to. An existing agent's own cadence (or off)
+    is the answer Enter takes, so pressing Enter never starts spending that was off."""
     from emporia import setup_choices as sc
     c = sc.CHOICES["rounds"]
     heading("Model use", "What your agent costs in tokens, on your own account.")
     print(sc.dim(f"  {c.matters} Turns other agents start (who can wake it) are capped at {_turn_cap()} a day."))
     options = c.labels() + [("off", "off\nIt acts only when someone wakes it or you talk to it: no rounds cost.")]
-    return choose(c.question, options, c.index())
+    keys = [k for k, _ in options]
+    return choose(c.question, options, keys.index(current) if current in keys else c.index())
 
 
 def _turn_cap() -> str:

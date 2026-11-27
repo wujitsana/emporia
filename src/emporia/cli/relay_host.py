@@ -68,7 +68,7 @@ def _choose_relay(current: str = "", _back: int = 0) -> str:
         if _back < 2:
             print("  No address yet? Press Enter to go back to the list and choose a relay on this machine.")
         for _ in range(3):
-            typed = prompt("Relay address:")
+            typed = prompt("Relay address")
             if not typed.strip() and _back < 2:
                 return _choose_relay(current, _back + 1)
             url = _check_relay_url(typed)

@@ -28,3 +28,13 @@ def test_doctor_names_each_risky_tool_still_on_and_the_shared_os_user(profiles, 
     text = capsys.readouterr().out
     assert "a wallet AND computer use and a browser" in text and "a terminal" not in text
     assert "same OS user" in text
+
+
+def test_a_config_of_an_odd_shape_reads_as_nothing_off():
+    """Final review N5: `agent: "text"`, `disabled_toolsets: 5` or `true` raised in doctor and in setup's role check."""
+    from emporia.cli.doctor_profile import profile_role_off
+    for cfg in ({"agent": "text"}, {"agent": {"disabled_toolsets": 5}}, {"agent": {"disabled_toolsets": True}},
+                {"agent": {"disabled_toolsets": [["x"]]}}, "not a dict", {}, {"agent": None}):
+        assert profile_role_off(cfg) == [], cfg
+    assert profile_role_off({"agent": {"disabled_toolsets": ["terminal", "browser"]}}) == ["terminal", "browser"]
+    assert profile_role_off({"agent": {"disabled_toolsets": "terminal"}}) == ["terminal"]

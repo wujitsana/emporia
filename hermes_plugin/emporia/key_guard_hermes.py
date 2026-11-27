@@ -133,7 +133,9 @@ def _texts(value):
 # -- Hermes homes and the plugin folder ----------------------------------------------------------------------------
 _PATHLIKE = re.compile(r"[^\s'\"<>|;&()=,]+")
 _CD = re.compile(r"(?:^|[;&|(\n]\s*)(?:cd|pushd)\s+(['\"]?)([^\s;&|'\")]+)\1\s*(?:&&|;|\n)")
-_SECRET_TAIL = re.compile(r"(?:^|/)(?:profiles/[^/]+/(?:home/\.hermes/)?|\.hermes/)(?:\.env|auth\.json)$")
+_HERMES_TAIL = re.compile(r"(?:^|/)\.hermes/(?:profiles/[^/]+/(?:home/\.hermes/)?)?(?:\.env|auth\.json)$")
+# A `profiles/NAME/.env` counts only under a Hermes home's root: a project's own `config/profiles/dev/.env` is its own.
+_PROFILE_TAIL = re.compile(r"(?:^|/)profiles/[^/]+/(?:home/\.hermes/)?(?:\.env|auth\.json)$")
 _SECRET_NAME = re.compile(r"(?:^|/)(?:\.env|auth\.json)$")
 _GLOB = re.compile(r"[*?\[]")
 _WRITES = re.compile(
@@ -153,6 +155,25 @@ def _homes() -> list[str]:
     """The Hermes homes this process may be: HERMES_HOME and ~/.hermes, resolved."""
     out = [_real(p) for p in (os.environ.get("HERMES_HOME"), "~/.hermes") if p]
     return list(dict.fromkeys(out))
+
+
+def _home_roots() -> set[str]:
+    """Each Hermes home and, for a profile's home, the root install it lives in."""
+    out = set()
+    for home in _homes():
+        out.add(home)
+        parts = Path(home).parts
+        if "profiles" in parts:
+            idx = len(parts) - 1 - parts[::-1].index("profiles")
+            out.add(str(Path(*parts[:idx])))
+    return out
+
+
+def _secret_tail(path: str) -> bool:
+    if _HERMES_TAIL.search(path):
+        return True
+    return bool(_PROFILE_TAIL.search(path)) and any(path == r or path.startswith(r.rstrip(os.sep) + os.sep)
+                                                    for r in _home_roots())
 
 
 def _secret_files() -> set[str]:
@@ -205,19 +226,29 @@ def _expand(word: str, real: str) -> list[str]:
     return [_real(p) for p in glob.glob(real)[:200]] if _GLOB.search(word) else []
 
 
+def _near_secret(real: str, secrets: set[str]) -> bool:
+    """Whether a glob's literal part lies in a folder that holds a secrets file (only then is it worth expanding)."""
+    m = _GLOB.search(real)
+    lit = real[:m.start()] if m else real
+    folder = lit if lit.endswith(os.sep) else os.path.dirname(lit)
+    folder = folder.rstrip(os.sep) + os.sep
+    return any(s.startswith(folder) for s in secrets)
+
+
 def names_secret(texts, workdir: str) -> bool:
-    """Whether a text names a Hermes home's .env or auth.json (a glob that can match one counts)."""
+    """Whether a text names a Hermes home's .env or auth.json (a glob that can match one counts, `.e*` and `auth.*`
+    too: the cheap word test lets any glob through to the folder check)."""
     secrets = _secret_files()
     for text in texts:
-        if ".env" not in text and "auth.json" not in text:
+        if ".env" not in text and "auth.json" not in text and not _GLOB.search(text):
             continue
         for word, real in _candidates(text, workdir):
             plain = word.replace("\\", "/")
             if not _SECRET_NAME.search(plain) and not _SECRET_NAME.search(real) and not _GLOB.search(word):
                 continue
-            if real in secrets or _SECRET_TAIL.search(real) or _SECRET_TAIL.search(plain):
+            if real in secrets or _secret_tail(real) or _HERMES_TAIL.search(plain):
                 return True
-            if _GLOB.search(word) and any(p in secrets for p in _expand(word, real)):
+            if _GLOB.search(word) and _near_secret(real, secrets) and any(p in secrets for p in _expand(word, real)):
                 return True
     return False
 

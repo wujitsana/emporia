@@ -273,6 +273,14 @@ def turn_on(profile: str, every: str = DEFAULT_EVERY, plugin_dir: Path | None = 
     return f"rounds on: every {every} (job {m.group(1) if m else '?'}, prompt v{prompt_version(text)}{note})"
 
 
+def jobs_or_none(profile: str) -> list[Job]:
+    """`jobs`, or [] when Hermes cannot be asked (setup goes on either way)."""
+    try:
+        return jobs(profile)
+    except RoundsError:
+        return []
+
+
 def turn_off(profile: str, profile_dir: Path | None = None) -> str:
     found = jobs(profile)
     for job in found:

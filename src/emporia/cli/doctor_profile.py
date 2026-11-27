@@ -293,8 +293,12 @@ def _tools_on(profile: Path) -> str:
 
 
 def profile_role_off(cfg: dict) -> list[str]:
-    raw = (cfg.get("agent") or {}).get("disabled_toolsets") or []
-    return [raw] if isinstance(raw, str) else list(raw)
+    """The toolsets a profile's config turns off; a config of an odd shape (a string, a number) reads as none off."""
+    agent = cfg.get("agent") if isinstance(cfg, dict) else None
+    raw = (agent.get("disabled_toolsets") if isinstance(agent, dict) else None) or []
+    if isinstance(raw, str):
+        return [raw]
+    return [str(t) for t in raw if isinstance(t, (str, int))] if isinstance(raw, (list, tuple)) else []
 
 
 def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -> None:

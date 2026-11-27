@@ -124,7 +124,8 @@ def test_cron_create_keeps_its_own_ask():
 def test_secrets_by_path(home):
     root = home / "root"
     for cmd in (f"cat {root}/.env", f"cat {root}/profiles/beta/.env", f"cat {root}/profiles/alpha/auth.json",
-                f"cat {root}/profiles/beta/home/.hermes/auth.json", "cat $HERMES_HOME/.env", "grep -r KEY profiles/*/.env",
+                f"cat {root}/profiles/beta/home/.hermes/auth.json", "cat $HERMES_HOME/.env",
+                f"cd {root} && grep -r KEY profiles/*/.env",
                 "cat ~/.hermes/auth.json", "cat ~/.hermes/.env"):
         out = term(cmd)
         assert out and out["action"] == "block" and "secrets file" in out["message"], cmd
