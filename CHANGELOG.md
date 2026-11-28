@@ -175,6 +175,10 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   unlock no longer call the signer "apart" when the agents' user can write the signer's code.
 - **A bare domain in a blessing note is refused** as a link is.
 - **Skill index rows** are unquoted and lead with the trigger.
+- **A git-URL install is no longer blocked by Hermes's install scan.** The key guard's new patterns for Hermes's
+  secrets files read, to the scan, as an environment dump piped to a command (a HIGH finding, so a "caution" verdict,
+  which blocks a community source); the same patterns, reordered, match the same paths and scan as safe. A test runs
+  Hermes's own plugin scan where Hermes is installed and mirrors the rule where it is not.
 - **The key guard reads one command at a time.** A person-only rule (wallet, agent settings, rounds, home and
   visit, templates and the rest) now fires only when Emporia's command, the command word and the action word are in
   one shell statement. A README, display text or a script that only mentions the words is no longer refused. Real

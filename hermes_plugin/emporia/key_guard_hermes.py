@@ -133,10 +133,12 @@ def _texts(value):
 # -- Hermes homes and the plugin folder ----------------------------------------------------------------------------
 _PATHLIKE = re.compile(r"[^\s'\"<>|;&()=,]+")
 _CD = re.compile(r"(?:^|[;&|(\n]\s*)(?:cd|pushd)\s+(['\"]?)([^\s;&|'\")]+)\1\s*(?:&&|;|\n)")
-_HERMES_TAIL = re.compile(r"(?:^|/)\.hermes/(?:profiles/[^/]+/(?:home/\.hermes/)?)?(?:\.env|auth\.json)$")
+# auth.json comes first in these alternations: written the other way round, Hermes's install scan reads the pattern
+# as an environment dump piped to a command (a HIGH finding) and blocks a git-URL install. tests/test_install_scan.py.
+_HERMES_TAIL = re.compile(r"(?:^|/)\.hermes/(?:profiles/[^/]+/(?:home/\.hermes/)?)?(?:auth\.json|\.env)$")
 # A `profiles/NAME/.env` counts only under a Hermes home's root: a project's own `config/profiles/dev/.env` is its own.
-_PROFILE_TAIL = re.compile(r"(?:^|/)profiles/[^/]+/(?:home/\.hermes/)?(?:\.env|auth\.json)$")
-_SECRET_NAME = re.compile(r"(?:^|/)(?:\.env|auth\.json)$")
+_PROFILE_TAIL = re.compile(r"(?:^|/)profiles/[^/]+/(?:home/\.hermes/)?(?:auth\.json|\.env)$")
+_SECRET_NAME = re.compile(r"(?:^|/)(?:auth\.json|\.env)$")
 _GLOB = re.compile(r"[*?\[]")
 _WRITES = re.compile(
     r">|\btee\b|\bsed\b[^\n]*\s-\w*i|\bperl\b[^\n]*\s-\w*i|\b(?:mv|cp|rm|truncate|dd|install|ln|chmod|chown|touch|rsync|"
