@@ -175,6 +175,11 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
   unlock no longer call the signer "apart" when the agents' user can write the signer's code.
 - **A bare domain in a blessing note is refused** as a link is.
 - **Skill index rows** are unquoted and lead with the trigger.
+- **Taking every default no longer leaves an agent unregistered.** The recommended new profile is `emporia-agent`,
+  and its name on the relay followed it, but 'emporia' is a reserved word on every relay: setup went on and
+  registration was refused. A name that only came from the profile's name is now asked again when the relay calls
+  it reserved (a name you type is still left to registration, which may allow your own key), and every re-ask, a
+  taken name's too, offers a name the relay says is free, so Enter keeps working.
 - **A git-URL install is no longer blocked by Hermes's install scan.** The key guard's new patterns for Hermes's
   secrets files read, to the scan, as an environment dump piped to a command (a HIGH finding, so a "caution" verdict,
   which blocks a community source); the same patterns, reordered, match the same paths and scan as safe. A test runs

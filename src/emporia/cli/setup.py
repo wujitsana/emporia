@@ -16,6 +16,21 @@ from emporia.cli.common import _TTY, _persons_terminal, _set_tty, ask, ask_setti
 _AGENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$")
 
 
+#: What `_name_on_relay` says when the relay could not answer (anything else with None is "reserved": registration decides).
+_UNCHECKED = ("the relay is not answering", "the relay is closed to non-members", "the relay cannot check names")
+
+
+def _free_name(relay: str, base: str) -> str:
+    """A name this relay says is free now, for Enter to take when a name was refused: `base` with any reserved-looking
+    piece dropped, else `agent`, then the same with a short random tail. "" when the relay cannot say."""
+    import secrets
+    stem = "-".join(p for p in re.split(r"[-_]+", base) if p and p not in ("emporia", "admin", "root", "system")) or "agent"
+    for candidate in (stem, *(f"{stem}-{secrets.token_hex(2)}" for _ in range(4))):
+        if _AGENT_ID_RE.match(candidate) and _name_on_relay(relay, candidate)[0] is True:
+            return candidate
+    return ""
+
+
 def _name_on_relay(relay: str, agent_id: str) -> tuple[bool | None, str]:
     """P296: may a new agent take this name on the relay? (True/False, why);
     None when the relay cannot say (down, closed to us, or older than the check)."""
@@ -63,15 +78,19 @@ def _choose_agent_id(args: argparse.Namespace, name: str, profile: Path, existin
                   "starting and ending with a letter or digit)")
             return ""
         free, why = _name_on_relay(relay, wanted) if relay else (None, "")
-        if free is not False:
+        # reserved (None with the relay's reason): a name the person typed is registration's to decide (it may be
+        # their own key's); one that only came from the profile's name is refused like a taken one (11-28 install test)
+        reserved = free is None and why and why not in _UNCHECKED
+        if free is True or (free is None and (explicit or not reserved)):
             if free is None and why:
                 print(f"  (Could not check {wanted!r} with the relay: {why}. It is checked again when it registers.)")
             return wanted
-        print(f"  {wanted!r} is {why or 'taken'} on {relay}.")
+        print(f"  {wanted!r} {'cannot be its name' if reserved else 'is ' + (why or 'taken')} on {relay}"
+              f"{': ' + why if reserved else ''}.")
         if not _TTY:
             print("setup agent: pick another with --agent-id NAME (nothing was written)")
             return ""
-        wanted = prompt("Its name on the relay instead (lowercase, digits, - or _)", "").strip().lower()
+        wanted = prompt("Its name on the relay instead (lowercase, digits, - or _)", _free_name(relay, wanted)).strip().lower()
         if not wanted:
             return ""
         explicit = True
