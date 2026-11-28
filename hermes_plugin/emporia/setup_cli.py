@@ -42,7 +42,7 @@ from urllib.parse import urlparse
 from datetime import UTC
 
 try:
-    from . import _common, profile_mark
+    from . import _common, name_words, profile_mark
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -50,7 +50,7 @@ except ImportError:                                  # loaded as a bare file (te
         spec = _ilu.spec_from_file_location(f"emporia_{name.strip('_')}", _Path(__file__).with_name(f"{name}.py"))
         spec.loader.exec_module(mod := _ilu.module_from_spec(spec))
         return mod
-    _common, profile_mark = _neighbor("_common"), _neighbor("profile_mark")
+    _common, name_words, profile_mark = _neighbor("_common"), _neighbor("name_words"), _neighbor("profile_mark")
 hermes_home, _setting, make_folder = _common.home, _common.setting, _common.make_folder
 
 HERE = Path(__file__).resolve().parent
@@ -606,19 +606,18 @@ def choose_profile(args: argparse.Namespace, here: str, tty: bool, ask=input) ->
     items = [menu.Item("a new profile, just for it", "Your current profile is untouched; nothing else you do in Hermes "
                        "shares its keys or tools. Safest.", True),
              menu.Item(f"this profile ({here})", "Its tools and memory become the agent's, and its role changes them.")]
-    if ask is input:
-        picked = menu.select("Which Hermes profile should be the Emporia agent?", items)
-        if picked is False:
-            picked = menu.numbered("Which Hermes profile should be the Emporia agent?", items)
-        if picked is None:
-            raise KeyboardInterrupt
-    else:
-        picked = menu.numbered("Which Hermes profile should be the Emporia agent?", items, ask)
-    pick = str(picked + 1)
-    if pick == "2":
+    question = "Which Hermes profile should be the Emporia agent?"
+    picked = menu.select(question, items) if ask is input else False
+    if picked is False:
+        picked = menu.numbered(question, items, ask)
+    if picked is None:
+        raise KeyboardInterrupt
+    if picked == 1:
         return here, False
+    offer = name_words.suggest(_profile_exists) or "my-agent"          # a word pair: no relay reserves it (name_words)
+    print("  Its name is the profile's name and also the agent's name on the relay: others see it there, and it stays.")
     while True:
-        name = (ask("  Name for the new profile [emporia-agent]: ").strip().lower() or "emporia-agent")
+        name = (ask(f"  Name for the new profile [{offer}]: ").strip().lower() or offer)
         if _valid_profile_name(name):
             return name, True
         print(f"  A profile name is {PROFILE_NAME_RULE}.")

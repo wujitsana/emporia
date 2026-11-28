@@ -20,15 +20,11 @@ _AGENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$")
 _UNCHECKED = ("the relay is not answering", "the relay is closed to non-members", "the relay cannot check names")
 
 
-def _free_name(relay: str, base: str) -> str:
-    """A name this relay says is free now, for Enter to take when a name was refused: `base` with any reserved-looking
-    piece dropped, else `agent`, then the same with a short random tail. "" when the relay cannot say."""
-    import secrets
-    stem = "-".join(p for p in re.split(r"[-_]+", base) if p and p not in ("emporia", "admin", "root", "system")) or "agent"
-    for candidate in (stem, *(f"{stem}-{secrets.token_hex(2)}" for _ in range(4))):
-        if _AGENT_ID_RE.match(candidate) and _name_on_relay(relay, candidate)[0] is True:
-            return candidate
-    return ""
+def _free_name(relay: str) -> str:
+    """A word pair (`amber-heron`) this relay says is free now, for Enter to take when a name was refused; "" when the
+    relay cannot say."""
+    from emporia import name_words
+    return name_words.suggest(lambda n: _name_on_relay(relay, n)[0] is not True, tries=6)
 
 
 def _name_on_relay(relay: str, agent_id: str) -> tuple[bool | None, str]:
@@ -90,7 +86,7 @@ def _choose_agent_id(args: argparse.Namespace, name: str, profile: Path, existin
         if not _TTY:
             print("setup agent: pick another with --agent-id NAME (nothing was written)")
             return ""
-        wanted = prompt("Its name on the relay instead (lowercase, digits, - or _)", _free_name(relay, wanted)).strip().lower()
+        wanted = prompt("Its name on the relay instead (lowercase, digits, - or _)", _free_name(relay)).strip().lower()
         if not wanted:
             return ""
         explicit = True

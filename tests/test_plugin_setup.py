@@ -1,5 +1,6 @@
 """P295: `hermes emporia setup` — which profile becomes the agent, and what it writes."""
 import argparse
+import re
 import os
 import importlib.util
 import sys
@@ -39,9 +40,11 @@ def _args(**kw):
                                  **kw})
 
 
-def test_it_asks_current_or_new_and_recommends_new():
-    answers = iter(["", ""])                                     # Enter, Enter: the recommended new profile
-    assert setup_cli.choose_profile(_args(), "default", True, lambda q: next(answers)) == ("emporia-agent", True)
+def test_it_asks_current_or_new_and_recommends_new(monkeypatch):
+    monkeypatch.setattr(setup_cli, "_profile_exists", lambda name: False)
+    answers = iter(["", ""])                                     # Enter, Enter: the recommended new profile, a word pair
+    name, new = setup_cli.choose_profile(_args(), "default", True, lambda q: next(answers))
+    assert new and re.fullmatch(r"[a-z]+-[a-z]+", name) and "emporia" not in name
     answers = iter(["2"])
     assert setup_cli.choose_profile(_args(), "alpha", True, lambda q: next(answers)) == ("alpha", False)
     answers = iter(["1", "Default", "shop"])                     # `default` is the root: asked again

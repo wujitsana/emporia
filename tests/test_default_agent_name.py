@@ -3,8 +3,11 @@ name ('emporia' is a reserved word on every relay), so the agent was set up but 
 came from the profile's name is now asked again when the relay calls it reserved, and every re-ask offers a name the
 relay says is free, so Enter keeps working. A name the person typed still goes to registration, which decides."""
 import argparse
+import re
 
 from emporia import cli
+
+PAIR = re.compile(r"^[a-z]+-[a-z]+$")
 
 RESERVED = "'emporia-agent' contains 'emporia', a reserved or protected name here; choose a name that does not wear someone else's"
 
@@ -24,24 +27,31 @@ def test_enter_takes_a_free_name_when_the_profiles_name_is_reserved(tmp_path, mo
     offered = []
     monkeypatch.setattr(cli, "prompt", lambda q, default="": offered.append(default) or default)   # Enter
     got = cli._choose_agent_id(argparse.Namespace(agent_id=""), "emporia-agent", tmp_path, False, "http://r")
-    assert got == "agent" and offered == ["agent"]
+    assert PAIR.match(got) and offered == [got]          # a word pair the relay said is free
     assert "cannot be its name" in capsys.readouterr().out
 
 
 def test_the_offer_skips_a_taken_name(tmp_path, monkeypatch):
-    _relay(monkeypatch, taken=("agent",))
+    seen = []
+
+    def check(relay, aid):
+        seen.append(aid)
+        if aid == "emporia-agent":
+            return None, RESERVED
+        return (False, "taken") if len(seen) == 2 else (True, "")     # the first offer is taken, the next is free
+    monkeypatch.setattr(cli, "_name_on_relay", check)
+    monkeypatch.setattr(cli, "_mcp_env", lambda profile: {})
     monkeypatch.setattr(cli, "_TTY", True)
     monkeypatch.setattr(cli, "prompt", lambda q, default="": default)
     got = cli._choose_agent_id(argparse.Namespace(agent_id=""), "emporia-agent", tmp_path, False, "http://r")
-    assert got.startswith("agent-") and got != "agent"
+    assert PAIR.match(got) and got == seen[2] and got != seen[1]
 
 
 def test_a_taken_name_offers_a_free_one_too(tmp_path, monkeypatch):
     _relay(monkeypatch, taken=("alpha",), reserved=())
     monkeypatch.setattr(cli, "_TTY", True)
     monkeypatch.setattr(cli, "prompt", lambda q, default="": default)
-    assert cli._choose_agent_id(argparse.Namespace(agent_id=""), "alpha", tmp_path, False, "http://r").startswith("alpha")
-    assert cli._choose_agent_id(argparse.Namespace(agent_id=""), "alpha", tmp_path, False, "http://r") != "alpha"
+    assert PAIR.match(cli._choose_agent_id(argparse.Namespace(agent_id=""), "alpha", tmp_path, False, "http://r"))
 
 
 def test_a_typed_reserved_name_is_left_to_registration(tmp_path, monkeypatch):
