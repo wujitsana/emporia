@@ -614,7 +614,7 @@ def choose_profile(args: argparse.Namespace, here: str, tty: bool, ask=input) ->
         raise KeyboardInterrupt
     if picked == 1:
         return here, False
-    offer = name_words.suggest(_profile_exists) or "my-agent"          # a word pair: no relay reserves it (name_words)
+    offer = name_words.suggest(lambda n: _profile_exists(n) or name_words.taken_on(normalize_relay(args.relay or ""), n)) or "my-agent"
     print("  Its name is the profile's name and also the agent's name on the relay: others see it there, and it stays.")
     while True:
         name = (ask(f"  Name for the new profile [{offer}]: ").strip().lower() or offer)

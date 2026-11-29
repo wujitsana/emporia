@@ -49,7 +49,44 @@ def test_the_profile_question_offers_a_pair_that_is_not_an_existing_profile(monk
     taken = set()
     monkeypatch.setattr(setup, "_profile_exists", lambda name: name in taken or taken.add(name) is not None)
     answers = iter(["", ""])                                       # Enter, Enter
-    args = argparse.Namespace(profile=None, here=False, relay="https://r.test", rest=[])
+    args = argparse.Namespace(profile=None, here=False, relay=None, rest=[])
     name, new = setup.choose_profile(args, "default", True, lambda q: next(answers))
     assert new and re.fullmatch(r"[a-z]+-[a-z]+", name)
     assert "also the agent's name on the relay" in capsys.readouterr().out
+
+
+def test_taken_on_reads_the_relays_answer_and_never_blocks_on_silence(monkeypatch):
+    import io
+    import json
+    asked = []
+
+    def answer(available):
+        def urlopen(url, timeout):
+            asked.append(url)
+            return io.BytesIO(json.dumps({"available": available}).encode())
+        monkeypatch.setattr(name_words.urllib.request, "urlopen", urlopen)
+    answer(False)
+    assert name_words.taken_on("https://r.test/", "amber-heron") is True
+    assert asked == ["https://r.test/agents/amber-heron/available"]
+    answer(True)
+    assert name_words.taken_on("https://r.test", "amber-heron") is False
+    monkeypatch.setattr(name_words.urllib.request, "urlopen", lambda url, timeout: (_ for _ in ()).throw(OSError("down")))
+    assert name_words.taken_on("https://r.test", "amber-heron") is False
+    assert name_words.taken_on("", "amber-heron") is False
+
+
+def test_with_relay_given_the_profile_question_offers_a_name_that_relay_says_is_free(monkeypatch):
+    import argparse
+    setup = _plugin_setup()
+    monkeypatch.setattr(setup, "_profile_exists", lambda name: False)
+    checked = []
+
+    def taken_on(relay, name):
+        checked.append((relay, name))
+        return len(checked) == 1                                     # the first pair is taken there, the next is free
+    monkeypatch.setattr(setup.name_words, "taken_on", taken_on)
+    answers = iter(["", ""])
+    args = argparse.Namespace(profile=None, here=False, relay="relay.example.net", rest=[])
+    name, _ = setup.choose_profile(args, "default", True, lambda q: next(answers))
+    assert [r for r, _ in checked] == ["https://relay.example.net"] * 2    # a bare host is made whole first
+    assert name == checked[1][1] != checked[0][1]

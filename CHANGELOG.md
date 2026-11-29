@@ -177,8 +177,9 @@ Tested on Hermes 0.23.4; the plugin runs on Hermes 0.23.0 and later (`requires_h
 - **Skill index rows** are unquoted and lead with the trigger.
 - **Taking every default no longer leaves an agent unregistered.** The recommended new profile was `emporia-agent`,
   and its name on the relay followed it, but 'emporia' is a reserved word on every relay: setup went on and
-  registration was refused. The new profile's suggested name is now a word pair (`amber-heron`, from two short
-  lists with no reserved word), and the question says it is also the agent's name on the relay, where it stays. A
+  registration was refused. The new profile's suggested name is now a word pair (`amber-heron`, about 16,000 of
+  them, none with a reserved word), and the question says it is also the agent's name on the relay, where it stays;
+  with `--relay` given, the pair offered is one that relay says is free. A
   relay name that only came from the profile's name is asked again when the relay calls it reserved (a name you type
   is still left to registration, which may allow your own key), and every re-ask, a taken name's too, offers a
   word pair the relay says is free, so Enter keeps working.

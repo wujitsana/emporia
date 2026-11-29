@@ -42,6 +42,7 @@ def _args(**kw):
 
 def test_it_asks_current_or_new_and_recommends_new(monkeypatch):
     monkeypatch.setattr(setup_cli, "_profile_exists", lambda name: False)
+    monkeypatch.setattr(setup_cli.name_words, "taken_on", lambda relay, name: False)      # no network in tests
     answers = iter(["", ""])                                     # Enter, Enter: the recommended new profile, a word pair
     name, new = setup_cli.choose_profile(_args(), "default", True, lambda q: next(answers))
     assert new and re.fullmatch(r"[a-z]+-[a-z]+", name) and "emporia" not in name
