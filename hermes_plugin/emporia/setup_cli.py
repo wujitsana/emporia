@@ -614,8 +614,10 @@ def choose_profile(args: argparse.Namespace, here: str, tty: bool, ask=input) ->
         raise KeyboardInterrupt
     if picked == 1:
         return here, False
-    offer = name_words.suggest(lambda n: _profile_exists(n) or name_words.taken_on(normalize_relay(args.relay or ""), n)) or "my-agent"
-    print("  Its name is the profile's name and also the agent's name on the relay: others see it there, and it stays.")
+    root = _hermes_root()          # a profile an earlier setup made and did not finish comes first (delta review N3)
+    leftover = next((d.name for d in sorted(root.glob("profiles/*/")) if profile_mark.made(root, d.name) and not _has_agent(d.name)), "")
+    offer = leftover or name_words.suggest(lambda n: _profile_exists(n) or name_words.taken_on(normalize_relay(args.relay or ""), n)) or "my-agent"
+    print(f"  An earlier setup made {offer} and stopped: Enter finishes it." if leftover else "  Its name is the profile's name and also the agent's name on the relay: others see it there, and it stays.")
     while True:
         name = (ask(f"  Name for the new profile [{offer}]: ").strip().lower() or offer)
         if _valid_profile_name(name):
@@ -651,8 +653,8 @@ def _profile_exists(name: str) -> bool:
 
 
 def _has_agent(name: str) -> bool:
-    """Whether setup agent wrote anything of the agent's into the profile (its MCP entry, its keys)."""
-    prof = _hermes_root() / "profiles" / name
+    """Whether setup agent wrote anything of the agent's into the profile (its MCP entry, its keys); `default` is the root."""
+    prof = _hermes_root() if name == "default" else _hermes_root() / "profiles" / name
     try:
         if "emporia.mcp_server" in (prof / "config.yaml").read_text():
             return True
@@ -779,9 +781,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     new = new and not _profile_exists(name)
     print(f"  Runtime: {rt}" + ("" if from_catalog(rt) else "  (a checkout)"))
     print(f"  Agent profile: {name}" + ("  (new)" if new else "  (existing)" if name != here else ""))
-    extra = list(args.rest or [])
-    if extra[:1] == ["--"]:
-        extra = extra[1:]
+    extra = [*(args.rest or [])][1:] if (args.rest or [])[:1] == ["--"] else [*(args.rest or [])]
     if args.relay:
         shown = normalize_relay(args.relay)
         if shown != args.relay.strip().rstrip("/"):

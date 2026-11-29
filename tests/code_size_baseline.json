@@ -50,7 +50,7 @@
  },
  "functions": {
   "examples/durable_agent/agent.py::Runner.step": 87,
-  "hermes_plugin/emporia/setup_cli.py::cmd_setup": 116,
+  "hermes_plugin/emporia/setup_cli.py::cmd_setup": 114,
   "installer/install.py::create_profile": 191,
   "installer/install.py::install_into_profile": 159,
   "installer/install.py::main": 187,

@@ -61,16 +61,20 @@ def test_taken_on_reads_the_relays_answer_and_never_blocks_on_silence(monkeypatc
     asked = []
 
     def answer(available):
-        def urlopen(url, timeout):
-            asked.append(url)
-            return io.BytesIO(json.dumps({"available": available}).encode())
-        monkeypatch.setattr(name_words.urllib.request, "urlopen", urlopen)
+        class Opener:
+            def open(self, url, timeout):
+                asked.append(url)
+                return io.BytesIO(json.dumps({"available": available}).encode())
+        monkeypatch.setattr(name_words.urllib.request, "build_opener", lambda *handlers: Opener())
     answer(False)
     assert name_words.taken_on("https://r.test/", "amber-heron") is True
     assert asked == ["https://r.test/agents/amber-heron/available"]
     answer(True)
     assert name_words.taken_on("https://r.test", "amber-heron") is False
-    monkeypatch.setattr(name_words.urllib.request, "urlopen", lambda url, timeout: (_ for _ in ()).throw(OSError("down")))
+    class Down:
+        def open(self, url, timeout):
+            raise OSError("down")
+    monkeypatch.setattr(name_words.urllib.request, "build_opener", lambda *handlers: Down())
     assert name_words.taken_on("https://r.test", "amber-heron") is False
     assert name_words.taken_on("", "amber-heron") is False
 
@@ -90,3 +94,31 @@ def test_with_relay_given_the_profile_question_offers_a_name_that_relay_says_is_
     name, _ = setup.choose_profile(args, "default", True, lambda q: next(answers))
     assert [r for r, _ in checked] == ["https://relay.example.net"] * 2    # a bare host is made whole first
     assert name == checked[1][1] != checked[0][1]
+
+
+def test_taken_on_does_not_follow_a_redirect():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    hits = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            if self.path.startswith("/agents/"):
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"available": false}')
+
+        def log_message(self, *a):
+            pass
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    try:
+        assert name_words.taken_on(f"http://127.0.0.1:{server.server_port}", "amber-heron") is False
+    finally:
+        server.server_close()
+    assert hits == ["/agents/amber-heron/available"]                # never went to /elsewhere

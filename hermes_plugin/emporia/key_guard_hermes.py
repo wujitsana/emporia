@@ -213,6 +213,7 @@ def _candidates(text: str, workdir: str):
     home = os.environ.get("HERMES_HOME", "")
     if home:
         text = re.sub(r"\$\{?HERMES_HOME\}?", home, text)
+    bases = _bases(text, workdir)                   # once per text: per word it made a long text quadratic (11-29)
     for m in _PATHLIKE.finditer(text):
         word = m.group().rstrip(":")
         if not word or word.startswith("-") and "/" not in word:
@@ -220,7 +221,7 @@ def _candidates(text: str, workdir: str):
         if word.startswith(("/", "~")):
             yield word, _real(word)
         else:
-            for base in _bases(text, workdir):
+            for base in bases:
                 yield word, _real(os.path.join(os.path.expanduser(base), word))
 
 

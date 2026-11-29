@@ -196,7 +196,10 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
                            "(emporia agent x-claim); it needs the xurl skill. Turn off: EMPORIA_X_LINK=off in its .env."))
     if not every:
         if existing and args.rounds == "off" and R.jobs_or_none(this_profile_name(profile)):
-            print("  " + R.turn_off(this_profile_name(profile), profile_dir=profile))   # the person said off: off
+            try:
+                print("  " + R.turn_off(this_profile_name(profile), profile_dir=profile))   # the person said off: off
+            except R.RoundsError as e:
+                print(f"  Rounds are still on: {e}. Turn them off with `hermes emporia rounds off`.")
         return ""
     try:
         print("  " + R.turn_on(this_profile_name(profile), every, profile_dir=profile, skip_quiet=None,
@@ -238,10 +241,11 @@ def _current_rounds(profile: Path) -> str | None:
         found = R.jobs(this_profile_name(profile))
     except Exception:  # noqa: BLE001 - no Hermes, or one we cannot read: the question keeps its own default
         return None
-    if not found:
-        return "off"
-    m = re.search(r"every\s+(\d+)h", found[0].schedule or "")
-    return f"{m.group(1)}h" if m else None
+    if not found or found[0].state.lower().startswith("paus"):
+        return "off"                                     # paused spends nothing: Enter must not resume it
+    m = re.search(r"every\s+(\d+)\s*([mh])", found[0].schedule or "")       # Hermes lists `every 240m`
+    minutes = int(m.group(1)) * (60 if m.group(2) == "h" else 1) if m else 0
+    return f"{minutes // 60}h" if minutes and minutes % 60 == 0 else None
 
 
 def _ask_rounds(current: str | None = None) -> str:

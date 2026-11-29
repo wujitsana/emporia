@@ -31,6 +31,14 @@ def test_the_current_cadence_is_what_enter_takes(monkeypatch, tmp_path):
     monkeypatch.setattr(T, "this_profile_name", lambda p: "shop")
     monkeypatch.setattr(R, "jobs", lambda name: [])
     assert T._current_rounds(tmp_path) == "off"
+    monkeypatch.setattr(R, "jobs", lambda name: [R.Job(id="j1", state="active", name=R.JOB_NAME, schedule="every 480m")])
+    assert T._current_rounds(tmp_path) == "8h"                       # as Hermes lists it (delta review S4)
+    monkeypatch.setattr(R, "jobs", lambda name: [R.Job(id="j1", state="active", name=R.JOB_NAME, schedule="every 720m")])
+    assert T._current_rounds(tmp_path) == "12h"
+    monkeypatch.setattr(R, "jobs", lambda name: [R.Job(id="j1", state="active", name=R.JOB_NAME, schedule="every 90m")])
+    assert T._current_rounds(tmp_path) is None                       # not a whole number of hours: the recommended one
+    monkeypatch.setattr(R, "jobs", lambda name: [R.Job(id="j1", state="paused", name=R.JOB_NAME, schedule="every 240m")])
+    assert T._current_rounds(tmp_path) == "off"                      # paused: Enter never resumes it (N5)
     monkeypatch.setattr(R, "jobs", lambda name: [R.Job(id="j1", state="active", name=R.JOB_NAME, schedule="every 8h")])
     assert T._current_rounds(tmp_path) == "8h"
     seen = {}

@@ -50,13 +50,18 @@ def suggest(unusable: Callable[[str], bool] = lambda name: False, rng: random.Ra
     return ""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):      # None: urllib raises on the 3xx instead of following it
+        return None
+
+
 def taken_on(relay: str, name: str) -> bool:
     """True when `relay` says a new agent may not take `name` (taken, reserved, a look-alike); False when it is free, no
     relay is given, or the relay does not answer (registration checks again). 4 seconds."""
     if not relay:
         return False
-    try:
-        with urllib.request.urlopen(f"{relay.rstrip('/')}/agents/{name}/available", timeout=4) as r:
+    try:                                              # the relay named, nowhere else: a redirect is not followed
+        with urllib.request.build_opener(_NoRedirect).open(f"{relay.rstrip('/')}/agents/{name}/available", timeout=4) as r:
             return json.loads(r.read(4096)).get("available") is False
     except Exception:  # noqa: BLE001 — a relay that cannot say does not stop a suggestion
         return False

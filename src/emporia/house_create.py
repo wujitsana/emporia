@@ -63,9 +63,11 @@ def settings_for(kind: str, rounds: str = "") -> dict[str, str]:
 
 
 def setup_argv(name: str, kind: str, rounds: str = "") -> list[str]:
-    """The options for `emporia setup agent NAME` (after `--` when it goes through `hermes emporia setup`)."""
+    """The options for `emporia setup agent NAME` (after `--` when it goes through `hermes emporia setup`). The name is
+    given, not taken from the profile: a house name is often held back on its relay (EMPORIA_RESERVED_NAMES), and a
+    given name is registration's to decide, where the operator's own key may take it."""
     s = settings_for(kind, rounds)
-    return ["--role", "marketplace", "--keys", "env", "--playbook", "host", "--wake", s["wake"],
+    return ["--agent-id", name, "--role", "marketplace", "--keys", "env", "--playbook", "host", "--wake", s["wake"],
             "--rounds", s["rounds"], "--about", ABOUT, "--register"]
 
 

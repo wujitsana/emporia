@@ -32,5 +32,8 @@ def remove_plugin(name: str, timeout: float, env: dict[str, str]) -> None:
     """Take back the plugin installed into an existing profile a moment ago, through Hermes's own remove."""
     hermes = shutil.which("hermes")
     if hermes:
-        subprocess.run([hermes, "-p", name, "plugins", "remove", "emporia"], stdin=subprocess.DEVNULL,
-                       capture_output=True, timeout=timeout, env=env)
+        try:
+            subprocess.run([hermes, "-p", name, "plugins", "remove", "emporia"], stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=timeout, env=env)
+        except (subprocess.TimeoutExpired, OSError):
+            print(f"  The Emporia plugin is still installed in {name}: `hermes -p {name} plugins remove emporia` removes it.")
