@@ -187,11 +187,7 @@ def _profile_relay(name: str) -> str:
     """The relay an existing profile's agent is on (its EMPORIA_RELAY_URL: the MCP entry in its config.yaml), or ""."""
     if name == profile_name():
         return normalize_relay(_setting("EMPORIA_RELAY_URL"))
-    try:
-        text = (_hermes_root() / "profiles" / name / "config.yaml").read_text()
-    except OSError:
-        return ""
-    m = re.search(r"EMPORIA_RELAY_URL:\s*['\"]?([^\s'\"]+)", text)
+    m = re.search(r"EMPORIA_RELAY_URL:\s*['\"]?([^\s'\"]+)", _read(_profile_home(name) / "config.yaml"))
     return normalize_relay(m.group(1)) if m else ""
 
 
@@ -420,8 +416,8 @@ def verify_runtime(rt: Path, sha: str, tree: str = "") -> None:
         raise SetupFailed(f"the runtime at {rt} has files that differ from the pinned commit:\n{changed[:500]}")
     extra = "\n".join(_unpinned_code(rt))
     if extra:
-        raise SetupFailed(f"the runtime at {rt} has code the pinned commit does not hold (remove it, or the whole "
-                          f"folder, and run `hermes emporia update` again):\n{extra[:500]}")
+        raise SetupFailed(f"the runtime at {rt} has code the pinned commit does not hold (remove the files listed, "
+                          f"then run `hermes emporia update` again):\n{extra[:500]}")
 
 
 def install_runtime(say=print, target: Path | None = None) -> Path:
@@ -438,8 +434,12 @@ def install_runtime(say=print, target: Path | None = None) -> Path:
                         "names no commit); install a released build of the plugin")
     if not (repo.startswith("https://") and _is_sha(sha) and (not tree or _is_sha(tree))):
         raise SetupFailed(f"{SOURCE_FILE.name} names no pinned commit (repo {repo!r}, sha {sha!r})")
-    return _sync_runtime(say, target if target is not None and from_catalog(target) else runtime_dir(),
-                         repo, sha, tree)
+    rt = target if target is not None and from_catalog(target) else runtime_dir()
+    if _git_head(rt) not in ("", sha) and (updates := _plugins_disagree(rt, sha)):
+        # Each agent profile holds its own copy of the plugin: moving the runtime they share would undo another's release.
+        raise NoRelease("profiles that run this runtime hold different releases of the plugin (each has its own "
+                        f"copy), and the runtime can be at only one. Update the plugin in each:{updates}\n  then run this again")
+    return _sync_runtime(say, rt, repo, sha, tree)
 
 
 _INSTALLED = "emporia-installed"      # in the runtime's .venv: the commit its packages were installed for
@@ -496,7 +496,7 @@ def _sync_runtime(say, rt: Path, repo: str, sha: str, tree: str = "") -> Path:
     verify_runtime(rt, sha, tree)
     marker = rt / ".venv" / _INSTALLED
     first = not python_of(rt).exists()
-    if not first and marker.is_file() and marker.read_text().strip() == sha:
+    if not first and _read(marker).strip() == sha:
         return rt                      # its packages are already this commit's: nothing to install
     # The agent's packages: pyproject's base set plus the x402 payer. Not the `relay` extra
     # (the relay's server-side packages: a relay installs it itself).
@@ -653,17 +653,14 @@ def _hermes_root() -> Path:
 
 
 def _profile_exists(name: str) -> bool:
-    return name == "default" or (_hermes_root() / "profiles" / name).is_dir()
+    return _profile_home(name).is_dir()
 
 
 def _has_agent(name: str) -> bool:
     """Whether setup agent wrote anything of the agent's into the profile (its MCP entry, its keys); `default` is the root."""
-    prof = _hermes_root() if name == "default" else _hermes_root() / "profiles" / name
-    try:
-        if "emporia.mcp_server" in (prof / "config.yaml").read_text():
-            return True
-    except OSError:
-        pass
+    prof = _profile_home(name)
+    if "emporia.mcp_server" in _read(prof / "config.yaml"):
+        return True
     keys = prof / "home" / ".hermes" / "keys"
     return keys.is_dir() and any(keys.iterdir())
 
@@ -805,7 +802,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     elif from_catalog(rt):
         if profile_mark.made(_hermes_root(), name) and not _has_agent(name):
             extra = ["--new-profile", *extra]        # an earlier setup made it and stopped part way: still new
-        if name != here and not (_hermes_root() / "profiles" / name / "plugins" / "emporia" / "plugin.yaml").is_file():
+        if name != here and not (_profile_home(name) / "plugins" / "emporia" / "plugin.yaml").is_file():
             if not (installed_now := _install_plugin_into(name)):       # an existing profile without it
                 return 1
     code = _emporia(rt, "setup", "agent", name, *extra)
@@ -1006,12 +1003,6 @@ def cmd_update(args: argparse.Namespace) -> int:
     if rt is not None and not from_catalog(rt):
         print(f"This profile runs the Emporia checkout at {rt}: update it with `emporia update` there.")
         return 0
-    behind = _notices().plugins_behind([_hermes_root() / ("" if n == "default" else f"profiles/{n}") for n in
-                                        (_profiles_running(rt) if rt else []) if n != profile_name()], source().get("sha", ""))
-    if behind:
-        print("  ✗ Other profiles run this runtime with another release of the plugin. Update each, then this again:")
-        print("\n".join(f"       {cmd}" for cmd in behind))
-        return 1
     try:
         before = _state(rt)
         rt = install_runtime(target=rt)          # verifies the commit and tree (rule 3)
@@ -1048,23 +1039,32 @@ def _state(rt: Path | None) -> tuple[str, str]:
     """The runtime's commit and the commit its packages were installed for."""
     if rt is None:
         return "", ""
+    return _git_head(rt), _read(rt / ".venv" / _INSTALLED).strip()
+
+
+def _plugins_disagree(rt: Path, sha: str) -> str:
+    """The plugin updates that bring every profile running this shared runtime to one release ("" when they agree):
+    this profile's first, since which copy is older is not known here (an update of a current copy says so)."""
+    me = profile_name()
+    differ = _notices().plugins_differ([_profile_home(n) for n in _profiles_running(rt) if n != me], sha)
+    return "".join(f"\n       {_notices().plugin_update_command(h)}" for h in [_profile_home(me), *differ] if differ)
+
+
+def _profile_home(name: str) -> Path:
+    return _hermes_root() / ("" if name == "default" else f"profiles/{name}")
+
+
+def _read(path: Path) -> str:
     try:
-        installed = (rt / ".venv" / _INSTALLED).read_text().strip()
+        return path.read_text()
     except OSError:
-        installed = ""
-    return _git_head(rt), installed
+        return ""
 
 
 def _profiles_running(rt: Path) -> list[str]:
     """The profiles whose Emporia MCP server is this runtime's python."""
-    py, root, names = str(python_of(rt)), _hermes_root(), []
-    for cfg in [root / "config.yaml", *sorted((root / "profiles").glob("*/config.yaml"))]:
-        try:
-            if py in cfg.read_text():
-                names.append("default" if cfg.parent == root else cfg.parent.name)
-        except OSError:
-            continue
-    return names
+    names = ["default", *sorted(cfg.parent.name for cfg in (_hermes_root() / "profiles").glob("*/config.yaml"))]
+    return [n for n in names if str(python_of(rt)) in _read(_profile_home(n) / "config.yaml")]
 
 
 # The runtime's own CLI commands, passed through for this profile: `hermes emporia wallet …`
