@@ -208,6 +208,12 @@ def test_real_money_needs_the_signer_to_run_as_another_user(profiles, tmp_path, 
     monkeypatch.setenv("EMPORIA_SIGNER_DIR", str(tmp_path / "same-user"))
     assert cli.main(["signer", "add", "richer", "--url", "unix:///run/s.sock"]) == 0
     monkeypatch.delenv("EMPORIA_ALLOW_HOT_AGENT_WALLET", raising=False)
+    # The same-user check alone, wherever the suite runs: in a container the earlier checks are skipped, and on a CI
+    # runner the checkout is writable by this user and sudo needs no password (each judged in its own test).
+    from emporia import relay_host as rh
+    monkeypatch.setattr(rh, "in_container", lambda: False)
+    monkeypatch.setattr("emporia.cli.signer._escalations", lambda: [])
+    monkeypatch.setattr("emporia.cli.signer._code_the_agents_can_edit", lambda profile=None: [])
     assert cli.main(["signer", "policy", "richer", "mainnet"]) == 1
     assert "own user or container" in capsys.readouterr().out
     assert signer.policy("richer")["env"].get("EMPORIA_X402_MAINNET") != "1"
