@@ -103,6 +103,14 @@ def runtime_update_command(home: Path | None = None) -> str:
     return f"hermes {_scope(home)}emporia update"
 
 
+def plugins_behind(homes: list[Path], pin: str) -> list[str]:
+    """For the profiles at `homes` (that share one runtime) whose own copy of the plugin pins a commit other than `pin`:
+    the command that updates that copy. Each agent profile holds its own copy, and a shared runtime can be at only one
+    commit, so `hermes emporia update` waits for them (else one profile's update undoes another's)."""
+    return [plugin_update_command(h) for h in homes
+            if (theirs := _read_json(h / "plugins" / "emporia" / "emporia_source.json").get("sha")) and theirs != pin]
+
+
 # ── what holds now ─────────────────────────────────────────────────────────────────────────────────────────────
 
 def _read_json(path: Path) -> dict:

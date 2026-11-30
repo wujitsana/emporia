@@ -29,6 +29,7 @@ the agent is set up for. Nothing is sent anywhere else.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -419,7 +420,8 @@ def verify_runtime(rt: Path, sha: str, tree: str = "") -> None:
         raise SetupFailed(f"the runtime at {rt} has files that differ from the pinned commit:\n{changed[:500]}")
     extra = "\n".join(_unpinned_code(rt))
     if extra:
-        raise SetupFailed(f"the runtime at {rt} has code the pinned commit does not hold:\n{extra[:500]}")
+        raise SetupFailed(f"the runtime at {rt} has code the pinned commit does not hold (remove it, or the whole "
+                          f"folder, and run `hermes emporia update` again):\n{extra[:500]}")
 
 
 def install_runtime(say=print, target: Path | None = None) -> Path:
@@ -486,8 +488,10 @@ def _sync_runtime(say, rt: Path, repo: str, sha: str, tree: str = "") -> Path:
             _run(["git", "-C", str(rt), "fetch", "--quiet", "--depth=1", repo, sha])
     # Always: after a --no-checkout clone the files are not there yet even when HEAD is the
     # pinned commit (P296), and --force puts back any tracked file that was changed here. The
-    # index is rebuilt from the pinned tree first, so no file it was told to ignore is skipped.
-    _run(["git", "-C", str(rt), "read-tree", sha])
+    # index is rebuilt first (no file it was told to ignore is skipped), from the commit the runtime is at: checkout then
+    # removes what the pin dropped (rebuilt from the pin, 2.1.0's cli.py stayed as untracked code and update failed).
+    head = _git_head(rt)
+    _run(["git", "-C", str(rt), "read-tree", head if head and _git(rt, "cat-file", "-t", head) == "commit" else sha])
     _run(["git", "-C", str(rt), "checkout", "--quiet", "--force", "--detach", sha])
     verify_runtime(rt, sha, tree)
     marker = rt / ".venv" / _INSTALLED
@@ -858,30 +862,26 @@ def runtime_note(rt: Path, src: dict) -> str:
     return "pinned, verified"
 
 
-def _notices():
-    """The plugin's notices module (a sibling file; loaded by path when this file is loaded as a bare file)."""
+def _sibling(name: str):
+    """A module beside this file: from its package, or by path when this file is loaded as a bare file (tests, tools)."""
     try:
-        from . import notices
-        return notices
+        if __package__:
+            return importlib.import_module(f".{name}", __package__)
     except ImportError:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("emporia_notices", HERE / "notices.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
+        pass
+    spec = importlib.util.spec_from_file_location(f"emporia_{name}", HERE / f"{name}.py")
+    spec.loader.exec_module(mod := importlib.util.module_from_spec(spec))
+    return mod
+
+
+def _notices():
+    return _sibling("notices")
 
 
 def _stale_notice() -> str:
     """money_guard's check (the one that refuses a mainnet payment on a stale runtime), as text; "" if it cannot run."""
     try:
-        try:
-            from . import money_guard
-        except ImportError:                                   # loaded as a bare file (tests, tools)
-            import importlib.util
-            spec = importlib.util.spec_from_file_location("emporia_money_guard", HERE / "money_guard.py")
-            money_guard = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(money_guard)
-        return money_guard.stale_runtime_notice()
+        return _sibling("money_guard").stale_runtime_notice()
     except Exception:                                         # noqa: BLE001 — any failure answers empty; the caller falls back; a notice never breaks `status`
         return ""
 
@@ -946,14 +946,7 @@ def _log_line() -> str:
 def _moves_waited() -> int:
     """Game moves the turn cap held back today (the plugin's own alert entry); 0 when none or unreadable."""
     try:
-        try:
-            from . import turn_cap
-        except ImportError:                                   # loaded as a bare file (tests, tools)
-            import importlib.util
-            spec = importlib.util.spec_from_file_location("emporia_turn_cap", HERE / "turn_cap.py")
-            turn_cap = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(turn_cap)
-        return turn_cap.moves_waited(hermes_home())
+        return _sibling("turn_cap").moves_waited(hermes_home())
     except Exception:                                         # noqa: BLE001 — a notice never breaks `status`
         return 0
 
@@ -1013,6 +1006,12 @@ def cmd_update(args: argparse.Namespace) -> int:
     if rt is not None and not from_catalog(rt):
         print(f"This profile runs the Emporia checkout at {rt}: update it with `emporia update` there.")
         return 0
+    behind = _notices().plugins_behind([_hermes_root() / ("" if n == "default" else f"profiles/{n}") for n in
+                                        (_profiles_running(rt) if rt else []) if n != profile_name()], source().get("sha", ""))
+    if behind:
+        print("  ✗ Other profiles run this runtime with another release of the plugin. Update each, then this again:")
+        print("\n".join(f"       {cmd}" for cmd in behind))
+        return 1
     try:
         before = _state(rt)
         rt = install_runtime(target=rt)          # verifies the commit and tree (rule 3)

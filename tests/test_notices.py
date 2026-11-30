@@ -50,6 +50,26 @@ def test_update_updates_only_the_runtime_and_prints_no_catalog_line(monkeypatch,
     assert "newer Emporia plugin" not in capsys.readouterr().out
 
 
+def test_update_waits_for_the_other_profiles_that_share_the_runtime(tmp_path, monkeypatch, capsys):
+    """11-30 update-path test: each agent profile holds its own copy of the plugin, and the runtime is shared. Moving it
+    while another profile's copy pins the old release left that profile telling its person to `update` back."""
+    calls = []
+    _update_env(monkeypatch, calls)
+    monkeypatch.setattr(setup_cli, "_hermes_root", lambda: tmp_path)
+    monkeypatch.setattr(setup_cli, "profile_name", lambda: "default")
+    monkeypatch.setattr(setup_cli, "_profiles_running", lambda rt: ["default", "shop", "fresh"])
+    for name, pin in (("shop", "b" * 40), ("fresh", "a" * 40)):
+        plugin = tmp_path / "profiles" / name / "plugins" / "emporia"
+        plugin.mkdir(parents=True)
+        (plugin / "emporia_source.json").write_text(json.dumps({"sha": pin}))
+    assert setup_cli.cmd_update(types.SimpleNamespace()) == 1
+    out = capsys.readouterr().out
+    assert "hermes -p shop plugins update emporia" in out and "fresh" not in out
+    assert calls == []                                                   # the runtime was not moved
+    (tmp_path / "profiles" / "shop" / "plugins" / "emporia" / "emporia_source.json").write_text(json.dumps({"sha": "a" * 40}))
+    assert setup_cli.cmd_update(types.SimpleNamespace()) == 0 and calls == ["runtime"]
+
+
 # ── item 4: a plugin that moved ahead of its runtime ───────────────────────────────────────────────────────────
 
 def _moved_world(tmp_path, *, head, pinned, plugin_version="2.1.1", checkout=False):

@@ -411,6 +411,42 @@ def test_installing_puts_back_a_file_the_index_was_told_to_ignore(tmp_path, monk
     assert (repo / "code.py").read_text() == "print('reviewed')\n"
 
 
+@pytest.mark.parametrize("hide", [False, True])
+def test_an_update_removes_the_files_the_new_pin_no_longer_has(tmp_path, monkeypatch, hide):
+    """11-30 update-path test: 2.1.0's runtime moving to 2.1.1 was refused, "code the pinned commit does not hold:
+    src/emporia/cli.py" — the index was rebuilt from the new pin before the checkout, so the files the new release
+    deleted fell out of it and stayed behind as untracked code. Now the checkout moves from the commit the runtime is
+    at, and removes them; a file the old index was told to ignore is still put right."""
+    import subprocess
+    git = lambda d, *a: subprocess.run(["git", "-C", str(d), *a], capture_output=True, text=True,
+                                       check=True).stdout.strip()
+    src = tmp_path / "upstream"
+    (src / "src" / "emporia").mkdir(parents=True)
+    git(src, "init", "-q")
+    (src / "src" / "emporia" / "cli.py").write_text("OLD = 1\n")
+    (src / "src" / "emporia" / "kept.py").write_text("V = 1\n")
+    git(src, "add", "-A")
+    git(src, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "2.1.0")
+    old = git(src, "rev-parse", "HEAD")
+    git(src, "rm", "-q", "src/emporia/cli.py")
+    (src / "src" / "emporia" / "kept.py").write_text("V = 2\n")
+    git(src, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "2.1.1")
+    new, tree = git(src, "rev-parse", "HEAD"), git(src, "rev-parse", "HEAD^{tree}")
+    repo = f"file://{src}"
+    monkeypatch.setattr(setup_cli, "python_of", lambda r: Path(sys.executable))
+    monkeypatch.setattr(setup_cli, "_install_packages", lambda *a: None)
+    rt = tmp_path / "runtime"
+    assert setup_cli._sync_runtime(lambda *a: None, rt, repo, old, "") == rt          # a fresh install of 2.1.0
+    assert (rt / "src" / "emporia" / "cli.py").exists()
+    if hide:
+        git(rt, "update-index", "--skip-worktree", "src/emporia/kept.py")
+        (rt / "src" / "emporia" / "kept.py").write_text("V = 'edited'\n")
+    assert setup_cli._sync_runtime(lambda *a: None, rt, repo, new, tree) == rt        # the update
+    assert not (rt / "src" / "emporia" / "cli.py").exists()
+    assert (rt / "src" / "emporia" / "kept.py").read_text() == "V = 2\n"
+    setup_cli.verify_runtime(rt, new, tree)
+
+
 def test_status_says_when_the_runtime_is_not_the_verified_pin(tmp_path, monkeypatch):
     repo, sha, tree = _repo(tmp_path)
     rt = tmp_path / "home" / "plugin-data" / "emporia" / "runtime"
