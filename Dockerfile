@@ -29,6 +29,8 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src/ ./src/
 # P207: `emporia signer add` (the signer's admin service) reads profiles with the installer's helpers.
 COPY installer/ ./installer/
+# The wheel carries the portable skill (pyproject's force-include): building the package fails without it.
+COPY skills/portable/emporia/ ./skills/portable/emporia/
 # --extra x402 (P106): eth-account and eth-abi, which the relay's payment checks (x402, Tempo) sign and ABI-encode
 # with. Without them those checks fail at the first paid request. (Escrow is off in this release.)
 # --extra relay: the server-side packages (uvicorn's uvloop/httptools, the

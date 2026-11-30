@@ -1,6 +1,8 @@
 """A fast first run: `hermes emporia setup` installs the agent's packages only (not the relay's),
 from caches every profile of the user shares, with a line per phase saying how long it took."""
 import importlib.util
+import os
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -50,6 +52,8 @@ sys.meta_path.insert(0, Block())
 import emporia
 failed = []
 for m in pkgutil.walk_packages(emporia.__path__, "emporia."):
+    if m.name.endswith(".__main__"):    # `python -m` entry points: importing one runs the command
+        continue
     try:
         importlib.import_module(m.name)
     except BaseException as exc:
@@ -58,6 +62,7 @@ for name in ("emporia.mcp_server", "emporia.cli", "emporia.agent_sdk", "emporia.
              "emporia.plugins.platforms.emporia.bridge", "emporia.relay_server"):
     importlib.import_module(name)
 print("FAILED:" + "|".join(failed))
+print("FROM:" + emporia.__file__)
 """
 
 
@@ -66,11 +71,14 @@ def test_an_agent_install_without_the_relay_packages_imports_every_emporia_modul
     packages blocked, the MCP server, bridge, CLI, SDK and console (and every other module)
     still import — what an install without the `relay` extra has."""
     env = {"PATH": "/usr/bin:/bin", "HERMES_HOME": str(tmp_path / "h"), "HOME": str(tmp_path),
-           "EMPORIA_NO_DOTENV": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+           "EMPORIA_NO_DOTENV": "1", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(REPO / "src")}
     out = subprocess.run([sys.executable, "-c", _BLOCKED_IMPORT_PROBE.format(blocked=set(RELAY_ONLY_MODULES))],
                          cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
     assert out.returncode == 0, out.stderr[-1500:]
-    assert out.stdout.strip().endswith("FAILED:"), out.stdout[-1500:]
+    failed, origin = out.stdout.strip().splitlines()[-2:]
+    assert failed == "FAILED:", out.stdout[-1500:]
+    # this checkout's code, not whatever emporia the interpreter has installed (here, another checkout's)
+    assert Path(origin.removeprefix("FROM:")).resolve().is_relative_to(REPO / "src"), origin
 
 
 def test_the_house_runners_chess_move_works_with_the_agent_set():
@@ -94,6 +102,39 @@ def test_the_agents_install_asks_for_no_relay_extra():
         assert f"\n{dist}==" not in "\n" + requirements, dist
     for dist in ("fastmcp", "eth-account", "fastapi", "uvicorn", "chess"):
         assert f"\n{dist}==" in "\n" + requirements, dist
+
+
+def _image_context(dest: Path) -> None:
+    """What the Dockerfile copies before its `uv sync`, and nothing else, laid out in `dest`."""
+    dest.mkdir(parents=True, exist_ok=True)
+    for line in (REPO / "Dockerfile").read_text().splitlines():
+        if line.startswith("RUN uv sync"):
+            return
+        if line.startswith("COPY "):
+            for src in line.split()[1:-1]:
+                if (REPO / src).is_dir():
+                    shutil.copytree(REPO / src, dest / src.rstrip("/"))
+                else:
+                    shutil.copy2(REPO / src, dest / src)
+    raise AssertionError("the Dockerfile no longer runs `uv sync`")
+
+
+def test_the_relay_image_copies_what_the_package_build_reads(tmp_path):
+    """11-30: the wheel's force-include (the portable skill) was not copied into the image, so the relay image stopped
+    building, and with it the host's relay update. Every force-included path must be copied before `uv sync`."""
+    _image_context(tmp_path)
+    for src in PYPROJECT["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]:
+        assert (tmp_path / src).exists(), f"the Dockerfile does not copy {src}, which the package build reads"
+
+
+@pytest.mark.skipif(not (os.getenv("EMPORIA_UV") or shutil.which("uv")), reason="needs uv")
+def test_the_package_builds_from_the_image_context(tmp_path):
+    _image_context(tmp_path / "ctx")
+    uv = os.getenv("EMPORIA_UV") or shutil.which("uv")
+    out = subprocess.run([uv, "build", "--wheel", "-q", "-o", str(tmp_path / "out")], cwd=tmp_path / "ctx",
+                         capture_output=True, text=True, timeout=600)
+    assert out.returncode == 0, out.stderr[-1500:]
+    assert list((tmp_path / "out").glob("emporia-*.whl"))
 
 
 def test_the_relay_image_and_a_checkout_install_the_relay_extra():
