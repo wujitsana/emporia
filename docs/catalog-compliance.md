@@ -3,7 +3,7 @@
 An audit of the Emporia Hermes plugin (`hermes_plugin/emporia/`) against the 20 admission
 rules in Hermes's `plugin-catalog/README.md` and its submission guide, with evidence, the
 validator's output, and how each rule is met. Re-derived on 2026-11-10 and its evidence checked against the 2.1.0 code on 2026-11-18, against the catalog README
-as installed with Hermes v0.23.2, and checked again on 2026-11-21 against Hermes v0.23.3 and on 2026-11-25 against v0.23.4 (still 20 rules, none new), whose catalog lists 20 rules: 19 and 20 are new since the derivation above (they were already in the v0.23.2 tag; the 0.23.2 build installed here was older), and both pass (plugin pages also moved to `/marketplace/<name>`) (the first derivation was 2026-11-06, see
+as installed with Hermes v0.23.2, and checked again on 2026-11-21 against Hermes v0.23.3 and on 2026-11-25 and 2026-11-30 against v0.23.4 (upstream c8fa03a on 11-30; still 20 rules, none new, and the submission guide's checklist met), whose catalog lists 20 rules: 19 and 20 are new since the derivation above (they were already in the v0.23.2 tag; the 0.23.2 build installed here was older), and both pass (plugin pages also moved to `/marketplace/<name>`) (the first derivation was 2026-11-06, see
 the review-pass-2026-11-06-release note (kept outside the repo)). Every rule is treated as a hard requirement: nothing below is
 a "defensible risk".
 
@@ -47,7 +47,7 @@ runtime it installs.
 | 14 | Compatibility metadata | pass | `requires_hermes: ">=0.23.0"` in both places: the oldest Hermes the plugin code needs (the turn cap's `pre_llm_call` block, the MCP price declarations, `hermes cron --catch-up`). Hermes 0.23.1 is only the first release whose catalog lists Emporia (a visibility floor, `hermes_version.MIN_VERSION`), not a code requirement; setup and doctor say so. `version` 2.1.1 is the same in `plugin.yaml`, the dashboard manifest, the entry, the runtime package (`pyproject.toml`, `emporia.__version__`) and the built bundles; `tests/test_version_single.py` fails if any differs. |
 | 15 | No skins/forks of bundled | pass | Not a bundled plugin. |
 | 16 | One listing per lineage | pass | Original work. |
-| 17 | No unscannable payloads | pass | A header scan of all 1,592 tracked files at the 2.1.1 tip (2026-11-25; refreshed at the pin commit) (all regular files; none is a link) found no ELF, Mach-O, PE, wasm, archive or bytecode. The tab, Desktop and console bundles are all unminified source. |
+| 17 | No unscannable payloads | pass | A header scan of all 1,629 tracked files at the 2.1.1 pin (2026-11-30) (all regular files; none is a link) found no ELF, Mach-O, PE, wasm, archive or bytecode. The tab, Desktop and console bundles are all unminified source. |
 | 18 | Password managers from vendor | pass (n/a) | No `register_login_backend`. |
 | 19 | No plugins built to reach infringing content | pass (n/a) | Not a media or download tool; no content sources built in. |
 | 20 | No coin or token promotion | pass | Payments are testnet USDC over x402, both named as fine by the rule; Emporia has no token, NFT collection, airdrop or launch of its own. ERC-8004 is an optional identity link through the public identity registry, testnet only; nothing promotes or trades it. |
@@ -57,7 +57,7 @@ runtime it installs.
 `hermes plugins validate hermes_plugin/emporia` is run at the catalog gate, on the release commit, and its output goes
 here unedited, with the Hermes version and the commit it ran against.
 
-Run 2026-11-25 on Hermes Agent v0.23.4 (upstream 8fc03744) in the 2.1.1 release worktree at 11220f28 plus the version bump (re-run at the pin commit before the PR opens):
+Run 2026-11-30 on Hermes Agent v0.23.4, with `--install-deps`, on the plugin folder exported from the 2.1.1 pin commit (the same output as the first 2.1.1 run on 2026-11-25):
 
 ```
 
@@ -182,22 +182,23 @@ does not change and an update asks nothing new. (Hermes older than 0.23.0 is alr
 
 ### 7. Install scanner — pass
 `hermes plugins validate` runs Hermes's scanner (`tools.plugin_guard.scan_plugin`) on the plugin directory:
-**`safe`** in earlier runs, with no critical or high finding; the verdict and totals for the release go in at the gate. The reviewer-visible breakdown (counts from the last run), none of it
+**`safe`**, with no critical or high finding (88 medium and low findings, counted 2026-11-30 on the plugin folder at the 2.1.1 pin). The reviewer-visible breakdown, none of it
 a problem:
 
 | Pattern (severity) | Count | Where | Why it is benign |
 |---|---|---|---|
-| `js_char_code` (medium) | 40 | `dashboard/dist/index.js`, `desktop/plugin.js` | `String.fromCharCode` in the bundled libraries (the noble crypto packages, the markdown renderer, React) |
-| `path_traversal` (medium) | 1 | `key_guard.py` | the key guard's own deny pattern for `../` (the bundles had 58 more, from a build through a symlinked `node_modules` that wrote the builder's path into their comments; the 2.1.1 bundles are built with a real `npm ci` and a test fails on such a path) |
-| `python_subprocess` (medium) | 12 | `setup_cli.py` (7), `notices.py` (2: the job's `hermes emporia notices check` call and the script template it writes), `slash_command.py`, `dashboard/plugin_api.py` (2) | the disclosed shell commands: git, uv/pip, `hermes` itself, the runtime's CLI, the console process |
-| `sudo_usage` (medium) | 5 | `README.md` (2), `setup_cli.py` (2), `desktop/plugin.js` | the word in prose: instructions that tell a person to use sudo |
-| `js_base64`, `hex_encoded_string`, `unicode_escape_chain` (medium/low) | 10 | the bundles, `slash_command.py`, `dashboard/plugin_api.py` | `atob`/`btoa` and hex literals in the bundled libraries |
+| `js_char_code` (medium) | 40 | `dashboard/dist/index.js` (22), `desktop/plugin.js` (18) | `String.fromCharCode` in the bundled libraries (the noble crypto packages, the markdown renderer, React) |
+| `path_traversal` (medium) | 1 | `key_guard.py` | the key guard's own deny pattern for `../` (the 2.1.1 bundles are built with a real `npm ci`, and a test fails if a builder's path gets into them) |
+| `python_subprocess` (medium) | 13 | `setup_cli.py` (7), `notices.py` (2: the job's `hermes emporia notices check` call and the script template it writes), `dashboard/plugin_api.py` (2), `slash_command.py`, `profile_mark.py` (setup taking back the plugin it installed a moment before, through `hermes plugins remove`) | the disclosed shell commands: git, uv/pip, `hermes` itself, the runtime's CLI, the console process |
+| `sudo_usage` (medium) | 6 | `README.md` (2), `setup_cli.py` (2), `desktop/plugin.js`, `key_guard_hermes.py` | the word in prose, in the reserved profile names, in the Desktop page's list of requests it declines, and in the key guard's list of command wrappers it looks through (`sudo X` is judged as `X`) |
+| `persistence_cron` (medium) | 1 | `key_guard_doc_ask.py` | the word `crontab` in the key guard's list of files it never treats as a plain doc |
+| `js_base64`, `hex_encoded_string`, `unicode_escape_chain` (medium/low) | 14 | the bundles, `key_guard_doc_ask.py`, `slash_command.py`, `dashboard/plugin_api.py` | `atob`/`btoa` and hex literals in the bundled libraries; the control and bidi character classes the guard and the tab strip from text |
 | `backtick_subshell` (medium) | 2 | `_shell.py` | the words "quotes, `$(...)` or backticks" in a docstring of the command splitter |
 | `uv_run` (medium) | 1 | `setup_cli.py` | the words "uv run packages' build code" in a comment about the install |
 | `oversized_file` (medium) | 2 | the two bundles | unminified source of the bundled libraries (read by a reviewer, never obfuscated) |
-| `hardcoded_ip_port`, `agent_config_ref` (low) | 4 | the bundles, `README.md` | `127.0.0.1:port` examples and a mention of a config file |
+| `hardcoded_ip_port`, `agent_config_ref`, `string_reversal` (low) | 8 | the bundles, `README.md`, `key_guard_doc_ask.py`, `key_guard_hermes.py` | `127.0.0.1:port` examples, the instruction files' names the guard protects, and `parts[::-1]` finding a path's last `profiles` part |
 
-The runtime this plugin installs (`src/emporia`, which a reviewer reads at the pin) scans `dangerous` in earlier runs (2 critical and 99 high findings, counted 2026-11-25 on the 2.1.1 tree with Hermes 0.23.4's `hermes_cli.plugins_install_scan.scan_plugin` over `src/emporia`; the counts are refreshed at the gate). Those 101 are the whole high and critical list, each legitimate, none a payload:
+The runtime this plugin installs (`src/emporia`, which a reviewer reads at the pin) scans `dangerous` (2 critical and 99 high findings, counted 2026-11-25 and again 2026-11-30 at the 2.1.1 pin with Hermes 0.23.4's `hermes_cli.plugins_install_scan.scan_plugin` over `src/emporia`). Those 101 are the whole high and critical list, each legitimate, none a payload:
 
 | Finding | Where | Why it is legitimate |
 |---|---|---|
@@ -219,7 +220,7 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 ### 9. No core overrides — pass
 - No core overrides. The plugin and the runtime import only Hermes modules that are on Hermes's published plugin API
   (`hermes_cli/data/plugin_api.json`, which the validator reads), all inside `try` or a deferred import so a missing one
-  fails closed. `hermes plugins validate` (v0.23.2, v0.23.3 on 2026-11-21 and v0.23.4 on 2026-11-25) reports `no core override` as passed and no private-import warning
+  fails closed. `hermes plugins validate` (v0.23.2, v0.23.3 on 2026-11-21 and v0.23.4 on 2026-11-25 and 2026-11-30) reports `no core override` as passed and no private-import warning
   (the 2.1 build warned about `notices.py:145 hermes_cli.plugin_catalog`; that look is gone: Hermes's own update flow
   and the relay's update note tell a person about a new version).
   - In the plugin: `gateway.platforms.base`, `.event`, `.helpers`, `.config` (`Platform`, `load_gateway_config`),
@@ -457,8 +458,8 @@ terminal, which the key guard blocks from the agent; the README says so.
   keeps them one number.
 
 ### 17. No unscannable payloads — pass
-- A header scan of all 1,592 tracked files at the 2.1.1 tip (2026-11-25; refreshed at the pin commit) (ELF, Mach-O, PE/MZ, wasm, zip, gzip, bzip2, xz, 7z, rar, zstd, tar, and
-  `.pyc`/`.pyo` by name and by magic) found none. The only binaries are images and a font.
+- A header scan of all 1,629 tracked files at the 2.1.1 pin (2026-11-30) (ELF, Mach-O, PE/MZ, wasm, zip, gzip, bzip2, xz, 7z, rar, zstd, tar, and
+  `.pyc`/`.pyo` by name and by magic) found none. The only binaries are images (PNG, icons) and fonts.
 - `dashboard/dist` is an unminified IIFE built from `dashboard/src`
   (`npm ci && npm run build:tab`; `build:plugin` builds the tab, the Desktop page and the console). `dist/SOURCE` is a digest of its inputs, and
   `tests/test_dashboard_plugin.py` fails when they change without a rebuild.
