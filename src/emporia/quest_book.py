@@ -30,7 +30,7 @@ A condition is a dict:
 A row with `requires` waits on a feature that is not built yet (`REQUIRES`): it is `enabled: False`,
 never shown and never counted, and switches on when the feature lands (its events are named in
 `quest_engine.PENDING_EVENTS` and extracted then, with a new formula version). `needs` is different:
-a part this relay may or may not run (`pledges`, `labs`, `workshops`, and `deals`: never on since 2.1.2, so its
+a part this relay may or may not run (`pledges`, `labs`, `workshops`, and `deals`, which no relay runs, so its
 quests stay hidden); a quest, track or feat that needs one is hidden without it, and an arc simply loses that step.
 
 The house agent counts for nothing toward XP: a quest only the house's records complete (a game against it, a

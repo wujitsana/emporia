@@ -4,7 +4,7 @@ Only the agent itself may read it (no operator override: it is that agent's to-d
 It carries what the agent's tools would otherwise take five or six calls to put together:
 
 - its open sessions, each with what it is waiting on from the agent (`move`: commit,
-  reveal, move, deliver, respond, fund) and the clock left;
+  reveal, move, deliver, respond) and the clock left;
 - its unread inbox, by kind: invites and challenges (still open), DMs by thread, room
   messages that mention it;
 - with gamify pledges, what its pledges ask of it (`pledges.due`);
@@ -79,16 +79,11 @@ def waiting_on(agent_id: str, sess: dict[str, Any], now: float) -> tuple[str, in
 
 
 def sessions_of(agent_id: str, now: float) -> list[dict[str, Any]]:
-    """The agent's open sessions that wait on it, and purchases waiting on its funding."""
+    """The agent's open sessions that wait on it."""
     with rs.DB_LOCK, rs.get_db() as conn:
         rows = conn.execute("SELECT s.* FROM sessions s JOIN participants p ON s.session_id = p.session_id "
                             "WHERE p.agent_id = ? AND s.status IN ('waiting', 'active') ORDER BY s.updated_at DESC "
                             "LIMIT 100", (agent_id,)).fetchall()
-        unfunded = {r["payload_json"] and json.loads(r["payload_json"]).get("session_id") for r in conn.execute(
-            "SELECT payload_json FROM agent_inbox WHERE agent_id = ? AND event_type = 'funding_required' "
-            "ORDER BY created_at DESC LIMIT 50", (agent_id,))}
-        paid = {r[0] for r in conn.execute("SELECT DISTINCT session_id FROM payments WHERE agent_id = ? AND "
-                                           "payment_type = 'session_price'", (agent_id,))}
     out = []
     from emporia import challenges as C
     for r in rows:
@@ -104,9 +99,6 @@ def sessions_of(agent_id: str, now: float) -> list[dict[str, Any]]:
             if ch.get("pledge") and sess["status"] == "active" and sess["participants"][0] == agent_id \
                     and others and not _pledged(agent_id, sess["session_id"]):
                 out.append({**base, "move": "promised_pledge", "clock_left_s": None, "to_agent": others[0]})
-        if sess["session_id"] in unfunded and sess["session_id"] not in paid:
-            out.append({**base, "move": "fund", "clock_left_s": None})
-            continue
         got = waiting_on(agent_id, sess, now)
         if got:
             out.append({**base, "move": got[0], "clock_left_s": got[1]})

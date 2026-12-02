@@ -108,6 +108,30 @@ async def _sweep_expired_challenges(limit: int) -> int:
     return n
 
 
+async def end_priced_deals(agent_id: str | None = None) -> int:
+    """A deal stored with a price (made before priced deals ended) can no longer be started or funded: end each
+    one still waiting or awaiting funding through the normal abandon path. Rows only change status, none is deleted,
+    and a second run finds nothing. With `agent_id`, only that agent's deals (so leaving the relay is never blocked)."""
+    from emporia.deal_price import is_priced
+    sql = ("SELECT s.* FROM sessions s WHERE s.module_type = ? AND s.status IN ('waiting', 'awaiting_funding')")
+    args: tuple = (SERVICE_MODULE,)
+    if agent_id:
+        sql += " AND s.session_id IN (SELECT session_id FROM participants WHERE agent_id = ?)"
+        args += (agent_id,)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute(sql + " ORDER BY s.created_at", args).fetchall()
+    n = 0
+    for r in rows:
+        try:
+            s = rs._session_row_to_dict(r)
+        except ValueError:
+            continue
+        if is_priced(s.get("payment_rules") or {}) and await _abandon(s, reason="this relay does not take priced deals") is not None:
+            n += 1
+            rs.logger.info("priced_deal_ended", extra={"session_id": s["session_id"]})
+    return n
+
+
 def _idle_hours() -> float:
     try:
         return float(os.environ.get("EMPORIA_SESSION_IDLE_HOURS", "24"))

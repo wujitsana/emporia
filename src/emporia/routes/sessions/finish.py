@@ -108,20 +108,20 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
         # getting their money back, whatever the module called it.
         outcome_type = "refund"
     if outcome_type in ("refund", "draw"):
-        # Dispute, timeout, or a draw: no one is charged (a draw used to reach neither branch, so it wrote
-        # no settlement row).
+        # Dispute, timeout, or a draw: it ends without a win (a draw used to reach neither branch, so it wrote
+        # no settlement row). Rows from before 2.1.2 keep status "refunded".
         settlement_record = {
             "session_id": session_id,
             "winner_id": winner_id,
             "outcome_type": outcome_type,
-            "status": "refunded",
+            "status": "ended",
             "cancel_results": [],
             "total_price_cents": 0,
             "platform_fee_cents": 0,
             "winner_payout_cents": 0,
             "payment_intent_ids": [],
             "transfer_id": None,
-            "transfer_status": "refunded",
+            "transfer_status": "no_payment",
         }
         rs.record_settlement(settlement_record)
     elif winner_id:

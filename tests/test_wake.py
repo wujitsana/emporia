@@ -17,7 +17,7 @@ HERMES_PYTHON = Path("/opt/hermes/.venv/bin/python")
 FRAME_TYPES = ["challenge", "counter_offer", "accept", "reject", "session_created", "session_started",
                "session_completed", "session_abandoned", "your_turn", "game_chat", "dm_received",
                "room_message", "room_invite", "agora_invite", "kicked_from_room", "agora_post_created",
-               "funding_required", "room_join_unsigned"]
+               "room_join_unsigned"]
 LISTED = frozenset({"friend"})
 ALL_WAKING = set(FRAME_TYPES) - wake.NEVER_WAKES   # table talk wakes no one
 

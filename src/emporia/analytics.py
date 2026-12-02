@@ -187,7 +187,7 @@ def agent_stats(agent_id: str, relay: dict[str, Any], model: dict[str, Any] | No
     for s in relay.get("settlements") or []:
         if s.get("winner_id") != agent_id or _when(s.get("created_at")) < since:
             continue
-        if s.get("status") == "refunded":
+        if s.get("status") in ("refunded", "ended"):
             continue
         cents = int(s.get("winner_payout_cents") or 0)
         transfer = str(s.get("transfer_status") or "")

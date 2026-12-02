@@ -37,6 +37,15 @@ def approval_threshold(env) -> int | None:
     return cents(env.get(APPROVAL_SETTING))
 
 
+def readable(env) -> bool:
+    """Whether every limit in `env` is a whole number (a view says "unreadable" when not, and goes on)."""
+    try:
+        max_payment(env), max_daily(env), approval_threshold(env)
+    except ValueError:
+        return False
+    return True
+
+
 def approval_or_suggested(env) -> int:
     """What a prompt offers for "ask me above": the person's threshold, else the one setup suggests."""
     value = approval_threshold(env)

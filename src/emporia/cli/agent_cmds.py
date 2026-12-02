@@ -218,7 +218,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
     """P195: `emporia agent leave URL NAME` and `emporia agent delete NAME`.
 
     leave: NAME leaves one relay — a visit, a backup, or (with --home) its home.
-    Refused while a game, purchase, or escrow hold is open there.
+    Refused while a game or purchase is open there.
     delete: NAME leaves every relay it is on, then its profile — keys, wallets,
     archive — is moved to a private trash folder this command names, to purge by
     hand once its wallets are empty. Only a person runs it."""

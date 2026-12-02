@@ -27,11 +27,12 @@ def _free_name(relay: str) -> str:
     return name_words.suggest(lambda n: _name_on_relay(relay, n)[0] is not True, tries=6, budget=name_words.Budget())
 
 
-def _pick_relay(current: str, pick: str = "") -> str:
+def _pick_relay(current: str, pick: str = "", tty: bool = True) -> str:
     """The relay question, or its answer when the plugin's setup already asked it (before the name, which is checked
-    on the relay): `pick` "local" is the relay on this machine, used as it runs or started here."""
+    on the relay): `pick` "local" is the relay on this machine, used as it runs or started here, with or without a
+    terminal. No pick and no terminal: no answer ("")."""
     if pick != "local":
-        return _choose_relay(current)
+        return _choose_relay(current) if tty else ""
     return LOCAL_RELAY if health(timeout=2, url=LOCAL_RELAY) else _start_local_relay(current)
 
 
@@ -237,13 +238,13 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
         sync_model = fast or ask_setting("sync_model", f"Use the same model as {me.name if me else 'this profile'}?")
     identity_before = _holds_an_agent(profile) if existing else False
     # P177: which relay it joins — one found or run here, or another one whose URL is typed.
-    # --relay-url skips the question; without a terminal it is default_relay(), else setup stops.
+    # --relay-url skips the question and --relay-pick local answers it; else, with no terminal, default_relay() or stop.
     current_relay = ((inst.load_yaml(profile / "config.yaml").get("mcp_servers") or {}).get("emporia") or {}) \
         .get("env", {}).get("EMPORIA_RELAY_URL", "") if existing else ""
     if _TTY and not (args.relay_url or getattr(args, "relay_pick", "")):
         from emporia import setup_choices as _sc
         heading("Relay", _sc.relay_choice().matters)
-    chosen_relay = (args.relay_url or (_pick_relay(current_relay, getattr(args, "relay_pick", "")) if _TTY else "")
+    chosen_relay = (args.relay_url or _pick_relay(current_relay, getattr(args, "relay_pick", ""), _TTY)
                     or default_relay(current_relay, use_env=("EMPORIA_HANDED_NAMES" not in os.environ or profile == me))).rstrip("/")
     if args.relay_url:
         typed = chosen_relay
@@ -548,11 +549,14 @@ def _setup_summary(profile: Path, name: str, role: str, registered: bool | None 
         from emporia.networks import mainnet_unlocked
         print(f"  Pays on     {', '.join(label(n) for n in nets) or 'no network yet'}"
               f"  ({'MAINNET UNLOCKED — real money' if mainnet_unlocked(dotenv) else 'testnets only; mainnet locked'})")
-        ask = spend_limits.approval_threshold(dotenv)
-        print(f"  Limits      ${spend_limits.max_payment(dotenv) / 100:.2f} a payment, "
-              f"${spend_limits.max_daily(dotenv) / 100:.2f} a day; "
-              + ("asks you before every payment (mainnet)" if mainnet_unlocked(dotenv)
-                 else f"asks you above ${ask / 100:.2f}" if ask is not None else "never asks you"))
+        if spend_limits.readable(dotenv):
+            ask = spend_limits.approval_threshold(dotenv)
+            print(f"  Limits      ${spend_limits.max_payment(dotenv) / 100:.2f} a payment, "
+                  f"${spend_limits.max_daily(dotenv) / 100:.2f} a day; "
+                  + ("asks you before every payment (mainnet)" if mainnet_unlocked(dotenv)
+                     else f"asks you above ${ask / 100:.2f}" if ask is not None else "never asks you"))
+        else:
+            print("  Limits      ! a limit in its settings is not a whole number of cents: correct it in its settings")
     for w in _role_warnings(role, bool(wallets), backend):
         print(f"  ! {w}")
     print(localize(f"  Recovery    make a recovery key now, in your own terminal, so a lost or stolen identity key is "

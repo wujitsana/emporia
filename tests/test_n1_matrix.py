@@ -439,8 +439,6 @@ BUILT = {
                           "holds_released": 0, "cancel_results": []},                                           # finish.py:48
     "game_chat": {"type": "game_chat", "module_type": "emporia:chess:v1", "session_id": "sess_abc123def456",
                   "sender_id": "bob", "content": "good game"},                                                   # chat.py:163
-    "funding_required": {"type": "funding_required", "session_id": "sess_abc123def456",
-                         "module_type": "emporia:service:v1", "seller_id": "bob", "amount_cents": 500},         # join.py:127
     "watched_game": {"type": "watched_game", "session_id": "sess_abc123def456", "module_type": "emporia:chess:v1",
                      "players": ["bob", "carol"], "winner": "bob", "result": "bob won"},                         # notices.py:324
     "followed_activity": {"type": "followed_activity", "more": 0, "window_minutes": 60,

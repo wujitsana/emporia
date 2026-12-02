@@ -3274,12 +3274,20 @@ def _check_relay_modules() -> None:
                                 + "\n  ".join(wrong))
 
 
+async def _end_priced_deals() -> None:
+    """Once at start: a deal stored with a price can no longer be started, so each one still open is ended."""
+    from emporia.routes.sessions import end_priced_deals
+    if n := await end_priced_deals():
+        logger.info("priced_deals_ended", extra={"count": n})
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _check_relay_modules()   # P291: before anything is opened or started
     _hold_the_database()
     init_db()
     from emporia import allowance, beacon_resettle, house_topics
+    await _end_priced_deals()
     beacon_resettle.at_start()     # 2.1.1: once per database, an earlier beacon void gets its end stored
     with DB_LOCK, get_db() as conn:     # the Lore's topic and the shared ones, made here when missing
         if made := house_topics.ensure(conn):
@@ -3306,9 +3314,8 @@ async def lifespan(app: FastAPI):
         globals()["_LOG_STATE_TASK"] = asyncio.create_task(_log_state_loop())
     else:
         _warn_if_log_left_off()
-    # P51: money the relay owes a creator but never moved. Runs unconditionally
-    # — unlike the federation loop, which is gated on peers being configured,
-    # there is no deployment where "a payout could be owed" is knowably false.
+    # P51: money the relay owes a creator but never moved. Runs unconditionally: unlike the federation loop
+    # (gated on peers), no deployment knowably has nothing owed.
     _PAYOUT_RECONCILE_TASK = asyncio.create_task(_payout_reconcile_loop())
     # P23-3: only started when peers are actually configured -- a standalone
     # relay (the common case) shouldn't spin a task that does nothing every

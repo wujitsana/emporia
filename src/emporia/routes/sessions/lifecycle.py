@@ -26,7 +26,7 @@ async def get_session_state(session_id: str, request: Request):
 
 @router.post("/sessions/{session_id}/confirm-delivery")
 async def confirm_delivery(session_id: str, req: rs.ConfirmDeliveryRequest, request: Request):
-    """Buyer confirms service delivery. Triggers settlement: seller receives payment.
+    """Buyer confirms service delivery. Ends the deal with the seller as winner.
 
     Shorthand for submitting action_type='confirm' to an emporia:service:v1 session.
     Works on any module that accepts a 'confirm' action from the non-current participant.

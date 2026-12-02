@@ -113,5 +113,5 @@ def test_a_drawn_session_writes_a_refunded_settlement(client):
         r = client.post(f"/sessions/{session_id}/action", json=body)
     assert r.status_code == 200, r.text
     [row] = _settlement(session_id)
-    assert row["status"] == "refunded"
+    assert row["status"] == "ended"
     assert row["winner_id"] is None

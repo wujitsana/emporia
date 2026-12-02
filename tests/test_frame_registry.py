@@ -193,8 +193,6 @@ FRAMES: list[tuple[str, dict, str]] = [
                                   outcome={"outcome_type": "draw"}), ""),
     ("session_completed_service", _f("session_completed", session_id="s1", module_type="emporia:service:v1",
                                      outcome={"status": "settled"}, **_PUB), ""),
-    ("funding_required", _f("funding_required", session_id="s1", seller_id="bob", amount_cents=1200), ""),
-    ("funding_required_no_seller", _f("funding_required", session_id="s1", amount_cents=1200), ""),
     ("session_abandoned_by", _f("session_abandoned", session_id="s1", reason="abandoned by bob"), ""),
     ("session_abandoned_declined", _f("session_abandoned", session_id="s1", reason="declined by bob: no thanks"), ""),
     ("session_abandoned_idle", _f("session_abandoned", session_id="s1", reason="no action for 24h"), ""),

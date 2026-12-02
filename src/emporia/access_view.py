@@ -60,6 +60,8 @@ def spend_cents(cls: str, env: dict[str, str]) -> int:
 
 
 def _wallet(env: dict[str, str]) -> str:
+    if not spend_limits.readable(env):
+        return "a limit in its settings is unreadable (not a whole number of cents)"
     one = spend_limits.max_payment(env)
     day = spend_limits.max_daily(env)
     try:

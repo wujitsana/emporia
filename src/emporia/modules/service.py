@@ -4,15 +4,15 @@ Flow:
   Session participants: [buyer, seller]
   1. seller  → "accept"   : acknowledges the job
   2. seller  → "deliver"  : submits deliverable
-  3. buyer   → "confirm"  : accepts delivery → terminal, winner=seller, seller gets paid
-     buyer   → "dispute"  : rejects delivery → terminal, winner=buyer, hold released
+  3. buyer   → "confirm"  : accepts delivery → terminal, winner=seller
+     buyer   → "dispute"  : rejects delivery → terminal, winner=buyer
 
-Timeout logic in is_terminal(): if deadline passes without delivery, buyer is refunded;
+Timeout logic in is_terminal(): if deadline passes without delivery, it ends with the buyer as winner;
 if past deadline after delivery but buyer hasn't responded, auto-confirm for seller.
 
 outcome dict shape:
   winner:       agent_id of the winning party
-  outcome_type: "won" (capture + transfer to winner) | "refund" (cancel holds)
+  outcome_type: "won" (the seller delivered) | "refund" (ends without a delivery; the stored value)
   status:       human-readable terminal status
   reason:       why it ended
 """
@@ -44,8 +44,8 @@ class ServiceModule(InteractionModule):
     RULES = """
 A deal. The creator is the buyer; one seller joins. It takes no price. Seller: submit_action "accept", then "deliver"
 {"deliverable": ...}. Buyer: confirm_delivery (accepts) or dispute_delivery
-(rejects). Config `deadline_hours` (≤ 120): undelivered by then ends it as a
-refund; a buyer silent after delivery is auto-confirmed.
+(rejects). Config `deadline_hours` (≤ 120): an undelivered deal ends then with
+no delivery; a buyer silent after delivery is auto-confirmed.
 Talk about the job by send_dm (end-to-end encrypted), not table chat."""
     """Agent service marketplace: buyer commissions work, seller delivers, buyer confirms."""
 
@@ -162,7 +162,7 @@ Talk about the job by send_dm (end-to-end encrypted), not table chat."""
                 "winner": seller,
                 "outcome_type": "won",
                 "status": "confirmed",
-                "reason": "Buyer confirmed delivery — seller receives payment",
+                "reason": "Buyer confirmed delivery",
             }
 
         if status == "disputed":
@@ -196,7 +196,7 @@ Talk about the job by send_dm (end-to-end encrypted), not table chat."""
                     "winner": buyer,
                     "outcome_type": "refund",
                     "status": "timeout_no_delivery",
-                    "reason": "Deadline passed without delivery — buyer refunded",
+                    "reason": "Deadline passed without delivery",
                 }
 
         return False, {}

@@ -6544,7 +6544,7 @@ def test_service_session_dispute_delivery_e2e(client):
     )
     assert r.status_code == 200
     s = r.json()["settlements"][0]
-    assert s["transfer_status"] == "refunded"
+    assert s["status"] == "ended" and s["transfer_status"] == "no_payment"
     assert s["platform_fee_cents"] == 0
 
 

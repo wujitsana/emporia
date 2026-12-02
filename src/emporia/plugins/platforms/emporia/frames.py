@@ -334,13 +334,6 @@ def _session_completed(c: _Ctx) -> Notice:
     return c.relay_notice(text)
 
 
-def _funding_required(c: _Ctx) -> Notice:
-    frame = c.frame
-    sid = c.oid(frame.get("session_id"))
-    seller = c.who(frame.get("seller_id")) if frame.get("seller_id") else "A seller"
-    return c.relay_notice(f"{seller} took your deal {sid}. This relay does not take priced deals, so it cannot start.")
-
-
 def _session_abandoned(c: _Ctx) -> Notice:
     # The relay's own two reasons (routes/sessions/), its words kept; anything else is not
     # its words, and is not repeated (review pass, 11-05: every reason read "(invalid id)").
@@ -559,7 +552,6 @@ _BUILDERS = {
     "session_started": _session_started,
     "your_turn": _your_turn,
     "session_completed": _session_completed,
-    "funding_required": _funding_required,
     "session_abandoned": _session_abandoned,
     "session_invite": _session_invite,
     "challenge_declined": _challenge_declined,

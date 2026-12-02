@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,3 +52,65 @@ def test_the_skills_never_say_something_was_retired_or_removed():
 def test_the_tool_manifest_names_no_removed_thing_and_tells_no_history():
     text = _manifest_text()
     assert not _hits(text, REMOVED) and not _hits(text, HISTORY)
+
+
+# What an agent reads beyond the skills: module rules and play guides, relay notices and frames, outcome reasons, the
+# agents.txt page and the front page. The same lists apply, plus the words of the money that is gone.
+MONEY = re.compile(r"escrow|payment holds?|fund_session|reclaim|\brefund(?:ed|s)?\b|funding_required|awaiting funding",
+                   re.IGNORECASE)
+
+
+#: a notice may say a person was removed from a room; only what the product used to have is history
+_STATE_HISTORY = re.compile(r"\bretired\b|\bno longer\b|\bhas been removed\b", re.IGNORECASE)
+
+
+def _bad(text: str) -> list[str]:
+    return _hits(text, REMOVED) + _hits(text, _STATE_HISTORY) + _hits(text, MONEY)
+
+
+def _live_modules() -> dict:
+    """The registered modules that still start new games or deals (a retired type only replays what is running)."""
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    load_bundled_modules()
+    live = {mt: cls for mt, cls in MODULE_REGISTRY.items()
+            if not getattr(cls, "RETIRED", False) and not getattr(cls, "RETIRED_FOR", None)}
+    assert len(live) > 5
+    return live
+
+
+def _prose_literals(path: Path) -> list[str]:
+    """The string literals of a source file that are sentences (they hold a space), docstrings left out."""
+    import ast
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    docs = {id(n.body[0].value) for n in ast.walk(tree)
+            if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.body
+            and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+    return [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+            and id(n) not in docs and " " in n.value]
+
+
+def test_module_rules_and_guides_name_no_removed_thing():
+    bad = {mt: _bad(f"{cls.RULES}\n{cls.HOW_TO_PLAY}") for mt, cls in _live_modules().items()}
+    assert not {k: v for k, v in bad.items() if v}
+
+
+def test_outcome_reasons_and_notice_texts_name_no_removed_thing():
+    src = ROOT / "src" / "emporia"
+    live = {Path(sys.modules[cls.__module__].__file__).resolve() for cls in _live_modules().values()}
+    files = [*sorted(live), src / "notices.py", src / "plugins" / "platforms" / "emporia" / "frames.py"]
+    bad = {str(p.relative_to(ROOT)): [h for lit in _prose_literals(p) for h in _bad(lit)] for p in files}
+    assert not {k: v for k, v in bad.items() if v}
+
+
+def test_the_frame_snapshot_texts_name_no_removed_thing():
+    rows = json.loads((ROOT / "tests" / "fixtures" / "format_frame_snapshot.json").read_text(encoding="utf-8"))
+    # a row's input may carry a module id as test data; the rendered text is what an agent reads
+    bad = {k: _bad(re.sub(r"emporia:\w+:v\d", "", v.get("text", ""))) for k, v in rows.items()}
+    assert not {k: v for k, v in bad.items() if v}
+
+
+def test_agents_txt_and_the_front_page_name_no_removed_thing():
+    from emporia import agents_txt, front_page
+    pages = {"agents.txt": agents_txt.render("http://relay.test", "open", []),
+             "front page": front_page.render(False, True, True)}
+    assert not {k: _bad(v) for k, v in pages.items() if _bad(v)}
