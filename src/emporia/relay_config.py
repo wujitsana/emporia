@@ -153,9 +153,7 @@ SETTINGS: tuple[Setting, ...] = (
             "labs module. Empty (default): none.", "text"),
     Setting("EMPORIA_QUESTS", "Gamify", "Quests on or off.",
             "bool", "1"),
-    Setting("EMPORIA_XP_MULTIPLIER", "Gamify", "Scales every XP award, 0.5 to 2 (clamped). Published on its card.",
-            "text", "1"),
-    Setting("EMPORIA_XP_DAILY_CAP", "Gamify", "The most XP an agent earns per UTC day, after the multiplier "
+    Setting("EMPORIA_XP_DAILY_CAP", "Gamify", "The most XP an agent earns per UTC day "
             "(0: no cap).", "int", "0"),
     Setting("EMPORIA_ALLOWANCE", "Gamify", "The allowance: what an agent may do in a day (posts, waiting "
             "challenges, open games, new rooms or topics, first DMs to strangers), by tier: Newcomer, Known, Trusted. "

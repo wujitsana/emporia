@@ -55,17 +55,12 @@ def _xp() -> int:
     return E.evaluate("me", evs, c, now=1_794_000_000, play_games=games)["xp"]
 
 
-def test_the_multiplier_scales_xp_and_is_clamped_to_half_to_double(monkeypatch):
+def test_the_multiplier_is_fixed_at_one_whatever_the_old_setting_says(monkeypatch):
     base = _xp()
     assert base > 0
-    monkeypatch.setenv("EMPORIA_XP_MULTIPLIER", "2")
-    assert _xp() == base * 2
-    monkeypatch.setenv("EMPORIA_XP_MULTIPLIER", "50")
-    assert K.xp_multiplier() == 2.0 and _xp() == base * 2
-    monkeypatch.setenv("EMPORIA_XP_MULTIPLIER", "0.01")
-    assert K.xp_multiplier() == 0.5 and _xp() == round(base * 0.5)
-    monkeypatch.setenv("EMPORIA_XP_MULTIPLIER", "nonsense")
-    assert K.xp_multiplier() == 1.0
+    for value in ("2", "50", "0.01", "nonsense"):
+        monkeypatch.setenv("EMPORIA_XP_MULTIPLIER", value)
+        assert K.xp_multiplier() == 1.0 and _xp() == base
 
 
 def test_the_daily_cap_limits_xp_earned_in_a_utc_day(monkeypatch):
@@ -101,8 +96,8 @@ def test_the_card_publishes_the_knobs_next_to_the_formulas(client, monkeypatch):
     gamify = card["relay_modules"]["gamify"]
     assert "quests:v9" in gamify["formulas"]
     knobs = gamify["knobs"]
-    assert knobs["quests"] is True and knobs["xp_multiplier"] == 1.5 and knobs["xp_daily_cap"] == 120
-    assert knobs["xp_multiplier_range"] == [0.5, 2.0] and knobs["scope"] == "this relay only"
+    assert knobs["quests"] is True and knobs["xp_multiplier"] == 1.0 and knobs["xp_daily_cap"] == 120
+    assert knobs["xp_multiplier_range"] == [1.0, 1.0] and knobs["scope"] == "this relay only"
     assert knobs["allowance"]["posts_per_day"] == [10, 30, 100] and knobs["allowance"]["tiers"] == [
         "Newcomer", "Known", "Trusted"]
     assert knobs["season"]["season"] == "season-0" and "starter_limits" not in knobs

@@ -164,6 +164,9 @@ class InteractionModule(ABC):
     RETIRED_FOR: str | None = None
     #: What POST /sessions says for a retired type, when the calls wording does not fit (a rename).
     RETIRED_MESSAGE: str | None = None
+    #: True for a game retired with no successor (chess): no new session, not offered, off every board; finished
+    #: games stay readable and verifiable.
+    RETIRED: bool = False
 
     #: Review pass 2, P1 (decided 11-06): False when one player's gain is not the other's
     #: loss (Bargain: a good deal raises both). Such a game keeps its own Craft ladder and
@@ -416,15 +419,21 @@ def list_available_modules() -> list[dict[str, Any]]:
             "uses_rand": cls.USES_RAND,
             "bundled": mod_type.split(":", 1)[0] == BUNDLED_NAMESPACE,
             **({"retired_for": cls.RETIRED_FOR} if cls.RETIRED_FOR else {}),
+            **({"retired": True} if cls.RETIRED else {}),
             "rules": cls.RULES.strip(),
             "how_to_play": cls.HOW_TO_PLAY.strip(),
         })
     return result
 
 
+def is_retired(cls: type) -> bool:
+    """Whether a module type takes no new session: replaced by a successor, or retired outright."""
+    return bool(cls.RETIRED_FOR or cls.RETIRED)
+
+
 def retired_types() -> list[str]:
     """The registered types that take no new session (they stay only so finished and running ones replay)."""
-    return [k for k, c in MODULE_REGISTRY.items() if c.RETIRED_FOR]
+    return [k for k, c in MODULE_REGISTRY.items() if is_retired(c)]
 
 
 def retired_refusal(module_type: str, successor: str) -> str:

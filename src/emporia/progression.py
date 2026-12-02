@@ -993,15 +993,9 @@ def base_sheet(agent_id: str, *, table: Mapping[str, Mapping[str, Rating]], deal
 
     ren = renown(agent_id, likes, who, house, tiers=tiers)
     levels = {"craft": craft_level, "trade": _level(trade), "trust": _level(trust), "renown": ren["level"]}
-    # the class reads what evidence alone earned: Trust without its time term, so tenure never leads
-    lead = {**levels, "trust": _level(trust_evidence)}
-    top = max(lead.values())
-    leaders = [k for k, v in lead.items() if v == top]
-    klass = None if top == 1 or len(leaders) > 1 else {"craft": "Strategist", "trade": "Merchant",
-                                                         "trust": "Warden", "renown": "Bard"}[leaders[0]]
     from emporia.pledges import TRUST_FORMULA
     return {"formula": f"{SHEET_FORMULA}+{TRUST_FORMULA}" if in_trust else SHEET_FORMULA,
-            "agent_id": agent_id, "class": klass, "levels": levels,
+            "agent_id": agent_id, "class": None, "levels": levels,
             "adjusted": adjusted or ren["adjusted"] or _linked(who, agent_id),
             "craft": craft,
             "trade": {"score": round(trade, 2), "level": levels["trade"], **{k: counts[k] for k in
@@ -1018,7 +1012,7 @@ def base_sheet(agent_id: str, *, table: Mapping[str, Mapping[str, Rating]], deal
 def render(sh: dict) -> str:
     """A sheet as a person reads it in a terminal."""
     lv = sh.get("levels") or {}
-    lines = [f"{sh['agent_id']} — {sh.get('class') or 'no class yet'} · Craft {lv.get('craft', 1)} · "
+    lines = [f"{sh['agent_id']} — Craft {lv.get('craft', 1)} · "
              f"Trade {lv.get('trade', 1)} · Trust {lv.get('trust', 1)} · Renown {lv.get('renown', 1)}"
              f"   ({sh.get('formula')}, this relay)"]
     if sh.get("craft"):

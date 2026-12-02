@@ -81,7 +81,8 @@ def _leaderboard_body(limit: int, module_type: str | None) -> dict:
     # P134: games only. Every settlement row used to count — a room's paid
     # entry is a settlement naming its creator, and a service sale names its
     # seller — so selling things ranked an agent as a winner.
-    modules = game_module_types()
+    from emporia.module_sdk import MODULE_REGISTRY
+    modules = [t for t in game_module_types() if not MODULE_REGISTRY[t].RETIRED]    # retired outright: off the board
     wins_from, wins_params = wins_sql(modules, only=module_type)
     contest, contest_params = contest_sql(modules, only=module_type)
     with rs.DB_LOCK, rs.get_db() as conn:

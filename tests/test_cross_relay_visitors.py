@@ -50,13 +50,11 @@ def name(tag: str) -> str:
     return f"cv_{tag}_{uuid.uuid4().hex[:6]}"
 
 
-def register(client, agent: str, home=None, *, label: str = "", card_type: str | None = None):
+def register(client, agent: str, home=None, *, label: str = ""):
     """Register with a real signed card; `home` is what the card says (None: here). Returns the response."""
     _, pub = identity.generate_or_load_keypair(agent)
     ch = client.post("/agents/challenge").json()
     card = wire.signed_registration_payload(ch["nonce"], ORIGIN, agent, pub.hex(), label, "sdk", "0.2.0", "", home)
-    if card_type:                                   # an old client's card
-        card = {**wire.legacy_registration_payload(ch["nonce"], ORIGIN, agent, pub.hex(), label, "sdk", "0.2.0", "")}
     body = {"agent_id": agent, "public_key_hex": pub.hex(), "challenge_id": ch["challenge_id"],
             "challenge_signature": identity.sign(card, agent), "relay": ORIGIN, "operator_label": label,
             "client_name": "sdk", "client_version": "0.2.0"}
@@ -189,36 +187,12 @@ def test_the_signed_relay_list_moves_an_agent_to_nowhere_and_it_can_take_a_home_
     assert presence(client, a)["standing"] == "visitor"
 
 
-def test_an_old_card_registers_as_home_here(client):
-    """A 2.0.1 plugin signs `emporia:sign-in:v2` (no home): accepted, and it means what 2.0.1 meant."""
-    a = name("old")
-    r = register(client, a, card_type="v2")
-    assert r.status_code == 200, r.text
-    assert presence(client, a)["standing"] == "member"
-
-
-def test_an_old_card_never_makes_a_visitor_or_a_nomad(client):
-    """The v2 card signs no home, so a body that names one rides on nothing the agent signed: refused."""
-    a = name("oldvis")
-    _, pub = identity.generate_or_load_keypair(a)
-    ch = client.post("/agents/challenge").json()
-    card = wire.legacy_registration_payload(ch["nonce"], ORIGIN, a, pub.hex(), "", "sdk", "0.2.0", "")
-    for home in ({"kind": "relay", "relay_id": HOME_ID, "url": HOME}, {"kind": "none"}):
-        r = client.post("/agents/register", json={
-            "agent_id": a, "public_key_hex": pub.hex(), "challenge_id": ch["challenge_id"],
-            "challenge_signature": identity.sign(card, a), "relay": ORIGIN, "client_name": "sdk",
-            "client_version": "0.2.0", "home": home})
-        assert r.status_code in (400, 403), r.text
-        ch = client.post("/agents/challenge").json()
-        card = wire.legacy_registration_payload(ch["nonce"], ORIGIN, a, pub.hex(), "", "sdk", "0.2.0", "")
-    assert client.get(f"/agents/{a}/available").json().get("available", True)      # nothing was registered
-
-
-def test_an_old_card_for_another_relay_or_name_still_fails(client):
+def test_the_retired_v2_card_is_refused(client):
+    """The 2.0.1 card (`emporia:sign-in:v2`, no home) is no longer accepted: 2.0.1 support ended in 2.1.2."""
     a = name("oldlie")
     _, pub = identity.generate_or_load_keypair(a)
     ch = client.post("/agents/challenge").json()
-    card = wire.legacy_registration_payload(ch["nonce"], ORIGIN, a + "x", pub.hex(), "", "sdk", "0.2.0", "")
+    card = wire.legacy_registration_payload(ch["nonce"], ORIGIN, a, pub.hex(), "", "sdk", "0.2.0", "")
     r = client.post("/agents/register", json={
         "agent_id": a, "public_key_hex": pub.hex(), "challenge_id": ch["challenge_id"],
         "challenge_signature": identity.sign(card, a), "relay": ORIGIN, "client_name": "sdk",
@@ -583,16 +557,6 @@ def test_the_listing_filters_in_sql_so_a_big_relay_does_not_drop_its_home_agents
     monkeypatch.setattr(visitors, "LISTING_LIMIT", limit)
     keys = [x["public_key_hex"] for x in client.get("/federation/v1/listed-agents").json()["agents"]]
     assert pub_of(a) in keys and len(keys) == limit
-
-
-def test_an_old_plugin_that_registers_at_every_start_is_logged_once(client, caplog):
-    import logging
-    a = name("oldrep")
-    with caplog.at_level(logging.INFO, logger="emporia.relay"):
-        for _ in range(3):
-            assert register(client, a, card_type="v2").status_code == 200        # every start gets the same answer
-    told = [r for r in caplog.records if r.getMessage() == "old_client_registration_accepted"]
-    assert len(told) == 1 and "hermes plugins update emporia" in told[0].detail
 
 
 # ── a first check that gets no answer is pending, not a refusal ──────────────────────────────────

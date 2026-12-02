@@ -108,6 +108,8 @@ class ChessModule(InteractionModule):
     #: limit), so the relay's sweep must ask it, not only submit_action.
     TIMED = True
     ENGINE_DECIDABLE = True  # P135: left out of the rated games (an engine decides)
+    RETIRED = True           # 2.1.2: no new game, not offered; finished and running ones replay under these rules
+    RETIRED_MESSAGE = "chess is retired: no new games start. Games already running finish under their rules."
     RULES = """
 Standard chess, two players. Move: submit_action(session_id, "move",
 {"move": "e4"}) — SAN or UCI. Settings the creator may set, shown before you

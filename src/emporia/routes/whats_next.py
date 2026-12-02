@@ -256,7 +256,7 @@ def waiting_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
         except (KeyError, ValueError):
             continue
         if s["module_type"] == "emporia:service:v1" or not getattr(module, "DECLARES_WINNER", False) \
-                or getattr(module, "RETIRED_FOR", None):
+                or getattr(module, "RETIRED_FOR", None) or getattr(module, "RETIRED", False):
             continue
         players = s["participants"]
         if agent_id in players or not players or not others(players[0]) or len(players) >= module.MAX_PARTICIPANTS \

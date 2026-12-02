@@ -224,7 +224,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         raise HTTPException(400, f"{why}: {req.module_type} is not played here")
     if bad := _open_games_limit(caller, req.module_type, req.config or {}):
         raise HTTPException(429, bad)
-    if module.RETIRED_FOR:   # calls: the :v1 set plays are retired, loudly
+    if module.RETIRED_FOR or module.RETIRED:   # calls: the :v1 set plays are retired, loudly; chess has no successor
         from emporia.module_sdk import retired_refusal
         raise HTTPException(400, module.RETIRED_MESSAGE or retired_refusal(req.module_type, module.RETIRED_FOR))
     if (req.config or {}).get("challenge") is not None:   # quests:v4: open, direct, rematch or ladder

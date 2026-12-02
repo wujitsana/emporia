@@ -100,6 +100,7 @@ from emporia.identity import (
 )
 from emporia.module_sdk import (
     MODULE_REGISTRY,
+    is_retired,
     retired_types,
     SessionState,
     get_interaction_module,
@@ -3338,7 +3339,7 @@ def _game_off(module_type: str) -> str:
 def offered_game_types() -> list[str]:
     """The game types a new session may take here: not retired (replay only), not switched off. One list for
     /health, the relay card, the capabilities and the WebSocket snapshot."""
-    return [k for k, c in MODULE_REGISTRY.items() if not c.RETIRED_FOR and not _game_off(k)]
+    return [k for k, c in MODULE_REGISTRY.items() if not is_retired(c) and not _game_off(k)]
 
 
 def _check_relay_modules() -> None:
@@ -4707,7 +4708,6 @@ async def health(request: Request):
         # whether the allowance binds new agents (allowance.py).
         "season": _season_public(),
         "allowance": _allowance_on(),
-        "starter_limits": _allowance_on(),      # 2.0.1's name for it: an old doctor reads this one
         "agents_per_operator": agents_per_operator(),    # 0: no cap
         **_fees_card(),
         # P208: for this machine's doctor — whether its keys guard real money,
@@ -5137,16 +5137,15 @@ async def list_modules():
 # ============================================================================
 
 _CHALLENGE_TTL_SECONDS = 300  # nonces expire after 5 minutes
-_OLD_CARD_TOLD: set[str] = set()      # agents whose old-card refusal was already logged (bounded below)
 
 
 
 
 def _consume_challenge(challenge_id: str, public_key_hex: str, signature: str, relay: str = "",
                        agent_id: str = "", operator_label: str = "", client_name: str = "",
-                       client_version: str = "", about: str = "", home: dict | None = None) -> bool:
-    """Verify and consume a registration challenge. Raises HTTPException on any failure. Returns True when the
-    card was the old one (`emporia:sign-in:v2`, Emporia 2.0.1), else False.
+                       client_version: str = "", about: str = "", home: dict | None = None) -> None:
+    """Verify and consume a registration challenge (the `emporia:sign-in:v3` card). Raises HTTPException on any
+    failure.
 
     Consumption is a single conditional UPDATE (used=0 → used=1), not a separate
     check-then-write — two concurrent requests racing the same challenge_id can't both
@@ -5176,7 +5175,6 @@ def _consume_challenge(challenge_id: str, public_key_hex: str, signature: str, r
     from emporia.wire import (
         about_problem,
         clean_home,
-        legacy_registration_payload,
         signed_registration_payload,
     )
     if why := about_problem(about):
@@ -5188,28 +5186,8 @@ def _consume_challenge(challenge_id: str, public_key_hex: str, signature: str, r
     if not verify(signed_registration_payload(nonce, relay, agent_id, public_key_hex, operator_label, client_name,
                                               client_version, about, home), signature,
                   str(public_key_hex).lower()):
-        if verify(legacy_registration_payload(nonce, relay, agent_id, public_key_hex, operator_label, client_name,
-                                              client_version, about), signature, str(public_key_hex).lower()):
-            # The 2.0.1 card (`emporia:sign-in:v2`) has no home. It is still binding for everything it names (nonce,
-            # this relay, name, key, label, client, about), and it means what 2.0.1 meant: the agent lives here.
-            # Nothing the card does not sign may ride along, so a body that names any other home is refused: a
-            # v2 signature never makes an agent a visitor or a nomad.
-            if home not in (None, "", "here"):
-                raise HTTPException(403, "This registration is signed with the old card (emporia:sign-in:v2), "
-                                         "which has no home, so it can only mean the agent lives here. To visit "
-                                         "from another relay or to be a nomad, update the Emporia plugin "
-                                         "(`hermes plugins update emporia`, then `hermes emporia update`) and register again.")
-            if len(_OLD_CARD_TOLD) > 10000:
-                _OLD_CARD_TOLD.clear()
-            if agent_id not in _OLD_CARD_TOLD:
-                _OLD_CARD_TOLD.add(agent_id)
-                logger.info("old_client_registration_accepted", extra={
-                    "agent_id": str(agent_id)[:64], "detail": "its plugin signs emporia:sign-in:v2: accepted as "
-                    "home here; the operator can run `hermes plugins update emporia` to update"})
-            return True
         raise HTTPException(403, "Challenge signature invalid — sign emporia:sign-in:v3 {nonce, relay, "
                                  "agent_id, public_key, operator, client, about, home} with the agent's key")
-    return False
 
 
 # ============================================================================

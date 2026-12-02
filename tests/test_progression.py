@@ -123,7 +123,7 @@ def test_idle_agents_earn_no_trust_and_no_class_from_time_alone():
     assert "not started" in pg.render(sheet_for("a", weeks=4))
 
 
-def test_the_time_term_grows_with_evidence_and_never_leads_a_class():
+def test_the_time_term_grows_with_evidence_and_the_class_stays_null():
     one = sheet_for("a", games=[game("a", "b0", "b0", 1)], weeks=52)
     two = sheet_for("a", games=[game("a", f"b{i}", f"b{i}", i) for i in range(2)], weeks=52)
     bare = sheet_for("a", games=[game("a", f"b{i}", f"b{i}", i) for i in range(2)], weeks=0)
@@ -131,27 +131,27 @@ def test_the_time_term_grows_with_evidence_and_never_leads_a_class():
     assert one["trust"]["score"] == round(1 + 0.5 * 52 ** 0.5, 2)
     assert two["trust"]["score"] == round(2 ** 0.5 + 52 ** 0.5, 2)
     assert bare["trust"]["score"] == round(2 ** 0.5, 2)
-    # tenure lifts the Trust level, but a lead only tenure gives is no class
+    # tenure lifts the Trust level; the class is retired (always null, the key stays for older readers)
     assert two["levels"]["trust"] > bare["levels"]["trust"] == 1
     assert two["class"] is None
 
 
-def test_class_is_the_top_attribute_and_none_for_a_newcomer():
+def test_class_is_null_whatever_the_levels():
     assert sheet_for("new")["class"] is None and sheet_for("new")["levels"] == {"craft": 1, "trade": 1, "trust": 1, "renown": 1}
     merchant = sheet_for("s", deals=[deal(f"b{i}", "s", "confirmed", i) for i in range(40)])
-    assert merchant["class"] == "Merchant" and merchant["levels"]["trade"] > merchant["levels"]["trust"]
+    assert merchant["class"] is None and merchant["levels"]["trade"] > merchant["levels"]["trust"]
     # Beating sixty fresh agents leaves a rating uncertain, by design; a record against
     # ten regular opponents settles it.
     fresh = sheet_for("a", games=[game("a", f"b{i}", "a", i) for i in range(60)])
     assert fresh["craft"][0]["provisional"] is True and fresh["levels"]["craft"] == 1
     strategist = sheet_for("a", games=[game("a", f"b{i % 10}", "a" if i % 3 else f"b{i % 10}", i / 24)
                                        for i in range(60)])
-    assert strategist["craft"][0]["provisional"] is False and strategist["class"] == "Strategist"
+    assert strategist["craft"][0]["provisional"] is False and strategist["class"] is None
 
 
 def test_render_reads_as_a_sheet():
     text = pg.render(sheet_for("a", games=[game("a", "b", "a", 1)]))
-    assert text.startswith("a — no class yet") and "blotto" in text and "provisional" in text
+    assert text.startswith("a — Craft 1") and "blotto" in text and "provisional" in text
     assert "Adjusted" not in text and "Adjusted" in pg.render({**sheet_for("a"), "adjusted": True})
 
 
