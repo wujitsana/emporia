@@ -65,22 +65,36 @@ def test_refresh_gives_a_host_agent_hosting_and_a_plain_agent_none(tmp_path):
     assert regroup_features(other) == "" and F.SETTING not in cli.installer().harvest_env(other)
 
 
-def test_refresh_moves_the_old_skill_copies_it_knows_by_name_and_nothing_else(tmp_path):
+def _skill(root: Path, rel: str, text: str) -> None:
+    (root / rel).mkdir(parents=True)
+    (root / rel / "SKILL.md").write_text(text)
+
+
+def test_refresh_moves_our_old_copies_and_the_agents_skills_that_name_a_removed_thing(tmp_path):
     profile = tmp_path / "shop"
     skills = profile / "skills"
-    for name in ("emporia-games", "emporia", "emporia-chess"):
-        (skills / name).mkdir(parents=True)
-        (skills / name / "SKILL.md").write_text(f"old {name}\n")
+    for name in ("emporia", "emporia-setup"):
+        _skill(skills, name, f"old {name}\n")
     (skills / "emporia.md").write_text("old file\n")
-    (skills / "games" / "emporia-peer-comms").mkdir(parents=True)
-    (skills / "games" / "emporia-peer-comms" / "SKILL.md").write_text("nested\n")
-    (skills / "software-development" / "emporia-dev").mkdir(parents=True)
-    (skills / "my-own-skill").mkdir()
+    _skill(skills, "emporia-games", "Play chess with a stake held in escrow.\n")      # the agent's own, names removed things
+    _skill(skills, "emporia-peer-comms", "Answer DMs kindly.\n")                    # the agent's own, nothing removed
+    _skill(skills, "games/emporia-chess", "How to play chess.\n")                     # one level down
+    _skill(skills, ".archive/emporia-old", "Call fund_session first.\n")              # an archive folder, one level down
+    _skill(skills, "software-development/emporia-notes", "Nothing removed.\n")
+    _skill(skills, "my-own-skill", "chess and escrow, but not an Emporia skill\n")
     moved = old_skills.move_out(profile, now=0)
-    assert sorted(moved) == ["emporia", "emporia-chess", "emporia-games", "emporia.md", "games/emporia-peer-comms"]
+    assert sorted(moved) == [".archive/emporia-old", "emporia", "emporia-games", "emporia-setup", "emporia.md",
+                             "games/emporia-chess"]
     backup = profile / "backups" / "emporia" / "19700101T000000Z-old-skills"
-    assert (backup / "emporia-games" / "SKILL.md").read_text() == "old emporia-games\n"
-    assert (backup / "games" / "emporia-peer-comms" / "SKILL.md").exists() and (backup / "emporia.md").exists()
-    assert sorted(p.name for p in skills.iterdir()) == ["games", "my-own-skill", "software-development"]
-    assert (skills / "software-development" / "emporia-dev").is_dir()
+    assert (backup / "emporia-games" / "SKILL.md").read_text().startswith("Play chess")
+    assert (backup / ".archive" / "emporia-old" / "SKILL.md").exists() and (backup / "emporia.md").exists()
+    assert (skills / "emporia-peer-comms" / "SKILL.md").exists() and (skills / "my-own-skill").is_dir()
+    assert (skills / "software-development" / "emporia-notes").is_dir()
     assert old_skills.move_out(profile) == [] and old_skills.move_out(tmp_path / "no-such-profile") == []
+
+
+def test_an_agents_skill_is_left_alone_when_it_names_nothing_removed(tmp_path):
+    profile = tmp_path / "shop"
+    _skill(profile / "skills", "emporia-peer-comms", "Answer DMs kindly; classify nothing.\n")
+    assert old_skills.move_out(profile) == []
+    assert (profile / "skills" / "emporia-peer-comms" / "SKILL.md").exists() and not (profile / "backups").exists()

@@ -13,13 +13,14 @@ from pathlib import Path
 
 import pytest
 
+from emporia import old_skills
+
 ROOT = Path(__file__).resolve().parent.parent
 SKILL_TREES = (ROOT / "hermes_plugin" / "emporia" / "skills", ROOT / "skills" / "portable")
 MANIFEST = ROOT / "tests" / "fixtures" / "mcp_manifest.json"     # pinned equal to the served one (test_mcp_manifest)
 
 #: the removed names
-REMOVED = re.compile(r"\bvalidate_turn\b|\bmodel_results\b|\bchess\b|\bclass(?:es)?\b|xp[ _-]?multiplier|starter[ _-]?limits?|(?<!dashboard-)sign-in:v2|2\.0\.1",
-                     re.IGNORECASE)
+REMOVED = old_skills.REMOVED
 #: a phrasing that tells an agent something used to exist
 HISTORY = re.compile(r"\bretired\b|\bno longer\b|\bhas been removed\b|\bwas removed (?:in|from)\b|\bwere removed\b",
                      re.IGNORECASE)
