@@ -64,8 +64,7 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
     `relay_key` pins the relay's signing key for the referee check; without it the key the line carries
     is used and the finding says so (a relay can sign anything under a key of its own)."""
     from emporia import beacon, identity
-    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
-    from emporia.verify import FAIL, OK, UNCHECKED, clock_end_finding, verify_game
+    from emporia.verify import FAIL, OK, UNCHECKED, verify_game
 
     findings: list[dict[str, Any]] = []
 
@@ -109,24 +108,7 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
         note("beacons_bls", FAIL if bad else OK,
              (f"drand round(s) {', '.join(map(str, bad))} are NOT signed by the pinned chain key" if bad else
               f"all {len(rand_part['beacons'])} drand rounds the game used are signed by the pinned chain key (BLS)"))
-    load_bundled_modules()
-    cls = MODULE_REGISTRY.get(str(line.get("module")))
-    if cls is not None:
-        from emporia.module_sdk import SessionState
-        try:
-            over, again = cls().is_terminal(SessionState.from_dict(state))
-        except Exception as exc:  # noqa: BLE001
-            over, again = False, {"error": str(exc)}
-        if not over:
-            note("result", UNCHECKED, "the final state does not by itself decide the game")
-        elif canonical(again) == canonical(result):
-            note("result", OK, "recomputing the result from the final state gives the exported result")
-        elif _earlier_beacon_void(result, again):
-            note("result", UNCHECKED, EARLIER_BEACON_VOID)
-        else:
-            note("result", FAIL, "the exported result is not what the rules give from the final state")
-        if found := clock_end_finding(cls(), state, result):     # a stored clock end is the relay's word: recompute without it
-            note("clock_end", *found)
+    _result_findings(str(line.get("module")), state, result, note)
     ref = line.get("referee") or {}
     body, sig, key = ref.get("body") or {}, ref.get("signature") or "", str(ref.get("relay_public_key") or "")
     if not (body and sig and key):
@@ -141,6 +123,31 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
         note("referee", OK, "the relay signed this result" + ("" if relay_key else
                                                               " (under the key the line carries: not pinned)"))
     return _report(sid, findings, report.get("joins_coverage", "not_assessed"))
+
+
+def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any], note) -> None:
+    """The exported result against what the module's rules give from the final state, and a stored clock end
+    against a recompute without it (a clock end is the relay's word)."""
+    from emporia.module_sdk import MODULE_REGISTRY, SessionState, load_bundled_modules
+    from emporia.verify import FAIL, OK, UNCHECKED, clock_end_finding
+    load_bundled_modules()
+    cls = MODULE_REGISTRY.get(module)
+    if cls is None:
+        return
+    try:
+        over, again = cls().is_terminal(SessionState.from_dict(state))
+    except Exception as exc:  # noqa: BLE001
+        over, again = False, {"error": str(exc)}
+    if not over:
+        note("result", UNCHECKED, "the final state does not by itself decide the game")
+    elif canonical(again) == canonical(result):
+        note("result", OK, "recomputing the result from the final state gives the exported result")
+    elif _earlier_beacon_void(result, again):
+        note("result", UNCHECKED, EARLIER_BEACON_VOID)
+    else:
+        note("result", FAIL, "the exported result is not what the rules give from the final state")
+    if found := clock_end_finding(cls(), state, result):
+        note("clock_end", *found)
 
 
 EARLIER_BEACON_VOID = "an earlier relay voided this game for an unread beacon round; this check cannot recompute that end"

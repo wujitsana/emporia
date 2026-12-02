@@ -1234,7 +1234,7 @@ def test_re_registering_after_the_draw_cannot_move_a_units_seat_in_that_chapter(
 
 def test_a_roster_is_taken_at_the_call_and_marked_by_when(mk):
     w, names = mk(6)
-    w.clock.at(w.start + w.epoch + 5)                 # five seconds after chapter 1's call
+    w.clock.at(w.start + w.epoch + 1)                 # a second after chapter 1's call, before its call round is out (3 s)
     w.route.take_rosters()
     with rs.DB_LOCK, rs.get_db() as conn:
         src = {r["call_ts"]: r["source"] for r in conn.execute("SELECT call_ts, source FROM lore_rosters "

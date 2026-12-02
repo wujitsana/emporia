@@ -5,6 +5,7 @@ from typing import Any
 from conftest import fake_beacon_sig
 
 from emporia import lore_ledger, rand, rand_client
+from emporia import relay_server  # noqa: F401  (first: routes.beacon imports it, so importing the route alone is a cycle)
 from emporia.modules import lore as C
 from emporia.routes import beacon as beacon_route
 from emporia.verify import FAIL, UNCHECKED, clock_end_finding, rules_outcome
