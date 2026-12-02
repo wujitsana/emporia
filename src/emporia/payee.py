@@ -1,7 +1,6 @@
 """P262: who a payment goes to, checked by the payer — not taken from the relay.
 
-A relay builds every payment offer: the x402 `payTo`, the Tempo `recipient`,
-the escrow hold's `receiver`. Before P262 the address came from the payee's
+A relay builds every payment offer: the x402 `payTo`, the Tempo `recipient`. Before P262 the address came from the payee's
 row on the relay, set over a bearer-token request with no signature of the
 payee's, so the relay (or anything holding a token for the payee) could put
 its own wallet there and be paid instead of the payee.

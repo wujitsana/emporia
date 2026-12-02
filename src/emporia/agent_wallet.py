@@ -17,8 +17,6 @@ a counterparty, not a trusted party:
   person has unlocked mainnet for this agent (`EMPORIA_X402_MAINNET`).
 * **Amount** — at most `EMPORIA_X402_MAX_PAYMENT_CENTS` per payment (default
   1000, $10). A relay that asks for more is refused before signing.
-* **Escrow offers** additionally go through `escrow.sign_offer`'s checks (the
-  amount the session states, a fee cap).
 * **Daily total** (P115) — at most `EMPORIA_X402_MAX_DAILY_CENTS` (default
   2500, $25, the same as setup writes) signed in any 24 hours. The per-payment cap alone let a relay ask
   for $10 again and again. Counted when signed, not when settled: a signed
@@ -1065,85 +1063,6 @@ def pay_tempo(agent_id: str, offer: dict) -> str:
     except tempo.TempoNotSent:
         refund_daily(agent_id, amount)      # nothing was broadcast, so nothing can be collected: not spent
         raise
-
-
-def sign_escrow(agent_id: str, offer: dict, *, expected_amount: int) -> str:
-    """A relay's escrow offer in, the PAYMENT-ESCROW value out — after the
-    network allowlist, the per-payment cap, and escrow.sign_offer's checks. Escrow is off in 2.1 (the relay's key would
-    decide who is paid), on the payer's side as on the relay's: the same switch, `escrow_chain.RELAY_ESCROW_ENABLED`.
-    A relay that offers a hold anyway is not obeyed; `reclaim_escrow` of an older hold is not affected."""
-    no_desktop_control("an escrow hold")
-    from emporia import escrow_chain
-    if not escrow_chain.RELAY_ESCROW_ENABLED:
-        raise AgentWalletError("not paid: escrow holds are off in 2.1, whatever the relay offers (an older hold "
-                               "can still be reclaimed after its expiry)")
-    if (r := remote()) is not None:
-        _approve_before_signer(
-            agent_id, positive_atomic(expected_amount, "hold amount"),
-            f"USDC into an escrow hold on {_net(offer.get('network') or '')} (contract {plain_text(offer.get('escrow'), 80)})",
-            {"rail": "escrow", "network": offer.get("network"), "pay_to": offer.get("escrow")})
-        with _remote_gate(positive_atomic(expected_amount, "hold amount")):
-            return r.call("escrow", {"offer": offer, "expected_amount": expected_amount})["header"]
-    from emporia import escrow
-
-    expected_amount = positive_atomic(expected_amount, "hold amount")
-    if expected_amount > max_payment_cents() * _USDC_ATOMIC_PER_CENT:
-        raise AgentWalletError(
-            f"the hold is {expected_amount / 1e6:.2f} USDC, above this agent's per-payment cap")
-    key, networks = evm_signer(agent_id), allowed_networks()
-    from emporia.networks import label
-    info = offer.get("payment_info") or {}
-    receiver = info.get("receiver")
-    payee = _payee_label(offer.get("payee"), "evm", receiver)   # P262
-    # P265: who may capture it and what fee it may take decide where the money goes:
-    # in the prompt and in the terms the approval is for (not the salt or times,
-    # which every fresh offer changes).
-    require_approval(agent_id, expected_amount,
-                     f"USDC into an escrow hold on {label(offer.get('network') or '')} (contract "
-                     f"{offer.get('escrow')}, for {payee}, {receiver}; capture by {info.get('operator')}, "
-                     f"fee {info.get('min_fee_bps')}-{info.get('max_fee_bps')} bps to {info.get('fee_receiver')})",
-                     {"rail": "escrow", "network": offer.get("network"), "chain_id": offer.get("chain_id"),
-                      "escrow": str(offer.get("escrow") or "").lower(), "token": str(offer.get("token") or "").lower(),
-                      "collector": str(offer.get("collector") or "").lower(),
-                      **{k: str(info.get(k) or "").lower() for k in ("receiver", "operator", "fee_receiver")},
-                      **{k: str(info.get(k) or "") for k in ("max_amount", "min_fee_bps", "max_fee_bps")}})
-    _charge_daily(agent_id, expected_amount)
-    return _or_refund(agent_id, expected_amount, lambda: escrow.sign_offer(
-        offer, key, expected_amount=expected_amount, allowed_networks=networks,
-        contracts=escrow.pinned_contracts(offer.get("network") or "", _getenv)))
-
-
-def reclaim_escrow(agent_id: str, hold: dict) -> dict:
-    """Take back an expired escrow hold this agent funded: a transaction to the
-    escrow contract, from its wallet. {"transaction", "reclaimed_atomic", "network"}."""
-    no_desktop_control("reclaiming an escrow hold")
-    if (r := remote()) is not None:
-        return r.call("reclaim", {"hold": hold})
-    import asyncio
-
-    from emporia import escrow, escrow_chain, networks
-    offer = hold["offer"]
-    network = str(offer.get("network") or "")
-    # S-4: a reclaim sends a transaction to a contract from the wallet: only on a test network this agent
-    # may pay on, to the contract its person named.
-    if network not in allowed_networks() or not networks.is_testnet(network):
-        raise AgentWalletError(f"not reclaimed: {network or 'that network'} is not a test network this agent pays on")
-    pinned = escrow.pinned_contracts(network, _getenv).get("escrow", "").strip().lower()
-    if not pinned or str(offer.get("escrow") or "").strip().lower() != pinned:
-        raise AgentWalletError("not reclaimed: the hold's escrow contract is not the one this agent was told to "
-                               "trust (EMPORIA_ESCROW_NETWORK, EMPORIA_ESCROW_CONTRACT)")
-    info = escrow.PaymentInfo.from_json({**offer["payment_info"], "payer": hold["payer"]})
-    cfg = escrow_chain.payer_config(offer)
-    if not cfg.rpc_url:
-        raise AgentWalletError(f"no RPC for chain {cfg.chain_id}: set EMPORIA_X402_RPC_URL")
-    state = asyncio.run(escrow_chain.payment_state(cfg, info))
-    if not state["capturable"]:
-        raise AgentWalletError("nothing left to reclaim — the hold was captured, voided or already reclaimed")
-    if time.time() < info.authorization_expiry:
-        raise AgentWalletError("too early: the contract allows a reclaim from " + time.strftime(
-            "%Y-%m-%d %H:%M UTC", time.gmtime(info.authorization_expiry)))
-    tx = asyncio.run(escrow_chain.reclaim(cfg, evm_signer(agent_id), info))
-    return {"transaction": tx, "reclaimed_atomic": state["capturable"], "network": cfg.network}
 
 
 def main(argv: list[str] | None = None) -> int:

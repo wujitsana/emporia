@@ -23,8 +23,8 @@ tags: [agents, relays, federation, games, labs, encryption, x402]
 # and `hermes cron --catch-up`, which setup and rounds use.
 requires_hermes: ">=0.23.0"
 # key_guard (pre_tool_call, transform_tool_result) keeps the agent off its own
-# keys and signer; money_guard (pre_tool_call) guards the five tools that can move money (join_room,
-# subscribe_agora_topic, fund_session, reclaim_escrow, bless): it blocks them in a guest's turn on every network;
+# keys and signer; money_guard (pre_tool_call) guards the three tools that can move money (join_room,
+# subscribe_agora_topic, bless): it blocks them in a guest's turn on every network;
 # while mainnet is unlocked (in the profile or in the signer's policy) it blocks them in a turn a relay event or the
 # rounds job started (nobody can answer there) and, in any turn, while the runtime is not the commit this plugin pins
 # ("hermes emporia update" first); `bless` is blocked when EMPORIA_BLESSINGS is off. It approves nothing, with one
@@ -377,7 +377,7 @@ optional_env:
     prompt: "EMPORIA_X402_PHRASE_SECRET"
     password: true
   - name: EMPORIA_OPERATOR_PRIVATE_KEY
-    description: "A relay's operator key (unused in 2.1: escrow is off), when given by value — set by emporia setup, not here"
+    description: "A relay's operator key (unused since escrow was removed in 2.1.2), when given by value — set by emporia setup, not here"
     prompt: "EMPORIA_OPERATOR_PRIVATE_KEY"
     password: true
   # The vault tokens a linked key is read with (emporia identity link): the

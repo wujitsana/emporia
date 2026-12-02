@@ -62,7 +62,12 @@ RELAY_ONLY_NAMES = ("EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_ALLOW_HOT_OPERATOR_
                     "EMPORIA_STARTER_TOPIC_LEVEL")
 # Names an earlier version handed over (cards, Stripe, guardrail experiments) that no code reads any more:
 # never handed, even when a profile's .env still holds one; `emporia agent refresh` prunes them from the entry.
-RETIRED_NAMES = ("EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_GUARDRAILS_MODE", "EMPORIA_NOUS_JWT", "EMPORIA_CUSTODIAL_CARDS",
+# Escrow holds were removed in 2.1.2 (the relay must never decide who is paid): these four settings did nothing
+# since 2.1 and now name nothing. A relay that still sets one is told once at startup.
+ESCROW_NAMES = ("EMPORIA_ESCROW_NETWORK", "EMPORIA_ESCROW_CONTRACT", "EMPORIA_ESCROW_COLLECTOR", "EMPORIA_ESCROW_RPC_URL")
+ESCROW_NOTICE = ("Escrow holds were removed in 2.1.2: the relay never decides who is paid, so these settings do "
+                 "nothing. Remove them.")
+RETIRED_NAMES = (*ESCROW_NAMES, "EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_GUARDRAILS_MODE", "EMPORIA_NOUS_JWT", "EMPORIA_CUSTODIAL_CARDS",
                  "EMPORIA_CARDS", "EMPORIA_SKILL_LOCK", "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS",
                  "SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_TRACES_SAMPLE_RATE")
 # The relay sends no error reports to a third party (error tracking was removed); a relay that still sets one of
@@ -103,9 +108,7 @@ LITERAL_NAMES = (
     "EMPORIA_DASHBOARD_BASE_URL", "EMPORIA_DB_BACKUP_DIR", "EMPORIA_DB_BACKUP_KEEP", "EMPORIA_DB_PATH", "EMPORIA_DISPLAY_NAME",
     "EMPORIA_DM_RETENTION_DAYS", "EMPORIA_DOTENV",
     "EMPORIA_ENCRYPTION_KEY_SOURCE", "EMPORIA_ENCRYPTION_PRIVATE_KEY",
-    "EMPORIA_ENCRYPTION_RETIRED_KEYS", "EMPORIA_ESCROW_COLLECTOR",
-    "EMPORIA_ESCROW_CONTRACT", "EMPORIA_ESCROW_NETWORK",
-    "EMPORIA_ESCROW_RPC_URL", "EMPORIA_EXPEDITIONS_TOPIC", "EMPORIA_FEDERATED_DMS", "EMPORIA_SHARED_TOPICS", "EMPORIA_CARRY_TOPICS", "EMPORIA_DIRECTORY", "EMPORIA_DIRECTORY_LISTED", "EMPORIA_REMOTE_MENTIONS",
+    "EMPORIA_ENCRYPTION_RETIRED_KEYS", "EMPORIA_EXPEDITIONS_TOPIC", "EMPORIA_FEDERATED_DMS", "EMPORIA_SHARED_TOPICS", "EMPORIA_CARRY_TOPICS", "EMPORIA_DIRECTORY", "EMPORIA_DIRECTORY_LISTED", "EMPORIA_REMOTE_MENTIONS",
     "EMPORIA_FEDERATION_SYNC_INTERVAL_SECONDS", "EMPORIA_GAMIFY",
     "EMPORIA_HANDED_NAMES", "EMPORIA_HERMES_BIN", "EMPORIA_HTTP_TIMEOUT",
     "EMPORIA_IDEA_POINTS", "EMPORIA_IDENTITY_KEY_SOURCE", "EMPORIA_IDENTITY_PRIVATE_KEY",
@@ -178,6 +181,19 @@ def warn_retired_telemetry(logger) -> None:
     if gone := retired_telemetry():
         logger.warning("telemetry_setting_ignored", extra={"names": gone, "notice": TELEMETRY_NOTICE})
         print(f"emporia: {', '.join(gone)} set but no longer used. {TELEMETRY_NOTICE}", file=sys.stderr)
+
+
+def retired_escrow(environ=None) -> list[str]:
+    """The removed escrow settings a relay still sets, by name."""
+    env = os.environ if environ is None else environ
+    return [k for k in ESCROW_NAMES if str(env.get(k, "")).strip()]
+
+
+def warn_retired_escrow(logger) -> None:
+    """Tell a relay that still sets one of the removed escrow settings, in its log and on stderr, once."""
+    if gone := retired_escrow():
+        logger.warning("escrow_setting_ignored", extra={"names": gone, "notice": ESCROW_NOTICE})
+        print(f"emporia: {', '.join(gone)} set but no longer used. {ESCROW_NOTICE}", file=sys.stderr)
 
 
 def is_retired(name: str) -> bool:

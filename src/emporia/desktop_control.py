@@ -4,7 +4,7 @@ A browser wallet may hold mainnet funds even though Emporia is testnet only, and
 press "Sign" in it, or open a desktop terminal (which carries no Hermes session marker) and run a person-only
 command. So where the profile gives the agent that control, Emporia does no crypto of its own, with no override:
 turning on the `money` feature (setup, `emporia features on money`, `emporia template`, a wallet that implies it),
-the payment paths (`agent_wallet.sign_exact`, `sign_entry`, `pay_tempo`, `sign_escrow`, `reclaim_escrow`: every MCP
+the payment paths (`agent_wallet.sign_exact`, `sign_entry`, `pay_tempo`: every MCP
 payment goes through one of them), anything signed or sent from the agent's own wallet (`chain_link.person_only`),
 and `--browser` for ERC-8004 (`agent_card_cli`). `--signature` (signed on another device) and read-only views stay.
 

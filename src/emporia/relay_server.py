@@ -159,6 +159,7 @@ configure_logging()
 redact_tokens_in("uvicorn.error", "uvicorn.access", "emporia.relay")   # P267: no ?token= in a log
 logger = logging.getLogger("emporia.relay")
 agent_env.warn_retired_telemetry(logger)    # said once, at import: error reporting to a third party was removed
+agent_env.warn_retired_escrow(logger)       # likewise: escrow holds were removed in 2.1.2
 
 RELAY_PORT = int(os.getenv("EMPORIA_RELAY_PORT", "8088"))
 # P183: this machine only. A relay others reach runs in a container behind
@@ -188,10 +189,6 @@ def live_money() -> list[str]:
     nets = [n.strip() for n in (os.getenv("EMPORIA_X402_NETWORKS") or "").split(",") if n.strip()]
     if os.getenv("EMPORIA_X402_ENABLED", "").strip() == "1" and any(not is_testnet(n) for n in nets):
         reasons.append("USDC on a mainnet")
-    from emporia import escrow_chain
-    escrow = (os.getenv("EMPORIA_ESCROW_NETWORK") or "").strip() if escrow_chain.RELAY_ESCROW_ENABLED else ""
-    if escrow and not is_testnet(escrow):
-        reasons.append("escrow on a mainnet")
     return reasons
 
 
@@ -728,12 +725,6 @@ def _session_visibility(session: dict[str, Any]) -> str:
 def _tempo_cfg() -> dict[str, Any] | None:
     from emporia import tempo
     return tempo.config()
-
-
-def _escrow_network() -> str | None:
-    from emporia import escrow_chain
-    cfg = escrow_chain.load_config()
-    return cfg.network if cfg else None
 
 
 def session_paid_by(session_id: str) -> list[str]:
@@ -1525,59 +1516,6 @@ def _assert_agent_budget(agent_id: str, amount_cents: int) -> None:
         raise HTTPException(402, f"Agent spend limit exceeded: {current + amount_cents}>{MAX_TOTAL_SPEND_CENTS} cents")
 
 
-def record_escrow_hold(hold: dict[str, Any]) -> None:
-    """Store an authorized escrow hold (P99). The PaymentInfo is kept verbatim:
-    capture and void must resubmit exactly what the payer signed."""
-    now = datetime.now(UTC).isoformat()
-    with DB_LOCK, get_db() as conn:
-        conn.execute(
-            "INSERT INTO escrow_holds (hold_hash, session_id, payer_agent_id, payer_address, "
-            "receiver_agent_id, receiver_address, network, amount_atomic, payment_info_json, "
-            "state, authorize_tx, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (hold["hold_hash"], hold["session_id"], hold["payer_agent_id"],
-             hold["payer_address"], hold["receiver_agent_id"], hold["receiver_address"],
-             hold["network"], str(hold["amount_atomic"]), json.dumps(hold["payment_info"]),
-             "authorized", hold["authorize_tx"], now, now),
-        )
-
-
-def get_escrow_hold(hold_hash: str) -> dict[str, Any] | None:
-    with DB_LOCK, get_db() as conn:
-        row = conn.execute("SELECT * FROM escrow_holds WHERE hold_hash = ?",
-                           (hold_hash,)).fetchone()
-    if not row:
-        return None
-    hold = dict(row)
-    hold["payment_info"] = json.loads(hold.pop("payment_info_json"))
-    return hold
-
-
-def escrow_holds_in_states(states: tuple[str, ...], limit: int = 100) -> list[dict[str, Any]]:
-    """Holds in any of `states`, oldest first — the reconciler's queue (P111)."""
-    marks = ",".join("?" * len(states))
-    with DB_LOCK, get_db() as conn:
-        rows = conn.execute(
-            f"SELECT * FROM escrow_holds WHERE state IN ({marks}) ORDER BY created_at LIMIT ?",
-            (*states, limit)).fetchall()
-    holds = []
-    for row in rows:
-        hold = dict(row)
-        hold["payment_info"] = json.loads(hold.pop("payment_info_json"))
-        holds.append(hold)
-    return holds
-
-
-def mark_escrow_settlement_captured(session_id: str, capture_tx: str | None) -> None:
-    """A capture that failed at settlement and landed later (P111): the
-    session's settlement row stops saying the seller was not paid."""
-    with DB_LOCK, get_db() as conn:
-        conn.execute(
-            "UPDATE settlements SET transfer_status = 'escrow_captured', "
-            "transfer_id = COALESCE(?, transfer_id) "
-            "WHERE session_id = ? AND rail = 'x402' AND transfer_status = 'capture_failed'",
-            (capture_tx, session_id))
-
-
 def active_sessions_of(module_type: str, limit: int = 200) -> list[dict[str, Any]]:
     """Active sessions of one module, oldest first (P112's deadline sweep)."""
     with DB_LOCK, get_db() as conn:
@@ -1615,24 +1553,6 @@ def claim_session_status(session_id: str, expected: str, new: str) -> bool:
             "UPDATE sessions SET status = ?, updated_at = ? WHERE session_id = ? AND status = ?",
             (new, datetime.now(UTC).isoformat(), session_id, expected))
         return cur.rowcount == 1
-
-
-def update_escrow_hold(hold_hash: str, *, state: str, **tx: str) -> None:
-    """Move a hold to `state`, recording the transaction that did it
-    (capture_tx= or void_tx=)."""
-    cols = {k: v for k, v in tx.items() if k in ("capture_tx", "void_tx")}
-    sets = ", ".join(["state = ?", "updated_at = ?", *(f"{k} = ?" for k in cols)])
-    with DB_LOCK, get_db() as conn:
-        conn.execute(f"UPDATE escrow_holds SET {sets} WHERE hold_hash = ?",
-                     (state, datetime.now(UTC).isoformat(), *cols.values(), hold_hash))
-
-
-def mark_payment_released(payment_intent_id: str) -> None:
-    """A held price went back to its payer (P130). Only from `confirmed`, so a
-    payment already refunded or captured keeps what it says."""
-    with DB_LOCK, get_db() as conn:
-        conn.execute("UPDATE payments SET status = 'released' WHERE payment_intent_id = ? "
-                     "AND status = 'confirmed'", (payment_intent_id,))
 
 
 def get_session_payments(session_id: str) -> list[dict[str, Any]]:
@@ -3348,9 +3268,6 @@ def _check_relay_modules() -> None:
         logger.warning(note)
     if note := relay_modules.lore_start_warning():     # a start too close for agents to join first
         logger.warning(note)
-    from emporia import escrow_chain
-    if note := escrow_chain.off_warning():      # 2.1: never refuse to start over it; say it once
-        logger.warning(note)
     if wrong:
         raise RelayModulesWrong("this relay's modules are set up wrong — fix these, then start it again:\n  "
                                 + "\n  ".join(wrong))
@@ -4455,9 +4372,6 @@ async def _payout_reconcile_loop() -> None:
         await asyncio.sleep(_PAYOUT_RECONCILE_INTERVAL_SECONDS)
         try:
             counts: dict[str, int] = {}
-            # P111: failed escrow captures/voids, retried while the hold allows.
-            from emporia.routes.sessions import reconcile_escrow_holds
-            counts.update(await reconcile_escrow_holds())
             # P112: service sessions whose deadline passed with nobody acting.
             from emporia.routes.sessions import sweep_idle_sessions, sweep_service_deadlines
             counts.update(await sweep_service_deadlines())
@@ -4693,9 +4607,8 @@ async def health(request: Request):
         # P191: each earlier key handing over to the next, signed by the one
         # handing over — how a peer that pinned an old key follows to this one.
         "relay_key_history": relay_key_history(),
-        # P153: where a purchase can be held in USDC escrow (None: nowhere),
-        # so a page can say what it accepts before anyone pays.
-        "x402_escrow_network": _escrow_network(),
+        # Kept as null for a 2.1.1 client (its dashboard reads the key): no escrow exists since 2.1.2.
+        "x402_escrow_network": None,
         # P156: where entries can be paid in Tempo stablecoin, straight to the creator.
         "tempo_network": (_tempo_cfg() or {}).get("network"),
         # the games it takes sessions of: one that needs a relay module (Tesseract) is listed only while that runs
@@ -5809,39 +5722,12 @@ async def list_payment_records(
     return {"payments": payments}
 
 
-_ESCROW_HOLD_PUBLIC_COLUMNS = (
-    "hold_hash, session_id, payer_agent_id, payer_address, receiver_agent_id, "
-    "receiver_address, network, amount_atomic, state, authorize_tx, capture_tx, void_tx, "
-    "created_at, updated_at"
-)
-
-
 @app.get("/payments/escrow-holds")
 async def list_escrow_holds(request: Request):
-    """x402 escrow holds (P99), for the dashboard (P105). Read-only.
-
-    The relay operator sees every hold; any other authenticated agent sees the
-    holds it paid or is paid by, and nothing else. `payment_info_json` stays
-    internal — the transactions are the public record, and each is linked.
-    """
-    caller = _dashboard_agent_id(request)
-    if not caller:
+    """A shell for a 2.1.1 client: always an empty list (the table and its rows stay in the database, unread)."""
+    if not _dashboard_agent_id(request):
         raise HTTPException(401, "Authentication required")
-    owner = _relay_operator_id()
-    with DB_LOCK, get_db() as conn:
-        if owner and caller == owner:
-            rows = conn.execute(
-                f"SELECT {_ESCROW_HOLD_PUBLIC_COLUMNS} FROM escrow_holds "
-                "ORDER BY created_at DESC LIMIT 200"
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                f"SELECT {_ESCROW_HOLD_PUBLIC_COLUMNS} FROM escrow_holds "
-                "WHERE payer_agent_id = ? OR receiver_agent_id = ? "
-                "ORDER BY created_at DESC LIMIT 200",
-                (caller, caller),
-            ).fetchall()
-    return {"holds": [dict(r) for r in rows]}
+    return {"holds": []}
 
 
 
@@ -7122,9 +7008,8 @@ async def broadcast_global(event: dict[str, Any]) -> None:
 @app.get("/")
 async def front_page():
     """A relay serves no dashboard: the front door says what it is, where a human can look, and how to join."""
-    from emporia import escrow_chain, front_page as page, relay_access, translog
-    escrow = escrow_chain.load_config() is not None      # off in 2.1 whatever the settings say
-    return HTMLResponse(page.render(bool(live_money()), escrow, translog.enabled(),
+    from emporia import front_page as page, relay_access, translog
+    return HTMLResponse(page.render(bool(live_money()), translog.enabled(),
                                          relay_access.mode() != "closed"), status_code=200)
 
 

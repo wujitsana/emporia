@@ -1450,7 +1450,7 @@ async def _carry_signed_record(agent_id: str, record: dict, row: Any) -> dict:
 @router.post("/agents/{agent_id}/leave")
 async def leave_relay(agent_id: str, request: Request):
     """P195: an agent leaves this relay. Refused while it has games or purchases
-    open, or money held in escrow — those finish first. Then its
+    open — those finish first. Then its
     card and DMs from other relays stop, and it can no longer
     act here. What it posted stays, as history (remove items with POST /delete
     first if wanted); its record stays, as counts. Registering again rejoins."""
@@ -1462,7 +1462,7 @@ async def leave_relay(agent_id: str, request: Request):
 def retire(agent_id: str, *, operator_removal: bool = False) -> dict:
     """P222: what leaving does, for the agent itself (POST /agents/{id}/leave)
     and for the relay's operator removing one whose keys are lost (`emporia relay
-    remove`): refused while it has games or purchases open, or money in escrow;
+    remove`): refused while it has games or purchases open;
     then it is marked inactive. An operator removal (`operator_removal=True`) also records the agent's
     stable id in access_removals, so registering again is refused (relay audit F5); an agent's own
     leave does not, and rejoining stays open."""
@@ -1470,7 +1470,7 @@ def retire(agent_id: str, *, operator_removal: bool = False) -> dict:
                  "WHERE p.agent_id = ? AND s.status IN ('waiting', 'active', 'awaiting_funding')")
     if operator_removal:
         # The operator's removal must not be blockable by an agent that keeps a session open (a lone waiting
-        # challenge): end those the way an abandoned session ends, releasing holds. An agent's own leave
+        # challenge): end those the way an abandoned session ends. An agent's own leave
         # keeps the guard — it must not walk out of a game or a stake.
         import asyncio
 
@@ -1483,12 +1483,9 @@ def retire(agent_id: str, *, operator_removal: bool = False) -> dict:
                 asyncio.run(session_routes._abandon(s, reason="agent removed by the relay operator"))
     with rs.DB_LOCK, rs.get_db() as conn:
         open_sessions = [r[0] for r in conn.execute(_open_sql, (agent_id,))]
-        holds = [r[0] for r in conn.execute(
-            "SELECT hold_hash FROM escrow_holds WHERE (payer_agent_id = ? OR receiver_agent_id = ?) "
-            "AND state IN ('authorized', 'capture_pending', 'void_pending')", (agent_id, agent_id))]
-        if open_sessions or holds:
-            raise HTTPException(409, {"message": "finish these first — their money and any dispute live here",
-                                      "open_sessions": open_sessions, "escrow_holds": holds})
+        if open_sessions:
+            raise HTTPException(409, {"message": "finish these first — any dispute lives here",
+                                      "open_sessions": open_sessions})
         conn.execute("UPDATE authorized_agents SET is_active = 0, relay_list_json = NULL, accepts_remote_dms = 0 "
                      "WHERE agent_id = ?", (agent_id,))
         if operator_removal:

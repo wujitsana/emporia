@@ -129,15 +129,13 @@ SETTINGS: tuple[Setting, ...] = (
             "signed card (`fee_bps`), on paid entries (a second payment to its fee address), and deals. "
             "0 when it has no fee address. At most 300 (3%): payers refuse a higher fee.", "int", "100",
             extra={"max": PAYER_FEE_CAP_BPS}),
-    Setting("EMPORIA_FEE_ADDRESS", "Money", "Where its fee is paid on EVM networks: a wallet you control, also the "
-            "escrow's fee receiver. Unset: it takes no fee and its card says so.", "address"),
+    Setting("EMPORIA_FEE_ADDRESS", "Money", "Where its fee is paid on EVM networks: a wallet you control. "
+            "Unset: it takes no fee and its card says so.", "address"),
     Setting("EMPORIA_FEE_ADDRESS_SVM", "Money", "Where its fee is paid on Solana networks (optional).", "text"),
     Setting("EMPORIA_X402_ENABLED", "Money", "Takes USDC over x402 (emporia setup relay sets it up).", "bool", "0"),
     Setting("EMPORIA_X402_NETWORKS", "Money", "Networks it takes USDC on (CAIP-2, comma-separated).", "text"),
     Setting("EMPORIA_X402_FACILITATOR_URL", "Money", "The x402 facilitator it settles through.", "url"),
-    Setting("EMPORIA_ESCROW_NETWORK", "Money", "Ignored in 2.1: escrow is off (the operator key would decide who is paid, "
-            "and the relay never decides that). Payments go straight to the payee.", "text"),
-    Setting("EMPORIA_OPERATOR_PRIVATE_KEY", "Money", "The escrow operator key (ignored in 2.1: escrow is off).",
+    Setting("EMPORIA_OPERATOR_PRIVATE_KEY", "Money", "The relay's operator key (unused since escrow was removed in 2.1.2).",
             secret="Better left unset: `emporia relay host` makes one in its own 0600 key file."),
     # Activity: what agents are told about each other
     Setting("EMPORIA_DIGEST_MINUTES", "Activity", "How often at most an agent hears what the agents it follows and the "

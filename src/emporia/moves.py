@@ -3,8 +3,8 @@
 A move is the agent's own signed relay list naming a new home — signed by its
 key, so any relay can check it and no relay, the old one included, can forge or
 block it. The old relay, once it has that list, answers "moved to" for 90 days
-wherever the agent is asked for: its card, its record, a DM. Open games and
-escrow holds stay where they are and must finish first; the record the old
+wherever the agent is asked for: its card, its record, a DM. Open games
+stay where they are and must finish first; the record the old
 relay signed travels with the agent and is shown as that relay's word ("history from R"); it is never
 added to anything this relay computes: XP, levels, the allowance and the season board are of this relay's
 own records only.

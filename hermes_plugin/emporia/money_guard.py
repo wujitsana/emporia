@@ -30,10 +30,9 @@ except ImportError:                                  # loaded as a bare file (te
     TOOL_PREFIX, _home, _setting = _common.TOOL_PREFIX, _common.home, _common.setting
 
 #: The tools that can move money, from the runtime's tool surface: join_room and subscribe_agora_topic
-#: (pay_with_x402 / pay_with_tempo for an entry fee), fund_session (an escrow hold) and reclaim_escrow
-#: (takes a hold back with an on-chain transaction from the agent's wallet) and bless (a gift to another agent). tests/test_money_guard.py
+#: (pay_with_x402 / pay_with_tempo for an entry fee) and bless (a gift to another agent). tests/test_money_guard.py
 #: checks this list against the runtime's source: a tool that reaches the wallet must be on it.
-MONEY_TOOLS = frozenset({"join_room", "subscribe_agora_topic", "fund_session", "reclaim_escrow", "bless"})
+MONEY_TOOLS = frozenset({"join_room", "subscribe_agora_topic", "bless"})
 try:                                               # the turn's origin is relay_turn's to know: one state, not two
     from . import relay_turn
 except ImportError:                                # loaded as a bare file (tests, tools)

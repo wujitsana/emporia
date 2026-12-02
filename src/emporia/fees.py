@@ -10,13 +10,13 @@ payments have settled. Free rooms stay free.
 Settings (environment of the relay):
 
 * `EMPORIA_FEE_BPS`: the fee in basis points; 100 (1%) by default, the same for everyone on the relay.
-* `EMPORIA_FEE_ADDRESS`: where the fee is paid on EVM networks (a wallet the operator controls); it is
-  also the escrow's fee receiver, so deals pay the same address `emporia setup relay` asks for.
+* `EMPORIA_FEE_ADDRESS`: where the fee is paid on EVM networks (a wallet the operator controls), the
+  address `emporia setup relay` asks for.
 * `EMPORIA_FEE_ADDRESS_SVM`: the same on Solana networks (optional).
 
 With no fee address the fee is skipped everywhere and the card says `fee_bps: 0`. A network whose family has no fee
 address is not offered for a paid entry while a fee applies, so the fee cannot be avoided by choosing it.
-One published number, `fee_bps`: the same value is the fee on paid entries, deals (escrow capture) and the
+One published number, `fee_bps`: the same value is the fee on paid entries and the
 application fee of a card charge, and it is 0 for all of them with no fee address. Revisit before mainnet.
 """
 

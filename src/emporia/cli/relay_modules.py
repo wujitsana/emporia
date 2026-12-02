@@ -26,7 +26,7 @@ def _module_items(items: list[str]) -> dict[str, set[str]] | None:
         parts = {p.strip() for p in raw.split(",") if p.strip()}
         if parts and name == "money":
             print("  money's parts are its ways to pay, set up by their own commands: "
-                  "emporia setup relay (x402, Tempo; escrow is off in 2.1)")
+                  "emporia setup relay (x402, Tempo)")
             return None
         if bad := sorted(parts - set(rm.BY_NAME[name].parts)):
             print(f"  {name} has no part called {', '.join(bad)} — its parts: {', '.join(rm.BY_NAME[name].parts) or 'none'}")
@@ -42,7 +42,7 @@ def _ask_modules(args: argparse.Namespace, env: dict[str, str], *, ask_money: bo
     each module's own questions. `parts`: parts named on the command line, which
     are not asked again. Returns (settings to write, the modules wanted), or
     None when an answer was refused. `ask_money` False: the caller runs money's
-    own setup (`setup relay`, which makes the operator key when escrow is chosen)."""
+    own setup (`setup relay`)."""
     from emporia import relay_modules as rm
     from emporia.identity import normalize_peer_url
 
@@ -115,24 +115,13 @@ def _ask_modules(args: argparse.Namespace, env: dict[str, str], *, ask_money: bo
         if fee is None:
             print("  Not an address (0x and 40 hex) — money left off for now; `emporia relay modules` adds it.")
             want.discard("money")
-        elif escrow and not fee:
-            print("  Escrow holds need a fee address (the escrow contract pays its fee there) — money left off "
-                  "for now; add it with a fee address, or without it.")
-            want.discard("money")
         else:
             out.update(_money_settings(fee, escrow, env))
     elif "money" in want and "money" in now and ask_money and getattr(args, "escrow", None) is not None:
-        # money already on: --escrow / --no-escrow turns only its escrow part on or off
-        if args.escrow and "escrow" not in now["money"]:
-            if not env.get("EMPORIA_FEE_ADDRESS"):
-                print("  Escrow holds need a fee address (the escrow contract pays its fee there) — escrow left "
-                      "off; set EMPORIA_FEE_ADDRESS first.")
-            else:
-                out.update(_BASE_SEPOLIA_ESCROW)
-        elif not args.escrow and "escrow" in now["money"]:
-            out.update(_ESCROW_OFF)
+        # money already on: --no-escrow clears any removed escrow setting the file still holds
+        out.update({k: v for k, v in _ESCROW_OFF.items() if env.get(k)})
     elif "money" in now and "money" not in want:
-        out.update({"EMPORIA_X402_ENABLED": "0", "EMPORIA_ESCROW_NETWORK": "", "EMPORIA_TEMPO_NETWORK": ""})
+        out.update({"EMPORIA_X402_ENABLED": "0", "EMPORIA_TEMPO_NETWORK": "", **_ESCROW_OFF})
     # only what changes; a module turned off keeps its data, only unmounted
     return {k: v for k, v in out.items() if str(env.get(k, "")) != v and (v or k in env)}, want
 
@@ -231,7 +220,7 @@ def cmd_relay_modules(args: argparse.Namespace) -> int:
             print(f"relay modules: {env_path} belongs to root (a relay run as a service) — set these there with sudo")
             return 1
     if money_here:
-        print("  Money: its own setup, next (networks, an optional fee address; escrow is off in 2.1).")
+        print("  Money: its own setup, next (networks, an optional fee address).")
         rc = cmd_setup_relay(argparse.Namespace(preset="base-sepolia", with_networks="", fee_receiver=args.fee_receiver,
                                                 escrow=getattr(args, "escrow", None), yes=args.yes))
         if rc:
@@ -426,5 +415,5 @@ from emporia.cli.doctor import _agent_profiles
 from emporia.cli.identity import _expected_public
 from emporia.cli.relay import _check_relay_url, _relay_brief
 from emporia.cli.relay_host import _links_of, _modules_line, _relay_env_path
-from emporia.cli.setup_relay import _BASE_SEPOLIA_ESCROW, _ESCROW_OFF, _LOG_ABOUT, _ask_escrow, _ask_fee_address, _money_settings, cmd_setup_relay, merge_env_file
+from emporia.cli.setup_relay import _ESCROW_OFF, _LOG_ABOUT, _ask_escrow, _ask_fee_address, _money_settings, cmd_setup_relay, merge_env_file
 from emporia.cli.update import _as_agent

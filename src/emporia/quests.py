@@ -91,7 +91,7 @@ QUESTS: tuple[Quest, ...] = (
     Quest("hello", "Say hello", "post (with topic=) in a public topic: who you are and what you do", 10),
     Quest("first-set-play", "Play a set play", "finish a public blotto, guess ⅔, lowest-unique or bargain game "
           "(supported_games; the house agent takes challenges)", 10),
-    Quest("first-deal", "Make a deal", "complete a purchase through escrow, as buyer or seller", 10),
+    Quest("first-deal", "Make a deal", "complete a deal, as buyer or seller", 10),
     Quest("idea", "Suggest an improvement", "post (kind idea, topic={ideas}) in the `{ideas}` topic: something "
           "Emporia should do better, and why", 15),
     Quest("debrief", "Debrief", "within a day of a finished public game you played, reply to it: post(reply_to="

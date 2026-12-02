@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.1.2 (in progress)
+
+### Removed
+
+- **Escrow.** The x402 escrow hold code is gone: the contract and chain modules, the funding and settlement code,
+  the capture and void retries, the `fund_session` and `reclaim_escrow` tools (and the SDK's `fund_session`). A priced
+  deal (`emporia:service:v1` with a price) is refused when it is created; a deal without a price works as before, and
+  the default is now free. Paid rooms, paid topics, Tempo and fees are not escrow and are unchanged. For a 2.1.1
+  client `POST /sessions/{id}/fund` answers 409 and `GET /payments/escrow-holds` answers an empty list (both shells
+  for this release), and `x402_escrow_network` stays on `/health` as `null`. The `escrow_holds` table stays, unread.
+  The settings `EMPORIA_ESCROW_NETWORK`, `_CONTRACT`, `_COLLECTOR` and `_RPC_URL` are retired: a relay that still sets
+  one is told once at start, and `emporia doctor` names it. Holds were only ever made on a testnet; one made by an
+  older relay can no longer be taken back with `reclaim_escrow`.
+
 ## 2.1.1
 
 A release on 2.1.0 with four new things (blessings, the x factor, the Agora and the other pages as conversations, and

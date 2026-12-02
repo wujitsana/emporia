@@ -14,7 +14,7 @@ import pytest
 pytest.importorskip("eth_account")
 from eth_account import Account
 
-from emporia import agent_wallet, autonomy, escrow, identity, networks, signer, signer_alerts as sa, tempo
+from emporia import agent_wallet, autonomy, identity, networks, signer, signer_alerts as sa, tempo
 from emporia.agent_wallet import AgentWalletError
 from tests.test_signer import AGENT, _challenge_for, held  # noqa: F401
 
@@ -67,8 +67,6 @@ def test_s2_every_pay_path_refuses_non_positive_or_fractional_amounts(wallet_env
         agent_wallet.sign_exact("payer_one", _x402_body(bad))
     with pytest.raises(Exception):  # noqa: B017 — the test asserts only that the call is refused, whatever the error type
         agent_wallet.pay_tempo("payer_one", _tempo_offer(amount=bad))
-    with pytest.raises(Exception):  # noqa: B017 — the test asserts only that the call is refused, whatever the error type
-        agent_wallet.sign_escrow("payer_one", {}, expected_amount=int(bad) if bad.lstrip("-").isdigit() else 0)
     assert agent_wallet.ledger_spent("payer_one") == 0
 
 
@@ -149,52 +147,6 @@ def test_s11_the_asset_override_settings_are_the_persons():
     for name in ("EMPORIA_X402_ASSET_EIP155_84532", "EMPORIA_ESCROW_CONTRACT", "EMPORIA_TEMPO_RPC_URL"):
         out = guard.pre_tool_call(tool_name="terminal", args={"command": f"echo {name}=0xabc >> /x/shop/.env"})
         assert out and out["action"] in ("block", "approve"), name      # held for the person
-
-
-# ---- S-4: escrow ---------------------------------------------------------------------------------
-
-PAYER = Account.create()
-COLLECTOR = "0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88"
-ESCROW = "0xf96815976523E00e65Be8f34cA5e64b4f41EB19c"
-CONTRACTS = {"escrow": ESCROW, "collector": COLLECTOR}
-
-
-def _escrow_offer(network=BASE, chain_id=84532, token=None, collector=COLLECTOR, pre=900, auth=7 * 86400,
-                  refund=86400, amount=1_000_000):
-    now = int(time.time())
-    info = escrow.build_payment_info(
-        operator=Account.create().address, payer=escrow.ZERO_ADDRESS, receiver=Account.create().address,
-        token=token or networks.NETWORKS[BASE].usdc, amount=amount, fee_bps=100,
-        fee_receiver=Account.create().address, now=now, pre_approval_window=pre,
-        authorization_window=auth, refund_window=refund)
-    return {"network": network, "chain_id": chain_id, "escrow": ESCROW, "collector": collector,
-            "token_name": "USDC", "token_version": "2", "payment_info": info.to_json()}
-
-
-def _sign(offer, **kw):
-    return escrow.sign_offer(offer, PAYER.key.hex(), expected_amount=1_000_000, contracts=CONTRACTS, **kw)
-
-
-def test_s4_an_honest_testnet_hold_signs():
-    assert _sign(_escrow_offer())
-
-
-@pytest.mark.parametrize("changes,match", [
-    ({"chain_id": 8453}, "chain"),
-    ({"token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"}, "USDC"),
-    ({"collector": "0x" + "ee" * 20}, "collector"),
-    ({"pre": 2**40}, "short window"),
-    ({"auth": 5 * 365 * 86400}, "longer"),
-    ({"network": "eip155:8453", "chain_id": 8453, "token": networks.NETWORKS["eip155:8453"].usdc}, "test networks"),
-])
-def test_s4_a_hostile_hold_is_refused(changes, match):
-    with pytest.raises(escrow.EscrowError, match=match):
-        _sign(_escrow_offer(**changes))
-
-
-def test_s4_without_a_contract_the_person_set_nothing_is_signed():
-    with pytest.raises(escrow.EscrowError, match="contract"):
-        escrow.sign_offer(_escrow_offer(), PAYER.key.hex(), expected_amount=1_000_000)
 
 
 # ---- S-5: Solana ---------------------------------------------------------------------------------
@@ -327,9 +279,6 @@ def test_s6_the_paying_routes_run_off_the_event_loop_and_reclaim_answers(held): 
     with patch.object(agent_wallet, "pay_tempo", tempo_here):
         assert _post(app, "/v1/tempo", {"offer": {}}).json() == {"header": "hdr"}
     assert seen["loop"] is False
-    # reclaim used to fail with "asyncio.run() cannot be called from a running event loop" (a 400)
-    r = _post(app, "/v1/reclaim", {"hold": {"offer": {"network": "eip155:8453", "escrow": "0x1"}, "payer": "0x1"}})
-    assert r.status_code == 403 and "test network" in json.dumps(r.json()) or "not reclaimed" in r.text, r.text
 
 
 # ---- S-7: what a person approves ---------------------------------------------------------------------

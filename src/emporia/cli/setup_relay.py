@@ -9,6 +9,7 @@ import re
 import time
 from pathlib import Path
 from emporia import hermes_layout
+from emporia.agent_env import ESCROW_NAMES
 from emporia.cli.common import _TTY, ask, choose, choose_many, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile, wizard, wizard_commit
 
 
@@ -23,19 +24,8 @@ _BASE_SEPOLIA = {
 }
 
 
-#: Escrow holds, only on their own opt-in (`--escrow`, or yes to the escrow question): the
-#: relay's operator key then captures or voids each hold, so the relay has a say in who gets paid.
-_BASE_SEPOLIA_ESCROW = {
-    "EMPORIA_ESCROW_NETWORK": "eip155:84532",
-    "EMPORIA_ESCROW_RPC_URL": "https://sepolia.base.org",
-    "EMPORIA_ESCROW_CONTRACT": "0xf96815976523E00e65Be8f34cA5e64b4f41EB19c",
-    "EMPORIA_ESCROW_COLLECTOR": "0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88",
-    "EMPORIA_OPERATOR_SIGNER": "env",
-}
-
-
-#: Escrow turned off: the settings that make `escrow_chain.load_config` find none.
-_ESCROW_OFF = {"EMPORIA_ESCROW_NETWORK": ""}
+#: The removed escrow settings, cleared when a relay's file still holds one (`--no-escrow`, or any money setup).
+_ESCROW_OFF = {name: "" for name in ESCROW_NAMES}
 
 
 _FEE_ADDRESS_RE = r"0x[0-9a-fA-F]{40}"
@@ -59,28 +49,23 @@ def _ask_fee_address(given: str, current: str) -> str | None:
     return None
 
 
-ESCROW_OFF_MESSAGE = ("--escrow is refused: escrow is off in 2.1. With escrow the relay's operator key decides "
-                      "who is paid at settlement, and the relay never decides who gets paid. Payments go "
-                      "straight to the payee (x402). --no-escrow is harmless; older holds can still be "
-                      "reclaimed by their payer.")
+ESCROW_OFF_MESSAGE = ("--escrow is refused: escrow was removed in 2.1.2. The relay never decides who gets paid: "
+                      "payments go straight to the payee (x402). --no-escrow is harmless.")
 
 
 def _ask_escrow(given: bool | None) -> bool | None:
-    """Escrow is off in 2.1, so nothing is asked and nothing is turned on: False when --no-escrow
-    (clears the settings), None otherwise (what is set stays as it is, and the relay ignores it)."""
+    """Escrow is gone, so nothing is asked and nothing is turned on: False when --no-escrow
+    (clears the settings), None otherwise (the relay clears any it finds, below)."""
     return False if given is False else None
 
 
 def _money_settings(fee: str, escrow: bool | None, env: dict[str, str]) -> dict[str, str]:
-    """What money writes: the x402 preset, the fee address ('' clears one that is set), and the
-    escrow settings only when escrow was chosen (cleared when it was turned down)."""
+    """What money writes: the x402 preset, the fee address ('' clears one that is set), and a blank
+    for each removed escrow setting the file still holds."""
     out = dict(_BASE_SEPOLIA)
     if fee or env.get("EMPORIA_FEE_ADDRESS"):
         out["EMPORIA_FEE_ADDRESS"] = fee
-    if escrow:
-        out.update(_BASE_SEPOLIA_ESCROW)
-    elif escrow is False and env.get("EMPORIA_ESCROW_NETWORK"):
-        out.update(_ESCROW_OFF)
+    out.update({k: v for k, v in _ESCROW_OFF.items() if env.get(k)})
     return out
 
 
@@ -190,11 +175,8 @@ def _signer_follows(path: Path, changed: dict[str, str]) -> None:
 @wizard
 def cmd_setup_relay(args: argparse.Namespace) -> int:
     """This machine's relay: x402 payments on Base Sepolia, paid agent to agent, and
-    an optional fee address (blank: no fee). Escrow holds and the operator key that
-    captures or voids them are off in 2.1 (--escrow is refused). Every value written is public (contract and token addresses, URLs,
-    your fee address); the operator key goes to its own 0600 file, never the .env."""
-    from emporia import operator_signer
-
+    an optional fee address (blank: no fee). Escrow holds were removed in 2.1.2 (--escrow is refused).
+    Every value written is public (contract and token addresses, URLs, your fee address)."""
     me = this_profile()
     if me is None:
         print("setup relay: run it from the relay profile's emporia checkout")
@@ -225,25 +207,7 @@ def cmd_setup_relay(args: argparse.Namespace) -> int:
         print("setup relay: --fee-receiver is not an address (0x and 40 hex); leave it out for no fee")
         return 1
     escrow = _ask_escrow(getattr(args, "escrow", None))
-    if escrow and not fee:
-        print("setup relay: escrow holds need a fee address (the escrow contract pays its fee there) — "
-              "give --fee-receiver 0x…, or leave escrow off")
-        return 1
     updates = {**_money_settings(fee, escrow, env), **extra}
-    address = None
-    if escrow:
-        try:
-            signer = operator_signer.load_operator_signer("eip155:84532")
-            address, made = signer.address, False
-        except Exception:  # noqa: BLE001 — no key yet
-            address, made = None, True
-        if made:
-            if not ask("No operator key yet. Create one (it captures and voids escrow holds, and pays gas)?", True):
-                return 1
-            wizard_commit()    # P213: a key is made once
-            address = operator_signer.generate_key()
-            print(f"  operator key created: {operator_signer.key_path()} (0600), address {address}")
-        updates["EMPORIA_OPERATOR_ADDRESS"] = address
     print(f"  Will set in {env_path}:")
     for k, v in updates.items():
         print(f"    {k}={v}" if v else f"    {k} (cleared)")
@@ -252,10 +216,7 @@ def cmd_setup_relay(args: argparse.Namespace) -> int:
     wizard_commit()
     changed = merge_env_file(env_path, updates)
     print(f"  {len(changed)} setting(s) changed" + (" (backup beside it)" if changed else ""))
-    print(f"  Fee: {f'to {fee}' if fee else 'none (the card says fee 0)'}. "
-          "Escrow: off in 2.1 (paid directly; the relay ignores any escrow settings).")
-    if address:
-        print(f"  Fund the operator {address} with a little Base Sepolia ETH for gas.")
+    print(f"  Fee: {f'to {fee}' if fee else 'none (the card says fee 0)'}. Payments go directly to the payee.")
     print("  Restart the relay: emporia relay restart")
     return 0
 

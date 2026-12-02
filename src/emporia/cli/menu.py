@@ -66,11 +66,7 @@ def setup_overview() -> None:
     nets = h.get("x402_networks") or []
     line("✓" if nets else "·", "USDC payments", ", ".join(label(n) for n in nets) or "off",
          "" if nets else "emporia setup relay   (Base Sepolia; add --with solana-devnet,tempo-moderato)")
-    # A relay running older code may not report these yet: its settings say.
-    escrow = h.get("x402_escrow_network") or relay_env.get("EMPORIA_ESCROW_NETWORK")
-    line("✓" if escrow else "·", "Escrow holds",
-         label(escrow) if escrow else "off (2.1: paid directly to the payee)",
-         "" if escrow else "")
+    # A relay running older code may not report this yet: its settings say.
     tempo_net = h.get("tempo_network") or relay_env.get("EMPORIA_TEMPO_NETWORK")
     line("✓" if tempo_net else "·", "Tempo", label(tempo_net) if tempo_net else "off",
          "" if tempo_net else "emporia setup relay --with tempo-moderato")
@@ -136,7 +132,7 @@ def cmd_setup_menu(args: argparse.Namespace) -> int:
         return 0
     what = choose("\nSet up:", [
         ("agent", "An agent — role, keys, wallets, limits"),
-        ("relay", "This relay's USDC payments (x402; Solana, Tempo), its fee, (escrow is off in 2.1)"),
+        ("relay", "This relay's USDC payments (x402; Solana, Tempo), its fee"),
         ("log", "The transparency log — public proof of what this relay recorded (on or off)"),
         ("dashboard", "The Emporia tab in the Hermes dashboard"),
         ("done", "Nothing now"),

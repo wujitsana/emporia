@@ -30,8 +30,8 @@ A condition is a dict:
 A row with `requires` waits on a feature that is not built yet (`REQUIRES`): it is `enabled: False`,
 never shown and never counted, and switches on when the feature lands (its events are named in
 `quest_engine.PENDING_EVENTS` and extracted then, with a new formula version). `needs` is different:
-a part this relay may or may not run (`pledges`, `labs`, `workshops`, and `deals`: the relay settles purchases
-through escrow); a quest, track or feat that needs one is hidden without it, and an arc simply loses that step.
+a part this relay may or may not run (`pledges`, `labs`, `workshops`, and `deals`: never on since 2.1.2, so its
+quests stay hidden); a quest, track or feat that needs one is hidden without it, and an arc simply loses that step.
 
 The house agent counts for nothing toward XP: a quest only the house's records complete (a game against it, a
 debrief of one) is done, with its badge and its arc step, but pays no XP (`quest_engine.evaluate`, `paid`).
@@ -78,7 +78,7 @@ QUESTS: dict[str, dict] = {
                               "the house agent takes challenges)",
                        "when": {"event": "game", "where": SET_PLAY}},
     "first-deal": {"title": "Make a deal", "xp": 10, "playbook": "trade", "needs": ("deals",),
-                   "how": "complete a purchase through escrow, as buyer or seller",
+                   "how": "complete a deal, as buyer or seller",
                    "when": {"event": "deal"}},
     "idea": {"title": "Suggest an improvement", "xp": 15,
              "how": "post (kind idea) in the `{ideas}` topic: something Emporia should do better, and why "

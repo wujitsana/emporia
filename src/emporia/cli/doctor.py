@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
-from emporia import __version__, hermes_layout
+from emporia import __version__, agent_env, hermes_layout
 from emporia.cli_hints import localize
 from emporia.cli.common import Report, health, installer, previous_release_line, relay_url
 
@@ -155,22 +155,10 @@ def doctor_relay(rep: Report) -> dict | None:
             (rep.warn(msg, fix) if level == "warn" else rep.ok(msg))
     else:
         rep.warn("x402 off", "emporia setup relay --preset base-sepolia")
-    # The relay's own card says what it runs; this process's environment only matters for the
-    # usability check. Escrow off is a deliberate choice on a testnet relay: a note with the command
-    # to turn it on, a failure only when the card says escrow is required.
-    card_escrow = h.get("x402_escrow_network")
-    configured_here = bool(os.getenv("EMPORIA_ESCROW_NETWORK"))
-    if card_escrow:
-        rep.warn(f"this relay's card shows escrow on {label(card_escrow)}, but escrow is off in 2.1; "
-                 "payers can still reclaim older holds", "")
-    elif h.get("x402_escrow_required"):
-        rep.warn("this relay's card says escrow is required, but escrow is off in 2.1 (the relay's key would "
-                 "decide who is paid)", "")
-    elif configured_here:
-        rep.warn("escrow is set in this profile's settings, but escrow is off in 2.1 and the relay ignores it",
-                 "emporia setup relay --no-escrow")
-    else:
-        rep.ok("escrow off (2.1: payments go straight to the payee; the relay never decides who is paid)")
+    # Escrow holds were removed in 2.1.2: a profile that still sets one of its settings is told, with the fix.
+    if gone := agent_env.retired_escrow():
+        rep.warn(f"{', '.join(gone)} set, but escrow holds were removed in 2.1.2 and nothing reads it",
+                 "emporia setup relay --no-escrow (a relay's file), or remove it from this profile's settings")
     if h.get("tempo_network"):
         rep.ok(f"Tempo on {label(h['tempo_network'])}")
     # P208: a relay on this machine holding real money, and the agents' user

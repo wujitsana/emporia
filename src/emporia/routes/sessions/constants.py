@@ -6,8 +6,7 @@ from __future__ import annotations
 AWAITING_FUNDING = "awaiting_funding"
 
 
-# P111: held for the seconds an escrow authorize takes on chain, so a second
-# fund request cannot place a second hold.
+# A status a 2.1.1 relay wrote while a hold was authorized: kept as a name, never set now.
 FUNDING = "funding"
 
 

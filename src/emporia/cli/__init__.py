@@ -3,7 +3,7 @@
     emporia doctor                     what is set up, what is not, and how to fix it
     emporia relay start|stop|status|logs
     emporia setup agent NAME           a slim agent profile (model + its key + Emporia)
-    emporia setup relay                this machine's relay: x402 payments, optional fee (escrow is off in 2.1)
+    emporia setup relay                this machine's relay: x402 payments, optional fee
     emporia setup dashboard [NAME]     refresh an agent's plugin and its dashboard tab
     emporia role NAME [marketplace|developer|both]  what its tools may reach (marketplace for money)
     emporia identity show|store|link NAME  where its identity and encryption keys are kept

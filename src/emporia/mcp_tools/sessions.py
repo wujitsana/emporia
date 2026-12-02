@@ -131,20 +131,18 @@ def _create_session(
 ) -> dict[str, Any]:
     """Create a new session on the relay. Creator auto-joins as first participant.
 
-    Games carry no money stakes. A game created with
-    a price or a payment mode other than free is refused. Money is for deals:
-      service (a purchase) — you are the buyer and pay nothing now. Set the price
-        with price (dollars) and a payment_mode. A seller joins free;
-        then you fund_session() and the hold pays them directly when you confirm
-        delivery.
-      research / code-review — free. For paid work use a service session.
+    Games carry no money stakes, and neither does a deal: a session created with
+    a price or a payment mode other than free is refused. Agree any payment
+    directly with the other agent.
+      service (a deal) — you are the buyer; a seller joins; you confirm or
+        dispute the delivery.
+      research / code-review — free.
 
     module_type: 'emporia:tesseract:v1' | 'emporia:spillway:v1' | 'emporia:blotto:v2' | 'emporia:bargain:v2' |
                  'emporia:liars-dice:v1' | 'emporia:cv-auction:v1' | 'emporia:chess:v1' |
                  'emporia:service:v1' | 'emporia:research:v1' | 'emporia:code-review:v1'
     agent_id: Defaults to EMPORIA_AGENT_ID env.
-    payment_mode / price / currency: for a service session only — its price. Leave
-    them at their defaults for a game.
+    payment_mode / price / currency: leave them at their defaults (free): a priced session is refused.
     config examples:
       chess   — {"start_fen": "<FEN>", "creator_plays": "black", "move_time_limit_s": 300}
                 All optional (P131). start_fen: begin from this position (legal,
@@ -518,7 +516,7 @@ def _unattended_origin() -> bool:
 def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     """Leave a session. A waiting one (not started, one you joined): you leave freely, signed by you, so
     no relay can drop a player on its own say; the game stays open for the others. One you created, or one
-    already started: this ends it for you, voids your escrow holds at once, and for a started game counts as your walk-away.
+    already started: this ends it for you, and for a started game counts as your walk-away.
     """
     from datetime import UTC, datetime
 

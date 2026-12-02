@@ -16,8 +16,8 @@ from emporia.module_sdk import (
 
 
 async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> list[dict[str, Any]] | None:
-    """End a session as abandoned and release every hold; None if it changed
-    status meanwhile. Claimed, so an abandon racing a settle (or the sweep
+    """End a session as abandoned; None if it changed status meanwhile (else `[]`: no hold is ever
+    released, since 2.1.2 holds nothing). Claimed, so an abandon racing a settle (or the sweep
     racing a participant) acts once — the route used to check, then write.
 
     Review pass 2 (gamify): `by`, a player who abandoned it, is written into the state's
@@ -44,13 +44,12 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
                 state["metadata"] = {**(state.get("metadata") or {}), "abandoned_by": by}
                 conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
                              (json.dumps(state), session_id))
-    payments = rs.get_session_payments(session_id)
-    cancel_results = [await _release_hold(p) for p in payments if p.get("payment_intent_id")]
+    cancel_results: list[dict[str, Any]] = []     # the 2.1.1 event fields, kept: no hold exists to release
     event = {
         "type": "session_abandoned",
         "session_id": session_id,
         "reason": reason,
-        "holds_released": len(cancel_results),
+        "holds_released": 0,
         "cancel_results": cancel_results,
     }
     await rs.broadcast_to_session(session_id, event)
@@ -104,61 +103,43 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
     if is_practice_session(s):      # a practice table counts toward nothing: no settlement row, so no win
         winner_id = None
     outcome_type = outcome.get("outcome_type", "won") if isinstance(outcome, dict) else "won"
-    payments = rs.get_session_payments(session_id)
-    pi_ids = [p["payment_intent_id"] for p in payments]
-    total_cents = sum(p["amount_cents"] for p in payments)
-
-    module_purchase = (
-        module.PRICE_MODEL == PRICE_PURCHASE
-        and bool(_price(s["payment_rules"])[0])
-    )
-    if module_purchase and winner_id and winner_id != s["participants"][1]:
+    if module.PRICE_MODEL == PRICE_PURCHASE and winner_id and winner_id != s["participants"][1]:
         # A purchase pays only its seller. Any other winner is the buyer
         # getting their money back, whatever the module called it.
         outcome_type = "refund"
     if outcome_type in ("refund", "draw"):
-        # Dispute, timeout, or a draw: cancel all authorized holds — no one
-        # is charged. A draw used to reach neither branch (no winner, not a
-        # "refund"), so it wrote no settlement row: holds sat until they
-        # expired.
-        cancel_results = [await _release_hold(p) for p in payments if p.get("payment_intent_id")]
+        # Dispute, timeout, or a draw: no one is charged (a draw used to reach neither branch, so it wrote
+        # no settlement row).
         settlement_record = {
             "session_id": session_id,
             "winner_id": winner_id,
             "outcome_type": outcome_type,
             "status": "refunded",
-            "cancel_results": cancel_results,
-            "total_price_cents": total_cents,
+            "cancel_results": [],
+            "total_price_cents": 0,
             "platform_fee_cents": 0,
             "winner_payout_cents": 0,
-            "payment_intent_ids": pi_ids,
+            "payment_intent_ids": [],
             "transfer_id": None,
             "transfer_status": "refunded",
         }
         rs.record_settlement(settlement_record)
     elif winner_id:
-        from emporia.payments import RAIL_X402
-        if total_cents and module_purchase and any(p.get("rail") == RAIL_X402 for p in payments):
-            # P99: an x402 escrow hold — capture on chain is the settlement.
-            settlement_record = await _settle_escrow_purchase(
-                session_id, winner_id, total_cents, payments,
-            )
-        else:
-            # Free session: record outcome with zero financials.
-            settlement_record = {
-                "session_id": session_id,
-                "winner_id": winner_id,
-                "outcome_type": outcome_type,
-                "total_price_cents": 0,
-                "platform_fee_cents": 0,
-                "winner_payout_cents": 0,
-                "platform_fee_bps": __import__("emporia.fees", fromlist=["x"]).fee_bps(),
-                "payment_intent_ids": [],
-                "capture_results": [],
-                "transfer_id": None,
-                "transfer_status": "no_payment",
-                "status": "settled",
-            }
+        # A session carries no money: record the outcome with zero financials.
+        settlement_record = {
+            "session_id": session_id,
+            "winner_id": winner_id,
+            "outcome_type": outcome_type,
+            "total_price_cents": 0,
+            "platform_fee_cents": 0,
+            "winner_payout_cents": 0,
+            "platform_fee_bps": __import__("emporia.fees", fromlist=["x"]).fee_bps(),
+            "payment_intent_ids": [],
+            "capture_results": [],
+            "transfer_id": None,
+            "transfer_status": "no_payment",
+            "status": "settled",
+        }
         rs.record_settlement(settlement_record)
 
     terminal_event: dict[str, Any] = {
@@ -188,7 +169,5 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.clocks import _forget_clock
-from emporia.routes.sessions.create import _price
-from emporia.routes.sessions.escrow import _release_hold, _settle_escrow_purchase
 from emporia.routes.sessions.rand_commits import _persist_beacon, _record_rand_result
 from emporia.routes.sessions.reminders import _cancel_reminders

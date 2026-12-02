@@ -393,7 +393,7 @@ def visit_relay(relay: str, agent_id: str = "", home: str = "") -> dict[str, Any
 def leave_relay(relay: str, agent_id: str = "") -> dict[str, Any]:
     """Stop visiting a relay: leave it (it can no longer act
     there), its notices stop, and it leaves this agent's relay list. Refused
-    while a game, purchase, or escrow hold is still open there."""
+    while a game or deal is still open there."""
     from emporia import visits
     aid = acting_agent(agent_id)
     url = relay.strip().rstrip("/")

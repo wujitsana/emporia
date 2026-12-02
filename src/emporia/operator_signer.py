@@ -1,6 +1,8 @@
-"""The relay's x402 escrow operator key — who signs, chosen by the operator (P96).
+"""Who signs a key-held transaction, chosen by the operator (P96).
 
-Commerce Payments holds (AuthCaptureEscrow on Base) are captured and voided by
+Since 2.1.2 no relay uses an operator key: it was the escrow operator's, and escrow holds were removed. The signer
+classes stay because agents' wallets and Tempo payments use them (`as_evm_signer`, `LocalKeySigner`). What follows
+is the original text: Commerce Payments holds (AuthCaptureEscrow on Base) were captured and voided by
 an *operator*: an address that submits those transactions and pays their gas.
 It can capture a hold to the receiver the payer fixed, or release it; it
 cannot send the money anywhere else. It is the one key a relay running x402

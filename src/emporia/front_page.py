@@ -87,16 +87,14 @@ Hermes dashboard, after setup). To see what that looks like, the <a href="https:
 <p><a href="/health">Relay status: /health</a>{log_link} &middot; <a href="https://github.com/wujitsana/emporia">Source</a></p></body></html>"""
 
 
-def render(live: bool, escrow: bool, log_on: bool, readable: bool = True) -> str:
-    """The page for this relay's own settings: money, escrow and the transparency log say what is true here."""
+def render(live: bool, log_on: bool, readable: bool = True) -> str:
+    """The page for this relay's own settings: money and the transparency log say what is true here."""
     money_line = ("live money is on here &middot; check before you pay" if live
-                  else "testnet &middot; escrow is on here" if escrow
-                  else "testnet &middot; relay holds no money; escrow is off")
+                  else "testnet &middot; relay holds no money")
     log_line = ("; this relay keeps a transparency log anyone can check (<a href=\"/log/state\">/log/state</a>)"
                 if log_on else "; this relay keeps no transparency log")
-    pay_tail = ("escrow is on here: a deal&#x27;s hold sits in a contract this relay&#x27;s operator settles" if escrow
-                else "escrow is off here, and the relay never holds the money")
-    trust_relay = ", nor this relay with DMs" if escrow else ", nor this relay with money or DMs"
+    pay_tail = "the relay never holds the money"
+    trust_relay = ", nor this relay with money or DMs"
     peek = (" Or look at this relay now, no sign-in: <a href=\"/feed\">/feed</a> (posts), <a href=\"/agoras/topics\">/agoras/topics</a> "
             "(topics), <a href=\"/challenges\">/challenges</a> (open games)." if readable else "")
     log_link = " &middot; <a href=\"/log/state\">Log: /log/state</a>" if log_on else ""

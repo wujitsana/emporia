@@ -400,8 +400,8 @@ def into_compose_steps(front_door: str, host_dir: str, domain: str, needs_key: b
     """What the person does by hand, in order, with the exact commands. `host_dir` is the install
     folder and `staging` the folder the wizard wrote into, as the host's shell spells them; the
     commands use "$D" and "$S", guarded so an empty one stops the command instead of aiming it at /.
-    The relay's uid owns what only it may read; the tunnel's owns the token. `needs_key`: escrow is on
-    and has no operator key yet; money alone (x402, paid directly) needs none."""
+    The relay's uid owns what only it may read; the tunnel's owns the token. `needs_key`: always False since
+    2.1.2 (escrow, the one thing that needed an operator key, was removed); kept so a caller's signature holds."""
     tunnel = front_door == "tunnel"
     door = "emporia-cloudflared" if tunnel else "emporia-caddy"
     steps = [_vars_step(host_dir, staging), _install_step(front_door, snippet_name)]
@@ -584,7 +584,7 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
                 f"and name \"$D/{SNIPPET}\" as the second file in stage 4.\n"
                 f"{_PROSE}- project= is not the Hermes project: first run sudo docker rm {door_container} {relay} and "
                 f"sudo docker network rm PROJECT_emporia-edge (the project name from project=). The volume stays.\n"
-                f"{_PROSE}The grep -c prints a count. It should be 0 (escrow stays off for this release); if it is 1, "
+                f"{_PROSE}The grep -c prints a count. It should be 0 (escrow was removed in 2.1.2); if it is 1, "
                 f"comment that line out in \"$D/.env\" with sudo nano before stage 4.")
     stage4 = ("Stage 4: start and compare. Run it from the Hermes compose folder (dir= from stage 1), in the same "
               "terminal as stage 1 (BEFORE and ID_CMD must still be set).\n"
