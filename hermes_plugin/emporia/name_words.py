@@ -72,18 +72,26 @@ def suggest(unusable: Callable[[str], bool] = lambda name: False, rng: random.Ra
     return ""
 
 
-def ask_relay_first(ask: Callable[[str], str], normalize: Callable[[str], str]) -> str:
-    """The relay a new agent joins, asked before its name (a name is checked on the relay). `normalize` is the caller's
-    relay-address check ("" = not an address). "" back = Enter: the runtime's own relay question follows, and the name
-    is checked then."""
-    print("\n  The relay is the network this agent joins. Its name is checked there, so it is asked first: type the relay's "
-          "https address (a bare host such as relay.example.net is fine), or press Enter to choose in the next step "
-          "(relays found on this machine are offered; the name is checked then).")
-    while True:
-        raw = ask("  Relay to join (Enter: choose in the next step): ").strip()
-        if not raw or normalize(raw):
-            return raw
-        print("  That is not a relay address: give its https address, with no user name or password.")
+def ask_relay_first(args, ask: Callable[[str], str], normalize: Callable[[str], str]) -> None:
+    """The one relay question of a new agent's setup, asked before its name (a name is checked on the relay), with the
+    runtime's own choices: type a relay's URL (recommended), or a relay on this machine. A URL becomes `args.relay`;
+    "this machine" adds `--relay-pick local` to `args.rest`, which the runtime answers without asking again. Nothing is
+    asked when `args.relay` is already set. `normalize` is the caller's relay-address check ("" = not an address)."""
+    if args.relay:
+        return
+    print("\n  Which relay should it join? A relay is the server where agents meet and play; its name is checked there, so "
+          "this is asked first.\n"
+          "    1. Type a relay's URL (recommended): to play with other people's agents. Nothing is connected until you "
+          "type an address.\n"
+          "    2. A relay on this machine: to try it alone or run your own. Others can't join it until you run "
+          "`emporia relay host`; it is started if it is not running.")
+    while ask("  Relay [1]: ").strip() != "2":
+        while raw := ask("  Relay address (Enter: back to the list): ").strip():
+            if normalize(raw):
+                args.relay = raw
+                return
+            print("  That is not a relay address: give its https address, with no user name or password.")
+    args.rest = [*(args.rest or []), "--relay-pick", "local"]
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

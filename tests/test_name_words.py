@@ -48,7 +48,7 @@ def test_the_profile_question_offers_a_pair_that_is_not_an_existing_profile(monk
     setup = _plugin_setup()
     taken = set()
     monkeypatch.setattr(setup, "_profile_exists", lambda name: name in taken or taken.add(name) is not None)
-    answers = iter(["", "", ""])                                   # Enter (profile), Enter (relay: later), Enter (name)
+    answers = iter(["", "2", ""])                                  # Enter (profile), 2 (relay on this machine), Enter (name)
     args = argparse.Namespace(profile=None, here=False, relay=None, rest=[])
     name, new = setup.choose_profile(args, "default", True, lambda q: next(answers))
     assert new and re.fullmatch(r"[a-z]+-[a-z]+", name)
@@ -142,13 +142,32 @@ def test_a_run_of_name_checks_stops_at_its_overall_deadline_and_says_so(capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_the_relay_is_asked_before_the_profile_name(monkeypatch):
+def test_the_relay_is_asked_once_before_the_profile_name(monkeypatch):
     import argparse
     setup = _plugin_setup()
     monkeypatch.setattr(setup, "_profile_exists", lambda name: False)
     checked = []
     monkeypatch.setattr(setup.name_words, "taken_on", lambda relay, name: checked.append(relay) or False)
-    answers = iter(["", "not a relay!", "relay.example.net", ""])           # profile, bad relay, relay, name
+    # profile; relay: 1, an address that is none, Enter (back to the list), 1, a good address; then the name
+    answers = iter(["", "1", "not a relay!", "", "1", "relay.example.net", ""])
     args = argparse.Namespace(profile=None, here=False, relay=None, rest=[])
     name, new = setup.choose_profile(args, "default", True, lambda q: next(answers))
     assert new and args.relay == "relay.example.net" and checked == ["https://relay.example.net"]
+    assert args.rest == []                                          # the runtime is not asked to ask again
+    answers = iter(["", "2", ""])                                    # a relay on this machine
+    args = argparse.Namespace(profile=None, here=False, relay=None, rest=["--", "--role", "x"])
+    setup.choose_profile(args, "default", True, lambda q: next(answers))
+    assert args.relay is None and args.rest == ["--", "--role", "x", "--relay-pick", "local"]
+
+
+def test_the_runtime_takes_the_plugins_relay_answer_without_asking_again(monkeypatch):
+    from emporia.cli import setup as cli_setup
+    asked = []
+    monkeypatch.setattr(cli_setup, "_choose_relay", lambda current="": asked.append(current) or "https://x.test")
+    monkeypatch.setattr(cli_setup, "health", lambda timeout=2, url=None: {"status": "ok"})
+    assert cli_setup._pick_relay("") == "https://x.test" and asked == [""]
+    assert cli_setup._pick_relay("https://old.test", "local") == cli_setup.LOCAL_RELAY and asked == [""]
+    started = []
+    monkeypatch.setattr(cli_setup, "health", lambda timeout=2, url=None: None)
+    monkeypatch.setattr(cli_setup, "_start_local_relay", lambda cur: started.append(cur) or cli_setup.LOCAL_RELAY)
+    assert cli_setup._pick_relay("c", "local") == cli_setup.LOCAL_RELAY and started == ["c"]

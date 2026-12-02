@@ -56,7 +56,7 @@ def test_n3_an_unfinished_profile_is_offered_before_a_new_name(tmp_path, monkeyp
     monkeypatch.setattr(setup.name_words, "taken_on", lambda relay, name: False)
     (tmp_path / "profiles" / "quiet-heron").mkdir(parents=True)
     setup.profile_mark.mark(tmp_path, "quiet-heron", lambda p: Path(p).mkdir(parents=True, exist_ok=True))
-    answers = iter(["", "", ""])        # menu, relay (Enter), name
+    answers = iter(["", "2", ""])       # menu, relay (a relay on this machine), name
     args = argparse.Namespace(profile=None, here=False, relay=None, rest=[])
     assert setup.choose_profile(args, "default", True, lambda q: next(answers))[0] == "quiet-heron"
     assert "An earlier setup made quiet-heron and stopped" in capsys.readouterr().out

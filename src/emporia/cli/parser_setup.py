@@ -92,6 +92,9 @@ def add_setup_parsers(sub) -> None:
     ag.add_argument("--relay-url", default="",
                     help="the relay it joins (default: asked; without a terminal, its current one or "
                          "$EMPORIA_RELAY_URL)")
+    ag.add_argument("--relay-pick", choices=["local"], default="",
+                    help="the relay question was already answered (by the plugin's setup, before the name): a relay "
+                         "on this machine; it is started here if it is not running")
     ag.add_argument("--home", choices=["here", "visit", "nomad"], default="",
                     help="where it lives: here (this relay is home), visit (it visits; its home stays on "
                          "--home-relay, default its current relay) or nomad (no home). Asked when an agent that "

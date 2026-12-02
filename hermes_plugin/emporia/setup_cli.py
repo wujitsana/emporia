@@ -617,7 +617,7 @@ def choose_profile(args: argparse.Namespace, here: str, tty: bool, ask=input) ->
         raise KeyboardInterrupt
     if picked == 1:
         return here, False
-    args.relay = args.relay or name_words.ask_relay_first(ask, normalize_relay)       # its name is checked there, so the relay comes first
+    name_words.ask_relay_first(args, ask, normalize_relay)       # its name is checked on the relay, so the relay comes first
     root = _hermes_root()          # a profile an earlier setup made and did not finish comes first (delta review N3)
     leftover = next((d.name for d in sorted(root.glob("profiles/*/")) if profile_mark.made(root, d.name) and not _has_agent(d.name)), "")
     offer = leftover or name_words.suggest(lambda n: _profile_exists(n) or name_words.taken_on(normalize_relay(args.relay or ""), n), budget=name_words.Budget()) or "my-agent"
