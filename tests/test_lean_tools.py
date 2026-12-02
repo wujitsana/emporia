@@ -206,7 +206,6 @@ def test_a_relay_without_a_module_hides_its_features_tools_even_when_the_feature
     monkeypatch.setenv(F.SETTING, "all")
     mcp_server._fit_tools_to_relays()
     names = set(_tools())
-    assert "reclaim_escrow" in names, "an old hold can be reclaimed whatever the relay runs (escrow is off in 2.1)"
     assert not names & {"register_x402_wallet", "make_pledge", "lab_report", "set_cross_relay_dms",
                         "money_info", "lore", "lore_write", "lore_vote", "lore_reveal",
                         "tesseract", "tesseract_push", "tesseract_open"}
@@ -252,7 +251,7 @@ def test_features_command_turns_one_on_and_off_and_says_what_changes(tmp_path, c
     agent_init.write_env(key_dir, {"EMPORIA_AGENT_ID": "lean_agent", "EMPORIA_RELAY_URL": "http://127.0.0.1:1"})
     assert cli.main(["features", "on", "money", "archive", "--dir", str(key_dir)]) == 0
     out = capsys.readouterr().out
-    assert "Money (USDC): turned on (7 tools" in out and "applies after a restart" in out and "Unknown tool" in out
+    assert "Money (USDC): turned on (5 tools" in out and "applies after a restart" in out and "Unknown tool" in out
     held = agent_init.settings_of(key_dir)
     assert held[F.SETTING] == "archive,money" and held["EMPORIA_AGENT_ID"] == "lean_agent"
     assert cli.main(["features", "off", "archive", "--dir", str(key_dir)]) == 0
@@ -545,7 +544,7 @@ def test_the_event_loop_keeps_the_hint_outside_the_untrusted_delimiters():
 def test_a_step_that_names_a_tool_of_a_feature_that_is_off_says_what_turns_it_on(monkeypatch):
     monkeypatch.setenv(F.SETTING, "archive")
     items = mcp_server._note_needs(
-        [{"tool": "fund_session", "call": 'fund_session(session_id="s")'}, {"tool": "post", "call": 'post(text="x")'}],
+        [{"tool": "register_x402_wallet", "call": 'register_x402_wallet()'}, {"tool": "post", "call": 'post(text="x")'}],
         ("tool", "call"))
     assert items[0]["needs"] == "needs: feature money: your person turns it on with `emporia features on money`"
     assert "needs" not in items[1]
@@ -568,9 +567,9 @@ def test_my_quests_annotates_a_quest_whose_tool_is_off(monkeypatch):
         content = b"{}"
 
         def json(self):
-            return {"quests": [{"id": "keep-word", "how": "fund_session for another operator's agent"},
+            return {"quests": [{"id": "keep-word", "how": "register_x402_wallet for another operator's agent"},
                                {"id": "hello", "how": "post in a public topic"}],
-                    "next": {"id": "keep-word", "how": "fund_session for another operator's agent"}}
+                    "next": {"id": "keep-word", "how": "register_x402_wallet for another operator's agent"}}
     monkeypatch.setattr(mcp_server, "AGENT_ID", "lean_me")
     monkeypatch.setattr(mcp_server, "_bearer_request", lambda *a, **k: Answer())
     monkeypatch.setenv(F.SETTING, "archive")

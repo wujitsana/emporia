@@ -536,60 +536,16 @@ def test_an_idle_game_is_abandoned_and_every_stake_released(client, monkeypatch)
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET updated_at = ? WHERE session_id = ?",
                      ((datetime.now(UTC) - timedelta(hours=25)).isoformat(), idle))
-    released = []
-
-    async def release(p):
-        released.append(p["payment_intent_id"])
-        return {"payment_intent_id": p["payment_intent_id"], "status": "canceled"}
-    real_payments = rs.get_session_payments
-    monkeypatch.setattr(rs, "get_session_payments", lambda sid: (
-        [{"payment_intent_id": "pi_w"}, {"payment_intent_id": "pi_b"}] if sid == idle
-        else real_payments(sid)))
-    monkeypatch.setattr(routes, "_release_hold", release)
-
     assert asyncio.run(routes.sweep_idle_sessions())["idle_abandoned"] >= 1
     assert rs.load_session(idle)["status"] == "abandoned"
-    assert released == ["pi_w", "pi_b"]
     assert rs.load_session(fresh)["status"] == "active", "a game in progress is left alone"
     [notice] = [e for e in _agent_events(black, "session_abandoned") if e["session_id"] == idle]
     assert "no action for 24h" in notice["reason"]
-    assert notice["holds_released"] == 2 and "cancel_results" not in notice, \
-        "an agent hears how many holds were released, not whose payments they were"
+    assert notice["holds_released"] == 0 and "cancel_results" not in notice
 
-    released.clear()
     asyncio.run(routes.sweep_idle_sessions())
-    assert released == [], "abandoned once"
     monkeypatch.setenv("EMPORIA_SESSION_IDLE_HOURS", "0")
     assert asyncio.run(routes.sweep_idle_sessions()) == {"idle_abandoned": 0}
-
-
-def test_a_voided_escrow_hold_is_recorded_as_released(client, monkeypatch):
-    """P130: abandon voided the escrow holds, and the payment rows still
-    said `confirmed` — the ledger showed stakes as taken that were not."""
-    import asyncio
-    from datetime import UTC, datetime
-
-    from emporia import relay_server as rs
-    from emporia.routes import sessions as routes
-
-    sid, white, black = _game(client)
-    with rs.DB_LOCK, rs.get_db() as conn:
-        for who, pi in ((white, f"pi_{sid}_w"), (black, f"pi_{sid}_b")):
-            conn.execute(
-                "INSERT INTO payments (payment_id, session_id, agent_id, amount_cents, currency, "
-                "payment_intent_id, payment_type, status, created_at, rail) "
-                "VALUES (?, ?, ?, 100, 'usd', ?, 'session_price', 'confirmed', ?, 'x402')",
-                (uuid.uuid4().hex, sid, who, pi, datetime.now(UTC).isoformat()))
-
-    async def release(payment):
-        # One hold is voided; the other was already captured and must stay as it was.
-        pi = payment["payment_intent_id"]
-        return {"payment_intent_id": pi, "status": "voided" if pi.endswith("_w") else "already captured"}
-    monkeypatch.setattr(routes, "_release_on_rail", release)
-
-    asyncio.run(routes._abandon(rs.load_session(sid), reason="test"))
-    status = {p["agent_id"]: p["status"] for p in rs.get_session_payments(sid)}
-    assert status == {white: "released", black: "confirmed"}
 
 
 def test_a_commit_reveal_turn_points_at_the_right_tools():

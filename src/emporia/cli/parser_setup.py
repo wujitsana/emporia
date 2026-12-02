@@ -115,13 +115,13 @@ def add_setup_parsers(sub) -> None:
 
 
 def _setup_relay_parser(ss) -> None:
-    rl = ss.add_parser("relay", help="x402 payments (paid agent to agent), an optional fee; escrow is off in 2.1")
+    rl = ss.add_parser("relay", help="x402 payments (paid agent to agent), an optional fee")
     rl.add_argument("--preset", default="base-sepolia")
     rl.add_argument("--fee-receiver", default="",
                     help="the address that receives the relay's fee (EMPORIA_FEE_BPS, default 1%%); left out: no fee")
     rl.add_argument("--escrow", action=argparse.BooleanOptionalAction, default=None,
-                    help="refused: escrow is off in 2.1 (the relay's operator key would decide who is paid). "
-                         "--no-escrow is harmless and clears the escrow settings")
+                    help="refused: escrow was removed in 2.1.2. "
+                         "--no-escrow is harmless and clears the removed escrow settings")
     rl.add_argument("--with", dest="with_networks", default="",
                     help="also take payments on: solana-devnet, tempo-moderato (comma-separated)")
     rl.add_argument("--yes", action="store_true", help="write without asking")

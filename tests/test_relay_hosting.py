@@ -149,15 +149,15 @@ def test_the_host_sees_the_folder_through_the_data_volume():
 STAGING = "$HOME/.hermes/profiles/x/emporia-relay"
 
 
-def steps_of(door="tunnel", host_dir=relay_host.INSTALL_DIR, needs_key=False, secrets=()):
-    return "\n".join(relay_host.into_compose_steps(door, host_dir, "relay.example.com", needs_key, list(secrets),
+def steps_of(door="tunnel", host_dir=relay_host.INSTALL_DIR, secrets=()):
+    return "\n".join(relay_host.into_compose_steps(door, host_dir, "relay.example.com", list(secrets),
                                                    STAGING))
 
 
 def test_the_steps_name_the_commands_the_person_runs():
-    steps = steps_of("tunnel", needs_key=True, secrets=["money"])
+    steps = steps_of("tunnel", secrets=["money"])
     assert "Tunnels" in steps and "http://emporia-relay:8088" in steps and "WebSockets" in steps
-    assert "operator_signer generate" in steps and "chown -R 10001" in steps
+    assert "chown -R 10001" in steps
     assert "starts eyJ" in steps and "Ctrl-D" in steps
     assert "sudo docker compose up -d --build emporia-relay emporia-cloudflared" in steps and "docker group" not in steps
     assert "sudo HOME=$HOME docker compose up" not in steps and "sudo HOME=\"$HOME\" docker compose up" not in \
@@ -169,11 +169,11 @@ def test_the_steps_name_the_commands_the_person_runs():
 
 
 def test_the_first_step_fixes_the_folders_once_and_names_a_one_terminal_rule():
-    first = relay_host.into_compose_steps("tunnel", relay_host.INSTALL_DIR, "relay.example.com", False, [],
+    first = relay_host.into_compose_steps("tunnel", relay_host.INSTALL_DIR, "relay.example.com", [],
                                           STAGING)[0]
     assert 'D="$HOME/.emporia"' in first and f'S="{STAGING}"' in first
     assert "not inside `sudo -i`" in first and "same" not in first.lower() or "this one terminal" in first
-    custom = relay_host.into_compose_steps("tunnel", "/srv/er", "relay.example.com", False, [], STAGING)[0]
+    custom = relay_host.into_compose_steps("tunnel", "/srv/er", "relay.example.com", [], STAGING)[0]
     assert 'D="/srv/er"' in custom
 
 
@@ -208,7 +208,7 @@ def test_the_token_goes_straight_to_the_install_folder():
 def test_every_path_in_the_printed_commands_starts_at_D_or_S_or_is_absolute():
     import re
     for door in ("tunnel", "caddy"):
-        for step in relay_host.into_compose_steps(door, relay_host.INSTALL_DIR, "relay.example.com", True, ["k"], STAGING)[1:]:
+        for step in relay_host.into_compose_steps(door, relay_host.INSTALL_DIR, "relay.example.com", ["k"], STAGING)[1:]:
             for ln in step.splitlines():
                 ln = ln.strip()
                 if ln.startswith("sudo") or ln.startswith("sed") or ln.startswith("for "):
@@ -586,7 +586,7 @@ def command_lines(step: str) -> list[str]:
 
 def all_steps():
     for door in ("tunnel", "caddy"):
-        yield f"fresh-{door}", relay_host.into_compose_steps(door, relay_host.INSTALL_DIR, "relay.example.com", True,
+        yield f"fresh-{door}", relay_host.into_compose_steps(door, relay_host.INSTALL_DIR, "relay.example.com",
                                                              ["k"], STAGING)
         yield f"move-{door}", move_stages(door)
 

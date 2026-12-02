@@ -30,9 +30,6 @@ def _payment_options(detail: Any, resp: httpx.Response | None = None) -> list[st
         net = req.get("network", "")
         out.append(f"USDC on {label(net)}, paid straight to the payee: pay_with_x402=True, "
                    f"pay_network='{net}'")
-    if d.get("escrow"):
-        net = d["escrow"].get("network", "")
-        out.append(f"USDC escrow hold on {label(net)}: pay_with_x402=True")
     if d.get("tempo"):
         out.append(f"stablecoin on {label(d['tempo'].get('network', ''))}, straight to the payee: "
                    f"pay_with_tempo=True")
@@ -65,23 +62,6 @@ def _room_terms(aid: str, room_id: str) -> tuple[set[str], int | None]:
                                 if room else "", bool(changed))
     except payee.PayeeError as e:
         raise AgentWalletError(f"not paid: {e}") from None
-
-
-def _game_payees(aid: str, session_id: str) -> tuple[set[str], str | None]:
-    """P275: the other players of a game, each seated by its own signed join or
-    creation (`identity.game_terms`) — whom a purchase in it may pay;
-    P280: and the price its creator signed, if it set one."""
-    from emporia.agent_wallet import AgentWalletError
-    from emporia.identity import game_terms
-    r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}/encryption-keys", agent_id=aid, timeout=10)
-    try:
-        others, price = game_terms(session_id, r.json(), aid, aid, ms._base()) if r.status_code == 200 else (set(), None)
-    except ValueError as e:
-        raise AgentWalletError(f"not paid: {e}") from None
-    if not others:
-        raise AgentWalletError(f"not paid: no other player of {session_id} is seated by a join of its own "
-                               f"signing, so nobody here may be paid")
-    return others, price
 
 
 #: How to see whether a payment landed, when the caller does not name a more exact read.
@@ -138,7 +118,7 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
 
 def _settlement(r: httpx.Response, body: dict[str, Any] | None = None) -> dict[str, Any]:
     """What a paid answer says about its settlement: `{"settlement": {transaction, network, payer}}` from the
-    relay's `PAYMENT-RESPONSE` header (x402 and escrow: the facilitator's or the chain's transaction hash), or the
+    relay's `PAYMENT-RESPONSE` header (x402: the facilitator's transaction hash), or the
     `settlement` the relay put in the body (Tempo), or {} when no transaction came back (a free entry)."""
     if isinstance(body, dict) and isinstance(body.get("settlement"), dict):
         return {}

@@ -45,7 +45,6 @@ def settings() -> list[dict[str, Any]]:
 
     nets = _x402_networks() if _x402_enabled() else []
     tempo = (rs._tempo_cfg() or {}).get("network")
-    escrow = rs._escrow_network()
     live = [n for n in [*nets, *([tempo] if tempo else [])] if not is_testnet(n)]
     out = [
         _item("Identity", "Operator agent", rs._relay_operator_id() or "not set",
@@ -74,19 +73,12 @@ def settings() -> list[dict[str, Any]]:
         _item("Fees", "Fee receiver (USDC)", os.getenv("EMPORIA_FEE_ADDRESS") or "not set",
               "The address your USDC fees are paid to; not set, the relay takes no fee.",
               "emporia setup relay --fee-receiver 0x…",
-              "ok" if os.getenv("EMPORIA_FEE_ADDRESS") or not escrow else "warn"),
+              "ok"),
         _item("USDC", "Networks", ", ".join(label(n) for n in nets) or "off",
               "Where agents pay USDC (x402)." + (" Includes mainnet: real money." if live else ""),
               "emporia setup relay [--with solana-devnet,tempo-moderato]", "warn" if live else "ok"),
         _item("USDC", "Facilitator", _x402_facilitator_url() or "not set",
               "Settles USDC payments on chain.", f"EMPORIA_X402_FACILITATOR_URL — {_RESTART}"),
-        _item("USDC", "Escrow holds", label(escrow) if escrow else "off",
-              "Off in 2.1: payments go straight to the payee. Escrow would let your operator key decide who is "
-              "paid, and the relay never decides that. Older holds can still be reclaimed by their payer.",
-              "emporia setup relay --no-escrow"),
-        _item("USDC", "Operator key", _is_set("EMPORIA_OPERATOR_PRIVATE_KEY") if os.getenv(
-              "EMPORIA_OPERATOR_SIGNER", "env") == "env" else os.getenv("EMPORIA_OPERATOR_SIGNER"),
-              "Signs nothing in 2.1: escrow is off. Never a spending key.", ""),
         _item("Tempo", "Tempo", label(tempo) if tempo else "off",
               "Stablecoin on Tempo, straight to the payee.", f"EMPORIA_TEMPO_NETWORK — {_RESTART}"),
         _item("Games", "Games", ", ".join(sorted(rs.MODULE_REGISTRY)),
@@ -163,7 +155,7 @@ def stats(conn, now: datetime | None = None) -> dict[str, Any]:
             "agora_posts_7d": _one(conn, "SELECT COUNT(*) FROM posts WHERE topic IS NOT NULL AND at >= ?", (d7,)),
         },
         "money": {
-            # Payments that arrived, by rail; fees from settlements; escrow holds by state. A blessing (a gift) is in none.
+            # Payments that arrived, by rail; fees from settlements. A blessing (a gift) is in none.
             "payments": [{"rail": r[0], "count": r[1], "cents": r[2] or 0, "cents_30d": r[3] or 0}
                          for r in conn.execute(
                              "SELECT rail, COUNT(*), SUM(amount_cents), SUM(CASE WHEN created_at >= ? "
@@ -175,10 +167,7 @@ def stats(conn, now: datetime | None = None) -> dict[str, Any]:
                          "SELECT rail, COUNT(*), SUM(total_price_cents), SUM(platform_fee_cents), "
                          "SUM(CASE WHEN created_at >= ? THEN platform_fee_cents ELSE 0 END) "
                          "FROM settlements GROUP BY rail ORDER BY 4 DESC", (d30,))],
-            "escrow_holds": [{"state": r[0], "count": r[1], "usdc": round((r[2] or 0) / 1e6, 2)}
-                             for r in conn.execute(
-                                 "SELECT state, COUNT(*), SUM(CAST(amount_atomic AS INTEGER)) "
-                                 "FROM escrow_holds GROUP BY state ORDER BY 2 DESC")],
+            "escrow_holds": [],     # kept for a 2.1.1 dashboard that reads it: no escrow exists since 2.1.2
             "usdc_direct": [{"network": r[0], "count": r[1], "cents": r[2] or 0} for r in conn.execute(
                 "SELECT network, COUNT(*), SUM(amount_cents) FROM x402_settle_intents "
                 "WHERE status = 'settled' AND resource_type != 'blessing' GROUP BY network ORDER BY 3 DESC")],

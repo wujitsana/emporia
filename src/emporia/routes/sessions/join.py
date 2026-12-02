@@ -9,7 +9,6 @@ from fastapi import HTTPException, Request
 from emporia import relay_server as rs
 from emporia.module_sdk import (
     how_to_play_for,
-    PRICE_PURCHASE,
     SessionState,
     get_interaction_module,
 )
@@ -95,12 +94,7 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
         rc = _take_join_commit(session_id, req.agent_id, s["participants"], r, req.rand_commit)
         s["config"] = {**s["config"], "rand": {**r, "commits": {**(r.get("commits") or {}), req.agent_id: rc}}}
 
-    # Payment gate. Games take no stakes: nobody pays to join one. A purchase's
-    # joiner is the seller; the buyer funds it after this join, through /fund.
     payment_rules = s["payment_rules"]
-    amount_cents, currency = _price(payment_rules)
-    purchase = module.PRICE_MODEL == PRICE_PURCHASE and bool(amount_cents)
-
     participants = s["participants"] + [req.agent_id]
     _note_setup(req.agent_id, req.setup)
     rs.add_participant(session_id, req.agent_id, join_at=req.at,
@@ -108,30 +102,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     if module.USES_RAND:
         _record_rand_commits(session_id, s["config"])
 
-    if module.ready_to_start(participants, s["config"]) and purchase:
-        # P95: the seller is known now, so the buyer can fund a hold that pays
-        # them directly. Nothing can be played until it is.
-        rs.save_session(
-            session_id=session_id,
-            module_type=s["module_type"],
-            config=s["config"],
-            payment_rules=payment_rules,
-            state=SessionState.from_dict(s["state"]),
-            current_agent=s["current_agent"],
-            step_number=s["step_number"],
-            status=AWAITING_FUNDING,
-            participants=participants,
-            created_at=s["created_at"],
-            updated_at=datetime.now(UTC).isoformat(),
-        )
-        await rs.broadcast_to_agent(participants[0], {
-            "type": "funding_required",
-            "session_id": session_id,
-            "module_type": s["module_type"],
-            "seller_id": req.agent_id,
-            "amount_cents": amount_cents,
-        })
-    elif module.ready_to_start(participants, s["config"]):
+    # Nothing is paid to join a session: a priced deal is refused when it is created.
+    if module.ready_to_start(participants, s["config"]):
         await _start(session_id, s, participants, payment_rules)
     else:
         rs.save_session(
@@ -161,6 +133,5 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.clocks import _start
-from emporia.routes.sessions.constants import AWAITING_FUNDING
-from emporia.routes.sessions.create import _note_setup, _price
+from emporia.routes.sessions.create import _note_setup
 from emporia.routes.sessions.rand_commits import _record_rand_commits, _take_join_commit

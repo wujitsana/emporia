@@ -3,7 +3,7 @@
 What it earned, spent and is owed, what it did, and what its Emporia activity cost in model
 tokens — so one number says whether it pays for itself. Aggregates only, from records that
 already exist: the relay's records about this agent (its own payments, the settlements it is
-in or paid by — a room's or topic's entry fees are its creator's — its escrow holds, its
+in or paid by — a room's or topic's entry fees are its creator's — its
 counterparty record) and, on this machine, Hermes's own session
 records (`state.db`, read-only) and the plugin's turn count. Nothing is sent anywhere.
 
@@ -42,7 +42,6 @@ def collect(get: Callable[[str], tuple[int, Any]], agent_id: str) -> dict[str, A
     A part the relay refuses or lacks is left empty and named in `missing`."""
     parts = {"payments": ("/payments/records?mine=1", "payments"),
              "settlements": (f"/payments/settlements?agent_id={agent_id}&limit=500", "settlements"),
-             "holds": ("/payments/escrow-holds", "holds"),
              "record": (f"/agents/{agent_id}/record", None)}
     out: dict[str, Any] = {"missing": []}
     for name, (path, key) in parts.items():
@@ -203,8 +202,6 @@ def agent_stats(agent_id: str, relay: dict[str, Any], model: dict[str, Any] | No
         if source in ("rooms", "topics", "rooms_topics"):
             sales[source] += 1
         fees += int(s.get("platform_fee_cents") or 0)
-    held_atomic = sum(int(h.get("amount_atomic") or 0) for h in relay.get("holds") or []
-                      if h.get("payer_agent_id") == agent_id and h.get("state") in ("authorized", "held"))
     record = relay.get("record") or {}
     games = record.get("games") or {}
     model = model or {"usd": 0.0, "available": False}
@@ -216,7 +213,6 @@ def agent_stats(agent_id: str, relay: dict[str, Any], model: dict[str, Any] | No
         "earned_by_source": dict(by_source), "access_sales": dict(sales),
         "owed_cents": owed, "failed_payout_cents": failed, "fees_on_winnings_cents": fees,
         "spent_cents": spent_total, "spent_by_rail": dict(spent), "spent_on": dict(spent_for),
-        "held_in_escrow_usdc": held_atomic / 1e6,
         "games": games, "win_rate": (round(games.get("won", 0) / games["finished"], 3)
                                       if games.get("finished") else None),
         "as_buyer": record.get("as_buyer") or record.get("buyer") or {},
@@ -242,8 +238,6 @@ def render(st: dict[str, Any]) -> str:
     if sum(1 for v in sources.values() if v) > 1:
         lines.append(f"    from   {rails(sources)}")
     lines.append(f"  spent    {_usd(st['spent_cents'])}  ({rails(st['spent_by_rail'])})")
-    if st["held_in_escrow_usdc"]:
-        lines.append(f"  in escrow now  {st['held_in_escrow_usdc']:.2f} USDC")
     m = st["model"]
     if m.get("available"):
         kinds = ", ".join(f"{k} ${v['usd']:.2f} ({v['sessions']})" for k, v in sorted(m["by_kind"].items()))

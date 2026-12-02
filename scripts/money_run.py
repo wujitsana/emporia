@@ -310,57 +310,8 @@ def run(alpha: Any, beta: Any, chain: Any, report: Report, *, dry_run: bool, roo
             else:
                 raise StepFailed("no matching USDC transfer found on chain")
 
-        # 2. service purchase (the buyer makes the session)
-        if not service_cents:
-            report.skip("the service purchase (--room-only)")
-            return all(ok for ok, _ in report.steps)
-        price = f"{service_cents / 100:.2f}"
-        sess = beta.tool("create_session", "emporia:service:v1", config={
-            "description": f"money run {stamp}: a testnet service", "requirements": ["reply with any text"],
-            "deadline_hours": 24}, payment_mode="x402", price=price, currency="USD")
-        sid = sess.get("session_id")
-        report.step(bool(sess.get("success") and sid), f"beta opened the service session {sid} ({service_cents} cents)"
-                    + ("" if sess.get("success") else f": {json.dumps(sess)[:300]}"))
-        if not sid:
-            return False
-        cleanup.append(lambda: beta.tool("leave_session", sid))
-        left_behind.append(f"service session {sid} (abandoned at the end)")
-        j = alpha.tool("join_session", sid)
-        report.step(bool(j.get("success")), "alpha joined as the seller"
-                    + ("" if j.get("success") else f": {json.dumps(j)[:300]}"))
-        if not j.get("success"):
-            return False
-        if dry_run:
-            fund = beta.tool("fund_session", sid)
-            report.note("the funding requirement without paying: " + json.dumps(fund)[:500])
-            if _no_way_to_pay(fund):
-                report.skip(NO_ESCROW)
-            else:
-                report.step(True, "dry run: not funding")
-        else:
-            spend.allow(service_cents)
-            block = chain.block()
-            fund = beta.tool("fund_session", sid, pay_with_x402=True)
-            if _no_way_to_pay(fund):
-                report.skip(NO_ESCROW)
-                return all(ok for ok, _ in report.steps)
-            if not fund.get("success"):
-                report.step(False, "beta funds the purchase with x402: " + json.dumps(fund)[:600])
-                report.note("stopping the purchase here; nothing was paid for it")
-                return False
-            spend.pay(service_cents)
-            report.step(True, "beta funded the purchase")
-            d = alpha.tool("submit_action", sid, "deliver", {"deliverable": f"money run {stamp}: delivered"},
-                           "delivering the testnet service as agreed")
-            report.step(bool(d.get("success")), "alpha delivered")
-            c = beta.tool("confirm_delivery", sid, rationale="confirming the testnet delivery, it is as agreed")
-            report.step(bool(c.get("success")), "beta confirmed delivery")
-            st = beta.tool("get_settlements", sid)
-            report.step("error" not in st, "settlement record: " + json.dumps(st)[:400])
-            tx = _find_transfer(chain, b_addr, a_addr, block, 0, sleep, minimum=service_cents * ATOMIC_PER_CENT // 2)
-            report.step(bool(tx), "on chain: the purchase's USDC reached alpha" + (f", {tx}" if tx else ""))
-            if tx:
-                report.note(link_tx(tx))
+        # 2. a priced service purchase: this relay does not take priced deals, so there is none to run
+        report.skip("the service purchase (priced deals are not offered)")
     except Refused as e:
         report.step(False, f"refused: {e}")
     except StepFailed as e:
@@ -386,15 +337,6 @@ def run(alpha: Any, beta: Any, chain: Any, report: Report, *, dry_run: bool, roo
         report.note(f"spent by this run: {spend.spent_cents} cents; elapsed {time.monotonic() - t0:.1f}s"
                     + ("; DRY RUN" if dry_run else ""))
     return all(ok for ok, _ in report.steps)
-
-
-NO_ESCROW = ("this relay has escrow off and the seller has no card account — "
-             "service purchases need escrow on (docs/payments.md)")
-
-
-def _no_way_to_pay(fund: Any) -> bool:
-    """fund_session's 409: the seller cannot be paid by any rail this relay offers."""
-    return isinstance(fund, dict) and not fund.get("success") and "cannot receive payments yet" in json.dumps(fund)
 
 
 def _find_transfer(chain: Any, payer: str, payee: str, since: int, exact: int, sleep: Callable[[float], None],

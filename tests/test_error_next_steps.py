@@ -33,7 +33,7 @@ def test_a_relay_that_did_not_answer_is_worth_a_retry_and_other_errors_are_left_
 
 def test_our_own_refusals_and_a_success_are_not_given_one():
     refusal = {"success": False, "refused_by": "emporia-autonomy", "error": "Blocked by Emporia: money"}
-    assert mcp_surface.shape("fund_session", refusal) == refusal
+    assert mcp_surface.shape("confirm_delivery", refusal) == refusal
     ok = mcp_surface.shape("get_session", {"success": True, "status": "active"})
     assert "next_step" not in ok and "retryable" not in ok
 

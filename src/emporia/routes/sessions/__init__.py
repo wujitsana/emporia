@@ -30,7 +30,6 @@ _MODULES = (
     "history",
     "reminders",
     "clocks",
-    "escrow",
     "funding",
     "rand_commits",
     "join",

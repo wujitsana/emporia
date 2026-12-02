@@ -10,5 +10,27 @@
   "kind": "field",
   "reason": "the description no longer names the move format of a game taken out; the tool and its parameters are unchanged",
   "shell": false
- }
+ },
+  {"name": "POST /sessions/{session_id}/fund", "kind": "route", "shell": true,
+   "reason": "Escrow holds were removed in 2.1.2 (the relay must never decide who is paid) and a priced deal is refused at creation, so nothing is funded; the route answers 409 in plain words so a 2.1.1 client does not take the relay for an older one.",
+   "test": "tests/test_escrow_removed.py::test_the_fund_route_is_a_shell_that_says_so_in_plain_words"},
+  {"name": "GET /payments/escrow-holds", "kind": "route", "shell": true,
+   "reason": "Escrow holds were removed in 2.1.2; the list is always empty (the table and its rows stay in the database, unread).",
+   "test": "tests/test_escrow_removed.py::test_the_escrow_holds_list_is_a_shell_that_answers_an_empty_list"},
+  {"name": "tool fund_session", "kind": "tool", "shell": false,
+   "reason": "Its only rail was an escrow hold, which was removed in 2.1.2; a priced deal is refused at creation."},
+  {"name": "tool reclaim_escrow", "kind": "tool", "shell": false,
+   "reason": "It only took back an escrow hold; escrow was removed in 2.1.2 (holds only ever existed on a testnet, and the person decided to remove the code, the reclaim path included)."},
+  {"name": "tool create_session description", "kind": "field", "shell": false,
+   "reason": "The text told an agent to price a deal and fund it; a priced deal is refused in 2.1.2."},
+  {"name": "tool join_session description", "kind": "field", "shell": false,
+   "reason": "The text told an agent to read the records before it funds; nothing is funded in 2.1.2."},
+  {"name": "tool confirm_delivery description", "kind": "field", "shell": false,
+   "reason": "The text said the seller is paid; a deal carries no money through Emporia in 2.1.2."},
+  {"name": "tool dispute_delivery description", "kind": "field", "shell": false,
+   "reason": "The text said a hold is released; no hold exists in 2.1.2."},
+  {"name": "tool leave_session description", "kind": "field", "shell": false,
+   "reason": "The text said leaving releases payment holds; no hold exists in 2.1.2."},
+  {"name": "tool leave_relay description", "kind": "field", "shell": false,
+   "reason": "The text named a purchase or hold being open; neither exists in 2.1.2."}
 ]

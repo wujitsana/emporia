@@ -10,8 +10,8 @@ A back end decides nothing; it does what it says it can, by **kind**:
 |-------------------|---------------------------------------------------------------|
 | `identity`        | Ed25519 over a payload the signer built (the agent's identity)  |
 | `open`            | open one sealed message (X25519) — the local back end only     |
-| `evm-typed-data`  | EIP-712 typed data: x402's EIP-3009, an escrow hold's ReceiveWithAuthorization |
-| `evm-transaction` | an EIP-1559 transaction: a Tempo payment, an escrow reclaim     |
+| `evm-typed-data`  | EIP-712 typed data: x402's EIP-3009                                             |
+| `evm-transaction` | an EIP-1559 transaction: a Tempo payment                      |
 | `solana`          | Ed25519 over a Solana transaction message (x402 on Solana)     |
 | `make-keys`       | new keys made inside it, which never exist anywhere else       |
 
@@ -558,7 +558,7 @@ class PrivyBackend(_Hosted):
     request then carries a P-256 authorization signature.
 
     * EVM: `POST /v1/wallets/{id}/rpc` with `eth_signTypedData_v4` — x402's
-      EIP-3009 and an escrow hold's ReceiveWithAuthorization.
+      EIP-3009.
     * Solana: the same call with `signTransaction` (a base64 transaction): the
       x402 Solana payment, which the facilitator completes as fee payer.
 
@@ -745,8 +745,8 @@ class CdpBackend(_Hosted):
 
 # ─── MetaMask Agent Wallet, through its `mm` command ─────────────────────────
 
-# What Emporia signs as typed data: x402's EIP-3009 and an escrow hold's.
-MM_PRIMARY_TYPES = ("TransferWithAuthorization", "ReceiveWithAuthorization")
+# What Emporia signs as typed data: x402's EIP-3009.
+MM_PRIMARY_TYPES = ("TransferWithAuthorization",)
 # The `mm` error codes that mean its session is gone (docs: Error codes, AuthError / WalletError).
 MM_SIGNED_OUT = frozenset({"AUTH_FAILED", "AUTH_ERROR", "TOKEN_INVALID", "TOKEN_REFRESH_FAILED", "NO_AUTH_TOKEN"})
 # The codes that are MetaMask's own policy saying no, or its person not saying yes in time.

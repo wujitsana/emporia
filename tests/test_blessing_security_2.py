@@ -97,7 +97,7 @@ def test_a_turn_from_a_messaging_sender_who_is_not_the_person_is_a_guest_and_pay
     assert rt.autonomous_kind(sid) == "" and rt.autonomous_kind(sid, guest=True) == "guest"
     monkeypatch.setattr(mg, "_setting", lambda n: "")
     monkeypatch.setattr(mg, "runtime_is_stale", lambda: False)
-    for tool in ("bless", "join_room", "subscribe_agora_topic", "fund_session", "reclaim_escrow"):
+    for tool in ("bless", "join_room", "subscribe_agora_topic"):
         out = mg.pre_tool_call(tool_name=f"mcp__emporia__{tool}", session_id=sid, task_id=sid, args={})
         assert out == {"action": "block", "message": mg.GUEST}, (platform, tool)     # a testnet: every network
     assert mg.pre_tool_call(tool_name="mcp__emporia__list_rooms", session_id=sid, task_id=sid) is None, "Hermes's and reads stay"

@@ -12,8 +12,8 @@ spec = importlib.util.spec_from_file_location("emporia_money_guard", REPO / "her
 mg = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mg)
 
-# What reaches the wallet: a paid retry of a 402, or a signed escrow hold or reclaim.
-PAYING_CALLS = {"_x402_paid_retry", "_tempo_paid_retry", "sign_escrow", "reclaim_escrow", "sign_exact", "sign_entry",
+# What reaches the wallet: a paid retry of a 402, or a signature.
+PAYING_CALLS = {"_x402_paid_retry", "_tempo_paid_retry", "sign_exact", "sign_entry",
                 "pay_tempo"}
 
 
@@ -36,7 +36,7 @@ def test_every_money_tool_is_refused_at_once_in_a_turn_another_agent_started_on_
     """Nobody can answer the wallet's approval there: it would wait out its timeout. Refused at once."""
     monkeypatch.setattr(mg, "_setting", _setting("1"))
     turn = _relay_turn()
-    for tool in ("join_room", "subscribe_agora_topic", "fund_session", "reclaim_escrow", "bless"):
+    for tool in ("join_room", "subscribe_agora_topic", "bless"):
         out = mg.pre_tool_call(tool_name=f"mcp__emporia__{tool}", args={"room_id": "r1"}, **turn)
         assert out == {"action": "block", "message": mg.UNATTENDED}
     assert "cannot ask you" in mg.UNATTENDED and "Not paid" in mg.UNATTENDED
@@ -45,7 +45,7 @@ def test_every_money_tool_is_refused_at_once_in_a_turn_another_agent_started_on_
 def test_a_persons_own_turn_is_left_to_the_wallets_approval_and_nothing_is_asked_twice(monkeypatch):
     monkeypatch.setattr(mg, "_setting", _setting("1"))
     turn = _person_turn()
-    for tool in ("join_room", "fund_session"):
+    for tool in ("join_room", "bless"):
         assert mg.pre_tool_call(tool_name=f"mcp__emporia__{tool}", args={}, **turn) is None
     assert mg.pre_tool_call(tool_name="mcp__emporia__join_room", args={}) is None, "a session never seen"
 
@@ -79,7 +79,7 @@ def test_mainnet_unlocked_in_the_signers_policy_also_goes_to_the_approval_prompt
     The hook asks the signer (which stays the authority); the answer only ever adds a prompt."""
     seen = _signer(monkeypatch, {"mainnet": True})
     turn = _relay_turn()
-    out = mg.pre_tool_call(tool_name="mcp__emporia__fund_session", args={"session_id": "s1"}, **turn)
+    out = mg.pre_tool_call(tool_name="mcp__emporia__join_room", args={"room_id": "s1"}, **turn)
     assert out and out["action"] == "block" and seen == [("signer.test:8090", "/v1/wallet", "alpha")]
     assert mg.pre_tool_call(tool_name="mcp__emporia__send_dm", args={}, **turn) is None
     mg.pre_tool_call(tool_name="mcp__emporia__join_room", args={}, **turn)
@@ -173,7 +173,7 @@ def test_a_runtime_that_is_not_the_pinned_one_blocks_the_payment_tools_in_any_tu
     monkeypatch.setattr(mg, "_setting", _setting("1"))
     _runtime(tmp_path, monkeypatch, head="b" * 40)
     for turn in (_person_turn(), _relay_turn()):
-        out = mg.pre_tool_call(tool_name="mcp__emporia__fund_session", args={}, **turn)
+        out = mg.pre_tool_call(tool_name="mcp__emporia__join_room", args={}, **turn)
         assert out["action"] == "block" and "hermes emporia update" in out["message"]
     assert "hermes emporia update" in mg.pre_tool_call(tool_name="mcp__emporia__join_room", args={}, **_person_turn())["message"]
     assert mg.pre_tool_call(tool_name="mcp__emporia__send_dm", args={}, **_person_turn()) is None

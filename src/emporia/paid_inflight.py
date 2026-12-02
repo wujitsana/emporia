@@ -24,8 +24,8 @@ the route may be paid again. Anything in between (it could still land; one leg o
 cannot; the RPC cannot answer) keeps the record, and only its person can release it (`emporia wallet release`):
 this host's clock decides nothing about a Solana payment, and a record is never dropped on an error.
 
-One module for the MCP tools (`mcp_server._x402_paid_retry`, `_tempo_paid_retry`, `fund_session`) and the SDK
-(`agent_sdk._pay_and_retry_x402`, `fund_session`): the same file, the same words.
+One module for the MCP tools (`mcp_server._x402_paid_retry`, `_tempo_paid_retry`) and the SDK
+(`agent_sdk._pay_and_retry_x402`): the same file, the same words.
 """
 from __future__ import annotations
 

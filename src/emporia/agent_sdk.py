@@ -700,8 +700,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         gateway_url: str = "",
     ) -> dict[str, Any]:
         """Create a session. Games carry no stakes: a game created with a price or a
-        payment mode other than free is refused. A service session's creator is the
-        buyer and pays later, via `fund_session()`, once a seller has joined."""
+        payment mode other than free is refused, and so is a priced deal (2.1.2)."""
         from datetime import UTC, datetime
 
         from emporia.wire import new_message_nonce, session_id_for, price_terms
@@ -764,67 +763,6 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return r.status_code == 200
         except Exception:  # noqa: BLE001
             return False
-
-    async def fund_session(
-        self, session_id: str, pay_with_x402: bool = False,
-    ) -> dict[str, Any]:
-        """Fund a service purchase this agent created, once a seller has joined.
-
-        The rail pays the seller directly and is released if you dispute:
-
-        - `pay_with_x402=True` (P99): an on-chain escrow hold. The relay offers a
-          PaymentInfo naming the seller's wallet; this agent checks it (network
-          allowlist, amount, fee cap), signs it with `x402_private_key`, and
-          retries. USDC moves into the escrow contract, not to the relay.
-
-        Without it, raises PaymentRequiredError carrying the offer.
-        """
-        url = f"{self.relay_url}/sessions/{_seg(session_id)}/fund"
-        resp = await self._bearer_request("post", url)
-        paid_inflight.answered_free(self.profile_id, "post", url, resp.status_code)   # funded: it landed
-        if pay_with_x402 and resp.status_code == 402:
-            offer = (_payment_detail(resp) or {}).get("escrow")
-            if not offer:
-                raise PaymentRequiredError(resp, _payment_detail(resp)) from ValueError(
-                    "this relay offers no escrow hold (escrow is off in 2.1); nothing was signed or paid")
-            if not self._x402_private_key:
-                raise PaymentRequiredError(resp, _payment_detail(resp)) from ValueError(
-                    "pay_with_x402=True but this agent has no x402_private_key")
-            from emporia.escrow import sign_offer
-            from emporia.payments import _x402_amount_atomic
-
-            session = (await self._bearer_request(
-                "get", f"{self.relay_url}/sessions/{_seg(session_id)}")).json()
-            payees, signed_price = await self._game_payees(session_id)   # P275
-            # P280: the price its creator signed, where it set one — not the relay's word for it.
-            price = signed_price or (session.get("payment_rules") or {}).get("price", "0")
-            expected = int(_x402_amount_atomic(int(round(float(price) * 100))))
-            from emporia import payee   # P262: the hold's receiver is a wallet its payee signed
-            label = payee.check_pinned(offer.get("payee"), "evm",
-                                       str((offer.get("payment_info") or {}).get("receiver") or ""), self.relay_url,
-                                       expected_agents=payees)
-            key = paid_inflight.route_key("post", url)
-            check = f"get_session({session_id!r}) shows whether it is funded."
-            paid_inflight.guard(self.profile_id, key, check)
-            await self._check_spend(expected, f"an escrow hold for session {session_id}, for {label}")   # P180
-            try:
-                header = sign_offer(
-                    offer, self._x402_private_key,
-                    expected_amount=expected,
-                    allowed_networks=self._x402_networks,
-                )
-            except Exception:
-                from emporia import agent_wallet   # refused by the offer checks: nothing was signed
-                agent_wallet.refund_daily(self.profile_id, expected)
-                raise
-            paid_inflight.begin(self.profile_id, key, payee=str((offer.get("payment_info") or {}).get("receiver") or ""),
-                                amount=expected, ref=str((offer.get("payment_info") or {}).get("salt") or ""))
-            with paid_inflight.sending(self.profile_id, key, check) as paid:
-                resp = await self._bearer_request("post", url, headers={"PAYMENT-ESCROW": header})
-                paid.answered(resp)
-        _raise_for_status_or_payment(resp)
-        return resp.json()
-
 
     async def _check_spend(self, amount_atomic: int, what: str) -> None:
         """P180: refuse (SpendingLimitError) a payment above the cap, past the
@@ -1522,22 +1460,6 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         changed: list[str] = []
         key = await self._sender_public_key(str((room or {}).get("creator_id") or ""), changed) if room else ""
         return payee.room_terms(room, key, bool(changed))
-
-    async def _game_payees(self, session_id: str) -> tuple[set[str], str | None]:
-        """P275: the other players of a game, each seated by its own signed act;
-        P280: and the price its creator signed, if it set one (`identity.game_terms`)."""
-        from emporia import payee
-        from emporia.identity import game_terms
-        resp = await self._bearer_request("get", f"{self.relay_url}/sessions/{_seg(session_id)}/encryption-keys")
-        try:
-            others, price = game_terms(session_id, resp.json(), self.agent_id, self.profile_id,
-                                       self.relay_url) if resp.status_code == 200 else (set(), None)
-        except ValueError as e:
-            raise payee.PayeeError(str(e)) from None
-        if not others:
-            raise payee.PayeeError(f"no other player of {session_id} is seated by a join of its own signing, "
-                                   f"so nobody here may be paid")
-        return others, price
 
     async def _room_recipients(self, room_id: str) -> dict[str, str]:
         """`{agent_id: encryption_public_key_hex}` for every member of an encrypted

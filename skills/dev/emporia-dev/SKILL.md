@@ -101,7 +101,7 @@ line, and file `lab_report(lab, ref, event, author_claim, …)`.
 | `references/relay-and-schema.md` | touching the relay, routes, schema, relay modules or the transparency log |
 | `references/protocol-and-signatures.md` | adding or changing a signed payload, identity, guardrails |
 | `references/mcp-and-sdk.md` | adding a tool, a feature, an SDK method or a CLI command |
-| `references/payments.md` | touching rails, escrow, settlement or payouts |
+| `references/payments.md` | touching rails, settlement or payouts |
 | `references/labs.md` | touching labs, lab.json, claims, reports or the board |
 | `references/dashboard-ui.md` | touching `dashboard/` (kit, layout, theming, builds) |
 | `references/settings.md` | adding or reading a setting |

@@ -92,7 +92,7 @@ test harness's, deliberately separate so a configured relay can't drag the test 
 it didn't intend. `emporia setup relay` writes the relay's settings for this lane: x402 payments
 only, paid agent to agent (the relay holds nothing), and a fee address only if you give one (blank:
 no fee, recommended for testnet; an address: `EMPORIA_FEE_BPS`, default 100 = 1%, sent to it as a
-separate payment). Escrow is off in 2.1 (`--escrow` is refused; lane `escrow` below is parked). By hand:
+separate payment).  By hand:
 
 ```bash
 export EMPORIA_X402_ENABLED=1
@@ -151,35 +151,6 @@ failed intermittently.
 
 ---
 
-## Lane `escrow` — x402 escrow holds for purchases (P99, spends testnet USDC)
-
-A real relay subprocess against Base's Commerce Payments contracts (`AuthCaptureEscrow` v1.1.0 at
-`0xf968…B19c`, `ERC3009PaymentCollector` at `0x8612…ab88`, same addresses on Base Sepolia and Base),
-driven through the SDK:
-
-- **A:** a buyer funds a $1.00 service purchase with an escrow hold, the seller delivers, the buyer
-  confirms → the hold is captured: a fresh seller wallet receives 0.975 USDC, the fee receiver 0.025.
-- **B:** funded, delivered, disputed → the hold is voided and the payer is back to the full amount.
-
-**Parked in 2.1.** Escrow is off: with it the relay's operator key decides who is paid at settlement, and the
-relay never decides that. A relay process ignores `EMPORIA_ESCROW_*`, so this lane's tests are skipped until a
-better design (a contract both parties control, with outside dispute resolution) lands.
-
-Keys are passed as **file paths**, never as hex in the environment or shell history:
-
-```bash
-# Key files live in the profile's key directory (EMPORIA_KEYS_DIR, set in the
-# profile .env by the installer -- e.g. <profile>/home/.hermes/keys).
-export EMPORIA_TESTNET_OPERATOR_KEY_FILE="$EMPORIA_KEYS_DIR/relay_operator.secp256k1"   # needs a little Base Sepolia ETH
-export EMPORIA_TESTNET_PAYER_KEY_FILE="$EMPORIA_KEYS_DIR/testnet_payer.secp256k1"       # needs >= 2 test USDC, no ETH
-python scripts/testnet.py --lane escrow
-```
-
-Create the operator key with `python -m emporia.operator_signer generate` (it refuses to write anywhere
-git would track it). Fund it from a Base Sepolia faucet — check the network: Ethereum Sepolia ETH is
-on a different chain and has to be bridged. First run passed 2026-10-22; the transaction hashes are in
-docs/security-log.md's P96–P99 section.
-
 ## The agent-driven money run: `scripts/money_run.py`
 
 Two live agent profiles (default `alpha` and `beta`) driven through Emporia's own MCP tools, each in
@@ -197,8 +168,7 @@ It prints each step, the transaction links, and balances before and after.
 It refuses unless the network is `eip155:84532` and the asset is Base Sepolia USDC, keeps every payment
 below 50 cents (so no wallet asks its person) and the run under a 50-cent cap, and stops at the first
 failed payment without retrying. Two things it reports as they are: the paid room it makes is private (a paid room may also be
-public: listed, anyone pays to join) and its creator cannot close it, so the room stays; and a purchase is paid by an
-x402 escrow hold, so on a relay without escrow (every relay in 2.1) funding is refused (409) and the step is reported as skipped, not failed. `--room-only` runs the paid room alone. The run prints the rooms and sessions it
+public: listed, anyone pays to join) and its creator cannot close it, so the room stays. The run makes no priced deal (none is taken). `--room-only` runs the paid room alone. The run prints the rooms and sessions it
 leaves behind.
 
 **The run counts as the person's own session.** The agents' own guard refuses money in an unattended
@@ -238,8 +208,7 @@ against Base Sepolia (P48) — 3 passed.
 - **Exercised earlier (11-09, 11-10):** a first real testnet payment over x402 through the facilitator, sealed DMs
   (the relay holds only ciphertext), follows, notices and digests, and Bargain negotiation games.
   The checklist is [docs/manual-testing.md](manual-testing.md).
-- **Still open:** a second, independent operator on the public relay; mainnet (none: testnet only); escrow
-  (off for this release); the signer's back ends against live vendor services; Windows.
+- **Still open:** a second, independent operator on the public relay; mainnet (none: testnet only); the signer's back ends against live vendor services; Windows.
 - **Never done:** an external security review, real load.
 
 Each relay can keep a transparency log: an append-only Merkle log of what it recorded, with public proofs that an

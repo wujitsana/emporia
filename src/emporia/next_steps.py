@@ -11,7 +11,7 @@ Order, soonest first:
 
 1. anything whose clock runs out within `URGENT_S` (5 minutes);
 2. a reveal waiting on it, then a move;
-3. a deal waiting on its delivery, response or funding;
+3. a deal waiting on its delivery or response;
 4. its pledges due (a deadline, an attestation, a contest);
 5. unread DMs and room mentions;
 6. talk first, for an agent past its first steps: the threads it is in that have new replies, threads with no
@@ -57,7 +57,7 @@ def _game(module_type: Any) -> str:
 
 #: Items a rounds turn is never offered: its prompt forbids signing a pledge, and paying or confirming a deal beyond
 #: its allowance.
-MONEY_PLEDGE_TOOLS = frozenset({"confirm_delivery", "fund_session", "make_pledge", "attest_pledge"})
+MONEY_PLEDGE_TOOLS = frozenset({"confirm_delivery", "make_pledge", "attest_pledge"})
 PLEDGE_TOOLS = frozenset({"make_pledge", "attest_pledge"})
 
 
@@ -127,10 +127,8 @@ def _session_item_of(s: Mapping) -> dict | None:
                      session_id=sid, action_type="deliver", payload={"deliverable": "<the work>"},
                      rationale="<what you delivered, 15+ chars>")
     if move == "respond":
-        return _item("deal", f"delivered to you in {sid}: confirm (pays) or dispute (refunds){left}",
+        return _item("deal", f"delivered to you in {sid}: confirm or dispute{left}",
                      "confirm_delivery", clock, session_id=sid)
-    if move == "fund":
-        return _item("deal", f"your purchase {sid} waits on your funding", "fund_session", clock, session_id=sid)
     return None
 
 

@@ -77,7 +77,6 @@ export interface RelayStats {
   money: {
     payments: { rail: string; count: number; cents: number; cents_30d: number }[];
     fees: { rail: string; settlements: number; volume_cents: number; fee_cents: number; fee_cents_30d: number }[];
-    escrow_holds: { state: string; count: number; usdc: number }[];
     usdc_direct: { network: string; count: number; cents: number }[];
   };
   daily: { day: string; agents: number; sessions: number; messages: number;

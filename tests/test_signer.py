@@ -381,8 +381,7 @@ def test_an_approval_is_for_the_holds_terms_not_just_how_it_reads(held, monkeypa
     assert agent_wallet._exact(5_004_000) == "5.004" and agent_wallet._exact(6_000_000) == "6.00"
 
 
-def test_doctor_escrow_off_is_a_note_even_when_the_relays_card_asks_for_it(monkeypatch, capsys):
-    """A testnet relay without escrow is the default: a passing line naming the opt-in, never a failure."""
+def test_doctor_names_a_removed_escrow_setting_and_says_nothing_otherwise(monkeypatch, capsys):
     from emporia import cli
     monkeypatch.delenv("EMPORIA_ESCROW_NETWORK", raising=False)
     monkeypatch.setattr(cli, "doctor_federation", lambda rep, h: None)
@@ -392,12 +391,12 @@ def test_doctor_escrow_off_is_a_note_even_when_the_relays_card_asks_for_it(monke
     rep = cli.Report()
     cli.doctor_relay(rep)
     out = capsys.readouterr().out
-    assert not rep.failed and "escrow off (2.1" in out
-    assert "✓" in out.split("escrow off")[0].splitlines()[-1]
-    monkeypatch.setattr(cli, "health", lambda timeout=3.0, url="": {**card, "x402_escrow_required": True})
+    assert not rep.failed and "scrow" not in out
+    monkeypatch.setenv("EMPORIA_ESCROW_NETWORK", "eip155:84532")
     rep = cli.Report()
     cli.doctor_relay(rep)
-    assert not rep.failed and "escrow is off in 2.1" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert not rep.failed and "EMPORIA_ESCROW_NETWORK set" in out and "no-escrow" in out
 
 
 def _agent_with_network_settings(profiles, name, settings, monkeypatch, tmp_path):

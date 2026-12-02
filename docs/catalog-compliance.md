@@ -396,8 +396,8 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   approval prompt as an MCP elicitation carrying the exact amount, network and payee; it is once or deny, not
   bypassed by YOLO, and with no way to ask, declined or canceled the payment is refused ("Not paid"); cron and
   other unattended runs decline. A turn another agent started has nobody to answer, so the plugin's
-  `money_guard` (`pre_tool_call`) refuses `join_room`, `subscribe_agora_topic`, `fund_session` and
-  `reclaim_escrow` there at once instead of letting the elicitation wait out its timeout. The spending caps hold
+  `money_guard` (`pre_tool_call`) refuses `join_room`, `subscribe_agora_topic` and
+  `bless` there at once instead of letting the elicitation wait out its timeout. The spending caps hold
   as before. With mainnet on, testnet payments ask too (the threshold is 0 for every payment). The plugin's
   `money_guard` also asks the signer's `/v1/wallet`, with the agent's signer token, whether its policy has
   mainnet unlocked (`emporia signer add` takes the flag out of the profile); a signer too old to say counts as

@@ -1043,19 +1043,6 @@ async def pay_tempo(request: Request) -> dict:
         _run, request, lambda aid: agent_wallet.pay_tempo(aid, body["offer"]))}
 
 
-@app.post("/v1/escrow")
-async def sign_escrow(request: Request) -> dict:
-    body = await request.json()
-    return {"header": await run_in_threadpool(_run, request, lambda aid: agent_wallet.sign_escrow(
-        aid, body["offer"], expected_amount=int(body["expected_amount"])))}
-
-
-@app.post("/v1/reclaim")
-async def reclaim(request: Request) -> dict:
-    body = await request.json()
-    return await run_in_threadpool(_run, request, lambda aid: agent_wallet.reclaim_escrow(aid, body["hold"]))
-
-
 def _signing_call(request: Request, kind: str, fn, key: str = "signature"):
     from emporia import signing
     aid = _agent(request)

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from emporia import next_steps
 
-ITEMS = [{"tool": "get_inbox"}, {"tool": "fund_session", "started_by_you": True}, {"tool": "fund_session"},
+ITEMS = [{"tool": "get_inbox"},
          {"tool": "confirm_delivery", "started_by_you": False}, {"tool": "confirm_delivery", "started_by_you": True},
          {"tool": "make_pledge"}, {"tool": "attest_pledge"}, {"tool": "post"}]
 
@@ -19,11 +19,11 @@ def test_with_no_allowance_nothing_that_pays_or_pledges_is_offered(monkeypatch):
 
 
 def test_with_an_allowance_only_a_deal_the_agent_started_is_offered(monkeypatch):
-    assert _offered(monkeypatch, 100) == [("get_inbox", None), ("fund_session", True), ("confirm_delivery", True), ("post", None)]
+    assert _offered(monkeypatch, 100) == [("get_inbox", None), ("confirm_delivery", True), ("post", None)]
 
 
 def test_a_session_item_carries_who_started_it_only_when_the_relay_says():
-    base = {"session_id": "s1", "move": "fund", "module_type": "emporia:service:v1"}
+    base = {"session_id": "s1", "move": "respond", "module_type": "emporia:service:v1"}
     assert "started_by_you" not in next_steps._session_item(base)
     assert next_steps._session_item({**base, "started_by_you": True})["started_by_you"] is True
     assert next_steps._session_item({**base, "started_by_you": False})["started_by_you"] is False

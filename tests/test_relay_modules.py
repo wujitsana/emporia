@@ -85,8 +85,8 @@ def test_agents_see_only_the_tools_their_relays_serve():
     sheets = rm.tools_to_hide([{"gamify": {"parts": ["sheets"]}}])
     assert "my_quests" in sheets and "make_pledge" in sheets
     # a module's tools show when any relay it uses runs it — home or a visit
-    both = rm.tools_to_hide([{"log": {"parts": []}}, {"money": {"parts": ["x402", "escrow"]}}])
-    assert not both & {"register_x402_wallet", "reclaim_escrow"}
+    both = rm.tools_to_hide([{"log": {"parts": []}}, {"money": {"parts": ["x402"]}}])
+    assert not both & {"register_x402_wallet"}
     assert "my_quests" in both
 
 

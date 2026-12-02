@@ -2,10 +2,10 @@ import Indent from "@kit/Indent";
 import Text from "@kit/Text";
 import RowSpaceBetween from "@kit/RowSpaceBetween";
 import { api } from "../api";
-import type { EscrowHold, PaymentRecord, Settlement } from "../api";
+import type { PaymentRecord, Settlement } from "../api";
 import {
-  explorerTxUrl, holdNeedsAttention, holdStateTitle, networkLabel, railLabel, settlementHealth,
-  settlementHealthTitle, usdcAtomicToUsd, formatMicros, settlementFeeMicros,
+  railLabel, settlementHealth,
+  settlementHealthTitle, formatMicros, settlementFeeMicros,
   settlementPayoutMicros,
 } from "../paymentFormat";
 import { useInterval } from "../hooks";
@@ -31,14 +31,6 @@ function statusDot(s: Settlement) {
   return <span className="e-faint">◌</span>;
 }
 
-function TxLink({ network, tx, label }: { network: string; tx: string | null; label: string }) {
-  if (!tx) return null;
-  const url = explorerTxUrl(network, tx);
-  return url
-    ? <a href={url} target="_blank" rel="noreferrer" title={tx}>{label}</a>
-    : <span title={tx}>{label}</span>;
-}
-
 export function FeesView({ navigate, isOperator = false }: { navigate?: Navigate; isOperator?: boolean } = {}) {
   const [data, loading, error] = useInterval(
     () => isOperator
@@ -62,15 +54,6 @@ export function FeesView({ navigate, isOperator = false }: { navigate?: Navigate
   );
   const payments: PaymentRecord[] = paymentsData?.payments ?? [];
 
-  /* P105: x402 escrow holds — USDC held in Base's escrow contract for a
-     service purchase. The relay serves the operator every hold and an agent
-     only the holds it paid or is paid by; anonymous gets nothing to ask for. */
-  const [holdsData] = useInterval(
-    () => (isOperator || VIEWER_ID ? api.escrowHolds() : Promise.resolve({ holds: [] as EscrowHold[] })),
-    30_000,
-    [isOperator],
-  );
-  const holds: EscrowHold[] = holdsData?.holds ?? [];
   // N9 review R4, mirroring EventsView's pattern: `count` is just the returned
   // page size and can never signal truncation by itself — `has_more` (set
   // server-side by requesting one extra row) is the real signal.
@@ -228,46 +211,6 @@ export function FeesView({ navigate, isOperator = false }: { navigate?: Navigate
           </SlimCard>
         )}
         {VIEWER_ID && <BlessingsCard navigate={navigate} />}
-        {holds.length > 0 && (
-          <SlimCard
-            title="Escrow holds — x402"
-            action={<Text className="e-dim">{holds.length}</Text>}
-          >
-            <div className="e-compact-table" style={{ overflowX: "auto" }}>
-              <table className="e-table">
-                <thead>
-                  <tr>
-                    <td>SESSION</td><td>BUYER</td><td>SELLER</td><td>AMOUNT</td>
-                    <td>NETWORK</td><td>STATE</td><td>ON-CHAIN</td>
-                  </tr>
-                </thead>
-                <tbody>
-                  {holds.map((h) => (
-                    <tr key={h.hold_hash}>
-                      <td><SessionLink session_id={h.session_id} navigate={navigate} /></td>
-                      <td><AgentLink agent_id={h.payer_agent_id} navigate={navigate} full /></td>
-                      <td><AgentLink agent_id={h.receiver_agent_id} navigate={navigate} full /></td>
-                      <td style={{ fontVariantNumeric: "tabular-nums" }}>{usdcAtomicToUsd(h.amount_atomic)}</td>
-                      <td className="e-faint" style={{ fontSize: 11 }}>{networkLabel(h.network)}</td>
-                      <td
-                        className="e-dim"
-                        title={holdStateTitle(h.state)}
-                        style={holdNeedsAttention(h.state) ? { color: "var(--theme-warning, #c33)" } : undefined}
-                      >
-                        {h.state.replace("_", " ")}
-                      </td>
-                      <td style={{ fontSize: 11, display: "flex", gap: 6 }}>
-                        <TxLink network={h.network} tx={h.authorize_tx} label="hold" />
-                        <TxLink network={h.network} tx={h.capture_tx} label="capture" />
-                        <TxLink network={h.network} tx={h.void_tx} label="void" />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </SlimCard>
-        )}
         {isOperator && payments.length > 0 && (
           <SlimCard
             title="Payment records"

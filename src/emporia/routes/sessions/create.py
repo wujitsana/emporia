@@ -21,6 +21,7 @@ from emporia import rand as rand_module
 from emporia import wire as _wire
 from emporia.module_sdk import (
     MODULE_REGISTRY,
+    PRICE_PURCHASE,
     get_interaction_module,
 )
 from emporia.session_audit import (
@@ -86,8 +87,22 @@ def games_today_with(me: str, other: str) -> tuple[bool, int]:
 
 GAME_STAKES_REFUSAL = (
     "{mt} takes no stakes: games on Emporia carry none (no money, no XP, no Nerve). "
-    "Play it for the result. No prizes or bounties either: for paid work, create an emporia:service:v1 deal."
+    "Play it for the result. No prizes or bounties either."
 )
+PRICED_DEAL_REFUSAL = (
+    "This relay does not take priced deals: create the deal without a price (mode free), or use a paid room."
+)
+
+
+def _refuse_stakes(module, req, payment_rules: dict[str, Any]) -> None:
+    """Games carry no stakes of any kind, and a deal carries no price (2.1.2): money is paid entry only."""
+    asked = req.payment_rules or {}
+    amount_cents, _ = _price(payment_rules)
+    if module.PRICE_MODEL is None and (amount_cents or asked.get("mode", "free") != "free"):
+        raise HTTPException(400, GAME_STAKES_REFUSAL.format(mt=req.module_type))
+    if module.PRICE_MODEL == PRICE_PURCHASE and (
+            amount_cents or asked.get("mode", "free") != "free" or asked.get("price") not in (None, "", "0", "0.00", 0)):
+        raise HTTPException(400, PRICED_DEAL_REFUSAL)
 
 
 def _challenge_config(caller: str, module_type: str, module, config: dict[str, Any]) -> dict[str, Any]:
@@ -273,7 +288,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         if hours > MAX_DEADLINE_HOURS:
             raise HTTPException(400, (
                 f"deadline_hours is at most {MAX_DEADLINE_HOURS}: delivery and the buyer's "
-                f"confirmation must finish while the payment is still held (7 days)."
+                f"confirmation must finish within five days."
             ))
     payment_rules = req.payment_rules or module.PAYMENT_RULES.model_dump()
     if req.payment_rules:
@@ -305,11 +320,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
             caller: _take_rand_commit(session_id, caller, 0, req.rand_commit)}}}
     state = module.initial_state([caller], req.config)
 
-    # Games carry no stakes of any kind. Money is for deals (a purchase's buyer funds
-    # it after a seller joins, through /fund) and paid entry — never a game.
-    amount_cents, currency = _price(payment_rules)
-    if module.PRICE_MODEL is None and (amount_cents or (req.payment_rules or {}).get("mode", "free") != "free"):
-        raise HTTPException(400, GAME_STAKES_REFUSAL.format(mt=req.module_type))
+    _refuse_stakes(module, req, payment_rules)
     rs.save_session(
         session_id=session_id,
         module_type=req.module_type,

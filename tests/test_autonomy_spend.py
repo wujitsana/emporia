@@ -25,7 +25,7 @@ def test_a_stranger_turn_spends_nothing_by_default_whatever_rounds_may(monkeypat
     _turn(monkeypatch, tmp_path, origin, kind)
     assert autonomy.spend_allowed_cents() == 0
     assert "in a turn another agent started" in autonomy.gate_spend(10_000)
-    refused = autonomy.guard("fund_session", {"session_id": "s", "pay_with_x402": True}, "me")
+    refused = autonomy.guard("join_room", {"room_id": "r", "pay_with_x402": True}, "me")
     assert refused and refused["refused_by"] == "emporia-autonomy" and RELAY in refused["error"]
 
 
@@ -45,7 +45,7 @@ def test_the_persons_stranger_allowance_is_counted_apart_from_rounds(monkeypatch
     assert autonomy.spent_today_atomic() == 900_000
     _turn(monkeypatch, tmp_path, "rounds")                              # rounds' own ledger is untouched
     assert autonomy.spent_today_atomic() == 0
-    assert autonomy.guard("fund_session", {"session_id": "s", "pay_with_x402": True}, "me") is None
+    assert autonomy.guard("join_room", {"room_id": "r", "pay_with_x402": True}, "me") is None
 
 
 def test_a_refused_payment_gives_the_stranger_allowance_back(monkeypatch, tmp_path):

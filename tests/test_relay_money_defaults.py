@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from emporia import cli, operator_signer, relay_host, setup_choices as sc
+from emporia import cli, operator_signer, setup_choices as sc
 
 FEE = "0x" + "ab" * 20
 OPERATOR = "0x" + "cd" * 20
@@ -45,7 +45,6 @@ def _typing(monkeypatch, *answers):
 def test_the_preset_is_x402_only_through_payai():
     assert cli._BASE_SEPOLIA["EMPORIA_X402_FACILITATOR_URL"] == PAYAI
     assert not any(k.startswith("EMPORIA_ESCROW_") or k.startswith("EMPORIA_OPERATOR_") for k in cli._BASE_SEPOLIA)
-    assert cli._BASE_SEPOLIA_ESCROW["EMPORIA_ESCROW_NETWORK"] == "eip155:84532"
 
 
 def test_setup_relay_writes_no_escrow_and_makes_no_key_by_default(relay_profile):
@@ -68,17 +67,17 @@ def test_setup_relay_takes_a_fee_address_without_escrow(relay_profile):
     assert env["EMPORIA_FEE_ADDRESS"] == FEE and "EMPORIA_ESCROW_NETWORK" not in env and made == []
 
 
-def test_escrow_is_refused_in_2_1_and_no_escrow_clears_old_settings(relay_profile, capsys):
+def test_escrow_is_refused_and_old_settings_are_cleared(relay_profile, capsys):
     op, made = relay_profile
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--escrow", "--fee-receiver", FEE, "--yes"]) == 2
     out = capsys.readouterr().out
-    assert "escrow is off in 2.1" in out and "never decides who gets paid" in out
+    assert "escrow was removed in 2.1.2" in out and "never decides who gets paid" in out
     assert "EMPORIA_ESCROW_NETWORK" not in _env(op) and made == [], "nothing written, no operator key made"
     (op / ".env").write_text("EMPORIA_ESCROW_NETWORK=eip155:84532\n")
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--fee-receiver", FEE, "--yes"]) == 0
-    assert _env(op)["EMPORIA_ESCROW_NETWORK"] == "eip155:84532", "no flag: left as it was (the relay ignores it)"
+    assert _env(op)["EMPORIA_ESCROW_NETWORK"] == "", "a money setup clears the removed setting"
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--no-escrow", "--fee-receiver", FEE, "--yes"]) == 0
     assert _env(op)["EMPORIA_ESCROW_NETWORK"] == "", "--no-escrow is harmless and clears it"
@@ -162,11 +161,4 @@ def test_relay_host_shows_no_operator_key_step_and_refuses_escrow(tmp_path, monk
     assert "operator_signer" not in out and "EMPORIA_OPERATOR_ADDRESS" not in out
     assert not any(k.startswith("EMPORIA_ESCROW_") for k in _env(tmp_path / "plain"))
     assert _host(tmp_path / "held", monkeypatch, "--escrow") == 2
-    assert "escrow is off in 2.1" in capsys.readouterr().out
-
-
-def test_into_compose_steps_name_the_operator_key_only_when_it_is_needed():
-    plain = "\n".join(relay_host.into_compose_steps("tunnel", "/srv/er", "relay.example.com", False, []))
-    assert "operator_signer" not in plain and "Give the relay's user its secrets" not in plain
-    held = "\n".join(relay_host.into_compose_steps("tunnel", "/srv/er", "relay.example.com", True, ["operator key"]))
-    assert "operator_signer generate" in held
+    assert "escrow was removed in 2.1.2" in capsys.readouterr().out

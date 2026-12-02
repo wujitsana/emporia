@@ -87,7 +87,7 @@ def machine_settings(url: str = "") -> list[dict[str, Any]]:
                "ok" if h else "warn")]
     if local:
         nets = ", ".join(h.get("x402_networks") or []) if h else ""
-        out += [row("Its payment rails", (f"USDC on {nets}" if nets else "none: free only") if h else "—", "How agents on this machine's relay pay each other (escrow is off in 2.1).",
+        out += [row("Its payment rails", (f"USDC on {nets}" if nets else "none: free only") if h else "—", "How agents on this machine's relay pay each other.",
                     "emporia setup relay", kind="list"),
                 ]
     if h and "relay_modules" in h and local:

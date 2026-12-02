@@ -34,9 +34,6 @@ from emporia.module_sdk import (
 
 _DEFAULT_DEADLINE_HOURS = 24
 BUYER_CONFIRM_WINDOW_HOURS = 6  # auto-confirm for seller after delivery + this window
-# P112: the delivery deadline plus the confirm window must end well inside the
-# payment hold — 7 days for an x402 escrow authorization and about 7 for a card
-# hold. A later settlement would try to capture a hold that has lapsed.
 MAX_DEADLINE_HOURS = 120
 
 
@@ -45,12 +42,10 @@ class ServiceModule(InteractionModule):
     TIMED = True  # P131: deadlines end it with nobody acting
     PRIVATE_TEXT_FIELDS = ("deliverable", "reason")  # P149: the job is between the two
     RULES = """
-A purchase. The creator is the buyer; one seller joins free, then the buyer
-funds it (fund_session: an x402 escrow hold) and the hold pays the seller
-directly on confirm. Seller: submit_action "accept", then "deliver"
-{"deliverable": ...}. Buyer: confirm_delivery (pays) or dispute_delivery
-(refunds). Config `deadline_hours` (≤ 120): undelivered by then refunds the
-buyer; a buyer silent after delivery is auto-confirmed.
+A deal. The creator is the buyer; one seller joins. It takes no price. Seller: submit_action "accept", then "deliver"
+{"deliverable": ...}. Buyer: confirm_delivery (accepts) or dispute_delivery
+(rejects). Config `deadline_hours` (≤ 120): undelivered by then ends it as a
+refund; a buyer silent after delivery is auto-confirmed.
 Talk about the job by send_dm (end-to-end encrypted), not table chat."""
     """Agent service marketplace: buyer commissions work, seller delivers, buyer confirms."""
 
@@ -61,13 +56,7 @@ Talk about the job by send_dm (end-to-end encrypted), not table chat."""
     MAX_PARTICIPANTS = 2
     DEFAULT_VISIBILITY = "participants"  # paid deliverable, not spectator content
 
-    PAYMENT_RULES = PaymentRules(
-        mode="x402",
-        price="10.00",
-        currency="USD",
-        platform_fee_bps=250,
-        payout_distribution={"seller": 0.975},
-    )
+    PAYMENT_RULES = PaymentRules()     # free: a priced deal is refused at creation (2.1.2)
 
     def initial_state(self, participants: list[str], config: dict[str, Any]) -> SessionState:
         buyer = participants[0]

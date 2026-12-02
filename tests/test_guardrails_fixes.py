@@ -169,7 +169,7 @@ def test_leaving_a_started_game_out_of_turn_is_refused_in_an_unattended_turn(mon
 # ── D4: a round is not offered what it forbids ──────────────────────────────────────────────────
 
 def test_a_round_is_not_offered_money_or_pledge_items(monkeypatch):
-    items = [{"tool": "confirm_delivery"}, {"tool": "make_pledge"}, {"tool": "post"}, {"tool": "fund_session"},
+    items = [{"tool": "confirm_delivery"}, {"tool": "make_pledge"}, {"tool": "post"},
              {"tool": "attest_pledge"}, {"tool": "send_dm"}]
     monkeypatch.setattr(next_steps, "rank", lambda d, pb, limit=8: items[:limit])
 
@@ -184,7 +184,7 @@ def test_a_round_is_not_offered_money_or_pledge_items(monkeypatch):
     got = [i["tool"] for i in m.whats_next(limit=8)["items"]]
     assert got == ["post", "send_dm"]
     monkeypatch.setattr(m, "_in_round", lambda: False)
-    assert len(m.whats_next(limit=8)["items"]) == 6
+    assert len(m.whats_next(limit=8)["items"]) == 5
 
 
 # ── B6: bare phrases are audited, commands are refused ──────────────────────────────────────────

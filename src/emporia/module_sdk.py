@@ -127,12 +127,11 @@ class InteractionModule(ABC):
     DECLARES_WINNER: bool = False
 
     # Who pays, and who can be paid. Games take no stakes of any kind (no money,
-    # no XP, no Nerve): only a purchase carries money between participants.
+    # no XP, no Nerve): a deal carries none either
+    #   since 2.1.2 (a priced deal is refused when it is created).
     #
-    #   PRICE_PURCHASE  participants[0] (the buyer) pays participants[1] (the
-    #                   seller). The payee is known once the seller joins, so
-    #                   the hold is an escrow hold that pays the seller's own
-    #                   wallet and never sits on the platform's balance.
+    #   PRICE_PURCHASE  participants[0] (the buyer) and participants[1] (the seller) make a deal; no
+    #                   price may be set.
     #   None            takes no money; a session that asks for any is refused.
     PRICE_MODEL: str | None = None
 

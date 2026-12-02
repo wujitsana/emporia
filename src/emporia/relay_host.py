@@ -395,13 +395,12 @@ def _subshell(body: list[str], extra: str = "") -> list[str]:
     return ["(", "set -euo pipefail", ': "${D:?}" "${S:?}"' + extra, *body, ")"]
 
 
-def into_compose_steps(front_door: str, host_dir: str, domain: str, needs_key: bool, secrets: list[str],
+def into_compose_steps(front_door: str, host_dir: str, domain: str, secrets: list[str],
                        staging: str = STAGING_DEFAULT, snippet_name: str = SNIPPET) -> list[str]:
     """What the person does by hand, in order, with the exact commands. `host_dir` is the install
     folder and `staging` the folder the wizard wrote into, as the host's shell spells them; the
     commands use "$D" and "$S", guarded so an empty one stops the command instead of aiming it at /.
-    The relay's uid owns what only it may read; the tunnel's owns the token. `needs_key`: escrow is on
-    and has no operator key yet; money alone (x402, paid directly) needs none."""
+    The relay's uid owns what only it may read; the tunnel's owns the token."""
     tunnel = front_door == "tunnel"
     door = "emporia-cloudflared" if tunnel else "emporia-caddy"
     steps = [_vars_step(host_dir, staging), _install_step(front_door, snippet_name)]
@@ -421,16 +420,12 @@ def into_compose_steps(front_door: str, host_dir: str, domain: str, needs_key: b
         steps.append(f"DNS: an A record for {domain} to this VPS. Firewall: allow 22, 80 and 443 only\n"
                      f"        sudo ufw default deny incoming && sudo ufw allow 22,80,443/tcp && sudo ufw enable")
     steps.append(_include_step())
-    if secrets or needs_key:
+    if secrets:
         steps.append("Give the relay's user its secrets, and nobody else (one file per secret in the install "
                      "folder's secrets/):\n" + _cmds([
                          f"sudo chown -R {RELAY_UID}:{RELAY_UID} \"${{D:?}}/secrets\"",
                          "sudo chmod 700 \"${D:?}/secrets\"",
                          "sudo find \"${D:?}/secrets\" -type f -exec chmod 600 {} +"]))
-    if needs_key:
-        steps.append("Make the escrow operator key inside the relay's data folder, then put the address it prints in the "
-                     "relay's .env (\"$D/.env\") as EMPORIA_OPERATOR_ADDRESS=0x...:\n"
-                     "        sudo docker compose run --rm --no-deps emporia-relay python -m emporia.operator_signer generate")
     steps.append("Start it, from the folder of your Hermes compose file (the first build pulls the pinned commit "
                  "from GitHub):\n"
                  f"        sudo docker compose up -d --build emporia-relay {door}\n"
@@ -575,17 +570,14 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
                 f"The backup $D/emporia-data-before-move.tgz (root, 600) holds the identity key: keep it.")
     stage3 = ("Stage 3: point the Hermes compose file at the new snippet, by hand. Edit it (in the dir= folder from "
               "stage 1) according to project=, dir= and files= from stage 1:\n"
-              + _cmds(["# ---- Stage 3 ----", 'echo "include: [ ${D:?}/' + SNIPPET + ' ]"',
-                       "sudo grep -c '^EMPORIA_ESCROW_NETWORK=' \"${D:?}/.env\" || true"])
+              + _cmds(["# ---- Stage 3 ----", 'echo "include: [ ${D:?}/' + SNIPPET + ' ]"'])
               + f"\n{_PROSE}- It has an include: naming the old snippet: replace that entry with the line printed above.\n"
                 f"{_PROSE}- The relay services were pasted into it: delete the emporia-relay and {door} services, "
                 f"the emporia-data volume and the emporia-edge network from it, then add the include line.\n"
                 f"{_PROSE}- files= listed the old snippet (started with two -f): add the include line, or keep -f "
                 f"and name \"$D/{SNIPPET}\" as the second file in stage 4.\n"
                 f"{_PROSE}- project= is not the Hermes project: first run sudo docker rm {door_container} {relay} and "
-                f"sudo docker network rm PROJECT_emporia-edge (the project name from project=). The volume stays.\n"
-                f"{_PROSE}The grep -c prints a count. It should be 0 (escrow stays off for this release); if it is 1, "
-                f"comment that line out in \"$D/.env\" with sudo nano before stage 4.")
+                f"sudo docker network rm PROJECT_emporia-edge (the project name from project=). The volume stays.")
     stage4 = ("Stage 4: start and compare. Run it from the Hermes compose folder (dir= from stage 1), in the same "
               "terminal as stage 1 (BEFORE and ID_CMD must still be set).\n"
               + _cmds(["# ---- Stage 4 ----",
@@ -697,8 +689,3 @@ def settings(domain: str) -> dict[str, str]:
     return {
         "EMPORIA_RELAY_URL": f"https://{domain}" if domain else f"http://127.0.0.1:{LOCAL_PORT}",
     }
-
-
-def operator_address(output: str) -> str:
-    m = re.search(r"Address: (0x[0-9a-fA-F]{40})", output)
-    return m.group(1) if m else ""

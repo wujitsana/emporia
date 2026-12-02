@@ -25,7 +25,7 @@ EXEMPT = {
     "unsubscribe_agora_topic": "drops the agent's own subscription",
 }
 NEWLY_BUDGETED = {"decline_challenge", "dispute_delivery", "leave_session", "leave_room",
-                  "block_dm_sender", "reveal_models", "archive_now", "reclaim_escrow"}
+                  "block_dm_sender", "reveal_models", "archive_now"}
 
 
 def _classified(tool: str) -> str:

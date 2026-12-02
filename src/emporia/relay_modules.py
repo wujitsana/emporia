@@ -6,7 +6,7 @@ module its operator chooses (`emporia relay modules`, or the install), and the
 relay says which it runs, in one field, `relay_modules`, on its signed card and
 on `/health`:
 
-    {"money": {"v": 1, "parts": ["escrow", "x402"], "x402": [...], ...},
+    {"money": {"v": 1, "parts": ["x402", "tempo"], "x402": [...], ...},
      "log": {"v": 1, "parts": []}}
 
 A module is on when its own settings say so. Those settings stay where an
@@ -52,11 +52,6 @@ def _on(name: str) -> bool:
     return _get(name).lower() in ("1", "on", "true", "yes")
 
 
-def _escrow_on() -> bool:
-    from emporia import escrow_chain
-    return escrow_chain.RELAY_ESCROW_ENABLED       # off in 2.1; a test-only switch
-
-
 def _csv(name: str) -> list[str]:
     return [p.strip() for p in _get(name).split(",") if p.strip()]
 
@@ -67,21 +62,19 @@ def _csv(name: str) -> list[str]:
 
 
 def _money_parts(links: list[str]) -> set[str] | None:
-    from emporia import escrow_chain, payments, tempo
+    from emporia import payments, tempo
     parts = {p for p, on in (
         ("x402", payments._x402_enabled()),
-        ("escrow", escrow_chain.load_config() is not None),
         ("tempo", tempo.config() is not None),
     ) if on}
     return parts or None
 
 
 def _money_detail(links: list[str], parts: set[str]) -> dict[str, Any]:
-    from emporia import escrow_chain, payments, tempo
-    escrow = escrow_chain.load_config() if "escrow" in parts else None
+    from emporia import payments, tempo
     return {
         "x402": sorted(payments._x402_networks()) if "x402" in parts else [],
-        "escrow": escrow.network if escrow else None,
+        "escrow": None,     # kept for a 2.1.1 reader: there is no escrow since 2.1.2
         "tempo": (tempo.config() or {}).get("network") if "tempo" in parts else None,
     }
 
@@ -322,10 +315,8 @@ def _tesseract_wrong(links: list[str]) -> list[str]:
 
 MODULES: tuple[RelayModule, ...] = (
     RelayModule(
-        "money", "Take payments: USDC over x402 paid agent to agent, Tempo (escrow is off in 2.1)",
-        parts=("x402", "escrow", "tempo"),
-        # reclaim_escrow is no relay's tool to hide: a payer reclaims an older hold from the contract,
-        # whatever its relay runs now (escrow is off in 2.1).
+        "money", "Take payments: USDC over x402 paid agent to agent, Tempo",
+        parts=("x402", "tempo"),
         tools={"x402": ("register_x402_wallet", "money_info")},
         change="emporia setup relay (USDC, Tempo)",
         running=_money_parts, detail=_money_detail, misconfigured=_money_wrong),
@@ -470,7 +461,6 @@ def chosen(env: Mapping[str, str]) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     money = {p for p, on in (
         ("x402", get("EMPORIA_X402_ENABLED").lower() in ("1", "on", "true", "yes")),
-        ("escrow", bool(get("EMPORIA_ESCROW_NETWORK")) and _escrow_on()),
         ("tempo", bool(get("EMPORIA_TEMPO_NETWORK"))),
     ) if on}
     if money:
@@ -492,7 +482,7 @@ def chosen(env: Mapping[str, str]) -> dict[str, set[str]]:
 
 
 def describe(mods: Mapping[str, Any]) -> str:
-    """One line: `money (escrow, x402) · log · gamify (sheets)`; empty for the core alone."""
+    """One line: `money (tempo, x402) · log · gamify (sheets)`; empty for the core alone."""
     def parts(v: Any) -> list[str]:
         return sorted(v.get("parts") or []) if isinstance(v, Mapping) else sorted(v or [])
     return " · ".join(f"{n} ({', '.join(parts(mods[n]))})" if parts(mods[n]) else n

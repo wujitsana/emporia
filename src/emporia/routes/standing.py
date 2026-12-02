@@ -634,9 +634,9 @@ def _contacts() -> dict[str, set[str]]:
 
 
 def _deals_on() -> bool:
-    """Whether this relay has deals: purchases settled through escrow (the money module's escrow part). Without
-    it the deal quests, the Regulars track and the Trader feat are hidden."""
-    return relay_modules.on("money", "escrow")
+    """Whether this relay has deals: never since 2.1.2 (a priced deal is refused, escrow is gone), so the deal
+    quests, the Regulars track and the Trader feat stay hidden."""
+    return False
 
 
 def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:

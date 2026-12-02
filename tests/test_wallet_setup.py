@@ -88,8 +88,6 @@ def test_a_402_lists_its_options_in_words():
     assert "USDC on Base Sepolia (testnet)" in options[0] and f"pay_network='{BASE}'" in options[0]
     assert "Solana devnet" in options[1]
     assert "Tempo Moderato" in options[2] and "pay_with_tempo=True" in options[2]
-    escrow = mcp_server._payment_options({"escrow": {"network": BASE}}, MagicMock(headers={}))
-    assert escrow == ["USDC escrow hold on Base Sepolia (testnet): pay_with_x402=True"]
 
 
 # -- the CLI ------------------------------------------------------------------
@@ -578,7 +576,7 @@ def test_the_overview_lists_every_component_and_reads_only(profiles, capsys):
     before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
     assert cli.main(["setup"]) == 0
     out = capsys.readouterr().out
-    for part in ("Relay", "USDC payments", "Escrow holds", "Federation",
+    for part in ("Relay", "USDC payments", "Federation",
                  "phi", "marketplace", "Emporia tab", "On-chain limits"):
         assert part in out, part
     ahead = out.split("Not available yet")[1].split("The full guide")[0]

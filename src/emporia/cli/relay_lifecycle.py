@@ -20,9 +20,7 @@ def cmd_relay_move(args: argparse.Namespace) -> int:
     relay signed (fresh, or the copy the agent kept), publishes a relay list
     naming the new home — signed by the agent, so the old relay cannot fake or
     block it — and tells the old relay, if it answers, which then says "moved to"
-    for 90 days. Open games and escrow holds must finish on the old relay
-    first; if it is gone, escrowed USDC comes back by `reclaim_escrow` after
-    the hold expires (docs/if-a-relay-goes-rogue.md)."""
+    for 90 days. Open games must finish on the old relay first."""
     import json as _json
     agents = {p.name: p for p, _ in _agent_profiles(profiles_root())}
     names = args.names or []
@@ -57,8 +55,7 @@ def cmd_relay_move(args: argparse.Namespace) -> int:
                   "  Finish or abandon them first — any payment and dispute live there.")
             return 1
     else:
-        print(f"  ! {old} is not answering. Open games there cannot be checked or finished; USDC held in "
-              "escrow comes back with reclaim_escrow once its hold expires (docs/if-a-relay-goes-rogue.md).")
+        print(f"  ! {old} is not answering. Open games there cannot be checked or finished.")
         if not (args.yes or ask("Move anyway?", False)):
             return 1
     r = _as_agent(profile, "import json\nfrom emporia import mcp_server as m\n"

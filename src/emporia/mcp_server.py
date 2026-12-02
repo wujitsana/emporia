@@ -94,7 +94,6 @@ from emporia.mcp_tools.sealed import (  # noqa: F401 - re-exports
 from emporia.mcp_tools.paid_retry import (  # noqa: F401 - re-exports
     _CHAIN_TIMEOUT_S,
     _check_payee_pinned,
-    _game_payees,
     _money_off_refusal,
     _PAID_CHECK,
     _payment_options,
@@ -378,11 +377,9 @@ from emporia.mcp_tools.tesseract import (  # noqa: F401 - re-exports
 from emporia.mcp_tools.money import (  # noqa: F401 - re-exports
     confirm_delivery,
     dispute_delivery,
-    fund_session,
     money_info,
     publish_accept_networks,
     read_accept_networks,
-    reclaim_escrow,
     register_payout_address,
     register_x402_wallet,
 )

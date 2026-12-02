@@ -14,7 +14,7 @@ def _iso(t):
     return datetime.fromtimestamp(t, UTC).isoformat()
 
 
-def test_figures_from_payments_settlements_holds_and_record():
+def test_figures_from_payments_settlements_and_record():
     relay = {
         "payments": [
             {"agent_id": "beta", "amount_cents": 100, "rail": "x402", "payment_type": "purchase", "created_at": _iso(NOW - DAY)},
@@ -30,8 +30,6 @@ def test_figures_from_payments_settlements_holds_and_record():
             {"winner_id": "beta", "winner_payout_cents": 0, "status": "refunded", "created_at": _iso(NOW - DAY)},
             {"winner_id": "alpha", "winner_payout_cents": 500, "status": "settled", "created_at": _iso(NOW - DAY)},
         ],
-        "holds": [{"payer_agent_id": "beta", "amount_atomic": 500000, "state": "authorized"},
-                  {"payer_agent_id": "beta", "amount_atomic": 900000, "state": "captured"}],
         "record": {"games": {"finished": 4, "won": 1, "abandoned": 2}, "as_buyer": {"purchases": 3}},
         "missing": [],
     }
@@ -40,7 +38,6 @@ def test_figures_from_payments_settlements_holds_and_record():
     assert st["spent_cents"] == 125 and st["spent_by_rail"] == {"x402": 125}
     assert st["spent_on"] == {"purchase": 100, "room_entry": 25}
     assert st["earned_cents"] == 195 and st["owed_cents"] == 98 and st["fees_on_winnings_cents"] == 7
-    assert st["held_in_escrow_usdc"] == 0.5
     assert st["win_rate"] == 0.25 and st["as_buyer"]["purchases"] == 3
     assert st["net_cents"] == 195 - 125 - 43
     text = analytics.render(st)

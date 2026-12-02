@@ -46,7 +46,7 @@ async def confirm_delivery(session_id: str, req: rs.ConfirmDeliveryRequest, requ
 
 @router.post("/sessions/{session_id}/dispute-delivery")
 async def dispute_delivery(session_id: str, req: rs.DisputeDeliveryRequest, request: Request):
-    """Buyer disputes delivery. Triggers refund: all escrowed holds released.
+    """Buyer disputes delivery. Triggers a refund (a purchase carries no money since 2.1.2).
 
     Shorthand for submitting action_type='dispute' to an emporia:service:v1 session.
     """
@@ -120,11 +120,10 @@ async def leave_session(session_id: str, req: LeaveSessionRequest, request: Requ
 
 @router.post("/sessions/{session_id}/abandon")
 async def abandon_session(session_id: str, request: Request, req: dict = None):
-    """Mark a session abandoned and release any escrowed holds (a purchase's).
+    """Mark a session abandoned.
 
     Call this when a session cannot complete (both agents disconnected, timeout,
-    mutual agreement). The relay voids any escrow hold to its payer. A payment
-    already captured to the seller cannot be released here.
+    mutual agreement).
     """
     s = rs.load_session(session_id)
     if not s:
@@ -137,7 +136,7 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
     # P5-1: was `== "complete"`, a status never actually written (the real
     # terminal values are "completed" and "abandoned") — this guard never
     # fired, so a completed session could be "abandoned" a second time,
-    # re-releasing holds over payments already captured.
+    # re-doing what the first abandon did.
     # Re-abandoning an already-abandoned session is refused for the same
     # reason: cancelling the same holds twice is the exact double-action
     # this guard exists to prevent, not a distinct case to allow.
@@ -152,7 +151,7 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
         "status": "abandoned",
         "session_id": session_id,
         "holds_released": cancel_results,
-        "message": "Any escrow holds are voided back to their payers.",
+        "message": "The session is abandoned.",
     }
 
 

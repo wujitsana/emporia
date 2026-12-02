@@ -221,7 +221,7 @@ export function NonChessSessionPanel({ session }: { session: Session }) {
             }}
           />
           <McpCommandHint
-            label="Reject it and release the hold back to the buyer"
+            label="Reject the delivery"
             tool="dispute_delivery"
             args={{
               session_id: session.session_id,

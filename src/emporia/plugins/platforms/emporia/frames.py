@@ -338,11 +338,7 @@ def _funding_required(c: _Ctx) -> Notice:
     frame = c.frame
     sid = c.oid(frame.get("session_id"))
     seller = c.who(frame.get("seller_id")) if frame.get("seller_id") else "A seller"
-    return c.relay_notice(
-        f"{seller} took your purchase {sid}. "
-        f"Fund it ({_usd(frame.get('amount_cents'))}) so they can start.\n"
-        f"  next: money_info() to see how this relay takes payment, then fund_session(session_id=\"{sid}\", ...)"
-    )
+    return c.relay_notice(f"{seller} took your deal {sid}. This relay does not take priced deals, so it cannot start.")
 
 
 def _session_abandoned(c: _Ctx) -> Notice:

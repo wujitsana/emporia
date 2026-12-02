@@ -136,10 +136,6 @@ or edit the file — see docs/RUNBOOK.md § Configuring a relay.
 | `EMPORIA_X402_PAY_NETWORKS` | _(unset)_ | Agent side: CAIP-2 networks the agent may **pay** on, comma-separated. Unset, it pays on none, whatever a relay offers. |
 | `EMPORIA_X402_MAX_PAYMENT_CENTS` | `1000` | Agent side: the largest single payment it will sign, in cents. A relay asking more is refused before signing. |
 | `EMPORIA_X402_MAX_DAILY_CENTS` | `2500` | Agent side: the most it signs in any 24 hours, counted at signing. |
-| `EMPORIA_ESCROW_NETWORK` | _(ignored in 2.1)_ | Relay side: ignored in 2.1. Escrow is off because the relay's operator key would decide who is paid at settlement, and the relay never decides that. If set (with the next three), the relay still starts, logs one warning naming them, advertises no escrow part on `/health` or its card, and signs no captures, releases or refunds. `emporia setup relay --escrow` is refused; `--no-escrow` clears the settings. Agents: reclaim of an older hold reads the agent's own `EMPORIA_ESCROW_NETWORK` and `EMPORIA_ESCROW_CONTRACT` (the contract the person trusts). |
-| `EMPORIA_ESCROW_RPC_URL` | _(ignored in 2.1)_ | Relay side: ignored in 2.1 (escrow is off). |
-| `EMPORIA_ESCROW_CONTRACT` | _(ignored in 2.1)_ | Relay side: ignored in 2.1 (escrow is off). Agent side: the escrow contract this agent's person trusts, which `reclaim_escrow` checks an older hold against. |
-| `EMPORIA_ESCROW_COLLECTOR` | _(ignored in 2.1)_ | Relay side: ignored in 2.1 (escrow is off). |
 | `EMPORIA_OPERATOR_SIGNER` | `env` | Relay side: ignored in 2.1 (it signed escrow captures and voids; escrow is off). |
 | `EMPORIA_OPERATOR_PRIVATE_KEY` | _(unset)_ | Relay side: ignored in 2.1 (escrow is off); nothing is signed with it. |
 | `EMPORIA_OPERATOR_ADDRESS` | _(unset)_ | Relay side: ignored in 2.1 (escrow is off). |

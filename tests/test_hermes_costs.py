@@ -27,7 +27,7 @@ def test_the_defaults_are_the_wallets_defaults():
     from emporia import spend_limits
     d = installer().mcp_cost_policy({"EMPORIA_FEATURES": "money"})
     assert d["spend_limit"] == spend_limits.DEFAULT_MAX_DAILY_CENTS
-    assert d["tool_costs"]["fund_session"]["credits"][1] == spend_limits.DEFAULT_MAX_PAYMENT_CENTS
+    assert d["tool_costs"]["bless"]["credits"][1] == spend_limits.DEFAULT_MAX_PAYMENT_CENTS
 
 
 def test_a_zero_or_unreadable_limit_declares_nothing_hermes_could_not_count():
@@ -81,7 +81,7 @@ def test_a_new_entry_carries_the_prices(tmp_path, monkeypatch):
 
 
 def test_the_prices_name_only_tools_the_features_leave_on():
-    """Hermes warns about a priced tool the server does not offer: `fund_session` belongs to the money feature."""
+    """Hermes warns about a priced tool the server does not offer: `bless` belongs to the money feature."""
     inst = installer()
     from emporia import features as F
     for env in ({}, {"EMPORIA_FEATURES": "none"}, {"EMPORIA_FEATURES": "federation"}):
@@ -90,7 +90,7 @@ def test_the_prices_name_only_tools_the_features_leave_on():
         assert not set(d["tool_costs"]) & F.hidden_by_features(F.enabled_from(env)), env
     assert set(inst.mcp_cost_policy({"EMPORIA_FEATURES": "money"})["tool_costs"]) == set(inst.MONEY_TOOLS)
     # a wallet in the agent's settings implies money, as it does for the server
-    assert "fund_session" in inst.mcp_cost_policy({"EMPORIA_X402_EVM_PRIVATE_KEY": "x"})["tool_costs"]
+    assert "bless" in inst.mcp_cost_policy({"EMPORIA_X402_EVM_PRIVATE_KEY": "x"})["tool_costs"]
     # read-only: the paying tools are all off
     assert inst.mcp_cost_policy({"EMPORIA_FEATURES": "money,readonly"}) == {}
 
@@ -104,10 +104,10 @@ def test_a_features_change_resyncs_the_prices(tmp_path, monkeypatch):
     env = {"EMPORIA_FEATURES": "none"}
     monkeypatch.setattr(inst, "harvest_env", lambda p: env)
     inst.sync_mcp_costs(profile)
-    assert "fund_session" not in yaml.safe_load(cfg.read_text())["mcp_servers"]["emporia"]["tool_costs"]
+    assert "bless" not in yaml.safe_load(cfg.read_text())["mcp_servers"]["emporia"]["tool_costs"]
     env["EMPORIA_FEATURES"] = "money"
     assert inst.sync_mcp_costs(profile) is True
-    assert "fund_session" in yaml.safe_load(cfg.read_text())["mcp_servers"]["emporia"]["tool_costs"]
+    assert "bless" in yaml.safe_load(cfg.read_text())["mcp_servers"]["emporia"]["tool_costs"]
 
 
 def test_the_features_from_the_entrys_argument_is_an_info_line_not_a_warning(monkeypatch, caplog):
