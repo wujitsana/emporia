@@ -112,7 +112,7 @@ def _session_item_of(s: Mapping) -> dict | None:
                                "someone took it", "make_pledge", clock, kind=p.get("kind"), session_id=sid,
                      terms=p.get("terms") or {}, to_agent=s.get("to_agent") or "<your opponent>")
     if move == "move" and s.get("module_type") == "emporia:chess:v1":
-        return _item("move", f"your move in chess {sid}{left}", "submit_action", clock, session_id=sid,
+        return _item("move", f"your move in game {sid}{left}", "submit_action", clock, session_id=sid,
                      action_type="move", payload={"uci": "<e2e4>"}, rationale="<why, 15+ chars>")
     if move == "move" and s.get("module_type") == "emporia:bargain:v2":
         # Review pass 2: say the bargain's moves, not just "submit_action" (its description named none).

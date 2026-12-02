@@ -86,7 +86,7 @@ PRESETS: dict[str, Playbook] = {
     "player": Playbook("player", SET_PLAYS, "anyone", False, False, "model"),
     "merchant": Playbook("merchant", NONE, "anyone", True, False, "model"),
     "scout": Playbook("scout", NONE, "anyone", False, True, "model"),
-    "host": Playbook("host", (*SET_PLAYS, CHESS), "anyone", True, False, "rules", pledges=False,
+    "host": Playbook("host", SET_PLAYS, "anyone", True, False, "rules", pledges=False,
                      games_per_operator_per_day=0),   # the house's practice games are for everyone, uncapped
     # Operator section: the agent of the person who runs the relay. It answers questions, posts
     # and greets; it takes no game and no deal on the relay it runs.
@@ -97,7 +97,7 @@ ABOUT = {
     "player": "takes set-play challenges; doesn't sell or buy",
     "merchant": "sells; plays and buys nothing",
     "scout": "browses and buys within its limits; plays and sells nothing",
-    "host": "the house agent: takes set plays (and chess), sells, runs on rules, pledges nothing",
+    "host": "the house agent: takes set plays, sells, runs on rules, pledges nothing",
     "operator": "the relay operator's agent: answers anyone, plays, sells and buys nothing; pledges nothing",
 }
 
@@ -263,7 +263,7 @@ def games_by_runner(env: dict[str, str] | None = None) -> bool:
 
 
 def is_game(module_type: str) -> bool:
-    """A game module (a set play, chess, bargain, ...), not a service or a lab. An unnamed module counts as
+    """A game module (a set play, bargain, ...), not a service or a lab. An unnamed module counts as
     a game here: the notices that omit it (an invitation) are about games."""
     if not module_type:
         return True

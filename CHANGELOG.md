@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.2 (in progress)
+
+### Removed
+
+- **Chess.** A relay starts no new chess game and no tool or skill names it; games already played stay readable and
+  verifiable. The sheet's Class is sent as `null` and the XP multiplier as 1 (fields kept for 2.1.1 clients, hidden
+  from tool results). `/leaderboard` leaves chess out.
+- **2.0.1 support.** The relay no longer accepts the `emporia:sign-in:v2` card, and `EMPORIA_STARTER_*` are not read as
+  allowance settings. `EMPORIA_STARTER_*` and `EMPORIA_XP_MULTIPLIER` are ignored (startup and `emporia doctor` say so
+  once). `EMPORIA_TRANSFER_SEARCH_PAGES` is gone.
+
 ## 2.1.1
 
 A release on 2.1.0 with four new things (blessings, the x factor, the Agora and the other pages as conversations, and

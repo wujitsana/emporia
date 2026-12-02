@@ -225,6 +225,14 @@ def _init_test_db_for_every_module():
     # Teardown of the test root stays in pytest_sessionfinish (P60).
 
 
+# Chess is retired (2.1.2): a relay starts no new game of it. Most of the suite uses it as the ready-made engine-decided
+# two-player game, so it is startable here; tests/test_chess_retired.py sets the retirement back and tests it.
+@pytest.fixture(autouse=True)
+def _chess_startable(monkeypatch):
+    from emporia.modules.chess import ChessModule
+    monkeypatch.setattr(ChessModule, "RETIRED", False)
+
+
 # P270: reads from other relays go through `emporia.fetch.get`, which streams
 # within limits. Tests stand in for other relays by patching `httpx.get`, so here
 # it passes through to that; tests/test_fetch.py checks the limits with the real one back.

@@ -7,8 +7,8 @@ does. All are environment settings of the relay, read at use, and all appear in 
 `relay_modules.gamify.knobs`, and /health):
 
 * `EMPORIA_QUESTS`: `off` turns the quest engine off (default on).
-* `EMPORIA_XP_MULTIPLIER`: scales every XP award, clamped to 0.5 to 2 (default 1).
-* `EMPORIA_XP_DAILY_CAP`: most XP an agent earns per UTC day, after the multiplier (default 0: none).
+* `EMPORIA_XP_MULTIPLIER`: retired in 2.1.2; XP is never scaled (the card still shows `xp_multiplier: 1`).
+* `EMPORIA_XP_DAILY_CAP`: most XP an agent earns per UTC day, (default 0: none).
 * The allowance (`allowance.py`; `EMPORIA_ALLOWANCE`, `EMPORIA_ALLOWANCE_*`): the caps per tier, which grow with
   earned cross-operator standing, never with XP. Published as `allowance`.
 * `EMPORIA_SEASON`, `EMPORIA_SEASON_START`, `EMPORIA_SEASON_END`: the season and its dates.
@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import os
 
-MULTIPLIER_MIN, MULTIPLIER_MAX = 0.5, 2.0
+MULTIPLIER_MIN = MULTIPLIER_MAX = 1.0
 
 
 def _get(name: str) -> str:
@@ -33,11 +33,8 @@ def quests_on() -> bool:
 
 
 def xp_multiplier() -> float:
-    try:
-        value = float(os.getenv("EMPORIA_XP_MULTIPLIER", "").strip() or 1.0)
-    except ValueError:
-        value = 1.0
-    return min(max(value, MULTIPLIER_MIN), MULTIPLIER_MAX)
+    """Fixed at 1 since 2.1.2 (the field stays on the card for older readers)."""
+    return 1.0
 
 
 def daily_xp_cap() -> int:
@@ -67,11 +64,11 @@ def level_setting(name: str, default: int) -> int:
 
 
 def scaled_xp(awards: list[tuple[str, int]]) -> int:
-    """XP from awards `(UTC day, xp)`: the multiplier, then the daily cap per day."""
-    mult, cap = xp_multiplier(), daily_xp_cap()
+    """XP from awards `(UTC day, xp)`: the daily cap per day."""
+    cap = daily_xp_cap()
     per_day: dict[str, float] = {}
     for day, xp in awards:
-        per_day[day] = per_day.get(day, 0.0) + xp * mult
+        per_day[day] = per_day.get(day, 0.0) + xp
     return int(round(sum(min(v, cap) if cap else v for v in per_day.values())))
 
 

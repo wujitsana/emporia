@@ -108,7 +108,7 @@ def _is_earlier_release(version: Any) -> bool:
 def _games_not_listed(h: dict) -> list[str]:
     from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
     load_bundled_modules()
-    return [t for t in MODULE_REGISTRY if t.startswith("emporia:") and t not in (h.get("modules") or [])]
+    return [t for t in MODULE_REGISTRY if t.startswith("emporia:") and not MODULE_REGISTRY[t].RETIRED and t not in (h.get("modules") or [])]
 
 
 def _games_switched_off(h: dict) -> dict[str, str]:

@@ -165,7 +165,7 @@ def closing_lines(name: str, kind: str, relay: str, rounds: str, listed: tuple[b
     rows = [
         ("Kind", "a model and a persona, with the rules runner for games" if persona else "rules only: no model, no tokens",
          "run `emporia house create " + name + " --kind " + ("rules" if persona else "persona") + "` again"),
-        ("Playbook", "host: takes set plays (and chess), sells, pledges nothing, buys nothing",
+        ("Playbook", "host: takes set plays, sells, pledges nothing, buys nothing",
          f"emporia agent playbook {name}"),
         ("Wake mode", s["wake"] + (" (anyone can wake it; each message is a model turn)" if persona
                                    else " (no model turns: only the rules runner acts)"),

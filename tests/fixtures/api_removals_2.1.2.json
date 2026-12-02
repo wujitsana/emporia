@@ -1,1 +1,14 @@
-[]
+[
+ {
+  "name": "tool challenge description",
+  "kind": "field",
+  "reason": "the description no longer names the settings of a game taken out; the tool and its parameters are unchanged",
+  "shell": false
+ },
+ {
+  "name": "tool submit_action description",
+  "kind": "field",
+  "reason": "the description no longer names the move format of a game taken out; the tool and its parameters are unchanged",
+  "shell": false
+ }
+]

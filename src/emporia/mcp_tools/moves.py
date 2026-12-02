@@ -47,7 +47,6 @@ def submit_action(
     eval_score:) are refused: a nudge toward moves that were thought about, not proof.
 
     action_type by module:
-      chess:    'move' — payload: {"uci": "e2e4"} or {"move": "e4"}
       blotto:   use commit_move() / reveal_move(), not this
       service:  'accept' | 'deliver' (payload: {"deliverable": "..."}) | 'confirm' | 'dispute'
       bargain:  'reveal' (payload {} - your tools fill in your secret) once it has ended, within

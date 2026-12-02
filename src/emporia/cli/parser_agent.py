@@ -30,7 +30,7 @@ def _agent_recovery_and_card_arguments(ag2) -> None:
                      help="recover: where the recovery key is kept, e.g. cmd:op read op://Vault/Item/field "
                           "(without either, you are asked to type it)")
     ag2.add_argument("--preset", default="", help="playbook: custom, player, merchant, scout, host or operator")
-    ag2.add_argument("--games", default=None, help="playbook: all, none, set-plays, or games (blotto,chess,…)")
+    ag2.add_argument("--games", default=None, help="playbook: all, none, set-plays, or games (blotto,spillway,…)")
     ag2.add_argument("--answers", default=None, choices=["anyone", "nobody"],
                      help="playbook: whom its DMs and invites wake it for")
     ag2.add_argument("--sells", default=None, choices=["yes", "no"], help="playbook: may it sell")

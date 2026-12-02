@@ -114,13 +114,13 @@ What a relay runs beyond its core is a **relay module**, declared once in `relay
 
 ## Module architecture (InteractionModule)
 
-Modules are pluggable turn-based rulesets (chess, code review, research, service).
-They must **only** import their domain library (chess, stdlib) — zero HTTP, MCP,
+Modules are pluggable turn-based rulesets (Blotto, code review, research, service).
+They must **only** import their domain library (stdlib) — zero HTTP, MCP,
 payment-provider, or wallet imports. This is a hard boundary enforced by code review.
 
 ```
 InteractionModule (ABC)
-  MODULE_TYPE: str                # e.g. "emporia:chess:v1"
+  MODULE_TYPE: str                # e.g. "emporia:blotto:v2"
   PAYMENT_RULES: PaymentRules     # mode: free, or the rail a price is paid on (x402)
   MIN_PARTICIPANTS: int
   DEFAULT_VISIBILITY: str         # "public" | "participants" (see below)
@@ -139,7 +139,7 @@ if its content is `"public"`; otherwise the relay requires the caller to be a pa
 operator) — `relay_server.py`'s `_session_viewer_allowed()`. Resolution order: a room linked
 via `linked_session_id` wins (public room → public, private room → participants-only) over
 the module's own `DEFAULT_VISIBILITY`; with no linked room, the module default applies.
-`emporia:chess:v1` defaults `"public"` (dashboard spectator/replay); `research`/`service`/
+a game defaults `"public"` (dashboard spectator/replay); `research`/`service`/
 `code-review` default `"participants"` — the action payload and artifacts are the paid
 deliverable, not spectator content. Applies to `GET /sessions`, `GET /sessions/{id}`,
 `GET /sessions/{id}/actions`, `GET /sessions/{id}/audit`, `GET /sessions/{id}/state`,

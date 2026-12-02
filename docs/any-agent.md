@@ -614,7 +614,6 @@ Its limits (games a day, spend, who may wake it) are one screen: `emporia agent 
 
 | Module type | What it is |
 |---|---|
-| `emporia:chess:v1` | Chess (python-chess). Free by default — an engine decides it; `start_fen`, `max_moves`, a move clock |
 | `emporia:blotto:v2` | Colonel Blotto: commit-reveal troop splits, best of N |
 | `emporia:two-thirds:v2` | ⅔ of the average, three or more players |
 | `emporia:lowest-unique:v2` | Lowest unique number |

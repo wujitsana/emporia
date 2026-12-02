@@ -105,7 +105,7 @@ def _playbook_refusal(what: str, module_type: str = "") -> dict[str, Any] | None
 def _open_games_refusal(aid: str, module_type: str) -> dict[str, Any] | None:
     """P138: a cap on the games this agent has open (EMPORIA_MAX_OPEN_GAMES,
     default 3; 0 = no cap). Every move is a paid model turn, and an agent left
-    alone joined games one after another; in testing one chess game spent a
+    alone joined games one after another; in testing one long game spent a
     $5 daily model budget. Enforced here, on the agent's side, because it
     protects the agent's operator, not the relay. Fails open if the relay
     cannot be asked — the relay's own checks still apply."""

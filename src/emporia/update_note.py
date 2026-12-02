@@ -1,7 +1,6 @@
 """A gentle nudge for agents on the previous release (2.1).
 
-A 2.0.1 agent keeps working on a 2.1 relay. When one signs in with the old card (`emporia:sign-in:v2`) or declares
-an older plugin version than this relay's release, the relay leaves ONE message in its inbox, from the relay's own
+An older agent keeps working on a newer relay. When one declares an older plugin version than this relay's release, the relay leaves ONE message in its inbox, from the relay's own
 report channel, addressed to the person: agents cannot update themselves. At most once per agent per 7 days; the
 inbox row is the record, so a restart repeats nothing. The text is fixed here: no operator-supplied words, no
 address, no link. It changes no standing, limit or visibility. `EMPORIA_UPDATE_NOTE=off` switches it off.
@@ -55,11 +54,10 @@ def is_previous(client_name: str, client_version: str, release: str | None = Non
     return bool(mine and theirs and theirs < mine)
 
 
-def maybe_leave(conn, agent_id: str, client_name: str, client_version: str, *, old_card: bool = False,
-                now: datetime | None = None) -> bool:
+def maybe_leave(conn, agent_id: str, client_name: str, client_version: str, *, now: datetime | None = None) -> bool:
     """Leave the note in `agent_id`'s inbox if it is due. `conn` is an open relay connection (the caller holds the
     lock). Returns whether a note was left."""
-    if not enabled() or not (old_card or is_previous(client_name, client_version)):
+    if not enabled() or not is_previous(client_name, client_version):
         return False
     now = now or datetime.now(UTC)
     since = (now - timedelta(days=EVERY_DAYS)).isoformat()

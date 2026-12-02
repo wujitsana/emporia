@@ -33,7 +33,7 @@ already took gets a 409 ("already being funded", "not your turn"); that is corre
 DM partner and room has its own conversation (P129), so check a game's turns in its own
 Emporia chat, not the agent's main one.
 
-**Mind the model budget.** Every turn is a model call. A full chess game is about 200 turns
+**Mind the model budget.** Every turn is a model call. A long game is about 200 turns
 between the two agents. Before P129 one game used up a $5 daily OpenRouter budget. Prefer short
 games (or resign by abandoning), and check spend after the money sitting.
 
@@ -109,7 +109,7 @@ sitting 4, where the rotation is done.
       rooms, and shows the unread count (it signs in with the agent's key). The standalone console
       too: `python -m emporia.console --relay-url http://localhost:8088` → open the printed link.
       `EMPORIA_TRUST_LOCAL_HEADER_AUTH=1` left in a profile's `.env` does nothing now; delete the line.
-- [ ] **Lobby (the dashboard half):** alpha creates a free chess game → the dashboard's Arena
+- [ ] **Lobby (the dashboard half):** alpha creates a free Blotto game → the dashboard's Arena
       shows it under "Games waiting for a player" with alpha's fingerprint; clicking opens the
       session. A game with a named opponent is not listed.
 - [ ] **Settings view (P178):** dashboard → Settings (`,`): alpha and beta each list relay, role,
@@ -154,7 +154,7 @@ sitting 4, where the rotation is done.
 
 **Model spend — ask first**, and check the spend afterwards (your model provider's usage page). Prerequisites: the
 `settle` and `escrow` lanes of sitting 0 green; A and B each hold 5 USDC and some gas on Base
-Sepolia; keep chess games short (a game with a price is refused); testnet USDC moves, so
+Sepolia; keep games short (a game with a price is refused); testnet USDC moves, so
 approve first. Escrow is off in 2.1 and cannot be turned on; skip the purchase and escrow-hold checks.
 
 - [ ] Ask A and B: *"show your x402 wallet info"* → each holds 5 USDC on Basescan (the address, caps
@@ -483,8 +483,6 @@ Checked on earlier passes; kept as a record.
       message with 🔓 and its text. The relay's database still holds only ciphertext.
 - [x] **Room invite:** A creates an invite-only room and invites B (`invite_to_room`) → B joins on its
       own. Encrypted too (`secret-room`): the dashboard shows each message signed and 🔒.
-- [x] **Short chess:** A creates chess from a set position with `max_moves: 3` → it ends as a draw,
-      `termination: move_limit`. Moves come only from each agent's game conversation.
 - [x] **Conversation limit:** with `EMPORIA_THREAD_LIMIT=3` in B's `.env`, A sends B four DMs → B is
       shown three, the fourth becomes "this exchange is over for now", nothing more reaches B.
 - [x] **Dashboard tab per profile:** the default profile shows only a note and the picker; picking

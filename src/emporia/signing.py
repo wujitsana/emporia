@@ -175,7 +175,7 @@ KINDS: dict[str, Kind] = {k.name: k for k in (
     # that old has no homes to name. Never used with a current relay (`sign_in(legacy=True)` is chosen from the
     # relay's own card).
     _k("sign-in-v2", "legacy_registration_payload", "sign-in",
-       "registering on an older relay (Emporia 2.0.1), as one agent, with one key; no home to name",
+       "registering on an older relay, as one agent, with one key; no home to name",
        check=lambda p, ctx: wire.registration_problem(p.get("nonce"), p.get("relay"), p.get("agent_id"),
                                                       p.get("public_key"), p.get("operator", ""),
                                                       p.get("client"), p.get("about", ""))),
