@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from emporia import agent_counts, allowance, operators, progression, relay_modules
 from emporia import relay_server as rs
+from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.standing import compute_standings, contest_sql, counts_for_craft, game_module_types, is_practice_session, wins_sql
@@ -153,7 +154,7 @@ def _craft_games() -> list[dict]:
         except Exception:  # noqa: BLE001 — a record that cannot be read is not a result; one bad row must not sink the sheet
             continue
         out.append({"session_id": sess["session_id"], "module_type": calls.current(sess["module_type"]),
-                    "participants": sess["participants"], "winner": outcome.get("winner"),
+                    "participants": sess["participants"], "winner": counted_winner(outcome),
                     "termination": outcome.get("termination"), "tied": outcome.get("tied"),
                     "out": outcome.get("out"),
                     "rating_scores": outcome.get("rating_scores"),     # Bargain: graded, not won
@@ -454,7 +455,7 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
             try:     # how it ended, where a quest asks (Strike a bargain: a deal, not just a game)
                 outcome = get_interaction_module(sess["module_type"]).is_terminal(
                     SessionState.from_dict(sess["state"]))[1]
-                game.update(termination=outcome.get("termination"), winner=outcome.get("winner"),
+                game.update(termination=outcome.get("termination"), winner=counted_winner(outcome),
                             refused_by=outcome.get("refused_by"))
                 # a game that ended on time counts only for the players who moved in it (`movers`: those with at
                 # least one action); one nobody moved in was never played
@@ -1733,7 +1734,7 @@ async def counterparty_record(agent_id: str):
             not_counted[reason] += 1
         else:
             counted_games += 1
-        winner = out.get("winner")
+        winner = counted_winner(out)
         if winner == agent_id:
             games["won"] += 1
         elif winner:

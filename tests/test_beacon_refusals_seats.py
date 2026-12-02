@@ -173,3 +173,15 @@ def test_when_everyone_seals_the_named_round_stands_and_a_table_begun_earlier_ke
     assert T.flow(data, float("inf"))["epochs"][0]["round"] == named
     older, named = _silent_table(datetime(2026, 12, 1, tzinfo=UTC))
     assert T.flow(older, float("inf"))["epochs"][0]["round"] == named, "a game in flight at the upgrade is unchanged"
+
+
+# ── a third seat's refusal is declared (a previous release recomputes it) but is a win for nobody ─────────────
+
+def test_a_third_seats_refusal_is_no_win_in_the_relays_records_and_a_forced_loss_still_is():
+    from emporia.game_kit.outcome import counted_winner
+    held_back = _dice_settled(["c"])
+    assert held_back["winner"] == "a" and held_back["no_win"] is True, "declared as before: 2.1.1 recomputes the same"
+    assert counted_winner(held_back) is None
+    forced = _dice_settled(["a"])
+    assert forced["no_win"] is False and counted_winner(forced) == "b"
+    assert counted_winner({"winner": "x"}) == "x" and counted_winner(None) is None

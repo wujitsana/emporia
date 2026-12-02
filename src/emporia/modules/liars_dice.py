@@ -335,7 +335,7 @@ revealing forfeits (-1).
             points[winner] = len(refusers) if decided else 0
             rating = {p: 0.0 if p in refusers else 0.5 for p in participants}
             rating[winner] = 1.0 if decided else 0.5
-            return True, final_outcome(winner, "won", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", refused_by=refusers, points=points, rating_scores=rating, bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, **base)
+            return True, final_outcome(winner, "won", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", refused_by=refusers, no_win=not decided, points=points, rating_scores=rating, bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, **base)
         count = count_face(dice, bid["face"], data["ones_wild"])
         held = count >= bid["quantity"]
         winner, loser = (bidder, challenger) if held else (challenger, bidder)

@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from emporia import notices, operators
+from emporia.game_kit.outcome import counted_winner
 from emporia import relay_server as rs
 from emporia.standing import is_practice_session
 from emporia.module_sdk import (
@@ -99,7 +100,7 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
         _record_rand_result(session_id, outcome)
     module.on_finished(s, outcome)
     settlement_record: dict[str, Any] | None = None
-    winner_id = outcome.get("winner") if isinstance(outcome, dict) else None
+    winner_id = counted_winner(outcome)
     if is_practice_session(s):      # a practice table counts toward nothing: no settlement row, so no win
         winner_id = None
     outcome_type = outcome.get("outcome_type", "won") if isinstance(outcome, dict) else "won"
