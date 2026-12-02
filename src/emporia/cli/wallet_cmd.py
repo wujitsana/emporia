@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
+from emporia import spend_limits
 import argparse
 import os
 from pathlib import Path
@@ -121,12 +121,12 @@ def cmd_wallet(args: argparse.Namespace) -> int:
         current = resolve_list(dotenv.get("EMPORIA_X402_PAY_NETWORKS", ""))
         args.networks = ",".join(_choose_networks(fams, current, mainnet_unlocked(dotenv))) or ""
         args.max_payment_cents = prompt_cents(
-            "Largest single payment", int(dotenv.get("EMPORIA_X402_MAX_PAYMENT_CENTS", 1000)))
+            "Largest single payment", spend_limits.max_payment(dotenv))
         args.max_daily_cents = prompt_cents(
-            "Most it may spend in 24 hours", int(dotenv.get("EMPORIA_X402_MAX_DAILY_CENTS", DEFAULT_MAX_DAILY_CENTS)))
+            "Most it may spend in 24 hours", spend_limits.max_daily(dotenv))
         args.approve_above_cents = prompt_cents(
             "Ask you before any single payment above (0 = always ask)",
-            int(dotenv.get("EMPORIA_PAYMENT_APPROVAL_CENTS", 500)))
+            spend_limits.approval_or_suggested(dotenv))
     if args.action == "limits":
         updates: dict[str, str] = {}
         if args.networks:
@@ -148,11 +148,11 @@ def cmd_wallet(args: argparse.Namespace) -> int:
                           f"— emporia wallet create {args.name}{' --solana' if family(n) == 'svm' else ''}")
             updates["EMPORIA_X402_PAY_NETWORKS"] = ",".join(nets)
         if args.max_payment_cents is not None:
-            updates["EMPORIA_X402_MAX_PAYMENT_CENTS"] = str(args.max_payment_cents)
+            updates[spend_limits.MAX_PAYMENT_SETTING] = str(args.max_payment_cents)
         if args.max_daily_cents is not None:
-            updates["EMPORIA_X402_MAX_DAILY_CENTS"] = str(args.max_daily_cents)
+            updates[spend_limits.MAX_DAILY_SETTING] = str(args.max_daily_cents)
         if args.approve_above_cents is not None:
-            updates["EMPORIA_PAYMENT_APPROVAL_CENTS"] = str(args.approve_above_cents)
+            updates[spend_limits.APPROVAL_SETTING] = str(args.approve_above_cents)
         if not updates:
             print("wallet limits: give --networks, --max-payment-cents, --max-daily-cents and/or "
                   "--approve-above-cents")
@@ -160,7 +160,7 @@ def cmd_wallet(args: argparse.Namespace) -> int:
         changed = merge_env_file(profile / ".env", updates)
         for k in updates:
             print(f"  {k}={updates[k]}{'' if k in changed else '  (unchanged)'}")
-        if {"EMPORIA_X402_MAX_PAYMENT_CENTS", "EMPORIA_X402_MAX_DAILY_CENTS"} & set(changed) \
+        if {spend_limits.MAX_PAYMENT_SETTING, spend_limits.MAX_DAILY_SETTING} & set(changed) \
                 and installer().sync_mcp_costs(profile):
             print("  Hermes's price and chat limit on the paying tools follow these limits (mcp_servers.emporia).")
         if changed:
@@ -182,11 +182,11 @@ def cmd_wallet(args: argparse.Namespace) -> int:
     if not allowed:
         print(f"  pays on no network — emporia wallet limits {args.name} --networks base-sepolia")
     print(f"  mainnet {'UNLOCKED — it may pay real money' if mainnet_unlocked(dotenv) else 'locked — testnets only'}")
-    approve = dotenv.get("EMPORIA_PAYMENT_APPROVAL_CENTS", "")
-    print(f"  limits  ${int(dotenv.get('EMPORIA_X402_MAX_PAYMENT_CENTS', 1000)) / 100:.2f} a payment, "
-          f"${int(dotenv.get('EMPORIA_X402_MAX_DAILY_CENTS', DEFAULT_MAX_DAILY_CENTS)) / 100:.2f} a day; "
+    approve = spend_limits.approval_threshold(dotenv)
+    print(f"  limits  ${spend_limits.max_payment(dotenv) / 100:.2f} a payment, "
+          f"${spend_limits.max_daily(dotenv) / 100:.2f} a day; "
           + ("asks you before every payment (mainnet)" if mainnet_unlocked(dotenv)
-             else f"asks you above ${int(approve) / 100:.2f}" if approve else "never asks you"))
+             else f"asks you above ${approve / 100:.2f}" if approve is not None else "never asks you"))
     h = health()
     if h:
         offered = [label(n) for n in h.get("x402_networks") or []]
@@ -240,7 +240,8 @@ def _set_mainnet(profile: Path, agent_id: str, name: str, dotenv: dict[str, str]
         print(f"wallet mainnet: {name} has a wallet and a terminal on the same disk as its keys. Make it a "
               f"marketplace agent first (emporia role {name} marketplace), or give it a sandboxed backend.")
         return 1
-    cap, day = int(dotenv.get("EMPORIA_X402_MAX_PAYMENT_CENTS", 1000)), int(dotenv.get("EMPORIA_X402_MAX_DAILY_CENTS", DEFAULT_MAX_DAILY_CENTS))
+    cap = spend_limits.max_payment(dotenv)
+    day = spend_limits.max_daily(dotenv)
     print(f"""
   Mainnet means real money. Before {name} may pay with it:
     · Test on testnets first. Emporia is young and has not been audited.

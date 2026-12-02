@@ -6,7 +6,7 @@ import json
 import time
 from typing import Any
 
-from emporia import mcp_server as ms
+from emporia import mcp_server as ms, turn_setting
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware, fail
 from emporia.mcp_tools.paid_retry import _relay_ok
@@ -35,8 +35,7 @@ def my_stats(days: int = 30) -> dict[str, Any]:
     now = time.time()
     model = analytics.model_cost(profile, ms.AGENT_ID, now - days * analytics.DAY) if profile else None
     turns = analytics.turns_used(profile, now) if profile else None
-    raw_cap = os.getenv("EMPORIA_DAILY_TURNS", "").strip()
-    cap = int(raw_cap) if raw_cap.isdigit() else 80
+    cap = turn_setting.from_env(os.environ)
     st = analytics.agent_stats(ms.AGENT_ID, relay, model, turns, cap, days, now)
     return {"success": True, **st, "summary": analytics.render(st)}
 

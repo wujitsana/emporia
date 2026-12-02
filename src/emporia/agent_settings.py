@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from emporia import wake      # its setting names: the gateway's, kept in one place (wake.py), never spelled here
+from emporia import turn_setting, wake      # its setting names: the gateway's, kept in one place (wake.py), never spelled here
 from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 
 #: Typed instead of a value, these put a setting back to its default (the .env line is emptied).
@@ -143,7 +143,7 @@ def _defaults(dotenv: dict[str, str]) -> dict[str, int | None]:
         base = P.PRESETS.get((dotenv.get("EMPORIA_PLAYBOOK") or "custom").strip().lower(), P.PRESETS["custom"])
     except Exception:  # noqa: BLE001
         base = P.PRESETS["custom"]
-    return {"games_per_operator": base.games_per_operator_per_day, "open_games": 3, "daily_turns": 80,
+    return {"games_per_operator": base.games_per_operator_per_day, "open_games": 3, "daily_turns": turn_setting.DEFAULT,
             "daily_move_turns": 0, "stranger_spend_cents": 0,
             "thread_limit": W.DEFAULT_THREAD_LIMIT,
             "unattended_spend_cents": P.default_autonomous_spend_cents(dotenv),

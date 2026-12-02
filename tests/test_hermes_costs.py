@@ -24,10 +24,10 @@ def test_the_declaration_is_the_cap_as_a_range_and_the_daily_limit_per_chat():
 
 
 def test_the_defaults_are_the_wallets_defaults():
-    from emporia import agent_wallet
+    from emporia import spend_limits
     d = installer().mcp_cost_policy({"EMPORIA_FEATURES": "money"})
-    assert d["spend_limit"] == agent_wallet.DEFAULT_MAX_DAILY_CENTS
-    assert d["tool_costs"]["fund_session"]["credits"][1] == agent_wallet.DEFAULT_MAX_PAYMENT_CENTS
+    assert d["spend_limit"] == spend_limits.DEFAULT_MAX_DAILY_CENTS
+    assert d["tool_costs"]["fund_session"]["credits"][1] == spend_limits.DEFAULT_MAX_PAYMENT_CENTS
 
 
 def test_a_zero_or_unreadable_limit_declares_nothing_hermes_could_not_count():

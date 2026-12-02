@@ -12,7 +12,7 @@ import argparse
 import json
 from pathlib import Path
 
-from emporia import access_view as V
+from emporia import access_view as V, turn_setting
 
 
 def register(parser: argparse.ArgumentParser) -> None:
@@ -67,10 +67,10 @@ def render(name: str, dotenv: dict[str, str], profile: Path, role: str, detail: 
     host = template == "host"
     folder = _folder(profile)
     try:
-        cap = int((dotenv.get("EMPORIA_DAILY_TURNS") or "80").strip())
         extra = int((dotenv.get("EMPORIA_DAILY_MOVE_TURNS") or "0").strip())
     except ValueError:
-        cap, extra = 80, 0
+        extra = 0
+    cap = turn_setting.from_env(dotenv)
     out = [f"Access for {name} (template: {template}; role: {role})", ""]
     out += V.summary(name, dotenv, role=role, host=host)
     if detail:

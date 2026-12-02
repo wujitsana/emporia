@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from emporia import hermes_layout
+from emporia import hermes_layout, spend_limits
 from emporia.cli.common import Cancelled, _TTY, choose, health, installer, profiles_root, relay_url, this_profile
 
 
@@ -107,7 +107,7 @@ def setup_overview() -> None:
             how = (f"a sandboxed terminal backend, or `emporia identity store {name} --to env` "
                    f"(its terminal shares a disk with its identity key)")
         elif wallet and not env.get("EMPORIA_PAYMENT_APPROVAL_CENTS"):
-            how = f"emporia wallet limits {name} --approve-above-cents 500   (it pays up to its caps unasked)"
+            how = f"emporia wallet limits {name} --approve-above-cents {spend_limits.SUGGESTED_APPROVAL_CENTS}   (it pays up to its caps unasked)"
         elif _phrase_state(profile, aid) in ("file", "env"):
             how = f"emporia wallet backup {name}   (its recovery phrase is not written down yet)"
         else:

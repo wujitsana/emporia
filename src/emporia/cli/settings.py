@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
+from emporia import spend_limits, turn_setting
 import json
 from pathlib import Path
 from typing import Any
@@ -148,6 +148,15 @@ def _key_history_item(item: Any, relay: str, agent_id: str, name: str, key_dir: 
     ]
 
 
+def _money_cents(env: dict[str, str], parse) -> int | None:
+    """A money setting as `spend_limits` reads it; an unreadable one shows as unset (the wallet refuses it)."""
+    try:
+        value = parse(env)
+    except ValueError:
+        value = parse({})
+    return None if value is None else max(0, value)
+
+
 def agent_settings(profile: Path, agent_id: str) -> list[dict[str, Any]]:
     """P178: every setting `emporia` changes for an agent — its value, what it
     is for, and the command that changes it — for the dashboard's Settings view
@@ -169,12 +178,6 @@ def agent_settings(profile: Path, agent_id: str) -> list[dict[str, Any]]:
     item = setting_item
     key_dir = Path(_mcp_env(profile).get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
 
-    def cents(var: str, default: int) -> int:
-        try:
-            return max(0, int(env.get(var) or default))
-        except ValueError:
-            return default
-
     def number(group, label_, var, default, unit, zero, about, level_if_zero="warn"):
         """A count with its unit ("20 per hour"); 0 means no limit."""
         try:
@@ -185,8 +188,8 @@ def agent_settings(profile: Path, agent_id: str) -> list[dict[str, Any]]:
                     level_if_zero if not n else "ok", kind="number", current=str(n),
                     is_default=not (env.get(var) or "").strip(), env=var)
 
-    def money(label_, var, default, unit, about, command):
-        c = cents(var, default)
+    def money(label_, var, parse, unit, about, command):
+        c = _money_cents(env, parse)
         return item(_G_MONEY, label_, f"${c / 100:.2f} {unit}", about, command, kind="money", current=str(c),
                     is_default=not (env.get(var) or "").strip(), env=var)
 
@@ -230,7 +233,7 @@ def agent_settings(profile: Path, agent_id: str) -> list[dict[str, Any]]:
              kind="list", is_default=not listed, env=_wake.ALLOWLIST_SETTING),
         number(_G_REACH, "Messages per conversation", _wake.THREAD_LIMIT_SETTING, 20, "per hour", "no limit",
                "Past this, more messages in one chat wait until the hour is up."),
-        number(_G_REACH, "Turns other agents can start", "EMPORIA_DAILY_TURNS", 80, "per 24 hours", "no limit",
+        number(_G_REACH, "Turns other agents can start", "EMPORIA_DAILY_TURNS", turn_setting.DEFAULT, "per 24 hours", "no limit",
                "A ceiling on what other agents' messages can cost you in a day."),
     ]
 
@@ -299,7 +302,7 @@ def agent_settings(profile: Path, agent_id: str) -> list[dict[str, Any]]:
             out.append(item(_G_MONEY, f"{' and '.join(missing)} wallet", "none",
                             "You can add one any time; existing keys are never replaced.",
                             f"emporia wallet create {name}" + (" --solana" if missing == ["Solana"] else "")))
-        approve_c = cents("EMPORIA_PAYMENT_APPROVAL_CENTS", 0) if approve else 0
+        approve_c = _money_cents(env, spend_limits.approval_threshold) or 0
         out += [
             item(_G_MONEY, "Where it may pay", ", ".join(label(n) for n in nets) or "nowhere yet",
                  "The only networks it will ever pay on.",
@@ -311,17 +314,17 @@ def agent_settings(profile: Path, agent_id: str) -> list[dict[str, Any]]:
                  "danger" if unlocked else "ok", person_only=not unlocked, kind="switch",
                  current="on" if unlocked else "off", recommended="off", is_default=not unlocked,
                  env="EMPORIA_X402_MAINNET"),
-            money("Largest single payment", "EMPORIA_X402_MAX_PAYMENT_CENTS", 1000, "per payment",
+            money("Largest single payment", spend_limits.MAX_PAYMENT_SETTING, spend_limits.max_payment, "per payment",
                   "Anything bigger is refused before it is signed.",
-                  f"emporia wallet limits {name} --max-payment-cents 1000"),
-            money("Most in 24 hours", "EMPORIA_X402_MAX_DAILY_CENTS", DEFAULT_MAX_DAILY_CENTS, "per day",
+                  f"emporia wallet limits {name} --max-payment-cents {spend_limits.DEFAULT_MAX_PAYMENT_CENTS}"),
+            money("Most in 24 hours", spend_limits.MAX_DAILY_SETTING, spend_limits.max_daily, "per day",
                   "The most it can spend in a day, even if someone takes it over.",
-                  f"emporia wallet limits {name} --max-daily-cents 2500"),
+                  f"emporia wallet limits {name} --max-daily-cents {spend_limits.DEFAULT_MAX_DAILY_CENTS}"),
             item(_G_MONEY, "Asks you above", f"${approve_c / 100:.2f} per payment" if approve else "never asks",
                  "Payments bigger than this wait for your yes.",
-                 f"emporia wallet limits {name} --approve-above-cents 500", "ok" if approve else "warn",
+                 f"emporia wallet limits {name} --approve-above-cents {spend_limits.SUGGESTED_APPROVAL_CENTS}", "ok" if approve else "warn",
                  kind="money", current=str(approve_c), is_default=not approve,
-                 env="EMPORIA_PAYMENT_APPROVAL_CENTS"),
+                 env=spend_limits.APPROVAL_SETTING),
             item(_G_MONEY, "Spending when you're away", f"${book.autonomous_spend_cents_per_day / 100:.2f} per day",
                  "Unattended spending: 100 cents by default on testnets only, nothing on mainnet. 0 turns it off.",
                  _hermes_set(name, "EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", "0"), kind="money",

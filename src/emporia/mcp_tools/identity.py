@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia import wire, x_link as xlink
+from emporia import turn_setting, wire, x_link as xlink
 from emporia.env_config import env
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_agent
@@ -350,12 +350,8 @@ def _playbook_view() -> dict[str, Any]:
 
 
 def _daily_turns() -> int:
-    """How many turns relay events may start in 24 hours (the plugin's turn cap; 80 unless set)."""
-    raw = env("DAILY_TURNS", "")
-    try:
-        return max(0, int(raw)) if raw else 80
-    except ValueError:
-        return 80
+    """The setting's cap (0 = none): what the Hermes plugin enforces. Other hosts do not (see `my_settings`)."""
+    return turn_setting.parse(env("DAILY_TURNS", ""))
 
 
 _NETWORK_ID = re.compile(r"[a-z0-9]{1,16}:[A-Za-z0-9]{1,48}")
@@ -404,6 +400,8 @@ def my_settings(agent_id: str = "") -> dict[str, Any]:
             "takes_payment_on": accepts,
             "asks_operator_above_cents": agent_wallet.approval_threshold_cents(),
             "daily_turns": _daily_turns(),
+            "daily_turns_note": "set by your operator; only the Hermes plugin enforces it, so other hosts "
+                                "do not stop turns at this number",
             "wallet": "money_info",
             # your linked ERC-8004 identities as your card shows them (none: null); minting or linking is your operator's
             "identity_8004": identity,

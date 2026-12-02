@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
+from emporia import spend_limits
 import json
 import os
 from pathlib import Path
@@ -83,13 +83,13 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
         rep.fail(f"allowed to pay on {', '.join(label(n) for n in no_key)} with no wallet for it",
                  f"emporia wallet create {name}" + (" --solana" if any(family(n) == "svm" for n in no_key) else ""))
     else:
-        if not dotenv.get("EMPORIA_PAYMENT_APPROVAL_CENTS"):
+        if not dotenv.get(spend_limits.APPROVAL_SETTING):
             rep.warn("pays up to its caps without ever asking you",
-                     f"emporia wallet limits {name} --approve-above-cents 500")
+                     f"emporia wallet limits {name} --approve-above-cents {spend_limits.SUGGESTED_APPROVAL_CENTS}")
         rep.ok(f"wallet{'s' if has['evm'] and has['svm'] else ''}, pays on "
                f"{', '.join(label(n) for n in pay_nets)}, "
-               f"≤ ${int(dotenv.get('EMPORIA_X402_MAX_PAYMENT_CENTS', 1000)) / 100:.2f} each, "
-               f"≤ ${int(dotenv.get('EMPORIA_X402_MAX_DAILY_CENTS', DEFAULT_MAX_DAILY_CENTS)) / 100:.2f}/day")
+               f"≤ ${spend_limits.max_payment(dotenv) / 100:.2f} each, "
+               f"≤ ${spend_limits.max_daily(dotenv) / 100:.2f}/day")
     from emporia.networks import mainnet_unlocked
     if (has["evm"] or has["svm"]) and mainnet_unlocked(dotenv):
         rep.warn("mainnet unlocked — it may pay real money", f"emporia wallet mainnet {name} --lock")
@@ -308,8 +308,8 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
         rep.warn(f"api_server listens on {host} — anyone with API_SERVER_KEY can make {name} act and pay "
                  "within its caps; bind it to 127.0.0.1 or don't enable api_server on an Emporia agent",
                  "set API_SERVER_HOST=127.0.0.1 in its .env")
-    raw = dotenv.get("EMPORIA_DAILY_TURNS", "").strip()
-    cap = int(raw) if raw.isdigit() else 80
+    from emporia import turn_setting as _turn_setting
+    cap = _turn_setting.from_env(dotenv)
     mode = dotenv.get("EMPORIA_RELAY_TURN_TOOLS", "").strip().lower()
     if mode == "all":
         rep.warn("EMPORIA_RELAY_TURN_TOOLS=all: turns other agents start can use this agent's terminal, file, "
