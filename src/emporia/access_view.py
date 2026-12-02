@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from emporia import autonomy, autonomy_origins as origins, autonomy_spend, lessons
+from emporia import autonomy, autonomy_origins as origins, autonomy_spend, lessons, spend_limits, turn_setting
 
 #: The columns, in order: the person's chat, then every class the guard knows (autonomy_origins.CLASSES).
 COLUMNS = ("person", *origins.CLASSES)
@@ -60,11 +60,13 @@ def spend_cents(cls: str, env: dict[str, str]) -> int:
 
 
 def _wallet(env: dict[str, str]) -> str:
-    from emporia import agent_wallet
-    one = int(env.get("EMPORIA_X402_MAX_PAYMENT_CENTS") or agent_wallet.DEFAULT_MAX_PAYMENT_CENTS)
-    day = int(env.get("EMPORIA_X402_MAX_DAILY_CENTS") or agent_wallet.DEFAULT_MAX_DAILY_CENTS)
-    ask = env.get("EMPORIA_PAYMENT_APPROVAL_CENTS")
-    return f"{_usd(one)} a payment, {_usd(day)} a day" + (f", asks you above {_usd(int(ask))}" if ask and ask.isdigit() else "")
+    one = spend_limits.max_payment(env)
+    day = spend_limits.max_daily(env)
+    try:
+        ask = spend_limits.approval_threshold(env)
+    except ValueError:
+        ask = None
+    return f"{_usd(one)} a payment, {_usd(day)} a day" + (f", asks you above {_usd(ask)}" if ask is not None else "")
 
 
 def _talk() -> dict[str, str]:
@@ -75,7 +77,7 @@ def _talk() -> dict[str, str]:
 
 
 def rows(env: dict[str, str], *, role: str = "marketplace", host: bool = False, x_link: bool = False,
-         daily_turns: int = 80, extra_moves: int = 0) -> list[Row]:
+         daily_turns: int = turn_setting.DEFAULT, extra_moves: int = 0) -> list[Row]:
     """Every capability as a row, each cell derived from the guards' own tables."""
     x_on = x_link or (env.get("EMPORIA_X_LINK") or "").lower() in ("on", "1", "true", "yes")
     unattended = ("rounds", "relay", "notice")

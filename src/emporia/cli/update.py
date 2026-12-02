@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from emporia import spend_limits
 from emporia.cli.common import REPO, Report, health, hermes_root, installer, profiles_root, relay_url
 
 
@@ -262,9 +263,8 @@ def _service_install_command(unit_file: Path, service: str) -> str:
 
 def _approval_phrase(env: dict[str, str]) -> str:
     """What the mainnet unlock says about approvals, true to what the signer enforces."""
-    raw = str(env.get("EMPORIA_PAYMENT_APPROVAL_CENTS", "") or "").strip()
     try:
-        cents = int(raw) if raw else None
+        cents = spend_limits.approval_threshold(env)
     except ValueError:
         cents = None
     if cents is None:

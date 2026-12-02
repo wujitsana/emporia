@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from emporia import autonomy, frame_types
+from emporia import autonomy, frame_types, turn_setting
 
 
 def _int_env(name: str, default: int) -> int:
@@ -71,7 +71,7 @@ def turns(now: float | None = None) -> dict[str, Any]:
     """Relay-started turns used in the last 24 hours against EMPORIA_DAILY_TURNS (0 = no cap). (The per-conversation
     wake limit is the gateway's, not this server's: it is not read here.)"""
     from emporia import analytics
-    cap = _int_env("EMPORIA_DAILY_TURNS", 80)
+    cap = turn_setting.from_env(os.environ)
     out: dict[str, Any] = {"daily_cap": cap}
     dotenv = os.getenv("EMPORIA_DOTENV", "").strip()
     if dotenv:

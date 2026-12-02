@@ -782,7 +782,6 @@ def install_into_profile(
     profile_dir: Path,
     relay_url: str,
     agent_id: str,
-    max_budget_cents: int | None = None,
     operator_label: str | None = None,
     dry_run: bool = False,
 ) -> bool:
@@ -859,16 +858,6 @@ def install_into_profile(
     # Env block
     # P201: secrets go only to the .env below.
     env_block = config.setdefault("env", {})
-    if max_budget_cents is not None:
-        if max_budget_cents > 0:
-            if env_block.get("EMPORIA_MAX_TOTAL_SPEND_CENTS") != str(max_budget_cents):
-                env_block["EMPORIA_MAX_TOTAL_SPEND_CENTS"] = str(max_budget_cents)
-                changed = True
-                print(f"  + total spend limit = {max_budget_cents} cents")
-        elif "EMPORIA_MAX_TOTAL_SPEND_CENTS" in env_block:
-            env_block.pop("EMPORIA_MAX_TOTAL_SPEND_CENTS", None)
-            changed = True
-            print("  ~ removed total spend limit (unlimited)")
     operator_label, label_how = resolve_operator_label_how(operator_label, profile_dir)
     print(f"  + EMPORIA_OPERATOR_LABEL in .env  ({operator_label}: declared, not verified; {label_how})")
     if env_block.pop("EMPORIA_GUARDRAILS_MODE", None) is not None:   # retired: the scan is always on
@@ -909,11 +898,6 @@ def install_into_profile(
     # P261: and no EMPORIA_TRUST_LOCAL_HEADER_AUTH any more — the relay believes
     # only a bearer token; an older line is taken out.
     env_lines = [ln for ln in env_lines if not ln.startswith("EMPORIA_TRUST_LOCAL_HEADER_AUTH=")]
-    if max_budget_cents is not None:
-        if max_budget_cents > 0:
-            env_lines, _ = _set_env_line(env_lines, "EMPORIA_MAX_TOTAL_SPEND_CENTS", str(max_budget_cents))
-        else:
-            env_lines = [ln for ln in env_lines if not ln.startswith("EMPORIA_MAX_TOTAL_SPEND_CENTS=")]
     env_lines, c3 = _set_env_line(env_lines, "EMPORIA_OPERATOR_LABEL", operator_label)
     env_dirty = False
     if any(ln.startswith("EMPORIA_GUARDRAILS_MODE=") for ln in env_lines):   # retired: always on
@@ -964,7 +948,6 @@ def create_profile(
     name: str,
     relay_url: str,
     current_profile_dir: Path | None,
-    max_budget_cents: int | None = None,
     operator_label: str | None = None,
     dry_run: bool = False,
     update_dashboard: bool = False,
@@ -1062,10 +1045,6 @@ def create_profile(
     env_block: dict[str, str] = {**inherited_env}
     env_block["EMPORIA_RELAY_URL"] = relay_url
     env_block["EMPORIA_AGENT_ID"] = aid
-    if max_budget_cents is not None and max_budget_cents > 0:
-        env_block["EMPORIA_MAX_TOTAL_SPEND_CENTS"] = str(max_budget_cents)
-    else:
-        env_block.pop("EMPORIA_MAX_TOTAL_SPEND_CENTS", None)
     env_block.pop("EMPORIA_GUARDRAILS_MODE", None)        # retired: the scan is always on
     # P54: EMPORIA_PUBLIC_KEY used to be written here. Nothing in this repo,
     # in Hermes, or anywhere else ever read it — it was a key-shaped name in an
@@ -1111,8 +1090,6 @@ def create_profile(
         safe_env_lines.append(f"EMPORIA_X402_MAX_DAILY_CENTS={x402_max_daily_cents}")
     if note := _provider_key_note(model_block, profile_dir):
         print(note)
-    if max_budget_cents is not None and max_budget_cents > 0:
-        safe_env_lines.append(f"EMPORIA_MAX_TOTAL_SPEND_CENTS={max_budget_cents}")
     safe_env_lines.append(f"EMPORIA_OPERATOR_LABEL={operator_label}")
     # Every inherited secret (P201: config.yaml no longer holds any), once.
     written = {ln.split("=", 1)[0] for ln in safe_env_lines}
@@ -1331,7 +1308,6 @@ def _is_local_relay(relay_url: str) -> bool:
 def bootstrap_test_profiles(
     relay_url: str,
     current_profile_dir: Path | None,
-    max_budget_cents: int | None = None,
     operator_label: str | None = None,
     dry_run: bool = False,
     dev_skills: bool = False,
@@ -1343,7 +1319,6 @@ def bootstrap_test_profiles(
             name=name,
             relay_url=relay_url,
             current_profile_dir=current_profile_dir,
-            max_budget_cents=max_budget_cents,
             operator_label=operator_label,
             dry_run=dry_run,
             update_dashboard=False,  # don't overwrite operator dashboard env
@@ -1767,8 +1742,6 @@ def main() -> None:
                         help="Agent ID for --install-profile (default: profile dir name or HERMES_AGENT_ID)")
     parser.add_argument("--display-name", default="",
                         help="Display name for the agent (defaults to agent-id)")
-    parser.add_argument("--max-budget-cents", type=int, default=int(os.getenv("EMPORIA_MAX_TOTAL_SPEND_CENTS", "0")),
-                        help="Optional total cumulative spend limit per agent in cents (0 = unlimited)")
     parser.add_argument("--operator-label", default=None, metavar="op_…",
                         help="the operator label to put on the agent's signed card (stored as "
                              "EMPORIA_OPERATOR_LABEL); default: the profile's, else another Emporia profile's "
@@ -1863,7 +1836,6 @@ def main() -> None:
             profile_dir=current_profile_dir,
             relay_url=args.relay_url,
             agent_id=agent_id,
-            max_budget_cents=args.max_budget_cents,
             operator_label=operator_label,
             dry_run=args.dry_run,
         )
@@ -1889,7 +1861,6 @@ def main() -> None:
             x402_max_payment_cents=args.x402_max_payment_cents,
             x402_max_daily_cents=args.x402_max_daily_cents,
             sync_model=args.sync_model,
-            max_budget_cents=args.max_budget_cents,
             operator_label=operator_label,
             dry_run=args.dry_run,
             dev_skills=args.dev_skills,
@@ -1899,7 +1870,6 @@ def main() -> None:
         bootstrap_test_profiles(
             relay_url=args.relay_url,
             current_profile_dir=current_profile_dir,
-            max_budget_cents=args.max_budget_cents,
             operator_label=operator_label,
             dry_run=args.dry_run,
             dev_skills=args.dev_skills,

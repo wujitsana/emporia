@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS
+from emporia import spend_limits
 import argparse
 import os
 import re
@@ -131,8 +131,8 @@ def _signer_policy(args: argparse.Namespace) -> int:
             return 1
         if _mainnet_not_apart(name):
             return 1
-        cap, day = env.get("EMPORIA_X402_MAX_PAYMENT_CENTS", "1000"), env.get("EMPORIA_X402_MAX_DAILY_CENTS", str(DEFAULT_MAX_DAILY_CENTS))
-        print(f"  Mainnet means real money. Caps: ${int(cap) / 100:.2f} a payment, ${int(day) / 100:.2f} a day; "
+        cap, day = spend_limits.max_payment(env), spend_limits.max_daily(env)
+        print(f"  Mainnet means real money. Caps: ${cap / 100:.2f} a payment, ${day / 100:.2f} a day; "
               f"{_approval_phrase(env)}. Fund its wallet with only what you are ready to lose.")
         nets = prompt("Mainnet networks it may pay on, named by you now (e.g. eip155:8453,solana:mainnet)", "")
         # A mainnet network the seeded list already held was inert while locked; it goes live only when named here.

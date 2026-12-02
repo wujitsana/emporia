@@ -37,15 +37,14 @@ import os
 import sys
 import threading
 import time
+from types import SimpleNamespace
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from emporia import identity
+from emporia import identity, spend_limits
 from emporia.operator_signer import _git_ignores, _git_work_tree
-
-from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 
 _DAY_S = 24 * 3600
 _LEDGER_LOCK = threading.Lock()
@@ -99,6 +98,9 @@ def scope(s: Scope):
 def _getenv(name: str, default: str = "") -> str:
     s = _SCOPE.get()
     return s.env.get(name, default) if s is not None else os.getenv(name, default)
+
+
+_ENV = SimpleNamespace(get=_getenv)   # the wallet's settings as `spend_limits` reads them (scoped env, else process)
 
 
 def no_desktop_control(what: str) -> None:
@@ -545,15 +547,13 @@ def allowed_networks() -> list[str]:
 def max_payment_cents() -> int:
     if (r := remote()) is not None:
         return r.wallet()["max_payment_cents"]
-    raw = _getenv("EMPORIA_X402_MAX_PAYMENT_CENTS").strip()
-    return int(raw) if raw else DEFAULT_MAX_PAYMENT_CENTS
+    return spend_limits.max_payment(_ENV)
 
 
 def max_daily_cents() -> int:
     if (r := remote()) is not None:
         return r.wallet()["max_daily_cents"]
-    raw = _getenv("EMPORIA_X402_MAX_DAILY_CENTS").strip()
-    return int(raw) if raw else DEFAULT_MAX_DAILY_CENTS
+    return spend_limits.max_daily(_ENV)
 
 
 def spent_today_atomic(agent_id: str) -> int:
@@ -584,8 +584,7 @@ APPROVER = None
 def approval_threshold_cents() -> int | None:
     if mainnet_on():
         return 0                 # real money: every payment asks, whatever is set
-    raw = _getenv("EMPORIA_PAYMENT_APPROVAL_CENTS").strip()
-    return int(raw) if raw else None
+    return spend_limits.approval_threshold(_ENV)
 
 
 def _exact(amount_atomic: int) -> str:

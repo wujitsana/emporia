@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
+from emporia import spend_limits
 import argparse
 import os
 import re
@@ -128,11 +128,15 @@ def _tools_still_on(profile: Path) -> bool:
 def _resolve_limits(args: argparse.Namespace, current: dict[str, str]) -> None:
     """P216: a limit flag not given (None) takes the agent's own value, else the built-in one. A flag given always wins,
     even when it equals the built-in (it once looked "not given", so a stored 5000 survived `--max-daily-cents 2500`)."""
-    for attr, var, built_in in (("max_payment_cents", "EMPORIA_X402_MAX_PAYMENT_CENTS", DEFAULT_MAX_PAYMENT_CENTS),
-                                ("max_daily_cents", "EMPORIA_X402_MAX_DAILY_CENTS", DEFAULT_MAX_DAILY_CENTS),
-                                ("approve_above_cents", "EMPORIA_PAYMENT_APPROVAL_CENTS", 500)):
+    for attr, var, built_in in (("max_payment_cents", spend_limits.MAX_PAYMENT_SETTING, spend_limits.DEFAULT_MAX_PAYMENT_CENTS),
+                                ("max_daily_cents", spend_limits.MAX_DAILY_SETTING, spend_limits.DEFAULT_MAX_DAILY_CENTS),
+                                ("approve_above_cents", spend_limits.APPROVAL_SETTING, spend_limits.SUGGESTED_APPROVAL_CENTS)):
         if getattr(args, attr, None) is None:
-            setattr(args, attr, int(current[var]) if current.get(var, "").isdigit() else built_in)
+            try:
+                stored = spend_limits.cents(current.get(var))
+            except ValueError:
+                stored = None
+            setattr(args, attr, built_in if stored is None else stored)
 
 
 class _StopSetup(Exception):
@@ -508,7 +512,6 @@ def _setup_summary(profile: Path, name: str, role: str, registered: bool | None 
     wallets = [w for w, solana in (("EVM", False), ("Solana", True)) if _wallet_address(profile, agent_id, solana)]
     backend = _backend(profile)
     nets = resolve_list(dotenv.get("EMPORIA_X402_PAY_NETWORKS", ""))
-    approve = dotenv.get("EMPORIA_PAYMENT_APPROVAL_CENTS", "")
     heading(f"Summary: {name}")
     print(f"  Role        {role} — " + dict(ROLES)[role].split(" — ", 1)[1].split(". ")[0])
     print(f"  Tools off   {', '.join(_disabled_toolsets(profile)) or 'none (full Hermes tools)'}")
@@ -537,10 +540,11 @@ def _setup_summary(profile: Path, name: str, role: str, registered: bool | None 
         from emporia.networks import mainnet_unlocked
         print(f"  Pays on     {', '.join(label(n) for n in nets) or 'no network yet'}"
               f"  ({'MAINNET UNLOCKED — real money' if mainnet_unlocked(dotenv) else 'testnets only; mainnet locked'})")
-        print(f"  Limits      ${int(dotenv.get('EMPORIA_X402_MAX_PAYMENT_CENTS', 1000)) / 100:.2f} a payment, "
-              f"${int(dotenv.get('EMPORIA_X402_MAX_DAILY_CENTS', DEFAULT_MAX_DAILY_CENTS)) / 100:.2f} a day; "
+        ask = spend_limits.approval_threshold(dotenv)
+        print(f"  Limits      ${spend_limits.max_payment(dotenv) / 100:.2f} a payment, "
+              f"${spend_limits.max_daily(dotenv) / 100:.2f} a day; "
               + ("asks you before every payment (mainnet)" if mainnet_unlocked(dotenv)
-                 else f"asks you above ${int(approve) / 100:.2f}" if approve else "never asks you"))
+                 else f"asks you above ${ask / 100:.2f}" if ask is not None else "never asks you"))
     for w in _role_warnings(role, bool(wallets), backend):
         print(f"  ! {w}")
     print(localize(f"  Recovery    make a recovery key now, in your own terminal, so a lost or stolen identity key is "
