@@ -76,6 +76,21 @@ def late_commit(rec: dict[str, Any], rnd: int) -> bool:
     return rec.get("seen_all_at") is not None and rec["seen_all_at"] >= rand.round_time(rnd) - VOID_MARGIN_S
 
 
+def pin_problem(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -> str:
+    """Pin every other player's commitment (hash and round) the first time the whole set is seen; a later view that
+    shows a different one returns why. Once the set is complete nothing legitimate changes a commitment, so a change
+    means the relay swapped one after this player could no longer object (a draw somebody could choose)."""
+    others = {p: [c.get("hash"), c.get("beacon_round")] for p, c in commits.items() if p != agent_id}
+    pinned = rec.setdefault("pinned", others)
+    changed = [p for p, fp in others.items() if pinned.get(p) != fp] + [p for p in pinned if p not in others]
+    return f"the commitment of {', '.join(changed)} is not the one this machine saw when all were in" if changed else ""
+
+
+def stop_message(why: str) -> dict[str, str]:
+    return {"error": f"STOP, do not play this game: {why}. The draw could have been chosen by someone who saw it. "
+                     "Tell your person, and the relay's operator", "unsafe_draw": why}
+
+
 def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None,
                  relay_base: str | None = None, now: float | None = None,
                  fetch: Callable[..., str | None] = get_beacon) -> dict[str, Any]:
@@ -91,6 +106,8 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     if agent_id not in commits or len(commits) < need:
         return {"waiting": f"for the other players' commitments ({len(commits)} of {need} in)"}
     note_other_seen(rec, sess, agent_id, now)
+    if why := pin_problem(rec, commits, agent_id):
+        return stop_message(why)
     data = (sess.get("state") or {}).get("data") or {}
     rnd = max(int(c["beacon_round"]) for c in commits.values())
     ready_at = rand.round_time(rnd)
@@ -100,6 +117,9 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
                 "do": "submit_action(session_id, 'void', {'reason': 'late_commit'}) NOW, before the round is "
                       "published: you saw the other commitment too late to trust the draw. After the round the "
                       "relay refuses a void"}
+    if late_commit(rec, rnd) and rec["seen_all_at"] < ready_at:      # seen inside the margin, and no void was sent
+        return {**base, **stop_message("the last commitment reached this machine only moments before the round was "
+                                       "published, and the game was not voided in time")}
     if now < ready_at:
         return {**base, "wait_s": round(ready_at - now, 1),
                 "note": "the draw is made when this drand round is published; moves wait for it"}

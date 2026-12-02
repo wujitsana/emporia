@@ -60,8 +60,9 @@ it may be minutes old.
   secret is used: the commitments only fix the first round before it exists. Verification re-derives the
   opening, the first mover and every gate from the stored rounds (each BLS-checked) and replays the signed
   moves. A full game takes about 5 s to check. Known limit: a relay working with one player could accept that
-  player's move late and so choose among a few gates for the other side; it cannot make up a round, and a
-  relay that colludes can also drop moves.
+  player's move with an earlier time and so choose among up to 38 rounds for the other side (with at most six
+  channels, close to choosing that side's gate on every turn); it cannot make up a round, and a relay that colludes
+  can also drop moves.
 
   Balance, measured by `scripts/sim_spillway.py` (look-ahead bot v itself, 3 seeds x 3000 games, 9000 per row; target
   first mover 45–55 %, look-ahead over a greedy bot at least 80 %):

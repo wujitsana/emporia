@@ -34,6 +34,10 @@ def cached(round_no: int) -> str | None:
 #: A round drand could not give is not asked for again for this long: during an outage every caller would otherwise
 #: pay the full timeout of every host, again and again.
 MISS_TTL_S = 60.0
+#: A round this young (seconds since its publication time) may simply not be at drand's servers yet; its miss is
+#: remembered only briefly, or one request at the publication instant would block the round for a minute.
+FRESH_ROUND_S = 10.0
+FRESH_MISS_TTL_S = 2.0
 _MISS: dict[int, float] = {}
 
 
@@ -41,6 +45,8 @@ def miss_ttl(round_no: int, now: float) -> float:
     """How long a failed lookup is remembered: a round that has been out of reach for long is asked for less often
     (a minute, then five, then fifteen), so a long outage costs a few lookups an hour, not a few hundred."""
     age = now - rand.round_time(round_no)
+    if age < FRESH_ROUND_S:
+        return FRESH_MISS_TTL_S
     return MISS_TTL_S if age < 600 else 300.0 if age < 3600 else 900.0
 
 

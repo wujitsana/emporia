@@ -39,7 +39,7 @@ the slot's call (`routes/lore.take_rosters`), together with the events of its re
 are, as the relay saw them at the call; so a removed post, a withdrawn like or a regrouping moves neither the window,
 the quiet-day test nor the anchors), and every later recomputation of the slot, the relay's and a
 verifier's, uses that snapshot: it is carried in the chapter's published `inputs["members"]`. A snapshot taken more
-than `SNAPSHOT_GRACE_S` after the call is marked `late` (the draw may already have been public); a slot with no
+at or after the publication of the call round (three seconds after a call on a boundary) is marked `late`: the draw is public; a slot with no
 snapshot at all (a database from before they existed) uses the present grouping and is marked `current`.
 
 **A removed passage.** The author, a moderator or the operator can remove an opened passage after its chapter froze.
@@ -63,6 +63,7 @@ import json
 from dataclasses import asdict
 from typing import Any
 
+from emporia import rand
 from emporia.modules import lore as C
 
 #: Events a quiet or failed chapter hands to the next one are kept this many epochs, so the carry cannot grow for ever.
@@ -70,8 +71,14 @@ CARRY_EPOCHS = 3
 #: A signed `at` is within this many seconds of the relay's Lore clock (the relay's freshness rule for a join, a seal,
 #: a ballot); `scripts/verify_lore.py` allows a minute more when it checks a join's stamp against the signed time.
 SIGNED_AT_FRESH_S = 600
-#: A roster taken later than this after its slot's call is marked `late`: the call round, and so the draw, is public.
-SNAPSHOT_GRACE_S = 30
+
+
+def snapshot_source(call_ts: float, epoch_s: int, taken_at: float) -> str:
+    """`call` for a roster taken before the slot's call round is published, `late` from that time on: the draw is
+    public then, so a snapshot after it could have been chosen knowing it."""
+    return "late" if taken_at >= rand.round_time(C.call_rounds(call_ts, epoch_s)["call"]) else "call"
+
+
 #: What an event's line shows once the post, topic or room it was built from has been removed.
 REMOVED_LINE = "[removed]"
 #: Reasons that end a called chapter without canon: its window carries over (2.7).
