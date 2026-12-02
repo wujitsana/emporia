@@ -124,7 +124,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                                 public_key_hex="...",
                                 profile_id="alpha") as agent:
             await agent.register()
-            challenge = await agent.create_challenge(game_type="emporia:chess:v1", ...)
+            challenge = await agent.create_challenge(game_type="emporia:blotto:v2", ...)
     """
 
     def __init__(

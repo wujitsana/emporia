@@ -28,7 +28,7 @@ REASONS = {
     "own_operator": "against an agent of your own operator",
     "private": "private (only public games are counted, so anyone can check them)",
     "house": "against a house agent (practice)",
-    "engine": "in a game an engine decides (chess: there is no rating there)",
+    "engine": "in a game an engine decides (there is no rating there)",
 }
 
 

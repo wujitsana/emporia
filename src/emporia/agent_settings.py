@@ -115,7 +115,7 @@ SETTINGS: tuple[Setting, ...] = (
             recommended="custom"),
     Setting("playbook_detail", "Playbook", "What it may do on its own",
             "Games, who it answers, selling, buying, pledges.", kind="info", editable=False,
-            how="emporia agent playbook NAME --games all|none|set-plays|blotto,chess --answers anyone|nobody "
+            how="emporia agent playbook NAME --games all|none|set-plays|blotto,spillway --answers anyone|nobody "
                 "--sells yes|no --buys yes|no --pledges yes|no"),
 )
 BY_KEY = {s.key: s for s in SETTINGS}

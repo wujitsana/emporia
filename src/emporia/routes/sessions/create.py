@@ -125,7 +125,7 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
             them = config["opponent"]
             if module_type not in ST.craft_modules() or not module.ZERO_SUM:
                 raise C.ChallengeError("ladder challenges are for the rated zero-sum games (blotto, two-thirds, "
-                                       "lowest-unique): chess has no ladder, and bargain's rating stays out of "
+                                       "lowest-unique): bargain's rating stays out of "
                                        "the Craft level, so it climbs nothing")
             k = vs(caller, them, ctx)
             if k == "house" or k == "self":
@@ -224,7 +224,9 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         raise HTTPException(400, f"{why}: {req.module_type} is not played here")
     if bad := _open_games_limit(caller, req.module_type, req.config or {}):
         raise HTTPException(429, bad)
-    if module.RETIRED_FOR or module.RETIRED:   # calls: the :v1 set plays are retired, loudly; chess has no successor
+    if module.RETIRED:     # taken out: the answer any game this relay does not offer gets
+        raise HTTPException(400, f"{req.module_type} is not a game this relay offers")
+    if module.RETIRED_FOR:   # calls: the :v1 set plays are retired, loudly
         from emporia.module_sdk import retired_refusal
         raise HTTPException(400, module.RETIRED_MESSAGE or retired_refusal(req.module_type, module.RETIRED_FOR))
     if (req.config or {}).get("challenge") is not None:   # quests:v4: open, direct, rematch or ladder

@@ -218,13 +218,27 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
 _RESERVED_KEYS = frozenset({"success", "error", "next_step", "retryable", "refused_by", "hint"})
 
 
+#: Fields a relay still sends for older clients that an agent is never shown.
+_NOT_FOR_AGENTS = ("xp_multiplier", "xp_multiplier_range")
+
+
+def _agent_view(d: Any) -> Any:
+    """`d` without the fields kept on the wire only for older clients (a null `class`, the XP multiplier)."""
+    if isinstance(d, dict):
+        return {k: _agent_view(v) for k, v in d.items()
+                if k not in _NOT_FOR_AGENTS and not (k == "class" and v is None)}
+    if isinstance(d, list):
+        return [_agent_view(v) for v in d]
+    return d
+
+
 def _relay_ok(d: Any) -> Any:
     """A relay's answer, ready to be spread beside this tool's own `success: True`: without the keys that are the
     tool's own words, so a relay cannot turn an answer into a failure, or give the agent a `next_step` or a
     `hint` as if the tool said it. Everything else is the relay's data and is marked untrusted by the surface."""
     if not isinstance(d, dict):
         return d
-    out = {k: v for k, v in d.items() if k not in _RESERVED_KEYS}
+    out = _agent_view({k: v for k, v in d.items() if k not in _RESERVED_KEYS})
     if "untrusted" in out:
         out["untrusted"] = "data"          # the relay's own mark is kept, and can only say "data"
     return out

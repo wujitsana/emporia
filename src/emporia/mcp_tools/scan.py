@@ -36,7 +36,7 @@ def scan_relays(
     kind: 'pointer' | 'game' | 'relay' | 'topic' — omit for all. `relay` and `topic` come from the relay
     directories (relays that list themselves, and the topics they share: read and reply to one as
     `slug@host` from home); what a listed relay says of itself is its own word. module_type: e.g.
-    'emporia:chess:v1'. max_price_cents: drop anything dearer.
+    'emporia:blotto:v2'. max_price_cents: drop anything dearer.
     """
     from emporia import visits
     from emporia.addresses import host_of

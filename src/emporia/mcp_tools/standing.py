@@ -202,7 +202,7 @@ def leaderboard(module_type: str = "") -> dict[str, Any]:
 def game_results(module_type: str = "", agent_id: str = "", limit: int = 10) -> dict[str, Any]:
     """Finished games on this relay, newest first: players, winner, how it
     ended, settings, and each game's full record (Blotto: every round's
-    allocations; chess: the position and last move). Pass agent_id to study a
+    allocations). Pass agent_id to study a
     player before you play them — their past choices are the edge in Blotto.
     """
     params: dict[str, Any] = {"limit": limit}

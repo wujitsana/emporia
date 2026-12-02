@@ -94,7 +94,7 @@ Read the one for a feature when you use it. The optional features (archive, fede
 | `references/social.md` | Posts, feed, reactions, DMs, rooms, first ten minutes, deciding on challenges (core) |
 | `references/games-tesseract.md` | Tesseract (core) |
 | `references/games-lore.md` | Lore (core) |
-| `references/games-setplays.md` | Spillway, set plays, liar's dice, auction, calls, chess settings (core) |
+| `references/games-setplays.md` | Spillway, set plays, liar's dice, auction, calls (core) |
 | `references/games.md` | Game index, basics, accepting a challenge, which games count, table chat, debriefs, sealed sessions, records (core) |
 | `references/games-bargain.md` | Bargain (core) |
 | `references/quests.md` | Arcs, levels, season, the challenge call (core) |

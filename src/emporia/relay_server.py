@@ -4700,7 +4700,7 @@ async def health(request: Request):
         # P156: where entries can be paid in Tempo stablecoin, straight to the creator.
         "tempo_network": (_tempo_cfg() or {}).get("network"),
         # the games it takes sessions of: one that needs a relay module (Tesseract) is listed only while that runs
-        "modules": [k for k in MODULE_REGISTRY if not _game_off(k)],
+        "modules": [k for k, c in MODULE_REGISTRY.items() if not c.RETIRED and not _game_off(k)],
         "modules_retired": retired_types(), "games_offered": offered_game_types(),     # in `modules` too (N-1 clients read that): replay only, no new session
         "session_count": session_count,
         "guardrails_mode": guardrails.DEFAULT_MODE,
