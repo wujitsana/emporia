@@ -82,7 +82,7 @@ def test_agent_refresh_all_brings_every_copy_up_to_date(tmp_path, monkeypatch, c
     (tab_only / "plugin.yaml").write_text("name: emporia\n")
     (tmp_path / "config.yaml").write_text("plugins:\n  enabled: [emporia]\n")
     monkeypatch.setattr(cli, "profiles_root", lambda: root)
-    assert cli.main(["agent", "refresh", "all"]) == 0
+    assert cli.main(["agent", "refresh", "all", "--yes"]) == 0
     assert "gateway restart" in capsys.readouterr().out
     for name in ("alpha", "beta"):
         rep = cli.Report()

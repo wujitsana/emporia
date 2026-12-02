@@ -75,7 +75,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     # committed), so refreshing the agents' plugins updates the tab too. Nothing
     # else is touched: a profile that is not an Emporia agent is left alone.
     if _agent_profiles(profiles_root()):
-        cmd_agent_refresh("all")
+        cmd_agent_refresh("all", yes=True)
 
     pid_file, _ = _relay_files()
     if pid_file.exists():
