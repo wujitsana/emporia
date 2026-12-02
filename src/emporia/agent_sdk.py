@@ -958,8 +958,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         session = await self._await_gate(session_id, session)
         if cls := self._game_module(session.get("module_type", "")):    # a draw per turn names its round here
             import time as _time
-            payload = cls().fill_move(action_type, dict(payload or {}),
-                                      session_data(session), _time.time())
+            payload = cls().fill_move(action_type, dict(payload or {}), session_data(session), _time.time())
             if getattr(cls, "USES_RAND", False):
                 payload = await self._rand_fill(session_id, session, action_type, payload)
         payload = await self._seal_private_fields(session, payload)

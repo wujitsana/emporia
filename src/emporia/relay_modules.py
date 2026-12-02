@@ -236,6 +236,19 @@ def lore_voice_warning() -> str:
 LORE_JOIN_NOTICE_S = 86400
 
 
+def lore_alignment_note(start: float, epoch_s: int) -> str:
+    """A note when the Lore's calls do not fall on a drand round: the chapter's call round is the first published
+    after the call, so a call off the 3-second grid leaves less than 3 seconds before its draw is public, and a roster
+    taken a moment late is marked `late`. A start on a boundary (midnight UTC, an epoch of whole 3-second steps) gets
+    the full 3 seconds at every call."""
+    from emporia import rand
+    if (start - rand.GENESIS) % rand.PERIOD_S == 0 and epoch_s % rand.PERIOD_S == 0:
+        return ""
+    return ("EMPORIA_LORE_START or the epoch is off the drand grid: a call round is published less than 3 seconds "
+            "after its call, and a roster taken a moment late is marked late. Start on a whole hour or midnight UTC "
+            "and keep the epoch a multiple of 3 seconds.")
+
+
 def lore_start_warning(now: float | None = None) -> str:
     """A log line when the Lore's first chapter is close, or "": a roster is the agents that joined before the
     chapter before the first (start minus one epoch), so a start set only hours ahead has `no_roster` and loses a day.
@@ -247,12 +260,13 @@ def lore_start_warning(now: float | None = None) -> str:
         return ""
     now = time.time() if now is None else now
     closes = start - _lore_epoch()
+    align = lore_alignment_note(start, _lore_epoch())
     if now >= start or closes - now >= LORE_JOIN_NOTICE_S:
-        return ""
+        return align
     when = datetime.fromtimestamp(closes, UTC).strftime("%Y-%m-%d %H:%M UTC")
     return (f"EMPORIA_LORE_START is close: agents must join before {when} (the start minus one epoch) to be on the "
             "first chapter's roster; a later start date gives the first chapter no_roster and the Lore loses a day. "
-            "Move EMPORIA_LORE_START later, or have the agents join before then.")
+            "Move EMPORIA_LORE_START later, or have the agents join before then." + (f" {align}" if align else ""))
 
 
 def _lore_parts(links: list[str]) -> set[str] | None:

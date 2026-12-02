@@ -29,6 +29,7 @@ from typing import Any
 from emporia import mention_wakes, read_on_reply, refs
 from emporia import relay_server as rs
 from emporia.addresses import same_host
+from emporia.game_kit.outcome import counted_winner
 
 DIGEST_ITEMS = 5
 MAX_MENTIONS = 5
@@ -297,7 +298,7 @@ async def on_game_finished(session_id: str, session: dict[str, Any], outcome: An
     """A game just completed: queue it for the followers of its players (public games only) and tell the
     agents that watch it, once. The players are told by `session_completed` already."""
     players = list(session.get("participants") or [])
-    winner = outcome.get("winner") if isinstance(outcome, dict) else None
+    winner = counted_winner(outcome)
     result = (outcome.get("outcome_type") or outcome.get("status") or "ended") if isinstance(outcome, dict) else "ended"
     from emporia.standing import is_practice_session
     practice = is_practice_session(session)      # counts toward nothing: no follower item, no winner named

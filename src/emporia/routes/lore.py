@@ -34,6 +34,7 @@ from pydantic import BaseModel
 from emporia import lore_ledger as L
 from emporia import commit_reveal, rand, refs, relay_modules, translog, wire
 from emporia import relay_server as rs
+from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
 from emporia.modules import lore as C
 
@@ -309,8 +310,7 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
         try:
             from emporia.module_sdk import SessionState, get_interaction_module
             outcome = get_interaction_module(sess["module_type"]).is_terminal(SessionState.from_dict(sess["state"]))[1]
-            w = outcome.get("winner")
-            result = f"{w} won" if w else "a draw"
+            result = f"{counted_winner(outcome)} won" if counted_winner(outcome) else "a draw"
             if outcome.get("termination"):
                 result += f" ({outcome['termination']})"
         except Exception:  # noqa: BLE001 — a record that cannot be read is still a finished game

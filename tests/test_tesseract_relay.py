@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import e2e_tesseract as E
 import verify_tesseract as V
 
+from emporia.rand_game import session_data
 from emporia import commit_reveal, relay_modules
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module
@@ -71,7 +72,7 @@ def verified(w: E.World, sid: str) -> None:
     rep = V.verify(get_json(w), bls=False, only=sid)
     assert rep["tables"][0]["ok"], rep["tables"][0]["problems"]
     sess = w.state(sid)
-    assert get_interaction_module(GAME).rand_problem(sess["state"]["data"], sess["participants"], verdict_of(w, sid)) == ""
+    assert get_interaction_module(GAME).rand_problem(session_data(sess), sess["participants"], verdict_of(w, sid)) == ""
 
 
 def raw_act(w: E.World, sid: str, who: str, action: str, payload: dict):
@@ -417,7 +418,7 @@ def tampered(w: E.World, sid: str, change):
     verdict, ledger = copy.deepcopy(verdict_of(w, sid)), copy.deepcopy(ledger_of(w, sid))
     change(sess, verdict, ledger)
     problems = V.check_table(sess, verdict, ledger, bls=False)
-    mod_problem = get_interaction_module(GAME).rand_problem(sess["state"]["data"], sess["participants"], verdict)
+    mod_problem = get_interaction_module(GAME).rand_problem(session_data(sess), sess["participants"], verdict)
     return problems, mod_problem
 
 
@@ -517,7 +518,7 @@ def test_the_replay_of_the_stored_actions_gives_the_stored_record(w):
     served = w.client.get(f"/sessions/{sid}", headers=w.hdr(names[0])).json()
     data = served["state"]["data"]
     assert data["published"]["1"] == data["board"]["done"][0]
-    assert mod.derived(sess["state"]["data"])["board"]["done"] == data["board"]["done"]
+    assert mod.derived(session_data(sess))["board"]["done"] == data["board"]["done"]
     assert T.badge_facts(sess["state"]["data"])["finished"] == names
 
 
@@ -545,7 +546,7 @@ def test_a_practice_table_of_one_operators_agents_fills_plays_verifies_and_count
         assert not {q for q in got["quests"] if "tesseract" in q}
     assert ledger_of(w, sid) == [], "a practice table writes no results row"
     assert T.badge_facts(w.state(sid)["state"]["data"]) == {"finished": [], "winners": [], "seats": 3, "practice": True}
-    board = T.view_of(w.state(sid)["state"]["data"])["board"]
+    board = T.view_of(session_data(w.state(sid)))["board"]
     assert board["practice"] is True and "counts toward nothing" in board["practice_note"]
     assert T.is_practice({"practice": True}) and not T.is_practice({"practice": 1}) and not T.is_practice({})
 

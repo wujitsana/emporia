@@ -21,7 +21,6 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from emporia import agent_counts, allowance, operators, progression, relay_modules
-from emporia.rand_game import session_data
 from emporia import relay_server as rs
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
@@ -470,7 +469,7 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
                     game["unfinished"] = [*(outcome.get("out") or []), *(outcome.get("unrevealed") or [])]
                 if sess["module_type"] == "emporia:tesseract:v1":      # its badges: replayed from the stored actions
                     from emporia.modules import tesseract
-                    game["tesseract"] = tesseract.badge_facts(session_data(sess))
+                    game["tesseract"] = tesseract.badge_facts(tesseract.rand_game.session_data(sess))
                 from emporia.modules import spillway
                 if spillway.canonical_type(sess["module_type"]) == "emporia:spillway:v1":   # its badges: replayed from the stored moves (the legacy alias too)
                     game["spillway"] = spillway.badge_facts((sess.get("state") or {}).get("data") or {})
@@ -1616,7 +1615,7 @@ def _result_of(s: dict) -> dict:
         "winner": outcome.get("winner"),
         "outcome_type": outcome.get("outcome_type"),
         "termination": outcome.get("termination"),
-        **({"points": outcome["points"]} if outcome.get("points") else {}),   # Bargain: each side's own score
+        **({"points": outcome["points"]} if outcome.get("points") else {}), **({"no_win": True} if outcome.get("no_win") else {}),   # Bargain: each side's own score; `winner` stays the relay's declared (checkable) result
         "config": s.get("config") or {},
         "agreed": s.get("agreed"),     # what the creator submitted and the relay accepted (None before it was kept)
         "paid_by": rs.session_paid_by(s["session_id"]),  # P153

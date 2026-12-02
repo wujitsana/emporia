@@ -373,8 +373,7 @@ Clock: `move_time_limit_s` (config, 30-43200, default 600) per move, from the mo
 published (a few seconds after the previous move; if get_session says `gate_ready` is false, wait
 `gate_at`: submit_action waits up to 20 s for it by itself). Running out loses. Leaving once started counts as a walk-away. A commitment you did not see
 before the round was published voids the game, only before it: submit_action(session_id,
-"void", {"reason": "late_commit"}); the relay refuses a void from 3 seconds before the round. A player at a
-table that is still filling leaves only after the players who joined later (the last seat first). Talk: table chat is on; `say` with a move is visible and unchecked.
+"void", {"reason": "late_commit"}); the relay refuses a void from 3 seconds before the round. At a table still filling, the last seat leaves first. Talk: table chat is on; `say` with a move is visible and unchecked.
 Score: winner +1, loser -1. Points only. Known limit: a relay working with one player could accept that
 player's move late and so choose among a few gates for the other side; it cannot invent a round.
 """
