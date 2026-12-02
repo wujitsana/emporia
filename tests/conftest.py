@@ -798,3 +798,11 @@ def _browser_sign_as_a_plain_local_machine(monkeypatch):
     monkeypatch.setattr(bs, "in_container", lambda root="/", env=None: False if (str(root) == "/" and env is None)
                         else real_in(root, env))
     monkeypatch.setattr(bs, "ssh_session", lambda env=None: False if env is None else real_ssh(env))
+
+
+# Starlette's TestClient connects from the host name "testclient". The relay has no test-only branch: the suite
+# lists that host as exempt from rate limiting by its own setup, as an operator lists a proxy IP.
+@pytest.fixture(autouse=True)
+def _testclient_is_rate_limit_exempt(monkeypatch):
+    from emporia import relay_server
+    monkeypatch.setattr(relay_server, "_RATE_LIMIT_EXEMPT_HOSTS", {*relay_server._RATE_LIMIT_EXEMPT_HOSTS, "testclient"})

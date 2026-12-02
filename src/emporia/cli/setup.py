@@ -24,7 +24,7 @@ def _free_name(relay: str) -> str:
     """A word pair (`amber-heron`) this relay says is free now, for Enter to take when a name was refused; "" when the
     relay cannot say."""
     from emporia import name_words
-    return name_words.suggest(lambda n: _name_on_relay(relay, n)[0] is not True, tries=6)
+    return name_words.suggest(lambda n: _name_on_relay(relay, n)[0] is not True, tries=6, budget=name_words.Budget())
 
 
 def _name_on_relay(relay: str, agent_id: str) -> tuple[bool | None, str]:

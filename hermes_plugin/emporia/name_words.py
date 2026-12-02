@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import random
+import time
 import urllib.request
 from collections.abc import Callable
 
@@ -39,15 +40,50 @@ NOUNS = (
 )
 
 
+SLOW_MESSAGE = ("  The relay is slow to answer, so checking names stopped after {seconds:g} seconds. Setup goes on; "
+                "the name is checked again when the agent registers.")
+
+
+class Budget:
+    """An overall deadline for a run of name checks (each check has its own timeout, which alone could add up to
+    minutes on a slow relay): no new check starts once it has run out, so a run takes at most the deadline plus one
+    check."""
+
+    def __init__(self, seconds: float = 10.0):
+        self.seconds = seconds
+        self.end = time.monotonic() + seconds
+
+    def left(self) -> float:
+        return max(0.0, self.end - time.monotonic())
+
+
 def suggest(unusable: Callable[[str], bool] = lambda name: False, rng: random.Random | None = None,
-            tries: int = 12) -> str:
-    """A word pair `unusable(name)` does not refuse (taken here, a profile that exists, ...), or "" after `tries`."""
+            tries: int = 12, budget: Budget | None = None) -> str:
+    """A word pair `unusable(name)` does not refuse (taken here, a profile that exists, ...), or "" after `tries` or
+    once `budget` (an overall deadline) has run out; then SLOW_MESSAGE is printed."""
     pick = rng or random.SystemRandom()
     for _ in range(tries):
+        if budget is not None and budget.left() <= 0:
+            print(SLOW_MESSAGE.format(seconds=budget.seconds))
+            return ""
         name = f"{pick.choice(ADJECTIVES)}-{pick.choice(NOUNS)}"
         if not unusable(name):
             return name
     return ""
+
+
+def ask_relay_first(ask: Callable[[str], str], normalize: Callable[[str], str]) -> str:
+    """The relay a new agent joins, asked before its name (a name is checked on the relay). `normalize` is the caller's
+    relay-address check ("" = not an address). "" back = Enter: the runtime's own relay question follows, and the name
+    is checked then."""
+    print("\n  The relay is the network this agent joins. Its name is checked there, so it is asked first: type the relay's "
+          "https address (a bare host such as relay.example.net is fine), or press Enter to choose in the next step "
+          "(relays found on this machine are offered; the name is checked then).")
+    while True:
+        raw = ask("  Relay to join (Enter: choose in the next step): ").strip()
+        if not raw or normalize(raw):
+            return raw
+        print("  That is not a relay address: give its https address, with no user name or password.")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

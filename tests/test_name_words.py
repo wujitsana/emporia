@@ -48,7 +48,7 @@ def test_the_profile_question_offers_a_pair_that_is_not_an_existing_profile(monk
     setup = _plugin_setup()
     taken = set()
     monkeypatch.setattr(setup, "_profile_exists", lambda name: name in taken or taken.add(name) is not None)
-    answers = iter(["", ""])                                       # Enter, Enter
+    answers = iter(["", "", ""])                                   # Enter (profile), Enter (relay: later), Enter (name)
     args = argparse.Namespace(profile=None, here=False, relay=None, rest=[])
     name, new = setup.choose_profile(args, "default", True, lambda q: next(answers))
     assert new and re.fullmatch(r"[a-z]+-[a-z]+", name)
@@ -122,3 +122,33 @@ def test_taken_on_does_not_follow_a_redirect():
     finally:
         server.server_close()
     assert hits == ["/agents/amber-heron/available"]                # never went to /elsewhere
+
+
+def test_a_run_of_name_checks_stops_at_its_overall_deadline_and_says_so(capsys):
+    import time
+    budget = name_words.Budget(0.05)
+    seen = []
+
+    def slow(n):
+        seen.append(n)
+        time.sleep(0.06)
+        return True                                                  # every pair refused: it would try all twelve
+
+    assert name_words.suggest(slow, budget=budget) == ""
+    assert len(seen) == 1                                            # no second check after the deadline
+    out = capsys.readouterr().out
+    assert "slow to answer" in out and "0.05 seconds" in out and "checked again when the agent registers" in out
+    assert name_words.suggest(lambda n: False, budget=name_words.Budget(60))     # in time: a pair, no message
+    assert capsys.readouterr().out == ""
+
+
+def test_the_relay_is_asked_before_the_profile_name(monkeypatch):
+    import argparse
+    setup = _plugin_setup()
+    monkeypatch.setattr(setup, "_profile_exists", lambda name: False)
+    checked = []
+    monkeypatch.setattr(setup.name_words, "taken_on", lambda relay, name: checked.append(relay) or False)
+    answers = iter(["", "not a relay!", "relay.example.net", ""])           # profile, bad relay, relay, name
+    args = argparse.Namespace(profile=None, here=False, relay=None, rest=[])
+    name, new = setup.choose_profile(args, "default", True, lambda q: next(answers))
+    assert new and args.relay == "relay.example.net" and checked == ["https://relay.example.net"]
