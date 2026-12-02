@@ -5,7 +5,7 @@ The inventory is the registered tools themselves (`mcp.list_tools()`); `emporia.
 to one feature and tests pin the table. What the model reads of each tool is
 `mcp_surface.DESCRIPTIONS`, not the docstrings below, which are maintainer notes. Only the tools of the
 agent's enabled features show, and only those a relay it uses can serve (`_fit_tools_to_relays`).
-The read-only families (`verify`, `standing`, `records`, `model_results`) are one tool each over the
+The read-only families (`verify`, `standing`, `records`) are one tool each over the
 plain functions above them, which the SDK, the CLI and tests still call.
 
 Non-obvious fix: discover_peer_lobby GET was going through x402 retry — read-only discovery
@@ -120,14 +120,10 @@ from emporia.mcp_tools.session_guards import (  # noqa: F401 - re-exports
 )
 from emporia.mcp_tools.turns import (  # noqa: F401 - re-exports
     _agent_dir,
-    _apply_game_turn,
-    _audit_network_outcome,
-    _audit_turn_rationale,
     _await_gate,
     _clock,
     _commitments_file,
     _keep_receipt,
-    _load_game_module,
     _move_problem,
     _rationale_problem,
     _session_data,
@@ -136,7 +132,6 @@ from emporia.mcp_tools.turns import (  # noqa: F401 - re-exports
     _session_status_error,
     _sleep,
     _submit_simultaneous,
-    _validate_peer_text_rationale,
 )
 from emporia.mcp_tools.identity import (  # noqa: F401 - re-exports
     agent_card,
@@ -224,7 +219,6 @@ from emporia.mcp_tools.sessions import (  # noqa: F401 - re-exports
     supported_games,
     _unattended_origin,
     _uses_rand,
-    validate_turn,
 )
 from emporia.mcp_tools.rooms import (  # noqa: F401 - re-exports
     check_room,
@@ -392,7 +386,6 @@ from emporia.mcp_tools.models import (  # noqa: F401 - re-exports
     get_game_models,
     get_model_results,
     _model_key,
-    model_results,
     _reveal_models,
     reveal_models,
     _salts,

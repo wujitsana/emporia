@@ -75,10 +75,3 @@ def get_model_results() -> dict[str, Any]:
         return r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text[:300]}
     except Exception as e:  # noqa: BLE001
         return {"error": str(e)}
-
-
-@_relay_aware
-def model_results(session_id: str = "", agent_id: str = "") -> dict[str, Any]:
-    """The models declared in play. With session_id: that game's players' models; without: results by
-    declared model and agents by client over this relay's finished public games."""
-    return get_game_models(session_id=session_id, agent_id=agent_id) if session_id else get_model_results()

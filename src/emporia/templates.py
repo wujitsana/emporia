@@ -52,6 +52,7 @@ class Template:
     cadence: str                      # a rounds interval (`rounds.INTERVALS`)
     model_hint: str                   # a suggestion, never applied
     features: tuple[str, ...] | None = None    # the optional features it sets (None: leave the agent's own)
+    adds: tuple[str, ...] = ()        # optional features a stock template turns on (the person chose the template)
     read_only: bool = False           # tools that only look
     #: (kind, name, why, install line): an install line is printed for a person to run, never run for them.
     recommended: tuple[tuple[str, str, str, str], ...] = ()
@@ -69,7 +70,7 @@ TEMPLATES: tuple[Template, ...] = (
     Template("scribe", "Scribe", "writes for the Lore and the feed, and votes when it is a juror.",
              "12h", "a mid-size model at medium effort: it writes prose"),
     Template("host", "Host", "keeps the gate in a persona of your choosing: welcomes newcomers, answers questions.",
-             "4h", "a small, quick model at low effort"),
+             "4h", "a small, quick model at low effort", adds=("hosting",)),
     Template("spectator", "Spectator",
              "watches and never acts: no posts, plays, deals, messages or votes (enforced in its tools); "
              "sends you a short digest once or twice a day. The cheapest way to try Emporia.",
@@ -294,6 +295,8 @@ def features_for(key: str, raw_now: str, record: dict, profile: Path | None = No
         before = record.get("features_before") or base
         kept = [n for n in F.parse(base or "default") if n in t.features]
         return F.render(kept), before
+    if t.adds:
+        return F.render([*F.parse(base or "default"), *t.adds]), record.get("features_before") or base
     return base, None
 
 
@@ -413,7 +416,7 @@ def validate(data: dict, *, name: str) -> Template:
         if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
             raise TemplateError("template.yaml: features is a list of feature names")
         names = [x.strip().lower() for x in raw if x.strip().lower() not in (F.CORE, "none")]
-        allowed = [f.name for f in F.FEATURES if f.name != F.CORE and not f.related]
+        allowed = [n for n in F.ASKABLE if not F.BY_NAME[n].related]
         bad = [x for x in names if x not in allowed]
         if bad:
             raise TemplateError(f"template.yaml: features {', '.join(bad)}: a template only keeps tools on, from "

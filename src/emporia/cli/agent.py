@@ -55,6 +55,26 @@ def _confirm_refresh_all(targets: list[Path], yes: bool) -> bool:
     return True
 
 
+def regroup_features(profile: Path) -> str:
+    """Write an agent's tool selection in the current groups: the older room and topic names read as `hosting`, and
+    a Host template turns `hosting` on. The new EMPORIA_FEATURES value, "" when it was already right."""
+    from emporia import features as F, templates as T
+    held = installer().harvest_env(profile)
+    raw = held.get(F.SETTING, "")
+    try:
+        adds = T.get(T.current(profile), profile).adds
+        names = F.parse(raw) if raw else list(F.DEFAULTS)
+    except (T.TemplateError, F.FeatureError):
+        return ""
+    if not raw and not adds:
+        return ""
+    new = F.render([*names, *(a for a in adds if not F.read_only(raw))], F.read_only(raw))
+    if new == raw:
+        return ""
+    merge_env_file(profile / ".env", {F.SETTING: new})
+    return new
+
+
 def cmd_agent_refresh(name: str, yes: bool = False) -> int:
     """P224: `emporia agent refresh NAME|all` — the Emporia plugin copied fresh into
     each profile that has one (P295: the one plugin, carrying its skills and the
@@ -72,6 +92,12 @@ def cmd_agent_refresh(name: str, yes: bool = False) -> int:
     if name == "all" and not _confirm_refresh_all(targets, yes):
         return 1
     inst = installer()
+    from emporia import old_skills
+    for profile in targets:
+        if moved := old_skills.move_out(profile):
+            print(f"  {profile.name}: old Emporia skill copies moved to its backups ({', '.join(moved)})")
+        if new := regroup_features(profile):
+            print(f"  {profile.name}: its tools follow the current groups ({new}); restart the gateway")
     # Catalog rule 11: each agent's MCP entry names every setting Hermes hands its server.
     for profile in targets:
         if added := inst.refresh_mcp_references(profile):

@@ -302,7 +302,6 @@ TOOL_ORDER = (
     "leave_relay",
     "agent_card",
     "list_agents",
-    "validate_turn",
     "supported_games",
     "create_room",
     "list_rooms",
@@ -379,7 +378,6 @@ TOOL_ORDER = (
     "verify",
     "standing",
     "records",
-    "model_results",
     "bless",
 )
 

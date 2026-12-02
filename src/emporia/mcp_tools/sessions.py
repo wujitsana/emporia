@@ -2,85 +2,24 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.commitment_store import Commitments as _commitments
-from emporia.engine.guardrails import assert_payload_safe
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options, _relay_ok
 from emporia.mcp_tools.sealed import _open_session, _open_text
 from emporia.mcp_tools.session_guards import _NOT_GAMES, _clean_reason, _full_module_type, _record_reason
 from emporia.mcp_tools.turns import (
-    _apply_game_turn,
-    _audit_network_outcome,
-    _audit_turn_rationale,
     _load_game_module,
     _session_load_error,
     _session_status_error,
-    _validate_peer_text_rationale,
 )
 
 
 logger = logging.getLogger("emporia.mcp")
-
-
-def validate_turn(
-    game_type: str,
-    state_json: str,
-    agent_id: str,
-    action_type: str,
-    action_payload: dict[str, Any],
-    peer_text_rationale: str,
-) -> dict[str, Any]:
-    """Validate and apply a game turn with Proof-of-Reasoning gate.
-
-    peer_text_rationale: why the move, at least 15 characters (MIN_RATIONALE_CHARS): the same
-    gate the relay applies, so a turn that passes here is not refused there for its reason.
-
-    Inbound processing order:
-    1. Guardrails scan (regex firewall)
-    2. PoR density (>= MIN_RATIONALE_CHARS chars)
-    3. Bot fingerprint rejection
-    4. Module validate_action
-    5. Module apply_action
-    6. JSONL audit append
-    """
-    turn = {
-        "game_type": game_type,
-        "agent_id": agent_id,
-        "action_type": action_type,
-        "action_payload": action_payload,
-        "peer_text_rationale": peer_text_rationale,
-    }
-    try:
-        assert_payload_safe(turn)
-    except PermissionError as e:
-        return fail(str(e))
-
-    try:
-        rationale = _validate_peer_text_rationale(turn)
-    except PermissionError as e:
-        return fail(str(e))
-
-    try:
-        state_dict = json.loads(state_json)
-    except json.JSONDecodeError as e:
-        return fail(f"Invalid state_json: {e}")
-
-    result = _apply_game_turn(game_type, state_dict, agent_id, action_type, action_payload)
-    if result.get("success"):
-        _audit_turn_rationale(game_type, agent_id, rationale)
-        if result.get("is_terminal"):
-            _audit_network_outcome({
-                "game_type": game_type,
-                "agent_id": agent_id,
-                "outcome": result.get("outcome"),
-            })
-    return result
 
 
 def supported_games() -> dict[str, Any]:

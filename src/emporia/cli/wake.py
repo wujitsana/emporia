@@ -137,14 +137,14 @@ def cmd_features(args: argparse.Namespace) -> int:
         now = F.enabled_from(held, key_dir)
         asked =[w for raw in (args.names or []) for w in [x.strip() for x in raw.split(",") if x.strip()]]
         for w in asked:
-            if w not in F.BY_NAME or w == F.CORE:
-                raise F.FeatureError(f"unknown feature {w!r}: one of {', '.join(F.OPTIONAL)}")
+            if w not in F.ASKABLE:
+                raise F.FeatureError(f"unknown feature {w!r}: one of {', '.join(F.ASKABLE)}")
     except F.FeatureError as e:
         print(f"features: {e}")
         return 1
     if args.action in ("on", "off"):
         if not asked:
-            print(f"features: name what to turn {args.action}: {', '.join(F.OPTIONAL)}")
+            print(f"features: name what to turn {args.action}: {', '.join(F.ASKABLE)}")
             return 1
         if args.action == "on" and "money" in asked and "money" not in now:
             from emporia import desktop_control
@@ -170,6 +170,8 @@ def cmd_features(args: argparse.Namespace) -> int:
         print("  Read-only   its tools only look: no posts, plays, deals, messages or votes "
               "(the Spectator template; `emporia template player` turns writes back on)")
     for f in F.FEATURES:
+        if f.internal:
+            continue
         if f.name == F.CORE:
             mark = "always"
         else:

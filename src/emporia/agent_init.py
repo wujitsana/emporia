@@ -520,7 +520,7 @@ def ask_missing(args: argparse.Namespace) -> argparse.Namespace:
         if not args.features:
             from emporia import features as F
             labels = [(f.name, f"{f.title}{'  (recommended)' if f.default else ''}\n{F.option_text(f)}")
-                      for f in F.FEATURES if f.name != F.CORE]
+                      for f in F.FEATURES if f.name in F.ASKABLE]
             picked = cli.choose_many("Which optional features should it have? (core is always on)", labels,
                                      set(F.DEFAULTS))
             args.features = F.render(picked)

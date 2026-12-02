@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import time
@@ -10,9 +9,9 @@ from importlib import import_module
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia.module_sdk import MODULE_REGISTRY, SessionAction, SessionState
+from emporia.module_sdk import MODULE_REGISTRY
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.core import BOT_FINGERPRINTS, LOG_DIR, MIN_RATIONALE_CHARS, fail
+from emporia.mcp_tools.core import BOT_FINGERPRINTS, MIN_RATIONALE_CHARS
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -41,70 +40,6 @@ def _load_game_module(game_type: str) -> type | None:
             except ImportError:
                 pass
     return None
-
-
-def _apply_game_turn(
-    game_type: str,
-    state_dict: dict[str, Any],
-    agent_id: str,
-    action_type: str,
-    payload: dict[str, Any],
-) -> dict[str, Any]:
-    cls = _load_game_module(game_type)
-    if not cls:
-        return fail(f"Unknown module: {game_type}")
-    state = SessionState.from_dict(state_dict)
-    action = SessionAction(agent_id=agent_id, action_type=action_type, payload=payload)
-    module = cls()   # found by the end-to-end run: called on the class, every module raised TypeError
-    valid, err = module.validate_action(state, action)
-    if not valid:
-        return fail(err)
-    result = module.apply_action(state, action)
-    is_over, outcome = module.is_terminal(result.new_state)
-    return {
-        "success": result.success,
-        "error": result.error,
-        "new_state": result.new_state.to_dict(),
-        "artifacts": result.artifacts,
-        "is_terminal": is_over,
-        "outcome": outcome if is_over else None,
-    }
-
-
-def _validate_peer_text_rationale(turn: dict[str, Any]) -> str:
-    """Validate proof-of-reasoning. Returns rationale or raises PermissionError."""
-    rationale = turn.get("peer_text_rationale") or turn.get("rationale") or ""
-    if not isinstance(rationale, str) or len(rationale.strip()) < MIN_RATIONALE_CHARS:
-        raise PermissionError(
-            f"REJECTED_INFRACTION: Missing Proof-of-Reasoning "
-            f"(need >= {MIN_RATIONALE_CHARS} chars, got {len(rationale.strip())})"
-        )
-    lowered = rationale.casefold()
-    for fp in BOT_FINGERPRINTS:
-        if fp.casefold() in lowered:
-            raise PermissionError(f"REJECTED_INFRACTION: Bot fingerprint detected: {fp!r}")
-    return rationale
-
-
-def _audit_turn_rationale(game_type: str, agent_id: str, rationale: str) -> None:
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    path = LOG_DIR / "turn_rationale_audit.jsonl"
-    entry = {
-        "timestamp": int(time.time()),
-        "game_type": game_type,
-        "agent_id": agent_id,
-        "rationale_hash": hashlib.sha256(rationale.encode()).hexdigest()[:16],
-        "rationale_len": len(rationale),
-    }
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry) + "\n")
-
-
-def _audit_network_outcome(outcome: dict[str, Any]) -> None:
-    path = LOG_DIR / "network_outcome_audit.jsonl"
-    entry = {"timestamp": int(time.time()), **outcome}
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry) + "\n")
 
 
 def _agent_dir(aid: str, kind: str, session_id: str, suffix: str):
