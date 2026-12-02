@@ -171,7 +171,7 @@ def _role_for_a_profile_with_tools(name: str, profile: Path, asked: bool) -> str
                        "`hermes emporia setup -- --role marketplace`). Nothing was written."))
         raise _StopSetup
     from emporia import setup_choices as sc
-    heading("Role", "An existing profile keeps its tools until you choose.")
+    heading("What will this agent do?", "An existing profile keeps its tools until you choose.")
     print(localize(f"  {name} is an existing profile with {_tools_on(profile)} still on. An Emporia agent shouldn't "
                    "have them. Marketplace turns them off for every chat in this profile, not only Emporia; developer "
                    "keeps them, with no wallet. Other agents will talk with this profile's character, and anything "
@@ -272,7 +272,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     if fast:
         _recommend(args, existing, profile)
         _set_tty(False)         # from here every question takes its recommended answer
-    heading("Role and keys", "Its role decides which of its own tools could ever reach its keys.")
+    heading("What will it do, and where do its keys live?", "What it does decides which of its own tools could ever reach its keys.")
     # An existing agent keeps its role unless told otherwise: re-running setup
     # (to update its plugin, say) must not quietly take a developer's terminal.
     # A profile with a config but no agent yet (a half-made one from a first run that stopped, or a bare
@@ -439,7 +439,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     _setup_playbook(profile, name, args.playbook, existing)
     _setup_wake(profile, name, args.wake, existing)
     _setup_busy_input(profile, existing, fast)
-    _setup_self_review(profile, existing, fast)
+    _setup_self_review(profile)
     _setup_notices(profile, existing, fast)
     template_key = _setup_template(profile, name, args, existing)
     rounds_every = _setup_optional(profile, name, args, existing, wallet=bool(wallet))

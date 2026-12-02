@@ -185,17 +185,6 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
             _o("steer", "the second event is folded into the running turn."),
             _o("interrupt", "the running turn is aborted and the new event starts one (Hermes's own default).")),
            "hermes -p NAME config set display.busy_input_mode queue|steer|interrupt"),
-    Choice("self_review", "Should Hermes review this agent's conversations to save memories and skills on its own?",
-           "After a few turns Hermes forks a background copy of the whole conversation to decide what to remember "
-           "and which skills to write or patch (auxiliary.background_review in its config.yaml). On an Emporia "
-           "agent that conversation is strangers' text, and the copy holds memory and skill write tools. In "
-           "testing it cost about 350k tokens for an hour of play and saved nothing. This is a setting of the "
-           "whole profile, so it also covers your own chats with it.",
-           (_o("off", "no automatic review. The agent still keeps memory and skills when you or it use the tools "
-                      "on purpose. Fewer tokens, and strangers' text cannot reach memory or skills that way.", True,
-               "Cheaper and safer for an agent that talks to strangers."),
-            _o("on", "Hermes's own default: it reviews in the background and may save or edit memories and skills.")),
-           "hermes -p NAME config set auxiliary.background_review.enabled false|true"),
     Choice("notices", "Send me Emporia notices on {channel}?",
            "One short message a day at most, and none when nothing is new: a newer Emporia plugin in the Hermes "
            "catalog, the runtime behind the plugin, game moves that waited for the daily turn cap, a reply waiting "
@@ -374,7 +363,7 @@ def default(key: str) -> str:
 #: What "use the recommended settings for everything?" answers, in the order a person weighs them (money and reach
 #: first). Rounds are not here: what it spends in tokens is asked either way (cli/template._ask_rounds).
 FAST_PATH_KEYS = ("role", "keys", "wallet", "signer", "wake", "playbook", "accept", "blessings",
-                  "blessing_amount", "template", "about", "notices", "self_review", "busy_input", "sync_model", "register")
+                  "blessing_amount", "template", "about", "notices", "busy_input", "sync_model", "register")
 
 
 def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS) -> list[str]:
@@ -482,8 +471,11 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
              _first(c["rounds"], rounds or "off") + ("; one Hermes cron job named 'Emporia — rounds'" if rounds else ""),
              c["rounds"].change, "rounds"),
         line("Template", template, _first(c["template"], template), c["template"].change, "template"),
-        *([line("Self-review", self_review, _first(c["self_review"], self_review), c["self_review"].change.replace(
-            "NAME", name), "self_review")] if self_review in ("on", "off") else []),
+        *([line("Self-review", self_review, "Hermes's own background review of conversations to save memories and skills"
+                + (": off, so strangers' text has no write path into memory or skills and no tokens go to it"
+                   if self_review == "off" else ": on, Hermes's own default; the copy holds memory and skill write tools"),
+                f"hermes -p {name} config set auxiliary.background_review.enabled false|true", "self_review")]
+          if self_review in ("on", "off") else []),
         *([line("Notices", notices, _first(c["notices"], notices) + ("; one Hermes cron job named 'Emporia — notices'"
                                                                     if notices == "on" else ""), c["notices"].change,
                 "notices")] if notices in ("on", "off") else []),

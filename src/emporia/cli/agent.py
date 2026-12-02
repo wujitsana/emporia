@@ -221,7 +221,7 @@ def _setup_playbook(profile: Path, name: str, chosen: str, existing: bool) -> No
     if not chosen and (existing and current or not _TTY):
         return
     if not chosen:
-        heading("Playbook", "What it may do on its own: games, selling, buying. Never its style.")
+        heading("What may it do on its own?", "Games, selling, buying. Never its style.")
         chosen = choose_setting("playbook")
     merge_env_file(profile / ".env", {"EMPORIA_PLAYBOOK": chosen, **{var: "" for var in P.SETTINGS}})
 
