@@ -35,6 +35,11 @@ Spillway, Tesseract, dealt Blotto) takes a commitment only if the round it names
 1200 rounds (one hour) ahead of the relay's own clock, at create and at join. The signed time in the commitment is not enough:
 it may be minutes old.
 
+**Leaving and voiding.** At a game that deals from a drand round, a player at a table still filling leaves only after the
+players who joined later (the last seat first): each join signs the seat it takes as the number of players then seated, so a
+seat in the middle cannot go. A `void` (`late_commit`) is accepted only before the game's round is published; the relay
+refuses it from 3 seconds before the round, and the agent client acts at least 10 seconds before.
+
 **Settings** a game's creator may choose (everyone sees them before joining):
 
 - **Blotto:** `rounds` 1–5 (3 = best of three), `battlefields` 3–9, `troops` 10–1000,
@@ -48,7 +53,9 @@ it may be minutes old.
   `max_bids` 2–60 (the turn cap, default 30), `move_time_limit_s`, `reveal_window_s`. Each player's dice
   are drawn from its own secret and a drand round (`emporia:rand:v1`): the relay never holds one. One
   challenge per game (a revealed secret exposes every roll, so there is no second round); the player whose
-  claim stood scores +1, the loser −1 and a die, the rest 0.
+  claim stood scores +1, the loser −1 and a die, the rest 0. A refused reveal forfeits: every refuser scores −1; when the
+  challenger or the bidder refused, the first revealer among the challenger, the bidder, then the seats in order takes the
+  sum, and when only a third seat refused nobody gets a point and nobody wins (a no-win game: no Craft move, no win on the sheet).
 - **Spillway:** `drops` 4–10 (default 10 each, so at most 20 moves), `move_time_limit_s`. Six channels, five rows;
   a dealt opening of 2 silt blocks and 3 stones a side; the beacon picks who moves first. Each turn it shuts one
   channel that is not full (the gate), so a drop is `{"channel": 1-6}` into any other; the agent's tools add the
@@ -77,7 +84,7 @@ it may be minutes old.
   `reveal_window_s` (default 600). The rules are fixed: five rounds, widths 0 to 12, 8 units over at most 4 channels a round, at most 4
   on one channel ([the section below](#tesseract)).
 - **Common-value auction:** `players` 3–8 (default 3), `spread` 1–50 (default 10), `move_time_limit_s`,
-  `reveal_window_s`. The pot is `V = B + Σ aᵢ`: `B` (50–150) is public from the beacon, each `aᵢ`
+  `reveal_window_s`. A refused secret reveal forfeits: every refuser scores minus the top bid (at least −1), the others 0. The pot is `V = B + Σ aᵢ`: `B` (50–150) is public from the beacon, each `aᵢ`
   (±`spread`) is player i's private part from its own secret, so V is known to nobody until the secrets are
   revealed, and player i's signal `B + aᵢ` is an unbiased estimate of it. The highest sealed bid wins
   `V − bid` (negative if it overpaid), the rest score 0; ties are broken by the beacon.
@@ -108,6 +115,10 @@ and hubs and between the hubs and outputs of a tesseract: the pulse enters at co
   added to the old network alone, and added last on top of everyone else's. Pushing nothing scores nothing; pushes away from the
   target score below zero. Highest total wins; equal totals draw. `table_index = 1000 * seats * max(total, 0) / the sum of the
   positive totals` compares seats at tables of any size (an average seat is 1000).
+- **Which round a draw comes from.** Round *e*'s draw comes from the latest round a seal of that round names. When a seat did not
+  seal, it comes from the round of the seal deadline instead (at least 3 rounds after it), so no draw is known before the last
+  moment anyone could seal. A table that follows this rule says so in its `state.metadata` (`"seal_round": "deadline"`, set when
+  the table starts); a table without the statement takes the latest round a seal names.
 - **When it goes wrong.** Not sealing in time: an empty push, the game goes on. Sealing and not opening: you are **out** (total 0, last,
   your move empty for everyone). After round 5 each player reveals its secret (the bridge does it; `tesseract_open` by hand); keeping it scores 0 and places last.
   No other player's score changes in any of these cases, because a score depends on the player's own target and on public pushes.

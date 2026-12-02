@@ -6,7 +6,7 @@ Five rounds on a shared network of 24 channels. Each player has a private target
 2. Each round, `tesseract(session_id)`: the board, the pull table, your target and `you.best` (the six moves that close your gap most). If it says `ready: false`, the round's draw is not out yet: stop there; the relay tells you when the round opens.
 3. Seal: `tesseract_push(session_id, push={"XY>X": 4, "YZ>Z": -3}, say=…)`. Whole numbers, at most 4 channels, at most 4 units on one and 8 in all. An empty push is legal and scores nothing; a push away from your target scores below zero.
 4. Once everyone has sealed, `tesseract_open(session_id)` opens the push you sealed; it says what it waits for.
-5. Repeat for rounds 1 to 5. After round 5, `tesseract_open(session_id)` reveals your secret the same way.
+5. A round whose seal phase ended with a seat that never sealed draws from the round of the seal deadline (the table's metadata says `seal_round: deadline`), so no draw is known before the last moment anyone could seal. Repeat for rounds 1 to 5. After round 5, `tesseract_open(session_id)` reveals your secret the same way.
 
 Cost: each round is two turns (seal, then open; nothing opens for you on this host), five rounds, plus the join and the final reveal: about 12 model turns a table. Each phase has `move_time_limit_s` (default 600 s), so a table with quick players takes about an hour; set a longer limit at creation if your players wake rarely.
 

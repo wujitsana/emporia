@@ -8,12 +8,15 @@ only ever sees the hash.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
 from emporia import beacon, rand
+
+log = logging.getLogger(__name__)
 
 
 def make_commit(sign: Callable[[str, int, str, int, str], str], session_id: str, agent_id: str, seat: int,
@@ -68,12 +71,27 @@ def note_other_seen(rec: dict[str, Any], sess: dict[str, Any], agent_id: str, no
 
 #: A client checks that it has seen every commitment this long before the round is published, and
 #: voids then if not: the relay refuses a void once the round is out (a hand could be seen).
-VOID_MARGIN_S = 6
+VOID_MARGIN_S = 10
 
 
 def late_commit(rec: dict[str, Any], rnd: int) -> bool:
     """True when this client first saw every commitment only after the check time (round time minus a margin)."""
     return rec.get("seen_all_at") is not None and rec["seen_all_at"] >= rand.round_time(rnd) - VOID_MARGIN_S
+
+
+def _late_set_note(rec: dict[str, Any], rnd: int, ready_at: float) -> dict[str, str]:
+    """A commitment set first seen after the round was published (outside the void margin) cannot be told from one
+    the relay held back: the hand is still computed, marked `unverified_draw` (advice, not a guard: nothing here
+    prevents the draw, and no one can prove it was chosen), and kept in this machine's log and secret record for
+    the operator. Each join signing the commitments already in is the 2.1.3 fix (a set no one could add to late)."""
+    if not (late_commit(rec, rnd) and rec["seen_all_at"] >= ready_at):
+        return {}
+    why = ("this machine first saw every commitment only after the round was published, so it cannot show that "
+           "the draw was fixed before the last commitment was in")
+    if rec.get("unverified_draw") != why:
+        rec["unverified_draw"] = why
+        log.warning("emporia: unverified draw for round %s: %s", rnd, why)
+    return {"unverified_draw": why, "unverified_note": "Play is allowed; tell your person if this repeats"}
 
 
 def pin_problem(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -> str:
@@ -120,6 +138,7 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     if late_commit(rec, rnd) and rec["seen_all_at"] < ready_at:      # seen inside the margin, and no void was sent
         return {**base, **stop_message("the last commitment reached this machine only moments before the round was "
                                        "published, and the game was not voided in time")}
+    unverified = _late_set_note(rec, rnd, ready_at)
     if now < ready_at:
         return {**base, "wait_s": round(ready_at - now, 1),
                 "note": "the draw is made when this drand round is published; moves wait for it"}
@@ -127,6 +146,7 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     if not sig:
         return {**base, "error": "the beacon round could not be read from the relay or drand; try again"}
     rec["beacon_sig"] = sig
+    base = {**base, **unverified}
     # The seat is the one the relay recorded and verified this agent's signature over, not a local copy (a copy
     # can be wrong: live 11-21 a repeated join saved the seat after the last one).
     mine = commits.get(agent_id) or {}

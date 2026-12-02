@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from emporia import relay_server as rs
+from emporia.rand_game import ruled, session_data
 from emporia.routes.session_notify import turn_notice
 from emporia.module_sdk import (
     SessionState,
@@ -39,7 +40,7 @@ async def _announce_clock_phase(session_id: str, wait: bool = False) -> bool:
     data = ((s.get("state") or {}).get("data") or {})
     now = datetime.now(UTC).timestamp()
     try:
-        cp = module.clock_phase(data, now)
+        cp = module.clock_phase(ruled(data, (s.get("state") or {}).get("metadata")), now)
     except Exception:  # noqa: BLE001 — nothing to say then
         return False
     if not cp or not cp["pending"] or now >= float(cp["deadline"]):
@@ -89,7 +90,7 @@ async def _clock_tick(session_id: str) -> None:
     if not module.HAS_CLOCK_PHASE:
         return
     try:
-        cp = module.clock_phase(((s.get("state") or {}).get("data") or {}), datetime.now(UTC).timestamp())
+        cp = module.clock_phase(session_data(s), datetime.now(UTC).timestamp())
     except Exception:  # noqa: BLE001 — the sweep is the backstop
         return
     if not cp:

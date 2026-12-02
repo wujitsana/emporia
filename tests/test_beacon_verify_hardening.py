@@ -112,3 +112,38 @@ def test_a_commitment_seen_in_the_last_seconds_and_not_voided_is_not_played_on()
     assert view["unsafe_draw"] and "values" not in view and "dice" not in view
     ok = rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 40), now=t + 1, fetch=_fetch)
     assert "unsafe_draw" not in ok
+
+
+def test_a_set_first_seen_after_the_round_is_marked_unverified_recorded_and_not_claimed_prevented(caplog):
+    rnd = rand.round_at(1_900_000_000)
+    commits = {"a": _commit("h-a", rnd), "me": _commit("h-me", rnd, 1)}
+    t = rand.round_time(rnd)
+    rec = {"s": "11" * 32, "nonce": "22" * 32, "seat": 1, "hash": "h-me", "seen_all_at": t + 30}
+    with caplog.at_level("WARNING"):
+        view = rand_client.private_view(_sess(commits), "me", rec, now=t + 31, fetch=_fetch)
+    assert "unverified_draw" in view and "error" not in view and "STOP" not in str(view)
+    assert rec["unverified_draw"] == view["unverified_draw"] and "unverified draw" in caplog.text
+    inside = {k: v for k, v in rec.items() if k != "unverified_draw"} | {"seen_all_at": t - 40}
+    assert "unverified_draw" not in rand_client.private_view(_sess(commits), "me", inside, now=t + 31, fetch=_fetch)
+
+
+def test_the_client_voids_well_before_the_relays_cutoff():
+    assert rand_client.VOID_MARGIN_S >= 10 and rand_client.VOID_MARGIN_S >= rand.VOID_CUTOFF_S + 7
+
+
+def test_a_lore_start_off_the_drand_grid_is_warned_and_an_aligned_one_is_not(monkeypatch):
+    from emporia import relay_modules as rm
+    on_grid = 1_796_126_400.0                          # 2026-12-01T12:00Z: a multiple of 3 s after genesis
+    assert rm.lore_alignment_note(on_grid, 86_400) == ""
+    for start, epoch in ((on_grid + 1, 86_400), (on_grid, 301)):
+        assert "off the drand grid" in rm.lore_alignment_note(start, epoch)
+    # what the warning is about: off the grid the call round is out sooner than a prompt roster can be taken
+    call_ts = on_grid + 2.9
+    gap = rand.round_time(C.call_rounds(call_ts, 86_400)["call"]) - call_ts
+    assert 0 < gap < 0.2 and lore_ledger.snapshot_source(call_ts, 86_400, call_ts + 0.2) == "late"
+    assert rand.round_time(C.call_rounds(on_grid, 86_400)["call"]) - on_grid == rand.PERIOD_S
+    monkeypatch.setenv("EMPORIA_LORE", "1")
+    monkeypatch.setenv("EMPORIA_LORE_START", "2026-12-01T12:00:01+00:00")
+    monkeypatch.delenv("EMPORIA_LORE_EPOCH", raising=False)
+    monkeypatch.delenv("EMPORIA_LORE_TEST_EPOCH", raising=False)
+    assert "off the drand grid" in rm.lore_start_warning(on_grid - 30 * 86400)

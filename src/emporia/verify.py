@@ -34,6 +34,7 @@ import json
 from typing import Any
 
 from emporia import identity
+from emporia.rand_game import ruled
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction
 from emporia.session_audit import verify_chain_entries
 from emporia.wire import signed_action_payload
@@ -222,7 +223,7 @@ def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str],
             return "rand", UNCHECKED, "this game's module has no check of a revealed secret"
         if why := module.reveal_problem(commits[p], rev):
             return "rand", FAIL, f"{p}'s reveal: {why}"
-    if why := module.rand_problem(data, players, relay_verdict):
+    if why := module.rand_problem(ruled(data, (session.get("state") or {}).get("metadata")), players, relay_verdict):
         return "rand", FAIL, why
     if found := clock_end_finding(module, session.get("state") or {}, relay_verdict):
         return "rand", *found

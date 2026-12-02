@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from emporia import mcp_server as ms
+from emporia.rand_game import session_data
 from emporia import identity_card
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
@@ -95,7 +96,7 @@ def submit_action(
         step_number = sess["step_number"]
     if cls is not None:       # a draw per turn: the move names its next round here, the agent types only its choice
         payload = cls().fill_move(action_type, dict(payload or {}),
-                                  (sess.get("state") or {}).get("data") or {}, time.time())
+                                  session_data(sess), time.time())
     if getattr(cls, "USES_RAND", False):
         if action_type == "reveal" and "move" not in (payload or {}):   # (a sealed bid's reveal carries its move)
             # the secret never leaves this machine until now

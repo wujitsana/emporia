@@ -25,6 +25,7 @@ import websockets
 from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod
+from emporia.rand_game import session_data
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin
@@ -957,8 +958,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         session = await self._await_gate(session_id, session)
         if cls := self._game_module(session.get("module_type", "")):    # a draw per turn names its round here
             import time as _time
-            payload = cls().fill_move(action_type, dict(payload or {}),
-                                      (session.get("state") or {}).get("data") or {}, _time.time())
+            payload = cls().fill_move(action_type, dict(payload or {}), session_data(session), _time.time())
             if getattr(cls, "USES_RAND", False):
                 payload = await self._rand_fill(session_id, session, action_type, payload)
         payload = await self._seal_private_fields(session, payload)

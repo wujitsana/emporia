@@ -602,3 +602,54 @@ def test_the_2_1_2_client_works_against_a_2_1_1_relay(relay211):
             assert seen["status"] == "active" and sorted(seen["participants"]) == sorted(names)
 
     asyncio.run(play())
+
+
+# ── the Tesseract deadline round, stated by the relay in `state.metadata` ───────────────────────────────────────────
+
+def _silent_sealer_table(client, monkeypatch, *, flagged: bool):
+    """A five-seat Tesseract table played with one seat that never seals round 2. `flagged` False builds the table
+    as a relay that does not state the rule would (no `seal_round` in its metadata)."""
+    from emporia.modules import tesseract as T
+    if not flagged:
+        start = T.TesseractModule.initial_state
+
+        def unstated(self, participants, config):
+            st = start(self, participants, config)
+            st.metadata.pop("seal_round", None)
+            return st
+        monkeypatch.setattr(T.TesseractModule, "initial_state", unstated)
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import e2e_tesseract as E
+    world = E.World(client)
+    try:
+        names = [world.register(f"sl{uuid.uuid4().hex[:6]}_{i}") for i in range(5)]
+        sid = world.table(names)
+        E.play(world, sid, names, {}, sit_out={(names[0], 2)})
+    finally:
+        world.close()
+    return sid, names
+
+
+def test_a_flagged_silent_seal_table_under_2_1_1_is_recorded_and_does_not_crash(client, monkeypatch, v211):
+    """What 2.1.1's verify says of a table the 2.1.2 relay started (`seal_round: deadline`) with a silent sealer. 2.1.1
+    knows no such rule and looks for the beacon of the round the seals name, so it is expected to disagree; the owner
+    accepts that (our agents update with the relay). This asserts only that it runs to a verdict; the verdict is kept
+    in the assertion message so a run shows it. 2.1.2 reads the same table as ok."""
+    from emporia.verify import verify_game
+    sid, agents = _silent_sealer_table(client, monkeypatch, flagged=True)
+    assert rs.load_session(sid)["state"]["metadata"].get("seal_round") == "deadline"
+    record = _record(client, sid, agents)
+    assert verify_game(**record)["verdict"] == "ok", "2.1.2 verifies its own table"
+    old = run211(v211, "game", record=record)           # run211 itself fails on a crash of the 2.1.1 code
+    assert old["verdict"] in ("ok", "fail", "unchecked"), old
+    print("2.1.1 verify of a flagged silent-seal table:", old["verdict"], old["failed"])
+
+
+def test_a_2_1_2_verify_of_an_unflagged_silent_seal_table_stays_ok(client, monkeypatch):
+    """A table made before the update (no statement in its metadata) keeps the round its seals name, in 2.1.2's
+    verify and in the relay's own replay."""
+    from emporia.verify import verify_game
+    sid, agents = _silent_sealer_table(client, monkeypatch, flagged=False)
+    assert "seal_round" not in rs.load_session(sid)["state"]["metadata"]
+    report = verify_game(**_record(client, sid, agents))
+    assert report["verdict"] == "ok", report["findings"]

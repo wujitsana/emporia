@@ -11,7 +11,8 @@ Chance, and nothing hidden from the beacon. Each player commits `sha256(s || non
 
     opening network   open_network(rand("tesseract", R0))                       public
     target of seat i  deal_target(priv_i("target", R0))                         only player i can compute it
-    round e (1..5)    pulses and dark channels from rand("tesseract:e", Re)     Re = the latest round a seal names
+    round e (1..5)    pulses and dark channels from rand("tesseract:e", Re)     Re = the latest round a seal names; when a seat
+                                                                            did not seal, the round of the seal deadline
 
 Play, per round `e`: each player seals a push (`seal` {"commitment", "round", "epoch"}: the hash of its move and a
 nonce, and the drand round the pulses come from, which must lie 3 to 40 rounds ahead of the relay's clock and later
@@ -80,9 +81,6 @@ def is_practice(config: Any) -> bool:
     return isinstance(config, dict) and config.get("practice") is True
 
 
-DEADLINE_ROUND_FROM = 1796774400      # 2026-12-09T00:00:00Z: set to the 2.1.2 relay update time at release
-
-
 def _ts(iso: str) -> float:
     return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
 
@@ -139,7 +137,7 @@ def flow(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
                     "pending": [p for p in sealed if p not in opens], "out": out, "last_round": last_round}
         named = [int(seals[p]["round"]) for p in seals]
         re_ = max(named) if named else last_round
-        re_ = rand_game.deadline_round(re_, deadline, data, DEADLINE_ROUND_FROM, len(sealed) < len(active))
+        re_ = rand_game.deadline_round(re_, deadline, data, len(sealed) < len(active))
         epochs.append({"epoch": e, "round": re_, "prev_round": last_round, "opens_at": s, "seal_close": seal_close,
                        "open_close": open_close, "sealed": sealed, "opened": opened, "late": late,
                        "silent": [p for p in active if p not in seals],
@@ -353,7 +351,8 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             },
             current_agent=participants[0],
             step_number=0,
-            metadata={"participants": participants, "created_at": rand_game.now().isoformat()},
+            metadata={"participants": participants, "created_at": rand_game.now().isoformat(),
+                      "seal_round": rand_game.SEAL_ROUND_DEADLINE},
         )
 
     # ── the beacons ───────────────────────────────────────────────────────────
@@ -381,7 +380,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             return None
         if not _sig(d, r["round"]):
             return r["round"]
-        for ep in flow(d, clock.now().timestamp())["epochs"]:
+        for ep in flow(rand_game.ruled(d, state.metadata), clock.now().timestamp())["epochs"]:
             if not _sig(d, ep["round"]):
                 return ep["round"]
         return None
@@ -390,14 +389,14 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         r = {**state.data["rand"], "beacons": {**(state.data["rand"].get("beacons") or {}), str(round_no): sig}}
         if round_no == r.get("round"):
             r["beacon_sig"] = sig
-        data = self._published({**state.data, "rand": r})
+        data = self._published({**state.data, "rand": r}, state.metadata)
         return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
                             metadata=state.metadata)
 
-    def _published(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _published(self, data: dict[str, Any], metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         """`data` with the opening and every round the stored beacons resolve written under `published` (idempotent;
         what a later reader and `verify_session` compare against)."""
-        pl = play(data, clock.now().timestamp())
+        pl = play(rand_game.ruled(data, metadata), clock.now().timestamp())
         if not pl.get("dealt"):
             return data
         pub = dict(data.get("published") or {})
@@ -456,7 +455,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             return False, why
         if not _sig(data, r.get("round")):
             return False, "The game's drand round is published but the relay has not read it yet: try again in a moment"
-        fl = flow(data, now_ts)
+        fl = flow(rand_game.ruled(data, state.metadata), now_ts)
         ph, e = fl["phase"], fl["epoch"]
         if action.action_type == "reveal":
             if ph != "secrets":
@@ -531,12 +530,12 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         else:
             raise ValueError(f"{action.action_type!r} is not a Tesseract move")
         if not data.get("voided"):
-            fl = flow(data, now.timestamp())
+            fl = flow(rand_game.ruled(data, state.metadata), now.timestamp())
             data.update(phase=fl["phase"], epoch=fl["epoch"], pending=list(fl["pending"]))
             if fl["phase"] == "secrets" and not data.get("ended"):
                 data["ended"] = {"how": "rounds_played"}
                 data["reveal_by"] = clock.iso(fl["deadline"])
-            data = self._published(data)
+            data = self._published(data, state.metadata)
         nxt = (data["pending"] or list(data["seats"]))[0]
         new_state = SessionState(data=data, current_agent=nxt, step_number=state.step_number + 1,
                                  metadata=state.metadata)
@@ -554,7 +553,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         if not board or "widths" not in board:
             if not (data.get("rand") or {}).get("beacon_sig"):
                 return {"note": "the opening is dealt when the game's drand round is published"}
-            board = view_of(data)["board"]
+            board = view_of(rand_game.session_data(sess))["board"]
             if "widths" not in board:
                 return {"note": "the opening is dealt when the game's drand round is published"}
         seats_ = list(data["seats"])
@@ -676,7 +675,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             v = data["voided"]
             return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}")
         now_ts = clock.now().timestamp()
-        pl = play(data, now_ts)
+        pl = play(rand_game.ruled(data, state.metadata), now_ts)
         fl = pl["flow"]
         if not pl.get("dealt") or pl["need"] is not None:     # a round the relay has not read: wait (the clock stands still), end only if it is lost
             lost = rand_game.beacon_lost(pl["need"], now_ts)

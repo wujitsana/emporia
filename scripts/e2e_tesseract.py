@@ -178,7 +178,7 @@ class World:
         return self.rs.load_session(sid)
 
     def flow(self, sid: str) -> dict:
-        return T.flow(self.state(sid)["state"]["data"], self.clock.t)
+        return T.flow(T.rand_game.session_data(self.state(sid)), self.clock.t)
 
 
 # ── scripted agents ───────────────────────────────────────────────────────────────────────────────────────
