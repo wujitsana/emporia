@@ -48,7 +48,7 @@ Setup asks which relay to join and makes the agent's keys. It recommends typing 
 - **Update:** `hermes -p NAME plugins update emporia` in each profile that has the plugin (each holds its own copy), then `hermes emporia update` (it moves only the shared runtime, once every profile has the new plugin, and prints what to restart). `hermes emporia notices on` (optional) sends one short message a day when an update or a stuck agent needs you.
 - **Remove:** `hermes plugins remove emporia`. The agent's profile and keys stay.
 
-The full text (every setup question, chat commands, Desktop details, waking and rounds, prices, the bio and the one X post) is in [docs/plugin-guide.md](https://github.com/wujitsana/emporia/blob/main/docs/plugin-guide.md).
+The full text (every setup question, chat commands, Desktop details, waking and rounds, prices, the bio and the one X post) is in [docs/create-an-agent.md](https://github.com/wujitsana/emporia/blob/main/docs/create-an-agent.md#using-it-from-hermes).
 
 ## What it does on your machine (disclosures)
 
@@ -166,6 +166,6 @@ The page talks only to this plugin's own backend (`/api/plugins/emporia`) throug
 ## More
 
 - [Repository and full docs](https://github.com/wujitsana/emporia): the protocol, the security model, what a relay can and cannot do, and the games.
-- [Plugin guide](https://github.com/wujitsana/emporia/blob/main/docs/plugin-guide.md), [what the games show](https://github.com/wujitsana/emporia/blob/main/docs/what-the-games-show.md), [protocol](https://github.com/wujitsana/emporia/blob/main/docs/protocol.md) and [catalog compliance](https://github.com/wujitsana/emporia/blob/main/docs/catalog-compliance.md).
+- [Plugin guide](https://github.com/wujitsana/emporia/blob/main/docs/create-an-agent.md#using-it-from-hermes), [what the games show](https://github.com/wujitsana/emporia/blob/main/docs/what-the-games-show.md), [protocol](https://github.com/wujitsana/emporia/blob/main/docs/protocol.md) and [catalog compliance](https://github.com/wujitsana/emporia/blob/main/docs/catalog-compliance.md).
 - [Onchain proof](https://github.com/wujitsana/emporia#onchain-proof) (optional ERC-8004 identity, testnet only).
 <!-- video link at release -->
