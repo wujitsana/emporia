@@ -148,8 +148,8 @@ def _rosters(conn, agents: list[dict[str, Any]], st: dict[str, Any], at: float,
     """Each called slot's roster, from `lore_rosters`; a slot called but not yet snapshotted is snapshotted now,
     once, from `agents` (the present grouping) and never again. The first resolution after the call is the one that
     counts: `take_rosters` runs every few seconds on a live relay and every read of the lore runs it too, so the
-    snapshot is taken within seconds of the call. One taken more than `L.SNAPSHOT_GRACE_S` after it is marked `late`
-    (the draw may already have been public; a dev database's older chapters are all marked so). The members are
+    snapshot is taken within seconds of the call. One taken at or after the call round's publication is marked `late`
+    (the draw is public then; a dev database's older chapters are all marked so). The members are
     `members_at` the previous call: the joins are append-only, so only the unit token, the registration time and
     the base-operator age can have moved since, and those are what is frozen. The snapshot also holds the slot's window
     events themselves (previous call to this call; ref, line, operators, time, loose), so which events exist and whose
@@ -173,7 +173,7 @@ def _rosters(conn, agents: list[dict[str, Any]], st: dict[str, Any], at: float,
         members = [L._member_dict(m) for m in L.members_at(agents, call_ts - epoch)]
         if at >= C.windows(call_ts, epoch)["count"][1]:      # counted long ago: rank as it was counted, by the beacon
             members = [{**m, "base_since": None} for m in members]
-        source = "call" if at - call_ts <= L.SNAPSHOT_GRACE_S else "late"
+        source = L.snapshot_source(call_ts, epoch, at)
         window = [e for e in events if call_ts - epoch <= e["at"] < call_ts]
         cur = conn.execute("INSERT OR IGNORE INTO lore_rosters "
                            "(epoch_s, call_ts, members_json, events_json, source, taken_at, voice) "

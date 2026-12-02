@@ -250,9 +250,9 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             rnd = r.get("round")
             if not rnd:
                 return False, "Nothing to void: the other player's commitment is not in yet"
-            if clock.now().timestamp() >= rand.round_time(rnd):
+            if rand.void_closed(rnd, clock.now().timestamp()):
                 # By then either side can compute its hand: a void would be a reroll.
-                return False, (f"Too late to void: drand round {rnd} is published, so a hand can be seen. "
+                return False, (f"Too late to void: drand round {rnd} is published or about to be, so a hand can be seen. "
                                "A void is for a commitment missing before the round, and is checked then")
             return True, ""
         if action.action_type == "reveal":

@@ -224,11 +224,8 @@ def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str],
             return "rand", FAIL, f"{p}'s reveal: {why}"
     if why := module.rand_problem(data, players, relay_verdict):
         return "rand", FAIL, why
-    if relay_verdict and (outcome := _recomputed(module, session)) is not None and \
-            (outcome.get("winner"), outcome.get("outcome_type")) != \
-            (relay_verdict.get("winner"), relay_verdict.get("outcome_type")):
-        return "rand", FAIL, (f"recomputing the result gives {outcome.get('winner') or 'a draw'}, the relay "
-                              f"declared {relay_verdict.get('winner') or 'a draw'}")
+    if found := clock_end_finding(module, session.get("state") or {}, relay_verdict):
+        return "rand", *found
     return "rand", OK, (f"commitments are the players' own, round {rnd} is drand's, "
                         f"{len(r.get('reveals') or {})} revealed secret(s) recompute to what was published")
 
@@ -264,14 +261,49 @@ def _replay_rand(module, session: dict[str, Any], entries: list[dict[str, Any]])
     return "replay", OK, f"replaying the {len(played)} signed move(s) gives the stored board"
 
 
-def _recomputed(module, session: dict[str, Any]) -> dict[str, Any] | None:
-    """The result the rules give from the stored state alone (secrets revealed, beacon stored), or None."""
+#: Ends only a clock can cause. A result of any other kind is decided by the rules alone (reveals in, board over).
+CLOCK_TERMINATIONS = frozenset({"timeout", "unrevealed", "no_reveals", "forfeit"})
+
+
+def rules_outcome(module, state: dict[str, Any]) -> dict[str, Any] | None:
+    """The result the rules give from a stored state with any `clock_end` taken away (the relay's word, not a rule),
+    or None when the state does not decide the game. A clock-caused end (timeout, unrevealed, forfeit, a void for a
+    round lost for hours) is returned as None too: only the clock says it."""
     from emporia.module_sdk import SessionState
+    meta = {k: v for k, v in (state.get("metadata") or {}).items() if k != "clock_end"}
+    data = {k: v for k, v in (state.get("data") or {}).items() if k != "clock_end"}
     try:
-        over, outcome = module.is_terminal(SessionState.from_dict(session["state"]))
+        over, outcome = module.is_terminal(SessionState.from_dict({**state, "metadata": meta, "data": data}))
     except Exception:  # noqa: BLE001
         return None
-    return outcome if over and outcome else None
+    if not (over and outcome) or outcome.get("termination") in CLOCK_TERMINATIONS \
+            or outcome.get("beacon_lost") is not None:
+        return None
+    return outcome
+
+
+def relay_word_void(declared: dict[str, Any]) -> bool:
+    """A void no player asked for: the relay's own (a round it could not read, or a game an older relay voided and
+    this one settled later). Recomputing cannot tell it from a lie: a round unreadable for hours may be readable later."""
+    return declared.get("termination") == "void" and not declared.get("voided_by")
+
+
+def clock_end_finding(module, state: dict[str, Any], declared: dict[str, Any] | None) -> tuple[str, str] | None:
+    """`(status, why)` when a declared end disagrees with what the rules give from the stored state without its
+    `clock_end`, else None. Only a game the rules decide can be contradicted: a clock end of a game they do not decide
+    (timeout, unrevealed, forfeit) is the relay's word and there is nothing to compare. A relay's own void of a game
+    the rules do decide is UNCHECKED (the round may have been unreadable for hours); another winner is a FAIL."""
+    outcome = rules_outcome(module, state)
+    if outcome is None or not declared:
+        return None
+    if relay_word_void(declared):
+        return UNCHECKED, ("the relay ended this game as a void because it could not read a beacon round, yet the "
+                           f"game's own state decides it ({outcome.get('winner') or 'a draw'}): the end is the "
+                           "relay's word")
+    if (outcome.get("winner"), outcome.get("outcome_type")) == (declared.get("winner"), declared.get("outcome_type")):
+        return None
+    return FAIL, (f"recomputing the result without the clock end gives {outcome.get('winner') or 'a draw'} "
+                  f"({outcome.get('termination')}); the relay declared {declared.get('winner') or 'a draw'}")
 
 
 def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],

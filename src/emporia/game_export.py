@@ -65,7 +65,7 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
     is used and the finding says so (a relay can sign anything under a key of its own)."""
     from emporia import beacon, identity
     from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
-    from emporia.verify import FAIL, OK, UNCHECKED, verify_game
+    from emporia.verify import FAIL, OK, UNCHECKED, clock_end_finding, verify_game
 
     findings: list[dict[str, Any]] = []
 
@@ -125,6 +125,8 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
             note("result", UNCHECKED, EARLIER_BEACON_VOID)
         else:
             note("result", FAIL, "the exported result is not what the rules give from the final state")
+        if found := clock_end_finding(cls(), state, result):     # a stored clock end is the relay's word: recompute without it
+            note("clock_end", *found)
     ref = line.get("referee") or {}
     body, sig, key = ref.get("body") or {}, ref.get("signature") or "", str(ref.get("relay_public_key") or "")
     if not (body and sig and key):

@@ -543,7 +543,8 @@ BLS-checks every entry against the pinned key, and a module with `REPLAY_WITH_RA
 an illegal logged move fails. The offline export carries `rand.beacons` and checks the same
 (`beacons_bls`, `replay`). `GET /modules` entries carry `uses_rand`, so a client without the module installed
 still sends its commitment. Known limit: a relay working with one player could accept that player's move after
-its named round is out, and so choose among a few draws for the other side (as with a late commitment, the void
+its named round is out (recorded with an earlier time), and so choose among up to 38 rounds for the other side, close
+to choosing its gate every turn (as with a late commitment, the void
 covers only the start); a relay that colludes can also drop moves. Nothing is changed for a game that draws once.
 
 ### 3.5b′ A reaction — `wire.signed_reaction_payload` (`emporia:reaction:v2`)
@@ -1622,7 +1623,7 @@ Fuller.
    signs a log state. After the round it opens every counted commitment of the day into the log (in hash order) and
    signs `{type: "emporia:field-day:v1", relay, day, round, beacon_sig, n, opened, matches, formula, cut}`:
    `cut` is the size of the latest signed log state dated at or before the round, and a commitment counts only when
-   its log index is below `cut` (so a relay cannot add one after it has seen the bit; a day whose batch no signed
+   its log index is below `cut` (so a relay cannot add one unseen if a reader kept a signed state from before the round; one that no outside reader kept proves nothing about the hour before it; a day whose batch no signed
    state covers is examined with a note and counts nothing it could not log in time). **An unopened commitment
    counts as a miss.** Once a day is opened the relay blanks the request it kept (`stable_id`, `signed_at`,
    `signature`), so it holds no signed guess history of any agent. `GET /field` gives the pooled figures for the

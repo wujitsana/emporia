@@ -89,6 +89,17 @@ def new_secret() -> tuple[str, str]:
     return secrets.token_hex(32), secrets.token_hex(32)
 
 
+#: A void is refused from this long before the round is published: the relay's clock may run a little slow, and a
+#: player who read the round at drand must not still be able to void its deal. Clients void 6 s before, so this
+#: costs an honest player nothing.
+VOID_CUTOFF_S = PERIOD_S
+
+
+def void_closed(round_no: int, now_ts: float) -> bool:
+    """True when a `void` naming `round_no` is too late at `now_ts` (one period before the round is published)."""
+    return now_ts >= round_time(round_no) - VOID_CUTOFF_S
+
+
 def round_time(round_no: int) -> float:
     """Unix time at which `round_no` is published."""
     return GENESIS + (round_no - 1) * PERIOD_S

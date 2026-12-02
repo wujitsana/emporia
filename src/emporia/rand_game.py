@@ -44,8 +44,8 @@ def void_problem(data: dict[str, Any], payload: Any, over: bool) -> str:
     rnd = (data.get("rand") or {}).get("round")
     if not rnd:
         return "Nothing to void: not every player's commitment is in yet"
-    if now().timestamp() >= rand.round_time(rnd):
-        return (f"Too late to void: drand round {rnd} is published, so a draw can be seen. "
+    if rand.void_closed(rnd, now().timestamp()):
+        return (f"Too late to void: drand round {rnd} is published or about to be, so a draw can be seen. "
                 "A void is for a commitment missing before the round, and is checked then")
     return ""
 

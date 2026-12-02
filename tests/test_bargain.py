@@ -422,7 +422,10 @@ def test_the_client_voids_at_round_time_minus_a_margin_not_after():
     seen_ok = dict(sa, seen_all_at=t - 30)
     assert "void" not in rand_client.private_view(sess, "a", seen_ok, now=t - 1)
     after = rand_client.private_view(sess, "a", dict(seen_late), now=t + 1, fetch=lambda r, base=None: fake_beacon_sig(r))
-    assert "void" not in after and "values" in after, "after the round a void is refused, so none is offered"
+    assert "void" not in after and "values" not in after and after["unsafe_draw"], \
+        "after the round a void is refused, so none is offered; a commitment seen in the last seconds is not played on"
+    seen_after = rand_client.private_view(sess, "a", dict(sa), now=t + 1, fetch=lambda r, base=None: fake_beacon_sig(r))
+    assert "values" in seen_after, "a client that first looks after the round cannot tell it was late, and plays"
 
 
 def test_running_out_of_time_loses_and_scores_zero(client):
