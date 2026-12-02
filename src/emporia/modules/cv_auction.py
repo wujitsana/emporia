@@ -304,8 +304,9 @@ bid committed and not revealed in time forfeits (-1); so does refusing the secre
         top = self._top_bidder(data, participants)
         if len(revealed) < len(participants):      # V cannot be known: a refused reveal forfeits
             refusers = [p for p in participants if p not in revealed]
-            points = {p: (-bids[top] if p == top else -1) if p in refusers else 0 for p in participants}
-            return True, final_outcome(None, "draw", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", points=points, rating_scores={p: 0.0 if p in refusers else 0.5 for p in participants}, values=self._signals(data, participants), **base)
+            # holding back costs the top bid, whoever holds back: never less than the result it erases
+            points = {p: -max(1, bids[top]) if p in refusers else 0 for p in participants}
+            return True, final_outcome(None, "draw", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", refused_by=refusers, points=points, rating_scores={p: 0.0 if p in refusers else 0.5 for p in participants}, values=self._signals(data, participants), **base)
         sig = rand_game.sig_bytes(data)
         parts = self._parts(data, participants)
         b = base_value(r["scope"], sig)

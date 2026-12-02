@@ -454,7 +454,9 @@ def _payable(g: Mapping, p: str) -> bool:
     if not t or p in (g.get("unfinished") or ()):      # a seat that was out or kept its secret finished nothing
         return False
     if t == "forfeit":
-        return bool(g.get("refused_by")) and g.get("refused_by") != p
+        refused = g.get("refused_by")
+        refusers = refused if isinstance(refused, (list, tuple, set)) else (refused,)
+        return bool(refused) and p not in refusers
     return t not in _NO_PLAY and not g.get("abandoned_by")
 
 

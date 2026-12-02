@@ -80,6 +80,16 @@ def is_practice(config: Any) -> bool:
     return isinstance(config, dict) and config.get("practice") is True
 
 
+#: 2.1.2 rule: a seal phase that closes on the clock takes its round from the deadline (finding 5 of the beacon audit).
+#: It binds a table by when it started, not by a stored flag: a replay by an older release compares the stored `data`,
+#: which carries nothing new, and a table already running keeps the rule it began under.
+DEADLINE_ROUND_FROM = 1796774400      # 2026-12-09T00:00:00Z
+
+
+def _round_from_deadline(data: dict[str, Any]) -> bool:
+    return _ts(data["phase_started_at"]) >= DEADLINE_ROUND_FROM
+
+
 def _ts(iso: str) -> float:
     return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
 
@@ -137,6 +147,10 @@ def flow(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
                     "pending": [p for p in sealed if p not in opens], "out": out, "last_round": last_round}
         named = [int(seals[p]["round"]) for p in seals]
         re_ = max(named) if named else last_round
+        if len(sealed) < len(active) and _round_from_deadline(data):
+            # The seal phase ended on the clock: a silent seat could still have sealed until the deadline, so no
+            # round that is public before it can be this round's draw (it would keep a draw it had already seen).
+            re_ = max(re_, rand.round_at(deadline) + rand.MIN_TURN_LEAD_ROUNDS)
         epochs.append({"epoch": e, "round": re_, "prev_round": last_round, "opens_at": s, "seal_close": seal_close,
                        "open_close": open_close, "sealed": sealed, "opened": opened, "late": late,
                        "silent": [p for p in active if p not in seals],

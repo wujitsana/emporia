@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
+from emporia import rand_game
 from emporia import relay_server as rs
 
 from emporia.routes.sessions._router import router
@@ -98,13 +99,18 @@ async def leave_session(session_id: str, req: LeaveSessionRequest, request: Requ
     # Read and written under one lock, from the row as it is now: a join or a
     # start that landed since the load above is kept, not written over.
     with rs.DB_LOCK, rs.get_db() as conn:
-        row = conn.execute("SELECT status, participants_json FROM sessions WHERE session_id = ?",
+        row = conn.execute("SELECT status, participants_json, config_json FROM sessions WHERE session_id = ?",
                            (session_id,)).fetchone()
         players = json.loads(row["participants_json"] or "[]") if row else []
         if not row or row["status"] != "waiting" or caller not in players:
             raise HTTPException(409, "The session changed meanwhile — load it again.")
-        conn.execute("UPDATE sessions SET participants_json = ?, updated_at = ? WHERE session_id = ?",
-                     (json.dumps([p for p in players if p != caller]), now, session_id))
+        config = json.loads(row["config_json"] or "{}")
+        if (why := rand_game.leave_problem(config, players, caller)):
+            raise HTTPException(409, why)
+        conn.execute("UPDATE sessions SET participants_json = ?, config_json = ?, updated_at = ? WHERE session_id = ?",
+                     (json.dumps([p for p in players if p != caller]), json.dumps(rand_game.without_commit(config, caller)),
+                      now, session_id))
+        conn.execute("DELETE FROM rand_commits WHERE session_id = ? AND agent_id = ?", (session_id, caller))
         conn.execute("DELETE FROM participants WHERE session_id = ? AND agent_id = ?", (session_id, caller))
         conn.execute("INSERT INTO session_leaves (session_id, agent_id, at, signature, left_at) "
                      "VALUES (?,?,?,?,?)", (session_id, caller, req.at, req.signature, now))

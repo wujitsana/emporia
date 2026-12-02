@@ -223,7 +223,7 @@ def test_a_refused_reveal_forfeits_each_refuser_loses_and_a_revealer_takes_the_s
     assert out["points"] == {order[0]: 0, order[1]: -1, order[2]: -1} or out["points"][order[0]] == 2
     assert out["winner"] == order[0] and out["points"][order[0]] == 2 and sum(out["points"].values()) == 0
     assert set(out["values"]) == {order[0]}, "only the revealed dice are published"
-    assert out["rating_scores"][order[1]] == 0.0 and out["rating_scores"][order[0]] == 0.5
+    assert out["rating_scores"][order[1]] == 0.0 and out["rating_scores"][order[0]] == 1.0
 
 
 def test_nobody_revealing_is_no_result(client):

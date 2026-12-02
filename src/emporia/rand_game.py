@@ -104,10 +104,41 @@ def pick(scope: str, purpose: str, sig: bytes, n: int) -> int:
     return rand.uint(rand.rand(scope, purpose, sig)) % n
 
 
+def seat_of(data: dict[str, Any], participants: list[str], p: str) -> int:
+    """`p`'s seat: the one in its signed commitment (the list index only for a game that kept none)."""
+    c = ((data.get("rand") or {}).get("commits") or {}).get(p) or {}
+    return int(c["seat"]) if "seat" in c else participants.index(p)
+
+
 def secrets_of(data: dict[str, Any], participants: list[str]) -> dict[str, tuple[int, bytes]]:
-    """(seat, secret) of every player who revealed."""
+    """(seat, secret) of every player who revealed; the seat is the signed one."""
     revs = (data.get("rand") or {}).get("reveals") or {}
-    return {p: (seat, bytes.fromhex(revs[p]["s"])) for seat, p in enumerate(participants) if p in revs}
+    return {p: (seat_of(data, participants, p), bytes.fromhex(revs[p]["s"])) for p in participants if p in revs}
+
+
+def leave_problem(config: dict[str, Any], players: list[str], caller: str) -> str:
+    """Why `caller` may not leave a waiting table that draws, or "". A join signs its seat as the number of players
+    seated then, so only the last seat can go without a later joiner's signed seat no longer being its place."""
+    if not (config.get("rand") or {}).get("commits") or players[-1] == caller:
+        return ""
+    return ("a player who joined after you has signed a seat that depends on yours: leave in reverse order of "
+            "joining (the last seat first), or ask the creator to abandon the game")
+
+
+def without_commit(config: dict[str, Any], agent_id: str) -> dict[str, Any]:
+    """`config` without `agent_id`'s commitment: a leaver's stays out of the game's round and its draws."""
+    r = config.get("rand") or {}
+    if agent_id not in (r.get("commits") or {}):
+        return config
+    return {**config, "rand": {**r, "commits": {a: c for a, c in r["commits"].items() if a != agent_id}}}
+
+
+def seat_problem(participants: list[str], commits: dict[str, Any]) -> str:
+    """Why the signed seats do not match the table (one seat each, in joining order), or ""."""
+    for seat, p in enumerate(participants):
+        if (commits.get(p) or {}).get("seat") != seat:
+            return f"{p} has no commitment for seat {seat}"
+    return ""
 
 
 def int_config_problem(config: dict[str, Any], defaults: dict[str, int], bounds: dict[str, tuple[int, int]]) -> str:
