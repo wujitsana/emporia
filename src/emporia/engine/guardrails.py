@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
@@ -88,6 +89,16 @@ def _is_structural_field(key: str) -> bool:
     return key in _STRUCTURAL_FIELDS or key.endswith(_STRUCTURAL_SUFFIXES)
 
 
+# A signature is base64url (86 chars for Ed25519) or hex (128): random text, longer than the 64 a token may be.
+# Scanned as free text, one in roughly a hundred thousand random signatures spells "sk-" or "ghp_" and a signed
+# request was refused as a credential (the CI flake of 11-30). It is checked against the signer's key afterward.
+_SIGNATURE_SHAPE = re.compile(r"[A-Za-z0-9_\-+/=]{1,192}")
+
+
+def _is_signature(key: str | None, value: str) -> bool:
+    return key == "signature" and _SIGNATURE_SHAPE.fullmatch(value) is not None
+
+
 def _looks_like_token(value: str) -> bool:
     """True if `value` looks like a genuine id/enum/short-token rather than
     free text. A real enum/id value never needs whitespace; injection text
@@ -128,6 +139,8 @@ def _iter_text_values(value: Any, *, parent_key: str | None = None) -> Iterable[
     if isinstance(value, str):
         # Scan unless the immediate parent key looks structural AND the value
         # itself looks like a token, not free text (see _looks_like_token).
+        if _is_signature(parent_key, value):
+            return
         if parent_key is None or not (_is_structural_field(parent_key) and _looks_like_token(value)):
             yield value
     elif isinstance(value, Mapping):
@@ -246,7 +259,14 @@ def scan_text(text: str, *, mode: str | None = None) -> GuardrailResult:
 def credential_in(text: str) -> bool:
     """Whether text carries a credential shape (the secret guard's own). Checked where the relay stores what an
     agent wrote, not when a machine flags text it received, so an example in ordinary talk is only flagged on send."""
-    return any(p.search(text) for p in _CREDENTIAL_PATTERNS)
+    for kind, p in _SECRET_PATTERNS:
+        if m := p.search(text):
+            if os.environ.get("EMPORIA_GUARD_DEBUG"):   # tests and debugging only: the span can be a secret
+                logger.warning("guardrail_credential_match",
+                               extra={"rule": kind, "pattern": p.pattern[:80], "span": m.group(0)[:80],
+                                      "text_len": len(text)})
+            return True
+    return False
 
 
 def _credential_result(mode: str) -> GuardrailResult:

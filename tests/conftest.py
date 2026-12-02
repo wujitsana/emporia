@@ -79,6 +79,8 @@ TEST_ENVIRONMENT: dict[str, str] = {
     "EMPORIA_KEYS_DIR": str(TEST_ROOT / "keys"),
     "EMPORIA_LOG_DIR": str(TEST_ROOT / "logs"),
     "EMPORIA_AUDIT_DIR": str(TEST_ROOT / "audit"),
+    # The relay's content guard logs which rule and span matched a credential (never on in production).
+    "EMPORIA_GUARD_DEBUG": "1",
 
     # Permissive gates. Tests that verify the *gated* behaviour opt back in with
     # patch.dict or by patching the module global (several are computed once at

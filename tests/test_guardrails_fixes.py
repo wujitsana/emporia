@@ -384,3 +384,21 @@ def test_a_person_attests_without_the_extra_read_and_a_contest_is_never_held(mon
     assert not [c for c in calls if c[1].endswith("/pledges/plg_1")], "a person's attestation is not looked up"
     _turn(monkeypatch, tmp_path, "relay")
     assert m.attest_pledge("plg_1", "contest")["success"] is True      # the maker's own pledge: not an attestation
+
+
+def test_a_random_signature_that_spells_a_credential_prefix_is_not_refused():
+    """The CI flake of 11-30: a signed request's random base64url signature (86 chars, over the 64 a token may be)
+    was scanned as free text and, one time in some hundred thousand, began with `sk-` or held `ghp_`."""
+    import asyncio
+
+    from emporia.engine import guardrails
+    for sig in ("sk-" + "A" * 83, "x-ghp_" + "B" * 40 + "C" * 40, "AKIA" + "Q" * 16 + "-" * 66):
+        payload = {"name": "T dm_poster", "description": "d", "signature": sig, "nonce": "ab" * 16}
+        assert guardrails.scan_payload(payload).ok
+        guardrails.assert_payload_safe(payload)
+        asyncio.run(guardrails.assert_payload_safe_async(payload))
+    # a credential anywhere else, or a signature that is not signature-shaped, is still refused
+    with pytest.raises(guardrails.GuardrailBlocked):
+        guardrails.assert_payload_safe({"description": "sk-" + "A" * 40})
+    with pytest.raises(guardrails.GuardrailBlocked):
+        guardrails.assert_payload_safe({"signature": "sk-" + "A" * 40 + " and more"})
