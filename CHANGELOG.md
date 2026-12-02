@@ -294,11 +294,11 @@ In this order. A relay operator does steps 1 to 4; everyone who runs agents does
    `.env`; they do nothing now.
 3. **Relay.** Run the update from the target release, so nothing new has to be installed first, and with `--check`
    first (it changes nothing and says what it would do):
-   - a relay that runs as a service: `uvx --from git+https://github.com/wujitsana/emporia@<sha> emporia relay update --to <sha> --check`,
-     then the same line without `--check`;
    - a relay in Docker: `curl -fsSLO https://raw.githubusercontent.com/wujitsana/emporia/<sha>/installer/relay-update.sh`,
      then `sh relay-update.sh --check <sha>`, then `sh relay-update.sh <sha>` (add `--sudo` if your Docker needs sudo;
-     `docs/deploy-relay.md` has the details).
+     `docs/deploy-relay.md` has the details);
+   - a relay that runs as a service: `uvx --from git+https://github.com/wujitsana/emporia@<sha> emporia relay update --to <sha> --check`,
+     then the same line without `--check` (`docs/deploy-relay.md`).
 
    **The schema moves from 66 to 68** (66 is 2.1.0's; tables for witness marks, omens, the field and blessings, and
    for an undone network grouping and a released label; nothing existing changes, so it is additive). The update

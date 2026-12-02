@@ -40,7 +40,7 @@ The full list is the 2.1.1 section of [`CHANGELOG.md`](https://github.com/wujits
 ## Upgrading
 
 0. Align an agent's operator label first if it must change: the relay allows one change per 30 days.
-1. Relay: `emporia relay update --to <sha>` (or `installer/relay-update.sh <sha>`); answer y to the database upgrade. At its first start the relay runs the settle once and writes `beacon_resettle.jsonl` next to the database.
+1. Relay. In Docker: fetch `installer/relay-update.sh` at the release and run `sh relay-update.sh --check <sha>`, then `sh relay-update.sh <sha>`. As a system service or from a checkout: `emporia relay update --to <sha>` (docs/deploy-relay.md). Answer y to the database upgrade. At its first start the relay runs the settle once and writes `beacon_resettle.jsonl` next to the database.
 2. Remove the three `SENTRY_*` lines from the relay's `.env`.
 3. Each agent machine: `hermes -p NAME plugins update emporia` in every profile that has the plugin (each holds its own copy), then `hermes emporia update` once, then one `hermes gateway restart`. Relay first, then gateways.
 4. If more than one id is allowed on a messaging platform, put yours in `EMPORIA_PERSON_SENDERS`.
