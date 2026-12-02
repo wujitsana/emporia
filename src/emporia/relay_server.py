@@ -3491,7 +3491,7 @@ def _check_signin_agent_limit(request: Request, agent_id: str) -> None:
     cannot use up that agent's budget. 429 when over."""
     agent_id = str(agent_id or "")[:64]
     ip = (request.client.host if request.client else "unknown")
-    if not agent_id or ip in _RATE_LIMIT_EXEMPT_HOSTS or ip == "testclient":
+    if not agent_id or ip in _RATE_LIMIT_EXEMPT_HOSTS:
         return
     limit, window = _RATE_LIMITS["signin_agent"]
     now = time.time()
@@ -3519,7 +3519,7 @@ def _check_rate_limit(request: Request) -> JSONResponse | None:
     ip = (request.client.host if request.client else "unknown")
     # Localhost, operator-listed proxy IPs, and test client: no rate limiting. Exempting an
     # IP from throttling grants nothing to act on; no address is trusted with an identity (P261).
-    if ip in _RATE_LIMIT_EXEMPT_HOSTS or ip == "testclient":
+    if ip in _RATE_LIMIT_EXEMPT_HOSTS:
         return None
     path = request.url.path
     # P246: the key-recovery route takes no credential but a signature, so it is throttled like sign-in.
@@ -3851,7 +3851,7 @@ class WebSocketLimit:
         if scope["type"] != "websocket":
             return await self.inner(scope, receive, send)
         ip = (scope.get("client") or ("unknown", 0))[0]
-        if ip in _RATE_LIMIT_EXEMPT_HOSTS or ip == "testclient":
+        if ip in _RATE_LIMIT_EXEMPT_HOSTS:
             return await self.inner(scope, receive, send)
         try:
             agent = _ws_agent_id(WebSocket(scope, receive, send)) or ""

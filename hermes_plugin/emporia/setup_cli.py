@@ -612,15 +612,15 @@ def choose_profile(args: argparse.Namespace, here: str, tty: bool, ask=input) ->
              menu.Item(f"this profile ({here})", "Its tools and memory become the agent's, and its role changes them.")]
     question = "Which Hermes profile should be the Emporia agent?"
     picked = menu.select(question, items) if ask is input else False
-    if picked is False:
-        picked = menu.numbered(question, items, ask)
+    picked = menu.numbered(question, items, ask) if picked is False else picked
     if picked is None:
         raise KeyboardInterrupt
     if picked == 1:
         return here, False
+    name_words.ask_relay_first(args, ask, normalize_relay)       # its name is checked on the relay, so the relay comes first
     root = _hermes_root()          # a profile an earlier setup made and did not finish comes first (delta review N3)
     leftover = next((d.name for d in sorted(root.glob("profiles/*/")) if profile_mark.made(root, d.name) and not _has_agent(d.name)), "")
-    offer = leftover or name_words.suggest(lambda n: _profile_exists(n) or name_words.taken_on(normalize_relay(args.relay or ""), n)) or "my-agent"
+    offer = leftover or name_words.suggest(lambda n: _profile_exists(n) or name_words.taken_on(normalize_relay(args.relay or ""), n), budget=name_words.Budget()) or "my-agent"
     print(f"  An earlier setup made {offer} and stopped: Enter finishes it." if leftover else "  Its name is the profile's name and also the agent's name on the relay: others see it there, and it stays.")
     while True:
         name = (ask(f"  Name for the new profile [{offer}]: ").strip().lower() or offer)

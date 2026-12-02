@@ -159,6 +159,7 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
     picked_features: list[str] | None = None
     every = "" if args.rounds in ("", "off") else args.rounds
     declare = ""
+    say_off = args.rounds == "off"          # the person said off (flag) or left rounds unticked in the list
     x_link = args.x_link if getattr(args, "x_link", "") else ""
     if _TTY and not args.rounds:
         heading("Optional features", "Each is a choice you can undo later; Space ticks, Enter confirms.")
@@ -171,6 +172,8 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
         picked_features = [n for n in picked if n in F.OPTIONAL]
         if "rounds" in picked:
             every = choose_setting("rounds")
+        else:
+            say_off = True
     elif _TTY:
         declare = ""
     held = installer().harvest_env(profile)
@@ -195,7 +198,7 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
             print(localize("  X: the agent may post one verification post (its claim line) once you make it "
                            "(emporia agent x-claim); it needs the xurl skill. Turn off: EMPORIA_X_LINK=off in its .env."))
     if not every:
-        if existing and args.rounds == "off" and R.jobs_or_none(this_profile_name(profile)):
+        if existing and say_off and R.jobs_or_none(this_profile_name(profile)):
             try:
                 print("  " + R.turn_off(this_profile_name(profile), profile_dir=profile))   # the person said off: off
             except R.RoundsError as e:

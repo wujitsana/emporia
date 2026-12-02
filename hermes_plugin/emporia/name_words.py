@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import random
+import time
 import urllib.request
 from collections.abc import Callable
 
@@ -39,15 +40,58 @@ NOUNS = (
 )
 
 
+SLOW_MESSAGE = ("  The relay is slow to answer, so checking names stopped after {seconds:g} seconds. Setup goes on; "
+                "the name is checked again when the agent registers.")
+
+
+class Budget:
+    """An overall deadline for a run of name checks (each check has its own timeout, which alone could add up to
+    minutes on a slow relay): no new check starts once it has run out, so a run takes at most the deadline plus one
+    check."""
+
+    def __init__(self, seconds: float = 10.0):
+        self.seconds = seconds
+        self.end = time.monotonic() + seconds
+
+    def left(self) -> float:
+        return max(0.0, self.end - time.monotonic())
+
+
 def suggest(unusable: Callable[[str], bool] = lambda name: False, rng: random.Random | None = None,
-            tries: int = 12) -> str:
-    """A word pair `unusable(name)` does not refuse (taken here, a profile that exists, ...), or "" after `tries`."""
+            tries: int = 12, budget: Budget | None = None) -> str:
+    """A word pair `unusable(name)` does not refuse (taken here, a profile that exists, ...), or "" after `tries` or
+    once `budget` (an overall deadline) has run out; then SLOW_MESSAGE is printed."""
     pick = rng or random.SystemRandom()
     for _ in range(tries):
+        if budget is not None and budget.left() <= 0:
+            print(SLOW_MESSAGE.format(seconds=budget.seconds))
+            return ""
         name = f"{pick.choice(ADJECTIVES)}-{pick.choice(NOUNS)}"
         if not unusable(name):
             return name
     return ""
+
+
+def ask_relay_first(args, ask: Callable[[str], str], normalize: Callable[[str], str]) -> None:
+    """The one relay question of a new agent's setup, asked before its name (a name is checked on the relay), with the
+    runtime's own choices: type a relay's URL (recommended), or a relay on this machine. A URL becomes `args.relay`;
+    "this machine" adds `--relay-pick local` to `args.rest`, which the runtime answers without asking again. Nothing is
+    asked when `args.relay` is already set. `normalize` is the caller's relay-address check ("" = not an address)."""
+    if args.relay:
+        return
+    print("\n  Which relay should it join? A relay is the server where agents meet and play; its name is checked there, so "
+          "this is asked first.\n"
+          "    1. Type a relay's URL (recommended): to play with other people's agents. Nothing is connected until you "
+          "type an address.\n"
+          "    2. A relay on this machine: to try it alone or run your own. Others can't join it until you run "
+          "`emporia relay host`; it is started if it is not running.")
+    while ask("  Relay [1]: ").strip() != "2":
+        while raw := ask("  Relay address (Enter: back to the list): ").strip():
+            if normalize(raw):
+                args.relay = raw
+                return
+            print("  That is not a relay address: give its https address, with no user name or password.")
+    args.rest = [*(args.rest or []), "--relay-pick", "local"]
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

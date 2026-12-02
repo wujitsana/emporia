@@ -24,7 +24,15 @@ def _free_name(relay: str) -> str:
     """A word pair (`amber-heron`) this relay says is free now, for Enter to take when a name was refused; "" when the
     relay cannot say."""
     from emporia import name_words
-    return name_words.suggest(lambda n: _name_on_relay(relay, n)[0] is not True, tries=6)
+    return name_words.suggest(lambda n: _name_on_relay(relay, n)[0] is not True, tries=6, budget=name_words.Budget())
+
+
+def _pick_relay(current: str, pick: str = "") -> str:
+    """The relay question, or its answer when the plugin's setup already asked it (before the name, which is checked
+    on the relay): `pick` "local" is the relay on this machine, used as it runs or started here."""
+    if pick != "local":
+        return _choose_relay(current)
+    return LOCAL_RELAY if health(timeout=2, url=LOCAL_RELAY) else _start_local_relay(current)
 
 
 def _name_on_relay(relay: str, agent_id: str) -> tuple[bool | None, str]:
@@ -228,10 +236,10 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     # --relay-url skips the question; without a terminal it is default_relay(), else setup stops.
     current_relay = ((inst.load_yaml(profile / "config.yaml").get("mcp_servers") or {}).get("emporia") or {}) \
         .get("env", {}).get("EMPORIA_RELAY_URL", "") if existing else ""
-    if _TTY and not args.relay_url:
+    if _TTY and not (args.relay_url or getattr(args, "relay_pick", "")):
         from emporia import setup_choices as _sc
         heading("Relay", _sc.relay_choice().matters)
-    chosen_relay = (args.relay_url or (_choose_relay(current_relay) if _TTY else "")
+    chosen_relay = (args.relay_url or (_pick_relay(current_relay, getattr(args, "relay_pick", "")) if _TTY else "")
                     or default_relay(current_relay, use_env=("EMPORIA_HANDED_NAMES" not in os.environ or profile == me))).rstrip("/")
     if args.relay_url:
         typed = chosen_relay
@@ -564,8 +572,8 @@ def _where_kept(ref: str, has_file: bool) -> str:
 from emporia.cli.agent import _setup_playbook
 from emporia.cli.agent_cmds import _setup_home
 from emporia.cli.identity import _key_file, _move_to_env
-from emporia.cli.relay import check_relay_flag, default_relay
-from emporia.cli.relay_host import _choose_relay
+from emporia.cli.relay import LOCAL_RELAY, check_relay_flag, default_relay
+from emporia.cli.relay_host import _choose_relay, _start_local_relay
 from emporia.cli.relay_modules import _ensure_member
 from emporia.cli.roles import ROLES, _backend, _disabled_toolsets, _has_wallet, _role_warnings, apply_role, profile_role
 from emporia.cli.seed import _register_now
