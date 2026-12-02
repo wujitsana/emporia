@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from emporia.cli.doctor_blessings import doctor_blessings
 from emporia.cli_hints import localize
+from emporia import hermes_auth
 from emporia.cli.common import REPO, Report, installer, relay_url
 
 
@@ -58,8 +59,7 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
     key_name = inst._PROVIDER_KEYS.get(str(model.get("provider") or "").lower())
     # P201: a multiplexed profile gets only its own .env's keys; the container's
     # environment (docker-compose) counts only for one running its own gateway.
-    from emporia import profile_env
-    key_held = bool(key_name and profile_env.present(profile / ".env", [key_name]).get(key_name))   # a boolean, not the key
+    key_held = _model_key_held(profile, model, key_name)
     if key_name and not key_held:
         if inst.is_multiplexed(profile):
             rep.fail(f"model {model.get('default')} needs {key_name} in this profile's .env — it shares the "
@@ -329,6 +329,7 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
     rounds_state = _rounds.status_line(this_profile_name(profile), profile)
     rep.ok("rounds " + rounds_state)
     if not rounds_state.startswith(("off", "unknown")):       # a job exists: what its last runs did (read-only)
+        doctor_rounds_prompt(rep, profile)
         level, text, fix = _rounds.runs_report(this_profile_name(profile))
         if level == "warn":
             rep.warn(text, fix)
@@ -363,6 +364,26 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
 
 
 WAITING_REPLY_S = 1800
+
+
+def _model_key_held(profile: Path, model: dict, key_name: str | None) -> bool:
+    """Whether the model's provider has a credential: the key in this profile's .env, or a sign-in Hermes holds
+    itself (OAuth, `hermes auth add`). Booleans only; no value is read."""
+    from emporia import profile_env
+    return bool(key_name and (profile_env.present(profile / ".env", [key_name]).get(key_name)
+                              or hermes_auth.signed_in(profile, str(model.get("provider") or ""))))
+
+
+def doctor_rounds_prompt(rep: Report, profile: Path) -> None:
+    """Warn when the stored rounds prompt differs from the one `emporia rounds on` writes now (hash compare)."""
+    from emporia import rounds as _rounds, rounds_stale
+    jobs = _rounds.jobs_or_none(this_profile_name(profile))
+    if not jobs:
+        return
+    state, note = rounds_stale.check(profile, jobs[0].id)
+    if state == "stale":
+        rep.warn(f"the rounds job's stored prompt is out of date ({note}): it may name a tool or step this release "
+                 "changed", f"emporia rounds on --agent {profile.name}   (writes the current prompt; keeps the job)")
 
 
 def doctor_waiting_replies(rep: Report, profile: Path, rounds_state: str) -> None:

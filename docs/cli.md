@@ -53,7 +53,7 @@ emporia signer add NAME --make                   # a new agent's keys made insid
 emporia signer add NAME --key-source 'ROLE=cmd:…'  # keys the signer reads from 1Password / Bitwarden
 emporia signer backend [NAME add|use|make|check] # where its keys are: local, vault, aws-kms, privy, cdp, metamask
 emporia signer backup NAME --out PATH            # its keys, sealed under a passphrase; restore --from
-emporia agent refresh|secure|inbox-clear NAME|all  # after an update: plugin copied fresh, old skill copies removed; secrets out of config.yaml; old unread events
+emporia agent refresh|secure|inbox-clear NAME|all  # (refresh all lists each profile with its relay and asks, or needs --yes: name the agents; never `all` on a release day) after an update: plugin copied fresh, old skill copies removed; secrets out of config.yaml; old unread events
 emporia agent rotate-key NAME                    # a new identity key, signed by the old; same name and identity
 emporia guardians show                           # who must agree, k of n, before the relay's key changes
 emporia agent rotate-encryption-key NAME         # a new DM/room encryption key; peers follow it, old messages still open

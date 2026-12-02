@@ -16,7 +16,7 @@ def _agent_arguments(ag2) -> None:
                           "the agent (secure, refresh, inbox-clear: or all)")
     ag2.add_argument("name", nargs="?", default=None, help="leave: the agent; about: the bio, in quotes (\"\" clears it)")
     ag2.add_argument("--home", action="store_true", help="leave: even its home (it is then on no relay)")
-    ag2.add_argument("--yes", action="store_true", help="rotate-key, rotate-encryption-key, recover: do not ask first")
+    ag2.add_argument("--yes", action="store_true", help="rotate-key, rotate-encryption-key, recover, refresh all: do not ask first")
     ag2.add_argument("--agent", default="", help="recovery-key, recover: the agent (default: this profile's); init: its name; "
                                                  "mcp-config: the agent (its key directory defaults from it); "
                                                  "`agent init --help` and `agent mcp-config --help` list their own options")
@@ -118,7 +118,7 @@ def add_agent_parsers(sub) -> None:
                      _agent_init.run(_agent_init.namespace_from_cli(a)) if a.action == "init" else
                      _agent_init.mcp_config(a) if a.action == "mcp-config" else
                      cmd_agent_secure(a.url_or_name) if a.action == "secure" else
-                     cmd_agent_refresh(a.url_or_name) if a.action == "refresh" else
+                     cmd_agent_refresh(a.url_or_name, a.yes) if a.action == "refresh" else
                      cmd_agent_rotate_key(a.url_or_name, a.yes) if a.action == "rotate-key" else
                      cmd_agent_rotate_encryption_key(a.url_or_name, a.yes) if a.action == "rotate-encryption-key" else
                      cmd_agent_recovery_key(a.agent or a.url_or_name, a.out) if a.action == "recovery-key" else

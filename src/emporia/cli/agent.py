@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import shlex
+import sys
 from pathlib import Path
 from typing import Any
 from emporia.cli.common import _TTY, _persons_terminal, ask, choose, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile
@@ -34,7 +35,27 @@ def cmd_agent_secure(name: str) -> int:
     return 0
 
 
-def cmd_agent_refresh(name: str) -> int:
+def _confirm_refresh_all(targets: list[Path], yes: bool) -> bool:
+    """`agent refresh all` touches every agent profile (a local test profile too, and its .env): list each with the
+    relay it points at, then ask in a person's terminal, or go on only with --yes. Name the agents on a release day."""
+    inst = installer()
+    print("agent refresh all will refresh these profiles:")
+    for p in targets:
+        relay = inst.harvest_env(p).get("EMPORIA_RELAY_URL") or "(its MCP entry's own, or the default)"
+        print(f"  {p.name}  ->  {relay}")
+    if yes:
+        return True
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("agent refresh: not asked here (no terminal). Name the agents (`emporia agent refresh NAME`), "
+              "or pass --yes to refresh them all.")
+        return False
+    if input("Refresh all of them? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("agent refresh: nothing changed")
+        return False
+    return True
+
+
+def cmd_agent_refresh(name: str, yes: bool = False) -> int:
     """P224: `emporia agent refresh NAME|all` — the Emporia plugin copied fresh into
     each profile that has one (P295: the one plugin, carrying its skills and the
     dashboard tab), the old copies of its skills removed. No questions: what
@@ -47,6 +68,8 @@ def cmd_agent_refresh(name: str) -> int:
     if not targets or not (targets[0] / "config.yaml").exists():
         print(f"agent refresh: no profile {name!r} under {root}" if name != "all"
               else f"agent refresh: no profile under {root} has the Emporia plugin")
+        return 1
+    if name == "all" and not _confirm_refresh_all(targets, yes):
         return 1
     inst = installer()
     # Catalog rule 11: each agent's MCP entry names every setting Hermes hands its server.
