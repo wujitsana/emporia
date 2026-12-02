@@ -166,3 +166,16 @@ def test_yes_skips_the_question_and_a_named_agent_never_asks(tmp_path, monkeypat
     root = _two_profiles(tmp_path, monkeypatch)
     monkeypatch.setattr("builtins.input", lambda prompt="": (_ for _ in ()).throw(AssertionError("asked")))
     assert agent_cli._confirm_refresh_all([root / "alpha"], True) is True
+
+
+# ── A4: the counter ──────────────────────────────────────────────────────────
+
+def test_the_counter_prints_six_numbers_and_reads_only():
+    import importlib.util
+    path = Path(__file__).resolve().parents[1] / "scripts" / "count_surface.py"
+    spec = importlib.util.spec_from_file_location("count_surface", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    got = mod.count(path.parents[1])
+    assert set(got) >= {"setup_questions", "settings", "core_tools", "doc_pages", "key_guard_rules", "operator_surface"}
+    assert got["core_tools"] <= got["all_tools"] and got["doc_pages"] > 0 and got["settings"] > 0
