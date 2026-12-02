@@ -472,17 +472,6 @@ def signed_session_create_payload(session_id: str, stable_id: str, module_type: 
             "module_type": module_type, "at": at, "terms": terms or price_terms(None)}
 
 
-def price_mismatch(terms: dict[str, Any] | None, payment_rules: dict[str, Any] | None) -> str:
-    """P280: "" when a game's terms as the relay keeps them hold to what its
-    creator signed (each term it set), else which one does not."""
-    signed, kept = terms or {}, price_terms({k: v for k, v in (payment_rules or {}).items()
-                                              if k in ("mode", "price", "currency")})
-    for k in ("mode", "price", "currency"):
-        if signed.get(k) is not None and signed.get(k) != kept.get(k):
-            return f"its {k} is {kept.get(k)}, not the {signed.get(k)} its creator signed"
-    return ""
-
-
 def signed_session_leave_payload(session_id: str, stable_id: str, at: str) -> dict[str, Any]:
     """P273: a player leaving a game that has not started — its own act, so a
     relay cannot drop a player who never asked to go. """

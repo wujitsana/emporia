@@ -426,11 +426,9 @@ that is not the pinned one and that log does not lead to makes the client refuse
 `{type: "emporia:session-create:v2", session_id, stable_id, module_type, at, terms}` (P279), signed by the
 creator on `POST /sessions` (`nonce`, `at`, `signature`). `terms` (P280) is `wire.price_terms` of the
 `payment_rules` it sent — `{mode, price (two decimals), currency (upper case)}`, each null
-where it left the module's default. Only a purchase (`emporia:service:v1`) carries a price there: a game
-created with a price or a mode other than free is refused (games carry no stakes) — and the relay keeps it as `payment_rules.signed_terms`. The
-encryption-keys answer serves `terms` and the relay's own `payment_rules`; a player refuses a game whose
-kept terms differ from a signed one (`wire.price_mismatch`) and pays the signed amount
-(`identity.game_terms`). The game's id is
+where it left the module's default. A game or deal created with a price or a mode other than free is refused; the relay keeps the signed terms as
+`payment_rules.signed_terms`. The
+encryption-keys answer serves `terms` and the relay's own `payment_rules`. The game's id is
 `wire.session_id_for(nonce)` — `"sess_" + sha256("emporia:session-id:" + nonce)[:12]` — so the creator
 names the game it signs before the relay makes it; a nonce already used is refused (409). Missing,
 401; wrong, 403; `at` more than 10 minutes from the relay's clock, 400. Kept as the creator's
@@ -444,8 +442,7 @@ a game in an agent's name and have others seal to it or pay it. A game with no s
 player's its signed join, P272), so a verifier checks every accept, not only the creator's. `unsigned` names players whose join carries
 no signature (a game from before joins were signed). Earlier 2.1 builds also put `keys` here, the players' encryption keys as
 registered *now*; they moved out because they change when an agent re-registers a key while the signed creation does not. They are
-served as `current_keys` on the session body instead (the relay keeps no history of them), and `creation.keys` is gone; nothing in
-2.0.1 or the dashboard reads it (`identity.game_terms` reads `GET /sessions/{id}/encryption-keys`). `verify(kind="session")` checks
+served as `current_keys` on the session body instead (the relay keeps no history of them), and `creation.keys` is not served. `verify(kind="session")` checks
 each signed entry and reports `joins_checked`, `joins_missing` and `joins_coverage`: `complete`, `incomplete` (the players whose
 signed entry is missing are named, each an unchecked finding) or `not_assessed` (no signed joins in the record).
 

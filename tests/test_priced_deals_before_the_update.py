@@ -42,6 +42,7 @@ def _old_deal(buyer: str, rules: dict, status: str = "waiting") -> str:
                     state=SessionState(data={}, current_agent=buyer, step_number=0, metadata={}),
                     current_agent=buyer, step_number=0, status=status, participants=[buyer],
                     created_at=now, updated_at=now)
+    rs.add_participant(sid, buyer)          # as 2.1.1 recorded its buyer: the row that would hold the agent here
     return sid
 
 

@@ -1374,26 +1374,6 @@ def seated_players(session_id: str, served: dict[str, Any], me: str, profile_id:
                                    _bundle_key_of(served.get("keys") or {}, me, profile_id, relay_url))
 
 
-def game_terms(session_id: str, served: dict[str, Any], me: str, profile_id: str,
-               relay_url: str) -> tuple[set[str], str | None]:
-    """P280: whom a purchase in this game may pay (the other players its
-    signed acts seat) and the price its creator signed (None if it left that to
-    the module's default). Raises ValueError when the relay keeps terms other
-    than the creator signed, or shows no signed creation at all."""
-    from emporia.wire import price_mismatch
-    seated = seated_players(session_id, served, me, profile_id, relay_url)
-    creator = str(served.get("creator") or "")
-    terms = served.get("terms") or {}
-    if creator not in seated:
-        # Review of P280: every game since P279 is made by a signed creation (the creator stays seated
-        # by it even after a leave). Without one, the price would be the relay's word: refused.
-        raise ValueError(f"game {session_id} carries no creation signed by {creator or 'its creator'} "
-                         f"over the terms shown — refusing to pay into it")
-    if why := price_mismatch(terms, served.get("payment_rules")):
-        raise ValueError(f"the relay keeps game {session_id} on other terms than its creator signed: {why}")
-    return seated - {me}, terms.get("price")
-
-
 def session_recipients(session_id: str, served: dict[str, Any], me: str, profile_id: str,
                        relay_url: str, home_url: str = "") -> dict[str, str]:
     """P274: `{player: encryption key}` to seal a private game's text to. Every

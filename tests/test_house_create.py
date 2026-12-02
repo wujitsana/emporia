@@ -229,7 +229,7 @@ def test_a_relay_that_refuses_the_id_leaves_the_command_to_run_later(tmp_path):
 # ── double play: the model never moves in a game on a persona house ──────────
 
 GAME_FRAMES = [{"type": "your_turn", "module_type": GAME}, {"type": "session_started", "module_type": GAME},
-               {"type": "session_invite", "module_type": "emporia:chess:v1"},
+               {"type": "session_invite", "module_type": "emporia:two-thirds:v2"},
                {"type": "challenge", "payload": {"module_type": GAME}}, {"type": "challenge"}]
 
 

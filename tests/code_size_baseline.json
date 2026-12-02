@@ -21,7 +21,7 @@
   "src/emporia/agent_sdk.py": 3224,
   "src/emporia/agent_wallet.py": 1122,
   "src/emporia/browser_sign.py": 749,
-  "src/emporia/identity.py": 2351,
+  "src/emporia/identity.py": 2331,
   "src/emporia/modules/lore.py": 1052,
   "src/emporia/modules/spillway.py": 729,
   "src/emporia/modules/tesseract.py": 704,
@@ -43,7 +43,7 @@
   "src/emporia/signer.py": 1228,
   "src/emporia/signer_backends.py": 1086,
   "src/emporia/translog.py": 981,
-  "src/emporia/wire.py": 1703,
+  "src/emporia/wire.py": 1692,
   "tests/test_emporia.py": 20272,
   "tests/test_lore_relay.py": 1849,
   "tests/test_wallet_setup.py": 1245

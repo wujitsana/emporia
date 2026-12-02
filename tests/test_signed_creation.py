@@ -64,56 +64,6 @@ def test_players_seat_the_creator_only_by_its_signed_creation():
         "a join is not a creation"
 
 
-def test_the_creator_signs_the_stake_and_a_relay_that_raises_it_is_caught():
-    """P280: the money terms the creator asked for are in what it signs; a player
-    pays the signed stake, and a relay keeping another one is refused."""
-    import pytest
-
-    client = TestClient(app, client=("127.0.0.1", 51281))
-    for a in ("st_maker", "st_joiner"):
-        _register_keyed(client, a)
-        _publish_enc_key(client, a)
-    rules = {"mode": "x402", "price": "2.00", "currency": "USD"}
-    # The relay takes no priced deal (2.1.2): the creation is refused, and said so neutrally.
-    assert client.post("/sessions", json={"module_type": "emporia:service:v1", "config": {"description": "w"},
-                                          "payment_rules": rules},
-                       headers={"x-emporia-agent-id": "st_maker"}).status_code == 400
-    # A game made free, then shown by a relay with the money terms its creator signed (the checks a paying client
-    # still runs on any game it is shown): the creation is signed here over those terms.
-    sid = client.post("/sessions", json={"module_type": "emporia:service:v1", "config": {"description": "w"}},
-                      headers={"x-emporia-agent-id": "st_maker"}).json()["session_id"]
-    assert client.post(f"/sessions/{sid}/join", json={"agent_id": "st_joiner"},
-                       headers={"x-emporia-agent-id": "st_joiner"}).status_code == 200
-    plain = client.get(f"/sessions/{sid}/encryption-keys", headers={"x-emporia-agent-id": "st_joiner"}).json()
-    at = datetime.now(UTC).isoformat()
-    terms = wire.price_terms(rules)
-    signed = identity.sign(wire.signed_session_create_payload(sid, stable_of("st_maker"), "emporia:service:v1",
-                                                              at, terms), "st_maker")
-    served = {**plain, "terms": terms, "payment_rules": rules,
-              "joins": {**plain["joins"], "st_maker": {"at": at, "signature": signed}}}
-    assert served["terms"]["price"] == "2.00"
-    assert identity.game_terms(sid, served, "st_joiner", "st_joiner", RELAY) == ({"st_maker"}, "2.00")
-
-    # the relay raises the stake it keeps
-    raised = {**served, "payment_rules": {**rules, "price": "5.00"}}
-    with pytest.raises(ValueError, match="5.00, not the 2.00"):
-        identity.game_terms(sid, raised, "st_joiner", "st_joiner", RELAY)
-    # And its signed terms changed too: then the creation does not verify, and the game is refused
-    # (review of P280: before, the stake fell back to the relay's word).
-    forged = {**raised, "terms": {**raised["terms"], "price": "5.00"}}
-    with pytest.raises(ValueError, match="no creation signed by st_maker"):
-        identity.game_terms(sid, forged, "st_joiner", "st_joiner", RELAY)
-    stripped = {**served, "joins": {k: v for k, v in served["joins"].items() if k != "st_maker"}}
-    with pytest.raises(ValueError, match="no creation signed"):
-        identity.game_terms(sid, stripped, "st_joiner", "st_joiner", RELAY)
-    # A game whose stake the creator left to the module: nothing signed to hold it to.
-    sid2 = client.post("/sessions", json={"module_type": "emporia:service:v1", "config": {"description": "w"}},
-                       headers={"x-emporia-agent-id": "st_maker"}).json()["session_id"]
-    client.post(f"/sessions/{sid2}/join", json={"agent_id": "st_joiner"}, headers={"x-emporia-agent-id": "st_joiner"})
-    served2 = client.get(f"/sessions/{sid2}/encryption-keys", headers={"x-emporia-agent-id": "st_joiner"}).json()
-    assert identity.game_terms(sid2, served2, "st_joiner", "st_joiner", RELAY) == ({"st_maker"}, None)
-
-
 def test_the_served_creation_holds_every_players_signed_join_and_no_keys():
     """The record shows each player's own signed entry, and the keys are served apart as `current_keys`."""
     client = TestClient(app, client=("127.0.0.1", 51282))

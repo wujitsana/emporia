@@ -77,7 +77,7 @@ def _signed_creation(s: dict[str, Any]) -> dict[str, Any]:
     creator's signed creation (P279) and every other player's signed join (P272), each with the
     time it was signed and the stable id it names — so a joiner checks the signed terms before
     joining (as a payer checks a room's card, P277) and a verifier checks every player's accept.
-    The creator's entry is in the shape `identity.game_terms` reads. A player whose join carries
+    A player whose join carries
     no signature (a game from before joins were signed) is left out of `joins` and named in
     `unsigned`. Encryption keys are not part of it: they change when an agent registers a new
     one, so the session body serves them apart as `current_keys`."""
