@@ -88,7 +88,7 @@ def test_no_pull_updates_packages_agents_plugins_and_relay(calls, monkeypatch, t
             seen["restart"] = True
 
     monkeypatch.setattr(cli, "installer", lambda: Inst())
-    monkeypatch.setattr(cli, "cmd_agent_refresh", lambda name: seen.setdefault("refresh", name) and 0)
+    monkeypatch.setattr(cli, "cmd_agent_refresh", lambda name, yes=False: seen.setdefault("refresh", name) and 0)
     monkeypatch.setattr(cli, "cmd_relay", lambda a: seen.setdefault("relay", a.action) and 0)
 
     assert cli.main(["update", "--no-pull"]) == 0
@@ -112,7 +112,7 @@ def test_failed_packages_stop_before_the_plugins_change(calls, monkeypatch):
         return subprocess.CompletedProcess(argv, 1)
 
     monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(cli, "cmd_agent_refresh", lambda name: pytest.fail("plugins changed after a failed install"))
+    monkeypatch.setattr(cli, "cmd_agent_refresh", lambda name, yes=False: pytest.fail("plugins changed after a failed install"))
     assert cli.main(["update", "--no-pull"]) == 1
     assert not Path(cli.REPO / "dashboard" / "node_modules").exists()
 

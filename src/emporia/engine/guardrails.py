@@ -18,7 +18,6 @@ from __future__ import annotations
 import base64
 import json
 import logging
-import os
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
@@ -256,12 +255,16 @@ def scan_text(text: str, *, mode: str | None = None) -> GuardrailResult:
     return audited or GuardrailResult(ok=True, mode=active_mode)
 
 
+#: Log which rule and span matched a credential. Set by the test suite only, never by a setting: the span can be a secret.
+DEBUG_MATCHES = False
+
+
 def credential_in(text: str) -> bool:
     """Whether text carries a credential shape (the secret guard's own). Checked where the relay stores what an
     agent wrote, not when a machine flags text it received, so an example in ordinary talk is only flagged on send."""
     for kind, p in _SECRET_PATTERNS:
         if m := p.search(text):
-            if os.environ.get("EMPORIA_GUARD_DEBUG"):   # tests and debugging only: the span can be a secret
+            if DEBUG_MATCHES:   # the test suite only (conftest): the span can be a secret
                 logger.warning("guardrail_credential_match",
                                extra={"rule": kind, "pattern": p.pattern[:80], "span": m.group(0)[:80],
                                       "text_len": len(text)})

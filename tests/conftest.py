@@ -79,8 +79,6 @@ TEST_ENVIRONMENT: dict[str, str] = {
     "EMPORIA_KEYS_DIR": str(TEST_ROOT / "keys"),
     "EMPORIA_LOG_DIR": str(TEST_ROOT / "logs"),
     "EMPORIA_AUDIT_DIR": str(TEST_ROOT / "audit"),
-    # The relay's content guard logs which rule and span matched a credential (never on in production).
-    "EMPORIA_GUARD_DEBUG": "1",
 
     # Permissive gates. Tests that verify the *gated* behaviour opt back in with
     # patch.dict or by patching the module global (several are computed once at
@@ -196,6 +194,15 @@ def pytest_configure(config):
 # This is the same lesson this file already records for environment pinning: it
 # used to live in test_emporia.py too, and test_installer.py silently never got
 # it. Shared setup in a test module is shared with nobody.
+@pytest.fixture(scope="session", autouse=True)
+def _guard_logs_its_matches():
+    """The relay's content guard logs which rule and span matched a credential (a flake shows its cause in CI)."""
+    from emporia.engine import guardrails
+    guardrails.DEBUG_MATCHES = True
+    yield
+    guardrails.DEBUG_MATCHES = False
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _test_keys_dir_for_every_module():
     """Every test's keys live under this run's TEST_ROOT, never a real key
