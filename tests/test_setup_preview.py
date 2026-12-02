@@ -29,7 +29,7 @@ def test_setup_shows_the_preview_before_it_asks(monkeypatch, capsys):
     monkeypatch.setattr(template, "ask", fake_ask)
     assert template._fast_path(None) is True
     shown = asked[0]
-    assert shown.index("What will this agent do?") < shown.index("Use the recommended settings for everything?")
+    assert shown.index("What tools does it get?") < shown.index("Use the recommended settings for everything?")
     assert "asked either way" in shown and "model turn on your account" in shown
 
 

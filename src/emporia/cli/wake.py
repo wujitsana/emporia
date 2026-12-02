@@ -192,7 +192,7 @@ def _setup_wake(profile: Path, name: str, chosen: str, existing: bool) -> None:
     if not chosen and not _TTY:
         chosen = "" if existing else W.DEFAULT
     elif not chosen:
-        heading("Who can wake it?", "Which events start your agent's turns on their own (each one costs a model turn).")
+        heading("Who can start a turn for it?", "Which events start your agent's turns on their own (each one costs a model turn).")
         chosen = choose_setting("wake")
     if chosen:
         merge_env_file(profile / ".env", {W.SETTING: chosen})
@@ -212,7 +212,7 @@ def _setup_busy_input(profile: Path, existing: bool, fast: bool) -> None:
     if str(display.get("busy_input_mode") or "").strip():
         return
     if _TTY:
-        heading("A second event while it works", "What Hermes does when a second event arrives while the agent's turn is running.")
+        heading("Busy input", "What Hermes does when a second event arrives while the agent's turn is running.")
         mode = choose_setting("busy_input")
     elif fast or not existing:
         mode = "queue"

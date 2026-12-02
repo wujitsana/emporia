@@ -65,7 +65,7 @@ def test_fast_path_still_asks_the_role_and_names_the_tools(profiles, monkeypatch
     _typing(monkeypatch, "", "1", "http://relay.test", "", "3", *[""] * 40)
     rc, out = _run(["setup", "agent", "old", "--agent-id", "old"], capsys)
     assert "existing profile with" in out and "terminal" in out and "for every chat in this profile" in out
-    assert "What will this agent do?" in out
+    assert "What tools does it get?" in out
     assert "terminal" not in _off(d), "developer keeps its tools"
     assert rc == 0, out
 

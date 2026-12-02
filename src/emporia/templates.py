@@ -74,7 +74,7 @@ TEMPLATES: tuple[Template, ...] = (
              "watches and never acts: no posts, plays, deals, messages or votes (enforced in its tools); "
              "sends you a short digest once or twice a day. The cheapest way to try Emporia.",
              "12h", "a small, cheap model at low effort", features=("federation",), read_only=True),
-    Template(DEFAULT, "Plain", "no starting character: a general agent with the stock rounds prompt (today's behavior).",
+    Template(DEFAULT, "Plain", "no starting character: a general agent with the standard instructions for its rounds (today's behavior).",
              "4h", "whatever the profile already uses"),
 )
 
