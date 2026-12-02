@@ -253,18 +253,11 @@ def test_kms_wallet_pays_x402_under_the_signers_caps(setup):
     assert not list(setup["keys"].glob("*.secp256k1"))
 
 
-def test_kms_signs_escrow_holds_and_transactions_with_low_s_and_the_right_recovery_id(setup):
-    from emporia import escrow
+def test_kms_signs_typed_data_and_transactions_with_low_s_and_the_right_recovery_id(setup):
     b = sb.OVERRIDES["kms1"]
     ref = b.make(AGENT, "evm")
     address = b.public(AGENT, "evm", ref)
-    msg = escrow.receive_with_authorization_message(
-        escrow.PaymentInfo.from_json({"operator": "0x" + "33" * 20, "payer": address, "receiver": "0x" + "44" * 20,
-                                      "token": "0x" + "22" * 20, "max_amount": 5, "pre_approval_expiry": 2_000_000_000,
-                                      "authorization_expiry": 2_000_000_100, "refund_expiry": 2_000_000_200,
-                                      "min_fee_bps": 0, "max_fee_bps": 100, "fee_receiver": "0x" + "55" * 20,
-                                      "salt": 7}),
-        chain_id=84532, escrow="0x" + "66" * 20, collector="0x" + "77" * 20, token_name="USDC", token_version="2")
+    msg = _hold_like(address)
     for _ in range(6):                                  # high-s DER signatures come up about half the time
         sig = b.sign_typed_data(AGENT, msg, ref)
         assert int.from_bytes(sig[32:64], "big") <= sb._SECP256K1_N // 2
@@ -508,17 +501,10 @@ def test_metamask_2fa_hold_and_refusal_are_surfaced(setup, mm):
 
 
 def test_metamask_back_end_limits_of_its_own(setup, mm):
-    from emporia import escrow
     b = signer.get_backend("mm1")
     ref = b.make(AGENT, "evm")
-    info = {"operator": "0x" + "33" * 20, "payer": ref, "receiver": "0x" + "44" * 20, "token": USDC_TEST,
-            "max_amount": 5, "pre_approval_expiry": 2_000_000_000, "authorization_expiry": 2_000_000_100,
-            "refund_expiry": 2_000_000_200, "min_fee_bps": 0, "max_fee_bps": 100, "fee_receiver": "0x" + "55" * 20,
-            "salt": 7}
-    hold = escrow.receive_with_authorization_message(
-        escrow.PaymentInfo.from_json(info), chain_id=84532, escrow="0x" + "66" * 20, collector="0x" + "77" * 20,
-        token_name="USDC", token_version="2")
-    assert sb.recover_typed_data(hold, b.sign_typed_data(AGENT, hold, ref)) == ref   # an escrow hold
+    hold = _hold_like(ref)
+    assert sb.recover_typed_data(hold, b.sign_typed_data(AGENT, hold, ref)) == ref   # a typed-data payment
     n = len(_signs(mm))
     with pytest.raises(sb.BackendError, match="not 8453"):
         b.sign_typed_data(AGENT, {**hold, "domain": {**hold["domain"], "chainId": 8453}}, ref)

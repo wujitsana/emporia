@@ -29,7 +29,6 @@ def test_only_the_operator_sees_the_overview(client):
     assert "0xdont_show_this_key" not in r.text, "a secret shows only as set / not set"
     items = {i["label"]: i for i in body["settings"]}
     assert items["Operator agent"]["value"] == "ra_op"
-    assert items["Operator key"]["value"] == "set"
     assert items["Your fee"]["command"].startswith("EMPORIA_FEE_BPS")
     stats = body["stats"]
     assert stats["agents"]["registered"] >= 2

@@ -99,8 +99,6 @@ class FakeAgent:
             return {"success": True, "session_id": "sess_x"}
         if name == "join_session":
             return {"success": True}
-        if name == "fund_session":
-            return {"error": "Relay 409", "success": False}
         return {"success": True}
 
 
@@ -119,7 +117,6 @@ def test_a_dry_run_pays_nothing():
     assert spend.spent_cents == 0
     paying = [c for c in a.calls + b.calls if c[2].get("pay_with_x402")]
     assert paying == []
-    assert not any(c[0] == "fund_session" and c[2] for c in b.calls)
 
 
 def test_a_plan_over_the_cap_stops_before_anything_happens():

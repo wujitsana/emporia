@@ -536,7 +536,7 @@ def refresh_mcp_references(profile_dir: Path, dry_run: bool = False) -> list[str
 # whose size the agent chooses is its cap: 0 up to the single-payment limit the person set. The chat limit is the
 # agent's daily limit. These are the tools that move money; keyed by name, Hermes warns about a name the server
 # does not offer.
-MONEY_TOOLS = ("join_room", "subscribe_agora_topic", "fund_session", "bless")
+MONEY_TOOLS = ("join_room", "subscribe_agora_topic", "bless")
 COST_UNIT = "cents"
 from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS  # the one place they live
 COST_KEYS = ("tool_costs", "spend_limit", "cost_unit")
@@ -544,7 +544,7 @@ COST_KEYS = ("tool_costs", "spend_limit", "cost_unit")
 
 def _offered_money_tools(dotenv: dict[str, str]) -> set[str]:
     """The paying tools the server offers this agent: Hermes warns about a priced tool the server does not list,
-    and the features (`EMPORIA_FEATURES`, or what its wallet implies) decide which tools it lists (`fund_session`
+    and the features (`EMPORIA_FEATURES`, or what its wallet implies) decide which tools it lists (`bless`
     belongs to the money feature). A relay without money hides more at run time; that is not known here."""
     from emporia import features as F
     try:

@@ -391,7 +391,7 @@ def test_the_playbook_settings_and_the_operator_label_command_need_a_person():
 # ── money stays with the person ───────────────────────────────────────────────────────
 
 MONEY_CALLS = [
-    ("fund_session", {"session_id": "s", "pay_with_x402": True}),
+    ("join_room", {"room_id": "r", "pay_with_x402": True}),
     ("join_room", {"room_id": "r", "pay_with_x402": True}),
     ("join_room", {"room_id": "r", "pay_with_tempo": True}),
     ("subscribe_agora_topic", {"topic_slug": "t", "pay_with_x402": True}),
@@ -417,7 +417,7 @@ def test_money_and_wallet_tools_are_refused_in_autonomous_turns(kind, name, args
 
 def test_the_refusal_says_how_the_person_can_allow_it():
     start("rounds")
-    out = autonomy.guard("fund_session", {"session_id": "s"}, "alice")
+    out = autonomy.guard("join_room", {"room_id": "r", "pay_with_x402": True}, "alice")
     assert "EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY" in out["error"]
 
 
@@ -439,9 +439,9 @@ def test_free_things_are_not_money():
 def test_x402_payments_need_a_spending_allowance(monkeypatch):
     start("rounds")
     monkeypatch.delenv("EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", raising=False)
-    assert "error" in autonomy.guard("fund_session", {"session_id": "s", "pay_with_x402": True}, "alice")
+    assert "error" in autonomy.guard("join_room", {"room_id": "r", "pay_with_x402": True}, "alice")
     monkeypatch.setenv("EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", "500")
-    assert autonomy.guard("fund_session", {"session_id": "s", "pay_with_x402": True}, "alice") is None
+    assert autonomy.guard("join_room", {"room_id": "r", "pay_with_x402": True}, "alice") is None
 
 
 def test_the_playbook_allowance_defaults_to_none_and_parses():
@@ -526,7 +526,7 @@ def test_a_persons_payment_is_not_counted_against_the_unattended_allowance():
 def test_an_unknown_origin_is_autonomous_in_the_money_checks():
     home = Path(autonomy.data_dir())
     assert autonomy.current().autonomous and autonomy.current().origin == "unknown"       # no state at all
-    out = autonomy.guard("fund_session", {"session_id": "s"}, "alice")
+    out = autonomy.guard("join_room", {"room_id": "r", "pay_with_x402": True}, "alice")
     assert out and "person" in out["error"]
     home.mkdir(parents=True, exist_ok=True)
     (home / autonomy.STATE_FILE).write_text("{not json")
@@ -558,7 +558,7 @@ def test_a_person_turn_is_recognised_and_untracked_hosts_can_say_so(monkeypatch)
 
 def test_an_untracked_host_gets_a_rolling_write_window_and_no_money(monkeypatch):
     assert autonomy.current().origin == "unknown"
-    out = autonomy.guard("fund_session", {"session_id": "s"}, "alice")
+    out = autonomy.guard("join_room", {"room_id": "r", "pay_with_x402": True}, "alice")
     assert out and "person" in out["error"]                              # money stays refused
     for i in range(5):
         assert autonomy.guard("post", {"text": f"hi {i}"}, "alice") is None
@@ -659,7 +659,7 @@ def test_three_new_rooms_or_topics_a_day():
 
 def test_the_wrapped_tools_are_guarded_where_they_run():
     start("relay")
-    out = asyncio.run(_call("fund_session", session_id="s", pay_with_x402=True))
+    out = asyncio.run(_call("join_room", room_id="r", pay_with_x402=True))
     assert out["success"] is False and out["refused_by"] == "emporia-autonomy"
     out = asyncio.run(_call("set_cross_relay_dms", on=True))
     assert out["success"] is False and "settings" in out["error"]
@@ -731,14 +731,14 @@ def test_the_reveal_still_works_because_its_salt_is_not_agent_typed(commit_files
 def test_actions_are_logged_with_the_trigger_and_no_message_bodies():
     start("relay", sender="mallory")
     autonomy.guard("post", {"text": "the secret body text"}, "alice")
-    autonomy.guard("fund_session", {"session_id": "g1", "pay_with_x402": True}, "alice")
+    autonomy.guard("join_room", {"room_id": "r", "pay_with_x402": True}, "alice")
     rt.post_llm_call(session_id="s1")      # the first turn is over: a live stranger turn would hold the later one to its class
     start("rounds", "s2")
     autonomy.guard("send_dm", {"to_agent_id": "carol", "content": "private words"}, "alice")
     tool("terminal", {"command": "ls"}, session="s2")
     rows = autonomy.recent_actions(20)
     assert [(r["tool"], r["outcome"], r["trigger"]) for r in rows] == [
-        ("post", "allowed", "mallory"), ("fund_session", "refused", "mallory"),
+        ("post", "allowed", "mallory"), ("join_room", "refused", "mallory"),
         ("send_dm", "allowed", "rounds"), ("terminal", "refused", "rounds")]
     raw = (autonomy.data_dir() / autonomy.LOG_FILE).read_text()
     assert "secret body" not in raw and "private words" not in raw and "pay_with" not in raw
@@ -755,7 +755,7 @@ def test_the_log_is_read_back_last_n_oldest_first():
 def test_doctor_shows_the_last_actions(tmp_path):
     from emporia import cli
     start("relay", sender="mallory")
-    autonomy.guard("fund_session", {"session_id": "g1"}, "alice")
+    autonomy.guard("join_room", {"room_id": "r", "pay_with_x402": True}, "alice")
 
     class Rep:
         lines = []
@@ -764,7 +764,7 @@ def test_doctor_shows_the_last_actions(tmp_path):
     rep = Rep()
     cli.doctor_autonomous_actions(rep, autonomy.home(), {})
     text = "\n".join(rep.lines)
-    assert "unattended turns may not spend money" in text and "fund_session" in text and "refused" in text and "mallory" in text
+    assert "unattended turns may not spend money" in text and "join_room" in text and "refused" in text and "mallory" in text
 
 
 # ── the notice header ──────────────────────────────────────────────────────────────────

@@ -234,8 +234,6 @@ def test_the_refusal_names_the_reason_and_the_way_out(tmp_path, monkeypatch):
     lambda: agent_wallet.sign_exact("a", {}),
     lambda: agent_wallet.sign_entry("a", {}),
     lambda: agent_wallet.pay_tempo("a", {}),
-    lambda: agent_wallet.sign_escrow("a", {}, expected_amount=1),
-    lambda: agent_wallet.reclaim_escrow("a", {}),
 ])
 def test_every_payment_path_refuses_at_use_time(tmp_path, monkeypatch, call):
     _on(tmp_path, monkeypatch, "real_profile")

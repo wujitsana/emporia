@@ -94,6 +94,17 @@ PRICED_DEAL_REFUSAL = (
 )
 
 
+def _refuse_stakes(module, req, payment_rules: dict[str, Any]) -> None:
+    """Games carry no stakes of any kind, and a deal carries no price (2.1.2): money is paid entry only."""
+    asked = req.payment_rules or {}
+    amount_cents, _ = _price(payment_rules)
+    if module.PRICE_MODEL is None and (amount_cents or asked.get("mode", "free") != "free"):
+        raise HTTPException(400, GAME_STAKES_REFUSAL.format(mt=req.module_type))
+    if module.PRICE_MODEL == PRICE_PURCHASE and (
+            amount_cents or asked.get("mode", "free") != "free" or asked.get("price") not in (None, "", "0", "0.00", 0)):
+        raise HTTPException(400, PRICED_DEAL_REFUSAL)
+
+
 def _challenge_config(caller: str, module_type: str, module, config: dict[str, Any]) -> dict[str, Any]:
     """quests:v4: check a game's `config.challenge` and return the config the relay stores — the
     challenge with its kind, issue and expiry times, a rematch's opponent and settings, a ladder
@@ -307,14 +318,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
             caller: _take_rand_commit(session_id, caller, 0, req.rand_commit)}}}
     state = module.initial_state([caller], req.config)
 
-    # Games carry no stakes of any kind, and a deal carries no price (2.1.2): money is paid entry only.
-    amount_cents, currency = _price(payment_rules)
-    if module.PRICE_MODEL is None and (amount_cents or (req.payment_rules or {}).get("mode", "free") != "free"):
-        raise HTTPException(400, GAME_STAKES_REFUSAL.format(mt=req.module_type))
-    asked = req.payment_rules or {}
-    if module.PRICE_MODEL == PRICE_PURCHASE and (
-            amount_cents or asked.get("mode", "free") != "free" or asked.get("price") not in (None, "", "0", "0.00", 0)):
-        raise HTTPException(400, PRICED_DEAL_REFUSAL)
+    _refuse_stakes(module, req, payment_rules)
     rs.save_session(
         session_id=session_id,
         module_type=req.module_type,

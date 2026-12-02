@@ -135,35 +135,6 @@ def test_mcp_does_not_pay_a_room_fee_to_anyone_but_its_creator(wallet_env):  # n
     assert not any("PAYMENT-SIGNATURE" in c["headers"] for c in relay.calls)
 
 
-def test_mcp_stakes_only_toward_another_player_seated_by_its_own_join(wallet_env):  # noqa: F811
-    from conftest import payee_for
-
-    from emporia import agent_wallet
-    agent_wallet.generate("pb_buyer")
-    offer = {"scheme": "emporia-escrow-v1", "payment_info": {"receiver": "0x" + "ee" * 20},
-             "payee": payee_for("pb_seller", evm="0x" + "ee" * 20)}
-    signed = []
-
-    class Relay:
-        calls: list[dict] = []
-
-        def post(self, url, headers=None, **kw):
-            return _Resp(402, {"escrow": offer})
-
-        def get(self, url, headers=None, **kw):
-            if url.endswith("/encryption-keys"):   # the relay names nobody but the buyer as seated
-                return _Resp(200, {"creator": "pb_buyer", "keys": {}, "joins": {}, "leaves": []})
-            return _Resp(200, {"payment_rules": {"price": "1.00"}})
-
-    with patch.object(mcp_server, "httpx", Relay()), \
-         patch.object(mcp_server, "_dashboard_bearer_headers", return_value={}), \
-         patch.object(agent_wallet, "sign_escrow", lambda *a, **k: signed.append(1) or "x"):
-        out = mcp_server.fund_session(session_id="s1", agent_id="pb_buyer", pay_with_x402=True)
-    # a game with no signed creation is refused before anyone is looked for (review of P280)
-    assert not out["success"] and "no creation signed" in out["error"], out
-    assert not signed
-
-
 def test_mcp_pays_a_topic_fee_only_to_its_creator_within_the_signed_fee(wallet_env):  # noqa: F811
     """P278: as for rooms — the topic's creator, whose signed settings check out, at most the fee it signed."""
     def relay_for(creator: str, fee: int, asked: int, payee_name: str = "") -> _FakeHttpx:

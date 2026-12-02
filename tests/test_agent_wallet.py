@@ -71,13 +71,9 @@ def test_unset_network_allowlist_signs_nothing(wallet_env):
 
 
 def test_payment_over_the_cap_is_refused_before_signing(wallet_env, monkeypatch):
-    from emporia import escrow_chain
-    monkeypatch.setattr(escrow_chain, "RELAY_ESCROW_ENABLED", True)     # the test switch: escrow is off in 2.1
     agent_wallet.generate("buyer_three")
     with pytest.raises(AgentWalletError, match="per-payment cap"):
         agent_wallet.sign_exact("buyer_three", _challenge(5_000_001))   # $5.000001 > $5.00
-    with pytest.raises(AgentWalletError, match="per-payment cap"):
-        agent_wallet.sign_escrow("buyer_three", {}, expected_amount=5_000_001)
 
 
 def test_a_network_outside_the_allowlist_is_not_signed(wallet_env):
@@ -220,44 +216,6 @@ def _signed_seller(name: str, receiver: str) -> tuple[dict, dict]:
                   wire.signed_session_create_payload("s1", sid, "emporia:service:v1", at, wire.price_terms(None)),
                   name)}}}
     return statement, bundle
-
-
-def test_mcp_fund_session_signs_the_escrow_offer_for_the_sessions_stake(wallet_env):
-    agent_wallet.generate("buyer")
-    seen = {}
-    receiver = "0x" + "ee" * 20
-    statement, bundle = _signed_seller("the_seller", receiver)
-    the_offer = {"scheme": "emporia-escrow-v1", "payment_info": {"receiver": receiver}, "payee": statement}
-
-    class Relay:
-        calls: list[dict] = []
-
-        def post(self, url, headers=None, **kw):
-            self.calls.append(dict(headers or {}))
-            if "PAYMENT-ESCROW" in (headers or {}):
-                return _Resp(200, {"status": "active"})
-            return _Resp(402, {"escrow": the_offer})
-
-        def get(self, url, headers=None, **kw):
-            if url.endswith("/encryption-keys"):   # P275/P279: the seller, seated by its signed creation
-                return _Resp(200, bundle)
-            return _Resp(200, {"payment_rules": {"price": "1.25"}})
-
-    def fake_sign(aid, offer, *, expected_amount):
-        seen.update(aid=aid, offer=offer, amount=expected_amount)
-        return "signed-escrow"
-
-    relay = Relay()
-    with patch.object(mcp_server, "httpx", relay), \
-         patch.object(mcp_server, "_dashboard_bearer_headers", return_value={}), \
-         patch.object(agent_wallet, "sign_escrow", fake_sign):
-        out = mcp_server.fund_session(session_id="s1", agent_id="buyer", pay_with_x402=True)
-    assert seen == {"aid": "buyer", "offer": the_offer, "amount": 1_250_000}
-    assert relay.calls[-1]["PAYMENT-ESCROW"] == "signed-escrow"
-    assert out.get("status") == "active" or out.get("success") is True, out
-    # P145: the hold as signed is kept, so the payer can reclaim it alone.
-    [held] = (identity.KEY_DIR / "holds").glob("buyer.s1.json")
-    assert json.loads(held.read_text())["offer"] == the_offer
 
 
 def test_the_daily_cap_counts_every_signature_in_24_hours(wallet_env):

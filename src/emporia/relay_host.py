@@ -575,17 +575,14 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
                 f"The backup $D/emporia-data-before-move.tgz (root, 600) holds the identity key: keep it.")
     stage3 = ("Stage 3: point the Hermes compose file at the new snippet, by hand. Edit it (in the dir= folder from "
               "stage 1) according to project=, dir= and files= from stage 1:\n"
-              + _cmds(["# ---- Stage 3 ----", 'echo "include: [ ${D:?}/' + SNIPPET + ' ]"',
-                       "sudo grep -c '^EMPORIA_ESCROW_NETWORK=' \"${D:?}/.env\" || true"])
+              + _cmds(["# ---- Stage 3 ----", 'echo "include: [ ${D:?}/' + SNIPPET + ' ]"'])
               + f"\n{_PROSE}- It has an include: naming the old snippet: replace that entry with the line printed above.\n"
                 f"{_PROSE}- The relay services were pasted into it: delete the emporia-relay and {door} services, "
                 f"the emporia-data volume and the emporia-edge network from it, then add the include line.\n"
                 f"{_PROSE}- files= listed the old snippet (started with two -f): add the include line, or keep -f "
                 f"and name \"$D/{SNIPPET}\" as the second file in stage 4.\n"
                 f"{_PROSE}- project= is not the Hermes project: first run sudo docker rm {door_container} {relay} and "
-                f"sudo docker network rm PROJECT_emporia-edge (the project name from project=). The volume stays.\n"
-                f"{_PROSE}The grep -c prints a count. It should be 0 (escrow was removed in 2.1.2); if it is 1, "
-                f"comment that line out in \"$D/.env\" with sudo nano before stage 4.")
+                f"sudo docker network rm PROJECT_emporia-edge (the project name from project=). The volume stays.")
     stage4 = ("Stage 4: start and compare. Run it from the Hermes compose folder (dir= from stage 1), in the same "
               "terminal as stage 1 (BEFORE and ID_CMD must still be set).\n"
               + _cmds(["# ---- Stage 4 ----",

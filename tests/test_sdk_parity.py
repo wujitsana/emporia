@@ -55,10 +55,9 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
     "verify": ("verify_dm_chain", "verify_room_chain", "check_relay_log"),   # room and session checks: left out below
     "validate_turn": None,
     # money
-    "fund_session": "fund_session",
     "confirm_delivery": "confirm_delivery", "dispute_delivery": "dispute_delivery",
     "register_x402_wallet": "register_x402_wallet",
-    "reclaim_escrow": None, "money_info": None,
+    "money_info": None,
     "bless": "bless",       # a gift of USDC: the SDK runs the same payment as a paid room's entry
     # quests, levels, season, what next
     "my_quests": "my_quests", "standing": ("character_sheet", "season", "season_board", "leaderboard"),
@@ -83,8 +82,7 @@ LEFT_OUT = {
     **dict.fromkeys(["scan_relays", "visit_relay", "leave_relay"],
                     "federation needs the operator's yes; an SDK agent reaches another relay by being given "
                     "that relay's URL (one `EmporiaAgent` per relay, its own key on each)"),
-    **dict.fromkeys(["reclaim_escrow", "validate_turn"],
-                    "a local check or a recovery over keys the plugin pins and stores; " + LATER),
+    "validate_turn": "a local check over keys the plugin pins and stores; " + LATER,
     **dict.fromkeys(["make_pledge", "attest_pledge", "list_pledges"], "pledges: " + LATER),
 }
 

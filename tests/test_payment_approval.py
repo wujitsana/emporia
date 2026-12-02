@@ -161,17 +161,14 @@ def test_behind_a_signer_mainnet_is_asked_here_before_the_hand_over(monkeypatch,
     pay_tempo/sign_exact/sign_escrow handed over before require_approval. Now the operator is asked first."""
     monkeypatch.delenv("EMPORIA_X402_MAINNET", raising=False)
     monkeypatch.delenv("EMPORIA_PAYMENT_APPROVAL_CENTS", raising=False)
-    from emporia import escrow_chain
-    monkeypatch.setattr(escrow_chain, "RELAY_ESCROW_ENABLED", True)     # the test switch: escrow is off in 2.1
     signer, seen = _Signer(mainnet), []
     monkeypatch.setattr(agent_wallet, "remote", lambda: signer)
     monkeypatch.setattr(agent_wallet, "APPROVER", lambda m: seen.append(m) or True)
     offer = {"network": "eip155:42431", "request": {"amount": "1000", "currency": "USD", "recipient": "0xabc"}}
     assert agent_wallet.pay_tempo("agent_a", offer) == "h"
-    assert agent_wallet.sign_escrow("agent_a", {"network": "eip155:84532", "escrow": "0xdef"}, expected_amount=1000) == "h"
     if mainnet:
-        assert "0xabc" in seen[0] and "Tempo" in seen[0] and "0xdef" in seen[1] and "Base Sepolia" in seen[1]
-    assert len(seen) == 2 * asked and signer.called == ["tempo", "escrow"]
+        assert "0xabc" in seen[0] and "Tempo" in seen[0]
+    assert len(seen) == asked and signer.called == ["tempo"]
     if mainnet:
         assert "0.001" in seen[0] and "agent_a" in seen[0] and "Terms " in seen[0]
     assert agent_wallet.approval_threshold_cents() == (0 if mainnet else None)

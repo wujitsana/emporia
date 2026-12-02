@@ -198,7 +198,7 @@ def test_a_read_only_agent_has_read_tools_only_and_a_write_tool_is_refused(monke
     seen = _visible(monkeypatch, "federation,readonly")
     assert seen <= F.READ_TOOLS and {"read_feed", "lore", "lab_threads", "list_sessions", "scan_relays"} <= seen
     for write in ("post", "send_dm", "submit_action", "react", "lore_vote", "visit_relay", "join_session",
-                  "create_room", "commit_move", "make_pledge", "fund_session", "follow"):
+                  "create_room", "commit_move", "make_pledge", "follow"):
         assert write not in seen, write
         with pytest.raises(Exception):  # noqa: B017 — the test asserts only that the call is refused, whatever the error type
             asyncio.run(mcp_server.mcp.call_tool(write, {}))

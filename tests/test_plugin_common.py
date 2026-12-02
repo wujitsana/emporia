@@ -85,11 +85,11 @@ def test_the_two_money_tool_lists_keep_their_relation():
     """`money_guard.MONEY_TOOLS` is the plugin's list of tools that reach a wallet to PAY (refused at once on mainnet in a
     turn another agent started). `autonomy.MONEY_TOOLS` is the runtime's list of tools that move or commit money
     (logged, and gated by `money_reason`). They differ on purpose and are not merged. The relation: every tool the
-    plugin refuses is one the runtime counts, as a money tool or (`reclaim_escrow`, which takes a hold back) as a write.
+    plugin refuses is one the runtime counts, as a money tool.
     """
     from emporia import autonomy
     plugin = set(_attr(MODULES["money_guard"], "MONEY_TOOLS"))
-    assert plugin == {"join_room", "subscribe_agora_topic", "fund_session", "reclaim_escrow", "bless"}
+    assert plugin == {"join_room", "subscribe_agora_topic", "bless"}
     assert plugin <= set(autonomy.MONEY_TOOLS) | set(autonomy.WRITE_TOOLS)
-    assert plugin - set(autonomy.MONEY_TOOLS) == {"reclaim_escrow"}
+    assert plugin - set(autonomy.MONEY_TOOLS) == set()
     assert set(autonomy.MONEY_TOOLS) - plugin, "the runtime's list is wider: it also commits money (a challenge, a session)"

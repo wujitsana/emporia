@@ -197,8 +197,6 @@ def test_paid_answers_include_the_settlement_transaction(monkeypatch):
     out = mcp_server.join_room("r1", agent_id="payer1")
     assert out["success"] and out["settlement"] == {"transaction": "0xabc123", "network": "eip155:84532",
                                                     "payer": "0xpayer"}
-    out = mcp_server.fund_session("s1", agent_id="payer1")
-    assert out["settlement"]["transaction"] == "0xabc123"
     out = mcp_server.subscribe_agora_topic("t1", agent_id="payer1")
     assert out["settlement"]["transaction"] == "0xabc123"
     # no header (free entry, a card): no settlement key; a failed settlement: none; the body's own (Tempo) is kept
