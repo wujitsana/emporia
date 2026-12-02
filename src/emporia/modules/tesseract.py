@@ -80,14 +80,7 @@ def is_practice(config: Any) -> bool:
     return isinstance(config, dict) and config.get("practice") is True
 
 
-#: 2.1.2 rule: a seal phase that closes on the clock takes its round from the deadline (finding 5 of the beacon audit).
-#: It binds a table by when it started, not by a stored flag: a replay by an older release compares the stored `data`,
-#: which carries nothing new, and a table already running keeps the rule it began under.
-DEADLINE_ROUND_FROM = 1796774400      # 2026-12-09T00:00:00Z
-
-
-def _round_from_deadline(data: dict[str, Any]) -> bool:
-    return _ts(data["phase_started_at"]) >= DEADLINE_ROUND_FROM
+DEADLINE_ROUND_FROM = 1796774400      # 2026-12-09T00:00:00Z: set to the 2.1.2 relay update time at release
 
 
 def _ts(iso: str) -> float:
@@ -101,8 +94,7 @@ def seats(config: dict[str, Any]) -> int:
 def _sig(data: dict[str, Any], round_no: Any) -> bytes:
     """The stored signature of `round_no`: under `beacons`, or the game's own round in `beacon_sig`."""
     sig = rand_game.beacon_of(data, round_no)
-    r = data.get("rand") or {}
-    if not sig and round_no is not None and r.get("round") == round_no:
+    if not sig and round_no is not None and (data.get("rand") or {}).get("round") == round_no:
         sig = rand_game.sig_bytes(data)
     return sig
 
@@ -147,10 +139,7 @@ def flow(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
                     "pending": [p for p in sealed if p not in opens], "out": out, "last_round": last_round}
         named = [int(seals[p]["round"]) for p in seals]
         re_ = max(named) if named else last_round
-        if len(sealed) < len(active) and _round_from_deadline(data):
-            # The seal phase ended on the clock: a silent seat could still have sealed until the deadline, so no
-            # round that is public before it can be this round's draw (it would keep a draw it had already seen).
-            re_ = max(re_, rand.round_at(deadline) + rand.MIN_TURN_LEAD_ROUNDS)
+        re_ = rand_game.deadline_round(re_, deadline, data, DEADLINE_ROUND_FROM, len(sealed) < len(active))
         epochs.append({"epoch": e, "round": re_, "prev_round": last_round, "opens_at": s, "seal_close": seal_close,
                        "open_close": open_close, "sealed": sealed, "opened": opened, "late": late,
                        "silent": [p for p in active if p not in seals],
@@ -190,7 +179,6 @@ def play(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
     widths, attempt = core.open_network(seed0, RULES_SET)
     open_mix = core.mix(widths, core.draw_pulses(seed0, 0, RULES_SET), None, RULES_SET)
     cur, last_pulses = widths, core.draw_pulses(seed0, 0, RULES_SET)
-    seats_ = list(data["seats"])
     epochs: list[dict[str, Any]] = []
     need = None
     for ep in fl["epochs"]:
@@ -198,7 +186,7 @@ def play(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
         if not sig:
             need = ep["round"]
             break
-        moves = {p: {"push": dict(ep["pushes"].get(p, {}))} for p in seats_}
+        moves = {p: {"push": dict(ep["pushes"].get(p, {}))} for p in data["seats"]}
         pub = core.play_epoch(rand.rand(scope, f"tesseract:{ep['epoch']}", sig), ep["epoch"], cur, moves,
                               RULES_SET, with_pull=False)
         epochs.append({"ep": ep, "pub": pub, "moves": moves, "before": cur, "public": _public_epoch(ep, pub)})
@@ -231,8 +219,7 @@ def _ranking(data: dict[str, Any], pl: dict[str, Any], targets: dict[str, Any]) 
     pts = _points(data, pl, targets)
     valid = [p for p in seats_ if p in targets and p not in out]
     totals = {p: (sum(e[p]["points"] for e in pts) if p in valid else 0) for p in seats_}
-    top = max((totals[p] for p in valid), default=None)
-    winners = [p for p in valid if totals[p] == top] if valid else []
+    winners = [p for p in valid if totals[p] == max(totals[q] for q in valid)]
     order = sorted(valid, key=lambda p: (-totals[p], seats_.index(p))) + [p for p in seats_ if p not in valid]
     return {"points": pts, "totals": totals, "winners": winners, "order": order, "valid": valid,
             "index": core.table_index(totals), "out": sorted(out),
@@ -241,11 +228,10 @@ def _ranking(data: dict[str, Any], pl: dict[str, Any], targets: dict[str, Any]) 
 
 def _outcome(data: dict[str, Any], pl: dict[str, Any], targets: dict[str, Any]) -> dict[str, Any]:
     rk = _ranking(data, pl, targets)
-    seats_ = list(data["seats"])
     base: dict[str, Any] = {
         "points": rk["totals"], "table_index": rk["index"], "order": rk["order"], "out": rk["out"],
         "unrevealed": rk["unrevealed"], "targets": {p: list(t) for p, t in targets.items()},
-        "epochs": [{**e["public"], "points": {p: rk["points"][i][p] for p in seats_}}
+        "epochs": [{**e["public"], "points": {p: rk["points"][i][p] for p in data["seats"]}}
                    for i, e in enumerate(pl["epochs"])],
         "opening": pl["opening"]}
     if not rk["valid"]:

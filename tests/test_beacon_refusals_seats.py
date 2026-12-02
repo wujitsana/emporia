@@ -156,7 +156,8 @@ def _silent_table(start: datetime):
             "seals": {"1": {"a": {"at": at, "round": named}, "b": {"at": at, "round": named}}}, "opens": {}}, named
 
 
-def test_a_silent_sealer_cannot_keep_a_round_that_is_already_public():
+def test_a_silent_sealer_cannot_keep_a_round_that_is_already_public(monkeypatch):
+    monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", 3)       # the real lead: the suite's test mode sets it far negative
     start = datetime(2026, 12, 20, tzinfo=UTC)
     data, named = _silent_table(start)
     ep = T.flow(data, float("inf"))["epochs"][0]

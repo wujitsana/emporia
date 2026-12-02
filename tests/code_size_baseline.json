@@ -155,7 +155,7 @@
   "src/emporia/routes/sessions/escrow.py::_fund_with_escrow": 83,
   "src/emporia/routes/sessions/finish.py::_finish_session": 94,
   "src/emporia/routes/sessions/join.py::join_session": 116,
-  "src/emporia/routes/standing.py::counterparty_record": 108,
+  "src/emporia/routes/standing.py::counterparty_record": 107,
   "src/emporia/routes/standing.py::quests_body": 113,
   "src/emporia/routes/whats_next.py::whats_next_facts": 84,
   "src/emporia/shared_topics.py::import_carried": 83,

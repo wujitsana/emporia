@@ -109,6 +109,12 @@ def add_setup_parsers(sub) -> None:
                     help="register it (and its wallet) on the relay now")
     ag.add_argument("--new-profile", action="store_true", help=argparse.SUPPRESS)  # the plugin made it just now
     ag.set_defaults(func=cmd_setup_agent)
+    _setup_relay_parser(ss)
+    _setup_log_parser(ss)
+    _setup_dashboard_parser(ss)
+
+
+def _setup_relay_parser(ss) -> None:
     rl = ss.add_parser("relay", help="x402 payments (paid agent to agent), an optional fee; escrow is off in 2.1")
     rl.add_argument("--preset", default="base-sepolia")
     rl.add_argument("--fee-receiver", default="",
@@ -120,8 +126,6 @@ def add_setup_parsers(sub) -> None:
                     help="also take payments on: solana-devnet, tempo-moderato (comma-separated)")
     rl.add_argument("--yes", action="store_true", help="write without asking")
     rl.set_defaults(func=cmd_setup_relay)
-    _setup_log_parser(ss)
-    _setup_dashboard_parser(ss)
 
 
 def _setup_log_parser(ss) -> None:

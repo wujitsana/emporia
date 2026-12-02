@@ -47,6 +47,15 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
             **{k: c[k] for k in ("hash", "beacon_round", "at", "signature")}}
 
 
+def _take_join_commit(session_id: str, agent_id: str, participants: list[str], r: dict[str, Any],
+                      commit: dict[str, Any] | None) -> dict[str, Any]:
+    """A joiner's commitment, for the next seat; refused when the seats already signed are out of order."""
+    from emporia import rand_game
+    if r.get("commits") and (why := rand_game.seat_problem(participants, r["commits"])):
+        raise HTTPException(409, f"this table's seats are out of order ({why}): ask its creator to abandon it")
+    return _take_rand_commit(session_id, agent_id, len(participants), commit)
+
+
 def _record_rand_commits(session_id: str, config: dict[str, Any]) -> None:
     """Keep each player's signed commitment as a row, so it is logged like every other signed act."""
     with rs.DB_LOCK, rs.get_db() as conn:

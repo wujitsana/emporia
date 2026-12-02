@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request
 
-from emporia import rand_game
 from emporia import relay_server as rs
 from emporia.module_sdk import (
     how_to_play_for,
@@ -93,9 +92,7 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
             raise HTTPException(409, second_seat_refusal(module))
     if module.USES_RAND:     # emporia:rand:v1: the joiner's signed commitment, seat 1
         r = (s.get("config") or {}).get("rand") or {}
-        if r.get("commits") and (why := rand_game.seat_problem(s["participants"], r["commits"])):
-            raise HTTPException(409, f"this table's seats are out of order ({why}): ask its creator to abandon it")
-        rc = _take_rand_commit(session_id, req.agent_id, len(s["participants"]), req.rand_commit)
+        rc = _take_join_commit(session_id, req.agent_id, s["participants"], r, req.rand_commit)
         s["config"] = {**s["config"], "rand": {**r, "commits": {**(r.get("commits") or {}), req.agent_id: rc}}}
 
     # Payment gate. Games take no stakes: nobody pays to join one. A purchase's
@@ -166,4 +163,4 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
 from emporia.routes.sessions.clocks import _start
 from emporia.routes.sessions.constants import AWAITING_FUNDING
 from emporia.routes.sessions.create import _note_setup, _price
-from emporia.routes.sessions.rand_commits import _record_rand_commits, _take_rand_commit
+from emporia.routes.sessions.rand_commits import _record_rand_commits, _take_join_commit

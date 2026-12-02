@@ -141,6 +141,17 @@ def seat_problem(participants: list[str], commits: dict[str, Any]) -> str:
     return ""
 
 
+def deadline_round(named: int, deadline: float, data: dict[str, Any], from_ts: int, silent: bool) -> int:
+    """2.1.2 rule (beacon audit finding 5): a seal phase that closed on the clock takes its round from the deadline.
+    A silent seat could still have sealed until then, so no round already public before it can be the draw (the
+    table would keep a draw it had already seen). It binds a table by when it started (`from_ts`), not by a stored
+    flag: a table already running keeps the rule it began under, and an older release's replay reads nothing new."""
+    started = datetime.fromisoformat(str(data["phase_started_at"]).replace("Z", "+00:00")).timestamp()
+    if not silent or started < from_ts:
+        return named
+    return max(named, rand.round_at(deadline) + rand.MIN_TURN_LEAD_ROUNDS)
+
+
 def int_config_problem(config: dict[str, Any], defaults: dict[str, int], bounds: dict[str, tuple[int, int]]) -> str:
     for key, (lo, hi) in bounds.items():
         v = config.get(key, defaults[key])

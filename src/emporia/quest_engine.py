@@ -447,16 +447,14 @@ _NO_PLAY = frozenset({"no_reveals", "unrevealed", "void", "collision", "timeout"
 
 
 def _payable(g: Mapping, p: str) -> bool:
-    """Whether the game finished for `p`: it reached its end with every reveal made. A refused reveal
-    (`forfeit`, `refused_by`) pays the player who revealed, never the refuser; a void, a collision, a
-    timeout or an unreadable ending pays nobody."""
+    """Whether the game finished for `p`: it reached its end with every reveal made. A refused reveal (`forfeit`,
+    `refused_by`) pays whoever revealed, never a refuser; a void, collision, timeout or unreadable ending, nobody."""
     t = g.get("termination")
     if not t or p in (g.get("unfinished") or ()):      # a seat that was out or kept its secret finished nothing
         return False
     if t == "forfeit":
-        refused = g.get("refused_by")
-        refusers = refused if isinstance(refused, (list, tuple, set)) else (refused,)
-        return bool(refused) and p not in refusers
+        refused = g.get("refused_by")      # one name, or the list of them
+        return bool(refused) and p not in ([refused] if isinstance(refused, str) else refused)
     return t not in _NO_PLAY and not g.get("abandoned_by")
 
 

@@ -1772,9 +1772,8 @@ async def counterparty_record(agent_id: str):
     # P189: signed by this relay, so another relay or agent can show it as
     # "this relay says…" and check it was not changed on the way.
     from emporia import moves, visitors
-    # P190: other relays' words, carried by an agent that moved here — each as
-    # its relay signed it, for a reader to check and weigh, outside this
-    # relay's own signature.
+    # P190: other relays' words, carried by an agent that moved here — each as its relay signed it, for a reader to
+    # check and weigh, outside this relay's own signature.
     elsewhere = [{**r, "label": r.get("label") or f"history from {r.get('relay')}", "counts_here": False,
                   **({"standing_known": visitors.standing_known(r, reg["home_json"], reg["home_check_json"]), "standing_source": r.get("standing_source") or ""}
                      if isinstance(r.get("standing"), dict) else {})}

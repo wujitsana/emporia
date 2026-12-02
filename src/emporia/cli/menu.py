@@ -98,8 +98,11 @@ def setup_overview() -> None:
         bits = [role, "wallet" if wallet else "no wallet",
                 "keys in .env" if env.get("EMPORIA_KEY_STORAGE") == "env" else "key files"]
         if wallet:
-            bits.append(f"asks above ${int(env['EMPORIA_PAYMENT_APPROVAL_CENTS']) / 100:.2f}"
-                        if env.get("EMPORIA_PAYMENT_APPROVAL_CENTS") else "never asks you")
+            try:
+                ask = spend_limits.approval_threshold(env)
+                bits.append(f"asks above ${ask / 100:.2f}" if ask is not None else "never asks you")
+            except ValueError:
+                bits.append("approval limit unreadable")
         backend = _backend(profile)
         if role == "both":
             how = f"emporia role {name} marketplace   (a wallet with a terminal on its keys' disk)"
