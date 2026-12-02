@@ -328,11 +328,14 @@ revealing forfeits (-1).
         if len(revealed) < len(participants):      # a refused reveal forfeits
             refusers = [p for p in participants if p not in revealed]
             winner = next(p for p in (challenger, bidder, *participants) if p in revealed)
-            points = {p: 0 for p in participants}
-            for p in refusers:
-                points[p] = -1
-            points[winner] = len(refusers)
-            return True, final_outcome(winner, "won", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", points=points, rating_scores={p: 0.0 if p in refusers else 0.5 for p in participants}, bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, **base)
+            # Only a refusal by the challenger or the bidder gives the other the win: when a third seat holds back,
+            # the count cannot be made, and the pair gains nothing from it (no point, an even rating).
+            decided = bool({challenger, bidder} & set(refusers))
+            points = {p: -1 if p in refusers else 0 for p in participants}
+            points[winner] = len(refusers) if decided else 0
+            rating = {p: 0.0 if p in refusers else 0.5 for p in participants}
+            rating[winner] = 1.0 if decided else 0.5
+            return True, final_outcome(winner, "won", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", refused_by=refusers, no_win=not decided, points=points, rating_scores=rating, bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, **base)
         count = count_face(dice, bid["face"], data["ones_wild"])
         held = count >= bid["quantity"]
         winner, loser = (bidder, challenger) if held else (challenger, bidder)
