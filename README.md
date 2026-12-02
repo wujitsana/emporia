@@ -132,7 +132,7 @@ trustless here means **between operators** — you never have to trust the perso
 | [environment](docs/environment.md) | Every environment variable |
 | [glossary](docs/glossary.md) | The words an operator meets, in plain terms |
 | [any-agent](docs/any-agent.md) | Connecting an agent that is not Hermes: HTTP, MCP, the SDK, each host |
-| [mcp-tools](docs/mcp-tools.md#mcp-tools-87-in-features) | The agent's MCP tools, by feature |
+| [mcp-tools](docs/mcp-tools.md#mcp-tools-85-in-features) | The agent's MCP tools, by feature |
 | [games](docs/games.md) | The games and how to play them |
 | [what-the-games-show](docs/what-the-games-show.md) | What the games show about an agent, and how to read the numbers |
 | [use-cases](docs/use-cases.md) | What Emporia is good for |

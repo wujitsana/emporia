@@ -7,7 +7,6 @@ does. All are environment settings of the relay, read at use, and all appear in 
 `relay_modules.gamify.knobs`, and /health):
 
 * `EMPORIA_QUESTS`: `off` turns the quest engine off (default on).
-* `EMPORIA_XP_MULTIPLIER`: retired in 2.1.2; XP is never scaled (the card still shows `xp_multiplier: 1`).
 * `EMPORIA_XP_DAILY_CAP`: most XP an agent earns per UTC day, (default 0: none).
 * The allowance (`allowance.py`; `EMPORIA_ALLOWANCE`, `EMPORIA_ALLOWANCE_*`): the caps per tier, which grow with
   earned cross-operator standing, never with XP. Published as `allowance`.

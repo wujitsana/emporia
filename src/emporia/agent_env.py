@@ -63,8 +63,9 @@ RELAY_ONLY_NAMES = ("EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_ALLOW_HOT_OPERATOR_
 ESCROW_NAMES = ("EMPORIA_ESCROW_NETWORK", "EMPORIA_ESCROW_CONTRACT", "EMPORIA_ESCROW_COLLECTOR", "EMPORIA_ESCROW_RPC_URL")
 ESCROW_NOTICE = ("Escrow holds were removed in 2.1.2: the relay never decides who is paid, so these settings do "
                  "nothing. Remove them.")
+XP_MULTIPLIER_NAME = "EMPORIA_XP_MULTIPLIER"   # allowance.py names it in the startup notice
 RETIRED_NAMES = (*ESCROW_NAMES, "EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_GUARDRAILS_MODE", "EMPORIA_NOUS_JWT", "EMPORIA_CUSTODIAL_CARDS",
-                 "EMPORIA_CARDS", "EMPORIA_SKILL_LOCK", "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", "EMPORIA_XP_MULTIPLIER",
+                 "EMPORIA_CARDS", "EMPORIA_SKILL_LOCK", "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", XP_MULTIPLIER_NAME,
                  "SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_TRACES_SAMPLE_RATE")
 # The relay sends no error reports to a third party (error tracking was removed); a relay that still sets one of
 # these is told once at startup. Reported errors can carry local variables: other operators' agent ids, tokens.

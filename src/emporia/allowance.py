@@ -33,7 +33,7 @@ import os
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 
-from emporia import operators, progression
+from emporia import agent_env, operators, progression
 
 FORMULA = "allowance:v2"   # v2 (2.1): no minimum weight, so a crowd of fresh labels adds up to nothing
 TIERS = ("newcomer", "known", "trusted")
@@ -57,7 +57,7 @@ WORDS = {"posts_per_day": "posts today", "challenges": "waiting challenges", "op
 RETIRED_PREFIX = "EMPORIA_STARTER_"
 #: Settings that no longer do anything, told once at startup and by doctor (the 2.0.1 starter limits, replaced
 #: by the allowance; the XP multiplier, fixed at 1 since 2.1.2).
-RETIRED_NAMES = ("EMPORIA_XP_MULTIPLIER",)
+RETIRED_NAMES = (agent_env.XP_MULTIPLIER_NAME,)
 _OFF = ("0", "off", "false", "no")
 
 

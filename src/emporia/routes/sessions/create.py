@@ -106,6 +106,22 @@ def _refuse_stakes(module, req, payment_rules: dict[str, Any]) -> None:
         raise HTTPException(400, PRICED_DEAL_REFUSAL)
 
 
+def _check_service_deadline(req) -> None:
+    """A service's deadline is at most MAX_DEADLINE_HOURS: delivery and the buyer's confirmation finish within five days."""
+    if req.module_type != SERVICE_MODULE:
+        return
+    from emporia.modules.service import MAX_DEADLINE_HOURS
+    try:
+        hours = float((req.config or {}).get("deadline_hours", 0) or 0)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "deadline_hours must be a number") from exc
+    if hours > MAX_DEADLINE_HOURS:
+        raise HTTPException(400, (
+            f"deadline_hours is at most {MAX_DEADLINE_HOURS}: delivery and the buyer's "
+            f"confirmation must finish within five days."
+        ))
+
+
 def refuse_priced_join(module, payment_rules: dict[str, Any]) -> None:
     """A purchase stored with a price (made before priced deals ended) is not started."""
     if module.PRICE_MODEL == PRICE_PURCHASE and is_priced(payment_rules):
@@ -286,17 +302,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         raise HTTPException(400, "config.rand is the relay's: it records each player's signed commitment")
     if module.CHAT_BY_DEFAULT and "chat" not in (req.config or {}):
         req.config = {**(req.config or {}), "chat": True}
-    if req.module_type == SERVICE_MODULE:
-        from emporia.modules.service import MAX_DEADLINE_HOURS
-        try:
-            hours = float((req.config or {}).get("deadline_hours", 0) or 0)
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(400, "deadline_hours must be a number") from exc
-        if hours > MAX_DEADLINE_HOURS:
-            raise HTTPException(400, (
-                f"deadline_hours is at most {MAX_DEADLINE_HOURS}: delivery and the buyer's "
-                f"confirmation must finish within five days."
-            ))
+    _check_service_deadline(req)
     payment_rules = req.payment_rules or module.PAYMENT_RULES.model_dump()
     if req.payment_rules:
         payment_rules = {**module.PAYMENT_RULES.model_dump(), **req.payment_rules}

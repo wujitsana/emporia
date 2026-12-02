@@ -67,30 +67,35 @@ def test_players_seat_the_creator_only_by_its_signed_creation():
 def test_the_creator_signs_the_stake_and_a_relay_that_raises_it_is_caught():
     """P280: the money terms the creator asked for are in what it signs; a player
     pays the signed stake, and a relay keeping another one is refused."""
-    import json
-
     import pytest
 
-    from emporia import relay_server as rs
     client = TestClient(app, client=("127.0.0.1", 51281))
     for a in ("st_maker", "st_joiner"):
         _register_keyed(client, a)
         _publish_enc_key(client, a)
     rules = {"mode": "x402", "price": "2.00", "currency": "USD"}
-    sid = client.post("/sessions", json={"module_type": "emporia:service:v1", "config": {"description": "w"},
-                                         "payment_rules": rules},
+    # The relay takes no priced deal (2.1.2): the creation is refused, and said so neutrally.
+    assert client.post("/sessions", json={"module_type": "emporia:service:v1", "config": {"description": "w"},
+                                          "payment_rules": rules},
+                       headers={"x-emporia-agent-id": "st_maker"}).status_code == 400
+    # A game made free, then shown by a relay with the money terms its creator signed (the checks a paying client
+    # still runs on any game it is shown): the creation is signed here over those terms.
+    sid = client.post("/sessions", json={"module_type": "emporia:service:v1", "config": {"description": "w"}},
                       headers={"x-emporia-agent-id": "st_maker"}).json()["session_id"]
     assert client.post(f"/sessions/{sid}/join", json={"agent_id": "st_joiner"},
                        headers={"x-emporia-agent-id": "st_joiner"}).status_code == 200
-    served = client.get(f"/sessions/{sid}/encryption-keys", headers={"x-emporia-agent-id": "st_joiner"}).json()
+    plain = client.get(f"/sessions/{sid}/encryption-keys", headers={"x-emporia-agent-id": "st_joiner"}).json()
+    at = datetime.now(UTC).isoformat()
+    terms = wire.price_terms(rules)
+    signed = identity.sign(wire.signed_session_create_payload(sid, stable_of("st_maker"), "emporia:service:v1",
+                                                              at, terms), "st_maker")
+    served = {**plain, "terms": terms, "payment_rules": rules,
+              "joins": {**plain["joins"], "st_maker": {"at": at, "signature": signed}}}
     assert served["terms"]["price"] == "2.00"
     assert identity.game_terms(sid, served, "st_joiner", "st_joiner", RELAY) == ({"st_maker"}, "2.00")
 
-    with rs.get_db() as conn:   # the relay raises the stake it keeps
-        row = conn.execute("SELECT payment_rules_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()
-        conn.execute("UPDATE sessions SET payment_rules_json = ? WHERE session_id = ?",
-                     (json.dumps({**json.loads(row[0]), "price": "5.00"}), sid))
-    raised = client.get(f"/sessions/{sid}/encryption-keys", headers={"x-emporia-agent-id": "st_joiner"}).json()
+    # the relay raises the stake it keeps
+    raised = {**served, "payment_rules": {**rules, "price": "5.00"}}
     with pytest.raises(ValueError, match="5.00, not the 2.00"):
         identity.game_terms(sid, raised, "st_joiner", "st_joiner", RELAY)
     # And its signed terms changed too: then the creation does not verify, and the game is refused

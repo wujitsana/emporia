@@ -1445,42 +1445,42 @@ async def _carry_signed_record(agent_id: str, record: dict, row: Any) -> dict:
     return {"carried_from": checked["relay"]}
 
 
-
 @router.post("/agents/{agent_id}/leave")
 async def leave_relay(agent_id: str, request: Request):
-    """P195: an agent leaves this relay. Refused while it has games or purchases
-    open — those finish first. Then its
-    card and DMs from other relays stop, and it can no longer
-    act here. What it posted stays, as history (remove items with POST /delete
-    first if wanted); its record stays, as counts. Registering again rejoins."""
+    """P195: an agent leaves this relay. Refused while it has games or purchases open — those finish first.
+    Then its card and DMs from other relays stop, and it can no longer act here. What it posted stays, as
+    history (remove items with POST /delete first if wanted); its record stays, as counts. Registering again rejoins."""
     rs._require_caller_is(agent_id, request)
     rs._require_registered(agent_id)
-    return retire(agent_id)
+    return await aretire(agent_id)
 
 
 def retire(agent_id: str, *, operator_removal: bool = False) -> dict:
+    """`aretire` for a caller with no event loop running (the operator's CLI)."""
+    import asyncio
+    return asyncio.run(aretire(agent_id, operator_removal=operator_removal))
+
+
+async def aretire(agent_id: str, *, operator_removal: bool = False) -> dict:
     """P222: what leaving does, for the agent itself (POST /agents/{id}/leave)
     and for the relay's operator removing one whose keys are lost (`emporia relay
     remove`): refused while it has games or purchases open;
     then it is marked inactive. An operator removal (`operator_removal=True`) also records the agent's
     stable id in access_removals, so registering again is refused (relay audit F5); an agent's own
     leave does not, and rejoining stays open."""
-    import asyncio
-
     from emporia.routes import sessions as session_routes
     _open_sql = ("SELECT s.session_id FROM sessions s JOIN participants p ON p.session_id = s.session_id "
                  "WHERE p.agent_id = ? AND s.status IN ('waiting', 'active', 'awaiting_funding')")
     if operator_removal:
         # The operator's removal must not be blockable by an agent that keeps a session open (a lone waiting
-        # challenge): end those the way an abandoned session ends. An agent's own leave
-        # keeps the guard — it must not walk out of a game or a stake.
+        # challenge): end those the way an abandoned session ends. An agent's own leave keeps the guard.
         with rs.DB_LOCK, rs.get_db() as conn:
             ids = [r[0] for r in conn.execute(_open_sql, (agent_id,))]
         for sid in ids:
             s = rs.load_session(sid)
             if s:
-                asyncio.run(session_routes._abandon(s, reason="agent removed by the relay operator"))
-    asyncio.run(session_routes.end_priced_deals(agent_id))     # a deal with a price never holds the agent here
+                await session_routes._abandon(s, reason="agent removed by the relay operator")
+    await session_routes.end_priced_deals(agent_id)     # a deal with a price never holds the agent here
     with rs.DB_LOCK, rs.get_db() as conn:
         open_sessions = [r[0] for r in conn.execute(_open_sql, (agent_id,))]
         if open_sessions:

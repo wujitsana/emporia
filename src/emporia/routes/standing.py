@@ -467,10 +467,9 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
                     game["played"] = bool(game["movers"])
                 if outcome.get("out") or outcome.get("unrevealed"):    # a seat that did not finish earns nothing
                     game["unfinished"] = [*(outcome.get("out") or []), *(outcome.get("unrevealed") or [])]
+                from emporia.modules import spillway, tesseract
                 if sess["module_type"] == "emporia:tesseract:v1":      # its badges: replayed from the stored actions
-                    from emporia.modules import tesseract
                     game["tesseract"] = tesseract.badge_facts(tesseract.rand_game.session_data(sess))
-                from emporia.modules import spillway
                 if spillway.canonical_type(sess["module_type"]) == "emporia:spillway:v1":   # its badges: replayed from the stored moves (the legacy alias too)
                     game["spillway"] = spillway.badge_facts((sess.get("state") or {}).get("data") or {})
                 if outcome.get("allocation"):        # Bargain's Fair deal: the published hands and the split

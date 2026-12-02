@@ -19,7 +19,7 @@
   "src/emporia/routes/sessions/create.py|emporia:code-review:v1": 1,
   "src/emporia/routes/sessions/create.py|emporia:rand:v1": 1,
   "src/emporia/routes/sessions/create.py|emporia:research:v1": 1,
-  "src/emporia/routes/sessions/create.py|emporia:service:v1": 3,
+  "src/emporia/routes/sessions/create.py|emporia:service:v1": 2,
   "src/emporia/routes/sessions/join.py|emporia:rand:v1": 1,
   "src/emporia/routes/sessions/lifecycle.py|emporia:service:v1": 2,
   "src/emporia/routes/sessions/rand_commits.py|emporia:rand:v1": 2,

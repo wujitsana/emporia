@@ -44,7 +44,7 @@
   "src/emporia/signer_backends.py": 1086,
   "src/emporia/translog.py": 981,
   "src/emporia/wire.py": 1703,
-  "tests/test_emporia.py": 20276,
+  "tests/test_emporia.py": 20272,
   "tests/test_lore_relay.py": 1849,
   "tests/test_wallet_setup.py": 1245
  },
@@ -148,7 +148,7 @@
   "src/emporia/routes/rooms.py::join_room": 154,
   "src/emporia/routes/rooms.py::send_room_message": 187,
   "src/emporia/routes/sessions/action.py::submit_action": 258,
-  "src/emporia/routes/sessions/create.py::create_session": 159,
+  "src/emporia/routes/sessions/create.py::create_session": 151,
   "src/emporia/routes/sessions/join.py::join_session": 89,
   "src/emporia/routes/standing.py::counterparty_record": 107,
   "src/emporia/routes/standing.py::quests_body": 113,

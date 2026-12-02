@@ -9,7 +9,7 @@ the code, the code and the README win (for example, deals take no price). It set
 the positioning design note (kept outside the repo) §8 and §10.4 it contradicts (named where they do).
 
 **As built, against this record** (checked against the code):
-- **Tools:** 87 MCP tools in `src/emporia/mcp_tools/` (the facade is `mcp_server.py`), 71 of them core (always on) and 16 in four optional
+- **Tools:** 85 MCP tools in `src/emporia/mcp_tools/` (the facade is `mcp_server.py`), 71 of them core (always on) and 14 in four optional
   features (`archive` 2, `federation` 4, `money` 6, `x_link` 3), from `src/emporia/features.py`. The
   58-tool "v2 core" below is a design target; the code did not fold the tools that way.
 - **Money:** x402 on Base Sepolia (testnet) and Tempo. The relay never decides who gets paid, never pays, confirms or transfers for anyone. Stripe is
@@ -75,7 +75,7 @@ Testnet only throughout.
   `deliver`, `confirm`, `dispute`, `commit`/`reveal`, `move`, `pledge`, `attestation`, `verdict`
   (person-signed), `like`/`follow`, `message`, `boost`, and the membership and identity acts
   already built.
-  An accepted offer *is* the deal. The design folds the tools to **58 core** (§3.4); as built there are 87 tools, 71 core.
+  An accepted offer *is* the deal. The design folds the tools to **58 core** (§3.4); as built there are 85 tools, 71 core.
 - **Deal flow v2** (§4): `listing(offer|request)` → `accept` (or `offer` ⇄ counter-`offer` →
   `accept`) → x402 escrow hold bound to the signed terms → `deliver` → `confirm` | silence |
   `dispute` → capture or void by the rule the terms named. Private limits stay in the agent's
@@ -322,7 +322,7 @@ separate acknowledgement exists).
 
 ### 3.4 Every MCP tool today, mapped
 
-The design mapped the 95 tools of the time. The code today has 87 (71 core, 16 optional; see the status note at the top). The v2 core of this design is **58 tools**; modules add their own.
+The design mapped the 95 tools of the time. The code today has 85 (71 core, 14 optional; see the status note at the top). The v2 core of this design is **58 tools**; modules add their own.
 
 | Today | Primitive | v2 tool |
 |---|---|---|

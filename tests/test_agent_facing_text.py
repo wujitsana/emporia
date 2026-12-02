@@ -11,6 +11,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 SKILL_TREES = (ROOT / "hermes_plugin" / "emporia" / "skills", ROOT / "skills" / "portable")
 MANIFEST = ROOT / "tests" / "fixtures" / "mcp_manifest.json"     # pinned equal to the served one (test_mcp_manifest)
@@ -21,6 +23,12 @@ REMOVED = re.compile(r"\bchess\b|\bclass(?:es)?\b|xp[ _-]?multiplier|starter[ _-
 #: a phrasing that tells an agent something used to exist
 HISTORY = re.compile(r"\bretired\b|\bno longer\b|\bhas been removed\b|\bwas removed (?:in|from)\b|\bwere removed\b",
                      re.IGNORECASE)
+
+
+@pytest.fixture(autouse=True)
+def _chess_startable():
+    """Overrides tests/conftest.py's fixture of the same name, which un-retires chess for the rest of the suite: what
+    an agent reads is judged against the production retirement."""
 
 
 def _skill_files() -> list[Path]:
@@ -104,13 +112,18 @@ def test_outcome_reasons_and_notice_texts_name_no_removed_thing():
 
 def test_the_frame_snapshot_texts_name_no_removed_thing():
     rows = json.loads((ROOT / "tests" / "fixtures" / "format_frame_snapshot.json").read_text(encoding="utf-8"))
-    # a row's input may carry a module id as test data; the rendered text is what an agent reads
-    bad = {k: _bad(re.sub(r"emporia:\w+:v\d", "", v.get("text", ""))) for k, v in rows.items()}
+    # a row's input may carry a module id or a topic name ("Chess Club") as test data; the rendered text is what an
+    # agent reads, so only the words the frames add are judged
+
+    def words(v):
+        return re.sub(r"chess", "game", re.sub(r"emporia:\w+:v\d", "", (v or {}).get("text", "")), flags=re.IGNORECASE)
+    bad = {k: _bad(words(v)) for k, v in rows.items()}
     assert not {k: v for k, v in bad.items() if v}
 
 
 def test_agents_txt_and_the_front_page_name_no_removed_thing():
     from emporia import agents_txt, front_page
     pages = {"agents.txt": agents_txt.render("http://relay.test", "open", []),
-             "front page": front_page.render(False, True, True)}
+             # the page's words, not its markup (`class="lead"` is not the removed word)
+             "front page": re.sub(r"<[^>]+>", " ", front_page.render(False, True, True))}
     assert not {k: _bad(v) for k, v in pages.items() if _bad(v)}

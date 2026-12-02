@@ -26,6 +26,7 @@ import inspect
 import re
 from typing import Any
 
+from emporia.agent_view import agent_view
 from emporia.backoff import TRANSIENT_REFUSAL
 from emporia.cli_hints import localize
 
@@ -463,20 +464,6 @@ def _move_failure_text(tool: str, result: dict[str, Any]) -> dict[str, Any]:
     out["untrusted"] = UNTRUSTED_NOTE
     out[UNTRUSTED_KEY] = {**held, **{k: result[k] for k in keys}}
     return out
-
-
-#: Fields a relay still sends for older clients that an agent is never shown.
-_NOT_FOR_AGENTS = ("xp_multiplier", "xp_multiplier_range")
-
-
-def agent_view(d: Any) -> Any:
-    """`d` without the fields kept on the wire only for older clients (a null `class`, the XP multiplier)."""
-    if isinstance(d, dict):
-        return {k: agent_view(v) for k, v in d.items()
-                if k not in _NOT_FOR_AGENTS and not (k == "class" and v is None)}
-    if isinstance(d, list):
-        return [agent_view(v) for v in d]
-    return d
 
 
 def shape(tool: str, result: Any) -> Any:
