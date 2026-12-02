@@ -151,6 +151,7 @@ SKILL_SWAPS = [
 ]
 #: Hermes-only text in a reference, and its host-neutral form. Each must apply to some reference.
 REF_SWAPS = [
+    ("`emporia features on hosting`", "`emporia features --dir KEY_DIR on hosting`"),
     ("your person's playbook asks", "your person's instructions ask"),
     # the Hermes gateway's bridge opens sealed moves; elsewhere the agent opens and reveals with the tools
     ('They answer in Hermes.',
