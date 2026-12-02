@@ -279,6 +279,9 @@ From 2.1.0 on, a relay moves to a later release with one command that you run fr
 it has to be installed first. Use a full 40-character commit that is pushed to GitHub. `--check` prints every step and
 command and changes nothing.
 
+The commit must already be on the project's `main` branch: the Docker script refuses any other (`--any-branch` skips
+the check). A maintainer fast-forwards `main` to the release pin before the first host runs the update.
+
 - Docker (the host needs only Docker and curl or wget), in the folder of your Hermes compose file:
   `SHA=<full commit>; curl -fsSLO https://raw.githubusercontent.com/wujitsana/emporia/$SHA/installer/relay-update.sh`,
   then `sh relay-update.sh --check $SHA`, then `sh relay-update.sh --sudo $SHA`.
@@ -294,7 +297,7 @@ new commit as `build`. It prints the rollback every time. Details: `docs/deploy-
 Same order: relay first, then the agents. Nothing breaks: a 2.1.0 plugin and a 2.1.1 relay work together both ways.
 Read the 2.1.1 section of `CHANGELOG.md`.
 
-1. Relay: `emporia relay update --to <full sha>` (or `installer/relay-update.sh <sha>` for Docker). The schema moves
+1. Relay. In Docker: fetch `installer/relay-update.sh` at the release and run `sh relay-update.sh --check <full sha>`, then `sh relay-update.sh <full sha>`. As a system service or from a checkout: `emporia relay update --to <full sha>` (`docs/deploy-relay.md`). The schema moves
    from 66 to 68 (new tables for witness marks, omens, the field and blessings, an undone network grouping and a released label; additive), so the update takes a backup and
    asks y/N before it upgrades the database. Then it restarts the relay; restart the gateways after it.
 2. At the relay's first start on 2.1.1 it settles, once, the beacon games a relay before 2.1.1 had voided because a
