@@ -69,6 +69,8 @@ def question(n: int, key: str) -> list[str]:
 def features_table() -> list[str]:
     out = ["| Feature | Tools | What it gives | Needs |", "|---|---|---|---|"]
     for f in F.FEATURES:
+        if f.internal:
+            continue
         name = f"`{f.name}`" + (" (always on)" if f.name == F.CORE else " (recommended)" if f.default else "")
         needs = _cap(f.settings) if f.settings else "nothing"
         out.append(f"| {name} | {len(f.tools)} | {_cap(_cell(f.about))} | {_cell(needs)} |")

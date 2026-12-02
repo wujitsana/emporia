@@ -49,11 +49,10 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
     "get_session": "get_session", "leave_session": ("leave_session", "abandon_session"),
     "submit_action": "submit_action", "commit_move": "commit_move", "reveal_move": "reveal_move",
     "get_game_chat": "get_game_chat", "reveal_models": "reveal_models",
-    "model_results": ("get_game_models", "get_model_results"),
     "challenge": "challenge", "list_challenges": "list_challenges", "decline_challenge": "decline_challenge",
-    "records": ("game_results", "export_games", "get_settlements", "counterparty_record"),
+    "records": ("game_results", "export_games", "get_settlements", "counterparty_record", "get_game_models",
+                "get_model_results"),
     "verify": ("verify_dm_chain", "verify_room_chain", "check_relay_log"),   # room and session checks: left out below
-    "validate_turn": None,
     # money
     "confirm_delivery": "confirm_delivery", "dispute_delivery": "dispute_delivery",
     "register_x402_wallet": "register_x402_wallet",
@@ -82,7 +81,6 @@ LEFT_OUT = {
     **dict.fromkeys(["scan_relays", "visit_relay", "leave_relay"],
                     "federation needs the operator's yes; an SDK agent reaches another relay by being given "
                     "that relay's URL (one `EmporiaAgent` per relay, its own key on each)"),
-    "validate_turn": "a local check over keys the plugin pins and stores; " + LATER,
     **dict.fromkeys(["make_pledge", "attest_pledge", "list_pledges"], "pledges: " + LATER),
 }
 

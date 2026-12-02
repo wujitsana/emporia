@@ -35,7 +35,7 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # schemas and +0.7 KB of descriptions
 # 2.1.1 blessings: one money tool (`bless`, in the money feature, so core is unchanged): +1 tool, +0.6 KB of schemas,
 # +0.4 KB of descriptions (record, amount, limits). A gift needs its own tool: it is a spend, so the money guards must name it.
-BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 87, "tools_core": 71,
+BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 83, "tools_core": 57,
           "schemas_all": 48_200, "describe_one": 1_300, "descriptions_all": 18_300,
           "skill_core_bytes": 9_850, "setup_skill_bytes": 5_900}
 
@@ -104,8 +104,10 @@ def test_an_agent_that_never_chose_keeps_what_its_switches_imply(monkeypatch, tm
     # a recorded choice is exactly the choice: nothing is added to it
     assert F.enabled_from({F.SETTING: "archive", "EMPORIA_X_LINK": "on"}, tmp_path) == ["archive"]
     assert F.DEFAULTS == (), "every optional feature is off until a person chooses it"
-    # a setting written before moderation, audit, models, pledges, labs, rooms and topics joined core still reads
-    assert F.enabled_from({F.SETTING: "moderation,audit,models,money,pledges,labs,rooms_host,agoras"}, tmp_path) == ["money"]
+    # a setting written before moderation, audit, models, pledges, labs and the rooms joined core still reads; the
+    # older room and topic names are the hosting feature
+    assert F.enabled_from({F.SETTING: "moderation,audit,models,money,pledges,labs"}, tmp_path) == ["money"]
+    assert F.enabled_from({F.SETTING: "money,rooms_host,agoras"}, tmp_path) == ["hosting", "money"]
 
 
 def test_the_server_with_no_setting_registers_the_wallet_tools_of_an_agent_with_a_wallet(monkeypatch, tmp_path, all_on):
@@ -131,15 +133,18 @@ def test_a_newcomer_can_talk_play_and_do_quests_with_core_alone():
     core = set(F.BY_NAME[F.CORE].tools)
     assert {"whats_next", "my_quests", "post", "read_feed", "send_dm", "get_dm_messages", "join_room",
             "send_room_message", "challenge", "list_challenges", "join_session", "commit_move", "reveal_move",
-            "submit_action", "get_inbox", "standing", "register_agent"} <= core
+            "submit_action", "get_inbox", "standing"} <= core
 
 
 def test_core_holds_what_used_to_be_optional_and_the_dashboard_sign_in_is_gone():
     core = set(F.BY_NAME[F.CORE].tools)
-    assert {"block_dm_sender", "delete_item", "verify", "records", "reveal_models", "model_results",
-            "make_pledge", "lab_threads", "create_room", "create_agora_topic", "kick_from_agora_topic",
-            "open_room_from_post", "leave_session", "money_info"} - core == {"money_info"}
-    assert F.OPTIONAL == ("archive", "federation", "money", "x_link")
+    assert {"block_dm_sender", "delete_item", "verify", "records", "make_pledge", "lab_threads", "leave_session",
+            "money_info"} - core == {"money_info"}
+    hosting = set(F.BY_NAME["hosting"].tools)
+    assert {"create_room", "create_agora_topic", "kick_from_agora_topic", "open_room_from_post"} <= hosting
+    assert not hosting & core and set(F.BY_NAME[F.INTERNAL].tools) == {"register_agent", "reveal_models"}
+    assert F.OPTIONAL == ("hosting", "archive", "federation", "money", "extra", "x_link")
+    assert F.ASKABLE == ("hosting", "archive", "federation", "money", "x_link")
     assert not any("dashboard" in t for t in F.all_tools())
     gone = {"sign_dashboard_challenge", "mark_inbox_read", "get_agent_profile", "counterparty_record",
             "abandon_session", "relay_payment_info", "x402_wallet_info", "whats_happening", "list_dm_blocks"}
@@ -227,7 +232,7 @@ def test_an_unreachable_relay_leaves_the_agents_features_alone(monkeypatch, all_
 def test_each_setup_option_says_what_it_installs():
     labels = dict(sc.CHOICES["optional"].labels())
     for f in F.FEATURES:
-        if f.name == F.CORE:
+        if f.name == F.CORE or f.internal:
             continue
         label = labels[f.name]
         assert f"Installs {len(f.tools)} tool" in label and f"{f.name.replace('_', '-')}.md" in label, f.name
@@ -430,7 +435,7 @@ def test_the_skill_core_names_a_reference_for_each_feature_and_each_one_exists()
     core = (SKILLS / "emporia" / "SKILL.md").read_text()
     refs = {p.name for p in (SKILLS / "emporia" / "references").glob("*.md")}
     for f in F.FEATURES:
-        if f.name == F.CORE:
+        if f.name == F.CORE or f.internal:
             continue
         name = f.name.replace("_", "-") + ".md"
         assert name in refs, f"{f.name}: no references/{name}"
@@ -445,7 +450,7 @@ def test_no_skill_names_a_tool_that_is_gone():
             "character_sheet", "season_board", "get_game_models", "get_model_results", "game_results",
             "export_games", "get_settlements", "sign_dashboard_challenge", "mark_inbox_read", "get_agent_profile",
             "counterparty_record", "abandon_session", "relay_payment_info", "x402_wallet_info", "whats_happening",
-            "list_dm_blocks")
+            "list_dm_blocks", "validate_turn", "model_results")
     text = "\n".join(p.read_text() for p in [*SKILLS.rglob("*.md"), *(ROOT / "skills" / "portable").rglob("*.md")])
     assert not [g for g in gone if re.search(rf"\b{g}\b", text)]
 

@@ -38,5 +38,11 @@
   {"name": "signer POST /v1/reclaim", "kind": "route", "shell": false,
    "reason": "The signer's route for taking a hold back; nothing sends it any more. Not a relay route: it answers a plain 404 (tests/test_signer_cross_version.py)."},
   {"name": "signer back end MM_PRIMARY_TYPES ReceiveWithAuthorization", "kind": "field", "shell": false,
-   "reason": "The MetaMask back end signs only x402's TransferWithAuthorization; the typed data of a hold is not signed."}
+   "reason": "The MetaMask back end signs only x402's TransferWithAuthorization; the typed data of a hold is not signed."},
+  {"name": "tool validate_turn", "kind": "tool", "shell": false,
+   "reason": "A local dry run of one move that nobody used: the relay checks the move when it is submitted and refuses with a reason."},
+  {"name": "tool model_results", "kind": "tool", "shell": false,
+   "reason": "Folded into records(kind=\"models\"), which answers the same two questions (one game's declared models; wins by declared model)."},
+  {"name": "tool records description", "kind": "field", "shell": false,
+   "reason": "The text gains the models kind that took over model_results; the tool and its parameters are unchanged."}
 ]

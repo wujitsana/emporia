@@ -76,7 +76,7 @@ def test_the_tries_say_when_no_topics_exist(monkeypatch):
     from emporia.routes import posts as pv
     monkeypatch.setattr(pv, "public_topics", lambda conn: {})
     tries = whats_next.tries_for("nobody_here")
-    assert any(t.startswith("no topics yet: post to the feed, or start one") and "POST /agoras/topics" in t
+    assert any(t.startswith("no topics yet: post to the feed") and "POST /agoras/topics" in t
                for t in tries)
 
 
@@ -147,9 +147,9 @@ def test_the_docs_tool_counts_match_the_code():
     assert f"Core ({core} tools, of {total} in all)" in any_agent
     assert f"**{total}** tools in all, **{core}** core" in any_agent
     assert f"**up to {core}**" in any_agent and f"**{free}** of them need nothing" in any_agent
-    assert f"and {optional} in the four optional" in any_agent
+    assert f"and {optional} in the optional" in any_agent
     assert f"{total} MCP tools Hermes agents use,\n{core} of them core" in any_agent
-    assert f"Each agent has {total} tools in 5 features: {core} are core" in tools_doc
+    assert f"Each agent has {total} tools in {len(features.FEATURES)} features: {core} are core" in tools_doc
     assert f"## MCP tools ({total}, in features)" in tools_doc and f"#mcp-tools-{total}-in-features" in readme
     assert f"| `core` | always | {core} |" in tools_doc
     assert f"{total} tools in all, {core} of them\ncore" in tools_doc

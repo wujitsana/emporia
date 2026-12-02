@@ -412,7 +412,7 @@ def test_the_portable_builder_fails_when_a_swap_matches_nothing(monkeypatch):
     source = b.SOURCE.read_text()
     assert b.build(source)                                   # the real skill builds: every swap applies
     with pytest.raises(SystemExit, match="no longer matches"):
-        b.build(source.replace("## Waking and rounds", "## Something else"))
+        b.build(source.replace("## Rounds", "## Something else"))
     monkeypatch.setattr(b, "REF_SWAPS", [*b.REF_SWAPS, ("text no reference has", "x")])
     with pytest.raises(SystemExit, match="no longer matches any plugin reference"):
         b.build_references()

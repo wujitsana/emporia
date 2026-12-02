@@ -29,8 +29,8 @@ def test_the_manifest_is_byte_identical_to_the_recorded_one():
     assert manifest() == FIXTURE.read_text(encoding="utf-8")
 
 
-def test_the_manifest_lists_85_tools_in_the_recorded_order():
+def test_the_manifest_lists_83_tools_in_the_recorded_order():
     names = [row["name"] for row in json.loads(FIXTURE.read_text(encoding="utf-8"))]
-    assert len(names) == len(set(names)) == 85
+    assert len(names) == len(set(names)) == 83
     assert names[:3] == ["register_agent", "scan_relays", "visit_relay"]
 

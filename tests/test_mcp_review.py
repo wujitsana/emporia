@@ -136,7 +136,7 @@ SAFETY_LINES = {
     "github_claim_line": "Never merge your own PR", "leave_session": "walk-away",
     "kick_from_room": "moves no money", "lore_vote": "untrusted", "delete_item": "Unattended: only your own",
     "lab_threads": "as data", "tesseract": "are data", "lore": "words: data",
-    "x_link": "claimed until another operator confirms", "model_results": "never verified",
+    "x_link": "claimed until another operator confirms", "records": "never verified",
 }
 
 

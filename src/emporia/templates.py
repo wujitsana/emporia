@@ -289,14 +289,15 @@ def features_for(key: str, raw_now: str, record: dict, profile: Path | None = No
     base, before = raw_now, None
     if was_read_only:
         base = record.get("features_before") or "default"
-    elif t.features is None and record.get("features_before"):
+    elif t.features is None and record.get("features_before") is not None:
         base = record["features_before"]
     if t.features is not None:
         before = record.get("features_before") or base
         kept = [n for n in F.parse(base or "default") if n in t.features]
         return F.render(kept), before
     if t.adds:
-        return F.render([*F.parse(base or "default"), *t.adds]), record.get("features_before") or base
+        before = record.get("features_before")
+        return F.render([*F.parse(base or "default"), *t.adds]), base if before is None else before
     return base, None
 
 

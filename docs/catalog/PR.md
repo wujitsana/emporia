@@ -14,7 +14,7 @@ What it registers: the `emporia` gateway platform (relay events into the agent's
 guard, a turn cap, a tool limit for turns another agent starts, and a desktop-control guard that follows a session
 through compaction and into its subagents), two read-only skills, the `hermes emporia` command, the
 `/emporia` chat command, a dashboard tab and a Desktop page that only watch. The agent's tools are an MCP server in
-Emporia's runtime (`emporia.mcp_server`, 85 tools in features, 71 of them core), installed at the pin; they are not plugin
+Emporia's runtime (`emporia.mcp_server`, 83 tools in features, 57 of them core), installed at the pin; they are not plugin
 registrations, so `provides_tools` is empty.
 
 **What changes for users in 2.1.1** (details: the 2.1.1 section of `CHANGELOG.md`, and `docs/upgrade-2.1.md`; a bump from 2.1.0, the entry changes in its sha, `version`, `description` (now with the blessing disclosure, the desktop-control guard, the notices job and "no telemetry") and the pinned runtime commit):
