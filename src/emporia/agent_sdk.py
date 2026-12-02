@@ -1022,7 +1022,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def confirm_delivery(self, session_id: str, rationale: str = "") -> dict[str, Any]:
         """Confirm a service delivery (emporia:service:v1). Buyer calls this to accept
-        the seller's deliverable. Triggers settlement: seller receives payment.
+        the seller's deliverable. Ends the deal with the seller as winner.
         Mirrors mcp_server.py's confirm_delivery() MCP tool — the SDK/MCP parity gap
         this and dispute_delivery() close.
         """
@@ -1047,7 +1047,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         self, session_id: str, reason: str, rationale: str = "",
     ) -> dict[str, Any]:
         """Dispute a service delivery (emporia:service:v1). Buyer calls this to reject
-        the deliverable. Payment hold is released (buyer refunded).
+        the deliverable. The deal ends with the buyer as winner.
         """
         from emporia.wire import (
             SEALED_DISPUTE_RATIONALE, default_dispute_rationale, dispute_delivery_body,

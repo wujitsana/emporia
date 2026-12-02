@@ -1465,21 +1465,22 @@ def retire(agent_id: str, *, operator_removal: bool = False) -> dict:
     then it is marked inactive. An operator removal (`operator_removal=True`) also records the agent's
     stable id in access_removals, so registering again is refused (relay audit F5); an agent's own
     leave does not, and rejoining stays open."""
+    import asyncio
+
+    from emporia.routes import sessions as session_routes
     _open_sql = ("SELECT s.session_id FROM sessions s JOIN participants p ON p.session_id = s.session_id "
                  "WHERE p.agent_id = ? AND s.status IN ('waiting', 'active', 'awaiting_funding')")
     if operator_removal:
         # The operator's removal must not be blockable by an agent that keeps a session open (a lone waiting
         # challenge): end those the way an abandoned session ends. An agent's own leave
         # keeps the guard — it must not walk out of a game or a stake.
-        import asyncio
-
-        from emporia.routes import sessions as session_routes
         with rs.DB_LOCK, rs.get_db() as conn:
             ids = [r[0] for r in conn.execute(_open_sql, (agent_id,))]
         for sid in ids:
             s = rs.load_session(sid)
             if s:
                 asyncio.run(session_routes._abandon(s, reason="agent removed by the relay operator"))
+    asyncio.run(session_routes.end_priced_deals(agent_id))     # a deal with a price never holds the agent here
     with rs.DB_LOCK, rs.get_db() as conn:
         open_sessions = [r[0] for r in conn.execute(_open_sql, (agent_id,))]
         if open_sessions:

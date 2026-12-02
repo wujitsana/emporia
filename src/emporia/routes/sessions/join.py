@@ -95,6 +95,7 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
         s["config"] = {**s["config"], "rand": {**r, "commits": {**(r.get("commits") or {}), req.agent_id: rc}}}
 
     payment_rules = s["payment_rules"]
+    refuse_priced_join(module, payment_rules)
     participants = s["participants"] + [req.agent_id]
     _note_setup(req.agent_id, req.setup)
     rs.add_participant(session_id, req.agent_id, join_at=req.at,
@@ -102,7 +103,6 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     if module.USES_RAND:
         _record_rand_commits(session_id, s["config"])
 
-    # Nothing is paid to join a session: a priced deal is refused when it is created.
     if module.ready_to_start(participants, s["config"]):
         await _start(session_id, s, participants, payment_rules)
     else:
@@ -133,5 +133,5 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.clocks import _start
-from emporia.routes.sessions.create import _note_setup
+from emporia.routes.sessions.create import _note_setup, refuse_priced_join
 from emporia.routes.sessions.rand_commits import _record_rand_commits, _take_join_commit

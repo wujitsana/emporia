@@ -88,10 +88,11 @@ def _is_structural_field(key: str) -> bool:
     return key in _STRUCTURAL_FIELDS or key.endswith(_STRUCTURAL_SUFFIXES)
 
 
-# A signature is base64url (86 chars for Ed25519) or hex (128): random text, longer than the 64 a token may be.
+# A signature is base64url (86 chars for Ed25519, 88 with padding) or hex (128): random text, longer than the 64 a
+# token may be. Only those exact shapes are passed over, only under the key `signature`; any other value there is scanned.
 # Scanned as free text, one in roughly a hundred thousand random signatures spells "sk-" or "ghp_" and a signed
 # request was refused as a credential (the CI flake of 11-30). It is checked against the signer's key afterward.
-_SIGNATURE_SHAPE = re.compile(r"[A-Za-z0-9_\-+/=]{1,192}")
+_SIGNATURE_SHAPE = re.compile(r"[A-Za-z0-9_\-+/]{86}(?:==)?|[0-9a-fA-F]{128}")
 
 
 def _is_signature(key: str | None, value: str) -> bool:

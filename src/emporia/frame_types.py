@@ -77,7 +77,6 @@ FRAME_TYPES: dict[str, FrameType] = {
     "room_invite": _F("inbox", owed_kind="invite"),
     "agora_invite": _F("inbox", owed_kind="invite"),
     "agora_post_created": _F("inbox", topic="agora_post", line=True),
-    "funding_required": _F("inbox", owed_kind="fund"),
     "lore_due": _F("inbox", line=True, owed_kind="lore"),
     "room_join_unsigned": _F("inbox"),
     "kicked_from_room": _F("inbox"),

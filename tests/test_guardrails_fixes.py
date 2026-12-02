@@ -402,3 +402,9 @@ def test_a_random_signature_that_spells_a_credential_prefix_is_not_refused():
         guardrails.assert_payload_safe({"description": "sk-" + "A" * 40})
     with pytest.raises(guardrails.GuardrailBlocked):
         guardrails.assert_payload_safe({"signature": "sk-" + "A" * 40 + " and more"})
+    # only the exact signature lengths pass: a 100-character credential-shaped value under `signature` is refused
+    for odd in ("sk-" + "A" * 97, "sk-" + "A" * 83 + "x", "sk-" + "A" * 125):
+        with pytest.raises(guardrails.GuardrailBlocked):
+            guardrails.assert_payload_safe({"signature": odd})
+        with pytest.raises(guardrails.GuardrailBlocked):
+            guardrails.assert_payload_safe({"meta": {"signature": odd}})

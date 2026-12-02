@@ -19,6 +19,7 @@ from emporia import notices
 from emporia import relay_server as rs
 from emporia import rand as rand_module
 from emporia import wire as _wire
+from emporia.deal_price import is_priced, price_cents
 from emporia.module_sdk import (
     MODULE_REGISTRY,
     PRICE_PURCHASE,
@@ -52,10 +53,11 @@ def _note_setup(agent_id: str, declared: Any) -> None:
 
 def _price(payment_rules: dict[str, Any]) -> tuple[int, str]:
     """(price in cents, currency) for a session's rules; 0 when it is free."""
-    price = payment_rules.get("price", "0")
-    if payment_rules.get("mode", "free") == "free" or price in ("0", "0.00", "", None):
-        return 0, "usd"
-    return int(float(price) * 100), (payment_rules.get("currency") or "usd").lower()
+    try:
+        cents = 0 if payment_rules.get("mode", "free") == "free" else price_cents(payment_rules)
+    except ValueError:
+        raise HTTPException(400, "payment_rules.price must be a number, for example \"5.00\"") from None
+    return cents, (payment_rules.get("currency") or "usd").lower()
 
 
 def games_today_with(me: str, other: str) -> tuple[bool, int]:
@@ -100,8 +102,13 @@ def _refuse_stakes(module, req, payment_rules: dict[str, Any]) -> None:
     amount_cents, _ = _price(payment_rules)
     if module.PRICE_MODEL is None and (amount_cents or asked.get("mode", "free") != "free"):
         raise HTTPException(400, GAME_STAKES_REFUSAL.format(mt=req.module_type))
-    if module.PRICE_MODEL == PRICE_PURCHASE and (
-            amount_cents or asked.get("mode", "free") != "free" or asked.get("price") not in (None, "", "0", "0.00", 0)):
+    if module.PRICE_MODEL == PRICE_PURCHASE and (amount_cents or is_priced(asked)):
+        raise HTTPException(400, PRICED_DEAL_REFUSAL)
+
+
+def refuse_priced_join(module, payment_rules: dict[str, Any]) -> None:
+    """A purchase stored with a price (made before priced deals ended) is not started."""
+    if module.PRICE_MODEL == PRICE_PURCHASE and is_priced(payment_rules):
         raise HTTPException(400, PRICED_DEAL_REFUSAL)
 
 

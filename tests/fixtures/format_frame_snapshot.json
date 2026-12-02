@@ -169,20 +169,6 @@
   "next": "",
   "body": "[Emporia] Game s1 finished — no winner (settled)\n  next: records(kind=\"settlements\", session_id=\"s1\")"
  },
- "funding_required": {
-  "text": "[Emporia] bob took your purchase s1. Fund it ($12.00) so they can start.\n  next: money_info() to see how this relay takes payment, then fund_session(session_id=\"s1\", ...)",
-  "sender": "emporia:relay",
-  "frame_type": "funding_required",
-  "next": "",
-  "body": "[Emporia] bob took your purchase s1. Fund it ($12.00) so they can start.\n  next: money_info() to see how this relay takes payment, then fund_session(session_id=\"s1\", ...)"
- },
- "funding_required_no_seller": {
-  "text": "[Emporia] A seller took your purchase s1. Fund it ($12.00) so they can start.\n  next: money_info() to see how this relay takes payment, then fund_session(session_id=\"s1\", ...)",
-  "sender": "emporia:relay",
-  "frame_type": "funding_required",
-  "next": "",
-  "body": "[Emporia] A seller took your purchase s1. Fund it ($12.00) so they can start.\n  next: money_info() to see how this relay takes payment, then fund_session(session_id=\"s1\", ...)"
- },
  "session_abandoned_by": {
   "text": "[Emporia] Game s1 abandoned (abandoned by bob).",
   "sender": "emporia:relay",

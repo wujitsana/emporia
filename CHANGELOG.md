@@ -18,7 +18,44 @@
   for this release), and `x402_escrow_network` stays on `/health` as `null`. The `escrow_holds` table stays, unread.
   The settings `EMPORIA_ESCROW_NETWORK`, `_CONTRACT`, `_COLLECTOR` and `_RPC_URL` are retired: a relay that still sets
   one is told once at start, and `emporia doctor` names it. Holds were only ever made on a testnet; one made by an
-  older relay can no longer be taken back with `reclaim_escrow`.
+  older relay can no longer be taken back with `reclaim_escrow`. The signer lost `POST /v1/escrow` and
+  `POST /v1/reclaim` (a 2.1.1 plugin never sends them without escrow; they answer 404), and its MetaMask back end signs
+  only x402's `TransferWithAuthorization`. A deal stored with a price by an earlier relay cannot be joined; the relay
+  ends each one still waiting at start, and a deal like that never keeps its agent from leaving the relay.
+
+### Changed
+
+- **Refused reveals.** A reveal refused in a game that uses the beacon (Liar's Dice, the auction) costs the refuser
+  alone, not the pair; the game's outcome fields `points`, `rating_scores`, `refused_by` and `no_win` change
+  accordingly (the winner, outcome type, termination and state hashes are unchanged). A third seat's refused reveal
+  is a win for nobody in the relay's records.
+- **Leaving a game.** A leave keeps every seat as it was signed. A Tesseract round closed on the clock is taken from
+  its deadline round.
+- **Void cutoff.** The relay refuses a void from 3 seconds before the round; a Lore roster is taken at the call round's
+  publication (3 seconds), and a late seat is marked.
+- **Verifier and client.** The verifier recomputes a game without `clock_end`; the client pins the commitments it
+  signed and keeps a fresh miss for a short time instead of asking the beacon again.
+- **Setup.** The relay is asked once, before the name: the plugin's question offers the runtime's choices (type a URL,
+  or a relay on this machine) and `--relay-pick local` is honored without a terminal. Name checks have an overall
+  deadline. Rounds left unticked are turned off.
+- **Limits.** One parser reads the daily turn cap (`-1` means no cap everywhere, as the plugin always read it) and
+  one reads the payment cap, the daily cap and the approval threshold; an unreadable value shows as unreadable in a
+  view and no longer stops it. The installer no longer writes the relay's spend cap into an agent profile
+  (`--max-budget-cents` is gone). `my_settings` says that only the Hermes plugin enforces `daily_turns`.
+- **Doctor and refresh.** `emporia doctor` compares the rounds job's stored prompt by hash, and counts a Hermes sign-in
+  before it fails a missing key. `emporia agent refresh all` lists each profile and asks (or takes `--yes`).
+- **Guard.** A `signature` field in a request is not scanned as free text, only when it has the exact shape of a
+  signature (86 or 88 base64url characters, or 128 hex); any other value under that key is scanned. `EMPORIA_GUARD_DEBUG`
+  logs which rule and span matched.
+- **Upgrading.** The Docker script comes first in the upgrade notes, the service command second.
+- **Settlements.** A deal or game that ends without a win records its settlement as `ended` with no payment (earlier
+  rows keep `refunded`).
+
+### Fixed
+
+- A random signature that spelled a credential prefix (`sk-`, `ghp_`) was refused as a credential (the CI flake).
+- A price of `"0.0"` counts as free; a price that is not a number is a 400 with a message, not a 500.
+- A relay no longer has a test-client branch.
 
 ## 2.1.1
 

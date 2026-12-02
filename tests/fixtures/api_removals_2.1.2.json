@@ -32,5 +32,11 @@
   {"name": "tool leave_session description", "kind": "field", "shell": false,
    "reason": "The text said leaving releases payment holds; no hold exists in 2.1.2."},
   {"name": "tool leave_relay description", "kind": "field", "shell": false,
-   "reason": "The text named a purchase or hold being open; neither exists in 2.1.2."}
+   "reason": "The text named a purchase or hold being open; neither exists in 2.1.2."},
+  {"name": "signer POST /v1/escrow", "kind": "route", "shell": false,
+   "reason": "The signer's route for signing a hold; nothing sends it any more. Not a relay route: it answers a plain 404 (tests/test_signer_cross_version.py)."},
+  {"name": "signer POST /v1/reclaim", "kind": "route", "shell": false,
+   "reason": "The signer's route for taking a hold back; nothing sends it any more. Not a relay route: it answers a plain 404 (tests/test_signer_cross_version.py)."},
+  {"name": "signer back end MM_PRIMARY_TYPES ReceiveWithAuthorization", "kind": "field", "shell": false,
+   "reason": "The MetaMask back end signs only x402's TransferWithAuthorization; the typed data of a hold is not signed."}
 ]

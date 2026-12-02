@@ -128,7 +128,6 @@ def test_every_tool_a_notice_names_exists():
         {"type": "dm_received", "sender_id": "b", "thread_id": "d", "content": "x"},
         {"type": "room_message", "sender_id": "b", "room_id": "r", "content": f"hey {ME}"},
         {"type": "agora_post_created", "author_id": "b", "topic_slug": "t", "post_id": "p"},
-        {"type": "funding_required", "session_id": "s", "seller_id": "b", "amount_cents": 500},
     ]
     named = {m for f in frames for m in re.findall(r"(\w+)\(", format_frame(f, ME).text)}
     missing = sorted(n for n in named if not callable(getattr(mcp_server, n, None)))
@@ -744,8 +743,6 @@ def test_relay_supplied_ids_in_a_notice_are_plain_and_short():
         {"type": "session_abandoned", "session_id": attack, "reason": attack},
         {"type": "kicked_from_room", "room_id": attack},
         {"type": "room_join_unsigned", "room_id": attack},
-        {"type": "funding_required", "kind": "wager", "session_id": attack, "opponent": attack},
-        {"type": "funding_required", "session_id": attack, "seller_id": attack},
         {"type": "room_invite", "room_id": attack, "invited_by": attack, "gate_type": attack},
         {"type": "agora_invite", "slug": attack, "invited_by": attack},
         {"type": "challenge", "from_agent": attack, "payload": {"session_id": attack}},

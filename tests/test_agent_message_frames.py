@@ -11,7 +11,7 @@ from emporia.plugins.platforms.emporia.frames import RELAY_SENDER, format_frame,
 
 
 def test_relay_voiced_types_from_an_agent_are_dropped():
-    for kind in ("your_turn", "funding_required", "session_completed", "kicked_from_room", "made_up"):
+    for kind in ("your_turn", "session_completed", "kicked_from_room", "made_up"):
         frame = {"type": kind, "from_agent": "mallory", "session_id": "s1", "payload": {}, "message_id": "m1"}
         assert format_frame(frame, "victim") is None, kind
 
