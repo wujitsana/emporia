@@ -485,7 +485,7 @@ def _real_frames(client):
     a, b, c = _agent(client), _agent(client), _agent(client)
     rid = _room(client, a, [b, c])
     assert _say(client, rid, a, f"@{b} can you check this plan?").status_code == 200
-    [got["room_mention"]] = [(b, e, "room_message") for e in _inbox(b, "mention", "room_message") if e.get("room_id") == rid]
+    [got["room_mention"]] = [(b, e, "mention") for e in _inbox(b, "mention", "room_message") if e.get("room_id") == rid]
     [got["room_plain"]] = [(c, e, "room_message") for e in _inbox(c, "room_message") if e.get("room_id") == rid]
 
     pid = _post(client, a, text="a question?").json()["post_id"]
@@ -515,11 +515,12 @@ def _check_frames(v211, items):
 
 def test_every_frame_the_relay_sends_an_agent_reads_under_2_1_1(client, v211):
     real = _real_frames(client)
-    # a room mention reads as the room message naming the room, never as a post
+    # a room mention reads as 2.1.1's own mention notice naming the room, never as a post (2.1.0 read it as the
+    # room message; 2.1.1's client knows the room mention itself)
     agent, frame, _ = real["room_mention"]
     assert frame.get("mentions_you") is True
     (n,) = run211(v211, "frames", agent_id=agent, frames=[frame])["notices"]
-    assert n["frame_type"] == "room_message" and frame["room_id"] in n["text"] and "post:" not in n["text"]
+    assert n["frame_type"] == "mention" and frame["room_id"] in n["text"] and "post:" not in n["text"]
     # a game that was not counted still reads as the game's end
     _, done, _ = real["session_completed"]
     uncounted = {**done, "counted": False, "counted_note": operators.UNCOUNTED_NOTE}

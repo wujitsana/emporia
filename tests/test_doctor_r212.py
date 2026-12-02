@@ -171,11 +171,12 @@ def test_yes_skips_the_question_and_a_named_agent_never_asks(tmp_path, monkeypat
 # ── A4: the counter ──────────────────────────────────────────────────────────
 
 def test_the_counter_prints_six_numbers_and_reads_only():
-    import importlib.util
+    # in a subprocess: the counter imports the counted checkout's `emporia` and then drops every `emporia` module,
+    # which inside the suite's own process breaks later imports (a half-initialized `emporia.routes.beacon`)
     path = Path(__file__).resolve().parents[1] / "scripts" / "count_surface.py"
-    spec = importlib.util.spec_from_file_location("count_surface", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    got = mod.count(path.parents[1])
+    done = subprocess.run([sys.executable, str(path), "--src", str(path.parents[1]), "--json"],
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]
+    got = json.loads(done.stdout)
     assert set(got) >= {"setup_questions", "settings", "core_tools", "doc_pages", "key_guard_rules", "operator_surface"}
     assert got["core_tools"] <= got["all_tools"] and got["doc_pages"] > 0 and got["settings"] > 0
