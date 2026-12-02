@@ -86,6 +86,23 @@ def test_a_player_cannot_erase_the_top_bids_result_for_one_point():
     assert _payable(out, "b") and not _payable(out, "a")
 
 
+def test_the_rules_an_agent_reads_name_the_numbers_a_scored_refusal_gives():
+    """Golden: each RULES sentence about a refused reveal is checked against a refusal the module scores."""
+    dice, auction = (" ".join(m.RULES.split()) for m in (LD.LiarsDiceModule, CV.CommonValueAuctionModule))
+    pair, third = _dice_settled(["a"]), _dice_settled(["c"])
+    assert pair["points"] == {"a": -1, "b": 1, "c": 0} and "each refuser scores -1" in dice
+    assert third["points"] == {"a": 0, "b": 0, "c": -1} and third["no_win"] is True
+    assert "if only a third seat refused, nobody gets a point and nobody wins" in dice
+    low = _auction_settled(["a"])                    # the top bid is 200
+    assert low["points"]["a"] == -200 and "every refuser scores minus the top bid (at least -1)" in auction
+    zero = CV.CommonValueAuctionModule()._settle(
+        {"rand": {"scope": "s", "beacon_sig": fake_beacon_sig(9), "reveals": _reveals(["a"])}, "spread": 10,
+         "revealed": {"a": 0, "b": 0, "c": 0}, "reveal_by": PAST}, list("abc"))[1]
+    assert zero["points"]["a"] == -1, "at least -1 when the top bid is 0"
+    for text in (dice, auction):
+        assert "last seat first" in text and "3 seconds" in text
+
+
 # ── 2: seats ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_secrets_are_read_at_the_signed_seat_not_the_list_position():
@@ -156,24 +173,34 @@ def _silent_table(start: datetime):
             "seals": {"1": {"a": {"at": at, "round": named}, "b": {"at": at, "round": named}}}, "opens": {}}, named
 
 
-def test_a_silent_sealer_cannot_keep_a_round_that_is_already_public(monkeypatch):
+def _flagged(data):
+    """The table as the relay that started it states it: `state.metadata["seal_round"]`, read with the data."""
+    return rand_game.ruled(data, {"seal_round": rand_game.SEAL_ROUND_DEADLINE})
+
+
+def test_a_flagged_table_with_a_silent_sealer_takes_the_deadline_round(monkeypatch):
     monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", 3)       # the real lead: the suite's test mode sets it far negative
     start = datetime(2026, 12, 20, tzinfo=UTC)
     data, named = _silent_table(start)
-    ep = T.flow(data, float("inf"))["epochs"][0]
+    ep = T.flow(_flagged(data), float("inf"))["epochs"][0]
     assert ep["silent"] == ["c"] and ep["seal_close"] == start.timestamp() + 600
     assert ep["round"] == rand.round_at(ep["seal_close"]) + rand.MIN_TURN_LEAD_ROUNDS > named, \
         "the named round was public 570 s before the seal phase closed"
     assert rand.round_time(ep["round"]) > ep["seal_close"], "no draw is public before the last moment anyone could seal"
 
 
-def test_when_everyone_seals_the_named_round_stands_and_a_table_begun_earlier_keeps_its_rule():
+def test_an_unflagged_table_keeps_the_named_round_and_so_does_a_full_one(monkeypatch):
+    monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", 3)
     start = datetime(2026, 12, 20, tzinfo=UTC)
     data, named = _silent_table(start)
+    assert T.flow(data, float("inf"))["epochs"][0]["round"] == named, "no statement: the round the seals name"
     data["seals"]["1"]["c"] = {"at": start.isoformat(), "round": named - 2}
-    assert T.flow(data, float("inf"))["epochs"][0]["round"] == named
-    older, named = _silent_table(datetime(2026, 12, 1, tzinfo=UTC))
-    assert T.flow(older, float("inf"))["epochs"][0]["round"] == named, "a game in flight at the upgrade is unchanged"
+    assert T.flow(_flagged(data), float("inf"))["epochs"][0]["round"] == named, "everyone sealed: nothing to change"
+
+
+def test_a_new_table_records_the_rule_in_its_metadata_and_never_in_its_data():
+    st = T.TesseractModule().initial_state(["a", "b", "c"], {"rand": {"commits": {}}})
+    assert st.metadata["seal_round"] == "deadline" and "seal_round" not in st.data and "_seal_round" not in st.data
 
 
 # ── a third seat's refusal is declared (a previous release recomputes it) but is a win for nobody ─────────────

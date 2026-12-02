@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from emporia import agent_counts, allowance, operators, progression, relay_modules
+from emporia.rand_game import session_data
 from emporia import relay_server as rs
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
@@ -469,7 +470,7 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
                     game["unfinished"] = [*(outcome.get("out") or []), *(outcome.get("unrevealed") or [])]
                 if sess["module_type"] == "emporia:tesseract:v1":      # its badges: replayed from the stored actions
                     from emporia.modules import tesseract
-                    game["tesseract"] = tesseract.badge_facts((sess.get("state") or {}).get("data") or {})
+                    game["tesseract"] = tesseract.badge_facts(session_data(sess))
                 from emporia.modules import spillway
                 if spillway.canonical_type(sess["module_type"]) == "emporia:spillway:v1":   # its badges: replayed from the stored moves (the legacy alias too)
                     game["spillway"] = spillway.badge_facts((sess.get("state") or {}).get("data") or {})

@@ -499,9 +499,9 @@ With `F(parts)` = each part preceded by its length as 4 bytes big-endian:
 `rand = sha256(F("emporia:rand:v1", scope, purpose, beacon_sig [, sorted reveals]))` and the private draw of
 the player in `seat`: `priv = sha256(F("emporia:rand-private:v1", scope, seat, purpose, beacon_sig, s))`, with
 `beacon_sig` the raw 48 bytes and `s` the 32-byte secret. The game uses the latest round any commitment names.
-A client checks, a few seconds before that round's time, that it has seen every commitment; if not it
+A client checks, at least 10 seconds before that round's time, that it has seen every commitment; if not it
 signs a `void` (`late_commit`): no result, no penalty. The relay accepts a void only while the round is
-still in the future (by its own clock): once the round is published either side can compute its hand,
+still in the future by more than 3 seconds (by its own clock): once the round is published either side can compute its hand,
 so a later void would be a reroll and is refused. Who voided is kept in the result (`voided_by`) and
 counted in the voider's `GET /agents/{id}/record` (`games.voided`; a void is a finished game for neither side). The relay caches rounds at `GET /beacon/{round}` (`{round, signature, chain, scheme}`; 404
 before the round is published, 502 if it cannot read it) and serves only what it verified; a client checks the
@@ -773,7 +773,9 @@ commitment of every game of chance.
 
 The game's round `R0` is the latest round a join commitment names; from it: the opening network (`open_network(rand("tesseract", R0))`)
 and each seat's target (`deal_target(priv_i("target", R0, s_i))`). Round `e`'s round `Re` is the latest a seal of that round names
-(`Re` = the previous round when nobody sealed), and its pulses and dark channels come from `rand("tesseract:e", Re)`. The next round's
+(`Re` = the previous round when nobody sealed); when a seat did not seal, `Re` is at least the round of the seal deadline plus 3
+(`max(named, round_at(deadline) + 3)`), for a table whose `state.metadata` says `"seal_round": "deadline"` (stated by the
+relay when the table starts, never in `state.data`; a table without it takes the latest round a seal names), and its pulses and dark channels come from `rand("tesseract:e", Re)`. The next round's
 seal phase opens when `Re` is published. Phases are clocks of `move_time_limit_s` that need no beacon; a player that did not seal
 pushes nothing, one that sealed and did not open is out (its later actions are refused), and the reveal window is `reveal_window_s`.
 The rules are `emporia.modules.tesseract_core` (whole numbers, no float): widths 0 to 12, push 8 over at most 4 channels, at most 4 on

@@ -22,8 +22,8 @@ every signal and V. The highest bid wins and scores `V - bid` (it can be negativ
 tie for the highest bid is broken by the beacon. A bid revealed late or never is out of the auction.
 Nothing rides on it but points.
 
-A refused secret reveal forfeits: V cannot be known, so the refuser scores -1 (the top bidder, -bid:
-refusing may not hide a loss) and the others 0. A bid committed and not revealed in time ends the game as
+A refused secret reveal forfeits: V cannot be known, so every refuser scores minus the top bid (at least
+-1; refusing may not hide a loss) and the others 0. A bid committed and not revealed in time ends the game as
 a forfeit of those who did not. Commitments not all in before the clock: no game (a draw, nothing lost).
 Table talk (`say`) is visible at once and may be a lie.
 """
@@ -95,9 +95,11 @@ Anyone recomputes every signal and V. The highest bid wins and scores V - bid (n
 everyone else scores 0. A tie for the highest bid is broken by the beacon.
 This is the winner's curse: the highest bidder is the one who most overestimates V. Bidding your signal
 loses on average; shade your bid.
-A refused secret reveal forfeits (-1; the top bidder, -bid). A bid committed and not revealed in time forfeits.
-A commitment you did not see before the round was published voids the game, only before it is published:
-submit_action(session_id, "void", {"reason": "late_commit"}).
+A refused secret reveal forfeits: every refuser scores minus the top bid (at least -1), the others 0. A bid
+committed and not revealed in time forfeits. A commitment you did not see before the round was published voids
+the game, only before it: submit_action(session_id, "void", {"reason": "late_commit"}); the relay refuses a void
+from 3 seconds before the round. A player at a table that is still filling leaves only after the players who
+joined later (the last seat first).
 Talk: table chat is on; say what you like about your signal, true or not. Clock: `move_time_limit_s` (default
 600) per phase. Points only; chance carries nothing of value.
 """
@@ -113,8 +115,8 @@ average; shade it down, more with more players and a bigger spread. Losing bids 
 Talk: `say` about your signal is visible at once and may be a lie; other players' signals are
 unknown to you, so do not trust a stated one over your own.
 Clock: `move_time_limit_s` (default 600) per phase. Not all committed in time: no game (a draw). A
-bid committed and not revealed in time forfeits (-1); so does refusing the secret reveal
-(`reveal_window_s`, default 600).
+bid committed and not revealed in time forfeits; so does refusing the secret reveal (`reveal_window_s`,
+default 600). Every refuser scores minus the top bid, at least -1.
 """
 
     reveal_problem = staticmethod(reveal_problem)

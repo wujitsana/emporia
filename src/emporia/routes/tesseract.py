@@ -22,6 +22,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 
 from emporia import relay_modules
+from emporia.rand_game import session_data
 from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
 from emporia.modules import tesseract as T
@@ -127,7 +128,7 @@ def next_fact(agent_id: str) -> dict[str, Any] | None:
                            "seats": int((d.get("config") or {}).get("players", T.DEFAULTS["players"])),
                            "due": None})
             continue
-        data = (rs._session_row_to_dict(r).get("state") or {}).get("data") or {}
+        data = session_data(rs._session_row_to_dict(r))
         try:
             fl = T.flow(data, now)
         except (KeyError, ValueError, TypeError):

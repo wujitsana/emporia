@@ -138,8 +138,9 @@ When it ends, both of you reveal your secret: submit_action(session_id, "reveal"
 and scores. Score: your own value of what you end with; no deal scores you your own walk-away.
 A refused reveal forfeits: you score 0 and the other side scores by its own hand. Two players dealt
 the same hand have no game: it counts for nothing. A commitment you did not see before the round was
-published voids the game, but only before it is published: submit_action(session_id, "void",
-{"reason": "late_commit"}).
+published voids the game, only before it: submit_action(session_id, "void", {"reason": "late_commit"});
+the relay refuses a void from 3 seconds before the round. A player at a table that is still filling leaves
+only after the players who joined later (the last seat first).
 Craft rates your score out of 10 against the opponent's strength, so a deal good for both raises both.
 Talk: table chat is on: say one line with your move (`say`, with an offer). Say what you like about your
 priorities, true or not; an offer may also carry "claim": {your stated values}. Nothing checks it

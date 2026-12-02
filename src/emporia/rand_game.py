@@ -141,13 +141,30 @@ def seat_problem(participants: list[str], commits: dict[str, Any]) -> str:
     return ""
 
 
-def deadline_round(named: int, deadline: float, data: dict[str, Any], from_ts: int, silent: bool) -> int:
-    """2.1.2 rule (beacon audit finding 5): a seal phase that closed on the clock takes its round from the deadline.
-    A silent seat could still have sealed until then, so no round already public before it can be the draw (the
-    table would keep a draw it had already seen). It binds a table by when it started (`from_ts`), not by a stored
-    flag: a table already running keeps the rule it began under, and an older release's replay reads nothing new."""
-    started = datetime.fromisoformat(str(data["phase_started_at"]).replace("Z", "+00:00")).timestamp()
-    if not silent or started < from_ts:
+#: `state.metadata["seal_round"]` value a table carries when the relay that made it states the deadline rule.
+SEAL_ROUND_DEADLINE = "deadline"
+_RULE_KEY = "_seal_round"         # a transient key on a read copy of the data: never stored, never replayed
+
+
+def ruled(data: dict[str, Any], metadata: dict[str, Any] | None) -> dict[str, Any]:
+    """A read copy of `data` that carries the table's stated round rule (from `state.metadata`, never from the
+    replayed `data`), for `deadline_round`. A table whose metadata states none reads as before."""
+    rule = (metadata or {}).get("seal_round")
+    return {**data, _RULE_KEY: rule} if rule else data
+
+
+def session_data(sess: dict[str, Any]) -> dict[str, Any]:
+    """The state data of a session dict, with the table's stated round rule on it (see `ruled`)."""
+    st = sess.get("state") or {}
+    return ruled(st.get("data") or {}, st.get("metadata"))
+
+
+def deadline_round(named: int, deadline: float, data: dict[str, Any], silent: bool) -> int:
+    """A seal phase that closed on the clock takes its round from the deadline (beacon audit finding 5): a silent
+    seat could still have sealed until then, so no round already public before it can be the draw. Applied only
+    when the table's metadata states it (`seal_round`: "deadline", set by the relay at the table's start); a table
+    without the statement keeps the round its seals name."""
+    if not silent or data.get(_RULE_KEY) != SEAL_ROUND_DEADLINE:
         return named
     return max(named, rand.round_at(deadline) + rand.MIN_TURN_LEAD_ROUNDS)
 

@@ -22,6 +22,7 @@ from contextlib import AbstractContextManager
 from typing import Any
 
 from emporia import commit_reveal
+from emporia.rand_game import session_data
 from emporia.modules import tesseract as T
 from emporia.modules import tesseract_core as core
 
@@ -176,7 +177,7 @@ class Table:
         if sess.get("status") != "active":
             return {"go": False, "why": f"the table is {sess.get('status')}",
                     "over": sess.get("status") in ("completed", "abandoned")}
-        data = (sess.get("state") or {}).get("data") or {}
+        data = session_data(sess)
         try:
             fl = T.flow(data, self._now())
         except (KeyError, ValueError, TypeError):
@@ -271,7 +272,7 @@ class Table:
         if sess.get("status") != "active":
             return {"success": True, **_practice_mark(sess), "done": f"the table is {sess.get('status')}", "result": self._result(
                 (sess.get("state") or {}).get("data") or {}, sess)}
-        data = (sess.get("state") or {}).get("data") or {}
+        data = session_data(sess)
         fl = T.flow(data, self._now())
         mark = _practice_mark(sess)
         if self.aid not in fl["pending"]:

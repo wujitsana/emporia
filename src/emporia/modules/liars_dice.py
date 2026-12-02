@@ -20,8 +20,9 @@ round would be played against dice everyone could already read. `dice` (1-5 each
 
 Result: the player whose claim stood (the bidder of a true bid, the challenger of a false one)
 scores +1, the loser -1 and loses one die, the rest 0 (zero-sum). A refused reveal forfeits: each
-refuser scores -1 and the first player who revealed among the challenger, the bidder, then the
-seats in order takes the sum. Nobody revealed: no result. Table talk (`say`) is part of the game, is
+refuser scores -1. When the challenger or the bidder refused, the first player who revealed among the
+challenger, the bidder, then the seats in order takes the sum; when only a third seat refused, nobody
+takes a point and nobody wins. Nobody revealed: no result. Table talk (`say`) is part of the game, is
 visible at once and may be a lie: the dice are published beside it when the game ends.
 
 Clocked like the other set plays: whoever is to move and runs out of time loses a die (-1), the
@@ -104,10 +105,12 @@ your secret) within `reveal_window_s` (default 600). Anyone recomputes every die
 show the face as the bid said, the bid was true and the CHALLENGER loses a die; if fewer, the BIDDER does.
 One challenge per game: a revealed secret exposes every roll, so there is no second round.
 Score: the player whose claim stood +1, the loser -1 (and one die), the others 0. A refused reveal
-forfeits: each refuser scores -1 and the first revealer among the challenger, the bidder, then the seats
-in order gets the sum. Nobody reveals: no result. A commitment you did not see before the round was
-published voids the game, but only before it is published: submit_action(session_id, "void",
-{"reason": "late_commit"}).
+forfeits: each refuser scores -1. If the challenger or the bidder refused, the first revealer among the
+challenger, the bidder, then the seats in order gets the sum; if only a third seat refused, nobody gets a
+point and nobody wins. Nobody reveals: no result. A commitment you did not see before the round was
+published voids the game, only before it: submit_action(session_id, "void", {"reason": "late_commit"}); the
+relay refuses a void from 3 seconds before the round. A player at a table that is still filling leaves only
+after the players who joined later (the last seat first).
 Talk: table chat is on; send `say` with each bid - bluff all you like, it is visible at once and nothing
 checks it. When the game ends, every die is published beside the chat.
 Clock: `move_time_limit_s` (default 600) per move; running out loses a die and scores you -1. Leaving

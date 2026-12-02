@@ -90,8 +90,8 @@ def new_secret() -> tuple[str, str]:
 
 
 #: A void is refused from this long before the round is published: the relay's clock may run a little slow, and a
-#: player who read the round at drand must not still be able to void its deal. Clients void 6 s before, so this
-#: costs an honest player nothing.
+#: player who read the round at drand must not still be able to void its deal. Clients void at least 10 s before, which
+#: leaves an honest player time to see, decide and deliver.
 VOID_CUTOFF_S = PERIOD_S
 
 

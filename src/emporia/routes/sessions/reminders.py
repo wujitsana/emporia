@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from emporia import relay_server as rs
+from emporia.rand_game import ruled
 from emporia import rand as rand_module
 from emporia.routes.session_notify import turn_notice
 from emporia.module_sdk import (
@@ -50,7 +51,7 @@ def _waiting_now(s: dict[str, Any], data: dict[str, Any]) -> list[str]:
     module = get_interaction_module(s["module_type"]) if s.get("module_type") else None
     if module is not None and module.HAS_CLOCK_PHASE:
         try:
-            cp = module.clock_phase(data, datetime.now(UTC).timestamp())
+            cp = module.clock_phase(ruled(data, (s.get("state") or {}).get("metadata")), datetime.now(UTC).timestamp())
             if cp is not None:
                 return list(cp["pending"])
         except Exception:  # noqa: BLE001 — the stored answer then

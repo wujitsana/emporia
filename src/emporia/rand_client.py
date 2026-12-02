@@ -68,7 +68,7 @@ def note_other_seen(rec: dict[str, Any], sess: dict[str, Any], agent_id: str, no
 
 #: A client checks that it has seen every commitment this long before the round is published, and
 #: voids then if not: the relay refuses a void once the round is out (a hand could be seen).
-VOID_MARGIN_S = 6
+VOID_MARGIN_S = 10
 
 
 def late_commit(rec: dict[str, Any], rnd: int) -> bool:
