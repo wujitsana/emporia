@@ -1,16 +1,16 @@
-"""The N-1 matrix: the REAL code of the previous release (git tag v2.1.0) run against what this relay produces.
+"""The N-1 matrix: the REAL code of the previous release (git tag v2.1.1) run against what this relay produces.
 
-Why: agents on 2.1.0 talk to relays on 2.1.1, and bugs escaped when new code was only tested against new code (a clock
-end written into a game's replayed `data` failed every 2.1.0 verify; a room-mention frame was unreadable to a 2.1.0
-agent). Nothing here imports the 2.1.0 code into this process: the tag's `src/emporia` is extracted with `git archive`
+Why: agents on 2.1.1 talk to relays on 2.1.2, and bugs escaped when new code was only tested against new code (a clock
+end written into a game's replayed `data` failed every 2.1.1 verify; a room-mention frame was unreadable to a 2.1.1
+agent). Nothing here imports the 2.1.1 code into this process: the tag's `src/emporia` is extracted with `git archive`
 into a temp dir and run in a SUBPROCESS whose PYTHONPATH is that dir only, data in and verdicts out as JSON.
 
 * Matrix 1: every game module, finished on this relay (a) by its moves, (b) by the deadline sweep, (c) after a beacon
-  wait, then checked by 2.1.0's `verify_game`, `is_terminal` and the export's `verify_line`; the frames the relay sent
-  the players on the way are read by 2.1.0's `format_frame`.
-* Matrix 2: every frame type the relay sends an agent, read by 2.1.0's `format_frame`.
-* Matrix 3: this release's client (SDK calls the plugin makes at start) against a real 2.1.0 relay, run from the tag
-  on its own schema-66 database in a subprocess on a free local port.
+  wait, then checked by 2.1.1's `verify_game`, `is_terminal` and the export's `verify_line`; the frames the relay sent
+  the players on the way are read by 2.1.1's `format_frame`.
+* Matrix 2: every frame type the relay sends an agent, read by 2.1.1's `format_frame`.
+* Matrix 3: this release's client (SDK calls the plugin makes at start) against a real 2.1.1 relay, run from the tag
+  on its own schema-68 database in a subprocess on a free local port.
 
 A combination a game cannot reach is skipped with its reason. The whole module is skipped where the tag is absent."""
 from __future__ import annotations
@@ -48,10 +48,10 @@ from tests.test_rooms_v2 import _room, _say
 from tests.test_spillway import _drop, _fake_or_real, _game, _gated, _hdr, _play
 
 ROOT = Path(__file__).resolve().parents[1]
-TAG = "v2.1.0"
+TAG = "v2.1.1"
 LONG_AGO = timedelta(days=30)
 
-# ── the 2.1.0 code, from the tag, in a subprocess ────────────────────────────────────────────────────────────────
+# ── the 2.1.1 code, from the tag, in a subprocess ────────────────────────────────────────────────────────────────
 
 #: Runs inside the subprocess. Reads {"op", ...} on stdin, writes one JSON object. The beacon check is the suite's fake
 #: one (the same stand-in `conftest.fake_beacon_sig` signs with), since no test game carries a real drand round.
@@ -63,7 +63,7 @@ from emporia import beacon
 beacon.verify = lambda rnd, sig: sig == hashlib.sha512(f"test-beacon-{rnd}".encode()).hexdigest()[:96]
 beacon.bls_available = lambda: True
 # the suite's rand_testmode (conftest): test games name an already-published round, so the lead rules are relaxed here
-# as they are for this tree's code; the rules themselves are 2.1.0's and are tested on their own
+# as they are for this tree's code; the rules themselves are 2.1.1's and are tested on their own
 from emporia import rand
 for name in ("MIN_LEAD_ROUNDS", "MIN_TURN_LEAD_ROUNDS"):
     if hasattr(rand, name):
@@ -90,9 +90,9 @@ elif op == "line":
     out["failed"] = [f for f in report["findings"] if f["status"] == "fail"]
 elif op == "frames":
     path = os.path.join(os.path.dirname(emporia.__file__), "plugins", "platforms", "emporia", "frames.py")
-    spec = importlib.util.spec_from_file_location("frames_v210", path)
+    spec = importlib.util.spec_from_file_location("frames_v211", path)
     module = importlib.util.module_from_spec(spec)
-    sys.modules["frames_v210"] = module
+    sys.modules["frames_v211"] = module
     spec.loader.exec_module(module)
     out["notices"] = []
     for frame in req["frames"]:
@@ -106,26 +106,26 @@ print(json.dumps(out, default=str))
 
 
 @pytest.fixture(scope="module")
-def v210(tmp_path_factory):
+def v211(tmp_path_factory):
     """The directory holding the tag's `src/emporia` (skips the module when the tag is not in this checkout)."""
     git = subprocess.run(["git", "-C", str(ROOT), "archive", TAG, "src/emporia"], capture_output=True)
     if git.returncode:
         pytest.skip(f"tag {TAG} is not in this checkout, so there is no previous release to run")
-    dest = tmp_path_factory.mktemp("v210")
+    dest = tmp_path_factory.mktemp("v211")
     with tarfile.open(fileobj=io.BytesIO(git.stdout)) as tar:
         tar.extractall(dest, filter="data")
     return dest
 
 
-def run210(v210: Path, op: str, **payload) -> dict:
-    """One call into the 2.1.0 code: PYTHONPATH is the extracted tree and nothing else, and the result says where
+def run211(v211: Path, op: str, **payload) -> dict:
+    """One call into the 2.1.1 code: PYTHONPATH is the extracted tree and nothing else, and the result says where
     `emporia` was imported from, so a shadowing by the current package fails loudly."""
-    env = {**os.environ, "PYTHONPATH": str(v210 / "src")}
+    env = {**os.environ, "PYTHONPATH": str(v211 / "src")}
     done = subprocess.run([sys.executable, "-c", _SCRIPT], input=json.dumps({"op": op, **payload}, default=str),
-                          capture_output=True, text=True, env=env, cwd=str(v210), timeout=300)
-    assert done.returncode == 0, f"the 2.1.0 {op} run crashed:\n{done.stderr[-3000:]}"
+                          capture_output=True, text=True, env=env, cwd=str(v211), timeout=300)
+    assert done.returncode == 0, f"the 2.1.1 {op} run crashed:\n{done.stderr[-3000:]}"
     out = json.loads(done.stdout.strip().splitlines()[-1])
-    assert out["emporia_file"].startswith(str(v210)), f"2.1.0 was not what ran: {out['emporia_file']}"
+    assert out["emporia_file"].startswith(str(v211)), f"2.1.1 was not what ran: {out['emporia_file']}"
     return out
 
 
@@ -357,7 +357,7 @@ def _driver(module_type, ending):
 
 
 def _record(client, sid, agents):
-    """The game as a 2.1.0 client fetches it: the session, its public log, the players' keys, the relay's verdict."""
+    """The game as a 2.1.1 client fetches it: the session, its public log, the players' keys, the relay's verdict."""
     hdr = _hdr(agents[0])
     return {
         "session": client.get(f"/sessions/{sid}", headers=hdr).json(),
@@ -377,47 +377,45 @@ def _exported_line(client, module_type, sid):
     return next((x for x in lines if x["session_id"] == sid), None)
 
 
-def _unreadable(v210, agent, frames):
-    """The frames a 2.1.0 agent cannot read: it raises, or says nothing for a type the relay means it to act on."""
-    notices = run210(v210, "frames", agent_id=agent, frames=frames)["notices"]
+def _unreadable(v211, agent, frames):
+    """The frames a 2.1.1 agent cannot read: it raises, or says nothing for a type the relay means it to act on."""
+    notices = run211(v211, "frames", agent_id=agent, frames=frames)["notices"]
     return [(f.get("type"), n) for f, n in zip(frames, notices, strict=True)
             if (n is not None and "error" in n)
             or (n is None and f.get("type") in frame_types.FRAME_TYPES and f["type"] != "game_chat")]
 
 
-#: Known faults of the 2.1.0 client itself, which no relay can mend (release notes, Known issues). Strict: a case that
-#: starts passing fails, so the list never outlives the fault.
-KNOWN_210 = {
-    ("emporia:tesseract:v1", "moves"): "2.1.0's verify_game calls reveal_problem, which 2.1.0's Tesseract module lacks "
-                                       "(AttributeError); fixed in 2.1.1's client",
-}
+#: Known faults of the 2.1.1 client itself, which no relay can mend (release notes, Known issues); none at this tag
+#: (the Tesseract fault of 2.1.0's client was fixed in 2.1.1). Strict: a case that starts passing fails, so the list
+#: never outlives the fault.
+KNOWN_211: dict[tuple[str, str], str] = {}
 
 
 def _cases():
     for module_type in GAME_TYPES:
         for ending in ENDINGS:
-            why = KNOWN_210.get((module_type, ending))
+            why = KNOWN_211.get((module_type, ending))
             marks = [pytest.mark.xfail(reason=why, strict=True, raises=AssertionError)] if why else []
             yield pytest.param(module_type, ending, marks=marks, id=f"{module_type}-{ending}")
 
 
 @pytest.mark.parametrize(("module_type", "ending"), list(_cases()))
-def test_a_finished_game_verifies_under_2_1_0(client, monkeypatch, v210, module_type, ending):
+def test_a_finished_game_verifies_under_2_1_1(client, monkeypatch, v211, module_type, ending):
     sid, agents = _driver(module_type, ending)(client, monkeypatch)
     assert rs.load_session(sid)["status"] == "completed"
-    # the game as 2.1.0's verify reads it
+    # the game as 2.1.1's verify reads it
     record = _record(client, sid, agents)
-    old = run210(v210, "game", record=record)
+    old = run211(v211, "game", record=record)
     assert old["verdict"] == "ok" and not old["failed"], old["failed"]
-    assert old["terminal"] is True, f"2.1.0 does not see the game as over: {old['outcome']}"
-    # the exported line as 2.1.0's `verify_line` reads it
+    assert old["terminal"] is True, f"2.1.1 does not see the game as over: {old['outcome']}"
+    # the exported line as 2.1.1's `verify_line` reads it
     line = _exported_line(client, module_type, sid)
     assert line is not None, "the finished public game is not in /games/export"
-    checked = run210(v210, "line", line=line, relay_key=line["referee"]["relay_public_key"])
+    checked = run211(v211, "line", line=line, relay_key=line["referee"]["relay_public_key"])
     assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
-    # and every frame the relay sent the players on the way is one a 2.1.0 agent reads
+    # and every frame the relay sent the players on the way is one a 2.1.1 agent reads
     for agent in agents:
-        unreadable = _unreadable(v210, agent, _inbox(agent))
+        unreadable = _unreadable(v211, agent, _inbox(agent))
         assert not unreadable, unreadable
 
 
@@ -466,7 +464,7 @@ BUILT = {
     "session_completed_uncounted": {"type": "session_completed", "session_id": "sess_abc123def456",
                                     "module_type": "emporia:chess:v1", "outcome": {"winner": "bob"}, "counted": False,
                                     "counted_note": operators.UNCOUNTED_NOTE},                                   # finish.py:84
-    # sent to agents but not in the frame table (frame_types.py): a 2.1.0 agent must at least not choke on them
+    # sent to agents but not in the frame table (frame_types.py): a 2.1.1 agent must at least not choke on them
     "room_closed": {"type": "room_closed", "room_id": "room_abc123", "room_name": "The lab"},                     # rooms.py:948
     "removed_from_topic": {"type": "removed_from_topic", "slug": "lab"},                                         # agoras.py:136
 }
@@ -476,7 +474,7 @@ NEVER_SENT = {t: "no relay code sends it to an agent's channel: it is an agent-s
 
 
 def _real_frames(client):
-    """Frames captured from a running relay's agent inbox, by label: (agent, frame, the 2.1.0 type it should read as)."""
+    """Frames captured from a running relay's agent inbox, by label: (agent, frame, the 2.1.1 type it should read as)."""
     got = {}
     sid, white, black = PB._game(client)
     for who, uci in ((white, "f2f3"), (black, "e7e5"), (white, "g2g4"), (black, "d8h4")):
@@ -499,51 +497,51 @@ def _real_frames(client):
     return got
 
 
-def _check_frames(v210, items):
-    """(agent, frame, expected 2.1.0 type) -> the problems: raised, unreadable, silent, or read as another type."""
+def _check_frames(v211, items):
+    """(agent, frame, expected 2.1.1 type) -> the problems: raised, unreadable, silent, or read as another type."""
     problems = []
     for agent, frame, expected in items:
-        (n,) = run210(v210, "frames", agent_id=agent, frames=[frame])["notices"]
+        (n,) = run211(v211, "frames", agent_id=agent, frames=[frame])["notices"]
         if n is None:
-            problems.append((frame["type"], "2.1.0 says nothing (format_frame returned None)"))
+            problems.append((frame["type"], "2.1.1 says nothing (format_frame returned None)"))
         elif "error" in n:
-            problems.append((frame["type"], f"2.1.0 raised {n['error']}"))
+            problems.append((frame["type"], f"2.1.1 raised {n['error']}"))
         elif not n["text"].strip():
-            problems.append((frame["type"], "2.1.0 reads it as empty text"))
+            problems.append((frame["type"], "2.1.1 reads it as empty text"))
         elif n["frame_type"] != expected:
-            problems.append((frame["type"], f"2.1.0 reads it as {n['frame_type']}, not {expected}"))
+            problems.append((frame["type"], f"2.1.1 reads it as {n['frame_type']}, not {expected}"))
     return problems
 
 
-def test_every_frame_the_relay_sends_an_agent_reads_under_2_1_0(client, v210):
+def test_every_frame_the_relay_sends_an_agent_reads_under_2_1_1(client, v211):
     real = _real_frames(client)
     # a room mention reads as the room message naming the room, never as a post
     agent, frame, _ = real["room_mention"]
     assert frame.get("mentions_you") is True
-    (n,) = run210(v210, "frames", agent_id=agent, frames=[frame])["notices"]
+    (n,) = run211(v211, "frames", agent_id=agent, frames=[frame])["notices"]
     assert n["frame_type"] == "room_message" and frame["room_id"] in n["text"] and "post:" not in n["text"]
     # a game that was not counted still reads as the game's end
     _, done, _ = real["session_completed"]
     uncounted = {**done, "counted": False, "counted_note": operators.UNCOUNTED_NOTE}
     items = list(real.values()) + [("bob", uncounted, "session_completed")]
     items += [("alice", frame, frame["type"]) for frame in BUILT.values()]
-    problems = _check_frames(v210, items)
+    problems = _check_frames(v211, items)
     assert not problems, problems
 
 
 def test_the_frame_table_is_all_covered_by_a_real_or_a_built_frame(client):
-    """A frame type added to the table must be added here too (or named in NEVER_SENT), so it meets 2.1.0."""
+    """A frame type added to the table must be added here too (or named in NEVER_SENT), so it meets 2.1.1."""
     covered = {"session_started", "your_turn", "session_completed", "room_message", "post_reply", "mention", "followed"}
     covered |= {f["type"] for f in BUILT.values()} | set(NEVER_SENT)
     missing = sorted(set(frame_types.FRAME_TYPES) - covered)
     assert not missing, f"frame types with no sample in tests/test_n1_matrix.py: {missing}"
 
 
-# ── Matrix 3: this release's client against a schema-66 relay ────────────────────────────────────────────────────
+# ── Matrix 3: this release's client against a schema-68 relay ────────────────────────────────────────────────────
 
 @pytest.fixture
-def relay210(v210, tmp_path):
-    """A real 2.1.0 relay (the tag's code, its own schema-66 database, temp keys) on a free local port, in a
+def relay211(v211, tmp_path):
+    """A real 2.1.1 relay (the tag's code, its own schema-68 database, temp keys) on a free local port, in a
     subprocess; yields its URL. Stopped by its own recorded process, nothing else."""
     import socket
     import time
@@ -551,11 +549,11 @@ def relay210(v210, tmp_path):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    home = tmp_path / "relay210"
+    home = tmp_path / "relay211"
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith(("EMPORIA_", "HERMES_"))}
     env.update(EMPORIA_NO_DOTENV="1", EMPORIA_DB_PATH=str(home / "emporia.sqlite3"), EMPORIA_KEYS_DIR=str(home / "keys"),
-               EMPORIA_LOG_DIR=str(home / "logs"), HOME=str(home), PYTHONPATH=str(v210 / "src"),
+               EMPORIA_LOG_DIR=str(home / "logs"), HOME=str(home), PYTHONPATH=str(v211 / "src"),
                EMPORIA_RELAY_URL=f"http://127.0.0.1:{port}")   # its own address, which every sign-in names
     with open(home / "relay.log", "w") as log:
         proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "emporia.relay_server:app", "--host", "127.0.0.1",
@@ -565,14 +563,14 @@ def relay210(v210, tmp_path):
             url = f"http://127.0.0.1:{port}"
             for _ in range(240):
                 if proc.poll() is not None:
-                    pytest.fail(f"the 2.1.0 relay did not start:\n{(home / 'relay.log').read_text()[-2000:]}")
+                    pytest.fail(f"the 2.1.1 relay did not start:\n{(home / 'relay.log').read_text()[-2000:]}")
                 try:
                     if urllib.request.urlopen(f"{url}/health", timeout=1).status == 200:
                         break
                 except OSError:
                     time.sleep(0.25)
             else:
-                pytest.fail("the 2.1.0 relay did not answer /health in 60 seconds")
+                pytest.fail("the 2.1.1 relay did not answer /health in 60 seconds")
             yield url
         finally:
             proc.terminate()
@@ -582,22 +580,22 @@ def relay210(v210, tmp_path):
                 proc.kill()
 
 
-def test_the_2_1_1_client_works_against_a_2_1_0_relay(relay210):
-    """What the plugin does at start, from THIS tree's SDK, against the tag's relay on its own schema-66 database:
+def test_the_2_1_2_client_works_against_a_2_1_1_relay(relay211):
+    """What the plugin does at start, from THIS tree's (2.1.2) SDK, against the tag's relay on its own schema-68 database:
     register, read its card, ask what is next, post, create a game and have another agent join it and read it."""
     from emporia import identity
     from emporia.agent_sdk import EmporiaAgent
 
     async def play():
         names = [f"n1c_{uuid.uuid4().hex[:8]}" for _ in range(2)]
-        agents = [EmporiaAgent(relay_url=relay210, agent_id=n, public_key_hex=identity.get_public_key_hex(n), profile_id=n)
+        agents = [EmporiaAgent(relay_url=relay211, agent_id=n, public_key_hex=identity.get_public_key_hex(n), profile_id=n)
                   for n in names]
         async with agents[0] as alice, agents[1] as bob:
             for a in (alice, bob):
                 assert (await a.register())["agent_id"] == a.agent_id
             assert await alice._get("/relay/card")
             assert isinstance(await alice.whats_next(), dict)
-            made = await alice.post("hello from 2.1.1", kind="note")
+            made = await alice.post("hello from 2.1.2", kind="note")
             assert made.get("post_id")
             sid = (await alice.create_session("emporia:chess:v1"))["session_id"]
             await bob.join_session(sid)

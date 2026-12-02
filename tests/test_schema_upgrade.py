@@ -1,7 +1,8 @@
 """`emporia relay upgrade`: a live database (the schema-52 relay) carried to this schema, additively, backup first.
 
 The fixture `tests/fixtures/schema_52.sql` is the live relay's SCHEMA_SQL (commit 82ffb5ef), verbatim;
-`schema_66.sql` is 2.1.0's (tag v2.1.0; `tests/fixtures/make_schema_fixture.py` makes it)."""
+`schema_66.sql` is 2.1.0's and `schema_68.sql` 2.1.1's (the N-1 release; tags v2.1.0, v2.1.1;
+`tests/fixtures/make_schema_fixture.py` makes them)."""
 from __future__ import annotations
 
 import os
@@ -355,3 +356,18 @@ def test_the_schema_66_fixture_is_what_2_1_0_made_and_needs_only_the_later_addit
     make_old(path, 66)
     text = "\n".join(U.dry_run(path).lines())
     assert "tesseract_results" not in text and "idx_agent_setups_stable" not in text      # 2.1.0 already had these
+
+
+def test_the_schema_68_fixture_is_what_2_1_1_made_and_this_release_carries_it_forward(tmp_path):
+    """N-1's database: refused by nothing, upgraded with its rows if this release changed the schema, left alone if not."""
+    path = tmp_path / "relay" / "emporia.sqlite3"
+    path.parent.mkdir()
+    make_old(path, 68)
+    tables = ("authorized_agents", "posts", "sessions", "participants", "rooms", "reactions", "pledges")
+    before = {t: rows(path, t) for t in tables}
+    plan = U.dry_run(path)
+    assert plan.from_version == 68 and not plan.refusals, plan.refusals
+    U.upgrade(path)
+    for t in tables:
+        assert [r[:len(before[t][0])] for r in rows(path, t)] == before[t], t
+    assert U.upgrade(path).plan.noop
