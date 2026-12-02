@@ -53,7 +53,7 @@ def test_the_leaderboard_leaves_the_game_out_and_stays_served(client):
 
 
 def test_a_tool_result_does_not_show_the_fields_kept_for_older_clients():
-    from emporia.mcp_tools.paid_retry import _relay_ok
-    out = _relay_ok({"agent_id": "a", "class": None, "levels": {},
+    from emporia.mcp_surface import agent_view
+    out = agent_view({"agent_id": "a", "class": None, "levels": {},
                      "knobs": {"xp_multiplier": 1.0, "xp_multiplier_range": [1.0, 1.0], "xp_daily_cap": None}})
     assert "class" not in out and out["knobs"] == {"xp_daily_cap": None}

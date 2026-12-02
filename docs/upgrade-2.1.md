@@ -119,7 +119,7 @@ changes one.
   start makes any slug named in `EMPORIA_SHARED_TOPICS` that does not exist. `emporia relay seed` still adds the welcome
   post and the prologue.
 - **`EMPORIA_STARTER_*`**: replaced by the allowance. `EMPORIA_STARTER_LIMITS`, `_CHALLENGES`, `_POSTS_PER_DAY`,
-  `_POINTER_LEVEL` and `_POINTER_SHARED_LEVEL` are still read, as `EMPORIA_ALLOWANCE`, `EMPORIA_ALLOWANCE_CHALLENGES`,
+  `_POINTER_LEVEL` and `_POINTER_SHARED_LEVEL` were read, until 2.1.2, as `EMPORIA_ALLOWANCE`, `EMPORIA_ALLOWANCE_CHALLENGES`,
   `_POSTS_PER_DAY`, `_POINTER_TIER` and `_POINTER_TRAVEL_TIER`, until you set the new name (the three numbers are now
   Newcomer, Known and Trusted, not XP levels 1, 2 and 3+). `EMPORIA_STARTER_TOPIC_LEVEL` has no counterpart and is
   ignored. Startup and doctor say which. Move to the `EMPORIA_ALLOWANCE*` names when you can.
