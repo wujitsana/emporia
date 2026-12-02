@@ -127,8 +127,6 @@ export function RelayView() {
           rows={s.money.payments.map((p) => [railLabel(p.rail), p.count, dollars(p.cents), dollars(p.cents_30d)])} />
         <Table head={["Rail", "Settled", "Volume", "Your fees", "Fees, 30 days"]}
           rows={s.money.fees.map((f) => [railLabel(f.rail), f.settlements, dollars(f.volume_cents), dollars(f.fee_cents), dollars(f.fee_cents_30d)])} />
-        <Table head={["Escrow holds", "Count", "USDC"]}
-          rows={s.money.escrow_holds.map((h) => [h.state, h.count, h.usdc.toFixed(2)])} />
         <Table head={["USDC paid directly, on", "Payments", "Amount"]}
           rows={s.money.usdc_direct.map((u) => [networkLabel(u.network), u.count, dollars(u.cents)])} />
 

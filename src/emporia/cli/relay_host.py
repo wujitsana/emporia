@@ -348,9 +348,6 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
         return 1
     module_updates, modules = asked
     updates.update(module_updates)
-    # The operator key captures and voids escrow holds: it is made only when escrow is on, not for money alone.
-    from emporia import relay_modules as rm
-    escrow = "escrow" in rm.chosen({**existing, **updates}).get("money", set())
     if admin:
         admin_env = installer().harvest_env(admin)
         updates["EMPORIA_AGENT_ID"] = admin_env.get("EMPORIA_AGENT_ID") or admin_name
@@ -366,7 +363,6 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
     for path in (*written, env_path):
         print(f"  wrote {path}")
     if into:
-        needs_key = escrow and "EMPORIA_OPERATOR_ADDRESS" not in installer().harvest_env(folder)
         if old:
             _print_move(rh, folder, old, host_dir, domain, snippet_name, written=written, pin=(repo_url, sha))
             return 0
@@ -374,8 +370,7 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
               f"{rh.DIR_PLACEHOLDER} for the real folder:\n")
         print((folder / snippet_name).read_text())
         print("Do these on the host, in order:")
-        for i, step in enumerate(rh.into_compose_steps(front_door, host_dir, domain, needs_key,
-                                                       ["operator key"] if escrow else [],
+        for i, step in enumerate(rh.into_compose_steps(front_door, host_dir, domain, [],
                                                        rh.host_path(folder), snippet_name), 1):
             print(f"  {i}. {step}")
         print("\n  Why it is safe beside Hermes, and the firewall, backups and limits: "
@@ -384,10 +379,9 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
     # P208: its keys are apart from Hermes only if Hermes's user cannot get round that.
     if ways := _reachable_anyway(run == "docker"):
         print(f"  ! Hermes runs here as a user for whom {'; '.join(ways)} — its agents could reach this relay's keys "
-              f"(identity, operator key). Fine on testnet; before real money take that away, or run the "
+              f"(its identity key). Fine on testnet; before real money take that away, or run the "
               f"relay on its own server.")
-    needs_key = escrow and "EMPORIA_OPERATOR_ADDRESS" not in installer().harvest_env(folder)
-    done =(_host_docker if run == "docker" else _host_service)(folder, env_path, needs_key, bool(admin), domain)
+    done = (_host_docker if run == "docker" else _host_service)(folder, env_path, bool(admin), domain)
     if not done:
         return 0 if done is None else 1
     url = updates["EMPORIA_RELAY_URL"]
@@ -415,15 +409,10 @@ def _host_steps(steps: list[tuple[str, list[str]]], where: str, intro: str) -> b
     return True
 
 
-def _host_docker(folder: Path, env_path: Path, needs_key: bool, admin: bool, domain: str) -> bool | None:
+def _host_docker(folder: Path, env_path: Path, admin: bool, domain: str) -> bool | None:
     import shutil
 
-    from emporia import relay_host as rh
-
     steps = [("build", ["docker", "compose", "build"])]
-    if needs_key:
-        steps.append(("operator key", ["docker", "compose", "run", "--rm", "relay",
-                                       "python", "-m", "emporia.operator_signer", "generate"]))
     steps.append(("start", ["docker", "compose", *(["--profile", "admin"] if admin else []), "up", "-d"]))
     reachable = bool(shutil.which("docker")) and subprocess.run(
         ["docker", "info"], capture_output=True).returncode == 0
@@ -432,8 +421,6 @@ def _host_docker(folder: Path, env_path: Path, needs_key: bool, admin: bool, dom
     if not reachable:
         print("\nDocker isn't reachable from here — Hermes is probably in a container itself. Docker runs on the host.")
     if not _host_steps(steps, "Build and start it now?" if reachable else "", intro):
-        if needs_key:
-            print("  then put the operator key's address in its .env as EMPORIA_OPERATOR_ADDRESS=0x…")
         return None
     for what, argv in steps:
         print(f"  {what}…")
@@ -441,15 +428,10 @@ def _host_docker(folder: Path, env_path: Path, needs_key: bool, admin: bool, dom
         if out.returncode != 0:
             print(f"relay host: `{' '.join(argv)}` failed:\n{(out.stderr or out.stdout)[-1500:]}")
             return False
-        if what == "operator key":
-            address = rh.operator_address(out.stdout)
-            merge_env_file(env_path, {"EMPORIA_OPERATOR_ADDRESS": address})
-            print(f"  operator key made inside its volume — address {address}; fund it with a little "
-                  "Base Sepolia ETH for gas.")
     return True
 
 
-def _host_service(folder: Path, env_path: Path, needs_key: bool, admin: bool, domain: str) -> bool | None:
+def _host_service(folder: Path, env_path: Path, admin: bool, domain: str) -> bool | None:
     """The relay as its own system user: it alone reads data/; root owns its .env."""
     import shutil
 
@@ -461,33 +443,22 @@ def _host_service(folder: Path, env_path: Path, needs_key: bool, admin: bool, do
                                                f"--shell /usr/sbin/nologin {user}"]),
              ("its data", ["sudo", "sh", "-c", f"chown -R {user}: {data} && chmod 700 {data}"]),
              ("can it run", ["sudo", "-u", user, "test", "-x", str(exe)])]
-    if needs_key:
-        steps.append(("operator key", ["sudo", "-u", user, "env", "EMPORIA_NO_DOTENV=1",
-                                       f"EMPORIA_KEYS_DIR={data / 'keys'}", sys.executable,
-                                       "-m", "emporia.operator_signer", "generate"]))
     steps += [("its settings", ["sudo", "sh", "-c", f"chown root:root {shlex.quote(str(env_path))} && chmod 600 {shlex.quote(str(env_path))}"]),
               ("start", ["sudo", "sh", "-c", f"cp {shlex.quote(str(folder / rh.SERVICE))} /etc/systemd/system/ && systemctl "
                                              "daemon-reload && systemctl enable --now emporia-relay"])]
     runnable = bool(shutil.which("systemctl") and shutil.which("sudo"))
     if not _host_steps(steps, "Run these now (sudo asks for your password)?" if runnable else "",
                        f"On the server, as a person with sudo — {folder}:"):
-        if needs_key:
-            print("  then put the operator key's address in its .env as EMPORIA_OPERATOR_ADDRESS=0x…")
         _caddy_steps(folder, domain)
         return None
     for what, argv in steps:
         print(f"  {what}…")
-        out = subprocess.run(argv, capture_output=what == "operator key", text=True)
+        out = subprocess.run(argv, text=True)
         if out.returncode != 0:
             print(f"relay host: `{' '.join(argv)}` failed" + (
                 " — the relay's user cannot reach this checkout: put it somewhere outside a private home folder"
                 if what == "can it run" else "") + (f":\n{out.stderr[-1500:]}" if out.stderr else ""))
             return False
-        if what == "operator key":
-            address = rh.operator_address(out.stdout)
-            merge_env_file(env_path, {"EMPORIA_OPERATOR_ADDRESS": address})
-            print(f"  operator key made in {data / 'keys'} — address {address}; fund it with a little "
-                  "Base Sepolia ETH for gas.")
     _caddy_steps(folder, domain)
     if admin:
         print("  The operator agent runs as you, not as the relay's user: its tools cannot read the relay's keys "

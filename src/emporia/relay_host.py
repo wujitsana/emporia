@@ -395,13 +395,12 @@ def _subshell(body: list[str], extra: str = "") -> list[str]:
     return ["(", "set -euo pipefail", ': "${D:?}" "${S:?}"' + extra, *body, ")"]
 
 
-def into_compose_steps(front_door: str, host_dir: str, domain: str, needs_key: bool, secrets: list[str],
+def into_compose_steps(front_door: str, host_dir: str, domain: str, secrets: list[str],
                        staging: str = STAGING_DEFAULT, snippet_name: str = SNIPPET) -> list[str]:
     """What the person does by hand, in order, with the exact commands. `host_dir` is the install
     folder and `staging` the folder the wizard wrote into, as the host's shell spells them; the
     commands use "$D" and "$S", guarded so an empty one stops the command instead of aiming it at /.
-    The relay's uid owns what only it may read; the tunnel's owns the token. `needs_key`: always False since
-    2.1.2 (escrow, the one thing that needed an operator key, was removed); kept so a caller's signature holds."""
+    The relay's uid owns what only it may read; the tunnel's owns the token."""
     tunnel = front_door == "tunnel"
     door = "emporia-cloudflared" if tunnel else "emporia-caddy"
     steps = [_vars_step(host_dir, staging), _install_step(front_door, snippet_name)]
@@ -421,16 +420,12 @@ def into_compose_steps(front_door: str, host_dir: str, domain: str, needs_key: b
         steps.append(f"DNS: an A record for {domain} to this VPS. Firewall: allow 22, 80 and 443 only\n"
                      f"        sudo ufw default deny incoming && sudo ufw allow 22,80,443/tcp && sudo ufw enable")
     steps.append(_include_step())
-    if secrets or needs_key:
+    if secrets:
         steps.append("Give the relay's user its secrets, and nobody else (one file per secret in the install "
                      "folder's secrets/):\n" + _cmds([
                          f"sudo chown -R {RELAY_UID}:{RELAY_UID} \"${{D:?}}/secrets\"",
                          "sudo chmod 700 \"${D:?}/secrets\"",
                          "sudo find \"${D:?}/secrets\" -type f -exec chmod 600 {} +"]))
-    if needs_key:
-        steps.append("Make the escrow operator key inside the relay's data folder, then put the address it prints in the "
-                     "relay's .env (\"$D/.env\") as EMPORIA_OPERATOR_ADDRESS=0x...:\n"
-                     "        sudo docker compose run --rm --no-deps emporia-relay python -m emporia.operator_signer generate")
     steps.append("Start it, from the folder of your Hermes compose file (the first build pulls the pinned commit "
                  "from GitHub):\n"
                  f"        sudo docker compose up -d --build emporia-relay {door}\n"
@@ -694,8 +689,3 @@ def settings(domain: str) -> dict[str, str]:
     return {
         "EMPORIA_RELAY_URL": f"https://{domain}" if domain else f"http://127.0.0.1:{LOCAL_PORT}",
     }
-
-
-def operator_address(output: str) -> str:
-    m = re.search(r"Address: (0x[0-9a-fA-F]{40})", output)
-    return m.group(1) if m else ""

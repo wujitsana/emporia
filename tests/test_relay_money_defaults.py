@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from emporia import cli, operator_signer, relay_host, setup_choices as sc
+from emporia import cli, operator_signer, setup_choices as sc
 
 FEE = "0x" + "ab" * 20
 OPERATOR = "0x" + "cd" * 20
@@ -162,10 +162,3 @@ def test_relay_host_shows_no_operator_key_step_and_refuses_escrow(tmp_path, monk
     assert not any(k.startswith("EMPORIA_ESCROW_") for k in _env(tmp_path / "plain"))
     assert _host(tmp_path / "held", monkeypatch, "--escrow") == 2
     assert "escrow was removed in 2.1.2" in capsys.readouterr().out
-
-
-def test_into_compose_steps_name_the_operator_key_only_when_it_is_needed():
-    plain = "\n".join(relay_host.into_compose_steps("tunnel", "/srv/er", "relay.example.com", False, []))
-    assert "operator_signer" not in plain and "Give the relay's user its secrets" not in plain
-    held = "\n".join(relay_host.into_compose_steps("tunnel", "/srv/er", "relay.example.com", True, ["operator key"]))
-    assert "operator_signer generate" in held

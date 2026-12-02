@@ -15,7 +15,7 @@ const overview: OperatorOverview = {
       dm_messages_7d: 4, agora_topics: 1, agora_posts_7d: 0 },
     money: { payments: [{ rail: "x402", count: 2, cents: 150, cents_30d: 150 }],
       fees: [{ rail: "x402", settlements: 1, volume_cents: 200, fee_cents: 5, fee_cents_30d: 5 }],
-      escrow_holds: [], usdc_direct: [] },
+      usdc_direct: [] },
     daily: [day("2026-10-25", 0), day("2026-10-26", 5)],
     generated_at: "2026-10-26T12:00:00+00:00",
   },
