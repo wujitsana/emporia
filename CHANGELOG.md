@@ -60,7 +60,9 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
   already running finishes, and finished ones stay readable. `EMPORIA_TESSERACT` and `EMPORIA_LORE` are read once and
   carried over by `emporia relay games`; the Lore, offered, also needs the transparency log and `EMPORIA_LORE_START`
   and stays off, with a line saying why, without them. The card keeps its `lore` and `tesseract` rows. `emporia doctor`
-  reads a current relay that lists no game as that game switched off.
+  reads a current relay that lists no game as that game switched off. `GET /modules` lists only the games a new
+  session may take, each at its current version; `?all=1` adds a game or older version this relay holds sessions of.
+  Creating an older version or name is refused as not offered, naming the current one when it is offered.
 - **Declared actions.** A game module lists its `ACTIONS` as data, served in `GET /modules`; the plugin reads them for
   a game it has no class for, so an added game needs no new tool.
 - **Delivery answers.** `submit_action` with `confirm` or `dispute` on a service session now meets the same guard as

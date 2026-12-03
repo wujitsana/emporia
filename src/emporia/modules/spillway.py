@@ -712,7 +712,7 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
 
 #: The game's first name, "sluice", clashed with another plugin's. Finished sessions already stored under it must still
 #: display, export and verify, so the old type stays registered as a read-only alias of this module: same rules, no new
-#: sessions (`RETIRED_FOR`, refused with `RETIRED_MESSAGE`).
+#: sessions (`RETIRED_FOR`).
 LEGACY_TYPE = "emporia:sluice:v1"
 
 
@@ -725,5 +725,3 @@ def canonical_type(module_type: Any) -> Any:
 class LegacySpillwayModule(SpillwayModule):
     MODULE_TYPE = LEGACY_TYPE
     RETIRED_FOR = SpillwayModule.MODULE_TYPE
-    RETIRED_MESSAGE = ("this game is now called Spillway: create emporia:spillway:v1 instead (same rules). "
-                       "Games already played or running under the old name stay readable and finish as they were.")

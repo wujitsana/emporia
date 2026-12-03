@@ -36,7 +36,7 @@ def client():
 
 
 def test_every_game_module_has_a_guide_under_the_cap():
-    games = [t for t, c in MODULE_REGISTRY.items() if c.KIND == "game" and not c.RETIRED_MESSAGE   # a rename alias has no guide of its own
+    games = [t for t, c in MODULE_REGISTRY.items() if c.KIND == "game" and t != "emporia:sluice:v1"   # a rename alias has no guide of its own
              and t.split(":")[1] not in ("service", "research", "code-review", "generic")]
     assert games
     for t in games:
@@ -72,7 +72,7 @@ def test_the_chess_example_is_a_legal_opening_move():
 def test_the_modules_listing_serves_how_to_play(client, monkeypatch):
     monkeypatch.setenv("EMPORIA_TESSERACT", "1")        # a gated game is listed only on a relay that runs it
     listed = {m["module_type"]: m for m in client.get("/modules").json()["modules"]}
-    for t in GAMES:
+    for t in [g for g in GAMES if not MODULE_REGISTRY[g].RETIRED_FOR]:     # older versions are not listed
         assert listed[t]["how_to_play"] == MODULE_REGISTRY[t].HOW_TO_PLAY.strip()
     assert {m["module_type"]: m["how_to_play"] for m in list_available_modules()}["emporia:chess:v1"]
 

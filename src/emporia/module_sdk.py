@@ -159,10 +159,8 @@ class InteractionModule(ABC):
 
     #: Calls (gamify): the module type that replaced this one, when it is retired. A
     #: retired type creates no new session (POST /sessions refuses it, naming the
-    #: successor); one already running finishes under its own rules.
+    #: successor while that is offered); one already running finishes under its own rules.
     RETIRED_FOR: str | None = None
-    #: What POST /sessions says for a retired type, when the calls wording does not fit (a rename).
-    RETIRED_MESSAGE: str | None = None
     #: True for a game taken out with no successor: no new session, never listed or named to agents, off every
     #: board; finished games stay readable and verifiable.
     RETIRED: bool = False
@@ -443,7 +441,3 @@ def retired_types() -> list[str]:
     return [k for k, c in MODULE_REGISTRY.items() if c.RETIRED_FOR]
 
 
-def retired_refusal(module_type: str, successor: str) -> str:
-    """Why a retired module type takes no new session (calls, gamify)."""
-    return (f"{module_type} is retired: create {successor} instead (the same game; its commitment also "
-            f"seals an optional call). Games already running under {module_type} finish under its rules.")

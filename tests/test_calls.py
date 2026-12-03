@@ -387,14 +387,14 @@ def client():
     return TestClient(rs.app, client=("127.0.0.1", 51231))
 
 
-def test_v1_set_plays_are_retired_loudly(client):
+def test_a_v1_set_play_is_refused_neutrally_naming_the_current_version(client):
     from tests.test_emporia import _register_keyed
     a = f"cv_{uuid.uuid4().hex[:8]}"
     _register_keyed(client, a)
     for old, new in calls.RETIRED.items():
         r = client.post("/sessions", json={"module_type": old, "creator_agent_id": a},
                         headers={"x-emporia-agent-id": a})
-        assert r.status_code == 400 and "retired" in r.json()["detail"] and new in r.json()["detail"]
+        assert r.status_code == 400 and r.json()["detail"] == f"{old} is not a game this relay offers: create {new}, the same game"
         assert new == MODULE_REGISTRY[old].RETIRED_FOR and MODULE_REGISTRY[new].RETIRED_FOR is None
     listed = {m["module_type"]: m for m in list_available_modules()}
     assert listed["emporia:blotto:v1"]["retired_for"] == BLOTTO and "retired_for" not in listed[BLOTTO]

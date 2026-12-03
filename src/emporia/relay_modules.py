@@ -486,16 +486,15 @@ def game_off_because(module_type: str, links: Iterable[str] = ()) -> str:
 def served(mods: list[dict[str, Any]], every: bool = False) -> list[dict[str, Any]]:
     """`GET /modules`: the games a new session may take, so every client's list of what this relay hosts means what is
     offered. With `every` (`?all=1`, for verify and replay), also, marked `offered: false`, a game left out of
-    `EMPORIA_GAMES` that has sessions here, so its rules stay readable."""
+    `EMPORIA_GAMES` or an older version of one, when it has sessions here, so its rules stay readable."""
+    def on(m: dict[str, Any]) -> bool:
+        return not game_off_because(m["module_type"]) and not m.get("retired_for")
     if not every:
-        on = [m for m in mods if not game_off_because(m["module_type"])]
-        listed = {m["module_type"] for m in on}       # an older version shows only beside a successor that is offered
-        return [m for m in on if not m.get("retired_for") or m["retired_for"] in listed]
+        return [m for m in mods if on(m)]
     from emporia import relay_server as rs
     with rs.DB_LOCK, rs.get_db() as conn:
         ran = {r[0] for r in conn.execute("SELECT DISTINCT module_type FROM sessions")}
-    return [m if not game_off_because(m["module_type"]) else {**m, "offered": False}
-            for m in mods if not game_off_because(m["module_type"]) or m["module_type"] in ran]
+    return [m if on(m) else {**m, "offered": False} for m in mods if on(m) or m["module_type"] in ran]
 
 
 def all_tools() -> set[str]:

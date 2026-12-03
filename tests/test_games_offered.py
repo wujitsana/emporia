@@ -166,11 +166,9 @@ def test_nothing_the_games_commands_write_stops_a_relay_without_a_lore_start(mon
         assert not [p for p in relay_modules.problems([]) if "LORE_START" in p], v
 
 
-def test_an_older_version_is_listed_only_beside_an_offered_successor(monkeypatch):
+def test_no_older_version_is_listed_to_agents(monkeypatch):
     from emporia.module_sdk import list_available_modules
-    monkeypatch.delenv("EMPORIA_GAMES", raising=False)
+    monkeypatch.setenv("EMPORIA_GAMES", "default,two-thirds,lowest-unique")
     listed = {m["module_type"] for m in relay_modules.served(list_available_modules())}
-    assert {"emporia:blotto:v1", "emporia:sluice:v1"} <= listed                      # successors offered
-    assert not listed & {"emporia:lowest-unique:v1", "emporia:two-thirds:v1"}        # successors opt-in, off
-    monkeypatch.setenv("EMPORIA_GAMES", "default,two-thirds")
-    assert "emporia:two-thirds:v1" in {m["module_type"] for m in relay_modules.served(list_available_modules())}
+    assert "emporia:two-thirds:v2" in listed and "emporia:blotto:v2" in listed
+    assert not listed & {"emporia:blotto:v1", "emporia:sluice:v1", "emporia:lowest-unique:v1", "emporia:two-thirds:v1"}

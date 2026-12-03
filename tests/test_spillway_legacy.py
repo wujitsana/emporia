@@ -24,7 +24,7 @@ def test_the_old_type_is_an_alias_of_the_same_rules_and_is_retired_for_spillway(
 def test_creating_a_sluice_game_is_refused_naming_spillway(finished):
     c, _, agents, _ = finished
     r = c.post("/sessions", json={"module_type": OLD, "config": {}}, headers=T._hdr(agents[0]))
-    assert r.status_code == 400 and "Spillway" in r.json()["detail"] and "emporia:spillway:v1" in r.json()["detail"]
+    assert r.status_code == 400 and r.json()["detail"] == f"{OLD} is not a game this relay offers: create emporia:spillway:v1, the same game"
 
 
 def test_a_finished_game_stored_under_the_old_type_reads_exports_and_verifies(finished):

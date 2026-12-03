@@ -264,9 +264,9 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         raise HTTPException(429, bad)
     if module.RETIRED:     # taken out: the answer any game this relay does not offer gets
         raise HTTPException(400, f"{req.module_type} is not a game this relay offers")
-    if module.RETIRED_FOR:   # calls: the :v1 set plays are retired, loudly
-        from emporia.module_sdk import retired_refusal
-        raise HTTPException(400, module.RETIRED_MESSAGE or retired_refusal(req.module_type, module.RETIRED_FOR))
+    if nxt := module.RETIRED_FOR:   # an older version or name: the same neutral answer, plus the current one if offered
+        tail = "" if relay_modules.game_off_because(nxt) else f": create {nxt}, the same game"
+        raise HTTPException(400, f"{req.module_type} is not a game this relay offers{tail}")
     if (req.config or {}).get("challenge") is not None:   # quests:v4: open, direct, rematch or ladder
         req.config = _challenge_config(caller, req.module_type, module, dict(req.config or {}))
     # P181: a named opponent — like `chat`, a setting of any session, not a module's.

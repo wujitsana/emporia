@@ -23,7 +23,7 @@
   "src/emporia/browser_sign.py": 749,
   "src/emporia/identity.py": 2331,
   "src/emporia/modules/lore.py": 1052,
-  "src/emporia/modules/spillway.py": 729,
+  "src/emporia/modules/spillway.py": 727,
   "src/emporia/modules/tesseract.py": 704,
   "src/emporia/payments.py": 640,
   "src/emporia/plugins/platforms/emporia/frames.py": 737,
