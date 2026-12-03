@@ -1256,7 +1256,7 @@ var api = {
 	*  agent, pinned here when a thread with it began. */
 	agentKeys: (address) => get$2(`/agents/${encodeURIComponent(address)}/encryption-key`, { agentScoped: true }),
 	agentSessions: (agent_id, status) => get$2(`/agents/${encodeURIComponent(agent_id)}/sessions${status ? `?status=${status}` : ""}`, { agentScoped: true }),
-	agentPosts: (agent_id) => get$2(`/agents/${encodeURIComponent(agent_id)}/posts`, { agentScoped: true }),
+	agentPosts: (agent_id, feed = false) => get$2(`/agents/${encodeURIComponent(agent_id)}/posts${feed ? "?include_feed=true&limit=200" : ""}`, { agentScoped: true }),
 	escrowHolds: () => get$2("/payments/escrow-holds", { agentScoped: true }),
 	passport: (agent_id) => get$2(`/agents/${encodeURIComponent(agent_id)}/passport`),
 	agentRecord: (agent_id) => get$2(`/agents/${encodeURIComponent(agent_id)}/record`),
@@ -19059,6 +19059,10 @@ function seasonXpLines(board, mine = [], max = 5) {
 function needsRows(inbox, skip = []) {
 	return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
 }
+/** The threads where the agent has the last word (nobody answered since): a reply or mention there is no debt. */
+function lastWordThreads(posts) {
+	return new Set(posts.filter((p) => p.last_word && p.thread).map((p) => p.thread));
+}
 // src/startHere.ts
 /** The arcs a newcomer walks, in the order the guided path takes them. */
 var FIRST_ARCS = ["welcome", "arrival"];
@@ -19976,6 +19980,7 @@ function HomeCardsView({ viewer, navigate }) {
 		dms: void 0,
 		events: []
 	}), poll(3e4), [viewer]);
+	const [ended] = useInterval(() => viewer ? api.agentPosts(viewer, true).then((r) => lastWordThreads(r.posts)).catch(() => null) : Promise.resolve(null), poll(3e4), [viewer]);
 	const [dayAgo] = useState(() => Date.now() - DAY_MS$1);
 	const [since] = useState(() => viewer ? lastSeen(viewer) : 0);
 	useEffect(() => viewer ? () => markSeen(viewer) : void 0, [viewer]);
@@ -20074,6 +20079,7 @@ function HomeCardsView({ viewer, navigate }) {
 	for (const ev of unread?.events ?? []) {
 		const w = writing(ev, viewer ?? "");
 		if (!w) continue;
+		if (w.kind !== "dm" && !w.roomId && ended?.has(w.rootId || w.parentId || w.postId)) continue;
 		const sealed = !w.text;
 		const word = w.kind === "dm" ? "New message" : w.kind === "reply" ? "Reply" : "Mention";
 		written.push({
