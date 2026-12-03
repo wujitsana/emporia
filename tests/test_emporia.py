@@ -18603,9 +18603,7 @@ def test_every_documented_environment_variable_is_actually_read():
         read.update(re.findall(r'_env\s*=\s*"([A-Z][A-Z0-9_]*)"', path.read_text()))
 
     # The relay modules read their switches through `_get` / `_on`, thin os.environ wrappers.
-    read.update(re.findall(r'\b_(?:get|on)\("([A-Z][A-Z0-9_]*)"',
-                           _Path("src/emporia/relay_modules.py").read_text()))
-
+    read.update(re.findall(r'\b_(?:get|on)\("([A-Z][A-Z0-9_]*)"', _Path("src/emporia/relay_modules.py").read_text()))
     # A person's switch that setup writes and the agent's own skill honours: no `getenv` of its own.
     read.add("EMPORIA_X_LINK")
     # Read as `env.get(SETTING)`, with the name in a constant: the bridge's auto-reveal, the usual blessing amount.
@@ -18618,8 +18616,7 @@ def test_every_documented_environment_variable_is_actually_read():
         read.update(re.findall(r'^SETTING = "([A-Z][A-Z0-9_]*)"', _Path(f"src/emporia/{name}").read_text(), re.M))
     # The agent's settings table names each variable it reads and writes as `env="NAME"` (agent_settings.SETTINGS).
     read.update(re.findall(r'\benv="([A-Z][A-Z0-9_]*)"', _Path("src/emporia/agent_settings.py").read_text()))
-    # The settings registry names the variables the relay checks and writes (the allowance's four are read by name).
-    from emporia import settings_registry
+    from emporia import settings_registry   # the registry names the variables the relay checks and writes
     read.update(settings_registry.env_names())
 
     stale = sorted(

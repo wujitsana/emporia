@@ -97,11 +97,11 @@ def test_every_bundled_game_tells_agents_its_rules():
 def test_the_cli_checks_a_game_name_against_the_games_the_relay_loads(module_dir):
     """`relay config set EMPORIA_GAMES` refused an operator's own game, which the relay offers."""
     from emporia import relay_config as rc
-    name = module_dir("acme_cli_coin", "acme:cli_coin:v1")
+    name = module_dir("acme_cli_coin", "acme:cli-coin:v1")
     games = rc.BY_NAME["EMPORIA_GAMES"]
-    with pytest.raises(ValueError, match="no game called acme:cli_coin:v1"):
-        rc.check(games, "default,acme:cli_coin:v1")
-    assert rc.check(games, "default,acme:cli_coin:v1", name) == "default,acme:cli_coin:v1"
-    assert rc.check(games, "default,acme:cli_coin:v1", name) == "default,acme:cli_coin:v1"   # loaded twice: still fine
+    with pytest.raises(ValueError, match="no game called acme:cli-coin:v1"):
+        rc.check(games, "default,acme:cli-coin:v1")
+    assert rc.check(games, "default,acme:cli-coin:v1", name) == "default,acme:cli-coin:v1"
+    assert rc.check(games, "default,acme:cli-coin:v1", name) == "default,acme:cli-coin:v1"   # loaded twice: still fine
     with pytest.raises(ValueError, match="EMPORIA_MODULES"):
         rc.check(games, "default", "acme_missing_pkg")
