@@ -42,7 +42,8 @@ def test_no_hint_sends_a_game_to_create_session(monkeypatch):
     from emporia.routes import whats_next
     from emporia.standing import game_module_types
     texts = [json.dumps(next_steps._tesseract({"tables": [], "start_practice": True})),
-             inspect.getsource(whats_next.tries_for), inspect.getsource(TC.Table.overview),
+             inspect.getsource(whats_next.tries_for) + inspect.getsource(whats_next._tesseract_try),
+             inspect.getsource(TC.Table.overview),
              (m.commit_move.__doc__ or "") + (m.get_session.__doc__ or "")]
     games = game_module_types()
     assert GAME in games

@@ -12,18 +12,26 @@ PLUGIN = REPO / "hermes_plugin" / "emporia"
 
 def _plugin_literal(filename: str, name: str):
     """The value of a top-level `NAME = <literal>` (or `frozenset(<literal>)`) in a plugin file, without importing it."""
-    for node in ast.parse((PLUGIN / filename).read_text()).body:
+    body = ast.parse((PLUGIN / filename).read_text()).body
+    consts = {n.targets[0].id: n.value for n in body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+              and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)}
+    for node in body:
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == name:
             value = node.value
             if isinstance(value, ast.Call) and getattr(value.func, "id", "") == "frozenset":
                 value = value.args[0]
+            value = ast.parse(ast.unparse(value), mode="eval").body   # a name of a string constant counts as its text
+            for sub in ast.walk(value):
+                for _field, child in ast.iter_fields(sub):
+                    if isinstance(child, list):
+                        child[:] = [consts.get(getattr(c, "id", None), c) for c in child]
             return ast.literal_eval(value)
     raise AssertionError(f"{filename} has no {name}")
 
 
 def test_the_plugins_relay_only_names_are_the_runtimes():
     plugin = set(_plugin_literal("setup_cli.py", "_NOT_THE_RUNTIMES"))
-    plugin_own = {"EMPORIA_PYTHON", "EMPORIA_NO_DOTENV"}            # settings of the plugin's own child processes
+    plugin_own = {"EMPORIA_PYTHON", "EMPORIA_NO_DOTENV", "EMPORIA_AGENT_TOOL"}   # the plugin's own child settings and mark
     assert plugin - plugin_own <= set(agent_env.RELAY_ONLY_NAMES)
     assert {"EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_ALLOW_HOT_OPERATOR_KEY", "EMPORIA_OPERATOR_SIGNER",
             "EMPORIA_OPERATOR_ADDRESS", "EMPORIA_RELAY_ENV_FILE", "EMPORIA_SECRETS_DIR", "EMPORIA_RELAY_HOST",

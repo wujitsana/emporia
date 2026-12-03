@@ -203,7 +203,9 @@ def test_the_runtimes_own_approval_gate_refuses_a_chat():
     """Why approve is not run here: cli.signer approve needs a TTY outside a Hermes session; a chat has neither."""
     cli_dir = REPO / "src" / "emporia" / "cli"
     src = (cli_dir / "common.py").read_text() + (cli_dir / "signer.py").read_text()
-    assert "def _persons_terminal" in src and 'k.startswith("HERMES_SESSION_")' in src
+    person = (REPO / "src" / "emporia" / "person.py").read_text()
+    assert "def _persons_terminal" in src and "person.at_a_terminal(_TTY)" in src
+    assert 'k.startswith("HERMES_SESSION_")' in person and "return interactive and not agent_started()" in person
     assert 'args.action == "approve" and not _persons_terminal()' in src
 
 

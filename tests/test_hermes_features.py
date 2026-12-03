@@ -48,11 +48,13 @@ def test_register_adds_the_pattern_and_no_hook_tool_or_capability():
         def register_cli_command(self, **kw): pass
         def register_command(self, *a, **kw): pass
         def register_redaction_patterns(self, patterns): got["patterns"] += list(patterns)
+        def register_session_env(self, names, fn): got["marks"] = (list(names), fn("s1"))   # the agent-tool mark
         def __getattr__(self, name):
             raise AssertionError(f"register() used ctx.{name}")
 
     mod.register(Ctx())
     assert got["patterns"] == list(mod.REDACTION_PATTERNS)
+    assert got["marks"] == (["EMPORIA_AGENT_TOOL"], {"EMPORIA_AGENT_TOOL": "1"})
     manifest = yaml.safe_load((PLUGIN / "plugin.yaml").read_text())
     assert sorted(set(got["hooks"])) == sorted(manifest["provides_hooks"])
     assert "capabilities" not in manifest
