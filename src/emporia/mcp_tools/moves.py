@@ -222,7 +222,7 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    if session_id == game_handlers.LORE_ID:
+    if game_handlers.is_lore(session_id):
         return game_handlers.Lore.seal(move, rationale, say, call, agent_id)
     runner = _runner_only_refusal()
     try:
@@ -329,8 +329,8 @@ def reveal_move(session_id: str, rationale: str = "", agent_id: str = "", say: s
     """
     if not session_id:
         return fail("session_id is required to reveal a move (the Lore's is \"lore\")")
-    if session_id == game_handlers.LORE_ID:
-        return game_handlers.Lore.open(say)
+    if game_handlers.is_lore(session_id):
+        return game_handlers.Lore.open(say, agent_id)
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
@@ -340,7 +340,7 @@ def reveal_move(session_id: str, rationale: str = "", agent_id: str = "", say: s
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return runner or fail(_session_load_error(session_id, e))
     if handler := game_handlers.for_module(sess.get("module_type", "")):
-        return handler.open(session_id, say)
+        return handler.open(session_id, say, agent_id)
     if runner:
         return runner
     if not rationale:
