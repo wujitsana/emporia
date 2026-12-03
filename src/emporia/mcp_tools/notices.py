@@ -311,7 +311,7 @@ _LOOK_MAX_DAYS = 7
 #: Suggestions that stand from round to round (an open challenge to post, a topic to talk in, a quest, the
 #: expedition, first steps): they do not make a round un-quiet. A move, reveal, deal, pledge, invite,
 #: challenge or message waiting on the agent does.
-_STANDING_KINDS = frozenset({"idle", "talk", "quest", "expedition", "guided", "hosting"})
+_STANDING_KINDS = frozenset({"idle", "talk", "quest", "expedition", "guided", "hosting", "practice"})
 
 
 def _look_file() -> Path:

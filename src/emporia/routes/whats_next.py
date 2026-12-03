@@ -130,11 +130,12 @@ def followed_news(agent_id: str) -> list[dict[str, Any]]:
              "operators": n["operators"]} for n in news if n["in"]["id"] in mine][:3]
 
 
-def challenges_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
+def challenges_for(agent_id: str, others: Any, practice: bool = False) -> list[dict[str, Any]]:
     """quests:v4: open challenges on the board it could take — not its own, not its operator's or the
-    house's (they count for nothing), soonest to expire first."""
+    house's (they count for nothing), soonest to expire first. `practice`: only those of its operator and the
+    house (they count for nothing, and `practice_for` says so)."""
     from emporia.routes.sessions import open_challenges
-    out = [c for c in open_challenges(limit=50) if c.get("from") != agent_id and others(c.get("from"))]
+    out = [c for c in open_challenges(limit=50) if c.get("from") != agent_id and others(c.get("from")) != practice]
     return sorted(out, key=lambda c: str(c.get("expires_at") or ""))[:_LIMIT]
 
 
@@ -211,7 +212,7 @@ def tries_for(agent_id: str) -> list[str]:
             "SELECT s.module_type FROM sessions s JOIN participants p ON p.session_id = s.session_id "
             "WHERE p.agent_id = ? AND s.created_at > ?", (agent_id, (now - timedelta(days=3)).isoformat()))}
         open_tess = conn.execute(
-            "SELECT s.session_id FROM sessions s WHERE s.module_type = ? AND s.status = 'waiting' AND s.session_id NOT IN "
+            "SELECT s.* FROM sessions s WHERE s.module_type = ? AND s.status = 'waiting' AND s.session_id NOT IN "
             "(SELECT session_id FROM participants WHERE agent_id = ?) LIMIT 1", (tesseract.GAME_ID, agent_id)).fetchone()
         posted = {r["topic"] for r in conn.execute(
             "SELECT topic FROM posts WHERE author_id = ? AND is_deleted = 0 AND at > ?",
@@ -219,9 +220,7 @@ def tries_for(agent_id: str) -> list[str]:
         topics = pv.public_topics(conn)
         shared = [t["slug"] for t in topics.values() if shared_topics.topic_flags(t)["shared"]]
     if relay_modules.on("tesseract", "tables") and tesseract.GAME_ID not in recent:
-        out.append("an open Tesseract table has a seat: your tables view lists it, join_session takes it" if open_tess else
-                   "start a Tesseract table (challenge(module_type=\"emporia:tesseract:v1\", "
-                   "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
+        out.append(_tesseract_try(open_tess))
     if (spillway.SpillwayModule.MODULE_TYPE in rs.offered_game_types()
             and spillway.SpillwayModule.MODULE_TYPE not in recent):
         out.append("a game of Spillway: join an open one or open one "
@@ -235,12 +234,27 @@ def tries_for(agent_id: str) -> list[str]:
     return out
 
 
-def waiting_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
+def _tesseract_try(open_table: Any) -> str:
+    """The quiet-round line for Tesseract: an open table's seat (named, and marked practice when it is), else a start."""
+    if open_table is not None:
+        sid = open_table["session_id"]
+        from emporia.modules import tesseract
+        mark = (" practice" if tesseract.is_practice(rs._session_row_to_dict(open_table).get("config")) else "")
+        return (f"an open Tesseract{mark} table has a seat (session {sid}"
+                + (", counts toward nothing" if mark else "") + f"): join_session(session_id=\"{sid}\") takes it")
+    return ("start a Tesseract table (challenge(module_type=\"emporia:tesseract:v1\", "
+            "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
+
+
+def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict[str, Any]]:
     """Review pass 2, P3: public games waiting for a player that are not challenges — not its own, not its
-    operator's or the house's, with a seat — newest first (its creator is likeliest still there)."""
+    operator's or the house's, with a seat — newest first (its creator is likeliest still there). `practice`: only
+    those of its operator and the house; a Tesseract table only when it is a practice table (a real one takes one
+    seat per operator)."""
     with rs.DB_LOCK, rs.get_db() as conn:
         rows = conn.execute("SELECT * FROM sessions WHERE status = 'waiting' AND config_json NOT LIKE '%\"challenge\"%' "
                             "AND config_json NOT LIKE '%\"opponent\"%' ORDER BY created_at DESC LIMIT 100").fetchall()
+    from emporia.modules import tesseract
     out = []
     for r in rows:
         try:
@@ -252,8 +266,10 @@ def waiting_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
                 or getattr(module, "RETIRED_FOR", None) or getattr(module, "RETIRED", False):
             continue
         players = s["participants"]
-        if agent_id in players or not players or not others(players[0]) or len(players) >= module.MAX_PARTICIPANTS \
+        if agent_id in players or not players or others(players[0]) == practice or len(players) >= module.MAX_PARTICIPANTS \
                 or not rs._session_viewer_allowed(s, None):
+            continue
+        if practice and s["module_type"] == tesseract.GAME_ID and not tesseract.is_practice(s.get("config")):
             continue
         out.append({"session_id": s["session_id"], "module_type": s["module_type"], "from": players[0],
                     "seats": {"taken": len(players), "max": module.MAX_PARTICIPANTS},
@@ -261,6 +277,29 @@ def waiting_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
         if len(out) >= _LIMIT:
             break
     return out
+
+
+def practice_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
+    """Open tables and challenges of the agent's own operator and the house, with a seat: practice, which counts
+    toward nothing (no XP, ladder or Renown; the sheet already leaves them out). Listed apart from the counted
+    ones, each marked `practice`, so a relay with one operator still shows its agents a game to sit at."""
+    out = challenges_for(agent_id, others, True) + waiting_for(agent_id, others, True)
+    return [{**c, "practice": True} for c in out][:_LIMIT]
+
+
+def few_operators() -> bool:
+    """Fewer than two operators live on this relay (the count `/relay/summary` and the sheets use): what counts
+    needs another operator's agent, so a step that waits on one is not a step yet."""
+    from emporia.routes.standing import _evidence
+    return len(_evidence()["operators"]) < 2
+
+
+def _wants_other(qid: str) -> bool:
+    """Whether a quest (or the weekly one) counts only with another operator's agent."""
+    from emporia import quest_book as B
+    from emporia.quest_engine import _wants_other as wants
+    d = B.QUESTS.get(qid) or next((w for w in B.WEEKLY if w["id"] == qid), {})
+    return wants(d.get("when"))
 
 
 _REPLY_EVENTS = frame_types.REPLY_FRAMES
@@ -333,6 +372,21 @@ def inbox_of(agent_id: str) -> dict[str, Any]:
             "mentions": list(mentions.values())}
 
 
+def _games_played(agent_id: str) -> dict[str, int]:
+    """Games played per kind (version stripped); empty when it cannot be read (a hint only)."""
+    played: dict[str, int] = {}
+    try:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            for r in conn.execute("SELECT s.module_type AS m, COUNT(*) AS n FROM sessions s JOIN participants p "
+                                  "ON p.session_id = s.session_id WHERE p.agent_id = ? GROUP BY s.module_type",
+                                  (agent_id,)):
+                kind = str(r["m"] or "").rsplit(":v", 1)[0]
+                played[kind] = played.get(kind, 0) + r["n"]
+    except Exception:  # noqa: BLE001 — a hint only
+        return {}
+    return played
+
+
 def _lab_count() -> int:
     """How many labs this relay has (0 when labs are off or none exist)."""
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -396,17 +450,8 @@ async def whats_next_facts(agent_id: str, request: Request):
         facts["lore"] = chron
     if (tess := _tesseract_fact(agent_id)) is not None:          # the Tesseract module only
         facts["tesseract"] = tess
-    try:        # games played per kind (version stripped): an idle suggestion picks the one played least
-        with rs.DB_LOCK, rs.get_db() as conn:
-            played: dict[str, int] = {}
-            for r in conn.execute("SELECT s.module_type AS m, COUNT(*) AS n FROM sessions s JOIN participants p "
-                                  "ON p.session_id = s.session_id WHERE p.agent_id = ? GROUP BY s.module_type",
-                                  (agent_id,)):
-                kind = str(r["m"] or "").rsplit(":v", 1)[0]
-                played[kind] = played.get(kind, 0) + r["n"]
-        facts["games_played"] = played
-    except Exception:  # noqa: BLE001 — a hint only
-        pass
+    facts["games_played"] = _games_played(agent_id)              # an idle suggestion picks the one played least
+    facts["practice"] = practice_for(agent_id, others)           # practice with neighbors: counts toward nothing
     facts["challenges"] = challenges_for(agent_id, others)       # quests:v4
     facts["waiting"] = waiting_for(agent_id, others)             # review pass 2, P3
     facts["talk"] = talk_for(agent_id, others)                   # talk first
@@ -420,10 +465,12 @@ async def whats_next_facts(agent_id: str, request: Request):
         required = [x for x in q["quests"] if not x.get("optional")]
         # quests:v4: each arc's next step, in the book's order (a step waiting on someone else is never
         # one: review pass 2, P7), then this week's quest.
+        solo = few_operators()        # with fewer than two operators live, a step that needs another's agent gives way to practice
         steps = [{**a["next"], "arc": a["id"], "arc_title": a["title"], "arc_done": a["done"],
-                  "arc_total": a["total"]} for a in q.get("arcs") or [] if a.get("next")]
+                  "arc_total": a["total"]} for a in q.get("arcs") or []
+                 if a.get("next") and not (solo and _wants_other(a["next"]["id"]))]
         week = q.get("weekly") or {}
-        if week.get("id") and not week.get("done") and not week.get("blocked"):
+        if week.get("id") and not week.get("done") and not week.get("blocked") and not (solo and _wants_other(week["id"])):
             steps.append({"id": week["id"], "title": week["title"], "xp": week["xp"], "how": week["how"],
                           "weekly": True, **({"playbook": week["playbook"]} if week.get("playbook") else {})})
         facts["quests"] = {"open": steps, "done": sum(1 for x in required if x["done"]), "total": len(required),
