@@ -18612,16 +18612,12 @@ def test_every_documented_environment_variable_is_actually_read():
     read.update(("EMPORIA_AUTO_REVEAL", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS"))
     # The allowance reads its settings through `allowance.setting("NAME")` (which falls back to the 2.0.1 name).
     read.update(re.findall(r'\bsetting\("([A-Z][A-Z0-9_]*)"', _Path("src/emporia/allowance.py").read_text()))
-    # The bridge's auto-reveal reads its switch through a module constant, `SETTING = "NAME"`.
-    read.update(re.findall(r'^SETTING = "([A-Z][A-Z0-9_]*)"', _Path("src/emporia/autoreveal.py").read_text(), re.M))
-    # The bridge's log witness does the same (`log_witness.enabled()`, called by `build_witness`).
-    read.update(re.findall(r'^SETTING = "([A-Z][A-Z0-9_]*)"', _Path("src/emporia/log_witness.py").read_text(), re.M))
+    # Modules that read one switch through a constant, `SETTING = "NAME"`: the bridge's auto-reveal and log witness,
+    # the offered games' one reader (game_kit/offered.py) and the agent's features (features.enabled).
+    for name in ("autoreveal.py", "log_witness.py", "game_kit/offered.py", "features.py"):
+        read.update(re.findall(r'^SETTING = "([A-Z][A-Z0-9_]*)"', _Path(f"src/emporia/{name}").read_text(), re.M))
     # The agent's settings table names each variable it reads and writes as `env="NAME"` (agent_settings.SETTINGS).
     read.update(re.findall(r'\benv="([A-Z][A-Z0-9_]*)"', _Path("src/emporia/agent_settings.py").read_text()))
-    # The offered games' one reader (`game_kit/offered.py`) names its setting the same way.
-    read.update(re.findall(r'^SETTING = "([A-Z][A-Z0-9_]*)"', _Path("src/emporia/game_kit/offered.py").read_text(), re.M))
-    # The agent's features too (`features.SETTING`, read by `features.enabled` and the MCP server through it).
-    read.update(re.findall(r'^SETTING = "([A-Z][A-Z0-9_]*)"', _Path("src/emporia/features.py").read_text(), re.M))
 
     stale = sorted(
         n for n in _env_vars_documented()

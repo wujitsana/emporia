@@ -44,7 +44,7 @@
   "src/emporia/signer_backends.py": 1086,
   "src/emporia/translog.py": 981,
   "src/emporia/wire.py": 1692,
-  "tests/test_emporia.py": 20272,
+  "tests/test_emporia.py": 20270,
   "tests/test_lore_relay.py": 1847,
   "tests/test_wallet_setup.py": 1245
  },

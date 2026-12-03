@@ -121,10 +121,12 @@ def test_doctor_a_game_that_is_off_is_a_warning_not_older_code():
     h = {"schema_version": SCHEMA_VERSION, "modules": listed, "relay_modules": {"log": {}}}
     assert cli._relay_code_behind(h) == ""
     assert "emporia relay games on tesseract" in cli._games_switched_off(h)["emporia:tesseract:v1"]
-    # a relay that reports no modules at all, or lacks a game that is not optional, is older code
+    # a relay that does not report its modules is older code
     assert "tesseract" in cli._relay_code_behind({"schema_version": SCHEMA_VERSION, "modules": listed})
-    assert "blotto" in cli._relay_code_behind(
-        {**h, "modules": [t for t in listed if "blotto" not in t]})
+    # every game can be switched off (EMPORIA_GAMES): a current relay without one has it off, not older code
+    without = {**h, "modules": [t for t in listed if "blotto" not in t]}
+    assert "blotto" not in cli._relay_code_behind(without)
+    assert "emporia relay games on blotto" in cli._games_switched_off(without)["emporia:blotto:v2"]
 
 
 # --- hardening checks: skill lock, exposed api_server, relay-turn cap -------
