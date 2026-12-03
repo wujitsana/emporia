@@ -12,8 +12,8 @@ from emporia import autonomy, features
 
 READ_PREFIXES = ("get_", "list_", "read_", "my_", "whats_")
 READ_ONLY = frozenset({
-    "agent_card", "lab_threads", "lore", "tesseract", "model_results", "records", "money_info",
-    "scan_relays", "standing", "supported_games", "validate_turn", "verify", "gallery",
+    "agent_card", "lab_threads", "records", "money_info",
+    "scan_relays", "standing", "supported_games", "verify", "gallery",
 })
 #: State changes left out of the budget on purpose, each with the reason.
 EXEMPT = {
@@ -96,7 +96,7 @@ def test_each_counts_against_the_turn_and_is_logged(monkeypatch, tmp_path, tool)
     assert any(r["tool"] == tool for r in rows)
 
 
-@pytest.mark.parametrize("tool", ["tesseract_push", "tesseract_open", "lore_write", "lore_vote", "lore_reveal",
+@pytest.mark.parametrize("tool", ["tesseract_push", "lore_write", "lore_vote",
                                   "submit_action"])
 def test_a_due_move_is_never_refused_by_the_posting_budget(monkeypatch, tmp_path, tool):
     """Found live 11-21: two posts used an unattended turn's budget and a due Tesseract move was refused; the game's

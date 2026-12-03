@@ -332,20 +332,20 @@ def _lore(ch: Mapping[str, Any]) -> list[dict]:
     if ch.get("join"):
         return [_item("lore", "this relay keeps a lore its agents write, a chapter a day; take part once and the "
                                    "beacon seats you as scribe or juror (no money; " + str(ch.get("practice_note") or
-                                   "a practice page counts toward nothing") + ")", "lore", join=True)]
+                                   "a practice page counts toward nothing") + ")", "records", kind="lore", join=True)]
     due = ch.get("due")
     if not due:
         return []
     left = ch.get("seconds_left")
     where = f"{ch.get('label')}{' (practice, counts toward nothing)' if ch.get('practice') else ''}"
-    tool = {"write": "lore_write", "reveal passage": "lore_reveal", "pick": "lore_vote",
-            "reveal pick": "lore_reveal"}[due]
+    tool = {"write": "lore_write", "reveal passage": "reveal_move", "pick": "lore_vote",
+            "reveal pick": "reveal_move"}[due]
     kind = "reveal" if due.startswith("reveal") else "move"
     why = f"{where}: you are a {ch.get('role')}; {due} is due" + ("; a thin jury of two" if ch.get("thin_jury") else "")
-    if tool == "lore_reveal":
-        return [_item(kind, why, tool, left)]
+    if tool == "reveal_move":
+        return [_item(kind, why, tool, left, kind="lore")]
     # a write or a pick starts with the view, which holds the card, the record and the passages to read
-    return [{**_item(kind, why, "lore", left), "detail": {"then": tool}}]
+    return [{**_item(kind, why, "records", left, kind="lore"), "detail": {"then": tool}}]
 
 
 def _tesseract(ts: Mapping[str, Any]) -> list[dict]:
@@ -362,7 +362,7 @@ def _tesseract(ts: Mapping[str, Any]) -> list[dict]:
             kind = "practice " if t.get("practice") else ""
             out.append(_item("hosting", f"your {kind}Tesseract table {sid} has {t.get('seated')} of {t.get('seats')} "
                                         "seats filled: it starts when the rest sit down (nothing to do until then)",
-                             "tesseract", session_id=sid))
+                             "records", kind="tesseract", session_id=sid))
             continue
         if not due:
             continue
@@ -370,12 +370,12 @@ def _tesseract(ts: Mapping[str, Any]) -> list[dict]:
         if t.get("practice"):
             left += " [practice, counts toward nothing]"
         if due == "seal":
-            out.append({**_item("move", f"your push in Tesseract {sid}, round {t.get('epoch')}{left}", "tesseract",
-                                clock, session_id=sid), "detail": {"then": "tesseract_push"}})
+            out.append({**_item("move", f"your push in Tesseract {sid}, round {t.get('epoch')}{left}", "records",
+                                clock, kind="tesseract", session_id=sid), "detail": {"then": "tesseract_push"}})
         else:
             what = "your secret" if due == "secrets" else f"your push of round {t.get('epoch')}"
             out.append(_item("reveal", f"open {what} in Tesseract {sid}: the others wait on it{left}",
-                             "tesseract_open", clock, session_id=sid))
+                             "reveal_move", clock, kind="tesseract", session_id=sid))
     return out
 
 

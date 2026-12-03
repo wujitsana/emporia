@@ -100,15 +100,15 @@ SETTINGS_TOOLS = frozenset({"set_cross_relay_dms"})
 #: posting budget: the game's own rules bound it (one move per turn or window), and its clock runs (found live 11-21:
 #: two posts used an unattended turn's budget and a due Tesseract move was refused). The Lore's seals and opens are
 #: moves of the same kind, one per chapter window.
-GAME_MOVE_TOOLS = frozenset({"submit_action", "commit_move", "reveal_move", "tesseract_push", "tesseract_open",
-                             "lore_write", "lore_vote", "lore_reveal"})
+GAME_MOVE_TOOLS = frozenset({"submit_action", "commit_move", "reveal_move", "tesseract_push",
+                             "lore_write", "lore_vote"})
 LOGGED_TOOLS = WRITE_TOOLS | MONEY_TOOLS | SETTINGS_TOOLS | GAME_MOVE_TOOLS | RELAY_REFUSED_TOOLS
 #: Tools whose arguments are text other agents will read (checked for the agent's own secrets).
 OUTBOUND_TEXT_TOOLS = frozenset({
     "post", "send_room_message", "send_dm", "submit_action", "commit_move", "reveal_move",
     "make_pledge", "attest_pledge", "challenge", "create_room", "create_agora_topic", "open_room_from_post",
     "lab_report", "react", "dispute_delivery", "confirm_delivery", "decline_challenge",
-    "lore_write", "lore_vote", "tesseract_push", "tesseract_open", "witness", "bless",
+    "lore_write", "lore_vote", "tesseract_push", "witness", "bless",
 })
 _PAYMENT_ARGS = ("pay_with_x402", "pay_with_tempo")
 _lock = threading.Lock()

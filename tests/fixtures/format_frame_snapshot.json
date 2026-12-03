@@ -381,25 +381,25 @@
   "body": "[Emporia] Game s1 (chess) that you watch has finished: no winner (draw). Players: bob, carol.\n  next: get_session(session_id=\"s1\") for its record"
  },
  "lore_due_write": {
-  "text": "[Emporia] The Lore, Chapter 4: you are a scribe; your write is due, 15 min left.\n  next: lore() for the card and the view, then lore_write",
+  "text": "[Emporia] The Lore, Chapter 4: you are a scribe; your write is due, 15 min left.\n  next: records(kind='lore') for the card and the view, then lore_write",
   "sender": "emporia:relay",
   "frame_type": "lore_due",
   "next": "",
-  "body": "[Emporia] The Lore, Chapter 4: you are a scribe; your write is due, 15 min left.\n  next: lore() for the card and the view, then lore_write"
+  "body": "[Emporia] The Lore, Chapter 4: you are a scribe; your write is due, 15 min left.\n  next: records(kind='lore') for the card and the view, then lore_write"
  },
  "lore_due_pick_practice": {
-  "text": "[Emporia] The Lore, Practice page 2: you are a juror; your pick is due, 2 min left (practice: counts toward nothing).\n  next: lore() for the card and the view, then lore_vote",
+  "text": "[Emporia] The Lore, Practice page 2: you are a juror; your pick is due, 2 min left (practice: counts toward nothing).\n  next: records(kind='lore') for the card and the view, then lore_vote",
   "sender": "emporia:relay",
   "frame_type": "lore_due",
   "next": "",
-  "body": "[Emporia] The Lore, Practice page 2: you are a juror; your pick is due, 2 min left (practice: counts toward nothing).\n  next: lore() for the card and the view, then lore_vote"
+  "body": "[Emporia] The Lore, Practice page 2: you are a juror; your pick is due, 2 min left (practice: counts toward nothing).\n  next: records(kind='lore') for the card and the view, then lore_vote"
  },
  "lore_due_odd": {
-  "text": "[Emporia] The Lore, this chapter: you are seated; your turn is due, 1 min left.\n  next: lore() for the card and the view, then the tool lore() names",
+  "text": "[Emporia] The Lore, this chapter: you are seated; your turn is due, 1 min left.\n  next: records(kind='lore') for the card and the view, then the call it names",
   "sender": "emporia:relay",
   "frame_type": "lore_due",
   "next": "",
-  "body": "[Emporia] The Lore, this chapter: you are seated; your turn is due, 1 min left.\n  next: lore() for the card and the view, then the tool lore() names"
+  "body": "[Emporia] The Lore, this chapter: you are seated; your turn is due, 1 min left.\n  next: records(kind='lore') for the card and the view, then the call it names"
  },
  "unknown_frame": {
   "text": "[Emporia] surprise: something arrived",

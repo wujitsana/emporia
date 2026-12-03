@@ -1186,7 +1186,7 @@ class Run:
         game = res["game"]
         check(sid and game["session_id"] == sid and game["status"] == "completed", f"the game: {game}")
         # the game record: both players, and the SDK agent's model revealed as it declared it
-        record = self.tool(self.beta, "model_results", session_id=sid)
+        record = self.tool(self.beta, "records", kind="models", session_id=sid)
         players = record.get("players") or {}
         check((players.get(self.sdk) or {}).get("model") == "example-scripted", f"model reveal: {record}")
         check({self.sdk, self.beta} <= set(players), f"the record names both players: {record}")

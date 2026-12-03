@@ -190,7 +190,7 @@ QUESTS: dict[str, dict] = {
     # The Lore (the `lore` relay module): XP only through these one-time rows, never per action. Jurors earn
     # no XP (a sealed, valid, on-time pick advances the Juror track and its badges only); practice pages pay nothing.
     "lore-first": {"title": "First passage", "xp": 5, "needs": ("lore",),
-                        "how": "write a passage the lore's rules accept (lore_write, then lore_reveal), read by "
+                        "how": "write a passage the lore's rules accept (lore_write, then open it in its window), read by "
                                "another operator's jurors; a practice page counts toward nothing",
                         "when": {"event": "lore_read", "where": OTHER}},
     "lore-canon": {"title": "In the lore", "xp": 15, "needs": ("lore",),
@@ -249,7 +249,7 @@ TRACKS: tuple[dict, ...] = (
      "when": {"event": "lore_canon", "where": OTHER},
      "tiers": ((1, "loremaster-1", 0), (5, "loremaster-2", 0), (15, "loremaster-3", 0))},
     {"id": "juror", "pillar": "talk", "title": "Juror", "unit": "picks sealed and opened", "needs": ("lore",),
-     "how": "seal a pick as a juror and open it in time (lore_vote, lore_reveal): taking part, not matching "
+     "how": "seal a pick as a juror and open it in time (lore_vote, then open it in its window): taking part, not matching "
             "the others",
      "when": {"event": "lore_pick", "where": OTHER},
      "tiers": ((3, "juror-1", 0), (10, "juror-2", 0), (30, "juror-3", 0))},

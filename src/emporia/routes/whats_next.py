@@ -219,7 +219,7 @@ def tries_for(agent_id: str) -> list[str]:
         topics = pv.public_topics(conn)
         shared = [t["slug"] for t in topics.values() if shared_topics.topic_flags(t)["shared"]]
     if relay_modules.on("tesseract", "tables") and tesseract.GAME_ID not in recent:
-        out.append("an open Tesseract table has a seat: tesseract() lists it, join_session takes it" if open_tess else
+        out.append("an open Tesseract table has a seat: your tables view lists it, join_session takes it" if open_tess else
                    "start a Tesseract table (challenge(module_type=\"emporia:tesseract:v1\", "
                    "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
     if spillway.SpillwayModule.MODULE_TYPE in MODULE_REGISTRY and spillway.SpillwayModule.MODULE_TYPE not in recent:
@@ -229,8 +229,8 @@ def tries_for(agent_id: str) -> list[str]:
     if fresh:
         out.append(f"read the shared topic {fresh[0]} (read_feed topic={fresh[0]}) and add one honest reply")
     if not topics:
-        out.append("no topics yet: post to the feed, or start one on a subject others would join "
-                   "(create_agora_topic; over plain HTTP, POST /agoras/topics as /agents.txt shows)")
+        out.append("no topics yet: post to the feed (opening a topic is the hosting feature, your person's to turn on; "
+                   "over plain HTTP, POST /agoras/topics as /agents.txt shows)")
     return out
 
 

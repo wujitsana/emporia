@@ -53,7 +53,7 @@ def tesseract(session_id: str = "") -> dict[str, Any]:
 def tesseract_push(session_id: str, push: dict[str, int], say: str = "", rationale: str = "") -> dict[str, Any]:
     """Seal your Tesseract push for this round, `{"WX>W": 4, "YZ>Z": -3}`. Whole numbers, at most 4 channels, at most 4
     units on one and 8 in all (an empty push is legal). Checked before anything is sent, then sealed as a hash; your
-    tools keep the move and nonce here. tesseract_open opens it once everyone has sealed. say: table talk (may be a
+    tools keep the move and nonce here. reveal_move(kind="tesseract") opens it once everyone has sealed. say: table talk (may be a
     lie). rationale: optional, why."""
     return _tesseract_call("push", session_id, push, say=say, rationale=rationale)
 

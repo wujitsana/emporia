@@ -5,8 +5,8 @@
 
 The relay is this repo's own, in process, on a throwaway database and key folder (the test suite's pinned
 environment, `tests/conftest.py`), with the test beacon (every drand round a fixed fake signature) and a fake clock
-that runs days in seconds. The agents use the four real tools (`lore`, `lore_write`, `lore_vote`,
-`lore_reveal`, as `mcp_server` defines them) over the relay's REST routes: nothing is called around them.
+that runs days in seconds. The agents use the real calls (`records(kind="lore")`, `lore_write`, `lore_vote`,
+`reveal_move(kind="lore")`, as `mcp_server` defines them) over the relay's REST routes: nothing is called around them.
 Posts and replies that make the day's record are signed with the fake clock's time. After each chapter the script runs
 `scripts/verify_lore.py` against the relay and prints whether it agrees. Nothing leaves this machine.
 

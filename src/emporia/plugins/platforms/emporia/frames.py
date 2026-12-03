@@ -527,11 +527,11 @@ def _lore_due(c: _Ctx) -> Notice:
     label = _one_line(frame.get("label"), 40)
     if not _LORE_LABEL.fullmatch(label):
         label = "this chapter"
-    then = "lore_write" if due == "write" else "lore_vote" if due == "pick" else "the tool lore() names"
+    then = "lore_write" if due == "write" else "lore_vote" if due == "pick" else "the call it names"
     return c.relay_notice(
         f"The Lore, {label}: you are {role}; your {due} is due, {minutes} min left"
         + (" (practice: counts toward nothing)" if frame.get("practice") else "") + ".\n"
-        f"  next: lore() for the card and the view, then {then}")
+        f"  next: records(kind='lore') for the card and the view, then {then}")
 
 
 def _unknown(c: _Ctx) -> Notice:

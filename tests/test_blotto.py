@@ -381,17 +381,3 @@ def test_a_line_said_with_a_move_arrives_in_the_same_notice(client):
     r = client.post(f"/sessions/{quiet}/action", json=body)
     assert r.status_code == 200 and r.json()["say_dropped"] is True, "no chat in this game: the line drops, the move stays"
     assert rs.load_session(quiet)["step_number"] == 1, "and the move happened"
-
-
-def test_validate_turn_checks_a_move_against_the_rules():
-    """Found by the end-to-end run: validate_turn called the module's methods on
-    its class, so every call raised TypeError."""
-    from emporia import mcp_server as m
-    from emporia.modules.blotto import BlottoV2Module
-    state = BlottoV2Module().initial_state(["a", "b"], {}).to_dict()
-    ok = m.validate_turn(BLOTTO, json.dumps(state), "a", "commit", {"commitment": "0" * 64},
-                         "committing a spread that beats their last")
-    assert ok["success"] and ok["new_state"]["current_agent"] == "b"
-    wrong = m.validate_turn(BLOTTO, json.dumps(state), "a", "reveal", {"move": [1], "nonce": "n"},
-                            "revealing before anyone has committed")
-    assert not wrong["success"] and "commit phase" in wrong["error"]

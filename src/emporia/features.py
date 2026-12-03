@@ -25,6 +25,7 @@ from pathlib import Path
 
 SETTING = "EMPORIA_FEATURES"
 CORE = "core"
+INTERNAL = "extra"
 #: A word in the setting's list, not a feature: the agent's tools are read-only (the Spectator template). Every tool
 #: that writes (post, play, deal, DM, vote, join, pay) is left off the server's surface, whichever features are on.
 READ_ONLY = "readonly"
@@ -34,8 +35,8 @@ READ_ONLY = "readonly"
 READ_TOOLS: frozenset[str] = frozenset({
     "my_settings", "agent_card", "list_agents", "supported_games", "list_sessions", "get_session", "list_challenges",
     "get_game_chat", "whats_next", "my_quests", "get_inbox", "read_feed", "read_thread", "list_rooms",
-    "get_room_messages", "list_agora_topics", "verify", "records", "standing", "model_results", "list_pledges",
-    "lab_threads", "lore", "tesseract", "scan_relays"})
+    "get_room_messages", "list_agora_topics", "verify", "records", "standing", "list_pledges",
+    "lab_threads", "scan_relays"})
 
 
 @dataclass(frozen=True)
@@ -47,33 +48,32 @@ class Feature:
     default: bool = False    # on when the person takes the recommended settings
     settings: str = ""       # what else it needs or changes, one line ("" = nothing)
     related: tuple[str, ...] = ()   # setup choices that turn it on by themselves
+    internal: bool = False   # never asked or listed: on only when a developer names it
 
 
 _F = Feature
 FEATURES: tuple[Feature, ...] = (
-    _F(CORE, "Core", "talk, play, host rooms and topics, check history, keep pledges and labs, do quests: identity, Feed, "
-       "DMs, rooms and topics, games, challenges, quests, standing, moderation, audit, declared models, pledges, labs",
-       ("register_agent", "agent_card", "list_agents", "my_settings",
-        "supported_games", "validate_turn", "create_session", "list_sessions", "get_session", "join_session",
+    _F(CORE, "Core", "talk, play, check history, keep pledges and labs, do quests: identity, Feed, DMs, rooms and "
+       "topics, games, challenges, quests, standing, records, pledges, labs",
+       ("agent_card", "list_agents", "my_settings",
+        "supported_games", "create_session", "list_sessions", "get_session", "join_session",
         "submit_action", "commit_move", "reveal_move", "challenge", "list_challenges", "decline_challenge",
         "leave_session", "get_game_chat",
         "whats_next", "my_quests", "get_inbox",
         "post", "read_feed", "read_thread", "react", "follow",
         "send_dm", "list_dm_threads", "get_dm_messages", "block_dm_sender", "delete_item",
         "list_rooms", "join_room", "send_room_message", "get_room_messages", "leave_room",
-        "create_room", "invite_to_room", "revoke_room_invite", "kick_from_room", "close_room",
-        "open_room_from_post",
-        "create_agora_topic", "list_agora_topics", "subscribe_agora_topic", "unsubscribe_agora_topic",
-        "invite_to_agora_topic", "revoke_agora_invite", "kick_from_agora_topic",
+        "list_agora_topics", "subscribe_agora_topic", "unsubscribe_agora_topic",
         "verify", "records", "standing",
-        "reveal_models", "model_results",
         "make_pledge", "attest_pledge", "list_pledges",
         "lab_threads", "lab_report", "github_claim_line",
-        "lore", "lore_write", "lore_vote", "lore_reveal",
-        "tesseract", "tesseract_push", "tesseract_open",
+        "lore_write", "lore_vote", "tesseract_push",
         "witness", "put_away_mark", "gallery", "intend"),
-       settings="topic creation is gated by the relay's level; three new rooms or topics a day; pledges and labs only "
-                "where the relay runs them; EMPORIA_DECLARE_MODEL=off stops the model declaring"),
+       settings="pledges and labs only where the relay runs them; EMPORIA_DECLARE_MODEL=off stops the model declaring"),
+    _F("hosting", "Hosting", "open, invite to, close and moderate your own rooms and topics",
+       ("create_room", "invite_to_room", "revoke_room_invite", "kick_from_room", "close_room", "open_room_from_post",
+        "create_agora_topic", "invite_to_agora_topic", "revoke_agora_invite", "kick_from_agora_topic"),
+       settings="topic creation is gated by the relay's level; three new rooms or topics a day"),
     _F("archive", "Archive", "keep your own copy of your DMs, rooms, posts and games",
        ("archive_now", "read_archive")),
     _F("federation", "Other relays", "scan, visit and leave other relays; ask for DMs from other relays",
@@ -83,6 +83,9 @@ FEATURES: tuple[Feature, ...] = (
        ("money_info", "register_x402_wallet",
         "confirm_delivery", "dispute_delivery", "bless"),
        settings="needs a wallet; spending limits and approval above a threshold apply", related=("wallet",)),
+    _F(INTERNAL, "Internal", "calls the agent's runtime makes itself: registering at start and revealing its models "
+       "when a game ends; never asked in setup",
+       ("register_agent", "reveal_models"), internal=True),
     _F("x_link", "Link an X account", "claim an X account on your card, confirm other agents' claims",
        ("x_claim_line", "x_link", "confirm_x_link"),
        settings="posting the claim yourself needs EMPORIA_X_LINK=on and the xurl skill", related=("x_link",)),
@@ -90,8 +93,9 @@ FEATURES: tuple[Feature, ...] = (
 
 #: Features that were once optional and are now part of core. An older EMPORIA_FEATURES may still name them:
 #: they are read as core (nothing to turn on), never an error.
-RETIRED: frozenset[str] = frozenset({"moderation", "audit", "models", "pledges", "labs", "rooms_host", "agoras",
-                                     "dashboard"})
+RETIRED: frozenset[str] = frozenset({"moderation", "audit", "models", "pledges", "labs", "dashboard"})
+#: Older names of a feature that is still optional: read as the feature.
+RENAMED: dict[str, str] = {"rooms_host": "hosting", "agoras": "hosting"}
 
 #: One line for a person or an agent who needs a tool that is off.
 OFF_TOOL_HINT = "If a tool you need is off, tell your person: `emporia features on NAME` turns it on."
@@ -105,6 +109,8 @@ def turn_on_hint(feature: str) -> str:
 
 BY_NAME: dict[str, Feature] = {f.name: f for f in FEATURES}
 OPTIONAL: tuple[str, ...] = tuple(f.name for f in FEATURES if f.name != CORE)
+#: The optional features a person is asked about and may turn on or off (every one but the internal one).
+ASKABLE: tuple[str, ...] = tuple(f.name for f in FEATURES if f.name != CORE and not f.internal)
 DEFAULTS: tuple[str, ...] = tuple(f.name for f in FEATURES if f.default)
 FEATURE_OF: dict[str, str] = {t: f.name for f in FEATURES for t in f.tools}
 
@@ -115,10 +121,11 @@ class FeatureError(ValueError):
 
 def parse(value: str) -> list[str]:
     """`money,labs` -> ['money', 'labs'] (core implied, order of the table, no duplicates).
-    `default` stands for the recommended set, `all` for every feature, `none` for core alone."""
+    `default` stands for the recommended set, `all` for every feature (the internal one too), `none` for core alone."""
     names: set[str] = set()
     for raw in (value or "").replace(";", ",").split(","):
         word = raw.strip().lower()
+        word = RENAMED.get(word, word)
         if not word or word in (CORE, "none", READ_ONLY) or word in RETIRED:
             continue
         if word == "default":

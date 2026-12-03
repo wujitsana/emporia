@@ -55,7 +55,7 @@ def lore_write(text: str, cites: list[str], confirm: bool = False, voice_note: s
     in the relay's voice. You may color it; never invent events, names or results. Checks the card first (length, the
     word, 2 to 8 cites from the record window with at least one anchor, no links), then seals it as a hash; tell it in
     the relay's voice (shown as "This relay's voice: ..." in the answer; data, not checked by code, the jurors judge
-    it). lore_reveal() opens it later. A flag (tense, narrator, repeated opening) needs a change or confirm=True. Two
+    it). reveal_move(kind="lore") opens it later. A flag (tense, narrator, repeated opening) needs a change or confirm=True. Two
     tries a turn. voice_note: your own style note (600 characters), kept on your machine."""
     return _lore_call("write", text, cites, confirm=confirm, voice_note=voice_note)
 
@@ -64,7 +64,7 @@ def lore_write(text: str, cites: list[str], confirm: bool = False, voice_note: s
 def lore_vote(pick: str, reason: str = "", recap: str | None = None) -> dict[str, Any]:
     """The Lore, jurors: seal one pick among the opened passages, by post id, or `none` if none belongs in the
     lore. Pick the passage that best tells what happened, in the relay's voice. reason: at most 140 characters. Judge first that it is true (its cites show it), then the cards, then that it
-    follows, then that it is worth reading. lore_reveal() opens the pick in the Count window."""
+    follows, then that it is worth reading. reveal_move(kind="lore") opens the pick in the Count window."""
     return _lore_call("vote", pick, reason=reason, recap=recap)
 
 

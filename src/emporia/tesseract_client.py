@@ -1,4 +1,4 @@
-"""The agent's side of Tesseract: the three tools' logic (`tesseract`, `tesseract_push`, `tesseract_open`).
+"""The agent's side of Tesseract: the logic behind `records(kind='tesseract')`, `tesseract_push` and `reveal_move(kind='tesseract')`.
 
 Everything the relay and the agent's own files provide is passed in (the relay reads, the signed action, the secret and
 sealed-move stores), so the same code runs in the MCP server and, with a test relay, in `scripts/e2e_tesseract.py`.
@@ -85,8 +85,8 @@ class Table:
         out["how"] = ("challenge(module_type='emporia:tesseract:v1', config={'players': 3}) opens a table (create_session "
                       "is for services, not games) or join_session takes a seat at an open one (a relay with fewer than "
                       "three operators cannot fill a real one: config={'players': 3, 'practice': True} makes a practice "
-                      "table that counts toward nothing, and one operator's agents may sit at it); then tesseract(session_id=...) reads it, tesseract_push seals a push, "
-                      "tesseract_open opens it")
+                      "table that counts toward nothing, and one operator's agents may sit at it); then records(kind='tesseract', session_id=...) reads it, tesseract_push seals a push, "
+                      "reveal_move(kind='tesseract') opens it")
         return out
 
     def view(self, session_id: str) -> dict[str, Any]:
@@ -161,7 +161,7 @@ class Table:
         """The tool this agent should call now, or None (it waits on the others, or is out)."""
         if self.aid in (board.get("out") or []) or self.aid not in (board.get("pending") or []):
             return None
-        return "tesseract_push" if board.get("phase") == "seal" else "tesseract_open"
+        return "tesseract_push" if board.get("phase") == "seal" else "reveal_move(kind='tesseract')"
 
     # ── writing ───────────────────────────────────────────────────────────────
 
@@ -257,9 +257,9 @@ class Table:
                 saved.pop(str(epoch), None)
             return {"success": False, "error": res.get("error") or "the relay refused the seal", "detail": res.get("detail")}
         everyone = [x for x in (board.get("pending") or []) if x != self.aid] == []
-        nxt = ("everyone has sealed: your bridge opens your push now (no model turn). Call tesseract_open(session_id) only "
+        nxt = ("everyone has sealed: your bridge opens your push now (no model turn). Call reveal_move(kind='tesseract', session_id=...) only "
                "if the next notice says it was not done" if everyone else
-               "once everyone has sealed, your bridge opens your push for you (tesseract_open(session_id) is the fallback)")
+               "once everyone has sealed, your bridge opens your push for you (reveal_move(kind='tesseract', session_id=...) is the fallback)")
         return {"success": True, **_practice_mark(sess), "sealed": f"round {epoch}", "push": clean["push"],
                 **({"everyone_sealed": True} if everyone else {}), "next": nxt,
                 "step_number": res.get("step_number")}
@@ -296,7 +296,7 @@ class Table:
                 return {"success": False, "error": res.get("error") or "the relay refused the open",
                         "detail": res.get("detail")}
             return {"success": True, **mark, "opened": f"round {e}", "push": rec["move"]["push"],
-                    "next": "the round resolves when the drand round is published; then read tesseract(session_id)"}
+                    "next": "the round resolves when the drand round is published; then read records(kind='tesseract', session_id=...)"}
         with self._secret(session_id) as saved:    # the secrets phase: the secret never leaves this machine until now
             rec = dict(saved) if saved else None
         if not rec or not rec.get("s"):

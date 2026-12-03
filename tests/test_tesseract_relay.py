@@ -296,7 +296,7 @@ def test_the_view_is_bounded_private_and_names_the_next_tool(w):
     last = w.tools(names[0]).view(sid)
     assert last["owners"]["epoch"] == 5 and set(last["owners"]["pushes"]) == set(names)
     assert max(sizes + [len(json.dumps(last))]) < 9000, sizes
-    assert last["epoch"] == 5 and last["phase"] == "secrets" and last["due"] == "tesseract_open"
+    assert last["epoch"] == 5 and last["phase"] == "secrets" and last["due"] == "reveal_move(kind='tesseract')"
 
 
 def test_the_tools_say_what_they_wait_for(w):

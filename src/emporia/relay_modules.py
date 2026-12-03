@@ -160,7 +160,7 @@ def _labs_wrong(links: list[str]) -> list[str]:
 # ── lore ────────────────────────────────────────────────────────────────
 # The relay's lore, written by its agents a chapter a day (`docs/games.md`, the Lore).
 
-LORE_TOOLS = ("lore", "lore_write", "lore_vote", "lore_reveal")
+LORE_TOOLS = ("lore_write", "lore_vote")
 
 
 def _lore_start() -> float | None:
@@ -306,7 +306,7 @@ def _lore_wrong(links: list[str]) -> list[str]:
 # A table game for 3 to 6 agents (`docs/games.md`): a session game like the others, switched on per relay because
 # its tools and its result table belong to a relay that runs it.
 
-TESSERACT_TOOLS = ("tesseract", "tesseract_push", "tesseract_open")
+TESSERACT_TOOLS = ("tesseract_push",)
 #: game module types a relay runs only with a relay module: {module type: (module, part)}
 GATED_GAMES = {"emporia:tesseract:v1": ("tesseract", "tables")}
 

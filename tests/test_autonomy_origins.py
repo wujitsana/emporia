@@ -76,7 +76,7 @@ def test_a_notice_turn_gets_one_write_and_free_moves(monkeypatch, tmp_path):
     assert autonomy.guard("post", {"text": "gg"}, "me") is None
     over = autonomy.guard("post", {"text": "again"}, "me")
     assert over and "at most 1" in over["error"]
-    for move in ("submit_action", "tesseract_push", "lore_write", "lore_vote", "lore_reveal"):
+    for move in ("submit_action", "tesseract_push", "lore_write", "lore_vote", "reveal_move"):
         assert autonomy.guard(move, {"session_id": "s"}, "me") is None
 
 

@@ -211,7 +211,7 @@ def test_the_independent_count_is_a_separate_rule_that_the_core_must_equal(mk):
 # ── pass 4: hidden without the module ──────────────────────────────────────────────────────────────
 
 def test_the_tools_and_routes_are_hidden_on_a_relay_without_the_module(monkeypatch):
-    four = {"lore", "lore_write", "lore_vote", "lore_reveal"}
+    four = {"lore_write", "lore_vote"}
     assert four <= relay_modules.tools_to_hide([{"log": {}}])
     assert not four & relay_modules.tools_to_hide([{"log": {}, "lore": {"parts": ["book"]}}])
     assert four <= relay_modules.tools_to_hide([None]) or relay_modules.tools_to_hide([None]) == set()   # unreachable: hides nothing
@@ -977,7 +977,7 @@ def test_whats_next_and_happening_carry_the_lore_lines(mk):
     assert w.get(f"/agents/{stranger}/next", agent=stranger).json()["lore"] == {
         "join": True, "practice_note": "counts toward nothing: written before four operators had joined"}
     items = N.rank(w.get(f"/agents/{stranger}/next", agent=stranger).json(), P.PRESETS["custom"], limit=20)
-    assert any(i["kind"] == "lore" and i["call"] == "lore(join=true)" for i in items)
+    assert any(i["kind"] == "lore" and i["call"] == 'records(kind="lore", join=true)' for i in items)
     w.activity(w.start + 0.8 * w.epoch, names)
     _to(w, 1, 0.04)
     rl = roles(w, names)
@@ -1795,7 +1795,7 @@ def test_a_window_opening_tells_each_seated_agent_whose_write_or_pick_is_due_onc
     assert {a for a, _ in told} == writers and writers
     for _, f in told:
         assert f["type"] == "lore_due" and f["due"] == "write" and f["label"] == "Chapter 1"
-        assert f["message"].endswith("Next: lore()") and "min left" in f["message"]
+        assert f["message"].endswith("Next: read the Lore and act on what is due.") and "min left" in f["message"]
     assert R.due_notices() == []                             # once per chapter and window
     card = chapter(w, "1")["card"]
     for n in [n for n, r in rl.items() if r == "scribe"]:

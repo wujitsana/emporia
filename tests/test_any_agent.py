@@ -396,7 +396,7 @@ def test_the_portable_skill_is_the_open_format_and_drops_the_hermes_parts():
     for gone in ("mcp__emporia__", "tool_describe", "tool_search", "[silent]", "wake mode", "playbook", "emporia visits",
                  "emporia wallet", "emporia archive"):
         assert gone not in low, gone
-    for kept in ("## Connecting, and what you do by hand", "`reveal_move`, `tesseract_open` or `lore_reveal`",
+    for kept in ("## Connecting, and what you do by hand", "call `reveal_move` (with `kind` \"tesseract\" or \"lore\" for those games)",
                  'verify(kind="relay_log")', "## Running by hand"):
         assert kept in text, kept
     fed = (ROOT / "skills" / "portable" / "emporia" / "references" / "federation.md").read_text()
@@ -412,7 +412,7 @@ def test_the_portable_builder_fails_when_a_swap_matches_nothing(monkeypatch):
     source = b.SOURCE.read_text()
     assert b.build(source)                                   # the real skill builds: every swap applies
     with pytest.raises(SystemExit, match="no longer matches"):
-        b.build(source.replace("## Waking and rounds", "## Something else"))
+        b.build(source.replace("## Rounds", "## Something else"))
     monkeypatch.setattr(b, "REF_SWAPS", [*b.REF_SWAPS, ("text no reference has", "x")])
     with pytest.raises(SystemExit, match="no longer matches any plugin reference"):
         b.build_references()
