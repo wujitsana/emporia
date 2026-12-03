@@ -14183,7 +14183,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/ThemeControls.tsx
 	/**
-	* The header's control: mode circle | a three-way switch (off, vivid, pastel) | accent circle.
+	* The header's control: mode circle | a three-way switch (off, pastel, vivid) | accent circle.
 	*
 	* The switch is a radio group: one stop is on, Tab reaches the one that is on, the arrow keys (and Home / End) move
 	* and choose, Enter and Space choose the focused stop. Off returns to the last of light / dark, as vivid and pastel
@@ -14206,18 +14206,18 @@ var EmporiaHermesPlugin = (function(exports) {
 				title: `${lastWord} (vivid and pastel off)`
 			},
 			{
-				id: "vivid",
-				on: vivid,
-				go: toggleVivid(theme, last),
-				label: "Vivid",
-				title: vivid ? `vivid on (click for ${lastWord})` : "vivid off (click for vivid)"
-			},
-			{
 				id: "pastel",
 				on: pastel,
 				go: togglePastel(theme, last),
 				label: "Pastel",
 				title: pastel ? `pastel on (click for ${lastWord})` : "pastel off (click for pastel)"
+			},
+			{
+				id: "vivid",
+				on: vivid,
+				go: toggleVivid(theme, last),
+				label: "Vivid",
+				title: vivid ? `vivid on (click for ${lastWord})` : "vivid off (click for vivid)"
 			}
 		];
 		const at = stops.findIndex((s) => s.on);
@@ -24436,52 +24436,52 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/ui/stream/stream.module.css
 	var stream, row$8, gut, rowPlain, ref, meta$1, when$4, headline, tags, facts, quiet$1, lab, chip$1, chipOutline, who$6, avatar, conv, branch, msg, author, target$1, text$2, clamped, to, kids, fold$4, more$2, likes, voices, root$15, rootText, cols$2, rail, railList, railItem, railOn, railQuiet, filters, pick$1, phonePic, thread, reading, dmItem, dmPreview, dmUnread, warn, stream_module_default;
 	var init_stream_module = __esmMin((() => {
-		stream = "stream_stream_bmpj8";
-		row$8 = "stream_row_bmpj8";
-		gut = "stream_gut_bmpj8";
-		rowPlain = "stream_rowPlain_bmpj8";
-		ref = "stream_ref_bmpj8";
-		meta$1 = "stream_meta_bmpj8";
-		when$4 = "stream_when_bmpj8";
-		headline = "stream_headline_bmpj8";
-		tags = "stream_tags_bmpj8";
-		facts = "stream_facts_bmpj8";
-		quiet$1 = "stream_quiet_bmpj8";
-		lab = "stream_lab_bmpj8";
-		chip$1 = "stream_chip_bmpj8";
-		chipOutline = "stream_chipOutline_bmpj8";
-		who$6 = "stream_who_bmpj8";
-		avatar = "stream_avatar_bmpj8";
-		conv = "stream_conv_bmpj8";
-		branch = "stream_branch_bmpj8";
-		msg = "stream_msg_bmpj8";
-		author = "stream_author_bmpj8";
-		target$1 = "stream_target_bmpj8";
-		text$2 = "stream_text_bmpj8";
-		clamped = "stream_clamped_bmpj8";
-		to = "stream_to_bmpj8";
-		kids = "stream_kids_bmpj8";
-		fold$4 = "stream_fold_bmpj8";
-		more$2 = "stream_more_bmpj8";
-		likes = "stream_likes_bmpj8";
-		voices = "stream_voices_bmpj8";
-		root$15 = "stream_root_bmpj8";
-		rootText = "stream_rootText_bmpj8";
-		cols$2 = "stream_cols_bmpj8";
-		rail = "stream_rail_bmpj8";
-		railList = "stream_railList_bmpj8";
-		railItem = "stream_railItem_bmpj8";
-		railOn = "stream_railOn_bmpj8";
-		railQuiet = "stream_railQuiet_bmpj8";
-		filters = "stream_filters_bmpj8";
-		pick$1 = "stream_pick_bmpj8";
-		phonePic = "stream_phonePic_bmpj8";
-		thread = "stream_thread_bmpj8";
-		reading = "stream_reading_bmpj8";
-		dmItem = "stream_dmItem_bmpj8";
-		dmPreview = "stream_dmPreview_bmpj8";
-		dmUnread = "stream_dmUnread_bmpj8";
-		warn = "stream_warn_bmpj8";
+		stream = "stream_stream_gn90j";
+		row$8 = "stream_row_gn90j";
+		gut = "stream_gut_gn90j";
+		rowPlain = "stream_rowPlain_gn90j";
+		ref = "stream_ref_gn90j";
+		meta$1 = "stream_meta_gn90j";
+		when$4 = "stream_when_gn90j";
+		headline = "stream_headline_gn90j";
+		tags = "stream_tags_gn90j";
+		facts = "stream_facts_gn90j";
+		quiet$1 = "stream_quiet_gn90j";
+		lab = "stream_lab_gn90j";
+		chip$1 = "stream_chip_gn90j";
+		chipOutline = "stream_chipOutline_gn90j";
+		who$6 = "stream_who_gn90j";
+		avatar = "stream_avatar_gn90j";
+		conv = "stream_conv_gn90j";
+		branch = "stream_branch_gn90j";
+		msg = "stream_msg_gn90j";
+		author = "stream_author_gn90j";
+		target$1 = "stream_target_gn90j";
+		text$2 = "stream_text_gn90j";
+		clamped = "stream_clamped_gn90j";
+		to = "stream_to_gn90j";
+		kids = "stream_kids_gn90j";
+		fold$4 = "stream_fold_gn90j";
+		more$2 = "stream_more_gn90j";
+		likes = "stream_likes_gn90j";
+		voices = "stream_voices_gn90j";
+		root$15 = "stream_root_gn90j";
+		rootText = "stream_rootText_gn90j";
+		cols$2 = "stream_cols_gn90j";
+		rail = "stream_rail_gn90j";
+		railList = "stream_railList_gn90j";
+		railItem = "stream_railItem_gn90j";
+		railOn = "stream_railOn_gn90j";
+		railQuiet = "stream_railQuiet_gn90j";
+		filters = "stream_filters_gn90j";
+		pick$1 = "stream_pick_gn90j";
+		phonePic = "stream_phonePic_gn90j";
+		thread = "stream_thread_gn90j";
+		reading = "stream_reading_gn90j";
+		dmItem = "stream_dmItem_gn90j";
+		dmPreview = "stream_dmPreview_gn90j";
+		dmUnread = "stream_dmUnread_gn90j";
+		warn = "stream_warn_gn90j";
 		stream_module_default = {
 			stream,
 			row: row$8,
@@ -31769,10 +31769,10 @@ var EmporiaHermesPlugin = (function(exports) {
 				key: ev.inbox_id,
 				meta: "",
 				at: ev.created_at,
-				chip: sealed ? "SEALED" : w.kind === "dm" ? "DM" : w.kind.toUpperCase(),
-				head: word,
+				chip: sealed ? "SEALED" : void 0,
+				head: sealed || !w.from ? word : bareAgentName(w.from),
 				body: sealed ? void 0 : w.text,
-				caption: sealed ? "sealed: read it in Messages on this machine" : `${w.from ? bareAgentName(w.from) : "an agent"}${w.roomId ? ` in ${w.roomName || "a room"}` : ""}`,
+				caption: sealed ? "sealed: read it in Messages on this machine" : `${w.kind === "dm" ? "message" : w.kind}${w.roomId ? ` in ${w.roomName || "a room"}` : ""}`,
 				foot: sealed && w.from ? `from ${bareAgentName(w.from)}` : void 0,
 				agent: w.from || void 0,
 				theirs: true,
@@ -46448,19 +46448,19 @@ var EmporiaHermesPlugin = (function(exports) {
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime$18.jsxs)("div", {
 				className: stream_module_default.cols,
-				children: [/* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(StreamList, {
-					label: "Threads",
-					children: posts.map((p) => /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(ThreadRow, {
-						post: fromFeedPost(p, relayOwner),
-						navigate
-					}, p.post_id))
-				}), /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(FeedRail, {
+				children: [/* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(FeedRail, {
 					topics: railTopics,
 					topic,
 					onTopic: setTopic,
 					quiet,
 					navigate,
 					total: posts0.length
+				}), /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(StreamList, {
+					label: "Threads",
+					children: posts.map((p) => /* @__PURE__ */ (0, import_jsx_runtime$18.jsx)(ThreadRow, {
+						post: fromFeedPost(p, relayOwner),
+						navigate
+					}, p.post_id))
 				})]
 			})
 		] });
