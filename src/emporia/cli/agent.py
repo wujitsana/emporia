@@ -102,7 +102,7 @@ def cmd_agent_refresh(name: str, yes: bool = False) -> int:
     for profile in targets:
         if added := inst.refresh_mcp_references(profile):
             print(f"  {profile.name}: {len(added)} item(s) in its MCP entry updated for Hermes ({', '.join(added)}) "
-                  "(restart the gateway, or /reload-mcp)")
+                  "(restart the gateway, or /reload mcp (on Hermes 0.23.5 or older: /reload-mcp))")
         # Relay-started turns never load the host's project files (AGENTS.md, CLAUDE.md, .hermes.md).
     for profile in targets:
         if inst.isolate_context(profile):

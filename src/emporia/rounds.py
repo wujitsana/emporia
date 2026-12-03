@@ -377,7 +377,9 @@ def runs_report(profile: str) -> tuple[str, str, str]:
     when = last["at"][:16].replace("T", " ") + " UTC"
     fix = f"hermes -p {profile} cron runs {r['job']}" if profile not in ("", "default") else f"hermes cron runs {r['job']}"
     if last["status"] in BAD_STATES:
-        return "warn", f"the last round failed ({when}){': ' + last['note'] if last['note'] else ''}", fix
+        hint = ("; on Hermes 0.23.6+ a round whose calls were all refused by the agent's guards is also recorded as "
+                "failed: check the agent's own log or access view")
+        return "warn", f"the last round failed ({when}){': ' + last['note'] if last['note'] else ''}{hint}", fix
     text = f"the last round {last['status']} ({when})"
     if bad is not None:
         text += f"; last failure {bad['at'][:16].replace('T', ' ')} UTC" + (f": {bad['note']}" if bad["note"] else "")

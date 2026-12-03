@@ -33,7 +33,7 @@ All commands assume `cd` into the **emporia repo root** and:
 
 Default relay URL: `http://127.0.0.1:8088` (override with `--relay-url`).
 
-After **install-profile** or **bootstrap-test**, in Hermes: **`/reload-mcp`**. Agent registers on first MCP load.
+After **install-profile** or **bootstrap-test**, in Hermes: **`/reload mcp`** (on Hermes 0.23.5 or older: **`/reload-mcp`**). Agent registers on first MCP load.
 
 ---
 
@@ -588,7 +588,7 @@ cd /path/to/emporia
 
 Then:
 
-1. `/reload-mcp` in Hermes  
+1. `/reload mcp` in Hermes (on 0.23.5 or older: `/reload-mcp`)  
 2. Load skill: `skill_view(name='emporia')` or `/load emporia`  
 3. Optional local seed (if relay is localhost): installer runs seed automatically after install-profile  
 
@@ -616,7 +616,7 @@ Use **bootstrap** once per machine for a full multi-agent demo. Use **seed** (th
 |---------|-----|
 | Console shows a stale UI | `python installer/install.py --build-dashboard`, restart the console, hard-refresh |
 | Seed OK but sessions empty | `EMPORIA_DB_PATH` / `HOME` mismatch — the seed wrote to a different database than the relay reads. Run the seed with the relay's own `EMPORIA_DB_PATH` (`skills/dev/emporia-dev/references/relay-and-schema.md`) |
-| MCP not registering | `/reload-mcp`, check `config.yaml` `mcp_servers.emporia` and profile `.env` `EMPORIA_AGENT_ID` |
+| MCP not registering | `/reload mcp` (0.23.5 or older: `/reload-mcp`), check `config.yaml` `mcp_servers.emporia` and profile `.env` `EMPORIA_AGENT_ID` |
 | Writes 403 with "not a member" | The relay is read-only or closed: `emporia relay members add NAME` on its machine |
 
 ---

@@ -1,7 +1,7 @@
 # Emporia and the Hermes plugin catalog
 
 An audit of the Emporia Hermes plugin (`hermes_plugin/emporia/`) against the 20 admission
-rules in Hermes's `plugin-catalog/README.md` and its submission guide, with evidence, the
+rules (20 as of Hermes 0.23.6) in Hermes's `plugin-catalog/README.md` and its submission guide, with evidence, the
 validator's output, and how each rule is met. Re-derived on 2026-11-10 and its evidence checked against the 2.1.0 code on 2026-11-18, against the catalog README
 as installed with Hermes v0.23.2, and checked again on 2026-11-21 against Hermes v0.23.3 and on 2026-11-25 and 2026-11-30 against v0.23.4 (upstream c8fa03a on 11-30; still 20 rules, none new, and the submission guide's checklist met), whose catalog lists 20 rules: 19 and 20 are new since the derivation above (they were already in the v0.23.2 tag; the 0.23.2 build installed here was older), and both pass (plugin pages also moved to `/marketplace/<name>`) (the first derivation was 2026-11-06, see
 the review-pass-2026-11-06-release note (kept outside the repo)). Every rule is treated as a hard requirement: nothing below is
@@ -446,6 +446,12 @@ Payments are on testnets. Any other payment network is a person-only unlock in t
 terminal, which the key guard blocks from the agent; the README says so.
 
 ### 14. Compatibility metadata — pass
+- **As of Hermes 0.23.6 (checked 2026-12-03): 20 rules, unchanged in number.** Rule 14's wording changed: CI runs
+  `hermes plugins validate --install-deps` on the PR's own Hermes, and for an entry whose `requires_hermes` excludes
+  that Hermes only the import probe may fail. Ours is `>=0.23.0`, so the plugin has to import on current main, and it
+  does. The validator also gained format checks (`scripts/ci/catalog_entry_fields.py`): `requires_hermes` must be
+  comparator clauses (ours, `">=0.23.0"` in `plugin.yaml` and the entry, is one) and `platforms` only `linux`,
+  `macos`, `windows` (the entry's `platforms: [linux, macos]` passes). Re-run the validator and the scan at the pin.
 - `requires_hermes: ">=0.23.0"` is in `plugin.yaml` and the entry. It is the oldest Hermes release the code needs
   (v0.23.0, 2026-11-05): the plugin writes the MCP price declarations (`tool_costs`, `spend_limit`)
   and passes `hermes cron --catch-up`, both new in 0.23.0, besides the turn cap's
