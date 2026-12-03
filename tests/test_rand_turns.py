@@ -257,7 +257,7 @@ def test_the_mcp_tools_read_uses_rand_from_the_relay_when_the_module_is_not_inst
     asked = []
     monkeypatch.setattr(m, "_bearer_request", lambda *a, **k: asked.append(a[1]) or R())
     assert m._uses_rand("acme:far:v1") is True and m._uses_rand("acme:near:v1") is False
-    assert m._uses_rand("acme:unlisted:v1") is False and asked and all(u.endswith("/modules") for u in asked)
+    assert m._uses_rand("acme:unlisted:v1") is False and asked and all(u.endswith("/modules?all=1") for u in asked)
     asked.clear()
     assert m._uses_rand("emporia:liars-dice:v1") is True and m._uses_rand("emporia:chess:v1") is False
     assert asked == [], "an installed module is read locally"
