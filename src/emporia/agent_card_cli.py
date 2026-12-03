@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from emporia import wire
+from emporia import person, wire
 
 
 def _cli():
@@ -276,14 +276,14 @@ def _link_target(cmd: str, name: str) -> _Target | None:
 
 def _agent_session() -> bool:
     """A command an agent's tool started. `--yes` skips the question, never this: publishing a wallet is the person's act."""
-    from emporia import person
     return person.agent_started()
 
 
 def _refuse_in_agent_session(cmd: str) -> bool:
     if _agent_session():
         print(f"agent {cmd}: an ERC-8004 link, mint or wallet change is a person's to change (it publishes a wallet address "
-              "or spends from a wallet); `--yes` does not stand in for them. Run it yourself, in your own terminal.")
+              "or spends from a wallet); `--yes` does not stand in for them. Run it yourself, in your own terminal "
+              f"(this process has {person.mark_seen()}; a terminal that inherited it from an agent's host must be opened again).")
         return True
     return False
 

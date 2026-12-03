@@ -45,7 +45,8 @@ def person_only(what: str = "this", profile: Any = None) -> None:
     if why := desktop_control.refusal(what, profile or agent_profile()):       # no override: an agent that can click could press "Sign"
         raise LinkError(why)
     if person.agent_started():
-        raise LinkError(f"{what} is a person's to do, in their own terminal: not from an agent's session")
+        raise LinkError(f"{what} is a person's to do, in their own terminal: not from an agent's session (this process has {person.mark_seen()}; "
+                         "a terminal that inherited it from an agent's host must be opened again)")
     try:
         from emporia import autonomy
         origin = autonomy.current().origin

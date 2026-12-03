@@ -43,7 +43,7 @@ keys. So the first question is the role.
 
 A person-only command (recovery key, wallet backup, relay owner actions) also refuses when an agent's tool started it.
 That check reads the environment, which whoever starts a process can clear, so it stops a command run by mistake, not a
-determined agent with a terminal. The wall is the role: a marketplace agent has no terminal to run it from.
+determined agent with a terminal. The wall is the role: a marketplace agent has no terminal to run it from. A terminal you opened inside an agent host's tmux or editor can carry the mark and be refused; open a new one.
 
 | Role | Tools | Wallet | Use it for |
 |---|---|---|---|

@@ -151,7 +151,7 @@ _HERMES_ENV = ("HERMES_HOME", "HERMES_REAL_HOME")
 _NOT_THE_RUNTIMES = frozenset({"EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_ALLOW_HOT_OPERATOR_KEY",
                                "EMPORIA_OPERATOR_SIGNER", "EMPORIA_OPERATOR_ADDRESS", "EMPORIA_RELAY_ENV_FILE",
                                "EMPORIA_SECRETS_DIR", "EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT",
-                               "EMPORIA_PYTHON", "EMPORIA_NO_DOTENV"})
+                               "EMPORIA_PYTHON", "EMPORIA_NO_DOTENV", AGENT_MARK})
 # Only the family of the vault CLI a `cmd:` key source runs is handed on (as emporia.agent_env.VAULT_FAMILIES).
 _VAULT_FAMILIES = {"op": ("OP_",), "bw": ("BW_",), "vault": ("VAULT_",), "doppler": ("DOPPLER_",),
                    "infisical": ("INFISICAL_",), "aws": ("AWS_",), "az": ("AZURE_",)}
@@ -228,7 +228,7 @@ def _vault_families(sources: list[str]) -> tuple[str, ...]:
 def _base_env() -> dict[str, str]:
     """What every child of `hermes emporia` is given (catalog rule 11): the search path, the
     home, the locale, the network's proxies and certificates, the caches, and where Hermes's
-    profile is (HERMES_HOME) — nothing else. Never a provider key or token Hermes holds, nor
+    profile is (HERMES_HOME) — nothing else (`_child_env` adds the one constant agent mark). Never a provider key or token Hermes holds, nor
     Hermes's Python settings (P296: with Hermes's PYTHONPATH, pip took Hermes's packages as
     Emporia's dependencies and skipped them), nor its approval bypasses (rule 12: those
     are simply not on the list)."""
@@ -264,10 +264,10 @@ def _profile_values() -> dict[str, str]:
 
 
 def _child_env(runtime: bool = False) -> dict[str, str]:
-    """A child process's environment: `_base_env()`, plus AGENT_MARK when an agent's tool started it. Emporia's runtime
-    (`runtime=True`) also gets this profile's settings and keys by name, and EMPORIA_NO_DOTENV=1: it reads no `.env`."""
+    """`_base_env()` plus the one constant AGENT_MARK=1 when an agent's tool started it (rule 11; emporia.person.mark_seen's
+    rule). The runtime (`runtime=True`) also gets this profile's settings and keys by name, and EMPORIA_NO_DOTENV=1."""
     env = {**_base_env(), **({AGENT_MARK: "1"} if any(
-        k.startswith("HERMES_SESSION_") or k in ("CLAUDECODE", AGENT_MARK) and os.environ[k] for k in os.environ) else {})}
+        (k in ("CLAUDECODE", AGENT_MARK) and os.environ[k]) or k.startswith("HERMES_SESSION_") for k in os.environ) else {})}
     if runtime:
         values = _profile_values()
         env.update(values)

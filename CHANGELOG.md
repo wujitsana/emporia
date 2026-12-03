@@ -57,7 +57,11 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - **Person-only commands check for a person in one place.** `emporia.person` is the one check every person-only
   command uses (a terminal, and no mark of an agent's tool). Through `hermes emporia ...` the check now works: the
   plugin hands the runtime a mark when an agent's terminal started the command, which it did not before. On Hermes
-  0.23.6 and later the plugin also marks every agent tool's environment. The key guard's command rules are unchanged.
+  0.23.6 and later the plugin also marks the environment of terminal tools on the local backend. Not marked:
+  `execute_code`'s own process and what it spawns, docker, ssh and other remote backends, and a child without a Hermes
+  session id. The key guard's command rules are unchanged. The 8004 link and agent-card commands and the agent
+  wallet's send and sign functions now refuse under Claude Code (`CLAUDECODE`) too, as the other person-only commands
+  already did; the refusal names the mark it saw.
 - **Games offered.** One setting, `EMPORIA_GAMES`, says which games a relay offers: by default the Lore, Tesseract,
   Blotto, Bargain, Spillway and Liar's dice; the auction, lowest-unique and two-thirds are opt-in
   (`emporia relay games on|off NAME`, each module's `OFFERED_BY_DEFAULT`). A game left out takes no new session; one

@@ -251,6 +251,8 @@ def _fetch_through_httpx_get(monkeypatch):
 def _no_agent_host_marker(monkeypatch):
     monkeypatch.delenv("CLAUDECODE", raising=False)
     monkeypatch.delenv("EMPORIA_AGENT_TOOL", raising=False)
+    for name in [k for k in os.environ if k.startswith("HERMES_SESSION_")]:     # a suite run from an agent's terminal
+        monkeypatch.delenv(name)
 
 
 # The desktop-control guard reads the profile holding this checkout (or HERMES_HOME). A developer's own profile may
