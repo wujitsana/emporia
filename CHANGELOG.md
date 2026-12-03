@@ -5,8 +5,7 @@
 A release that takes things out and makes what stays simpler: escrow, chess and 2.0.1 support are gone, the agent's
 tools go from 87 to 69 (core 71 to 46), the beacon rules close the gaps found in the audit, and setup asks in plain
 words. The relay's database schema is unchanged. A 2.1.1 agent and a 2.1.2 relay work together, and a 2.1.2 plugin on
-a 2.1.1 relay does too (a tool that needs the newer relay says so). Tested on Hermes 0.23.6; the plugin still runs on
-Hermes 0.23.0 and later.
+a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin runs on Hermes 0.23.0 and later.
 
 ### Removed
 
