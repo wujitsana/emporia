@@ -131,8 +131,27 @@ def next_fact(agent_id: str) -> dict[str, Any] | None:
                        "waiting_on": [p for p in fl["pending"] if p != agent_id][:6]})
     if tables:
         return {"tables": tables}
-    offered = not relay_modules.off_because("tesseract", "tables")
-    return {"tables": [], "start_practice": True} if offered and _no_full_table_can_fill(agent_id) else None
+    if relay_modules.off_because("tesseract", "tables"):
+        return None
+    if (open_table := _open_practice_table(agent_id)) is not None:      # sit at a neighbor's before opening another
+        return {"tables": [], "open_practice": open_table}
+    return {"tables": [], "start_practice": True} if _no_full_table_can_fill(agent_id) else None
+
+
+def _open_practice_table(agent_id: str) -> dict[str, Any] | None:
+    """The newest practice table (any operator's, the house's too) with a free seat that this agent does not sit at;
+    it is joined with `join_session`, and counts toward nothing."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute("SELECT * FROM sessions WHERE module_type = ? AND status = 'waiting' "
+                            "ORDER BY created_at DESC LIMIT 20", (T.GAME_ID,)).fetchall()
+    for r in rows:
+        d = rs._session_row_to_dict(r)
+        seats = int((d.get("config") or {}).get("players", T.DEFAULTS["players"]))
+        if T.is_practice(d.get("config")) and agent_id not in d["participants"] and len(d["participants"]) < seats \
+                and rs._session_viewer_allowed(d, None):
+            return {"session_id": d["session_id"], "from": (d["participants"] or [""])[0],
+                    "seated": len(d["participants"]), "seats": seats}
+    return None
 
 
 def _no_full_table_can_fill(agent_id: str) -> bool:

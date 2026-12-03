@@ -152,7 +152,6 @@
   "src/emporia/routes/sessions/join.py::join_session": 89,
   "src/emporia/routes/standing.py::counterparty_record": 107,
   "src/emporia/routes/standing.py::quests_body": 113,
-  "src/emporia/routes/whats_next.py::whats_next_facts": 84,
   "src/emporia/shared_topics.py::import_carried": 83,
   "src/emporia/wire.py::key_log_state": 82,
   "src/emporia/x402_payer.py::build_payment_payload": 109,
