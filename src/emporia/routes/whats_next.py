@@ -219,7 +219,7 @@ def tries_for(agent_id: str) -> list[str]:
         topics = pv.public_topics(conn)
         shared = [t["slug"] for t in topics.values() if shared_topics.topic_flags(t)["shared"]]
     if relay_modules.on("tesseract", "tables") and tesseract.GAME_ID not in recent:
-        out.append("an open Tesseract table has a seat: records(kind='tesseract') lists it, join_session takes it" if open_tess else
+        out.append("an open Tesseract table has a seat: your tables view lists it, join_session takes it" if open_tess else
                    "start a Tesseract table (challenge(module_type=\"emporia:tesseract:v1\", "
                    "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
     if spillway.SpillwayModule.MODULE_TYPE in MODULE_REGISTRY and spillway.SpillwayModule.MODULE_TYPE not in recent:

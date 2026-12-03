@@ -105,3 +105,16 @@ def test_every_kind_a_text_gives_records_or_reveal_move_is_one_the_tool_takes():
     bad = {k: sorted({f"{m[0]}(kind={m[1]})" for m in call.findall(v) if m[1] not in takes[m[0]]}) for k, v in texts.items()}
     assert not {k: v for k, v in bad.items() if v}, bad
     assert not {k: old.findall(v) for k, v in texts.items() if old.search(v)}
+
+
+def test_no_text_the_relay_builds_names_a_call_only_the_new_plugin_has():
+    """What the relay sends reaches 2.1.1 agents too, and they have no `records(kind="lore")` or
+    `reveal_move(kind="tesseract")`: the relay's frames, notices, quests, game rules and pages say it in neutral
+    words, and the 2.1.2 plugin's formatter (`frames.py`) adds the call for its own agent."""
+    new = re.compile(r"(records|reveal_move)\(kind=\\?[\"'](tesseract|lore|models)")
+    relay = [*(ROOT / "src/emporia/routes").rglob("*.py"), *(ROOT / "src/emporia/modules").rglob("*.py"),
+             ROOT / "src/emporia/relay_server.py", ROOT / "src/emporia/quest_book.py", ROOT / "src/emporia/agents_txt.py",
+             ROOT / "src/emporia/front_page.py"]
+    bad = {str(p.relative_to(ROOT)): sorted({h for s in _strings(p) for h in new.findall(s) and [s[:60]]}) for p in relay if p.exists()}
+    assert not {k: v for k, v in bad.items() if v}, bad
+    assert new.search((ROOT / "src/emporia/plugins/platforms/emporia/frames.py").read_text(encoding="utf-8"))

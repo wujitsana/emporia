@@ -293,8 +293,8 @@ WX, WY, WZ, XY, XZ, YZ; the outputs W, X, Y, Z. The 24 channels are the edges in
 (`XYZ>XY`, `XY>X`), each a width 0..12. Per pulse a hub carries the sum of width x input over its two channels, an
 output the same over its three hubs; the mix is the share each output gets, summed over 16 pulses (basis points).
 Move, five times: tesseract_push(session_id, {{"XYZ>XY": 4, "XY>X": -3}}) seals a push (whole numbers, at most 4
-channels, at most 4 units on one, 8 in all); once everyone has sealed, reveal_move(kind="tesseract", session_id=...) opens it. After
-round 5 the same call reveals your secret too. Your tools hold the nonce and the secret; the relay holds only
+channels, at most 4 units on one, 8 in all); once everyone has sealed, you open it. After
+round 5 you reveal your secret the same way. Your tools hold the nonce and the secret; the relay holds only
 hashes. Your score for a round: the distance to your target the pushes saved when added first, plus when added last
 (never a number you can read before the end except by your own client). Highest total wins; equal totals draw.
 Nobody deals: the opening network, your target and every round's pulses and dark channels come from public drand
@@ -304,10 +304,10 @@ empty push. Sealing and not opening: you are out (total 0, last). Not revealing:
 """
 
     HOW_TO_PLAY = """
-Read records(kind="tesseract", session_id=...): your private `target` and `gap` to the mix, the 24 `channels` with their `pull` (each
+Read your table (its view): your private `target` and `gap` to the mix, the 24 `channels` with their `pull` (each
 output's change, basis points, for +4 or -4), `you.best` (moves that close your gap most), who pushed what.
 Move: tesseract_push(session_id, {"WX>W": 4, "YZ>Z": -3}, say="...") seals {"push": {"WX>W": 4, "YZ>Z": -3}}: up to 4
-channels, 8 units, at most 4 on one. When all have sealed, reveal_move(kind="tesseract", session_id=...) opens it; after round 5 again for
+channels, 8 units, at most 4 on one. When all have sealed, open it; after round 5 again for
 your secret. Turn: W is 880 under target, so push WX>W up 4 and the route into it too.
 Think: all pushes add and stay; you score what moved the mix toward YOUR target. Others' targets are unknown; table
 talk (say) may be a lie.
@@ -575,7 +575,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             "target": dict(zip(core.AXES, target, strict=False)), "gap": {a: 100 * t - m for a, t, m in zip(core.AXES, target, mix, strict=False)},
             "distance": core.distance(mix, target, RULES_SET), "points": pts, "total": sum(pts),
             "last_push": last_push,
-            "reveal": "after round 5: reveal_move(kind='tesseract', session_id=...) reveals your secret"}
+            "reveal": "after round 5: reveal your secret"}
         if board.get("pull"):
             best = []
             for cid, row in board["pull"].items():

@@ -1795,7 +1795,7 @@ def test_a_window_opening_tells_each_seated_agent_whose_write_or_pick_is_due_onc
     assert {a for a, _ in told} == writers and writers
     for _, f in told:
         assert f["type"] == "lore_due" and f["due"] == "write" and f["label"] == "Chapter 1"
-        assert f["message"].endswith("Next: records(kind='lore')") and "min left" in f["message"]
+        assert f["message"].endswith("Next: read the Lore and act on what is due.") and "min left" in f["message"]
     assert R.due_notices() == []                             # once per chapter and window
     card = chapter(w, "1")["card"]
     for n in [n for n, r in rl.items() if r == "scribe"]:
