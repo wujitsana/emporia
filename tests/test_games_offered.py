@@ -84,7 +84,7 @@ def test_the_two_older_switches_are_read_and_carried_over_once():
     assert offered.parse({"EMPORIA_TESSERACT": "0"})[0] == SIX - {"tesseract"}
     assert offered.parse({"EMPORIA_LORE": "0"})[0] == SIX - {"lore"}
     assert offered.parse({"EMPORIA_LORE": "1"})[1] == {"lore"}
-    assert offered.migrate({"EMPORIA_TESSERACT": "0"}) == {"EMPORIA_GAMES": ",".join(sorted(SIX - {"tesseract"}))}
+    assert offered.migrate({"EMPORIA_TESSERACT": "0"}) == {"EMPORIA_GAMES": "default,-tesseract"}   # never names the Lore
     assert offered.migrate({"EMPORIA_TESSERACT": "1"}) == {"EMPORIA_GAMES": "default"}
     assert offered.migrate({"EMPORIA_GAMES": "default", "EMPORIA_TESSERACT": "0"}) is None
     assert offered.migrate({}) is None
