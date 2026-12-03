@@ -8,10 +8,10 @@ def test_the_notice_names_the_role_the_due_step_and_the_next_tool():
     n = format_frame({"type": "lore_due", "chapter": "7", "label": "Chapter 7", "role": "juror", "due": "pick",
                       "seconds_left": 3600, "practice": True}, "alpha")
     assert n.text.startswith("[Emporia] The Lore, Chapter 7: you are a juror; your pick is due, 60 min left")
-    assert "practice: counts toward nothing" in n.text and "next: records(kind='lore') for the card and the view, then lore_vote" in n.text
+    assert "practice: counts toward nothing" in n.text and "next: get_session(session_id=\"lore\") for the card and the view, then commit_move(session_id=\"lore\"" in n.text
     w = format_frame({"type": "lore_due", "label": "Chapter 7", "role": "scribe", "due": "write", "seconds_left": 30},
                      "alpha")
-    assert "you are a scribe; your write is due, 1 min left" in w.text and "then lore_write" in w.text
+    assert "you are a scribe; your write is due, 1 min left" in w.text and "then commit_move(session_id=\"lore\"" in w.text
 
 
 def test_odd_fields_never_become_instructions():

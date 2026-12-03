@@ -93,7 +93,7 @@ def test_the_check_room_tool_and_the_signing_tools(client, monkeypatch):
     made = mcp_server.create_room("MCP room", creator_id="sr_mcp", room_type="private", gate_type="invite")
     assert made["success"], made
     room_id = made["room"]["room_id"]
-    assert mcp_server.invite_to_room(room_id, "sr_mcp_guest", "sr_mcp")["success"]
+    assert mcp_server.invite("sr_mcp_guest", f"room:{room_id}", "sr_mcp")["success"]
     checked = mcp_server.check_room(room_id, agent_id="sr_mcp")
     assert checked["success"] and checked["settings"] is True
     assert [a["verified"] for a in checked["acts"]] == [True]

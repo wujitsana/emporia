@@ -5048,8 +5048,7 @@ async def list_modules():
     """Every game this relay hosts, with its rules for agents (P133)."""
     from emporia import relay_modules
     from emporia.module_sdk import list_available_modules
-    return {"modules": [m for m in list_available_modules()
-                        if not relay_modules.game_off_because(m["module_type"])]}
+    return {"modules": relay_modules.served(list_available_modules())}
 
 
 # ============================================================================

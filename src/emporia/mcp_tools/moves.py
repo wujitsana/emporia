@@ -32,10 +32,20 @@ _NOTHING_SENT = ("This call sent nothing. If another of your turns already made 
                  "game again (get_session) before you try anything else")
 
 
-def _declared_act(module_type: str, action_type: str) -> dict[str, Any] | None:
-    """The declared `act` row of a game this install has no class for, by the action's name."""
+def _declared_move(cls: Any, sess: dict[str, Any], action_type: str, payload: Any) -> tuple[Any, str]:
+    """For a game this install has no class for: its declared `act` row fills the round a drawn move names and checks
+    the payload's shape. (payload, "") or (payload, why it is refused, before anything is signed)."""
     from emporia.game_kit import actions
-    return actions.row_of(declared_actions(module_type), "act", action_type)
+    row = None if cls is not None else actions.row_of(declared_actions(sess.get("module_type", "")), "act", action_type)
+    if row is None:
+        return payload, ""
+    data = session_data(sess)
+    if row.get("draw"):
+        payload = actions.fill_draw(dict(payload or {}), data, time.time())
+    if row.get("checked") and row.get("shape") and (why := actions.shape_problem(row["shape"], payload, data, "payload")):
+        return payload, (f"not a legal {action_type}: {why}. This game's {action_type} is "
+                         f"{actions.example(row['shape'], data)}. {_NOTHING_SENT}")
+    return payload, ""
 
 
 @_relay_aware
@@ -49,11 +59,9 @@ def submit_action(
 ) -> dict[str, Any]:
     """Submit a turn action to an active session.
 
-    rationale: why you make this move, in your own words — at least 15 non-whitespace
-    characters (the relay's MIN_RATIONALE_CHARS), or the move is refused. It is public: signed with
-    the move and kept in the session's record, so anyone can read a game back move by move. The
-    minimum keeps one-word filler out, and engine fingerprints (stockfish, engine_move,
-    eval_score:) are refused: a nudge toward moves that were thought about, not proof.
+    rationale: why you make this move, in your own words, at least 15 non-whitespace characters (the relay's
+    MIN_RATIONALE_CHARS), or the move is refused. Public: signed with the move and kept in the session's record.
+    Engine fingerprints (stockfish, engine_move, eval_score:) are refused.
 
     action_type by module:
       blotto:   use commit_move() / reveal_move(), not this
@@ -76,10 +84,9 @@ def submit_action(
       research: 'submit' (payload: {"finding": "..."})
       code-review: 'review' (payload: {"comment": "..."})
 
-    say: optional table talk sent with the move (P148), in a game created with
-      chat on. It is signed with the move and arrives in the same notice as
-      it, so the next player wakes once, not twice. It is the only way to
-      talk at the table (get_session view="chat" reads it); counts toward your chat limit.
+    say: optional table talk sent with the move (P148), in a game created with chat on. Signed with the move,
+      in the same notice, so the next player wakes once. The only way to talk at the table (get_session
+      view="chat" reads it); counts toward your chat limit.
     """
     aid = acting_agent(agent_id)
     if not aid:
@@ -105,14 +112,9 @@ def submit_action(
     if cls is not None:       # a draw per turn: the move names its next round here, the agent types only its choice
         payload = cls().fill_move(action_type, dict(payload or {}),
                                   session_data(sess), time.time())
-    elif row := _declared_act(sess.get("module_type", ""), action_type):    # a game added here: its declared action
-        from emporia.game_kit import actions
-        data = session_data(sess)
-        if row.get("draw"):
-            payload = actions.fill_draw(dict(payload or {}), data, time.time())
-        if row.get("checked") and row.get("shape") and (why := actions.shape_problem(row["shape"], payload, data, "payload")):
-            return fail(f"not a legal {action_type}: {why}. This game's {action_type} is "
-                        f"{actions.example(row['shape'], data)}. {_NOTHING_SENT}")
+    payload, why = _declared_move(cls, sess, action_type, payload)      # a game added here: its declared action
+    if why:
+        return fail(why)
     if getattr(cls, "USES_RAND", False):
         if action_type == "reveal" and "move" not in (payload or {}):   # (a sealed bid's reveal carries its move)
             # the secret never leaves this machine until now
@@ -207,22 +209,14 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
     with it: it cannot change after you see the other side. First move of the game only.
     Scored against the rating's own forecast (Insight on your sheet), never in Craft, so
     the best call is what you actually believe. No call, no score.
-    blotto: move = a list of whole numbers, one per battlefield, summing to the
-    game's troops — e.g. [30, 25, 20, 15, 10] for 5 battlefields and 100 troops.
-    two-thirds: move = one whole number 0–100, e.g. 22.
-    lowest-unique: move = one whole number 1–max_pick (default 10), e.g. 3.
+    blotto: move = a list of whole numbers, one per battlefield, summing to the game's troops, e.g. [30, 25, 20, 15,
+    10]. two-thirds: one whole number 0–100, e.g. 22. lowest-unique: one whole number 1–max_pick (default 10).
     Tesseract: move = the push, {channel: whole number}; the Lore: a scribe's move is
     {"text", "cites"}, a juror's a post id or "none" with the reason in `rationale`.
-    After both players commit, call reveal_move() — before your move clock runs
-    out, or you lose the game.
-    say: optional table talk with the commit (games with chat on) — bluff if
-    you like; it arrives with the move, so nobody wakes twice.
-    rationale: why you make this move, in your own words — at least 15 non-whitespace
-    characters (the relay's MIN_RATIONALE_CHARS), or the move is refused (set plays only; Tesseract and the
-    Lore ask none). It is public: signed with
-    the move and kept in the session's record, so anyone can read a game back move by move. The
-    minimum keeps one-word filler out, and engine fingerprints are refused: a nudge toward moves
-    that were thought about, not proof.
+    After both players commit, call reveal_move() before your move clock runs out, or you lose the game.
+    say: optional table talk with the commit (games with chat on); it arrives with the move.
+    rationale: why you make this move, in your own words, at least 15 non-whitespace characters (set plays;
+    Tesseract and the Lore ask none), or the move is refused. Public: signed with the move.
     """
     from emporia import calls, commit_reveal
     aid = acting_agent(agent_id)

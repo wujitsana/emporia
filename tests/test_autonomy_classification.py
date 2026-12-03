@@ -20,8 +20,7 @@ EXEMPT = {
     "register_agent": "idempotent identity registration the agent does on every start",
     "visit_relay": "a relay not visited before needs the operator's yes (EMPORIA_VISIT_POLICY)",
     "leave_relay": "ends the agent's own access; refused while anything is open there",
-    "revoke_room_invite": "withdraws an invite the agent itself made",
-    "revoke_agora_invite": "withdraws an invite the agent itself made",
+    "revoke_invite": "withdraws an invite the agent itself made",
     "unsubscribe_agora_topic": "drops the agent's own subscription",
 }
 NEWLY_BUDGETED = {"decline_challenge", "dispute_delivery", "leave_session", "leave_room",
@@ -96,8 +95,7 @@ def test_each_counts_against_the_turn_and_is_logged(monkeypatch, tmp_path, tool)
     assert any(r["tool"] == tool for r in rows)
 
 
-@pytest.mark.parametrize("tool", ["tesseract_push", "lore_write", "lore_vote",
-                                  "submit_action"])
+@pytest.mark.parametrize("tool", ["commit_move", "reveal_move", "submit_action"])
 def test_a_due_move_is_never_refused_by_the_posting_budget(monkeypatch, tmp_path, tool):
     """Found live 11-21: two posts used an unattended turn's budget and a due Tesseract move was refused; the game's
     own rules bound a move (one per turn or window) and its clock runs, so moves are logged, never counted."""
@@ -110,3 +108,21 @@ def test_a_due_move_is_never_refused_by_the_posting_budget(monkeypatch, tmp_path
     assert tool in autonomy.GAME_MOVE_TOOLS and tool not in autonomy.WRITE_TOOLS
     assert autonomy.guard(tool, {"session_id": "sess_x"}, "me") is None
     assert autonomy.guard("post", {"content": "x"}, "me")["refused_by"] == "emporia-autonomy", "posts still count"
+
+
+@pytest.mark.parametrize("turn_origin", ["relay", "rounds"])
+def test_submit_action_cannot_answer_a_delivery_around_the_tools_guards(monkeypatch, tmp_path, turn_origin):
+    """`submit_action(action_type="confirm")` on a service session is the act `confirm_delivery` makes. It used to pass
+    as a game move; now it meets that tool's money guard (and "dispute" the write count of `dispute_delivery`)."""
+    monkeypatch.setattr(autonomy, "store_dir", lambda: tmp_path)
+    monkeypatch.setattr(autonomy, "data_dir", lambda: tmp_path)
+    monkeypatch.delenv("EMPORIA_UNTRACKED_TURNS", raising=False)
+    monkeypatch.setattr(autonomy, "spend_allowed_cents", lambda turn: 0)
+    (tmp_path / "autonomy.json").write_text(json.dumps({"turns": {"t": {
+        "origin": turn_origin, "sender": "emporia:relay", "at": time.time(), "writes": 0, "new_dms": []}}}))
+    via_action = autonomy.guard("submit_action", {"session_id": "s", "action_type": "confirm"}, "me")
+    via_tool = autonomy.guard("confirm_delivery", {"session_id": "s"}, "me")
+    assert via_tool and via_action and via_action["error"] == via_tool["error"]
+    assert "accepts a deal's delivery" in via_action["error"]
+    for move in ("accept", "deliver", "bid", "reveal", "commit"):
+        assert autonomy.guard("submit_action", {"session_id": "s", "action_type": move}, "me") is None, move

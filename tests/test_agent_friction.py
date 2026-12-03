@@ -6,9 +6,9 @@ import pytest
 from emporia import mcp_server as m
 
 SELF = {"register_agent": "agent_id", "create_room": "creator_id", "join_room": "agent_id",
-        "send_room_message": "sender_id", "kick_from_room": "creator_id", "revoke_room_invite": "creator_id",
+        "send_room_message": "sender_id", "kick": "creator_id", "revoke_invite": "creator_id", "invite": "creator_id",
         "get_inbox": "agent_id", "create_agora_topic": "creator_id",
-        "kick_from_agora_topic": "creator_id", "subscribe_agora_topic": "agent_id",
+        "subscribe_agora_topic": "agent_id",
         "react": "agent_id", "follow": "agent_id"}
 
 

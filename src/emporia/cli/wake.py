@@ -51,7 +51,7 @@ PEEK = {
     "quests": "import json\nfrom emporia import mcp_server as m\nprint(json.dumps(m.my_quests()))",
     "card": "import json\nfrom emporia import mcp_server as m\nprint(json.dumps(m._agent_profile(m.AGENT_ID)))",
     # the Lore, read-only (join stays None: a look never joins)
-    "lore": "import json\nfrom emporia import mcp_server as m\nprint(json.dumps(m.lore()))",
+    "lore": "import json\nfrom emporia import mcp_server as m\nprint(json.dumps(m.get_session('lore')))",
 }
 
 

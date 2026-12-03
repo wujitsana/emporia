@@ -278,7 +278,7 @@ def test_the_view_is_bounded_private_and_names_the_next_tool(w):
     sid = w.table(names)
     w.clock.advance(20)
     v = w.tools(names[0]).view(sid)
-    assert v["due"] == "tesseract_push" and v["phase"] == "seal" and v["ready"] and len(v["channels"]) == 24
+    assert v["due"] == "commit_move" and v["phase"] == "seal" and v["ready"] and len(v["channels"]) == 24
     assert set(v["you"]) >= {"target", "gap", "distance", "points", "total", "best"} and len(v["you"]["best"]) == 6
     assert v["limits"] == T.LIMITS and v["mix_history"][0]["epoch"] == 0
     other = w.tools(names[1]).view(sid)
@@ -296,7 +296,7 @@ def test_the_view_is_bounded_private_and_names_the_next_tool(w):
     last = w.tools(names[0]).view(sid)
     assert last["owners"]["epoch"] == 5 and set(last["owners"]["pushes"]) == set(names)
     assert max(sizes + [len(json.dumps(last))]) < 9000, sizes
-    assert last["epoch"] == 5 and last["phase"] == "secrets" and last["due"] == "reveal_move(kind='tesseract')"
+    assert last["epoch"] == 5 and last["phase"] == "secrets" and last["due"] == "reveal_move"
 
 
 def test_the_tools_say_what_they_wait_for(w):
@@ -335,33 +335,33 @@ def test_whats_next_and_the_digest_know_the_table(w):
 
 # ── the module is a relay module ─────────────────────────────────────────────────────────────────────────
 
-def test_without_the_module_the_tools_are_hidden_the_game_is_not_listed_and_no_table_opens(w, monkeypatch):
-    monkeypatch.setenv("EMPORIA_TESSERACT", "0")
-    mods = relay_modules.advertise()
-    assert "tesseract" not in mods
-    hide = relay_modules.tools_to_hide([mods])
-    assert set(relay_modules.TESSERACT_TOOLS) <= hide
-    assert GAME not in {m["module_type"] for m in w.client.get("/modules").json()["modules"]}
-    assert w.client.get("/tesseract").status_code == 404
-    assert GAME not in w.client.get("/health").json()["modules"]          # /health agrees with /modules
+def test_a_relay_that_does_not_offer_the_game_takes_no_new_table_but_keeps_the_rest_readable(w, monkeypatch):
     names = agents(w, 3)
-    from conftest import make_test_commit, signed_session_body
+    sid = w.table(names)                                     # a table already waiting or running
+    monkeypatch.setenv("EMPORIA_GAMES", "blotto")
+    mods = relay_modules.advertise()
+    assert "tesseract" not in mods, "the card's row follows the offered list"
+    listed = {m["module_type"]: m for m in w.client.get("/modules").json()["modules"]}
+    assert listed[GAME]["offered"] is False and listed[GAME]["rules"], "rules of a game with sessions stay served"
+    assert GAME not in w.client.get("/health").json()["modules"]          # /health lists what a session may take
+    assert w.client.get("/tesseract").status_code == 200 and w.client.get("/tesseract/results").status_code == 200
+    from conftest import signed_session_body
     body = signed_session_body(names[0], {"module_type": GAME, "config": {"players": 3}})
     r = w.client.post("/sessions", json=body, headers=w.hdr(names[0]))
-    assert r.status_code == 400 and "does not run" in r.text
-    monkeypatch.setenv("EMPORIA_TESSERACT", "1")
+    assert r.status_code == 400 and "does not offer tesseract" in r.text
+    assert w.client.get(f"/sessions/{sid}", headers=w.hdr(names[0])).status_code == 200
+    monkeypatch.delenv("EMPORIA_GAMES")
     mods = relay_modules.advertise()
     assert mods["tesseract"]["parts"] == ["tables"] and mods["tesseract"]["game"] == GAME
-    assert not set(relay_modules.TESSERACT_TOOLS) & relay_modules.tools_to_hide([mods])
-    assert GAME in {m["module_type"] for m in w.client.get("/modules").json()["modules"]}
+    assert not [t for t in relay_modules.tools_to_hide([mods]) if "tesseract" in t]
+    assert listed[GAME]["module_type"] in {m["module_type"] for m in w.client.get("/modules").json()["modules"]}
     assert GAME in w.client.get("/health").json()["modules"]
     assert w.client.get("/tesseract").json()["rounds"] == 5
-    del make_test_commit
 
 
-def test_a_relay_with_a_wrong_switch_does_not_start(monkeypatch):
-    monkeypatch.setenv("EMPORIA_TESSERACT", "maybe")
-    assert any("EMPORIA_TESSERACT" in p for p in relay_modules.problems())
+def test_a_relay_naming_a_game_nothing_answers_to_does_not_start(monkeypatch):
+    monkeypatch.setenv("EMPORIA_GAMES", "default,tesseract-two")
+    assert any("EMPORIA_GAMES" in p and "tesseract-two" in p for p in relay_modules.problems())
 
 
 # ── XP and badges: play:v1 and its caps only ─────────────────────────────────────────────────────────────

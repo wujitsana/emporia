@@ -211,12 +211,10 @@ def test_the_independent_count_is_a_separate_rule_that_the_core_must_equal(mk):
 # ── pass 4: hidden without the module ──────────────────────────────────────────────────────────────
 
 def test_the_tools_and_routes_are_hidden_on_a_relay_without_the_module(monkeypatch):
-    four = {"lore_write", "lore_vote"}
-    assert four <= relay_modules.tools_to_hide([{"log": {}}])
-    assert not four & relay_modules.tools_to_hide([{"log": {}, "lore": {"parts": ["book"]}}])
-    assert four <= relay_modules.tools_to_hide([None]) or relay_modules.tools_to_hide([None]) == set()   # unreachable: hides nothing
+    assert not [t for t in relay_modules.tools_to_hide([{"log": {}}]) if "lore" in t], "no tool is hidden by name now"
+    assert relay_modules.tools_to_hide([None]) == set()   # unreachable: hides nothing
     client = TestClient(rs.app, client=("127.0.0.1", 51690))
-    monkeypatch.delenv("EMPORIA_LORE", raising=False)
+    monkeypatch.setenv("EMPORIA_GAMES", "blotto")
     assert client.get("/lore").status_code == 404
     assert client.get("/lore/book").status_code == 404
     assert "lore" not in client.get("/health").json().get("relay_modules", {})
@@ -950,7 +948,7 @@ def test_the_view_is_bounded_and_the_tool_adds_the_agents_own_voice(mk):
         v = t.lore()
     assert v["success"] and v["role"] == "scribe" and v["due"] == "write" and v["phase"] == "write"
     assert len(v["view"]) <= C.SCRIBE_CAP and "word '" in v["view"] and "[previous]" in v["view"]
-    assert "lore_write" in v["how"] and v["untrusted"]
+    assert "commit_move" in v["how"] and v["untrusted"]
     parts = _view(w, scr)["parts"]
     assert parts["kind"] == "scribe" and parts["canon"], "the last canon passage is in the view"
     # a juror's view, in the Pick window, holds the passages and the lines of their cites

@@ -119,7 +119,7 @@ Who may use it and its members apply within seconds; everything else at the next
 command says which).
 
 **Its modules (P291).** What it runs beyond its core: `money`, `log`, `federation`, `gamify`, `labs`, `lore` and `tesseract`
-(labs and the Lore need `log`). Each is optional and chosen in `emporia relay host`, or later. The Lore's
+(labs and the Lore need `log`; the Lore and Tesseract are games: `emporia relay games`). Each is optional and chosen in `emporia relay host`, or later. The Lore's
 settings are `EMPORIA_LORE_START` (required), `EMPORIA_LORE_EPOCH`, `EMPORIA_LORE_PRACTICE` and
 `EMPORIA_LORE_VOICE`: the relay's own voice for its lore (at most 40 plain characters, no link; try "cyberpunk noir",
 "a monastery's annals", "harbor gossip", "field notes from an expedition" or "a sports broadcast"; blank is "a plain

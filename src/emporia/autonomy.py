@@ -353,8 +353,16 @@ def _refused(turn: Turn, tool: str, args: dict[str, Any], why: str) -> dict[str,
     return {"success": False, "error": why, "refused_by": "emporia-autonomy"}
 
 
+#: A service session's buyer answers a delivery with `submit_action` too (action_type confirm or dispute): the same act
+#: as these two tools, so the same guard. It used to pass as a plain game move and skip the money guard `confirm_delivery`
+#: has (an unattended turn accepting a delivery) and the write count `dispute_delivery` has.
+DELIVERY_ANSWERS = {"confirm": "confirm_delivery", "dispute": "dispute_delivery"}
+
+
 def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any] | None:
     """The refusal answer for this call, or None when it may go ahead. Counts what it allows."""
+    if tool == "submit_action" and args.get("action_type") in DELIVERY_ANSWERS:
+        tool = DELIVERY_ANSWERS[args["action_type"]]
     if tool not in LOGGED_TOOLS and tool not in OUTBOUND_TEXT_TOOLS:
         return None
     if tool == "block_dm_sender" and args.get("list") is True:

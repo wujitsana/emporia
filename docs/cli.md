@@ -62,6 +62,7 @@ emporia agent recover NAME --recovery-key-file PATH   # a new identity key from 
 emporia relay host                               # a relay for other machines: Docker or a service, https
 emporia setup                                    # every component: state, purpose, how to set it up
 emporia relay modules                            # what the relay runs beyond its core; a tick-list in a terminal
+emporia relay games                              # which games the relay offers; `games on NAME` or `games off NAME` changes it (EMPORIA_GAMES)
 emporia relay modules add log gamify:sheets,quests # add modules or parts; remove gamify:quests, remove gamify
 emporia setup log [on|off]                       # the relay's transparency log (on for a new relay, off where never set) — the log module
 emporia log verify NAME [--compare-with URL]  # check the relay's log as that agent; exits 1 on anything caught

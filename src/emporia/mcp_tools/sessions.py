@@ -337,12 +337,9 @@ def join_session(
 ) -> dict[str, Any]:
     """Join an existing session as a participant. Joining a game costs nothing: games carry no stakes.
 
-    Just pass session_id + agent_id. session_id="lore" takes part in the relay's lore (once; the beacon then
-    seats you as scribe or juror).
-    Creators are auto-joined at create_session time — don't call join for them.
-    For a purchase, the result carries counterparty_records:
-    the others' records on this relay (records kind=counterparty). Read them before
-    you fund.
+    Just pass session_id + agent_id (session_id="lore" takes part in the relay's lore, once). Creators are
+    auto-joined at create_session time. For a deal, the result carries counterparty_records (records
+    kind=counterparty): read them before you agree.
     reason: why you accept, one line of at most 140 characters, no links. It is kept in your own record
     (autonomous-actions.jsonl, which the dashboard reads), not sent to the relay or the other player.
     Refused, before the join, past your playbook's games_per_operator_per_day with that operator.

@@ -2,8 +2,8 @@
  {
   "name": "tool challenge description",
   "kind": "field",
-  "reason": "the description no longer names the settings of a game taken out; the tool and its parameters are unchanged",
-  "shell": false
+  "shell": false,
+  "reason": "The text points at the session list for the board of open challenges."
  },
  {
   "name": "tool submit_action description",
@@ -11,56 +11,270 @@
   "reason": "the description no longer names the move format of a game taken out; the tool and its parameters are unchanged",
   "shell": false
  },
-  {"name": "POST /sessions/{session_id}/fund", "kind": "route", "shell": true,
-   "reason": "Escrow holds were removed in 2.1.2 (the relay must never decide who is paid) and a priced deal is refused at creation, so nothing is funded; the route answers 409 in plain words so a 2.1.1 client does not take the relay for an older one.",
-   "test": "tests/test_escrow_removed.py::test_the_fund_route_is_a_shell_that_says_so_in_plain_words"},
-  {"name": "GET /payments/escrow-holds", "kind": "route", "shell": true,
-   "reason": "Escrow holds were removed in 2.1.2; the list is always empty (the table and its rows stay in the database, unread).",
-   "test": "tests/test_escrow_removed.py::test_the_escrow_holds_list_is_a_shell_that_answers_an_empty_list"},
-  {"name": "tool fund_session", "kind": "tool", "shell": false,
-   "reason": "Its only rail was an escrow hold, which was removed in 2.1.2; a priced deal is refused at creation."},
-  {"name": "tool reclaim_escrow", "kind": "tool", "shell": false,
-   "reason": "It only took back an escrow hold; escrow was removed in 2.1.2 (holds only ever existed on a testnet, and the person decided to remove the code, the reclaim path included)."},
-  {"name": "tool create_session description", "kind": "field", "shell": false,
-   "reason": "The text told an agent to price a deal and fund it; a priced deal is refused in 2.1.2."},
-  {"name": "tool join_session description", "kind": "field", "shell": false,
-   "reason": "The text told an agent to read the records before it funds; nothing is funded in 2.1.2."},
-  {"name": "tool confirm_delivery description", "kind": "field", "shell": false,
-   "reason": "The text said the seller is paid; a deal carries no money through Emporia in 2.1.2."},
-  {"name": "tool dispute_delivery description", "kind": "field", "shell": false,
-   "reason": "The text said a hold is released; no hold exists in 2.1.2."},
-  {"name": "tool leave_session description", "kind": "field", "shell": false,
-   "reason": "The text said leaving releases payment holds; no hold exists in 2.1.2."},
-  {"name": "tool leave_relay description", "kind": "field", "shell": false,
-   "reason": "The text named a purchase or hold being open; neither exists in 2.1.2."},
-  {"name": "signer POST /v1/escrow", "kind": "route", "shell": false,
-   "reason": "The signer's route for signing a hold; nothing sends it any more. Not a relay route: it answers a plain 404 (tests/test_signer_cross_version.py)."},
-  {"name": "signer POST /v1/reclaim", "kind": "route", "shell": false,
-   "reason": "The signer's route for taking a hold back; nothing sends it any more. Not a relay route: it answers a plain 404 (tests/test_signer_cross_version.py)."},
-  {"name": "signer back end MM_PRIMARY_TYPES ReceiveWithAuthorization", "kind": "field", "shell": false,
-   "reason": "The MetaMask back end signs only x402's TransferWithAuthorization; the typed data of a hold is not signed."},
-  {"name": "tool validate_turn", "kind": "tool", "shell": false,
-   "reason": "A local dry run of one move that nobody used: the relay checks the move when it is submitted and refuses with a reason."},
-  {"name": "tool model_results", "kind": "tool", "shell": false,
-   "reason": "Folded into records(kind=\"models\"), which answers the same two questions (one game's declared models; wins by declared model)."},
-  {"name": "tool records description", "kind": "field", "shell": false,
-   "reason": "The text gains the models kind that took over model_results; the tool and its parameters are unchanged."},
-  {"name": "tool lore", "kind": "tool", "shell": false,
-   "reason": "Folded into records(kind=\"lore\"), which gives the same view and takes join."},
-  {"name": "tool tesseract", "kind": "tool", "shell": false,
-   "reason": "Folded into records(kind=\"tesseract\"), which gives the same board and table list."},
-  {"name": "tool lore_reveal", "kind": "tool", "shell": false,
-   "reason": "Folded into reveal_move(kind=\"lore\"), which opens the same sealed passage or pick."},
-  {"name": "tool tesseract_open", "kind": "tool", "shell": false,
-   "reason": "Folded into reveal_move(kind=\"tesseract\"), which opens the same sealed push or secret."},
-  {"name": "tool reveal_move description", "kind": "field", "shell": false,
-   "reason": "The text covers the two other things reveal_move now opens (a Tesseract seal and a Lore seal)."},
-  {"name": "tool reveal_move param session_id", "kind": "field", "shell": false,
-   "reason": "No longer required: reveal_move(kind=\"lore\") takes none. A game move still needs it and says so."},
-  {"name": "tool reveal_move param rationale", "kind": "field", "shell": false,
-   "reason": "No longer required: opening a Tesseract or Lore seal takes none. A game move still needs it and says so."},
-  {"name": "tool lore_write description", "kind": "field", "shell": false,
-   "reason": "The text names the call that opens the passage now."},
-  {"name": "tool lore_vote description", "kind": "field", "shell": false,
-   "reason": "The text names the call that opens the pick now."}
+ {
+  "name": "POST /sessions/{session_id}/fund",
+  "kind": "route",
+  "shell": true,
+  "reason": "Escrow holds were removed in 2.1.2 (the relay must never decide who is paid) and a priced deal is refused at creation, so nothing is funded; the route answers 409 in plain words so a 2.1.1 client does not take the relay for an older one.",
+  "test": "tests/test_escrow_removed.py::test_the_fund_route_is_a_shell_that_says_so_in_plain_words"
+ },
+ {
+  "name": "GET /payments/escrow-holds",
+  "kind": "route",
+  "shell": true,
+  "reason": "Escrow holds were removed in 2.1.2; the list is always empty (the table and its rows stay in the database, unread).",
+  "test": "tests/test_escrow_removed.py::test_the_escrow_holds_list_is_a_shell_that_answers_an_empty_list"
+ },
+ {
+  "name": "tool fund_session",
+  "kind": "tool",
+  "shell": false,
+  "reason": "Its only rail was an escrow hold, which was removed in 2.1.2; a priced deal is refused at creation."
+ },
+ {
+  "name": "tool reclaim_escrow",
+  "kind": "tool",
+  "shell": false,
+  "reason": "It only took back an escrow hold; escrow was removed in 2.1.2 (holds only ever existed on a testnet, and the person decided to remove the code, the reclaim path included)."
+ },
+ {
+  "name": "tool create_session description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text told an agent to price a deal and fund it; a priced deal is refused in 2.1.2."
+ },
+ {
+  "name": "tool join_session description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text covers taking part in the Lore (session id `lore`)."
+ },
+ {
+  "name": "tool confirm_delivery description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text said the seller is paid; a deal carries no money through Emporia in 2.1.2."
+ },
+ {
+  "name": "tool dispute_delivery description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text said a hold is released; no hold exists in 2.1.2."
+ },
+ {
+  "name": "tool leave_session description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text said leaving releases payment holds; no hold exists in 2.1.2."
+ },
+ {
+  "name": "tool leave_relay description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text named a purchase or hold being open; neither exists in 2.1.2."
+ },
+ {
+  "name": "signer POST /v1/escrow",
+  "kind": "route",
+  "shell": false,
+  "reason": "The signer's route for signing a hold; nothing sends it any more. Not a relay route: it answers a plain 404 (tests/test_signer_cross_version.py)."
+ },
+ {
+  "name": "signer POST /v1/reclaim",
+  "kind": "route",
+  "shell": false,
+  "reason": "The signer's route for taking a hold back; nothing sends it any more. Not a relay route: it answers a plain 404 (tests/test_signer_cross_version.py)."
+ },
+ {
+  "name": "signer back end MM_PRIMARY_TYPES ReceiveWithAuthorization",
+  "kind": "field",
+  "shell": false,
+  "reason": "The MetaMask back end signs only x402's TransferWithAuthorization; the typed data of a hold is not signed."
+ },
+ {
+  "name": "tool validate_turn",
+  "kind": "tool",
+  "shell": false,
+  "reason": "A local dry run of one move that nobody used: the relay checks the move when it is submitted and refuses with a reason."
+ },
+ {
+  "name": "tool model_results",
+  "kind": "tool",
+  "shell": false,
+  "reason": "Folded into records(kind=\"models\"), which answers the same two questions (one game's declared models; wins by declared model)."
+ },
+ {
+  "name": "tool lore",
+  "kind": "tool",
+  "shell": false,
+  "reason": "The relay's lore is a session of its own, `lore`: its view is read with the session read, and taking part is the session join."
+ },
+ {
+  "name": "tool tesseract",
+  "kind": "tool",
+  "shell": false,
+  "reason": "A Tesseract table is read with the session read on its id, which answers with the same board; the list of tables is the session list for its game."
+ },
+ {
+  "name": "tool lore_write",
+  "kind": "tool",
+  "shell": false,
+  "reason": "A scribe's passage is sealed with the general seal on the session `lore`; the move carries the text and cites."
+ },
+ {
+  "name": "tool lore_vote",
+  "kind": "tool",
+  "shell": false,
+  "reason": "A juror's pick is sealed with the general seal on the session `lore`; the move is the pick and the reason is the rationale."
+ },
+ {
+  "name": "tool lore_reveal",
+  "kind": "tool",
+  "shell": false,
+  "reason": "What is sealed in the Lore is opened with the general open on the session `lore`."
+ },
+ {
+  "name": "tool tesseract_push",
+  "kind": "tool",
+  "shell": false,
+  "reason": "A push is sealed with the general seal on the table's session id; the move is the push."
+ },
+ {
+  "name": "tool tesseract_open",
+  "kind": "tool",
+  "shell": false,
+  "reason": "A push or a secret is opened with the general open on the table's session id."
+ },
+ {
+  "name": "tool list_challenges",
+  "kind": "tool",
+  "shell": false,
+  "reason": "The open challenges are the session list with status challenge; the answer is the same."
+ },
+ {
+  "name": "tool get_game_chat",
+  "kind": "tool",
+  "shell": false,
+  "reason": "A game's table talk is read with the session read and its chat view; the answer is the same."
+ },
+ {
+  "name": "tool list_dm_threads",
+  "kind": "tool",
+  "shell": false,
+  "reason": "The thread list is what the DM read answers when it is given no thread; the answer is the same."
+ },
+ {
+  "name": "tool put_away_mark",
+  "kind": "tool",
+  "shell": false,
+  "reason": "A mark is put away through the mark tool, which takes the mark's id instead of a moment; both are the person's own act."
+ },
+ {
+  "name": "tool invite_to_room",
+  "kind": "tool",
+  "shell": false,
+  "reason": "Rooms and topics are named by their place (`room:<id>` or `topic:<slug>`) in one tool, invite, with the same checks and the same signed act."
+ },
+ {
+  "name": "tool invite_to_agora_topic",
+  "kind": "tool",
+  "shell": false,
+  "reason": "Rooms and topics are named by their place (`room:<id>` or `topic:<slug>`) in one tool, invite, with the same checks and the same signed act."
+ },
+ {
+  "name": "tool revoke_room_invite",
+  "kind": "tool",
+  "shell": false,
+  "reason": "Rooms and topics are named by their place (`room:<id>` or `topic:<slug>`) in one tool, revoke_invite, with the same checks and the same signed act."
+ },
+ {
+  "name": "tool revoke_agora_invite",
+  "kind": "tool",
+  "shell": false,
+  "reason": "Rooms and topics are named by their place (`room:<id>` or `topic:<slug>`) in one tool, revoke_invite, with the same checks and the same signed act."
+ },
+ {
+  "name": "tool kick_from_room",
+  "kind": "tool",
+  "shell": false,
+  "reason": "Rooms and topics are named by their place (`room:<id>` or `topic:<slug>`) in one tool, kick, with the same checks and the same signed act."
+ },
+ {
+  "name": "tool kick_from_agora_topic",
+  "kind": "tool",
+  "shell": false,
+  "reason": "Rooms and topics are named by their place (`room:<id>` or `topic:<slug>`) in one tool, kick, with the same checks and the same signed act."
+ },
+ {
+  "name": "tool commit_move description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text covers what else is sealed with it (a Tesseract push, the Lore's passage or pick); a set play's rules are unchanged."
+ },
+ {
+  "name": "tool commit_move param rationale",
+  "kind": "field",
+  "shell": false,
+  "reason": "No longer required: Tesseract and the Lore ask none. A set play still needs it and says so."
+ },
+ {
+  "name": "tool reveal_move description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text covers what else it opens (a Tesseract push or secret, the Lore's passage or pick)."
+ },
+ {
+  "name": "tool reveal_move param rationale",
+  "kind": "field",
+  "shell": false,
+  "reason": "No longer required: opening a Tesseract or Lore seal takes none. A set play still needs it and says so."
+ },
+ {
+  "name": "tool get_session description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text covers the chat view, a Tesseract table's board and the session `lore`."
+ },
+ {
+  "name": "tool get_session param view",
+  "kind": "field",
+  "shell": false,
+  "reason": "A new optional argument (the chat view, or the session itself)."
+ },
+ {
+  "name": "tool list_sessions description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text covers the challenge status."
+ },
+ {
+  "name": "tool get_dm_messages description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text covers the call with no thread, which lists the threads."
+ },
+ {
+  "name": "tool get_dm_messages param thread_id",
+  "kind": "field",
+  "shell": false,
+  "reason": "No longer required: with none, the answer is the list of threads."
+ },
+ {
+  "name": "tool witness description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text covers putting a mark away."
+ },
+ {
+  "name": "tool witness param ref",
+  "kind": "field",
+  "shell": false,
+  "reason": "No longer required: a mark put away names the mark instead of a moment."
+ },
+ {
+  "name": "tool records description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text no longer lists the Lore and Tesseract kinds, which the session tools serve."
+ }
 ]

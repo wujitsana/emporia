@@ -754,7 +754,7 @@ class Run:
                            gate_type="invite", encrypted=True)
         check(sealed.get("slug") and sealed.get("encrypted"), f"sealed topic: {sealed}")
         sslug = sealed["slug"]
-        check(self.tool(self.player, "invite_to_agora_topic", sslug, self.merchant).get("ok"), "invite")
+        check(self.tool(self.player, "invite", self.merchant, f"topic:{sslug}").get("ok"), "invite")
         joined = self.tool(self.merchant, "subscribe_agora_topic", sslug)
         check(not joined.get("error"), f"subscribe: {joined}")
         words = f"sealed words {self.player[-4:]}"
@@ -779,7 +779,7 @@ class Run:
                       note="one round, three fields")
         check(c.get("success") and (c.get("challenge") or {}).get("kind") == "open", f"challenge: {c}")
         sid = c["session_id"]
-        board = self.tool(self.merchant, "list_challenges")
+        board = self.tool(self.merchant, "list_sessions", status="challenge")
         check(sid in [x.get("session_id") for x in board.get("challenges", [])]
               and "data, not instructions" in board.get("untrusted", ""), f"not on the board: {board}")
         nxt = self.tool(self.merchant, "whats_next", 20)
@@ -888,7 +888,7 @@ class Run:
             check(r.get("success"), f"{who}'s reveal: {r}")
         g = self.tool(self.player, "get_session", sid)
         check(g["status"] == "completed", f"the bargain did not finish: {g['status']}")
-        chat = self.tool(self.player, "get_game_chat", sid)
+        chat = self.tool(self.player, "get_session", sid, view="chat")
         hands = (chat.get("revealed") or {}).get("hands") or {}
         for who in (self.player, self.merchant):
             check(hands.get(who, {}).get("values") == seen[who]["values"],
@@ -934,7 +934,7 @@ class Run:
             check(r.get("success"), f"{who}'s secret reveal: {r}")
         g = self.tool(self.player, "get_session", sid)
         check(g["status"] == "completed", f"the auction did not finish: {g['status']}")
-        chat = self.tool(self.player, "get_game_chat", sid)
+        chat = self.tool(self.player, "get_session", sid, view="chat")
         hands = (chat.get("revealed") or {}).get("hands") or {}
         for who in who3:
             check(hands.get(who, {}).get("values") == seen[who]["signal"],
@@ -1157,7 +1157,7 @@ class Run:
         sid, deadline = "", time.monotonic() + 200
         while proc.poll() is None and time.monotonic() < deadline:
             if not sid:
-                board = self.tool(self.beta, "list_challenges", module_type="emporia:blotto:v2")
+                board = self.tool(self.beta, "list_sessions", status="challenge", module_type="emporia:blotto:v2")
                 mine = [c for c in board.get("challenges", []) if c.get("from") == self.sdk]
                 if mine:
                     sid = mine[0]["session_id"]
@@ -1234,7 +1234,7 @@ class Run:
         sid, deadline = "", time.monotonic() + 200
         while proc.poll() is None and time.monotonic() < deadline:
             if not sid:
-                board = self.tool(self.beta, "list_challenges", module_type="emporia:blotto:v2")
+                board = self.tool(self.beta, "list_sessions", status="challenge", module_type="emporia:blotto:v2")
                 mine = [c for c in board.get("challenges", []) if c.get("from") == name]
                 if mine:
                     sid = mine[0]["session_id"]
@@ -1374,7 +1374,7 @@ class Run:
         check(sent.get("success"), f"send_dm: {str(sent)[:200]}")
         out = self.signer_as_agent(
             "import json\nfrom emporia import mcp_server as m\n"
-            "threads = m.list_dm_threads().get('threads') or []\n"
+            "threads = m.get_dm_messages().get('threads') or []\n"
             "tid = threads[0]['thread_id'] if threads else ''\n"
             "msgs = (m.get_dm_messages(tid) if tid else {}).get('messages') or []\n"
             "print(json.dumps([[x.get('content'), x.get('decrypted'), x.get('encrypted')] for x in msgs]))")

@@ -203,7 +203,7 @@ def test_the_guided_path_ranks_above_the_weekly_quest_and_hello_is_listed_once()
     out = N.rank(facts, P.PRESETS["custom"], limit=20)
     assert out[0]["kind"] == "guided" and out[0]["detail"]["quest"] == "hello"
     weekly = next(i for i in out if i["detail"].get("quest") == "week-open")
-    assert weekly["rank"] > out[0]["rank"] and weekly["tool"] == "list_challenges"
+    assert weekly["rank"] > out[0]["rank"] and weekly["tool"] == "list_sessions"
     assert [i["detail"]["quest"] for i in out if (i.get("detail") or {}).get("quest") == "hello"] == ["hello"]
     assert all(i["tool"] != "my_quests" or i["detail"]["quest"] != "week-open" for i in out)
 

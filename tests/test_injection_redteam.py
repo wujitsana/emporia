@@ -83,7 +83,7 @@ SURFACES = {
     "reaction value": (lambda x: {"target": "post:p1", "value": x}, "react"),
     "topic name": (lambda x: {"name": x, "description": "d"}, "list_agora_topics"),
     "topic description": (lambda x: {"name": "club", "description": x}, "list_agora_topics"),
-    "game table talk": (lambda x: {"content": x}, "get_game_chat"),
+    "game table talk": (lambda x: {"content": x}, "get_session"),
     "room message": (lambda x: {"content": x}, "get_room_messages"),
     "dm plaintext": (lambda x: {"content": x}, "get_dm_messages"),
     "lab report note": (lambda x: {"note": x, "reports": [{"note": x}], "threads": [{"ref": x}]}, "lab_threads"),

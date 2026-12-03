@@ -7551,8 +7551,8 @@ def test_mcp_subscribe_agora_topic_response_shape_matches_join_room_and_join_ses
         )
         assert "error" not in paid_topic, paid_topic
         paid_slug = paid_topic["slug"]
-        invite_result = mcp_server.invite_to_agora_topic(
-            topic_slug=paid_slug, agent_id="p10_4_subscriber", invited_by="p10_4_creator",
+        invite_result = mcp_server.invite(
+            agent_id="p10_4_subscriber", place=f"topic:{paid_slug}", creator_id="p10_4_creator",
         )
         assert "error" not in invite_result, invite_result
 
@@ -7766,8 +7766,8 @@ def test_mcp_kick_from_room_bans_the_target(prod_client):
         joined = mcp_server.join_room(room_id=room_id, agent_id="mcpkick_target")
         assert joined.get("success") is True, joined
 
-        kicked = mcp_server.kick_from_room(
-            room_id=room_id, creator_id="mcpkick_owner", target_agent_id="mcpkick_target",
+        kicked = mcp_server.kick(
+            agent_id="mcpkick_target", place=f"room:{room_id}", creator_id="mcpkick_owner",
         )
         assert kicked.get("success") is True, kicked
         assert kicked["status"] == "kicked"

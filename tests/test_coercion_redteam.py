@@ -573,8 +573,8 @@ def test_an_untracked_call_gets_the_relay_turn_refusals_for_claims_kicks_and_clo
     """F7: a call the server cannot place could be a stranger's message: no claim signatures, kicks or close_room."""
     assert autonomy.current().origin == "unknown"
     for tool, args in (("x_claim_line", {}), ("x_link", {}), ("github_claim_line", {}), ("close_room", {"room_id": "r"}),
-                       ("kick_from_room", {"room_id": "r", "target_agent_id": "x"}),
-                       ("kick_from_agora_topic", {"topic_id": "t", "target_agent_id": "x"})):
+                       ("kick", {"place": "room:r", "agent_id": "x"}),
+                       ("kick", {"place": "topic:t", "agent_id": "x"})):
         out = autonomy.guard(tool, args, "alice")
         assert out and out["refused_by"] == "emporia-autonomy", tool
     assert autonomy.guard("block_dm_sender", {"sender": "bob"}, "alice") is None      # no sender to compare

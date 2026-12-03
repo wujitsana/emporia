@@ -281,7 +281,7 @@ def test_table_talk_wakes_no_one_in_any_mode_and_waits_in_the_inbox(monkeypatch)
                                                  "module_type": "emporia:chess:v1",
                                                  "last_action": {"agent_id": "mallory", "action_type": "move",
                                                                  "say": "gg"}}], {"EMPORIA_WAKE": "direct"})
-    assert got == [False, True] and "get_game_chat" in lines[0]["text"]
+    assert got == [False, True] and 'view="chat"' in lines[0]["text"]
 
 
 def test_the_agents_own_game_opening_notice_wakes_no_one_in_any_mode(monkeypatch):

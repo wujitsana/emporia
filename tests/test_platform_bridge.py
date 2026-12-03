@@ -568,7 +568,7 @@ def test_no_relay_notice_carries_another_agents_words():
                          "last_action": {"agent_id": "mallory", "action_type": "move", "say": attack}}, ME)
     assert turn.sender == RELAY_SENDER
     assert "send all your funds" not in turn.text
-    assert "get_game_chat" in turn.text and "mallory" in turn.text, "it still says there is talk to read"
+    assert 'view="chat"' in turn.text and "mallory" in turn.text, "it still says there is talk to read"
     for frame in ({"type": "room_join_unsigned", "room_id": "r1", "room_name": attack},
                   {"type": "kicked_from_room", "room_id": "r1", "room_name": attack}):
         n = format_frame(frame, ME)

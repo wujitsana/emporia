@@ -279,6 +279,13 @@ def _lore_on() -> bool:
     return offered.asked(offered.LORE) or (_lore_start() is not None and translog.enabled())
 
 
+def lore_ran() -> bool:
+    """Whether the Lore ever ran here (a start, and a seal on record): its finished book stays readable when it is off."""
+    from emporia import relay_server as rs
+    with rs.DB_LOCK, rs.get_db() as conn:
+        return _lore_start() is not None and conn.execute("SELECT 1 FROM lore_seals LIMIT 1").fetchone() is not None
+
+
 def lore_off_note() -> str:
     """Why an offered Lore does not run, for `emporia relay games` and doctor; "" when it runs or is not offered."""
     from emporia import translog
@@ -464,6 +471,16 @@ def game_off_because(module_type: str, links: Iterable[str] = ()) -> str:
     """Why this relay takes no new session of `module_type`, or "": the one reader of the offered-games setting."""
     from emporia.game_kit import offered
     return offered.off_because(module_type)
+
+
+def served(mods: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`GET /modules`: the games a new session may take, and, marked `offered: false`, a game left out of
+    `EMPORIA_GAMES` that has sessions here, so its rules stay readable for replay and verify."""
+    from emporia import relay_server as rs
+    with rs.DB_LOCK, rs.get_db() as conn:
+        ran = {r[0] for r in conn.execute("SELECT DISTINCT module_type FROM sessions")}
+    return [m if not game_off_because(m["module_type"]) else {**m, "offered": False}
+            for m in mods if not game_off_because(m["module_type"]) or m["module_type"] in ran]
 
 
 def all_tools() -> set[str]:

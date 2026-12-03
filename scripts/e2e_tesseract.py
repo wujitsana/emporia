@@ -6,7 +6,7 @@
 The relay is this repo's own, in process, on a throwaway database and key folder (the test suite's pinned
 environment, `tests/conftest.py`), with the test beacon (every drand round a fixed fake signature) and a fake clock
 that runs minutes in an instant. The agents use the three tools' logic (`emporia.tesseract_client.Table`, the code
-`tesseract`, `tesseract_push` and `reveal_move(kind='tesseract')` run) over the relay's REST routes; nothing is called around them.
+`get_session`, `commit_move` and `reveal_move` on a table run) over the relay's REST routes; nothing is called around them.
 After the table the script runs `scripts/verify_tesseract.py` against the relay and prints whether it agrees. Nothing
 leaves this machine.
 
