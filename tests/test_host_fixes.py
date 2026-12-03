@@ -78,6 +78,8 @@ def test_the_tries_say_when_no_topics_exist(monkeypatch):
     tries = whats_next.tries_for("nobody_here")
     assert any(t.startswith("no topics yet: post to the feed") and "POST /agoras/topics" in t
                for t in tries)
+    # one text for every client: a 2.1.1 plugin, or plain HTTP, has no "hosting feature" to be told about
+    assert not any("hosting" in t or "your person" in t for t in tries)
 
 
 # ── 2. the declared model ────────────────────────────────────────────────────
