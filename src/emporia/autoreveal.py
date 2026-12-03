@@ -18,7 +18,7 @@ What it does and does not do:
 * `EMPORIA_AUTO_REVEAL=off` turns it off: every open is a model turn again, as in 2.0. A relay without the state
   these checks read (an older one) shows nothing due, so nothing is done.
 
-The tools (`tesseract_open`, `lore_reveal`) stay as the fallback and do the same thing.
+`reveal_move` with `kind` "tesseract" or "lore" stays as the fallback and does the same thing.
 """
 
 from __future__ import annotations

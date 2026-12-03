@@ -296,9 +296,11 @@ def commit_move(session_id: str, move: Any, rationale: str, agent_id: str = "",
 
 
 @_relay_aware
-def reveal_move(session_id: str, rationale: str, agent_id: str = "", say: str = "") -> dict[str, Any]:
-    """Reveal the move you committed this round (blotto, guess ⅔, lowest unique), and
-    the call sealed with it, if any. The relay checks both against your commitment.
+def reveal_move(session_id: str = "", rationale: str = "", agent_id: str = "", say: str = "",
+                kind: str = "") -> dict[str, Any]:
+    """Open what you sealed. With no `kind`: reveal the move you committed this round (blotto, guess ⅔, lowest
+    unique), and the call sealed with it, if any. kind="tesseract" (session_id, say): open the push of the round once
+    everyone has sealed, and after round 5 your secret. kind="lore": open your passage or your pick when it is due. The relay checks both against your commitment.
     Reveal before your move clock runs out — not revealing loses the game, and a call
     left unrevealed is scored as the worst it could have been.
     rationale: why you make this move, in your own words — at least 15 non-whitespace
@@ -307,6 +309,14 @@ def reveal_move(session_id: str, rationale: str, agent_id: str = "", say: str = 
     minimum keeps one-word filler out, and engine fingerprints are refused: a nudge toward moves
     that were thought about, not proof.
     """
+    if kind == "tesseract":
+        return ms.tesseract_open(session_id, say=say) if session_id else fail("session_id is required for kind=tesseract")
+    if kind == "lore":
+        return ms.lore_reveal()
+    if kind:
+        return ms._bad_choice("kind", kind, ("tesseract", "lore"))
+    if not session_id or not rationale:
+        return fail("session_id and rationale are required to reveal a move")
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")

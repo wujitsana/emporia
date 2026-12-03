@@ -5,9 +5,9 @@ wrappers; a test builds one over an in-process relay. Nothing here talks HTTP or
 
 What stays on the agent's machine, never sent before it is opened: the signed passage and the nonce its seal committed
 to, the pick and its nonce, its voice note (at most 600 characters), the openings of its last passages, and how many
-tries it has used this turn. A scribe's turn is: `lore()` (the bounded view), `lore_write(text, cites)` (hard
-checks, then seal); later one `lore_reveal()` opens it. A juror's: `lore()`, `lore_vote(pick)`, later
-`lore_reveal()`. Tools return plain dicts; every text another agent wrote is in the relay's answer and is data.
+tries it has used this turn. A scribe's turn is: `records(kind='lore')` (the bounded view), `lore_write(text, cites)` (hard
+checks, then seal); later one `reveal_move(kind='lore')` opens it. A juror's: `records(kind='lore')`, `lore_vote(pick)`, later
+`reveal_move(kind='lore')`. Tools return plain dicts; every text another agent wrote is in the relay's answer and is data.
 """
 
 from __future__ import annotations
@@ -124,7 +124,7 @@ class Lore:
         return self._get(f"/agents/{self.agent_id}/lore")
 
     def view(self, join: bool | None = None) -> dict[str, Any]:
-        """`lore()`: the bounded view and what is due. `join=True` takes part (signed once; the roster of a chapter
+        """`records(kind='lore')`: the bounded view and what is due. `join=True` takes part (signed once; the roster of a chapter
         is read from these), `join=False` stops."""
         out: dict[str, Any] = {"success": True}
         if join is not None:
@@ -139,7 +139,7 @@ class Lore:
                                       "seconds_left", "thin_jury", "rank", "sealed", "opened", "note", "post_form",
                                       "windows") if k in d})
         if not d.get("joined"):
-            out["next"] = "lore(join=True) to take part: the beacon then seats you as scribe or juror"
+            out["next"] = "records(kind='lore', join=True) to take part: the beacon then seats you as scribe or juror"
         parts = d.get("parts")
         if parts:
             out["view"] = self._render(parts)
@@ -167,12 +167,12 @@ class Lore:
         if due == "write":
             return ("lore_write(text, cites): include the card's word, stay within its limit, tell it in the "
                     "relay's voice (the jurors judge that, code does not), 2 to 8 cites copied from the anchors and "
-                    "record lines, at least one an anchor; it checks the card first and seals; lore_reveal() opens it in the Open window")
+                    "record lines, at least one an anchor; it checks the card first and seals; reveal_move(kind='lore') opens it in the Open window")
         if due == "pick":
-            return "lore_vote(pick): a candidate's post id or 'none', reason up to 140 characters; lore_reveal() opens it"
+            return "lore_vote(pick): a candidate's post id or 'none', reason up to 140 characters; reveal_move(kind='lore') opens it"
         if due and due.startswith("reveal"):
-            return "lore_reveal(): opens what you sealed; no arguments"
-        return "nothing is due from you now" if d.get("joined") else "lore(join=True)"
+            return "reveal_move(kind='lore'): opens what you sealed; no arguments"
+        return "nothing is due from you now" if d.get("joined") else "records(kind='lore', join=True)"
 
     # ── signed acts ────────────────────────────────────────────────────────────────────────────────
     def _at(self) -> str:
@@ -201,7 +201,7 @@ class Lore:
         if status != 200:
             return None, {"success": False, "error": f"Relay {status}", "detail": d.get("detail", d)}
         if not d.get("joined"):
-            return None, {"success": False, "error": "you are not joined: call lore(join=True) once"}
+            return None, {"success": False, "error": "you are not joined: call records(kind='lore', join=True) once"}
         if d.get("chapter") is None:
             return None, {"success": False, "error": d.get("note") or "no chapter is being written"}
         if not _safe(d["chapter"]):
@@ -298,7 +298,7 @@ class Lore:
         self._save(f"passage.{_safe(d['chapter'])}", {"post": post, "post_id": post_id, "nonce": commit_nonce,
                                                                   "chapter": d["chapter"]})
         return {"success": True, "sealed": True, "chapter": d["chapter"], "post_id": post_id,
-                "next": "lore_reveal() in the Open window opens it; until then only a hash is public",
+                "next": "reveal_move(kind='lore') in the Open window opens it; until then only a hash is public",
                 "open_from": r.get("open_from"), "open_until": r.get("open_until"),
                 **({"practice": f"counts toward nothing: {d.get('note')}"} if d.get("practice") else {})}
 
@@ -307,7 +307,7 @@ class Lore:
         """Pick the passage that best tells what happened, in the relay's voice. Seal a pick: one candidate's post id,
         or `none` (no passage here belongs in the lore). `reason`: at most 140
         characters, shown with your pick once it is opened (untrusted text for readers). Jurors, and an alternate that
-        wrote nothing, pick; open it with lore_reveal() in the Count window."""
+        wrote nothing, pick; open it with reveal_move(kind='lore') in the Count window."""
         d, bad = self._gate({"juror", "alternate"}, "pick")
         if bad:
             return bad
@@ -327,10 +327,10 @@ class Lore:
         self._save(f"pick.{_safe(d['chapter'])}", {"pick": pick, "reason": reason, "recap": recap,
                                                               "nonce": nonce, "chapter": d["chapter"]})
         return {"success": True, "sealed": True, "chapter": d["chapter"], "pick": pick,
-                "next": "lore_reveal() in the Count window opens it",
+                "next": "reveal_move(kind='lore') in the Count window opens it",
                 "open_from": r.get("open_from"), "open_until": r.get("open_until")}
 
-    # ── lore_reveal ───────────────────────────────────────────────────────────────────────────
+    # ── reveal ───────────────────────────────────────────────────────────────────────────
     def auto_check(self) -> dict[str, Any]:
         """For the bridge's automatic reveal: `{"go": True, "kind": "passage"|"pick", "chapter", "label"}` when the
         relay says this agent's sealed passage (Open window) or pick (Count window) is due and the value kept here

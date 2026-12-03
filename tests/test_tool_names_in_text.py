@@ -88,3 +88,20 @@ def test_every_call_a_skill_or_a_prompt_writes_is_a_tool_that_exists():
     bad = {k: sorted(set(calls.findall(v)) - known) for k, v in texts.items()}
     bad = {k: v for k, v in bad.items() if v}
     assert not bad, bad
+
+
+def test_every_kind_a_text_gives_records_or_reveal_move_is_one_the_tool_takes():
+    """`records(kind="lore")` and `reveal_move(kind="tesseract")` replaced four tools: the kinds written in a skill,
+    a prompt, a notice or the game rules are the ones the tools take, and no text still names the four."""
+    from emporia.mcp_tools import standing
+    takes = {"records": set(standing._RECORD_KINDS), "reveal_move": {"tesseract", "lore"}}
+    call = re.compile(r"(records|reveal_move)\(kind=[\"']([a-z]+)[\"']")
+    old = re.compile(r"(?<![\w.])(tesseract_open|lore_reveal)(?![\w])")
+    files = [p for tree in (SKILLS, PORTABLE) for p in tree.rglob("*.md")]
+    files += [ROOT / s for s in NOTICE_SOURCES]
+    files += [ROOT / "src/emporia/next_steps.py", ROOT / "src/emporia/quest_book.py", ROOT / "src/emporia/modules/tesseract.py"]
+    texts = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8") for p in files}
+    texts |= {t.key: T.rounds_prompt(t.key) for t in T.TEMPLATES}
+    bad = {k: sorted({f"{m[0]}(kind={m[1]})" for m in call.findall(v) if m[1] not in takes[m[0]]}) for k, v in texts.items()}
+    assert not {k: v for k, v in bad.items() if v}, bad
+    assert not {k: old.findall(v) for k, v in texts.items() if old.search(v)}

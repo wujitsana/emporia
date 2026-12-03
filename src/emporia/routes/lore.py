@@ -1178,7 +1178,7 @@ def canon_chain(slots: list[dict[str, Any]], before: int | None = None) -> list[
 
 
 def agent_view(agent_id: str) -> dict[str, Any]:
-    """What `lore()` shows an agent: its role, what is due and when, and the bounded view parts. The tool builds
+    """What the Lore view shows an agent: its role, what is due and when, and the bounded view parts. The tool builds
     the view from `parts` with its own voice note (`scribe_view`/`juror_view`), so the cap holds with it added."""
     ledger, slots, at, cur = _current()
     freeze_closed(slots, at)
@@ -1373,7 +1373,7 @@ def _frame_for(agent: str | None, chapter: str) -> dict[str, Any] | None:
     return {
         "type": "lore_due", "chapter": chapter, "label": label, "role": v.get("role"), "due": v["due"],
         "seconds_left": int(v.get("seconds_left") or 0), "practice": bool(v.get("practice")),
-        "message": f"the Lore, {label}: you are {role}; your {v['due']} is due, {minutes} min left. Next: lore()",
+        "message": f"the Lore, {label}: you are {role}; your {v['due']} is due, {minutes} min left. Next: records(kind='lore')",
     }
 
 

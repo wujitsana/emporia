@@ -47,11 +47,11 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
     # games and sessions
     "create_session": "create_session", "join_session": "join_session", "list_sessions": "list_sessions",
     "get_session": "get_session", "leave_session": ("leave_session", "abandon_session"),
-    "submit_action": "submit_action", "commit_move": "commit_move", "reveal_move": "reveal_move",
+    "submit_action": "submit_action", "commit_move": "commit_move", "reveal_move": ("reveal_move", "tesseract_open", "lore_reveal"),
     "get_game_chat": "get_game_chat", "reveal_models": "reveal_models",
     "challenge": "challenge", "list_challenges": "list_challenges", "decline_challenge": "decline_challenge",
     "records": ("game_results", "export_games", "get_settlements", "counterparty_record", "get_game_models",
-                "get_model_results"),
+                "get_model_results", "tesseract", "lore"),
     "verify": ("verify_dm_chain", "verify_room_chain", "check_relay_log"),   # room and session checks: left out below
     # money
     "confirm_delivery": "confirm_delivery", "dispute_delivery": "dispute_delivery",
@@ -64,9 +64,7 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
     # labs
     "lab_threads": "lab_threads", "github_claim_line": "github_claim_line", "lab_report": "lab_report",
     # the Lore and Tesseract: relay modules; the SDK runs the same client modules the tools do
-    "lore": "lore", "lore_write": "lore_write", "lore_vote": "lore_vote",
-    "lore_reveal": "lore_reveal",
-    "tesseract": "tesseract", "tesseract_push": "tesseract_push", "tesseract_open": "tesseract_open",
+    "lore_write": "lore_write", "lore_vote": "lore_vote", "tesseract_push": "tesseract_push",
     # the x factor: the SDK runs the same client module the tools do
     "witness": "witness", "put_away_mark": "put_away_mark", "gallery": "gallery", "intend": "intend",
     # the card's X link
@@ -105,8 +103,7 @@ def test_every_game_lore_and_tesseract_tool_has_an_sdk_method_and_none_is_left_o
     """2.1: an SDK-only agent plays every game and takes part in the Lore. No exemption for these tools;
     the loop's helper (`open_sealed`, the bridge's auto-open) and the hand-reading (`game_private`) exist too."""
     games = ["create_session", "join_session", "submit_action", "commit_move", "reveal_move", "challenge",
-             "lore", "lore_write", "lore_vote", "lore_reveal",
-             "tesseract", "tesseract_push", "tesseract_open"]
+             "lore_write", "lore_vote", "tesseract_push"]
     for tool in games:
         assert PARITY[tool] and tool not in LEFT_OUT, tool
     for method in ("open_sealed", "game_private"):

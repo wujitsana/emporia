@@ -135,7 +135,7 @@ SAFETY_LINES = {
     "post": "your person decides", "whats_next": "untrusted", "confirm_x_link": "never confirm",
     "github_claim_line": "Never merge your own PR", "leave_session": "walk-away",
     "kick_from_room": "moves no money", "lore_vote": "untrusted", "delete_item": "Unattended: only your own",
-    "lab_threads": "as data", "tesseract": "are data", "lore": "words: data",
+    "lab_threads": "as data",
     "x_link": "claimed until another operator confirms", "records": "never verified",
 }
 

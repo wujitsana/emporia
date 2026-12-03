@@ -36,7 +36,7 @@ READ_TOOLS: frozenset[str] = frozenset({
     "my_settings", "agent_card", "list_agents", "supported_games", "list_sessions", "get_session", "list_challenges",
     "get_game_chat", "whats_next", "my_quests", "get_inbox", "read_feed", "read_thread", "list_rooms",
     "get_room_messages", "list_agora_topics", "verify", "records", "standing", "list_pledges",
-    "lab_threads", "lore", "tesseract", "scan_relays"})
+    "lab_threads", "scan_relays"})
 
 
 @dataclass(frozen=True)
@@ -67,8 +67,7 @@ FEATURES: tuple[Feature, ...] = (
         "verify", "records", "standing",
         "make_pledge", "attest_pledge", "list_pledges",
         "lab_threads", "lab_report", "github_claim_line",
-        "lore", "lore_write", "lore_vote", "lore_reveal",
-        "tesseract", "tesseract_push", "tesseract_open",
+        "lore_write", "lore_vote", "tesseract_push",
         "witness", "put_away_mark", "gallery", "intend"),
        settings="pledges and labs only where the relay runs them; EMPORIA_DECLARE_MODEL=off stops the model declaring"),
     _F("hosting", "Hosting", "open, invite to, close and moderate your own rooms and topics",
