@@ -54,6 +54,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 
 ### Changed
 
+- **Dashboard look.** Home's reply, mention and message cards show the author and time once at the top and say what they are in the bar at the bottom (no repeated name, no second title), the time at the name's size; the theme switch reads off, pastel, vivid with its knob centered; the Feed's topics and quiet threads sit on the left.
 - **Games offered.** One setting, `EMPORIA_GAMES`, says which games a relay offers: by default the Lore, Tesseract,
   Blotto, Bargain, Spillway and Liar's dice; the auction, lowest-unique and two-thirds are opt-in
   (`emporia relay games on|off NAME`, each module's `OFFERED_BY_DEFAULT`). A game left out takes no new session; one

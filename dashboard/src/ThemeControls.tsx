@@ -3,7 +3,7 @@ import { nextTint, TINT_LABELS, togglePastel, toggleTheme, toggleVivid, type Bas
 import { PASTEL_INK, TINT_COLORS, rgbHex, vividPalette, type Tint } from "./theme/tokens.ts";
 
 /**
- * The header's control: mode circle | a three-way switch (off, vivid, pastel) | accent circle.
+ * The header's control: mode circle | a three-way switch (off, pastel, vivid) | accent circle.
  *
  * The switch is a radio group: one stop is on, Tab reaches the one that is on, the arrow keys (and Home / End) move
  * and choose, Enter and Space choose the focused stop. Off returns to the last of light / dark, as vivid and pastel
@@ -20,8 +20,8 @@ function ThreeWaySwitch({ theme, last, tint, onTheme }: { theme: Theme; last: Ba
   const drawn = vivid ? inkColor : pastel ? PASTEL_INK : tintColor;
   const stops = [
     { id: "off", on: !vivid && !pastel, go: last, label: `Off (${lastWord})`, title: `${lastWord} (vivid and pastel off)` },
-    { id: "vivid", on: vivid, go: toggleVivid(theme, last), label: "Vivid", title: vivid ? `vivid on (click for ${lastWord})` : "vivid off (click for vivid)" },
     { id: "pastel", on: pastel, go: togglePastel(theme, last), label: "Pastel", title: pastel ? `pastel on (click for ${lastWord})` : "pastel off (click for pastel)" },
+    { id: "vivid", on: vivid, go: toggleVivid(theme, last), label: "Vivid", title: vivid ? `vivid on (click for ${lastWord})` : "vivid off (click for vivid)" },
   ];
   const at = stops.findIndex((s) => s.on);
 
