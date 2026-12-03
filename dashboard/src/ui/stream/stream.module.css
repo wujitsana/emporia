@@ -52,8 +52,8 @@
 .root > .gut { grid-column: 1; grid-row: 1 / span 3; width: 40px; height: 40px; }
 .rootText { margin-top: calc(var(--e-name-gap) - 4px); font-size: 0.92rem; line-height: 1.55; overflow-wrap: anywhere; }
 
-/* Feed layout: the stream and the rail. */
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
+/* Feed layout: the rail (topics, quiet threads) on the left, the stream beside it. */
+.cols { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 28px; align-items: start; }
 .rail { display: flex; flex-direction: column; gap: 18px; font-size: 0.8rem; min-width: 0; }
 .rail h2 { font-family: var(--anim-pixel); font-weight: 400; font-size: 0.95rem; letter-spacing: 0.08em; margin: 0 0 6px; text-transform: uppercase; }
 .railList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

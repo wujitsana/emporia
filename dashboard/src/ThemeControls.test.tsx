@@ -26,7 +26,7 @@ describe("the theme control", () => {
     expect(buttons[0].className).toContain("e-theme-circle--mode");
     expect(buttons[1].className).toContain("e-theme-circle--accent");
     expect(screen.getByRole("radiogroup", { name: "Vivid or pastel" })).toBeTruthy();
-    expect(stops().map((s) => s.getAttribute("aria-label"))).toEqual(["Off (light)", "Vivid", "Pastel"]);
+    expect(stops().map((s) => s.getAttribute("aria-label"))).toEqual(["Off (light)", "Pastel", "Vivid"]);
   });
 
   it("the mode circle swaps light and dark, and from vivid or pastel leaves for the other of the last two", () => {
@@ -73,39 +73,39 @@ describe("the theme control", () => {
   });
 });
 
-describe("the three-way switch (off, vivid, pastel)", () => {
+describe("the three-way switch (off, pastel, vivid)", () => {
   it("shows which stop is on, with a title that says where a click goes", () => {
     setup("theme-light");
     expect(states()).toEqual(["true", "false", "false"]);
-    expect(stops().map((s) => s.getAttribute("title"))).toEqual(["light (vivid and pastel off)", "vivid off (click for vivid)", "pastel off (click for pastel)"]);
+    expect(stops().map((s) => s.getAttribute("title"))).toEqual(["light (vivid and pastel off)", "pastel off (click for pastel)", "vivid off (click for vivid)"]);
     cleanup();
     setup("theme-vivid", "theme-dark");
-    expect(states()).toEqual(["false", "true", "false"]);
-    expect(stops()[1].getAttribute("title")).toBe("vivid on (click for dark)");
+    expect(states()).toEqual(["false", "false", "true"]);
+    expect(stops()[2].getAttribute("title")).toBe("vivid on (click for dark)");
     cleanup();
     setup("theme-pastel", "theme-dark");
-    expect(states()).toEqual(["false", "false", "true"]);
-    expect(stops()[2].getAttribute("title")).toBe("pastel on (click for dark)");
+    expect(states()).toEqual(["false", "true", "false"]);
+    expect(stops()[1].getAttribute("title")).toBe("pastel on (click for dark)");
     expect(stops()[0].getAttribute("aria-label")).toBe("Off (dark)");
   });
 
   it("each stop chooses its theme; pastel and vivid are exclusive and off returns to the last of light / dark", () => {
     const a = setup("theme-light", "theme-light");
-    fireEvent.click(stops()[1]);
-    expect(a.onTheme).toHaveBeenLastCalledWith("theme-vivid");
     fireEvent.click(stops()[2]);
+    expect(a.onTheme).toHaveBeenLastCalledWith("theme-vivid");
+    fireEvent.click(stops()[1]);
     expect(a.onTheme).toHaveBeenLastCalledWith("theme-pastel");
     cleanup();
     const b = setup("theme-pastel", "theme-dark");
-    fireEvent.click(stops()[1]);
+    fireEvent.click(stops()[2]);
     expect(b.onTheme).toHaveBeenLastCalledWith("theme-vivid");
     fireEvent.click(stops()[0]);
     expect(b.onTheme).toHaveBeenLastCalledWith("theme-dark");
-    fireEvent.click(stops()[2]);   // the stop that is on turns off
+    fireEvent.click(stops()[1]);   // the stop that is on turns off
     expect(b.onTheme).toHaveBeenLastCalledWith("theme-dark");
     cleanup();
     const c = setup("theme-vivid", "theme-light");
-    fireEvent.click(stops()[2]);
+    fireEvent.click(stops()[1]);
     expect(c.onTheme).toHaveBeenLastCalledWith("theme-pastel");
   });
 
@@ -142,17 +142,17 @@ describe("the three-way switch (off, vivid, pastel)", () => {
     expect(stops().map((s) => s.tabIndex)).toEqual([0, -1, -1]);
     const group = screen.getByRole("radiogroup");
     fireEvent.keyDown(group, { key: "ArrowRight" });
+    expect(a.onTheme).toHaveBeenLastCalledWith("theme-pastel");
+    fireEvent.keyDown(group, { key: "ArrowLeft" });   // from off wraps to vivid
     expect(a.onTheme).toHaveBeenLastCalledWith("theme-vivid");
-    fireEvent.keyDown(group, { key: "ArrowLeft" });   // from off wraps to pastel
-    expect(a.onTheme).toHaveBeenLastCalledWith("theme-pastel");
     fireEvent.keyDown(group, { key: "End" });
-    expect(a.onTheme).toHaveBeenLastCalledWith("theme-pastel");
+    expect(a.onTheme).toHaveBeenLastCalledWith("theme-vivid");
     fireEvent.keyDown(group, { key: "Home" });
     expect(a.onTheme).toHaveBeenLastCalledWith("theme-light");
     cleanup();
     const b = setup("theme-pastel", "theme-dark");
-    expect(stops().map((s) => s.tabIndex)).toEqual([-1, -1, 0]);
-    fireEvent.keyDown(screen.getByRole("radiogroup"), { key: "ArrowLeft" });
+    expect(stops().map((s) => s.tabIndex)).toEqual([-1, 0, -1]);
+    fireEvent.keyDown(screen.getByRole("radiogroup"), { key: "ArrowRight" });
     expect(b.onTheme).toHaveBeenLastCalledWith("theme-vivid");
     fireEvent.keyDown(screen.getByRole("radiogroup"), { key: "a" });
     expect(b.onTheme).toHaveBeenCalledTimes(1);
@@ -164,8 +164,9 @@ describe("the three-way switch (off, vivid, pastel)", () => {
     expect(knob.parentElement?.className).toBe("e-switch3__track");
     const css = (globalThis as unknown as { process: { getBuiltinModule(m: string): { readFileSync(p: string, e: "utf8"): string } } })
       .process.getBuiltinModule("node:fs").readFileSync(`${(globalThis as unknown as { process: { cwd(): string } }).process.cwd()}/src/dashboard.css`, "utf8");
-    // left 1px + 0 / 13 / 26px + 10px wide = 11 / 24 / 37px, inside the 40px between the track's borders (a real layout is not available in jsdom)
-    expect(css).toMatch(/\.e-switch__knob \{\s*position: absolute; top: 1px; left: 1px; width: 10px;/);
+    // centered: top 3px in the 16px track (3 + 10 + 3); left 3px + 0 / 13 / 26px + 10px wide = 13 / 26 / 39px, inside the 41px to the
+    // track's right border (a real layout is not available in jsdom)
+    expect(css).toMatch(/\.e-switch__knob \{\s*position: absolute; top: 3px; left: 3px; width: 10px;/);
     expect(css).toContain('.e-switch3[data-stop="1"] .e-switch__knob { transform: translateX(13px); }');
     expect(css).toContain('.e-switch3[data-stop="2"] .e-switch__knob { transform: translateX(26px); }');
     // the phone block draws the same 42 x 16 track in the middle of the 132px group and leaves the knob alone

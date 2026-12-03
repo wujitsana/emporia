@@ -128,7 +128,9 @@ describe("Home", () => {
     const needs = screen.getByRole("region", { name: "Needs alpha" });
     // What needs the agent leads (unread, its turn), then what was written to it
     const needHeads = [...needs.querySelectorAll(".e-hcard__head")].map(headOf);
-    expect(needHeads).toEqual(["1 UNREAD MESSAGE", "YOUR TURN", "REPLY", "NEW MESSAGE"]);
+    // A reply with text is drawn as a post card (picture, name, time on top; no headline), its bar says what it is.
+    expect(needHeads).toEqual(["1 UNREAD MESSAGE", "YOUR TURN", "NEW MESSAGE"]);
+    expect([...needs.querySelectorAll(".e-hcard__caption")].map((e) => e.textContent)).toContain("reply");
     expect(needs.querySelector(".e-hcard__caption")?.textContent).toBe("from rt-probe");
     fireEvent.click(needs.querySelectorAll(".e-hcard")[1]);
     expect(nav).toHaveBeenCalledWith("session", { sessionId: "s-live", gameModuleType: "emporia:blotto:v2" });

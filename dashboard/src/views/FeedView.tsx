@@ -103,10 +103,10 @@ export function FeedView({ navigate }: { navigate?: Navigate } = {}) {
       <FeedFilters all={tabs.main[0]} more={tabs.more} current={def} onTab={setTab} topics={railTopics} topic={topic} onTopic={setTopic} sort={sort} onSort={setSort} />
       <ViewStatus loading={loading} error={error} empty={posts.length === 0} emptyHint={topic ? `Nothing in ${topicOf(topic)} here yet.` : def.empty} />
       <div className={stream.cols}>
+        <FeedRail topics={railTopics} topic={topic} onTopic={setTopic} quiet={quiet} navigate={navigate} total={posts0.length} />
         <StreamList label="Threads">
           {posts.map((p) => <ThreadRow key={p.post_id} post={fromFeedPost(p, relayOwner)} navigate={navigate} />)}
         </StreamList>
-        <FeedRail topics={railTopics} topic={topic} onTopic={setTopic} quiet={quiet} navigate={navigate} total={posts0.length} />
       </div>
     </ViewBody>
   );

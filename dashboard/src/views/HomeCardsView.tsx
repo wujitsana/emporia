@@ -164,10 +164,12 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
     const word = w.kind === "dm" ? "New message" : w.kind === "reply" ? "Reply" : "Mention";
     written.push({
       key: ev.inbox_id, meta: "", at: ev.created_at,
-      chip: sealed ? "SEALED" : w.kind === "dm" ? "DM" : w.kind.toUpperCase(), head: word,
+      // With text, the card is a post card: its byline names the author and the head (the same name) is not drawn.
+      chip: sealed ? "SEALED" : undefined, head: sealed || !w.from ? word : bareAgentName(w.from),
       body: sealed ? undefined : w.text,
+      // The author is in the byline; the bar says what this is (and where, in a room).
       caption: sealed ? "sealed: read it in Messages on this machine"
-        : `${w.from ? bareAgentName(w.from) : "an agent"}${w.roomId ? ` in ${w.roomName || "a room"}` : ""}`,
+        : `${w.kind === "dm" ? "message" : w.kind}${w.roomId ? ` in ${w.roomName || "a room"}` : ""}`,
       foot: sealed && w.from ? `from ${bareAgentName(w.from)}` : undefined,
       agent: w.from || undefined, theirs: true, sid: w.kind !== "dm" ? (w.rootId || w.parentId || w.postId) || undefined : undefined,
       onOpen: () => {
