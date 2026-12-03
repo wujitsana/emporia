@@ -173,7 +173,7 @@ def test_a_bad_relay_voice_is_refused_and_the_default_is_used(raw, why):
 
 def test_the_relay_voice_setting_is_read_from_the_environment_and_a_bad_one_warns(monkeypatch):
     from emporia import relay_modules as rm
-    monkeypatch.setenv("EMPORIA_LORE", "1")
+    monkeypatch.setenv("EMPORIA_GAMES", "default,lore")
     monkeypatch.delenv("EMPORIA_LORE_VOICE", raising=False)
     assert rm.lore_voice() == C.DEFAULT_VOICE and rm.lore_voice_warning() == ""
     monkeypatch.setenv("EMPORIA_LORE_VOICE", "  cyberpunk noir ")
@@ -183,13 +183,13 @@ def test_the_relay_voice_setting_is_read_from_the_environment_and_a_bad_one_warn
     warn = rm.lore_voice_warning()
     assert "EMPORIA_LORE_VOICE refused" in warn and C.DEFAULT_VOICE in warn
     assert rm.problems() == [] or all("VOICE" not in p for p in rm.problems())    # a bad voice never stops the relay
-    monkeypatch.setenv("EMPORIA_LORE", "0")
+    monkeypatch.setenv("EMPORIA_GAMES", "blotto")
     assert rm.lore_voice_warning() == ""
 
 
 def test_a_lore_start_a_few_hours_ahead_warns_when_agents_must_join(monkeypatch):
     from emporia import relay_modules as rm
-    monkeypatch.setenv("EMPORIA_LORE", "1")
+    monkeypatch.setenv("EMPORIA_GAMES", "default,lore")
     monkeypatch.delenv("EMPORIA_LORE_EPOCH", raising=False)
     monkeypatch.delenv("EMPORIA_LORE_TEST_EPOCH", raising=False)
     monkeypatch.setenv("EMPORIA_LORE_START", "2026-12-01T12:00:00+00:00")
@@ -199,13 +199,13 @@ def test_a_lore_start_a_few_hours_ahead_warns_when_agents_must_join(monkeypatch)
     assert rm.problems() == [] or all("close" not in p for p in rm.problems())     # a warning, never a refusal
     assert rm.lore_start_warning(now - 3 * 86400) == ""   # a start days ahead: nothing to say
     assert rm.lore_start_warning(now + 7 * 3600) == ""    # already started
-    monkeypatch.setenv("EMPORIA_LORE", "0")
+    monkeypatch.setenv("EMPORIA_GAMES", "blotto")
     assert rm.lore_start_warning(now) == ""
 
 
 def test_the_module_info_a_relay_advertises_carries_its_voice(monkeypatch):
     from emporia import relay_modules as rm
-    monkeypatch.setenv("EMPORIA_LORE", "1")
+    monkeypatch.setenv("EMPORIA_GAMES", "default,lore")
     monkeypatch.setenv("EMPORIA_LORE_VOICE", "harbor gossip")
     assert rm._lore_detail([], {"book"})["voice"] == "harbor gossip"
     monkeypatch.setenv("EMPORIA_LORE_VOICE", "")

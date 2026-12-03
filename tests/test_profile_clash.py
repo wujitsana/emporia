@@ -75,4 +75,4 @@ def test_doctor_and_setup_check_before_anything_is_written():
     src_text = (package / "setup.py").read_text()
     i = src_text.index("def _setup_agent_body")
     body = src_text[i:i + 12000]
-    assert body.index("profile_clash.clashes(profile, agent_id)") < body.index('heading("Role and keys"')
+    assert body.index("profile_clash.clashes(profile, agent_id)") < body.index('heading("Its tools and its keys"')

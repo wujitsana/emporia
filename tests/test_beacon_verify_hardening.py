@@ -142,7 +142,7 @@ def test_a_lore_start_off_the_drand_grid_is_warned_and_an_aligned_one_is_not(mon
     gap = rand.round_time(C.call_rounds(call_ts, 86_400)["call"]) - call_ts
     assert 0 < gap < 0.2 and lore_ledger.snapshot_source(call_ts, 86_400, call_ts + 0.2) == "late"
     assert rand.round_time(C.call_rounds(on_grid, 86_400)["call"]) - on_grid == rand.PERIOD_S
-    monkeypatch.setenv("EMPORIA_LORE", "1")
+    monkeypatch.setenv("EMPORIA_GAMES", "default,lore")
     monkeypatch.setenv("EMPORIA_LORE_START", "2026-12-01T12:00:01+00:00")
     monkeypatch.delenv("EMPORIA_LORE_EPOCH", raising=False)
     monkeypatch.delenv("EMPORIA_LORE_TEST_EPOCH", raising=False)

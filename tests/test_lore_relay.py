@@ -218,14 +218,14 @@ def test_the_tools_and_routes_are_hidden_on_a_relay_without_the_module(monkeypat
     assert client.get("/lore").status_code == 404
     assert client.get("/lore/book").status_code == 404
     assert "lore" not in client.get("/health").json().get("relay_modules", {})
-    monkeypatch.setenv("EMPORIA_LORE", "1")
+    monkeypatch.setenv("EMPORIA_GAMES", "default,lore")
     monkeypatch.setenv("EMPORIA_LORE_START", "2026-12-01T00:00:00+00:00")
     assert client.get("/health").json()["relay_modules"]["lore"]["parts"] == ["book"]
     assert client.get("/health").json()["relay_modules"]["lore"]["epoch_s"] == 86400
 
 
 def test_a_relay_that_runs_the_module_needs_the_log_and_a_start_time(monkeypatch):
-    monkeypatch.setenv("EMPORIA_LORE", "1")
+    monkeypatch.setenv("EMPORIA_GAMES", "default,lore")
     monkeypatch.delenv("EMPORIA_LORE_START", raising=False)
     assert any("EMPORIA_LORE_START" in p for p in relay_modules.problems())
     monkeypatch.setenv("EMPORIA_LORE_START", "2026-12-01T00:00:00+00:00")
@@ -237,7 +237,7 @@ def test_a_relay_that_runs_the_module_needs_the_log_and_a_start_time(monkeypatch
 
 
 def _test_relay(monkeypatch, *, epoch="300", host="127.0.0.1", url="http://127.0.0.1:8088"):
-    monkeypatch.setenv("EMPORIA_LORE", "1")
+    monkeypatch.setenv("EMPORIA_GAMES", "default,lore")
     monkeypatch.setenv("EMPORIA_LORE_START", "2026-12-01T00:00:00+00:00")
     monkeypatch.delenv("EMPORIA_LORE_EPOCH", raising=False)
     monkeypatch.setenv("EMPORIA_LORE_TEST_EPOCH", epoch)
@@ -1000,7 +1000,7 @@ def test_whats_next_and_happening_carry_the_lore_lines(mk):
 
 def test_a_relay_without_the_module_has_no_lore_line_and_no_routes(monkeypatch):
     client = TestClient(rs.app, client=("127.0.0.1", 51691))
-    monkeypatch.delenv("EMPORIA_LORE", raising=False)
+    monkeypatch.setenv("EMPORIA_GAMES", "blotto")
     name = f"nm_{uuid.uuid4().hex[:6]}"
     from emporia.identity import get_public_key_hex
     assert client.post("/agents/register", json={"agent_id": name, "public_key_hex": get_public_key_hex(name)}).status_code == 200

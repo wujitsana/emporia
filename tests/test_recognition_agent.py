@@ -394,6 +394,7 @@ def test_the_sdk_twins_run_the_same_client_over_the_agents_own_door(monkeypatch)
     monkeypatch.setattr(agent, "_status_post", post)
     monkeypatch.setattr(agent, "_signing_identity", stable)
     monkeypatch.setattr(agent, "_sign", lambda kind, *a: seen.append(kind) or "sig")
+    monkeypatch.setattr(agent, "_clock", lambda: datetime(2026, 11, 25, 12, 0, tzinfo=UTC).timestamp())   # WINDOW's day
 
     async def scenario():
         marked = await agent.witness("post:pst_ab12", "true of itself")

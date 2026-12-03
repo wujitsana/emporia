@@ -174,7 +174,7 @@ def test_every_answer_has_one_shape():
     assert "untrusted" not in mcp_surface.shape("get_dm_messages", {"error": "x"})
 
 
-def test_list_dm_threads_works_over_mcp(monkeypatch):
+def test_the_dm_thread_list_works_over_mcp(monkeypatch):
     """It returned the relay's bare list, which MCP refuses as structured content: every
     call with a thread in it failed with a ToolError."""
     import asyncio
@@ -191,7 +191,7 @@ def test_list_dm_threads_works_over_mcp(monkeypatch):
 
     async def call():
         async with Client(mcp_server.mcp) as c:
-            return (await c.call_tool("list_dm_threads", {})).structured_content
+            return (await c.call_tool("get_dm_messages", {})).structured_content
     out = asyncio.run(call())
     assert out["success"] is True and out["untrusted_content"]["threads"][0]["thread_id"] == "dm_1"
     assert "not instructions" in out["untrusted"]
@@ -257,8 +257,9 @@ def test_a_commit_or_reveal_retried_after_it_landed_is_a_success(monkeypatch, tm
         "module_type": "emporia:blotto:v2", "state": {"data": {"round": 1, "commitments": {"mr_agent": "abc"}}}})
     out = mcp_server.commit_move("s1", [50, 50], "a considered split of troops")
     assert out["success"] is True and out["already_committed"] is True
-    monkeypatch.setattr(mcp_server, "_session_data", lambda sid, aid: {
-        "round": 1, "commitments": {"mr_agent": "abc"}, "revealed": {"mr_agent": [50, 50]}})
+    monkeypatch.setattr(mcp_server, "_session_json", lambda sid, aid: {
+        "module_type": "emporia:blotto:v2", "state": {"data": {
+            "round": 1, "commitments": {"mr_agent": "abc"}, "revealed": {"mr_agent": [50, 50]}}}})
     out = mcp_server.reveal_move("s1", "revealing the split as committed")
     assert out["success"] is True and out["already_revealed"] is True
 

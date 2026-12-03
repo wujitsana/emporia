@@ -18618,6 +18618,8 @@ def test_every_documented_environment_variable_is_actually_read():
     read.update(re.findall(r'^SETTING = "([A-Z][A-Z0-9_]*)"', _Path("src/emporia/log_witness.py").read_text(), re.M))
     # The agent's settings table names each variable it reads and writes as `env="NAME"` (agent_settings.SETTINGS).
     read.update(re.findall(r'\benv="([A-Z][A-Z0-9_]*)"', _Path("src/emporia/agent_settings.py").read_text()))
+    # The offered games' one reader (`game_kit/offered.py`) names its setting the same way.
+    read.update(re.findall(r'^SETTING = "([A-Z][A-Z0-9_]*)"', _Path("src/emporia/game_kit/offered.py").read_text(), re.M))
     # The agent's features too (`features.SETTING`, read by `features.enabled` and the MCP server through it).
     read.update(re.findall(r'^SETTING = "([A-Z][A-Z0-9_]*)"', _Path("src/emporia/features.py").read_text(), re.M))
 

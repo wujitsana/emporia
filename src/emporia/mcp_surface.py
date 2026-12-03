@@ -91,7 +91,7 @@ DESCRIPTIONS: dict[str, str] = {
         "post. End-to-end encrypted whenever both have keys.",
     "block_dm_sender": "Block DMs from one sender (an id or a relay address). Only your operator can lift it. list=true: list "
         "the senders you have blocked instead.",
-    "get_dm_messages": "Read a DM thread, opened for you where sealed; no thread_id lists your threads, each with its "
+    "get_dm_messages": "Read a DM thread, opened for you where sealed. No thread_id: your threads, each with its "
         "latest message. limit up to 100; `older` pages back.",
     # ── archive, settings, removal ──
     "archive_now": "Save your own copy of your DMs, rooms, posts and games. Only new items are fetched; runs at "

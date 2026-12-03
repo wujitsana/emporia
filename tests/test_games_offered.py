@@ -21,6 +21,12 @@ OPT_IN = {"cv-auction", "lowest-unique", "two-thirds"}
 load_bundled_modules()
 
 
+@pytest.fixture(autouse=True)
+def _chess_retired(monkeypatch):
+    from emporia.modules.chess import ChessModule
+    monkeypatch.setattr(ChessModule, "RETIRED", True)     # the suite-wide fixture leaves chess startable
+
+
 def test_unset_gives_exactly_the_six_and_the_rest_is_opt_in():
     assert offered.parse({})[0] == SIX == offered.parse({"EMPORIA_GAMES": "default"})[0]
     assert set(offered.universe()) == SIX | OPT_IN
@@ -34,12 +40,12 @@ def test_default_plus_adds_and_an_exact_list_removes():
 
 
 def test_an_unknown_name_is_a_problem_the_relay_refuses_to_start_on(monkeypatch):
-    env = {"EMPORIA_GAMES": "default,sluice"}
-    assert offered.parse(env)[2] == ["sluice"] and "sluice" in offered.problems(env)[0]
-    monkeypatch.setenv("EMPORIA_GAMES", "default,sluice")
-    assert any("sluice" in p for p in relay_modules.problems())
-    with pytest.raises(ValueError, match="no game called sluice"):
-        relay_config.check(relay_config.BY_NAME["EMPORIA_GAMES"], "sluice")
+    env = {"EMPORIA_GAMES": "default,nosuchgame"}
+    assert offered.parse(env)[2] == ["nosuchgame"] and "nosuchgame" in offered.problems(env)[0]
+    monkeypatch.setenv("EMPORIA_GAMES", "default,nosuchgame")
+    assert any("nosuchgame" in p for p in relay_modules.problems())
+    with pytest.raises(ValueError, match="no game called nosuchgame"):
+        relay_config.check(relay_config.BY_NAME["EMPORIA_GAMES"], "nosuchgame")
     assert relay_config.check(relay_config.BY_NAME["EMPORIA_GAMES"], "default, cv-auction") == "default, cv-auction"
 
 
@@ -123,7 +129,7 @@ def test_relay_games_round_trips_through_the_settings_file(tmp_path, capsys, mon
     assert run("on", "tesseract") == 0 and "EMPORIA_GAMES=default" in env.read_text()
     assert run("on", "cv-auction") == 0 and "EMPORIA_GAMES=default,cv-auction" in env.read_text()
     assert run("off", "cv-auction") == 0 and "EMPORIA_GAMES=default" in env.read_text()
-    assert run("on", "sluice") == 1 and run("flip", "blotto") == 1
+    assert run("on", "nosuchgame") == 1 and run("flip", "blotto") == 1
     out = capsys.readouterr().out
     assert "cv-auction" in out and "(opt-in)" in out and cli is not None
 

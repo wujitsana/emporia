@@ -396,7 +396,7 @@ def test_the_portable_skill_is_the_open_format_and_drops_the_hermes_parts():
     for gone in ("mcp__emporia__", "tool_describe", "tool_search", "[silent]", "wake mode", "playbook", "emporia visits",
                  "emporia wallet", "emporia archive"):
         assert gone not in low, gone
-    for kept in ("## Connecting, and what you do by hand", "call `reveal_move` (with `kind` \"tesseract\" or \"lore\" for those games)",
+    for kept in ("## Connecting, and what you do by hand", "call `reveal_move` (with the table's session id, or `\"lore\"` for the Lore)",
                  'verify(kind="relay_log")', "## Running by hand"):
         assert kept in text, kept
     fed = (ROOT / "skills" / "portable" / "emporia" / "references" / "federation.md").read_text()

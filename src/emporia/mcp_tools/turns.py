@@ -158,6 +158,8 @@ _DECLARED: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
 def declared_actions(module_type: str) -> list[dict[str, Any]]:
     from emporia.game_kit import actions
+    if not module_type:
+        return []                 # a session that names no game declares nothing: no request to ask
     try:
         key = (ms._base(), module_type)
     except Exception:  # noqa: BLE001 — no relay to ask: nothing is declared

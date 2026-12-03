@@ -377,7 +377,7 @@ def test_the_call_argument_is_documented_for_the_agent():
     tools = {t.name: t for t in asyncio.run(mcp_server.mcp.list_tools())}
     spec = tools["commit_move"].parameters["properties"]["call"]
     assert "0.01-0.99" in spec["description"] and "never Craft" in spec["description"]
-    assert set(tools["commit_move"].parameters["required"]) == {"session_id", "move", "rationale"}
+    assert set(tools["commit_move"].parameters["required"]) == {"session_id", "move"}   # rationale: set plays only
 
 
 # ── v1 → v2 ───────────────────────────────────────────────────────────────────

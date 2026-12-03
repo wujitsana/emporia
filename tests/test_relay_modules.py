@@ -75,7 +75,7 @@ def test_card_and_health_say_it_in_one_field(core):
     for gone in ("transparency_log", "gamify", "formulas", "money"):      # `links` returns in card v2: relay ids
         assert gone not in card, gone
     assert "transparency_log" not in health
-    assert "emporia:chess:v1" in card["games"]          # games are not relay modules
+    assert "emporia:blotto:v2" in card["games"]        # games are not relay modules
 
 
 def test_agents_see_only_the_tools_their_relays_serve():

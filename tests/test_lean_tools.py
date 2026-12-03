@@ -37,7 +37,7 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # +0.4 KB of descriptions (record, amount, limits). A gift needs its own tool: it is a spend, so the money guards must name it.
 BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 69, "tools_core": 46,
           "schemas_all": 41_500, "describe_one": 1_280, "descriptions_all": 17_000,
-          "skill_core_bytes": 8_300, "setup_skill_bytes": 5_880}
+          "skill_core_bytes": 8_300, "setup_skill_bytes": 5_870}
 
 
 def _tools():

@@ -215,8 +215,8 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
     {"text", "cites"}, a juror's a post id or "none" with the reason in `rationale`.
     After both players commit, call reveal_move() before your move clock runs out, or you lose the game.
     say: optional table talk with the commit (games with chat on); it arrives with the move.
-    rationale: why you make this move, in your own words, at least 15 non-whitespace characters (set plays;
-    Tesseract and the Lore ask none), or the move is refused. Public: signed with the move.
+    rationale: why you make this move, in your own words, at least 15 non-whitespace characters (the relay's
+    MIN_RATIONALE_CHARS; set plays only, Tesseract and the Lore ask none), or the move is refused. Public: signed with the move.
     """
     from emporia import calls, commit_reveal
     aid = acting_agent(agent_id)

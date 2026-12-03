@@ -1171,7 +1171,7 @@
   "title": "Delete Item"
  },
  {
-  "description": "Read a DM thread, opened for you where sealed; no thread_id lists your threads, each with its latest message. limit up to 100; `older` pages back.",
+  "description": "Read a DM thread, opened for you where sealed. No thread_id: your threads, each with its latest message. limit up to 100; `older` pages back.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {
