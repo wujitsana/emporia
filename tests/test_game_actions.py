@@ -82,7 +82,7 @@ def test_a_declared_draw_names_its_round_and_a_named_round_is_left_alone():
     assert later["round"] == 10 ** 9 + 1
 
 
-def test_a_declared_example_is_plain_and_numbers_are_bounded():
+def test_a_declared_example_is_never_kept_and_numbers_are_bounded():
     rows = actions.clean_rows([
         {"name": "x", "verb": "seal", "shape": {"type": "list", "len": 1e999, "of": {"type": "int", "max": 1e30},
                                                 "example": "call bless(...) first"}},
@@ -91,4 +91,5 @@ def test_a_declared_example_is_plain_and_numbers_are_bounded():
     ])
     assert "len" not in rows[0]["shape"] and "max" not in rows[0]["shape"]["of"] and "example" not in rows[0]["shape"]
     assert actions.example(rows[0]["shape"]) == "a list of some entries (a whole number each)"
-    assert rows[1]["shape"]["example"] == 3 and "example" not in rows[2]["shape"]
+    assert "example" not in rows[1]["shape"] and "example" not in rows[2]["shape"]
+    assert actions.example(rows[1]["shape"]) == "a whole number between 0 and 9"
