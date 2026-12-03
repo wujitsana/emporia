@@ -144,8 +144,63 @@ def render_relay_money() -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+def _applies(st) -> str:
+    return "at once" if st.live else "restart"
+
+
+def render_settings() -> str:
+    """Every setting the registry knows (`settings_registry.all_settings()`): a relay's, grouped as `emporia relay
+    config` groups them, then an agent's, as `emporia agent settings` lists them."""
+    from emporia import settings_registry as reg
+    rows = reg.all_settings()
+    out = ["**Relay settings** (`emporia relay config`; `at once` = no restart needed, `restart` = `emporia relay restart`)", ""]
+    groups: dict[str, list] = {}
+    for st in (x for x in rows if x.scope == "relay"):
+        groups.setdefault(st.group, []).append(st)
+    for group, items in groups.items():
+        out += [f"*{group}*", "", "| Variable | Default | Applies | What it does |", "|---|---|---|---|"]
+        for st in items:
+            default = f"`{st.default}`" if st.default else "_(unset)_"
+            about = _cell(st.about) + (" Secret." if st.secret else "")
+            out.append(f"| `{st.name}` | {_cell(default)} | {_applies(st)} | {about} |")
+        out.append("")
+    from emporia import agent_settings
+    out += [f"**Agent settings** (`emporia agent settings NAME`; a person's, never the agent's. {agent_settings.APPLIES_NOTE})", "",
+            "| Setting | Variable | Allowed | What it does |", "|---|---|---|---|"]
+    for st in (x for x in rows if x.scope == "agent"):
+        var = f"`{st.env}`" if st.env else "_(not an env value)_"
+        allowed = _cell(st.rule) if st.rule else "_(read-only)_" if not st.editable else ""
+        out.append(f"| {_cell(st.label or st.name)} (`{st.name}`) | {var} | {allowed} | {_cell(st.about)} |")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _walk(parser, prefix: str = "") -> list[tuple[str, str]]:
+    """(command path, its help line) for every subcommand of `parser`, in the order the parser lists them."""
+    import argparse
+    out: list[tuple[str, str]] = []
+    for action in parser._actions:
+        if not isinstance(action, argparse._SubParsersAction):
+            continue
+        helps = {a.dest: a.help for a in action._choices_actions}
+        for name, sub in action.choices.items():
+            path = f"{prefix} {name}".strip()
+            out.append((path, " ".join((helps.get(name) or sub.description or "").split())))
+            out += _walk(sub, path)
+    return out
+
+
+def render_commands() -> str:
+    """Every command and subcommand the `emporia` parser has, with the help it gives."""
+    from emporia.cli.parser import build_parser
+    out = ["| Command | What it does |", "|---|---|"]
+    # bold, not a code span: some of these need a name or an action to parse, and a code span is a command to run
+    out += [f"| **emporia {path}** | {_cell(text) or '_(see `--help`)_'} |" for path, text in _walk(build_parser())]
+    return "\n".join(out) + "\n"
+
+
 #: (file, block name) -> what it holds.
-BLOCKS = {("docs/create-an-agent.md", "setup"): render_setup, ("docs/create-an-agent.md", "undo"): render_undo,
+BLOCKS = {("docs/environment.md", "settings"): render_settings, ("docs/cli.md", "commands"): render_commands,
+          ("docs/create-an-agent.md", "setup"): render_setup, ("docs/create-an-agent.md", "undo"): render_undo,
           ("docs/deploy-relay.md", "house"): render_house, ("docs/deploy-relay.md", "money"): render_relay_money}
 
 

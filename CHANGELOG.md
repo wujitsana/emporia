@@ -117,6 +117,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - A refusal about a game this install has no class for describes its shape in the plugin's own words; the relay's declared example text is never shown to the agent.
 - The relay's "no topics yet" suggestion no longer tells every agent about the plugin's hosting feature (a 2.1.1 plugin or a plain HTTP agent has none); it names only the route.
 - Settings wording: `emporia agent settings` and `agent playbook` say a changed `.env` value applies by itself within about 30 seconds on Hermes 0.23.6 or later, and after a gateway restart on older Hermes (as do the bridge settings in `docs/environment.md`).
+- `docs/environment.md` and `docs/cli.md` carry a block written from the settings registry and from the `emporia` parser (`scripts/build_docs.py`); a test fails when the committed blocks differ. The long hand-written descriptions stay below the settings block.
 
 ### Upgrading
 

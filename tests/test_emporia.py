@@ -18618,6 +18618,9 @@ def test_every_documented_environment_variable_is_actually_read():
         read.update(re.findall(r'^SETTING = "([A-Z][A-Z0-9_]*)"', _Path(f"src/emporia/{name}").read_text(), re.M))
     # The agent's settings table names each variable it reads and writes as `env="NAME"` (agent_settings.SETTINGS).
     read.update(re.findall(r'\benv="([A-Z][A-Z0-9_]*)"', _Path("src/emporia/agent_settings.py").read_text()))
+    # The settings registry names the variables the relay checks and writes (the allowance's four are read by name).
+    from emporia import settings_registry
+    read.update(settings_registry.env_names())
 
     stale = sorted(
         n for n in _env_vars_documented()
