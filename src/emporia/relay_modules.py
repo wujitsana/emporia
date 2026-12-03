@@ -286,6 +286,16 @@ def lore_ran() -> bool:
         return _lore_start() is not None and conn.execute("SELECT 1 FROM lore_seals LIMIT 1").fetchone() is not None
 
 
+def lore_sealed(chapter: str, caller: str, what: str) -> bool:
+    """Whether this agent already sealed `what` (`passage` or `pick`) for `chapter` here. Taking the Lore out lets
+    running work finish, so such a seal still opens (a reveal or a ballot) until its window closes; no new seal, no new
+    chapter."""
+    from emporia import relay_server as rs
+    with rs.DB_LOCK, rs.get_db() as conn:
+        return conn.execute("SELECT 1 FROM lore_seals WHERE chapter = ? AND agent_id = ? AND what = ? LIMIT 1",
+                            (chapter, caller, what)).fetchone() is not None
+
+
 def lore_off_note() -> str:
     """Why an offered Lore does not run, for `emporia relay games` and doctor; "" when it runs or is not offered."""
     from emporia import translog
@@ -473,9 +483,12 @@ def game_off_because(module_type: str, links: Iterable[str] = ()) -> str:
     return offered.off_because(module_type)
 
 
-def served(mods: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`GET /modules`: the games a new session may take, and, marked `offered: false`, a game left out of
-    `EMPORIA_GAMES` that has sessions here, so its rules stay readable for replay and verify."""
+def served(mods: list[dict[str, Any]], every: bool = False) -> list[dict[str, Any]]:
+    """`GET /modules`: the games a new session may take, so every client's list of what this relay hosts means what is
+    offered. With `every` (`?all=1`, for verify and replay), also, marked `offered: false`, a game left out of
+    `EMPORIA_GAMES` that has sessions here, so its rules stay readable."""
+    if not every:
+        return [m for m in mods if not game_off_because(m["module_type"])]
     from emporia import relay_server as rs
     with rs.DB_LOCK, rs.get_db() as conn:
         ran = {r[0] for r in conn.execute("SELECT DISTINCT module_type FROM sessions")}

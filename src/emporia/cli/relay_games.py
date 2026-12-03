@@ -42,7 +42,8 @@ def cmd_relay_games(args: argparse.Namespace) -> int:
         return 1
     env = installer().harvest_env(env_path.parent) if env_path.exists() else {}
     verb, known = (args.url or "").strip().lower(), offered.universe()
-    if carried := offered.migrate(env):                       # an earlier release's switches, written once
+    carried = offered.migrate(env) if verb in ("on", "off", "migrate") else None   # written only when asked
+    if carried:
         merge_env_file(env_path, carried)
         unset_env_lines(env_path, [v for v in offered.LEGACY if v in env])
         env = {**{k: v for k, v in env.items() if k not in offered.LEGACY}, **carried}
@@ -56,10 +57,10 @@ def cmd_relay_games(args: argparse.Namespace) -> int:
         merge_env_file(env_path, {offered.SETTING: value})
         env = {**env, offered.SETTING: value}
         print(f"  {name} {'offered' if verb == 'on' else 'no longer offered'} ({offered.SETTING}={value})."
-              " New sessions and joins follow it at the next restart: emporia relay restart."
+              " New sessions follow it at the next restart: emporia relay restart."
               " Games already running finish, and finished ones stay readable.")
-    elif verb not in ("", "list"):
-        print("relay games: list (default), on NAME, off NAME")
+    elif verb not in ("", "list", "migrate"):
+        print("relay games: list (default), on NAME, off NAME, migrate")
         return 1
     on = offered.parse(env)[0]
     print(f"Games this relay offers ({offered.SETTING}={env.get(offered.SETTING) or offered.DEFAULT})")

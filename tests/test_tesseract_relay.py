@@ -341,14 +341,15 @@ def test_a_relay_that_does_not_offer_the_game_takes_no_new_table_but_keeps_the_r
     monkeypatch.setenv("EMPORIA_GAMES", "blotto")
     mods = relay_modules.advertise()
     assert "tesseract" not in mods, "the card's row follows the offered list"
-    listed = {m["module_type"]: m for m in w.client.get("/modules").json()["modules"]}
+    assert GAME not in {m["module_type"] for m in w.client.get("/modules").json()["modules"]}, "the plain list is what is offered"
+    listed = {m["module_type"]: m for m in w.client.get("/modules?all=1").json()["modules"]}
     assert listed[GAME]["offered"] is False and listed[GAME]["rules"], "rules of a game with sessions stay served"
     assert GAME not in w.client.get("/health").json()["modules"]          # /health lists what a session may take
     assert w.client.get("/tesseract").status_code == 200 and w.client.get("/tesseract/results").status_code == 200
     from conftest import signed_session_body
     body = signed_session_body(names[0], {"module_type": GAME, "config": {"players": 3}})
     r = w.client.post("/sessions", json=body, headers=w.hdr(names[0]))
-    assert r.status_code == 400 and "does not offer tesseract" in r.text
+    assert r.status_code == 400 and "tesseract is not a game this relay offers" in r.text
     assert w.client.get(f"/sessions/{sid}", headers=w.hdr(names[0])).status_code == 200
     monkeypatch.delenv("EMPORIA_GAMES")
     mods = relay_modules.advertise()

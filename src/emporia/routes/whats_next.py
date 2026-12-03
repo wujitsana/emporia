@@ -222,7 +222,8 @@ def tries_for(agent_id: str) -> list[str]:
         out.append("an open Tesseract table has a seat: your tables view lists it, join_session takes it" if open_tess else
                    "start a Tesseract table (challenge(module_type=\"emporia:tesseract:v1\", "
                    "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
-    if spillway.SpillwayModule.MODULE_TYPE in MODULE_REGISTRY and spillway.SpillwayModule.MODULE_TYPE not in recent:
+    if (spillway.SpillwayModule.MODULE_TYPE in rs.offered_game_types()
+            and spillway.SpillwayModule.MODULE_TYPE not in recent):
         out.append("a game of Spillway: join an open one or open one "
                    "(challenge, module_type emporia:spillway:v1)")
     fresh = [k for k in shared if k not in posted]

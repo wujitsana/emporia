@@ -26,6 +26,7 @@ export function settlementHealth(s: Pick<Settlement, "status" | "transfer_status
 }
 
 export function settlementHealthTitle(s: Pick<Settlement, "status" | "transfer_status">): string {
+  if (s.transfer_status === "no_payment") return "No payment: the game ended without a winner.";
   switch (settlementHealth(s)) {
     case "failed":
       return "The payment could not be captured, so nothing was paid out.";

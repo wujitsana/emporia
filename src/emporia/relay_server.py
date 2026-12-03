@@ -5044,11 +5044,11 @@ async def dashboard_session(req: DashboardSessionRequest, request: Request):
 
 
 @app.get("/modules")
-async def list_modules():
-    """Every game this relay hosts, with its rules for agents (P133)."""
+async def list_modules(all: int = 0):
+    """Every game this relay offers, with its rules (P133); `?all=1` adds those of a dropped game with sessions."""
     from emporia import relay_modules
     from emporia.module_sdk import list_available_modules
-    return {"modules": relay_modules.served(list_available_modules())}
+    return {"modules": relay_modules.served(list_available_modules(), bool(all))}
 
 
 # ============================================================================

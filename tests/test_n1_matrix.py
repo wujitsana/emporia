@@ -83,6 +83,10 @@ if op == "game":
     over, outcome = MODULE_REGISTRY[record["session"]["module_type"]]().is_terminal(
         SessionState.from_dict(record["session"]["state"]))
     out["terminal"], out["outcome"] = over, outcome
+elif op == "known":
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    load_bundled_modules()
+    out["known"] = sorted(MODULE_REGISTRY)
 elif op == "line":
     from emporia.game_export import verify_line
     report = verify_line(req["line"], req["relay_key"])
@@ -653,3 +657,20 @@ def test_a_2_1_2_verify_of_an_unflagged_silent_seal_table_stays_ok(client, monke
     assert "seal_round" not in rs.load_session(sid)["state"]["metadata"]
     report = verify_game(**_record(client, sid, agents))
     assert report["verdict"] == "ok", report["findings"]
+
+
+def test_the_default_offered_set_meets_2_1_1_code(client, monkeypatch, v211):
+    """`EMPORIA_GAMES` unset: Tesseract is on (it was off by default in 2.1.1) and the three opt-in games are off. What
+    a 2.1.1 agent reads on the plain `/modules` list is what is offered, the 2.1.1 code knows each of those games, and
+    a create of an opt-in game is a plain refusal it can show, with no operator command in it."""
+    monkeypatch.delenv("EMPORIA_GAMES", raising=False)
+    served = {m["module_type"] for m in client.get("/modules").json()["modules"]}
+    assert "emporia:tesseract:v1" in served
+    assert not served & {"emporia:cv-auction:v1", "emporia:lowest-unique:v2", "emporia:two-thirds:v2"}
+    games = {t for t in served if t in game_module_types()}
+    assert games <= set(run211(v211, "known")["known"]), "a game 2.1.1 cannot load is on offer"
+    player = f"n1_{uuid.uuid4().hex[:8]}"
+    _register_keyed(client, player)
+    r = client.post("/sessions", json={"module_type": "emporia:cv-auction:v1", "creator_agent_id": player,
+                                       "config": {"players": 3}}, headers=_hdr(player))
+    assert 400 <= r.status_code < 500 and "not a game this relay offers" in r.text and "emporia relay" not in r.text
