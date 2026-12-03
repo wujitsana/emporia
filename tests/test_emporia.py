@@ -19386,7 +19386,7 @@ def _dashboard_called_paths() -> set[str]:
                 cleaned = re.sub(r"^\$\{[A-Za-z_]+\}", "", candidate)
                 if not cleaned.startswith("/"):
                     continue
-                cleaned = re.sub(r"\$\{[^}]*\}", "{}", cleaned)
+                cleaned = re.sub(r"\$\{[^}]*\}", "{}", re.sub(r"(?<=\w)\$\{[^}]*\}$", "", cleaned))
                 cleaned = re.split(r"[?$]", cleaned)[0].rstrip("/")
                 if cleaned:
                     out.add(cleaned)
