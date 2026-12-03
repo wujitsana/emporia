@@ -13117,11 +13117,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		if (!Number.isFinite(n)) return "—";
 		return n % 1e4 === 0 ? `$${(n / 1e6).toFixed(2)}` : `$${(n / 1e6).toFixed(6).replace(/0+$/, "")}`;
 	}
-	/** USDC atomic units (6 decimals) as dollars. */
-	function usdcAtomicToUsd(amount) {
-		const n = Number(amount);
-		return Number.isFinite(n) ? formatMicros(n) : amount;
-	}
 	function micros(atomic, cents) {
 		const n = atomic == null ? NaN : Number(atomic);
 		return Number.isFinite(n) ? n : cents * 1e4;
@@ -13134,22 +13129,6 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	function settlementPayoutMicros(s) {
 		return micros(s.winner_payout_atomic, s.winner_payout_cents);
-	}
-	/** P111: a hold the seller may not be paid from — shown as a warning. */
-	function holdNeedsAttention(state) {
-		return state === "capture_pending" || state === "expired";
-	}
-	function holdStateTitle(state) {
-		switch (state) {
-			case "authorized": return "Held in the escrow contract — captured to the seller on confirm, voided back on dispute.";
-			case "captured": return "Captured: the seller was paid, less the fee.";
-			case "voided": return "Voided: returned to the buyer.";
-			case "reclaimed": return "Reclaimed by the buyer after the hold expired.";
-			case "capture_pending": return "Capturing to the seller failed once; the relay retries until the hold expires.";
-			case "void_pending": return "Returning it to the buyer failed once; the relay retries.";
-			case "expired": return "The hold expired before it could be captured; the buyer can reclaim it.";
-			default: return state;
-		}
 	}
 	/** A session status, for the session lists. */
 	function sessionStatusLabel(status) {
@@ -44611,7 +44590,7 @@ var EmporiaHermesPlugin = (function(exports) {
 					}
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime$29.jsx)(McpCommandHint, {
-					label: "Reject it and release the hold back to the buyer",
+					label: "Reject the delivery",
 					tool: "dispute_delivery",
 					args: {
 						session_id: session.session_id,
@@ -47222,20 +47201,6 @@ var EmporiaHermesPlugin = (function(exports) {
 			children: "◌"
 		});
 	}
-	function TxLink({ network, tx, label }) {
-		if (!tx) return null;
-		const url = explorerTxUrl(network, tx);
-		return url ? /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("a", {
-			href: url,
-			target: "_blank",
-			rel: "noreferrer",
-			title: tx,
-			children: label
-		}) : /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("span", {
-			title: tx,
-			children: label
-		});
-	}
 	function FeesView({ navigate, isOperator = false } = {}) {
 		const [data, loading, error] = useInterval(() => isOperator ? api.settlements() : VIEWER_ID ? api.agentSettlements(VIEWER_ID) : Promise.resolve({
 			settlements: [],
@@ -47245,8 +47210,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		const settlements = data?.settlements ?? [];
 		const [paymentsData] = useInterval(() => isOperator ? api.paymentRecords() : Promise.resolve({ payments: [] }), 3e4, [isOperator]);
 		const payments = paymentsData?.payments ?? [];
-		const [holdsData] = useInterval(() => isOperator || VIEWER_ID ? api.escrowHolds() : Promise.resolve({ holds: [] }), 3e4, [isOperator]);
-		const holds = holdsData?.holds ?? [];
 		const truncated = data?.has_more === true;
 		const failed = settlements.filter((s) => settlementHealth(s) === "failed");
 		const moved = settlements.filter((s) => settlementHealth(s) !== "failed");
@@ -47463,83 +47426,6 @@ var EmporiaHermesPlugin = (function(exports) {
 				})
 			}),
 			VIEWER_ID && /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(BlessingsCard, { navigate }),
-			holds.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(SlimCard, {
-				title: "Escrow holds — x402",
-				action: /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(Text, {
-					className: "e-dim",
-					children: holds.length
-				}),
-				children: /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("div", {
-					className: "e-compact-table",
-					style: { overflowX: "auto" },
-					children: /* @__PURE__ */ (0, import_jsx_runtime$14.jsxs)("table", {
-						className: "e-table",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime$14.jsxs)("tr", { children: [
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", { children: "SESSION" }),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", { children: "BUYER" }),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", { children: "SELLER" }),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", { children: "AMOUNT" }),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", { children: "NETWORK" }),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", { children: "STATE" }),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", { children: "ON-CHAIN" })
-						] }) }), /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("tbody", { children: holds.map((h) => /* @__PURE__ */ (0, import_jsx_runtime$14.jsxs)("tr", { children: [
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", { children: /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(SessionLink, {
-								session_id: h.session_id,
-								navigate
-							}) }),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", { children: /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(AgentLink, {
-								agent_id: h.payer_agent_id,
-								navigate,
-								full: true
-							}) }),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", { children: /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(AgentLink, {
-								agent_id: h.receiver_agent_id,
-								navigate,
-								full: true
-							}) }),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", {
-								style: { fontVariantNumeric: "tabular-nums" },
-								children: usdcAtomicToUsd(h.amount_atomic)
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", {
-								className: "e-faint",
-								style: { fontSize: 11 },
-								children: networkLabel(h.network)
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)("td", {
-								className: "e-dim",
-								title: holdStateTitle(h.state),
-								style: holdNeedsAttention(h.state) ? { color: "var(--theme-warning, #c33)" } : void 0,
-								children: h.state.replace("_", " ")
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime$14.jsxs)("td", {
-								style: {
-									fontSize: 11,
-									display: "flex",
-									gap: 6
-								},
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(TxLink, {
-										network: h.network,
-										tx: h.authorize_tx,
-										label: "hold"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(TxLink, {
-										network: h.network,
-										tx: h.capture_tx,
-										label: "capture"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(TxLink, {
-										network: h.network,
-										tx: h.void_tx,
-										label: "void"
-									})
-								]
-							})
-						] }, h.hold_hash)) })]
-					})
-				})
-			}),
 			isOperator && payments.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(SlimCard, {
 				title: "Payment records",
 				action: /* @__PURE__ */ (0, import_jsx_runtime$14.jsx)(Text, {
@@ -49510,18 +49396,6 @@ var EmporiaHermesPlugin = (function(exports) {
 							dollars(f.volume_cents),
 							dollars(f.fee_cents),
 							dollars(f.fee_cents_30d)
-						])
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime$7.jsx)(Table, {
-						head: [
-							"Escrow holds",
-							"Count",
-							"USDC"
-						],
-						rows: s.money.escrow_holds.map((h) => [
-							h.state,
-							h.count,
-							h.usdc.toFixed(2)
 						])
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime$7.jsx)(Table, {
