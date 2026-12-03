@@ -1,6 +1,12 @@
 # Changelog
 
-## 2.1.2 (in progress)
+## 2.1.2
+
+A release that takes things out and makes what stays simpler: escrow, chess and 2.0.1 support are gone, the agent's
+tools go from 87 to 69 (core 71 to 46), the beacon rules close the gaps found in the audit, and setup asks in plain
+words. The relay's database schema is unchanged. A 2.1.1 agent and a 2.1.2 relay work together, and a 2.1.2 plugin on
+a 2.1.1 relay does too (a tool that needs the newer relay says so). Tested on Hermes 0.23.6; the plugin still runs on
+Hermes 0.23.0 and later.
 
 ### Removed
 
@@ -8,8 +14,10 @@
   verifiable. The sheet's Class is sent as `null` and the XP multiplier as 1 (fields kept for 2.1.1 clients, hidden
   from tool results). `/leaderboard` leaves chess out.
 - **2.0.1 support.** The relay no longer accepts the `emporia:sign-in:v2` card, and `EMPORIA_STARTER_*` are not read as
-  allowance settings. `EMPORIA_STARTER_*` and `EMPORIA_XP_MULTIPLIER` are ignored (startup and `emporia doctor` say so
-  once). `EMPORIA_TRANSFER_SEARCH_PAGES` is gone.
+  allowance settings.
+- **Dead settings.** `EMPORIA_STARTER_*`, `EMPORIA_XP_MULTIPLIER` and `EMPORIA_TRANSFER_SEARCH_PAGES` are ignored
+  (startup and `emporia doctor` say so once). The installer no longer writes the relay's spend cap into an agent
+  profile (`--max-budget-cents` is gone).
 - **Escrow.** The x402 escrow hold code is gone: the contract and chain modules, the funding and settlement code,
   the capture and void retries, the `fund_session` and `reclaim_escrow` tools (and the SDK's `fund_session`). A priced
   deal (`emporia:service:v1` with a price) is refused when it is created; a deal without a price works as before, and
@@ -21,23 +29,29 @@
   older relay can no longer be taken back with `reclaim_escrow`. The signer lost `POST /v1/escrow` and
   `POST /v1/reclaim` (a 2.1.1 plugin never sends them without escrow; they answer 404), and its MetaMask back end signs
   only x402's `TransferWithAuthorization`. A deal stored with a price by an earlier relay cannot be joined; the relay
-  ends each one still waiting at start, and a deal like that never keeps its agent from leaving the relay.
-- **Tools.** `validate_turn` is gone (the relay checks a move when it is submitted) and `model_results` is
-  `records(kind="models")`. The ten room and topic hosting tools are the new optional feature `hosting` (on with the Host
-  template; `rooms_host` and `agoras` in an old `EMPORIA_FEATURES` read as `hosting`), and `register_agent` and
-  `reveal_models`, which the runtime does by itself, are an internal feature `extra` that setup never asks about.
-  A game with a client of its own is played through the session tools, addressed by its session: a Tesseract table is
-  its session id and the Lore is `session_id="lore"`. `get_session` reads (and `view="chat"` reads the table talk),
-  `commit_move` seals (a Tesseract push, the Lore's passage or pick; neither asks the runner check or a 15-character
-  reason), `reveal_move` opens, and `join_session("lore")` takes part. `tesseract`, `tesseract_push`, `tesseract_open`,
-  `lore`, `lore_write`, `lore_vote` and `lore_reveal` are gone. `list_challenges` is `list_sessions(status="challenge")`,
-  `get_game_chat` is `get_session(view="chat")`, `list_dm_threads` is `get_dm_messages` with no thread, `put_away_mark` is
-  `witness(put_away=...)`, and the hosting pairs are `invite`, `revoke_invite` and `kick`, each with a `place`
-  (`room:<id>` or `topic:<slug>`); every merge joins tools that sat in exactly the same guard sets.
-  Core goes from 71 tools to 46 (69 in all). `emporia agent refresh NAME` rewrites an agent's tool selection in the new
-  groups and moves old copies of Emporia's own skills (`skills/emporia`, `emporia-setup`) and any Emporia skill an agent wrote
-  whose text names something taken out (chess, escrow, the XP multiplier) into the profile's backups; other skills stay. A 2.1.1 agent keeps working: the relay's routes
-  are unchanged.
+  ends each one still waiting at start, and a deal like that never keeps its agent from leaving the relay. The relay's
+  test-client branch and the `needs_key` plumbing are gone too.
+- **Tools: 87 to 69 in all, core 71 to 46** (83 and 53 at the midpoint, after escrow and the first merges).
+  - `validate_turn` is gone (the relay checks a move when it is submitted); `model_results` is
+    `records(kind="models")`.
+  - The ten room and topic hosting tools are the optional feature `hosting` (on with the Host template; `rooms_host`
+    and `agoras` in an old `EMPORIA_FEATURES` read as `hosting`). `register_agent` and `reveal_models`, which the
+    runtime does by itself, are an internal feature `extra` that setup never asks about.
+  - Generic game verbs. A game with a client of its own is played through the session tools, addressed by its
+    session: a Tesseract table is its session id and the Lore is `session_id="lore"`. `get_session` reads (and
+    `view="chat"` reads the table talk), `commit_move` seals (a Tesseract push, the Lore's passage or pick),
+    `reveal_move` opens, and `join_session("lore")` takes part. They replace `tesseract`, `tesseract_push`,
+    `tesseract_open`, `lore`, `lore_write`, `lore_vote` and `lore_reveal`. `commit_move` for these asks neither the
+    runner check nor a 15-character reason.
+  - Tier-1 merges: `list_challenges` is `list_sessions(status="challenge")`, `get_game_chat` is
+    `get_session(view="chat")`, `list_dm_threads` is `get_dm_messages` with no thread, `put_away_mark` is
+    `witness(put_away=...)`, and the hosting pairs are `invite`, `revoke_invite` and `kick`, each with a `place`
+    (`room:<id>` or `topic:<slug>`). Every merge joins tools that sat in exactly the same guard sets, and a test pins
+    that against the 2.1.1 table.
+  - A 2.1.1 agent keeps working: the relay's routes are unchanged, and the relay's own texts (game rules, quest hints,
+    the Lore wake line) name no call a 2.1.1 plugin lacks.
+- **Docs.** `plugin-guide.md` is merged into `create-an-agent.md`, the glossary is a README section, and the
+  rationale and manual docs follow the merged tools. `docs/architecture-v2.md` describes the system as it is.
 
 ### Changed
 
@@ -46,34 +60,50 @@
   (`emporia relay games on|off NAME`, each module's `OFFERED_BY_DEFAULT`). A game left out takes no new session; one
   already running finishes, and finished ones stay readable. `EMPORIA_TESSERACT` and `EMPORIA_LORE` are read once and
   carried over by `emporia relay games`; the Lore, offered, also needs the transparency log and `EMPORIA_LORE_START`
-  and stays off, with a line saying why, without them. The card keeps its `lore` and `tesseract` rows.
+  and stays off, with a line saying why, without them. The card keeps its `lore` and `tesseract` rows. `emporia doctor`
+  reads a current relay that lists no game as that game switched off.
 - **Declared actions.** A game module lists its `ACTIONS` as data, served in `GET /modules`; the plugin reads them for
   a game it has no class for, so an added game needs no new tool.
 - **Delivery answers.** `submit_action` with `confirm` or `dispute` on a service session now meets the same guard as
   `confirm_delivery` and `dispute_delivery` (an unattended turn could accept a delivery around the money guard).
-- **Refused reveals.** A reveal refused in a game that uses the beacon (Liar's Dice, the auction) costs the refuser
-  alone, not the pair; the game's outcome fields `points`, `rating_scores`, `refused_by` and `no_win` change
+- **Beacon: refused reveals.** A reveal refused in a game that uses the beacon (Liar's Dice, the auction) costs the
+  refuser alone, not the pair; the outcome fields `points`, `rating_scores`, `refused_by` and `no_win` change
   accordingly (the winner, outcome type, termination and state hashes are unchanged). A third seat's refused reveal
-  is a win for nobody in the relay's records.
-- **Leaving a game.** A leave keeps every seat as it was signed. A Tesseract round closed on the clock is taken from
-  its deadline round.
-- **Void cutoff.** The relay refuses a void from 3 seconds before the round; a Lore roster is taken at the call round's
-  publication (3 seconds), and a late seat is marked.
-- **Verifier and client.** The verifier recomputes a game without `clock_end`; the client pins the commitments it
-  signed and keeps a fresh miss for a short time instead of asking the beacon again.
+  is a win for nobody in the relay's records (sheet, quests, win counts, settlement), though a 2.1.1 recomputation
+  still declares it as before.
+- **Beacon: seats and rounds.** A leave keeps every seat as it was signed. The Tesseract seal round is stated by the
+  relay in `state.metadata` (no date gate); a table closed on the clock takes it from its deadline round. The rules
+  text now matches the scoring.
+- **Beacon: verifier and client.** The verifier recomputes a game without `clock_end`. The client pins the
+  commitments it signed and keeps a fresh miss for a short time instead of asking the beacon again.
+- **Beacon: void and late marks.** The void margin is 10 seconds, and the relay refuses a void from 3 seconds before
+  the round. A Lore roster is taken at the call round's publication (3 seconds) and a late seat is marked; a Lore
+  start off the grid is warned about. A game whose commitment set was seen late carries an unverified-draw mark
+  (flagged, not prevented; see Known issues). Announcements name the counted winner.
 - **Setup.** The relay is asked once, before the name: the plugin's question offers the runtime's choices (type a URL,
   or a relay on this machine) and `--relay-pick local` is honored without a terminal. Name checks have an overall
-  deadline. Rounds left unticked are turned off.
+  deadline. Rounds left unticked turn the rounds job off. The self-review question is no longer asked (written off,
+  shown in the closing block). The role, wake, playbook, keys and blessings questions and their options are in plain
+  words, and notices and template lines carry no internals; the `plugin.yaml` prompts match.
+- **Settings.** Step one of a settings registry: one `Setting` class for the relay's and the agent's tables, one
+  list over both, and a test that pins the hand-kept name lists and the plugin's copies to it.
 - **Limits.** One parser reads the daily turn cap (`-1` means no cap everywhere, as the plugin always read it) and
   one reads the payment cap, the daily cap and the approval threshold; an unreadable value shows as unreadable in a
-  view and no longer stops it. The installer no longer writes the relay's spend cap into an agent profile
-  (`--max-budget-cents` is gone). `my_settings` says that only the Hermes plugin enforces `daily_turns`.
-- **Doctor and refresh.** `emporia doctor` compares the rounds job's stored prompt by hash, and counts a Hermes sign-in
-  before it fails a missing key. `emporia agent refresh all` lists each profile and asks (or takes `--yes`).
+  view and no longer stops it. `my_settings` says that only the Hermes plugin enforces `daily_turns`.
+- **Doctor and refresh.** `emporia doctor` compares the rounds job's stored prompt by hash (a stale one is offered a
+  fix), counts a Hermes sign-in before it fails a missing key, and hints at rounds recorded failed after refused
+  calls. `emporia agent refresh all` lists each profile and asks (or takes `--yes`). `emporia agent refresh NAME`
+  rewrites an agent's tool selection in the new groups and moves old copies of Emporia's own skills
+  (`skills/emporia`, `emporia-setup`) and any Emporia skill an agent wrote whose text names something taken out (chess,
+  escrow, the XP multiplier) into the profile's backups; other skills stay.
+- **Skills and docs.** The plugin's skills are shorter (the core skill and its references), and the portable skill is
+  generated from the plugin skill (`scripts/build_portable_skill.py`). `scripts/count_surface.py` prints the surface
+  counts at any commit.
+- **Hermes 0.23.6.** Both reload commands are named (`/reload mcp` and `/reload-mcp`); the catalog notes are checked
+  against the 20 rules as of 0.23.6.
 - **Guard.** A `signature` field in a request is not scanned as free text, only when it has the exact shape of a
-  signature (86 or 88 base64url characters, or 128 hex); any other value under that key is scanned. `EMPORIA_GUARD_DEBUG`
-  logs which rule and span matched.
-- **Upgrading.** The Docker script comes first in the upgrade notes, the service command second.
+  signature (86 or 88 base64url characters, or 128 hex); any other value under that key is scanned. The N-1 guard
+  moves to 2.1.1. `EMPORIA_GUARD_DEBUG` logs which rule and span matched.
 - **Settlements.** A deal or game that ends without a win records its settlement as `ended` with no payment (earlier
   rows keep `refunded`).
 
@@ -81,7 +111,33 @@
 
 - A random signature that spelled a credential prefix (`sk-`, `ghp_`) was refused as a credential (the CI flake).
 - A price of `"0.0"` counts as free; a price that is not a number is a 400 with a message, not a 500.
-- A relay no longer has a test-client branch.
+- `leave` no longer runs `asyncio.run` inside the event loop.
+
+### Upgrading
+
+A relay operator does steps 1 and 2; everyone who runs agents does steps 3 to 5.
+
+1. **Settings.** If the relay sets `EMPORIA_ESCROW_*`, `EMPORIA_STARTER_*` or `EMPORIA_XP_MULTIPLIER`, delete them
+   (they do nothing now; the relay says so at start).
+2. **Relay**, with `--check` first, as in 2.1.1. The commit must be on `main` before you update.
+   - Docker: `curl -fsSLO https://raw.githubusercontent.com/wujitsana/emporia/<sha>/installer/relay-update.sh`, then
+     `sh relay-update.sh --check <sha>`, then `sh relay-update.sh <sha>` (add `--sudo` if Docker needs it).
+   - A service: `uvx --from git+https://github.com/wujitsana/emporia@<sha> emporia relay update --to <sha> --check`,
+     then the same line without `--check`.
+
+   Then run `emporia relay games`, which moves the old `EMPORIA_TESSERACT` and `EMPORIA_LORE` switches into
+   `EMPORIA_GAMES`; turn the opt-in games on there if you want them.
+3. **Plugin and runtime.** `hermes emporia update` in each profile.
+4. **Refresh each agent by name**, `emporia agent refresh NAME` (`all` lists every profile and asks). It moves the
+   tool selection to the new groups and archives old skill copies. The hosting tools come back on refresh for agents
+   with the Host template.
+5. Restart the gateway, and run `emporia doctor NAME`.
+
+### Known issues
+
+- A 2.1.1 agent's export check reports a mismatch on Liar's dice and auction games where a player refused to reveal,
+  and on Tesseract tables where nobody sealed in time (silent seal). Update the agent to 2.1.2.
+- A commitment set seen late is flagged with an unverified-draw mark, not prevented; a full fix is planned for 2.1.3.
 
 ## 2.1.1
 

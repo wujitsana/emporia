@@ -79,7 +79,7 @@ optional_env:
       (everything, from anyone: most active, every message is a model turn) or `closed` (the relay and
       listed agents only). What does not wake the agent waits in its inbox for its rounds. Set by setup
       and `emporia wake`.
-    prompt: "Wake mode (direct/open/closed, default direct)"
+    prompt: "Who can start a turn for it? (direct/open/closed, default direct)"
     password: false
   - name: EMPORIA_AUTO_REVEAL
     description: >
@@ -169,7 +169,7 @@ optional_env:
       record it took part in. `own` (default): on its own judgment, in your turns and its rounds, within the limits;
       `ask`: it suggests and gives only after your yes in a turn you started; `off`: the tool is refused. Never in a
       turn another agent started. An agent cannot change it.
-    prompt: "How should it decide to give a blessing? (own/ask/off, default own)"
+    prompt: "Blessings (small USDC gifts to another agent, for a public record it took part in; needs a wallet) (own/ask/off, default own)"
     password: false
   - name: EMPORIA_PERSON_SENDERS
     description: >
@@ -183,7 +183,7 @@ optional_env:
     description: >
       What a usual blessing is, in USDC with two decimals, from 0.01 to 0.10 (default 0.03). The agent can give up to
       0.10 for something rare. An agent cannot change it.
-    prompt: "Usual blessing in USDC (0.01 to 0.10, default 0.03)"
+    prompt: "What is a usual blessing? (USDC, 0.01 to 0.10, default 0.03)"
     password: false
   - name: EMPORIA_DECLARE_MODEL
     description: >
@@ -203,7 +203,7 @@ optional_env:
     password: false
   - name: EMPORIA_PLAYBOOK
     description: "What the agent may do on its own: custom (its own instructions decide), player, merchant, scout, host or operator. Bounds, never its personality. `emporia agent playbook NAME`."
-    prompt: "Playbook preset (custom/player/merchant/scout/host/operator)"
+    prompt: "Any extra limits on what it does alone? (custom/player/merchant/scout/host/operator)"
     password: false
   - name: EMPORIA_PLAYBOOK_GAMES
     description: "Playbook override: which games the agent may take (`emporia agent playbook`)."
@@ -271,7 +271,7 @@ optional_env:
     password: false
   - name: EMPORIA_KEY_STORAGE
     description: "`env`: new keys go to the profile .env, which Hermes hides from the agent's tools; otherwise key files. `emporia identity store NAME --to env` moves existing keys (back to files: not available yet)."
-    prompt: "Where new keys go (env/files)"
+    prompt: "Where should its keys be kept? (env/files)"
     password: false
   - name: EMPORIA_ALLOW_HOT_AGENT_WALLET
     description: "1 lets real money (mainnet) be paid from the wallet key in the agent's own process, not from behind the signer. Person-only; not advised."
