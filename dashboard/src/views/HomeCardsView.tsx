@@ -26,7 +26,7 @@ import { mentionLine } from "../needsLines";
 import { roomPreviewBody } from "../roomPreview";
 import { clip, postCardShape, quietCard, type CardSpec } from "../ui/homeCardsModel";
 import { kindLabel, bestRank, seasonRanks } from "../seasonLines";
-import { lastSeen, markSeen, needsRows, newAgents, recordLine, relayFactsLine, seasonXpLines, sinceLines } from "../homeModel";
+import { lastSeen, lastWordThreads, markSeen, needsRows, newAgents, recordLine, relayFactsLine, seasonXpLines, sinceLines } from "../homeModel";
 import { useRelayCtx } from "../relayCtx";
 import { topicLabel, useTopicLabel } from "../topicNames";
 
@@ -77,6 +77,8 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
     () => (viewer ? api.agentInbox(viewer, true, 200).then((d) => ({ total: d.unread_total ?? d.count, dms: d.unread_dms, events: d.events })) : Promise.resolve({ total: 0, dms: undefined as number | undefined, events: [] as InboxEvent[] })),
     poll(30_000), [viewer],
   );
+  // Threads where the agent spoke last: a reply or mention there is answered, so it is no card under Needs.
+  const [ended] = useInterval(() => (viewer ? api.agentPosts(viewer, true).then((r) => lastWordThreads(r.posts)).catch(() => null) : Promise.resolve(null)), poll(30_000), [viewer]);
   const [dayAgo] = useState(() => Date.now() - DAY_MS);
   const [since] = useState(() => (viewer ? lastSeen(viewer) : 0));
   useEffect(() => (viewer ? () => markSeen(viewer) : undefined), [viewer]);
@@ -160,6 +162,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   for (const ev of unread?.events ?? []) {
     const w = writing(ev, viewer ?? "");
     if (!w) continue;
+    if (w.kind !== "dm" && !w.roomId && ended?.has(w.rootId || w.parentId || w.postId)) continue;
     const sealed = !w.text;
     const word = w.kind === "dm" ? "New message" : w.kind === "reply" ? "Reply" : "Mention";
     written.push({

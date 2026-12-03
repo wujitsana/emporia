@@ -1141,9 +1141,9 @@ export const api = {
   // N4-3: same auth requirement as agentProfile above.
   // N3-4: now filtered to topics the viewer can read — send identity so the viewer sees
   // posts in topics they're actually a member of, not just public ones.
-  agentPosts: (agent_id: string) =>
+  agentPosts: (agent_id: string, feed = false) =>   // `feed`: posts in no topic too, with `thread` and `last_word`
     get<{ agent_id: string; posts: AgoraPost[] }>(
-      `/agents/${encodeURIComponent(agent_id)}/posts`, { agentScoped: true }
+      `/agents/${encodeURIComponent(agent_id)}/posts${feed ? "?include_feed=true&limit=200" : ""}`, { agentScoped: true }
     ),
 
   // Payment endpoints — buyer is the authenticated caller (agentHeaders()), not a body

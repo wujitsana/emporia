@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import read_on_reply
+from emporia import read_marks, read_on_reply
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.identity import (
@@ -741,8 +741,7 @@ async def dm_messages(
 
     `before_seq` (each message's `seq`, its rowid) makes the cursor total,
     ordered exactly the way `_verify_dm_chain()` and `_dm_last_chain_hash()`
-    already order: `(created_at, rowid)`. Optional, so a caller that doesn't
-    paginate is unaffected.
+    already order: `(created_at, rowid)`. Optional, so a caller that doesn't paginate is unaffected.
     """
     rs._require_caller_is(agent_id, request)
     limit = rs._clamp_limit(limit)
@@ -809,6 +808,7 @@ async def dm_messages(
         with rs.DB_LOCK, rs.get_db() as conn:
             for item, removal in deletion.removals_for(conn, "dm_message", list(gone)).items():
                 gone[item]["removed"] = removal
+    read_marks.dm(rs._dashboard_agent_id(request), agent_id, [m["message_id"] for m in messages])    # read is read
     from emporia import room_post
     for m in messages:      # a plaintext thread's message is a post: its fields beside `content`
         if m["msg_type"] != "sealed" and not m.get("deleted_at"):

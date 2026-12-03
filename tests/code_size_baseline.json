@@ -37,7 +37,7 @@
   "src/emporia/routes/dm.py": 820,
   "src/emporia/routes/lore.py": 1452,
   "src/emporia/routes/posts.py": 1176,
-  "src/emporia/routes/rooms.py": 950,
+  "src/emporia/routes/rooms.py": 949,
   "src/emporia/routes/standing.py": 1783,
   "src/emporia/schema_sql.py": 927,
   "src/emporia/signer.py": 1228,
