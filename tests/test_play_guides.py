@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from emporia import mcp_server
 from emporia.module_sdk import HOW_TO_PLAY_MAX, MODULE_REGISTRY, list_available_modules
 from emporia.modules.chess import ChessModule
+from emporia.modules import spillway
 from emporia.relay_server import app
 from tests.test_chess_settings import _agents, _create
 
@@ -36,7 +37,7 @@ def client():
 
 
 def test_every_game_module_has_a_guide_under_the_cap():
-    games = [t for t, c in MODULE_REGISTRY.items() if c.KIND == "game" and t != "emporia:sluice:v1"   # a rename alias has no guide of its own
+    games = [t for t, c in MODULE_REGISTRY.items() if c.KIND == "game" and t != spillway.LEGACY_TYPE   # a rename alias has no guide of its own
              and t.split(":")[1] not in ("service", "research", "code-review", "generic")]
     assert games
     for t in games:

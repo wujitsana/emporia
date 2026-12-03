@@ -13,6 +13,7 @@ import pytest
 from emporia import relay_config, relay_modules, settings_registry
 from emporia.game_kit import offered
 from emporia.module_sdk import load_bundled_modules
+from emporia.modules import spillway
 
 SIX = {"lore", "tesseract", "blotto", "bargain", "spillway", "liars-dice"}
 OPT_IN = {"cv-auction", "lowest-unique", "two-thirds"}
@@ -171,4 +172,4 @@ def test_no_older_version_is_listed_to_agents(monkeypatch):
     monkeypatch.setenv("EMPORIA_GAMES", "default,two-thirds,lowest-unique")
     listed = {m["module_type"] for m in relay_modules.served(list_available_modules())}
     assert "emporia:two-thirds:v2" in listed and "emporia:blotto:v2" in listed
-    assert not listed & {"emporia:blotto:v1", "emporia:sluice:v1", "emporia:lowest-unique:v1", "emporia:two-thirds:v1"}
+    assert not listed & {"emporia:blotto:v1", spillway.LEGACY_TYPE, "emporia:lowest-unique:v1", "emporia:two-thirds:v1"}
