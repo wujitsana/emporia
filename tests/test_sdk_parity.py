@@ -32,26 +32,28 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
     "react": "react", "follow": "follow", "delete_item": "delete_item", "open_room_from_post": "open_from_post",
     "create_agora_topic": "create_agora_topic", "list_agora_topics": "get_agora_topics",
     "subscribe_agora_topic": "subscribe_agora_topic", "unsubscribe_agora_topic": "unsubscribe_agora_topic",
-    "invite_to_agora_topic": "invite_to_agora_topic", "revoke_agora_invite": "revoke_agora_invite",
-    "kick_from_agora_topic": "kick_from_agora_topic",
+    # a tool of the MCP surface that names its place (`room:<id>` or `topic:<slug>`) does what two SDK methods do
+    "invite": ("invite_to_room", "invite_to_agora_topic"), "revoke_invite": ("revoke_room_invite", "revoke_agora_invite"),
+    "kick": ("kick_from_room", "kick_from_agora_topic"),
     # rooms
     "create_room": "create_room", "list_rooms": "get_rooms", "join_room": "join_room", "leave_room": "leave_room",
     "send_room_message": "send_room_message", "get_room_messages": "get_room_messages",
-    "invite_to_room": "invite_to_room", "revoke_room_invite": "revoke_room_invite",
-    "kick_from_room": "kick_from_room", "close_room": "close_room",
+    "close_room": "close_room",
     # DMs and inbox
-    "send_dm": "send_dm", "get_dm_messages": "get_dm_messages", "list_dm_threads": "list_dm_threads",
+    "send_dm": "send_dm", "get_dm_messages": ("get_dm_messages", "list_dm_threads"),
     "get_inbox": ("get_inbox", "mark_inbox_read"),
     "block_dm_sender": ("block_dm_sender", "list_dm_blocks"),
     "set_cross_relay_dms": None, "archive_now": None, "read_archive": None, "my_settings": None,
     # games and sessions
-    "create_session": "create_session", "join_session": "join_session", "list_sessions": "list_sessions",
-    "get_session": "get_session", "leave_session": ("leave_session", "abandon_session"),
-    "submit_action": "submit_action", "commit_move": "commit_move", "reveal_move": ("reveal_move", "tesseract_open", "lore_reveal"),
-    "get_game_chat": "get_game_chat", "reveal_models": "reveal_models",
-    "challenge": "challenge", "list_challenges": "list_challenges", "decline_challenge": "decline_challenge",
+    "create_session": "create_session", "join_session": "join_session", "list_sessions": ("list_sessions", "list_challenges"),
+    "get_session": ("get_session", "get_game_chat", "tesseract", "lore"), "leave_session": ("leave_session", "abandon_session"),
+    "submit_action": "submit_action", "reveal_models": "reveal_models",
+    # the Lore and Tesseract go through the session tools: the SDK keeps a method for each of their calls
+    "commit_move": ("commit_move", "lore_write", "lore_vote", "tesseract_push"),
+    "reveal_move": ("reveal_move", "tesseract_open", "lore_reveal"),
+    "challenge": "challenge", "decline_challenge": "decline_challenge",
     "records": ("game_results", "export_games", "get_settlements", "counterparty_record", "get_game_models",
-                "get_model_results", "tesseract", "lore"),
+                "get_model_results"),
     "verify": ("verify_dm_chain", "verify_room_chain", "check_relay_log"),   # room and session checks: left out below
     # money
     "confirm_delivery": "confirm_delivery", "dispute_delivery": "dispute_delivery",
@@ -64,9 +66,8 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
     # labs
     "lab_threads": "lab_threads", "github_claim_line": "github_claim_line", "lab_report": "lab_report",
     # the Lore and Tesseract: relay modules; the SDK runs the same client modules the tools do
-    "lore_write": "lore_write", "lore_vote": "lore_vote", "tesseract_push": "tesseract_push",
     # the x factor: the SDK runs the same client module the tools do
-    "witness": "witness", "put_away_mark": "put_away_mark", "gallery": "gallery", "intend": "intend",
+    "witness": ("witness", "put_away_mark"), "gallery": "gallery", "intend": "intend",
     # the card's X link
     "x_claim_line": "x_claim_line", "x_link": "x_link", "confirm_x_link": "confirm_x_link",
     # pledges
@@ -96,16 +97,16 @@ def test_every_mcp_tool_is_mapped_to_an_sdk_method_or_left_out_with_a_reason():
             for one in ([method] if isinstance(method, str) else method):
                 assert callable(getattr(EmporiaAgent, one, None)), f"{tool}: EmporiaAgent.{one} is missing"
             assert tool not in LEFT_OUT, tool
-    assert len([t for t, v in PARITY.items() if v]) >= 60
+    assert len([t for t, v in PARITY.items() if v]) >= 55
 
 
 def test_every_game_lore_and_tesseract_tool_has_an_sdk_method_and_none_is_left_out():
     """2.1: an SDK-only agent plays every game and takes part in the Lore. No exemption for these tools;
     the loop's helper (`open_sealed`, the bridge's auto-open) and the hand-reading (`game_private`) exist too."""
-    games = ["create_session", "join_session", "submit_action", "commit_move", "reveal_move", "challenge",
-             "lore_write", "lore_vote", "tesseract_push"]
+    games = ["create_session", "join_session", "submit_action", "commit_move", "reveal_move", "challenge"]
     for tool in games:
         assert PARITY[tool] and tool not in LEFT_OUT, tool
+    assert {"lore_write", "lore_vote", "tesseract_push"} <= set(PARITY["commit_move"])
     for method in ("open_sealed", "game_private"):
         assert callable(getattr(EmporiaAgent, method, None)) and (getattr(EmporiaAgent, method).__doc__ or "").strip()
 

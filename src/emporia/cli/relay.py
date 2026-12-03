@@ -47,8 +47,8 @@ def cmd_relay(args: argparse.Namespace) -> int:
         return cmd_relay_rotate_sign_in_secret(args)
     if args.action == "config":
         return cmd_relay_config(args)
-    if args.action == "modules":
-        return cmd_relay_modules(args)
+    if args.action in ("modules", "games"):
+        return (cmd_relay_games if args.action == "games" else cmd_relay_modules)(args)
     if args.action == "overview":
         return cmd_relay_overview(args)
     if args.action == "owner-key":
@@ -422,5 +422,6 @@ from emporia.cli.doctor import _agent_profiles
 from emporia.cli.relay_config import cmd_relay_config, cmd_relay_overview, cmd_relay_remove
 from emporia.cli.relay_host import cmd_relay_host
 from emporia.cli.relay_lifecycle import cmd_relay_backup, cmd_relay_move, cmd_relay_rotate_key, cmd_relay_rotate_sign_in_secret, cmd_relay_update, cmd_relay_upgrade
+from emporia.cli.relay_games import cmd_relay_games
 from emporia.cli.relay_modules import cmd_relay_access, cmd_relay_links, cmd_relay_modules
 from emporia.cli.seed import cmd_relay_owner_key, cmd_relay_seed, cmd_relay_use

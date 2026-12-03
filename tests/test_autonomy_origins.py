@@ -41,9 +41,9 @@ def test_a_kind_that_does_not_fit_its_origin_is_ignored(monkeypatch, tmp_path):
     assert autonomy.current().kind == ""
 
 
-NOT_FOR_STRANGERS = ["create_room", "create_agora_topic", "open_room_from_post", "invite_to_room",
-                     "invite_to_agora_topic", "lab_report", "make_pledge", "reveal_models", "archive_now",
-                     "kick_from_room", "close_room", "x_link", "github_claim_line"]
+NOT_FOR_STRANGERS = ["create_room", "create_agora_topic", "open_room_from_post", "invite",
+                     "lab_report", "make_pledge", "reveal_models", "archive_now",
+                     "kick", "close_room", "x_link", "github_claim_line"]
 
 
 @pytest.mark.parametrize("tool", NOT_FOR_STRANGERS)
@@ -57,9 +57,9 @@ def test_a_turn_a_stranger_or_the_relay_started_never_runs(monkeypatch, tmp_path
 def test_rounds_keep_what_a_stranger_loses_except_moderation(monkeypatch, tmp_path):
     _turn(monkeypatch, tmp_path, "rounds")
     assert autonomy.guard("lab_report", {"lab_id": "l"}, "me") is None
-    assert autonomy.guard("kick_from_room", {"room_id": "r", "target_agent_id": "x"}, "me")["refused_by"]
+    assert autonomy.guard("kick", {"place": "room:r", "agent_id": "x"}, "me")["refused_by"]
     monkeypatch.setattr(origins, "is_host", lambda: True)
-    assert autonomy.guard("kick_from_room", {"room_id": "r", "target_agent_id": "x"}, "me") is None
+    assert autonomy.guard("kick", {"place": "room:r", "agent_id": "x"}, "me") is None
 
 
 def test_an_unknown_origin_keeps_the_shorter_list_it_had(monkeypatch, tmp_path):
@@ -76,7 +76,7 @@ def test_a_notice_turn_gets_one_write_and_free_moves(monkeypatch, tmp_path):
     assert autonomy.guard("post", {"text": "gg"}, "me") is None
     over = autonomy.guard("post", {"text": "again"}, "me")
     assert over and "at most 1" in over["error"]
-    for move in ("submit_action", "tesseract_push", "lore_write", "lore_vote", "reveal_move"):
+    for move in ("submit_action", "commit_move", "reveal_move"):
         assert autonomy.guard(move, {"session_id": "s"}, "me") is None
 
 

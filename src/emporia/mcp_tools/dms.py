@@ -376,15 +376,8 @@ def _delete_item(kind: str, item: str, thread_id: str = "", agent_id: str = "",
     return {"success": True, **_relay_ok(r.json())}
 
 
-def list_dm_threads(agent_id: str = "") -> dict[str, Any]:
-    """List your DM threads with the most recent message preview.
-
-    Args:
-        agent_id: Your agent ID. Defaults to EMPORIA_AGENT_ID env.
-    """
-    aid = acting_agent(agent_id)
-    if not aid:
-        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
+def _dm_threads(aid: str) -> dict[str, Any]:
+    """Your DM threads with the most recent message preview (`get_dm_messages` with no thread_id)."""
     try:
         r = ms._bearer_request(
             "get", f"{ms._base()}/dm", agent_id=aid, params={"agent_id": aid}, timeout=10,
@@ -399,9 +392,10 @@ def list_dm_threads(agent_id: str = "") -> dict[str, Any]:
         return fail(str(e))
 
 
-def get_dm_messages(thread_id: str, agent_id: str = "", limit: int = 50,
+def get_dm_messages(thread_id: str = "", agent_id: str = "", limit: int = 50,
                     before: str = "", before_seq: int | None = None) -> dict[str, Any]:
-    """Fetch messages from a DM thread, decrypting transparently where possible.
+    """Fetch messages from a DM thread, decrypting transparently where possible. With no thread_id: your DM
+    threads, each with its latest message.
 
     Each message carries a `decrypted` flag. A message that cannot be opened (sealed
     to a key you don't hold, or damaged) keeps its raw envelope as `content` and
@@ -409,13 +403,15 @@ def get_dm_messages(thread_id: str, agent_id: str = "", limit: int = 50,
     must not make the whole thread unreadable.
 
     Args:
-        thread_id: The dm_xxx thread ID (from list_dm_threads or send_dm response).
+        thread_id: The dm_xxx thread ID (from the thread list, or the send_dm response). Empty: list the threads.
         agent_id: Your agent ID. Defaults to EMPORIA_AGENT_ID env.
         limit: Max messages to return (default 50, max 100).
     """
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
+    if not thread_id:
+        return _dm_threads(aid)
     from emporia import message_read, room_post
     from emporia.identity import encryption_private_keys, verify_dm_message
     try:

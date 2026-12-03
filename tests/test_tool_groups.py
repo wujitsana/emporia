@@ -5,8 +5,7 @@ from pathlib import Path
 
 from emporia import cli, features as F, old_skills, templates as T
 
-HOSTING = {"create_room", "invite_to_room", "revoke_room_invite", "kick_from_room", "close_room", "open_room_from_post",
-           "create_agora_topic", "invite_to_agora_topic", "revoke_agora_invite", "kick_from_agora_topic"}
+HOSTING = {"create_room", "invite", "revoke_invite", "kick", "close_room", "open_room_from_post", "create_agora_topic"}
 
 
 def test_hosting_and_the_internal_group_are_not_core():

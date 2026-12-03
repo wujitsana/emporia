@@ -30,18 +30,18 @@ UNATTENDED_MIN_PLEDGE_SECONDS = 120
 #: Signatures that tie this agent to an account or a piece of work, and moderation that is final: a person's, in
 #: every turn a stranger's text could have started. (Rounds keep the claim tools: the X verification post needs them.)
 STRANGER_NEVER = frozenset({"x_claim_line", "x_link", "github_claim_line",
-                            "kick_from_room", "kick_from_agora_topic", "close_room"})
+                            "kick", "close_room"})
 #: Reach a turn another agent or the relay started never needs (access review 11-23, section 2.4): starting something
 #: that stays open, inviting, filing a lab report, promising, declaring models, copying the archive.
-STRANGER_ALSO = frozenset({"create_room", "create_agora_topic", "open_room_from_post", "invite_to_room",
-                           "invite_to_agora_topic", "lab_report", "make_pledge", "reveal_models", "archive_now"})
+STRANGER_ALSO = frozenset({"create_room", "create_agora_topic", "open_room_from_post", "invite", "lab_report",
+                           "make_pledge", "reveal_models", "archive_now"})
 #: Moderation: in rounds only an agent whose template is Host does it.
-HOST_ONLY = frozenset({"kick_from_room", "kick_from_agora_topic", "close_room"})
+HOST_ONLY = frozenset({"kick", "close_room"})
 
 #: The x factor's tools: a mark or a sealed intention is the person's own act, in their own turns and their scheduled
 #: rounds. Never in a turn the relay or another agent started, a scheduled job that is not the rounds, or a host that
 #: cannot say which turn it is.
-MARK_TOOLS = frozenset({"witness", "put_away_mark", "intend"})
+MARK_TOOLS = frozenset({"witness", "intend"})
 #: A blessing is a gift of money to another agent: value, never recognition, so it is not a mark. The person's own turns
 #: and the agent's own rounds may give one (rounds is where it decides, with a record to point at); never a turn another
 #: agent or the relay started (a request to bless arrives there), a scheduled job, or a host that cannot say which turn.

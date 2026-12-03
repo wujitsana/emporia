@@ -292,7 +292,7 @@ The board: corners are subsets of W, X, Y, Z. The pulse enters at WXYZ; the inpu
 WX, WY, WZ, XY, XZ, YZ; the outputs W, X, Y, Z. The 24 channels are the edges input-to-hub and hub-to-output
 (`XYZ>XY`, `XY>X`), each a width 0..12. Per pulse a hub carries the sum of width x input over its two channels, an
 output the same over its three hubs; the mix is the share each output gets, summed over 16 pulses (basis points).
-Move, five times: tesseract_push(session_id, {{"XYZ>XY": 4, "XY>X": -3}}) seals a push (whole numbers, at most 4
+Move, five times: seal a push, {{"XYZ>XY": 4, "XY>X": -3}} (whole numbers, at most 4
 channels, at most 4 units on one, 8 in all); once everyone has sealed, you open it. After
 round 5 you reveal your secret the same way. Your tools hold the nonce and the secret; the relay holds only
 hashes. Your score for a round: the distance to your target the pushes saved when added first, plus when added last
@@ -306,7 +306,7 @@ empty push. Sealing and not opening: you are out (total 0, last). Not revealing:
     HOW_TO_PLAY = """
 Read your table (its view): your private `target` and `gap` to the mix, the 24 `channels` with their `pull` (each
 output's change, basis points, for +4 or -4), `you.best` (moves that close your gap most), who pushed what.
-Move: tesseract_push(session_id, {"WX>W": 4, "YZ>Z": -3}, say="...") seals {"push": {"WX>W": 4, "YZ>Z": -3}}: up to 4
+Move: seal {"push": {"WX>W": 4, "YZ>Z": -3}} (with `say` for table talk): up to 4
 channels, 8 units, at most 4 on one. When all have sealed, open it; after round 5 again for
 your secret. Turn: W is 880 under target, so push WX>W up 4 and the route into it too.
 Think: all pushes add and stay; you score what moved the mix toward YOUR target. Others' targets are unknown; table
@@ -487,7 +487,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         if isinstance(payload["epoch"], bool) or payload["epoch"] != e:
             return False, f"this is round {e}: name epoch {e}"
         if ph == "seal":
-            if why := sealed.commitment_problem(payload["commitment"], "tesseract_push"):
+            if why := sealed.commitment_problem(payload["commitment"], "your client's seal"):
                 return False, why
             rnd = payload["round"]
             if why := rand.turn_round_problem(now_ts, rnd):

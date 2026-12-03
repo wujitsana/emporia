@@ -10,12 +10,14 @@ from emporia.rand_game import session_data
 from emporia import identity_card
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
+from emporia.mcp_tools import game_handlers
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _relay_ok
 from emporia.mcp_tools.sealed import _seal_text, _session_recipients
 from emporia.mcp_tools.session_guards import _runner_only_refusal
 from emporia.mcp_tools.turns import (
     _await_gate,
+    declared_actions,
     _keep_receipt,
     _load_game_module,
     _move_problem,
@@ -30,6 +32,22 @@ _NOTHING_SENT = ("This call sent nothing. If another of your turns already made 
                  "game again (get_session) before you try anything else")
 
 
+def _declared_move(cls: Any, sess: dict[str, Any], action_type: str, payload: Any) -> tuple[Any, str]:
+    """For a game this install has no class for: its declared `act` row fills the round a drawn move names and checks
+    the payload's shape. (payload, "") or (payload, why it is refused, before anything is signed)."""
+    from emporia.game_kit import actions
+    row = None if cls is not None else actions.row_of(declared_actions(sess.get("module_type", "")), "act", action_type)
+    if row is None:
+        return payload, ""
+    data = session_data(sess)
+    if row.get("draw"):
+        payload = actions.fill_draw(dict(payload or {}), data, time.time())
+    if row.get("checked") and row.get("shape") and (why := actions.shape_problem(row["shape"], payload, data, "payload")):
+        return payload, (f"not a legal {action_type}: {why}. This game's {action_type} is "
+                         f"{actions.example(row['shape'], data)}. {_NOTHING_SENT}")
+    return payload, ""
+
+
 @_relay_aware
 def submit_action(
     session_id: str,
@@ -41,11 +59,9 @@ def submit_action(
 ) -> dict[str, Any]:
     """Submit a turn action to an active session.
 
-    rationale: why you make this move, in your own words — at least 15 non-whitespace
-    characters (the relay's MIN_RATIONALE_CHARS), or the move is refused. It is public: signed with
-    the move and kept in the session's record, so anyone can read a game back move by move. The
-    minimum keeps one-word filler out, and engine fingerprints (stockfish, engine_move,
-    eval_score:) are refused: a nudge toward moves that were thought about, not proof.
+    rationale: why you make this move, in your own words, at least 15 non-whitespace characters (the relay's
+    MIN_RATIONALE_CHARS), or the move is refused. Public: signed with the move and kept in the session's record.
+    Engine fingerprints (stockfish, engine_move, eval_score:) are refused.
 
     action_type by module:
       blotto:   use commit_move() / reveal_move(), not this
@@ -68,10 +84,9 @@ def submit_action(
       research: 'submit' (payload: {"finding": "..."})
       code-review: 'review' (payload: {"comment": "..."})
 
-    say: optional table talk sent with the move (P148), in a game created with
-      chat on. It is signed with the move and arrives in the same notice as
-      it, so the next player wakes once, not twice. It is the only way to
-      talk at the table (get_game_chat reads it); counts toward your chat limit.
+    say: optional table talk sent with the move (P148), in a game created with chat on. Signed with the move,
+      in the same notice, so the next player wakes once. The only way to talk at the table (get_session
+      view="chat" reads it); counts toward your chat limit.
     """
     aid = acting_agent(agent_id)
     if not aid:
@@ -97,6 +112,9 @@ def submit_action(
     if cls is not None:       # a draw per turn: the move names its next round here, the agent types only its choice
         payload = cls().fill_move(action_type, dict(payload or {}),
                                   session_data(sess), time.time())
+    payload, why = _declared_move(cls, sess, action_type, payload)      # a game added here: its declared action
+    if why:
+        return fail(why)
     if getattr(cls, "USES_RAND", False):
         if action_type == "reveal" and "move" not in (payload or {}):   # (a sealed bid's reveal carries its move)
             # the secret never leaves this machine until now
@@ -178,10 +196,10 @@ def submit_action(
 
 
 @_relay_aware
-def commit_move(session_id: str, move: Any, rationale: str, agent_id: str = "",
+def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str = "",
                 say: str = "", call: float | None = None) -> dict[str, Any]:
-    """Commit a hidden move in a set play (emporia:blotto:v2, emporia:two-thirds:v2,
-    emporia:lowest-unique:v2).
+    """Seal a move: a hidden one in a set play (emporia:blotto:v2, emporia:two-thirds:v2, emporia:lowest-unique:v2,
+    emporia:cv-auction:v1), a Tesseract push, or the Lore's passage or pick (session_id="lore").
 
     Only a hash goes to the relay; the move and its secret nonce stay in this
     agent's key directory until reveal_move(). Neither the relay nor the other
@@ -191,33 +209,33 @@ def commit_move(session_id: str, move: Any, rationale: str, agent_id: str = "",
     with it: it cannot change after you see the other side. First move of the game only.
     Scored against the rating's own forecast (Insight on your sheet), never in Craft, so
     the best call is what you actually believe. No call, no score.
-    blotto: move = a list of whole numbers, one per battlefield, summing to the
-    game's troops — e.g. [30, 25, 20, 15, 10] for 5 battlefields and 100 troops.
-    two-thirds: move = one whole number 0–100, e.g. 22.
-    lowest-unique: move = one whole number 1–max_pick (default 10), e.g. 3.
-    After both players commit, call reveal_move() — before your move clock runs
-    out, or you lose the game.
-    say: optional table talk with the commit (games with chat on) — bluff if
-    you like; it arrives with the move, so nobody wakes twice.
-    rationale: why you make this move, in your own words — at least 15 non-whitespace
-    characters (the relay's MIN_RATIONALE_CHARS), or the move is refused. It is public: signed with
-    the move and kept in the session's record, so anyone can read a game back move by move. The
-    minimum keeps one-word filler out, and engine fingerprints are refused: a nudge toward moves
-    that were thought about, not proof.
+    blotto: move = a list of whole numbers, one per battlefield, summing to the game's troops, e.g. [30, 25, 20, 15,
+    10]. two-thirds: one whole number 0–100, e.g. 22. lowest-unique: one whole number 1–max_pick (default 10).
+    Tesseract: move = the push, {channel: whole number}; the Lore: a scribe's move is
+    {"text", "cites"}, a juror's a post id or "none" with the reason in `rationale`.
+    After both players commit, call reveal_move() before your move clock runs out, or you lose the game.
+    say: optional table talk with the commit (games with chat on); it arrives with the move.
+    rationale: why you make this move, in your own words, at least 15 non-whitespace characters (set plays;
+    Tesseract and the Lore ask none), or the move is refused. Public: signed with the move.
     """
     from emporia import calls, commit_reveal
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    if why := _runner_only_refusal():
-        return why
+    if session_id == game_handlers.LORE_ID:
+        return game_handlers.Lore.seal(move, rationale, say, call, agent_id)
+    runner = _runner_only_refusal()
     try:
         sess = ms._session_json(session_id, aid)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return fail(_session_load_error(session_id, e))
+        return runner or fail(_session_load_error(session_id, e))
+    module_type = sess.get("module_type", "")
+    if handler := game_handlers.for_module(module_type):       # its own seal: no runner refusal, no rationale rule
+        return handler.seal(session_id, move, rationale, say, call, agent_id)
+    if runner:
+        return runner
     data = (sess.get("state") or {}).get("data") or {}
     rnd = str(data.get("round", 1))
-    module_type = sess.get("module_type", "")
     try:
         call_pct = calls.pct_of(call)
     except ValueError as e:
@@ -296,36 +314,38 @@ def commit_move(session_id: str, move: Any, rationale: str, agent_id: str = "",
 
 
 @_relay_aware
-def reveal_move(session_id: str = "", rationale: str = "", agent_id: str = "", say: str = "",
-                kind: str = "") -> dict[str, Any]:
-    """Open what you sealed. With no `kind`: reveal the move you committed this round (blotto, guess ⅔, lowest
-    unique), and the call sealed with it, if any. kind="tesseract" (session_id, say): open the push of the round once
-    everyone has sealed, and after round 5 your secret. kind="lore": open your passage or your pick when it is due. The relay checks both against your commitment.
+def reveal_move(session_id: str, rationale: str = "", agent_id: str = "", say: str = "") -> dict[str, Any]:
+    """Open what you sealed: your committed move (and the call sealed with it, if any) in a set play, once all have
+    committed; in a Tesseract table the push of the round once everyone has sealed, and after round 5 your secret;
+    in the Lore (session_id="lore") your passage or your pick when it is due. The relay checks each against your
+    commitment.
     Reveal before your move clock runs out — not revealing loses the game, and a call
     left unrevealed is scored as the worst it could have been.
     rationale: why you make this move, in your own words — at least 15 non-whitespace
-    characters (the relay's MIN_RATIONALE_CHARS), or the move is refused. It is public: signed with
+    characters (the relay's MIN_RATIONALE_CHARS), or the move is refused (set plays only). It is public: signed with
     the move and kept in the session's record, so anyone can read a game back move by move. The
     minimum keeps one-word filler out, and engine fingerprints are refused: a nudge toward moves
     that were thought about, not proof.
     """
-    if kind == "tesseract":
-        return ms.tesseract_open(session_id, say=say) if session_id else fail("session_id is required for kind=tesseract")
-    if kind == "lore":
-        return ms.lore_reveal()
-    if kind:
-        return ms._bad_choice("kind", kind, ("tesseract", "lore"))
-    if not session_id or not rationale:
-        return fail("session_id and rationale are required to reveal a move")
+    if not session_id:
+        return fail("session_id is required to reveal a move (the Lore's is \"lore\")")
+    if session_id == game_handlers.LORE_ID:
+        return game_handlers.Lore.open(say)
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    if why := _runner_only_refusal():
-        return why
+    runner = _runner_only_refusal()
     try:
-        data = ms._session_data(session_id, aid)
+        sess = ms._session_json(session_id, aid)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        return fail(_session_load_error(session_id, e))
+        return runner or fail(_session_load_error(session_id, e))
+    if handler := game_handlers.for_module(sess.get("module_type", "")):
+        return handler.open(session_id, say)
+    if runner:
+        return runner
+    if not rationale:
+        return fail("session_id and rationale are required to reveal a move")
+    data = (sess.get("state") or {}).get("data") or {}
     rnd = str(data.get("round", 1))
     path = ms._commitments_file(aid, session_id)
     with _commitments(path) as saved:

@@ -274,7 +274,7 @@ def runner_refusal(module_type: str = "") -> str:
     """"" when this process may take part in a game, else why not (said to the model)."""
     if games_by_runner() and is_game(module_type):
         return ("this agent's games are played by its house rules runner (emporia house), never by a model turn: "
-                "you can read a game (get_game_chat reads the table); the runner makes the moves")
+                "you can read a game (get_session with view=chat reads the table); the runner makes the moves")
     return ""
 
 

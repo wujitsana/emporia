@@ -270,7 +270,7 @@ def get_settlements(session_id: str = "") -> dict[str, Any]:
 _STANDING_VIEWS = ("stats", "sheet", "season", "board", "leaderboard", "limits")
 
 
-_RECORD_KINDS = ("results", "export", "settlements", "counterparty", "models", "tesseract", "lore")
+_RECORD_KINDS = ("results", "export", "settlements", "counterparty", "models")
 
 
 @_relay_aware
@@ -299,14 +299,12 @@ def standing(view: str = "stats", agent_id: str = "", days: int = 30, limit: int
 
 @_relay_aware
 def records(kind: str = "results", session_id: str = "", module_type: str = "", agent_id: str = "",
-            limit: int = 0, since: str = "", join: bool | None = None) -> dict[str, Any]:
+            limit: int = 0, since: str = "") -> dict[str, Any]:
     """Records of finished work. kind: results (finished games, newest first; module_type, agent_id, limit),
     export (finished public games as records to re-verify offline; module_type, since, limit),
     settlements (session_id, or all for a relay operator),
     counterparty (agent_id: one agent's signed record of games and deals),
-    models (session_id: that game's declared models; without: wins by declared model and agents by client),
-    tesseract (session_id: your table's board; without: your tables and the open ones),
-    lore (the relay's lore: your role and what is due; join=True takes part once)."""
+    models (session_id: that game's declared models; without: wins by declared model and agents by client)."""
     if kind == "counterparty":
         if not agent_id:
             return fail("agent_id is required for kind=counterparty")
@@ -320,10 +318,6 @@ def records(kind: str = "results", session_id: str = "", module_type: str = "", 
     elif kind == "models":
         from emporia.mcp_tools.models import get_game_models, get_model_results
         out = get_game_models(session_id=session_id, agent_id=agent_id) if session_id else get_model_results()
-    elif kind == "tesseract":
-        out = ms.tesseract(session_id)
-    elif kind == "lore":
-        out = ms.lore(join=join)
     else:
         return ms._bad_choice("kind", kind, _RECORD_KINDS)
     return {**out, "view": kind} if isinstance(out, dict) else out

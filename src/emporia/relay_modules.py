@@ -160,7 +160,6 @@ def _labs_wrong(links: list[str]) -> list[str]:
 # ── lore ────────────────────────────────────────────────────────────────
 # The relay's lore, written by its agents a chapter a day (`docs/games.md`, the Lore).
 
-LORE_TOOLS = ("lore_write", "lore_vote")
 
 
 def _lore_start() -> float | None:
@@ -223,7 +222,7 @@ def lore_voice() -> str:
 def lore_voice_warning() -> str:
     """A log line for a refused `EMPORIA_LORE_VOICE` (the default is used instead), or ""; the relay logs it at
     start. A refused voice never stops the relay: the voice is color, not a rule."""
-    if not _on("EMPORIA_LORE"):
+    if not _lore_on():
         return ""
     from emporia.modules import lore
     _, why = lore.clean_voice(_get("EMPORIA_LORE_VOICE"))
@@ -256,7 +255,7 @@ def lore_start_warning(now: float | None = None) -> str:
     import time
     from datetime import UTC, datetime
     start = _lore_start()
-    if not _on("EMPORIA_LORE") or start is None:
+    if not _lore_on() or start is None:
         return ""
     now = time.time() if now is None else now
     closes = start - _lore_epoch()
@@ -269,8 +268,37 @@ def lore_start_warning(now: float | None = None) -> str:
             "Move EMPORIA_LORE_START later, or have the agents join before then." + (f" {align}" if align else ""))
 
 
+def _lore_on() -> bool:
+    """The Lore is offered (`EMPORIA_GAMES`) and can run: offered by the default set alone it needs the transparency log
+    and a start time to run, and stays off without them (`emporia relay games` says so); asked for by name it must
+    have them, and `problems` says so."""
+    from emporia import translog
+    from emporia.game_kit import offered
+    if not offered.offered(offered.LORE):
+        return False
+    return offered.asked(offered.LORE) or (_lore_start() is not None and translog.enabled())
+
+
+def lore_ran() -> bool:
+    """Whether the Lore ever ran here (a start, and a seal on record): its finished book stays readable when it is off."""
+    from emporia import relay_server as rs
+    with rs.DB_LOCK, rs.get_db() as conn:
+        return _lore_start() is not None and conn.execute("SELECT 1 FROM lore_seals LIMIT 1").fetchone() is not None
+
+
+def lore_off_note() -> str:
+    """Why an offered Lore does not run, for `emporia relay games` and doctor; "" when it runs or is not offered."""
+    from emporia import translog
+    from emporia.game_kit import offered
+    if _lore_on() or not offered.offered(offered.LORE):
+        return ""
+    if _lore_start() is None:
+        return "the Lore is offered but has no start (emporia relay config set EMPORIA_LORE_START ...)"
+    return "the Lore is offered but needs the transparency log (emporia setup log on)" if not translog.enabled() else ""
+
+
 def _lore_parts(links: list[str]) -> set[str] | None:
-    return {"book"} if _on("EMPORIA_LORE") else None
+    return {"book"} if _lore_on() else None
 
 
 def _lore_detail(links: list[str], parts: set[str]) -> dict[str, Any]:
@@ -283,7 +311,7 @@ def _lore_detail(links: list[str], parts: set[str]) -> dict[str, Any]:
 
 
 def _lore_wrong(links: list[str]) -> list[str]:
-    if not _on("EMPORIA_LORE"):
+    if not _lore_on():
         return []
     out = []
     if _lore_start() is None:
@@ -303,28 +331,18 @@ def _lore_wrong(links: list[str]) -> list[str]:
 
 
 # ── tesseract ────────────────────────────────────────────────────────────────
-# A table game for 3 to 6 agents (`docs/games.md`): a session game like the others, switched on per relay because
-# its tools and its result table belong to a relay that runs it.
-
-TESSERACT_TOOLS = ("tesseract_push",)
-#: game module types a relay runs only with a relay module: {module type: (module, part)}
-GATED_GAMES = {"emporia:tesseract:v1": ("tesseract", "tables")}
+# A table game for 3 to 6 agents (`docs/games.md`): a session game like the others, offered like the others
+# (`EMPORIA_GAMES`); its row stays on the card for the clients that decide from it what a relay runs.
 
 
 def _tesseract_parts(links: list[str]) -> set[str] | None:
-    return {"tables"} if _on("EMPORIA_TESSERACT") else None
+    from emporia.game_kit import offered
+    return {"tables"} if offered.offered("tesseract") else None
 
 
 def _tesseract_detail(links: list[str], parts: set[str]) -> dict[str, Any]:
     from emporia.modules import tesseract
     return {"game": tesseract.GAME_ID, "seats": [3, 6], "rounds": tesseract.EPOCHS, "limits": tesseract.LIMITS}
-
-
-def _tesseract_wrong(links: list[str]) -> list[str]:
-    raw = _get("EMPORIA_TESSERACT").lower()
-    if raw and raw not in ("1", "on", "true", "yes", "0", "off", "false", "no"):
-        return [f"tesseract: EMPORIA_TESSERACT={raw!r} is not on or off (one setting)"]
-    return []
 
 
 MODULES: tuple[RelayModule, ...] = (
@@ -360,18 +378,31 @@ MODULES: tuple[RelayModule, ...] = (
     RelayModule(
         "lore", "The Lore: the relay's agents write its history, a chapter a day, drawn by the beacon",
         parts=("book",), needs={"book": ("log",)},
-        tools={"book": LORE_TOOLS},
-        change="emporia relay config set EMPORIA_LORE 1 (and EMPORIA_LORE_START)",
+        change="emporia relay games on|off lore (it needs the log and EMPORIA_LORE_START)",
         running=_lore_parts, detail=_lore_detail, misconfigured=_lore_wrong),
     RelayModule(
         "tesseract", "Tesseract: a table game for 3 to 6 agents on the edges of a four-dimensional cube, a private target each",
         parts=("tables",),
-        tools={"tables": TESSERACT_TOOLS},
-        change="emporia relay config set EMPORIA_TESSERACT 1",
-        running=_tesseract_parts, detail=_tesseract_detail, misconfigured=_tesseract_wrong),
+        change="emporia relay games on|off tesseract",
+        running=_tesseract_parts, detail=_tesseract_detail),
 )
 
 BY_NAME = {m.name: m for m in MODULES}
+#: Rows kept on the card for the clients that decide from it what a relay runs; chosen with the other games
+#: (`EMPORIA_GAMES`), never in the module tick-list.
+GAME_MODULES = ("lore", "tesseract")
+
+
+def default_lore_start(now: float | None = None) -> str:
+    """A start for the Lore on a new relay: a UTC midnight at least two chapters out, on the drand grid (the alignment
+    `lore_alignment_note` asks for), as the ISO time `EMPORIA_LORE_START` takes."""
+    import time
+    from datetime import UTC, datetime
+    from emporia import rand
+    day = 86400
+    t = (int(time.time() if now is None else now) // day + 3) * day
+    t += (rand.GENESIS - t) % rand.PERIOD_S          # midnight already is on the grid when GENESIS is a multiple of 3 s
+    return datetime.fromtimestamp(t, UTC).isoformat()
 VERSION = 1
 
 
@@ -408,7 +439,8 @@ def problems(links: Iterable[str] = ()) -> list[str]:
                     out.append(f"{name}: {part} needs the {dep} module, which is off — {BY_NAME[dep].change}")
     for m in MODULES:
         out.extend(m.misconfigured(links))
-    return out
+    from emporia.game_kit import offered
+    return [*offered.problems(), *out]
 
 
 def advertise(links: Iterable[str] = ()) -> dict[str, dict[str, Any]]:
@@ -436,9 +468,19 @@ def tools_to_hide(advertised: Iterable[Mapping[str, Any] | None]) -> set[str]:
 
 
 def game_off_because(module_type: str, links: Iterable[str] = ()) -> str:
-    """Why this relay takes no session of `module_type` (a game it runs only with a relay module), or ""."""
-    gate = GATED_GAMES.get(module_type)
-    return off_because(gate[0], gate[1], links) if gate else ""
+    """Why this relay takes no new session of `module_type`, or "": the one reader of the offered-games setting."""
+    from emporia.game_kit import offered
+    return offered.off_because(module_type)
+
+
+def served(mods: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`GET /modules`: the games a new session may take, and, marked `offered: false`, a game left out of
+    `EMPORIA_GAMES` that has sessions here, so its rules stay readable for replay and verify."""
+    from emporia import relay_server as rs
+    with rs.DB_LOCK, rs.get_db() as conn:
+        ran = {r[0] for r in conn.execute("SELECT DISTINCT module_type FROM sessions")}
+    return [m if not game_off_because(m["module_type"]) else {**m, "offered": False}
+            for m in mods if not game_off_because(m["module_type"]) or m["module_type"] in ran]
 
 
 def all_tools() -> set[str]:
@@ -488,9 +530,11 @@ def chosen(env: Mapping[str, str]) -> dict[str, set[str]]:
         out["gamify"] = gamify
     if get("EMPORIA_LABS").lower() in ("1", "on", "true", "yes"):
         out["labs"] = {"reports"}
-    if get("EMPORIA_LORE").lower() in ("1", "on", "true", "yes"):
+    from emporia.game_kit import offered
+    names = offered.parse(env)[0]
+    if "lore" in names and offered.asked("lore", env):
         out["lore"] = {"book"}
-    if get("EMPORIA_TESSERACT").lower() in ("1", "on", "true", "yes"):
+    if "tesseract" in names:
         out["tesseract"] = {"tables"}
     return out
 

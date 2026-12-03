@@ -163,7 +163,7 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
     # 1b. the Lore's topic and prologue, where the relay runs the module
     status, d = _operator_call(profile, "GET", "/lore")
     if status == 404:
-        print("  - lore: the module is off on this relay (emporia relay config set EMPORIA_LORE 1); skipped")
+        print("  - lore: the module is off on this relay (emporia relay games on lore); skipped")
     elif status == 200:
         failed |= _seed_lore(profile, agent_id, have)
     else:

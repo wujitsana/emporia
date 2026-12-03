@@ -51,7 +51,7 @@ PEEK = {
     "quests": "import json\nfrom emporia import mcp_server as m\nprint(json.dumps(m.my_quests()))",
     "card": "import json\nfrom emporia import mcp_server as m\nprint(json.dumps(m._agent_profile(m.AGENT_ID)))",
     # the Lore, read-only (join stays None: a look never joins)
-    "lore": "import json\nfrom emporia import mcp_server as m\nprint(json.dumps(m.lore()))",
+    "lore": "import json\nfrom emporia import mcp_server as m\nprint(json.dumps(m.get_session('lore')))",
 }
 
 
@@ -97,10 +97,8 @@ def cmd_wake(args: argparse.Namespace) -> int:
 
 
 def cmd_features(args: argparse.Namespace) -> int:
-    """`emporia features [on NAME… | off NAME…]`: which optional features (and so which MCP tools) an agent has.
-    A person's setting (`EMPORIA_FEATURES` in the profile's .env, or in `emporia.env` of an agent that Hermes does
-    not run: `--dir KEYDIR`), held from the agent's tools by the key guard. It applies when the MCP server next
-    starts: the server registers its tools once, at start."""
+    """`emporia features [on NAME… | off NAME…]`: which optional features (and so MCP tools) an agent has. The
+    person's setting (`EMPORIA_FEATURES` in the profile's .env, or `--dir KEYDIR` for an agent Hermes does not run)."""
     from emporia import agent_init, features as F
     if args.dir:
         key_dir = Path(args.dir).expanduser()
@@ -126,10 +124,8 @@ def cmd_features(args: argparse.Namespace) -> int:
 
         def save(value: str) -> None:
             merge_env_file(profile / ".env", {F.SETTING: value})
-            # The same refresh as `emporia agent refresh NAME`: an entry an older installer wrote does not
-            # hand the setting to the server, and its `--features=` argument must follow the setting. Hermes
-            # keys its cached tool list on the entry's args, so the changed argument makes it list the tools
-            # again by itself (no file of Hermes's is touched).
+            # As `emporia agent refresh NAME`: the entry's `--features=` argument follows the setting, so Hermes
+            # (which keys its cached tool list on the entry's args) lists the tools again by itself.
             if added := installer().refresh_mcp_references(profile):
                 print(f"  {len(added)} item(s) in its MCP entry updated for Hermes ({', '.join(added)}).")
             installer().sync_mcp_costs(profile)     # the prices name only tools the features leave on

@@ -52,9 +52,13 @@ def _runner_only_refusal() -> dict[str, Any] | None:
 
 
 def _playbook_refusal_runner(module_type: str) -> dict[str, Any] | None:
-    """The same for a tool that serves games and deals alike (submit_action): only a game is refused."""
+    """The same for a tool that serves games and deals alike (submit_action): only a game is refused, and not one
+    that has its own handler (Tesseract: the runner never plays it, so its seals and opens go through)."""
+    from emporia.mcp_tools.game_handlers import HANDLERS
     from emporia.module_sdk import load_bundled_modules
     from emporia.standing import game_module_types
+    if module_type in HANDLERS:
+        return None
     load_bundled_modules()
     return _runner_only_refusal() if module_type in game_module_types() else None
 

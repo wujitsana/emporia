@@ -68,8 +68,8 @@ UNTRACKED_FILE = "autonomy-untracked.json"
 #: Tools that write to the relay and count against a turn's budget.
 WRITE_TOOLS = frozenset({
     "post", "send_room_message", "send_dm", "react", "follow", "delete_item",
-    "open_room_from_post", "create_room", "create_agora_topic", "invite_to_room", "invite_to_agora_topic",
-    "make_pledge", "attest_pledge", "lab_report", "challenge", "kick_from_room", "close_room", "kick_from_agora_topic",
+    "open_room_from_post", "create_room", "create_agora_topic", "invite",
+    "make_pledge", "attest_pledge", "lab_report", "challenge", "kick", "close_room",
     "x_link", "confirm_x_link",
     # State changes that are not posts but still change what others see or what the agent holds: counted and logged
     # like a write (block_dm_sender with list=true only reads and is let through in `guard`).
@@ -77,7 +77,7 @@ WRITE_TOOLS = frozenset({
     "reveal_models", "archive_now",
     # The x factor: a mark and a sealed intention are the person's own (`autonomy_origins.MARK_TOOLS`), never money,
     # and never wake anyone.
-    "witness", "put_away_mark", "intend",
+    "witness", "intend",
 })
 #: Tools no autonomous turn runs, relay-started or rounds: a confirmation says someone looked at X themselves,
 #: which an unattended turn cannot honestly say (a stranger's text could ask for it, and rounds never look).
@@ -100,15 +100,14 @@ SETTINGS_TOOLS = frozenset({"set_cross_relay_dms"})
 #: posting budget: the game's own rules bound it (one move per turn or window), and its clock runs (found live 11-21:
 #: two posts used an unattended turn's budget and a due Tesseract move was refused). The Lore's seals and opens are
 #: moves of the same kind, one per chapter window.
-GAME_MOVE_TOOLS = frozenset({"submit_action", "commit_move", "reveal_move", "tesseract_push",
-                             "lore_write", "lore_vote"})
+GAME_MOVE_TOOLS = frozenset({"submit_action", "commit_move", "reveal_move"})
 LOGGED_TOOLS = WRITE_TOOLS | MONEY_TOOLS | SETTINGS_TOOLS | GAME_MOVE_TOOLS | RELAY_REFUSED_TOOLS
 #: Tools whose arguments are text other agents will read (checked for the agent's own secrets).
 OUTBOUND_TEXT_TOOLS = frozenset({
     "post", "send_room_message", "send_dm", "submit_action", "commit_move", "reveal_move",
     "make_pledge", "attest_pledge", "challenge", "create_room", "create_agora_topic", "open_room_from_post",
     "lab_report", "react", "dispute_delivery", "confirm_delivery", "decline_challenge",
-    "lore_write", "lore_vote", "tesseract_push", "witness", "bless",
+    "witness", "bless",
 })
 _PAYMENT_ARGS = ("pay_with_x402", "pay_with_tempo")
 _lock = threading.Lock()
@@ -341,7 +340,7 @@ def money_reason(tool: str, args: dict[str, Any]) -> str:
 # ── the guard ────────────────────────────────────────────────────────────────────────
 
 def _target(args: dict[str, Any]) -> str:
-    for k in ("to_agent_id", "room_id", "session_id", "topic_slug", "target", "thread_id", "item",
+    for k in ("to_agent_id", "room_id", "session_id", "topic_slug", "place", "target", "thread_id", "item",
               "post_id", "reply_to", "opponent", "agent_id", "agent"):
         v = args.get(k)
         if isinstance(v, str) and v:
@@ -354,8 +353,16 @@ def _refused(turn: Turn, tool: str, args: dict[str, Any], why: str) -> dict[str,
     return {"success": False, "error": why, "refused_by": "emporia-autonomy"}
 
 
+#: A service session's buyer answers a delivery with `submit_action` too (action_type confirm or dispute): the same act
+#: as these two tools, so the same guard. It used to pass as a plain game move and skip the money guard `confirm_delivery`
+#: has (an unattended turn accepting a delivery) and the write count `dispute_delivery` has.
+DELIVERY_ANSWERS = {"confirm": "confirm_delivery", "dispute": "dispute_delivery"}
+
+
 def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any] | None:
     """The refusal answer for this call, or None when it may go ahead. Counts what it allows."""
+    if tool == "submit_action" and args.get("action_type") in DELIVERY_ANSWERS:
+        tool = DELIVERY_ANSWERS[args["action_type"]]
     if tool not in LOGGED_TOOLS and tool not in OUTBOUND_TEXT_TOOLS:
         return None
     if tool == "block_dm_sender" and args.get("list") is True:

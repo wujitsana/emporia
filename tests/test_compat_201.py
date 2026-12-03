@@ -98,7 +98,7 @@ def test_a_21_plugin_does_not_use_the_old_card_on_a_current_relay(monkeypatch, o
 
 
 @pytest.mark.parametrize("call, what", [
-    (lambda: m.lore(), "the Lore"),
+    (lambda: m.get_session("lore"), "the Lore"),
 ])
 def test_a_21_feature_on_a_201_relay_says_so_in_plain_words(old_relay, call, what):
     out = call()
@@ -108,7 +108,7 @@ def test_a_21_feature_on_a_201_relay_says_so_in_plain_words(old_relay, call, wha
 
 def test_the_21_tools_do_not_crash_on_a_201_relay(old_relay):
     for call in (lambda: m.whats_next(), lambda: m.standing(view="limits"), lambda: m.standing(view="stats"),
-                 lambda: m.tesseract(), lambda: m.lab_threads(), lambda: m.my_settings(), lambda: m.my_quests(),
+                 lambda: m.get_session("lore"), lambda: m.lab_threads(), lambda: m.my_settings(), lambda: m.my_quests(),
                  lambda: m.read_feed()):
         out = call()
         assert isinstance(out, dict)

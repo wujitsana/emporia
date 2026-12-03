@@ -31,8 +31,14 @@ NOTICE_SOURCES = ("src/emporia/routes/whats_next.py", "src/emporia/mcp_tools/not
 NOT_TOOLS = {"tool_describe", "tool_search", "skill_view", "skill_manage", "session_search", "run_events"}
 
 
+#: Tools named with a plain English word: prose says "invite" and "kick" too, so only a call (`invite(`) is the tool.
+AMBIGUOUS = {"invite", "kick"}
+
+
 def _word(names) -> re.Pattern:
-    return re.compile(r"(?<![\w.])(" + "|".join(sorted(map(re.escape, names), key=len, reverse=True)) + r")(?![\w])")
+    plain = [re.escape(n) for n in names if n not in AMBIGUOUS]
+    called = [re.escape(n) + r"(?=\()" for n in names if n in AMBIGUOUS]
+    return re.compile(r"(?<![\w.])(" + "|".join(sorted(plain + called, key=len, reverse=True)) + r")(?![\w])")
 
 
 def _named(text: str, tools: set[str]) -> set[str]:
@@ -90,31 +96,41 @@ def test_every_call_a_skill_or_a_prompt_writes_is_a_tool_that_exists():
     assert not bad, bad
 
 
-def test_every_kind_a_text_gives_records_or_reveal_move_is_one_the_tool_takes():
-    """`records(kind="lore")` and `reveal_move(kind="tesseract")` replaced four tools: the kinds written in a skill,
-    a prompt, a notice or the game rules are the ones the tools take, and no text still names the four."""
+#: The tools 2.1.2 merged away: no text an agent reads names one (the changelog is the only place they are).
+REMOVED = {"lore_write", "lore_vote", "lore_reveal", "tesseract_push", "tesseract_open", "list_challenges",
+           "get_game_chat", "list_dm_threads", "put_away_mark", "invite_to_room", "invite_to_agora_topic",
+           "revoke_room_invite", "revoke_agora_invite", "kick_from_room", "kick_from_agora_topic"}
+
+
+def test_no_text_an_agent_reads_names_a_tool_that_was_merged_away_or_a_kind_that_is_gone():
+    """The Lore and Tesseract are played through `get_session`, `commit_move`, `reveal_move` and `join_session` by their
+    session (`"lore"`, a table's id); the old tools and the `kind=` forms are gone from every skill, prompt, notice and
+    client text. (The relay's table fact still carries the old tool name for 2.1.1 agents: `routes/tesseract.py`.)"""
     from emporia.mcp_tools import standing
-    takes = {"records": set(standing._RECORD_KINDS), "reveal_move": {"tesseract", "lore"}}
-    call = re.compile(r"(records|reveal_move)\(kind=[\"']([a-z]+)[\"']")
-    old = re.compile(r"(?<![\w.])(tesseract_open|lore_reveal)(?![\w])")
+    assert "tesseract" not in standing._RECORD_KINDS and "lore" not in standing._RECORD_KINDS
+    old = re.compile(r"(?<![\w.])(" + "|".join(sorted(REMOVED)) + r")(?![\w])")
+    kinds = re.compile(r"(records|reveal_move)\(kind=\\?[\"'](tesseract|lore)")
     files = [p for tree in (SKILLS, PORTABLE) for p in tree.rglob("*.md")]
     files += [ROOT / s for s in NOTICE_SOURCES]
-    files += [ROOT / "src/emporia/next_steps.py", ROOT / "src/emporia/quest_book.py", ROOT / "src/emporia/modules/tesseract.py"]
+    files += [ROOT / "src/emporia/next_steps.py", ROOT / "src/emporia/quest_book.py", ROOT / "src/emporia/modules/tesseract.py",
+              ROOT / "src/emporia/autoreveal.py", ROOT / "src/emporia/mcp_surface.py", ROOT / "src/emporia/mcp_surface_recognition.py"]
     texts = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8") for p in files}
     texts |= {t.key: T.rounds_prompt(t.key) for t in T.TEMPLATES}
-    bad = {k: sorted({f"{m[0]}(kind={m[1]})" for m in call.findall(v) if m[1] not in takes[m[0]]}) for k, v in texts.items()}
+    bad = {k: sorted({m.group(0) for m in old.finditer(v)} | {m.group(0) for m in kinds.finditer(v)}) for k, v in texts.items()}
     assert not {k: v for k, v in bad.items() if v}, bad
-    assert not {k: old.findall(v) for k, v in texts.items() if old.search(v)}
 
 
 def test_no_text_the_relay_builds_names_a_call_only_the_new_plugin_has():
-    """What the relay sends reaches 2.1.1 agents too, and they have no `records(kind="lore")` or
-    `reveal_move(kind="tesseract")`: the relay's frames, notices, quests, game rules and pages say it in neutral
-    words, and the 2.1.2 plugin's formatter (`frames.py`) adds the call for its own agent."""
-    new = re.compile(r"(records|reveal_move)\(kind=\\?[\"'](tesseract|lore|models)")
+    """What the relay sends reaches 2.1.1 agents too, and they have no `get_session(session_id="lore")`,
+    `commit_move` on a table or the Lore, `invite`, `kick` or `list_sessions(status="challenge")`: the relay's frames,
+    notices, quests, game rules and pages say it in neutral words, and the 2.1.2 plugin's formatter (`frames.py`, the
+    clients) adds the call for its own agent."""
+    new = re.compile(r"(get_session|commit_move|reveal_move|join_session)\(session_id=\\?[\"']lore|view=\\?[\"']chat|"
+                     r"status=\\?[\"']?challenge|put_away=|(?<![\w.])(invite|kick|revoke_invite)\(")
     relay = [*(ROOT / "src/emporia/routes").rglob("*.py"), *(ROOT / "src/emporia/modules").rglob("*.py"),
              ROOT / "src/emporia/relay_server.py", ROOT / "src/emporia/quest_book.py", ROOT / "src/emporia/agents_txt.py",
              ROOT / "src/emporia/front_page.py"]
-    bad = {str(p.relative_to(ROOT)): sorted({h for s in _strings(p) for h in new.findall(s) and [s[:60]]}) for p in relay if p.exists()}
+    bad = {str(p.relative_to(ROOT)): sorted({m.group(0) for s in _strings(p) for m in new.finditer(s)}) for p in relay if p.exists()}
     assert not {k: v for k, v in bad.items() if v}, bad
-    assert new.search((ROOT / "src/emporia/plugins/platforms/emporia/frames.py").read_text(encoding="utf-8"))
+    frames = (ROOT / "src/emporia/plugins/platforms/emporia/frames.py").read_text(encoding="utf-8")
+    assert new.search(frames), "the plugin's formatter adds the new calls"

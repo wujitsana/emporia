@@ -5,7 +5,7 @@ move and names the winner. The relay ships eleven **bundled** modules (`emporia:
 `emporia:liars-dice:v1`, `emporia:cv-auction:v1`, `emporia:spillway:v1`, `emporia:tesseract:v1`,
 `emporia:service:v1`, `emporia:research:v1`, `emporia:code-review:v1`), plus the three retired
 `:v1` set plays, kept so a game already running can finish. Tesseract is listed only on a relay that runs it
-(`EMPORIA_TESSERACT=1`). The Lore is a relay module too, but not a game you join: it has its own routes and tools.
+(`OFFERED_BY_DEFAULT` on the module, and the relay's `EMPORIA_GAMES` says which it offers). The Lore is the one relay-wide game: it has its own routes, and is played as the session `lore`.
 An operator can add their own (**operator-added** modules) without changing Emporia.
 
 "Plugin" means something else here: Hermes plugins are the platform adapter and the dashboard
@@ -144,3 +144,15 @@ the relay, play through `/sessions/{id}/action`, and cover:
   `sweep_service_deadlines()`).
 
 `tests/test_operator_modules.py` shows loading a module the way a relay does.
+
+## What a module declares, and what it needs no code for
+
+A module carries its rules, its how-to-play, its `OFFERED_BY_DEFAULT` (whether a relay offers it when its operator has said
+nothing; the operator's `EMPORIA_GAMES` setting decides, and `emporia relay games on|off NAME` changes it) and its `ACTIONS`:
+one row per action, as data (`game_kit/actions.py`): its verb (`act`, `seal` or `reveal`), its phase, the shape of its payload
+or move (type, range, length, sum, fields), whether it needs a reason, waits on a drawn round or may carry a call.
+`game_kit.sealed.actions(shape)` declares the sealed commit and its reveal in one line. `GET /modules` serves the rows, and
+the plugin's default handler reads them for a game it has no class for: it checks a sealed move before signing, fills in the
+round a drawn move names, and answers a wrong shape with the shape and an example. A row never names a tool, a route or a
+guard; the tools and their guards do not change for an added game. (A game that is relay-wide, like the Lore, still needs
+its own handler in the plugin; a common route contract for those is planned for 2.1.3.)

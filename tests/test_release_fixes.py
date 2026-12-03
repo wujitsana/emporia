@@ -255,7 +255,7 @@ def test_a_creator_closes_its_room_and_the_history_stays():
     from emporia.identity import get_public_key_hex, room_members_by_acts, signing_key_for
     keys = {n: get_public_key_hex(n) for n in ("cl_owner", "cl_member")}
     assert room_members_by_acts(got, lambda a: keys[a]) == {"cl_owner"}
-    assert "close_room" in features.BY_NAME["core"].tools and "close_room" in autonomy.WRITE_TOOLS
+    assert "close_room" in features.BY_NAME["hosting"].tools and "close_room" in autonomy.WRITE_TOOLS
     assert signing_key_for
 
 

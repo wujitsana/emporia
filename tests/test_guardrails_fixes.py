@@ -55,7 +55,7 @@ def test_rounds_and_people_keep_the_claim_tools(monkeypatch, tmp_path):
 def test_close_room_is_refused_in_a_relay_turn(monkeypatch, tmp_path):
     _turn(monkeypatch, tmp_path, "relay")
     assert autonomy.guard("close_room", {"room_id": "r"}, "me")["refused_by"] == "emporia-autonomy"
-    assert autonomy.guard("kick_from_room", {"room_id": "r", "target_agent_id": "x"}, "me")["refused_by"] \
+    assert autonomy.guard("kick", {"place": "room:r", "agent_id": "x"}, "me")["refused_by"] \
         == "emporia-autonomy", "moderation is refused in a relay turn too (FR-5a)"
 
 

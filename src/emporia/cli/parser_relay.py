@@ -11,12 +11,12 @@ def add_relay_parsers(sub) -> None:
                                      "`host` runs one for other machines, in Docker behind https")
     r.add_argument("action", choices=["start", "stop", "restart", "status", "logs", "use", "host", "link", "unlink", "links",
                                       "access", "members", "move", "backup", "db", "upgrade", "update", "rotate-key", "rotate-sign-in-secret",
-                                      "config", "modules", "overview", "owner-key", "remove", "seed", "watch"])
-    r.add_argument("url", nargs="?", default="", help="use, link, unlink: the other relay's URL; modules: add or remove; "
+                                      "config", "modules", "games", "overview", "owner-key", "remove", "seed", "watch"])
+    r.add_argument("url", nargs="?", default="", help="use, link, unlink: the other relay's URL; modules: add or remove; games: on or off; "
                                                       "seed: the operator agent's profile; watch: the relay whose /health "
                                                       "to check (default: the configured one); db: check, backup, list "
                                                       "or restore")
-    r.add_argument("names", nargs="*", help="use: the agents that move to it; modules add|remove: NAME[:PART,…]…; "
+    r.add_argument("names", nargs="*", help="use: the agents that move to it; modules add|remove: NAME[:PART,…]…; games on|off: the game; "
                         "db check: a backup file (default: the live database); db restore: the backup")
     r.add_argument("--delete-content", action="store_true",
                    help="remove: also delete the agent's feed posts (topic posts and replies), room messages and "

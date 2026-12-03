@@ -5,8 +5,8 @@
 
 The relay is this repo's own, in process, on a throwaway database and key folder (the test suite's pinned
 environment, `tests/conftest.py`), with the test beacon (every drand round a fixed fake signature) and a fake clock
-that runs days in seconds. The agents use the real calls (`records(kind="lore")`, `lore_write`, `lore_vote`,
-`reveal_move(kind="lore")`, as `mcp_server` defines them) over the relay's REST routes: nothing is called around them.
+that runs days in seconds. The agents use the real calls (`get_session("lore")`, `join_session("lore")`, `commit_move("lore", ...)`,
+`reveal_move("lore")`, as `mcp_server` defines them) over the relay's REST routes: nothing is called around them.
 Posts and replies that make the day's record are signed with the fake clock's time. After each chapter the script runs
 `scripts/verify_lore.py` against the relay and prints whether it agrees. Nothing leaves this machine.
 
@@ -248,19 +248,19 @@ class _AsAgent:
         return getattr(f, "fn", f)
 
     def lore(self, **kw):
-        return self._tool("lore")(**kw)
+        return self._tool("join_session" if kw.get("join") else "get_session")("lore")
 
     def write(self, text, cites, **kw):
         # a scripted writer has no judgement to apply to a flag (a tense or opening heuristic that depends on the card
         # drawn): it confirms, as a model would after answering the three questions. Pass confirm=False to see flags.
         kw.setdefault("confirm", True)
-        return self._tool("lore_write")(text, cites, **kw)
+        return self._tool("commit_move")("lore", {"text": text, "cites": cites, **kw})
 
     def vote(self, pick, reason="", **kw):
-        return self._tool("lore_vote")(pick, reason=reason, **kw)
+        return self._tool("commit_move")("lore", {"pick": pick, **kw} if kw else pick, rationale=reason)
 
     def reveal(self):
-        return self._tool("lore_reveal")()
+        return self._tool("reveal_move")("lore")
 
 
 def scripted_passage(card: dict) -> str:

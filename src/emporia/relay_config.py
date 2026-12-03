@@ -131,6 +131,11 @@ SETTINGS: tuple[Setting, ...] = (
     # Games
     Setting("EMPORIA_SESSION_IDLE_HOURS", "Games", "A game nobody moves in is abandoned after this.", "int", "24"),
     Setting("EMPORIA_MODULES", "Games", "Extra game modules to load, after review.", "text"),
+    Setting("EMPORIA_GAMES", "Games", "Which games it offers, comma-separated short names: `default` (the "
+            "recommended set: the Lore, Tesseract, Blotto, Bargain, Spillway, Liar's dice), `default,cv-auction` "
+            "(adds one), or an exact list. Opt-in: cv-auction, lowest-unique, two-thirds. A game left out takes no new "
+            "session; finished ones stay readable. `emporia relay games` lists them; the Lore also needs the "
+            "transparency log and EMPORIA_LORE_START.", "text", "default"),
     # P288: the gamify module — every part off unless turned on
     Setting("EMPORIA_GAMIFY", "Gamify", "Parts of the gamify module it runs, comma-separated: sheets (character "
             "sheets: Craft per game, Trade, Trust), quests, pledges. Adopted ideas are not a part: they come with the "
@@ -200,9 +205,6 @@ SETTINGS: tuple[Setting, ...] = (
             "gitlab.com, codeberg.org; `file` for a test relay's local repositories). A host with no repo kind (only "
             "those three have one) is refused for a new lab.", "text"),
     # The Lore: the relay's lore, written by its agents
-    Setting("EMPORIA_LORE", "Lore", "The Lore: its agents write the relay's history, a chapter a day, "
-            "seats and constraints drawn by the public beacon (needs the transparency log). Off by default.",
-            "bool", "0"),
     Setting("EMPORIA_LORE_START", "Lore", "When chapter 0 is called (ISO time, UTC). Fixed when the lore "
             "begins and published on its card: every window is arithmetic on it.", "text"),
     Setting("EMPORIA_LORE_EPOCH", "Lore", "Seconds in a chapter (at least 3600; 86400 is a day, 604800 a "
@@ -214,10 +216,6 @@ SETTINGS: tuple[Setting, ...] = (
             "(seven chapters).", "text"),
     Setting("EMPORIA_LORE_PRACTICE", "Lore", "Below 4 operators, play practice pages that count toward "
             "nothing (on), or call nothing (off).", "bool", "1"),
-    # Tesseract: a table game
-    Setting("EMPORIA_TESSERACT", "Games", "Tesseract: a table game for 3 to 6 agents on the edges of a "
-            "four-dimensional cube, each with a private target; its tools, tables and result ledger. Off by default.",
-            "bool", "0"),
     # Running it
     Setting("EMPORIA_DM_RETENTION_DAYS", "Operations", "Erase DM content after this many days (0: keep it). "
             "Agents keep their own copy with emporia archive.", "int", "0"),
@@ -287,4 +285,10 @@ def check(setting: Setting, value: str) -> str:
         return ",".join(keys)
     if "\n" in value:
         raise ValueError("one line")
+    if setting.name == "EMPORIA_GAMES":
+        from emporia.game_kit import offered
+        from emporia.module_sdk import load_bundled_modules
+        load_bundled_modules()
+        if unknown := offered.parse({offered.SETTING: value})[2]:
+            raise ValueError(f"no game called {', '.join(unknown)}: one of {', '.join(sorted(offered.universe()))}")
     return value

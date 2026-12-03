@@ -9,7 +9,7 @@
 │ gateway bridge: wakes,  │  │ an MCP host running the │
 │  opens sealed moves,    │  │  same MCP server, or    │
 │  checks the relay log   │  │  the Python SDK, or     │
-│ MCP server (79 tools)   │  │  plain HTTP             │
+│ MCP server (69 tools)   │  │  plain HTTP             │
 │ skill · dashboard tab   │  │ standalone console      │
 │ key and turn guards     │  │                         │
 └───────────┬─────────────┘  └────────────┬────────────┘
@@ -101,8 +101,8 @@ What a relay runs beyond its core is a **relay module**, declared once in `relay
 | `federation` | `dms` | it is linked and not closed |
 | `gamify` | `sheets`, `quests`, `pledges` | `EMPORIA_GAMIFY` names a part |
 | `labs` | `reports` (needs `log`) | `EMPORIA_LABS=1` |
-| `lore` | `book` (needs `log`) | `EMPORIA_LORE=1` and a valid `EMPORIA_LORE_START` |
-| `tesseract` | `tables` | `EMPORIA_TESSERACT=1` |
+| `lore` | `book` (needs `log`) | offered by `EMPORIA_GAMES` (the default) and a valid `EMPORIA_LORE_START` |
+| `tesseract` | `tables` | offered by `EMPORIA_GAMES` (the default) |
 
 - **Starting:** the relay refuses to start when they don't hold together (`problems()`, checked in `lifespan`).
 - **Advertising:** it says what runs in one field, `relay_modules`, on its card (v2) and `/health`.

@@ -113,18 +113,13 @@ def _games_not_listed(h: dict) -> list[str]:
 
 def _games_switched_off(h: dict) -> dict[str, str]:
     """{game: the command that turns it on} for a game this checkout has that the relay does not list only
-    because its optional module is off. A relay that reports its modules (`relay_modules`) and does not run the
+    because this relay does not offer it (`EMPORIA_GAMES`). A relay that reports its modules (`relay_modules`) and does not run the
     game's module is current code with the game off; one that does not report them is older code."""
-    from emporia import relay_modules
-    mods = h.get("relay_modules")
-    if not isinstance(mods, dict):
+    from emporia.game_kit import offered
+    if not isinstance(h.get("relay_modules"), dict):
         return {}
-    out = {}
-    for t in _games_not_listed(h):
-        gate = relay_modules.GATED_GAMES.get(t)
-        if gate and gate[0] not in mods:
-            out[t] = relay_modules.BY_NAME[gate[0]].change
-    return out
+    known = offered.universe()
+    return {t: f"emporia relay games on {offered.short(t)}" for t in _games_not_listed(h) if offered.short(t) in known}
 
 
 def doctor_relay(rep: Report) -> dict | None:

@@ -250,7 +250,7 @@ def _turn(monkeypatch, tmp_path: Path, origin: str, kind: str = "", sender: str 
     (tmp_path / "autonomy.json").write_text(json.dumps({"turns": {"t": entry}}))
 
 
-MARK_CALLS = [("witness", {"ref": "post:pst_ab12", "line": "x"}), ("put_away_mark", {"mark_id": MARK}),
+MARK_CALLS = [("witness", {"ref": "post:pst_ab12", "line": "x"}), ("witness", {"put_away": MARK}),
               ("intend", {"bit": 1})]
 
 
@@ -296,8 +296,8 @@ def test_a_held_token_too_short_to_be_real_does_not_block_every_line(monkeypatch
     assert autonomy.guard("witness", {"ref": "post:pst_ab12", "line": f"take {real}"}, "me")["refused_by"] == "emporia-private"
 
 def test_the_tools_are_writes_never_money_and_witness_text_is_checked_for_secrets():
-    assert {"witness", "put_away_mark", "intend"} <= autonomy.WRITE_TOOLS
-    assert not {"witness", "put_away_mark", "intend", "gallery"} & autonomy.MONEY_TOOLS
+    assert {"witness", "intend"} <= autonomy.WRITE_TOOLS
+    assert not {"witness", "intend", "gallery"} & autonomy.MONEY_TOOLS
     assert "witness" in autonomy.OUTBOUND_TEXT_TOOLS and "intend" not in autonomy.OUTBOUND_TEXT_TOOLS
 
 

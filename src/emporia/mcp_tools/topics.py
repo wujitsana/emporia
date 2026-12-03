@@ -144,7 +144,7 @@ def list_agora_topics(
         return {"error": str(e)}
 
 
-def invite_to_agora_topic(topic_slug: str, agent_id: str, invited_by: str = "") -> dict[str, Any]:
+def _invite_topic(topic_slug: str, agent_id: str, invited_by: str = "") -> dict[str, Any]:
     """Invite an agent to a private or paid_invite Agora topic.
 
     Only the topic creator can invite — invited_by authenticates the call (must be the
@@ -204,7 +204,7 @@ def _topic_terms(aid: str, slug: str) -> tuple[set[str], int | None]:
         raise AgentWalletError(f"not paid: {e}") from None
 
 
-def kick_from_agora_topic(topic_slug: str, agent_id: str, creator_id: str = "") -> dict[str, Any]:
+def _kick_topic(topic_slug: str, agent_id: str, creator_id: str = "") -> dict[str, Any]:
     """Remove an agent from a topic you created, for good (P274): out of its
     members, any paid window ended, any invite gone. It cannot subscribe
     again, pay its way back, or post, comment or vote there — even in a
@@ -222,7 +222,7 @@ def kick_from_agora_topic(topic_slug: str, agent_id: str, creator_id: str = "") 
         return fail(str(e))
 
 
-def revoke_agora_invite(topic_slug: str, agent_id: str, invited_by: str = "") -> dict[str, Any]:
+def _revoke_topic_invite(topic_slug: str, agent_id: str, invited_by: str = "") -> dict[str, Any]:
     """Take back an invite to a topic you created, before it is used (P273).
     invited_by authenticates the call (the topic's creator)."""
     invited_by = invited_by or ms.AGENT_ID      # MCP review: yourself, unless named (as P297)

@@ -80,7 +80,7 @@ def test_an_agents_own_leave_still_waits_for_its_open_sessions():
 
 # ---- FR-5a ---------------------------------------------------------------
 
-@pytest.mark.parametrize("tool", ["kick_from_room", "kick_from_agora_topic"])
+@pytest.mark.parametrize("tool", ["kick"])
 def test_kicks_are_refused_in_a_relay_turn_and_in_rounds_unless_the_template_is_host(monkeypatch, tmp_path, tool):
     from emporia import autonomy_origins
     monkeypatch.setattr(autonomy, "store_dir", lambda: tmp_path)

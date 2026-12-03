@@ -84,6 +84,9 @@ TEST_ENVIRONMENT: dict[str, str] = {
     # patch.dict or by patching the module global (several are computed once at
     # import and will not re-read the variable).
     "EMPORIA_REQUIRE_CHALLENGE": "0",
+    # The games a relay offers (`EMPORIA_GAMES`): the recommended set and the three opt-in ones, so the suite's relay takes
+    # every game it plays. Tests of the setting itself change or unset it.
+    "EMPORIA_GAMES": "default,cv-auction,lowest-unique,two-thirds",
     # The allowance (allowance.py) caps brand-new agents; the suite starts with it off.
     # Tests of the limits themselves turn them on.
     "EMPORIA_ALLOWANCE": "0",

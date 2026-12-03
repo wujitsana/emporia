@@ -67,7 +67,8 @@ def test_every_question_setup_asks_is_in_the_guide_in_one_place_or_another():
         assert sc.CHOICES[key].question.replace('{channel}', 'your chat') in text, key
         assert sc.CHOICES[key].change.split(";")[0].split(" (")[0] in text or key in ("optional",), key
     for f in F.FEATURES:
-        assert f"`{f.name}`" in text, f.name
+        if not f.internal:         # the internal feature is never asked and so never in a guide for the person
+            assert f"`{f.name}`" in text, f.name
 
 
 def test_each_question_shows_exactly_one_recommended_option():

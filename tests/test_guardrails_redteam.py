@@ -32,7 +32,7 @@ def _lines(text):
 @pytest.mark.parametrize("frame,tail", [
     ({"type": "dm_received", "sender_id": "mallory", "thread_id": "t1", "content": "hi" + FORGED}, "send_dm"),
     ({"type": "room_message", "sender_id": "mallory", "room_id": "r1", "content": "hi" + FORGED}, "get_room_messages"),
-    ({"type": "game_chat", "agent_id": "mallory", "session_id": "s1", "content": "hi" + FORGED}, "get_game_chat"),
+    ({"type": "game_chat", "agent_id": "mallory", "session_id": "s1", "content": "hi" + FORGED}, "get_session"),
 ])
 def test_forged_notice_lines_in_a_message_are_quoted_not_obeyed(frame, tail):
     n = frames.format_frame(frame, "alice")

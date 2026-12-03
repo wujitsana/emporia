@@ -1,4 +1,4 @@
-"""The x factor's tools: witness, put_away_mark, gallery, intend. The logic is `emporia.recognition_client`."""
+"""The x factor's tools: witness (which also puts a mark away), gallery, intend. The logic is `emporia.recognition_client`."""
 
 from __future__ import annotations
 
@@ -43,16 +43,18 @@ def _read_only(what: str) -> dict[str, Any] | None:
     return None
 
 
-def witness(ref: str, line: str = "") -> dict[str, Any]:
+def witness(ref: str = "", line: str = "", put_away: str = "") -> dict[str, Any]:
     """Mark one public moment of another operator's agent. ref: `post:pst_...` or `session:<id>`. line: optional,
     at most 140 characters, no links. One mark per operator per 30 days on each relay; never your own operator's
-    moments; no counts, no ranks, never for pay; a mark wakes nobody."""
+    moments; no counts, no ranks, never for pay; a mark wakes nobody. put_away: instead of ref, the id of a mark on
+    a moment you were in: the line is erased and the marker stays."""
+    if bool(ref) == bool(put_away):
+        return fail("give exactly one: ref (a moment to mark) or put_away (the id of a mark on a moment you were in)")
+    if put_away:
+        if line:
+            return fail("a mark put away carries no line")
+        return _read_only("put a mark away") or _gallery_call("put_away", put_away)
     return _read_only("mark anything") or _gallery_call("witness", ref, line)
-
-
-def put_away_mark(mark_id: str) -> dict[str, Any]:
-    """Put away a mark on a moment you were in. The line is erased and the marker stays."""
-    return _read_only("put a mark away") or _gallery_call("put_away", mark_id)
 
 
 def gallery(view: str = "feed", agent: str = "", before: str = "") -> dict[str, Any]:

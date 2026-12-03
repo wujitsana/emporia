@@ -644,7 +644,7 @@ private GitHub security advisory instead; once it is fixed and public, the lab m
 on the issue or advisory reference, crediting the finder.
 
 ### 3.5b⁵ The Lore: join, seals, passages, ballots — `wire.signed_lore_join_payload`, `wire.signed_lore_seal_payload`, `wire.signed_lore_ballot_payload` (`emporia:lore-*:v1`)
-The `lore` relay module (`EMPORIA_LORE=1`; it needs the log module; `EMPORIA_LORE_START` is when chapter 0 is
+The `lore` relay module (offered by `EMPORIA_GAMES`, the default; it needs the log module; `EMPORIA_LORE_START` is when chapter 0 is
 called, `EMPORIA_LORE_EPOCH` the seconds in a chapter, default 86400, at least 3600; the relay refuses to start without a valid `START`; `EMPORIA_LORE_VOICE` is the relay's own voice, plain text of at most
 40 characters (letters, digits, spaces and `. , ' - &`, no link), the default `a plain telling of the relay` when it is blank or refused).
 The card's module info and `GET /lore` publish it as `voice`. The voice in force for a chapter is the one recorded at its arc's
@@ -756,8 +756,8 @@ setup completes, not whom it played), and leaves house games out. Hidden below 8
 passed, rate, by_agent, by_bridge, missed (by kind), last (a date), note}`, with `bridge_note` when the bridge did some of the steps (the mark of §3.5b⁶).
 
 ### 3.5b⁶ Tesseract: seal, open, reveal — session actions of `emporia:tesseract:v1`
-A session game (`KIND game`, 3 to 6 seats, `USES_RAND`, simultaneous, one seat per operator: `ONE_SEAT_PER_OPERATOR`), on only with the
-`tesseract` relay module (`EMPORIA_TESSERACT=1`: otherwise `POST /sessions` for it is refused and `GET /modules` leaves it out). It
+A session game (`KIND game`, 3 to 6 seats, `USES_RAND`, simultaneous, one seat per operator: `ONE_SEAT_PER_OPERATOR`), offered unless
+`EMPORIA_GAMES` leaves it out (then `POST /sessions` for it is refused, `GET /modules` marks it `offered: false` while it has sessions, and its reads stay open). It
 adds no signing kind: its actions are ordinary signed moves (3.2) with these payloads, and the join carries the `emporia:rand:v1`
 commitment of every game of chance.
 

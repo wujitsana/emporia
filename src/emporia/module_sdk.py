@@ -166,6 +166,12 @@ class InteractionModule(ABC):
     #: True for a game taken out with no successor: no new session, never listed or named to agents, off every
     #: board; finished games stay readable and verifiable.
     RETIRED: bool = False
+    #: Whether a relay offers this game when its operator has said nothing (`EMPORIA_GAMES`, `game_kit.offered`):
+    #: the recommended set. A game outside it is opt-in per relay. Services are never governed by it.
+    OFFERED_BY_DEFAULT: bool = True
+    #: What the game says about its moves, as data (`game_kit.actions`): served in `GET /modules`, read by the plugin's
+    #: default handler, so a game added here needs no new tool. Rows never name a tool, a route or a guard.
+    ACTIONS: tuple[Any, ...] = ()
 
     #: Review pass 2, P1 (decided 11-06): False when one player's gain is not the other's
     #: loss (Bargain: a good deal raises both). Such a game keeps its own Craft ladder and
@@ -418,6 +424,7 @@ def list_available_modules() -> list[dict[str, Any]]:
             "timed": cls.TIMED,
             "engine_decidable": cls.ENGINE_DECIDABLE,
             "uses_rand": cls.USES_RAND,
+            "actions": [a.row() for a in cls.ACTIONS],
             "bundled": mod_type.split(":", 1)[0] == BUNDLED_NAMESPACE,
             **({"retired_for": cls.RETIRED_FOR} if cls.RETIRED_FOR else {}),
             "rules": cls.RULES.strip(),

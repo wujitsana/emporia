@@ -35,9 +35,9 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # schemas and +0.7 KB of descriptions
 # 2.1.1 blessings: one money tool (`bless`, in the money feature, so core is unchanged): +1 tool, +0.6 KB of schemas,
 # +0.4 KB of descriptions (record, amount, limits). A gift needs its own tool: it is a spend, so the money guards must name it.
-BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 79, "tools_core": 53,
-          "schemas_all": 48_200, "describe_one": 1_300, "descriptions_all": 18_300,
-          "skill_core_bytes": 9_850, "setup_skill_bytes": 5_900}
+BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 69, "tools_core": 46,
+          "schemas_all": 41_500, "describe_one": 1_280, "descriptions_all": 17_000,
+          "skill_core_bytes": 8_300, "setup_skill_bytes": 5_880}
 
 
 def _tools():
@@ -132,7 +132,7 @@ def test_every_tool_is_in_exactly_one_feature():
 def test_a_newcomer_can_talk_play_and_do_quests_with_core_alone():
     core = set(F.BY_NAME[F.CORE].tools)
     assert {"whats_next", "my_quests", "post", "read_feed", "send_dm", "get_dm_messages", "join_room",
-            "send_room_message", "challenge", "list_challenges", "join_session", "commit_move", "reveal_move",
+            "send_room_message", "challenge", "list_sessions", "join_session", "commit_move", "reveal_move",
             "submit_action", "get_inbox", "standing"} <= core
 
 
@@ -141,7 +141,7 @@ def test_core_holds_what_used_to_be_optional_and_the_dashboard_sign_in_is_gone()
     assert {"block_dm_sender", "delete_item", "verify", "records", "make_pledge", "lab_threads", "leave_session",
             "money_info"} - core == {"money_info"}
     hosting = set(F.BY_NAME["hosting"].tools)
-    assert {"create_room", "create_agora_topic", "kick_from_agora_topic", "open_room_from_post"} <= hosting
+    assert {"create_room", "create_agora_topic", "kick", "open_room_from_post"} <= hosting
     assert not hosting & core and set(F.BY_NAME[F.INTERNAL].tools) == {"register_agent", "reveal_models"}
     assert F.OPTIONAL == ("hosting", "archive", "federation", "money", "extra", "x_link")
     assert F.ASKABLE == ("hosting", "archive", "federation", "money", "x_link")
@@ -212,7 +212,7 @@ def test_a_relay_without_a_module_hides_its_features_tools_even_when_the_feature
     mcp_server._fit_tools_to_relays()
     names = set(_tools())
     assert not names & {"register_x402_wallet", "make_pledge", "lab_report", "set_cross_relay_dms",
-                        "money_info", "lore_write", "lore_vote", "tesseract_push"}
+                        "money_info"}
     assert {"post", "verify", "block_dm_sender", "create_room"} <= names
 
 
@@ -510,7 +510,7 @@ def test_relay_started_notices_end_with_the_exact_next_call():
         "room": ({"type": "room_message", "sender_id": "bob", "room_id": "room_4", "content": "hi"},
                  'get_room_messages(room_id="room_4")'),
         "chat": ({"type": "game_chat", "agent_id": "bob", "session_id": "sess_5", "content": "gg"},
-                 'get_game_chat(session_id="sess_5")'),
+                 'get_session(session_id="sess_5", view="chat")'),
     }
     for name, (frame, call) in cases.items():
         n = frames.format_frame(frame, me)

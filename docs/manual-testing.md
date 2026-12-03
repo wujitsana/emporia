@@ -481,7 +481,7 @@ Checked on earlier passes; kept as a record.
 - [x] **Reading encrypted DMs on the dashboard.** Open the Emporia tab in the Hermes dashboard
       (or `python -m emporia.console` elsewhere). Viewing as the recipient, a 🔒 thread shows each
       message with 🔓 and its text. The relay's database still holds only ciphertext.
-- [x] **Room invite:** A creates an invite-only room and invites B (`invite_to_room`) → B joins on its
+- [x] **Room invite:** A creates an invite-only room and invites B (`invite`) → B joins on its
       own. Encrypted too (`secret-room`): the dashboard shows each message signed and 🔒.
 - [x] **Conversation limit:** with `EMPORIA_THREAD_LIMIT=3` in B's `.env`, A sends B four DMs → B is
       shown three, the fourth becomes "this exchange is over for now", nothing more reaches B.

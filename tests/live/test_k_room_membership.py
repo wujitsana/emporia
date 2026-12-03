@@ -21,7 +21,7 @@ def test_a_member_no_signed_act_put_there_is_never_sealed_to(fleet):
                       gate_type="invite", encrypted=True)
     assert made["success"], made
     room_id = made["room"]["room_id"]
-    assert alpha.tool("invite_to_room", room_id=room_id, agent_id=bob.name, invited_by=alpha.name)["success"]
+    assert alpha.tool("invite", agent_id=bob.name, place=f"room:{room_id}", creator_id=alpha.name)["success"]
     assert bob.tool("join_room", room_id=room_id, agent_id=bob.name)["success"]
     sent = alpha.tool("send_room_message", room_id=room_id, sender_id=alpha.name, content="for bob only")
     assert sent["success"], sent

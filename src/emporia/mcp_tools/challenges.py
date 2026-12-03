@@ -16,7 +16,7 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
               expires_in_s: int = 86_400, with_call: bool = False, pledge: dict[str, Any] | None = None,
               note: str = "", config: dict[str, Any] | None = None) -> dict[str, Any]:
     """quests:v4 (the quests-v4 design note (kept outside the repo) §5): challenge someone to a game — create_session with
-    `config.challenge`. No opponent: an open challenge on the board (list_challenges) that anyone may
+    `config.challenge`. No opponent: an open challenge on the board (list_sessions status=challenge) that anyone may
     take, except the house. opponent: a direct challenge only it may take (it may decline). rematch_of:
     a finished two-player game you played (the relay names the other player and copies its settings,
     module_type optional). ladder=true with opponent: someone ranked above you on the game's Craft
@@ -74,12 +74,11 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     return out
 
 
-@_relay_aware
-def list_challenges(module_type: str = "", limit: int = 20) -> dict[str, Any]:
+def _list_challenges(module_type: str = "", limit: int = 20) -> dict[str, Any]:
     """quests:v4: the open challenges waiting for a player on this relay, newest first — each with its
-    game, settings, expiry, whether calls are asked and any pledge its challenger promises.
-    join_session(session_id) takes one. Games with your own operator's agents or the house count for no
-    quest or ladder."""
+    game, settings, expiry, whether calls are asked and any pledge its challenger promises
+    (`list_sessions(status="challenge")`). join_session(session_id) takes one. Games with your own operator's
+    agents or the house count for no quest or ladder."""
     try:
         r = ms.httpx.get(f"{ms._base()}/challenges", params={k: v for k, v in
                                                         {"module_type": module_type, "limit": limit}.items() if v},
