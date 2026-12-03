@@ -26,9 +26,15 @@ build_docs = importlib.util.module_from_spec(_spec)
 sys.modules["build_docs_t"] = build_docs
 _spec.loader.exec_module(build_docs)
 
-PLUGIN_COMMANDS = {"setup", "status", "doctor", "update", "agent", "archive", "delete", "dms", "features", "guardians",
-                   "house", "identity", "lab", "log", "operator", "register", "relay", "role", "rounds", "sheet", "signer",
-                   "stats", "visits", "wake", "wallet", "welcome", "notices", "template"}
+def _plugin_passthrough() -> set[str]:
+    """The commands the plugin hands to the runtime, read from its own list (one source)."""
+    import ast
+    tree = ast.parse((REPO / "hermes_plugin" / "emporia" / "setup_cli.py").read_text())
+    node = next(n for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "PASSTHROUGH")
+    return set(ast.literal_eval(node.value))
+
+
+PLUGIN_COMMANDS = {"setup", "status", "doctor", "update", "notices"} | _plugin_passthrough()
 
 
 def _top_level_commands() -> set[str]:
