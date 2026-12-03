@@ -545,44 +545,17 @@ def test_the_dashboard_reads_the_rounds_state_through_two_read_only_cron_command
     api._rounds_cache.update({"at": 0.0, "value": None})
 
 
-def test_setup_asks_self_review_recommends_off_and_keeps_the_persons_choice(tmp_path, monkeypatch):
-    from emporia import cli
-    asked = []
-    monkeypatch.setattr(cli, "choose_setting", lambda key, *a, **k: asked.append(key) or "on")
-    monkeypatch.setattr(cli, "heading", lambda *a, **k: None)
-    # a terminal: the person is asked, the answer is written to this profile's own config.yaml
-    monkeypatch.setattr(cli, "_TTY", True)
+def test_setup_never_asks_about_self_review_it_writes_off_and_keeps_the_persons_choice(tmp_path):
+    from emporia import cli, setup_choices as sc
+    assert "self_review" not in sc.CHOICES and "self_review" not in sc.FAST_PATH_KEYS
     p = _profile(tmp_path, {"auxiliary": {"vision": {"model": "m"}}})
-    cli._setup_self_review(p, existing=True, fast=False)
+    cli._setup_self_review(p)
     cfg = yaml.safe_load((p / "config.yaml").read_text())
-    assert asked == ["self_review"]
-    assert cfg["auxiliary"] == {"vision": {"model": "m"}, "background_review": {"enabled": True}}
-    # running setup again does not ask and does not undo the choice
-    monkeypatch.setattr(cli, "choose_setting", lambda key, *a, **k: asked.append(key) or "off")
-    cli._setup_self_review(p, existing=True, fast=False)
-    assert asked == ["self_review"]
-    assert yaml.safe_load((p / "config.yaml").read_text())["auxiliary"]["background_review"]["enabled"] is True
-    # the all-yes path (no questions) and a new profile without a terminal take the recommended value: off
-    monkeypatch.setattr(cli, "_TTY", False)
-    q = _profile(tmp_path.parent / (tmp_path.name + "_fast"), {})
-    cli._setup_self_review(q, existing=True, fast=True)
-    assert yaml.safe_load((q / "config.yaml").read_text())["auxiliary"]["background_review"]["enabled"] is False
-    n = _profile(tmp_path.parent / (tmp_path.name + "_new"))
-    cli._setup_self_review(n, existing=False, fast=False)
-    assert yaml.safe_load((n / "config.yaml").read_text())["auxiliary"]["background_review"]["enabled"] is False
-    # an existing profile without a terminal is left alone (doctor says so)
-    o = _profile(tmp_path.parent / (tmp_path.name + "_old"), {"display": {"skin": "x"}})
-    cli._setup_self_review(o, existing=True, fast=False)
-    assert "auxiliary" not in yaml.safe_load((o / "config.yaml").read_text())
-    assert asked == ["self_review"], "never asked without a terminal"
-
-
-def test_the_self_review_question_explains_the_setting_and_marks_off_as_recommended():
-    from emporia import setup_choices as sc
-    c = sc.CHOICES["self_review"]
-    assert c.default == "off" and [o.value for o in c.options] == ["off", "on"]
-    assert "strangers" in c.matters and "auxiliary.background_review" in c.matters
-    assert all(o.effect for o in c.options) and "(recommended)" in "\n".join(label for _, label in c.labels())
+    assert cfg["auxiliary"] == {"vision": {"model": "m"}, "background_review": {"enabled": False}}
+    # a value the profile already names is never changed
+    q = _profile(tmp_path.parent / (tmp_path.name + "_on"), {"auxiliary": {"background_review": {"enabled": True}}})
+    cli._setup_self_review(q)
+    assert yaml.safe_load((q / "config.yaml").read_text())["auxiliary"]["background_review"]["enabled"] is True
     lines = "\n".join(sc.installed_lines({}, role="marketplace", keys="env", wallets=[], rounds="", self_review="off"))
     assert "Self-review" in lines and "auxiliary.background_review.enabled" in lines
 

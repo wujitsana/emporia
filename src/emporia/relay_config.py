@@ -13,24 +13,10 @@ as a file in its folder's secrets/ (P200), not in its .env.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from emporia.fees import PAYER_FEE_CAP_BPS
-
-
-@dataclass(frozen=True)
-class Setting:
-    name: str
-    group: str
-    about: str
-    kind: str = "text"          # bool | int | url | urls | enum | address | key | keys | stable_ids | text
-    default: str = ""
-    choices: tuple[str, ...] = ()
-    live: bool = False          # applies without a restart
-    secret: str = ""            # if set: a secret, typed hidden; this says where it comes from
-    extra: dict = field(default_factory=dict)
-
+from emporia.settings_registry import Setting
 
 SETTINGS: tuple[Setting, ...] = (
     # Where it is and what it is called

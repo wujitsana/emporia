@@ -67,8 +67,8 @@ def test_no_ansi_without_a_terminal_or_with_no_color(monkeypatch):
 def test_the_layout_puts_each_explanation_on_the_next_line_indented(monkeypatch):
     monkeypatch.setattr(sys.stdout, "isatty", lambda: False, raising=False)
     text = sc.CHOICES["wake"].text()
-    assert text[0] == "Who can wake your agent?"
-    assert text[2].strip() == "1) direct  (recommended)" and text[3].startswith("         Anyone can challenge")
+    assert text[0] == "Who can start a turn for it?"
+    assert text[2].strip() == "1) Anyone who speaks to it  (recommended)" and text[3].startswith("         Challenges, replies")
     assert text[4].strip() == "2) open" and text[6].strip() == "3) closed"
 
 
@@ -250,7 +250,7 @@ def test_declining_the_fast_path_asks_each_question_with_the_recommended_first(p
     rc, out = _run(["setup", "agent", "dan", "--relay-url", "http://relay.test", "--agent-id", "dan"], capsys)
     assert rc == 0, out
     assert len(asked) > 5, "each question was asked"
-    for question in ("What will this agent do?", "Where should its keys be kept?", "Who can wake your agent?",
+    for question in ("What tools does it get?", "Where should its keys be kept?", "Who can start a turn for it?",
                      "Which optional features should it have?"):
         assert question in out, question
     assert out.count("(recommended)") >= 6

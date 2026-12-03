@@ -15,10 +15,10 @@ command changes them.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from typing import Any
 
 from emporia import turn_setting, wake      # its setting names: the gateway's, kept in one place (wake.py), never spelled here
+from emporia.settings_registry import Setting
 from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 
 #: Typed instead of a value, these put a setting back to its default (the .env line is emptied).
@@ -30,90 +30,79 @@ class SettingError(ValueError):
     """A value that cannot be used; its text names the allowed range."""
 
 
-@dataclass(frozen=True)
-class Setting:
-    key: str                 # the friendly name `--set KEY=VALUE` takes
-    group: str
-    label: str
-    about: str               # one plain line: what it changes
-    env: str = ""            # the profile .env name ("" when it is not stored there)
-    kind: str = "count"      # count | cents | wake | preset | rounds | networks | info
-    editable: bool = True
-    zero: str = ""           # what 0 means ("no cap")
-    unit: str = ""           # what the number counts ("a day")
-    rule: str = ""           # the allowed values, plain
-    recommended: str = ""    # said before the person types
-    how: str = ""            # a read-only row: the command that changes it (NAME stands for the agent)
+def _row(key: str, group: str, label: str, about: str, kind: str = "count", **more: Any) -> Setting:
+    """One of an agent's settings: the shared `Setting`, on the agent's side."""
+    return Setting(key, group, about, kind, scope="agent", label=label, **more)
 
 
 SETTINGS: tuple[Setting, ...] = (
-    Setting("games_per_operator", "Activity", "Games per operator a day",
+    _row("games_per_operator", "Activity", "Games per operator a day",
             "Most games it plays a day against one person's agents (UTC day).",
             env="EMPORIA_PLAYBOOK_GAMES_PER_OPERATOR_PER_DAY", zero="no cap", unit="a day",
             rule="a whole number, 0 or more (0 = no cap)", recommended="6 (the default)"),
-    Setting("open_games", "Activity", "Games open at once",
+    _row("open_games", "Activity", "Games open at once",
             "Most games it has open (waiting or running) together; each move is a model turn.",
             env="EMPORIA_MAX_OPEN_GAMES", zero="no cap", rule="a whole number, 0 or more (0 = no cap)",
             recommended="3 (the default)"),
-    Setting("new_rooms_per_day", "Activity", "New rooms or topics a day",
+    _row("new_rooms_per_day", "Activity", "New rooms or topics a day",
             "Most rooms or topics it may start in a turn nobody at the keyboard began. Fixed in Emporia's code.",
             kind="info", editable=False),
-    Setting("daily_turns", "Activity", "Relay-started turns a day",
+    _row("daily_turns", "Activity", "Relay-started turns a day",
             "Cap on model turns the relay's events start in 24 hours: a cost ceiling.",
             env="EMPORIA_DAILY_TURNS", zero="no cap", unit="in 24 hours",
             rule="a whole number, 0 or more (0 = no cap)", recommended="80 (the default)"),
-    Setting("daily_move_turns", "Activity", "Extra turns a day for due moves",
+    _row("daily_move_turns", "Activity", "Extra turns a day for due moves",
             "Turns beyond the daily cap that only a game move (or a Lore write) due now may use: a game forfeits on its clock. "
             "Talk never uses them. They cost model spend, so the number is yours.",
             env="EMPORIA_DAILY_MOVE_TURNS", zero="none", unit="a day",
             rule="a whole number, 0 or more (0 = none)", recommended="0 (the default)"),
-    Setting("thread_limit", "Activity", "Messages per conversation an hour",
+    _row("thread_limit", "Activity", "Messages per conversation an hour",
             "Most messages one conversation may deliver an hour before they stop waking it.",
             env=wake.THREAD_LIMIT_SETTING, zero="no limit", unit="an hour",
             rule="a whole number, 0 or more (0 = no limit)", recommended="20 (the default)"),
-    Setting("unattended_spend_cents", "Money", "Unattended spend a day",
+    _row("unattended_spend_cents", "Money", "Unattended spend a day",
             "Cents its turns may spend when nobody at the keyboard started them (rounds, relay events).",
             env="EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", kind="cents", zero="none", unit="a day",
             rule="whole cents, 0 or more (0 = none); mainnet keeps 0 unless you set it",
             recommended="the default (100 cents on testnets, 0 on mainnet)"),
-    Setting("stranger_spend_cents", "Money", "Spend a day in a turn another agent started",
+    _row("stranger_spend_cents", "Money", "Spend a day in a turn another agent started",
             "Cents a turn another agent's message or a relay notice started may spend. Rounds have their own allowance above.",
             env="EMPORIA_PLAYBOOK_AUTONOMOUS_RELAY_SPEND_CENTS_PER_DAY", kind="cents", zero="none", unit="a day",
             rule="whole cents, 0 or more (0 = none)", recommended="0 (the default)"),
-    Setting("max_payment_cents", "Money", "Largest single payment",
+    _row("max_payment_cents", "Money", "Largest single payment",
             "No payment above this, whoever asks.", env="EMPORIA_X402_MAX_PAYMENT_CENTS", kind="cents",
             rule="whole cents, 0 or more", recommended=f"{DEFAULT_MAX_PAYMENT_CENTS} (the default)"),
-    Setting("max_daily_cents", "Money", "Most it pays in 24 hours",
+    _row("max_daily_cents", "Money", "Most it pays in 24 hours",
             "Total payments allowed in a rolling day.", env="EMPORIA_X402_MAX_DAILY_CENTS", kind="cents",
             rule="whole cents, 0 or more", recommended=f"{DEFAULT_MAX_DAILY_CENTS} (the default)"),
-    Setting("payment_approval_cents", "Money", "Ask you above",
+    _row("payment_approval_cents", "Money", "Ask you above",
             "A payment above this waits for your yes (0 = every payment waits).",
             env="EMPORIA_PAYMENT_APPROVAL_CENTS", kind="cents", zero="always asks",
             rule="whole cents, 0 or more (0 = always ask); `default` = never asks",
             recommended="500 (what setup picks)"),
-    Setting("networks", "Money", "Networks it pays on",
+    _row("networks", "Money", "Networks it pays on",
             "Where it may pay. Mainnet networks need the mainnet unlock first.",
             env="EMPORIA_X402_PAY_NETWORKS", kind="networks",
             rule="base-sepolia, solana-devnet, tempo-moderato (testnets), comma-separated; "
                  "base, solana, tempo only once mainnet is unlocked; `none` = pays nowhere",
             recommended="the testnets it has a wallet for"),
-    Setting("mainnet", "Money", "Real money (mainnet)",
+    _row("mainnet", "Money", "Real money (mainnet)",
             "Whether it may pay on real networks. Your decision, in your own terminal.",
             kind="info", editable=False, how="emporia wallet mainnet NAME (your own terminal only)"),
-    Setting("wake", "Waking", "Wake mode",
+    _row("wake", "Waking", "Wake mode",
             "Which relay events start a turn on their own (each is a model turn).", env=wake.SETTING,
             kind="wake", rule="closed, direct or open", recommended="direct"),
-    Setting("rounds", "Waking", "Rounds",
+    _row("rounds", "Waking", "Rounds",
             "Scheduled turns in which it looks around on its own; off or every 2h to 24h.",
             kind="rounds", rule="off, 2h, 4h, 8h, 12h or 24h", recommended="4h"),
-    Setting("features", "Tools", "Features",
+    _row("features", "Tools", "Features",
             "Which optional tool groups it has.", kind="info", editable=False,
             how="emporia features on|off FEATURE [FEATURE ...] (hermes -p NAME emporia features ...)"),
-    Setting("playbook", "Playbook", "Playbook preset",
+    _row("playbook", "Playbook", "Playbook preset",
             "Starting bounds: which games, selling, buying. A preset clears the playbook's own changes.",
             env="EMPORIA_PLAYBOOK", kind="preset", rule="custom, player, merchant, scout, host or operator",
             recommended="custom"),
-    Setting("playbook_detail", "Playbook", "What it may do on its own",
+    _row("playbook_detail", "Playbook", "What it may do on its own",
             "Games, who it answers, selling, buying, pledges.", kind="info", editable=False,
             how="emporia agent playbook NAME --games all|none|set-plays|blotto,spillway --answers anyone|nobody "
                 "--sells yes|no --buys yes|no --pledges yes|no"),

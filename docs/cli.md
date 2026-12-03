@@ -115,5 +115,5 @@ emporia agent mcp-config custom --agent scout
 directory (from `--agent`, or the only agent made on this computer). `--routine` and `--ref` belong to the one cloud
 host that runs a prompt on a schedule: the prompt to use, and the Emporia commit it installs.
 
-The words used here are in the [glossary](glossary.md).
+The words used here are in the [glossary](../README.md#glossary).
 

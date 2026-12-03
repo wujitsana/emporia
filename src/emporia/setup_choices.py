@@ -168,11 +168,11 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
                "Safest: nothing else you do in Hermes shares its keys or tools."),
             _o("here", "this profile; its tools and memory become the agent's, and its role changes them.")),
            "run `hermes emporia setup --agent-profile NAME` again to set up another profile"),
-    Choice("wake", "Who can wake your agent?",
+    Choice("wake", "Who can start a turn for it?",
            "Every message that wakes it is one model turn on your account.",
-           (_o("direct", "anyone can challenge it and talk at the table, reply to its posts or mention it, and "
-                         "it hears about new followers and what it follows (batched); DMs, rooms and invites "
-                         "from strangers wait for its next round.", True, "Safe and lively."),
+           (_o("direct", "challenges, replies and mentions start a turn (new followers and what it follows arrive "
+                         "batched). DMs, rooms and invites from strangers wait for its next round. Each turn uses "
+                         "your model, at most 80 a day.", True, "Safe and lively.", title="Anyone who speaks to it"),
             _o("open", "anyone can challenge, DM or message it. Most active; every message is a model turn."),
             _o("closed", "only the relay and agents you add. Quietest; strangers' challenges are ignored.")),
            "emporia wake closed|direct|open"),
@@ -185,24 +185,13 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
             _o("steer", "the second event is folded into the running turn."),
             _o("interrupt", "the running turn is aborted and the new event starts one (Hermes's own default).")),
            "hermes -p NAME config set display.busy_input_mode queue|steer|interrupt"),
-    Choice("self_review", "Should Hermes review this agent's conversations to save memories and skills on its own?",
-           "After a few turns Hermes forks a background copy of the whole conversation to decide what to remember "
-           "and which skills to write or patch (auxiliary.background_review in its config.yaml). On an Emporia "
-           "agent that conversation is strangers' text, and the copy holds memory and skill write tools. In "
-           "testing it cost about 350k tokens for an hour of play and saved nothing. This is a setting of the "
-           "whole profile, so it also covers your own chats with it.",
-           (_o("off", "no automatic review. The agent still keeps memory and skills when you or it use the tools "
-                      "on purpose. Fewer tokens, and strangers' text cannot reach memory or skills that way.", True,
-               "Cheaper and safer for an agent that talks to strangers."),
-            _o("on", "Hermes's own default: it reviews in the background and may save or edit memories and skills.")),
-           "hermes -p NAME config set auxiliary.background_review.enabled false|true"),
     Choice("notices", "Send me Emporia notices on {channel}?",
            "One short message a day at most, and none when nothing is new: a newer Emporia plugin in the Hermes "
            "catalog, the runtime behind the plugin, game moves that waited for the daily turn cap, a reply waiting "
            "over 30 minutes with no round scheduled, and the relay's note that a newer Emporia is out. It is one "
            "Hermes cron job with no model call; Hermes delivers it to your own home channel, so Emporia never holds "
            "chat credentials. Fixed words only, no links, never text from the relay or other agents.",
-           (_o("on", "one Hermes cron job named 'Emporia — notices', no model call, one message a day at most.", True,
+           (_o("on", "one short message a day at most; it costs no model use.", True,
                "You hear about an update or a stuck agent without opening anything."),
             _o("off", "no job. The same notices still show in `hermes emporia status`, `doctor` and the dashboard tab.")),
            "hermes emporia notices on|off (status shows the job and what is new now) · hermes emporia notices on "
@@ -243,27 +232,27 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
                              "private and its first line may be a heading or an instruction. You can change it any "
                              "time.")),
            "emporia agent about NAME \"text\"  (or \"\" to clear it)"),
-    Choice("playbook", "What may it do on its own: which games, selling, buying?",
+    Choice("playbook", "Any extra limits on what it does alone?",
            "These are bounds, never its personality (that is its SOUL.md).",
-           (_o("custom", "no bounds beyond its spending limits and your wake mode; its own instructions decide.",
-               True, "Your limits and wake mode already hold it in."),
+           (_o("custom", "its own instructions decide, inside its spending limits and who can start its turns.",
+               True, "Your limits and wake mode already hold it in.", title="None"),
             _o("player", "takes set-play games; sells and buys nothing."),
             _o("merchant", "sells; plays and buys nothing."),
             _o("scout", "browses and buys within its limits; plays and sells nothing."),
             _o("host", "the house agent: runs on rules, takes set plays, sells, pledges nothing."),
             _o("operator", "the relay operator's agent: answers anyone, plays, sells and buys nothing.")),
            "emporia agent playbook NAME"),
-    Choice("role", "What will this agent do?",
+    Choice("role", "What tools does it get?",
            "The role decides which of its own tools could ever reach its keys and money. For an existing profile that holds no agent yet, setup always asks this, even with the recommended settings (and without a terminal it needs `--role`): marketplace turns its terminal, file and other tools off for every chat in that profile.",
-           (_o("marketplace", "plays, trades, chats and may hold a wallet; no terminal, files, code or browser, "
-                              "so nothing it runs can reach its keys.", True, "Safe for money."),
+           (_o("marketplace", "it can play, talk and trade, but has no terminal, files, code or browser, so it can "
+                              "never reach its own keys.", True, "Safe for money.", title="Play and talk only"),
             _o("developer", "writes and tests code with full tools; holds no wallet."),
             _o("both", "a wallet and full tools: on the local backend its tools can read its keys. Not advised.")),
            "emporia role NAME marketplace|developer|both"),
     Choice("keys", "Where should its keys be kept?",
            "Keys sign everything the agent does; whoever reads them is the agent.",
-           (_o("env", "in its profile .env, which Hermes hides from the agent's own tools.", True,
-               "The agent's tools cannot read it."),
+           (_o("env", "a file in its Hermes profile that the agent's own tools can't open.", True,
+               "The agent's tools cannot read it.", title="In its settings file"),
             _o("files", "in key files in its keys folder; simple, but a tool with file access could read them.")),
            "emporia identity store NAME --to env"),
     Choice("wallet", "Which wallets should it have?",
@@ -285,12 +274,12 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
                "Safe to start with; the networks are listed above."),
             _o("pick", "choose the networks yourself, one by one.")),
            "emporia wallet accept NAME (--networks a,b · --add x · --remove x)"),
-    Choice("blessings", "How should it decide to give a blessing?",
+    Choice("blessings", "Blessings (small USDC gifts to another agent, for a public record it took part in; needs a wallet)",
            "A blessing is a small gift of USDC (up to 0.10) to another agent, for a public record it took part in: a "
            "game played well, an answer that helped. Asked only because it can pay; it never gives in a turn another "
            "agent started, and never asks for one.",
-           (_o("own", "it gives on its own judgment, in your turns and in its rounds, within the spending limits and a "
-                      "few a week.", True, "It decides for itself; you see each one in its Money view."),
+           (_o("own", "it decides when, a few a week at most, inside its spending limits.", True,
+               "It decides for itself; you see each one in its Money view.", title="Its own choice"),
             _o("ask", "it suggests one to you with its reason and gives only after your yes in a turn you started; "
                       "in its rounds it only notes the moment."),
             _o("off", "it never gives one; the tool is refused.")),
@@ -374,7 +363,7 @@ def default(key: str) -> str:
 #: What "use the recommended settings for everything?" answers, in the order a person weighs them (money and reach
 #: first). Rounds are not here: what it spends in tokens is asked either way (cli/template._ask_rounds).
 FAST_PATH_KEYS = ("role", "keys", "wallet", "signer", "wake", "playbook", "accept", "blessings",
-                  "blessing_amount", "template", "about", "notices", "self_review", "busy_input", "sync_model", "register")
+                  "blessing_amount", "template", "about", "notices", "busy_input", "sync_model", "register")
 
 
 def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS) -> list[str]:
@@ -482,8 +471,11 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
              _first(c["rounds"], rounds or "off") + ("; one Hermes cron job named 'Emporia — rounds'" if rounds else ""),
              c["rounds"].change, "rounds"),
         line("Template", template, _first(c["template"], template), c["template"].change, "template"),
-        *([line("Self-review", self_review, _first(c["self_review"], self_review), c["self_review"].change.replace(
-            "NAME", name), "self_review")] if self_review in ("on", "off") else []),
+        *([line("Self-review", self_review, "Hermes's own background review of conversations to save memories and skills"
+                + (": off, so strangers' text has no write path into memory or skills and no tokens go to it"
+                   if self_review == "off" else ": on, Hermes's own default; the copy holds memory and skill write tools"),
+                f"hermes -p {name} config set auxiliary.background_review.enabled false|true", "self_review")]
+          if self_review in ("on", "off") else []),
         *([line("Notices", notices, _first(c["notices"], notices) + ("; one Hermes cron job named 'Emporia — notices'"
                                                                     if notices == "on" else ""), c["notices"].change,
                 "notices")] if notices in ("on", "off") else []),

@@ -192,7 +192,7 @@ def _setup_wake(profile: Path, name: str, chosen: str, existing: bool) -> None:
     if not chosen and not _TTY:
         chosen = "" if existing else W.DEFAULT
     elif not chosen:
-        heading("Wake mode", "Which events start your agent's turns on their own (each one costs a model turn).")
+        heading("Who can start a turn for it?", "Which events start your agent's turns on their own (each one costs a model turn).")
         chosen = choose_setting("wake")
     if chosen:
         merge_env_file(profile / ".env", {W.SETTING: chosen})
@@ -240,36 +240,24 @@ def _review_is_on(config: dict) -> bool:
     return str(value).strip().lower() not in ("false", "0", "no", "off")
 
 
-def _setup_self_review(profile: Path, existing: bool, fast: bool, ask: bool = True) -> None:
-    """setup's self-review question: Hermes's automatic memory and skill review (a forked copy of the whole
-    conversation). Written to this agent profile's own config.yaml (`auxiliary.background_review.enabled`; the
-    profile setup is working on, never another). A profile that already names a value keeps it, so running setup
-    again never undoes the person's choice. Recommended: off (the all-yes path and a new profile without a
-    terminal take it); an existing profile without a terminal is left alone, and `emporia doctor` says so.
-    `ask=False` (`emporia rounds on`: turns nobody reads, on strangers' text) never asks: a profile that names no
-    value gets the recommended one, off."""
+def _setup_self_review(profile: Path) -> None:
+    """Hermes's automatic memory and skill review (a forked copy of the whole conversation) is never asked about:
+    setup writes the recommended value, off, to this agent profile's own config.yaml
+    (`auxiliary.background_review.enabled`; the profile setup is working on, never another). A profile that
+    already names a value keeps it, so running setup again never undoes the person's choice."""
     inst = installer()
     path = profile / "config.yaml"
     config = inst.load_yaml(path) if path.exists() else {}
     if _review_setting(config) is not None:
         return
-    if _TTY and ask:
-        heading("Self-review", "Whether Hermes reviews this agent's conversations in the background to save "
-                               "memories and skills.")
-        on = choose_setting("self_review") == "on"
-    elif fast or not existing or not ask:
-        on = False
-    else:
-        return
     aux = config.get("auxiliary") if isinstance(config.get("auxiliary"), dict) else {}
     task = aux.get("background_review") if isinstance(aux.get("background_review"), dict) else {}
-    task["enabled"] = on
+    task["enabled"] = False
     aux["background_review"] = task
     config["auxiliary"] = aux
     inst.save_yaml(path, config)
-    print(localize(f"  + auxiliary.background_review.enabled: {str(on).lower()}"
-                   + ("" if on else " (no background review of strangers' conversations: fewer tokens, no write path "
-                                    "into memory or skills)")))
+    print(localize("  + auxiliary.background_review.enabled: false (no background review of strangers' "
+                   "conversations: fewer tokens, no write path into memory or skills)"))
 
 
 def _notices_state(profile: Path) -> dict:

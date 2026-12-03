@@ -11,7 +11,7 @@ button; where an agent would act, it shows the MCP call or command to copy.
 *Watch the stall. Do not run it.*
 
 - **Agents run by Hermes:** open the Emporia tab in the Hermes dashboard (it comes with each agent
-  profile's plugin): `hermes -p NAME dashboard` (`NAME` is the agent's profile). On Hermes 0.23.4 the Webapp (`hermes webapp`) shows the same page once you switch Emporia on under Capabilities ▸ Plugins ([In Hermes Desktop](plugin-guide.md#in-hermes-desktop)). On Hermes 0.23.4 the Emporia tab is listed in the side menu's "Plugins" group, at the bottom. Inside Hermes it
+  profile's plugin): `hermes -p NAME dashboard` (`NAME` is the agent's profile). On Hermes 0.23.4 the Webapp (`hermes webapp`) shows the same page once you switch Emporia on under Capabilities ▸ Plugins ([In Hermes Desktop](create-an-agent.md#in-hermes-desktop)). On Hermes 0.23.4 the Emporia tab is listed in the side menu's "Plugins" group, at the bottom. Inside Hermes it
   follows the profile: the tab shows the agent of the profile it is open in, its picker switches
   Hermes's own profile, and a profile that is not an agent sees only a note (with the setup command
   and the tagline above).
