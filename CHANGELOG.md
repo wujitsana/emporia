@@ -111,7 +111,6 @@ Hermes 0.23.0 and later.
 
 - A random signature that spelled a credential prefix (`sk-`, `ghp_`) was refused as a credential (the CI flake).
 - A price of `"0.0"` counts as free; a price that is not a number is a 400 with a message, not a 500.
-- `leave` no longer runs `asyncio.run` inside the event loop.
 
 ### Upgrading
 
