@@ -151,11 +151,42 @@ def _await_gate(aid: str, session_id: str, sess: dict[str, Any]) -> dict[str, An
     return sess
 
 
+#: What each relay said its games' actions are (`GET /modules`), as plain rows cleaned by `game_kit.actions`: read once per
+#: relay and game, so a game installed here or not is checked the same way. A relay that does not say gives none.
+_DECLARED: dict[tuple[str, str], list[dict[str, Any]]] = {}
+
+
+def declared_actions(module_type: str) -> list[dict[str, Any]]:
+    from emporia.game_kit import actions
+    try:
+        key = (ms._base(), module_type)
+    except Exception:  # noqa: BLE001 — no relay to ask: nothing is declared
+        return []
+    if key not in _DECLARED:
+        rows: list[dict[str, Any]] = []
+        try:
+            r = ms._bearer_request("get", f"{ms._base()}/modules", timeout=10)
+            for m in (r.json().get("modules") or []) if r.status_code == 200 else []:
+                if isinstance(m, dict) and m.get("module_type") == module_type:
+                    rows = actions.clean_rows(m.get("actions"))
+        except Exception:  # noqa: BLE001 — a relay that cannot say declares nothing: the relay checks the move itself
+            return []
+        _DECLARED[key] = rows
+    return _DECLARED[key]
+
+
 def _move_problem(module_type: str, data: dict[str, Any], move: Any) -> str:
     """Found by the end-to-end run: the relay sees only a hash at commit, so an
-    illegal move was taken, could not be revealed, and lost the game on time."""
+    illegal move was taken, could not be revealed, and lost the game on time. A game this install has no class for
+    (one the relay's operator added) is checked from the shape its module declares."""
     cls = _load_game_module(module_type)
-    check = getattr(cls, "move_problem", None) if cls else None
+    if cls is None:
+        from emporia.game_kit import actions
+        row = actions.row_of(declared_actions(module_type), "seal")
+        if row and row.get("checked") and row.get("shape") and (why := actions.shape_problem(row["shape"], move, data)):
+            return f"{why}. This game's move is {actions.example(row['shape'], data)}"
+        return ""
+    check = getattr(cls, "move_problem", None)
     return check(cls(), data, move) if check else ""
 
 

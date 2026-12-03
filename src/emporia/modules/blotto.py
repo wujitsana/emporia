@@ -292,4 +292,6 @@ class BlottoV2Module(BlottoModule):
     MODULE_TYPE = "emporia:blotto:v2"
     RETIRED_FOR = None
     CALLS = True
+    ACTIONS = sealed.actions({"type": "list", "of": {"type": "int", "min": 0}, "len_key": "battlefields",
+                              "sum_key": "troops", "example": [30, 25, 20, 15, 10]}, call=True)
     RULES = BlottoModule.RULES.rstrip() + "\n" + calls.RULES

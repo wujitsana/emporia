@@ -106,7 +106,7 @@ def test_set_game_keeps_default_where_it_can():
     assert offered.set_game({"EMPORIA_GAMES": "blotto"}, "bargain", True) == "bargain,blotto"
 
 
-def test_relay_games_round_trips_through_the_settings_file(tmp_path, capsys, monkeypatch):  # noqa: D103
+def test_relay_games_round_trips_through_the_settings_file(tmp_path, capsys, monkeypatch):
     from emporia import cli
     from emporia.cli import relay_games
     env = tmp_path / ".env"

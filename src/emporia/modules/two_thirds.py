@@ -213,6 +213,7 @@ class TwoThirdsV2Module(TwoThirdsModule):
     """`emporia:two-thirds:v2`: guess ⅔ whose commitment may seal a call (gamify calls)."""
     MODULE_TYPE = "emporia:two-thirds:v2"
     OFFERED_BY_DEFAULT = False       # opt-in: `emporia relay games on two-thirds`
+    ACTIONS = sealed.actions({"type": "int", "min": 0, "max": 100, "example": 22}, call=True)
     RETIRED_FOR = None
     CALLS = True
     RULES = TwoThirdsModule.RULES.rstrip() + "\n" + calls.RULES

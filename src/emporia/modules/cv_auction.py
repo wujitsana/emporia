@@ -72,6 +72,7 @@ def seats(config: dict[str, Any]) -> int:
 class CommonValueAuctionModule(InteractionModule):
     MODULE_TYPE = "emporia:cv-auction:v1"
     OFFERED_BY_DEFAULT = False       # opt-in: `emporia relay games on cv-auction`
+    ACTIONS = sealed.actions({"type": "int", "min": 0, "max": 300, "example": 120})
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = 3
     MAX_PARTICIPANTS = 8

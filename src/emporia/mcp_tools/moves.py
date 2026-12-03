@@ -17,6 +17,7 @@ from emporia.mcp_tools.sealed import _seal_text, _session_recipients
 from emporia.mcp_tools.session_guards import _runner_only_refusal
 from emporia.mcp_tools.turns import (
     _await_gate,
+    declared_actions,
     _keep_receipt,
     _load_game_module,
     _move_problem,
@@ -29,6 +30,12 @@ from emporia.mcp_tools.turns import (
 #: another turn of the same agent already moved (it is then recorded: the agent reads the game, never repeats it).
 _NOTHING_SENT = ("This call sent nothing. If another of your turns already made this move, it is recorded: read the "
                  "game again (get_session) before you try anything else")
+
+
+def _declared_act(module_type: str, action_type: str) -> dict[str, Any] | None:
+    """The declared `act` row of a game this install has no class for, by the action's name."""
+    from emporia.game_kit import actions
+    return actions.row_of(declared_actions(module_type), "act", action_type)
 
 
 @_relay_aware
@@ -98,6 +105,14 @@ def submit_action(
     if cls is not None:       # a draw per turn: the move names its next round here, the agent types only its choice
         payload = cls().fill_move(action_type, dict(payload or {}),
                                   session_data(sess), time.time())
+    elif row := _declared_act(sess.get("module_type", ""), action_type):    # a game added here: its declared action
+        from emporia.game_kit import actions
+        data = session_data(sess)
+        if row.get("draw"):
+            payload = actions.fill_draw(dict(payload or {}), data, time.time())
+        if row.get("checked") and row.get("shape") and (why := actions.shape_problem(row["shape"], payload, data, "payload")):
+            return fail(f"not a legal {action_type}: {why}. This game's {action_type} is "
+                        f"{actions.example(row['shape'], data)}. {_NOTHING_SENT}")
     if getattr(cls, "USES_RAND", False):
         if action_type == "reveal" and "move" not in (payload or {}):   # (a sealed bid's reveal carries its move)
             # the secret never leaves this machine until now

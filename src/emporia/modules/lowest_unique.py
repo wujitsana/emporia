@@ -11,6 +11,7 @@ from collections import Counter
 from typing import Any
 
 from emporia import calls
+from emporia.game_kit import sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import register_module
@@ -77,6 +78,7 @@ class LowestUniqueV2Module(LowestUniqueModule):
     """`emporia:lowest-unique:v2`: lowest unique whose commitment may seal a call (gamify calls)."""
     MODULE_TYPE = "emporia:lowest-unique:v2"
     OFFERED_BY_DEFAULT = False       # opt-in: `emporia relay games on lowest-unique`
+    ACTIONS = sealed.actions({"type": "int", "min": 1, "max": 100, "example": 3}, call=True)
     RETIRED_FOR = None
     CALLS = True
     RULES = LowestUniqueModule.RULES.rstrip() + "\n" + calls.RULES

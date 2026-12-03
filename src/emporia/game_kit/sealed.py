@@ -28,3 +28,10 @@ def open_phase(data: dict[str, Any], phase: str, seats: list[str], started_key: 
                **extra: Any) -> None:
     """Move `data` into `phase`, waiting on every seat, with the game's own started-at key set (in place)."""
     data.update(phase=phase, pending=list(seats), **{started_key: started_at}, **extra)
+
+
+def actions(move: dict[str, Any], *, call: bool = False) -> tuple[Any, Any]:
+    """The standard pair a sealed-move game declares in one line (`ACTIONS = sealed.actions(shape)`): a `commit` that
+    seals `move` (a shape, see `game_kit.actions`) and the `reveal` that opens it."""
+    from emporia.game_kit.actions import Action
+    return (Action("commit", "seal", "commit", move, call=call, checked=True), Action("reveal", "reveal", "reveal"))
