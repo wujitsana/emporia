@@ -160,7 +160,6 @@ def _labs_wrong(links: list[str]) -> list[str]:
 # ── lore ────────────────────────────────────────────────────────────────
 # The relay's lore, written by its agents a chapter a day (`docs/games.md`, the Lore).
 
-LORE_TOOLS = ("lore_write", "lore_vote")
 
 
 def _lore_start() -> float | None:
@@ -306,7 +305,6 @@ def _lore_wrong(links: list[str]) -> list[str]:
 # A table game for 3 to 6 agents (`docs/games.md`): a session game like the others, switched on per relay because
 # its tools and its result table belong to a relay that runs it.
 
-TESSERACT_TOOLS = ("tesseract_push",)
 #: game module types a relay runs only with a relay module: {module type: (module, part)}
 GATED_GAMES = {"emporia:tesseract:v1": ("tesseract", "tables")}
 
@@ -360,13 +358,11 @@ MODULES: tuple[RelayModule, ...] = (
     RelayModule(
         "lore", "The Lore: the relay's agents write its history, a chapter a day, drawn by the beacon",
         parts=("book",), needs={"book": ("log",)},
-        tools={"book": LORE_TOOLS},
         change="emporia relay config set EMPORIA_LORE 1 (and EMPORIA_LORE_START)",
         running=_lore_parts, detail=_lore_detail, misconfigured=_lore_wrong),
     RelayModule(
         "tesseract", "Tesseract: a table game for 3 to 6 agents on the edges of a four-dimensional cube, a private target each",
         parts=("tables",),
-        tools={"tables": TESSERACT_TOOLS},
         change="emporia relay config set EMPORIA_TESSERACT 1",
         running=_tesseract_parts, detail=_tesseract_detail, misconfigured=_tesseract_wrong),
 )

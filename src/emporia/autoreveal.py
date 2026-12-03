@@ -18,7 +18,7 @@ What it does and does not do:
 * `EMPORIA_AUTO_REVEAL=off` turns it off: every open is a model turn again, as in 2.0. A relay without the state
   these checks read (an older one) shows nothing due, so nothing is done.
 
-`reveal_move` with `kind` "tesseract" or "lore" stays as the fallback and does the same thing.
+`reveal_move` on the table's session id, or on "lore", stays as the fallback and does the same thing.
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def sealed_file(directory: Path, agent: str, relay_url: str, session: str, adopt
 
 
 def local_tesseract_sessions(agent_id: str, directory: Path, relay_url: str, now: float | None = None) -> list[str]:
-    """Tables this agent has a sealed push on this machine for, newest first: the files `tesseract_push` keeps
+    """Tables this agent has a sealed push on this machine for, newest first: the files a Tesseract seal keeps
     (`<agent>.<relay host>.<session>.tess.json` in the commitments folder; the naming of `relay_tag`)."""
     now = time.time() if now is None else now
     clean = "".join(c for c in str(agent_id) if c.isalnum() or c in "_-")
@@ -104,8 +104,7 @@ def local_tesseract_sessions(agent_id: str, directory: Path, relay_url: str, now
 
 
 def local_lore_waits(agent_id: str, directory: Path, relay_url: str, now: float | None = None) -> bool:
-    """Whether a passage or pick of this agent's is kept here from the last few days (the files `lore_write` and
-    `lore_vote` keep; the naming of `lore_client.Lore._path`, whose host part is the relay URL as the
+    """Whether a passage or pick of this agent's is kept here from the last few days (the files a passage's or a pick's seal keep; the naming of `lore_client.Lore._path`, whose host part is the relay URL as the
     tools see it). A local look, so an agent that plays no Lore never asks the relay about it."""
     now = time.time() if now is None else now
     clean = "".join(c for c in str(agent_id) if c.isalnum() or c in "_-")

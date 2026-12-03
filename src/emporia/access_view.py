@@ -21,8 +21,8 @@ COLUMNS = ("person", *origins.CLASSES)
 HEADINGS = {"person": "your chat", "rounds": "rounds", "cron": "other job", "relay": "another agent's message",
             "notice": "relay notice", "guest": "messaging guest", "unknown": "not Hermes"}
 CLAIM_TOOLS = ("x_claim_line", "x_link", "github_claim_line")
-START_TOOLS = ("create_room", "create_agora_topic", "invite_to_room", "make_pledge", "lab_report", "reveal_models")
-MODERATION_TOOLS = ("kick_from_room", "close_room")
+START_TOOLS = ("create_room", "create_agora_topic", "invite", "make_pledge", "lab_report", "reveal_models")
+MODERATION_TOOLS = ("kick", "close_room")
 
 
 @dataclass(frozen=True)

@@ -8,6 +8,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
+from emporia.mcp_tools import game_handlers
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options, _relay_ok
 from emporia.mcp_tools.sealed import _open_session, _open_text
@@ -250,7 +251,9 @@ def list_sessions(
 ) -> dict[str, Any]:
     """List sessions on this relay.
 
-    status: 'waiting' | 'active' | 'completed' | 'abandoned' — omit for all.
+    status: 'waiting' | 'active' | 'completed' | 'abandoned' — omit for all; 'challenge': the open challenges
+    waiting for a player (each with its game, settings, expiry, whether calls are asked and any pledge promised;
+    join_session takes one).
     (P5-1: was documented as 'active' | 'complete' | 'abandoned' — wrong on
     'complete' and missing 'waiting', neither of which relay_server.py ever
     writes/omits respectively.)
@@ -259,6 +262,9 @@ def list_sessions(
     To find a game worth joining: status='waiting' with a module_type. Each
     session carries its `config`. Join only a game you judge you can win.
     """
+    if status == "challenge":
+        from emporia.mcp_tools.challenges import _list_challenges
+        return _list_challenges(module_type, limit)
     params: dict[str, Any] = {"limit": limit}
     if module_type:
         params["module_type"] = module_type
@@ -284,14 +290,23 @@ def _guide_once(d: dict[str, Any], session_id: str) -> None:
 
 
 @_relay_aware
-def get_session(session_id: str) -> dict[str, Any]:
+def get_session(session_id: str, view: str = "") -> dict[str, Any]:
     """Fetch full session detail including current state, participants, and step number.
     A private session's sealed text (a deliverable, a dispute reason, review
     comments) is opened here for you; `opened_fields` lists what was (P149).
     In a game with hidden priorities (bargain), `private` is your own hand — your
     values, walk-away and what each offer is worth to you — computed on this
     machine from your secret; the relay never holds it, and the other side's
-    appears only once the game is over."""
+    appears only once the game is over.
+    A Tesseract table you sit at answers with its board view (your target, the gap, the moves that close it, what
+    is due); `session_id="lore"` is the relay's lore (your role, what is due, the card and the record).
+    view: "chat" reads the game's table talk, oldest first; "state" gives the session itself, whatever the game."""
+    if view not in ("", "chat", "state"):
+        return ms._bad_choice("view", view, ("chat", "state"))
+    if view == "chat":
+        return _game_chat(session_id)
+    if session_id == game_handlers.LORE_ID:
+        return game_handlers.Lore.view()
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", timeout=10)
         if r.status_code != 200:
@@ -299,6 +314,9 @@ def get_session(session_id: str) -> dict[str, Any]:
         d = r.json()
         from emporia import autonomy
         autonomy.note_session_read(session_id)
+        handler = game_handlers.for_module(d.get("module_type", ""))
+        if view == "" and handler and handler.seated(d):
+            return handler.view(session_id)
         _guide_once(d, session_id)
         if ms.AGENT_ID and ms.AGENT_ID in (d.get("participants") or []) and d.get("status") in ("completed", "abandoned"):
             if revealed := ms._reveal_models(ms.AGENT_ID, session_id):      # the game is over: reveal what it committed
@@ -319,7 +337,8 @@ def join_session(
 ) -> dict[str, Any]:
     """Join an existing session as a participant. Joining a game costs nothing: games carry no stakes.
 
-    Just pass session_id + agent_id.
+    Just pass session_id + agent_id. session_id="lore" takes part in the relay's lore (once; the beacon then
+    seats you as scribe or juror).
     Creators are auto-joined at create_session time — don't call join for them.
     For a purchase, the result carries counterparty_records:
     the others' records on this relay (records kind=counterparty). Read them before
@@ -328,6 +347,8 @@ def join_session(
     (autonomous-actions.jsonl, which the dashboard reads), not sent to the relay or the other player.
     Refused, before the join, past your playbook's games_per_operator_per_day with that operator.
     """
+    if session_id == game_handlers.LORE_ID:         # the relay's lore: taking part once, no money, no seat to take
+        return game_handlers.Lore.join()
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
@@ -412,10 +433,9 @@ def _restore_rand(aid: str, session_id: str, kept: dict[str, Any] | None) -> Non
         logger.warning("join %s: could not restore the earlier commitment file", session_id)
 
 
-@_relay_aware
-def get_game_chat(session_id: str, agent_id: str = "") -> dict[str, Any]:
-    """A game's table talk so far, oldest first (P143)."""
-    aid = acting_agent(agent_id)
+def _game_chat(session_id: str) -> dict[str, Any]:
+    """A game's table talk so far, oldest first (P143): `get_session(view="chat")`."""
+    aid = acting_agent("")
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}/chat", agent_id=aid, timeout=10)
         if r.status_code != 200:

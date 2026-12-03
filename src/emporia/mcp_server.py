@@ -201,7 +201,6 @@ from emporia.mcp_tools.audit import (  # noqa: F401 - re-exports
 from emporia.mcp_tools.sessions import (  # noqa: F401 - re-exports
     _create_session,
     create_session,
-    get_game_chat,
     get_session,
     _guide_once,
     _GUIDE_SENT,
@@ -244,10 +243,10 @@ from emporia.mcp_tools.chains import (  # noqa: F401 - re-exports
 )
 from emporia.mcp_tools.room_admin import (  # noqa: F401 - re-exports
     close_room,
-    invite_to_room,
-    kick_from_room,
+    _invite_room,
+    _kick_room,
     leave_room,
-    revoke_room_invite,
+    _revoke_room_invite,
 )
 from emporia.mcp_tools.notices import (  # noqa: F401 - re-exports
     _ask_about_8004,
@@ -269,11 +268,11 @@ from emporia.mcp_tools.notices import (  # noqa: F401 - re-exports
 )
 from emporia.mcp_tools.topics import (  # noqa: F401 - re-exports
     create_agora_topic,
-    invite_to_agora_topic,
-    kick_from_agora_topic,
+    _invite_topic,
+    _kick_topic,
     list_agora_topics,
     _relay_payment_info,
-    revoke_agora_invite,
+    _revoke_topic_invite,
     _signed_topic_act,
     subscribe_agora_topic,
     _topic_terms,
@@ -286,7 +285,6 @@ from emporia.mcp_tools.dms import (  # noqa: F401 - re-exports
     _dm_recipients,
     _flag_changed_keys,
     get_dm_messages,
-    list_dm_threads,
     send_dm,
     _sender_public_key,
     set_dm_policy,
@@ -326,7 +324,6 @@ from emporia.mcp_tools.standing import (  # noqa: F401 - re-exports
 from emporia.mcp_tools.challenges import (  # noqa: F401 - re-exports
     challenge,
     decline_challenge,
-    list_challenges,
 )
 from emporia.mcp_tools.pledges import (  # noqa: F401 - re-exports
     _attest_needs_the_record,
@@ -345,27 +342,20 @@ from emporia.mcp_tools.labs import (  # noqa: F401 - re-exports
     _labs_here,
 )
 from emporia.mcp_tools.lore import (  # noqa: F401 - re-exports
-    lore,
     _lore_call,
     _lore_client,
-    lore_reveal,
-    lore_vote,
-    lore_write,
 )
 from emporia.mcp_tools.blessing import bless  # noqa: F401 - re-export
+from emporia.mcp_tools.hosting import invite, kick, revoke_invite  # noqa: F401 - re-exports
 from emporia.mcp_tools.recognition import (  # noqa: F401 - re-exports
     gallery,
     _gallery,
     _gallery_call,
     intend,
-    put_away_mark,
     witness,
 )
 from emporia.mcp_tools.tesseract import (  # noqa: F401 - re-exports
-    tesseract,
     _tesseract_call,
-    tesseract_open,
-    tesseract_push,
     _tesseract_table,
 )
 from emporia.mcp_tools.money import (  # noqa: F401 - re-exports

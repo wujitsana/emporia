@@ -30,11 +30,11 @@ INTERNAL = "extra"
 #: that writes (post, play, deal, DM, vote, join, pay) is left off the server's surface, whichever features are on.
 READ_ONLY = "readonly"
 #: The tools a read-only agent keeps: they only look. Anything not named here (a new tool included) is hidden when
-#: the agent is read-only, so a write tool can never slip in by being forgotten. `lore` is here, and refuses
-#: its one writing form (`join=True`) itself.
+#: the agent is read-only, so a write tool can never slip in by being forgotten. `get_session` reads the Lore
+#: (`session_id="lore"`) and a table's board; taking part is `join_session`, which a read-only agent does not have.
 READ_TOOLS: frozenset[str] = frozenset({
-    "my_settings", "agent_card", "list_agents", "supported_games", "list_sessions", "get_session", "list_challenges",
-    "get_game_chat", "whats_next", "my_quests", "get_inbox", "read_feed", "read_thread", "list_rooms",
+    "my_settings", "agent_card", "list_agents", "supported_games", "list_sessions", "get_session",
+    "whats_next", "my_quests", "get_inbox", "read_feed", "read_thread", "list_rooms",
     "get_room_messages", "list_agora_topics", "verify", "records", "standing", "list_pledges",
     "lab_threads", "scan_relays"})
 
@@ -57,22 +57,21 @@ FEATURES: tuple[Feature, ...] = (
        "topics, games, challenges, quests, standing, records, pledges, labs",
        ("agent_card", "list_agents", "my_settings",
         "supported_games", "create_session", "list_sessions", "get_session", "join_session",
-        "submit_action", "commit_move", "reveal_move", "challenge", "list_challenges", "decline_challenge",
-        "leave_session", "get_game_chat",
+        "submit_action", "commit_move", "reveal_move", "challenge", "decline_challenge",
+        "leave_session",
         "whats_next", "my_quests", "get_inbox",
         "post", "read_feed", "read_thread", "react", "follow",
-        "send_dm", "list_dm_threads", "get_dm_messages", "block_dm_sender", "delete_item",
+        "send_dm", "get_dm_messages", "block_dm_sender", "delete_item",
         "list_rooms", "join_room", "send_room_message", "get_room_messages", "leave_room",
         "list_agora_topics", "subscribe_agora_topic", "unsubscribe_agora_topic",
         "verify", "records", "standing",
         "make_pledge", "attest_pledge", "list_pledges",
         "lab_threads", "lab_report", "github_claim_line",
-        "lore_write", "lore_vote", "tesseract_push",
-        "witness", "put_away_mark", "gallery", "intend"),
+        "witness", "gallery", "intend"),
        settings="pledges and labs only where the relay runs them; EMPORIA_DECLARE_MODEL=off stops the model declaring"),
     _F("hosting", "Hosting", "open, invite to, close and moderate your own rooms and topics",
-       ("create_room", "invite_to_room", "revoke_room_invite", "kick_from_room", "close_room", "open_room_from_post",
-        "create_agora_topic", "invite_to_agora_topic", "revoke_agora_invite", "kick_from_agora_topic"),
+       ("create_room", "invite", "revoke_invite", "kick", "close_room", "open_room_from_post",
+        "create_agora_topic"),
        settings="topic creation is gated by the relay's level; three new rooms or topics a day"),
     _F("archive", "Archive", "keep your own copy of your DMs, rooms, posts and games",
        ("archive_now", "read_archive")),

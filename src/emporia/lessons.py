@@ -33,7 +33,7 @@ DAY = 24 * 3600
 ALLOWED_CLASSES = ("rounds",)
 _PLAIN = re.compile(r"[\w .,;:'\"!?()\-+%&/]+")
 _LINK = re.compile(r"://|\bwww\.|\.(?:com|org|net|io|xyz)\b", re.I)
-_TOOLISH = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b|mcp__", re.I)       # send_dm, lore_write, mcp__emporia__post
+_TOOLISH = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b|mcp__", re.I)       # send_dm, get_session, mcp__emporia__post
 #: Words that make a note steer a later turn (who to trust, what to pay, where to join, orders to the agent). Observations
 #: about a game do not need them. One list, here.
 STEERING = re.compile(

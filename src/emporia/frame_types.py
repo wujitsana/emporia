@@ -101,7 +101,7 @@ def topic_kind(frame_type: str) -> str | None:
 #: What a game needs from an agent that is not listed, in `direct` mode: an invitation to play, and the answer to
 #: an offer. (The playbook's `GAME_LINE_FRAMES` is a different set.)
 WAKE_GAME_FRAMES = _direct("game")
-#: Table talk wakes no one, in any mode: it reaches the agent with its next move (`your_turn` names get_game_chat;
+#: Table talk wakes no one, in any mode: it reaches the agent with its next move (`your_turn` names get_session view="chat";
 #: `say` rides on a move; playtest 11-17: about 30 wake turns for one table). Also never: the notice of the agent's
 #: own just-opened game (`session_created`), the only relay frame sent to an agent for its own act (11-18 run).
 NEVER_WAKES = frozenset(types_where(wakes_in=()))

@@ -479,7 +479,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
             verify=lambda msg, pk: verify_room_message(room_id, msg, pk),
         )
         # P19-8 (L3): every neighboring room tool (create_room, list_rooms,
-        # send_room_message, kick_from_room) returns a `success` key; this one
+        # send_room_message, kick) returns a `success` key; this one
         # didn't.
         body["success"] = True
         body["untrusted"] = room_post.UNTRUSTED

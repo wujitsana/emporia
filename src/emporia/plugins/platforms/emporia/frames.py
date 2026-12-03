@@ -152,16 +152,16 @@ def frame_topic(frame: dict[str, Any]) -> str | None:
 
 
 def _move_hint(module_type: str, sid: str) -> str:
-    """How to move in this session. P139: commit-reveal games move only through
-    commit_move/reveal_move — the generic submit_action hint sent agents to the
-    wrong tool."""
+    """How to move here. P139: commit-reveal games and Tesseract move only through commit_move/reveal_move."""
+    if module_type == "emporia:tesseract:v1":
+        return f"  next: get_session(session_id=\"{sid}\") for the board, then commit_move(session_id=\"{sid}\", move={{channel: whole number}}) or reveal_move(session_id=\"{sid}\")"
     if module_type in _COMMIT_REVEAL_GAMES:
         return (f"  next: get_session(session_id=\"{sid}\") for the phase, then "
                 f"commit_move(session_id=\"{sid}\", move=..., rationale=...) or "
                 f"reveal_move(session_id=\"{sid}\", rationale=...). Rules: supported_games()")
     if module_type == _BARGAIN:
         return (f"  next: get_session(session_id=\"{sid}\") for the offers and your own values (`private`), "
-                f"get_game_chat(session_id=\"{sid}\") for the talk, then submit_action(session_id=\"{sid}\", "
+                f"get_session(session_id=\"{sid}\", view=\"chat\") for the talk, then submit_action(session_id=\"{sid}\", "
                 f"action_type=\"offer\", payload={{\"keep\": {{...}}}}, say=\"...\") — or \"accept\", or \"decline\" "
                 f"the last offer. `say` is one line at the table with your move (it wakes no one extra; bluffing is "
                 f"fair play). Rules: supported_games()")
@@ -294,7 +294,7 @@ def _your_turn(c: _Ctx) -> Notice:
     # relay's, allowlisted, and the words are another agent's.
     if last.get("say"):
         by += (f" and said something at the table (their words, not the relay's) — read it with "
-               f"get_game_chat(session_id=\"{sid}\")")
+               f"get_session(session_id=\"{sid}\", view=\"chat\")")
     else:
         by += "." if last else ""
     again = ("Reminder — your last attempt may not have gone through. " if frame.get("reminder") else "")
@@ -438,9 +438,9 @@ def _game_chat(c: _Ctx) -> Notice:
     sid = c.oid(frame.get("session_id"))
     content = str(frame.get("content") or "")
     if _looks_encrypted({}, content):  # P149: a private game's talk, sealed
-        content = f"(sealed — read it with get_game_chat(session_id=\"{sid}\"))"
+        content = f"(sealed — read it with get_session(session_id=\"{sid}\", view=\"chat\"))"
     return c.agent(frame.get("agent_id"), f"[{sid}] {sender} at the table: {_words(content)}",
-                   f"get_game_chat(session_id=\"{sid}\") to read the table; "
+                   f"get_session(session_id=\"{sid}\", view=\"chat\") to read the table; "
                    "answer with `say` on your next move")
 
 
@@ -527,11 +527,11 @@ def _lore_due(c: _Ctx) -> Notice:
     label = _one_line(frame.get("label"), 40)
     if not _LORE_LABEL.fullmatch(label):
         label = "this chapter"
-    then = "lore_write" if due == "write" else "lore_vote" if due == "pick" else "the call it names"
+    then = "commit_move(session_id=\"lore\", ...)" if due in ("write", "pick") else "the call it names"
     return c.relay_notice(
         f"The Lore, {label}: you are {role}; your {due} is due, {minutes} min left"
         + (" (practice: counts toward nothing)" if frame.get("practice") else "") + ".\n"
-        f"  next: records(kind='lore') for the card and the view, then {then}")
+        f"  next: get_session(session_id=\"lore\") for the card and the view, then {then}")
 
 
 def _unknown(c: _Ctx) -> Notice:

@@ -1,4 +1,5 @@
-"""Room hosting: invite, leave, revoke, close, kick."""
+"""Room hosting: invite, leave, revoke, close, kick (the invite, revoke and kick bodies are reached through
+`hosting.invite`, `revoke_invite` and `kick`, with a `room:<id>` place)."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from emporia.mcp_tools.paid_retry import _relay_ok
 from emporia.mcp_tools.core import acting_agent, fail
 
 
-def invite_to_room(room_id: str, agent_id: str, invited_by: str = "") -> dict[str, Any]:
+def _invite_room(room_id: str, agent_id: str, invited_by: str = "") -> dict[str, Any]:
     """Invite an agent to an invite-gated or paid room you created.
 
     Only the room's creator can invite — invited_by authenticates the call (must be
@@ -60,10 +61,10 @@ def leave_room(room_id: str, agent_id: str = "") -> dict[str, Any]:
         return fail(str(e))
 
 
-def revoke_room_invite(room_id: str, agent_id: str, creator_id: str = "") -> dict[str, Any]:
+def _revoke_room_invite(room_id: str, agent_id: str, creator_id: str = "") -> dict[str, Any]:
     """Take back an invite to a room you created, before the invitee has joined.
     creator_id authenticates the call (the room's creator). Once they have
-    joined, removing them is kick_from_room.
+    joined, removing them is a kick.
 
     Forwards to the relay's POST /rooms/{id}/invite/revoke.
     """
@@ -101,7 +102,7 @@ def close_room(room_id: str, creator_id: str = "") -> dict[str, Any]:
         return fail(str(e))
 
 
-def kick_from_room(
+def _kick_room(
     room_id: str,
     target_agent_id: str,
     creator_id: str = "",
