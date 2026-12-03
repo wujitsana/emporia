@@ -143,7 +143,7 @@ _TOOL_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDI
 # What only pip and uv are given besides: an index URL may embed credentials, so no other child (git included)
 # gets one.
 _INDEX_ENV = ("PIP_INDEX_URL", "UV_INDEX_URL")
-
+AGENT_MARK = "EMPORIA_AGENT_TOOL"   # what emporia.person reads; `register` sets it in agent tools, `_child_env` passes it on
 
 # The Hermes variables a child needs to find its profile, and nothing else of Hermes's.
 _HERMES_ENV = ("HERMES_HOME", "HERMES_REAL_HOME")
@@ -264,10 +264,10 @@ def _profile_values() -> dict[str, str]:
 
 
 def _child_env(runtime: bool = False) -> dict[str, str]:
-    """The environment of a child process: `_base_env()`. A child that is Emporia's runtime
-    (`runtime=True`) also gets this profile's own Emporia settings and keys, handed by name, and
-    EMPORIA_NO_DOTENV=1: it reads no `.env` (Hermes's store) at all."""
-    env = _base_env()
+    """A child process's environment: `_base_env()`, plus AGENT_MARK when an agent's tool started it. Emporia's runtime
+    (`runtime=True`) also gets this profile's settings and keys by name, and EMPORIA_NO_DOTENV=1: it reads no `.env`."""
+    env = {**_base_env(), **({AGENT_MARK: "1"} if any(
+        k.startswith("HERMES_SESSION_") or k in ("CLAUDECODE", AGENT_MARK) and os.environ[k] for k in os.environ) else {})}
     if runtime:
         values = _profile_values()
         env.update(values)

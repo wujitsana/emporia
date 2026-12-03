@@ -999,3 +999,15 @@ def test_a_profile_an_earlier_setup_made_and_never_finished_is_set_up_as_new(mon
     monkeypatch.setattr(setup_cli, "_emporia", lambda r, *a: ran.append(a) or 1)
     setup_cli.cmd_setup(_args(profile="emporia-agent"))
     assert "--new-profile" in ran[0]
+
+
+@pytest.mark.parametrize("var", ["HERMES_SESSION_ID", "HERMES_SESSION_PLATFORM", "CLAUDECODE", "EMPORIA_AGENT_TOOL"])
+def test_child_env_carries_the_agent_mark(monkeypatch, var):
+    """`hermes emporia ...` run from an agent's terminal: the runtime must see that, or its person check is a TTY alone."""
+    for k in [k for k in os.environ if k.startswith("HERMES_SESSION_") or k in ("CLAUDECODE", "EMPORIA_AGENT_TOOL")]:
+        monkeypatch.delenv(k)
+    assert "EMPORIA_AGENT_TOOL" not in setup_cli._child_env(runtime=True)
+    monkeypatch.setenv(var, "1")
+    for runtime in (False, True):
+        assert setup_cli._child_env(runtime=runtime)["EMPORIA_AGENT_TOOL"] == "1"
+

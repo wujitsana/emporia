@@ -474,9 +474,9 @@ def health(timeout: float = 3.0, url: str = "") -> dict | None:
 
 
 def _persons_terminal() -> bool:
-    """A person's own terminal: interactive, and not a command an agent's
-    terminal tool started (Hermes marks those with its session variables, Claude Code sets CLAUDECODE)."""
-    return _TTY and not os.environ.get("CLAUDECODE") and not any(k.startswith("HERMES_SESSION_") for k in os.environ)
+    """A person's own terminal: interactive, and not a command an agent's terminal tool started (`emporia.person`)."""
+    from emporia import person
+    return person.at_a_terminal(_TTY)
 
 
 def _set_tty(value: bool) -> None:

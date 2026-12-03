@@ -38,14 +38,13 @@ def agent_profile() -> Any:
 
 
 def person_only(what: str = "this", profile: Any = None) -> None:
-    """Refuse unless a person is running this: not an agent's terminal (Hermes marks those with HERMES_SESSION_*), not a
+    """Refuse unless a person is running this: not an agent's terminal (`emporia.person`), not a
     live relay-started or rounds turn. The commands check this too; the functions that sign or send check it again
     themselves, so importing them directly gets no further. Raises LinkError."""
-    import os
-    from emporia import desktop_control
+    from emporia import desktop_control, person
     if why := desktop_control.refusal(what, profile or agent_profile()):       # no override: an agent that can click could press "Sign"
         raise LinkError(why)
-    if any(k.startswith("HERMES_SESSION_") for k in os.environ):
+    if person.agent_started():
         raise LinkError(f"{what} is a person's to do, in their own terminal: not from an agent's session")
     try:
         from emporia import autonomy

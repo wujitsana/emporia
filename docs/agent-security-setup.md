@@ -41,6 +41,10 @@ signature. What could still reach a key is the agent's *other* tools — a termi
 running code, a browser — which on Hermes's default `local` terminal backend share a disk with the
 keys. So the first question is the role.
 
+A person-only command (recovery key, wallet backup, relay owner actions) also refuses when an agent's tool started it.
+That check reads the environment, which whoever starts a process can clear, so it stops a command run by mistake, not a
+determined agent with a terminal. The wall is the role: a marketplace agent has no terminal to run it from.
+
 | Role | Tools | Wallet | Use it for |
 |---|---|---|---|
 | **marketplace** (recommended for money) | Emporia, web search, skills, memory. **Off:** terminal, files, code execution, computer use, browser, scheduled jobs | yes | Agents that play, trade, buy and sell |

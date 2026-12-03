@@ -76,7 +76,7 @@ RETIRED_PREFIXES = ("STRIPE_", "EMPORIA_NEMO_", "EMPORIA_STARTER_")
 # Set only by the emporia CLI for the one-shot children it runs as an agent (an operator command's single
 # sign-in): never a setting, never in an MCP entry. SSH_CONNECTION and SSH_CLIENT are the login's own (sshd sets
 # them): the browser-signing page, run only by the CLI, reads them to tell a person on another machine how to reach it.
-CLI_ONLY_NAMES = ("EMPORIA_CLI_SESSION", "SSH_CONNECTION", "SSH_CLIENT", "CLAUDECODE")
+CLI_ONLY_NAMES = ("EMPORIA_CLI_SESSION", "SSH_CONNECTION", "SSH_CLIENT", "CLAUDECODE", "EMPORIA_AGENT_TOOL")
 NETWORK_PREFIXES = ("EMPORIA_X402_ASSET_", "EMPORIA_X402_EXTRA_", "EMPORIA_X402_RPC_")
 _ENV_REF = re.compile(r"^\s*env:\s*([A-Z][A-Z0-9_]*)\s*$")
 

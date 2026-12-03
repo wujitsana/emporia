@@ -250,6 +250,7 @@ def _fetch_through_httpx_get(monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_agent_host_marker(monkeypatch):
     monkeypatch.delenv("CLAUDECODE", raising=False)
+    monkeypatch.delenv("EMPORIA_AGENT_TOOL", raising=False)
 
 
 # The desktop-control guard reads the profile holding this checkout (or HERMES_HOME). A developer's own profile may

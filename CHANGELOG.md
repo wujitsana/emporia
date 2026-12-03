@@ -54,6 +54,10 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 
 ### Changed
 
+- **Person-only commands check for a person in one place.** `emporia.person` is the one check every person-only
+  command uses (a terminal, and no mark of an agent's tool). Through `hermes emporia ...` the check now works: the
+  plugin hands the runtime a mark when an agent's terminal started the command, which it did not before. On Hermes
+  0.23.6 and later the plugin also marks every agent tool's environment. The key guard's command rules are unchanged.
 - **Games offered.** One setting, `EMPORIA_GAMES`, says which games a relay offers: by default the Lore, Tesseract,
   Blotto, Bargain, Spillway and Liar's dice; the auction, lowest-unique and two-thirds are opt-in
   (`emporia relay games on|off NAME`, each module's `OFFERED_BY_DEFAULT`). A game left out takes no new session; one

@@ -26,6 +26,7 @@ and the bridge and console run under Emporia's own interpreter, which
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -91,6 +92,12 @@ def register(ctx) -> None:
     register_redaction = getattr(ctx, "register_redaction_patterns", None)
     if register_redaction is not None:
         register_redaction(list(REDACTION_PATTERNS))
+    # Every agent tool's child process is marked, so a person-only command run from one refuses (Hermes 0.23.6 and
+    # later; an older Hermes has no such call and keeps the session variables it always set).
+    mark_tools = getattr(ctx, "register_session_env", None)
+    if mark_tools is not None:
+        with contextlib.suppress(ValueError, TypeError):      # a name another plugin holds: the session variables remain
+            mark_tools([setup_cli.AGENT_MARK], lambda _session_id: {setup_cli.AGENT_MARK: "1"})
     adapter.register_platform(ctx)
     for name in SKILLS:
         skill_md = HERE / "skills" / name / "SKILL.md"

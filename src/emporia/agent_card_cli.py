@@ -275,9 +275,9 @@ def _link_target(cmd: str, name: str) -> _Target | None:
 
 
 def _agent_session() -> bool:
-    """A command an agent's terminal tool started (Hermes marks those with its session variables). `--yes` skips
-    the question, never this: publishing a wallet on the card is the person's act."""
-    return any(k.startswith("HERMES_SESSION_") for k in os.environ)
+    """A command an agent's tool started. `--yes` skips the question, never this: publishing a wallet is the person's act."""
+    from emporia import person
+    return person.agent_started()
 
 
 def _refuse_in_agent_session(cmd: str) -> bool:
