@@ -120,7 +120,7 @@ def test_doctor_a_game_that_is_off_is_a_warning_not_older_code():
     listed = [t for t in bundled if "tesseract" not in t]
     h = {"schema_version": SCHEMA_VERSION, "modules": listed, "relay_modules": {"log": {}}}
     assert cli._relay_code_behind(h) == ""
-    assert "EMPORIA_TESSERACT 1" in cli._games_switched_off(h)["emporia:tesseract:v1"]
+    assert "emporia relay games on tesseract" in cli._games_switched_off(h)["emporia:tesseract:v1"]
     # a relay that reports no modules at all, or lacks a game that is not optional, is older code
     assert "tesseract" in cli._relay_code_behind({"schema_version": SCHEMA_VERSION, "modules": listed})
     assert "two-thirds" in cli._relay_code_behind(

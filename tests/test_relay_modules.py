@@ -19,6 +19,7 @@ def core(monkeypatch):
     for name in _SWITCHES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("EMPORIA_RELAY_ACCESS", "open")
+    monkeypatch.setenv("EMPORIA_GAMES", "blotto")       # no game that is a relay module (Tesseract, the Lore)
     return monkeypatch
 
 
