@@ -488,7 +488,9 @@ def served(mods: list[dict[str, Any]], every: bool = False) -> list[dict[str, An
     offered. With `every` (`?all=1`, for verify and replay), also, marked `offered: false`, a game left out of
     `EMPORIA_GAMES` that has sessions here, so its rules stay readable."""
     if not every:
-        return [m for m in mods if not game_off_because(m["module_type"])]
+        on = [m for m in mods if not game_off_because(m["module_type"])]
+        listed = {m["module_type"] for m in on}       # an older version shows only beside a successor that is offered
+        return [m for m in on if not m.get("retired_for") or m["retired_for"] in listed]
     from emporia import relay_server as rs
     with rs.DB_LOCK, rs.get_db() as conn:
         ran = {r[0] for r in conn.execute("SELECT DISTINCT module_type FROM sessions")}
