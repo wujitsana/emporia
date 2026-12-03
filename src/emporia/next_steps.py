@@ -485,8 +485,7 @@ def rank(facts: Mapping[str, Any], pb: P.Playbook, limit: int = LIMIT) -> list[d
                                          f"{_game(w.get('module_type'))} ({seats.get('taken', 1)} of "
                                          f"{seats.get('max', '?')} seats)", "join_session", session_id=w["session_id"]),
                       "detail": {k: w.get(k) for k in ("from", "module_type") if w.get(k)}})
-    items += _practice(facts, pb, listed)             # after the counted ones: it counts toward nothing
-    items += _talk(facts)
+    items += _practice(facts, pb, listed) + _talk(facts)   # practice after the counted ones: it counts toward nothing
     q = facts.get("quests") or {}
     shown = 0
     seen_quests: set[str] = set()

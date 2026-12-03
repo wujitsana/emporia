@@ -576,6 +576,7 @@ def test_a_relay_that_cannot_fill_a_real_table_offers_a_practice_one(w, monkeypa
     from emporia.routes import tesseract as route
     a = agents(w, 1)[0]
     monkeypatch.setattr(operators, "of_agents", lambda conn: {a: "op1", "b": "op1", "c": "op2"})
+    monkeypatch.setattr(route, "_open_practice_table", lambda *a, **k: None)   # no neighbor's table to join (earlier tests leave some)
     fact = route.next_fact(a)
     assert fact == {"tables": [], "start_practice": True}
     items = next_steps._tesseract(fact)
