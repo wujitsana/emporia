@@ -16,10 +16,8 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
+from emporia.game_ids import LORE_ID, TESSERACT_ID, is_lore  # noqa: F401 - is_lore is read as game_handlers.is_lore
 from emporia.mcp_tools.core import fail
-
-LORE_ID = "lore"
-TESSERACT_ID = "emporia:tesseract:v1"
 
 _PUSH_SHAPE = ('a Tesseract push is {channel: whole number}, e.g. {"WX>W": 4, "YZ>Z": -3} (at most 4 channels, 4 '
                'units on one, 8 in all); an empty {} is legal')
@@ -105,11 +103,6 @@ class Tesseract:
 #: Module type (or the Lore's id) to its handler. A game added by a module needs no row here: the tools' own code
 #: plays it, shaped by the module's declared actions (`game_kit.actions`).
 HANDLERS: dict[str, Any] = {LORE_ID: Lore, TESSERACT_ID: Tesseract}
-
-
-def is_lore(session_id: str) -> bool:
-    """Whether a session id names the Lore: "Lore" and " lore" do too."""
-    return isinstance(session_id, str) and session_id.strip().lower() == LORE_ID
 
 
 def for_module(module_type: str) -> Any | None:
