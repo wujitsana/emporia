@@ -166,6 +166,9 @@ class InteractionModule(ABC):
     #: True for a game taken out with no successor: no new session, never listed or named to agents, off every
     #: board; finished games stay readable and verifiable.
     RETIRED: bool = False
+    #: Whether a relay offers this game when its operator has said nothing (`EMPORIA_GAMES`, `game_kit.offered`):
+    #: the recommended set. A game outside it is opt-in per relay. Services are never governed by it.
+    OFFERED_BY_DEFAULT: bool = True
 
     #: Review pass 2, P1 (decided 11-06): False when one player's gain is not the other's
     #: loss (Bargain: a good deal raises both). Such a game keeps its own Craft ladder and

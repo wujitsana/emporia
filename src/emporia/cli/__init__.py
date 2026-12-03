@@ -41,6 +41,7 @@ _MODULES = (
     "relay",
     "relay_host",
     "relay_modules",
+    "relay_games",
     "relay_ops",
     "signer",
     "signer_manage",

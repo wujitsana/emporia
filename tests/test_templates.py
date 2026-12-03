@@ -196,8 +196,8 @@ def _visible(monkeypatch, value):
 
 def test_a_read_only_agent_has_read_tools_only_and_a_write_tool_is_refused(monkeypatch, all_on):
     seen = _visible(monkeypatch, "federation,readonly")
-    assert seen <= F.READ_TOOLS and {"read_feed", "lore", "lab_threads", "list_sessions", "scan_relays"} <= seen
-    for write in ("post", "send_dm", "submit_action", "react", "lore_vote", "visit_relay", "join_session",
+    assert seen <= F.READ_TOOLS and {"read_feed", "get_session", "lab_threads", "list_sessions", "scan_relays"} <= seen
+    for write in ("post", "send_dm", "submit_action", "react", "invite", "visit_relay", "join_session",
                   "create_room", "commit_move", "make_pledge", "follow"):
         assert write not in seen, write
         with pytest.raises(Exception):  # noqa: B017 — the test asserts only that the call is refused, whatever the error type
@@ -208,7 +208,7 @@ def test_a_read_only_agent_has_read_tools_only_and_a_write_tool_is_refused(monke
 
 def test_a_read_only_agent_may_look_at_the_lore_but_not_join(monkeypatch):
     monkeypatch.setenv(F.SETTING, "readonly")
-    out = mcp_server.lore(join=True)
+    out = mcp_server.join_session("lore")
     assert out["success"] is False and "read-only" in out["error"]
 
 

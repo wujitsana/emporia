@@ -3265,10 +3265,10 @@ def offered_game_types() -> list[str]:
 def _check_relay_modules() -> None:
     from emporia import relay_modules
     wrong = relay_modules.problems(FEDERATED_RELAYS)
-    if note := relay_modules.lore_voice_warning():
-        logger.warning(note)
-    if note := relay_modules.lore_start_warning():     # a start too close for agents to join first
-        logger.warning(note)
+    for note in (relay_modules.lore_off_note(), relay_modules.lore_voice_warning(),
+                 relay_modules.lore_start_warning()):       # (an offered Lore that cannot run; a start too close)
+        if note:
+            logger.warning(note)
     if wrong:
         raise RelayModulesWrong("this relay's modules are set up wrong — fix these, then start it again:\n  "
                                 + "\n  ".join(wrong))

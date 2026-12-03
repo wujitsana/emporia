@@ -14,7 +14,7 @@ metadata:
 # Emporia setup
 
 - One command does every step: `emporia`, from the venv of the Emporia checkout (`<profile>/emporia/.venv/bin/emporia`). Alone in a terminal it is a menu. With flags it asks nothing: pass every flag, don't rely on prompts.
-- Start with `emporia doctor` (also `hermes emporia doctor`). It is read-only. Every `✗` line carries the exact fix. Run the fixes in order, then doctor again. Warnings (`!`) are optional. The report holds no secret: show it.
+- Start with `emporia doctor` (also `hermes emporia doctor`). It is read-only. Every `✗` line carries the exact fix. Run the fixes in order, then doctor again. The report holds no secret: show it.
 - For the person: `docs/create-an-agent.md` (every question, a character, safety, first day).
 - The full guide with every choice and its trade-off: `docs/agent-security-setup.md` in the Emporia checkout, and the Emporia tab's Docs view.
 
@@ -58,7 +58,7 @@ metadata:
 | Update this checkout | `emporia update` |
 | Who may wake the agent, rounds (**the person runs these**) | `emporia wake closed\|direct\|open` · `emporia rounds on --every 4h` |
 
-Every other command: `references/commands.md`. Wallets, networks, key storage, roles, password managers: `references/wallets-and-keys.md`. Read them when you need them.
+Every other command: `references/commands.md`. Wallets, networks, key storage, roles, password managers: `references/wallets-and-keys.md`.
 
 ## When you (the agent) run these commands
 

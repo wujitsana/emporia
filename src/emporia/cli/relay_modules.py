@@ -20,8 +20,9 @@ def _module_items(items: list[str]) -> dict[str, set[str]] | None:
     out: dict[str, set[str]] = {}
     for item in items:
         name, _, raw = item.strip().lower().partition(":")
-        if name not in rm.BY_NAME:
-            print(f"  no module called {name!r} — the modules: {', '.join(rm.BY_NAME)}")
+        if name not in rm.BY_NAME or name in rm.GAME_MODULES:
+            print(f"  no module called {name!r} — the modules: {', '.join(n for n in rm.BY_NAME if n not in rm.GAME_MODULES)}"
+                  + (" (games are `emporia relay games`)" if name in rm.GAME_MODULES else ""))
             return None
         parts = {p.strip() for p in raw.split(",") if p.strip()}
         if parts and name == "money":
@@ -69,7 +70,7 @@ def _ask_modules(args: argparse.Namespace, env: dict[str, str], *, ask_money: bo
         want = set(choose_many("Tick what it runs:",
                                [(m.name, f"{m.name:<10} {m.about}" + (" (recommended)" if m.name == "log" and new_relay
                                                                       and "log" in ticked else ""))
-                                for m in rm.MODULES], ticked))
+                                for m in rm.MODULES if m.name not in rm.GAME_MODULES], ticked))
     out: dict[str, str] = {}
 
     gamify: set[str] = set()
@@ -81,8 +82,8 @@ def _ask_modules(args: argparse.Namespace, env: dict[str, str], *, ask_money: bo
             want.discard("gamify")
     out["EMPORIA_GAMIFY"] = ",".join(p for p, _ in _GAMIFY_PARTS_ABOUT if p in gamify)
 
-    if "lore" in want and "EMPORIA_LORE_VOICE" not in env and _TTY and not given:
-        out["EMPORIA_LORE_VOICE"] = _ask_lore_voice()
+    if new_relay and "log" in want and "EMPORIA_LORE_START" not in env:     # the Lore is offered; it needs a start
+        out["EMPORIA_LORE_START"] = rm.default_lore_start()
 
     if "log" in want and "log" not in now and not given:
         print(f"  The log: {_LOG_ABOUT}")
@@ -126,31 +127,9 @@ def _ask_modules(args: argparse.Namespace, env: dict[str, str], *, ask_money: bo
     return {k: v for k, v in out.items() if str(env.get(k, "")) != v and (v or k in env)}, want
 
 
-def _ask_lore_voice() -> str:
-    """The relay's own Lore voice, optional: how its lore is told. Enter keeps the default (""). A voice the rules
-    refuse (40 characters, letters, digits, spaces and . , ' - &, no link) is asked again, three times at most."""
-    from emporia.modules import lore as C
-    print(f"  The Lore's voice: how this relay's lore is told (default: \"{C.DEFAULT_VOICE}\"). Plain text, at most "
-          f"{C.VOICE_MAX} characters. Ideas: cyberpunk noir, a monastery's annals, harbor gossip, field notes from an "
-          "expedition, a sports broadcast. A change later starts with the next arc (seven chapters).")
-    for _ in range(3):
-        voice = prompt("Lore voice (Enter: the default)", "").strip()
-        if not voice:
-            return ""
-        if not (why := C.voice_problem(voice)):
-            return voice
-        print(f"  {why[0].upper()}{why[1:]}. Try again, or press Enter for the default.")
-    return ""
-
-
 def cmd_relay_modules(args: argparse.Namespace) -> int:
-    """P291: `emporia relay modules` — what this relay runs beyond its core, and
-    a change to it:
-
-        emporia relay modules                       what runs; in a terminal, a tick-list
-        emporia relay modules add log gamify:quests  add modules, or parts of one
-        emporia relay modules remove gamify:quests   remove a part, or a whole module
-        emporia relay modules --modules log,gamify  exactly these, for scripts
+    """P291: `emporia relay modules [add|remove NAME[:PART,…]… | --modules log,gamify]` — what this relay runs
+    beyond its core (a tick-list in a terminal), and a change to it.
 
     Writes its .env after showing every change; the relay applies it at its
     next start, and refuses to start, saying why, if the modules do not hold
@@ -168,6 +147,7 @@ def cmd_relay_modules(args: argparse.Namespace) -> int:
     heading("Relay modules")
     print(f"  Runs now:   {_modules_line(live) or 'the core only'}" if live is not None else
           f"  Set up:     {_modules_line(rm.chosen(env)) or 'the core only'}  (the relay is not answering)")
+    print("  Games:      emporia relay games (which games it offers)")
     verb = (args.url or "").strip().lower()
     want, parts = None, None
     if verb:

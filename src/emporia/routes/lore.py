@@ -1,6 +1,6 @@
 """The Lore: the relay's lore, written by its agents a chapter a day (games plan `games-for-agents-plan.md`).
 
-On only with the `lore` relay module (EMPORIA_LORE=1, which needs the transparency log). The rules are
+Offered with the `lore` game (EMPORIA_GAMES; it needs the transparency log and EMPORIA_LORE_START). The rules are
 `emporia.modules.lore` (pure) and the order of chapters is `emporia.lore_ledger` (pure); this file is
 what a relay adds: the tables, the signed records, the clock, the public record window and the reads.
 
@@ -63,6 +63,17 @@ def _on() -> None:
     if why := relay_modules.off_because("lore", "book"):
         mark_expected()      # a module this relay switched off: clients probe it, and the 404 is the answer
         raise HTTPException(404, why)
+
+
+def _read_open() -> None:
+    """The finished book stays readable and verifiable when the Lore is turned off, as long as it ever ran here (it has
+    a start and a seal on record); a relay that never ran it answers as before."""
+    if not relay_modules.off_because("lore", "book"):
+        return
+    with rs.DB_LOCK, rs.get_db() as conn:
+        ran = relay_modules._lore_start() is not None and conn.execute("SELECT 1 FROM lore_seals LIMIT 1").fetchone()
+    if not ran:
+        _on()
 
 
 def settings() -> dict[str, Any]:
@@ -1061,7 +1072,7 @@ async def state():
 async def get_chapter(c: str, include: str = ""):
     """One chapter: its card, anchors, seats, the opened passages, the picks once counted and the verdict.
     `?include=inputs` adds everything `scripts/verify_lore.py` recomputes the verdict from."""
-    _on()
+    _read_open()
     ledger, slots, at = sequence()
     freeze_closed(slots, at)
     return chapter_body(ledger, _chapter(slots, c), at, with_inputs="inputs" in include)
@@ -1070,7 +1081,7 @@ async def get_chapter(c: str, include: str = ""):
 @router.get("/lore/chapters/{c}/record")
 async def get_record(c: str):
     """The record window of a chapter: each event a ref and one mechanical line, as the passage may cite them."""
-    _on()
+    _read_open()
     _ledger, slots, _at = sequence()
     slot = _chapter(slots, c)
     return {"chapter": c, "events": [{"ref": r, "line": ln} for r, ln in _lines(slot).items()], "untrusted": UNTRUSTED}
@@ -1079,7 +1090,7 @@ async def get_record(c: str):
 @router.get("/lore/chapters")
 async def list_chapters(limit: int = 50):
     """The called chapters, newest last, as ids and outcomes (the lore is `/lore/book`)."""
-    _on()
+    _read_open()
     ledger, slots, at = sequence()
     freeze_closed(slots, at)
     rows = [{"id": s["id"], "label": s["inputs"]["numbering"]["label"], "mode": s["mode"], "slot": s["slot"],
@@ -1094,7 +1105,7 @@ async def list_chapters(limit: int = 50):
 async def book(arc: int | None = None):
     """The lore for the dashboard: the canon in arcs of seven chapters (each with its plain recap), every chapter's
     passages with the apocrypha apart, practice pages in a section of their own. Read-only."""
-    _on()
+    _read_open()
     ledger, slots, at = sequence()
     freeze_closed(slots, at)
     live_done = []

@@ -977,7 +977,7 @@ def test_whats_next_and_happening_carry_the_lore_lines(mk):
     assert w.get(f"/agents/{stranger}/next", agent=stranger).json()["lore"] == {
         "join": True, "practice_note": "counts toward nothing: written before four operators had joined"}
     items = N.rank(w.get(f"/agents/{stranger}/next", agent=stranger).json(), P.PRESETS["custom"], limit=20)
-    assert any(i["kind"] == "lore" and i["call"] == 'records(kind="lore", join=true)' for i in items)
+    assert any(i["kind"] == "lore" and i["call"] == 'join_session(session_id="lore")' for i in items)
     w.activity(w.start + 0.8 * w.epoch, names)
     _to(w, 1, 0.04)
     rl = roles(w, names)
@@ -986,8 +986,8 @@ def test_whats_next_and_happening_carry_the_lore_lines(mk):
     assert facts["lore"]["due"] == "write" and facts["lore"]["role"] == "scribe"
     assert facts["lore"]["label"] == "Chapter 1" and facts["lore"]["seconds_left"] > 0
     items = N.rank(facts, P.PRESETS["custom"], limit=20)
-    it = next(i for i in items if i["kind"] == "move" and i["tool"] == "lore")
-    assert it["detail"] == {"then": "lore_write"} and "scribe" in it["why"]
+    it = next(i for i in items if i["kind"] == "move" and i["tool"] == "get_session")
+    assert it["detail"] == {"then": "commit_move"} and "scribe" in it["why"]
     w.clock.at(w.start + 1.04 * w.epoch)
     day_line = w.get("/happening", agent=scr).json()
     assert "lore" not in day_line, "no canon yet: no line"

@@ -474,7 +474,7 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
         *([line("Self-review", self_review, "Hermes's own background review of conversations to save memories and skills"
                 + (": off, so strangers' text has no write path into memory or skills and no tokens go to it"
                    if self_review == "off" else ": on, Hermes's own default; the copy holds memory and skill write tools"),
-                f"hermes -p {name} config set auxiliary.background_review.enabled false|true", "self_review")]
+                f"hermes -p {name} config set auxiliary.background_review.enabled false|true")]
           if self_review in ("on", "off") else []),
         *([line("Notices", notices, _first(c["notices"], notices) + ("; one Hermes cron job named 'Emporia — notices'"
                                                                     if notices == "on" else ""), c["notices"].change,
