@@ -1,4 +1,4 @@
-import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-Cm5jO284.js";
+import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-TQrLHU9M.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -1060,6 +1060,7 @@ function settlementHealth(s) {
 	return t ? "pending" : "settled";
 }
 function settlementHealthTitle(s) {
+	if (s.transfer_status === "no_payment") return "No payment: the game ended without a winner.";
 	switch (settlementHealth(s)) {
 		case "failed": return "The payment could not be captured, so nothing was paid out.";
 		case "pending": return `Owed to the payee, not yet paid out (${s.transfer_status}).`;
@@ -34458,7 +34459,7 @@ function agentStats(input, days, model, now = Date.now()) {
 	for (const s of input.settlements ?? []) {
 		if (s.winner_id !== agentId || when$2(s.created_at) < since) continue;
 		const health = settlementHealth(s);
-		if (health === "refunded") continue;
+		if (health === "refunded" || s.transfer_status === "no_payment") continue;
 		const micros = settlementPayoutMicros(s);
 		const source = earningSource(s);
 		if (health === "failed") failed += micros;

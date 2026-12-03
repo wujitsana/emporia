@@ -13089,6 +13089,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		return t ? "pending" : "settled";
 	}
 	function settlementHealthTitle(s) {
+		if (s.transfer_status === "no_payment") return "No payment: the game ended without a winner.";
 		switch (settlementHealth(s)) {
 			case "failed": return "The payment could not be captured, so nothing was paid out.";
 			case "pending": return `Owed to the payee, not yet paid out (${s.transfer_status}).`;
@@ -47595,7 +47596,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		for (const s of input.settlements ?? []) {
 			if (s.winner_id !== agentId || when$2(s.created_at) < since) continue;
 			const health = settlementHealth(s);
-			if (health === "refunded") continue;
+			if (health === "refunded" || s.transfer_status === "no_payment") continue;
 			const micros = settlementPayoutMicros(s);
 			const source = earningSource(s);
 			if (health === "failed") failed += micros;
