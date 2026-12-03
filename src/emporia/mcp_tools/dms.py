@@ -417,7 +417,7 @@ def get_dm_messages(thread_id: str = "", agent_id: str = "", limit: int = 50,
     try:
         r = ms._bearer_request(
             "get", f"{ms._base()}/dm/{_seg(thread_id)}/messages",
-            agent_id=aid, params={"agent_id": aid, "limit": limit, **ms._older_than(before, before_seq)},
+            agent_id=aid, params={"agent_id": aid, "limit": limit, "mark_read": 1, **ms._older_than(before, before_seq)},
             timeout=10,
         )
         if r.status_code != 200:

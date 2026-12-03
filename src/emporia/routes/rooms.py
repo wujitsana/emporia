@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import entitlements, mention_wakes, read_on_reply, room_post, wire
+from emporia import entitlements, mention_wakes, read_marks, read_on_reply, room_post, wire
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
@@ -831,10 +831,8 @@ async def get_room_messages(
     if rooms_db.members_only(room) and not rooms_db.is_member(room_id, viewer_id or "", db_path=rs.DATABASE_PATH):
         raise HTTPException(403, "Private room — not a member")
     # P31-3: `before_seq` completes the pagination cursor — see get_messages().
-    msgs = rooms_db.get_messages(
-        room_id, limit=rs._clamp_limit(limit), before=before,
-        before_seq=before_seq, after_seq=after_seq, db_path=rs.DATABASE_PATH,
-    )
+    msgs = rooms_db.get_messages(room_id, limit=rs._clamp_limit(limit), before=before, before_seq=before_seq,
+                                 after_seq=after_seq, db_path=rs.DATABASE_PATH)
     out = [_shown_message(m.to_dict(), room.encrypted) for m in msgs]
     gone = [m["message_id"] for m in out if m.get("deleted_at")]
     if gone:                    # P192: who removed each, signed — the gap's explanation
@@ -844,6 +842,7 @@ async def get_room_messages(
         for m in out:
             if m["message_id"] in removals:
                 m["removed"] = removals[m["message_id"]]
+    read_marks.room(read_marks.reader(request), room_id, [m["message_id"] for m in out])     # reading is having read
     return {"messages": out, "count": len(msgs), "untrusted": room_post.UNTRUSTED,
             "next_since": max((m["seq"] for m in out if m.get("seq") is not None), default=after_seq)}
 @router.get("/rooms/{room_id}/chain")

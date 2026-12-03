@@ -458,7 +458,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
     try:
         r = ms._bearer_request(
             "get", f"{ms._base()}/rooms/{_seg(room_id)}/messages",
-            agent_id=aid, params={"limit": limit, **_older_than(before, before_seq),
+            agent_id=aid, params={"limit": limit, "mark_read": 1, **_older_than(before, before_seq),
                                   **({"after_seq": since} if since is not None else {})}, timeout=10,
         )
         if r.status_code != 200:

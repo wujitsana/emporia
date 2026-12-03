@@ -21,7 +21,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from emporia import notices, refs, translog, wire
+from emporia import notices, read_marks, refs, translog, wire
 from emporia import thread_summary as ts
 from emporia.thread_summary import reply_counts as _reply_counts
 from emporia import rooms as rooms_db
@@ -917,9 +917,9 @@ async def read_thread(request: Request, ref: str, limit: int = 30, since: str = 
         out["count"] = len(out["top"]) + len(out["latest"])
     else:
         items = items[:limit]
+        read_marks.thread(read_marks.reader(request), [_item_id(i) for i in items])   # reading is having read: the caller's own notices
         out.update(posts=items, count=len(items),
                    next_since=f"{items[-1]['at']}|{_item_id(items[-1])}" if items else since)
-    parsed = refs.parse(canon)
     if parsed.get("relay") and not same_host(parsed["relay"], rs._own_host()):
         # A thread on an object of another relay: what this relay holds is returned, with the remote ref.
         # Nothing is fetched from that relay; its own replies are read there.

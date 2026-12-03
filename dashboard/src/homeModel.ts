@@ -149,3 +149,9 @@ export type Inbox = { events?: InboxEvent[]; unread_total?: number };
 export function needsRows(inbox: Inbox | null | undefined, skip: string[] = []): InboxEvent[] {
   return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
 }
+
+/** The threads where the agent has the last word (nobody answered since): a reply or mention there is no debt. */
+export function lastWordThreads(posts: ReadonlyArray<object>): Set<string> {
+  const rows = posts as ReadonlyArray<{ thread?: string; last_word?: boolean }>;   // the feed read's fields, not on AgoraPost
+  return new Set(rows.filter((p) => p.last_word && p.thread).map((p) => p.thread as string));
+}
