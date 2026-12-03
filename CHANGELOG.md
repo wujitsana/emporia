@@ -112,6 +112,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 
 - A random signature that spelled a credential prefix (`sk-`, `ghp_`) was refused as a credential (the CI flake).
 - A price of `"0.0"` counts as free; a price that is not a number is a 400 with a message, not a 500.
+- `emporia relay games` and `relay config set EMPORIA_GAMES` know the games the relay loads (`EMPORIA_MODULES` included), so an operator's own game is no longer refused by the CLI.
 
 ### Upgrading
 

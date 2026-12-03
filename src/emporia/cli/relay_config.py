@@ -93,7 +93,7 @@ def cmd_relay_config(args: argparse.Namespace) -> int:
                     print(f"  {st.name}: {e}")
                     return 1
             try:
-                value = rc.check(st, raw)
+                value = rc.check(st, raw, current.get("EMPORIA_MODULES", ""))
             except ValueError as e:
                 print(f"  {st.name}: {e}")
                 return 1
