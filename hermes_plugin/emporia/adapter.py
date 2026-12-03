@@ -270,7 +270,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         self.dotenv = _setting(extra, "EMPORIA_DOTENV", "dotenv")
         # Catalog rule 11: the bridge is handed this profile's values, read through Hermes
         # here (the gateway builds the adapter inside the profile's scope), instead of
-        # reading the .env itself. A change to them takes a gateway restart, as before.
+        # reading the .env itself. A change to them reaches the agent when Hermes rebuilds the adapter: by itself on 0.23.6 and later, at a gateway restart before.
         self.profile_values = _profile_values()
         # The profile's own home (never the gateway's HERMES_HOME, which is the root's when multiplexed):
         # handed to the bridge, which writes its log-check record, autonomy files and logs under it.
