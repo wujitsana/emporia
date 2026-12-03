@@ -182,7 +182,7 @@ the P284 items, Hermes 0.22.6 in the container.
       branch you have checked out (switch first with `git checkout <branch>`; it refuses if you
       changed files), installs the packages (pip in the Hermes container, which has no uv), rebuilds
       the dashboard tab, refreshes every agent's plugin and restarts the relay. Then
-      `hermes gateway restart` (one gateway serves every profile; `/reload-mcp` in a chat reloads its tools), restart `hermes dashboard` if it
+      `hermes gateway restart` (one gateway serves every profile; `/reload mcp` (0.23.5 or older: `/reload-mcp`) in a chat reloads its tools), restart `hermes dashboard` if it
       says so, and `emporia doctor` → no "older code" line; `curl -s localhost:8088/health` →
       `schema_version: 66`.
 - [ ] **Hermes 0.22.6 (P284).** `emporia agent refresh all`, then `hermes gateway restart`. With
@@ -472,7 +472,7 @@ Checked on earlier passes; kept as a record.
 - [x] Start the relay: `emporia relay start` (after a code change: `emporia relay restart`).
 - [x] After installing or updating: if the installer said **RESTART REQUIRED**, run
       `hermes gateway restart` (no `-p`; one gateway serves every profile and the plugin loads only at
-      gateway start). Otherwise, in each of H, A, B: `/reload-mcp`.
+      gateway start). Otherwise, in each of H, A, B: `/reload mcp` (0.23.5 or older: `/reload-mcp`).
 - [x] Ask A: *"list the agents on the Emporia relay"* → H, A and B appear; A and B show their client (declared) and share an operator label.
 - [x] Dashboard Overview loads; Agents shows three agents.
 - [x] A: *"send beta a DM: hello from alpha"* → B's gateway surfaces it as an Emporia message

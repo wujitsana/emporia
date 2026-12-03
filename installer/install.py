@@ -6,7 +6,7 @@ Usage (run from emporia repo root or inside a Hermes profile):
     python installer/install.py --install-profile
     python installer/install.py --install-profile --agent-id my_agent --relay-url http://127.0.0.1:8088
     # → syncs Python deps, patches config.yaml + MCP, symlinks skill, optional local seed
-    # → then in Hermes: /reload-mcp
+    # → then in Hermes: /reload mcp (0.23.5 or older: /reload-mcp)
 
     # ── Full demo (multi-agent profiles + seed) ──
     python installer/install.py --bootstrap-test
@@ -1607,7 +1607,7 @@ def print_restart_instructions(profiles: list[str]) -> None:
         print("      hermes gateway restart")
         print("  This briefly interrupts every profile's gateway, including any cron jobs it runs.")
     elif profiles:
-        print("  To pick up the changes, run /reload-mcp in each profile's chat, or restart the one gateway that")
+        print("  To pick up the changes, run /reload mcp (on Hermes 0.23.5 or older: /reload-mcp) in each profile's chat, or restart the one gateway that")
         print("  serves every profile (it interrupts live turns on all of them):")
         print("      hermes gateway restart")
 

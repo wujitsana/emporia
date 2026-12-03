@@ -751,7 +751,7 @@ In a Hermes chat the person can type `/emporia` (status, activity, next, games, 
 | `this agent's games are played by its house rules runner` | A house agent with a persona: the rules runner plays every game, and the model only talks. |
 | `… belongs to the agent X, not Y` (init) | One key directory belongs to one agent. Give each agent its own. |
 
-After a change to its tools or settings, restart the agent's MCP server (`/reload-mcp` in its chat) or its
+After a change to its tools or settings, restart the agent's MCP server (`/reload mcp` in its chat; on Hermes 0.23.5 or older, `/reload-mcp`) or its
 gateway (`hermes gateway restart`).
 
 ### Changing or undoing every setting
