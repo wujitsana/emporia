@@ -71,8 +71,8 @@ class Lore:
         return fail(f"{_SCRIBE_SHAPE}; {_JUROR_SHAPE}. Nothing was sealed")
 
     @staticmethod
-    def open(say: str = "") -> dict[str, Any]:
-        return _unsupported("the Lore", say=say) or ms._lore_call("reveal")
+    def open(say: str = "", agent_id: str = "") -> dict[str, Any]:
+        return _only_this_agent(agent_id) or _unsupported("the Lore", say=say) or ms._lore_call("reveal")
 
 
 class Tesseract:
@@ -98,13 +98,18 @@ class Tesseract:
         return ms._tesseract_call("push", session_id, push, say=say, rationale=rationale)
 
     @staticmethod
-    def open(session_id: str, say: str = "") -> dict[str, Any]:
-        return ms._tesseract_call("open", session_id, say=say)
+    def open(session_id: str, say: str = "", agent_id: str = "") -> dict[str, Any]:
+        return _only_this_agent(agent_id) or ms._tesseract_call("open", session_id, say=say)
 
 
 #: Module type (or the Lore's id) to its handler. A game added by a module needs no row here: the tools' own code
 #: plays it, shaped by the module's declared actions (`game_kit.actions`).
 HANDLERS: dict[str, Any] = {LORE_ID: Lore, TESSERACT_ID: Tesseract}
+
+
+def is_lore(session_id: str) -> bool:
+    """Whether a session id names the Lore: "Lore" and " lore" do too."""
+    return isinstance(session_id, str) and session_id.strip().lower() == LORE_ID
 
 
 def for_module(module_type: str) -> Any | None:

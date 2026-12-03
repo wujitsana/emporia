@@ -230,9 +230,9 @@ SETTINGS: tuple[Setting, ...] = (
 BY_NAME = {s.name: s for s in SETTINGS}
 
 
-def check(setting: Setting, value: str) -> str:
+def check(setting: Setting, value: str, modules: str = "") -> str:
     """The value as it will be written, or ValueError saying why not. A
-    secret's error never repeats the value."""
+    secret's error never repeats the value. `modules` is the relay's EMPORIA_MODULES: a game it adds is known."""
     value = value.strip()
     if setting.secret:
         if "prefix" in setting.extra and not value.startswith(setting.extra["prefix"]):
@@ -287,8 +287,8 @@ def check(setting: Setting, value: str) -> str:
         raise ValueError("one line")
     if setting.name == "EMPORIA_GAMES":
         from emporia.game_kit import offered
-        from emporia.module_sdk import load_bundled_modules
-        load_bundled_modules()
+        from emporia.module_sdk import load_relay_modules
+        load_relay_modules(modules)
         if unknown := offered.parse({offered.SETTING: value})[2]:
             raise ValueError(f"no game called {', '.join(unknown)}: one of {', '.join(sorted(offered.universe()))}")
     return value

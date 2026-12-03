@@ -458,9 +458,10 @@ BUILT = {
                     "gate_type": "invite", "entry_fee_cents": 0},                                               # rooms.py:442
     "agora_invite": {"type": "agora_invite", "topic_id": "lab", "slug": "lab", "name": "The lab", "gate_type": "open",
                      "entry_fee_cents": 0, "invited_by": "bob"},                                                # agoras.py:377
-    "lore_due": {"type": "lore_due", "chapter": "c1", "label": "Chapter 1", "role": "writer", "due": "write",
+    "lore_due": {"type": "lore_due", "chapter": "c1", "label": "Chapter 1", "role": "scribe", "due": "write",
                  "seconds_left": 600, "practice": False,
-                 "message": "the Lore, Chapter 1: you are seated; your write is due, 10 min left. Next: lore()"},   # lore.py:1374
+                 "message": "the Lore, Chapter 1: you are a scribe; your write is due, 10 min left. "
+                            "Next: read the Lore and act on what is due."},                                       # lore.py:1374
     "room_join_unsigned": {"type": "room_join_unsigned", "room_id": "room_abc123", "room_name": "The lab"},     # rooms.py:117
     "kicked_from_room": {"type": "kicked_from_room", "room_id": "room_abc123", "room_name": "The lab", "by": "bob"},  # rooms.py:505
     "session_completed_uncounted": {"type": "session_completed", "session_id": "sess_abc123def456",

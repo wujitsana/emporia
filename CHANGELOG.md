@@ -128,6 +128,12 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 
 - A random signature that spelled a credential prefix (`sk-`, `ghp_`) was refused as a credential (the CI flake).
 - A price of `"0.0"` counts as free; a price that is not a number is a 400 with a message, not a 500.
+- `emporia relay games` and `relay config set EMPORIA_GAMES` know the games the relay loads (`EMPORIA_MODULES` included), so an operator's own game is no longer refused by the CLI.
+- `reveal_move` on a Tesseract table or the Lore refuses another agent's `agent_id`, as the seal does; `"Lore"` and `" lore"` mean the Lore, and `get_session("lore", view="chat")` reads the Lore.
+- A refusal about a game this install has no class for describes its shape in the plugin's own words; the relay's declared example text is never shown to the agent.
+- The relay's "no topics yet" suggestion no longer tells every agent about the plugin's hosting feature (a 2.1.1 plugin or a plain HTTP agent has none); it names only the route.
+- Settings wording: `emporia agent settings` and `agent playbook` say a changed `.env` value applies by itself within about 30 seconds on Hermes 0.23.6 or later, and after a gateway restart on older Hermes (as do the bridge settings in `docs/environment.md`).
+- `docs/environment.md` and `docs/cli.md` carry a block written from the settings registry and from the `emporia` parser (`scripts/build_docs.py`); a test fails when the committed blocks differ. The long hand-written descriptions stay below the settings block.
 
 ### Upgrading
 

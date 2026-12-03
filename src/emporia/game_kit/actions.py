@@ -5,15 +5,15 @@ plugin's default handler reads them, so a game added to a relay is playable with
 of a sealed move is checked before anything is signed, a move that waits on a draw gets its round filled in, and a move
 of the wrong shape is answered with the shape and an example.
 
-A row is data from a relay and nothing else; a declared `example` is kept only when it is plain (numbers, booleans and
-short words) and passes its own shape, and what a refusal shows of a row is marked as the relay's. The verb set is fixed (`act`, `seal`, `reveal`), a row can only shape a
+A row is data from a relay and nothing else; a declared `example` is not kept (a refusal describes the shape in this
+plugin's own words), and what a refusal shows of a row is marked as the relay's. The verb set is fixed (`act`, `seal`, `reveal`), a row can only shape a
 payload for `/sessions/{id}/action`, and it can never name a tool, a route or a guard: guards stay keyed by tool name, and
 `submit_action`, `commit_move` and `reveal_move` are game moves in every turn class. `clean_rows` is how a plugin reads
 rows it did not write; anything outside the closed set below is dropped, and a row with an unknown verb is dropped whole.
 
 The shape is a closed subset: `type` (`int`, `number`, `str`, `bool`, `list`, `dict`), `min`/`max`, a list's `of`
 (its item shape), `len` or `len_key` (a number, or the session's own data key that holds it), `sum` or `sum_key`,
-a dict's `keys` (name -> shape) and `values` (the shape of every value), a string's `max_len`, and `example`.
+a dict's `keys` (name -> shape) and `values` (the shape of every value), and a string's `max_len`.
 """
 
 from __future__ import annotations
@@ -27,29 +27,15 @@ VERBS = ("act", "seal", "reveal")
 TYPES = ("int", "number", "str", "bool", "list", "dict")
 _NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 _KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
-_SHAPE_KEYS = ("type", "min", "max", "of", "len", "len_key", "sum", "sum_key", "keys", "values", "max_len", "example")
+_SHAPE_KEYS = ("type", "min", "max", "of", "len", "len_key", "sum", "sum_key", "keys", "values", "max_len")
 MAX_ROWS, MAX_DEPTH, MAX_FIELDS = 12, 4, 12
 BOUND = 1e9                        # a declared number beyond this (or not finite) is dropped
-_WORD = re.compile(r"[A-Za-z0-9_-]{1,32}")
 #: How a refusal marks what a relay declared, so it reads as data, not as this plugin's own words.
 MARK = "as the relay declares it"
 
 
 def _bound(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and abs(v) <= BOUND
-
-
-def _plain(v: Any, depth: int = 0) -> bool:
-    """Numbers, booleans and short words, in a short list or object: nothing that reads as a sentence."""
-    if isinstance(v, bool) or _bound(v):
-        return True
-    if isinstance(v, str):
-        return bool(_WORD.fullmatch(v))
-    if depth < 2 and isinstance(v, list):
-        return len(v) <= 12 and all(_plain(x, depth + 1) for x in v)
-    if depth < 2 and isinstance(v, dict):
-        return len(v) <= 8 and all(isinstance(k, str) and _KEY.fullmatch(k) and _plain(x, depth + 1) for k, x in v.items())
-    return False
 
 
 @dataclass(frozen=True)
@@ -91,9 +77,6 @@ def _shape(raw: Any, depth: int = 0) -> dict[str, Any] | None:
     if isinstance(raw.get("keys"), dict):
         keys = {k: s for k, v in list(raw["keys"].items())[:MAX_FIELDS] if _KEY.fullmatch(str(k)) and (s := _shape(v, depth + 1))}
         out["keys"] = keys
-    if "example" in raw and len(repr(raw["example"])) <= 120 and _plain(raw["example"]) \
-            and not shape_problem(out, raw["example"]):
-        out["example"] = raw["example"]
     return out
 
 
@@ -167,9 +150,7 @@ def _range(shape: dict[str, Any]) -> str:
 
 
 def example(shape: dict[str, Any], data: dict[str, Any] | None = None) -> str:
-    """One line telling the shape, for a refusal: the declared example, else a description built from the shape."""
-    if "example" in shape:
-        return repr(shape["example"])
+    """One line telling the shape, for a refusal: always built here from the closed shape, never a relay's own text."""
     kind = shape.get("type")
     if kind in ("int", "number"):
         return f"a {'whole ' if kind == 'int' else ''}number" + (f" {_range(shape)}" if "min" in shape or "max" in shape else "")

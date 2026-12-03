@@ -303,10 +303,10 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
     view: "chat" reads the game's table talk, oldest first; "state" gives the session itself, whatever the game."""
     if view not in ("", "chat", "state"):
         return ms._bad_choice("view", view, ("chat", "state"))
+    if game_handlers.is_lore(session_id):
+        return game_handlers.Lore.view()
     if view == "chat":
         return _game_chat(session_id)
-    if session_id == game_handlers.LORE_ID:
-        return game_handlers.Lore.view()
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", timeout=10)
         if r.status_code != 200:
@@ -344,7 +344,7 @@ def join_session(
     (autonomous-actions.jsonl, which the dashboard reads), not sent to the relay or the other player.
     Refused, before the join, past your playbook's games_per_operator_per_day with that operator.
     """
-    if session_id == game_handlers.LORE_ID:         # the relay's lore: taking part once, no money, no seat to take
+    if game_handlers.is_lore(session_id):         # the relay's lore: taking part once, no money, no seat to take
         return game_handlers.Lore.join()
     aid = acting_agent(agent_id)
     if not aid:

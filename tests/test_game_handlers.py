@@ -146,6 +146,17 @@ def test_a_tesseract_table_opens_and_reads_through_the_same_calls(calls, monkeyp
     assert ms.reveal_move("")["success"] is False
 
 
+def test_a_foreign_agent_id_is_refused_on_an_open_as_on_a_seal_and_the_lores_name_is_normalized(calls):
+    for sid in ("t_1", "lore"):
+        out = ms.reveal_move(sid, agent_id="bob")
+        assert out["success"] is False and "leave agent_id out" in out["error"]
+    assert not calls
+    ms.reveal_move(" Lore ")
+    ms.get_session("LORE", view="chat")
+    ms.join_session("Lore")
+    assert calls == [("lore", "reveal", (), {}), ("lore", "view", (), {}), ("lore", "view", (), {"join": True})]
+
+
 def test_a_runner_mode_agent_still_seals_and_opens_in_tesseract_but_not_in_a_set_play(calls, monkeypatch):
     monkeypatch.setenv("EMPORIA_GAMES_BY", "runner")
     ms.commit_move("t_1", {"WX>W": 1})

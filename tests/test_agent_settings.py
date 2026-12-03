@@ -99,6 +99,7 @@ def test_set_writes_through_the_same_writer_and_names_the_restart(shop, capsys, 
     assert "Games per operator a day: 6 a day (default) -> 10 a day" in out
     assert "Wake mode: direct (default) -> open" in out
     assert "hermes gateway restart" in out
+    assert "within about 30 seconds on Hermes 0.23.6 or later" in out and "older Hermes" in out
     # what the runtime reads is what was set
     from emporia import playbook, wake
     assert playbook.resolve(env).games_per_operator_per_day == 10 and wake.resolve(env) == "open"

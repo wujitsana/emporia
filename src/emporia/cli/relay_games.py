@@ -34,13 +34,17 @@ def _lore_note(env: dict[str, str]) -> str:
 def cmd_relay_games(args: argparse.Namespace) -> int:
     from emporia.game_kit import offered
     from emporia.key_source import unset_env_lines
-    from emporia.module_sdk import load_bundled_modules
-    load_bundled_modules()
+    from emporia.module_sdk import load_relay_modules
     env_path = _relay_env_path(args)
     if env_path is None:
         print("relay games: run it from the relay profile's emporia checkout, or give --dir for a hosted relay")
         return 1
     env = installer().harvest_env(env_path.parent) if env_path.exists() else {}
+    try:
+        load_relay_modules(env.get("EMPORIA_MODULES", ""))      # the games this relay loads, its own included
+    except ValueError as e:
+        print(f"relay games: {e}")
+        return 1
     verb, known = (args.url or "").strip().lower(), offered.universe()
     carried = offered.migrate(env) if verb in ("on", "off", "migrate") else None   # written only when asked
     if carried:

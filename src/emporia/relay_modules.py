@@ -491,9 +491,12 @@ def served(mods: list[dict[str, Any]], every: bool = False) -> list[dict[str, An
         return not game_off_because(m["module_type"]) and not m.get("retired_for")
     if not every:
         return [m for m in mods if on(m)]
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
-        ran = {r[0] for r in conn.execute("SELECT DISTINCT module_type FROM sessions")}
+    off = [m["module_type"] for m in mods if not on(m)]
+    ran: set[str] = set()
+    if off:      # one indexed look per game left out (idx_sessions_module), not a scan of every session's type
+        from emporia import relay_server as rs
+        with rs.DB_LOCK, rs.get_db() as conn:
+            ran = {t for t in off if conn.execute("SELECT 1 FROM sessions WHERE module_type = ? LIMIT 1", (t,)).fetchone()}
     return [m if on(m) else {**m, "offered": False} for m in mods if on(m) or m["module_type"] in ran]
 
 

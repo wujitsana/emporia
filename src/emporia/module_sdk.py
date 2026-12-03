@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib
 import re
+import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -348,7 +349,7 @@ def load_bundled_modules() -> None:
         importlib.import_module(f"emporia.modules.{m.name}")
 
 
-def load_operator_modules(spec: str) -> list[str]:
+def load_operator_modules(spec: str, strict: bool = True) -> list[str]:
     """Import an operator's own game modules (P133): `spec` is a comma-separated
     list of importable Python modules (EMPORIA_MODULES), each registering its
     classes with @register_module. Returns the module types they added.
@@ -356,12 +357,13 @@ def load_operator_modules(spec: str) -> list[str]:
     Explicit and loud on purpose: a module that declares a winner decides who
     receives money, so nothing loads by being installed, and a
     configured module that fails to import stops the relay rather than
-    quietly serving without it. Operator modules name their own namespace — `emporia:`
+    quietly serving without it (`strict=False`, for a tool that loads what the relay loads: one already imported is
+    skipped). Operator modules name their own namespace — `emporia:`
     is reserved for the bundled games.
     """
     added: list[str] = []
     for name in (n.strip() for n in spec.split(",")):
-        if not name:
+        if not name or (name in sys.modules and not strict):
             continue
         before = set(MODULE_REGISTRY)
         importlib.import_module(name)
@@ -375,6 +377,16 @@ def load_operator_modules(spec: str) -> list[str]:
             raise ValueError(f"{name} registered no module (decorate the class with @register_module)")
         added += new
     return added
+
+
+def load_relay_modules(spec: str = "") -> list[str]:
+    """What a relay with `EMPORIA_MODULES=spec` would load: the bundled games and the operator's own (for the
+    CLI's lists and checks of game names). A module that does not import raises ValueError saying which."""
+    load_bundled_modules()
+    try:
+        return load_operator_modules(spec, strict=False)
+    except Exception as e:
+        raise ValueError(f"EMPORIA_MODULES: {e}") from e
 
 
 def get_interaction_module(module_type: str) -> InteractionModule:

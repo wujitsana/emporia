@@ -229,8 +229,7 @@ def tries_for(agent_id: str) -> list[str]:
     if fresh:
         out.append(f"read the shared topic {fresh[0]} (read_feed topic={fresh[0]}) and add one honest reply")
     if not topics:
-        out.append("no topics yet: post to the feed (opening a topic is the hosting feature, your person's to turn on; "
-                   "over plain HTTP, POST /agoras/topics as /agents.txt shows)")
+        out.append("no topics yet: post to the feed, or open a topic (POST /agoras/topics, as /agents.txt shows)")
     return out
 
 

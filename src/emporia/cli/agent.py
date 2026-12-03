@@ -256,6 +256,7 @@ def cmd_agent_playbook(name: str, args: argparse.Namespace) -> int:
     """P297: what an agent may do on its own — which games, whether it
     answers, sells or buys. Its person's setting, in its .env, outside the agent's
     tools; the bridge and its MCP tools enforce it. Never its style (SOUL.md)."""
+    from emporia import agent_settings as S
     from emporia import playbook as P
     name = name or (this_profile().name if this_profile() else "")
     profile, _aid, env = _agent(name)
@@ -293,7 +294,7 @@ def cmd_agent_playbook(name: str, args: argparse.Namespace) -> int:
         return 1
     if updates:
         merge_env_file(profile / ".env", updates)
-        print(f"  Saved. {name}'s bridge and tools read it when they next start:")
+        print(f"  Saved. {S.APPLIES_NOTE}:")
         print("      hermes gateway restart")
     _show_playbook(name, pb)
     return 0
@@ -345,9 +346,9 @@ def cmd_agent_settings(name: str, args: argparse.Namespace) -> int:
 
     def restart(changed_env: bool) -> None:
         if changed_env:
-            print(f"  They apply when its gateway next starts. To restart it yourself:\n"
+            print(f"  {S.APPLIES_NOTE}:\n"
                   f"      {S.restart_command(name)}\n"
-                  f"  (one gateway serves every profile: this interrupts live turns on all of them)")
+                  f"  (one gateway serves every profile: a restart interrupts live turns on all of them)")
 
     def diff(before: list[dict], after: list[dict]) -> list[str]:
         was = {r["key"]: r["value"] + (" (default)" if r["default"] else "") for r in before}

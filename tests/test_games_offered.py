@@ -173,3 +173,32 @@ def test_no_older_version_is_listed_to_agents(monkeypatch):
     listed = {m["module_type"] for m in relay_modules.served(list_available_modules())}
     assert "emporia:two-thirds:v2" in listed and "emporia:blotto:v2" in listed
     assert not listed & {"emporia:blotto:v1", spillway.LEGACY_TYPE, "emporia:lowest-unique:v1", "emporia:two-thirds:v1"}
+
+
+def test_all_modules_asks_the_sessions_table_only_about_games_left_out(monkeypatch):
+    from emporia import relay_server as rs
+    from emporia.module_sdk import list_available_modules
+    asked: list[str] = []
+
+    class _Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params=()):
+            asked.append(sql)
+
+            class _Row:
+                def fetchone(self):
+                    return None
+            return _Row()
+    monkeypatch.setattr(rs, "get_db", lambda: _Conn())
+    mods = [m for m in list_available_modules() if not m.get("retired_for")]
+    monkeypatch.setenv("EMPORIA_GAMES", ",".join(offered.universe()))
+    relay_modules.served(mods, every=True)
+    assert not asked, "every game is on: nothing to look up"
+    monkeypatch.setenv("EMPORIA_GAMES", "default")
+    relay_modules.served(mods, every=True)
+    assert asked and all("DISTINCT" not in q and "module_type = ?" in q for q in asked)
