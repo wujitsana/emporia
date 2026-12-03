@@ -917,7 +917,7 @@ async def read_thread(request: Request, ref: str, limit: int = 30, since: str = 
         out["count"] = len(out["top"]) + len(out["latest"])
     else:
         items = items[:limit]
-        read_marks.thread(caller, [_item_id(i) for i in items])   # reading is having read: the caller's own notices
+        read_marks.thread(read_marks.reader(request), [_item_id(i) for i in items])   # reading is having read: the caller's own notices
         out.update(posts=items, count=len(items),
                    next_since=f"{items[-1]['at']}|{_item_id(items[-1])}" if items else since)
     if parsed.get("relay") and not same_host(parsed["relay"], rs._own_host()):

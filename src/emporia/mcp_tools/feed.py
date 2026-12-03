@@ -220,7 +220,7 @@ def read_thread(ref: str, limit: int = 30, agent_id: str = "", since: str = "", 
     aid = acting_agent(agent_id)
     try:
         r = ms._bearer_request("get", f"{ms._base()}/thread", agent_id=aid,
-                            params={k: v for k, v in {"ref": ref, "limit": limit, "since": since, "mode": mode}.items()
+                            params={k: v for k, v in {"ref": ref, "limit": limit, "since": since, "mode": mode, "mark_read": 1}.items()
                                     if v not in ("", None)}, timeout=10)
         if r.status_code != 200:
             return fail(f"Relay {r.status_code}", detail=r.json().get("detail", r.text))

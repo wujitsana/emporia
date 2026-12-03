@@ -808,7 +808,7 @@ async def dm_messages(
         with rs.DB_LOCK, rs.get_db() as conn:
             for item, removal in deletion.removals_for(conn, "dm_message", list(gone)).items():
                 gone[item]["removed"] = removal
-    read_marks.dm(rs._dashboard_agent_id(request), agent_id, [m["message_id"] for m in messages])    # read is read
+    read_marks.dm(read_marks.reader(request), agent_id, [m["message_id"] for m in messages])    # read is read
     from emporia import room_post
     for m in messages:      # a plaintext thread's message is a post: its fields beside `content`
         if m["msg_type"] != "sealed" and not m.get("deleted_at"):

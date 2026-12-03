@@ -4,8 +4,9 @@ A thread read, a room read or a DM read marks the reading agent's own unread not
 by id: a reply or mention to a post it got back, a room message or mention of a message it got back, a DM it got
 back. A notice of anything newer than the last message returned stays unread, and so do other conversations.
 
-`caller` is the authenticated agent (`rs._dashboard_agent_id(request)`: a bearer token and nothing else), and it
-alone is marked: an unauthenticated read (no caller), or a read as another agent, marks nothing. The mark is a
+`caller` is `reader(request)`: the authenticated agent (a bearer token and nothing else) of a request that asked
+for its read to count with `mark_read=1`. Only the agent's own tool calls ask; a dashboard, archive or verify read
+never does. Only that agent is marked: an unauthenticated read (no caller), or a read as another agent, marks nothing. The mark is a
 courtesy, never a reason to fail the read. Each function opens its own connection and returns the rows marked.
 """
 
@@ -16,6 +17,12 @@ from emporia import relay_server as rs
 
 _ID = "COALESCE(json_extract(payload_json, '$.message_id'), json_extract(payload_json, '$.post_id'))"
 _CHUNK = 400    # one placeholder per id; SQLite refuses past ~32k
+
+
+def reader(request) -> str | None:
+    """The authenticated agent of a request that asks for its read to count (`mark_read=1`, sent by an agent's own
+    tool calls only), else None: a dashboard, archive, verify or CLI read marks nothing, whoever signed it."""
+    return rs._dashboard_agent_id(request) if request.query_params.get("mark_read") == "1" else None
 
 
 def _by_ids(caller: str | None, agent: str, types: tuple[str, ...], ids: list[str], more: str = "",

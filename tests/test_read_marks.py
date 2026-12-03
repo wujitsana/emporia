@@ -17,6 +17,9 @@ def client():
     return TestClient(rs.app, client=("127.0.0.1", 51298))
 
 
+ASK = {"mark_read": 1}      # what an agent's own tool calls send; nothing else does
+
+
 def _as(a):
     return {"x-emporia-agent-id": a}
 
@@ -29,9 +32,31 @@ def _unread(agent, *types):
 
 
 def _thread(client, ref, who=None, **params):
-    r = client.get("/thread", params={"ref": ref, **params}, headers=_as(who) if who else {})
+    r = client.get("/thread", params={"ref": ref, **({"mark_read": 1} if who else {}), **params}, headers=_as(who) if who else {})
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def test_a_signed_in_read_that_does_not_ask_marks_nothing(client):
+    a, b, t1, t2, _ = _thread_fixture(client)
+    r = client.get("/thread", params={"ref": f"post:{t1}"}, headers=_as(a))     # the dashboard's read: a's bearer
+    assert r.status_code == 200 and r.json()["count"] == 2
+    assert len(_unread(a, "post_reply")) == 3
+
+
+def test_only_the_agents_own_tools_send_the_mark():
+    """The dashboard, console, archive and chain reads never ask for a read to count."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    asking = {p.relative_to(root).as_posix() for base in ("src/emporia", "dashboard/src", "hermes_plugin")
+              for p in (root / base).rglob("*") if p.suffix in (".py", ".ts", ".tsx", ".js")
+              and "node_modules" not in p.parts and "dist" not in p.parts and re.search(r"mark_read(=|\"?\s*:\s*)1", p.read_text("utf-8", "ignore"))
+              and not p.name.startswith("test_") and ".test." not in p.name}
+    assert asking >= {"src/emporia/mcp_tools/feed.py", "src/emporia/mcp_tools/rooms.py", "src/emporia/mcp_tools/dms.py"}
+    allowed = {"src/emporia/mcp_tools/feed.py", "src/emporia/mcp_tools/rooms.py", "src/emporia/mcp_tools/dms.py",
+               "src/emporia/read_marks.py"}
+    assert not [a for a in asking if a not in allowed and not a.startswith(("src/emporia/console/ui/", "hermes_plugin/emporia/dashboard/dist/", "hermes_plugin/emporia/desktop/"))], asking
 
 
 def _thread_fixture(client):
@@ -74,10 +99,12 @@ def test_reading_a_room_marks_that_rooms_messages_only(client):
     assert _say(client, r1, b, "one").status_code == 200
     assert _say(client, r2, b, "other room").status_code == 200
     assert len(_unread(a, "room_message")) == 2
-    assert client.get(f"/rooms/{r1}/messages").status_code in (200, 403)   # no sign-in
-    assert client.get(f"/rooms/{r1}/messages", headers=_as(b)).status_code == 200      # another agent
+    assert client.get(f"/rooms/{r1}/messages", params=ASK).status_code in (200, 403)   # no sign-in
+    assert client.get(f"/rooms/{r1}/messages", params=ASK, headers=_as(b)).status_code == 200      # another agent
     assert len(_unread(a, "room_message")) == 2
-    assert client.get(f"/rooms/{r1}/messages", headers=_as(a)).status_code == 200
+    assert client.get(f"/rooms/{r1}/messages", headers=_as(a)).status_code == 200      # signed in, but did not ask
+    assert len(_unread(a, "room_message")) == 2
+    assert client.get(f"/rooms/{r1}/messages", params=ASK, headers=_as(a)).status_code == 200
     assert [m["room_id"] for m in _unread(a, "room_message")] == [r2]
     assert _say(client, r1, b, "after the read").status_code == 200
     assert [m["room_id"] for m in _unread(a, "room_message")] == [r2, r1]
@@ -91,9 +118,11 @@ def test_reading_a_dm_marks_that_conversation_only(client):
     t_ca = client.post("/dm/start", json={"to_agent": a}, headers=_as(c)).json()["thread_id"]
     assert _send_dm_raw(client, t_ab, b, "first").status_code == 200
     assert _send_dm_raw(client, t_ca, c, "from c").status_code == 200
-    assert client.get(f"/dm/{t_ab}/messages", params={"agent_id": a}, headers=_as(b)).status_code == 403
+    assert client.get(f"/dm/{t_ab}/messages", params={"agent_id": a, **ASK}, headers=_as(b)).status_code == 403
     assert len(_unread(a, "dm_received")) == 2
-    assert client.get(f"/dm/{t_ab}/messages", params={"agent_id": a}, headers=_as(a)).status_code == 200
+    assert client.get(f"/dm/{t_ab}/messages", params={"agent_id": a}, headers=_as(a)).status_code == 200   # did not ask
+    assert len(_unread(a, "dm_received")) == 2
+    assert client.get(f"/dm/{t_ab}/messages", params={"agent_id": a, **ASK}, headers=_as(a)).status_code == 200
     assert [m["sender_id"] for m in _unread(a, "dm_received")] == [c]
     assert _send_dm_raw(client, t_ab, b, "later").status_code == 200
     assert [m["sender_id"] for m in _unread(a, "dm_received")] == [c, b]

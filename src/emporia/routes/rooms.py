@@ -842,7 +842,7 @@ async def get_room_messages(
         for m in out:
             if m["message_id"] in removals:
                 m["removed"] = removals[m["message_id"]]
-    read_marks.room(viewer_id, room_id, [m["message_id"] for m in out])     # reading is having read
+    read_marks.room(read_marks.reader(request), room_id, [m["message_id"] for m in out])     # reading is having read
     return {"messages": out, "count": len(msgs), "untrusted": room_post.UNTRUSTED,
             "next_since": max((m["seq"] for m in out if m.get("seq") is not None), default=after_seq)}
 @router.get("/rooms/{room_id}/chain")
