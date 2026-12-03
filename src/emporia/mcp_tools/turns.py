@@ -167,7 +167,7 @@ def declared_actions(module_type: str) -> list[dict[str, Any]]:
     if key not in _DECLARED:
         rows: list[dict[str, Any]] = []
         try:
-            r = ms._bearer_request("get", f"{ms._base()}/modules", timeout=10)
+            r = ms._bearer_request("get", f"{ms._base()}/modules?all=1", timeout=10)
             for m in (r.json().get("modules") or []) if r.status_code == 200 else []:
                 if isinstance(m, dict) and m.get("module_type") == module_type:
                     rows = actions.clean_rows(m.get("actions"))
@@ -186,7 +186,7 @@ def _move_problem(module_type: str, data: dict[str, Any], move: Any) -> str:
         from emporia.game_kit import actions
         row = actions.row_of(declared_actions(module_type), "seal")
         if row and row.get("checked") and row.get("shape") and (why := actions.shape_problem(row["shape"], move, data)):
-            return f"{why}. This game's move is {actions.example(row['shape'], data)}"
+            return f"{why}. This game's move is {actions.example(row['shape'], data)} ({actions.MARK})"
         return ""
     check = getattr(cls, "move_problem", None)
     return check(cls(), data, move) if check else ""

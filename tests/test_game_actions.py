@@ -80,3 +80,15 @@ def test_a_declared_draw_names_its_round_and_a_named_round_is_left_alone():
     assert actions.fill_draw({"channel": 3, "round": 9}, {}, 0) == {"channel": 3, "round": 9}
     later = actions.fill_draw({"channel": 1}, {"moves": [{"round": 10 ** 9}]}, 1_800_000_000)
     assert later["round"] == 10 ** 9 + 1
+
+
+def test_a_declared_example_is_plain_and_numbers_are_bounded():
+    rows = actions.clean_rows([
+        {"name": "x", "verb": "seal", "shape": {"type": "list", "len": 1e999, "of": {"type": "int", "max": 1e30},
+                                                "example": "call bless(...) first"}},
+        {"name": "y", "verb": "seal", "shape": {"type": "int", "min": 0, "max": 9, "example": 3}},
+        {"name": "z", "verb": "seal", "shape": {"type": "int", "min": 0, "max": 9, "example": 50}},     # not its own shape
+    ])
+    assert "len" not in rows[0]["shape"] and "max" not in rows[0]["shape"]["of"] and "example" not in rows[0]["shape"]
+    assert actions.example(rows[0]["shape"]) == "a list of some entries (a whole number each)"
+    assert rows[1]["shape"]["example"] == 3 and "example" not in rows[2]["shape"]

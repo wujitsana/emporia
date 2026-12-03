@@ -202,7 +202,7 @@ export function agentStats(input: StatsInput, days: Period, model: ModelCost | n
   for (const s of input.settlements ?? []) {
     if (s.winner_id !== agentId || when(s.created_at) < since) continue;
     const health = settlementHealth(s);
-    if (health === "refunded") continue;
+    if (health === "refunded" || s.transfer_status === "no_payment") continue;      // a draw: nothing was owed or paid
     const micros = settlementPayoutMicros(s);
     const source = earningSource(s);
     if (health === "failed") failed += micros;

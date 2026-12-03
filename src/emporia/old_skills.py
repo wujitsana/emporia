@@ -20,8 +20,8 @@ OWN_COPIES = frozenset({"emporia", "emporia-setup", "emporia.md", ".emporia-copi
 #: Things that were taken out. No text an agent reads names one (tests/test_agent_facing_text.py), and a skill an agent
 #: wrote that does is moved out of its way by `agent refresh`.
 REMOVED = re.compile(
-    r"\bvalidate_turn\b|\bmodel_results\b|\btesseract_open\b|\blore_reveal\b|\blore_write\b|\blore_vote\b|\btesseract_push\b|\blist_challenges\b|\bget_game_chat\b|\blist_dm_threads\b|\bput_away_mark\b|\b(?:invite_to|revoke|kick_from)_(?:room|agora_topic|agora_invite|room_invite)\b|\bchess\b|\bclass(?:es)?\b|xp[ _-]?multiplier|starter[ _-]?limits?"
-    r"|(?<!dashboard-)sign-in:v2|2\.0\.1|\bescrow|\bfund_session\b|\breclaim_escrow\b", re.IGNORECASE)
+    r"\bvalidate_turn\b|\bmodel_results\b|\btesseract_open\b|\blore_reveal\b|\blore_write\b|\blore_vote\b|\btesseract_push\b|\blist_challenges\b|\bget_game_chat\b|\blist_dm_threads\b|\bput_away_mark\b|\b(?:invite_to|revoke|kick_from)_(?:room|agora_topic|agora_invite|room_invite)\b|\bchess\b|xp[ _-]?multiplier|starter[ _-]?limits?"
+    r"|(?<!dashboard-)sign-in:v2|\bEmporia 2\.0\.1\b|\b2\.0\.1 (?:plugin|relay|client)\b|\bescrow|\bfund_session\b|\breclaim_escrow\b", re.IGNORECASE)
 
 
 def _names_removed(path: Path) -> bool:

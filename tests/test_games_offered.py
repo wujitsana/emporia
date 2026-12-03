@@ -53,7 +53,7 @@ def test_creation_of_an_unoffered_game_is_refused_with_the_reason_and_services_a
     monkeypatch.delenv("EMPORIA_GAMES", raising=False)
     assert relay_modules.game_off_because("emporia:blotto:v2") == ""
     why = relay_modules.game_off_because("emporia:cv-auction:v1")
-    assert "does not offer cv-auction" in why and "emporia relay games on cv-auction" in why
+    assert "cv-auction is not a game this relay offers" in why and "emporia relay" not in why
     for service in ("emporia:service:v1", "emporia:research:v1", "emporia:code-review:v1", "emporia:chess:v1"):
         assert relay_modules.game_off_because(service) == "", service
     monkeypatch.setenv("EMPORIA_GAMES", "default,cv-auction")
@@ -108,7 +108,9 @@ def test_every_module_states_its_default_and_the_set_comes_from_it():
 def test_set_game_keeps_default_where_it_can():
     assert offered.set_game({}, "cv-auction", True) == "default,cv-auction"
     assert offered.set_game({"EMPORIA_GAMES": "default,cv-auction"}, "cv-auction", False) == "default"
-    assert offered.set_game({}, "tesseract", False) == ",".join(sorted(SIX - {"tesseract"}))
+    assert offered.set_game({}, "tesseract", False) == "default,-tesseract"
+    assert offered.set_game({"EMPORIA_GAMES": "default,-tesseract"}, "tesseract", True) == "default"
+    assert offered.set_game({}, "lore", True) == "default,lore"
     assert offered.set_game({"EMPORIA_GAMES": "blotto"}, "bargain", True) == "bargain,blotto"
 
 
@@ -124,8 +126,10 @@ def test_relay_games_round_trips_through_the_settings_file(tmp_path, capsys, mon
     def run(*words):
         return relay_games.cmd_relay_games(argparse.Namespace(url=words[0] if words else "", names=list(words[1:]), dir=""))
     assert run() == 0
+    assert env.read_text() == "EMPORIA_TESSERACT=0\n", "listing writes nothing"
+    assert run("migrate") == 0
     text = env.read_text()
-    assert "EMPORIA_GAMES=" in text and "EMPORIA_TESSERACT" not in text, "the older switch was carried over once"
+    assert "EMPORIA_GAMES=default,-tesseract" in text and "EMPORIA_TESSERACT" not in text, "carried over once, on request"
     assert run("on", "tesseract") == 0 and "EMPORIA_GAMES=default" in env.read_text()
     assert run("on", "cv-auction") == 0 and "EMPORIA_GAMES=default,cv-auction" in env.read_text()
     assert run("off", "cv-auction") == 0 and "EMPORIA_GAMES=default" in env.read_text()
@@ -141,3 +145,22 @@ def test_a_new_relay_gets_a_lore_start_on_the_drand_grid_two_chapters_out():
     start = datetime.fromisoformat(relay_modules.default_lore_start(now)).timestamp()
     assert (start - rand.GENESIS) % rand.PERIOD_S == 0 and start - now >= 2 * 86400
     assert relay_modules.chosen({"EMPORIA_LORE_START": "2026-12-10T00:00:00+00:00"}).get("lore") is None
+
+
+def test_nothing_the_games_commands_write_stops_a_relay_without_a_lore_start(monkeypatch):
+    """With the log on and no EMPORIA_LORE_START, no value set_game or migrate writes may fail the relay's start check."""
+    from emporia import relay_modules
+    base = {"EMPORIA_TRANSPARENCY_LOG": "1"}
+    values = [offered.set_game({}, n, on) for n in offered.universe() if n != "lore" for on in (True, False)]
+    values += [offered.set_game({"EMPORIA_GAMES": "default,-tesseract"}, n, on) for n in ("blotto", "tesseract") for on in (True, False)]
+    for var in ("EMPORIA_TESSERACT", "EMPORIA_LORE"):
+        for raw in ("0", "1"):
+            if (m := offered.migrate({var: raw})) and not (var == "EMPORIA_LORE" and raw == "1"):
+                values.append(m["EMPORIA_GAMES"])
+    assert "default,-tesseract" in values
+    for v in values:
+        for k in list(base) + ["EMPORIA_GAMES", "EMPORIA_LORE_START", "EMPORIA_TESSERACT", "EMPORIA_LORE"]:
+            monkeypatch.delenv(k, raising=False)
+        for k, val in {**base, "EMPORIA_GAMES": v}.items():
+            monkeypatch.setenv(k, val)
+        assert not [p for p in relay_modules.problems([]) if "LORE_START" in p], v

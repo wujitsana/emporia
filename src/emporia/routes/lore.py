@@ -794,8 +794,8 @@ async def reveal(c: str, request: Request, req: RevealIn):
     """Open your passage (Open window): the post you signed when you sealed, and the nonce. The relay checks the
     commitment, the post's signature and its form, stores the post (a reply in the lore's topic), and runs the hard
     checks, which it will run again at the count."""
-    _on()
     caller = _caller(request)
+    _on() if not relay_modules.lore_sealed(c, caller, "passage") else None    # a seal made before it went off still opens
     ledger, cur = _slot_for_write(c, now(), "open")
     p = req.post
     try:
@@ -873,8 +873,8 @@ async def reveal(c: str, request: Request, req: RevealIn):
 async def ballot(c: str, request: Request, req: BallotIn):
     """Open your pick (Count window): a candidate's post id or `none`, a reason of at most 140 characters, and the
     nonce your seal committed to."""
-    _on()
     caller = _caller(request)
+    _on() if not relay_modules.lore_sealed(c, caller, "pick") else None
     _fresh(req.at)
     ledger, cur = _slot_for_write(c, now(), "count")
     if len(req.reason) > C.MAX_REASON:

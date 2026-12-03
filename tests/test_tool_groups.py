@@ -97,3 +97,10 @@ def test_an_agents_skill_is_left_alone_when_it_names_nothing_removed(tmp_path):
     _skill(profile / "skills", "emporia-peer-comms", "Answer DMs kindly; classify nothing.\n")
     assert old_skills.move_out(profile) == []
     assert (profile / "skills" / "emporia-peer-comms" / "SKILL.md").exists() and not (profile / "backups").exists()
+
+
+def test_the_old_skill_rule_does_not_match_plain_words():
+    for fine in ("Pick a class of games.", "Answer DMs; classes of posts.", "version 12.0.1 of a library", "ip 10.2.0.1"):
+        assert not old_skills.REMOVED.search(fine), fine
+    for gone in ("Emporia 2.0.1 notes", "the 2.0.1 plugin", "chess", "starter limit", "xp multiplier", "escrow"):
+        assert old_skills.REMOVED.search(gone), gone

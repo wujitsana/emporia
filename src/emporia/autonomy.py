@@ -251,9 +251,10 @@ def is_autonomous() -> bool:
 # ── sessions read in this turn (an attestation rests on the record, not on a stranger's say-so) ──────
 
 _SESSIONS_READ: dict[tuple[str, str], float] = {}
+_SESSION_KIND: dict[tuple[str, str], str] = {}      # a session read this turn -> its module type
 
 
-def note_session_read(session_id: str) -> None:
+def note_session_read(session_id: str, module_type: str = "") -> None:
     """Remember that this turn read this session's record (`get_session` answered). Kept in this process only:
     a turn is one conversation, and an unknown turn (no key) is a rolling TURN_TTL window."""
     if not session_id:
@@ -261,7 +262,10 @@ def note_session_read(session_id: str) -> None:
     now = time.time()
     for k in [k for k, at in _SESSIONS_READ.items() if now - at > TURN_TTL]:
         _SESSIONS_READ.pop(k, None)
+        _SESSION_KIND.pop(k, None)
     _SESSIONS_READ[(current().key, session_id)] = now
+    if module_type:
+        _SESSION_KIND[(current().key, session_id)] = module_type
 
 
 def session_read_this_turn(session_id: str) -> bool:
@@ -356,13 +360,17 @@ def _refused(turn: Turn, tool: str, args: dict[str, Any], why: str) -> dict[str,
 #: A service session's buyer answers a delivery with `submit_action` too (action_type confirm or dispute): the same act
 #: as these two tools, so the same guard. It used to pass as a plain game move and skip the money guard `confirm_delivery`
 #: has (an unattended turn accepting a delivery) and the write count `dispute_delivery` has.
+#: Only on the service module: a game whose action happens to be named `confirm` is a game move.
+SERVICE = "emporia:service:v1"
 DELIVERY_ANSWERS = {"confirm": "confirm_delivery", "dispute": "dispute_delivery"}
 
 
 def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any] | None:
     """The refusal answer for this call, or None when it may go ahead. Counts what it allows."""
-    if tool == "submit_action" and args.get("action_type") in DELIVERY_ANSWERS:
-        tool = DELIVERY_ANSWERS[args["action_type"]]
+    kind = args.get("action_type")
+    if tool == "submit_action" and isinstance(kind, str) and kind in DELIVERY_ANSWERS \
+            and _SESSION_KIND.get((current().key, str(args.get("session_id") or "")), SERVICE) == SERVICE:
+        tool = DELIVERY_ANSWERS[kind]       # a session not read this turn is taken for a service: the closed way
     if tool not in LOGGED_TOOLS and tool not in OUTBOUND_TEXT_TOOLS:
         return None
     if tool == "block_dm_sender" and args.get("list") is True:

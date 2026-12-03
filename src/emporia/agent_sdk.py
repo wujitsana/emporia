@@ -2709,7 +2709,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if cls is not None:
             return bool(getattr(cls, "USES_RAND", False))
         try:
-            mods = (await self._get("/modules")).get("modules") or []
+            mods = (await self._get("/modules?all=1")).get("modules") or []
             return any(m.get("module_type") == module_type and m.get("uses_rand") is True for m in mods)
         except Exception:  # noqa: BLE001 - an unreachable relay: the create or join fails on its own
             return False

@@ -9,7 +9,7 @@ The setting is a comma list of short names (`blotto`, `cv-auction`, `lore`, ...)
 
 A name no loaded game answers to is a mistake the relay refuses to start on. Services (a deal, research, a review) are
 never governed here. A game taken out of the list takes no new session, a table already waiting or running finishes, and
-everything finished stays readable and verifiable: only creating and joining ask whether a game is offered.
+everything finished stays readable and verifiable: only creating asks whether a game is offered (a waiting table still fills).
 
 The Lore is a relay-wide game, not a session game: its name is `lore`, and it also needs the transparency log and a start
 time (`EMPORIA_LORE_START`) before it runs; offered without them it stays off and says why.
@@ -106,26 +106,30 @@ def off_because(module_type: str, env: Mapping[str, str] | None = None) -> str:
     if cls is None or is_retired(cls) or short(module_type) not in universe():
         return ""
     name = short(module_type)
-    return "" if offered(name, env) else f"this relay does not offer {name} (emporia relay games on {name})"
+    return "" if offered(name, env) else f"{name} is not a game this relay offers"
 
 
 def migrate(env: Mapping[str, str]) -> dict[str, str] | None:
     """What to write once for a relay that set an older switch and not this setting: `{EMPORIA_GAMES: ...}` (the older
-    switches are then removed by the caller); None when there is nothing to carry over."""
+    switches are then removed by the caller); None when there is nothing to carry over. Always relative to the default
+    (`default,-tesseract`), never an exact list, so a relay without a Lore start never gains a named Lore."""
     if str(env.get(SETTING, "")).strip() or not any(str(env.get(v, "")).strip() for v in LEGACY):
         return None
-    known = universe()
-    keep = sorted(n for n in parse(env)[0] if n in known)
-    return {SETTING: DEFAULT if set(keep) == {n for n, on in known.items() if on} else ",".join(keep)}
+    return {SETTING: ",".join([DEFAULT, *sorted(set(_legacy(env)) - {DEFAULT})])}
 
 
 def set_game(env: Mapping[str, str], name: str, on: bool) -> str:
-    """The new setting value with `name` turned on or off, from the one `env` holds now. An exact list stays an exact
-    list; the recommended set stays `default` plus what was added, less what was taken out."""
+    """The new setting value with `name` turned on or off, from the one `env` holds now. A setting built on `default`
+    stays so, written as what is added and what is taken out (`default,-tesseract`, `default,cv-auction`); only an exact
+    list the operator wrote stays an exact list. The Lore is named only when the operator turns it on."""
     known = universe()
+    listed = tokens(env)
+    if DEFAULT in listed:
+        keep = {t for t in listed if t != DEFAULT and t.lstrip("-") != name}
+        if on and (not known.get(name, False) or name == LORE):
+            keep.add(name)
+        elif not on and known.get(name, False):
+            keep.add("-" + name)
+        return ",".join([DEFAULT, *sorted(keep)])
     now = parse(env)[0]
-    new = (now | {name}) if on else (now - {name})
-    base = {n for n, d in known.items() if d}
-    if new == base:
-        return DEFAULT
-    return ",".join([DEFAULT, *sorted(new - base)]) if base <= new else ",".join(sorted(new))
+    return ",".join(sorted((now | {name}) if on else (now - {name})))

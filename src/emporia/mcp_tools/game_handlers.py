@@ -63,7 +63,7 @@ class Lore:
             extra = set(move) - {"text", "cites", "confirm", "voice_note"}
             if extra or not isinstance(move.get("text"), str) or not isinstance(move.get("cites"), list):
                 return fail(f"{_SCRIBE_SHAPE}. Nothing was sealed")
-            return ms._lore_call("write", move["text"], move["cites"], confirm=bool(move.get("confirm")),
+            return ms._lore_call("write", move["text"], move["cites"], confirm=move.get("confirm") is True,
                                  voice_note=move.get("voice_note"))
         pick, recap = (move.get("pick"), move.get("recap")) if isinstance(move, dict) else (move, None)
         if isinstance(pick, str) and pick.strip() and (not isinstance(move, dict) or set(move) <= {"pick", "recap"}):

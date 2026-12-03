@@ -165,7 +165,7 @@ def _uses_rand(module_type: str) -> bool:
     if cls is not None:
         return bool(getattr(cls, "USES_RAND", False))
     try:
-        r = ms._bearer_request("get", f"{ms._base()}/modules", timeout=10)
+        r = ms._bearer_request("get", f"{ms._base()}/modules?all=1", timeout=10)
         if r.status_code == 200:
             return any(m.get("module_type") == module_type and m.get("uses_rand") is True
                        for m in r.json().get("modules") or [])
@@ -313,7 +313,7 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
             return {"error": f"Relay {r.status_code}", "detail": r.text}
         d = r.json()
         from emporia import autonomy
-        autonomy.note_session_read(session_id)
+        autonomy.note_session_read(session_id, str(d.get("module_type") or ""))
         handler = game_handlers.for_module(d.get("module_type", ""))
         if view == "" and handler and handler.seated(d):
             return handler.view(session_id)

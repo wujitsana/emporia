@@ -5,6 +5,7 @@ import {
   railLabel,
   sessionStatusLabel,
   settlementHealth,
+  settlementHealthTitle,
   usdcAtomicToUsd,
   acceptsLabel,
   priceText,
@@ -12,6 +13,12 @@ import {
   settlementFeeMicros,
   settlementPayoutMicros,
 } from "./paymentFormat";
+
+describe("a draw's settlement", () => {
+  it("reads as no payment, not as paid", () => {
+    expect(settlementHealthTitle({ status: "ended", transfer_status: "no_payment" })).toMatch(/^No payment/);
+  });
+});
 
 describe("settlementHealth", () => {
   it("a failed capture is a failure, even though the row says settled", () => {

@@ -44,7 +44,7 @@ def _declared_move(cls: Any, sess: dict[str, Any], action_type: str, payload: An
         payload = actions.fill_draw(dict(payload or {}), data, time.time())
     if row.get("checked") and row.get("shape") and (why := actions.shape_problem(row["shape"], payload, data, "payload")):
         return payload, (f"not a legal {action_type}: {why}. This game's {action_type} is "
-                         f"{actions.example(row['shape'], data)}. {_NOTHING_SENT}")
+                         f"{actions.example(row['shape'], data)} ({actions.MARK}). {_NOTHING_SENT}")
     return payload, ""
 
 

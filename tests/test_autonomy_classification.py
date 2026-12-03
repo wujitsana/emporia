@@ -126,3 +126,8 @@ def test_submit_action_cannot_answer_a_delivery_around_the_tools_guards(monkeypa
     assert "accepts a deal's delivery" in via_action["error"]
     for move in ("accept", "deliver", "bid", "reveal", "commit"):
         assert autonomy.guard("submit_action", {"session_id": "s", "action_type": move}, "me") is None, move
+    autonomy.note_session_read("g", "emporia:blotto:v2")            # a game whose action is named `confirm`: a game move
+    assert autonomy.guard("submit_action", {"session_id": "g", "action_type": "confirm"}, "me") is None
+    autonomy.note_session_read("d", autonomy.SERVICE)
+    assert autonomy.guard("submit_action", {"session_id": "d", "action_type": "confirm"}, "me") == via_tool
+    assert autonomy.guard("submit_action", {"session_id": "s", "action_type": ["confirm"]}, "me") is None   # no TypeError
