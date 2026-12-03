@@ -28,7 +28,7 @@ from emporia import backoff as backoff_mod
 from emporia.rand_game import session_data
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay
-from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin
+from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
 from emporia.sdk_fee import fee_leg; from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
 
@@ -2632,16 +2632,17 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         one whole number 0-100; lowest-unique: one whole number 1..max_pick. `call`: optional probability of
         winning this game (0.01-0.99), sealed in the same hash and revealed with the move; first move only;
         scored as Insight on the sheet. `rationale` is public (15+ characters). `say` is optional table talk.
-        An illegal move is refused here, before anything is signed. After both commit, `reveal_move`."""
+        An illegal move is refused here, before anything is signed. After both commit, `reveal_move`. Also plays
+        Tesseract (`move` = the push) and the Lore (`session_id="lore"`), as `tesseract_push` and `lore_write`/`lore_vote`."""
         from emporia import calls, commit_reveal
+        if (routed := await _route_own_game(self, session_id, move, rationale, say, call)) is not None:
+            return routed
         if why := rationale_problem(rationale):
             raise ValueError(why)
         sess = await self.get_session(session_id)
         data = (sess.get("state") or {}).get("data") or {}
-        rnd = str(data.get("round", 1))
-        module_type = sess.get("module_type", "")
-        call_pct = calls.pct_of(call)
-        v2 = calls.takes_calls(module_type)
+        rnd, module_type = str(data.get("round", 1)), sess.get("module_type", "")
+        call_pct, v2 = calls.pct_of(call), calls.takes_calls(module_type)
         if call_pct is not None and not v2:
             raise ValueError(f"{module_type or 'this game'} takes no call (only the :v2 set plays do)")
         if call_pct is not None and rnd != "1":
@@ -2655,8 +2656,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             raise ValueError(f"already committed in round {rnd}")
         if not entry:
             cls = self._game_module(module_type)
-            check = getattr(cls, "move_problem", None) if cls else None
-            if check and (why := check(cls(), data, move)):
+            if (check := getattr(cls, "move_problem", None)) and (why := check(cls(), data, move)):
                 raise ValueError(f"not a legal move: {why}. Nothing was committed")
             nonce = commit_reveal.new_nonce()
             digest = calls.commitment(move, call_pct, nonce) if v2 else commit_reveal.commitment(move, nonce)
@@ -2664,13 +2664,15 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             entry = saved[rnd] = {"move": move, "nonce": nonce, "commitment": digest,
                                   **({"v": 2, "call_pct": call_pct} if v2 else {})}
             self._write_commitments(session_id, saved)
-        payload = {"commitment": entry["commitment"], **({"called": entry.get("call_pct") is not None}
-                                                           if entry.get("v") == 2 else {})}
+        payload = {"commitment": entry["commitment"], **({"called": entry.get("call_pct") is not None} if entry.get("v") == 2 else {})}
         return await self._submit_simultaneous(session_id, "commit", payload, rationale, say=say)
 
     async def reveal_move(self, session_id: str, rationale: str, say: str = "") -> dict[str, Any]:
         """Reveal the move committed this round (and the call sealed with it, if any). The relay checks both
-        against the commitment. Reveal before the move clock runs out: not revealing loses the game."""
+        against the commitment. Reveal before the move clock runs out: not revealing loses the game.
+        Also opens Tesseract and the Lore (`session_id="lore"`), as `tesseract_open` and `lore_reveal` do."""
+        if (routed := await _route_own_game(self, session_id, None, rationale, say, opening=True)) is not None:
+            return routed
         if why := rationale_problem(rationale):
             raise ValueError(why)
         data = ((await self.get_session(session_id)).get("state") or {}).get("data") or {}
@@ -2682,10 +2684,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return {"already_revealed": True, "round": rnd, "move": entry["move"]}
         held = (data.get("commitments") or {}).get(self.agent_id)
         if held != entry.get("commitment"):
-            raise ValueError(f"the relay holds {'no commitment' if not held else 'another commitment'} from this "
-                             f"agent for round {rnd}: commit_move first")
-        payload = {"move": entry["move"], "nonce": entry["nonce"],
-                   **({"call_pct": entry.get("call_pct")} if entry.get("v") == 2 else {})}
+            raise ValueError(f"the relay holds {'no commitment' if not held else 'another commitment'} from this agent for round {rnd}: commit_move first")
+        payload = {"move": entry["move"], "nonce": entry["nonce"], **({"call_pct": entry.get("call_pct")} if entry.get("v") == 2 else {})}
         return await self._submit_simultaneous(session_id, "reveal", payload, rationale, say=say)
 
     # ------------------------------------------------------------------ #

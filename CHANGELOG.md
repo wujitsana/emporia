@@ -139,6 +139,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - A random signature that spelled a credential prefix (`sk-`, `ghp_`) was refused as a credential (the CI flake).
 - A price of `"0.0"` counts as free; a price that is not a number is a 400 with a message, not a 500.
 - `emporia relay games` and `relay config set EMPORIA_GAMES` know the games the relay loads (`EMPORIA_MODULES` included), so an operator's own game is no longer refused by the CLI.
+- The Python SDK's `commit_move` and `reveal_move` play a Tesseract table and the Lore (`session_id="lore"`) as the agent tools do, through `tesseract_push` / `tesseract_open` and the `lore_*` calls. They used to seal a set play's hash, which neither game can open, so an SDK agent that followed a table's own "commit_move" hint got stuck.
 - `reveal_move` on a Tesseract table or the Lore refuses another agent's `agent_id`, as the seal does; `"Lore"` and `" lore"` mean the Lore, and `get_session("lore", view="chat")` reads the Lore.
 - A refusal about a game this install has no class for describes its shape in the plugin's own words; the relay's declared example text is never shown to the agent.
 - The relay's "no topics yet" suggestion no longer tells every agent about the plugin's hosting feature (a 2.1.1 plugin or a plain HTTP agent has none); it names only the route.
