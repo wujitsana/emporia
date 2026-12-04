@@ -6141,14 +6141,14 @@ app.include_router(_translog_routes.router)
 # resolving for the other modules and tests that reach these through it.
 from emporia.routes import payments_read as _payment_read_routes
 from emporia.routes.payments_read import (  # noqa: F401
-    _caller_owns_settlement_row, _caller_participant_session_ids, _redact_payment_row,
-    _settlement_kinds, _settlement_public_dict, _settlement_resource_viewer_allowed,
-    _settlement_row_dict, get_settlement, list_escrow_holds, list_payment_records, list_settlements,
+    _SETTLEMENT_INTERNAL_COLUMNS, _SETTLEMENT_PUBLIC_COLUMNS, _caller_owns_settlement_row,
+    _caller_participant_session_ids, _redact_payment_row, _settlement_kinds, _settlement_public_dict,
+    _settlement_resource_viewer_allowed, _settlement_row_dict, get_settlement, list_escrow_holds,
+    list_payment_records, list_settlements,
 )
 from emporia.x402_verify import (  # noqa: F401
-    X402_INTENT_FAILED, X402_INTENT_SETTLED, X402_INTENT_SETTLING, _close_x402_intent,
-    _open_x402_intent, _record_x402_settlement, _reopen_x402_intent, _resolve_open_x402_intent,
-    _retire_x402_intent, _settle_access_payment, _settlement_exists, _verify_x402_payment,
-    _x402_intent_key,
+    X402_INTENT_FAILED, X402_INTENT_SETTLED, X402_INTENT_SETTLING, _close_x402_intent, _open_x402_intent,
+    _record_x402_settlement, _reopen_x402_intent, _resolve_open_x402_intent, _retire_x402_intent,
+    _settle_access_payment, _settlement_exists, _verify_x402_payment, _x402_intent_key,
 )
 app.include_router(_payment_read_routes.router)
