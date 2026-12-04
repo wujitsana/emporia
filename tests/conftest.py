@@ -740,6 +740,18 @@ def client():
 
 
 @pytest.fixture
+def prod_client():
+    """No shortcut at all: the header shim off, so the *only* way to authenticate is the
+    /dashboard/challenge -> Bearer JWT flow (`bearer_for` in tests/emporia_helpers.py), as for
+    every real caller. Moved here from the former tests/test_emporia.py."""
+    from fastapi.testclient import TestClient
+
+    from emporia.relay_server import app
+    with header_shim_off():
+        yield TestClient(app, client=("127.0.0.1", 51216))
+
+
+@pytest.fixture
 def profiles(tmp_path, monkeypatch):
     """A relay profile (`op`) holding the checkout, under a temporary profiles root."""
     import yaml

@@ -14,7 +14,7 @@ from emporia import next_steps as N
 from emporia import playbook as P
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 from tests.ids import house_env
 
 BLOTTO = "emporia:blotto:v2"

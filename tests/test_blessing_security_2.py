@@ -23,7 +23,7 @@ from emporia import mcp_server as ms
 from emporia import relay_server as rs
 from tests.test_blessing import WALLET, _agent, _as, _bless, _header, _join, _record, _room, _rows, _topic
 from tests.test_blessing_agent import REC, Door, Reply, _pair, _PAYER_KEY  # noqa: F401
-from tests.test_emporia import _X402_ENV, _X402_EXTRA, _x402_payment_signature_header
+from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _x402_payment_signature_header
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 OTHER = "0x" + "cd" * 20

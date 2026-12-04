@@ -10,7 +10,7 @@ from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY
 from emporia.modules.chess import ChessModule
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 
 CHESS = "emporia:chess:v1"
 

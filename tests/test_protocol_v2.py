@@ -13,7 +13,7 @@ from emporia import crypto_box, identity, refs
 from emporia import relay_server as rs
 from emporia import wire
 from tests.ids import house_env, stable_of
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 from tests.test_posts_v2 import _agent, _as, _body, _post, _stable
 
 

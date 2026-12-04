@@ -14,7 +14,7 @@ from emporia import relay_server as rs
 from emporia.agent_sdk import EmporiaAgent
 from emporia.identity import get_public_key_hex
 from emporia.relay_server import app
-from tests.test_emporia import (
+from tests.emporia_helpers import (
     _register_keyed,
     _send_dm_raw,
     _signed_room,

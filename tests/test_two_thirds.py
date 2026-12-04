@@ -11,7 +11,7 @@ from emporia import relay_server as rs
 from emporia.module_sdk import SessionState
 from emporia.modules.two_thirds import _verdict
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_platform_bridge import _agent_events
 
 GAME = "emporia:two-thirds:v2"

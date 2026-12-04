@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from emporia import ideas, labs, progression, signing, translog, wire
 from emporia import relay_server as rs
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 from tests.test_labs import Lab, as_, done, name, same_operator
 from tests.topic_posts import seed_post_row
 from tests.ids import house_env

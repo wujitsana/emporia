@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from emporia import calls, commit_reveal
 from emporia.relay_server import app
 from emporia.verify import verify_game
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 
 @pytest.fixture(scope="module")

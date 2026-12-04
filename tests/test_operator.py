@@ -19,7 +19,7 @@ from emporia import operator_desk, playbook
 from emporia import relay_server as rs
 from emporia.routes import operator as op_routes
 from conftest import header_shim_off
-from tests.test_emporia import _register, _register_keyed
+from tests.emporia_helpers import _register, _register_keyed
 
 REPO = Path(__file__).resolve().parent.parent
 VECTORS = REPO / "dashboard" / "src" / "operatorCommands.vectors.json"

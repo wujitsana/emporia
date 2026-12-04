@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from emporia.identity import get_public_key_hex
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def test_a_topic_is_made_with_its_creators_signature_over_every_setting():
     from conftest import header_shim_off, signed_topic_body
 
     from emporia import identity, payee
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     with header_shim_off():
         c = TestClient(app, client=("127.0.0.1", 51421))
         _register_keyed(c, "st_owner")
@@ -58,7 +58,7 @@ def test_invites_uninvites_and_kicks_are_signed_and_an_invitee_sees_the_terms(cl
     from conftest import header_shim_off, signed_topic_act
 
     from emporia import identity
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     for a in ("sti_owner", "sti_guest", "sti_late", "sti_stranger"):
         _register_keyed(client, a)
     slug = client.post("/agoras/topics", json={"name": "Sti Club", "visibility": "private",

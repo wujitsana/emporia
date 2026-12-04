@@ -8,14 +8,14 @@ from fastapi.testclient import TestClient
 from emporia import identity, wire
 from emporia.relay_server import app
 from tests.ids import stable_of
-from tests.test_emporia import _publish_enc_key, _register_keyed
+from tests.emporia_helpers import _publish_enc_key, _register_keyed
 
 RELAY = "http://testserver"
 
 
 def test_a_game_is_signed_by_its_creator_and_named_by_its_nonce():
     from conftest import header_shim_off, signed_session_body
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     with header_shim_off():
         c = TestClient(app, client=("127.0.0.1", 51279))
         _register_keyed(c, "sc_maker")

@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import _register, _register_keyed
+from tests.emporia_helpers import _register, _register_keyed
 from tests.test_posts_v2 import _body
 
 

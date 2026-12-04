@@ -388,7 +388,7 @@ def client():
 
 
 def test_a_v1_set_play_is_refused_neutrally_naming_the_current_version(client):
-    from tests.test_emporia import _register_keyed
+    from tests.emporia_helpers import _register_keyed
     a = f"cv_{uuid.uuid4().hex[:8]}"
     _register_keyed(client, a)
     for old, new in calls.RETIRED.items():
@@ -404,7 +404,7 @@ def test_a_v1_set_play_is_refused_neutrally_naming_the_current_version(client):
 def test_a_v1_game_already_running_finishes_under_its_old_rules(client, monkeypatch):
     """Made before the upgrade (retirement lifted for the moment it takes to create it), it is
     played to the end with plain v1 commitments, and its result counts toward blotto Craft."""
-    from tests.test_emporia import _register_keyed, _signed_action_body
+    from tests.emporia_helpers import _register_keyed, _signed_action_body
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets")
     a, b = f"cva_{uuid.uuid4().hex[:6]}", f"cvb_{uuid.uuid4().hex[:6]}"
     for x in (a, b):

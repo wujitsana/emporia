@@ -20,7 +20,7 @@ import pytest
 
 from emporia import relay_server as rs
 from emporia import tempo
-from tests.test_emporia import _register_keyed, _signed_room, _x402_payment_signature_header
+from tests.emporia_helpers import _register_keyed, _signed_room, _x402_payment_signature_header
 
 GOLDEN = Path(__file__).parent / "fixtures" / "rails_402_golden.json"
 EVM_NET, SVM_NET = "eip155:8453", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"

@@ -8,7 +8,7 @@ from emporia import wire
 from emporia.relay_server import app
 from tests.test_posts_v2 import _body
 from tests.topic_posts import v2_post
-from tests.test_emporia import _register_keyed, _send_dm_raw, _send_room_raw, _signed_room
+from tests.emporia_helpers import _register_keyed, _send_dm_raw, _send_room_raw, _signed_room
 
 
 def _stable_of(agent: str) -> str:

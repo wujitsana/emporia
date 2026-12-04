@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import names, operators
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import _test_pubkey
+from tests.emporia_helpers import _test_pubkey
 
 
 @pytest.fixture

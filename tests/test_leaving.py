@@ -10,7 +10,7 @@ from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.relay_server import app
 from tests.ids import stable_of
-from tests.test_emporia import _publish_enc_key, _register_keyed, _signed_room
+from tests.emporia_helpers import _publish_enc_key, _register_keyed, _signed_room
 
 RELAY = "http://testserver"
 
@@ -50,7 +50,7 @@ def _recipients(client, room_id: str, me: str) -> dict:
 
 def test_a_room_join_is_signed_by_the_joining_agent(client):
     from conftest import header_shim_off, signed_room_join_body
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     with header_shim_off():
         c = TestClient(app, client=("127.0.0.1", 51274))
         _register_keyed(c, "rj273_host")
@@ -279,7 +279,7 @@ def test_an_old_join_replayed_after_a_leave_is_refused(client):
 
 
 def _private_purchase(client, buyer: str, seller: str) -> str:
-    from tests.test_emporia import _enc_pair
+    from tests.emporia_helpers import _enc_pair
     _enc_pair(client, buyer, seller)
     sid = client.post("/sessions", json={"module_type": "emporia:service:v1", "creator_agent_id": buyer,
                                          "config": {"description": "write the report"},

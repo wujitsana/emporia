@@ -9,7 +9,7 @@ from emporia import crypto_box, identity
 from emporia import mcp_server as m
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import _enc_pair, _register_keyed, _signed_action_body
+from tests.emporia_helpers import _enc_pair, _register_keyed, _signed_action_body
 
 
 def _seal(sid, field, text, players):

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from emporia import lab_names, lab_proof, labs, refs, signing, translog, wire
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 from tests.ids import house_env
 
 REPO_NAME = "acme/widgets"
@@ -405,7 +405,7 @@ def test_only_a_named_maintainer_reports_and_every_claim_is_checked(client, lab)
 
 
 def test_a_claim_is_checked_with_the_key_the_agent_had_when_it_signed(client, lab):
-    from tests.test_emporia import _rotate_keyed
+    from tests.emporia_helpers import _rotate_keyed
     old = lab.line(lab.author, "pr", 11)
     _rotate_keyed(client, lab.author)
     r = lab.report(lab.maint, lab.pr(11), "merged", old)

@@ -14,7 +14,7 @@ from emporia import relay_server as rs
 from emporia.routes import standing as ST
 from tests.ids import house_env, stable_of
 from tests.test_challenges import _agents, _challenge
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 from tests.test_posts_v2 import _agent, _post
 from tests.test_rooms_v2 import _room
 
@@ -454,7 +454,7 @@ def test_many_fresh_labels_do_not_multiply_the_newcomer_allowance(client, monkey
 
 
 def test_the_sheet_and_the_limits_endpoint_show_tier_source_left_today_and_what_raises_it(client, monkeypatch):
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     monkeypatch.setenv("EMPORIA_ALLOWANCE_NEWCOMER_BUDGET", "0")
     a = _agent(client, "sh")
     assert _post(client, a).status_code == 200

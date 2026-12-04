@@ -215,7 +215,7 @@ def test_the_command_is_always_written_in_full():
 # ── Grok Build findings ──────────────────────────────────────────────────────
 
 def test_list_agents_shows_the_model_the_agent_declared_on_what_it_signed():
-    from tests.test_emporia import _register_keyed
+    from tests.emporia_helpers import _register_keyed
     from tests.topic_posts import seed_post_row
     client = TestClient(rs.app, client=("127.0.0.1", 51782))
     a, b = f"gk_{uuid.uuid4().hex[:8]}", f"gk_{uuid.uuid4().hex[:8]}"

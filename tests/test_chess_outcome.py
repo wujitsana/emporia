@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from emporia.module_sdk import SessionAction, SessionState, get_interaction_module
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 pytest.importorskip("chess")
 

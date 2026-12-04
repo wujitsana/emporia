@@ -15,7 +15,7 @@ import pytest
 
 from emporia import rooms as rooms_db
 from emporia.relay_server import DATABASE_PATH, get_db
-from tests.test_emporia import (
+from tests.emporia_helpers import (
     _X402_ENV, _X402_EXTRA, _register, _register_keyed, _signed_kick, _signed_room,
     _x402_payment_signature_header,
 )

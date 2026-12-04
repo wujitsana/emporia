@@ -220,7 +220,7 @@ def test_a_creator_closes_its_room_and_the_history_stays():
 
     from emporia import autonomy, features, relay_server as rs, wire
     from emporia.identity import sign
-    from tests.test_emporia import _register_keyed, _signed_room, _stable_of
+    from tests.emporia_helpers import _register_keyed, _signed_room, _stable_of
 
     client = TestClient(rs.app, client=("127.0.0.1", 51234))
     for n in ("cl_owner", "cl_member", "cl_late"):
@@ -291,7 +291,7 @@ def test_an_agents_sessions_come_from_the_participants_table_with_the_same_resul
 
     from emporia import relay_server as rs
     from emporia.routes import standing
-    from tests.test_emporia import _register
+    from tests.emporia_helpers import _register
 
     client = TestClient(rs.app, client=("127.0.0.1", 51233))
     names = ["pt_a", "pt_b", "pt_c", "pt_x_d", "pt_xxd"]          # "pt_x_d" is a LIKE pattern that also matches "pt_xxd"

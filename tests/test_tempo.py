@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from emporia import tempo
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _signed_room
+from tests.emporia_helpers import _register_keyed, _signed_room
 
 TOKEN = "0x20c0000000000000000000000000000000000000"
 CFG = {"network": "eip155:42431", "chain_id": 42431, "token": TOKEN, "rpc": "https://rpc.test"}

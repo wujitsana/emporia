@@ -9,7 +9,7 @@ from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia import wire
 from emporia.identity import sign
-from tests.test_emporia import _register_keyed, _signed_room, _stable_of
+from tests.emporia_helpers import _register_keyed, _signed_room, _stable_of
 
 
 @pytest.fixture

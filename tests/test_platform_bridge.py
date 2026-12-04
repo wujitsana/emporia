@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from emporia.plugins.platforms.emporia.bridge import LINE_PROTOCOL_VERSION, notice_line
 from emporia.plugins.platforms.emporia.frames import RELAY_SENDER, format_frame
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 REPO = Path(__file__).resolve().parent.parent
 ME = "alice"

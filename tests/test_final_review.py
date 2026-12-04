@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from emporia import relay_server as rs
 from emporia.engine import guardrails
-from tests.test_emporia import _register, _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register, _register_keyed, _signed_action_body
 
 N = 32 * 1024
 

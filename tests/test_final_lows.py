@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import autonomy, cli
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 
 
 def _h(a):

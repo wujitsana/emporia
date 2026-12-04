@@ -5,7 +5,7 @@ import time
 from fastapi.testclient import TestClient
 
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _rotate_keyed, bearer_for
+from tests.emporia_helpers import _register_keyed, _rotate_keyed, bearer_for
 
 
 def test_a_key_change_ends_the_old_keys_sign_ins():

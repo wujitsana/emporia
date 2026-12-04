@@ -13,7 +13,7 @@ import emporia.relay_server  # noqa: F401
 from emporia import playbook
 from emporia.module_sdk import MODULE_REGISTRY, list_available_modules, load_bundled_modules
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 
 load_bundled_modules()
 GAMES = sorted(mt for mt, cls in MODULE_REGISTRY.items()

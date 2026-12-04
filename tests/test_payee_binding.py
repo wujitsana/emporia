@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from emporia import identity, mcp_server, payee, wire
 from emporia.relay_server import app
 from tests.test_agent_wallet import NET, _FakeHttpx, _Resp, wallet_env  # noqa: F401  (fixture)
-from tests.test_emporia import _register_keyed, _signed_invite, _signed_room
+from tests.emporia_helpers import _register_keyed, _signed_invite, _signed_room
 
 
 @pytest.fixture(autouse=True)

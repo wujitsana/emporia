@@ -30,7 +30,7 @@ from emporia.routes import sessions
 from tests import test_blotto as BL
 from tests import test_games_pack as GP
 from tests import test_two_thirds as TT
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import e2e_tesseract as ET

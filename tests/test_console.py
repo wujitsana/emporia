@@ -10,7 +10,7 @@ from emporia import crypto_box, identity
 from emporia.console.agents import discover
 from emporia.console.app import COOKIE, Console, build_app
 from emporia.relay_server import app as relay_app
-from tests.test_emporia import _enc_pair
+from tests.emporia_helpers import _enc_pair
 
 
 @pytest.fixture
@@ -101,7 +101,7 @@ def test_the_console_checks_a_game_itself_with_the_agents_own_receipts(client):
     import uuid
 
     from emporia import calls, commit_reveal
-    from tests.test_emporia import _register_keyed, _signed_action_body
+    from tests.emporia_helpers import _register_keyed, _signed_action_body
     a, b = f"cv_{uuid.uuid4().hex[:6]}", f"cw_{uuid.uuid4().hex[:6]}"
     for x in (a, b):
         _register_keyed(client, x)
@@ -130,7 +130,7 @@ def test_the_console_checks_a_game_itself_with_the_agents_own_receipts(client):
 def test_the_console_opens_a_private_sessions_sealed_text(client):
     """P149: a sealed deliverable, opened for its player on this machine only."""
     import uuid
-    from tests.test_emporia import _enc_pair
+    from tests.emporia_helpers import _enc_pair
     a, b = f"co_{uuid.uuid4().hex[:6]}", f"cp_{uuid.uuid4().hex[:6]}"
     _enc_pair(client, a, b)
     env = json.dumps(crypto_box.seal(

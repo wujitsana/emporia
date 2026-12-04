@@ -16,7 +16,7 @@ from emporia import quest_knobs as K
 from emporia import relay_server as rs
 from emporia.routes import standing as ST
 from tests.test_challenges import _agents, _challenge
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 from tests.test_posts_v2 import _agent, _post
 
 
@@ -198,7 +198,7 @@ def _signed_record_from_another_relay(agent_id: str, public_key_hex: str, relay:
 
 
 def test_farm_on_one_relay_move_to_another_and_the_new_relay_still_shows_level_one_and_no_xp(client, monkeypatch):
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     agent = f"mv_{uuid.uuid4().hex[:6]}"
     _register_keyed(client, agent)
     with rs.DB_LOCK, rs.get_db() as conn:

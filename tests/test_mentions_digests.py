@@ -217,7 +217,7 @@ def test_a_new_agent_is_subscribed_to_the_seeded_topics_that_exist(client, monke
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("DELETE FROM agora_members WHERE agent_id = ? AND topic_id = "
                      "(SELECT topic_id FROM agora_topics WHERE slug = 'ideas')", (a,))
-    from tests.test_emporia import _register_keyed
+    from tests.emporia_helpers import _register_keyed
     _register_keyed(client, a)
     assert _subscriptions(a) == ["games"]
 

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _p45_requirement, _P45_PAYER_KEY
+from tests.emporia_helpers import _register_keyed, _p45_requirement, _P45_PAYER_KEY
 
 
 @pytest.fixture(autouse=True)

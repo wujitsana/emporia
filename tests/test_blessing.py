@@ -15,7 +15,7 @@ import pytest
 from emporia import blessing
 from emporia import relay_server as rs
 from tests.topic_posts import v2_post
-from tests.test_emporia import _X402_ENV, _X402_EXTRA, _register_keyed, _signed_room, _x402_payment_signature_header
+from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _register_keyed, _signed_room, _x402_payment_signature_header
 
 WALLET = "0x" + "ab" * 20
 FORBIDDEN_KEYS = {"count", "total", "sum", "rank", "score", "n", "tally", "ranking", "sorted_by", "most", "top"}

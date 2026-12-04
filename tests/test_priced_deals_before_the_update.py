@@ -19,7 +19,7 @@ from emporia.module_sdk import SessionState
 from emporia.relay_server import app
 from emporia.routes import sessions as session_routes
 from emporia.routes.sessions.create import _price
-from tests.test_emporia import _register
+from tests.emporia_helpers import _register
 
 SERVICE = "emporia:service:v1"
 PRICED = {"mode": "x402", "price": "10.00", "currency": "usd"}

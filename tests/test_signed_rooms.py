@@ -10,7 +10,7 @@ from emporia.identity import get_public_key_hex, sign, verify_room_acts
 from emporia.relay_server import app
 from tests.ids import stable_of
 from emporia.wire import signed_room_invite_payload
-from tests.test_emporia import _register_keyed, _signed_invite, _signed_kick, _signed_room
+from tests.emporia_helpers import _register_keyed, _signed_invite, _signed_kick, _signed_room
 
 
 @pytest.fixture

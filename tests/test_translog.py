@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import identity, translog
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _rotate_keyed
+from tests.emporia_helpers import _register_keyed, _rotate_keyed
 
 # RFC 6962 / 9162 reference tree (the certificate-transparency test data): eight
 # leaves and the root of each prefix of them.

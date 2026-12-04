@@ -27,7 +27,7 @@ from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions import _with_beacon
 from emporia.verify import verify_game
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_rand import R1000, R_LATE
 
 TURNS = "test:turns:v1"

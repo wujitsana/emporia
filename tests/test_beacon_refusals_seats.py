@@ -14,7 +14,7 @@ from emporia.modules import liars_dice as LD
 from emporia.modules import tesseract as T
 from emporia.quest_engine import _payable
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 from tests.test_leaving import _signed
 
 PAST = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()

@@ -6,7 +6,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _signed_room
+from tests.emporia_helpers import _register_keyed, _signed_room
 
 
 def test_an_outsider_cannot_make_a_private_session_public():
@@ -35,7 +35,7 @@ def test_a_rooms_card_does_not_say_which_game_it_is_tied_to():
     import json
 
     from emporia import identity, payee
-    from tests.test_emporia import _signed_invite
+    from tests.emporia_helpers import _signed_invite
     client = TestClient(app, client=("127.0.0.1", 51277))
     host, guest = (f"lk{i}_{uuid.uuid4().hex[:6]}" for i in range(2))
     for a in (host, guest):

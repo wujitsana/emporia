@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from emporia import crypto_box, identity, wire
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 
 
 @pytest.fixture
@@ -193,7 +193,7 @@ def test_a_relay_follows_a_remote_agents_new_encryption_key_forward_only():
 def test_a_join_is_signed_by_the_joining_agent():
     """P272: a relay cannot add a player who never asked to join."""
     from conftest import header_shim_off, signed_join_body
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     with header_shim_off():
         c = TestClient(app, client=("127.0.0.1", 51272))
         _register_keyed(c, "join272_host")

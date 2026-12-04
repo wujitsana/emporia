@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from emporia import agreed, calls, commit_reveal
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_results import _blotto
 
 BLOTTO = "emporia:blotto:v2"
