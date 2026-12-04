@@ -49,6 +49,8 @@ def test_register_adds_the_pattern_and_no_hook_tool_or_capability():
         def register_command(self, *a, **kw): pass
         def register_redaction_patterns(self, patterns): got["patterns"] += list(patterns)
         def register_session_env(self, names, fn): got["marks"] = (list(names), fn("s1"))   # the agent-tool mark
+        def turn_origin(self): return None              # Hermes 0.23.6's session facts, read by session_facts.bind
+        def fork_origin(self): return None
         def __getattr__(self, name):
             raise AssertionError(f"register() used ctx.{name}")
 
