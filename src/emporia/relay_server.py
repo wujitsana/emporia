@@ -482,42 +482,6 @@ def _dashboard_agent_id(request: Request) -> str | None:
     return None
 
 
-def _ws_agent_id(ws: WebSocket) -> str | None:
-    """
-    Resolve the connecting agent's identity for a WebSocket upgrade.
-
-    As _dashboard_agent_id(), for WS: browsers cannot set headers on a WS
-    handshake, so the token comes as a subprotocol (`_ws_token`), never a URL parameter:
-      - Sec-WebSocket-Protocol: emporia.v1, emporia.token.<jwt>  → verified as the REST JWT is
-      - otherwise     → None (unauthenticated). P261: a bare ?agent_id= proves nothing.
-    """
-    token = _ws_token(ws)
-    if token:
-        return _token_agent(_jwt_decode(token))
-    return None
-
-
-WS_SUBPROTOCOL = "emporia.v1"
-_WS_TOKEN_PREFIX = "emporia.token."
-
-
-def _ws_token(ws: WebSocket) -> str:
-    """The bearer token a WebSocket handshake carries: in `Sec-WebSocket-Protocol`, as the offered subprotocol
-    `emporia.token.<jwt>` beside `emporia.v1` (a browser sets no other header on a handshake). Never in the
-    URL, where a proxy or a log would keep it."""
-    for offered in str(ws.headers.get("sec-websocket-protocol", "")).split(","):
-        offered = offered.strip()
-        if offered.startswith(_WS_TOKEN_PREFIX):
-            return offered[len(_WS_TOKEN_PREFIX):]
-    return ""
-
-
-async def _ws_accept(ws: WebSocket) -> None:
-    """Accept, choosing `emporia.v1` when the client offered it (the token subprotocol is never echoed)."""
-    offered = [p.strip() for p in str(ws.headers.get("sec-websocket-protocol", "")).split(",")]
-    await ws.accept(subprotocol=WS_SUBPROTOCOL if WS_SUBPROTOCOL in offered else None)
-
-
 def operator_stable_id() -> str:
     """The relay operator's **stable id** (`EMPORIA_OPERATOR_STABLE_ID`, set by `emporia relay` setup for the
     operator's agent): who the operator is, whatever name the agent has. "" when none is configured."""
@@ -2686,82 +2650,6 @@ def record_action(
 _ws_auth: dict[WebSocket, dict[str, Any]] = {}
 
 
-def _ws_still_authorised(ws: WebSocket, session: dict[str, Any] | None = None) -> bool:
-    """Whether the socket's connect-time authority still holds: its token not expired, signed out, revoked
-    by revoke-all or key recovery, and its agent still active under the same stable id; for a private room's
-    socket, the agent still a member (expiry-aware)."""
-    meta = _ws_auth.get(ws)
-    if meta is None:
-        return True
-    if meta.get("token") and _token_agent(_jwt_decode(meta["token"])) != meta["agent"]:
-        return False
-    if meta.get("session_id"):      # a session socket: the table may have turned members-only since connect
-        sess = session or load_session(meta["session_id"])
-        return bool(sess) and _session_viewer_allowed(sess, meta["agent"])
-    room_id = meta.get("room_id")
-    return not room_id or rooms_db.is_member(room_id, meta["agent"], db_path=DATABASE_PATH)
-
-
-async def _ws_drop(key: str, ws: WebSocket) -> None:
-    ws_connections[key].discard(ws)
-    _ws_auth.pop(ws, None)
-    try:
-        await ws.close(code=1008)
-    except Exception:  # noqa: BLE001 - already gone
-        pass
-
-
-async def close_room_sockets_of(room_id: str, agent_id: str) -> None:
-    """A member was kicked or left: close its sockets on that room now."""
-    key = f"room:{room_id}"
-    for ws in list(ws_connections.get(key, ())):
-        if (_ws_auth.get(ws) or {}).get("agent") == agent_id:
-            await _ws_drop(key, ws)
-
-
-async def broadcast_to_session(session_id: str, message: dict[str, Any]) -> None:
-    dead: set[WebSocket] = set()
-    sess = load_session(session_id) if any(w in _ws_auth for w in ws_connections.get(session_id, ())) else None
-    for ws in list(ws_connections.get(session_id, set())):
-        if ws in _ws_auth and not _ws_still_authorised(ws, sess):
-            await _ws_drop(session_id, ws)
-            continue
-        try:
-            await ws.send_json(message)
-        except Exception:  # noqa: BLE001 — a socket that fails to send is dropped from the set
-            dead.add(ws)
-    for ws in dead:
-        ws_connections[session_id].discard(ws)
-        _ws_auth.pop(ws, None)
-
-
-async def broadcast_to_agent(agent_id: str, message: dict[str, Any], event_type: str | None = None) -> None:
-    key = f"agent:{agent_id}"
-    # P232: the live frame carries its inbox id, so whoever hands it to the
-    # agent can mark it read; without it every event pushed live stayed unread
-    # for ever (alpha and beta each held over 100 turn notices).
-    inbox_id = f"ibx_{uuid.uuid4().hex[:12]}"
-    dead: set[WebSocket] = set()
-    for ws in list(ws_connections.get(key, set())):
-        if not _ws_still_authorised(ws):
-            await _ws_drop(key, ws)
-            continue
-        try:
-            await ws.send_json({**message, "inbox_id": inbox_id})
-        except Exception:  # noqa: BLE001 — a socket that fails to send is dropped from the set
-            dead.add(ws)
-    for ws in dead:
-        ws_connections[key].discard(ws)
-    # Persist to inbox so agents can poll even without a WS connection
-    now_iso = datetime.now(UTC).isoformat()
-    with get_db() as conn:
-        conn.execute(
-            "INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (inbox_id, agent_id, event_type or message.get("type", "unknown"), json.dumps(message), now_iso),
-        )
-
-
 # ============================================================================
 # FastAPI App
 # ============================================================================
@@ -3510,14 +3398,6 @@ async def relay_access_guard(request: Request, call_next):
             return JSONResponse({"detail": why}, status_code=403)
     return await call_next(request)
 
-
-async def _ws_refused(ws: WebSocket) -> bool:
-    """P186: the access mode, for a WebSocket — closed before it is accepted."""
-    from emporia import relay_access
-    if relay_access.mode() != "open" and relay_access.refusal("GET", ws.url.path, _ws_agent_id(ws)):
-        await ws.close(code=1008)
-        return True
-    return False
 
 
 @app.middleware("http")
@@ -5484,144 +5364,6 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
 
 
 # ============================================================================
-# WebSocket
-# ============================================================================
-# /ws/events must be registered before /ws/{session_id}: Starlette matches routes in
-# registration order, not by specificity, and both patterns have one path segment after
-# "/ws/", so /ws/events previously fell through to /ws/{session_id} with session_id="events"
-# and was completely unreachable (N3-5 review finding — this is what "no test covers
-# /ws/events" actually meant: the dashboard's live global event stream has never worked).
-
-@app.websocket("/ws/events")
-async def ws_global_events(ws: WebSocket):
-    """Global event stream for the operator dashboard.
-
-    Clients receive a JSON frame for every relay-side event:
-      {"type": "session_created", ...}
-      {"type": "session_action",  ...}
-      {"type": "room_created",    ...}
-      {"type": "room_message",    ...}
-    Send {"type": "ping"} to keep alive; relay responds {"type": "pong"}.
-    """
-    if await _ws_refused(ws):
-        return
-    await _ws_accept(ws)
-    ws_id = uuid.uuid4().hex[:12]
-    logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "global"})
-    ws_connections["__global__"].add(ws)
-    try:
-        # Send a snapshot on connect
-        health_data = {
-            "status": "ok",
-            "service": BRAND,
-            "version": __version__,
-            "session_count": 0,
-            "modules": offered_game_types(),
-        }
-        try:
-            with DB_LOCK, get_db() as conn:
-                # P5-1: same fix as /health's REST handler above — see that
-                # comment for why the old literals were wrong.
-                row2 = conn.execute(
-                    f"SELECT COUNT(*) AS c FROM sessions WHERE {_session_status_not_in_terminal_sql()}",
-                    tuple(_SESSION_TERMINAL_STATUSES),
-                ).fetchone()
-                health_data["session_count"] = row2["c"] if row2 else 0
-        except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
-            pass
-        await ws.send_json({"type": "connected", "health": health_data})
-        while True:
-            data = await ws.receive_text()
-            try:
-                frame = json.loads(data)
-            except json.JSONDecodeError:
-                continue
-            if frame.get("type") == "ping":
-                await ws.send_json({"type": "pong"})
-    except WebSocketDisconnect:
-        pass
-    finally:
-        logger.info("ws_disconnected", extra={"ws_id": ws_id, "channel": "global"})
-        ws_connections["__global__"].discard(ws)
-
-
-@app.websocket("/ws/{session_id}")
-async def ws_session(ws: WebSocket, session_id: str):
-    """Live session feed, gated as GET /sessions/{id}/actions (_session_viewer_allowed()): a public session is open
-    to any connection, a participants-only one to its participants and the operator, and every send re-checks
-    that. An unknown session_id is refused (N4-5: it used to fail open)."""
-    if await _ws_refused(ws):
-        return
-    s = load_session(session_id)
-    if not s:
-        logger.warning("ws_rejected", extra={"channel": "session", "session_id": session_id, "reason": "unknown_session"})
-        await ws.close(code=1008)
-        return
-    if not _session_viewer_allowed(s, _ws_agent_id(ws)):
-        logger.warning("ws_rejected", extra={"channel": "session", "session_id": session_id, "reason": "not_allowed"})
-        await ws.close(code=1008)
-        return
-    await _ws_accept(ws)
-    ws_id = uuid.uuid4().hex[:12]
-    logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "session", "session_id": session_id})
-    ws_connections[session_id].add(ws)
-    _ws_auth[ws] = {"token": _ws_token(ws), "agent": _ws_agent_id(ws), "session_id": session_id}
-    try:
-        await ws.send_json({"type": "init", "session": s})
-        while True:
-            data = await ws.receive_text()
-            try:
-                msg = json.loads(data)
-            except ValueError:
-                continue
-            if isinstance(msg, dict) and msg.get("type") == "ping":
-                await ws.send_json({"type": "pong"})
-    except WebSocketDisconnect:
-        pass
-    finally:
-        logger.info("ws_disconnected", extra={"ws_id": ws_id, "channel": "session", "session_id": session_id})
-        ws_connections[session_id].discard(ws)
-        _ws_auth.pop(ws, None)
-
-
-@app.websocket("/ws/agent/{agent_id}")
-async def ws_agent(ws: WebSocket, agent_id: str):
-    """Per-agent notification channel — private. Caller must be the agent itself (or the
-    relay operator); see _ws_agent_id()."""
-    if await _ws_refused(ws):
-        return
-    caller = _ws_agent_id(ws)
-    owner = _relay_operator_id()
-    if caller != agent_id and not (owner and caller == owner):
-        logger.warning("ws_rejected", extra={"channel": "agent", "agent_id": agent_id, "reason": "not_authorized"})
-        await ws.close(code=1008)
-        return
-    await _ws_accept(ws)
-    ws_id = uuid.uuid4().hex[:12]
-    logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "agent", "agent_id": agent_id})
-    key = f"agent:{agent_id}"
-    ws_connections[key].add(ws)
-    _ws_auth[ws] = {"token": _ws_token(ws), "agent": caller}
-    try:
-        while True:
-            await ws.receive_text()
-            # An operator removal runs in another process and cannot reach this socket: the next frame
-            # from a removed agent closes it; so does one after sign-out, revoke-all or token expiry.
-            if not _ws_still_authorised(ws):
-                await ws.close(code=1008)
-                break
-    except WebSocketDisconnect:
-        pass
-    finally:
-        logger.info("ws_disconnected", extra={"ws_id": ws_id, "channel": "agent", "agent_id": agent_id})
-        ws_connections[key].discard(ws)
-        _ws_auth.pop(ws, None)
-
-
-
-
-
-# ============================================================================
 # Rooms
 # Public: open to all registered agents.
 # Private: hidden from listing; gated by invite OR payment (x402 or Tempo).
@@ -5955,10 +5697,6 @@ class AgoraInviteRequest(BaseModel):
 
 
 
-async def broadcast_global(event: dict[str, Any]) -> None:
-    """Fan-out an event to all global WS subscribers (dashboard)."""
-    await broadcast_to_session("__global__", event)
-
 
 @app.get("/")
 async def front_page():
@@ -6152,3 +5890,14 @@ from emporia.x402_verify import (  # noqa: F401
     _settle_access_payment, _settlement_exists, _verify_x402_payment, _x402_intent_key,
 )
 app.include_router(_payment_read_routes.router)
+
+# The WebSocket handshake helpers, manager and endpoints moved out (ws_hub, routes/ws): re-exported so
+# `relay_server.<name>` keeps resolving, and patches on it reach the moved code, which calls through `rs`.
+# /ws/events stays registered before /ws/{session_id} (same router, same order).
+from emporia.routes import ws as _ws_routes
+from emporia.routes.ws import ws_agent, ws_global_events, ws_session  # noqa: F401  (recorded public names)
+from emporia.ws_hub import (  # noqa: F401
+    _WS_TOKEN_PREFIX, WS_SUBPROTOCOL, _ws_accept, _ws_agent_id, _ws_drop, _ws_refused, _ws_still_authorised,
+    _ws_token, broadcast_global, broadcast_to_agent, broadcast_to_session, close_room_sockets_of,
+)
+app.include_router(_ws_routes.router)
