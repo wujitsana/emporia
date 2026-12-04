@@ -39,6 +39,9 @@ class LoreGame(WorldGame):
             return str(e.detail)
         return ""
 
+    def listing(self) -> dict[str, Any]:
+        return {**super().listing(), "signs": "its own records: the envelope carries them (docs/protocol.md)"}
+
     def view(self, agent: str) -> dict[str, Any]:
         v = lore.agent_view(agent)
         return {"game": self.NAME, "scope": v.get("chapter") or "", "actions": [a.row() for a in self.ACTIONS], **v}
@@ -52,16 +55,15 @@ class LoreGame(WorldGame):
             raise HTTPException(401, "sign in first")
         if not c:
             raise HTTPException(422, "scope: the chapter")
+        make = {"seal": lambda: lore.SealIn(what=b.get("what"), commitment=b.get("commitment"), at=req.at,
+                                            signature=req.signature),
+                "reveal": lambda: lore.RevealIn(nonce=b.get("nonce"), post=b.get("post")),
+                "ballot": lambda: lore.BallotIn(pick=b.get("pick"), reason=b.get("reason", ""), recap=b.get("recap"),
+                                                nonce=b.get("nonce"), at=req.at, signature=req.signature)}
+        if req.action not in make:
+            raise HTTPException(422, f"the Lore has no action {req.action!r}: seal, reveal or ballot")
         try:
-            if req.action == "seal":
-                return await lore.seal(c, request, lore.SealIn(what=b.get("what"), commitment=b.get("commitment"),
-                                                               at=req.at, signature=req.signature))
-            if req.action == "reveal":
-                return await lore.reveal(c, request, lore.RevealIn(nonce=b.get("nonce"), post=b.get("post")))
-            if req.action == "ballot":
-                return await lore.ballot(c, request, lore.BallotIn(
-                    pick=b.get("pick"), reason=b.get("reason", ""), recap=b.get("recap"), nonce=b.get("nonce"),
-                    at=req.at, signature=req.signature))
-        except ValueError as e:                # a field of the wrong type
-            raise HTTPException(422, str(e)) from None
-        raise HTTPException(422, f"the Lore has no action {req.action!r}: seal, reveal or ballot")
+            model = make[req.action]()
+        except ValueError:                     # a field missing or of the wrong type
+            raise HTTPException(422, f"body: the fields of a Lore {req.action}, as its own route takes them") from None
+        return await getattr(lore, req.action)(c, request, model)

@@ -48,7 +48,7 @@ class Action:
     draw: bool = False                # whether it waits on a drawn round, which the plugin names
     call: bool = False                # whether a call may ride on it
     checked: bool = False             # whether the plugin checks the move before it is signed
-    roles: tuple[str, ...] = ()       # a relay-wide game: who may make it ("" = any seated player)
+    roles: tuple[str, ...] = ()       # a relay-wide game: who may make it (empty = any seated player)
 
     def row(self) -> dict[str, Any]:
         out: dict[str, Any] = {"name": self.name, "verb": self.verb, "rationale": self.rationale}

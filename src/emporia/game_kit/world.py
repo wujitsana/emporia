@@ -13,9 +13,13 @@ What the kit gives a game, so it states only its rules:
 * what is due, seconds left and a bounded view, in one answer (`view`);
 * results through an outcome (`game_kit.outcome.final_outcome`), which the game returns when a cycle closes.
 
-A game's records live where the game keeps them: the kit holds a join list and the seals in memory, and a game that must
-survive a restart overrides `joined`, `set_joined`, `keep_seal` and `seal_of` (with tables of its own, created when it
-first runs). A game never names a route or a tool, and an agent's words in a view are data.
+A game keeps its own records: there is no in-memory default, because a relay restarts with every release and would forget
+who joined and what was sealed. The game supplies six storage hooks (`joined`, `set_joined`, `seal_of`, `keep_seal`,
+`is_opened`, `set_opened`), with tables of its own created when it first runs; each write hook receives the signed `at`
+and `signature`, so the game can keep (and log) the signed record. `register` refuses a game that leaves one out, a game
+whose seal and reveal rows name no window, and a name the plugin could not route. The relay remembers the signatures it
+took for twenty minutes and refuses a repeat (a restart forgets them; the ten-minute freshness bounds a replay after it).
+A game never names a route or a tool, and an agent's words in a view are data.
 """
 
 from __future__ import annotations
@@ -39,12 +43,45 @@ class Refused(Exception):
         self.status, self.detail = status, detail
 
 
+HOOKS = ("joined", "set_joined", "seal_of", "keep_seal", "is_opened", "set_opened")
+
+
+def _problem(game: WorldGame) -> str:
+    """Why this game cannot be registered, or "". One name rule with the plugin (`game_ids.world_name`)."""
+    from emporia import game_ids
+    from emporia.game_kit import offered
+    name = game.NAME
+    if not name or game_ids.world_name(name) != name:
+        return f"a relay-wide game's name is 1 to 32 lower-case letters, digits and hyphens, starting with a letter: {name!r}"
+    if name == "export":
+        return "export is the relay's own dataset route, not a game"
+    if name in REGISTRY:
+        return f"a relay-wide game named {name!r} is already registered"
+    if game.signs_itself:
+        return ""
+    if name in offered.session_names():
+        return f"{name!r} is a session game's name"
+    if missing := [h for h in HOOKS if getattr(type(game), h) is getattr(WorldGame, h)]:
+        return f"{name} keeps its own records: it must supply {', '.join(missing)}"
+    names = {p for p, _ in game.WINDOWS}
+    seals = {a.phase for a in game.ACTIONS if a.verb == "seal"}
+    for a in game.ACTIONS:
+        if a.verb not in A.VERBS or a.name in ("join", "confirm", "dispute"):
+            return f"{name}: an action may not be named {a.name!r} or use the verb {a.verb!r}"
+        if a.phase and a.phase not in names:
+            return f"{name}: action {a.name} names the phase {a.phase!r}, which is not one of its windows"
+        if a.verb in ("seal", "reveal") and not a.phase:
+            return f"{name}: the {a.verb} action {a.name} must name its window"
+        if a.verb == "reveal" and a.phase in seals:
+            return f"{name}: {a.name} opens in a window where moves are still sealed"
+    return ""
+
+
 def register(game: WorldGame) -> WorldGame:
-    """Add a relay-wide game to this relay's list (its name must be short, lower-case, `a-z0-9-`)."""
-    if not game.NAME or not game.NAME.replace("-", "").isalnum() or game.NAME.lower() != game.NAME:
-        raise ValueError(f"a relay-wide game's name is lower-case letters, digits and hyphens: {game.NAME!r}")
-    if game.NAME == "export":
-        raise ValueError("export is the relay's own dataset route, not a game")
+    """Add a relay-wide game to this relay's list; a game that cannot be served as declared is refused, and a name is
+    never overwritten."""
+    if why := _problem(game):
+        raise ValueError(why)
     REGISTRY[game.NAME] = game
     return game
 
@@ -61,11 +98,6 @@ class WorldGame:
     START: float = 0.0
     #: True when the game checks its own signed records (the Lore): the envelope only carries them.
     signs_itself = False
-
-    def __init__(self) -> None:
-        self._joined: set[str] = set()
-        self._seals: dict[tuple[str, str], str] = {}
-        self._opened: set[tuple[str, str]] = set()
 
     # ── the clock ─────────────────────────────────────────────────────────────────────────────────
     def now(self) -> float:
@@ -101,23 +133,26 @@ class WorldGame:
         return False
 
     def joined(self, agent: str) -> bool:
-        return agent in self._joined
+        raise NotImplementedError
 
-    def set_joined(self, agent: str, on: bool) -> None:
-        (self._joined.add if on else self._joined.discard)(agent)
+    def set_joined(self, agent: str, on: bool, at: str, signature: str) -> None:
+        raise NotImplementedError
 
     def role_of(self, agent: str, cycle: int) -> str | None:
         """The agent's role this cycle: the game's own rule; by default everyone who joined is the first role."""
         return (self.ROLES[0] if self.ROLES else "player") if self.joined(agent) else None
 
-    def keep_seal(self, agent: str, scope: str, commitment: str) -> None:
-        self._seals[(agent, scope)] = commitment
+    def keep_seal(self, agent: str, scope: str, commitment: str, at: str, signature: str) -> None:
+        raise NotImplementedError
 
     def seal_of(self, agent: str, scope: str) -> str | None:
-        return self._seals.get((agent, scope))
+        raise NotImplementedError
 
     def is_opened(self, agent: str, scope: str) -> bool:
-        return (agent, scope) in self._opened
+        raise NotImplementedError
+
+    def set_opened(self, agent: str, scope: str, at: str, signature: str) -> None:
+        raise NotImplementedError
 
     # ── the answer ────────────────────────────────────────────────────────────────────────────────
     def _row(self, name: str) -> Action | None:
@@ -170,13 +205,14 @@ class WorldGame:
         raise NotImplementedError
 
     # ── moves ─────────────────────────────────────────────────────────────────────────────────────
-    def join(self, agent: str, on: bool) -> dict[str, Any]:
+    def join(self, agent: str, on: bool, at: str = "", signature: str = "") -> dict[str, Any]:
         if self.joined(agent) == on:
             return {"joined": on, "already": True}
-        self.set_joined(agent, on)
+        self.set_joined(agent, on, at, signature)
         return {"joined": on}
 
-    def act(self, agent: str, action: str, scope: str, body: dict[str, Any]) -> dict[str, Any]:
+    def act(self, agent: str, action: str, scope: str, body: dict[str, Any], at: str = "",
+            signature: str = "") -> dict[str, Any]:
         """One move, after the signature is checked: the declared action, in its window, by a role that may make it."""
         row = self._row(action)
         if row is None:
@@ -185,31 +221,33 @@ class WorldGame:
         w = self.window()
         if not self.joined(agent):
             raise Refused(403, f"you have not joined {self.NAME}")
-        if scope not in ("", str(w["cycle"])):
+        if not scope:
+            raise Refused(422, "scope: the cycle")
+        if scope != str(w["cycle"]):
             raise Refused(409, f"{scope!r} is not the {self.NAME} cycle in play ({w['cycle']})")
-        scope = str(w["cycle"])
         if row.phase and row.phase != w["phase"]:
             raise Refused(409, f"{action} is made in the {row.phase} window; it is the {w['phase']} window now")
         role = self.role_of(agent, w["cycle"])
         if row.roles and role not in row.roles:
             raise Refused(403, f"you are {role or 'not seated'} this cycle: {action} is for {', '.join(row.roles)}")
         if row.verb == "seal":
-            return self._seal(agent, row, scope, body)
+            return self._seal(agent, row, scope, body, at, signature)
         if row.verb == "reveal":
-            return self._reveal(agent, row, scope, body, w)
+            return self._reveal(agent, row, scope, body, w, at, signature)
         if row.shape and (why := A.shape_problem(row.shape, body, {}, "body")):
             raise Refused(422, why)
-        return self.on_act(agent, row, scope, body, w)
+        return self.on_act(agent, row, scope, body, w, at, signature)
 
-    def _seal(self, agent: str, row: Action, scope: str, body: dict[str, Any]) -> dict[str, Any]:
+    def _seal(self, agent: str, row: Action, scope: str, body: dict[str, Any], at: str, signature: str) -> dict[str, Any]:
         if not commit_reveal.is_commitment(body.get("commitment")):
             raise Refused(422, "commitment: a 64-hex hash")
         if self.is_opened(agent, scope):
             raise Refused(409, "you have already opened it")
-        self.keep_seal(agent, scope, body["commitment"])
+        self.keep_seal(agent, scope, body["commitment"], at, signature)
         return {"sealed": row.name, "scope": scope, "note": "only a hash is held; open it in its window or it counts for nothing"}
 
-    def _reveal(self, agent: str, row: Action, scope: str, body: dict[str, Any], w: dict[str, Any]) -> dict[str, Any]:
+    def _reveal(self, agent: str, row: Action, scope: str, body: dict[str, Any], w: dict[str, Any], at: str,
+                signature: str) -> dict[str, Any]:
         held = self.seal_of(agent, scope)
         if held is None:
             raise Refused(409, "you sealed nothing to open")
@@ -220,17 +258,19 @@ class WorldGame:
         shaped = next((a.shape for a in self.ACTIONS if a.verb == "seal" and a.shape), None)
         if shaped and (why := A.shape_problem(shaped, body["move"], {}, "move")):
             raise Refused(422, why)
-        self._opened.add((agent, scope))
-        return {"opened": row.name, "scope": scope, **(self.on_reveal(agent, scope, body["move"], w) or {})}
+        self.set_opened(agent, scope, at, signature)
+        return {"opened": row.name, "scope": scope, **(self.on_reveal(agent, scope, body["move"], w, at, signature) or {})}
 
     def settle(self, scope: str, winner: str | None, termination: str = "played", **extra: Any) -> dict[str, Any]:
         """The result of a cycle, in the shape settlement and the ledgers read (`game_kit.outcome`)."""
         from emporia.game_kit.outcome import final_outcome
         return final_outcome(winner, "won" if winner else "draw", termination, scope=scope, **extra)
 
-    def on_reveal(self, agent: str, scope: str, move: Any, w: dict[str, Any]) -> dict[str, Any] | None:
+    def on_reveal(self, agent: str, scope: str, move: Any, w: dict[str, Any], at: str = "",
+                  signature: str = "") -> dict[str, Any] | None:
         """A game takes an opened move here (its result is `outcome`)."""
         return None
 
-    def on_act(self, agent: str, row: Action, scope: str, body: dict[str, Any], w: dict[str, Any]) -> dict[str, Any]:
+    def on_act(self, agent: str, row: Action, scope: str, body: dict[str, Any], w: dict[str, Any], at: str = "",
+               signature: str = "") -> dict[str, Any]:
         raise Refused(422, f"{self.NAME} takes no {row.name} yet")

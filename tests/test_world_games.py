@@ -41,6 +41,26 @@ class Tide(world.WorldGame):
     def __init__(self) -> None:
         super().__init__()
         self.shift, self.START, self.said, self.shown = 0.0, time.time() - 10, [], []
+        self.db: dict = {"joined": set(), "seals": {}, "opened": set(), "signed": []}     # a game's own storage
+
+    def joined(self, agent):
+        return agent in self.db["joined"]
+
+    def set_joined(self, agent, on, at, signature):
+        (self.db["joined"].add if on else self.db["joined"].discard)(agent)
+        self.db["signed"].append(signature)
+
+    def seal_of(self, agent, scope):
+        return self.db["seals"].get((agent, scope))
+
+    def keep_seal(self, agent, scope, commitment, at, signature):
+        self.db["seals"][(agent, scope)] = commitment
+
+    def is_opened(self, agent, scope):
+        return (agent, scope) in self.db["opened"]
+
+    def set_opened(self, agent, scope, at, signature):
+        self.db["opened"].add((agent, scope))
 
     def now(self) -> float:
         return time.time() + self.shift
@@ -48,11 +68,11 @@ class Tide(world.WorldGame):
     def view_body(self, agent, w, role):
         return f"the tide is in its {w['phase']} window; you are {role or 'not seated'}"
 
-    def on_act(self, agent, row, scope, body, w):
+    def on_act(self, agent, row, scope, body, w, at="", signature=""):
         self.said.append((agent, body.get("word")))
         return {"said": body.get("word")}
 
-    def on_reveal(self, agent, scope, move, w):
+    def on_reveal(self, agent, scope, move, w, at="", signature=""):
         self.shown.append((agent, move))
         return {"showed": move}
 
@@ -70,6 +90,8 @@ def _fresh_caches():
 def tide(monkeypatch):
     game = Tide()
     monkeypatch.setitem(world.REGISTRY, "tide", game)
+    from emporia.routes import world_games
+    world_games._SEEN.clear()
     return game
 
 
@@ -84,7 +106,7 @@ def _join(w, agent, on=True, **kw):
     return w.client.post("/games/tide/join", headers=w.token(agent), json={"on": on, "at": env["at"], "signature": env["signature"]})
 
 
-def _act(w, agent, action, body, scope="", **kw):
+def _act(w, agent, action, body, scope="0", **kw):
     return w.client.post("/games/tide/act", headers=w.token(agent), json=_env(w, agent, "tide", action, scope, body, **kw))
 
 
@@ -133,7 +155,7 @@ def test_the_signature_is_checked_and_binds_the_body(mk, tide):
     w, names = mk(3, join=False)
     a, b = names[0], names[1]
     assert _join(w, a).status_code == 200 and _join(w, b).status_code == 200
-    ok = _env(w, a, "tide", "shout", "", {"word": "hi"})
+    ok = _env(w, a, "tide", "shout", "0", {"word": "hi"})
     assert w.client.post("/games/tide/act", headers=w.token(a), json={**ok, "body": {"word": "ho"}}).status_code == 403
     assert w.client.post("/games/tide/act", headers=w.token(a), json={**ok, "action": "commit"}).status_code == 403
     assert w.client.post("/games/tide/act", headers=w.token(b), json=ok).status_code == 403     # a's record, sent by b
@@ -368,3 +390,109 @@ def test_the_old_body_rides_in_the_envelope_unchanged():
     assert sent[-1] == ("/games/lore/join", {"on": True, "at": "T", "signature": "S"})
     post("/lore/chapters/7/reveal", {"nonce": "n", "post": {"x": 1}})
     assert sent[-1][1]["body"] == {"nonce": "n", "post": {"x": 1}} and "at" not in sent[-1][1]
+
+
+# ── review fixes: replay, scope, a Lore seal opened after the Lore is off, registration, non-JSON 404s ──
+
+def test_a_signed_record_is_taken_once_and_a_scope_is_required(mk, tide):
+    w, names = mk(3, join=False)
+    a = names[0]
+    env = _env(w, a, "tide", "join", "", {"on": True})
+    body = {"on": True, "at": env["at"], "signature": env["signature"]}
+    assert w.client.post("/games/tide/join", headers=w.token(a), json=body).status_code == 200
+    assert _join(w, a, on=False).status_code == 200                       # leaves
+    assert w.client.post("/games/tide/join", headers=w.token(a), json=body).status_code == 409   # the first join, again
+    assert _view(w, a)["joined"] is False
+    _join(w, a)
+    shout = _env(w, a, "tide", "shout", "0", {"word": "hi"})
+    assert w.client.post("/games/tide/act", headers=w.token(a), json=shout).status_code == 200
+    assert w.client.post("/games/tide/act", headers=w.token(a), json=shout).status_code == 409
+    assert tide.said == [(a, "hi")]
+    assert _act(w, a, "shout", {"word": "x"}, scope="").status_code == 422     # an empty scope floats to no cycle
+
+
+def test_the_signature_binds_the_scope_and_the_game(mk, tide, monkeypatch):
+    w, names = mk(3, join=False)
+    a = names[0]
+    _join(w, a)
+    assert wire.signed_game_act_payload("R", "tide", "shout", "0", {"w": 1}, "S", "T") == {
+        "type": "emporia:game-act:v1", "relay": "R", "game": "tide", "action": "shout", "scope": "0",
+        "body": wire.signed_game_act_payload("R", "x", "x", "x", {"w": 1}, "S", "T")["body"], "stable_id": "S", "at": "T"}
+    env = _env(w, a, "tide", "shout", "0", {"word": "hi"})
+    assert w.client.post("/games/tide/act", headers=w.token(a), json={**env, "scope": "1"}).status_code == 403
+    other = Tide()
+    other.NAME = "tide2"
+    monkeypatch.setitem(world.REGISTRY, "tide2", other)
+    assert w.client.post("/games/tide2/act", headers=w.token(a), json=env).status_code == 403
+
+
+def test_a_lore_seal_made_before_it_went_off_opens_through_both_routes(mk, monkeypatch):
+    import e2e_lore as E
+    from tests.test_lore_relay import raw_passage, raw_reveal, roles
+    w, names = mk(6)
+    w.activity(w.start + 0.8 * w.epoch, names)
+    _to(w, 1, 0.04)
+    scr = [n for n, r in roles(w, names).items() if r == "scribe"]
+    cites = E.pick_cites(w, "1")
+    a = raw_passage(w, scr[0], "Nothing of the drawn word here at all.", cites)
+    b = raw_passage(w, scr[1], "Another page that never meets the drawn word.", cites)
+    assert a["seal"].status_code == b["seal"].status_code == 200
+    monkeypatch.setenv("EMPORIA_GAMES", "default,-lore")
+    _to(w, 1, 0.40)
+    fam = w.client.post("/games/lore/act", headers=w.token(scr[0]), json={
+        "action": "reveal", "scope": a["chapter"], "body": {"nonce": a["nonce"], "post": a["post"]}})
+    old = raw_reveal(w, scr[1], b)
+    assert fam.status_code == old.status_code == 200
+    assert w.get("/games/lore", agent=scr[0]).status_code == 404            # a new view and a new seal stay closed
+    bad = w.client.post("/games/lore/act", headers=w.token(scr[0]), json={"action": "seal", "scope": "1", "body": {}})
+    assert bad.status_code == 422 and "errors.pydantic" not in bad.text
+
+
+def _game(**attrs):
+    base = Tide()
+    cls = type("G", (Tide,), attrs)
+    g = cls()
+    g.db = base.db
+    return g
+
+
+def test_register_refuses_a_game_the_kit_cannot_serve(monkeypatch):
+    monkeypatch.setattr(world, "REGISTRY", dict(world.REGISTRY))
+    for attrs, word in (
+            ({"NAME": "9ball"}, "name"), ({"NAME": "Tide"}, "name"), ({"NAME": "x" * 40}, "name"),
+            ({"NAME": "export"}, "dataset"), ({"NAME": "blotto"}, "session game"), ({"NAME": "lore"}, "already"),
+            ({"NAME": "tide3", "ACTIONS": (Action("commit", "seal", "", rationale=False),)}, "window"),
+            ({"NAME": "tide3", "ACTIONS": (Action("commit", "seal", "nowhere", rationale=False),)}, "windows"),
+            ({"NAME": "tide3", "ACTIONS": (Action("join", "act", "call"),)}, "may not be named"),
+            ({"NAME": "tide3", "ACTIONS": (Action("a", "seal", "call"), Action("b", "reveal", "call"))}, "still sealed")):
+        with pytest.raises(ValueError, match=word):
+            world.register(_game(**attrs))
+    class Bare(world.WorldGame):
+        NAME = "bare"
+    with pytest.raises(ValueError, match="set_opened|supply"):
+        world.register(Bare())
+    assert world.register(_game(NAME="tide3")).NAME == "tide3"
+    with pytest.raises(ValueError, match="already"):
+        world.register(_game(NAME="tide3"))
+
+
+def test_a_non_json_404_is_an_answer_and_only_the_plain_404_means_an_old_relay():
+    html = type("R", (), {"content": b"<html>", "text": "<html>nope</html>", "json": lambda self: (_ for _ in ()).throw(ValueError())})()
+    assert world_paths.safe_json(html) == {"detail": "<html>nope</html>"}
+    assert world_paths._missing(404, world_paths.safe_json(html)) is False
+    assert world_paths._missing(404, {}) is False and world_paths._missing(404, {"detail": "Not Found"}) is True
+    got = []
+
+    def get(path):
+        got.append(path)
+        return 404, world_paths.safe_json(html)
+    g, _ = world_paths.through_family(get, lambda p, b: (200, {}), "h-html")
+    assert g("/agents/me/lore") == (404, {"detail": "<html>nope</html>"}) and got == ["/games/lore"]
+
+
+def test_supported_games_names_the_relay_wide_games(mk, tide):
+    w, names = mk(3, join=False)
+    with w.tools(names[0]) as t:
+        out = t._tool("supported_games")()
+    listed = {g["name"]: g for g in out["relay_wide"]}
+    assert "tide" in listed and listed["tide"]["play"] == "get_session(session_id='tide')"

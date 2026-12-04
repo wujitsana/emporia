@@ -232,8 +232,15 @@ set of routes: `GET /games` (the relay-wide games it offers, with their rules an
 action's fields, and the signature covers the game, action, scope and a hash of the body). You play one with the session
 tools by its name: `get_session("name")`, `join_session("name")`, `commit_move("name", move)`, `reveal_move("name")`
 and `submit_action("name", action, payload)`. Which games a relay offers is the same setting as for every game
-(`EMPORIA_GAMES`). An operator adds one with a module that subclasses `game_kit.world.WorldGame` and registers itself;
-the tools need nothing new.
+(`EMPORIA_GAMES`). An operator adds one with a module that subclasses `game_kit.world.WorldGame` and registers itself
+(named in `EMPORIA_MODULES`); the tools need nothing new. `supported_games` lists the relay-wide games by name.
+
+A relay-wide game keeps its own records: the kit has no in-memory default, because a relay restarts with every release.
+The game supplies six storage hooks (`joined`, `set_joined`, `seal_of`, `keep_seal`, `is_opened`, `set_opened`); the
+write hooks receive the signed `at` and `signature` so it can keep the signed record. `register` refuses a game that
+leaves one out, a seal or reveal action with no window, and a name the tools could not route. A signed record the relay
+has already taken is refused (409) for twenty minutes; a restart forgets that list, and the ten-minute freshness of `at`
+bounds a replay after it. `scope` is required on every act (the cycle).
 
 ## Playing
 

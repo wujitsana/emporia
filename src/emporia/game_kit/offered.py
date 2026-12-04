@@ -38,14 +38,18 @@ def short(module_type: str) -> str:
     return rest.rpartition(":")[0] if ns == "emporia" and ":" in rest else module_type
 
 
-def universe() -> dict[str, bool]:
-    """{short name: offered by default} for every game a new session may take, plus the Lore."""
+def session_names() -> dict[str, bool]:
+    """{short name: offered by default} for every game a new session may take."""
     from emporia.module_sdk import MODULE_REGISTRY, is_retired
     from emporia.standing import game_module_types
-    out = {short(t): bool(getattr(MODULE_REGISTRY[t], "OFFERED_BY_DEFAULT", True))
-           for t in game_module_types() if not is_retired(MODULE_REGISTRY[t])}
+    return {short(t): bool(getattr(MODULE_REGISTRY[t], "OFFERED_BY_DEFAULT", True))
+            for t in game_module_types() if not is_retired(MODULE_REGISTRY[t])}
+
+
+def universe() -> dict[str, bool]:
+    """{short name: offered by default} for every game a new session may take, plus the Lore and the relay-wide games."""
     from emporia.game_kit.world import REGISTRY
-    return {**out, LORE: True, **{n: bool(g.OFFERED_BY_DEFAULT) for n, g in REGISTRY.items() if n != LORE}}
+    return {**session_names(), LORE: True, **{n: bool(g.OFFERED_BY_DEFAULT) for n, g in REGISTRY.items() if n != LORE}}
 
 
 def module_of(name: str) -> str:

@@ -745,6 +745,10 @@ on the relay's word, and says: the events of a record window (public things on t
 A relay-wide game other than the Lore takes its moves in one envelope, `POST /games/{name}/join` and `POST /games/{name}/act`
 (`{action, scope, body, at, signature}`; join is `{on, at, signature}`). The Lore is served through the same routes, and its
 own routes above stay as they are.
+A join signs `action: "join"`, `scope: ""` and body `{"on": bool}`; `at` is within ten minutes of the relay's clock. Statuses:
+400 stale or malformed `at`, 403 signature or role, 404 not offered, 409 wrong window or cycle or a record already taken,
+422 shape. For the Lore the envelope carries its own records: `scope` is the chapter, `body` the old route's body less
+`at` and `signature`, and the signature is its `lore-seal`, `lore-ballot` or `lore-join` one.
 
 | Record | Fields | Route |
 |---|---|---|

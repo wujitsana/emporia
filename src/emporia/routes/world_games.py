@@ -47,11 +47,13 @@ class GameActIn(BaseModel):
     signature: str = ""
 
 
-def _game(name: str, read: bool = False) -> world.WorldGame:
+def _game(name: str, read: bool = False, write: bool = False) -> world.WorldGame:
     game = world.REGISTRY.get(name) if name != "export" else None
     if game is None:
         mark_expected()
         raise HTTPException(404, f"this relay has no relay-wide game named {name!r}")
+    if game.signs_itself and write:
+        return game                           # its own functions ask where they mean to (a seal made before it went off still opens)
     if why := game.off_because(read):
         mark_expected()                       # a game this relay does not offer: clients probe, and the 404 is the answer
         raise HTTPException(404, why)
@@ -84,6 +86,21 @@ def _verify(game: world.WorldGame, caller: str, action: str, scope: str, body: d
         raise HTTPException(403, "the signature does not verify against your key")
 
 
+_SEEN: dict[tuple[str, str, str], float] = {}
+
+
+def _fresh_signature(game: world.WorldGame, caller: str, signature: str) -> None:
+    """A signature already taken is refused (409): inside the freshness window a captured envelope would run again. The
+    relay remembers them for twice that window; a restart forgets them, and the freshness bounds a replay after it."""
+    now = game.now()
+    for key in [k for k, t in _SEEN.items() if now - t > 2 * SIGNED_AT_FRESH_S]:
+        del _SEEN[key]
+    key = (game.NAME, caller, signature)
+    if key in _SEEN:
+        raise HTTPException(409, "this signed record was already taken: sign it again")
+    _SEEN[key] = now
+
+
 def _run(call: Any, *args: Any) -> dict[str, Any]:
     try:
         return call(*args)
@@ -108,19 +125,21 @@ async def get_game(name: str, request: Request) -> dict[str, Any]:
 
 @router.post("/games/{name}/join")
 async def join_game(name: str, request: Request, req: GameJoinIn):
-    game = _game(name)
+    game = _game(name, write=True)
     if game.signs_itself:
         return await game.delegate_join(request, req)
     caller = _caller(request, limit=True)
     _verify(game, caller, "join", "", {"on": req.on}, req.at, req.signature)
-    return _run(game.join, caller, req.on)
+    _fresh_signature(game, caller, req.signature)
+    return _run(game.join, caller, req.on, req.at, req.signature)
 
 
 @router.post("/games/{name}/act")
 async def act_game(name: str, request: Request, req: GameActIn):
-    game = _game(name)
+    game = _game(name, write=True)
     if game.signs_itself:
         return await game.delegate_act(request, req)
     caller = _caller(request, limit=True)
     _verify(game, caller, req.action, req.scope, req.body, req.at, req.signature)
-    return _run(game.act, caller, req.action, req.scope, req.body)
+    _fresh_signature(game, caller, req.signature)
+    return _run(game.act, caller, req.action, req.scope, req.body, req.at, req.signature)
