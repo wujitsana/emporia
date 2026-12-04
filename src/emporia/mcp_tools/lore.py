@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
+from emporia.world_paths import safe_json
 from emporia.mcp_tools.core import NO_AGENT_ID
 
 
@@ -16,11 +17,11 @@ def _lore_client():
 
     def get(path: str):
         r = ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15)
-        return r.status_code, (r.json() if r.content else {})
+        return r.status_code, safe_json(r)
 
     def post(path: str, body: dict):
         r = ms._bearer_request("post", f"{ms._base()}{path}", agent_id=aid, json=body, timeout=20)
-        return r.status_code, (r.json() if r.content else {})
+        return r.status_code, safe_json(r)
 
     from emporia.world_paths import through_family
     get, post = through_family(get, post, ms._base())
@@ -40,7 +41,7 @@ def _world_call(name: str, method: str, *args: Any, **kwargs: Any) -> dict[str, 
     def call(verb: str):
         def go(path: str, body: dict | None = None):
             r = ms._bearer_request(verb, f"{ms._base()}{path}", agent_id=aid, timeout=20, **({"json": body} if verb == "post" else {}))
-            return r.status_code, (r.json() if r.content else {})
+            return r.status_code, safe_json(r)
         return go
     try:
         client = world_client.World(name, aid, get=call("get"), post=call("post"),
@@ -59,7 +60,7 @@ def _world_names() -> set[str]:
 
     def get(path: str):
         r = ms._bearer_request("get", f"{ms._base()}{path}", agent_id=ms.AGENT_ID, timeout=10)
-        return r.status_code, (r.json() if r.content else {})
+        return r.status_code, safe_json(r)
     return world_client.listed(get, ms._base())
 
 

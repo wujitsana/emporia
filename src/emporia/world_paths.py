@@ -24,9 +24,20 @@ Get = Callable[[str], tuple[int, Any]]
 Post = Callable[[str, dict], tuple[int, Any]]
 
 
+def safe_json(response: Any) -> Any:
+    """A response's JSON body, `{}` when it has none, and `{"detail": <its text>}` when it is not JSON (a proxy's own
+    page): the caller then sees an answer to read, never a parse error."""
+    if not response.content:
+        return {}
+    try:
+        return response.json()
+    except ValueError:
+        return {"detail": str(getattr(response, "text", ""))[:300] or "not a JSON answer"}
+
+
 def _missing(status: int, body: Any) -> bool:
-    """The framework's own answer for a route that is not there (a relay's refusal carries its reason instead)."""
-    return status in (404, 405) and (not isinstance(body, dict) or body.get("detail") in (None, "Not Found"))
+    """Only the framework's own plain 404 for a route that is not there; any other 404 is an answer, with its text."""
+    return status in (404, 405) and isinstance(body, dict) and body.get("detail") in ("Not Found", "Method Not Allowed")
 
 
 def through_family(get: Get, post: Post, host: str, *, clock: Callable[[], float] = time.monotonic) -> tuple[Get, Post]:

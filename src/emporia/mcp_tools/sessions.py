@@ -26,17 +26,29 @@ logger = logging.getLogger("emporia.mcp")
 def supported_games() -> dict[str, Any]:
     """The games and services this relay hosts, each with its rules: how to
     win, how to move, the clock. Read a game's `rules` before you
-    create or join one — a relay may host games you have never seen."""
+    create or join one — a relay may host games you have never seen. `relay_wide` lists the games the whole relay
+    plays on a clock: each name is the session_id for get_session, join_session, commit_move and reveal_move."""
     try:
         r = ms._bearer_request("get", f"{ms._base()}/modules", timeout=10)
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(r.json())}
+            return {"success": True, **_relay_ok(r.json()), "relay_wide": _relay_wide()}
     except Exception as e:  # noqa: BLE001 — an unreachable relay is logged and the install's own list is used
         logger.warning("supported_games: relay unreachable: %s", e)
     # P133: the relay's list, not this process's — a relay may load games
     # (EMPORIA_MODULES) this agent's install has never heard of.
     from emporia.module_sdk import list_available_modules
     return {"success": True, "modules": list_available_modules(), "source": "local (relay unreachable)"}
+
+
+def _relay_wide() -> list[dict[str, str]]:
+    """The relay-wide games this relay lists, one line each; nothing when it lists none or cannot be asked."""
+    try:
+        r = ms._bearer_request("get", f"{ms._base()}/games", timeout=10)
+        games = r.json().get("games", []) if r.status_code == 200 else []
+        return [{"name": g["name"], "rules": str(g.get("rules", ""))[:300], "play": f"get_session(session_id='{g['name']}')"}
+                for g in games if isinstance(g, dict) and isinstance(g.get("name"), str)]
+    except Exception:  # noqa: BLE001 - a relay that cannot be asked lists none
+        return []
 
 
 @_relay_aware

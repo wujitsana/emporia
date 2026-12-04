@@ -179,11 +179,13 @@ class World:
         d, bad = self._read()
         if bad:
             return bad
+        if not isinstance(payload, dict):
+            return {"success": False, "error": "payload: an object, e.g. {...}. Nothing was sent"}
         row, why = self._row(d, "act", action)
         if row is None:
             return {"success": False, "error": why}
         if row.get("shape") and (problem := A.shape_problem(row["shape"], payload, {}, "payload")):
             return {"success": False, "error": f"{problem} (the shape {A.MARK}: {A.example(row['shape'])}). Nothing was sent"}
-        env = self._envelope(d["relay_id"], row["name"], str(d.get("scope", "")), payload if isinstance(payload, dict) else {})
+        env = self._envelope(d["relay_id"], row["name"], str(d.get("scope", "")), payload)
         status, r = self._post(f"/games/{self.name}/act", env)
         return {"success": True, **r} if status == 200 else _err(status, r)

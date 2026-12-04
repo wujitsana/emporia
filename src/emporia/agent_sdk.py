@@ -27,7 +27,7 @@ from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 from emporia import backoff as backoff_mod
 from emporia.rand_game import session_data
 from emporia import paid_inflight, session_cache, signing
-from emporia.older_relay import not_on_this_relay as _not_on_this_relay
+from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
 from emporia.sdk_fee import fee_leg; from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
@@ -2774,11 +2774,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def _status_get(self, path: str) -> tuple[int, Any]:
         r = await self._bearer_request("get", f"{self.relay_url}{path}")
-        return r.status_code, (r.json() if r.content else {})
+        return r.status_code, _safe_json(r)
 
     async def _status_post(self, path: str, body: dict[str, Any]) -> tuple[int, Any]:
         r = await self._bearer_request("post", f"{self.relay_url}{path}", json=body)
-        return r.status_code, (r.json() if r.content else {})
+        return r.status_code, _safe_json(r)
 
     async def _act_result(self, session_id: str, action_type: str, payload: dict[str, Any], rationale: str,
                           say: str = "") -> dict[str, Any]:
