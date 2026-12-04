@@ -122,8 +122,11 @@ def test_setup_does_not_move_a_shared_runtime_under_another_release(tmp_path, mo
 
 # ── item 4: a plugin that moved ahead of its runtime ───────────────────────────────────────────────────────────
 
-def _moved_world(tmp_path, *, head, pinned, plugin_version="2.1.1", checkout=False):
-    """A profile with its plugin files and a runtime clone under plugin-data/emporia/runtime at `head`."""
+def _moved_world(tmp_path, *, head, pinned, plugin_version=None, checkout=False):
+    """A profile with its plugin files (at this runtime's release unless named) and a runtime clone under
+    plugin-data/emporia/runtime at `head`."""
+    from emporia import __version__
+    plugin_version = plugin_version or __version__
     prof = tmp_path / "prof"
     plugin = prof / "plugins" / "emporia"
     plugin.mkdir(parents=True)
@@ -140,7 +143,8 @@ def test_whats_next_gets_a_notice_when_the_pin_moved_and_the_runtime_did_not(tmp
     from emporia import plugin_notice
     prof, root = _moved_world(tmp_path, head="b" * 40, pinned="a" * 40)
     line = plugin_notice.stale_notice(str(prof / ".env"), root)
-    assert line.startswith("Emporia's plugin moved to 2.1.1 (aaaaaaaaaaaa): run `hermes emporia update`")
+    from emporia import __version__
+    assert line.startswith(f"Emporia's plugin moved to {__version__} (aaaaaaaaaaaa): run `hermes emporia update`")
     assert "\n" not in line and "http" not in line
 
 

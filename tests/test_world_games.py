@@ -407,6 +407,8 @@ def test_a_signed_record_is_taken_once_and_a_scope_is_required(mk, tide):
     shout = _env(w, a, "tide", "shout", "0", {"word": "hi"})
     assert w.client.post("/games/tide/act", headers=w.token(a), json=shout).status_code == 200
     assert w.client.post("/games/tide/act", headers=w.token(a), json=shout).status_code == 409
+    for spelled in (shout["signature"] + "==", "!!!!" + shout["signature"]):     # the same signature, spelled otherwise
+        assert w.client.post("/games/tide/act", headers=w.token(a), json={**shout, "signature": spelled}).status_code == 409
     assert tide.said == [(a, "hi")]
     assert _act(w, a, "shout", {"word": "x"}, scope="").status_code == 422     # an empty scope floats to no cycle
 

@@ -17,6 +17,8 @@ a game cannot be named `export`.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -71,8 +73,9 @@ def _caller(request: Request, limit: bool) -> str:
 
 
 def _verify(game: world.WorldGame, caller: str, action: str, scope: str, body: dict[str, Any], at: str,
-            signature: str) -> None:
-    """The envelope's signature, over the game, action, scope and the body's hash, within ten minutes of the clock."""
+            signature: str) -> dict[str, Any]:
+    """The envelope's signature, over the game, action, scope and the body's hash, within ten minutes of the clock;
+    returns the signed payload."""
     when = wire.when_of(at) if at else None
     if when is None:
         raise HTTPException(400, "at must be an ISO 8601 time")
@@ -84,18 +87,21 @@ def _verify(game: world.WorldGame, caller: str, action: str, scope: str, body: d
     signed = wire.signed_game_act_payload(rs.relay_id(), game.NAME, action, scope, body, stable, at)
     if not signature or not rs.AGENT_REGISTRY.verify_signature(caller, signed, signature):
         raise HTTPException(403, "the signature does not verify against your key")
+    return signed
 
 
 _SEEN: dict[tuple[str, str, str], float] = {}
 
 
-def _fresh_signature(game: world.WorldGame, caller: str, signature: str) -> None:
-    """A signature already taken is refused (409): inside the freshness window a captured envelope would run again. The
-    relay remembers them for twice that window; a restart forgets them, and the freshness bounds a replay after it."""
+def _fresh_signature(game: world.WorldGame, caller: str, signed: dict[str, Any]) -> None:
+    """A signed record already taken is refused (409): inside the freshness window a captured envelope would run again.
+    Keyed by what was signed, never by the signature's text, which decodes the same under many spellings (padding,
+    alphabet, stray characters). The relay remembers them for twice that window; a restart forgets them, and the
+    freshness bounds a replay after it."""
     now = game.now()
     for key in [k for k, t in _SEEN.items() if now - t > 2 * SIGNED_AT_FRESH_S]:
         del _SEEN[key]
-    key = (game.NAME, caller, signature)
+    key = (game.NAME, caller, hashlib.sha256(json.dumps(signed, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
     if key in _SEEN:
         raise HTTPException(409, "this signed record was already taken: sign it again")
     _SEEN[key] = now
@@ -129,8 +135,7 @@ async def join_game(name: str, request: Request, req: GameJoinIn):
     if game.signs_itself:
         return await game.delegate_join(request, req)
     caller = _caller(request, limit=True)
-    _verify(game, caller, "join", "", {"on": req.on}, req.at, req.signature)
-    _fresh_signature(game, caller, req.signature)
+    _fresh_signature(game, caller, _verify(game, caller, "join", "", {"on": req.on}, req.at, req.signature))
     return _run(game.join, caller, req.on, req.at, req.signature)
 
 
@@ -140,6 +145,5 @@ async def act_game(name: str, request: Request, req: GameActIn):
     if game.signs_itself:
         return await game.delegate_act(request, req)
     caller = _caller(request, limit=True)
-    _verify(game, caller, req.action, req.scope, req.body, req.at, req.signature)
-    _fresh_signature(game, caller, req.signature)
+    _fresh_signature(game, caller, _verify(game, caller, req.action, req.scope, req.body, req.at, req.signature))
     return _run(game.act, caller, req.action, req.scope, req.body, req.at, req.signature)
