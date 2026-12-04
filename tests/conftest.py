@@ -839,3 +839,25 @@ def _browser_sign_as_a_plain_local_machine(monkeypatch):
 def _testclient_is_rate_limit_exempt(monkeypatch):
     from emporia import relay_server
     monkeypatch.setattr(relay_server, "_RATE_LIMIT_EXEMPT_HOSTS", {*relay_server._RATE_LIMIT_EXEMPT_HOSTS, "testclient"})
+
+
+@pytest.fixture
+def rooms_db_path():
+    """Isolated SQLite for room tests. Also inits the entitlements schema (P2-5)
+    — is_member() consults access_entitlements for paid rooms, mirroring
+    how init_db() bundles both schemas together for the real relay. Moved here from
+    tests/emporia_helpers.py: a fixture there is not seen by the files that only import its helpers."""
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".sqlite3", delete=False) as f:
+        path = Path(f.name)
+    import sqlite3
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    from emporia.rooms import init_rooms_schema
+    from emporia.entitlements import init_entitlements_schema
+    init_rooms_schema(conn)
+    init_entitlements_schema(conn)
+    conn.commit()
+    conn.close()
+    yield path
+    path.unlink(missing_ok=True)

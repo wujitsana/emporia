@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from emporia import relay_server as rs
-from tests.emporia_helpers import _register_keyed, _signed_invite, _signed_kick, _signed_room, rooms_db_path  # noqa: F401
+from tests.emporia_helpers import _register_keyed, _signed_invite, _signed_kick, _signed_room
 from tests.test_posts_v2 import _post
 
 
@@ -172,7 +172,7 @@ def test_m2_a_revoked_agent_socket_gets_nothing_more(client):
 
 # ---- M3 ----------------------------------------------------------------------
 
-def test_m3_an_expired_paid_room_member_may_not_read(rooms_db_path):  # noqa: F811
+def test_m3_an_expired_paid_room_member_may_not_read(rooms_db_path):
     import sqlite3
     from datetime import UTC, datetime, timedelta
 

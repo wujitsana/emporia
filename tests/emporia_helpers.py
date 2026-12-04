@@ -7,7 +7,6 @@ import re
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, patch
-import pytest
 
 
 def _stable_of(agent: str) -> str:
@@ -446,31 +445,6 @@ def _settlement_matrix_room(client, room_type, gate_type):
         "transfer_status": "direct", "payer_id": payer,
     })
     return room_id, payer, stranger
-
-
-# ============================================================================
-# Rooms — data layer (direct, no HTTP)
-# ============================================================================
-
-@pytest.fixture
-def rooms_db_path():
-    """Isolated SQLite for room tests. Also inits the entitlements schema (P2-5)
-    — is_member() consults access_entitlements for paid rooms, mirroring
-    how init_db() bundles both schemas together for the real relay."""
-    import tempfile
-    with tempfile.NamedTemporaryFile(suffix=".sqlite3", delete=False) as f:
-        path = Path(f.name)
-    import sqlite3
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    from emporia.rooms import init_rooms_schema
-    from emporia.entitlements import init_entitlements_schema
-    init_rooms_schema(conn)
-    init_entitlements_schema(conn)
-    conn.commit()
-    conn.close()
-    yield path
-    path.unlink(missing_ok=True)
 
 
 def _key_unreadable_but_for_sign_in():
