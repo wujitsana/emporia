@@ -27,7 +27,10 @@ from emporia import relay_server as rs
 from emporia.modules import lore as C
 
 DAY = 86_400
-_timeline = itertools.count(1)
+# One counter for the whole run, kept on e2e_lore (imported once): pytest imports this file as `test_lore_relay` and
+# `from tests.test_lore_relay import ...` imports it again; two counters gave two worlds the same days on the one DB,
+# and one's posts made the other's quiet day busy.
+_timeline = E.__dict__.setdefault("_worlds_made", itertools.count(1))
 
 
 @pytest.fixture
