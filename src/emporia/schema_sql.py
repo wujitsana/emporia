@@ -3,7 +3,7 @@
 There is no migration chain: a database from before is refused by name at start-up, and `emporia relay upgrade`
 (`schema_upgrade.py`) carries it forward by diffing against this file (additive changes only). Keep a change additive
 (a new table, index, or a column that is nullable or has a default); bump `SCHEMA_VERSION`, update the fingerprint in
-`tests/test_emporia.py`. Newer tables live in `schema_v67.py`, `schema_v68.py`.
+`tests/test_emporia_20_docs_env_installer.py`. Newer tables live in `schema_v67.py`, `schema_v68.py`.
 """
 
 SCHEMA_SQL = """

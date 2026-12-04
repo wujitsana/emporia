@@ -1,5 +1,6 @@
 """The x factor's routes (`emporia.routes.recognition`), reviewed: their auth posture and which reads the dashboard does
-not call yet. `tests/test_emporia.py` merges these into its route guards, which keeps that file under its size baseline."""
+not call yet. The route guards
+(`tests/test_emporia_03_route_guards.py`, `tests/test_emporia_20_docs_env_installer.py`) merge these in, which keeps those files under their size baselines."""
 
 # Signed in (`_caller`: `_dashboard_agent_id`, 401 without it), and each write carries the agent's own signature.
 AUTHENTICATED = {

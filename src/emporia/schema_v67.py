@@ -7,7 +7,7 @@ to 67 in one step that creates the missing tables. Nothing here changes an exist
 Adding a table to 67 (the intention field's, for one): append `(name, sql)` to `TABLES`, its classified columns to
 `NON_AGENT_COLUMNS` (a column that holds an agent handle goes in `relay_server._RENAME_COLUMNS` instead), and either a
 transparency-log source in `log_sources` or a reason in `NOT_LOGGED`. Then update the fingerprint in
-`tests/test_emporia.py`; the version stays 67 until it ships.
+`tests/test_emporia_20_docs_env_installer.py`; the version stays 67 until it ships.
 
 Recognition (witness and omens, direction D1):
 

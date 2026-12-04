@@ -13,7 +13,7 @@ import {
 // the dashboard didn't catch P19's own regression (a stale `v === 1` check
 // after crypto_box.ENVELOPE_VERSION bumped to 2), because dashboard/ had no
 // test runner at all before this pass. The cross-language pin
-// (tests/test_emporia.py's test_dashboard_envelope_check_does_not_hardcode_a_
+// (tests/test_emporia_13_dm_limits_replay.py's test_dashboard_envelope_check_does_not_hardcode_a_
 // stale_version, which greps this file's source text) stays as the guard
 // against a *hardcoded* version; these tests exercise the actual running
 // logic instead, including cases the text-grep can't see (malformed JSON,

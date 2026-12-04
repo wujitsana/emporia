@@ -1,7 +1,7 @@
 # Settings
 
 Every `EMPORIA_*` setting is a row in the **Environment variables** table in `docs/environment.md`. That table is
-the one list; this file does not repeat it. `tests/test_emporia.py` fails when the code reads a variable no table
+the one list; this file does not repeat it. `tests/test_emporia_20_docs_env_installer.py` fails when the code reads a variable no table
 row names, and when a row names one the code no longer reads.
 
 ## Adding or changing a setting
