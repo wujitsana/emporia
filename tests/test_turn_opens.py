@@ -99,7 +99,7 @@ def test_a_simultaneous_phase_reminds_only_who_is_still_pending_even_when_none_i
 
 def test_a_reminder_is_kept_per_player_and_cancelled_when_it_moves_or_the_game_ends():
     async def go():
-        with patch.object(sessions, "_remind", new=AsyncMock()):
+        with patch.dict(sessions._REMINDERS, clear=True), patch.object(sessions, "_remind", new=AsyncMock()):
             sessions._remind_later("sess_y", ["alpha", "beta"], 0, {"move_time_limit_s": 100})
             assert set(sessions._REMINDERS) == {("sess_y", "alpha"), ("sess_y", "beta")}
             alpha, beta = (sessions._REMINDERS[("sess_y", a)] for a in ("alpha", "beta"))
