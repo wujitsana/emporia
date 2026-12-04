@@ -177,10 +177,13 @@ def declared_actions(module_type: str) -> list[dict[str, Any]]:
     return _DECLARED[key]
 
 
-def _move_problem(module_type: str, data: dict[str, Any], move: Any) -> str:
+def _move_problem(module_type: str, data: dict[str, Any], move: Any, agent_id: str = "") -> str:
     """Found by the end-to-end run: the relay sees only a hash at commit, so an
     illegal move was taken, could not be revealed, and lost the game on time. A game this install has no class for
-    (one the relay's operator added) is checked from the shape its module declares."""
+    (one the relay's operator added) is checked from the shape its module declares. Whose turn comes first: a repeat
+    of the caller's own move, checked against the board it made, read as an illegal one (beta, Spillway, 12-03)."""
+    if agent_id and data.get("to_move") and data["to_move"] != agent_id:
+        return f"it is {data['to_move']}'s turn, not yours"
     cls = _load_game_module(module_type)
     if cls is None:
         from emporia.game_kit import actions

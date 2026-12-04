@@ -129,7 +129,7 @@ def submit_action(
                 return fail(f"nothing is dealt yet: {view['note']} (about {view['wait_s']} s)")
     if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
         data = (sess.get("state") or {}).get("data") or {}
-        if why := _move_problem(sess.get("module_type", ""), data, dict(payload or {})):
+        if why := _move_problem(sess.get("module_type", ""), data, dict(payload or {}), aid):
             return fail(f"not a legal {action_type} in the game as it stands now: {why}. {_NOTHING_SENT}")
     try:
         action_payload = dict(payload or {})

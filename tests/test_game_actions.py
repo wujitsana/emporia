@@ -93,3 +93,13 @@ def test_a_declared_example_is_never_kept_and_numbers_are_bounded():
     assert actions.example(rows[0]["shape"]) == "a list of some entries (a whole number each)"
     assert "example" not in rows[1]["shape"] and "example" not in rows[2]["shape"]
     assert actions.example(rows[1]["shape"]) == "a whole number between 0 and 9"
+
+
+def test_a_repeat_of_your_own_drop_is_read_as_not_your_turn_not_as_an_illegal_move():
+    """beta, 12-03: a second send of its Spillway drop, checked against the board the first one made, came back as
+    "channel 4 is shut this turn". Whose turn is checked first; the mover's own check is unchanged."""
+    data = {"gate_ready": True, "gate": 4, "open": [1, 2, 3, 5, 6], "to_move": "alpha", "gate_round": 9}
+    assert turns._move_problem("emporia:spillway:v1", data, {"channel": 4}, "beta") == "it is alpha's turn, not yours"
+    assert "shut this turn" in turns._move_problem("emporia:spillway:v1", data, {"channel": 4}, "alpha")
+    assert "shut this turn" in turns._move_problem("emporia:spillway:v1", data, {"channel": 4})   # no caller named
+    assert turns._move_problem("emporia:spillway:v1", {**data, "to_move": None}, {"channel": 1}, "beta") == ""
