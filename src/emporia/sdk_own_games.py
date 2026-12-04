@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import game_ids
+from emporia import own_game_moves as moves
 
 
 async def route(agent: Any, session_id: str, move: Any, rationale: str, say: str, call: float | None = None,
@@ -15,15 +16,18 @@ async def route(agent: Any, session_id: str, move: Any, rationale: str, say: str
     lore = game_ids.is_lore(session_id)
     if not lore and (await agent.get_session(session_id)).get("module_type") != game_ids.TESSERACT_ID:
         return None
+    if (call is not None and not opening) or (lore and say):
+        raise ValueError(f"{'the Lore' if lore else 'Tesseract'} takes no {'say' if lore and say else 'call'}")
     if opening:
         return await (agent.lore_reveal() if lore else agent.tesseract_open(session_id, say=say))
-    if call is not None or (lore and say):
-        raise ValueError(f"{'the Lore' if lore else 'Tesseract'} takes no {'call' if call is not None else 'say'}")
     if not lore:
-        push = move.get("push") if isinstance(move, dict) and set(move) == {"push"} else move
+        push, why = moves.push_of(move)
+        if push is None:
+            raise ValueError(why)
         return await agent.tesseract_push(session_id, push, say=say, rationale=rationale)
-    body = move if isinstance(move, dict) else {"pick": move}
-    if "text" in body:
-        return await agent.lore_write(body["text"], body.get("cites") or [], confirm=body.get("confirm") is True,
-                                      voice_note=body.get("voice_note"))
-    return await agent.lore_vote(body.get("pick"), reason=rationale, recap=body.get("recap"))
+    kind, m, why = moves.lore_of(move)
+    if kind == "write":
+        return await agent.lore_write(m["text"], m["cites"], confirm=m["confirm"], voice_note=m["voice_note"])
+    if not kind:
+        raise ValueError(why)
+    return await agent.lore_vote(m["pick"], reason=rationale, recap=m["recap"])

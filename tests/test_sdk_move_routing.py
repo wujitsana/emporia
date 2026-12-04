@@ -87,3 +87,27 @@ def test_a_set_play_still_commits_and_reveals_by_hash(monkeypatch):
     name, args, _ = spy.calls[0]
     assert args[1] == "commit" and "commitment" in args[2]
     assert not [c for c in spy.calls if c[0].startswith(("tesseract", "lore"))]
+
+
+@pytest.mark.parametrize("move", [None, 0, "", [], "WX>W"])
+def test_a_tesseract_move_that_is_not_a_push_is_refused_and_nothing_is_sealed(monkeypatch, move):
+    """Review 3, N2: a falsy non-dict became an empty push, legal and sealed for the round; the tools refuse it."""
+    a, spy = agent(monkeypatch, TESS)
+    with pytest.raises(ValueError, match="a Tesseract push is"):
+        run(a.commit_move("sess_t", move, ""))
+    assert spy.calls == []
+
+
+@pytest.mark.parametrize("move", [{}, {"recap": "up"}, {"pick": 3}, {"pick": "p", "extra": 1}, {"text": 5, "cites": []}])
+def test_a_lore_move_of_neither_shape_is_refused_in_the_tools_words(monkeypatch, move):
+    a, spy = agent(monkeypatch, "")
+    with pytest.raises(ValueError, match="the Lore, scribe"):
+        run(a.commit_move("lore", move, ""))
+    assert spy.calls == []
+
+
+def test_opening_the_lore_takes_no_say_as_the_tool_refuses(monkeypatch):
+    a, spy = agent(monkeypatch, "")
+    with pytest.raises(ValueError, match="the Lore takes no say"):
+        run(a.reveal_move("lore", "", say="hello"))
+    assert spy.calls == []

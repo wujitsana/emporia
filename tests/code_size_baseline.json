@@ -149,7 +149,7 @@
   "src/emporia/routes/rooms.py::send_room_message": 187,
   "src/emporia/routes/sessions/action.py::submit_action": 258,
   "src/emporia/routes/sessions/create.py::create_session": 151,
-  "src/emporia/routes/sessions/join.py::join_session": 89,
+  "src/emporia/routes/sessions/join.py::join_session": 84,
   "src/emporia/routes/standing.py::counterparty_record": 107,
   "src/emporia/routes/standing.py::quests_body": 113,
   "src/emporia/shared_topics.py::import_carried": 83,

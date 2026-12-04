@@ -145,3 +145,20 @@ def test_the_practice_fact_is_additive_for_the_previous_release():
 def test_a_practice_item_never_makes_a_round_busy():
     from emporia.mcp_tools import notices
     assert "practice" in notices._STANDING_KINDS
+
+
+def test_a_siblings_counted_table_the_join_refuses_is_never_offered_as_practice(w):
+    """Review 3, S1: a join refuses a second seat of one operator at a counted table of three or more (Liar's dice);
+    the practice list applies the join's own rule, so it never offers that table."""
+    from conftest import make_test_commit, signed_session_body
+    from emporia import wire
+    me = agents(w, 1)[0]
+    sibling = w.register("sibling_" + me, operator=me)
+    body = signed_session_body(sibling, {"module_type": "emporia:liars-dice:v1", "config": {"players": 3}})
+    dice = wire.session_id_for(body["nonce"])
+    r = w.client.post("/sessions", json={**body, "rand_commit": make_test_commit(dice, sibling, 0)}, headers=w.hdr(sibling))
+    assert r.status_code == 200, r.text
+    tess = w.create(sibling, players=3, practice=True)
+    listed = [p["session_id"] for p in facts_of(w, me)["practice"]]
+    assert tess in listed and dice not in listed
+    assert W._seat_open(me, tess) and not W._seat_open(me, dice) and not W._seat_open(me, "sess_none")

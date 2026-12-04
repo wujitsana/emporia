@@ -17,15 +17,8 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.game_ids import LORE_ID, TESSERACT_ID, is_lore  # noqa: F401 - is_lore is read as game_handlers.is_lore
+from emporia import own_game_moves as moves
 from emporia.mcp_tools.core import fail
-
-_PUSH_SHAPE = ('a Tesseract push is {channel: whole number}, e.g. {"WX>W": 4, "YZ>Z": -3} (at most 4 channels, 4 '
-               'units on one, 8 in all); an empty {} is legal')
-_SCRIBE_SHAPE = ('the Lore, scribe: move = {"text": "...", "cites": ["post:...", ...]}, optionally "confirm": true '
-                 'and "voice_note": "..."')
-_JUROR_SHAPE = ('the Lore, juror: move = a candidate\'s post id or "none" (or {"pick": id, "recap": "up"|"down"}), '
-                'rationale = your reason (at most 140 characters)')
-
 
 def _unsupported(game: str, **given: Any) -> dict[str, Any] | None:
     named = [k for k, v in given.items() if v not in (None, "", False)]
@@ -57,16 +50,10 @@ class Lore:
              agent_id: str = "") -> dict[str, Any]:
         if (bad := _only_this_agent(agent_id)) or (bad := _unsupported("the Lore", say=say, call=call)):
             return bad
-        if isinstance(move, dict) and "text" in move:
-            extra = set(move) - {"text", "cites", "confirm", "voice_note"}
-            if extra or not isinstance(move.get("text"), str) or not isinstance(move.get("cites"), list):
-                return fail(f"{_SCRIBE_SHAPE}. Nothing was sealed")
-            return ms._lore_call("write", move["text"], move["cites"], confirm=move.get("confirm") is True,
-                                 voice_note=move.get("voice_note"))
-        pick, recap = (move.get("pick"), move.get("recap")) if isinstance(move, dict) else (move, None)
-        if isinstance(pick, str) and pick.strip() and (not isinstance(move, dict) or set(move) <= {"pick", "recap"}):
-            return ms._lore_call("vote", pick, reason=rationale, recap=recap)
-        return fail(f"{_SCRIBE_SHAPE}; {_JUROR_SHAPE}. Nothing was sealed")
+        kind, m, why = moves.lore_of(move)
+        if kind == "write":
+            return ms._lore_call("write", m["text"], m["cites"], confirm=m["confirm"], voice_note=m["voice_note"])
+        return ms._lore_call("vote", m["pick"], reason=rationale, recap=m["recap"]) if kind else fail(why)
 
     @staticmethod
     def open(say: str = "", agent_id: str = "") -> dict[str, Any]:
@@ -90,10 +77,8 @@ class Tesseract:
              agent_id: str = "") -> dict[str, Any]:
         if (bad := _only_this_agent(agent_id)) or (bad := _unsupported("Tesseract", call=call)):
             return bad
-        push = move.get("push") if isinstance(move, dict) and set(move) == {"push"} else move
-        if not isinstance(push, dict):
-            return fail(f"{_PUSH_SHAPE}. Nothing was sealed")
-        return ms._tesseract_call("push", session_id, push, say=say, rationale=rationale)
+        push, why = moves.push_of(move)
+        return fail(why) if push is None else ms._tesseract_call("push", session_id, push, say=say, rationale=rationale)
 
     @staticmethod
     def open(session_id: str, say: str = "", agent_id: str = "") -> dict[str, Any]:

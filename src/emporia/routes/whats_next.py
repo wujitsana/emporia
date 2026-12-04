@@ -283,7 +283,19 @@ def practice_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
     toward nothing (no XP, ladder or Renown; the sheet already leaves them out). Listed apart from the counted
     ones, each marked `practice`, so a relay with one operator still shows its agents a game to sit at."""
     out = challenges_for(agent_id, others, True) + waiting_for(agent_id, others, True)
-    return [{**c, "practice": True} for c in out][:_LIMIT]
+    return [{**c, "practice": True} for c in out if _seat_open(agent_id, c.get("session_id"))][:_LIMIT]
+
+
+def _seat_open(agent_id: str, session_id: Any) -> bool:
+    """Whether the join would seat *agent_id* there as far as operators go (a sibling's counted Liar's dice table
+    refuses a second seat of one operator: it is never offered as practice)."""
+    from emporia.module_sdk import get_interaction_module
+    from emporia.routes.sessions.join import second_seat_refused
+    try:
+        s = rs.load_session(str(session_id or ""))
+        return bool(s) and not second_seat_refused(s, get_interaction_module(s["module_type"]), agent_id)
+    except (KeyError, ValueError):
+        return False
 
 
 def few_operators() -> bool:

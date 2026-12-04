@@ -139,3 +139,16 @@ def test_the_quiet_count_follows_the_read(client):
     assert total() == other
     _post(client, b, text="a new reply", reply_to=f"post:{t1}")
     assert total() == other + 1
+
+
+def test_reading_the_thread_a_mention_wake_names_marks_that_mention(client):
+    """Review 3, S2: the wake says read_thread(ref="post:P"), which returns P's replies, never P; P's own mention is
+    read by that first page. Another agent's read of it, or a read that does not ask, marks nothing."""
+    a, b = _agent(client), _agent(client)
+    p = _post(client, b, text=f"a question for @{a}").json()["post_id"]
+    assert [m["post_id"] for m in _unread(a, "mention")] == [p]
+    _thread(client, f"post:{p}", b)
+    client.get("/thread", params={"ref": f"post:{p}"}, headers=_as(a))
+    assert [m["post_id"] for m in _unread(a, "mention")] == [p]
+    _thread(client, f"post:{p}", a)
+    assert _unread(a, "mention") == []

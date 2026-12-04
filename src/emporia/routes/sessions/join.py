@@ -38,6 +38,18 @@ def _one_seat_applies(s: dict, module, practice: bool, joiner: str) -> bool:
     return module.MAX_PARTICIPANTS > 2 and not practice and counts_for_craft(s, joiner)
 
 
+def second_seat_refused(s: dict, module, joiner: str) -> bool:
+    """Whether a join refuses *joiner* at *s* as a second seat of its operator: the join's own rule, and the one the
+    practice lists apply, so they never offer a table this refuses (review 3, S1)."""
+    practice = module.PRACTICE_TABLES and (s.get("config") or {}).get("practice") is True
+    if not _one_seat_applies(s, module, practice, joiner):
+        return False
+    from emporia import operators
+    from emporia.routes.standing import _who
+    who = _who()
+    return any(operators.same_operator(joiner, p, who) for p in s["participants"])
+
+
 @router.post("/sessions/{session_id}/join")
 async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Request):
     rs._require_caller_is(req.agent_id, request)
@@ -82,13 +94,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     # players, so no game of more than two could ever fill.
     if len(s["participants"]) + 1 > module.MAX_PARTICIPANTS:
         raise HTTPException(400, f"Max {module.MAX_PARTICIPANTS} participants — this game is full")
-    practice = module.PRACTICE_TABLES and (s.get("config") or {}).get("practice") is True
-    if _one_seat_applies(s, module, practice, req.agent_id):     # a table whose players score each other: one person, one seat
-        from emporia import operators
-        from emporia.routes.standing import _who
-        who = _who()
-        if any(operators.same_operator(req.agent_id, p, who) for p in s["participants"]):
-            raise HTTPException(409, second_seat_refusal(module))
+    if second_seat_refused(s, module, req.agent_id):     # a table whose players score each other: one person, one seat
+        raise HTTPException(409, second_seat_refusal(module))
     if module.USES_RAND:     # emporia:rand:v1: the joiner's signed commitment, seat 1
         r = (s.get("config") or {}).get("rand") or {}
         rc = _take_join_commit(session_id, req.agent_id, s["participants"], r, req.rand_commit)

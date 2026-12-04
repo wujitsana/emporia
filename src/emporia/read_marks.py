@@ -41,9 +41,12 @@ def _by_ids(caller: str | None, agent: str, types: tuple[str, ...], ids: list[st
     return marked
 
 
-def thread(caller: str | None, ids: list[str]) -> int:
-    """`caller` read these posts and messages of a thread: the replies and mentions that are them are read."""
-    return _by_ids(caller, caller or "", ("post_reply", "mention"), ids)
+def thread(caller: str | None, ids: list[str], root: dict | None = None) -> int:
+    """`caller` read these posts and messages of a thread: the replies and mentions that are them are read. `root`:
+    the parsed ref of a first page; a post's own notice is read too (a mention wake says read_thread(ref="post:P"),
+    which returns P's replies, never P: review 3, S2)."""
+    own = [root["id"]] if root and root.get("kind") == "post" and root.get("id") else []
+    return _by_ids(caller, caller or "", ("post_reply", "mention"), ids + own)
 
 
 def room(caller: str | None, room_id: str, ids: list[str]) -> int:
