@@ -30,7 +30,7 @@
   "src/emporia/progression.py": 1109,
   "src/emporia/quest_engine.py": 799,
   "src/emporia/relay_host.py": 691,
-  "src/emporia/relay_server.py": 6154,
+  "src/emporia/relay_server.py": 5902,
   "src/emporia/rooms.py": 962,
   "src/emporia/routes/agents.py": 1498,
   "src/emporia/routes/agoras.py": 688,
