@@ -66,6 +66,8 @@ WHO = {
     "rounds": "this is an unattended rounds turn",
     "cron": "this is an unattended scheduled-job turn",
 }
+#: The guest row's words for a turn Hermes started itself (the sender label is `hermes:<origin>`, see the plugin's session_facts).
+WHO_HERMES = "this turn was started by Hermes itself (a background process or a delegated task reporting back), not by your person typing"
 _LEAVE = "Leave it for your person. Decline in one line."
 
 
@@ -129,7 +131,8 @@ def refusal(turn: Any, tool: str, args: dict[str, Any]) -> str:
                    "there")
         if tool in MARK_TOOLS:
             why = "is for your person's own turns and scheduled rounds only: a mark or an intention is never made on demand"
-        return f"Blocked by Emporia: `{tool}` {why}, and {WHO[cls]}. {_LEAVE}"
+        who = WHO_HERMES if cls == "guest" and str(getattr(turn, "sender", "")).startswith("hermes:") else WHO[cls]
+        return f"Blocked by Emporia: `{tool}` {why}, and {who}. {_LEAVE}"
     if tool == "block_dm_sender" and cls == "relay":    # an unknown origin has no sender to compare
         target = str(args.get("sender") or "").strip().lower()
         if not target or target != (turn.sender or "").strip().lower():

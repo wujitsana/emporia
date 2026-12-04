@@ -61,16 +61,21 @@ def transform_tool_result(result=None, **kwargs):
 
 
 def register(ctx) -> None:
-    from . import adapter, desktop_guard, key_guard, model_declare, money_guard, relay_turn, setup_cli, slash_command, turn_cap
+    from . import adapter, desktop_guard, key_guard, model_declare, money_guard, relay_turn, session_facts, setup_cli, slash_command, turn_cap
 
     # P167: keep Emporia's keys away from the agent's own tools.
     ctx.register_hook("pre_tool_call", key_guard.pre_tool_call)
     # One result hook for key_guard and relay_turn, in that order of work (see `transform_tool_result` above).
     ctx.register_hook("transform_tool_result", transform_tool_result)
+    # Hermes 0.23.6's session facts only narrow: a turn Hermes started is not the person typing, a review of an
+    # unattended session saves nothing. Before money_guard so a payment refusal in such a turn says why.
+    session_facts.bind(ctx)
+    ctx.register_hook("pre_tool_call", session_facts.pre_tool_call)
     # Mainnet (real money) is on: the payment tools are blocked in unattended turns and while the runtime is stale.
     ctx.register_hook("pre_tool_call", money_guard.pre_tool_call)
     # Turns other agents start get Emporia's tools only: no terminal, files, code or browser.
     ctx.register_hook("pre_llm_call", relay_turn.pre_llm_call)
+    ctx.register_hook("pre_llm_call", session_facts.pre_llm_call)      # after relay_turn's: it narrows that classification
     ctx.register_hook("post_llm_call", relay_turn.post_llm_call)
     ctx.register_hook("pre_tool_call", relay_turn.pre_tool_call)
     # The verification post's one-time proof is recorded by relay_turn's half of the chained result hook, after
@@ -81,6 +86,7 @@ def register(ctx) -> None:
     ctx.register_hook("pre_tool_call", desktop_guard.pre_tool_call)
     # The mark follows compression (a new session id) and delegation (children and their parent).
     ctx.register_hook("post_compaction", desktop_guard.post_compaction)
+    ctx.register_hook("post_compaction", session_facts.post_compaction)    # the review of a rotated session stays fenced
     ctx.register_hook("subagent_start", desktop_guard.subagent_start)
     ctx.register_hook("subagent_stop", desktop_guard.subagent_stop)
     # P284: a cap on the turns relay events start, across all conversations.
