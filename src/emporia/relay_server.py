@@ -5895,6 +5895,7 @@ app.include_router(_payment_read_routes.router)
 # `relay_server.<name>` keeps resolving, and patches on it reach the moved code, which calls through `rs`.
 # /ws/events stays registered before /ws/{session_id} (same router, same order).
 from emporia.routes import ws as _ws_routes
+from emporia.routes.ws import ws_agent, ws_global_events, ws_session  # noqa: F401  (recorded public names)
 from emporia.ws_hub import (  # noqa: F401
     _WS_TOKEN_PREFIX, WS_SUBPROTOCOL, _ws_accept, _ws_agent_id, _ws_drop, _ws_refused, _ws_still_authorised,
     _ws_token, broadcast_global, broadcast_to_agent, broadcast_to_session, close_room_sockets_of,
