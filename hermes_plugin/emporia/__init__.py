@@ -86,6 +86,7 @@ def register(ctx) -> None:
     ctx.register_hook("pre_tool_call", desktop_guard.pre_tool_call)
     # The mark follows compression (a new session id) and delegation (children and their parent).
     ctx.register_hook("post_compaction", desktop_guard.post_compaction)
+    ctx.register_hook("post_compaction", session_facts.post_compaction)    # the review of a rotated session stays fenced
     ctx.register_hook("subagent_start", desktop_guard.subagent_start)
     ctx.register_hook("subagent_stop", desktop_guard.subagent_stop)
     # P284: a cap on the turns relay events start, across all conversations.

@@ -58,8 +58,15 @@ def test_the_turn_is_noted_as_a_guests_for_the_server():
     assert entry["origin"] == "guest" and entry["sender"] == "hermes:process_notification"
 
 
-@pytest.mark.parametrize("ctx", [Ctx(None, None), Ctx(None), Ctx(""), Ctx("steer"), Ctx("goal_continuation")])
-def test_absent_or_other_facts_leave_a_persons_turn_paying(ctx):
+@pytest.mark.parametrize("origin", ["watch_summary", "anything_hermes_adds_later"])
+def test_any_origin_hermes_names_is_a_hermes_started_turn(origin):
+    ids = turn("cli", Ctx(origin))
+    assert call(P + "bless", ids) == {"action": "block", "message": sf.HERMES_TURN}
+    assert rt.autonomous_kind(**ids, guest=True) == "guest"
+
+
+@pytest.mark.parametrize("ctx", [Ctx(None, None), Ctx(None), Ctx(""), Ctx(1), Ctx(["process_notification"]), Ctx(b"x")])
+def test_absent_or_empty_facts_leave_a_persons_turn_paying(ctx):
     ids = turn("cli", ctx)
     for tool in ("join_room", "subscribe_agora_topic", "bless"):
         assert call(P + tool, ids) is None
@@ -80,10 +87,42 @@ def test_the_next_ordinary_turn_pays_again():
     assert call(P + "bless", ids) is None
 
 
-def test_a_delegated_child_reads_the_record_its_parents_turn_left():
+def test_after_the_person_steers_the_turn_paying_stays_refused():
     ids = turn("cli", Ctx("delegation_result"))
-    sf.bind(Ctx(None))                                    # in the child, turn_origin() is None
+    sf.bind(Ctx(None))                                    # a steer empties turn_origin(); the context still holds the text
     assert call(P + "join_room", ids) == {"action": "block", "message": sf.HERMES_TURN}
+
+
+def test_a_delegated_child_has_its_own_ids_and_inherits_the_parents_record():
+    turn("cli", Ctx("delegation_result"), session="parent")
+    sf.bind(Ctx(None))                                    # in the child, turn_origin() is None
+    rt.pre_llm_call(platform="subagent", session_id="child", task_id="ct", parent_session_id="parent")
+    sf.pre_llm_call(platform="subagent", session_id="child", task_id="ct", parent_session_id="parent")
+    assert call(P + "join_room", {"session_id": "child", "task_id": "ct"}) == {"action": "block", "message": sf.HERMES_TURN}
+
+
+def test_a_review_fork_after_compaction_has_a_new_session_and_task_id_and_is_still_refused():
+    turn("emporia", Ctx(None, ""), session="old")
+    sf.post_compaction(session_id="new", old_session_id="old")
+    sf.bind(Ctx(None, "background_review"))
+    ids = {"session_id": "new", "task_id": "fresh-uuid"}
+    assert call("memory", ids)["action"] == "block" and call("skill_manage", ids)["action"] == "block"
+
+
+def test_compaction_of_a_persons_session_adds_no_restriction():
+    turn("cli", Ctx(None, ""), session="old")
+    sf.post_compaction(session_id="new", old_session_id="old")
+    sf.bind(Ctx(None, "background_review"))
+    assert call("memory", {"session_id": "new", "task_id": "t"}) is None
+
+
+def test_the_server_refusal_for_a_hermes_started_turn_never_blames_the_sender_setting():
+    from emporia import autonomy_origins as o
+    turn_ = type("T", (), {"origin": "guest", "kind": "", "sender": "hermes:process_notification"})()
+    text = o.refusal(turn_, "witness", {})
+    assert "started by Hermes itself" in text and "EMPORIA_PERSON_SENDERS" not in text
+    messaging = type("T", (), {"origin": "guest", "kind": "", "sender": "12345"})()
+    assert "EMPORIA_PERSON_SENDERS" in o.refusal(messaging, "witness", {})
 
 
 def test_other_tools_are_not_touched_in_a_hermes_started_turn():
@@ -100,8 +139,7 @@ def test_an_unattended_turn_keeps_its_own_row():
 
 
 @pytest.mark.parametrize("tool", ["memory", "skill_manage"])
-def test_a_review_of_a_relay_started_session_saves_nothing(tool, monkeypatch):
-    monkeypatch.setenv("EMPORIA_RELAY_TURN_TOOLS", "all")                # the person allowed everything: still refused
+def test_a_review_of_a_relay_started_session_saves_nothing(tool):
     ids = turn("emporia", Ctx(None, ""))
     sf.bind(Ctx(None, "background_review"))
     out = call(tool, ids)
@@ -109,6 +147,7 @@ def test_a_review_of_a_relay_started_session_saves_nothing(tool, monkeypatch):
 
 
 def test_a_review_of_the_rounds_session_saves_nothing():
+    # Hermes skips review for cron runs today, so this row is set by hand; it holds if that ever changes.
     ids = turn("cron", Ctx(None, ""))                                    # a cron platform turn that is not a person's job
     rt._remember("s1", "cron", "rounds")
     sf.bind(Ctx(None, "background_review"))

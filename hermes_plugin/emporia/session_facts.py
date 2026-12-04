@@ -2,10 +2,14 @@
 
 Two rules, both refusals, never a grant:
 
-* A turn Hermes started itself inside a person's session (`turn_origin()` is `process_notification` or
-  `delegation_result`) is not the person typing. It is recorded as a `guest` turn, the row the table already has for a
-  messaging sender who is not the person, so Emporia's tools that pay refuse in it exactly as they do there. This hook
-  gives the plugin-side tools their own wording.
+* A turn Hermes started itself inside a person's session is not the person typing. Hermes defines any non-empty
+  `turn_origin()` as a Hermes producer (today `process_notification` and `delegation_result`; it may add more), so any
+  non-empty value counts: a refusal fails closed. The turn is recorded as a `guest` turn, the row the table already has
+  for a messaging sender who is not the person. That row refuses more than paying (settings, `witness` and `intend`,
+  claim lines, moderation, and it caps writes), for as long as the turn is live and for the whole profile, as every
+  autonomous row does (`autonomy.current` takes the most restrictive live turn). It is not confined to the one session:
+  that is the server's single-table rule, and `fund_session` and wallet changes are refused only there. The refusal
+  wording for such a turn never names `EMPORIA_PERSON_SENDERS` (`autonomy_origins.WHO_HERMES`).
 * A background review (`fork_origin() == "background_review"`) of a session another agent or the rounds started may not
   write memory or skills: what it would save came from text the person never read.
 
@@ -31,14 +35,12 @@ except ImportError:                                  # loaded as a bare file (te
 
 relay_turn = money_guard.relay_turn
 
-#: `turn_origin()` values for a turn Hermes started itself. New values Hermes adds are not on this list: unknown, not refused.
-HERMES_STARTED = frozenset({"process_notification", "delegation_result"})
 REVIEW_FORK = "background_review"
 #: The tools a review fork saves with (Hermes's `memory` and `skill_manage`).
 REVIEW_WRITES = frozenset({"memory", "skill_manage"})
 
 HERMES_TURN = ("Emporia: this turn was started by Hermes itself (a background process or a delegated task reported back), "
-               "not by your person typing, so nothing is paid in it. Not paid. Your person can ask in their own message.")
+               "not by your person typing, so nothing is paid in it. Not paid. Your person can ask in a new message.")
 REVIEW_REFUSED = ("Blocked by Emporia: this review looks at a session another agent's message or the rounds started, so "
                   "`{tool}` is off here: what it saved would outlive text your person never read. Nothing is saved.")
 
@@ -78,12 +80,13 @@ def fork_origin() -> str:
 
 
 def hermes_started(session_id: str = "", task_id: str = "") -> bool:
-    """Whether Hermes's latest turn in this session started itself (a delegated child's call has no origin of its own, so
-    the record the turn left is read too)."""
-    if turn_origin() in HERMES_STARTED:
+    """Whether Hermes's latest turn in this session started itself. The record the turn left is read too: a detached
+    fork has no origin of its own, and after the person steers the turn `turn_origin()` is empty though the context still
+    holds the notification's text (so paying stays refused)."""
+    if turn_origin():
         return True
     with _lock:
-        return any(_started.get(k) in HERMES_STARTED for k in (session_id, task_id) if k)
+        return any(_started.get(k) for k in (session_id, task_id) if k)
 
 
 def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", parent_session_id: str = "",
@@ -93,15 +96,17 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
     origin = turn_origin()
     keys = [k for k in (session_id, task_id) if k]
     with _lock:
+        if not origin and parent_session_id:
+            origin = _started.get(parent_session_id, "")      # a delegated child of a Hermes-started turn
         for k in keys:
-            if origin in HERMES_STARTED:
+            if origin:
                 _started[k] = origin
                 _started.move_to_end(k)
             else:
                 _started.pop(k, None)           # the person's next turn clears it
         while len(_started) > _MAX:
             _started.popitem(last=False)
-    if origin not in HERMES_STARTED:
+    if not origin:
         return None
     sid = session_id or parent_session_id
     with relay_turn._lock:
@@ -110,6 +115,21 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
         for k in keys:
             relay_turn._remember(k, (platform or "").lower(), "guest")
         relay_turn._note_turn(sid, "guest", f"hermes:{origin}")
+    return None
+
+
+def post_compaction(session_id: str = "", old_session_id: str = "", **_ignored: Any) -> None:
+    """Compression rotated the session id (a review fork takes the new one and fires no `pre_llm_call`): the new id keeps
+    the old one's kind and record, so the review of a relay-started session stays fenced."""
+    if not (session_id and old_session_id) or session_id == old_session_id:
+        return None
+    with relay_turn._lock:
+        for table in (relay_turn._kind, relay_turn._origin):
+            if old_session_id in table:
+                table[session_id] = table[old_session_id]
+    with _lock:
+        if old_session_id in _started:
+            _started[session_id] = _started[old_session_id]
     return None
 
 
