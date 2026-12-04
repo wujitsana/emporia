@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia.relay_server import app
-from tests.test_emporia import _register
+from tests.emporia_helpers import _register
 
 BLOTTO = "emporia:blotto:v2"
 

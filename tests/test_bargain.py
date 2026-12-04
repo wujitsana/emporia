@@ -19,7 +19,7 @@ from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.modules import bargain as B
 from emporia.relay_server import app
 from conftest import RAND_SECRETS, fake_beacon_sig, make_test_commit
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 BARGAIN = "emporia:bargain:v2"
 POOL = (3, 2, 1)

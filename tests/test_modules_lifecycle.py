@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from emporia.module_sdk import MODULE_REGISTRY
 from emporia.relay_server import app
-from tests.test_emporia import _register
+from tests.emporia_helpers import _register
 
 
 @pytest.fixture

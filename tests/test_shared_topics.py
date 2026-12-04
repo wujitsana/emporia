@@ -25,7 +25,7 @@ from emporia import federation_dm as fd
 from emporia import relay_server as rs
 from emporia.addresses import host_of, own_host
 from emporia.routes import standing as ST
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 from tests.topic_posts import v2_post
 
 B_URL, C_URL, D_URL = "http://b-relay.test", "http://c-relay.test", "http://d-relay.test"
@@ -44,7 +44,7 @@ def _as(a):
 def _agent(client, tag="st"):
     a = f"{tag}_{uuid.uuid4().hex[:8]}"
     _register_keyed(client, a)
-    from tests.test_emporia import _publish_enc_key
+    from tests.emporia_helpers import _publish_enc_key
     assert _publish_enc_key(client, a).status_code == 200
     return a
 

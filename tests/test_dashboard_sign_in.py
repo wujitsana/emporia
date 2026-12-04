@@ -9,10 +9,7 @@ browser dashboard is gone; the console and the SDK sign in themselves.)"""
 import pytest
 
 from emporia import signing, wire
-from tests import test_emporia
-from tests.test_emporia import _register_keyed
-
-prod_client = test_emporia.prod_client      # the fixture; bound, not imported, so no F811
+from tests.emporia_helpers import _register_keyed
 
 
 def _challenge(client) -> dict:

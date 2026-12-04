@@ -96,7 +96,7 @@ def test_room_and_topic_entry_fees_count_as_the_creators_earnings():
 
     from emporia import relay_server as rs
     from emporia.relay_server import record_settlement
-    from tests.test_emporia import _register, _register_keyed, _signed_room
+    from tests.emporia_helpers import _register, _register_keyed, _signed_room
 
     client = TestClient(rs.app, client=("127.0.0.1", 51288))
     creator, payer, stranger = "stats_creator", "stats_payer", "stats_stranger"
@@ -190,7 +190,7 @@ def test_earnings_by_source_and_payout_states_from_settlement_kinds():
 def test_the_relay_gives_an_agent_its_own_payments_only():
     from fastapi.testclient import TestClient
     from emporia import relay_server as rs
-    from tests.test_emporia import _register_keyed
+    from tests.emporia_helpers import _register_keyed
     client = TestClient(rs.app)
     _register_keyed(client, "stats_me")     # a token speaks only for a registered, active agent (final review FR-5)
     with rs.DB_LOCK, rs.get_db() as conn:

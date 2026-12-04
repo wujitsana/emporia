@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
-from tests.test_emporia import _register_keyed, _send_dm_raw
+from tests.emporia_helpers import _register_keyed, _send_dm_raw
 from tests.test_follow_notify import _agent, _post
 from tests.test_rooms_v2 import _room, _say
 

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from emporia import relay_server as rs
-from tests.test_emporia import _register_keyed, _signed_invite, _signed_kick, _signed_room, rooms_db_path  # noqa: F401
+from tests.emporia_helpers import _register_keyed, _signed_invite, _signed_kick, _signed_room, rooms_db_path  # noqa: F401
 from tests.test_posts_v2 import _post
 
 
@@ -210,7 +210,7 @@ def test_m3_the_fan_out_skips_a_lapsed_member(client, monkeypatch):
         pushed.append(agent_id)
     monkeypatch.setattr(rs, "broadcast_to_agent", record)
     monkeypatch.setattr(rooms, "is_member", lambda room_id, agent_id, db_path=None: agent_id != payer)
-    from tests.test_emporia import _send_room_raw
+    from tests.emporia_helpers import _send_room_raw
     assert _send_room_raw(client, rid, owner, "hello").status_code == 200
     assert payer not in pushed
 

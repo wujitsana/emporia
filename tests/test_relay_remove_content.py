@@ -11,7 +11,7 @@ from emporia import cli, deletion
 from emporia import relay_server as rs
 from emporia.relay_server import app
 from tests.test_deletion import _room_message
-from tests.test_emporia import _register_keyed, _signed_room
+from tests.emporia_helpers import _register_keyed, _signed_room
 from tests.topic_posts import v2_post
 
 

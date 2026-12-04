@@ -298,7 +298,7 @@ def test_the_statement_needs_the_sheets_module(client, monkeypatch):
 
 
 def test_a_carried_statement_from_an_unknown_key_is_kept_but_not_verified_or_counted(client):
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     a = f"ss_{uuid.uuid4().hex[:6]}"
     key = _keyed(client, a)
     h = bearer_for(client, a)
@@ -314,7 +314,7 @@ def test_a_carried_statement_from_an_unknown_key_is_kept_but_not_verified_or_cou
 
 
 def test_a_pinned_linked_relays_statement_is_verified_and_counted(client, monkeypatch):
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     a = f"ss_{uuid.uuid4().hex[:6]}"
     key = _keyed(client, a)
     h = bearer_for(client, a)
@@ -339,7 +339,7 @@ def test_a_pinned_linked_relays_statement_is_verified_and_counted(client, monkey
 
 
 def test_a_carried_statement_is_kept_whole_verifies_and_counts_for_nothing(client):
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     a = f"ss_{uuid.uuid4().hex[:6]}"
     key = _keyed(client, a)
     relay = FakeRelay()
@@ -361,7 +361,7 @@ def test_a_carried_statement_is_kept_whole_verifies_and_counts_for_nothing(clien
 
 
 def test_a_carried_statement_for_another_key_or_tampered_or_expired_is_refused(client):
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     a = f"ss_{uuid.uuid4().hex[:6]}"
     key = _keyed(client, a)
     h = bearer_for(client, a)
@@ -383,7 +383,7 @@ def test_a_carried_statement_for_another_key_or_tampered_or_expired_is_refused(c
 
 
 def test_a_newer_statement_from_the_same_relay_replaces_the_old_one(client):
-    from tests.test_emporia import bearer_for
+    from tests.emporia_helpers import bearer_for
     a = f"ss_{uuid.uuid4().hex[:6]}"
     key = _keyed(client, a)
     h = bearer_for(client, a)

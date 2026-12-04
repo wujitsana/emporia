@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from emporia import wire
 from emporia.identity import get_public_key_hex, sign, verify
 from emporia.relay_server import app
-from tests.test_emporia import _register, _register_keyed
+from tests.emporia_helpers import _register, _register_keyed
 
 @pytest.fixture
 def client():

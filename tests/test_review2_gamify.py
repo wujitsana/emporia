@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from emporia import pledges as PL
 from emporia import relay_server as rs
-from tests.test_emporia import _register
+from tests.emporia_helpers import _register
 from tests.test_pledges import (  # noqa: F401
     _drop_made_sessions,
     act,
@@ -115,7 +115,7 @@ def test_a_bargain_abandoned_before_anyone_joined_is_unchecked_not_failed(client
     """Found: a bargain its creator abandoned while it waited for a player was never dealt,
     yet verify_session's finding said FAIL, so an honest relay's record read as tampered with."""
     from emporia.verify import verify_game
-    from tests.test_emporia import _register_keyed
+    from tests.emporia_helpers import _register_keyed
     a = f"r2_bg_{uuid.uuid4().hex[:6]}"
     _register_keyed(client, a)
     r = client.post("/sessions", json={"module_type": "emporia:bargain:v2", "config": {}}, headers=_hdr(a))

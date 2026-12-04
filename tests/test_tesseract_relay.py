@@ -24,7 +24,7 @@ from emporia import commit_reveal, relay_modules
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.modules import tesseract as T
-from tests.test_emporia import _signed_action_body
+from tests.emporia_helpers import _signed_action_body
 
 GAME = T.GAME_ID
 

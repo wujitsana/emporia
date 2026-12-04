@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from emporia.relay_server import app
-from tests.test_emporia import _X402_ENV, _X402_EXTRA, _register, _signed_room
+from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _register, _signed_room
 
 
 @pytest.fixture
@@ -79,7 +79,7 @@ def test_case_folding_does_not_let_a_different_address_through(mock_verify, mock
 # -- x402 PAYMENT-RESPONSE (P93) ------------------------------------------------
 
 def _x402_room(client, owner, fee=400):
-    from tests.test_emporia import _register_keyed as reg
+    from tests.emporia_helpers import _register_keyed as reg
     reg(client, owner)
     r = client.post(f"/agents/{owner}/x402-wallet",
                     json=__import__("conftest").signed_wallet_body(owner, "evm", "0x" + "dd" * 20),
@@ -92,8 +92,8 @@ def _x402_room(client, owner, fee=400):
 
 
 def _x402_join(client, room_id, payer):
-    from tests.test_emporia import _register as reg
-    from tests.test_emporia import _x402_payment_signature_header
+    from tests.emporia_helpers import _register as reg
+    from tests.emporia_helpers import _x402_payment_signature_header
     reg(client, payer)
     header = _x402_payment_signature_header({
         "scheme": "exact", "network": "eip155:8453", "amount": "4000000",
@@ -146,7 +146,7 @@ def test_an_x402_challenge_names_its_payee_in_their_own_signed_words(client):
     """P262: the 402 carries the payee's signed wallets, and its payTo is one of them."""
     from emporia import payee
     room = _x402_room(client, "p262_owner")
-    from tests.test_emporia import _register as reg
+    from tests.emporia_helpers import _register as reg
     reg(client, "p262_payer")
     with patch.dict(os.environ, _X402_ENV, clear=False):
         r = client.post(f"/rooms/{room}/join", json={"agent_id": "p262_payer"},

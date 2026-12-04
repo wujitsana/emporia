@@ -8,7 +8,7 @@ from emporia import calls, commit_reveal
 from emporia import relay_server as rs
 from emporia.modules.lowest_unique import _verdict
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 GAME = "emporia:lowest-unique:v2"
 

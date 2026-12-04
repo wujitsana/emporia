@@ -212,7 +212,7 @@ def test_a_say_the_firewall_trips_on_is_dropped_and_the_move_kept():
 
     from emporia.relay_server import app
     from tests.test_bargain import WHY, _game, _hdr
-    from tests.test_emporia import _signed_action_body
+    from tests.emporia_helpers import _signed_action_body
     client = TestClient(app, client=("127.0.0.1", 51231))
     sid, a, b = _game(client, {"chat": True})
     body = _signed_action_body(client, sid, a, "offer", {"keep": {"silk": 2, "amber": 1}}, WHY,
@@ -234,7 +234,7 @@ def test_a_say_over_the_table_talk_cap_is_dropped_and_the_move_kept():
 
     from emporia.relay_server import app
     from tests.test_bargain import WHY, _game, _hdr
-    from tests.test_emporia import _signed_action_body
+    from tests.emporia_helpers import _signed_action_body
     client = TestClient(app, client=("127.0.0.1", 51232))
     sid, a, b = _game(client, {"chat": True, "chat_limit": 1})
     assert client.post(f"/sessions/{sid}/chat", json={"content": "one"}, headers=_hdr(a)).status_code == 200

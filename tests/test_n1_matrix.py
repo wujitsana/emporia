@@ -41,7 +41,7 @@ from emporia.standing import game_module_types
 from tests import test_games_pack as GP
 from tests import test_platform_bridge as PB
 from tests.test_beacon_wait import _edit
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_follow_notify import _agent, _follow, _inbox
 from tests.test_posts_v2 import _post
 from tests.test_rooms_v2 import _room, _say

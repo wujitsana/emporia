@@ -26,7 +26,7 @@ from emporia.identity import (
     verify_room_message,
 )
 from emporia.relay_server import app
-from tests.test_emporia import (
+from tests.emporia_helpers import (
     _register_keyed,
     _rotate_keyed,
     _send_dm_raw,

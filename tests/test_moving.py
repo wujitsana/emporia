@@ -111,7 +111,7 @@ def test_the_list_a_move_tells_the_old_relay_carries_the_backups_the_agent_signe
 
     from emporia import identity, mcp_server, wire
     from emporia.relay_server import app
-    from tests.test_emporia import _register_keyed
+    from tests.emporia_helpers import _register_keyed
     client = TestClient(app, client=("127.0.0.1", 51299))
     _register_keyed(client, "mv_backups")
     stamp = "2026-10-28T12:00:00+00:00"

@@ -14,10 +14,7 @@ import pytest
 
 from emporia import identity
 from emporia.relay_server import get_db
-from tests import test_emporia
-from tests.test_emporia import _ASGIHttpxAdapter, _sdk_wired
-
-prod_client = test_emporia.prod_client
+from tests.emporia_helpers import _ASGIHttpxAdapter, _sdk_wired
 
 
 def _stored(thread_id: str) -> list[str]:

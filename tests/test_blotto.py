@@ -11,7 +11,7 @@ from emporia import calls, commit_reveal
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionState
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 BLOTTO = "emporia:blotto:v2"
 

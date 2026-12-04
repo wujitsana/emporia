@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from emporia import fees, payments
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.test_emporia import (
+from tests.emporia_helpers import (
     _X402_ENV,
     _X402_EXTRA,
     _register,

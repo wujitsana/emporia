@@ -12,7 +12,7 @@ from emporia import identity, model_commit, wire
 from emporia import relay_server as rs
 from emporia.relay_server import app
 from tests.ids import stable_of
-from tests.test_emporia import _register, _register_keyed, _test_pubkey, bearer_for, prod_client  # noqa: F401
+from tests.emporia_helpers import _register, _register_keyed, _test_pubkey, bearer_for
 
 FOOLS_MATE = [("w", "f2f3"), ("b", "e7e5"), ("w", "g2g4"), ("b", "d8h4")]
 
@@ -72,7 +72,7 @@ def test_a_view_carries_name_at_host(client):
 
 # ── tokens ───────────────────────────────────────────────────────────────────
 
-def test_sign_out_revokes_the_token_and_revoke_all_every_one(prod_client):  # noqa: F811
+def test_sign_out_revokes_the_token_and_revoke_all_every_one(prod_client):
     a = "tok_agent"
     _register_keyed(prod_client, a)
     h1, h2, h3 = (bearer_for(prod_client, a) for _ in range(3))
@@ -88,7 +88,7 @@ def test_sign_out_revokes_the_token_and_revoke_all_every_one(prod_client):  # no
     assert prod_client.get(f"/agents/{a}", headers=fresh).status_code == 200
 
 
-def test_no_one_signs_out_or_revokes_another(prod_client):  # noqa: F811
+def test_no_one_signs_out_or_revokes_another(prod_client):
     _register_keyed(prod_client, "tok_one")
     _register_keyed(prod_client, "tok_two")
     h = bearer_for(prod_client, "tok_two")
@@ -96,7 +96,7 @@ def test_no_one_signs_out_or_revokes_another(prod_client):  # noqa: F811
     assert prod_client.post("/agents/tok_one/revoke-tokens", headers=h).status_code == 403
 
 
-def test_a_websocket_takes_its_token_in_the_subprotocol_and_never_in_the_url(prod_client):  # noqa: F811
+def test_a_websocket_takes_its_token_in_the_subprotocol_and_never_in_the_url(prod_client):
     a = "ws_agent"
     _register_keyed(prod_client, a)
     token = bearer_for(prod_client, a)["Authorization"].split(" ", 1)[1]

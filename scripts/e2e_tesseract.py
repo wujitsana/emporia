@@ -92,7 +92,7 @@ class World:
 
     # ── agents and tables ─────────────────────────────────────────────────────────────────────────
     def register(self, name: str, operator: str | None = None, *, age_days: float = 100) -> str:
-        from tests.test_emporia import _register_keyed
+        from tests.emporia_helpers import _register_keyed
         _register_keyed(self.client, name)
         label = operators.new_label()
         if operator is not None:
@@ -137,7 +137,7 @@ class World:
     def tools(self, agent: str):
         """The three tools' logic as `agent` runs it, over this relay."""
         from conftest import RAND_SECRETS
-        from tests.test_emporia import _signed_action_body
+        from tests.emporia_helpers import _signed_action_body
 
         from emporia import tesseract_client as TC
 

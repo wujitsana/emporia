@@ -18,7 +18,7 @@ from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.modules import cv_auction as CV
 from emporia.modules import liars_dice as LD
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 DICE, AUCTION = "emporia:liars-dice:v1", "emporia:cv-auction:v1"
 WHY = "Reading the table and what the bids imply"

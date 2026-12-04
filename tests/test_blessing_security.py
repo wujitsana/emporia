@@ -19,7 +19,7 @@ from emporia import relay_server as rs
 from tests.test_blessing import (
     WALLET, _agent, _as, _bless, _header, _join, _record, _room, _topic,
 )
-from tests.test_emporia import _X402_ENV, _x402_payment_signature_header
+from tests.emporia_helpers import _X402_ENV, _x402_payment_signature_header
 from tests.topic_posts import v2_post
 
 OTHER = "0x" + "cd" * 20
@@ -131,7 +131,7 @@ def test_a_credential_that_pays_from_the_recipients_own_wallet_is_refused_before
     payload = {"signature": "0xsig", "authorization": {"from": WALLET.upper().replace("0X", "0x")}}
     header = _x402_payment_signature_header({
         "scheme": "exact", "network": "eip155:8453", "amount": str(3 * 10_000), "asset": "0xUSDCFAKE", "payTo": WALLET,
-        "maxTimeoutSeconds": 300, "extra": __import__("tests.test_emporia", fromlist=["x"])._X402_EXTRA}, payload)
+        "maxTimeoutSeconds": 300, "extra": __import__("tests.emporia_helpers", fromlist=["x"])._X402_EXTRA}, payload)
     r = client.post(f"/agents/{b}/blessings", headers={**_as(a), "PAYMENT-SIGNATURE": header},
                     json={"blessing_id": "bls_" + uuid.uuid4().hex[:16], "amount_cents": 3, "record": _record(client, b)})
     assert r.status_code == 403 and r.json()["detail"] == blessing.SAME_PURSE

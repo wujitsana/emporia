@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from emporia import message_read, refs, room_post, signing, translog, wire
 from emporia import relay_server as rs
-from tests.test_emporia import (
+from tests.emporia_helpers import (
     _enc_agents,
     _encrypted_room,
     _register_keyed,
@@ -263,7 +263,7 @@ def test_a_dm_is_a_post_inside_the_seal_and_takes_no_reaction(client):
     _enc_agents(client, "rv_d_a", "rv_d_b")
     tid = client.post("/dm/start", json={"to_agent": "rv_d_b", "encrypted": True},
                       headers=_as("rv_d_a")).json()["thread_id"]
-    from tests.test_emporia import _seal_for
+    from tests.emporia_helpers import _seal_for
     nonce = wire.new_message_nonce()
     body = room_post.canonical(room_post.body("offer", "I will trade you a map", [["t", "maps"]], "post:p1"))
     sealed = _seal_for(tid, "rv_d_a", ["rv_d_a", "rv_d_b"], body, "sealed", nonce)

@@ -6,10 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia.relay_server import app
-from tests.test_emporia import _register
+from tests.emporia_helpers import _register
 
 
-from tests.test_emporia import _op_env
+from tests.emporia_helpers import _op_env
 
 
 @pytest.fixture

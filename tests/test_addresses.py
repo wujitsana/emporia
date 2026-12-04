@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from emporia.addresses import base_url, fingerprint, split_address
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 
 
 @pytest.fixture

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 import emporia.relay_server  # noqa: F401
 from emporia.module_sdk import list_available_modules
 from emporia.relay_server import app
-from tests.test_emporia import _register_keyed
+from tests.emporia_helpers import _register_keyed
 
 
 def test_a_staked_chess_game_is_refused_before_any_payment():

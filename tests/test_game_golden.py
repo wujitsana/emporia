@@ -38,7 +38,7 @@ from emporia.routes import session_notify, sessions
 from tests import game_golden_driver as D
 from tests import test_bargain as BG
 from tests import test_games_pack as GP
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 FIXTURES = Path(__file__).with_name("fixtures") / "game_golden"
 RECORD = bool(os.environ.get("EMPORIA_RECORD_GOLDEN"))

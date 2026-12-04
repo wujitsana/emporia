@@ -11,7 +11,7 @@ from emporia import relay_server as rs
 from emporia.modules import blotto as BL
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
-from tests.test_emporia import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 BLOTTO = "emporia:blotto:v2"
 WHY = "Putting everything on the heaviest field"

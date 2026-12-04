@@ -115,7 +115,7 @@ def test_an_empty_intersection_says_who_takes_what_and_what_the_relay_offers(cli
         # a paid room's join: the 402 says it in words
         from conftest import give_wallet as gw
         gw(a, "evm", EVM)
-        from test_emporia import _signed_room
+        from tests.emporia_helpers import _signed_room
         room = client.post("/rooms", json=_signed_room(a, {"name": "ac room", "creator_id": a,
                            "room_type": "private", "gate_type": "paid", "entry_fee_cents": 300}),
                            headers={"x-emporia-agent-id": a})

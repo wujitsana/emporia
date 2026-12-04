@@ -186,7 +186,7 @@ def test_signin_by_an_unregistered_agent_is_a_tagged_404_and_a_named_event(clien
 
 def test_signin_with_a_bad_signature_is_a_warning_and_not_tagged(client, caplog):
     from emporia import relay_server
-    from tests.test_emporia import _register
+    from tests.emporia_helpers import _register
 
     _register(client, "watch_signin_agent")
     ch = client.post("/dashboard/challenge").json()
@@ -202,7 +202,7 @@ def test_signin_with_a_bad_signature_is_a_warning_and_not_tagged(client, caplog)
 
 
 def test_registration_is_a_named_event(client, caplog):
-    from tests.test_emporia import _register
+    from tests.emporia_helpers import _register
 
     with caplog.at_level(logging.INFO, logger="emporia.relay"):
         _register(client, "watch_registered_agent")
