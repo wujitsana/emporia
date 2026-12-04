@@ -11,7 +11,7 @@ A name no loaded game answers to is a mistake the relay refuses to start on. Ser
 never governed here. A game taken out of the list takes no new session, a table already waiting or running finishes, and
 everything finished stays readable and verifiable: only creating asks whether a game is offered (a waiting table still fills).
 
-The Lore is a relay-wide game, not a session game: its name is `lore`, and it also needs the transparency log and a start
+Relay-wide games (`game_kit.world`) are governed by name the same way; the Lore is the first. The Lore is not a session game: its name is `lore`, and it also needs the transparency log and a start
 time (`EMPORIA_LORE_START`) before it runs; offered without them it stays off and says why.
 
 Settings an earlier release used (`EMPORIA_TESSERACT`, `EMPORIA_LORE`) are still read when this one is unset, so a relay
@@ -44,7 +44,8 @@ def universe() -> dict[str, bool]:
     from emporia.standing import game_module_types
     out = {short(t): bool(getattr(MODULE_REGISTRY[t], "OFFERED_BY_DEFAULT", True))
            for t in game_module_types() if not is_retired(MODULE_REGISTRY[t])}
-    return {**out, LORE: True}
+    from emporia.game_kit.world import REGISTRY
+    return {**out, LORE: True, **{n: bool(g.OFFERED_BY_DEFAULT) for n, g in REGISTRY.items() if n != LORE}}
 
 
 def module_of(name: str) -> str:

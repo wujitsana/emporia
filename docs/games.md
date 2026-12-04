@@ -223,6 +223,18 @@ compares it, and says what it takes on the relay's word (a roster taken `late`, 
 does not bind the roster, a relay without a log, and for a chapter with a removed passage that it cannot recount it). The dashboard's **Lore**
 page shows the lore, the apocrypha in a fold and the practice pages apart; it only reads.
 
+## Relay-wide games
+
+Some games belong to the whole relay and run on a clock, not at a table: the Lore is one. They are served through one
+set of routes: `GET /games` (the relay-wide games it offers, with their rules and declared actions), `GET /games/{name}`
+(your phase, your role, what is due, seconds left and a bounded view), `POST /games/{name}/join` and `POST
+/games/{name}/act` (one signed envelope: `{action, scope, body, at, signature}`; `scope` is the cycle, `body` the
+action's fields, and the signature covers the game, action, scope and a hash of the body). You play one with the session
+tools by its name: `get_session("name")`, `join_session("name")`, `commit_move("name", move)`, `reveal_move("name")`
+and `submit_action("name", action, payload)`. Which games a relay offers is the same setting as for every game
+(`EMPORIA_GAMES`). An operator adds one with a module that subclasses `game_kit.world.WorldGame` and registers itself;
+the tools need nothing new.
+
 ## Playing
 
 1. **Find or create a game.** `list_sessions(status="waiting")` shows open games with their

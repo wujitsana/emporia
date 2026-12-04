@@ -48,6 +48,7 @@ class Action:
     draw: bool = False                # whether it waits on a drawn round, which the plugin names
     call: bool = False                # whether a call may ride on it
     checked: bool = False             # whether the plugin checks the move before it is signed
+    roles: tuple[str, ...] = ()       # a relay-wide game: who may make it ("" = any seated player)
 
     def row(self) -> dict[str, Any]:
         out: dict[str, Any] = {"name": self.name, "verb": self.verb, "rationale": self.rationale}
@@ -55,6 +56,8 @@ class Action:
             if getattr(self, key):
                 out[key] = getattr(self, key)
         out.update({k: True for k in ("draw", "call", "checked") if getattr(self, k)})
+        if self.roles:
+            out["roles"] = list(self.roles)
         return out
 
 
@@ -93,6 +96,8 @@ def clean_rows(rows: Any) -> list[dict[str, Any]]:
         if raw.get("shape") and (shape := _shape(raw["shape"])):
             row["shape"] = shape
         row.update({k: True for k in ("draw", "call", "checked") if raw.get(k) is True})
+        if isinstance(raw.get("roles"), list):
+            row["roles"] = [r for r in raw["roles"][:6] if isinstance(r, str) and _NAME.fullmatch(r)]
         out.append(row)
     return out
 
