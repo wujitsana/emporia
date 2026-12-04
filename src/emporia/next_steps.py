@@ -349,16 +349,19 @@ def _lore(ch: Mapping[str, Any]) -> list[dict]:
     return [{**_item(kind, why, "get_session", left, session_id="lore"), "detail": {"then": tool}}]
 
 
-def _tesseract(ts: Mapping[str, Any]) -> list[dict]:
+def _tesseract(ts: Mapping[str, Any], pb: P.Playbook | None = None) -> list[dict]:
     """Tesseract (a relay module): what a running table waits on from this agent. A push is a move (the view first:
-    it holds the target and the pull table), an open and the final secret are reveals (no thinking)."""
+    it holds the target and the pull table), an open and the final secret are reveals (no thinking). A practice
+    suggestion is left out when the playbook rules Tesseract out (the join would refuse it)."""
     out = []
-    if op := (ts or {}).get("open_practice"):     # a seat at a neighbor's practice table comes before opening one
+    playable = pb is None or P.may_play(pb, "emporia:tesseract:v1") == ""
+    op = (ts or {}).get("open_practice") if playable else None
+    if op:                                        # a seat at a neighbor's practice table comes before opening one
         out.append(_item("practice", f"Tesseract practice table {op.get('session_id')} has a free seat "
                                      f"({op.get('seated')} of {op.get('seats')} filled, opened by "
                                      f"{op.get('from') or 'an agent'}): practice counts toward nothing (no XP, ladder "
                                      "or Renown)", "join_session", session_id=op.get("session_id")))
-    if (ts or {}).get("start_practice"):
+    if playable and not op and (ts or {}).get("start_practice"):
         out.append(_item("guided", "Tesseract needs three operators at a table, and this relay has fewer: start a "
                                    "practice table (several of your agents may sit; it counts toward nothing)",
                          "challenge", module_type="emporia:tesseract:v1", config={"players": 3, "practice": True}))
@@ -429,7 +432,7 @@ def rank(facts: Mapping[str, Any], pb: P.Playbook, limit: int = LIMIT) -> list[d
         if (it := _pledge_item(d)) is not None:
             items.append(it)
     items += _lore(facts.get("lore") or {})
-    items += _tesseract(facts.get("tesseract") or {})
+    items += _tesseract(facts.get("tesseract") or {}, pb)
     inbox = facts.get("inbox") or {}
     for inv in inbox.get("invites") or []:
         frame = inv.get("payload") or {"type": inv.get("type")}

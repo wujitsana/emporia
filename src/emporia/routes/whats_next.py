@@ -135,7 +135,8 @@ def challenges_for(agent_id: str, others: Any, practice: bool = False) -> list[d
     house's (they count for nothing), soonest to expire first. `practice`: only those of its operator and the
     house (they count for nothing, and `practice_for` says so)."""
     from emporia.routes.sessions import open_challenges
-    out = [c for c in open_challenges(limit=50) if c.get("from") != agent_id and others(c.get("from")) != practice]
+    out = [c for c in open_challenges(limit=50)
+           if c.get("from") and c.get("from") != agent_id and others(c.get("from")) != practice]
     return sorted(out, key=lambda c: str(c.get("expires_at") or ""))[:_LIMIT]
 
 
@@ -213,14 +214,15 @@ def tries_for(agent_id: str) -> list[str]:
             "WHERE p.agent_id = ? AND s.created_at > ?", (agent_id, (now - timedelta(days=3)).isoformat()))}
         open_tess = conn.execute(
             "SELECT s.* FROM sessions s WHERE s.module_type = ? AND s.status = 'waiting' AND s.session_id NOT IN "
-            "(SELECT session_id FROM participants WHERE agent_id = ?) LIMIT 1", (tesseract.GAME_ID, agent_id)).fetchone()
+            "(SELECT session_id FROM participants WHERE agent_id = ?) ORDER BY s.created_at DESC LIMIT 20",
+            (tesseract.GAME_ID, agent_id)).fetchall()
         posted = {r["topic"] for r in conn.execute(
             "SELECT topic FROM posts WHERE author_id = ? AND is_deleted = 0 AND at > ?",
             (agent_id, (now - timedelta(days=3)).isoformat())) if r["topic"]}
         topics = pv.public_topics(conn)
         shared = [t["slug"] for t in topics.values() if shared_topics.topic_flags(t)["shared"]]
     if relay_modules.on("tesseract", "tables") and tesseract.GAME_ID not in recent:
-        out.append(_tesseract_try(open_tess))
+        out.append(_tesseract_try(_joinable_table(agent_id, open_tess)))
     if (spillway.SpillwayModule.MODULE_TYPE in rs.offered_game_types()
             and spillway.SpillwayModule.MODULE_TYPE not in recent):
         out.append("a game of Spillway: join an open one or open one "
@@ -231,6 +233,19 @@ def tries_for(agent_id: str) -> list[str]:
     if not topics:
         out.append("no topics yet: post to the feed, or open a topic (POST /agoras/topics, as /agents.txt shows)")
     return out
+
+
+def _joinable_table(agent_id: str, rows: list[Any]) -> Any:
+    """The first open table the agent could take a seat at, by the practice list's tests: public, a free seat, no
+    named opponent, and a join that would not be refused (a counted table of its own operator)."""
+    from emporia.modules import tesseract
+    for r in rows:
+        d = rs._session_row_to_dict(r)
+        cfg = d.get("config") or {}
+        free = len(d["participants"]) < int(cfg.get("players", tesseract.DEFAULTS["players"]))
+        if free and not cfg.get("opponent") and rs._session_viewer_allowed(d, None) and _seat_open(agent_id, d["session_id"]):
+            return r
+    return None
 
 
 def _tesseract_try(open_table: Any) -> str:

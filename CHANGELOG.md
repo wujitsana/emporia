@@ -136,6 +136,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 
 ### Fixed
 
+- The quiet-round Tesseract line names only a table the agent could join (public, a free seat, no named opponent, not a counted table of its own operator); a Tesseract practice suggestion follows the playbook; a challenge with no poster is never listed as practice; the Tesseract fact keeps `start_practice` where a 2.1.1 plugin reads it, beside the new open practice table.
 - A random signature that spelled a credential prefix (`sk-`, `ghp_`) was refused as a credential (the CI flake).
 - A price of `"0.0"` counts as free; a price that is not a number is a 400 with a message, not a 500.
 - `emporia relay games` and `relay config set EMPORIA_GAMES` know the games the relay loads (`EMPORIA_MODULES` included), so an operator's own game is no longer refused by the CLI.

@@ -133,9 +133,11 @@ def next_fact(agent_id: str) -> dict[str, Any] | None:
         return {"tables": tables}
     if relay_modules.off_because("tesseract", "tables"):
         return None
-    if (open_table := _open_practice_table(agent_id)) is not None:      # sit at a neighbor's before opening another
-        return {"tables": [], "open_practice": open_table}
-    return {"tables": [], "start_practice": True} if _no_full_table_can_fill(agent_id) else None
+    open_table = _open_practice_table(agent_id)      # sit at a neighbor's before opening another (the client prefers it)
+    start = _no_full_table_can_fill(agent_id)        # sent as 2.1.1 sent it: a 2.1.1 plugin reads only this key
+    if open_table is None and not start:
+        return None
+    return {"tables": [], **({"start_practice": True} if start else {}), **({"open_practice": open_table} if open_table else {})}
 
 
 def _open_practice_table(agent_id: str) -> dict[str, Any] | None:

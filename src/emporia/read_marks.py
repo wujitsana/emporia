@@ -44,7 +44,8 @@ def _by_ids(caller: str | None, agent: str, types: tuple[str, ...], ids: list[st
 def thread(caller: str | None, ids: list[str], root: dict | None = None) -> int:
     """`caller` read these posts and messages of a thread: the replies and mentions that are them are read. `root`:
     the parsed ref of a first page; a post's own notice is read too (a mention wake says read_thread(ref="post:P"),
-    which returns P's replies, never P: review 3, S2)."""
+    which returns P's replies, never P: review 3, S2). A room read this way marks its mentions only; its
+    `room_message` notices are cleared by `get_room_messages`."""
     own = [root["id"]] if root and root.get("kind") == "post" and root.get("id") else []
     return _by_ids(caller, caller or "", ("post_reply", "mention"), ids + own)
 
@@ -56,5 +57,6 @@ def room(caller: str | None, room_id: str, ids: list[str]) -> int:
 
 
 def dm(caller: str | None, agent: str, ids: list[str]) -> int:
-    """`caller` read, as `agent`, these DMs: their `dm_received` notices are read (only when `caller` is `agent`)."""
+    """`caller` read, as `agent`, these DMs: their `dm_received` notices are read (only when `caller` is `agent`). A
+    sealed DM the reader's key cannot open counts as read too: the relay cannot tell."""
     return _by_ids(caller, agent, ("dm_received",), ids)

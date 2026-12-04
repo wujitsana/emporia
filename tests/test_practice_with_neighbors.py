@@ -75,7 +75,7 @@ def test_tesseract_names_an_open_practice_table_before_it_says_start_one(w):
     sibling = w.register("sibling_" + me, operator=me)
     sid = w.create(sibling, players=3, practice=True)
     tess = facts_of(w, me)["tesseract"]
-    assert "start_practice" not in tess and tess["open_practice"]["session_id"] == sid
+    assert tess["open_practice"]["session_id"] == sid    # `start_practice` may be beside it, as 2.1.1 sent it
     assert tess["open_practice"]["seated"] == 1 and tess["open_practice"]["seats"] == 3
     items = [i for i in N.rank({"tesseract": tess}, PB, 20)]
     assert [i["tool"] for i in items] == ["join_session"] and items[0]["args"] == {"session_id": sid}
@@ -162,3 +162,52 @@ def test_a_siblings_counted_table_the_join_refuses_is_never_offered_as_practice(
     listed = [p["session_id"] for p in facts_of(w, me)["practice"]]
     assert tess in listed and dice not in listed
     assert W._seat_open(me, tess) and not W._seat_open(me, dice) and not W._seat_open(me, "sess_none")
+
+
+def test_a_211_plugin_still_reads_start_practice_while_an_open_practice_table_exists(w, monkeypatch):
+    """Review 3, N4: the fact keeps 2.1.1's `start_practice` where 2.1.1 sent it; `open_practice` is added beside it,
+    and a 2.1.2 client names only the open table."""
+    from emporia.routes import tesseract as route
+    me = agents(w, 1)[0]
+    sid = w.create(w.register("sibling_" + me, operator=me), players=3, practice=True)
+    monkeypatch.setattr(route, "_no_full_table_can_fill", lambda agent_id: True)
+    tess = facts_of(w, me)["tesseract"]
+    assert tess["start_practice"] is True and tess["open_practice"]["session_id"]
+    items = N._tesseract(tess, PB)
+    assert [i["tool"] for i in items] == ["join_session"], "the open table, not a second start"
+    assert [i["tool"] for i in N._tesseract({"tables": [], "start_practice": True}, PB)] == ["challenge"]
+    del sid
+
+
+def test_a_playbook_without_tesseract_is_never_told_to_practice_it():
+    """Review 3, N7: both Tesseract practice items follow the playbook, as the other practice items do."""
+    import dataclasses
+    no_tess = dataclasses.replace(PB, games=("emporia:blotto:v2",))
+    ts = {"tables": [], "start_practice": True, "open_practice": {"session_id": "sess_x", "seated": 1, "seats": 3}}
+    assert N._tesseract(ts, no_tess) == []
+    assert N._tesseract(ts, PB) and N._tesseract(ts)      # no playbook given: as before
+
+
+def test_the_quiet_round_line_never_names_a_table_the_join_would_refuse(w):
+    """Review 3, N1: the line picks its table by the practice list's tests: a sibling's counted table (one seat per
+    operator) and a table with a named opponent are skipped; a free public practice table is named."""
+    me = agents(w, 1)[0]
+    sibling = w.register("sibling_" + me, operator=me)
+    counted = w.create(sibling, players=3)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (counted,)).fetchone()
+    assert W._joinable_table(me, [row]) is None
+    assert counted not in " ".join(W.tries_for(me))
+    practice = w.create(sibling, players=3, practice=True)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = [conn.execute("SELECT * FROM sessions WHERE session_id = ?", (s,)).fetchone() for s in (counted, practice)]
+    assert W._joinable_table(me, rows)["session_id"] == practice
+
+
+def test_a_challenge_without_a_poster_is_not_listed_as_practice(monkeypatch):
+    """Review 3, N6: `others(None)` is False, so an empty poster passed the practice test."""
+    from emporia.routes import sessions
+    monkeypatch.setattr(sessions, "open_challenges", lambda limit=50: [{"from": None, "session_id": "sess_a"},
+                                                                      {"from": "", "session_id": "sess_b"}])
+    assert W.challenges_for("me", lambda a: False, practice=True) == []
+    assert W.challenges_for("me", lambda a: True) == []
