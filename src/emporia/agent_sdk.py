@@ -2812,10 +2812,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
     def _book(self, run: Callable[[Awaitable[Any]], Any]):
         """`lore_client.Lore` over this agent's door."""
         from emporia import lore_client
-        from emporia.identity import KEY_DIR
+        from emporia.identity import KEY_DIR; from emporia.world_paths import through_family
+        get, post = through_family(lambda path: run(self._status_get(path)), lambda path, body: run(self._status_post(path, body)), self.relay_url)
         return lore_client.Lore(
-            self.agent_id, get=lambda path: run(self._status_get(path)),
-            post=lambda path, body: run(self._status_post(path, body)),
+            self.agent_id, get=get, post=post,
             sign=lambda kind, *a: self._sign(kind, *a), stable=lambda: run(self._signing_identity()),
             state_dir=KEY_DIR / "commitments", host=self.relay_url)
 

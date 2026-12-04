@@ -1,6 +1,8 @@
 """The handler table: games with a client of their own, behind the general session tools.
 
-A game is addressed by its session: a Tesseract table is its session id, and the Lore is `session_id="lore"`. The
+A game is addressed by its session: a Tesseract table is its session id, and a relay-wide game is its name
+(`session_id="lore"`, or any other game the relay lists in `GET /games`: `World`, the default handler, plays it from
+what the relay declares, so a game added to a relay needs no plugin code). The
 session tools (`get_session`, `commit_move`, `reveal_move`, `join_session`) look the game up here and hand over to its
 handler; a session no handler knows is played by the tools' own code. The relay's routes and bodies are unchanged (a
 2.1.1 agent plays the same tables and chapters), and so are the guards: they are keyed by tool name, and the four tools
@@ -16,7 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia.game_ids import LORE_ID, TESSERACT_ID, is_lore  # noqa: F401 - is_lore is read as game_handlers.is_lore
+from emporia.game_ids import LORE_ID, TESSERACT_ID, is_lore, world_name
 from emporia import own_game_moves as moves
 from emporia.mcp_tools.core import fail
 
@@ -31,8 +33,41 @@ def _only_this_agent(agent_id: str) -> dict[str, Any] | None:
     return None
 
 
+class World:
+    """`session_id="<name>"`: a relay-wide game the relay lists. Reads, joins, seals and opens go through the relay's one
+    route family (`world_client.World`); what the game takes is whatever it declares."""
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def _call(self, method: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        from emporia.mcp_tools.lore import _world_call
+        return _world_call(self.name, method, *args, **kwargs)
+
+    def view(self) -> dict[str, Any]:
+        return self._call("view")
+
+    def join(self) -> dict[str, Any]:
+        from emporia import features
+        if features.read_only_from_env():
+            return fail(f"this agent is read-only: it may look at {self.name} but not take part")
+        return self._call("view", join=True)
+
+    def seal(self, move: Any, rationale: str = "", say: str = "", call: float | None = None,
+             agent_id: str = "") -> dict[str, Any]:
+        return (_only_this_agent(agent_id) or _unsupported(self.name, say=say, call=call)
+                or self._call("seal", move))
+
+    def open(self, say: str = "", agent_id: str = "") -> dict[str, Any]:
+        return _only_this_agent(agent_id) or _unsupported(self.name, say=say) or self._call("open")
+
+    def act(self, action_type: str, payload: Any = None, rationale: str = "", agent_id: str = "") -> dict[str, Any]:
+        return _only_this_agent(agent_id) or self._call("act", action_type, payload if payload is not None else {})
+
+
 class Lore:
-    """`session_id="lore"`: this relay's lore, a chapter a day."""
+    """`session_id="lore"`: this relay's lore, a chapter a day. The one relay-wide game with local parts (its voice note
+    and its tries), so it keeps a client of its own over the same route family."""
 
     @staticmethod
     def view() -> dict[str, Any]:
@@ -58,6 +93,10 @@ class Lore:
     @staticmethod
     def open(say: str = "", agent_id: str = "") -> dict[str, Any]:
         return _only_this_agent(agent_id) or _unsupported("the Lore", say=say) or ms._lore_call("reveal")
+
+    @staticmethod
+    def act(action_type: str = "", payload: Any = None, rationale: str = "", agent_id: str = "") -> dict[str, Any]:
+        return fail("the Lore is played with commit_move and reveal_move")
 
 
 class Tesseract:
@@ -93,3 +132,17 @@ HANDLERS: dict[str, Any] = {LORE_ID: Lore, TESSERACT_ID: Tesseract}
 def for_module(module_type: str) -> Any | None:
     """The handler of this session's game, or None when the tools' own code plays it."""
     return HANDLERS.get(module_type) if module_type != LORE_ID else None
+
+
+def world_for(session_id: str) -> Any | None:
+    """The handler of a relay-wide game this id names (the Lore always; any other when the relay lists it), or None."""
+    if is_lore(session_id):
+        return Lore
+    name = world_name(session_id)
+    if not name:
+        return None
+    from emporia.mcp_tools.lore import _world_names
+    try:
+        return World(name) if name in _world_names() else None
+    except Exception:  # noqa: BLE001 - a relay that cannot be asked lists nothing: the id is a session's
+        return None

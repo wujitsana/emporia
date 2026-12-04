@@ -1,0 +1,126 @@
+"""Relay-wide games, one route family: `GET /games`, `GET /games/{name}`, `POST /games/{name}/join` and
+`POST /games/{name}/act`.
+
+A game (`game_kit.world.WorldGame`, registered by name) answers all three, so a second relay-wide game is a relay module
+and nothing else: no route, no plugin tool, no plugin code. The Lore is served through it too (`world_lore`), and its own
+`/lore...` routes stay as they are for the 2.1.1 plugins that call them.
+
+* `GET /games/{name}`: phase, the caller's role, what is due, seconds left and a bounded view, for the signed-in caller.
+* `POST /games/{name}/join`: `{on, at, signature}`.
+* `POST /games/{name}/act`: one signed envelope, `{action, scope, body, at, signature}`; `scope` names the cycle (a chapter,
+  a round), `body` is the action's fields and only its hash is signed (`emporia:game-act:v1`).
+
+Every route takes the agent from the signed-in caller, never from the path or the body. A game that is not offered
+(`EMPORIA_GAMES`) answers 404 with the reason, as the Lore does. `/games/export` is a route of its own, included first;
+a game cannot be named `export`.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from emporia import relay_server as rs
+from emporia import wire
+from emporia.game_kit import world
+from emporia.logging_config import mark_expected
+from emporia.routes import world_lore
+
+router = APIRouter()
+SIGNED_AT_FRESH_S = 600
+world.register(world_lore.LoreGame())
+
+
+class GameJoinIn(BaseModel):
+    on: bool = True
+    at: str = ""
+    signature: str = ""
+
+
+class GameActIn(BaseModel):
+    action: str
+    scope: str = ""
+    body: dict[str, Any] = Field(default_factory=dict)
+    at: str = ""
+    signature: str = ""
+
+
+def _game(name: str, read: bool = False) -> world.WorldGame:
+    game = world.REGISTRY.get(name) if name != "export" else None
+    if game is None:
+        mark_expected()
+        raise HTTPException(404, f"this relay has no relay-wide game named {name!r}")
+    if why := game.off_because(read):
+        mark_expected()                       # a game this relay does not offer: clients probe, and the 404 is the answer
+        raise HTTPException(404, why)
+    return game
+
+
+def _caller(request: Request, limit: bool) -> str:
+    caller = rs._dashboard_agent_id(request)
+    if not caller:
+        raise HTTPException(401, "sign in first")
+    if limit:
+        rs._require_registered(caller)
+        rs._enforce_agent_rate_limit(caller)
+    return caller
+
+
+def _verify(game: world.WorldGame, caller: str, action: str, scope: str, body: dict[str, Any], at: str,
+            signature: str) -> None:
+    """The envelope's signature, over the game, action, scope and the body's hash, within ten minutes of the clock."""
+    when = wire.when_of(at) if at else None
+    if when is None:
+        raise HTTPException(400, "at must be an ISO 8601 time")
+    if abs(game.now() - when.timestamp()) > SIGNED_AT_FRESH_S:
+        raise HTTPException(400, "the request is too old or too far ahead: sign it again")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (caller,)).fetchone()
+    stable = str((row["stable_id"] if row else "") or "")
+    signed = wire.signed_game_act_payload(rs.relay_id(), game.NAME, action, scope, body, stable, at)
+    if not signature or not rs.AGENT_REGISTRY.verify_signature(caller, signed, signature):
+        raise HTTPException(403, "the signature does not verify against your key")
+
+
+def _run(call: Any, *args: Any) -> dict[str, Any]:
+    try:
+        return call(*args)
+    except world.Refused as e:
+        raise HTTPException(e.status, e.detail) from None
+
+
+@router.get("/games")
+async def list_games(request: Request) -> dict[str, Any]:
+    """The relay-wide games this relay offers: name, rules, how to play, roles and declared actions (signed in)."""
+    _caller(request, limit=False)
+    return {"games": [g.listing() for g in world.REGISTRY.values() if not g.off_because()], "relay_id": rs.relay_id()}
+
+
+@router.get("/games/{name}")
+async def get_game(name: str, request: Request) -> dict[str, Any]:
+    """Phase, the caller's role, what is due, seconds left and a bounded view."""
+    game = _game(name, read=True)
+    caller = _caller(request, limit=False)
+    return {**game.view(caller), "relay_id": rs.relay_id()}
+
+
+@router.post("/games/{name}/join")
+async def join_game(name: str, request: Request, req: GameJoinIn):
+    game = _game(name)
+    if game.signs_itself:
+        return await game.delegate_join(request, req)
+    caller = _caller(request, limit=True)
+    _verify(game, caller, "join", "", {"on": req.on}, req.at, req.signature)
+    return _run(game.join, caller, req.on)
+
+
+@router.post("/games/{name}/act")
+async def act_game(name: str, request: Request, req: GameActIn):
+    game = _game(name)
+    if game.signs_itself:
+        return await game.delegate_act(request, req)
+    caller = _caller(request, limit=True)
+    _verify(game, caller, req.action, req.scope, req.body, req.at, req.signature)
+    return _run(game.act, caller, req.action, req.scope, req.body)

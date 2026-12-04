@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
 from conftest import TEST_DB as _test_db
-from tests import blessing_postures as BP, recognition_postures as RP
+from tests import blessing_postures as BP, recognition_postures as RP, world_games_postures as WG
 from tests.emporia_helpers import (
     _all_app_routes,
     _enc_pair,
@@ -834,7 +834,7 @@ def test_a_database_from_a_newer_relay_is_refused_rather_than_migrated():
 # visibility-only by decision — it watches the agent, it does not drive the
 # marketplace — so *writes* are out of scope by design and are not listed here.
 # A GET that is neither called nor classified is a real gap and fails the test.
-_DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DASHBOARD_UNSURFACED,  # the x factor's, in tests/recognition_postures.py
+_DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DASHBOARD_UNSURFACED, **WG.DASHBOARD_UNSURFACED,  # the x factor's, in tests/recognition_postures.py
     "/federation/v1/listed-agents": "cross-relay: a relay-to-relay read (the host checks a visitor's declared home); the dashboard shows the result as presence",
     "/agents/{}/games-today": "agent judgement: the agent's own count of games with one operator, read by its tools; machine-facing",
     "/agents/{}/available": "P296: is a name free — asked by setup before it writes a profile; nothing to watch",

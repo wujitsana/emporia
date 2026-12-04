@@ -89,8 +89,8 @@ def submit_action(
       view="chat" reads it); counts toward your chat limit.
     """
     aid = acting_agent(agent_id)
-    if not aid:
-        return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
+    if not aid: return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
+    if world := game_handlers.world_for(session_id): return world.act(action_type, payload, rationale, agent_id)
     if why := _rationale_problem(rationale):
         return fail(why)
     # Signature is mandatory — bound to session_id + current step_number so it
@@ -222,8 +222,8 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    if game_handlers.is_lore(session_id):
-        return game_handlers.Lore.seal(move, rationale, say, call, agent_id)
+    if world := game_handlers.world_for(session_id):
+        return world.seal(move, rationale, say, call, agent_id)
     runner = _runner_only_refusal()
     try:
         sess = ms._session_json(session_id, aid)
@@ -329,8 +329,8 @@ def reveal_move(session_id: str, rationale: str = "", agent_id: str = "", say: s
     """
     if not session_id:
         return fail("session_id is required to reveal a move (the Lore's is \"lore\")")
-    if game_handlers.is_lore(session_id):
-        return game_handlers.Lore.open(say, agent_id)
+    if world := game_handlers.world_for(session_id):
+        return world.open(say, agent_id)
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")

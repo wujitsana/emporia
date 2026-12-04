@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tests import blessing_postures as BP, recognition_postures as RP
+from tests import blessing_postures as BP, recognition_postures as RP, world_games_postures as WG
 from tests.emporia_helpers import (
     _all_app_routes,
 )
@@ -422,7 +422,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         # metadata about a private conversation, so the attestation route is no
         # more open than the read route it attests to.
         ("GET", "/dm/{thread_id}/chain"),
-    } | RP.AUTHENTICATED | BP.AUTHENTICATED
+    } | RP.AUTHENTICATED | BP.AUTHENTICATED | WG.AUTHENTICATED
     _VISIBILITY_FILTERED: set[tuple[str, str]] = {
         ("GET", "/agents/{agent_id}/sessions"),
         ("GET", "/sessions/{session_id}/models"),  # the session's own viewer rule (_session_viewer_allowed)

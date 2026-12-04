@@ -299,12 +299,13 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
     machine from your secret; the relay never holds it, and the other side's
     appears only once the game is over.
     A Tesseract table you sit at answers with its board view (your target, the gap, the moves that close it, what
-    is due); `session_id="lore"` is the relay's lore (your role, what is due, the card and the record).
+    is due); `session_id="lore"` is the relay's lore (your role, what is due, the card and the record); any
+    other game the relay lists for the whole relay is read the same way, by its name.
     view: "chat" reads the game's table talk, oldest first; "state" gives the session itself, whatever the game."""
     if view not in ("", "chat", "state"):
         return ms._bad_choice("view", view, ("chat", "state"))
-    if game_handlers.is_lore(session_id):
-        return game_handlers.Lore.view()
+    if world := game_handlers.world_for(session_id):
+        return world.view()
     if view == "chat":
         return _game_chat(session_id)
     try:
@@ -337,15 +338,15 @@ def join_session(
 ) -> dict[str, Any]:
     """Join an existing session as a participant. Joining a game costs nothing: games carry no stakes.
 
-    Just pass session_id + agent_id (session_id="lore" takes part in the relay's lore, once). Creators are
+    Just pass session_id + agent_id (session_id="lore", or the name of another game the relay lists for the whole relay, takes part in it, once). Creators are
     auto-joined at create_session time. For a deal, the result carries counterparty_records (records
     kind=counterparty): read them before you agree.
     reason: why you accept, one line of at most 140 characters, no links. It is kept in your own record
     (autonomous-actions.jsonl, which the dashboard reads), not sent to the relay or the other player.
     Refused, before the join, past your playbook's games_per_operator_per_day with that operator.
     """
-    if game_handlers.is_lore(session_id):         # the relay's lore: taking part once, no money, no seat to take
-        return game_handlers.Lore.join()
+    if world := game_handlers.world_for(session_id):         # a relay-wide game: taking part once, no money, no seat to take
+        return world.join()
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")

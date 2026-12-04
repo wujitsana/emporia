@@ -227,6 +227,8 @@ KINDS: dict[str, Kind] = {k.name: k for k in (
     _k("lore-join", "signed_lore_join_payload", "lore", "taking part in the relay's lore; no money"),
     _k("lore-seal", "signed_lore_seal_payload", "lore", "a hash of a passage or a pick, sealed"),
     _k("lore-ballot", "signed_lore_ballot_payload", "lore", "a pick opened; no money"),
+    # a move in a relay-wide game (the Lore keeps its own three above): bound to the game, action, scope and body hash
+    _k("game-act", "signed_game_act_payload", "move", "routine; a move in one relay-wide game, bound to it and its body"),
     # the x factor: a witness mark (no value, one per operator a window) and a sealed intention (a bit, no money)
     _k("witness", "signed_witness_payload", "witness", "a mark on another operator's public moment; no value, no money"),
     _k("field-intend", "signed_field_intend_payload", "field", "a sealed bit for the next day's field; no money"),
