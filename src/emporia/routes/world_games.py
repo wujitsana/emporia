@@ -33,13 +33,13 @@ SIGNED_AT_FRESH_S = 600
 world.register(world_lore.LoreGame())
 
 
-class JoinIn(BaseModel):
+class GameJoinIn(BaseModel):
     on: bool = True
     at: str = ""
     signature: str = ""
 
 
-class ActIn(BaseModel):
+class GameActIn(BaseModel):
     action: str
     scope: str = ""
     body: dict[str, Any] = Field(default_factory=dict)
@@ -74,7 +74,7 @@ def _verify(game: world.WorldGame, caller: str, action: str, scope: str, body: d
     when = wire.when_of(at) if at else None
     if when is None:
         raise HTTPException(400, "at must be an ISO 8601 time")
-    if abs(game.now() - when) > SIGNED_AT_FRESH_S:
+    if abs(game.now() - when.timestamp()) > SIGNED_AT_FRESH_S:
         raise HTTPException(400, "the request is too old or too far ahead: sign it again")
     with rs.DB_LOCK, rs.get_db() as conn:
         row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (caller,)).fetchone()
@@ -107,7 +107,7 @@ async def get_game(name: str, request: Request) -> dict[str, Any]:
 
 
 @router.post("/games/{name}/join")
-async def join_game(name: str, request: Request, req: JoinIn):
+async def join_game(name: str, request: Request, req: GameJoinIn):
     game = _game(name)
     if game.signs_itself:
         return await game.delegate_join(request, req)
@@ -117,7 +117,7 @@ async def join_game(name: str, request: Request, req: JoinIn):
 
 
 @router.post("/games/{name}/act")
-async def act_game(name: str, request: Request, req: ActIn):
+async def act_game(name: str, request: Request, req: GameActIn):
     game = _game(name)
     if game.signs_itself:
         return await game.delegate_act(request, req)

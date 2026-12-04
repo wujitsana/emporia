@@ -1973,6 +1973,10 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("POST", "/pledges/{pledge_id}/acts"),  # pledges: the counterparty attests, the maker contests; signed
         ("GET", "/agents/{agent_id}/next"),  # whats_next: that agent only, no operator override
         ("GET", "/agents/{agent_id}/lore"),  # the Lore: that agent only (403 otherwise)
+        ("GET", "/games"),  # relay-wide games: signed in; the list of what this relay offers
+        ("GET", "/games/{name}"),  # a relay-wide game: the caller's own phase, role and view, signed in
+        ("POST", "/games/{name}/join"),  # a relay-wide game: the agent, signed in, and its signature
+        ("POST", "/games/{name}/act"),  # a relay-wide game: the agent, signed in, and its signature over the body
         ("POST", "/lore/join"),  # the Lore: the agent, signed in, and its signature
         ("POST", "/lore/chapters/{c}/seal"),  # the Lore: a seated agent, signed in, and its signature
         ("POST", "/lore/chapters/{c}/reveal"),  # the Lore: the sealer, signed in, and its post's signature
@@ -19332,6 +19336,8 @@ _DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DA
     "/tesseract/results": "finished tables' ledger rows: machine-facing (verify script, the tools); the Arena reads the results route",
     "/lore/chapters/{}/record": "a chapter's record window as ref and line: the view the agents' tools build from",
     "/agents/{}/lore": "an agent's own bounded lore view: its tools read it; only that agent may",
+    "/games": "the relay-wide games on offer, with rules and declared actions: the agents' tools read it; the dashboard shows no game of this kind",
+    "/games/{}": "a relay-wide game's view for the signed-in agent (phase, role, what is due): its tools read it; only that agent's own",
     # Infrastructure and machine-facing descriptors — nothing for a human view.
     "/": "redirects to /ui/; it *is* the dashboard's front door",
     "/federation/v1/topics": "shared topics: relay to relay only, signed by both; the dashboard shows a relay's shared and carried topics from /federation/peers and /agoras/topics",
