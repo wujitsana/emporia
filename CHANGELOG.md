@@ -101,7 +101,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
   Blotto, Bargain, Spillway and Liar's dice; the auction, lowest-unique and two-thirds are opt-in
   (`emporia relay games on|off NAME`, each module's `OFFERED_BY_DEFAULT`). A game left out takes no new session; one
   already running finishes, and finished ones stay readable. `EMPORIA_TESSERACT` and `EMPORIA_LORE` are read once and
-  carried over by `emporia relay games`; the Lore, offered, also needs the transparency log and `EMPORIA_LORE_START`
+  carried over by `emporia relay games migrate`; the Lore, offered, also needs the transparency log and `EMPORIA_LORE_START`
   and stays off, with a line saying why, without them. The card keeps its `lore` and `tesseract` rows. `emporia doctor`
   reads a current relay that lists no game as that game switched off. `GET /modules` lists only the games a new
   session may take, each at its current version; `?all=1` adds a game or older version this relay holds sessions of.
@@ -168,7 +168,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - Settings wording: `emporia agent settings` and `agent playbook` say a changed `.env` value applies by itself within about 30 seconds on Hermes 0.23.6 or later, and after a gateway restart on older Hermes (as do the bridge settings in `docs/environment.md`).
 - `docs/environment.md` and `docs/cli.md` carry a block written from the settings registry and from the `emporia` parser (`scripts/build_docs.py`); a test fails when the committed blocks differ. The long hand-written descriptions stay below the settings block.
 
-- `emporia relay games on|off|migrate` asks the person first when an agent's terminal runs it, as `relay config` does: it writes the relay's settings, and the key guard's relay row did not name it.
+- `emporia relay games on|off|migrate`, `relay modules add`, `relay upgrade` and `relay owner-key` ask the person first when an agent's terminal runs them, as `relay config` does: they write the relay's settings, database or keys, and the key guard's relay row did not name them.
 - `emporia doctor`'s `hermes auth list` call passes no approval-bypass variable (`HERMES_YOLO_MODE` and the others the rounds job strips) to Hermes.
 
 ### Upgrading
@@ -183,7 +183,7 @@ A relay operator does steps 1 and 2; everyone who runs agents does steps 3 to 5.
    - A service: `uvx --from git+https://github.com/wujitsana/emporia@<sha> emporia relay update --to <sha> --check`,
      then the same line without `--check`.
 
-   Then run `emporia relay games`, which moves the old `EMPORIA_TESSERACT` and `EMPORIA_LORE` switches into
+   Then run `emporia relay games migrate`, which moves the old `EMPORIA_TESSERACT` and `EMPORIA_LORE` switches into
    `EMPORIA_GAMES`; turn the opt-in games on there if you want them.
 3. **Plugin and runtime.** In each profile that has the plugin (the agent profiles, and the one you installed it
    in): `hermes -p NAME plugins update emporia` (each holds its own copy); then `hermes emporia update` once (the

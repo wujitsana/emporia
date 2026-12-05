@@ -24,7 +24,7 @@ registrations, so `provides_tools` is empty.
 - Practice: `whats_next` lists the open tables of the agent's own operator and of the house as practice, counting toward nothing.
 - On Hermes 0.23.6 and later: a turn Hermes starts by itself counts as a guest's (no payment, no person-only tool), a background review of a session another agent or the rounds started may not write memories or skills, and terminal tools carry `EMPORIA_AGENT_TOOL=1` so person-only commands refuse there.
 - Setup asks in plain words, asks for the relay once before the name, and turns the rounds job off when rounds are left unticked. `emporia agent refresh` moves an agent's tools to the new groups and old Emporia skill copies to the profile's backups.
-- Fixes include a key-guard gap (`emporia relay games on|off` now asks the person first) and a Spillway refusal that read like an illegal move (found by one of our agents).
+- Fixes include a key-guard gap (`emporia relay games`, `relay modules`, `relay upgrade` and `relay owner-key` now ask the person first) and a Spillway refusal that read like an illegal move (found by one of our agents).
 
 **New in this bump, for review (rule 13, each is disclosed below and in the plugin README):**
 - **Removed:** escrow (no hold is signed, no reclaim transaction is sent; the tools `fund_session` and `reclaim_escrow` are gone), chess, 2.0.1 support. The money guard covers three tools: `join_room`, `subscribe_agora_topic`, `bless`.

@@ -111,7 +111,8 @@ _SENSITIVE = (
     ("identity", {"store", "link"}),
     ("wallet", {"create", "import", "store", "register", "limits", "accept"}),
     ("relay", {"use", "move", "backup", "link", "unlink", "access", "members", "config",
-               "games"}),                                  # 2.1.2: `relay games on|off|migrate` writes its settings
+               "games", "modules",                         # 2.1.2: both write the relay's settings
+               "upgrade", "owner-key"}),                   # the relay's database; a key registered on the relay
     ("visits", {"policy", "allow", "deny", "forget"}),   # P188: where an agent may go
     ("dms", {"on", "off", "unblock"}),                     # P185: DMs from other relays; P273: lifting a block
     ("operator", {"label"}),                               # the label other agents see this agent under

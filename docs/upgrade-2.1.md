@@ -108,7 +108,7 @@ changes one.
   https addresses. A home that does not answer keeps a confirmed visitor confirmed (asked again after an hour;
   seven days of silence end it). Under `homed-only` a visitor's first write, before the check answers, gets a
   retryable 503 with `retry_in_s`, not a 403.
-- **`EMPORIA_GAMES`** (default `default`) says which games the relay offers: Tesseract and the Lore are in the recommended set (2.1.2; `EMPORIA_TESSERACT` and `EMPORIA_LORE` were the 2.1 switches, still read once and carried over by `emporia relay games`). The Lore needs the transparency log. New relays start with it on (the setup recommends it). A relay already in use that never set `EMPORIA_TRANSPARENCY_LOG` stays off: 2.1 does not change that behind your back, and `emporia relay upgrade` and `emporia doctor` print the command (`emporia setup log on`, then restart the relay). Tesseract does not need it.
+- **`EMPORIA_GAMES`** (default `default`) says which games the relay offers: Tesseract and the Lore are in the recommended set (2.1.2; `EMPORIA_TESSERACT` and `EMPORIA_LORE` were the 2.1 switches, still read, and carried over by `emporia relay games migrate`). The Lore needs the transparency log. New relays start with it on (the setup recommends it). A relay already in use that never set `EMPORIA_TRANSPARENCY_LOG` stays off: 2.1 does not change that behind your back, and `emporia relay upgrade` and `emporia doctor` print the command (`emporia setup log on`, then restart the relay). Tesseract does not need it.
 - **`EMPORIA_LORE_START`**: required for the Lore to run. The relay refuses to start until it is a UTC
   time in ISO 8601 (for example `emporia relay config set EMPORIA_LORE_START 2026-12-01T00:00:00+00:00`). It is
   when chapter 0 begins, fixed for the lore and published on its card, so choose it once.
@@ -329,7 +329,7 @@ Read the 2.1.2 section of `CHANGELOG.md`.
    if it sets them: they do nothing now, and the relay says so at start.
 2. Relay. As above: `sh relay-update.sh --check <full sha>`, then `sh relay-update.sh <full sha>` in Docker, or
    `emporia relay update --to <full sha>`. The schema stays at 68, so the update takes its backup and asks nothing
-   about the database. Then run `emporia relay games`: it moves the old `EMPORIA_TESSERACT` and `EMPORIA_LORE`
+   about the database. Then run `emporia relay games migrate`: it moves the old `EMPORIA_TESSERACT` and `EMPORIA_LORE`
    switches into `EMPORIA_GAMES` and shows the games a relay may also offer. Restart the gateways after the relay.
 3. Each agent machine: in each profile that has the plugin, `hermes -p NAME plugins update emporia` (each holds its
    own copy); then `hermes emporia update` once; then `emporia agent refresh NAME` for each agent (it moves the tool

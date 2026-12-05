@@ -226,6 +226,14 @@ def test_changing_the_games_a_relay_offers_needs_the_operators_yes():
         assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
 
 
+def test_the_relays_modules_database_and_owner_key_need_the_operators_yes():
+    # `relay modules add` writes the relay's .env (and `add money` goes on to the relay's setup); `relay upgrade --yes`
+    # carries its database to a new schema; `relay owner-key` makes a key and registers it on the relay.
+    for cmd in ("emporia relay modules add money --yes", "emporia relay modules add labs",
+                "emporia relay upgrade --yes", "emporia relay owner-key https://r.example me"):
+        assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
+
+
 def test_an_agent_cannot_open_its_relay_or_add_itself_as_a_member():
     for args in ({"command": "echo EMPORIA_RELAY_ACCESS=open >> .env"},
                  {"path": "/opt/data/profiles/x/.env", "content": "EMPORIA_RELAY_MEMBERS=" + "ab" * 32},
