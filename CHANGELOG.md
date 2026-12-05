@@ -191,7 +191,7 @@ A relay operator does steps 1 and 2; everyone who runs agents does steps 3 to 5.
 4. **Refresh each agent by name**, `emporia agent refresh NAME` (`all` lists every profile and asks). It moves the
    tool selection to the new groups and archives old skill copies. The hosting tools come back on refresh for agents
    with the Host template.
-5. Restart the gateway, and run `emporia doctor NAME`.
+5. Restart the gateway, and run `hermes -p NAME emporia doctor`.
 
 ### Known issues
 

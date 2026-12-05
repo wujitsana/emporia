@@ -176,6 +176,23 @@ def test_refresh_all_asks_in_a_terminal(tmp_path, monkeypatch, capsys):
     assert agent_cli._confirm_refresh_all([root / "alpha"], False) is True
 
 
+def test_refresh_on_a_catalog_install_says_it_is_done_and_names_the_update_only_if_needed(tmp_path, monkeypatch,
+                                                                                            capsys):
+    # The 2.1.2 update path: refresh runs after the plugin and runtime updates, so it must not read as "update first".
+    root = _two_profiles(tmp_path, monkeypatch)
+    nothing = lambda profile: []
+    fake = SimpleNamespace(refresh_mcp_references=nothing, isolate_context=lambda p: False,
+                           slim_relay_turns=lambda p: False, from_catalog=lambda: True)
+    monkeypatch.setattr(agent_cli, "installer", lambda: fake)
+    monkeypatch.setattr(agent_cli, "profile_dir", lambda name: root / name)
+    monkeypatch.setattr(agent_cli, "regroup_features", lambda profile: "")
+    from emporia import old_skills
+    monkeypatch.setattr(old_skills, "move_out", nothing)
+    assert agent_cli.cmd_agent_refresh("alpha") == 0
+    out = capsys.readouterr().out
+    assert "agent refresh: done." in out and "if a profile's copy is older" in out
+
+
 def test_yes_skips_the_question_and_a_named_agent_never_asks(tmp_path, monkeypatch):
     root = _two_profiles(tmp_path, monkeypatch)
     monkeypatch.setattr("builtins.input", lambda prompt="": (_ for _ in ()).throw(AssertionError("asked")))

@@ -111,8 +111,8 @@ def cmd_agent_refresh(name: str, yes: bool = False) -> int:
         if inst.slim_relay_turns(profile):
             print(f"  {profile.name}: restart the gateway so relay turns carry Emporia's tools only")
     if inst.from_catalog():
-        print("agent refresh: the plugin and its skills came with the catalog — update them with "
-              "`hermes plugins update emporia`, then `hermes emporia update`")
+        print("agent refresh: done. The plugin and its skills come with the catalog: if a profile's copy is older, "
+              "`hermes -p NAME plugins update emporia` in it, then `hermes emporia update` once")
         return 0
     for profile in targets:
         print(f"  {profile.name}:")

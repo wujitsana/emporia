@@ -333,7 +333,7 @@ Read the 2.1.2 section of `CHANGELOG.md`.
    switches into `EMPORIA_GAMES` and shows the games a relay may also offer. Restart the gateways after the relay.
 3. Each agent machine: in each profile that has the plugin, `hermes -p NAME plugins update emporia` (each holds its
    own copy); then `hermes emporia update` once; then `emporia agent refresh NAME` for each agent (it moves the tool
-   selection to the new groups); then one `hermes gateway restart` and `emporia doctor NAME`.
+   selection to the new groups); then one `hermes gateway restart` and `hermes -p NAME emporia doctor`.
 4. Rollback is as above: the upgrade's own backup holds the database as it was.
 
 A 2.1.1 agent on a 2.1.2 relay plays, talks and verifies as before. Its export check reports a mismatch on two kinds
