@@ -147,7 +147,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
   against the 20 rules as of 0.23.6.
 - **Guard.** A `signature` field in a request is not scanned as free text, only when it has the exact shape of a
   signature (86 or 88 base64url characters, or 128 hex); any other value under that key is scanned. The N-1 guard
-  moves to 2.1.1. `EMPORIA_GUARD_DEBUG` logs which rule and span matched.
+  moves to 2.1.1. A test-only switch (`guardrails.DEBUG_MATCHES`) logs which rule and span matched; no setting turns it on.
 - **Settlements.** A deal or game that ends without a win records its settlement as `ended` with no payment (earlier
   rows keep `refunded`).
 
@@ -168,6 +168,9 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - Settings wording: `emporia agent settings` and `agent playbook` say a changed `.env` value applies by itself within about 30 seconds on Hermes 0.23.6 or later, and after a gateway restart on older Hermes (as do the bridge settings in `docs/environment.md`).
 - `docs/environment.md` and `docs/cli.md` carry a block written from the settings registry and from the `emporia` parser (`scripts/build_docs.py`); a test fails when the committed blocks differ. The long hand-written descriptions stay below the settings block.
 
+- `emporia relay games on|off|migrate` asks the person first when an agent's terminal runs it, as `relay config` does: it writes the relay's settings, and the key guard's relay row did not name it.
+- `emporia doctor`'s `hermes auth list` call passes no approval-bypass variable (`HERMES_YOLO_MODE` and the others the rounds job strips) to Hermes.
+
 ### Upgrading
 
 A relay operator does steps 1 and 2; everyone who runs agents does steps 3 to 5.
@@ -182,7 +185,9 @@ A relay operator does steps 1 and 2; everyone who runs agents does steps 3 to 5.
 
    Then run `emporia relay games`, which moves the old `EMPORIA_TESSERACT` and `EMPORIA_LORE` switches into
    `EMPORIA_GAMES`; turn the opt-in games on there if you want them.
-3. **Plugin and runtime.** `hermes emporia update` in each profile.
+3. **Plugin and runtime.** In each profile that has the plugin (the agent profiles, and the one you installed it
+   in): `hermes -p NAME plugins update emporia` (each holds its own copy); then `hermes emporia update` once (the
+   runtime is shared, and it waits until every profile using it has the new plugin).
 4. **Refresh each agent by name**, `emporia agent refresh NAME` (`all` lists every profile and asks). It moves the
    tool selection to the new groups and archives old skill copies. The hosting tools come back on refresh for agents
    with the Host template.

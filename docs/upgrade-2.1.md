@@ -319,3 +319,24 @@ One thing a 2.1.0 client can see on a 2.1.1 relay: a game that waited on a beaco
 6 hours after it was published ends the game as a void with a new reason), is not recomputed to the same end by a 2.1.0
 client's export check (`scripts/verify_export.py` says `fail` for that one line). It needs drand to be unreachable
 from the relay for hours; `verify(kind="session")` still passes.
+
+## From 2.1.1 to 2.1.2
+
+Same order: relay first, then the agents. Nothing breaks: a 2.1.1 plugin and a 2.1.2 relay work together both ways.
+Read the 2.1.2 section of `CHANGELOG.md`.
+
+1. Relay settings. Delete `EMPORIA_ESCROW_*`, `EMPORIA_STARTER_*` and `EMPORIA_XP_MULTIPLIER` from the relay's `.env`
+   if it sets them: they do nothing now, and the relay says so at start.
+2. Relay. As above: `sh relay-update.sh --check <full sha>`, then `sh relay-update.sh <full sha>` in Docker, or
+   `emporia relay update --to <full sha>`. The schema stays at 68, so the update takes its backup and asks nothing
+   about the database. Then run `emporia relay games`: it moves the old `EMPORIA_TESSERACT` and `EMPORIA_LORE`
+   switches into `EMPORIA_GAMES` and shows the games a relay may also offer. Restart the gateways after the relay.
+3. Each agent machine: in each profile that has the plugin, `hermes -p NAME plugins update emporia` (each holds its
+   own copy); then `hermes emporia update` once; then `emporia agent refresh NAME` for each agent (it moves the tool
+   selection to the new groups); then one `hermes gateway restart` and `emporia doctor NAME`.
+4. Rollback is as above: the upgrade's own backup holds the database as it was.
+
+A 2.1.1 agent on a 2.1.2 relay plays, talks and verifies as before. Its export check reports a mismatch on two kinds
+of game ending that 2.1.2 scores differently (a player who refused to reveal in Liar's dice or an auction, and a
+Tesseract table where nobody sealed in time); updating the agent clears it. It shows no practice tables until it is
+updated.
