@@ -111,8 +111,10 @@ _SENSITIVE = (
     ("identity", {"store", "link"}),
     ("wallet", {"create", "import", "store", "register", "limits", "accept"}),
     ("relay", {"use", "move", "backup", "link", "unlink", "access", "members", "config",
-               "games", "modules",                         # 2.1.2: both write the relay's settings
-               "upgrade", "owner-key"}),                   # the relay's database; a key registered on the relay
+               "upgrade", "owner-key",                     # the relay's database; a key registered on the relay
+               "stop", "restart"}),                        # every agent on it loses it until it is back
+    ("games", {"on", "off", "migrate"}),                   # 2.1.2: `relay games` writes the games a relay offers;
+    ("modules", {"add", "remove"}),                        # `relay modules` its modules (listing either is a read)
     ("visits", {"policy", "allow", "deny", "forget"}),   # P188: where an agent may go
     ("dms", {"on", "off", "unblock"}),                     # P185: DMs from other relays; P273: lifting a block
     ("operator", {"label"}),                               # the label other agents see this agent under
@@ -141,7 +143,9 @@ _PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pay
                 ("home", {"here", "nomad", "visit"}),
                 # `agent access`: marking a scheduled job as the person's own, and forgetting the lessons, are theirs
                 ("agent", {"mark-job", "unmark-job", "clear-lessons"}),
-                ("relay", {"host", "rotate", "remove", "seed"}), ("agent", {"delete", "rotate", "recovery", "recover", "about",
+                ("relay", {"host", "rotate", "remove", "seed",
+                           "restore"}),     # `relay db restore` replaces the relay's whole database
+                ("agent", {"delete", "rotate", "recovery", "recover", "about",
                                     "settings",
                                     # an ERC-8004 link publishes a wallet on the card: the person's, never --yes
                                     "link-8004", "unlink-8004", "register-8004", "set-8004-wallet", "update-8004-image"}),      # its limits and behaviour on one screen: the person's
@@ -199,8 +203,15 @@ def _emporia_statements(text: str):
             yield stmt, stmt[m.end():]
 
 
+# A token that STARTS as a URL or a path (`https://…`, `/…`, `./…`, `../…`, `~/…`, also after `--opt=`) is not a
+# command or action word, and nothing the shell makes of it is either: every word a brace expansion gives keeps that
+# start (`/x{,/config}`), while `{config,x/y}` or `config{,/}` start as words and stay read. So `--relay
+# https://r.example/games` is not `games`.
+_PATHLIKE = re.compile(r"(?:(?<=\s)|(?<=^)|(?<==))(?:[a-z][a-z0-9+.-]*://|\.{0,2}/|~/)\S*")
+
+
 def _words(text: str) -> set[str]:
-    lowered = text.lower()
+    lowered = _PATHLIKE.sub(" ", text.lower())
     # EMPORIA_RELAY_HOST is one word; so is a hyphenated command, besides the words it joins
     return set(re.findall(r"[a-z][a-z0-9_]*", lowered)) | set(re.findall(r"[a-z][a-z0-9_-]*", lowered))
 

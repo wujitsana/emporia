@@ -238,11 +238,10 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
     `reset_secret_scope`) and `hermes_cli.config` (`save_env_value`, `remove_env_value`); both modules are on the
     public list. The runtime's doctor no longer asks Hermes's `agent.context_file_sources` (not public) which project
     files it would load.
-  - One read is off that list: the runtime's installer (`installer/install.py`, `hermes_config_version`) reads
-    `hermes_cli.config_defaults.DEFAULT_CONFIG['_config_version']`, read-only and guarded (an import failure means
-    "unknown"), so the config it writes carries the stamp Hermes expects. It replaces, wraps or rebinds nothing, so it
-    is not an override; rule 9's validator would only warn on it, and it lives in the runtime, not the plugin folder
-    the validator scans. It moves to a public read when Hermes offers one.
+  - Nothing off that list. The config version stamp the runtime's installer writes into a config it creates
+    (`installer/install.py`, `hermes_config_version`) is asked of Hermes's public CLI, `hermes config get
+    _config_version`, which resolves it from Hermes's defaults and writes nothing; a Hermes without that command
+    leaves the config unstamped. (2.1.1 read `hermes_cli.config_defaults` for it, the one import that was off the list.)
   - `emporia doctor` reads the profile's `cron/jobs.json` read-only (`rounds_stale.py`), to compare the rounds
     job's stored prompt with the current one by hash (Hermes's CLI does not print a job's prompt). Nothing of
     Hermes's is written.

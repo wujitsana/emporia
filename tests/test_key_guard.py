@@ -234,6 +234,28 @@ def test_the_relays_modules_database_and_owner_key_need_the_operators_yes():
         assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
 
 
+def test_reading_a_relays_games_or_modules_and_a_url_that_names_them_pass():
+    # listing is a read; a URL or a path is never a command word (argparse never reads `…/games` as `games`)
+    for cmd in ("emporia relay games", "emporia relay games list", "emporia relay modules", "emporia relay db list",
+                "emporia doctor --relay http://r.example/games", "emporia doctor --relay=https://r.example/config",
+                "emporia doctor --dir /srv/relay/config", "emporia relay status"):
+        assert guard.pre_tool_call("terminal", {"command": cmd}) is None, cmd
+
+
+def test_a_word_the_shell_makes_out_of_a_url_or_path_shape_is_still_read():
+    # brace expansion: `{config,x/y}` gives `config` and `x/y`, so a token that only HOLDS a slash is still read
+    for cmd in ("emporia relay {config,x/y} set A 1", "emporia relay config{,/} set A 1",
+                "emporia relay {config,/y} set A 1", "emporia relay '/x'{config,} set A 1"):
+        assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
+
+
+def test_stopping_the_relay_asks_and_restoring_its_database_is_the_persons():
+    # every agent on the relay loses it until it is back; a restore replaces the relay's whole database
+    for cmd in ("emporia relay stop", "emporia relay restart"):
+        assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
+    assert guard.pre_tool_call("terminal", {"command": "emporia relay db restore old.sqlite3"})["action"] == "block"
+
+
 def test_an_agent_cannot_open_its_relay_or_add_itself_as_a_member():
     for args in ({"command": "echo EMPORIA_RELAY_ACCESS=open >> .env"},
                  {"path": "/opt/data/profiles/x/.env", "content": "EMPORIA_RELAY_MEMBERS=" + "ab" * 32},

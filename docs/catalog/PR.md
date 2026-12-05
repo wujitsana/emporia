@@ -213,7 +213,7 @@ The entry's `image` is `docs/catalog/banner.png`. The plugin README shows the sa
   `display.busy_input_mode` and `auxiliary.background_review.enabled` (set off without asking, only when the profile
   names no value); `plugin-data/emporia/desktop-marks.json`; the rounds gate script `emporia_rounds_gate.py`; the
   templates folder; the console's socket folder; the commands `hermes cron runs` and `hermes -p NAME chat -Q -q`;
-  doctor's `gh auth status`, `hermes -p NAME auth list` and `sudo -n true`; `xurl post` (only when the person enables X);
+  doctor's `gh auth status`, `hermes -p NAME auth list` and `sudo -n true`; setup's `hermes config get _config_version`; `xurl post` (only when the person enables X);
   the docker and sudo hosting steps (run only on a person's yes at a terminal); setup's `hermes profile delete` and
   `plugins remove` cleanup of what it made in the same run; the bridge's once-a-minute `GET /agents/{id}/next` read;
   the drand hosts; and `api.telegram.org`, only for signer alerts the person sets up.
@@ -229,9 +229,9 @@ Last run 2026-11-18 on 2.0.1 (Hermes Agent v0.23.2): **Validation passed, no fai
 tools/hooks/middleware`, `security scan: safe`, `no core override`, `desktop surface`). The one remaining line is not a
 check: the isolation note, "in-process only", which every platform adapter gets. 2.1.2 run 2026-12-05 on Hermes Agent v0.23.6
 on the plugin folder at the release commit: **Validation passed**, the same checks.
-Rule 9: the plugin imports nothing private from Hermes, and the validator's private-import warning is clear. The runtime makes one read-only import off
-the published list (`hermes_cli.config_defaults`, for the config version stamp; it overrides nothing), described under
-rule 9 in the compliance notes. The
+Rule 9: the plugin imports nothing private from Hermes, and the validator's private-import warning is clear. The runtime
+imports nothing off the published list either: since 2.1.2 the installer asks Hermes's CLI for the config version stamp
+(`hermes config get _config_version`), described under rule 9 in the compliance notes. The
 dashboard tab's WebSocket is authenticated with a single-use, 30-second ticket the plugin mints from an authenticated
 route. `--install-deps` has nothing to install (the plugin declares no Python dependencies).
 

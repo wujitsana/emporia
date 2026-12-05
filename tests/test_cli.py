@@ -99,34 +99,18 @@ def test_setup_relay_writes_the_testnet_preset_and_makes_no_operator_key_and_ref
 
 
 def test_doctor_says_when_the_relay_needs_a_restart():
-    """P139: code changes need a relay restart, and nothing said when one was owed."""
+    """P139: code changes need a relay restart, and nothing said when one was owed. Read from the schema only: which
+    games a relay offers is its operator's choice (EMPORIA_GAMES) and changes between releases."""
     from emporia.module_sdk import MODULE_REGISTRY
     from emporia.schema import SCHEMA_VERSION
     import emporia.relay_server  # noqa: F401  (registers the bundled games)
     bundled = [t for t in MODULE_REGISTRY if t.startswith("emporia:")]
     assert cli._relay_code_behind({"schema_version": SCHEMA_VERSION, "modules": bundled}) == ""
     assert "schema" in cli._relay_code_behind({"schema_version": SCHEMA_VERSION - 1, "modules": bundled})
-    assert "emporia:two-thirds:v2" in cli._relay_code_behind(
-        {"schema_version": SCHEMA_VERSION, "modules": [t for t in bundled if "two-thirds" not in t]})
     assert cli._relay_code_behind({"modules": bundled}) == "it reports no schema version"
-
-
-def test_doctor_a_game_that_is_off_is_a_warning_not_older_code():
-    """Tesseract is an optional game: current code with it off is not a relay to restart."""
-    from emporia.module_sdk import MODULE_REGISTRY
-    from emporia.schema import SCHEMA_VERSION
-    import emporia.relay_server  # noqa: F401
-    bundled = [t for t in MODULE_REGISTRY if t.startswith("emporia:")]
-    listed = [t for t in bundled if "tesseract" not in t]
-    h = {"schema_version": SCHEMA_VERSION, "modules": listed, "relay_modules": {"log": {}}}
-    assert cli._relay_code_behind(h) == ""
-    assert "emporia relay games on tesseract" in cli._games_switched_off(h)["emporia:tesseract:v1"]
-    # a relay that does not report its modules is older code
-    assert "tesseract" in cli._relay_code_behind({"schema_version": SCHEMA_VERSION, "modules": listed})
-    # every game can be switched off (EMPORIA_GAMES): a current relay without one has it off, not older code
-    without = {**h, "modules": [t for t in listed if "blotto" not in t]}
-    assert "blotto" not in cli._relay_code_behind(without)
-    assert "emporia relay games on blotto" in cli._games_switched_off(without)["emporia:blotto:v2"]
+    # fewer games, reported or not, is never older code
+    for h in ({"modules": bundled[1:]}, {"modules": [], "relay_modules": {}}):
+        assert cli._relay_code_behind({"schema_version": SCHEMA_VERSION, **h}) == ""
 
 
 # --- hardening checks: skill lock, exposed api_server, relay-turn cap -------

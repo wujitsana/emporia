@@ -253,27 +253,24 @@ def _write_private(path: Path, text: str) -> None:
     os.chmod(path, 0o600)
 
 
-_VERSION_PROBE = "from hermes_cli.config_defaults import DEFAULT_CONFIG; print(DEFAULT_CONFIG['_config_version'])"
-
-
 @functools.lru_cache(maxsize=1)
 def hermes_config_version() -> int | None:
-    """The `_config_version` the installed Hermes writes into a config it makes (its DEFAULT_CONFIG), or None when
-    it cannot be read. A config.yaml without the stamp is read by Hermes as "never stamped" and gets only the
-    legacy-key migration steps; one stamped with its current version is current. Read-only: the module when it is
-    importable here, otherwise by the interpreter of the `hermes` command."""
-    try:
-        from hermes_cli.config_defaults import DEFAULT_CONFIG
-        return int(DEFAULT_CONFIG["_config_version"])
-    except (ImportError, KeyError, TypeError, ValueError):
-        pass
-    exe = shutil.which("hermes")
-    try:
-        interpreter = Path(exe).read_text(errors="ignore").splitlines()[0].removeprefix("#!").strip() if exe else ""
-        r = subprocess.run([*interpreter.split(), "-c", _VERSION_PROBE], capture_output=True, text=True, timeout=20)
-        return int(r.stdout.strip()) if interpreter and r.returncode == 0 else None
-    except (OSError, IndexError, ValueError, subprocess.SubprocessError):
+    """The `_config_version` the installed Hermes writes into a config it makes, or None when it cannot be read. A
+    config.yaml without the stamp is read by Hermes as "never stamped" and gets only the legacy-key migration steps;
+    one stamped with its current version is current. Asked through Hermes's public CLI (`hermes config get
+    _config_version` resolves it from Hermes's defaults and writes nothing); nothing of Hermes is imported here
+    (catalog rule 9). A Hermes without that command gives None, and the config is left unstamped, as before 2.1.1."""
+    exe = os.getenv("EMPORIA_HERMES_BIN", "").strip() or shutil.which("hermes")
+    if not exe:
         return None
+    from emporia.rounds import hermes_child_env      # no approval bypass reaches a child of ours (catalog rule 12)
+    try:
+        r = subprocess.run([exe, "config", "get", "_config_version"], stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=20, env=hermes_child_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    numbers = [line.strip() for line in r.stdout.splitlines() if line.strip().isdigit()]
+    return int(numbers[-1]) if r.returncode == 0 and numbers else None
 
 
 def save_yaml(path: Path, data: dict) -> None:

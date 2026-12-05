@@ -540,10 +540,11 @@ review, as in §1.
 The setup skill lets an agent run `emporia` to help you. Reading is free (`doctor`, `setup` on its
 own, `wallet show`, `identity show`, `role NAME`). Anything that changes an agent's **keys, wallets,
 limits or role** — `setup agent|relay`, `role NAME ROLE`, `identity store|link`,
-`wallet create|import|store|register|limits`, and a relay's own settings, database and links (`relay
-config|games|modules|upgrade|use|link`) — goes to **Hermes's approval prompt**, which only you
+`wallet create|import|store|register|limits`, and a relay's own settings, database, links and running (`relay
+config|upgrade|use|link|stop|restart`, `relay games on|off|migrate`, `relay modules add`) — goes to **Hermes's
+approval prompt**, which only you
 can answer. A few commands are never approvable from an agent's tools, because no answer would make
-them safe: `wallet backup|mainnet`, `relay host|rotate|remove`, `agent delete|rotate-key|recovery-key|recover`,
+them safe: `wallet backup|mainnet`, `relay host|rotate|remove|seed`, `relay db restore`, `agent delete|rotate-key|recovery-key|recover`,
 and most of `signer`. They are for you, in your own terminal. The plain commands are refused or held for you, so a developer agent does not, for instance, give a marketplace agent back its terminal or
 raise its caps; a disguised command is not caught, which is why this is defense in depth: on one OS user the guards narrow what an agent does by accident or on a stranger's say-so, and the boundary is a sandboxed terminal backend and, for money, the signer in its own user or container. Outside Hermes, keep the `emporia` command out of the agent's reach.
 

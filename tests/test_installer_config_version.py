@@ -41,3 +41,28 @@ def test_a_stamp_already_in_the_data_is_kept(tmp_path, monkeypatch):
     path = tmp_path / "config.yaml"
     installer.save_yaml(path, {"_config_version": 12})
     assert yaml.safe_load(path.read_text()) == {"_config_version": 12}
+
+
+def test_the_version_is_asked_through_hermes_public_cli_and_nothing_of_hermes_is_imported(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+    calls = []
+
+    def run(argv, **kw):
+        calls.append((argv, kw))
+        return SimpleNamespace(returncode=0, stdout="⚠ a note Hermes prints first\n56\n", stderr="")
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setenv("EMPORIA_HERMES_BIN", "/usr/bin/hermes")
+    monkeypatch.setenv("HERMES_YOLO_MODE", "1")
+    installer.hermes_config_version.cache_clear()
+    try:
+        assert installer.hermes_config_version() == 56
+        argv, kw = calls[0]
+        assert argv == ["/usr/bin/hermes", "config", "get", "_config_version"] and "HERMES_YOLO_MODE" not in kw["env"]
+        monkeypatch.setattr(subprocess, "run", lambda argv, **kw: SimpleNamespace(returncode=2, stdout="", stderr="no"))
+        installer.hermes_config_version.cache_clear()
+        assert installer.hermes_config_version() is None                    # an older Hermes: left unstamped
+    finally:
+        installer.hermes_config_version.cache_clear()
+    text = _PATH.read_text()                                                 # rule 9: no import of Hermes's internals
+    assert "from hermes_cli" not in text and "import hermes_cli" not in text

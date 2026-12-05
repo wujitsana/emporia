@@ -377,7 +377,7 @@ optional_env:
     prompt: "EMPORIA_X402_PHRASE_SECRET"
     password: true
   - name: EMPORIA_OPERATOR_PRIVATE_KEY
-    description: "A relay's operator key, when given by value — set by emporia setup, not here"
+    description: "A relay's operator key an older release may have left in the .env — unused since 2.1.2; declared so it stays out of commands"
     prompt: "EMPORIA_OPERATOR_PRIVATE_KEY"
     password: true
   # The vault tokens a linked key is read with (emporia identity link): the

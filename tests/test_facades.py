@@ -260,7 +260,6 @@ CLI_USED = [
     "_closing_block",
     "_default_networks",
     "_disabled_toolsets",
-    "_games_switched_off",
     "_holds_an_agent",
     "_host_steps",
     "_house_files",

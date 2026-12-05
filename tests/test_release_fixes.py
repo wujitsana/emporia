@@ -478,31 +478,52 @@ def test_doctor_does_not_ask_for_a_restart_of_a_relay_on_an_earlier_release(monk
     assert rep.failed and "emporia relay restart" in capsys.readouterr().out
 
 
-def test_doctor_does_not_ask_for_a_restart_of_a_relay_on_a_newer_release(monkeypatch, capsys):
-    """A relay on a newer release may list fewer games (removed, or off by default there): the 2.1.1 doctor called that
-    older code and asked for a relay restart. Only the same release missing a game is a relay that needs one."""
+def test_doctor_reads_every_relay_the_same_and_never_judges_it_by_its_games(monkeypatch, capsys):
+    """Which games a relay offers is its operator's choice and changes between releases (the 2.1.1 doctor called a 2.1.2
+    relay older code, from the games 2.1.2 removed or made opt-in). Doctor cannot know who runs a relay (ours is reached
+    by its public address; one on 127.0.0.1 may be a test relay), so every relay is read the same way: code behind only
+    from its schema, and a relay-side fix addressed to its operator."""
     from emporia import __version__, cli
     from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
     from emporia.schema import SCHEMA_VERSION
     load_bundled_modules()
     listed = [t for t in MODULE_REGISTRY if t.startswith("emporia:") and not MODULE_REGISTRY[t].RETIRED]
     major, minor, patch = (int(x) for x in __version__.split("+")[0].split("-")[0].split(".")[:3])
-    newer = {"version": f"{major}.{minor}.{patch + 1}", "schema_version": SCHEMA_VERSION, "fee_bps": 0,
-             "modules": listed[1:]}                      # no relay_modules: the dropped game cannot read as "off"
-    monkeypatch.setattr(cli, "health", lambda: newer)
+    later = f"{major}.{minor}.{patch + 1}"
     monkeypatch.setattr(cli, "doctor_federation", lambda rep, h: None)
     monkeypatch.setattr(cli, "previous_release_line", lambda: "")
-    assert cli._relay_code_behind(newer)                  # the game list alone still reads as missing
+    monkeypatch.delenv("EMPORIA_TRANSPARENCY_LOG", raising=False)
+
+    def run(h, url):
+        monkeypatch.setattr(cli, "health", lambda: h if h is None else {"fee_bps": 0, "schema_version": SCHEMA_VERSION, **h})
+        monkeypatch.setattr(cli, "relay_url", lambda: url)
+        rep = cli.Report()
+        cli.doctor_relay(rep)
+        return rep.failed, capsys.readouterr().out
+    for url in ("https://relay.example", "http://127.0.0.1:8000"):
+        # fewer games, on this release or a newer one, reported modules or not: no failure, no restart, no `games on`
+        for version in (__version__, later):
+            for h in ({"modules": listed[1:]}, {"modules": [t for t in listed if "bargain" not in t], "relay_modules": {}}):
+                failed, out = run({"version": version, **h}, url)
+                assert not failed and "relay restart" not in out and "relay games on" not in out, (url, version, out)
+                assert ("newer release" in out) is (version == later)
+        # an older schema is code behind on any relay, its fix addressed to the operator; a newer version does not hide it
+        for h in ({"schema_version": SCHEMA_VERSION - 1}, {"schema_version": None}):
+            failed, out = run({"version": later, "modules": listed, **h}, url)
+            assert failed and "its operator: emporia relay restart" in out and "newer release" not in out
+        # payments off is a relay's choice: a plain line, not a warning with a setup command
+        failed, out = run({"version": __version__, "modules": listed, "relay_modules": {}}, url)
+        assert "x402 off: free only" in out and "setup relay --preset" not in out
+        assert "its operator: emporia setup log on" in out                # no transparency log: told, to its operator
+        failed, out = run(None, url)
+        assert failed and "its operator: emporia relay start" in out
+    # a closed relay tells a caller from another machine only that it is up: one plain line, nothing judged
+    monkeypatch.setattr(cli, "health", lambda: {"status": "ok", "service": "Emporia", "access": "closed",
+                                                 "relay_url": "https://relay.example"})
     rep = cli.Report()
     cli.doctor_relay(rep)
     out = capsys.readouterr().out
-    assert not rep.failed and "emporia relay restart" not in out and "older code than this checkout" not in out
-    assert f"newer release (v{newer['version']}" in out
-    # the checkout's own release missing that game is still a relay that needs its restart
-    monkeypatch.setattr(cli, "health", lambda: {**newer, "version": __version__})
-    rep = cli.Report()
-    cli.doctor_relay(rep)
-    assert rep.failed and "emporia relay restart" in capsys.readouterr().out
+    assert not rep.failed and "a closed relay" in out and "relay restart" not in out and "vNone" not in out
 
 
 def test_the_x_factor_on_a_2_1_0_relay_says_that_relay_is_on_2_1_0_not_before_2_1():

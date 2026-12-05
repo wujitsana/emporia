@@ -97,10 +97,11 @@ def cmd_accept(args: Any, profile: Path, agent_id: str, dotenv: dict[str, str]) 
     changing = bool(args.networks or args.add or args.remove or args.clear)
     state = None if not cli.health() else read_state(profile)
     current = (state or {}).get("accepts_networks")
+    start = "check EMPORIA_RELAY_URL; if it is right, its operator: emporia relay start"
     if not changing:
         if state is None:
             print(f"wallet accept: the relay is not answering, so {name}'s list cannot be read "
-                  "(emporia relay start, then try again)")
+                  f"({start}, then try again)")
             return 1
         print(f"{name} takes payment on: {names(current)}" + ("" if current else "  (it never chose)"))
         print(f"  change it: emporia wallet accept {name} --networks base-sepolia,solana-devnet "
@@ -114,7 +115,7 @@ def cmd_accept(args: Any, profile: Path, agent_id: str, dotenv: dict[str, str]) 
         return 1
     if state is None:
         print(f"wallet accept: the relay is not answering, or {name} is not registered on it "
-              f"(emporia relay start; emporia wallet register {name})")
+              f"({start}; emporia wallet register {name})")
         return 1
 
     wanted = N.resolve_list(args.networks) if args.networks else []

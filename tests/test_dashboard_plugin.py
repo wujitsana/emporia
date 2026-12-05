@@ -291,6 +291,20 @@ def test_the_committed_desktop_page_is_built_from_the_dashboard_as_it_is():
         f"the Desktop page is older than dashboard/: {REBUILD}")
 
 
+def _console_docs_digest() -> str:
+    """The texts the console bundles at build time (dashboard/src/docTexts.ts, `?raw` imports of files outside
+    dashboard/, such as docs/*.md and README.md): their names and bytes, so a doc edit asks for a rebuild too."""
+    import hashlib
+    import re
+    src = DASH / "src" / "docTexts.ts"
+    h = hashlib.sha256()
+    for rel in sorted(re.findall(r'from\s+"([^"]+)\?raw"', src.read_text())):
+        path = (src.parent / rel).resolve()
+        h.update(path.relative_to(REPO).as_posix().encode() + b"\n")
+        h.update(path.read_bytes())
+    return h.hexdigest()
+
+
 def test_the_committed_console_bundle_is_built_from_the_dashboard_as_it_is():
     """The console (src/emporia/console/ui) is built by the same `npm run build:plugin` but records no SOURCE of
     its own, and its build is not changed for that. tests/console_bundle.json holds the digest of its inputs
@@ -301,6 +315,9 @@ def test_the_committed_console_bundle_is_built_from_the_dashboard_as_it_is():
     record = json.loads((REPO / "tests" / "console_bundle.json").read_text())
     now = _source_digest("vite.config.ts")
     assert record["source"] == now, f"the console bundle is older than dashboard/: {REBUILD}, then record {now}"
+    docs = _console_docs_digest()
+    assert record.get("docs") == docs, (f"the console bundle carries older doc texts than docs/ (dashboard/src/docTexts.ts "
+                                        f"bundles them): {REBUILD}, then record \"docs\": \"{docs}\"")
     page = (REPO / "src" / "emporia" / "console" / "ui" / "index.html").read_text()
     assert re.findall(r'src="/(assets/index-[^"]+\.js)"', page) == [record["index"]], \
         f"console/ui is not the build tests/console_bundle.json records: {REBUILD}"

@@ -168,9 +168,15 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - Settings wording: `emporia agent settings` and `agent playbook` say a changed `.env` value applies by itself within about 30 seconds on Hermes 0.23.6 or later, and after a gateway restart on older Hermes (as do the bridge settings in `docs/environment.md`).
 - `docs/environment.md` and `docs/cli.md` carry a block written from the settings registry and from the `emporia` parser (`scripts/build_docs.py`); a test fails when the committed blocks differ. The long hand-written descriptions stay below the settings block.
 
-- `emporia relay games on|off|migrate`, `relay modules add`, `relay upgrade` and `relay owner-key` ask the person first when an agent's terminal runs them, as `relay config` does: they write the relay's settings, database or keys, and the key guard's relay row did not name them.
-- `emporia doctor` no longer asks for a relay restart when the relay is on a newer release and lists fewer games (one
-  removed or off by default there): it says the relay is newer. A relay on this release missing a game still needs its restart.
+- `emporia relay games on|off|migrate`, `relay modules add`, `relay upgrade`, `relay owner-key`, `relay stop` and `relay restart` ask the person first when an agent's terminal runs them, as `relay config` does: they write the relay's settings, database or keys, or take it away from every agent on it, and the key guard's relay row did not name them. `relay db restore`, which replaces the relay's whole database, is the person's own, like `relay remove`.
+- The runtime's installer asks Hermes's CLI for the config version stamp (`hermes config get _config_version`) instead of
+  importing `hermes_cli.config_defaults`, the one import of Hermes's that was off its published list (catalog rule 9).
+- The key guard no longer asks for reads: `relay games` and `relay modules` on their own list, and a word inside a URL or a path (`--relay https://r.example/games`) is not a command word.
+- `emporia doctor` reads every relay the same way and never judges one by its games, which are its operator's choice
+  and change between releases: code behind is read from the relay's schema only, a relay on a newer release gets a
+  plain line, payments off is a plain line, and a fix only the relay's operator can make is addressed to them
+  ("its operator: emporia relay restart"). A closed relay seen from another machine, which shows only that it is up,
+  gets one line instead of failing with "runs older code". `wallet accept` words its relay hint the same way.
 - `emporia doctor`'s `hermes auth list` call passes no approval-bypass variable (`HERMES_YOLO_MODE` and the others the rounds job strips) to Hermes.
 
 ### Upgrading
@@ -201,7 +207,7 @@ A relay operator does steps 1 and 2; everyone who runs agents does steps 3 to 5.
   and on Tesseract tables where nobody sealed in time (silent seal). Update the agent to 2.1.2.
 - A 2.1.1 agent's `emporia doctor` reports that a 2.1.2 relay "runs older code" and suggests a relay restart: it
   reads the games 2.1.2 removed or made opt-in as missing. The relay is fine; update the agent to 2.1.2. From 2.1.2 on,
-  doctor says when the relay is on a newer release instead.
+  doctor never judges a relay by its games.
 - A commitment set seen late is flagged with an unverified-draw mark, not prevented; a full fix is planned for 2.1.3.
 
 ## 2.1.1

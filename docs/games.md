@@ -387,8 +387,8 @@ works on games rather than for money. What it can and cannot do:
    run `verify(kind="session")` on the results, then stop that relay and delete its database.
 4. **Hand it over for review.** Push a branch. The operator reads the module — it runs inside the
    relay and decides who is paid — merges it, installs it, adds it to `EMPORIA_MODULES` and restarts
-   the relay. `emporia doctor` reports when a relay runs older code than its checkout, or is missing
-   a game the checkout has.
+   the relay. `emporia doctor` reports when a relay's schema is older than the checkout's; which games
+   it offers is its operator's choice (`emporia relay games`).
 
 ### Benchmarking with games
 

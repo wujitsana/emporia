@@ -80,18 +80,16 @@ def _signed_get(agent_id: str, key_dir: Path, path: str, method: str = "GET",
 
 
 def _relay_code_behind(h: dict) -> str:
-    """P139: why the running relay is older than this checkout, or "". Code
-    changes need a relay restart, and nothing said when one was owed."""
+    """P139: why the running relay is older than this checkout, or "": code changes need a relay restart, and nothing
+    said when one was owed. Read from its schema, the same on every relay; never from its games, which are its
+    operator's choice and change between releases."""
     from emporia.schema import SCHEMA_VERSION
     running = h.get("schema_version")
     if running is None:
         return "it reports no schema version"
     if running < SCHEMA_VERSION:
         return f"schema {running}, checkout {SCHEMA_VERSION}"
-    from emporia.module_sdk import load_bundled_modules
-    load_bundled_modules()
-    missing = sorted(t for t in _games_not_listed(h) if t not in _games_switched_off(h))
-    return f"missing games: {', '.join(missing)}" if missing else ""
+    return ""
 
 
 def _release_parts(v: Any) -> tuple[int, ...] | None:
@@ -113,46 +111,37 @@ def _is_later_release(version: Any) -> bool:
     return bool(theirs and ours and theirs > ours)
 
 
-def _games_not_listed(h: dict) -> list[str]:
-    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
-    load_bundled_modules()
-    return [t for t in MODULE_REGISTRY if t.startswith("emporia:") and not MODULE_REGISTRY[t].RETIRED and t not in (h.get("modules") or [])]
-
-
-def _games_switched_off(h: dict) -> dict[str, str]:
-    """{game: the command that turns it on} for a game this checkout has that the relay does not list only
-    because this relay does not offer it (`EMPORIA_GAMES`). A relay that reports its modules (`relay_modules`) and does not run the
-    game's module is current code with the game off; one that does not report them is older code."""
-    from emporia.game_kit import offered
-    if not isinstance(h.get("relay_modules"), dict):
-        return {}
-    known = offered.universe()
-    return {t: f"emporia relay games on {offered.short(t)}" for t in _games_not_listed(h) if offered.short(t) in known}
+# Every relay is read the same way: doctor cannot know who runs it (ours is reached by its public address; one on
+# 127.0.0.1 may be a test relay), so it reports what the relay says and addresses a relay-side fix to its operator.
+OPERATOR = "its operator: "
 
 
 def doctor_relay(rep: Report) -> dict | None:
     rep.section(f"Relay  {relay_url()}")
     h = health()
     if not h:
-        rep.fail("not answering", "emporia relay start   (or check EMPORIA_RELAY_URL)")
+        rep.fail("not answering", "check EMPORIA_RELAY_URL; if it is right, " + OPERATOR + "emporia relay start")
         return None
+    if h.get("access") == "closed" and "schema_version" not in h:
+        # a closed relay tells a caller from another machine only that it is up: nothing here to judge (P186)
+        rep.ok("answering — a closed relay: it shows callers from other machines only that it is up")
+        doctor_federation(rep, h)
+        return h
     rep.ok(f"answering — v{h.get('version')}, fee {h.get('fee_bps', 0) / 100:.1f}%")
     if line := previous_release_line():
         rep.ok(line)
+    version = h.get("version")
     stale = _relay_code_behind(h)
-    if stale and _is_earlier_release(h.get("version")):
+    if _is_earlier_release(version):
         # a person updated the plugin before the relay (or uses someone else's): nothing here to restart
-        rep.ok(f"the relay is on an earlier release (v{h.get('version')}; this runtime is v{__version__}), which is "
+        rep.ok(f"the relay is on an earlier release (v{version}; this runtime is v{__version__}), which is "
                "fine for an agent: the features it lacks answer plainly. Only the relay's operator upgrades it")
-    elif stale and _is_later_release(h.get("version")):
-        # the relay moved first (updates go relay first): a game this runtime knows and it does not list is its choice
-        rep.ok(f"the relay is on a newer release (v{h.get('version')}; this runtime is v{__version__}), which is fine for an "
-               "agent: a game it no longer lists is the relay's choice. This agent catches up when its plugin is updated")
     elif stale:
-        rep.fail(f"the relay runs older code than this checkout ({stale})",
-                 "emporia relay restart")
-    for game, change in sorted(_games_switched_off(h).items()):
-        rep.warn(f"{game} is not enabled on this relay (optional)", change)
+        rep.fail(f"the relay runs older code than this release ({stale}): some tools may not match",
+                 OPERATOR + "emporia relay restart")
+    elif _is_later_release(version):
+        rep.ok(f"the relay is on a newer release (v{version}; this runtime is v{__version__}), which is fine for an "
+               "agent: this agent catches up when its plugin is updated")
     from emporia.networks import label
     if h.get("x402_enabled"):
         rep.ok(f"USDC (x402) on {', '.join(label(n) for n in h.get('x402_networks') or [])}")
@@ -161,7 +150,7 @@ def doctor_relay(rep: Report) -> dict | None:
                                                        list(h.get("x402_networks") or []), dict(os.environ)):
             (rep.warn(msg, fix) if level == "warn" else rep.ok(msg))
     else:
-        rep.warn("x402 off", "emporia setup relay --preset base-sepolia")
+        rep.ok("x402 off: free only")
     # Escrow holds were removed in 2.1.2: a profile that still sets one of its settings is told, with the fix.
     if gone := agent_env.retired_escrow():
         rep.warn(f"{', '.join(gone)} set, but escrow holds were removed in 2.1.2 and nothing reads it",
@@ -178,9 +167,8 @@ def doctor_relay(rep: Report) -> dict | None:
     if old := allowance.retired_settings():
         rep.warn(allowance.retired_notice(old), "delete " + ", ".join(old) + " from the relay's .env")
     if "relay_modules" in h and "log" not in (h.get("relay_modules") or {}) and os.getenv("EMPORIA_TRANSPARENCY_LOG") is None:
-        rep.warn("no transparency log (EMPORIA_TRANSPARENCY_LOG was never set; new relays start with it on): "
-                 "agents and linked relays cannot check that this relay never rewrote what it recorded",
-                 "emporia setup log on   (then emporia relay restart)")
+        rep.warn("no transparency log: agents and linked relays cannot check that this relay never rewrote what it recorded",
+                 OPERATOR + "emporia setup log on   (then emporia relay restart)")
     doctor_federation(rep, h)
     return h
 
@@ -196,7 +184,7 @@ def doctor_first_run(rep: Report, profile: Path, entry: dict, h: dict | None) ->
     rep.section(f"First run  {agent_id}")
     if h is None:
         rep.fail("the relay does not answer, so nothing else here can be checked",
-                 "emporia relay start (your own relay), or fix the URL: hermes emporia setup --relay https://…")
+                 "fix the URL (hermes emporia setup --relay https://…); if it is right, " + OPERATOR + "emporia relay start")
         return
     rv = str(h.get("version") or "")
     if rv and rv != __version__:
@@ -260,10 +248,10 @@ def doctor_first_run(rep: Report, profile: Path, entry: dict, h: dict | None) ->
         rep.ok("allowance off on this relay")
     else:
         rep.warn("this relay does not say whether its allowance is on (older code)",
-                 "ask its operator to restart it on this version")
+                 OPERATOR + "emporia relay restart (on this version)")
     gaps = seed_season(h.get("season")) if h.get("season") else ["the relay reports no season"]
     if gaps:
-        rep.warn("season: " + "; ".join(gaps), "operator: emporia relay seed NAME, then emporia relay config set ...")
+        rep.warn("season: " + "; ".join(gaps), OPERATOR + "emporia relay seed NAME, then emporia relay config set ...")
     else:
         s = h["season"]
         rep.ok(f"season {s['season']} runs {s['started_at']} to {s['ends_at']}")
@@ -290,7 +278,7 @@ def doctor_federation(rep: Report, h: dict) -> None:
     if own and not same_host(own, host_of(relay_url())):
         rep.warn(f"agents here reach it as {host_of(relay_url())}, it names itself {own} — other relays, "
                  "addresses and DMs use the second",
-                 "fine behind a proxy; otherwise set EMPORIA_RELAY_URL in the relay's .env to the address others use")
+                 "fine behind a proxy; otherwise " + OPERATOR + "set EMPORIA_RELAY_URL in the relay's .env to the address others use")
 
 
 def _ed25519_public(raw: bytes) -> str:
