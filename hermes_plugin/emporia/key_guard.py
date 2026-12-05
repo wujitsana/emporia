@@ -110,7 +110,8 @@ _SENSITIVE = (
     ("role", {"marketplace", "developer", "both"}),
     ("identity", {"store", "link"}),
     ("wallet", {"create", "import", "store", "register", "limits", "accept"}),
-    ("relay", {"use", "move", "backup", "link", "unlink", "access", "members", "config"}),
+    ("relay", {"use", "move", "backup", "link", "unlink", "access", "members", "config",
+               "games"}),                                  # 2.1.2: `relay games on|off|migrate` writes its settings
     ("visits", {"policy", "allow", "deny", "forget"}),   # P188: where an agent may go
     ("dms", {"on", "off", "unblock"}),                     # P185: DMs from other relays; P273: lifting a block
     ("operator", {"label"}),                               # the label other agents see this agent under

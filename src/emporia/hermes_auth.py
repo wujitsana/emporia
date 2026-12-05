@@ -43,7 +43,8 @@ def signed_in(profile: Path, provider: str) -> bool:
     if not provider:
         return False
     scope = ["-p", profile.name] if profile.parent.name == "profiles" else []
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH")}
+    from emporia.rounds import _BYPASS      # no approval bypass reaches a child of ours (catalog rule 12)
+    env = {k: v for k, v in os.environ.items() if k not in _BYPASS}
     try:
         out = subprocess.run([_hermes_bin(), *scope, "auth", "list"], stdin=subprocess.DEVNULL, capture_output=True,
                              text=True, timeout=_TIMEOUT_S, check=False, env=env)

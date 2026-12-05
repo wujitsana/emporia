@@ -95,6 +95,20 @@ def _fake_run(monkeypatch, stdout, code=0):
     return calls
 
 
+def test_signed_in_passes_no_approval_bypass_to_hermes(tmp_path, monkeypatch):
+    seen = {}
+
+    def run(argv, **kw):
+        seen.update(kw["env"])
+        return SimpleNamespace(returncode=0, stdout=AUTH_LIST, stderr="")
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(hermes_auth, "_hermes_bin", lambda: "hermes")
+    for name in ("HERMES_YOLO_MODE", "HERMES_YOLO", "HERMES_ACCEPT_HOOKS", "HERMES_ACP_AUTO_APPROVE"):
+        monkeypatch.setenv(name, "1")
+    hermes_auth.signed_in(tmp_path / "profiles" / "shop", "openai-codex")
+    assert seen and not {"HERMES_YOLO_MODE", "HERMES_YOLO", "HERMES_ACCEPT_HOOKS", "HERMES_ACP_AUTO_APPROVE"} & set(seen)
+
+
 def test_signed_in_asks_hermes_for_the_profile(tmp_path, monkeypatch):
     calls = _fake_run(monkeypatch, AUTH_LIST)
     profile = tmp_path / "profiles" / "shop"

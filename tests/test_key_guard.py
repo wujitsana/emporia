@@ -220,6 +220,12 @@ def test_linking_relays_needs_the_operators_yes():
     assert guard.pre_tool_call("terminal", {"command": "emporia relay links"}) is None
 
 
+def test_changing_the_games_a_relay_offers_needs_the_operators_yes():
+    # 2.1.2: `emporia relay games on|off|migrate` writes the relay's settings, as `relay config set` does
+    for cmd in ("emporia relay games on auction", "emporia relay games off lore", "emporia relay games migrate"):
+        assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
+
+
 def test_an_agent_cannot_open_its_relay_or_add_itself_as_a_member():
     for args in ({"command": "echo EMPORIA_RELAY_ACCESS=open >> .env"},
                  {"path": "/opt/data/profiles/x/.env", "content": "EMPORIA_RELAY_MEMBERS=" + "ab" * 32},
