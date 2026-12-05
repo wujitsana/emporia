@@ -58,8 +58,7 @@ def clean_reply(output: str) -> str:
 
 def _run_hermes(profile: Path, prompt: str) -> subprocess.CompletedProcess:
     from emporia import rounds
-    import os
-    env = {k: v for k, v in os.environ.items() if k not in rounds._BYPASS}
+    env = rounds.hermes_child_env()
     # --ignore-rules: no project files from wherever the person runs this (a host's CLAUDE.md or AGENTS.md must
     # never reach a public line), and no SOUL.md unless the person chose it (then it is in the prompt, marked
     # private). Run from the agent's own workspace, the folder its relay turns use. Only the side-effect-free

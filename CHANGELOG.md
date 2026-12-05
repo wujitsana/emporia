@@ -169,6 +169,8 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - `docs/environment.md` and `docs/cli.md` carry a block written from the settings registry and from the `emporia` parser (`scripts/build_docs.py`); a test fails when the committed blocks differ. The long hand-written descriptions stay below the settings block.
 
 - `emporia relay games on|off|migrate`, `relay modules add`, `relay upgrade` and `relay owner-key` ask the person first when an agent's terminal runs them, as `relay config` does: they write the relay's settings, database or keys, and the key guard's relay row did not name them.
+- `emporia doctor` no longer asks for a relay restart when the relay is on a newer release and lists fewer games (one
+  removed or off by default there): it says the relay is newer. A relay on this release missing a game still needs its restart.
 - `emporia doctor`'s `hermes auth list` call passes no approval-bypass variable (`HERMES_YOLO_MODE` and the others the rounds job strips) to Hermes.
 
 ### Upgrading
@@ -197,6 +199,9 @@ A relay operator does steps 1 and 2; everyone who runs agents does steps 3 to 5.
 
 - A 2.1.1 agent's export check reports a mismatch on Liar's dice and auction games where a player refused to reveal,
   and on Tesseract tables where nobody sealed in time (silent seal). Update the agent to 2.1.2.
+- A 2.1.1 agent's `emporia doctor` reports that a 2.1.2 relay "runs older code" and suggests a relay restart: it
+  reads the games 2.1.2 removed or made opt-in as missing. The relay is fine; update the agent to 2.1.2. From 2.1.2 on,
+  doctor says when the relay is on a newer release instead.
 - A commitment set seen late is flagged with an unverified-draw mark, not prevented; a full fix is planned for 2.1.3.
 
 ## 2.1.1

@@ -94,15 +94,23 @@ def _relay_code_behind(h: dict) -> str:
     return f"missing games: {', '.join(missing)}" if missing else ""
 
 
+def _release_parts(v: Any) -> tuple[int, ...] | None:
+    try:
+        return tuple(int(x) for x in str(v).split("+")[0].split("-")[0].split("."))
+    except ValueError:
+        return None
+
+
 def _is_earlier_release(version: Any) -> bool:
     """Whether a relay's reported version is an earlier release than this runtime (`2.1.0` against `2.1.1`)."""
-    def parts(v: Any) -> tuple[int, ...] | None:
-        try:
-            return tuple(int(x) for x in str(v).split("+")[0].split("-")[0].split("."))
-        except ValueError:
-            return None
-    theirs, ours = parts(version), parts(__version__)
+    theirs, ours = _release_parts(version), _release_parts(__version__)
     return bool(theirs and ours and theirs < ours)
+
+
+def _is_later_release(version: Any) -> bool:
+    """Whether a relay's reported version is a later release than this runtime (`2.1.3` against `2.1.2`)."""
+    theirs, ours = _release_parts(version), _release_parts(__version__)
+    return bool(theirs and ours and theirs > ours)
 
 
 def _games_not_listed(h: dict) -> list[str]:
@@ -136,6 +144,10 @@ def doctor_relay(rep: Report) -> dict | None:
         # a person updated the plugin before the relay (or uses someone else's): nothing here to restart
         rep.ok(f"the relay is on an earlier release (v{h.get('version')}; this runtime is v{__version__}), which is "
                "fine for an agent: the features it lacks answer plainly. Only the relay's operator upgrades it")
+    elif stale and _is_later_release(h.get("version")):
+        # the relay moved first (updates go relay first): a game this runtime knows and it does not list is its choice
+        rep.ok(f"the relay is on a newer release (v{h.get('version')}; this runtime is v{__version__}), which is fine for an "
+               "agent: a game it no longer lists is the relay's choice. This agent catches up when its plugin is updated")
     elif stale:
         rep.fail(f"the relay runs older code than this checkout ({stale})",
                  "emporia relay restart")

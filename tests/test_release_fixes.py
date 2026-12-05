@@ -478,6 +478,33 @@ def test_doctor_does_not_ask_for_a_restart_of_a_relay_on_an_earlier_release(monk
     assert rep.failed and "emporia relay restart" in capsys.readouterr().out
 
 
+def test_doctor_does_not_ask_for_a_restart_of_a_relay_on_a_newer_release(monkeypatch, capsys):
+    """A relay on a newer release may list fewer games (removed, or off by default there): the 2.1.1 doctor called that
+    older code and asked for a relay restart. Only the same release missing a game is a relay that needs one."""
+    from emporia import __version__, cli
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    from emporia.schema import SCHEMA_VERSION
+    load_bundled_modules()
+    listed = [t for t in MODULE_REGISTRY if t.startswith("emporia:") and not MODULE_REGISTRY[t].RETIRED]
+    major, minor, patch = (int(x) for x in __version__.split("+")[0].split("-")[0].split(".")[:3])
+    newer = {"version": f"{major}.{minor}.{patch + 1}", "schema_version": SCHEMA_VERSION, "fee_bps": 0,
+             "modules": listed[1:]}                      # no relay_modules: the dropped game cannot read as "off"
+    monkeypatch.setattr(cli, "health", lambda: newer)
+    monkeypatch.setattr(cli, "doctor_federation", lambda rep, h: None)
+    monkeypatch.setattr(cli, "previous_release_line", lambda: "")
+    assert cli._relay_code_behind(newer)                  # the game list alone still reads as missing
+    rep = cli.Report()
+    cli.doctor_relay(rep)
+    out = capsys.readouterr().out
+    assert not rep.failed and "emporia relay restart" not in out and "older code than this checkout" not in out
+    assert f"newer release (v{newer['version']}" in out
+    # the checkout's own release missing that game is still a relay that needs its restart
+    monkeypatch.setattr(cli, "health", lambda: {**newer, "version": __version__})
+    rep = cli.Report()
+    cli.doctor_relay(rep)
+    assert rep.failed and "emporia relay restart" in capsys.readouterr().out
+
+
 def test_the_x_factor_on_a_2_1_0_relay_says_that_relay_is_on_2_1_0_not_before_2_1():
     from emporia import agent_sdk, mcp_server as ms
     bare = {"success": False, "error": "Relay 404", "detail": "Not Found"}

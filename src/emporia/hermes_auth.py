@@ -8,7 +8,6 @@ counted: that is the key in the profile's .env, which doctor checks by itself.
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 from pathlib import Path
@@ -43,8 +42,8 @@ def signed_in(profile: Path, provider: str) -> bool:
     if not provider:
         return False
     scope = ["-p", profile.name] if profile.parent.name == "profiles" else []
-    from emporia.rounds import _BYPASS      # no approval bypass reaches a child of ours (catalog rule 12)
-    env = {k: v for k, v in os.environ.items() if k not in _BYPASS}
+    from emporia.rounds import hermes_child_env      # no approval bypass reaches a child of ours (catalog rule 12)
+    env = hermes_child_env()
     try:
         out = subprocess.run([_hermes_bin(), *scope, "auth", "list"], stdin=subprocess.DEVNULL, capture_output=True,
                              text=True, timeout=_TIMEOUT_S, check=False, env=env)

@@ -50,6 +50,12 @@ _BYPASS = ("HERMES_YOLO_MODE", "HERMES_YOLO", "HERMES_ACCEPT_HOOKS", "HERMES_ACP
            "PYTHONHOME", "PYTHONPATH")
 
 
+def hermes_child_env() -> dict[str, str]:
+    """The environment for a Hermes command Emporia starts: ours, without Hermes's approval bypasses (catalog rule 12)
+    or Python settings that would load Hermes with someone else's packages."""
+    return {k: v for k, v in os.environ.items() if k not in _BYPASS}
+
+
 class RoundsError(RuntimeError):
     """What went wrong, safe to show."""
 
@@ -182,7 +188,7 @@ def hermes_bin() -> str:
 
 def run_hermes(argv: list[str]) -> str:
     """Hermes's public CLI, stdin closed (nothing waits for an answer), its output returned."""
-    env = {k: v for k, v in os.environ.items() if k not in _BYPASS}
+    env = hermes_child_env()
     try:
         out = subprocess.run([hermes_bin(), *argv], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                              timeout=_TIMEOUT_S, check=False, env=env)
