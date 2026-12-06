@@ -207,9 +207,11 @@ def test_the_prune_judges_one_game_at_a_time_not_the_whole_store_again(client, w
     calls = []
     real = session_rows.judge_session
     monkeypatch.setattr(session_rows, "judge_session", lambda *a, **k: calls.append(a[1]) or real(*a, **k))
-    monkeypatch.setattr(session_rows, "removed_games", lambda *a, **k: pytest.fail("a full scan per game"))
+    scans, scan = [], session_rows.removed_games
+    monkeypatch.setattr(session_rows, "removed_games", lambda *a, **k: scans.append(1) or scan(*a, **k))
     assert _prune(client, dry=False).json()["types"][GONE]["deleted"] == 2
     assert calls.count("sess_pt_gone1") == 2 and calls.count("sess_pt_gone2") == 2     # once to list, once to re-check
+    assert len(scans) <= 1, "one whole scan a run at most (the /health count refreshed at the end), never one a game"
 
 
 def test_the_prune_writes_a_closing_audit_line_with_the_real_counts(client, world, monkeypatch):
