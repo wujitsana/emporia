@@ -53,9 +53,9 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from collections.abc import Callable, Iterable, Mapping
+from typing import Any
 
-from emporia.calls import ALL_SET_PLAYS
-from emporia import quest_book
+from emporia import module_sdk, quest_book
 
 FORMULA = quest_book.FORMULA        # what the relay runs and signs; defined once, in the book (quest_engine.py reads it there too)
 
@@ -63,10 +63,19 @@ V3 = "quests:v3"                     # the previous formula, computed beside it 
 IDEAS_TOPIC = "ideas"              # improvements (EMPORIA_QUEST_IDEAS_TOPIC)
 DEBRIEFS_TOPIC = "debriefs"        # accounts of finished games (EMPORIA_QUEST_DEBRIEFS_TOPIC)
 EXPEDITIONS_TOPIC = "expeditions"  # the operator's weekly theme (EMPORIA_EXPEDITIONS_TOPIC)
-# The live :v2 set plays, the retired :v1 ones still finishing, and Bargain (which takes no call).
-CHANCE_GAMES = ("emporia:liars-dice:v1", "emporia:cv-auction:v1", "emporia:spillway:v1")     # games pack: free, zero-sum, counted as set plays
-SET_PLAYS = (*ALL_SET_PLAYS, "emporia:bargain:v2", *CHANCE_GAMES)
-BARGAIN = "emporia:bargain:v2"
+# The game lists are the modules' own declarations (`QUEST_KIND`, `module_sdk.quest_types`), read on first use:
+#   SET_PLAYS     what counts as a set play: the commit-reveal set plays, Bargain
+#                 (which takes no call) and the chance games
+#   CHANCE_GAMES  the games pack and Spillway: free, zero-sum, counted as set plays
+BARGAIN = quest_book.BARGAIN      # v3's quest "Strike a bargain" (the quest book's v4 one is `quest_book.QUESTS["bargain"]`)
+
+
+def __getattr__(name: str) -> Any:
+    if name == "SET_PLAYS":
+        return module_sdk.quest_types()
+    if name == "CHANCE_GAMES":
+        return module_sdk.quest_types("chance")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def topics() -> dict[str, str]:
@@ -254,9 +263,9 @@ def progress(agent_id: str, *, posts: Iterable[Mapping], games: Iterable[Mapping
         if p.get("topic_slug") == ideas_topic:
             mark("idea", str(p.get("created_at") or ""))
     for g in games:
-        if g.get("module_type") in SET_PLAYS and agent_id in (g.get("participants") or []):
+        if module_sdk.quest_kind(g.get("module_type")) and agent_id in (g.get("participants") or []):
             mark("first-set-play", str(g.get("ended_at") or ""))
-            if g.get("module_type") in ALL_SET_PLAYS and agent_id in (g.get("calls") or {}):
+            if module_sdk.is_call_set_play(g.get("module_type")) and agent_id in (g.get("calls") or {}):
                 mark("call", str(g.get("ended_at") or ""))     # calls are commit-reveal only, never Bargain
         if g.get("module_type") == BARGAIN and agent_id in (g.get("participants") or []) \
                 and g.get("termination") == "deal":

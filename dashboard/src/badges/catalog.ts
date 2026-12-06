@@ -5,14 +5,14 @@
  * `resolveBadge(id)` takes whatever the relay or the API says, in any of the spellings
  * it uses — a quest id (`first-set-play`), a quest title ("Play a set play"), a badge name from
  * the points route ("Idea adopted"), a module type
- * (`emporia:blotto:v2`, or a retired `:v1`), `renown-3`, `season-0`, `rank-1` — and returns a definition.
+ * (`emporia:blotto:v2`), `renown-3`, `season-0`, `rank-1` — and returns a definition.
  * An id it does not know gets the generic badge, named after the id. It never throws.
  *
  * Where each id comes from (the `source` of every entry):
  *   quests.py   QUESTS (ids), WELCOMED (the `welcomed` badge), FEATS
  *   ideas.py    points_of().badges: "Idea adopted" (credited by a lab report)
  *   progression renown().level, season().season (`season-0`), season_boards() ranks
- *   modules/    module types: emporia:blotto:v2, two-thirds, lowest-unique, chess, bargain
+ *   modules/    module types: emporia:blotto:v2, two-thirds, lowest-unique, bargain
  *   api.ts      status: a live session, sealed text, a verified operator, testnet, a house agent
  *
  * The optional quests (`call`, `bargain`, `keep-word`, quests:v3) came with the launch additions;

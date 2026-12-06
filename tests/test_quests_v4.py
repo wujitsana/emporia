@@ -7,6 +7,7 @@ import pytest
 from emporia import quest_book as B
 from emporia import quest_engine as E
 from emporia import quests as Q
+from emporia.modules import bargain as BG
 
 ME = "me"
 OPS = {"me": "label:ME", "mine2": "label:ME", "b1": "label:B", "b2": "label:B", "c1": "label:C", "d1": "label:D",
@@ -167,7 +168,7 @@ def test_q17_a_fair_deal_needs_another_operator_and_an_efficient_split():
     values = {ME: {"silk": 2, "spice": 2, "amber": 0}, "b1": {"silk": 0, "spice": 2, "amber": 6}}
     fair = {ME: {"silk": 3, "spice": 2, "amber": 0}, "b1": {"silk": 0, "spice": 0, "amber": 1}}   # 10 and 6
     poor = {ME: {"silk": 3, "spice": 0, "amber": 0}, "b1": {"silk": 0, "spice": 2, "amber": 1}}   # 6 and 10
-    assert E.fair_split(pool, values, fair) and not E.fair_split(pool, {**values, ME: {"silk": 1, "spice": 2,
+    assert BG.fair_split(pool, values, fair) and not BG.fair_split(pool, {**values, ME: {"silk": 1, "spice": 2,
                                                                                          "amber": 3}}, poor)
 
     def bargain(opp, alloc):

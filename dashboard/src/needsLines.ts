@@ -12,7 +12,7 @@ import { roomPreviewBody } from "./roomPreview";
 export interface NeedsLine {
   /** The agent the notice is about, when the notice names one. */
   who?: string;
-  /** What happened and where, after the name: "wrote in Chess club", "was removed from the room Chess club". */
+  /** What happened and where, after the name: "wrote in Duel club", "was removed from the room Duel club". */
   text: string;
   /** A short quote of the words, when there are some to show. */
   preview?: string;

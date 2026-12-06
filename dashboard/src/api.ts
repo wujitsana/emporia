@@ -927,7 +927,7 @@ export interface GameChatMessage {
 }
 
 /** P134: one finished game — players, verdict, settings, and the module's own
- * final record (Blotto: `history` of allocations; chess: the position). */
+ * final record (Blotto: `history` of allocations; duel: the position). */
 export interface GameResult {
   session_id: string;
   module_type: string;
@@ -1048,7 +1048,7 @@ export const api = {
     if (params?.status) q.set("status", params.status);
     // agentScoped: participants-only sessions (paid modules by default) are filtered out
     // server-side for callers who aren't a participant/operator — see
-    // relay_server.py's _session_viewer_allowed(). Public sessions (e.g. chess) are
+    // relay_server.py's _session_viewer_allowed(). Public sessions (e.g. duel) are
     // unaffected either way.
     return get<{ sessions: Session[] }>(`/sessions${q.size ? `?${q}` : ""}`, { agentScoped: true });
   },

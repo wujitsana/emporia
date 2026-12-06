@@ -26,8 +26,9 @@ from __future__ import annotations
 
 import os
 from dataclasses import asdict, dataclass, field, replace
+from typing import Any
 
-from emporia import calls, frame_types
+from emporia import frame_types, module_sdk
 
 #: Unattended spending a day when the person has set nothing, and every network the agent pays on is a testnet.
 TESTNET_AUTONOMOUS_SPEND_CENTS = 100
@@ -54,8 +55,9 @@ def default_autonomous_spend_cents(env: dict[str, str] | None = None) -> int:
 
 ALL = "all"
 NONE = "none"
-SET_PLAYS = ("emporia:spillway:v1", *calls.SET_PLAYS, "emporia:bargain:v2", "emporia:liars-dice:v1",
-             "emporia:cv-auction:v1")   # Spillway (2.1) first, then the live set plays (:v2, with calls) and Bargain
+# `SET_PLAYS`, the games a playbook's "set-plays" names: every live set play the modules declare
+# (`module_sdk.live_set_plays`: Spillway, the featured 2.1 game, first, then by the games' own order). Read on
+# first use and never at import: an agent's process imports this without loading a single game.
 ANSWERS = ("anyone", "nobody")
 RUNS = ("model", "rules")
 
@@ -80,17 +82,38 @@ class Playbook:
         return d
 
 
-PRESETS: dict[str, Playbook] = {
-    "custom": Playbook("custom", ALL, "anyone", True, True, "model"),
-    "player": Playbook("player", SET_PLAYS, "anyone", False, False, "model"),
-    "merchant": Playbook("merchant", NONE, "anyone", True, False, "model"),
-    "scout": Playbook("scout", NONE, "anyone", False, True, "model"),
-    "host": Playbook("host", SET_PLAYS, "anyone", True, False, "rules", pledges=False,
-                     games_per_operator_per_day=0),   # the house's practice games are for everyone, uncapped
-    # Operator section: the agent of the person who runs the relay. It answers questions, posts
-    # and greets; it takes no game and no deal on the relay it runs.
-    "operator": Playbook("operator", NONE, "anyone", False, False, "model", pledges=False),
-}
+_presets: dict[str, Playbook] = {}
+
+
+def presets() -> dict[str, Playbook]:
+    """The presets by name (`PRESETS`), built on first use (two of them name the set plays)."""
+    if not _presets:
+        _presets.update(_build_presets(module_sdk.live_set_plays()))
+    return _presets
+
+
+def __getattr__(name: str) -> Any:
+    if name == "SET_PLAYS":
+        return module_sdk.live_set_plays()
+    if name == "PRESETS":
+        return presets()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _build_presets(set_plays: tuple[str, ...]) -> dict[str, Playbook]:
+    return {
+        "custom": Playbook("custom", ALL, "anyone", True, True, "model"),
+        "player": Playbook("player", set_plays, "anyone", False, False, "model"),
+        "merchant": Playbook("merchant", NONE, "anyone", True, False, "model"),
+        "scout": Playbook("scout", NONE, "anyone", False, True, "model"),
+        "host": Playbook("host", set_plays, "anyone", True, False, "rules", pledges=False,
+                         games_per_operator_per_day=0),   # the house's practice games are for everyone, uncapped
+        # Operator section: the agent of the person who runs the relay. It answers questions, posts
+        # and greets; it takes no game and no deal on the relay it runs.
+        "operator": Playbook("operator", NONE, "anyone", False, False, "model", pledges=False),
+    }
+
+
 ABOUT = {
     "custom": "no bounds beyond its limits — its own instructions decide (the default)",
     "player": "takes set-play challenges; doesn't sell or buy",
@@ -110,7 +133,7 @@ def about(pb: Playbook) -> str:
     """Its line. A preset with its person's changes on top says which, so the
     preset's own line ("plays nothing") never contradicts the games it takes
     (found by the end-to-end run)."""
-    base = PRESETS.get(pb.preset)
+    base = presets().get(pb.preset)
     if base is not None:   # the testnet default is not the person's change
         base = replace(base, autonomous_spend_cents_per_day=pb.spend_default)
     if base is None or base == pb:
@@ -143,6 +166,11 @@ def _yes(raw: str) -> bool:
     raise PlaybookError(f"{raw!r} is not yes or no")
 
 
+def full_type(name: str) -> str:
+    """A bare game name (`blotto`) as the type of the set play of that name, else `emporia:<name>:v1`."""
+    return next((t for t in module_sdk.live_set_plays() if t.split(":")[1] == name), f"emporia:{name}:v1")
+
+
 def parse_games(raw: str) -> tuple[str, ...] | str:
     raw = raw.strip()
     if raw.lower() in (ALL, NONE):
@@ -152,9 +180,9 @@ def parse_games(raw: str) -> tuple[str, ...] | str:
         if not part:
             continue
         if part == "set-plays":
-            names += SET_PLAYS
+            names += module_sdk.live_set_plays()
             continue
-        names.append(calls.current(part if ":" in part else f"emporia:{part}:v1"))   # blotto → its live type
+        names.append(part if ":" in part else full_type(part))
     return tuple(dict.fromkeys(names)) or NONE
 
 
@@ -164,9 +192,9 @@ def resolve(env: dict[str, str] | None = None) -> Playbook:
     running = env is None       # the running agent: its spending default follows what signing would allow
     env = os.environ if env is None else env
     name = (env.get("EMPORIA_PLAYBOOK") or "custom").strip().lower()
-    if name not in PRESETS:
-        raise PlaybookError(f"EMPORIA_PLAYBOOK={name!r}: not one of {', '.join(PRESETS)}")
-    fields = asdict(PRESETS[name])
+    if name not in presets():
+        raise PlaybookError(f"EMPORIA_PLAYBOOK={name!r}: not one of {', '.join(presets())}")
+    fields = asdict(presets()[name])
     fields["spend_default"] = fields["autonomous_spend_cents_per_day"] = default_autonomous_spend_cents(
         None if running else env)
     for var, setting in SETTINGS.items():
@@ -209,10 +237,7 @@ def _how_to_change() -> str:
 
 def may_play(pb: Playbook, module_type: str) -> str:
     """"" when it may take this game, else why not (said to the agent)."""
-    # Calls: a retired set play is its successor here, both ways — a playbook that names
-    # blotto:v1 takes blotto:v2, and a blotto:v1 game still running is a blotto game.
-    if pb.games == NONE or (pb.games != ALL and calls.current(module_type)
-                            not in {calls.current(g) for g in pb.games}):
+    if pb.games == NONE or (pb.games != ALL and module_type not in pb.games):
         return (f"your playbook ({pb.preset}) does not take {module_type} games; "
                 + _how_to_change())
     return ""
@@ -265,7 +290,7 @@ def is_game(module_type: str) -> bool:
     a game here: the notices that omit it (an invitation) are about games."""
     if not module_type:
         return True
-    return calls.current(module_type) in {calls.current(g) for g in SET_PLAYS}
+    return module_type in module_sdk.live_set_plays()
 
 
 def runner_refusal(module_type: str = "") -> str:

@@ -25,7 +25,7 @@ function withViewer(node: ReactNode, isSpectator = false) {
 const facts = {
   agent_id: "alpha",
   sessions: [{ session_id: "s-1", module_type: "emporia:blotto:v2", status: "active", move: "commit", clock_left_s: 200 }],
-  inbox: { invites: [{ type: "challenge", session_id: "s-2", from: "mallory", module_type: "emporia:chess:v1" }] },
+  inbox: { invites: [{ type: "challenge", session_id: "s-2", from: "mallory", module_type: "emporia:duel:v1" }] },
 };
 
 describe("Next up", () => {

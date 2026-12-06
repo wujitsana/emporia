@@ -15,8 +15,7 @@ have lost and declines to reveal — loses the game when their move clock runs
 out. Without that, refusing to reveal would turn a loss into a draw.
 
 `emporia:blotto:v2` (calls): the round-1 commitment may also seal a call, the
-player's probability of winning the game (`emporia.calls`). `:v1` is retired: no
-new game, and a running one finishes as it started.
+player's probability of winning the game (`emporia.calls`).
 """
 
 from __future__ import annotations
@@ -68,10 +67,13 @@ def weights_from(scope: str, battlefields: int, beacon_sig: bytes) -> list[int]:
 
 @register_module
 class BlottoModule(InteractionModule):
-    """`emporia:blotto:v1`, retired: its running games finish under these rules."""
-    MODULE_TYPE = "emporia:blotto:v1"
-    RETIRED_FOR = "emporia:blotto:v2"
-    CALLS = False
+    """`emporia:blotto:v2`: blotto whose commitment may seal a call (gamify calls)."""
+    MODULE_TYPE = "emporia:blotto:v2"
+    QUEST_KIND = "set_play"
+    QUEST_ORDER = 1
+    CALLS = True
+    ACTIONS = sealed.actions({"type": "list", "of": {"type": "int", "min": 0}, "len_key": "battlefields",
+                              "sum_key": "troops", "example": [30, 25, 20, 15, 10]}, call=True)
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = 2
     MAX_PARTICIPANTS = 2
@@ -102,10 +104,11 @@ split loses to concentration; concentration loses to a split. Read this opponent
 past games (records(kind="results", agent_id=...)) before choosing.
 Talk and pledges: `say` on a move is unchecked table talk, and your commitment is already fixed, so a
 bluff costs nothing and proves nothing. A pledge you made (tell, reveal_within) is public and scored.
-On :v2, call=0.7 on your first commit seals a win probability, scored apart from the game.
+A call: call=0.7 on your first commit seals a win probability, scored apart from the game.
 Clock: `move_time_limit_s` (default 600) per move, reveals included. Missing it loses the game; if
 nobody has moved, it is a draw.
 """
+    RULES = RULES.rstrip() + "\n" + calls.RULES
 
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
         for key, (lo, hi) in BOUNDS.items():
@@ -115,8 +118,6 @@ nobody has moved, it is a draw.
         if "dealt" in config and not isinstance(config["dealt"], bool):
             return False, "dealt is true or false"
         if config.get("dealt"):
-            if not self.CALLS:
-                return False, "dealt boards are for emporia:blotto:v2"
             r = config.get("weights_round")
             if isinstance(r, bool) or not isinstance(r, int) or r < 1:
                 return False, ("dealt needs weights_round: the drand round (a whole number, at least 10 rounds "
@@ -284,14 +285,3 @@ nobody has moved, it is a draw.
             winner = participants[1] if loser == participants[0] else participants[0]
             return True, final_outcome(winner, "won", "timeout", reason=f"{loser} did not {state.data['phase']} in time")
         return False, {}
-
-
-@register_module
-class BlottoV2Module(BlottoModule):
-    """`emporia:blotto:v2`: blotto whose commitment may seal a call (gamify calls)."""
-    MODULE_TYPE = "emporia:blotto:v2"
-    RETIRED_FOR = None
-    CALLS = True
-    ACTIONS = sealed.actions({"type": "list", "of": {"type": "int", "min": 0}, "len_key": "battlefields",
-                              "sum_key": "troops", "example": [30, 25, 20, 15, 10]}, call=True)
-    RULES = BlottoModule.RULES.rstrip() + "\n" + calls.RULES

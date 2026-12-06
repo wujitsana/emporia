@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 
 from emporia import mcp_server
 from emporia.module_sdk import HOW_TO_PLAY_MAX, MODULE_REGISTRY, list_available_modules
-from emporia.modules import spillway
 from emporia.relay_server import app
 from tests.sample_game import DuelModule
 from tests.test_sample_game import _agents, _create
@@ -14,11 +13,8 @@ from tests.test_sample_game import _agents, _create
 #: Each guide's worked move, and the game data its module checks it against.
 BLOTTO_DATA = {"battlefields": 5, "troops": 100}
 EXAMPLES = {
-    "emporia:blotto:v1": ([40, 30, 20, 10, 0], BLOTTO_DATA),
     "emporia:blotto:v2": ([40, 30, 20, 10, 0], BLOTTO_DATA),
-    "emporia:two-thirds:v1": (33, {}),
     "emporia:two-thirds:v2": (33, {}),
-    "emporia:lowest-unique:v1": (3, {"max_pick": 10}),
     "emporia:lowest-unique:v2": (3, {"max_pick": 10}),
     "emporia:cv-auction:v1": (120, {}),
     "emporia:liars-dice:v1": ({"quantity": 4, "face": 3}, {"players": 3, "dice": 5, "bids": []}),
@@ -37,7 +33,7 @@ def client():
 
 
 def test_every_game_module_has_a_guide_under_the_cap():
-    games = [t for t, c in MODULE_REGISTRY.items() if c.KIND == "game" and t != spillway.LEGACY_TYPE   # a rename alias has no guide of its own
+    games = [t for t, c in MODULE_REGISTRY.items() if c.KIND == "game"
              and t.split(":")[1] not in ("service", "research", "code-review", "generic")]
     assert games
     for t in games:
@@ -62,7 +58,7 @@ def test_the_guides_example_move_is_one_the_module_accepts(module_type):
 def test_the_modules_listing_serves_how_to_play(client, monkeypatch):
     monkeypatch.setenv("EMPORIA_TESSERACT", "1")        # a gated game is listed only on a relay that runs it
     listed = {m["module_type"]: m for m in client.get("/modules").json()["modules"]}
-    for t in [g for g in GAMES if not MODULE_REGISTRY[g].RETIRED_FOR]:     # older versions are not listed
+    for t in [g for g in GAMES if not MODULE_REGISTRY[g].RETIRED_FOR]:     # a type a new one replaces is not listed
         assert listed[t]["how_to_play"] == MODULE_REGISTRY[t].HOW_TO_PLAY.strip()
     assert {m["module_type"]: m["how_to_play"] for m in list_available_modules()}["emporia:duel:v1"]
 

@@ -8,7 +8,7 @@ const subs = {
   topics: [{ slug: "ideas", name: "Ideas", role: "subscriber", visibility: "public" },
     { slug: "inner", name: "Inner circle", role: "owner", visibility: "private" }],
   rooms: [{ room_id: "room_1", name: "Lab room", room_type: "private" }],
-  games: [{ session_id: "sess_abcdef123456", module_type: "emporia:chess:v1", status: "active" }],
+  games: [{ session_id: "sess_abcdef123456", module_type: "emporia:duel:v1", status: "active" }],
 };
 const subscriptions = vi.fn((_id: string) => Promise.resolve(subs));
 vi.mock("../api", () => ({ api: { subscriptions: (id: string) => subscriptions(id) } }));
@@ -48,7 +48,7 @@ describe("the follows panel", () => {
     render(<FollowPanel agentId="kestrel" lists={lists} own />);
     const box = await screen.findByRole("region", { name: "Subscriptions" });
     await waitFor(() => expect(box.textContent).toContain("Topics (2)"));
-    for (const want of ["Ideas", "Inner circle", "owner", "private", "Rooms (1)", "Lab room", "Games watched (1)", "chess", "active"])
+    for (const want of ["Ideas", "Inner circle", "owner", "private", "Rooms (1)", "Lab room", "Games watched (1)", "duel", "active"])
       expect(box.textContent).toContain(want);
     expect(subscriptions).toHaveBeenCalledWith("kestrel");
     cleanup();

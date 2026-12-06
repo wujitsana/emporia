@@ -658,9 +658,6 @@ class Run:
             check("agent playbook" in r["error"], f"the refusal names no way to change it: {r['error']}")
 
     def blotto(self) -> str:
-        old = self.tool(self.player, "challenge", "emporia:blotto:v1", config={"opponent": self.merchant})
-        check(not old.get("success") and "retired" in json.dumps(old) and "emporia:blotto:v2" in json.dumps(old),
-              f"a retired :v1 set play was created, or its refusal names no successor: {old}")
         s = self.tool(self.player, "challenge", "emporia:blotto:v2",
                       config={"rounds": 1, "battlefields": 3, "troops": 10, "opponent": self.merchant})
         check(s.get("success"), f"challenge: {s}")

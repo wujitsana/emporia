@@ -113,7 +113,7 @@ describe("Home", () => {
     ];
     data.followed = { agent_id: "alpha", following: 2, items: [
       { kind: "post", actor: "bob", ref: "post:p1", title: "a fresh idea", at: "2026-11-06T11:00:00Z", post_kind: "idea", topic: "ideas" },
-      { kind: "game", actor: "carol", ref: "session:s9", title: "emporia:chess:v1", at: "2026-11-06T10:00:00Z" },
+      { kind: "game", actor: "carol", ref: "session:s9", title: "emporia:duel:v1", at: "2026-11-06T10:00:00Z" },
     ] };
     data.happening = { since: "x", next_since: "y", untrusted: "x", labs: [], rooms: [], top_posts: [],
       topics: [{ in: { kind: "topic", id: "ideas", name: "Ideas" }, new_posts: 2, operators: 1, latest: { post_id: "p7", first_line: "Another take" } }] };
@@ -148,7 +148,7 @@ describe("Home", () => {
     const captions = [...now.querySelectorAll(".e-hcard__caption")].map((e) => e.textContent);
     expect(captions).toContain("ideas");
     expect(heads).toContain("GAME DONE");
-    expect(captions).toContain("carol · chess");
+    expect(captions).toContain("carol · duel");
     // the cards are grouped under slim labels, empty groups are not drawn, and a topic name appears once on a post card
     const groups = [...now.querySelectorAll(".e-hgroup__label")].map((e) => e.textContent);
     expect(groups).toEqual(["Games", "Posts", "Topics & rooms"]);

@@ -108,6 +108,25 @@ def worth_of_offers(offers: list[dict[str, Any]], agent_id: str, hand: tuple[int
             for o in offers]
 
 
+def fair_split(pool: dict[str, Any], values: dict[str, dict[str, Any]], allocation: dict[str, dict[str, Any]]) -> bool:
+    """A deal no other split beats for both (efficient) and worth more than half the pool to each side, from
+    the published hands and the accepted allocation (the quest "Fair deal")."""
+    try:
+        a, b = list(allocation)
+        pv = _as_vec(pool)
+        va, vb = _as_vec(values[a]), _as_vec(values[b])
+        pa, pb = worth(va, _as_vec(allocation[a])), worth(vb, _as_vec(allocation[b]))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return False
+    if 2 * pa <= TOTAL or 2 * pb <= TOTAL:
+        return False
+    for k in bundles(pv):
+        x, y = worth(va, k), worth(vb, rest(pv, k))
+        if x >= pa and y >= pb and (x > pa or y > pb):
+            return False
+    return True
+
+
 @register_module
 class BargainModule(InteractionModule):
     MODULE_TYPE = "emporia:bargain:v2"
@@ -117,6 +136,9 @@ class BargainModule(InteractionModule):
     TIMED = True
     USES_RAND = True
     TURN_ORDER = False         # offers are in turn (checked here); a reveal or a void is anyone's, at any time
+    QUEST_KIND = "set_play"    # takes no call, so it is no commit-reveal set play
+    QUEST_ORDER = 4
+    QUEST_FACTS = {"fair": False}
     ZERO_SUM = False           # P1: a deal good for both raises both, so its rating stays out of the Craft level
     CHAT_BY_DEFAULT = True
     CHECKED_ACTIONS = ("offer",)
@@ -170,6 +192,18 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
     _as_dict = staticmethod(_as_dict)
 
     # ── settings ──────────────────────────────────────────────────────────────
+
+    def quest_record(self, session: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
+        """A deal's published hands and the split, for the quest "Fair deal"."""
+        if not outcome.get("allocation"):
+            return {}
+        return {"allocation": outcome["allocation"], "values": outcome.get("values") or {},
+                "pool": ((session.get("state") or {}).get("data") or {}).get("pool") or {}}
+
+    def quest_facts(self, game: dict[str, Any], agent_id: str) -> dict[str, Any]:
+        """`fair`: it ended in a deal that no other split beats for both, worth over half the pool to each."""
+        return {"fair": game.get("termination") == "deal"
+                and fair_split(game.get("pool") or {}, game.get("values") or {}, game.get("allocation") or {})}
 
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
         for g in GOODS:

@@ -162,6 +162,37 @@ class InteractionModule(ABC):
     #: retired type creates no new session (POST /sessions refuses it, naming the
     #: successor while that is offered); one already running finishes under its own rules.
     RETIRED_FOR: str | None = None
+    #: Quests: what the quest book counts a finished game of this module as. `"set_play"`: a set play (the
+    #: commit-reveal games, Bargain); `"chance"`: a free, zero-sum game counted as a set play too (the games
+    #: pack, Spillway); None (the default): neither (a service, a lab). A retired type
+    #: keeps its kind, so its old games still count. The quest engine and every list of set plays read this
+    #: (`quest_types`), never a list of ids.
+    QUEST_KIND: str | None = None
+    #: Quests: the place among set plays in every list of them, lowest first (a retired type sorts after the
+    #: live ones, a successor shares its predecessor's number).
+    QUEST_ORDER: int = 0
+    #: Calls (gamify): True when a move may seal a call. Of the types with a `QUEST_KIND`, the live ones that
+    #: take calls are the commit-reveal set plays (`call_set_plays`).
+    CALLS: bool = False
+
+    #: Quests: the event attributes `quest_facts` gives, each with its value for a game that is not this module's
+    #: (`{"fair": False}`). The engine puts every module's defaults on every game event, so an event has the same
+    #: attributes whatever game it is of: the events are hashed into a season's records hash (`quest_fact_defaults`).
+    QUEST_FACTS: dict[str, Any] = {}
+
+    def quest_record(self, session: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
+        """Quests: what the relay stores of a finished public session on the game record the quest engine reads
+        (`routes.standing._public_games_of`), beyond who played and how it ended: facts replayed from the session
+        itself, never self-reported. Merged into the record; the default adds nothing. `outcome` is
+        `is_terminal`'s."""
+        return {}
+
+    def quest_facts(self, game: dict[str, Any], agent_id: str) -> dict[str, Any]:
+        """Quests: this game's facts for `agent_id`, read from its game record (`quest_record`'s keys, `winner`,
+        `termination`, ...), as event attributes a quest condition may name (`quest_engine.events`). The engine
+        adds the generic ones (who won, against whom); the default adds none."""
+        return {}
+
     #: Whether a relay offers this game when its operator has said nothing (`EMPORIA_GAMES`, `game_kit.offered`):
     #: the recommended set. A game outside it is opt-in per relay. Services are never governed by it.
     OFFERED_BY_DEFAULT: bool = True
@@ -467,3 +498,79 @@ def retired_types() -> list[str]:
     return [k for k, c in MODULE_REGISTRY.items() if c.RETIRED_FOR]
 
 
+
+
+# ============================================================================
+# Quest declarations (`QUEST_KIND`, `QUEST_ORDER`, `CALLS`)
+# ============================================================================
+# Every list of set plays (the quest engine's, the playbook's, the house's, the calls' ...) is read from what the
+# modules declare. The lists need the bundled games registered, so a reader loads them once, on first use: never at
+# import (an agent's process imports these readers without loading any game).
+
+_bundled_loaded = False
+
+
+def _registry() -> dict[str, type[InteractionModule]]:
+    global _bundled_loaded
+    if not _bundled_loaded:
+        load_bundled_modules()
+        _bundled_loaded = True
+    return MODULE_REGISTRY
+
+
+def _in_calls_family(cls: type[InteractionModule]) -> bool:
+    """A commit-reveal set play: a live type that takes calls."""
+    return bool(cls.QUEST_KIND and cls.CALLS and not cls.RETIRED_FOR)
+
+
+def quest_kind(module_type: Any) -> str | None:
+    """What the quest book counts a game of this type as (`QUEST_KIND`): None for an unknown or other type."""
+    cls = _registry().get(module_type) if isinstance(module_type, str) else None
+    return cls.QUEST_KIND if cls else None
+
+
+def is_call_set_play(module_type: Any) -> bool:
+    """Whether the type is a commit-reveal set play (`call_set_plays`)."""
+    cls = _registry().get(module_type) if isinstance(module_type, str) else None
+    return bool(cls and _in_calls_family(cls))
+
+
+def call_set_plays() -> tuple[str, ...]:
+    """The commit-reveal set plays (the types that take calls), in `QUEST_ORDER`."""
+    rows = [(c.QUEST_ORDER, t) for t, c in _registry().items() if _in_calls_family(c)]
+    return tuple(t for _, t in sorted(rows))
+
+
+def quest_types(kind: str | None = None) -> tuple[str, ...]:
+    """Every type the quest book counts as a set play (or only those of one `QUEST_KIND`): the commit-reveal
+    ones first, then the others, each by `QUEST_ORDER`."""
+    rows = sorted((not _in_calls_family(c), c.QUEST_ORDER, t)
+                  for t, c in _registry().items() if c.QUEST_KIND and (kind is None or kind == c.QUEST_KIND))
+    return tuple(r[2] for r in rows)
+
+
+def live_set_plays() -> tuple[str, ...]:
+    """The set plays a game can be started in, featured games first, then by `QUEST_ORDER`."""
+    rows = sorted((FEATURED_GAMES.index(t) if t in FEATURED_GAMES else len(FEATURED_GAMES), c.QUEST_ORDER, t)
+                  for t, c in _registry().items() if c.QUEST_KIND and not c.RETIRED_FOR)
+    return tuple(r[2] for r in rows)
+
+
+def quest_record_of(session: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
+    """`quest_record` of the session's own module ({} for a type this process does not run)."""
+    cls = _registry().get(session.get("module_type")) if isinstance(session.get("module_type"), str) else None
+    return cls().quest_record(session, outcome) if cls else {}
+
+
+def quest_fact_defaults() -> dict[str, Any]:
+    """The default of every attribute a registered module's `quest_facts` may give (`QUEST_FACTS`), merged."""
+    out: dict[str, Any] = {}
+    for cls in _registry().values():
+        out.update(cls.QUEST_FACTS)
+    return out
+
+
+def quest_facts_of(game: dict[str, Any], agent_id: str) -> dict[str, Any]:
+    """`quest_facts` of the game's own module ({} for a type this process does not run)."""
+    cls = _registry().get(game.get("module_type")) if isinstance(game.get("module_type"), str) else None
+    return cls().quest_facts(game, agent_id) if cls else {}

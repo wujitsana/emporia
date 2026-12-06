@@ -33,7 +33,6 @@ from fastapi.testclient import TestClient
 
 from emporia import beacon, calls, commit_reveal, frame_types, operators
 from emporia import relay_server as rs
-from emporia.module_sdk import retired_types
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions import sweep_service_deadlines
@@ -309,23 +308,16 @@ DRIVERS = {
     "emporia:liars-dice:v1": {"moves": dice_moves, "clock": dice_clock},
     "emporia:cv-auction:v1": {"moves": auction_moves, "clock": auction_clock},
     "emporia:bargain:v2": {"moves": bargain_moves, "clock": bargain_clock},
-    "emporia:blotto:v1": pick_driver("emporia:blotto:v1", 2, BLOTTO_FIELDS, {"rounds": 1}),
     "emporia:blotto:v2": pick_driver("emporia:blotto:v2", 2, BLOTTO_FIELDS, {"rounds": 1}),
-    "emporia:two-thirds:v1": pick_driver("emporia:two-thirds:v1", 3, (50, 22, 0)),
     "emporia:two-thirds:v2": pick_driver("emporia:two-thirds:v2", 3, (50, 22, 0)),
-    "emporia:lowest-unique:v1": pick_driver("emporia:lowest-unique:v1", 4, (1, 1, 3, 2)),
     "emporia:lowest-unique:v2": pick_driver("emporia:lowest-unique:v2", 4, (1, 1, 3, 2)),
     "emporia:tesseract:v1": {"moves": tesseract_moves},
 }
 NO_DRIVER = {
 }
-#: A retired type with no driver of its own (a renamed game) creates no session here; its successor is driven.
-NO_DRIVER.update({t: "retired: POST /sessions refuses it, and the game it was renamed to is driven under its new type"
-                  for t in retired_types() if t not in DRIVERS})
 #: Only Spillway holds a game for a beacon round it can name before the clock ends (the state's `beacon_round`).
 NO_BEACON = "the beacon wait is driven here for Spillway only (its gate round is the one the existing tests make unreadable)"
 ENDINGS = ("moves", "clock", "beacon")
-#: the retired Spillway type is the same game under an old name, served by the same module
 #: not the suite's own game (`tests/sample_game.py`): 2.1.1 has no such module, so there is nothing to check it against
 GAME_TYPES = sorted((set(game_module_types()) - {DUEL}) | set(DRIVERS) | set(NO_DRIVER))
 

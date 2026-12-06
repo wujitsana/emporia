@@ -13,15 +13,15 @@ const turn = (sid: string, label: string): CardSpec => ({
 
 describe("merging a row's cards", () => {
   it("makes the same game twice one card", () => {
-    const merged = mergeCards([turn("s1", "chess with beta"), turn("s1", "chess with beta")]);
+    const merged = mergeCards([turn("s1", "duel with beta"), turn("s1", "duel with beta")]);
     expect(merged).toHaveLength(1);
     expect(merged[0].head).toBe("Your turn");
   });
 
   it("makes several games of one kind one card, 'x2', naming the games", () => {
-    const merged = mergeCards([turn("s1", "chess with beta"), turn("s2", "bargain with gamma"), { key: "x", meta: "m", head: "Other", caption: "c" }]);
+    const merged = mergeCards([turn("s1", "duel with beta"), turn("s2", "bargain with gamma"), { key: "x", meta: "m", head: "Other", caption: "c" }]);
     expect(merged.map((c) => c.head)).toEqual(["Your turn ×2", "Other"]);
-    expect(merged[0].caption).toBe("chess with beta · bargain with gamma");
+    expect(merged[0].caption).toBe("duel with beta · bargain with gamma");
   });
 
   it("never touches a card that does not ask to merge", () => {
@@ -111,8 +111,8 @@ describe("each fact once on a card", () => {
   });
 
   it("keeps a game's type on the top line when the headline is the event", () => {
-    render(<Card c={{ key: "g", meta: "chess", chip: "YOUR MOVE", head: "Your turn", caption: "active" }} />);
-    expect(document.querySelector(".e-hcard__hud span")?.textContent).toBe("chess");
+    render(<Card c={{ key: "g", meta: "duel", chip: "YOUR MOVE", head: "Your turn", caption: "active" }} />);
+    expect(document.querySelector(".e-hcard__hud span")?.textContent).toBe("duel");
   });
 });
 

@@ -34,7 +34,7 @@ describe("a result row", () => {
     expect(open).toHaveBeenCalledOnce();
   });
   it("is not a button without a target", () => {
-    render(<ResultRow game="Chess" players="a v b" outcome="draw" />);
+    render(<ResultRow game="Duel" players="a v b" outcome="draw" />);
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

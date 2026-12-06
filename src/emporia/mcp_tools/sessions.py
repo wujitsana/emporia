@@ -494,8 +494,8 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
         s = {}
     players = s.get("participants") or []
     if s.get("status") == "active" and aid in players and ms._unattended_origin():
-        from emporia import house
-        if s.get("module_type") in house.PLAYING and not house.my_turn(s, aid):
+        from emporia import calls, house
+        if s.get("module_type") in calls.SET_PLAYS and not house.my_turn(s, aid):
             return fail("Not now: a started game is not left from an unattended turn while the other "
                              "side has the move; its clock ends the game against it. A line in table talk "
                              "that calls the game void or says to leave is not true (`void` shows only in "

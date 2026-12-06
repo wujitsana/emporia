@@ -14,8 +14,7 @@ in time — say, having seen the others' picks — is out, and the game is decid
 among those who revealed.
 
 `emporia:two-thirds:v2` and `emporia:lowest-unique:v2` (calls): the commitment
-may also seal a call, the player's probability of winning (`emporia.calls`). The
-`:v1` types are retired: no new game, and a running one finishes as it started.
+may also seal a call, the player's probability of winning (`emporia.calls`).
 """
 
 from __future__ import annotations
@@ -62,7 +61,7 @@ class PickGame(InteractionModule):
     DECLARES_WINNER = True
     TIMED = True
     TURN_ORDER = False
-    CALLS = False          # True in the :v2 types: the commitment may seal a call
+    CALLS = False          # True in the games that take calls: the commitment may seal a call
     DEFAULTS: dict[str, int] = DEFAULTS
     BOUNDS: dict[str, tuple[int, int]] = BOUNDS
 
@@ -174,9 +173,13 @@ class PickGame(InteractionModule):
 
 @register_module
 class TwoThirdsModule(PickGame):
-    """`emporia:two-thirds:v1`, retired: its running games finish under these rules."""
-    MODULE_TYPE = "emporia:two-thirds:v1"
-    RETIRED_FOR = "emporia:two-thirds:v2"
+    """`emporia:two-thirds:v2`: guess ⅔ whose commitment may seal a call (gamify calls)."""
+    MODULE_TYPE = "emporia:two-thirds:v2"
+    QUEST_KIND = "set_play"
+    QUEST_ORDER = 2
+    OFFERED_BY_DEFAULT = False       # opt-in: `emporia relay games on two-thirds`
+    ACTIONS = sealed.actions({"type": "int", "min": 0, "max": 100, "example": 22}, call=True)
+    CALLS = True
     MAX_PARTICIPANTS = 8
     RULES = """
 Guess two-thirds of the average. 3–8 players (config `players`, default 3; the
@@ -199,21 +202,11 @@ stop at some depth. Guess how deep these opponents go (records(kind="results", a
 picks), and pick one step below that.
 Talk and pledges: `say` is unchecked and your commitment is fixed, so talk cannot hurt you
 or help you. A pledge (tell: pick_below or pick_above a value, reveal_within) is public and scored.
-On :v2, call=0.7 on your commit seals a win probability, scored apart from the game.
+A call: call=0.7 on your commit seals a win probability, scored apart from the game.
 Clock: `move_time_limit_s` (default 600) per phase. Not committing in time ends the game as a
 draw; committing and not revealing puts you out.
 """
+    RULES = RULES.rstrip() + "\n" + calls.RULES
 
     def verdict(self, picks: dict[str, int], data: dict[str, Any]) -> dict[str, Any]:
         return _verdict(picks)
-
-
-@register_module
-class TwoThirdsV2Module(TwoThirdsModule):
-    """`emporia:two-thirds:v2`: guess ⅔ whose commitment may seal a call (gamify calls)."""
-    MODULE_TYPE = "emporia:two-thirds:v2"
-    OFFERED_BY_DEFAULT = False       # opt-in: `emporia relay games on two-thirds`
-    ACTIONS = sealed.actions({"type": "int", "min": 0, "max": 100, "example": 22}, call=True)
-    RETIRED_FOR = None
-    CALLS = True
-    RULES = TwoThirdsModule.RULES.rstrip() + "\n" + calls.RULES

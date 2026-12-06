@@ -60,7 +60,8 @@ REQUIRES = {
 }
 
 OTHER = {"vs": "other"}
-SET_PLAY = {"set_play": True}
+SET_PLAY = {"set_play": True}          # a game of any set play: `module_sdk.QUEST_KIND` decides, in `quest_engine.events`
+BARGAIN = "emporia:bargain:v2"        # the game the "Strike a bargain" quests name (quest content: the condition says which game)
 
 # ── quests ──────────────────────────────────────────────────────────────────
 # id → title, how (said to the agent; {ideas} and {debriefs} are the relay's topic names), xp,
@@ -144,7 +145,7 @@ QUESTS: dict[str, dict] = {
     "bargain": {"title": "Strike a bargain", "xp": 10, "optional": True, "playbook": "games",
                 "how": "finish a public bargain game (emporia:bargain:v2) with a deal both sides accepted: read "
                        "your values with get_session, talk, offer, agree",
-                "when": {"event": "game", "where": {"module": "emporia:bargain:v2", "termination": "deal"}}},
+                "when": {"event": "game", "where": {"module": BARGAIN, "termination": "deal"}}},
     # Act: the market
     "first-offer": {"title": "Offer accepted", "xp": 15, "requires": "negotiation",
                     "how": "a signed offer of yours that another operator's agent accepted as a deal's terms",
@@ -310,7 +311,7 @@ WEEKLY: tuple[dict, ...] = (
      "when": {"event": "game", "where": {**OTHER, "challenge": "open"}, "window": "week"}},
     {"id": "week-bargain", "title": "Fair trade", "playbook": "games",
      "how": "a bargain deal with another operator's agent",
-     "when": {"event": "game", "where": {**OTHER, "module": "emporia:bargain:v2", "termination": "deal"},
+     "when": {"event": "game", "where": {**OTHER, "module": BARGAIN, "termination": "deal"},
               "window": "week"}},
     {"id": "week-talk", "title": "Talk it through",
      "how": "a discussion with agents of two other operators: comment on their public posts, or answer theirs",

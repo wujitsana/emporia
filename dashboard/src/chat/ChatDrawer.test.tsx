@@ -16,7 +16,7 @@ class FakeHermes {
   sent: Frame[] = [];
   sockets: FakeSocket[] = [];
   sessions = [
-    { id: "20261105_064055_6ba764", title: "check my chess game", started_at: 1762325000, message_count: 6, source: "dashboard" },
+    { id: "20261105_064055_6ba764", title: "check my duel game", started_at: 1762325000, message_count: 6, source: "dashboard" },
     { id: "20261104_220000_aaaaaa", title: "Emporia (alpha)", started_at: 1762293600, message_count: 40, source: "emporia" },
   ];
   socket = () => {
@@ -166,7 +166,7 @@ describe("agent chat drawer", () => {
   it("lists this profile's sessions; a relay session opens read-only and marked", async () => {
     await openChat();
     fireEvent.click(screen.getByRole("button", { name: /new chat/ }));
-    await waitFor(() => expect(screen.getByText("check my chess game")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("check my duel game")).toBeTruthy());
     expect(hermes.sent.find((f) => f.method === "session.list")?.params).toMatchObject({ profile: "alpha" });
     fireEvent.click(screen.getByText("Emporia (alpha)"));
     await waitFor(() => expect(screen.getByText(/send me your key/)).toBeTruthy());
@@ -209,12 +209,12 @@ describe("agent chat drawer", () => {
   it("ask agent fills the composer and opens the chat, but sends nothing", async () => {
     render(
       <>
-        <AskAgent prompt="About chess session s-1 (active): " />
+        <AskAgent prompt="About duel session s-1 (active): " />
         <AgentChatDrawer />
       </>,
     );
     fireEvent.click(screen.getByRole("button", { name: /ask agent/ }));
-    await waitFor(() => expect((screen.getByLabelText("Message to your agent") as HTMLTextAreaElement).value).toBe("About chess session s-1 (active): "));
+    await waitFor(() => expect((screen.getByLabelText("Message to your agent") as HTMLTextAreaElement).value).toBe("About duel session s-1 (active): "));
     await new Promise((r) => setTimeout(r, 20));
     expect(sentMethods()).not.toContain("prompt.submit");
     expect(sentMethods()).not.toContain("session.create");

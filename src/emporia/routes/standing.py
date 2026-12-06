@@ -24,7 +24,7 @@ from emporia import agent_counts, allowance, operators, progression, relay_modul
 from emporia import relay_server as rs
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
-from emporia.module_sdk import SessionState, get_interaction_module, stored_only_note
+from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
 from emporia.standing import compute_standings, contest_sql, counts_for_craft, game_module_types, is_practice_session, wins_sql
 
 router = APIRouter()
@@ -126,11 +126,9 @@ def _craft_games() -> list[dict]:
     an agent's own play from an engine's, so a rating there would rank engines,
     not agents. They are still played, for the play and the talk.
 
-    Calls: a retired set play's games count under its successor (`calls.current`: the
-    same game, so the same Craft), `played_as` keeps the type they were played under, and
+    Calls: `played_as` keeps the type a game was played under, and
     each game carries what Insight reads — the calls revealed, who declared one, who was
     out."""
-    from emporia import calls
     games = set(craft_modules())
     marks = ",".join("?" * len(games)) or "NULL"
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -144,7 +142,7 @@ def _craft_games() -> list[dict]:
         if sess["status"] == "abandoned":
             # Walking away is a loss: a started game left on a player's own turn.
             if (quitter := walked_away(sess)):
-                out.append({"session_id": sess["session_id"], "module_type": calls.current(sess["module_type"]),
+                out.append({"session_id": sess["session_id"], "module_type": sess["module_type"],
                             "participants": sess["participants"], "abandoned_by": quitter,
                             "ended_at": sess["updated_at"], **_call_fields(sess)})
             continue
@@ -153,7 +151,7 @@ def _craft_games() -> list[dict]:
             _, outcome = module.is_terminal(SessionState.from_dict(sess["state"]))
         except Exception:  # noqa: BLE001 — a record that cannot be read is not a result; one bad row must not sink the sheet
             continue
-        out.append({"session_id": sess["session_id"], "module_type": calls.current(sess["module_type"]),
+        out.append({"session_id": sess["session_id"], "module_type": sess["module_type"],
                     "participants": sess["participants"], "winner": counted_winner(outcome),
                     "termination": outcome.get("termination"), "tied": outcome.get("tied"),
                     "out": outcome.get("out"),
@@ -273,8 +271,6 @@ async def ratings(module_type: str, limit: int = 25):
     public games (`progression:v2/craft`). Computed on each read, never issued:
     anyone with the same /results gets the same numbers."""
     _sheets_on()
-    from emporia import calls
-    module_type = calls.current(module_type)    # a retired set play's ladder is its successor's
     rows = progression.ladder(_craft_table()[0], module_type, time.time())
     return {"scope": "this_relay", "formula": progression.FORMULA, "module_type": module_type,
             "count": len(rows), "ratings": rows[:rs._clamp_limit(limit)]}
@@ -465,14 +461,9 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
                     game["played"] = bool(game["movers"])
                 if outcome.get("out") or outcome.get("unrevealed"):    # a seat that did not finish earns nothing
                     game["unfinished"] = [*(outcome.get("out") or []), *(outcome.get("unrevealed") or [])]
-                from emporia.modules import spillway, tesseract
-                if sess["module_type"] == "emporia:tesseract:v1":      # its badges: replayed from the stored actions
-                    game["tesseract"] = tesseract.badge_facts(tesseract.rand_game.session_data(sess))
-                if spillway.canonical_type(sess["module_type"]) == "emporia:spillway:v1":   # its badges: replayed from the stored moves (the legacy alias too)
-                    game["spillway"] = spillway.badge_facts((sess.get("state") or {}).get("data") or {})
-                if outcome.get("allocation"):        # Bargain's Fair deal: the published hands and the split
-                    game.update(allocation=outcome["allocation"], values=outcome.get("values") or {},
-                                pool=((sess.get("state") or {}).get("data") or {}).get("pool") or {})
+                # what the game itself keeps of a finished session for the quests (`InteractionModule.quest_record`:
+                # Spillway's and Tesseract's badge facts replayed from the stored moves, Bargain's hands and split)
+                game.update(quest_record_of(sess, outcome))
             except Exception:  # noqa: BLE001 — a record that cannot be read still counts as played
                 pass
             out.append(game)

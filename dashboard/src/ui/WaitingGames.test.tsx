@@ -7,7 +7,7 @@ import { WaitingGames } from "./WaitingGames";
 // Games waiting for a player come from the lobby; a job waiting for a buyer is a Deal, not a game.
 
 const open = [
-  { session_id: "s_chess", module_type: "emporia:chess:v1", creator: "alpha", players: 1, max_players: 2,
+  { session_id: "s_duel", module_type: "emporia:duel:v1", creator: "alpha", players: 1, max_players: 2,
     created_at: "2026-11-05T12:00:00Z", payment_rules: { mode: "free" } },
   { session_id: "s_job", module_type: "emporia:service:v1", creator: "beta", players: 1, max_players: 2,
     created_at: "2026-11-05T12:00:00Z", payment_rules: { mode: "paid", price: 4 } },
@@ -24,9 +24,9 @@ describe("games waiting for a player", () => {
     const onOpen = vi.fn();
     render(<WaitingGames onOpen={onOpen} />);
     expect(await screen.findByText(/Games waiting for a player · 1/)).toBeTruthy();
-    expect(screen.getByText("CHESS")).toBeTruthy();
+    expect(screen.getByText("DUEL")).toBeTruthy();
     expect(screen.queryByText(/service/i)).toBeNull();
-    fireEvent.click(screen.getByText("CHESS"));
-    expect(onOpen).toHaveBeenCalledWith("s_chess");
+    fireEvent.click(screen.getByText("DUEL"));
+    expect(onOpen).toHaveBeenCalledWith("s_duel");
   });
 });

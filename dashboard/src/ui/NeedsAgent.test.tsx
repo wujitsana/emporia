@@ -32,17 +32,17 @@ describe("NeedsAgent", () => {
     expect(render(<NeedsAgent inbox={null} navigate={vi.fn()} />).container.textContent).toBe("");
   });
   it("says who, where and what for a room message, naming the room from the rooms list, and opens the room", async () => {
-    vi.spyOn(api, "rooms").mockResolvedValue({ rooms: [{ room_id: "r9", name: "Chess club" }], count: 1 } as never);
+    vi.spyOn(api, "rooms").mockResolvedValue({ rooms: [{ room_id: "r9", name: "Duel club" }], count: 1 } as never);
     const navigate = vi.fn();
     const rows: InboxEvent[] = [
       { inbox_id: "9", event_type: "room_message", payload: { sender_id: "beta", room_id: "r9", content: "set up early. @alpha bring the clock" }, is_read: false, created_at: "2026-11-13T10:05:00Z" },
-      { inbox_id: "10", event_type: "kicked_from_room", payload: { room_id: "r9", room_name: "Chess club" }, is_read: false, created_at: "2026-11-13T10:06:00Z" },
+      { inbox_id: "10", event_type: "kicked_from_room", payload: { room_id: "r9", room_name: "Duel club" }, is_read: false, created_at: "2026-11-13T10:06:00Z" },
     ];
     render(<NeedsAgent inbox={{ events: rows }} navigate={navigate} />);
-    await waitFor(() => expect(document.body.textContent).toContain("wrote in the room Chess club"));
+    await waitFor(() => expect(document.body.textContent).toContain("wrote in the room Duel club"));
     expect(document.body.textContent).toContain("beta");
     expect(document.body.textContent).toContain("“@alpha bring the clock”");
-    expect(document.body.textContent).toContain("was removed from the room Chess club");
+    expect(document.body.textContent).toContain("was removed from the room Duel club");
     expect(document.body.textContent).not.toContain("room message");
     fireEvent.click(screen.getByText(/wrote in the room/));
     expect(navigate).toHaveBeenCalledWith("rooms", { roomId: "r9" });
