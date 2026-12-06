@@ -214,9 +214,10 @@ def test_a_season_counts_the_same_events():
 
 
 def test_the_season_records_hash_is_unchanged():
-    # the events are hashed into a season's records hash: a changed event shape or a missing default attribute changes it
+    # the events are hashed into a season's records hash: a changed event shape or a missing default attribute changes
+    # it. This value is what c303b1ba (before the games declared their quests) computes from this same fixture.
     evs = E.events(ME, games=GAMES, ctx=ctx())
-    assert E.records_hash({ME: (evs, GAMES)}) == "RECOMPUTE"   # to be computed from this fixture, then pinned
+    assert E.records_hash({ME: (evs, GAMES)}) == "3085fd5397644e3dd59d91b9eff1dc3deba428e6a9ee5517cf7601bf5d2f207b"
 
 
 def test_the_v3_answer_counts_the_same_games():
