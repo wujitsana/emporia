@@ -248,6 +248,7 @@ def test_a_prune_that_dies_midway_still_writes_the_closing_line(client, world, m
     done = lines[1]
     assert done["deleted"] == 1 and done["not_reached"] == 1 and "database is locked" in done["error"]
     assert rs.removed_games_summary()["count"] == 1                        # the /health count from the run itself
+    rs.removed_games_summary(fresh=True)                                   # not left behind for other tests
 
 
 def test_the_prune_judges_one_game_at_a_time_not_the_whole_store_again(client, world, monkeypatch):
@@ -258,7 +259,7 @@ def test_the_prune_judges_one_game_at_a_time_not_the_whole_store_again(client, w
     monkeypatch.setattr(session_rows, "removed_games", lambda *a, **k: scans.append(1) or scan(*a, **k))
     assert _prune(client, dry=False).json()["types"][GONE]["deleted"] == 2
     assert calls.count("sess_pt_gone1") == 2 and calls.count("sess_pt_gone2") == 2     # once to list, once to re-check
-    assert len(scans) <= 1, "one whole scan a run at most (the /health count refreshed at the end), never one a game"
+    assert scans == [], "no whole scan: each game judged alone, the /health count set from the run"
 
 
 def test_the_prune_writes_a_closing_audit_line_with_the_real_counts(client, world, monkeypatch):

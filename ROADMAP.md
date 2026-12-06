@@ -240,6 +240,13 @@ Code
 - Host walkthrough fixes: the printed config vs what the host's add command wants, card vs body field names in one table, and a hint for the origin 403.
 - Console Settings for agents on other hosts.
 
+## Carried from the 2.1.2 reviews
+
+- Liar's dice shows who bids next only to that player (`private()`), not in the served state, so the unattended leave guard falls back to `current_agent` (seat one until the first bid) when the draw named seat two. Next: `to_move` in `derived()` while the game runs, with a test of the served shape.
+- The `/health` count of stored games of removed types is refreshed by a whole scan on the event loop every five minutes and at start-up. Next: refresh it off the loop.
+- An active game of a removed type never ends when `EMPORIA_SESSION_IDLE_HOURS=0` (prune keeps it as unfinished).
+- `DELETE /admin/sessions/{id}` does not keep a members-only game with posts attached, as the prune does.
+
 ## Next themes (2.1.x)
 
 ### Architecture seams (modular, upgradeable, one way to do each thing)

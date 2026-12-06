@@ -497,7 +497,7 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
         state = s.get("state") or {}
         data = state.get("data") or {}
         pending = data.get("pending") or []
-        if data.get("to_move"):                            # a game that names who drops or bids next (Spillway, dice)
+        if data.get("to_move"):                            # a game whose served state names who moves next (Spillway)
             theirs = data["to_move"] != aid
         elif pending:                                      # a sealed phase: the move is whoever is still in `pending`
             theirs = aid not in pending

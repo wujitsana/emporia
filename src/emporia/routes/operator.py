@@ -374,8 +374,8 @@ async def operator_prune_removed_games(request: Request):
 
     It goes through the relay's own connection and lock, one transaction per game, so the transparency log's
     triggers append a `<kind>_gone` entry for every row; the log's earlier entries stay. A game is kept (and
-    reported) when it is not finished, holds money (a payment, a settlement, a hold, a price), or falls in a frozen
-    season. Signed pledges and a room's link to the game stay. One audit line first (what is meant, counts by type), one after (what was done, a run that died midway too)."""
+    reported) when it is not finished, holds money (a payment, a settlement, a hold, a price), falls in a frozen
+    season, or is a members-only game with posts hung from it. Signed pledges and a room's link to the game stay. One audit line first (what is meant, counts by type), one after (what was done, a run that died midway too)."""
     caller = _operator(request, "Prune removed games")
     try:
         body = await request.json()
@@ -441,6 +441,7 @@ def _prune_removed_games(caller: str, dry: bool) -> dict[str, Any]:
     try:
         for item in take:
             with rs.DB_LOCK, rs.get_db() as conn:     # one transaction a game; a game that changed since is left
+                # judged afresh, posts included (a post hung from it since the listing keeps a members-only game)
                 now = sr.judge_session(conn, item["session_id"], MODULE_REGISTRY, terminal, windows)
                 if not now or now["reason"]:
                     left += 1
@@ -459,13 +460,14 @@ def _prune_removed_games(caller: str, dry: bool) -> dict[str, Any]:
                 "not_reached": len(take) - len(done) - left}
         if error:
             line["error"] = error
+        # the /health count from this run, not a whole scan more: what is left of what this run meant to remove
+        # (a game changed while pruning is gone or kept now, so it is not counted)
+        import time as _time
+        rs._REMOVED_GAMES_CACHE.update(at=_time.monotonic(), value={"count": len(take) - len(done) - left})
         try:
             rs._write_audit_line(line)
-        except OSError:
+        except Exception:  # noqa: BLE001 — never hides the run's own error
             logger.warning("prune_closing_audit_line_failed")
-        # the /health count from this run, not a whole scan more: what is left of what this run meant to remove
-        import time as _time
-        rs._REMOVED_GAMES_CACHE.update(at=_time.monotonic(), value={"count": len(take) - len(done)})
     out["sessions"] = len(done)
     out["skipped"] = len(skip) + left
     return out

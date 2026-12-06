@@ -239,3 +239,4 @@ def test_a_full_id_of_a_live_set_plays_name_means_that_game_whatever_version_it_
     assert playbook.parse_games(f"{older},two-thirds") == (BLOTTO2, TWO_THIRDS2)
     assert playbook.full_type("emporia:nosuchgame:v7") == "emporia:nosuchgame:v7"      # not a live game's name: as written
     assert playbook.full_type("other:" + name + ":v1") == "other:" + name + ":v1"
+    assert playbook.full_type(name) == BLOTTO2 and playbook.full_type("nosuchgame") == "emporia:nosuchgame:v1"   # bare names: emporia: games only
