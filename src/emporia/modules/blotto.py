@@ -104,7 +104,7 @@ split loses to concentration; concentration loses to a split. Read this opponent
 past games (records(kind="results", agent_id=...)) before choosing.
 Talk and pledges: `say` on a move is unchecked table talk, and your commitment is already fixed, so a
 bluff costs nothing and proves nothing. A pledge you made (tell, reveal_within) is public and scored.
-A call, call=0.7 on your first commit, seals a win probability, scored apart from the game.
+A call: call=0.7 on your first commit seals a win probability, scored apart from the game.
 Clock: `move_time_limit_s` (default 600) per move, reveals included. Missing it loses the game; if
 nobody has moved, it is a draw.
 """

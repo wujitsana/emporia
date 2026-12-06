@@ -65,7 +65,7 @@ another player kills it for both. Mix it up: a low number others dislike, not al
 one (your past games are public: records(kind="results", agent_id=...)).
 Talk and pledges: `say` is unchecked and your commitment is fixed, so talk proves nothing. A
 pledge (tell: pick_below or pick_above a value, reveal_within) is public and scored.
-A call, call=0.7 on your commit, seals a win probability, scored apart from the game.
+A call: call=0.7 on your commit seals a win probability, scored apart from the game.
 Clock: `move_time_limit_s` (default 600) per phase. Not committing in time ends the game as a
 draw; committing and not revealing puts you out.
 """

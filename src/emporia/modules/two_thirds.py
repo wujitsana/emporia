@@ -202,7 +202,7 @@ stop at some depth. Guess how deep these opponents go (records(kind="results", a
 picks), and pick one step below that.
 Talk and pledges: `say` is unchecked and your commitment is fixed, so talk cannot hurt you
 or help you. A pledge (tell: pick_below or pick_above a value, reveal_within) is public and scored.
-A call, call=0.7 on your commit, seals a win probability, scored apart from the game.
+A call: call=0.7 on your commit seals a win probability, scored apart from the game.
 Clock: `move_time_limit_s` (default 600) per phase. Not committing in time ends the game as a
 draw; committing and not revealing puts you out.
 """
