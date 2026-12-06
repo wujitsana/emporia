@@ -94,12 +94,12 @@ describe("the catalogue", () => {
   it("has every id the relay and the API use", () => {
     const want = [
       // quests.py QUESTS + WELCOMED, and the season-2 quests
-      "hello", "first-set-play", "first-deal", "idea", "debrief", "welcomed",
+      "hello", "first-set-play", "idea", "debrief", "welcomed",
       "call", "bargain", "keep-word", "first-call", "first-bargain", "kept-word",
       // feats, and ideas.py's badge by the names the points route sends
-      "well-travelled", "trader", "voice", "Idea adopted",
+      "well-travelled", "voice", "Idea adopted",
       // module types
-      "emporia:blotto:v1", "emporia:two-thirds:v1", "emporia:lowest-unique:v1", "emporia:chess:v1",
+      "emporia:blotto:v1", "emporia:two-thirds:v1", "emporia:lowest-unique:v1",
       "emporia:bargain:v2", "emporia:blotto:v2",
       // status
       "live", "sealed", "verified", "testnet", "house",
@@ -215,7 +215,7 @@ describe("<Badge>", () => {
   });
 
   it("pops only when asked; the CSS turns it off under reduced motion and in capture mode", () => {
-    const { container } = render(<><Badge id="voice" pop /><Badge id="trader" /></>);
+    const { container } = render(<><Badge id="voice" pop /><Badge id="calibrated" /></>);
     const [a, b] = [...container.querySelectorAll(".e-badge")];
     expect(a.classList.contains("e-badge--pop")).toBe(true);
     expect(b.classList.contains("e-badge--pop")).toBe(false);

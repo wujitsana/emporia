@@ -13,7 +13,6 @@ const clean = (s: string | undefined | null) => (s ?? "").replace(ID, "").slice(
 
 export function gamePrompt(s: { session_id: string; module_type: string; status: string }): string {
   const kind = clean(s.module_type).replace("emporia:", "").replace(/:v\d$/, "");
-  if (kind === "service") return `About deal ${clean(s.session_id)} (${clean(s.status)}): `;
   return `About ${kind} session ${clean(s.session_id)} (${clean(s.status)}): `;
 }
 

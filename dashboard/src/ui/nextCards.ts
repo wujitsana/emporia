@@ -6,19 +6,19 @@ import { clip, type CardSpec } from "./homeCardsModel";
 export const ALL_NEXT = Number.MAX_SAFE_INTEGER;
 
 export const KIND_LABEL: Record<NextKind, string> = {
-  reveal: "reveal", move: "move", deal: "deal", pledge: "pledge", invite: "invite", message: "unread",
+  reveal: "reveal", move: "move", pledge: "pledge", invite: "invite", message: "unread",
   quest: "quest", expedition: "theme",
 };
 
 const NEXT_HEAD: Record<NextKind, string> = {
-  reveal: "Reveal now", move: "Your move", deal: "Deal waits", pledge: "Pledge due", invite: "An invite",
+  reveal: "Reveal now", move: "Your move", pledge: "Pledge due", invite: "An invite",
   message: "Unread", quest: "Next quest", expedition: "The theme",
 };
 
 /**
  * What Home's "Needs" takes from the agent's own next-steps list (`GET /agents/{id}/next`, which only the agent
  * itself may read). The other kinds are drawn elsewhere on Home already (a move is "Your turn", a message and an
- * invite are the inbox, a deal is the Deal card) or are not something that waits (a quest, the theme).
+ * invite are the inbox) or are not something that waits (a quest, the theme).
  */
 const DUE_KINDS: ReadonlySet<NextKind> = new Set<NextKind>(["reveal", "pledge"]);
 export const isDue = (it: NextItem): boolean => DUE_KINDS.has(it.kind);

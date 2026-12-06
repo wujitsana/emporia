@@ -457,11 +457,6 @@ body.theme-light {
   opacity: 0.9;
 }
 .e-dashboard-shell [class*="SidebarLayout_sidebar"] .e-segment-tabs { margin: 4px 0 8px; }
-.e-dashboard-shell [class*="SidebarLayout_sidebar"] [class*="Divider_gradient"] {
-  background: linear-gradient(to right, transparent, var(--theme-border-subdued, rgba(255,255,255,0.08)), transparent) !important;
-  height: 1px !important;
-}
-.e-dashboard-shell [class*="SidebarLayout_sidebar"] [class*="Divider_line"] { height: 1px !important; opacity: 0.35; }
 
 /* ─── 8. COMPONENT KIT ───────────────────────────────────────────────────── */
 
@@ -559,79 +554,17 @@ body.theme-light {
 .e-kpi__val { display: block; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .e-kpi__lbl { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.65; }
 
-/* Chess session — board + controls share one centered column (board width) */
-
-.e-chess-warn { font-size: 0.68rem; margin-top: 6px; }
-
-.e-chess-ctrl-row {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  margin-top: 8px;
-  width: fit-content;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-.e-chess-ctrl-icons {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.e-chess-ctrl-status {
-  text-align: center;
-  font-family: var(--font-family-mono, ui-monospace, monospace);
-  font-size: 0.72rem;
-  opacity: 0.65;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.e-chess-replay-status {
+/* Replay controls */
+.e-replay-status {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
-.e-chess-live-mark {
+.e-live-mark {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--theme-focused-foreground);
   opacity: 1;
-}
-.e-chess-icon-btn {
-  appearance: none;
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.e-chess-icon-btn__glyph {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  box-shadow: inset 0 0 0 1px var(--theme-border-subdued, rgba(255, 255, 255, 0.12));
-  transition: color 0.1s, box-shadow 0.1s;
-}
-.e-chess-icon-btn .e-chess-svg {
-  display: block;
-  width: 1.25rem;
-  height: 1.25rem;
-}
-.e-chess-icon-btn:hover .e-chess-icon-btn__glyph,
-.e-chess-icon-btn:focus-visible .e-chess-icon-btn__glyph {
-  color: var(--theme-focused-foreground);
-  box-shadow: inset 0 0 0 1px var(--theme-focused-foreground);
-}
-.e-chess-icon-btn:focus-visible {
-  outline: none;
 }
 
 /* Hero stats (overview) */
@@ -2124,7 +2057,7 @@ body.theme-light {
 .e-table.e-board { width: auto; min-width: min(100%, 34rem); }
 
 /* Replay status line (ply, started, audit, verify) wraps instead of running off the edge. */
-.e-chess-replay-status { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.e-replay-status { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
 
 @property --e-edge-fade { syntax: "<length>"; inherits: false; initial-value: 28px; }
 @keyframes e-edge-fade { 0%, 92% { --e-edge-fade: 28px; } 100% { --e-edge-fade: 0px; } }

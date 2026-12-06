@@ -9,7 +9,6 @@ import { hashForWatch } from "../dashboardRoute";
 import { whenText } from "../relayFormat";
 import { MODE } from "../transport";
 import { SET_PLAY_NAMES } from "../setPlay";
-import { chessTimeline, type ChessTimeline } from "../replay/chessTimeline";
 import { ReplayFrame } from "../replay/ReplayFrame";
 import { useReplay } from "../replay/useReplay";
 import frameCss from "../replay/frame.module.css";
@@ -70,12 +69,10 @@ export interface MatchProps {
 
 /** One match: header, the step-through stage and the moves list beside it, the talk, and what came after. */
 export function MatchView({ session: initial, step, onStep, book, profiles, onBack }: MatchProps) {
-  const chess = initial.module_type.includes("chess");
   const { session, actions, loaded, failed, wsLive } = useLiveMatch(initial);
-  // A chess table is live while it is being played; the other games also while they wait for a player.
-  const live = session.status === "active" || (!chess && session.status === "waiting");
-  const timeline = useMemo(() => (chess ? chessTimeline(session, actions) : buildTimeline(session, actions)), [chess, session, actions]);
-  const replay = useReplay({ total: timeline.steps.length, step, onStep, followLive: chess && live });
+  const live = session.status === "active" || session.status === "waiting";
+  const timeline = useMemo(() => buildTimeline(session, actions), [session, actions]);
+  const replay = useReplay({ total: timeline.steps.length, step, onStep, followLive: false });
   const talk = useSaid(session.session_id, session.status === "active" || session.status === "waiting");
   const { messages, opened } = talk;
   const said = useMemo(() => saidAt(messages, actions), [messages, actions]);
@@ -86,8 +83,11 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
   const name = (id: string) => playerName(id, book, 10);
   const unreadable = failed && actions.length === 0;
 
+  // A game this relay does not run: the stored record as it is, with the relay's note. No board, no replay.
+  if (session.note) return <StoredRecord session={session} book={book} profiles={profiles} onBack={onBack} />;
+
   return (
-    <div className="e-arena-match" data-kind={chess ? undefined : timeline.kind}>
+    <div className="e-arena-match" data-kind={timeline.kind}>
       <MatchHeader session={session} book={book} profiles={profiles} onBack={onBack} live={live}>
         {MODE === "console" ? <a className="e-lab__link" href={hashForWatch(session.session_id, replay.pinned ? replay.at : null)} title="One square card of this game, for showing">watch</a> : null}
       </MatchHeader>
@@ -101,7 +101,7 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
           <Text className="e-faint">The action log could not be read. It may be private to the players.</Text>
         ) : undefined}
         status={
-          <span className="e-chess-replay-status">
+          <span className="e-replay-status">
             <span className="e-faint" role="status">
               step {at} of {last}{live && !replay.pinned ? " · following live" : ""}{live && wsLive ? " ●" : ""}
             </span>
@@ -111,15 +111,34 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
         board={<ArenaFrame frame={frame} book={book} part="main" />}
         boardFoot={<ArenaFrame frame={frame} book={book} part="foot" />}
         sideTop={frame.kind === "spillway" && frame.dealt ? <SpillwayLeft seats={[name(frame.seats[0] ?? "A"), name(frame.seats[1] ?? "B")]} left={frame.left} drops={frame.drops} /> : null}
-        stageFoot={chess
-          ? (loaded && !(timeline as ChessTimeline).playable ? <Text className="e-faint e-chess-warn">No legal moves in log — pick another session.</Text> : null)
-          : atEnd ? models : null}
+        stageFoot={atEnd ? models : null}
         aside={<TableTalk talk={talk} said={said} at={at} onSeek={replay.go} />}
-        asideFoot={chess || atEnd ? null : models}
+        asideFoot={atEnd ? null : models}
       />
-      {chess ? models : null}
       <AfterTheGame sessionId={session.session_id} book={book} participants={session.participants}
         endedAt={actions[actions.length - 1]?.created_at} finished={timeline.finished} />
+    </div>
+  );
+}
+
+/** A session whose game the relay does not run: what it stored (who, how far, its state) under the relay's note. */
+function StoredRecord({ session, book, profiles, onBack }: {
+  session: Session; book?: Record<string, string>; profiles?: Record<string, AgentProfile>; onBack?: () => void;
+}) {
+  return (
+    <div className="e-arena-match" data-kind="stored">
+      <MatchHeader session={session} book={book} profiles={profiles} onBack={onBack} live={false} />
+      <Text className="e-dim" role="note">{session.note}</Text>
+      <dl className="e-meta-grid" aria-label="The stored record">
+        <dt>Game</dt><dd>{session.module_type}</dd>
+        <dt>Status</dt><dd>{sessionStatusLabel(session.status)}</dd>
+        <dt>Steps</dt><dd>{session.step_number ?? 0}</dd>
+      </dl>
+      {session.state && Object.keys(session.state).length > 0 ? (
+        <pre className="e-faint" aria-label="Stored state" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12 }}>
+          {JSON.stringify(session.state, null, 2)}
+        </pre>
+      ) : null}
     </div>
   );
 }

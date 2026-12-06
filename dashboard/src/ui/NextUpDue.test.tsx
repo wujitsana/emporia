@@ -6,7 +6,7 @@ import { dueCards, dueItems } from "./nextCards";
 import { NextUp } from "./NextUp";
 
 // The part of the agent's own next-steps list that Home's "Needs alpha" draws: a reveal or a pledge that is due.
-// A move, an invite, a message or a deal is drawn from the inbox and the sessions already; a quest is not a wait.
+// A move, an invite, a message is drawn from the inbox and the sessions already; a quest is not a wait.
 const facts = {
   agent_id: "alpha",
   sessions: [

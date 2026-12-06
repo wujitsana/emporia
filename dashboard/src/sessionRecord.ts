@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import type { Session, SessionAction } from "./api";
 import { buildTimeline, type Timeline } from "./arena";
-import { chessTimeline } from "./replay/chessTimeline";
 
 /** One game as the relay records it: the session and its action log (read only). */
 export interface SessionRecord { session: Session; actions: SessionAction[] }
@@ -30,9 +29,9 @@ export function loadSessionRecord(id: string, read: (id: string) => Promise<Sess
 /** For tests: forget what was read. */
 export function _clearSessionRecords(): void { cache.clear(); }
 
-/** The game's timeline, chess included: the same pick the match page makes. */
+/** The game's timeline: the same pick the match page makes. */
 export function timelineOf(rec: SessionRecord): Timeline {
-  return rec.session.module_type.includes("chess") ? chessTimeline(rec.session, rec.actions) : buildTimeline(rec.session, rec.actions);
+  return buildTimeline(rec.session, rec.actions);
 }
 
 /** `rec` is null while loading; `failed` when it could not be read. */

@@ -133,7 +133,7 @@ describe("Home", () => {
     expect([...needs.querySelectorAll(".e-hcard__caption")].map((e) => e.textContent)).toContain("reply");
     expect(needs.querySelector(".e-hcard__caption")?.textContent).toBe("from rt-probe");
     fireEvent.click(needs.querySelectorAll(".e-hcard")[1]);
-    expect(nav).toHaveBeenCalledWith("session", { sessionId: "s-live", gameModuleType: "emporia:blotto:v2" });
+    expect(nav).toHaveBeenCalledWith("session", { sessionId: "s-live" });
     expect([...needs.querySelectorAll(".e-hcard__body")].map((e) => e.textContent)).toContain("Good point about debriefs");
     expect(needs.textContent).toContain("SEALED");
     expect(needs.textContent).not.toContain("x25519");   // the ciphertext is never drawn

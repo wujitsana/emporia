@@ -17,7 +17,7 @@ import { SET_PLAYS } from "../setPlay";
 import { dropText, isSpillway, spillwayFrameAt, spillwayView, type SpillwayFrame } from "../spillway";
 import { isTesseract, pushText, tesseractFrameAt, type TesseractFrame } from "../tesseract";
 
-export type ArenaKind = "blotto" | "two-thirds" | "lowest-unique" | "dice" | "auction" | "bargain" | "spillway" | "tesseract" | "chess" | "log";
+export type ArenaKind = "blotto" | "two-thirds" | "lowest-unique" | "dice" | "auction" | "bargain" | "spillway" | "tesseract" | "log";
 
 export interface Step {
   /** 0 is the start; i is after the i-th action. */
@@ -97,13 +97,6 @@ export type Frame =
     }
   | SpillwayFrame
   | TesseractFrame
-  | {
-      kind: "chess";
-      /** The position; `chessTimeline` sets it (the placeholder frame of `buildTimeline` has none). */
-      fen?: string;
-      /** The relay's own result, on the last step of a finished game. */
-      result?: { winner: string | null; termination?: string } | null;
-    }
   | { kind: "log"; rows: { n: number; agent: string; type: string; text: string }[] };
 
 export interface Timeline {
@@ -127,7 +120,6 @@ export function effectiveActions(actions: SessionAction[] | null | undefined): S
 
 export function arenaKind(moduleType: string): ArenaKind {
   const base = gameBase(moduleType);
-  if (base === "emporia:chess") return "chess";
   if (isSetPlay(moduleType)) {
     return base === gameBase(SET_PLAYS[0]) ? "blotto" : base === gameBase(SET_PLAYS[1]) ? "two-thirds" : "lowest-unique";
   }
@@ -319,7 +311,6 @@ export function buildTimeline(session: Session, actionLog: SessionAction[] | nul
       return spillwayFrameAt(spillway, stones, atEnd);
     }
     if (kind === "tesseract") return tesseractFrameAt(session, acts, i, finished);
-    if (kind === "chess") return { kind: "chess" };
     return {
       kind: "log",
       rows: acts.slice(0, i).map((a, n) => ({ n: n + 1, agent: a.agent_id, type: a.action_type, text: stepLabel("log", a) })),

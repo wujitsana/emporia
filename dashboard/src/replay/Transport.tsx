@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { IconPlay, IconRefreshLatest, IconStepNext, IconStepPrev, IconStop } from "../ui/chessIcons";
+import { IconPlay, IconRefreshLatest, IconStepNext, IconStepPrev, IconStop } from "../ui/replayIcons";
 import { replayKeys } from "./replayKeys";
 import s from "./transport.module.css";
 import { SPEEDS, type Replay } from "./useReplay";

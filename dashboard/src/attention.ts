@@ -6,13 +6,13 @@
 import type { Session } from "./api";
 import { isSetPlay, SET_PLAY_NAMES, setPlayView } from "./setPlay";
 
-/** A game's name for a line of text: "Blotto", "chess". */
+/** A game's name for a line of text: "Blotto", "bargain". */
 export function gameName(moduleType: string): string {
   return SET_PLAY_NAMES[moduleType] ?? moduleType.replace("emporia:", "").replace(/:v\d+$/, "");
 }
 
 /** A running game whose next move is the agent's: a set play still waiting on
- *  its commit or reveal, or a turn game (chess) where it is the current player. */
+ *  its commit or reveal, or a turn game where it is the current player. */
 export function isAgentsTurn(s: Session, agent: string): boolean {
   if (s.status !== "active" || !s.participants?.includes(agent)) return false;
   if (isSetPlay(s.module_type)) return setPlayView(s).pending.includes(agent);

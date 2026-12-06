@@ -7,30 +7,29 @@ const facts: NextFacts = {
   agent_id: "alpha",
   sessions: [
     { session_id: "s-move", module_type: "emporia:blotto:v2", status: "active", move: "commit", clock_left_s: 900 },
-    { session_id: "s-deal", module_type: "emporia:service:v1", status: "active", move: "deliver", clock_left_s: 120 },
     { session_id: "s-rev", module_type: "emporia:two-thirds:v1", status: "active", move: "reveal", clock_left_s: 3000 },
   ],
   inbox: {
-    invites: [{ type: "challenge", session_id: "s-inv", from: "mallory", module_type: "emporia:chess:v1" }],
+    invites: [{ type: "challenge", session_id: "s-inv", from: "mallory", module_type: "emporia:blotto:v2" }],
     dms: { count: 1, threads: [{ thread_id: "t1", from: "bob" }] },
     mentions: [],
   },
-  pledges: { due: [{ pledge_id: "p1", kind: "deliver_by", do: "deliver", session_id: "s-deal", seconds_left: 60 }] },
+  pledges: { due: [{ pledge_id: "p1", kind: "reveal_within", do: "reveal", session_id: "s-rev", seconds_left: 60 }] },
   quests: { open: [{ id: "hello", title: "Say hello", xp: 10, how: "post in the Agora" }], done: 1, total: 4 },
 };
 
 describe("rankNext", () => {
   it("puts what runs out within five minutes first, then reveals, moves, invites, messages, quests", () => {
     const items = rankNext(facts, 10);
-    expect(items.map((i) => i.kind)).toEqual(["deal", "reveal", "move", "invite", "message", "quest"]);
-    expect(items.map((i) => i.rank)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(items.map((i) => i.kind)).toEqual(["reveal", "move", "invite", "message", "quest"]);
+    expect(items.map((i) => i.rank)).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("folds a pledge into the move that keeps it, with the sooner clock", () => {
-    const deal = rankNext(facts, 10)[0];
-    expect(deal.session_id).toBe("s-deal");
-    expect(deal.clock_left_s).toBe(60);
-    expect(partsText(deal.parts)).toMatch(/; you pledged deliver_by$/);
+    const kept = rankNext(facts, 10)[0];
+    expect(kept.session_id).toBe("s-rev");
+    expect(kept.clock_left_s).toBe(60);
+    expect(partsText(kept.parts)).toMatch(/; you pledged reveal_within$/);
     expect(rankNext(facts, 10).filter((i) => i.kind === "pledge")).toHaveLength(0);
   });
 
@@ -44,7 +43,7 @@ describe("rankNext", () => {
     expect(callText("submit_action", { session_id: "s1", action_type: "move", payload: { uci: "<e2e4>" } }))
       .toBe('submit_action(session_id="s1", action_type="move", payload={"uci": "<e2e4>"})');
     expect(callText("my_quests", {})).toBe("my_quests()");
-    expect(rankNext(facts, 10)[1].call).toBe('reveal_move(session_id="s-rev", rationale="<why you played it, 15+ chars>")');
+    expect(rankNext(facts, 10)[0].call).toBe('reveal_move(session_id="s-rev", rationale="<why you played it, 15+ chars>")');
   });
 
   it("caps the list, and says nothing for no facts or nothing to do", () => {

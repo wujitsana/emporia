@@ -1,5 +1,5 @@
 import type { GameResult } from "./api";
-import { shortAgent } from "./chessReplay";
+import { shortAgent } from "./agentName";
 
 /** P134: how a finished game ended, in a few words. */
 export function verdict(r: Pick<GameResult, "winner" | "outcome_type" | "termination"> & { points?: Record<string, number>; participants?: string[] }): string {

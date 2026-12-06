@@ -1,6 +1,6 @@
 import { FlatRailItem } from "../ui/FlatRailItem";
 import { AcceptsTag } from "../ui/PayTag";
-import { LiveMark } from "../ui/chessControls";
+import { LiveMark } from "../ui/LiveMark";
 import { ChatPane, ReadingToggle, RoomMarks, RoomStream } from "../ui/stream";
 import { readPref, writePref } from "../prefs";
 import { ROOM_READINGS, type RoomReading } from "../roomThreads";

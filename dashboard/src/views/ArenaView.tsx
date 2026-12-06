@@ -7,7 +7,7 @@ import { playerName } from "../arena";
 import { isJobModule } from "../eventNav";
 import { useInterval } from "../hooks";
 import { verdict } from "../resultsFormat";
-import { shortAgent } from "../chessReplay";
+import { shortAgent } from "../agentName";
 import { GameTag } from "../ui/chips";
 import { ModelsLine } from "../ui/ArenaCards";
 import { gameName, progressLine } from "../arenaCardModel";

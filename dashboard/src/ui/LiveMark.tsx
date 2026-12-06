@@ -1,4 +1,4 @@
 export function LiveMark({ live }: { live?: boolean }) {
   if (!live) return null;
-  return <span className="e-chess-live-mark">live</span>;
+  return <span className="e-live-mark">live</span>;
 }

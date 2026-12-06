@@ -1,13 +1,12 @@
 /**
- * F-A "before": `buildTimeline` (and the chess replay) pinned over every fixture the dashboard has, so one replay
+ * F-A "before": `buildTimeline` pinned over every fixture the dashboard has, so one replay
  * model can replace the per-game ones without a frame changing.
  *
  * For each fixture: the timeline's kind, players and `finished`, every step (index, action id, agent, type, label),
  * and for every position the frame `frameAt` gives, as a sha-256 of its JSON plus its size and the position it
  * names (positions below 0 and past the end clamp, so they are recorded too). Fixtures: `arenaFixtures.ts` (all the
  * set plays, dice, auction, Bargain, Spillway), `fixtures/spillway/*.json` and `fixtures/tesseract/*.json` (the
- * relay's own wire, written by tests/test_spillway_fixtures.py and tests/test_tesseract_fixtures.py), and the chess
- * replay of a short game, a promotion, a bad move, a fallback position and a set start.
+ * relay's own wire, written by tests/test_spillway_fixtures.py and tests/test_tesseract_fixtures.py).
  * `tesseract.vectors.json` holds the rules' vectors, not a session; tesseractView.test.ts reads it against the same
  * wire fixtures, so it is held there.
  *
@@ -17,7 +16,6 @@ import { describe, expect, it } from "vitest";
 import type { Session, SessionAction } from "./api";
 import { buildTimeline } from "./arena";
 import * as AF from "./arenaFixtures";
-import { buildChessReplay } from "./chessReplay";
 import coin from "./fixtures/spillway/coin.json";
 import four from "./fixtures/spillway/four.json";
 import level from "./fixtures/spillway/level.json";
@@ -58,25 +56,14 @@ const wire: Record<string, Fx> = {
   "spillway/threes": threes, "tesseract/mid": tmid, "tesseract/table": table, "tesseract/waiting": waiting,
 };
 
-const mv = (agent: string, uci: string, extra: Record<string, unknown> = {}) =>
-  ({ action_type: "move", agent_id: agent, payload: { uci }, ...extra }) as unknown as SessionAction;
-const CHESS: Record<string, [SessionAction[], string | null, string | null]> = {
-  "scholars-mate": [[mv("a", "e2e4"), mv("b", "e7e5"), mv("a", "d1h5"), mv("b", "b8c6"), mv("a", "f1c4"), mv("b", "g8f6"), mv("a", "h5f7")], null, null],
-  "promotion-and-a-note": [[mv("a", "a7a8q"), { action_type: "note", agent_id: "a", payload: { text: "hi" } } as unknown as SessionAction], null, "8/P6k/8/8/8/8/8/K7 w - - 0 1"],
-  "a-bad-move-then-the-server-fen": [[mv("a", "e2e5", { result: { new_state: { board_fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1" } } }), mv("b", "zz")], null, null],
-  "nothing-playable-uses-the-fallback": [[], "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", null],
-  "set-start": [[mv("b", "a1a8")], null, "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"],
-};
-
 function current() {
   return {
     arena: Object.fromEntries(Object.entries(arena).map(([k, fx]) => [k, record(fx)])),
     wire: Object.fromEntries(Object.entries(wire).map(([k, fx]) => [k, record(fx)])),
-    chess: Object.fromEntries(Object.entries(CHESS).map(([k, [acts, fallback, start]]) => [k, buildChessReplay(acts, fallback, start)])),
   };
 }
 
-describe("buildTimeline and the chess replay, as they are", () => {
+describe("buildTimeline, as it is", () => {
   const now = JSON.parse(JSON.stringify(current())) as ReturnType<typeof current>;
 
   it("is recorded when asked", () => {
@@ -103,7 +90,4 @@ describe("buildTimeline and the chess replay, as they are", () => {
     }
   });
 
-  it("replays chess to the same positions, moves and players", () => {
-    expect(now.chess).toEqual(want.chess);
-  });
 });

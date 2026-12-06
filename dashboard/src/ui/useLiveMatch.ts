@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, dashboardToken } from "../api";
 import type { Session, SessionAction } from "../api";
-import { sessionIsActive } from "../chessReplay";
 import { VIEWER_ID } from "../relayEnv";
 import { relaySocket } from "../transport";
 
@@ -25,7 +24,7 @@ export function useLiveMatch(initial: Session) {
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  const active = sessionIsActive(session.status) || session.status === "waiting";
+  const active = session.status === "active" || session.status === "waiting";
   useEffect(() => {
     if (!active || wsLive) return;
     const t = setInterval(refresh, 5_000);

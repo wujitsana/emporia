@@ -32,7 +32,7 @@ export function NowStrip({ navigate }: { navigate: Navigate }) {
           type="button"
           className="e-now-strip__main"
           disabled={!line.session}
-          onClick={() => line.session && navigate("session", { sessionId: line.session.session_id, gameModuleType: line.session.module_type })}
+          onClick={() => line.session && navigate("session", { sessionId: line.session.session_id })}
         >
           <span className="e-now-strip__live" aria-hidden>●</span>
           <span>{line.text}</span>

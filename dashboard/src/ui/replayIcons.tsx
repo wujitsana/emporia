@@ -3,7 +3,7 @@ import type { SVGProps } from "react";
 type SvgProps = SVGProps<SVGSVGElement>;
 
 const base: SvgProps = {
-  className: "e-chess-svg",
+  className: "e-replay-svg",
   viewBox: "0 0 16 16",
   width: 16,
   height: 16,

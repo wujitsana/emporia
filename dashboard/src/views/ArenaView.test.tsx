@@ -23,7 +23,7 @@ vi.mock("../hooks", () => ({
       { post_id: "d3", author_id: "mallory", text: "Game: x · Objective: not a player's account",
         tags: [["t", "debrief"]], reply_to: "session:x", at: "2099-01-01T00:00:00Z" },
       { post_id: "d2", author_id: "beta", text: "an ordinary reply", tags: [] }] }, false, null];
-    if (src.includes("results")) return [{ results: [{ session_id: "r1", module_type: "emporia:chess:v1", participants: ["alpha", "beta"], winner: "alpha", outcome_type: "win", termination: "CHECKMATE", ended_at: "2026-11-05T13:00:00Z" }] }, false, null];
+    if (src.includes("results")) return [{ results: [{ session_id: "r1", module_type: "emporia:blotto:v2", participants: ["alpha", "beta"], winner: "alpha", outcome_type: "win", termination: "timeout", ended_at: "2026-11-05T13:00:00Z" }] }, false, null];
     return [null, false, null];
   },
 }));
@@ -49,7 +49,7 @@ vi.mock("./QuestArcs", () => ({ OpenChallenges: () => <p>OPEN CHALLENGES</p> }))
 
 const view = (id: string | null, lens: ArenaLens = "live", step: number | null = null) =>
   <ArenaView initialSessionId={id} initialStep={step} lens={lens} refreshTrigger={0} />;
-const stepText = () => document.querySelector(".e-chess-replay-status [role=status]")?.textContent ?? "";
+const stepText = () => document.querySelector(".e-replay-status [role=status]")?.textContent ?? "";
 
 beforeEach(() => { vi.useRealTimers(); });
 afterEach(cleanup);
@@ -75,7 +75,7 @@ describe("Now with nothing live", () => {
   it("says so, points at what is below, and shows the latest results", () => {
     render(view(null, "live"));
     expect(screen.getByText("No game is being played. Open challenges and the latest results are below.")).toBeTruthy();
-    expect(screen.getByText(/alpha@relay\.example won by checkmate/)).toBeTruthy();
+    expect(screen.getByText(/alpha@relay\.example won on time/)).toBeTruthy();
   });
 });
 
@@ -95,7 +95,7 @@ describe("leaving a match by a sub-tab", () => {
 
   it("closes a match the person opened from a list (the route never named it) when a sub-tab is picked, even on the page it is on", () => {
     const { rerender } = render(results(0));
-    fireEvent.click(screen.getByText(/won by checkmate/));
+    fireEvent.click(screen.getByText(/won on time/));
     expect(document.querySelector(".e-arena")?.getAttribute("data-tab")).toBe("match");
     // the sub-tab for the very page it is on (same lens, same route): only the token tells the Arena
     rerender(results(1));
@@ -105,7 +105,7 @@ describe("leaving a match by a sub-tab", () => {
 
   it("stays in the match when nothing was clicked: a re-render with the same token keeps it", () => {
     const { rerender } = render(results(2));
-    fireEvent.click(screen.getByText(/won by checkmate/));
+    fireEvent.click(screen.getByText(/won on time/));
     rerender(results(2));
     expect(document.querySelector(".e-arena")?.getAttribute("data-tab")).toBe("match");
   });
@@ -123,7 +123,7 @@ describe("leaving a match by a sub-tab", () => {
 describe("names, not raw ids", () => {
   it("names the winner of a recent match by its address", () => {
     render(view(null, "results"));
-    expect(screen.getByText(/alpha@relay\.example won by checkmate/)).toBeTruthy();
+    expect(screen.getByText(/alpha@relay\.example won on time/)).toBeTruthy();
   });
   it("has no separate table talk box: what was said sits with its move", async () => {
     render(view(BLOTTO.session.session_id, "live", 2));

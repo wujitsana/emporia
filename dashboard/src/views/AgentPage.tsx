@@ -143,8 +143,7 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
   const sortedSessions = [...(sessions ?? [])].sort((x, y) => y.created_at.localeCompare(x.created_at));
   const sortedPosts = [...(posts ?? [])].sort((x, y) => y.created_at.localeCompare(x.created_at));
   const openGame = (sid: string) => {
-    const s = (sessions ?? []).find((x) => x.session_id === sid);
-    navigate?.("session", { sessionId: sid, gameModuleType: s?.module_type });
+    navigate?.("session", { sessionId: sid });
   };
   const roomsCount = rooms.length + labs.length;
 
@@ -179,7 +178,7 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
 
       <div className="e-now-strip e-agent-now" role="status">
         <button type="button" className="e-now-strip__main" disabled={!now.session}
-          onClick={() => now.session && navigate?.("session", { sessionId: now.session.session_id, gameModuleType: now.session.module_type })}>
+          onClick={() => now.session && navigate?.("session", { sessionId: now.session.session_id })}>
           {now.live ? <span className="e-now-strip__live" aria-hidden>●</span> : null}
           <span>{sessions === null ? `${name} …` : now.live ? now.text : `${name} is not in a game`}</span>
         </button>

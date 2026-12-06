@@ -1,9 +1,7 @@
 import Text from "@kit/Text";
-import Chessboard from "@kit/Chessboard";
 import type { ReactNode } from "react";
 import type { Frame, Slot } from "../arena";
 import { playerName } from "../arena";
-import { fenToBoard } from "../fen";
 import { ResultBand } from "../replay/ResultBand";
 import { Verdict } from "../replay/ResultBanner";
 import { endText } from "../replay/endText";
@@ -14,7 +12,6 @@ import { AuctionLine } from "./boards/AuctionLine";
 import { BargainSplit } from "./boards/BargainSplit";
 import { DiceTable } from "./boards/DiceTable";
 import type { BoardPart } from "./boards/BoardTable";
-import { ChessTable } from "./boards/ChessTable";
 import { SpillwayBoard } from "./boards/SpillwayBoard";
 import { spillwayFromFrame } from "./boards/spillwayModel";
 import { TesseractBoard } from "./boards/TesseractBoard";
@@ -162,13 +159,6 @@ function partsOf(frame: Frame, book: Book, part: BoardPart): Parts {
           ))}
         </div>
       ),
-    };
-  }
-  if (frame.kind === "chess" && frame.fen) {
-    return {
-      band: frame.result ? endText({ winner: frame.result.winner, termination: frame.result.termination }, book) : null,
-      main: <div className={stage.chess}><Chessboard board={fenToBoard(frame.fen)} key={frame.fen} /></div>,
-      foot: part === "all" ? null : <ChessTable fen={frame.fen} part="foot" />,
     };
   }
   return { band: null, main: null, foot: null };

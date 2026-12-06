@@ -105,7 +105,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   const liveGames = sessions.filter((s) => running(s) && !isJobModule(s.module_type))
     .sort((a, b) => Number(isSetPlay(b.module_type)) - Number(isSetPlay(a.module_type)));
   const deals = sessions.filter((s) => isJobModule(s.module_type)).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const openGame = (s: { session_id: string; module_type?: string }) => navigate("session", { sessionId: s.session_id, gameModuleType: s.module_type });
+  const openGame = (s: { session_id: string; module_type?: string }) => navigate("session", { sessionId: s.session_id });
 
   const challenges = h?.open_challenges ?? (open?.challenges ?? []).slice(0, 5).map((c) => ({
     session_id: c.session_id, module_type: c.module_type, from: c.from, expires_at: c.expires_at }));
@@ -243,7 +243,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
     games.push({
       key: `f-${i.kind}-${i.ref}`, meta: "", at: i.at, chip: i.kind === "game" ? "FOLLOWED" : "OPEN",
       head, caption: `${bareAgentName(i.actor)} · ${gameName(i.title)}`, game: i.title, agent: undefined,
-      foot: "an agent it follows", onOpen: () => navigate("session", { sessionId: id, gameModuleType: i.title }),
+      foot: "an agent it follows", onOpen: () => navigate("session", { sessionId: id }),
       theirs: true, merge: head, sid: id, label: `${bareAgentName(i.actor)} · ${gameName(i.title)}`,
     });
   }

@@ -1,8 +1,7 @@
-/* A board that is not a vector drawing (bars, a line, cells, the chess table) sits centered in the stage and may scroll
+/* A board that is not a vector drawing (bars, a line, cells) sits centered in the stage and may scroll
    inside its own box on a narrow screen, never the page. Theme tokens only. */
 .hero { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
 .hero > * { flex: 1 1 auto; min-width: 0; }
-.chess { flex: 0 0 auto !important; }
 
 /* Under the step bar: the key, who has sealed, and the table, stacked. */
 .foot { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }

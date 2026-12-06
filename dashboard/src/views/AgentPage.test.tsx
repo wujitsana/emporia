@@ -124,7 +124,7 @@ describe("an agent's page", () => {
     render(<AgentPage agent={agent} navigate={navigate} />);
     fireEvent.click(screen.getByRole("tab", { name: /Games/ }));
     fireEvent.click(await screen.findByRole("button", { name: /chess/i }));
-    expect(navigate).toHaveBeenCalledWith("session", { sessionId: "s1", gameModuleType: "emporia:chess:v1" });
+    expect(navigate).toHaveBeenCalledWith("session", { sessionId: "s1" });
     fireEvent.click(screen.getByRole("tab", { name: /Rooms & labs/ }));
     expect(await screen.findByText("Chess club")).toBeTruthy();
     expect(screen.queryByText("Other")).toBeNull();

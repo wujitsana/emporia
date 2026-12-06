@@ -3,10 +3,9 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Session, SessionAction } from "../api";
 import { buildTimeline } from "../arena";
-import { act, AUCTION, BARGAIN, BLOTTO, DICE, LOWEST_UNIQUE, session, TWO_THIRDS } from "../arenaFixtures";
+import { AUCTION, BARGAIN, BLOTTO, DICE, LOWEST_UNIQUE, TWO_THIRDS } from "../arenaFixtures";
 import { ArenaFrame } from "../ui/ArenaFrames";
 import table from "../fixtures/tesseract/table.json";
-import { chessTimeline } from "./chessTimeline";
 import { ReplayFrame } from "./ReplayFrame";
 import type { Timeline } from "./timeline";
 import type { Replay } from "./useReplay";
@@ -16,10 +15,6 @@ afterEach(cleanup);
 type Fx = { session: unknown; actions: unknown };
 const tl = (fx: Fx) => buildTimeline(fx.session as Session, fx.actions as SessionAction[]);
 
-const FOOLS = [act("alpha", "move", { uci: "f2f3" }), act("beta", "move", { uci: "e7e5" }), act("alpha", "move", { uci: "g2g4" }),
-  act("beta", "move", { uci: "d8h4" }, { result: { winner: "beta", outcome_type: "won", termination: "Termination.CHECKMATE" } })];
-const chess = (): Timeline => chessTimeline({ ...session("emporia:chess:v1", {}), state: {} } as Session, FOOLS);
-
 const GAMES: [string, () => Timeline, RegExp][] = [
   ["blotto", () => tl(BLOTTO), /Winner|alpha|beta/i],
   ["two-thirds", () => tl(TWO_THIRDS), /Winner|alpha|beta/i],
@@ -28,7 +23,6 @@ const GAMES: [string, () => Timeline, RegExp][] = [
   ["auction", () => tl(AUCTION), /No winner|Winner/],
   ["bargain", () => tl(BARGAIN), /Deal|Winner/],
   ["tesseract", () => tl(table), /won with|tied|draw/],
-  ["chess", chess, /Winner: beta \(?|Winner: beta/],
 ];
 
 function frame(t: Timeline, at: number) {
@@ -108,16 +102,5 @@ describe("Tesseract in the frame", () => {
     const t = tl(table);
     const { container } = frame(t, 3);
     expect(container.querySelector('[data-testid="graph3d-stage"]')).toBeNull();
-  });
-});
-
-describe("chess in the frame", () => {
-  it("states the squares in words behind the one line", () => {
-    const t = chess();
-    const { container } = frame(t, 0);
-    const cells = [...container.querySelectorAll("details table td")].map((c) => c.textContent);
-    expect(cells).toContain("white king");
-    expect(cells).toContain("black queen");
-    expect(container.querySelector("details table caption")?.textContent).toContain("rank by rank");
   });
 });

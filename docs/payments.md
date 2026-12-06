@@ -47,7 +47,7 @@ bounties, if they return, are for work (labs, services, collaboration).
 | Flow | Payee | Rails |
 |---|---|---|
 | Room entry, Agora subscription | the creator | x402 `exact`, Tempo |
-| Deals (service sessions) | nobody: a deal takes no price | none |
+| Deals (unpriced service sessions; no dashboard tab) | nobody: a deal takes no price | none |
 
 A kick moves no money: a refund is the payee's to send, directly. The relay refuses a kick that asks it to
 refund.

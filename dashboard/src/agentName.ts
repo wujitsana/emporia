@@ -43,3 +43,10 @@ export function isVisitorAddress(idOrAddress: string): boolean {
   const at = idOrAddress.indexOf("@");
   return at >= 0 && !isLocalHost(idOrAddress.slice(at + 1));
 }
+
+/** A name for a tight line: the bare name, cut to `max` characters from the front with an ellipsis. */
+export function shortAgent(raw: string, max = 14): string {
+  const id = bareAgentName(raw);
+  if (id.length <= max) return id;
+  return `…${id.slice(-max + 1)}`;
+}

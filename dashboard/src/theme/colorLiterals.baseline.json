@@ -6,7 +6,7 @@
  "chat/AgentChat.module.css": 1,
  "chat/AskAgent.module.css": 1,
  "chat/ChatDrawer.module.css": 22,
- "dashboard.css": 72,
+ "dashboard.css": 70,
  "desktop/css.ts": 1,
  "hermesPlugin.tsx": 4,
  "ui/DmChainBadge.tsx": 1,

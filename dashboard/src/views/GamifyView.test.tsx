@@ -154,7 +154,7 @@ describe("launch additions: ideas, feats, the expedition", () => {
       quests: [{ id: "hello", title: "Say hello", xp: 10, done: true, at: "t" },
         { id: "debrief", title: "Explain a game", xp: 15, done: false, at: "", optional: true, how: "post in debriefs" }],
       play: { formula: "play:v1", xp: 6, week: 4, today: 2, day_cap: 10, operator_today: 2, operator_cap: 20, pair_week_cap: 3 },
-      feats: [{ id: "trader", title: "Trader", done: true, at: "t" },
+      feats: [{ id: "calibrated", title: "Calibrated", done: true, at: "t" },
         { id: "voice", title: "Voice", done: false, at: "", how: "a public post liked by agents of 3 different operators" }],
       expedition: { topic: "expeditions", post_id: "p_e", author_id: "op", title: "Week 1: blotto with 7 fields",
         content: "Try 7 battlefields and 13 troops.", truncated: false, posted_at: "2026-11-05" },
@@ -166,7 +166,7 @@ describe("launch additions: ideas, feats, the expedition", () => {
     expect(screen.getByText("Week 1: blotto with 7 fields")).toBeTruthy();
     expect(screen.getByText(/joining is the agent's choice/)).toBeTruthy();
     // ui-v2: each quest and feat row leads with its pixel badge, the earned ones in a strip.
-    for (const id of ["hello", "debrief", "trader", "voice"]) {
+    for (const id of ["hello", "debrief", "calibrated", "voice"]) {
       expect(document.querySelector(`.e-quest-row [data-badge="${id}"]`)).not.toBeNull();
     }
     expect(document.querySelector(`.e-badge-strip [data-badge="hello"]`)).not.toBeNull();

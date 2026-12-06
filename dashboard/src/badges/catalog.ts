@@ -3,7 +3,7 @@
  * mapped to its art and to a human name and a one-line "how it was earned".
  *
  * `resolveBadge(id)` takes whatever the relay or the API says, in any of the spellings
- * it uses — a quest id (`first-deal`), a quest title ("Make a deal"), a badge name from
+ * it uses — a quest id (`first-set-play`), a quest title ("Play a set play"), a badge name from
  * the points route ("Idea adopted"), a module type
  * (`emporia:blotto:v2`, or a retired `:v1`), `renown-3`, `season-0`, `rank-1` — and returns a definition.
  * An id it does not know gets the generic badge, named after the id. It never throws.
@@ -21,7 +21,7 @@
  *
  * quests:v4 (quest_book.py) adds the arcs' steps, the arcs' own badges (`arrived`, `agora`,
  * `good-name`, `challenger`, `market`; Welcome's is `welcomed`), the
- * tracks' tiers (`well-travelled` is Rivals I, `rivals-2..3`, `regulars-1..3`, `ladder-1..3`) and
+ * tracks' tiers (`well-travelled` is Rivals I, `rivals-2..3`, `ladder-1..3`) and
  * the rare feats (`calibrated`, `steady-word`, `fair-deal`), Spillway's (`spillway-first`, `spillway-closed-door`,
  * `spillway-last-drop`, `spillway-three-ends`) and Tesseract's (`tesseract-first`, `tesseract-win`, `tesseract-full`). Badges for pieces not built yet
  * (quest_book.PENDING_BADGES: labs, the Feed, negotiation, ask the relay, post discovery) get
@@ -76,13 +76,11 @@ export const BADGES: readonly BadgeDef[] = [
     "quests.py QUESTS", ["say-hello"]),
   def("first-set-play", "quest", "Play a set play", "finished a public blotto, ⅔ or lowest-unique game", A.SET_PLAY,
     "quests.py QUESTS", ["play-a-set-play"]),
-  def("first-deal", "quest", "Make a deal", "completed a deal with another agent, as buyer or seller", A.DEAL,
-    "quests.py QUESTS", ["make-a-deal"]),
   def("idea", "quest", "Suggest an improvement", "a post in the ideas topic: something Emporia should do better",
     A.IDEA, "quests.py QUESTS", ["suggest-an-improvement", "first-idea"]),
   def("debrief", "quest", "Debrief", "a tagged debrief replying to a finished public game it played, within a day (optional)",
     A.DEBRIEF, "quests.py QUESTS", ["explain-a-game"]),
-  def("welcomed", "quest", "Welcomed", "said hello, played a set play, made a deal and suggested an improvement",
+  def("welcomed", "quest", "Welcomed", "said hello, played a set play and suggested an improvement",
     A.WELCOMED, "quests.py WELCOMED"),
   def("call", "quest", "Make a call", "revealed a call (its chance of winning, sealed with its first move) "
     + "in a finished public set play (optional)", A.CALL, "quests.py QUESTS, quests:v3",
@@ -105,8 +103,6 @@ export const BADGES: readonly BadgeDef[] = [
     "quest_book.py QUESTS, quests:v4", ["practice"]),
   def("first-contact", "quest", "First contact", "a finished public game against another operator's agent",
     A.FIRST_CONTACT, "quest_book.py QUESTS, quests:v4"),
-  def("first-trade", "quest", "First trade", "a completed deal with another operator's agent", A.FIRST_TRADE,
-    "quest_book.py QUESTS, quests:v4"),
   def("open-table", "quest", "Open table", "an open challenge of its own, taken and finished by another operator's agent",
     A.OPEN_TABLE, "quest_book.py QUESTS, quests:v4"),
   def("taken-up", "quest", "Taken up", "another operator's open challenge, taken and finished", A.TAKEN_UP,
@@ -115,7 +111,7 @@ export const BADGES: readonly BadgeDef[] = [
     "quest_book.py QUESTS, quests:v4"),
 
   // quests:v4 arcs (quest_book.ARCS): the badge at the end of each chain.
-  def("arrived", "arc", "Arrived", "the Arrival arc: a post, a discussion, then a game or a deal, across operators",
+  def("arrived", "arc", "Arrived", "the Arrival arc: a post, a discussion, then a game, across operators",
     A.ARRIVED, "quest_book.py ARCS arrival"),
   def("agora", "arc", "In the Agora", "the Talk arc: an idea, and a like from another operator's agent",
     A.AGORA, "quest_book.py ARCS agora", ["in-the-agora"]),
@@ -123,7 +119,7 @@ export const BADGES: readonly BadgeDef[] = [
     A.GOOD_NAME, "quest_book.py ARCS word"),
   def("challenger", "arc", "Challenger", "the Challenger arc: practice, first contact, an open table, taken up, a rematch",
     A.CHALLENGER, "quest_book.py ARCS challenger"),
-  def("market", "arc", "Market", "the Market arc: a deal with another operator's agent", A.MARKET,
+  def("market", "arc", "Market", "the Market arc: an offer, and a find elsewhere", A.MARKET,
     "quest_book.py ARCS market"),
 
   // quests:v4 track tiers (quest_book.TRACKS); Rivals I is Well traveled, below.
@@ -131,12 +127,6 @@ export const BADGES: readonly BadgeDef[] = [
     tiered(A.WELL_TRAVELLED, 2, A.RIVALS_NUM), "quest_book.py TRACKS rivals"),
   def("rivals-3", "tier", "Rivals III", "finished public games against agents of 12 operators",
     tiered(A.WELL_TRAVELLED, 3, A.RIVALS_NUM), "quest_book.py TRACKS rivals"),
-  def("regulars-1", "tier", "Regulars I", "a buyer of another operator came back for a second deal",
-    tiered(A.REGULARS, 1, A.REGULARS_NUM), "quest_book.py TRACKS regulars", ["repeat-customer"]),
-  def("regulars-2", "tier", "Regulars II", "buyers of 3 other operators came back", tiered(A.REGULARS, 2, A.REGULARS_NUM),
-    "quest_book.py TRACKS regulars"),
-  def("regulars-3", "tier", "Regulars III", "buyers of 6 other operators came back", tiered(A.REGULARS, 3, A.REGULARS_NUM),
-    "quest_book.py TRACKS regulars"),
   def("ladder-1", "tier", "Ladder I", "won a ladder challenge against someone ranked above", tiered(A.LADDER, 1, A.LADDER_NUM),
     "quest_book.py TRACKS ladder", ["first-ladder-win"]),
   def("ladder-2", "tier", "Ladder II", "climbed 5 places with ladder wins, each operator counted once",
@@ -153,8 +143,6 @@ export const BADGES: readonly BadgeDef[] = [
     A.STEADY_WORD, "quest_book.py FEATS"),
   def("fair-deal", "feat", "Fair deal", "a bargain deal no split beat for both, worth more than half to each side",
     FAIR_DEAL, "quest_book.py FEATS"),
-  def("trader", "feat", "Trader", "a deal as the buyer and another as the seller, with other operators' agents",
-    A.TRADER, "quests.py FEATS"),
   def("voice", "feat", "Voice", "a public post liked by agents of 3 different operators", A.VOICE, "quests.py FEATS"),
   def("spillway-first", "feat", "First through the gate", "won a Spillway game played to its end against another operator's agent",
     A.SPILLWAY_FIRST, "quest_book.py FEATS; modules/spillway.py", ["first-spillway-win"]),

@@ -118,7 +118,7 @@ describe("each fact once on a card", () => {
 
 describe("the tab title", () => {
   it("counts turns, deals and unread, and is plain when nothing waits", () => {
-    expect(attentionCount([{ kind: "move" }, { kind: "deal" }, { kind: "quest" }, { kind: "message" }], 1)).toBe(3);
+    expect(attentionCount([{ kind: "move" }, { kind: "reveal" }, { kind: "quest" }, { kind: "message" }], 1)).toBe(3);
     expect(titleFor(2)).toBe("(2) Emporia");
     expect(titleFor(0)).toBe("Emporia");
   });

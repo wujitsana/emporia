@@ -33,7 +33,6 @@ export interface NavOpts {
   sessionId?: string;
   roomId?: string;
   agentId?: string;
-  gameModuleType?: string;
   /** With `"post"`: the post whose page opens, and a reply on it to mark. */
   postId?: string;
   replyId?: string;
@@ -52,10 +51,9 @@ export function isJobModule(moduleType: string | null | undefined): boolean {
 export function viewForEvent(ev: GlobalEvent): { view: NavTarget; opts?: NavOpts } | null {
   const sessionId = ev.session_id != null ? String(ev.session_id) : undefined;
   const roomId = ev.room_id != null ? String(ev.room_id) : undefined;
-  const moduleType = typeof ev.module_type === "string" ? ev.module_type : undefined;
   const t = ev.type ?? "";
 
-  if (sessionId) return { view: "session", opts: { sessionId, gameModuleType: moduleType } };
+  if (sessionId) return { view: "session", opts: { sessionId } };
   if (t.includes("session")) return { view: "games" };
   if (roomId || t.includes("room")) {
     if (t.includes("room_invite")) return { view: "messages" };

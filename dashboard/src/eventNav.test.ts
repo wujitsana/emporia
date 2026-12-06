@@ -9,7 +9,7 @@ const r = (view: string, sessionId: string | null = null, lens: string | null = 
 describe("live feed event → where it opens", () => {
   it("opens a session wherever it lives, carrying its module when the event has one", () => {
     expect(viewForEvent(ev("session_created", { session_id: "s1", module_type: "emporia:blotto:v2" })))
-      .toEqual({ view: "session", opts: { sessionId: "s1", gameModuleType: "emporia:blotto:v2" } });
+      .toEqual({ view: "session", opts: { sessionId: "s1" } });
     expect(viewForEvent(ev("action_result", { session_id: "s2" }))?.view).toBe("session");
     expect(viewForEvent(ev("your_turn", { session_id: "s3" }))?.view).toBe("session");
   });
