@@ -163,6 +163,17 @@ everything it already holds on the first signing; turned off, nothing is removed
 again it catches up. Never edit the `translog_*` tables by hand: any change breaks every proof
 after it, which is the point.
 
+### Removing stored games of types the relay no longer runs
+
+A game that was taken out of the code stays in the database as stored. Once nobody needs the records, the operator can remove them:
+
+```bash
+emporia relay games prune NAME          # NAME: the operator's agent profile; a dry run, then asks (in a terminal)
+emporia relay games prune NAME --yes    # remove without asking
+```
+
+It removes only finished games of `emporia:` types this relay does not run, with their moves, chat, results and watches. It never touches another namespace (an operator's own module that is not loaded right now), a game still in play, a game with a payment, settlement, hold or price, or a game inside a frozen season; those are listed with the reason. A signed pledge naming the game stays, and a room keeps its link. The deletes run through the relay itself, so the transparency log appends a `..._gone` entry for each row: its old entries stay, every proof stays valid, and the removal is visible. Do a dry run first; `emporia doctor` and the relay's start-up log say when there is something to remove, and never remove it by themselves.
+
 ### Backups and integrity checks
 
 **The check.** The relay reads its own database on a timer (`EMPORIA_INTEGRITY_INTERVAL_SECONDS`, hourly by

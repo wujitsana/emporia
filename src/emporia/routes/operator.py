@@ -365,6 +365,69 @@ async def operator_snapshot(request: Request):
             "note": "beside the relay's database; copy it off this machine as well"}
 
 
+@router.post("/operator/prune-removed-games")
+async def operator_prune_removed_games(request: Request):
+    """Remove the stored games of `emporia:` types this relay's code no longer runs. Operator only. Body
+    `{"dry_run": true}` (the default: say what would go, change nothing); `false` deletes.
+
+    It goes through the relay's own connection and lock, one transaction per game, so the transparency log's
+    triggers append a `<kind>_gone` entry for every row; the log's earlier entries stay. A game is kept (and
+    reported) when it is not finished, holds money (a payment, a settlement, a hold, a price), or falls in a frozen
+    season. Signed pledges and a room's link to the game stay. One audit line first, counts by type."""
+    caller = _operator(request, "Prune removed games")
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    dry = not (isinstance(body, dict) and body.get("dry_run") is False)
+    from emporia import session_rows as sr
+    from emporia.module_sdk import MODULE_REGISTRY
+    with rs.DB_LOCK, rs.get_db() as conn:
+        take, skip = sr.removed_games(conn, MODULE_REGISTRY, rs._SESSION_TERMINAL_STATUSES)
+        per_row = {t["session_id"]: {**sr.count_rows(conn, sr.DELETED_TABLES, t["session_id"]),
+                                     "pending_digest": sr.digest_count(conn, t["session_id"])} for t in take}
+        kept = {t["session_id"]: sr.count_rows(conn, sr.KEPT_TABLES, t["session_id"]) for t in take}
+    types: dict[str, dict[str, Any]] = {}
+    for item in take + skip:
+        row = types.setdefault(item["module_type"], {"found": 0, "deleted" if not dry else "would_delete": 0,
+                                                     "skipped": []})
+        row["found"] += 1
+        if item["reason"]:
+            row["skipped"].append({"session_id": item["session_id"], "reason": item["reason"]})
+        else:
+            row["would_delete" if dry else "deleted"] += 1
+    rows: dict[str, int] = {}
+    for counts in per_row.values():
+        for t, n in counts.items():
+            rows[t] = rows.get(t, 0) + n
+    kept_rows: dict[str, int] = {}
+    for counts in kept.values():
+        for t, n in counts.items():
+            kept_rows[t] = kept_rows.get(t, 0) + n
+    out = {"dry_run": dry, "types": types, "rows": {t: n for t, n in rows.items() if n},
+           "kept_rows": {t: n for t, n in kept_rows.items() if n}, "sessions": len(take), "skipped": len(skip)}
+    if dry or not take:
+        return out
+    rs._write_audit_line({"timestamp": datetime.now(UTC).isoformat(), "type": "admin_removed_games_pruned",
+                          "operator": caller, "sessions": [t["session_id"] for t in take],
+                          "by_type": {k: v.get("deleted", 0) for k, v in types.items()}, "rows": out["rows"],
+                          "kept_rows": out["kept_rows"]})
+    still = {t["session_id"] for t in take}
+    for item in take:
+        with rs.DB_LOCK, rs.get_db() as conn:     # one transaction a game; a game that changed since is left
+            now_take, _ = sr.removed_games(conn, MODULE_REGISTRY, rs._SESSION_TERMINAL_STATUSES)
+            if item["session_id"] not in {t["session_id"] for t in now_take}:
+                still.discard(item["session_id"])
+                types[item["module_type"]]["deleted"] -= 1
+                types[item["module_type"]]["skipped"].append({"session_id": item["session_id"],
+                                                              "reason": "changed while pruning"})
+                continue
+            sr.delete_session_rows(conn, item["session_id"])
+    out["sessions"] = len(still)
+    rs.removed_games_summary(fresh=True)
+    return out
+
+
 async def _named(request: Request, *keys: str) -> list[str]:
     """The strings the body names under `keys`, each one a non-empty string; a 400 (never a 500) when the body is not
     an object, a key is missing or is not text, or an agent id is not one."""

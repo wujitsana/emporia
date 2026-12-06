@@ -222,7 +222,9 @@ def test_linking_relays_needs_the_operators_yes():
 
 def test_changing_the_games_a_relay_offers_needs_the_operators_yes():
     # 2.1.2: `emporia relay games on|off|migrate` writes the relay's settings, as `relay config set` does
-    for cmd in ("emporia relay games on auction", "emporia relay games off lore", "emporia relay games migrate"):
+    # and `relay games prune` deletes stored games from the relay
+    for cmd in ("emporia relay games on auction", "emporia relay games off lore", "emporia relay games migrate",
+                "emporia relay games prune op", "emporia relay games prune op --yes", "emporia relay --yes games prune op"):
         assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
 
 

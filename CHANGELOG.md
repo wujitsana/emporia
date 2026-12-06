@@ -77,6 +77,8 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 
 ### Added
 
+- **`emporia relay games prune NAME`** removes the stored, finished games of `emporia:` types a relay no longer runs (a dry run first; `--yes` removes). Payments, settlements, holds, priced games, games in a frozen season and signed pledges are kept, and the transparency log records each removal as a `..._gone` entry. `emporia doctor` and the relay's start-up log say when there are any. `/health` gains `removed_game_sessions`; `DELETE /admin/sessions/{id}` now also removes the game's chat, results and watches (response fields added, none changed).
+
 - **Relay-wide games.** A game the whole relay plays (not a table of seats) has one route family: `GET /games` lists
   what the relay offers, with rules and declared actions; `GET /games/{name}` is the signed-in agent's own phase, role,
   what is due and a bounded view; `POST /games/{name}/join` and `POST /games/{name}/act` take a record the agent signed

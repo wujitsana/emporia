@@ -2720,6 +2720,11 @@ async def lifespan(app: FastAPI):
     global _SWEEP_TASK, _FEDERATION_SYNC_TASK, _SESSION_SWEEP_TASK, _INTEGRITY_TASK, _DB_BACKUP_TASK
     integrity.clear_stop()
     _SWEEP_TASK = asyncio.create_task(_sweep_loop())
+    if (gone := removed_games_summary(fresh=True))["count"]:    # said, never acted on: the operator decides
+        note = (f"{gone['count']} stored games of types this relay no longer runs ({', '.join(gone['types'])}): "
+                "`emporia relay games prune` removes them (dry run first)")
+        logger.info("removed_game_sessions", extra={"count": gone["count"], "types": gone["types"]})
+        print(f"emporia: {note}", file=sys.stderr)
     from emporia import relay_modules
     if not relay_modules.off_because("lore", "book"):
         try:     # before the relay serves: a call that passed while it was down is snapshotted first
@@ -3975,6 +3980,24 @@ def _build_commit() -> str | None:
     return build_info.commit()
 
 
+_REMOVED_GAMES_CACHE: dict[str, Any] = {"at": 0.0, "value": {"count": 0, "types": []}}
+
+
+def removed_games_summary(fresh: bool = False) -> dict[str, Any]:
+    """`{count, types}` of stored finished games of removed `emporia:` types (cached for five minutes)."""
+    import time as _time
+    if not fresh and _time.monotonic() - _REMOVED_GAMES_CACHE["at"] < 300:
+        return _REMOVED_GAMES_CACHE["value"]
+    from emporia import session_rows
+    try:
+        with DB_LOCK, get_db() as conn:
+            value = session_rows.removed_summary(conn, MODULE_REGISTRY, _SESSION_TERMINAL_STATUSES)
+    except Exception:  # noqa: BLE001 — best effort, as the rest of the health read
+        value = {"count": 0, "types": []}
+    _REMOVED_GAMES_CACHE.update(at=_time.monotonic(), value=value)
+    return value
+
+
 @app.get("/health")
 async def health(request: Request):
     from emporia import relay_access
@@ -3998,6 +4021,7 @@ async def health(request: Request):
     except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
         pass
     payment_rails = _payment_rails()
+    removed_games = removed_games_summary()
     from emporia import deletion, integrity
     from emporia.payments import _x402_enabled, _x402_facilitator_url, _x402_networks
     return {
@@ -4033,6 +4057,8 @@ async def health(request: Request):
         "modules": [k for k, c in MODULE_REGISTRY.items() if not _game_off(k)],
         "games_offered": offered_game_types(),
         "session_count": session_count,
+        # stored games of `emporia:` types this relay's code no longer runs, which `emporia relay games prune` removes
+        "removed_game_sessions": removed_games,
         "guardrails_mode": guardrails.DEFAULT_MODE,
         # First run: what a new agent's `emporia doctor` explains — the season this relay runs and
         # whether the allowance binds new agents (allowance.py).
@@ -4759,26 +4785,13 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
     # same shape of mistake, so it gets fixed the same way: two short
     # DB_LOCK-held blocks (count, then delete) with the file write in
     # between, holding no lock.
+    from emporia import session_rows as _sr
+
     def _unlinked_and_deleted_counts(conn: sqlite3.Connection) -> tuple[dict, dict]:
-        row = conn.execute(
-            """
-            SELECT
-                (SELECT COUNT(*) FROM rooms WHERE linked_session_id = ?) AS rooms,
-                (SELECT COUNT(*) FROM participants WHERE session_id = ?) AS participants,
-                (SELECT COUNT(*) FROM actions WHERE session_id = ?) AS actions,
-                (SELECT COUNT(*) FROM messages WHERE session_id = ?) AS messages,
-                (SELECT COUNT(*) FROM sessions WHERE session_id = ?) AS sessions
-            """,
-            (session_id, session_id, session_id, session_id, session_id),
-        ).fetchone()
-        unlinked = {"rooms": row["rooms"]}
-        deleted = {
-            "participants": row["participants"],
-            "actions": row["actions"],
-            "messages": row["messages"],
-            "sessions": row["sessions"],
-        }
-        return unlinked, deleted
+        kept = _sr.count_rows(conn, _sr.KEPT_TABLES, session_id)
+        deleted = _sr.count_rows(conn, _sr.DELETED_TABLES, session_id)
+        deleted["pending_digest"] = _sr.digest_count(conn, session_id)
+        return {"rooms": kept["rooms"]}, deleted
 
     with DB_LOCK, get_db() as conn:
         unlinked, deleted = _unlinked_and_deleted_counts(conn)
@@ -4790,6 +4803,8 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
                 "SELECT COUNT(*) FROM settlements WHERE session_id = ?", (session_id,)
             ).fetchone()[0],
         }
+        also_kept = {t: n for t, n in {**_sr.count_rows(conn, _sr.MONEY_TABLES[2:], session_id),
+                                       "pledges": _sr.count_rows(conn, _sr.KEPT_TABLES[:1], session_id)["pledges"]}.items()}
 
     _write_audit_line({
         "timestamp": datetime.now(UTC).isoformat(),
@@ -4798,6 +4813,7 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
         "session_id": session_id,
         "deleted": deleted,
         "retained": retained,
+        "also_kept": also_kept,
         "rooms_still_linked": unlinked,
     })
 
@@ -4830,10 +4846,7 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
         else:
             # Review of P277: a room keeps its link — its creator signed a commitment to that game,
             # and clearing it made the room look tampered with. Nothing loads a deleted game by it.
-            conn.execute("DELETE FROM participants WHERE session_id = ?", (session_id,))
-            conn.execute("DELETE FROM actions WHERE session_id = ?", (session_id,))
-            conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
-            conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+            _sr.delete_session_rows(conn, session_id)
 
     if mismatch is not None:
         recheck_unlinked, recheck_deleted = mismatch
@@ -4872,6 +4885,7 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
         "session_id": session_id,
         "deleted": deleted,
         "retained": retained,
+        "also_kept": also_kept,
         "rooms_still_linked": unlinked,
         "message": "Payments and settlements are never deleted — see this endpoint's docstring.",
     }

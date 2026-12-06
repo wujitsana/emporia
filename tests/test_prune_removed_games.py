@@ -1,0 +1,195 @@
+"""Removing the stored games of `emporia:` types this relay no longer runs: what goes, what is kept, and the log."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from unittest.mock import patch
+
+import pytest
+
+from emporia import relay_server as rs
+from emporia import session_rows, translog
+from tests.emporia_helpers import _op_env, _register
+from tests.test_translog import _check_in_log, _state
+
+OLD = "2001-05-01T00:00:00+00:00"          # far from any season window another test freezes
+GONE = "emporia:prunetest:v1"              # an emporia: type no code of this relay registers
+OTHER = "someone-else:prunetest:v1"        # outside the namespace: never touched
+LIVE = "emporia:service:v1"
+H = {"x-emporia-agent-id": "prune_op"}
+
+
+def _session(conn, sid, module_type, status="completed", rules=None, at=OLD):
+    conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, state_json, "
+                 "current_agent, status, participants_json, created_at, updated_at) "
+                 "VALUES (?, ?, '{}', ?, '{}', 'a', ?, '[\"pa\"]', ?, ?)",
+                 (sid, module_type, json.dumps(rules or {"mode": "free"}), status, at, at))
+    conn.execute("INSERT INTO participants (session_id, agent_id, joined_at) VALUES (?, 'pa', ?)", (sid, at))
+    conn.execute("INSERT INTO actions (action_id, session_id, agent_id, action_type, payload_json, created_at) "
+                 "VALUES (?, ?, 'pa', 'move', '{}', ?)", ("act_" + sid, sid, at))
+    conn.execute("INSERT INTO game_chat (message_id, session_id, agent_id, content, created_at) "
+                 "VALUES (?, ?, 'pa', 'hi', ?)", ("gc_" + sid, sid, at))
+    conn.execute("INSERT INTO game_watches (agent_id, session_id, at) VALUES ('pa', ?, ?)", (sid, at))
+    conn.execute("INSERT INTO rand_results (session_id, beacon_round, termination, outcome_hash, recorded_at) "
+                 "VALUES (?, 1, 'done', 'h', ?)", (sid, at))
+    conn.execute("INSERT INTO session_leaves (session_id, agent_id, at, signature, left_at) "
+                 "VALUES (?, 'pa', ?, 's', ?)", (sid, at, at))
+    conn.execute("INSERT INTO pending_digest (agent_id, kind, ref, actor, at) VALUES ('pa', 'k', ?, 'x', ?)",
+                 ("session:" + sid, at))
+
+
+def _count(table, sid, col="session_id"):
+    with rs.DB_LOCK, rs.get_db() as conn:
+        return conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {col} = ?", (sid,)).fetchone()[0]
+
+
+@pytest.fixture
+def world(client):
+    _register(client, "prune_op")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        _session(conn, "sess_pt_gone1", GONE)
+        _session(conn, "sess_pt_gone2", GONE, status="abandoned")
+        _session(conn, "sess_pt_other", OTHER)
+        _session(conn, "sess_pt_live", LIVE)
+        _session(conn, "sess_pt_open", GONE, status="active")
+        _session(conn, "sess_pt_paid", GONE)
+        _session(conn, "sess_pt_priced", GONE, rules={"mode": "paid", "price": "1"})
+        conn.execute("INSERT INTO payments (payment_id, session_id, agent_id, amount_cents, payment_intent_id, "
+                     "payment_type, created_at) VALUES ('pay_pt', 'sess_pt_paid', 'pa', 5, 'pi_pt', 'session_entry', ?)",
+                     (OLD,))
+        conn.execute("INSERT INTO pledges (pledge_id, maker_id, to_agent, kind, session_id, nonce, made_at, "
+                     "signature, recorded_at) VALUES ('pl_pt', 'pa', 'pb', 'k', 'sess_pt_gone1', 'n', ?, 's', ?)",
+                     (OLD, OLD))
+    yield
+    with rs.DB_LOCK, rs.get_db() as conn:
+        for t in ("participants", "actions", "game_chat", "game_watches", "rand_results", "session_leaves"):
+            conn.execute(f"DELETE FROM {t} WHERE session_id LIKE 'sess_pt_%'")
+        conn.execute("DELETE FROM sessions WHERE session_id LIKE 'sess_pt_%'")
+        conn.execute("DELETE FROM payments WHERE payment_id = 'pay_pt'")
+        conn.execute("DELETE FROM pledges WHERE pledge_id = 'pl_pt'")
+        conn.execute("DELETE FROM pending_digest WHERE ref LIKE 'session:sess_pt_%'")
+        conn.execute("DELETE FROM season_finals WHERE season = 'prune-test'")
+
+
+def _prune(client, dry=True, headers=H):
+    with patch.dict(os.environ, {**_op_env("prune_op")}):
+        return client.post("/operator/prune-removed-games", json={"dry_run": dry}, headers=headers)
+
+
+def test_prune_is_refused_to_anyone_but_the_operator(client, world):
+    assert client.post("/operator/prune-removed-games", json={"dry_run": False}).status_code in (401, 403)
+    _register(client, "prune_stranger")
+    with patch.dict(os.environ, {**_op_env("prune_op")}):
+        r = client.post("/operator/prune-removed-games", json={"dry_run": False},
+                        headers={"x-emporia-agent-id": "prune_stranger"})
+    assert r.status_code == 403
+    assert _count("sessions", "sess_pt_gone1") == 1
+
+
+def test_a_dry_run_reports_and_deletes_nothing(client, world):
+    r = _prune(client)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["dry_run"] is True
+    t = d["types"][GONE]
+    assert t["found"] == 5 and t["would_delete"] == 2
+    reasons = {s["session_id"]: s["reason"] for s in t["skipped"]}
+    assert "not finished" in reasons["sess_pt_open"]
+    assert "payments 1" in reasons["sess_pt_paid"]
+    assert "price" in reasons["sess_pt_priced"]
+    assert OTHER not in d["types"] and LIVE not in d["types"]
+    assert d["rows"]["sessions"] == 2 and d["rows"]["game_chat"] == 2 and d["kept_rows"]["pledges"] == 1
+    for sid in ("sess_pt_gone1", "sess_pt_gone2", "sess_pt_open", "sess_pt_paid"):
+        assert _count("sessions", sid) == 1
+
+
+def test_a_real_run_removes_only_the_right_games_and_all_their_rows(client, world):
+    d = _prune(client, dry=False).json()
+    assert d["types"][GONE]["deleted"] == 2
+    for sid in ("sess_pt_gone1", "sess_pt_gone2"):
+        for table in ("sessions", "participants", "actions", "game_chat", "game_watches", "rand_results",
+                      "session_leaves"):
+            assert _count(table, sid) == 0, (table, sid)
+        assert _count("pending_digest", "session:" + sid, "ref") == 0
+    for sid in ("sess_pt_other", "sess_pt_live", "sess_pt_open", "sess_pt_paid", "sess_pt_priced"):
+        assert _count("sessions", sid) == 1 and _count("actions", sid) == 1
+    assert _count("payments", "sess_pt_paid") == 1          # money stays
+    assert _count("pledges", "sess_pt_gone1") == 1          # a signed pledge stays, its game gone
+    assert client.get("/sessions/sess_pt_gone1").status_code in (403, 404)    # a clean answer, not a 500
+    with rs.DB_LOCK, rs.get_db() as conn:                   # a post hung from the gone game is still readable
+        from emporia.routes import posts
+        assert posts._game_gate(conn, None, {"sess_pt_gone1"}) == ""
+    assert _prune(client).json()["types"].get(GONE, {}).get("would_delete", 0) == 0     # nothing left to do
+
+
+def test_a_game_counted_in_a_signed_season_final_is_kept(client, world):
+    body = {"season": "prune-test", "window": {"started_at": "2001-04-01T00:00:00+00:00",
+                                               "ends_at": "2001-06-01T00:00:00+00:00"}}
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("INSERT INTO season_finals (season, body_json, signature, frozen_at) VALUES ('prune-test', ?, 's', ?)",
+                     (json.dumps(body), OLD))
+    t = _prune(client, dry=False).json()["types"][GONE]
+    assert t["deleted"] == 0
+    assert any(s["reason"] == "kept: counted in a signed season final" for s in t["skipped"])
+    assert _count("sessions", "sess_pt_gone1") == 1
+
+
+def test_the_log_records_each_row_gone_and_still_verifies(client, world):
+    with rs.DB_LOCK, rs.get_db() as conn:
+        translog.fold_all(conn)
+    before = _state(client)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        n = translog.size(conn)
+    assert _prune(client, dry=False).status_code == 200
+    with rs.DB_LOCK, rs.get_db() as conn:
+        translog.fold_all(conn)
+        added = [e["record"]["kind"] for e in translog.entries(conn, n, limit=1000)]
+    assert {"session_gone", "participant_gone", "session_action_gone"} <= set(added)
+    after = _state(client)
+    assert after["size"] > before["size"]
+    proof = client.get("/log/proof/consistency", params={"first": before["size"], "second": after["size"]}).json()
+    assert translog.verify_consistency(before["size"], after["size"], bytes.fromhex(before["root"]),
+                                       bytes.fromhex(after["root"]), [bytes.fromhex(h) for h in proof["proof"]])
+    _check_in_log(client, n, after)       # the first new entry is provably in the log; the old ones stay
+
+
+def test_the_single_delete_shares_the_helper_and_keeps_its_shape(client, world):
+    with patch.dict(os.environ, {**_op_env("prune_op")}):
+        r = client.delete("/admin/sessions/sess_pt_gone1", headers=H)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["deleted"]["sessions"] == 1 and d["deleted"]["participants"] == 1 and d["deleted"]["actions"] == 1
+    assert d["deleted"]["game_chat"] == 1 and d["deleted"]["rand_results"] == 1
+    assert set(d["retained"]) == {"payments", "settlements"} and d["also_kept"]["pledges"] == 1
+
+
+def test_health_and_doctor_say_it_once_and_only_when_there_is_something(client, world, monkeypatch, capsys):
+    rs.removed_games_summary(fresh=True)
+    h = client.get("/health").json()["removed_game_sessions"]
+    assert h["count"] == 2 and GONE in h["types"]
+    from emporia import cli
+    monkeypatch.setattr(cli, "_relay_code_behind", lambda h: "")
+    monkeypatch.setattr(cli, "doctor_federation", lambda rep, h: None)
+    monkeypatch.setattr(cli, "health", lambda: {"version": "1", "removed_game_sessions": h})
+    cli.doctor_relay(cli.Report())
+    out = capsys.readouterr().out
+    assert "2 stored games of types this relay no longer runs" in out and "emporia relay games prune" in out
+    monkeypatch.setattr(cli, "health", lambda: {"version": "1", "removed_game_sessions": {"count": 0, "types": []}})
+    cli.doctor_relay(cli.Report())
+    assert "no longer runs" not in capsys.readouterr().out
+
+
+def test_every_session_keyed_table_is_decided():
+    """A table with a session id is either deleted with the game, money kept whole, or kept and reported."""
+    conn = sqlite3.connect(":memory:")
+    from emporia.schema_sql import SCHEMA_SQL
+    conn.executescript(SCHEMA_SQL)
+    decided = {t for t, _ in session_rows.DELETED_TABLES + session_rows.MONEY_TABLES + session_rows.KEPT_TABLES}
+    found = set()
+    for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({name})")}
+        if cols & {"session_id", "linked_session_id"}:
+            found.add(name)
+    assert found <= decided, f"decide what a prune does with: {sorted(found - decided)}"

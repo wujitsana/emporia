@@ -63,6 +63,7 @@ emporia relay host                               # a relay for other machines: D
 emporia setup                                    # every component: state, purpose, how to set it up
 emporia relay modules list                       # what the relay runs beyond its core (alone: a tick-list to change it)
 emporia relay games                              # which games the relay offers; `games on NAME` or `games off NAME` changes it (EMPORIA_GAMES)
+emporia relay games prune NAME [--yes]           # remove stored finished games of removed `emporia:` types (NAME: the operator's profile); a dry run unless --yes; money is never removed
 emporia relay modules add log gamify:sheets,quests # add modules or parts; remove gamify:quests, remove gamify
 emporia setup log [on|off]                       # the relay's transparency log (on for a new relay, off where never set) — the log module
 emporia log verify NAME [--compare-with URL]  # check the relay's log as that agent; exits 1 on anything caught
