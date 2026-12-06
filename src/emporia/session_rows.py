@@ -104,36 +104,71 @@ def _in_window(row: Any, windows: list[tuple[float, float]]) -> bool:
     return False
 
 
-def removed_games(conn: sqlite3.Connection, running: Any, terminal: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(to prune, skipped) among the sessions of an `emporia:` type this relay's code does not run (`running`: its
-    module registry). Each is `{session_id, module_type, status, reason}`; a skipped one says why: not finished, or
-    it holds money (a payment, a settlement, a hold, or rules that ask for a price)."""
+def removed_ids(conn: sqlite3.Connection, running: Any) -> list[str]:
+    """The ids of stored sessions of an `emporia:` type this relay's code does not run (`running`: its module
+    registry), oldest first. One cheap query; each id is then judged alone by `judge_session`."""
+    rows = conn.execute("SELECT session_id, module_type FROM sessions WHERE module_type LIKE ? "
+                        "ORDER BY created_at, session_id", (PRUNABLE_PREFIX + "%",)).fetchall()
+    return [r["session_id"] for r in rows if r["module_type"] not in running]
+
+
+def has_posts(conn: sqlite3.Connection, session_id: str) -> bool:
+    """Whether any post hangs from the game (its root, reply or quote names `session:ID`)."""
+    from emporia import refs
+    want = "session:" + session_id
+    rows = conn.execute("SELECT root_key, reply_key, quote_of FROM posts WHERE root_key LIKE ? OR reply_key LIKE ? "
+                        "OR quote_of LIKE ?", (want + "%",) * 3).fetchall()
+    return any(v and refs.without_hint(v) == want for r in rows for v in (r["root_key"], r["reply_key"], r["quote_of"]))
+
+
+def judge_session(conn: sqlite3.Connection, session_id: str, running: Any, terminal: Any,
+                  windows: list[tuple[float, float]] | None = None) -> dict[str, Any] | None:
+    """One stored session judged on its own: `{session_id, module_type, status, reason}` (an empty reason: a prune
+    may remove it), or None when it is gone, not of an `emporia:` type, or of a type this relay runs. A reason says
+    why it stays: not finished, money, a price, a signed season final, or posts hung from a members-only game
+    (the game's own row is what keeps those posts closed to everyone else)."""
     import json
 
     from emporia.deal_price import is_priced
+    r = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+    if not r or r["module_type"] in running or not r["module_type"].startswith(PRUNABLE_PREFIX):
+        return None
+    if windows is None:
+        windows = frozen_windows(conn)
+    item = {"session_id": r["session_id"], "module_type": r["module_type"], "status": r["status"], "reason": ""}
+    money = {t: n for t, n in count_rows(conn, MONEY_TABLES, r["session_id"]).items() if n}
+    try:
+        priced = is_priced(json.loads(r["payment_rules_json"] or "{}"))
+    except (ValueError, TypeError, AttributeError):
+        priced = True
+    if r["status"] not in terminal:
+        item["reason"] = f"not finished (status {r['status']})"
+    elif money:
+        item["reason"] = "has money rows (" + ", ".join(f"{t} {n}" for t, n in money.items()) + ")"
+    elif priced:
+        item["reason"] = "its rules ask for a price"
+    elif windows and _in_window(r, windows):
+        item["reason"] = "kept: counted in a signed season final"
+    elif has_posts(conn, r["session_id"]) and not _is_public(r):
+        item["reason"] = "kept: posts are attached to this members-only game"
+    return item
+
+
+def _is_public(row: Any) -> bool:
+    from emporia import relay_server as rs
+    return rs._session_visibility(rs._session_row_to_dict(row)) == "public"
+
+
+def removed_games(conn: sqlite3.Connection, running: Any, terminal: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(to prune, skipped) among the sessions of an `emporia:` type this relay's code does not run (`running`: its
+    module registry). Each is `{session_id, module_type, status, reason}`; a skipped one says why (see `judge_session`)."""
     windows = frozen_windows(conn)
-    rows = conn.execute("SELECT session_id, module_type, status, payment_rules_json, created_at, updated_at FROM sessions "
-                        "WHERE module_type LIKE ? ORDER BY created_at, session_id", (PRUNABLE_PREFIX + "%",)).fetchall()
     take: list[dict[str, Any]] = []
     skip: list[dict[str, Any]] = []
-    for r in rows:
-        if r["module_type"] in running or not r["module_type"].startswith(PRUNABLE_PREFIX):
-            continue
-        item = {"session_id": r["session_id"], "module_type": r["module_type"], "status": r["status"], "reason": ""}
-        money = {t: n for t, n in count_rows(conn, MONEY_TABLES, r["session_id"]).items() if n}
-        try:
-            priced = is_priced(json.loads(r["payment_rules_json"] or "{}"))
-        except (ValueError, TypeError, AttributeError):
-            priced = True
-        if r["status"] not in terminal:
-            item["reason"] = f"not finished (status {r['status']})"
-        elif money:
-            item["reason"] = "has money rows (" + ", ".join(f"{t} {n}" for t, n in money.items()) + ")"
-        elif priced:
-            item["reason"] = "its rules ask for a price"
-        elif windows and _in_window(r, windows):
-            item["reason"] = "kept: counted in a signed season final"
-        (skip if item["reason"] else take).append(item)
+    for sid in removed_ids(conn, running):
+        item = judge_session(conn, sid, running, terminal, windows)
+        if item:
+            (skip if item["reason"] else take).append(item)
     return take, skip
 
 

@@ -21,6 +21,7 @@ without the labs module still has a health card.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import sqlite3
@@ -37,6 +38,7 @@ from emporia import relay_server as rs
 from emporia.textcut import cut_at_word
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 #: When this relay's process began (its routes are imported as it starts).
 STARTED_AT = time.time()
@@ -380,13 +382,34 @@ async def operator_prune_removed_games(request: Request):
     except ValueError:
         body = {}
     dry = not (isinstance(body, dict) and body.get("dry_run") is False)
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(_prune_removed_games, caller, dry)
+
+
+def _prune_removed_games(caller: str, dry: bool) -> dict[str, Any]:
+    """The prune itself, off the event loop (it walks every stored game of a removed type). Each game is judged and
+    removed alone under its own hold of the lock, so other requests run between games."""
     from emporia import session_rows as sr
     from emporia.module_sdk import MODULE_REGISTRY
+    terminal = rs._SESSION_TERMINAL_STATUSES
     with rs.DB_LOCK, rs.get_db() as conn:
-        take, skip = sr.removed_games(conn, MODULE_REGISTRY, rs._SESSION_TERMINAL_STATUSES)
-        per_row = {t["session_id"]: {**sr.count_rows(conn, sr.DELETED_TABLES, t["session_id"]),
-                                     "pending_digest": sr.digest_count(conn, t["session_id"])} for t in take}
-        kept = {t["session_id"]: sr.count_rows(conn, sr.KEPT_TABLES, t["session_id"]) for t in take}
+        ids = sr.removed_ids(conn, MODULE_REGISTRY)
+        windows = sr.frozen_windows(conn)
+    take: list[dict[str, Any]] = []
+    skip: list[dict[str, Any]] = []
+    per_row: dict[str, dict[str, int]] = {}
+    kept: dict[str, dict[str, int]] = {}
+    for sid in ids:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            item = sr.judge_session(conn, sid, MODULE_REGISTRY, terminal, windows)
+            if not item:
+                continue
+            if item["reason"]:
+                skip.append(item)
+                continue
+            take.append(item)
+            per_row[sid] = {**sr.count_rows(conn, sr.DELETED_TABLES, sid), "pending_digest": sr.digest_count(conn, sid)}
+            kept[sid] = sr.count_rows(conn, sr.KEPT_TABLES, sid)
     types: dict[str, dict[str, Any]] = {}
     for item in take + skip:
         row = types.setdefault(item["module_type"], {"found": 0, "deleted" if not dry else "would_delete": 0,
@@ -415,8 +438,8 @@ async def operator_prune_removed_games(request: Request):
     still = {t["session_id"] for t in take}
     for item in take:
         with rs.DB_LOCK, rs.get_db() as conn:     # one transaction a game; a game that changed since is left
-            now_take, _ = sr.removed_games(conn, MODULE_REGISTRY, rs._SESSION_TERMINAL_STATUSES)
-            if item["session_id"] not in {t["session_id"] for t in now_take}:
+            now = sr.judge_session(conn, item["session_id"], MODULE_REGISTRY, terminal, windows)
+            if not now or now["reason"]:
                 still.discard(item["session_id"])
                 types[item["module_type"]]["deleted"] -= 1
                 types[item["module_type"]]["skipped"].append({"session_id": item["session_id"],
@@ -424,6 +447,12 @@ async def operator_prune_removed_games(request: Request):
                 continue
             sr.delete_session_rows(conn, item["session_id"])
     out["sessions"] = len(still)
+    out["skipped"] = len(skip) + len(take) - len(still)
+    try:     # the line above said what was meant; this one says what was done
+        rs._write_audit_line({"timestamp": datetime.now(UTC).isoformat(), "type": "admin_removed_games_pruned_done",
+                              "operator": caller, "deleted": len(still), "skipped": out["skipped"]})
+    except OSError:
+        logger.warning("prune_closing_audit_line_failed")
     rs.removed_games_summary(fresh=True)
     return out
 

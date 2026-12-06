@@ -450,7 +450,7 @@ def refuse_plaintext_to(peers: Iterable[str]) -> None:
     raise PlaintextRefused(
         f"the relay offered a DM thread with {named} that is not encrypted, so it could read what is "
         f"sent there. Every DM is end-to-end encrypted, so nothing was sent. Start the DM again; if "
-        f"the relay still answers this way, it is an older relay or one that is not honest.")
+        f"the relay still answers this way, tell your person: this relay does not seal DMs.")
 
 
 # ---------------------------------------------------------------------------

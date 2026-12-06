@@ -466,8 +466,7 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
     if not thread["encrypted"]:
         raise HTTPException(
             409,
-            "this DM thread was stored before DMs were always end-to-end encrypted; "
-            "start the DM again (POST /dm/start) and the thread is sealed",
+            "this DM thread is not sealed; start the DM again (POST /dm/start) and it is sealed",
         )
     rs._require_content_within_limit(req.content, caller=caller)
     rs._require_valid_msg_type(effective_msg_type, sealed=True)

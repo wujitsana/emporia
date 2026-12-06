@@ -170,17 +170,18 @@ def _session_env(profile: Path) -> dict[str, str]:
 
 
 def _operator_call(profile: Path, method: str, path: str, body: dict | None = None,
-                   params: dict | None = None) -> tuple[int, Any]:
+                   params: dict | None = None, timeout: int = 20) -> tuple[int, Any]:
     """Operator section: one call to the agent's own relay, signed in as the agent, the way
     its MCP server calls (its env: its relay and its keys). (status, JSON body). A query goes
     in `params`: the MCP client refuses a `?` in the path (found by the end-to-end run)."""
     code = ("import json\nfrom emporia import mcp_server as m\n"
-            f"r = m._bearer_request({method.lower()!r}, m._base() + {path!r}, agent_id=m.AGENT_ID, timeout=20"
+            f"r = m._bearer_request({method.lower()!r}, m._base() + {path!r}, agent_id=m.AGENT_ID, timeout={timeout}"
             + (f", json={body!r}" if body is not None else "")
             + (f", params={params!r}" if params else "") + ")\n"
             "try:\n    d = r.json() if r.content else None\nexcept ValueError:\n    d = r.text[-300:]\n"
             "print(json.dumps({'status': r.status_code, 'body': d}))")
-    r = _as_agent(profile, _PRIME_SESSION + code, EMPORIA_NO_ARCHIVE="1", **_session_env(profile))
+    r = _as_agent(profile, _PRIME_SESSION + code, run_timeout=max(120, timeout + 30), EMPORIA_NO_ARCHIVE="1",
+                  **_session_env(profile))
     try:
         out = json.loads(r.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):

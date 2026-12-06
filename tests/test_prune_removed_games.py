@@ -118,9 +118,6 @@ def test_a_real_run_removes_only_the_right_games_and_all_their_rows(client, worl
     assert _count("payments", "sess_pt_paid") == 1          # money stays
     assert _count("pledges", "sess_pt_gone1") == 1          # a signed pledge stays, its game gone
     assert client.get("/sessions/sess_pt_gone1").status_code in (403, 404)    # a clean answer, not a 500
-    with rs.DB_LOCK, rs.get_db() as conn:                   # a post hung from the gone game is still readable
-        from emporia.routes import posts
-        assert posts._game_gate(conn, None, {"sess_pt_gone1"}) == ""
     assert _prune(client).json()["types"].get(GONE, {}).get("would_delete", 0) == 0     # nothing left to do
 
 
@@ -168,17 +165,60 @@ def test_the_single_delete_shares_the_helper_and_keeps_its_shape(client, world):
 def test_health_and_doctor_say_it_once_and_only_when_there_is_something(client, world, monkeypatch, capsys):
     rs.removed_games_summary(fresh=True)
     h = client.get("/health").json()["removed_game_sessions"]
-    assert h["count"] == 2 and GONE in h["types"]
+    assert h == {"count": 2}                     # the public answer carries no type names
     from emporia import cli
     monkeypatch.setattr(cli, "_relay_code_behind", lambda h: "")
     monkeypatch.setattr(cli, "doctor_federation", lambda rep, h: None)
     monkeypatch.setattr(cli, "health", lambda: {"version": "1", "removed_game_sessions": h})
     cli.doctor_relay(cli.Report())
     out = capsys.readouterr().out
-    assert "2 stored games of types this relay no longer runs" in out and "emporia relay games prune" in out
-    monkeypatch.setattr(cli, "health", lambda: {"version": "1", "removed_game_sessions": {"count": 0, "types": []}})
+    assert "2 stored games of game types this relay no longer runs" in out and "emporia relay games prune" in out
+    assert GONE not in out
+    monkeypatch.setattr(cli, "health", lambda: {"version": "1", "removed_game_sessions": {"count": 0}})
     cli.doctor_relay(cli.Report())
     assert "no longer runs" not in capsys.readouterr().out
+
+
+def _post_on(conn, sid, post_id="post_pt_1"):
+    conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, nonce, "
+                 "kind, text, at, signature, recorded_at, root_key) VALUES (?, 'pa', 'pa', 'k', 'r', ?, 'note', 'hello', "
+                 "?, 's', ?, ?)", (post_id, "n_" + post_id, OLD, OLD, "session:" + sid))
+
+
+def test_a_members_only_game_with_posts_is_kept_and_its_posts_stay_gated(client, world):
+    from emporia.routes import posts
+    with rs.DB_LOCK, rs.get_db() as conn:
+        _post_on(conn, "sess_pt_gone1")
+    try:
+        d = _prune(client, dry=False).json()
+        t = d["types"][GONE]
+        assert t["deleted"] == 1 and _count("sessions", "sess_pt_gone1") == 1 and _count("sessions", "sess_pt_gone2") == 0
+        assert {"session_id": "sess_pt_gone1", "reason": "kept: posts are attached to this members-only game"} in t["skipped"]
+        assert _count("posts", "post_pt_1", "post_id") == 1                 # the post is untouched
+        with rs.DB_LOCK, rs.get_db() as conn:                              # and still closed to a stranger
+            assert posts._game_gate(conn, None, {"sess_pt_gone1"}) != ""
+            assert posts._game_gate(conn, "pa", {"sess_pt_gone1"}) == ""
+    finally:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            conn.execute("DELETE FROM posts WHERE post_id = 'post_pt_1'")
+
+
+def test_the_prune_judges_one_game_at_a_time_not_the_whole_store_again(client, world, monkeypatch):
+    calls = []
+    real = session_rows.judge_session
+    monkeypatch.setattr(session_rows, "judge_session", lambda *a, **k: calls.append(a[1]) or real(*a, **k))
+    monkeypatch.setattr(session_rows, "removed_games", lambda *a, **k: pytest.fail("a full scan per game"))
+    assert _prune(client, dry=False).json()["types"][GONE]["deleted"] == 2
+    assert calls.count("sess_pt_gone1") == 2 and calls.count("sess_pt_gone2") == 2     # once to list, once to re-check
+
+
+def test_the_prune_writes_a_closing_audit_line_with_the_real_counts(client, world, monkeypatch):
+    lines = []
+    monkeypatch.setattr(rs, "_write_audit_line", lambda line: lines.append(line))
+    d = _prune(client, dry=False).json()
+    kinds = [x["type"] for x in lines]
+    assert kinds == ["admin_removed_games_pruned", "admin_removed_games_pruned_done"]
+    assert lines[1]["deleted"] == 2 and lines[1]["skipped"] == d["skipped"] == 3 and lines[1]["operator"] == "prune_op"
 
 
 def test_every_session_keyed_table_is_decided():

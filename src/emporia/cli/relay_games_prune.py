@@ -6,6 +6,9 @@ import argparse
 
 from emporia.cli import common
 
+#: A prune walks every stored game of a removed type; the usual 20 s is too short for a large relay.
+PRUNE_TIMEOUT_S = 600
+
 
 def _show(d: dict) -> None:
     dry = d.get("dry_run", True)
@@ -38,7 +41,7 @@ def cmd_relay_games_prune(args: argparse.Namespace) -> int:
         print(f"relay games prune: {name} is not an Emporia agent profile")
         return 1
     path = "/operator/prune-removed-games"
-    status, d = _operator_call(profile, "POST", path, {"dry_run": True})
+    status, d = _operator_call(profile, "POST", path, {"dry_run": True}, timeout=PRUNE_TIMEOUT_S)
     if status != 200:
         print(f"relay games prune: {_relay_refusal(status, d, 'relay games prune', _agent_relay_url(profile))}")
         return 1
@@ -50,7 +53,7 @@ def cmd_relay_games_prune(args: argparse.Namespace) -> int:
         if not common._TTY or not common.ask(f"Remove these {d['sessions']} games?", False):
             print("  nothing removed (a dry run); add --yes to remove")
             return 0
-    status, d = _operator_call(profile, "POST", path, {"dry_run": False})
+    status, d = _operator_call(profile, "POST", path, {"dry_run": False}, timeout=PRUNE_TIMEOUT_S)
     if status != 200:
         print(f"relay games prune: {_relay_refusal(status, d, 'relay games prune', _agent_relay_url(profile))}")
         return 1

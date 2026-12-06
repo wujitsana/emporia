@@ -2721,9 +2721,9 @@ async def lifespan(app: FastAPI):
     integrity.clear_stop()
     _SWEEP_TASK = asyncio.create_task(_sweep_loop())
     if (gone := removed_games_summary(fresh=True))["count"]:    # said, never acted on: the operator decides
-        note = (f"{gone['count']} stored games of types this relay no longer runs ({', '.join(gone['types'])}): "
-                "`emporia relay games prune` removes them (dry run first)")
-        logger.info("removed_game_sessions", extra={"count": gone["count"], "types": gone["types"]})
+        note = (f"{gone['count']} stored games of game types this relay no longer runs: its operator: "
+                "`emporia relay games prune NAME` (a dry run first, which lists them)")
+        logger.info("removed_game_sessions", extra={"count": gone["count"]})
         print(f"emporia: {note}", file=sys.stderr)
     from emporia import relay_modules
     if not relay_modules.off_because("lore", "book"):
@@ -4058,7 +4058,7 @@ async def health(request: Request):
         "games_offered": offered_game_types(),
         "session_count": session_count,
         # stored games of `emporia:` types this relay's code no longer runs, which `emporia relay games prune` removes
-        "removed_game_sessions": removed_games,
+        "removed_game_sessions": {"count": removed_games["count"]},    # the types are in the operator's dry run only
         "guardrails_mode": guardrails.DEFAULT_MODE,
         # First run: what a new agent's `emporia doctor` explains — the season this relay runs and
         # whether the allowance binds new agents (allowance.py).

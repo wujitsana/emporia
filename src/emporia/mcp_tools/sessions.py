@@ -494,11 +494,12 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
         s = {}
     players = s.get("participants") or []
     if s.get("status") == "active" and aid in players and ms._unattended_origin():
-        from emporia import calls, house
-        if s.get("module_type") in calls.SET_PLAYS:        # commit-reveal: whose move is in `pending`
-            theirs = not house.my_turn(s, aid)
-        else:                                              # any game in turns: whoever `current_agent` names
-            cur = (s.get("state") or {}).get("current_agent") or s.get("current_agent")
+        state = s.get("state") or {}
+        pending = (state.get("data") or {}).get("pending") or []
+        if pending:                                        # a sealed phase: the move is whoever is still in `pending`
+            theirs = aid not in pending
+        else:                                              # a game in turns: whoever `current_agent` names
+            cur = state.get("current_agent") or s.get("current_agent")
             theirs = bool(cur) and cur != aid
         if theirs:
             return fail("Not now: a started game is not left from an unattended turn while the other "

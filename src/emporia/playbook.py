@@ -25,6 +25,7 @@ behaves as before P297, inside its spending limits and turn cap.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
@@ -167,8 +168,15 @@ def _yes(raw: str) -> bool:
 
 
 def full_type(name: str) -> str:
-    """A bare game name (`blotto`) as the type of the set play of that name, else `emporia:<name>:v1`."""
-    return next((t for t in module_sdk.live_set_plays() if t.split(":")[1] == name), f"emporia:{name}:v1")
+    """A bare game name (`blotto`) as the type of the set play of that name, else `emporia:<name>:v1`. A full id
+    `emporia:<name>:v<N>` whose name is a live set play's means that game, whatever version it names."""
+    live = module_sdk.live_set_plays()
+    if name.startswith("emporia:"):
+        parts = name.split(":")
+        if len(parts) == 3 and re.fullmatch(r"v\d+", parts[2]):
+            return next((t for t in live if t.split(":")[1] == parts[1]), name)
+        return name
+    return next((t for t in live if t.split(":")[1] == name), f"emporia:{name}:v1")
 
 
 def parse_games(raw: str) -> tuple[str, ...] | str:
@@ -182,7 +190,7 @@ def parse_games(raw: str) -> tuple[str, ...] | str:
         if part == "set-plays":
             names += module_sdk.live_set_plays()
             continue
-        names.append(part if ":" in part else full_type(part))
+        names.append(full_type(part))
     return tuple(dict.fromkeys(names)) or NONE
 
 

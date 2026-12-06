@@ -238,7 +238,7 @@ def _agent_child_env(profile: Path, env_over: dict[str, str]) -> dict[str, str]:
             "EMPORIA_NO_DOTENV": "1"}
 
 
-def _as_agent(profile: Path, code: str, **env_over: str) -> subprocess.CompletedProcess:
+def _as_agent(profile: Path, code: str, run_timeout: int = 120, **env_over: str) -> subprocess.CompletedProcess:
     """Run `code` the way the agent's MCP server runs: its own EMPORIA settings, nothing else. A refused
     environment comes back as a failed result carrying the reason, not as a traceback."""
     try:
@@ -246,7 +246,7 @@ def _as_agent(profile: Path, code: str, **env_over: str) -> subprocess.Completed
     except RuntimeError as e:
         return subprocess.CompletedProcess([], 1, "", f"refused: {e}")
     return subprocess.run([sys.executable, "-I", "-c", code], env=env, capture_output=True, text=True,
-                          timeout=120)
+                          timeout=run_timeout)
 
 
 def _audit_text(value, limit: int = 300) -> str:

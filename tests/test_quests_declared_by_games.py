@@ -230,3 +230,12 @@ def test_the_v3_answer_counts_the_same_games():
     assert done(by_id["s_tesseract"], by_id["s_duel"]) == set(), "no set play among them"
     first = next(q for q in quests.progress(ME, posts=[], games=GAMES)["quests"] if q["id"] == "first-set-play")
     assert first["done"] and first["at"] == at(2, 10)
+
+
+def test_a_full_id_of_a_live_set_plays_name_means_that_game_whatever_version_it_names():
+    name = BLOTTO2.split(":")[1]
+    older = f"emporia:{name}:v{int(BLOTTO2.rsplit(':v', 1)[1]) + 40}"      # a version number made up here
+    assert playbook.full_type(older) == BLOTTO2
+    assert playbook.parse_games(f"{older},two-thirds") == (BLOTTO2, TWO_THIRDS2)
+    assert playbook.full_type("emporia:nosuchgame:v7") == "emporia:nosuchgame:v7"      # not a live game's name: as written
+    assert playbook.full_type("other:" + name + ":v1") == "other:" + name + ":v1"
