@@ -570,14 +570,16 @@ def live_set_plays() -> tuple[str, ...]:
     return tuple(r[2] for r in rows)
 
 
-def canonical_type(module_type: Any) -> Any:
-    """The current type for a stored one: a retired type reads as its successor (`RETIRED_FOR`, followed to the
-    end); any other value, an unknown type included, as itself."""
+def quest_module(module_type: Any) -> Any:
+    """The type a quest event names for a stored one: a rename alias (a retired type with no `QUEST_KIND` of its
+    own, like Spillway's old name) reads as its successor; any other value, a retired set play and an unknown type
+    included, as itself (a retired :v1 set play keeps its own id: events are hashed into a season's records hash)."""
     if not isinstance(module_type, str):
         return module_type
     reg = _registry()
     seen: set[str] = set()
-    while (cls := reg.get(module_type)) is not None and cls.RETIRED_FOR and module_type not in seen:
+    while ((cls := reg.get(module_type)) is not None and cls.RETIRED_FOR and not cls.QUEST_KIND
+           and module_type not in seen):
         seen.add(module_type)
         module_type = cls.RETIRED_FOR
     return module_type

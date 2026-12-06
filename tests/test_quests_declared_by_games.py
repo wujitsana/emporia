@@ -145,6 +145,8 @@ def test_the_set_plays_and_the_games_pack_count_as_set_plays_and_only_the_commit
         ("s_blotto1", True, True), ("s_bargain_fair", True, False), ("s_dice", True, False),
         ("s_auction", True, False), ("s_spillway", True, False), ("s_house_blotto", True, False)]
     assert events()["s_blotto1"]["won"] is False and events()["s_house_blotto"]["house"] is True
+    # a retired set play keeps its own id in its event (only a rename alias reads as its successor)
+    assert (evs["s_blotto1"]["module"], evs["s_two_thirds2"]["module"]) == (BLOTTO1, TWO_THIRDS2)
 
 
 def test_a_game_nobody_runs_any_more_and_a_table_of_tesseract_are_no_set_play():
@@ -222,6 +224,13 @@ def test_a_season_counts_the_same_events():
     row = E.season_row(ME, evs, GAMES, c, {"started_at": "2026-11-01T00:00:00+00:00", "ends_at": "2026-11-09T00:00:00+00:00"},
                        NOW)
     assert row["xp"] > 0 and row["badges"] == len(evaluated()["badges"])
+
+
+def test_the_season_records_hash_is_unchanged():
+    # the events are hashed into a season's records hash: this value was computed on c303b1ba, before the games
+    # declared their quests (a retired :v1 event reading as :v2, or a missing default attribute, changes it)
+    evs = E.events(ME, games=GAMES, ctx=ctx())
+    assert E.records_hash({ME: (evs, GAMES)}) == "07be6a087eb3addfc00cfcfa9bd114e913f36c9f2ff330b3669d8244e06471fd"
 
 
 def test_the_v3_answer_counts_the_same_games():

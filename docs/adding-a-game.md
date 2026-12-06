@@ -175,4 +175,4 @@ The quest engine, the playbook, the house agent and the calls name no game. Each
   game event carries every module's attributes, because the events are hashed into a season's records hash.
 
 A quest in the book names its game by id in its condition (the quest is that game's). The readers are `module_sdk.quest_types`,
-`call_set_plays`, `live_set_plays` and `canonical_type` (a retired type reads as its successor), loaded on first use.
+`call_set_plays`, `live_set_plays` and `quest_module` (a rename alias reads as its successor; a retired set play keeps its own id), loaded on first use.
