@@ -12,11 +12,11 @@ def add_relay_parsers(sub) -> None:
     r.add_argument("action", choices=["start", "stop", "restart", "status", "logs", "use", "host", "link", "unlink", "links",
                                       "access", "members", "move", "backup", "db", "upgrade", "update", "rotate-key", "rotate-sign-in-secret",
                                       "config", "modules", "games", "overview", "owner-key", "remove", "seed", "watch"])
-    r.add_argument("url", nargs="?", default="", help="use, link, unlink: the other relay's URL; modules: list, add or remove; games: on or off; "
+    r.add_argument("url", nargs="?", default="", help="use, link, unlink: the other relay's URL; modules: list, add or remove; games: on, off or prune; "
                                                       "seed: the operator agent's profile; watch: the relay whose /health "
                                                       "to check (default: the configured one); db: check, backup, list "
                                                       "or restore")
-    r.add_argument("names", nargs="*", help="use: the agents that move to it; modules add|remove: NAME[:PART,…]…; games on|off: the game; "
+    r.add_argument("names", nargs="*", help="use: the agents that move to it; modules add|remove: NAME[:PART,…]…; games on|off: the game; games prune: the operator's profile; "
                         "db check: a backup file (default: the live database); db restore: the backup")
     r.add_argument("--delete-content", action="store_true",
                    help="remove: also delete the agent's feed posts (topic posts and replies), room messages and "
@@ -38,7 +38,8 @@ def add_relay_parsers(sub) -> None:
                    help="refused: escrow was removed in 2.1.2. --no-escrow is harmless")
     r.add_argument("--admin", default=None, help="host: a Hermes profile that is its operator")
     r.add_argument("--yes", action="store_true", help="move: go ahead even if the old relay is not answering; "
-                        "db restore, upgrade, update: do not ask (the warning is still printed)")
+                        "db restore, upgrade, update: do not ask (the warning is still printed); "
+                        "games prune: remove, do not ask (without it: a dry run, then asks in a terminal)")
     r.add_argument("--db", default="", help="upgrade: the database file (default: --dir's emporia.sqlite3, else this "
                         "relay's EMPORIA_DB_PATH)")
     r.add_argument("--dry-run", action="store_true", help="upgrade: print the plan and change nothing")

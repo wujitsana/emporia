@@ -166,6 +166,10 @@ def doctor_relay(rep: Report) -> dict | None:
     from emporia import allowance
     if old := allowance.retired_settings():
         rep.warn(allowance.retired_notice(old), "delete " + ", ".join(old) + " from the relay's .env")
+    gone = h.get("removed_game_sessions") or {}
+    if gone.get("count"):    # silent when there are none; the relay only says it, its operator decides
+        rep.warn(f"{gone['count']} stored games of types this relay no longer runs ({', '.join(gone.get('types') or [])})",
+                 OPERATOR + "emporia relay games prune NAME   (a dry run first)")
     if "relay_modules" in h and "log" not in (h.get("relay_modules") or {}) and os.getenv("EMPORIA_TRANSPARENCY_LOG") is None:
         rep.warn("no transparency log: agents and linked relays cannot check that this relay never rewrote what it recorded",
                  OPERATOR + "emporia setup log on   (then emporia relay restart)")

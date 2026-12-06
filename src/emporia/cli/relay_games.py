@@ -1,4 +1,4 @@
-"""`emporia relay games [on|off NAME]`: which games this relay offers (`EMPORIA_GAMES`, `emporia.game_kit.offered`)."""
+"""`emporia relay games [on|off NAME | prune NAME]`: which games this relay offers (`EMPORIA_GAMES`, `emporia.game_kit.offered`)."""
 
 from __future__ import annotations
 
@@ -32,6 +32,9 @@ def _lore_note(env: dict[str, str]) -> str:
 
 
 def cmd_relay_games(args: argparse.Namespace) -> int:
+    if (args.url or "").strip().lower() == "prune":
+        from emporia.cli.relay_games_prune import cmd_relay_games_prune
+        return cmd_relay_games_prune(args)
     from emporia.game_kit import offered
     from emporia.key_source import unset_env_lines
     from emporia.module_sdk import load_relay_modules
@@ -64,7 +67,7 @@ def cmd_relay_games(args: argparse.Namespace) -> int:
               " New sessions follow it at the next restart: emporia relay restart."
               " Games already running finish, and finished ones stay readable.")
     elif verb not in ("", "list", "migrate"):
-        print("relay games: list (default), on NAME, off NAME, migrate")
+        print("relay games: list (default), on NAME, off NAME, migrate, prune NAME")
         return 1
     on = offered.parse(env)[0]
     print(f"Games this relay offers ({offered.SETTING}={env.get(offered.SETTING) or offered.DEFAULT})")
