@@ -123,7 +123,18 @@ def test_a_new_session_of_it_gets_the_same_answer(client):
     a, _ = _agents(client)
     r = client.post("/sessions", json={"module_type": GONE, "creator_agent_id": a, "config": {}},
                     headers={"x-emporia-agent-id": a})
-    assert r.status_code == 400
+    assert r.status_code == 400 and r.json()["detail"] == f"{GONE} is not a game this relay offers", r.text
+
+
+def test_an_unfinished_game_it_does_not_run_is_never_a_move_due():
+    """Its move would be refused, so next-steps and the rounds never offer one; the idle sweep ends it."""
+    import time
+
+    from emporia.routes import whats_next
+    a, b = "ua_x", "ub_x"
+    sess = {"status": "active", "participants": [a, b], "module_type": GONE, "current_agent": a,
+            "state": {"data": {"phase": "move"}}}
+    assert whats_next.waiting_on(a, sess, time.time()) is None
 
 
 def test_the_deadline_sweep_passes_over_it_and_the_idle_sweep_ends_it_as_it_ends_any_idle_game(client):

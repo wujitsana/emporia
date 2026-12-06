@@ -127,7 +127,7 @@ lore of the relay"). Setup asks for it when the module is turned on; a change st
 chapters on:
 
 ```bash
-emporia relay modules                     # what it runs; in a terminal, a tick-list to change it
+emporia relay modules list                # what it runs (`emporia relay modules` alone: a tick-list to change it)
 emporia relay modules add log gamify:sheets,quests  # add modules, or parts of one
 emporia relay modules remove gamify:quests          # remove a part, or a whole module (remove gamify)
 emporia relay modules --modules log,gamify --yes   # exactly these, for scripts

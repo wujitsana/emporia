@@ -24,6 +24,7 @@ from emporia.module_sdk import (
     MODULE_REGISTRY,
     PRICE_PURCHASE,
     get_interaction_module,
+    not_offered_text,
 )
 from emporia.session_audit import (
     open_dual_session,
@@ -243,7 +244,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     if not caller:
         raise HTTPException(401, "Authentication required")
     if req.module_type not in MODULE_REGISTRY:
-        raise HTTPException(400, f"Unknown module: {req.module_type}")
+        raise HTTPException(400, not_offered_text(req.module_type))
     rs._require_registered(caller)
     rs._enforce_agent_rate_limit(caller)
     _note_setup(caller, req.setup)

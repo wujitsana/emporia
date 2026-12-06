@@ -32,8 +32,14 @@ def _plugin_literal(filename: str, name: str):
 def test_the_plugins_relay_only_names_are_the_runtimes():
     plugin = set(_plugin_literal("setup_cli.py", "_NOT_THE_RUNTIMES"))
     plugin_own = {"EMPORIA_PYTHON", "EMPORIA_NO_DOTENV", "EMPORIA_AGENT_TOOL"}   # the plugin's own child settings and mark
-    assert plugin - plugin_own <= set(agent_env.RELAY_ONLY_NAMES)
+    assert plugin - plugin_own <= set(agent_env.RELAY_ONLY_NAMES) | set(agent_env.OPERATOR_KEY_NAMES)
     assert {"EMPORIA_RELAY_ENV_FILE", "EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT"} <= plugin
+
+
+def test_a_leftover_operator_key_reaches_neither_the_bridge_nor_setups_children():
+    """The removed operator key may still sit in a profile's .env (a real key): the plugin hands it to no process."""
+    assert set(agent_env.OPERATOR_KEY_NAMES) <= set(_plugin_literal("setup_cli.py", "_NOT_THE_RUNTIMES"))
+    assert set(agent_env.OPERATOR_KEY_NAMES) <= set(_plugin_literal("adapter.py", "_NOT_THE_BRIDGES"))
 
 
 def test_the_plugins_vault_families_are_the_runtimes():

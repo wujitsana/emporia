@@ -113,8 +113,7 @@ _SENSITIVE = (
     ("relay", {"use", "move", "backup", "link", "unlink", "access", "members", "config",
                "upgrade", "owner-key",                     # the relay's database; a key registered on the relay
                "stop", "restart"}),                        # every agent on it loses it until it is back
-    ("games", {"on", "off", "migrate"}),                   # 2.1.2: `relay games` writes the games a relay offers;
-    ("modules", {"add", "remove"}),                        # `relay modules` its modules (listing either is a read)
+    ("games", {"on", "off", "migrate"}),                   # 2.1.2: `relay games` writes the games a relay offers
     ("visits", {"policy", "allow", "deny", "forget"}),   # P188: where an agent may go
     ("dms", {"on", "off", "unblock"}),                     # P185: DMs from other relays; P273: lifting a block
     ("operator", {"label"}),                               # the label other agents see this agent under
@@ -122,10 +121,8 @@ _SENSITIVE = (
 )
 
 
-# P175/P177: commands only a person runs, in their own terminal — never
-# approvable from an agent's tools: `wallet backup` shows the recovery phrase,
-# `wallet mainnet` lets an agent pay real money, `relay host` (P183) opens a
-# relay to other machines.
+# P175/P177: commands only a person runs, in their own terminal — never approvable from an agent's tools: `wallet
+# backup` shows the recovery phrase, `wallet mainnet` lets an agent pay real money, `relay host` (P183) opens a relay.
 _PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pays a held payment again
                 # Activation: who may wake the agent, and whether it acts on its own, are its person's
                 ("wake", {"closed", "direct", "open"}), ("rounds", {"on", "off", "pause", "resume"}),
@@ -158,10 +155,9 @@ _PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pay
                             "alerts",   # P293: where its alerts go is its person's too
                             # P293 (phase 2): where its keys are kept, and their backup
                             "backend", "backup", "restore"}))
-# P183: other ways to open a relay to other machines — telling it to listen on
-# another address (in a command or a file the agent writes), or starting the
-# Docker relay or its system service. The relay itself refuses another address
-# outside a container.
+# P183: other ways to open a relay to other machines — telling it to listen on another address (in a command or a
+# file the agent writes), or starting the Docker relay or its system service. The relay itself refuses another
+# address outside a container.
 _NOT_LOCAL = r"(?!['\"]?(?:127\.0\.0\.1|localhost|::1)\b)"
 _RELAY_SETTING = re.compile(r"\bEMPORIA_RELAY_HOST['\"]?\s*[=:]\s*" + _NOT_LOCAL
                             # P186: who may use the relay is the operator's to say
@@ -206,8 +202,8 @@ def _emporia_statements(text: str):
 # A token that STARTS as a URL or a path (`https://…`, `/…`, `./…`, `../…`, `~/…`, also after `--opt=`) is not a
 # command or action word, and nothing the shell makes of it is either: every word a brace expansion gives keeps that
 # start (`/x{,/config}`), while `{config,x/y}` or `config{,/}` start as words and stay read. So `--relay
-# https://r.example/games` is not `games`.
-_PATHLIKE = re.compile(r"(?:(?<=\s)|(?<=^)|(?<==))(?:[a-z][a-z0-9+.-]*://|\.{0,2}/|~/)\S*")
+# https://r.example/games` is not `games`, unless it holds `$`, a backquote or a parenthesis: the shell splits those.
+_PATHLIKE = re.compile(r"(?:(?<=\s)|(?<=^)|(?<==))(?:[a-z][a-z0-9+.-]*://|\.{0,2}/|~/)[^\s$`()<>;&|]*(?=\s|$)")
 
 
 def _words(text: str) -> set[str]:
@@ -251,6 +247,8 @@ def _cli_matches(text: str, rules) -> bool:
 _TEMPLATE_CMD = re.compile(r"\btemplate\s+(?!list\b)[^\s|;&<>-]")
 # A person's own templates (their SOUL starter and rounds steps): the folder is written by the person's command only.
 _TEMPLATES_DIR = re.compile(r"\bplugin-data/emporia/templates\b")
+# `relay modules` writes the relay's modules in every form but `list` (add, remove, --modules, the tick-list).
+_RELAY_MODULES = re.compile(r"\brelay\b[^\n]*?\bmodules\b(?!\s+list(?:\s|$))")
 
 
 def _person_only_cli(text: str) -> bool:
@@ -258,8 +256,10 @@ def _person_only_cli(text: str) -> bool:
         _TEMPLATE_CMD.search(tail) for _, tail in _emporia_statements(text)))
 
 
+
 def _sensitive_cli(text: str) -> bool:
-    return _cli_matches(text, _SENSITIVE)
+    return _cli_matches(text, _SENSITIVE) or ("modules" in text and any(
+        _RELAY_MODULES.search(_PATHLIKE.sub(" ", tail.lower())) for _, tail in _emporia_statements(text)))
 
 
 # Operator section: the relay operator's controls — the house agent's runner, a copy of the

@@ -15773,6 +15773,7 @@ function StartHere({ agentId, navigate, part = "both" }) {
 var TIERS = {
 	reveal: 1,
 	move: 2,
+	deal: 3,
 	pledge: 4,
 	invite: 5,
 	message: 6,
@@ -15820,6 +15821,13 @@ function sessionItem(s) {
 			rationale: "<why, 15+ chars>"
 		}, clock, sid);
 		case "move": return item("move", [`turn due in ${game} ${sid}${left$2(clock)}: read it, then submit_action`], "get_session", { session_id: sid }, clock, sid);
+		case "deliver": return item("deal", [`the buyer waits on the delivery in ${sid}${left$2(clock)}`], "submit_action", {
+			session_id: sid,
+			action_type: "deliver",
+			payload: { deliverable: "<the work>" },
+			rationale: "<what you delivered, 15+ chars>"
+		}, clock, sid);
+		case "respond": return item("deal", [`delivered to you in ${sid}: confirm or dispute${left$2(clock)}`], "confirm_delivery", { session_id: sid }, clock, sid);
 		default: return null;
 	}
 }
@@ -15835,6 +15843,13 @@ function pledgeItem(d) {
 		verdict: "contest"
 	}, clock, sid);
 	const k = {
+		deliver: ["submit_action", {
+			session_id: sid,
+			action_type: "deliver",
+			payload: { deliverable: "<the work>" },
+			rationale: "<what you delivered, 15+ chars>"
+		}],
+		respond: ["confirm_delivery", { session_id: sid }],
 		reveal: ["reveal_move", {
 			session_id: sid,
 			rationale: "<why you played it, 15+ chars>"
@@ -15850,7 +15865,7 @@ function pledgeItem(d) {
 }
 /**
 * The ranked list: at most `limit` items, soonest first — anything whose clock runs
-* out within five minutes, then reveals, moves, pledges, invites, messages,
+* out within five minutes, then reveals, moves, deals, pledges, invites, messages,
 * the next quest and the expedition; within a tier the least time left first.
 */
 function rankNext(facts, limit = 6) {
@@ -15866,7 +15881,12 @@ function rankNext(facts, limit = 6) {
 	}
 	for (const d of facts.pledges?.due ?? []) {
 		const sid = d.session_id ?? "";
-		const it = ["reveal", "commit"].includes(String(d.do)) ? bySession.get(sid) : void 0;
+		const it = [
+			"deliver",
+			"respond",
+			"reveal",
+			"commit"
+		].includes(String(d.do)) ? bySession.get(sid) : void 0;
 		if (it) {
 			const l = d.seconds_left;
 			if (typeof l === "number" && (it.clock_left_s === null || l < it.clock_left_s)) it.clock_left_s = l;
@@ -15923,6 +15943,7 @@ var ALL_NEXT = Number.MAX_SAFE_INTEGER;
 var KIND_LABEL$1 = {
 	reveal: "reveal",
 	move: "move",
+	deal: "deal",
 	pledge: "pledge",
 	invite: "invite",
 	message: "unread",
@@ -15932,6 +15953,7 @@ var KIND_LABEL$1 = {
 var NEXT_HEAD = {
 	reveal: "Reveal now",
 	move: "Your move",
+	deal: "Deal waits",
 	pledge: "Pledge due",
 	invite: "An invite",
 	message: "Unread",
@@ -15941,9 +15963,14 @@ var NEXT_HEAD = {
 /**
 * What Home's "Needs" takes from the agent's own next-steps list (`GET /agents/{id}/next`, which only the agent
 * itself may read). The other kinds are drawn elsewhere on Home already (a move is "Your turn", a message and an
-* invite are the inbox) or are not something that waits (a quest, the theme).
+* invite are the inbox) or are not something that waits (a quest, the theme). A free deal's delivery or answer has no
+* card of its own, so it is here.
 */
-var DUE_KINDS = /* @__PURE__ */ new Set(["reveal", "pledge"]);
+var DUE_KINDS = /* @__PURE__ */ new Set([
+	"reveal",
+	"deal",
+	"pledge"
+]);
 var isDue = (it) => DUE_KINDS.has(it.kind);
 /** The items of the next-steps list that are due: a reveal or a pledge, each with its clock. */
 function dueItems(facts) {

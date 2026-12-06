@@ -139,6 +139,14 @@ def test_relay_side_secrets_are_not_handed_to_an_agent_even_when_the_profile_hol
     assert not set(agent_env.RELAY_ONLY_NAMES) & set(env)
 
 
+def test_a_leftover_operator_key_is_never_handed_nor_named_by_doctor():
+    held = {n: "x" for n in agent_env.OPERATOR_KEY_NAMES}
+    assert not set(agent_env.OPERATOR_KEY_NAMES) & set(agent_env.names(held))
+    assert agent_env.unreferenced(held, {}) == []
+    entry = {n: f"${{{n}}}" for n in agent_env.OPERATOR_KEY_NAMES}
+    assert agent_env.stale(held, entry) == sorted(agent_env.OPERATOR_KEY_NAMES)
+
+
 def test_relay_only_names_are_read_by_no_agent_side_module():
     for mod in ("mcp_server.py", "agent_sdk.py", "agent_wallet.py", "x402_payer.py", "tempo.py", "identity.py",
                 "key_source.py", "signing.py"):
@@ -159,8 +167,8 @@ def test_refresh_prunes_names_no_longer_handed_and_says_so(tmp_path, capsys):
     old = {n: f"${{{n}}}" for n in ("STRIPE_SECRET_KEY", "EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_GUARDRAILS_MODE",
                                     "EMPORIA_NEMO_URL", "EMPORIA_NOUS_JWT", "EMPORIA_CUSTODIAL_CARDS",
                                     "EMPORIA_SKILL_LOCK", "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS",
-                                    "AWS_SECRET_ACCESS_KEY", "VAULT_TOKEN",
-                                    "EMPORIA_X402_MAX_PAYMENT_CENTS")}
+                                    "AWS_SECRET_ACCESS_KEY", "VAULT_TOKEN", "EMPORIA_OPERATOR_PRIVATE_KEY",
+                                    "EMPORIA_SECRETS_DIR", "EMPORIA_X402_MAX_PAYMENT_CENTS")}
     old["EMPORIA_RELAY_URL"] = "http://r"
     old["MY_OWN"] = "keep"
     (profile / "config.yaml").write_text(yaml.dump({"mcp_servers": {"emporia": {
@@ -170,7 +178,8 @@ def test_refresh_prunes_names_no_longer_handed_and_says_so(tmp_path, capsys):
     env = yaml.safe_load((profile / "config.yaml").read_text())["mcp_servers"]["emporia"]["env"]
     gone = {"STRIPE_SECRET_KEY", "EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_GUARDRAILS_MODE", "EMPORIA_NEMO_URL",
             "EMPORIA_NOUS_JWT", "EMPORIA_CUSTODIAL_CARDS", "EMPORIA_SKILL_LOCK",
-            "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", "AWS_SECRET_ACCESS_KEY", "VAULT_TOKEN"}
+            "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", "AWS_SECRET_ACCESS_KEY", "VAULT_TOKEN",
+            "EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_SECRETS_DIR"}
     assert not gone & set(env), sorted(gone & set(env))
     assert env["EMPORIA_X402_MAX_PAYMENT_CENTS"] == "${EMPORIA_X402_MAX_PAYMENT_CENTS}"
     assert env["EMPORIA_RELAY_URL"] == "http://r" and env["MY_OWN"] == "keep"

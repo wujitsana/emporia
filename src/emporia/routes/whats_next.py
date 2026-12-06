@@ -55,6 +55,8 @@ def waiting_on(agent_id: str, sess: dict[str, Any], now: float) -> tuple[str, in
         return None
     data = (sess.get("state") or {}).get("data") or {}
     module = MODULE_REGISTRY.get(sess["module_type"])
+    if module is None:                                     # a game this relay does not run: stored only, no move is due
+        return None
     if sess["module_type"] == "emporia:tesseract:v1":      # its own fact (`facts["tesseract"]`): not a commit or a reveal
         return None
     if sess["module_type"] == "emporia:service:v1":

@@ -140,16 +140,17 @@ _TOOL_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDI
              "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "PIP_CERT", "GIT_SSL_CAINFO",
              "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
              "XDG_CACHE_HOME", "UV_CACHE_DIR", "PIP_CACHE_DIR", "NO_COLOR")
-# What only pip and uv are given besides: an index URL may embed credentials, so no other child (git included)
-# gets one.
+# Only pip and uv get an index URL: it may embed credentials, so no other child (git included) gets one.
 _INDEX_ENV = ("PIP_INDEX_URL", "UV_INDEX_URL")
 AGENT_MARK = "EMPORIA_AGENT_TOOL"   # what emporia.person reads; `register` sets it in agent tools, `_child_env` passes it on
 
 # The Hermes variables a child needs to find its profile, and nothing else of Hermes's.
 _HERMES_ENV = ("HERMES_HOME", "HERMES_REAL_HOME")
 # The relay's own settings and names no agent runtime reads (as emporia.agent_env.RELAY_ONLY_NAMES).
-_NOT_THE_RUNTIMES = frozenset({"EMPORIA_RELAY_ENV_FILE", "EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT",
-                               "EMPORIA_PYTHON", "EMPORIA_NO_DOTENV", AGENT_MARK})
+_NOT_THE_RUNTIMES = frozenset({"EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_ALLOW_HOT_OPERATOR_KEY",
+                               "EMPORIA_OPERATOR_SIGNER", "EMPORIA_OPERATOR_ADDRESS", "EMPORIA_SECRETS_DIR",
+                               "EMPORIA_RELAY_ENV_FILE", "EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT", "EMPORIA_PYTHON",
+                               "EMPORIA_NO_DOTENV", AGENT_MARK})
 # Only the family of the vault CLI a `cmd:` key source runs is handed on (as emporia.agent_env.VAULT_FAMILIES).
 _VAULT_FAMILIES = {"op": ("OP_",), "bw": ("BW_",), "vault": ("VAULT_",), "doppler": ("DOPPLER_",),
                    "infisical": ("INFISICAL_",), "aws": ("AWS_",), "az": ("AZURE_",)}
@@ -426,8 +427,7 @@ def install_runtime(say=print, target: Path | None = None) -> Path:
     src = source()
     repo, sha, tree = src.get("repo", ""), src.get("sha", ""), src.get("tree", "")
     if not sha:
-        # Found by the end-to-end run: this said "Needs git, and uv or python3", which
-        # sent people after tools they had.
+        # Found by the end-to-end run: this said "Needs git, and uv or python3", sending people after tools they had.
         raise NoRelease(f"this plugin build pins no release of the runtime yet ({SOURCE_FILE.name} "
                         "names no commit); install a released build of the plugin")
     if not (repo.startswith("https://") and _is_sha(sha) and (not tree or _is_sha(tree))):

@@ -139,13 +139,14 @@ _BRIDGE_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMP
                "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "PIP_CERT", "GIT_SSL_CAINFO",
                "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
                "XDG_CACHE_HOME", "HERMES_HOME", "HERMES_REAL_HOME")
-# Only the family of the vault CLI a `cmd:` key source runs is handed on (as emporia.agent_env.vault_prefixes),
-# and never the relay-side secrets or the retired card/Stripe names the bridge does not read.
+# Only the vault family a `cmd:` key source runs is handed on (as emporia.agent_env.vault_prefixes); no relay secret.
 _VAULT_FAMILIES = {"op": ("OP_",), "bw": ("BW_",), "vault": ("VAULT_",), "doppler": ("DOPPLER_",),
                    "infisical": ("INFISICAL_",), "aws": ("AWS_",), "az": ("AZURE_",)}
 _SOURCE_VARS = ("EMPORIA_IDENTITY_KEY_SOURCE", "EMPORIA_ENCRYPTION_KEY_SOURCE", "EMPORIA_X402_EVM_KEY_SOURCE",
                 "EMPORIA_X402_SOLANA_KEY_SOURCE", "EMPORIA_X402_PHRASE_SOURCE")
-_NOT_THE_BRIDGES = frozenset({"EMPORIA_RELAY_ENV_FILE", "EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_NOUS_JWT",
+_NOT_THE_BRIDGES = frozenset({"EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_ALLOW_HOT_OPERATOR_KEY",
+                              "EMPORIA_OPERATOR_SIGNER", "EMPORIA_OPERATOR_ADDRESS", "EMPORIA_SECRETS_DIR",
+                              "EMPORIA_RELAY_ENV_FILE", "EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_NOUS_JWT",
                               "EMPORIA_CUSTODIAL_CARDS", "EMPORIA_SKILL_LOCK", "EMPORIA_GUARDRAILS_MODE"})
 
 
@@ -368,8 +369,7 @@ class EmporiaAdapter(BasePlatformAdapter):
                 "at the .venv/bin/python of the environment Emporia is installed in",
                 retryable=False)
             return False
-        # One gateway per relay identity: two would each hold a tunnel and
-        # deliver every event twice.
+        # One gateway per relay identity: two would each hold a tunnel and deliver every event twice.
         if not self._acquire_platform_lock(
                 "emporia", f"{self.relay_url}:{self.agent_id}",
                 f"Emporia agent {self.agent_id}@{self.relay_url}"):

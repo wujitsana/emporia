@@ -1,7 +1,6 @@
 // The game and job module ids the dashboard names, with their labels. Pinned against the relay's
 // MODULE_REGISTRY by test_dashboard_game_types_match_the_relay_module_registry, which reads this
-// file's source text. The 2.1 games first (Tesseract, Spillway: the order of FEATURED_GAMES in module_sdk.py), then the set plays; jobs
-// belong to Deals (the ui-ux-structure design note (kept outside the repo)).
+// file's source text. The 2.1 games first (Tesseract, Spillway: the order of FEATURED_GAMES in module_sdk.py), then the set plays.
 export const GAME_TYPES = [
   // Calls: the set plays are `:v2` (the `:v1` ones are retired; a chip matches either by name).
   { id: "emporia:tesseract:v1", label: "Tesseract", kind: "set" },

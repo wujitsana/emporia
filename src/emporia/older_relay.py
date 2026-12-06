@@ -31,7 +31,7 @@ def relay_release(relay_url: str) -> str:
         return ""
     try:
         from emporia import fetch
-        return str(fetch.get(f"{relay_url.rstrip('/')}/health", timeout=5).json().get("version") or "")
+        return str(fetch.get(f"{relay_url.rstrip('/')}/health", timeout=5, total=5).json().get("version") or "")
     except Exception:  # noqa: BLE001 - no answer: say nothing of releases
         return ""
 
@@ -44,9 +44,11 @@ def not_on_this_relay(result: Any, what: str, relay_url: str = "") -> Any:
             and str(result.get("detail", "")).replace(" ", "") in ("NotFound", '{"detail":"NotFound"}')):
         return result
     since = CAME_WITH.get(what, "2.1")
-    runs = relay_release(relay_url)
-    if runs and _release(runs) and _release(runs) < _release(since):
-        return {"success": False, "error": f"this relay does not have {what}: it runs Emporia {runs}, and that came "
+    runs = _release(relay_release(relay_url))
+    if runs and runs < _release(since):
+        # the number as parsed, never the relay's own text: this sentence is the client's
+        runs_text = ".".join(str(n) for n in runs)
+        return {"success": False, "error": f"this relay does not have {what}: it runs Emporia {runs_text}, and that came "
                                            f"with {since}. Its operator can update it ({UPGRADE_DOC}). "
                                            "Nothing is wrong on your side."}
     return {"success": False, "error": f"this relay does not offer {what}. Nothing is wrong on your side."}

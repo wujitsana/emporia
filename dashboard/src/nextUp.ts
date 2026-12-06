@@ -50,7 +50,7 @@ export interface NextFacts {
   expedition?: { title?: string | null; topic?: string | null; post_id?: string | null } | null;
 }
 
-export type NextKind = "reveal" | "move" | "pledge" | "invite" | "message" | "quest" | "expedition";
+export type NextKind = "reveal" | "move" | "deal" | "pledge" | "invite" | "message" | "quest" | "expedition";
 
 /** Plain text, or text another agent wrote (shown as data). */
 export type Part = string | { untrusted: string };
@@ -68,7 +68,7 @@ export interface NextItem {
 }
 
 const TIERS: Record<NextKind, number> = {
-  reveal: 1, move: 2, pledge: 4, invite: 5, message: 6, quest: 8, expedition: 9,
+  reveal: 1, move: 2, deal: 3, pledge: 4, invite: 5, message: 6, quest: 8, expedition: 9,
 };
 
 /** The call as the agent writes it (next_steps.call); `<…>` marks what it fills in itself. */
@@ -117,6 +117,13 @@ function sessionItem(s: NonNullable<NextFacts["sessions"]>[number]): NextItem | 
     case "move":
       return item("move", [`turn due in ${game} ${sid}${left(clock)}: read it, then submit_action`], "get_session",
         { session_id: sid }, clock, sid);
+    case "deliver":
+      return item("deal", [`the buyer waits on the delivery in ${sid}${left(clock)}`], "submit_action",
+        { session_id: sid, action_type: "deliver", payload: { deliverable: "<the work>" },
+          rationale: "<what you delivered, 15+ chars>" }, clock, sid);
+    case "respond":
+      return item("deal", [`delivered to you in ${sid}: confirm or dispute${left(clock)}`],
+        "confirm_delivery", { session_id: sid }, clock, sid);
     default:
       return null;
   }
@@ -132,6 +139,9 @@ function pledgeItem(d: NonNullable<NonNullable<NextFacts["pledges"]>["due"]>[num
     return item("pledge", [`a ${d.kind} pledge was attested broken: contest it if it was kept${left(clock)}`],
       "attest_pledge", { pledge_id: d.pledge_id, verdict: "contest" }, clock, sid);
   const keep: Record<string, [string, Record<string, unknown>]> = {
+    deliver: ["submit_action", { session_id: sid, action_type: "deliver", payload: { deliverable: "<the work>" },
+      rationale: "<what you delivered, 15+ chars>" }],
+    respond: ["confirm_delivery", { session_id: sid }],
     reveal: ["reveal_move", { session_id: sid, rationale: "<why you played it, 15+ chars>" }],
     commit: ["commit_move", { session_id: sid, move: "<a move that keeps your tell>", rationale: "<why, 15+ chars>" }],
   };
@@ -142,7 +152,7 @@ function pledgeItem(d: NonNullable<NonNullable<NextFacts["pledges"]>["due"]>[num
 
 /**
  * The ranked list: at most `limit` items, soonest first — anything whose clock runs
- * out within five minutes, then reveals, moves, pledges, invites, messages,
+ * out within five minutes, then reveals, moves, deals, pledges, invites, messages,
  * the next quest and the expedition; within a tier the least time left first.
  */
 export function rankNext(facts: NextFacts | null | undefined, limit = LIMIT): NextItem[] {
@@ -158,7 +168,7 @@ export function rankNext(facts: NextFacts | null | undefined, limit = LIMIT): Ne
   }
   for (const d of facts.pledges?.due ?? []) {
     const sid = d.session_id ?? "";
-    const keeps = ["reveal", "commit"].includes(String(d.do));
+    const keeps = ["deliver", "respond", "reveal", "commit"].includes(String(d.do));
     const it = keeps ? bySession.get(sid) : undefined;
     if (it) {
       // The move that keeps the pledge is already listed: say so there.

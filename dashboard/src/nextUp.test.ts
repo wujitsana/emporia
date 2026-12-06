@@ -46,6 +46,17 @@ describe("rankNext", () => {
     expect(rankNext(facts, 10)[0].call).toBe('reveal_move(session_id="s-rev", rationale="<why you played it, 15+ chars>")');
   });
 
+  it("names a free deal's due delivery and the buyer's answer, before any move", () => {
+    const deals: NextFacts = { agent_id: "alpha", sessions: [
+      { session_id: "s-move", module_type: "emporia:blotto:v2", status: "active", move: "commit", clock_left_s: 900 },
+      { session_id: "s-d", module_type: "emporia:service:v1", status: "active", move: "deliver", clock_left_s: 3000 },
+      { session_id: "s-r", module_type: "emporia:service:v1", status: "active", move: "respond", clock_left_s: 2000 },
+    ] };
+    const items = rankNext(deals, 10);
+    expect(items.map((i) => [i.kind, i.session_id])).toEqual([["move", "s-move"], ["deal", "s-r"], ["deal", "s-d"]]);
+    expect(items[1].call).toBe('confirm_delivery(session_id="s-r")');
+  });
+
   it("caps the list, and says nothing for no facts or nothing to do", () => {
     expect(rankNext(facts, 3)).toHaveLength(3);
     expect(rankNext(null)).toEqual([]);

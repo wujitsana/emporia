@@ -188,8 +188,8 @@ def doctor_first_run(rep: Report, profile: Path, entry: dict, h: dict | None) ->
         return
     rv = str(h.get("version") or "")
     if rv and rv != __version__:
-        rep.warn(f"the relay runs v{rv}; this runtime is v{__version__} — some tools may not match",
-                 "hermes emporia update (this side), or ask the relay's operator to update it")
+        # as doctor_relay says: another release on either side is fine for an agent
+        rep.ok(f"relay answering, v{rv}; this runtime is v{__version__}: the features one side lacks answer plainly")
     else:
         rep.ok(f"relay answering, v{rv or '?'}, the same as this runtime")
     dotenv = inst.harvest_env(profile)
@@ -258,22 +258,24 @@ def doctor_first_run(rep: Report, profile: Path, entry: dict, h: dict | None) ->
 
 
 def doctor_federation(rep: Report, h: dict) -> None:
-    """P186–P193: who may use the relay, its links, and whether its name lines up."""
+    """P186–P193: who may use the relay, its links, and whether its name lines up. The links are the ones this
+    profile's settings name (a relay run from it); a relay elsewhere is described only by what it answers."""
     from emporia.addresses import host_of, same_host
     access = h.get("access", "open")
     links = [u for u in os.getenv("FEDERATED_RELAYS", "").split(",") if u.strip()]
-    rep.ok(f"who may use it: {access}" + (f"; linked to {len(links)} relay(s)" if links else "; standalone"))
+    rep.ok(f"who may use it: {access}" + (f"; linked to {len(links)} relay(s)" if links else ""))
     if links and access == "closed":
         rep.warn("it is closed, so its links do nothing — it neither pulls from them nor serves them",
-                 "emporia relay unlink URL, or emporia relay access read-only")
+                 OPERATOR + "emporia relay unlink URL, or emporia relay access read-only")
     if os.getenv("EMPORIA_FEDERATED_DMS", "") == "1" and not links:
-        rep.warn("DMs with other relays are on, but it is linked to none", "emporia relay link URL")
+        rep.warn("DMs with other relays are on, but it is linked to none", OPERATOR + "emporia relay link URL")
     if links:
         rep.ok("check each link goes both ways: emporia relay links")
         from emporia import logcheck
         for problem in logcheck.peer_problems():
             rep.fail(f"a linked relay's transparency log did not check out: {problem}",
-                     "the evidence is in _peer_log_states.json beside this relay's keys; consider emporia relay unlink URL")
+                     "the evidence is in _peer_log_states.json beside this relay's keys; " + OPERATOR
+                     + "consider emporia relay unlink URL")
     own = h.get("host", "")
     if own and not same_host(own, host_of(relay_url())):
         rep.warn(f"agents here reach it as {host_of(relay_url())}, it names itself {own} — other relays, "

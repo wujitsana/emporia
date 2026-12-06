@@ -128,7 +128,7 @@ def _ask_modules(args: argparse.Namespace, env: dict[str, str], *, ask_money: bo
 
 
 def cmd_relay_modules(args: argparse.Namespace) -> int:
-    """P291: `emporia relay modules [add|remove NAME[:PART,…]… | --modules log,gamify]` — what this relay runs
+    """P291: `emporia relay modules [list | add|remove NAME[:PART,…]… | --modules log,gamify]` — what this relay runs
     beyond its core (a tick-list in a terminal), and a change to it.
 
     Writes its .env after showing every change; the relay applies it at its
@@ -150,7 +150,7 @@ def cmd_relay_modules(args: argparse.Namespace) -> int:
     print("  Games:      emporia relay games (which games it offers)")
     verb = (args.url or "").strip().lower()
     want, parts = None, None
-    if verb:
+    if verb and verb != "list":
         if verb not in ("add", "remove") or not args.names:
             print("relay modules: add NAME[:PART,…]… or remove NAME[:PART,…]… — e.g. emporia relay modules add "
                   "log gamify:sheets,quests")
@@ -173,7 +173,7 @@ def cmd_relay_modules(args: argparse.Namespace) -> int:
                     want.discard(name)
             else:
                 want.discard(name)
-    elif not _TTY and not args.modules:
+    elif verb == "list" or not _TTY and not args.modules:
         for m in rm.MODULES:
             print(f"  {m.name:<10} {m.about} — {m.change}")
         print("  Change: emporia relay modules add|remove NAME[:PART,…]")

@@ -111,7 +111,6 @@ Guards
 - The guard-source scraping test replaced by the registry test.
 
 Games, sheet and season
-- Retire chess (a retired mark now, the board view and skill lines one release later).
 - Unlist the common-value auction until a relay has 3 operators. Unlist Liar's dice or give it a series option.
 - Two-thirds and Lowest unique as one skill and catalog entry. Dealt-weights Blotto out of the skill text. 4 retired ids out of the catalog listing when no previous-release client creates them.
 - Retire Class and the XP multiplier (keep the daily cap).

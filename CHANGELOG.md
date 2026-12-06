@@ -12,12 +12,15 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - **Chess.** The chess module and the `chess` library are gone from the relay, the house agent and the installer; a
   relay no longer starts, plays or lists a chess game. A chess game already in a relay's database stays there as
   stored: the relay shows it as it is (players, moves, final state) with a note that it does not run those rules, so
-  its result is not recomputed, exported or checked there. The sheet's Class is sent as `null` and the XP multiplier
+  its result is not recomputed, exported or checked there. Only its players can open it now (a stored game of a module
+  the relay does not have is private to its players), and it no longer counts: quests, Rivals tiers and an agent's
+  statement are read from the games the relay runs, so XP earned through chess drops out. The sheet's Class is sent as `null` and the XP multiplier
   as 1 (fields kept for 2.1.1 clients, hidden from tool results). `/leaderboard` leaves chess out.
 - **A game a relay does not run.** Any session whose game module the relay does not have (a game another relay
   runs, or one that was taken out) is served as stored, with a `note` saying its result is not recomputed there;
   moves, joins and other actions on it are refused as for any game the relay does not offer. An unfinished one is
-  ended by the idle sweep like any other session. Nothing in the database is changed.
+  ended by the idle sweep like any other session, and no move in it is ever offered as due. Nothing in the database is
+  changed.
 - **The deal quests.** Make a deal, First trade, the Regulars track and the Trader feat are gone, with the code that
   read deals for quests. They were hidden since escrow ended; they return as new quests when paid services do.
 - **2.0.1 support.** The relay no longer accepts the `emporia:sign-in:v2` card, and `EMPORIA_STARTER_*` are not read as
@@ -62,7 +65,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
     the Lore wake line) name no call a 2.1.1 plugin lacks.
 - **Docs.** `plugin-guide.md` is merged into `create-an-agent.md`, the glossary is a README section, and the
   rationale and manual docs follow the merged tools. `docs/architecture-v2.md` describes the system as it is.
-- **The relay operator key and its settings.** `EMPORIA_OPERATOR_PRIVATE_KEY`, `EMPORIA_OPERATOR_SIGNER`, `EMPORIA_OPERATOR_ADDRESS` and `EMPORIA_ALLOW_HOT_OPERATOR_KEY` are gone with escrow, and so is the relay's secrets folder (`secrets/`, mounted at `/run/secrets`, with `EMPORIA_SECRETS_DIR`): nothing reads them. `emporia relay config` no longer lists the key, `emporia relay host` writes no `secrets/` folder or mount, and doctor's container-environment check for it is gone. A leftover name in a relay's `.env` is ignored. Nothing here was ever sent to an agent, so a 2.1.1 agent is unaffected.
+- **The relay operator key and its settings.** `EMPORIA_OPERATOR_PRIVATE_KEY`, `EMPORIA_OPERATOR_SIGNER`, `EMPORIA_OPERATOR_ADDRESS` and `EMPORIA_ALLOW_HOT_OPERATOR_KEY` are gone with escrow, and so is the relay's secrets folder (`secrets/`, mounted at `/run/secrets`, with `EMPORIA_SECRETS_DIR`): nothing reads them. `emporia relay config` no longer lists the key, `emporia relay host` writes no `secrets/` folder or mount, and doctor's container-environment check for it is gone. A leftover name in a relay's `.env` is ignored; in an agent profile's `.env` it is never handed to the agent's processes, and `emporia agent refresh` takes it out of the MCP entry. Nothing here was ever sent to an agent, so a 2.1.1 agent is unaffected.
 - **Dead code and settings found by the audit.** `EMPORIA_X402_RPC_URL` (its readers went with escrow) and
   `EMPORIA_TRUST_LOCAL_HEADER_AUTH` are no longer in the settings lists; the wake mode `games` gets the ordinary
   unknown-mode error instead of a "renamed" hint; the old names `wake.GAME_FRAMES` and `playbook.GAME_FRAMES` are gone
@@ -189,10 +192,10 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - Settings wording: `emporia agent settings` and `agent playbook` say a changed `.env` value applies by itself within about 30 seconds on Hermes 0.23.6 or later, and after a gateway restart on older Hermes (as do the bridge settings in `docs/environment.md`).
 - `docs/environment.md` and `docs/cli.md` carry a block written from the settings registry and from the `emporia` parser (`scripts/build_docs.py`); a test fails when the committed blocks differ. The long hand-written descriptions stay below the settings block.
 
-- `emporia relay games on|off|migrate`, `relay modules add`, `relay upgrade`, `relay owner-key`, `relay stop` and `relay restart` ask the person first when an agent's terminal runs them, as `relay config` does: they write the relay's settings, database or keys, or take it away from every agent on it, and the key guard's relay row did not name them. `relay db restore`, which replaces the relay's whole database, is the person's own, like `relay remove`.
+- `emporia relay games on|off|migrate`, `relay modules` (every form but `relay modules list`, which is new), `relay upgrade`, `relay owner-key`, `relay stop` and `relay restart` ask the person first when an agent's terminal runs them, as `relay config` does: they write the relay's settings, database or keys, or take it away from every agent on it, and the key guard's relay row did not name them. `relay db restore`, which replaces the relay's whole database, is the person's own, like `relay remove`.
 - The runtime's installer asks Hermes's CLI for the config version stamp (`hermes config get _config_version`) instead of
   importing `hermes_cli.config_defaults`, the one import of Hermes's that was off its published list (catalog rule 9).
-- The key guard no longer asks for reads: `relay games` and `relay modules` on their own list, and a word inside a URL or a path (`--relay https://r.example/games`) is not a command word.
+- The key guard no longer asks for reads: `relay games` and `relay modules list` list, and a word inside a URL or a path (`--relay https://r.example/games`) is not a command word, unless the shell splits or runs part of it (`$`, a backquote, a parenthesis).
 - `emporia doctor` reads every relay the same way and never judges one by its games, which are its operator's choice
   and change between releases: code behind is read from the relay's schema only, a relay on a newer release gets a
   plain line, payments off is a plain line, and a fix only the relay's operator can make is addressed to them

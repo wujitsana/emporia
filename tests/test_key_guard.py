@@ -230,13 +230,15 @@ def test_the_relays_modules_database_and_owner_key_need_the_operators_yes():
     # `relay modules add` writes the relay's .env (and `add money` goes on to the relay's setup); `relay upgrade --yes`
     # carries its database to a new schema; `relay owner-key` makes a key and registers it on the relay.
     for cmd in ("emporia relay modules add money --yes", "emporia relay modules add labs",
+                "emporia relay modules --modules gamify --yes", "emporia relay modules",
+                "emporia relay modules --modules money,log --fee-receiver 0xabc --yes",
                 "emporia relay upgrade --yes", "emporia relay owner-key https://r.example me"):
         assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
 
 
 def test_reading_a_relays_games_or_modules_and_a_url_that_names_them_pass():
     # listing is a read; a URL or a path is never a command word (argparse never reads `…/games` as `games`)
-    for cmd in ("emporia relay games", "emporia relay games list", "emporia relay modules", "emporia relay db list",
+    for cmd in ("emporia relay games", "emporia relay games list", "emporia relay modules list", "emporia relay db list",
                 "emporia doctor --relay http://r.example/games", "emporia doctor --relay=https://r.example/config",
                 "emporia doctor --dir /srv/relay/config", "emporia relay status"):
         assert guard.pre_tool_call("terminal", {"command": cmd}) is None, cmd
@@ -245,8 +247,13 @@ def test_reading_a_relays_games_or_modules_and_a_url_that_names_them_pass():
 def test_a_word_the_shell_makes_out_of_a_url_or_path_shape_is_still_read():
     # brace expansion: `{config,x/y}` gives `config` and `x/y`, so a token that only HOLDS a slash is still read
     for cmd in ("emporia relay {config,x/y} set A 1", "emporia relay config{,/} set A 1",
-                "emporia relay {config,/y} set A 1", "emporia relay '/x'{config,} set A 1"):
+                "emporia relay {config,/y} set A 1", "emporia relay '/x'{config,} set A 1",
+                # the shell splits `${IFS}` and runs `$(…)`: a path or URL shape holding them is read
+                "emporia relay --dir /x${IFS}config set EMPORIA_FEE_BPS 900"):
         assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
+    for cmd in ("emporia doctor --relay http://x/$({emporia,wallet,backup})",
+                "emporia doctor --relay http://x/$(emporia${IFS}wallet${IFS}backup)"):
+        assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "block", cmd
 
 
 def test_stopping_the_relay_asks_and_restoring_its_database_is_the_persons():

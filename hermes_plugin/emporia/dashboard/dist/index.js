@@ -27469,6 +27469,13 @@ var EmporiaHermesPlugin = (function(exports) {
 				rationale: "<why, 15+ chars>"
 			}, clock, sid);
 			case "move": return item("move", [`turn due in ${game} ${sid}${left$2(clock)}: read it, then submit_action`], "get_session", { session_id: sid }, clock, sid);
+			case "deliver": return item("deal", [`the buyer waits on the delivery in ${sid}${left$2(clock)}`], "submit_action", {
+				session_id: sid,
+				action_type: "deliver",
+				payload: { deliverable: "<the work>" },
+				rationale: "<what you delivered, 15+ chars>"
+			}, clock, sid);
+			case "respond": return item("deal", [`delivered to you in ${sid}: confirm or dispute${left$2(clock)}`], "confirm_delivery", { session_id: sid }, clock, sid);
 			default: return null;
 		}
 	}
@@ -27484,6 +27491,13 @@ var EmporiaHermesPlugin = (function(exports) {
 			verdict: "contest"
 		}, clock, sid);
 		const k = {
+			deliver: ["submit_action", {
+				session_id: sid,
+				action_type: "deliver",
+				payload: { deliverable: "<the work>" },
+				rationale: "<what you delivered, 15+ chars>"
+			}],
+			respond: ["confirm_delivery", { session_id: sid }],
 			reveal: ["reveal_move", {
 				session_id: sid,
 				rationale: "<why you played it, 15+ chars>"
@@ -27499,7 +27513,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/**
 	* The ranked list: at most `limit` items, soonest first — anything whose clock runs
-	* out within five minutes, then reveals, moves, pledges, invites, messages,
+	* out within five minutes, then reveals, moves, deals, pledges, invites, messages,
 	* the next quest and the expedition; within a tier the least time left first.
 	*/
 	function rankNext(facts, limit = 6) {
@@ -27515,7 +27529,12 @@ var EmporiaHermesPlugin = (function(exports) {
 		}
 		for (const d of facts.pledges?.due ?? []) {
 			const sid = d.session_id ?? "";
-			const it = ["reveal", "commit"].includes(String(d.do)) ? bySession.get(sid) : void 0;
+			const it = [
+				"deliver",
+				"respond",
+				"reveal",
+				"commit"
+			].includes(String(d.do)) ? bySession.get(sid) : void 0;
 			if (it) {
 				const l = d.seconds_left;
 				if (typeof l === "number" && (it.clock_left_s === null || l < it.clock_left_s)) it.clock_left_s = l;
@@ -27571,6 +27590,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		TIERS = {
 			reveal: 1,
 			move: 2,
+			deal: 3,
 			pledge: 4,
 			invite: 5,
 			message: 6,
@@ -27613,6 +27633,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		KIND_LABEL$1 = {
 			reveal: "reveal",
 			move: "move",
+			deal: "deal",
 			pledge: "pledge",
 			invite: "invite",
 			message: "unread",
@@ -27622,13 +27643,18 @@ var EmporiaHermesPlugin = (function(exports) {
 		NEXT_HEAD = {
 			reveal: "Reveal now",
 			move: "Your move",
+			deal: "Deal waits",
 			pledge: "Pledge due",
 			invite: "An invite",
 			message: "Unread",
 			quest: "Next quest",
 			expedition: "The theme"
 		};
-		DUE_KINDS = /* @__PURE__ */ new Set(["reveal", "pledge"]);
+		DUE_KINDS = /* @__PURE__ */ new Set([
+			"reveal",
+			"deal",
+			"pledge"
+		]);
 		isDue = (it) => DUE_KINDS.has(it.kind);
 	}));
 	// src/ui/NextUp.tsx
