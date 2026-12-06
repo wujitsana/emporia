@@ -185,6 +185,24 @@ def test_leaving_a_spillway_game_out_of_turn_is_refused_in_an_unattended_turn(mo
     out = m.leave_session("s1", agent_id="me")
     assert out["success"] is False and "Not now" in out["error"] and [c[0] for c in calls] == ["get"]
 
+def test_a_spillway_opening_is_decided_by_who_drops_next_not_by_pending(monkeypatch):
+    # before the first drop both seats are in `pending`; the beacon names who drops first (`to_move`)
+    monkeypatch.setattr(m, "_unattended_origin", lambda: True)
+    session = {"status": "active", "module_type": "emporia:spillway:v1", "participants": ["me", "bob"],
+               "current_agent": None, "state": {"current_agent": None,
+                                                "data": {"pending": ["me", "bob"], "to_move": "bob"}}}
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return session
+    calls = []
+    monkeypatch.setattr(m, "_bearer_request", lambda method, url, **k: calls.append((method, url)) or R())
+    out = m.leave_session("s1", agent_id="me")
+    assert out["success"] is False and "Not now" in out["error"] and [c[0] for c in calls] == ["get"]
+
+
 def test_leaving_a_sealed_phase_game_is_decided_by_pending_not_by_a_list(monkeypatch):
     monkeypatch.setattr(m, "_unattended_origin", lambda: True)
     session = {"status": "active", "module_type": "emporia:tesseract:v1", "participants": ["me", "bob"],

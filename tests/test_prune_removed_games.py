@@ -203,6 +203,53 @@ def test_a_members_only_game_with_posts_is_kept_and_its_posts_stay_gated(client,
             conn.execute("DELETE FROM posts WHERE post_id = 'post_pt_1'")
 
 
+def test_posts_name_a_game_by_root_reply_or_quote_with_or_without_an_author_hint(client, world):
+    hint = "#" + "a" * 64
+    with rs.DB_LOCK, rs.get_db() as conn:
+        _post_on(conn, "sess_pt_gone1")
+        conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, nonce, "
+                     "kind, text, at, signature, recorded_at, root_key, reply_key, quote_of) VALUES ('post_pt_2', 'pa', 'pa', "
+                     "'k', 'r', 'n2', 'note', 'x', ?, 's', ?, 'post:other', ?, ?)",
+                     (OLD, OLD, "session:sess_pt_gone2" + hint, "session:sess_pt_open"))
+    try:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            got = session_rows.sessions_with_posts(conn)
+        assert {"sess_pt_gone1", "sess_pt_gone2", "sess_pt_open"} <= got and "sess_pt_other" not in got
+    finally:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            conn.execute("DELETE FROM posts WHERE post_id IN ('post_pt_1', 'post_pt_2')")
+
+
+def test_a_public_game_with_posts_is_pruned(client, world, monkeypatch):
+    monkeypatch.setattr(session_rows, "_is_public", lambda row: True)     # a game a player's public room linked
+    with rs.DB_LOCK, rs.get_db() as conn:
+        _post_on(conn, "sess_pt_gone1")
+    try:
+        assert _prune(client, dry=False).json()["types"][GONE]["deleted"] == 2
+        assert _count("sessions", "sess_pt_gone1") == 0 and _count("posts", "post_pt_1", "post_id") == 1
+    finally:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            conn.execute("DELETE FROM posts WHERE post_id = 'post_pt_1'")
+
+
+def test_a_prune_that_dies_midway_still_writes_the_closing_line(client, world, monkeypatch):
+    lines, real, n = [], session_rows.delete_session_rows, []
+    monkeypatch.setattr(rs, "_write_audit_line", lambda line: lines.append(line))
+
+    def dies_second(conn, sid):
+        n.append(sid)
+        if len(n) == 2:
+            raise sqlite3.OperationalError("database is locked")
+        return real(conn, sid)
+    monkeypatch.setattr(session_rows, "delete_session_rows", dies_second)
+    with pytest.raises(sqlite3.OperationalError):
+        _prune(client, dry=False)
+    assert [x["type"] for x in lines] == ["admin_removed_games_pruned", "admin_removed_games_pruned_done"]
+    done = lines[1]
+    assert done["deleted"] == 1 and done["not_reached"] == 1 and "database is locked" in done["error"]
+    assert rs.removed_games_summary()["count"] == 1                        # the /health count from the run itself
+
+
 def test_the_prune_judges_one_game_at_a_time_not_the_whole_store_again(client, world, monkeypatch):
     calls = []
     real = session_rows.judge_session

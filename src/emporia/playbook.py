@@ -174,11 +174,11 @@ def full_type(name: str) -> str:
     if name.startswith("emporia:"):
         parts = name.split(":")
         if len(parts) == 3 and re.fullmatch(r"v\d+", parts[2]):
-            return next((t for t in live if t.split(":")[1] == parts[1]), name)
+            return next((t for t in live if t.startswith("emporia:") and t.split(":")[1] == parts[1]), name)
         return name
     if ":" in name:                     # another namespace's id: as written
         return name
-    return next((t for t in live if t.split(":")[1] == name), f"emporia:{name}:v1")
+    return next((t for t in live if t.startswith("emporia:") and t.split(":")[1] == name), f"emporia:{name}:v1")
 
 
 def parse_games(raw: str) -> tuple[str, ...] | str:

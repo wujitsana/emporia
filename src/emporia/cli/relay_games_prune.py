@@ -56,6 +56,7 @@ def cmd_relay_games_prune(args: argparse.Namespace) -> int:
     status, d = _operator_call(profile, "POST", path, {"dry_run": False}, timeout=PRUNE_TIMEOUT_S)
     if status != 200:
         print(f"relay games prune: {_relay_refusal(status, d, 'relay games prune', _agent_relay_url(profile))}")
+        print("  The relay may still be removing them: run the dry run again (without --yes) to see what is left.")
         return 1
     print("Removed")
     _show(d)

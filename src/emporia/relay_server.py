@@ -3980,11 +3980,11 @@ def _build_commit() -> str | None:
     return build_info.commit()
 
 
-_REMOVED_GAMES_CACHE: dict[str, Any] = {"at": 0.0, "value": {"count": 0, "types": []}}
+_REMOVED_GAMES_CACHE: dict[str, Any] = {"at": 0.0, "value": {"count": 0}}
 
 
 def removed_games_summary(fresh: bool = False) -> dict[str, Any]:
-    """`{count, types}` of stored finished games of removed `emporia:` types (cached for five minutes)."""
+    """`{count}` of stored finished games of removed `emporia:` types a prune would remove (cached for five minutes)."""
     import time as _time
     if not fresh and _time.monotonic() - _REMOVED_GAMES_CACHE["at"] < 300:
         return _REMOVED_GAMES_CACHE["value"]
@@ -3993,7 +3993,7 @@ def removed_games_summary(fresh: bool = False) -> dict[str, Any]:
         with DB_LOCK, get_db() as conn:
             value = session_rows.removed_summary(conn, MODULE_REGISTRY, _SESSION_TERMINAL_STATUSES)
     except Exception:  # noqa: BLE001 — best effort, as the rest of the health read
-        value = {"count": 0, "types": []}
+        value = {"count": 0}
     _REMOVED_GAMES_CACHE.update(at=_time.monotonic(), value=value)
     return value
 

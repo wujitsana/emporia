@@ -375,7 +375,7 @@ async def operator_prune_removed_games(request: Request):
     It goes through the relay's own connection and lock, one transaction per game, so the transparency log's
     triggers append a `<kind>_gone` entry for every row; the log's earlier entries stay. A game is kept (and
     reported) when it is not finished, holds money (a payment, a settlement, a hold, a price), or falls in a frozen
-    season. Signed pledges and a room's link to the game stay. One audit line first, counts by type."""
+    season. Signed pledges and a room's link to the game stay. One audit line first (what is meant, counts by type), one after (what was done, a run that died midway too)."""
     caller = _operator(request, "Prune removed games")
     try:
         body = await request.json()
@@ -394,14 +394,14 @@ def _prune_removed_games(caller: str, dry: bool) -> dict[str, Any]:
     terminal = rs._SESSION_TERMINAL_STATUSES
     with rs.DB_LOCK, rs.get_db() as conn:
         ids = sr.removed_ids(conn, MODULE_REGISTRY)
-        windows = sr.frozen_windows(conn)
+        windows, with_posts = sr.frozen_windows(conn), sr.sessions_with_posts(conn)
     take: list[dict[str, Any]] = []
     skip: list[dict[str, Any]] = []
     per_row: dict[str, dict[str, int]] = {}
     kept: dict[str, dict[str, int]] = {}
     for sid in ids:
         with rs.DB_LOCK, rs.get_db() as conn:
-            item = sr.judge_session(conn, sid, MODULE_REGISTRY, terminal, windows)
+            item = sr.judge_session(conn, sid, MODULE_REGISTRY, terminal, windows, with_posts)
             if not item:
                 continue
             if item["reason"]:
@@ -435,25 +435,39 @@ def _prune_removed_games(caller: str, dry: bool) -> dict[str, Any]:
                           "operator": caller, "sessions": [t["session_id"] for t in take],
                           "by_type": {k: v.get("deleted", 0) for k, v in types.items()}, "rows": out["rows"],
                           "kept_rows": out["kept_rows"]})
-    still = {t["session_id"] for t in take}
-    for item in take:
-        with rs.DB_LOCK, rs.get_db() as conn:     # one transaction a game; a game that changed since is left
-            now = sr.judge_session(conn, item["session_id"], MODULE_REGISTRY, terminal, windows)
-            if not now or now["reason"]:
-                still.discard(item["session_id"])
-                types[item["module_type"]]["deleted"] -= 1
-                types[item["module_type"]]["skipped"].append({"session_id": item["session_id"],
-                                                              "reason": "changed while pruning"})
-                continue
-            sr.delete_session_rows(conn, item["session_id"])
-    out["sessions"] = len(still)
-    out["skipped"] = len(skip) + len(take) - len(still)
-    try:     # the line above said what was meant; this one says what was done
-        rs._write_audit_line({"timestamp": datetime.now(UTC).isoformat(), "type": "admin_removed_games_pruned_done",
-                              "operator": caller, "deleted": len(still), "skipped": out["skipped"]})
-    except OSError:
-        logger.warning("prune_closing_audit_line_failed")
-    rs.removed_games_summary(fresh=True)
+    done: list[str] = []
+    left = 0
+    error = ""
+    try:
+        for item in take:
+            with rs.DB_LOCK, rs.get_db() as conn:     # one transaction a game; a game that changed since is left
+                now = sr.judge_session(conn, item["session_id"], MODULE_REGISTRY, terminal, windows)
+                if not now or now["reason"]:
+                    left += 1
+                    types[item["module_type"]]["deleted"] -= 1
+                    types[item["module_type"]]["skipped"].append({"session_id": item["session_id"],
+                                                                  "reason": "changed while pruning"})
+                    continue
+                sr.delete_session_rows(conn, item["session_id"])
+            done.append(item["session_id"])
+    except Exception as e:  # said in the closing line, then raised as it came
+        error = f"{type(e).__name__}: {e}"[:300]
+        raise
+    finally:     # the first line said what was meant; this one says what was done, a run that died midway too
+        line = {"timestamp": datetime.now(UTC).isoformat(), "type": "admin_removed_games_pruned_done",
+                "operator": caller, "deleted": len(done), "skipped": len(skip) + left,
+                "not_reached": len(take) - len(done) - left}
+        if error:
+            line["error"] = error
+        try:
+            rs._write_audit_line(line)
+        except OSError:
+            logger.warning("prune_closing_audit_line_failed")
+        # the /health count from this run, not a whole scan more: what is left of what this run meant to remove
+        import time as _time
+        rs._REMOVED_GAMES_CACHE.update(at=_time.monotonic(), value={"count": len(take) - len(done)})
+    out["sessions"] = len(done)
+    out["skipped"] = len(skip) + left
     return out
 
 

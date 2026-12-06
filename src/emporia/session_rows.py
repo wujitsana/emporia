@@ -121,8 +121,22 @@ def has_posts(conn: sqlite3.Connection, session_id: str) -> bool:
     return any(v and refs.without_hint(v) == want for r in rows for v in (r["root_key"], r["reply_key"], r["quote_of"]))
 
 
+def sessions_with_posts(conn: sqlite3.Connection) -> set[str]:
+    """The ids of every game a post hangs from (its root, reply or quote names `session:ID`), in one query: a prune or the
+    `/health` count asks it once a run, not once a game."""
+    from emporia import refs
+    out: set[str] = set()
+    for r in conn.execute("SELECT root_key, reply_key, quote_of FROM posts WHERE root_key LIKE 'session:%' "
+                          "OR reply_key LIKE 'session:%' OR quote_of LIKE 'session:%'"):
+        for v in (r["root_key"], r["reply_key"], r["quote_of"]):
+            if v and (k := refs.without_hint(v)).startswith("session:"):
+                out.add(k[len("session:"):])
+    return out
+
+
 def judge_session(conn: sqlite3.Connection, session_id: str, running: Any, terminal: Any,
-                  windows: list[tuple[float, float]] | None = None) -> dict[str, Any] | None:
+                  windows: list[tuple[float, float]] | None = None,
+                  with_posts: set[str] | None = None) -> dict[str, Any] | None:
     """One stored session judged on its own: `{session_id, module_type, status, reason}` (an empty reason: a prune
     may remove it), or None when it is gone, not of an `emporia:` type, or of a type this relay runs. A reason says
     why it stays: not finished, money, a price, a signed season final, or posts hung from a members-only game
@@ -149,7 +163,8 @@ def judge_session(conn: sqlite3.Connection, session_id: str, running: Any, termi
         item["reason"] = "its rules ask for a price"
     elif windows and _in_window(r, windows):
         item["reason"] = "kept: counted in a signed season final"
-    elif has_posts(conn, r["session_id"]) and not _is_public(r):
+    elif (r["session_id"] in with_posts if with_posts is not None else has_posts(conn, r["session_id"])) \
+            and not _is_public(r):
         item["reason"] = "kept: posts are attached to this members-only game"
     return item
 
@@ -162,17 +177,18 @@ def _is_public(row: Any) -> bool:
 def removed_games(conn: sqlite3.Connection, running: Any, terminal: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(to prune, skipped) among the sessions of an `emporia:` type this relay's code does not run (`running`: its
     module registry). Each is `{session_id, module_type, status, reason}`; a skipped one says why (see `judge_session`)."""
-    windows = frozen_windows(conn)
+    windows, with_posts = frozen_windows(conn), sessions_with_posts(conn)
     take: list[dict[str, Any]] = []
     skip: list[dict[str, Any]] = []
     for sid in removed_ids(conn, running):
-        item = judge_session(conn, sid, running, terminal, windows)
+        item = judge_session(conn, sid, running, terminal, windows, with_posts)
         if item:
             (skip if item["reason"] else take).append(item)
     return take, skip
 
 
 def removed_summary(conn: sqlite3.Connection, running: Any, terminal: Any) -> dict[str, Any]:
-    """What `/health` and the start-up log say of stored games of removed types: `{count, types}` (those a prune would remove)."""
+    """What `/health` and the start-up log say of stored games of removed types: `{count}` (those a prune would remove;
+    the types appear only in the operator's dry run)."""
     take, _skip = removed_games(conn, running, terminal)
-    return {"count": len(take), "types": sorted({t["module_type"] for t in take})}
+    return {"count": len(take)}
