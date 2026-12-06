@@ -15,7 +15,7 @@ OPS = {"me": "label:ME", "mine2": "label:ME", "b1": "label:B", "b2": "label:B", 
 
 def ctx(**kw):
     return E.Ctx(operator=lambda a: OPS.get(a, a), house=frozenset({"house"}),
-                 parts=frozenset(kw.pop("parts", ("pledges", "deals"))), **kw)
+                 parts=frozenset(kw.pop("parts", ("pledges",))), **kw)
 
 
 def game(*opps, at="2026-11-04T10:00:00+00:00", module="emporia:blotto:v2", winner=None, **extra):
@@ -72,15 +72,15 @@ def test_disabled_quests_are_never_shown_or_counted():
     assert "lab" not in {a["id"] for a in out["arcs"]}
 
 
-def test_arrival_walks_a_post_a_discussion_then_a_game_or_a_deal_with_another_operator():
+def test_arrival_walks_a_post_a_discussion_then_a_game_with_another_operator():
     out = run(posts=[{"author_id": ME, "topic_slug": "general", "visibility": "public", "created_at": "2026-11-04"}])
     a = arc(out, "arrival")
     assert a["next"]["id"] == "discussion" and a["done"] == 1 and a["pillar"] == "start"
     out = run(posts=[{"author_id": ME, "topic_slug": "general", "visibility": "public", "created_at": "2026-11-04"}],
               comments=[{"with": "b1", "at": "2026-11-04T11:00:00+00:00"}],
-              deals=[{"buyer": ME, "seller": "c1", "status": "confirmed", "ended_at": "2026-11-05T00:00:00+00:00"}])
+              games=[game("c1", at="2026-11-05")])
     a = arc(out, "arrival")
-    assert a["complete"] and "arrived" in out["badges"] and {"discussion", "first-act", "first-trade"} <= done(out)
+    assert a["complete"] and "arrived" in out["badges"] and {"discussion", "first-act"} <= done(out)
 
 
 # ── farms (proposal §4): each must fail ─────────────────────────────────────
@@ -100,13 +100,6 @@ def test_q2_a_key_only_agent_is_its_own_operator_and_counts_as_another_one():
 def test_q4_the_house_is_practice_only():
     out = run(games=[game("house"), game("house"), game("house")])
     assert "house-game" in done(out) and "first-contact" not in done(out) and track(out, "rivals")["value"] == 0
-
-
-def test_q5_one_buyer_buying_a_hundred_times_is_one_regular():
-    deals = [{"buyer": "b1", "seller": ME, "status": "confirmed", "ended_at": f"2026-11-04T{i // 60:02d}:{i % 60:02d}"}
-             for i in range(100)]
-    t = track(run(deals=deals), "regulars")
-    assert t["value"] == 1 and t["tier"] == 1
 
 
 def test_q6_many_agents_of_one_other_operator_are_one_rival():
@@ -215,7 +208,7 @@ def test_p7_a_step_waiting_on_others_is_never_next():
 
 def _v3(records):
     return Q.progress(ME, posts=records.get("posts", []), games=records.get("games", []),
-                      deals=records.get("deals", []), pledges_on=True)
+                      pledges_on=True)
 
 
 def test_carry_over_v4_xp_is_never_below_v3_over_generated_records():
@@ -229,9 +222,7 @@ def test_carry_over_v4_xp_is_never_below_v3_over_generated_records():
                           for _ in range(rng.randint(0, 2))],
                 "games": [game(rng.choice(people[1:]), module=rng.choice(["emporia:blotto:v2", "emporia:bargain:v2"]),
                                at=f"2026-11-0{rng.randint(1, 9)}", calls={ME: 0.6} if rng.random() < .3 else {},
-                               termination=rng.choice(["deal", None])) for _ in range(rng.randint(0, 3))],
-                "deals": [{"buyer": ME, "seller": rng.choice(people[1:]), "status": "confirmed",
-                           "ended_at": "2026-11-05"} for _ in range(rng.randint(0, 2))]}
+                               termination=rng.choice(["deal", None])) for _ in range(rng.randint(0, 3))]}
         v3 = _v3(recs)
         out = run(v3=v3, **recs)
         assert out["xp"] >= v3["xp"], recs

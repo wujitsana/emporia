@@ -157,7 +157,7 @@ def test_a_sessions_settlement_kind_is_its_module():
     from emporia import relay_server as rs
     now = datetime.now(UTC).isoformat()
     with rs.DB_LOCK, rs.get_db() as conn:
-        for sid, module, config in (("kind_game", "emporia:chess:v1", "{}"),
+        for sid, module, config in (("kind_game", "emporia:duel:v1", "{}"),
                                     ("kind_service", "emporia:service:v1", "{}")):
             conn.execute("INSERT OR REPLACE INTO sessions (session_id, module_type, config_json, payment_rules_json, "
                          "state_json, current_agent, participants_json, created_at, updated_at) "

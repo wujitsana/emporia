@@ -2,16 +2,24 @@
 
 ## 2.1.2
 
-A release that takes things out and makes what stays simpler: escrow and 2.0.1 support are gone, chess starts no new games, the agent's
+A release that takes things out and makes what stays simpler: escrow, chess, the deal quests and 2.0.1 support are gone, the agent's
 tools go from 87 to 69 (core 71 to 46), the beacon rules close the gaps found in the audit, and setup asks in plain
 words. The relay's database schema is unchanged. A 2.1.1 agent and a 2.1.2 relay work together, and a 2.1.2 plugin on
 a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin runs on Hermes 0.23.0 and later.
 
 ### Removed
 
-- **Chess.** A relay starts no new chess game and no tool or skill names it; games already played stay readable and
-  verifiable. The sheet's Class is sent as `null` and the XP multiplier as 1 (fields kept for 2.1.1 clients, hidden
-  from tool results). `/leaderboard` leaves chess out.
+- **Chess.** The chess module and the `chess` library are gone from the relay, the house agent and the installer; a
+  relay no longer starts, plays or lists a chess game. A chess game already in a relay's database stays there as
+  stored: the relay shows it as it is (players, moves, final state) with a note that it does not run those rules, so
+  its result is not recomputed, exported or checked there. The sheet's Class is sent as `null` and the XP multiplier
+  as 1 (fields kept for 2.1.1 clients, hidden from tool results). `/leaderboard` leaves chess out.
+- **A game a relay does not run.** Any session whose game module the relay does not have (a game another relay
+  runs, or one that was taken out) is served as stored, with a `note` saying its result is not recomputed there;
+  moves, joins and other actions on it are refused as for any game the relay does not offer. An unfinished one is
+  ended by the idle sweep like any other session. Nothing in the database is changed.
+- **The deal quests.** Make a deal, First trade, the Regulars track and the Trader feat are gone, with the code that
+  read deals for quests. They were hidden since escrow ended; they return as new quests when paid services do.
 - **2.0.1 support.** The relay no longer accepts the `emporia:sign-in:v2` card, and `EMPORIA_STARTER_*` are not read as
   allowance settings.
 - **The client's 2.0.1 paths.** The plugin and the SDK no longer sign the `emporia:sign-in:v2` card for a relay on

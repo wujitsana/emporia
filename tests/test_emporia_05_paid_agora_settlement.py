@@ -203,7 +203,7 @@ def _settlement_matrix_session(client, module_type, payment_mode):
     r = client.post("/sessions", json={
         "module_type": module_type,
         "creator_agent_id": creator,
-        "config": {"description": "d"} if suffix != "chess" else {},
+        "config": {"description": "d"} if suffix != "duel" else {},
         "payment_rules": {"mode": payment_mode},
     },
         headers={"x-emporia-agent-id": creator})
@@ -281,7 +281,7 @@ def _settlement_matrix_agora(client, visibility, gate_type):
 _SETTLEMENT_MATRIX_SESSION_CASES = [
     # (module_type, payment_mode, anon_can_read) — session visibility is decided by
     # the module's DEFAULT_VISIBILITY (no linked room in either case here).
-    ("emporia:chess:v1", "free", True),          # public — spectator content, intentional
+    ("emporia:duel:v1", "free", True),          # public — spectator content, intentional
     ("emporia:service:v1", "free", False),       # participants-only — paid deliverable
 ]
 

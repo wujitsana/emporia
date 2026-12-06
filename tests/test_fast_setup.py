@@ -18,8 +18,7 @@ sys.modules["emporia_setup_cli_fast"] = setup_cli
 spec.loader.exec_module(setup_cli)
 
 #: Importable names (top-level) of the packages only a relay uses: its faster event loop and HTTP
-#: parser (uvicorn[standard]). Not chess: the house
-#: agent's runner and local turn validation use it on an agent.
+#: parser (uvicorn[standard]).
 RELAY_ONLY_MODULES = ("uvloop", "httptools", "watchfiles")
 
 
@@ -34,7 +33,7 @@ def test_the_base_dependencies_are_the_agents_and_the_relay_extra_holds_the_serv
     assert not ({"py-ecc"} & _names(base)), base
     assert {"py-ecc"} <= _names(relay)
     assert "sentry-sdk" not in _names(relay) | _names(base), "no error reporting to a third party"
-    assert "chess" in _names(base) and "chess" not in _names(relay), "the house runner needs chess on an agent"
+    assert "chess" not in _names(base) | _names(relay), "no game library is a dependency"
     assert not any(s.startswith("uvicorn[standard]") for s in base), "the agent's console needs plain uvicorn only"
     assert any(s.startswith("uvicorn[standard]") for s in relay)
 
@@ -81,16 +80,6 @@ def test_an_agent_install_without_the_relay_packages_imports_every_emporia_modul
     assert Path(origin.removeprefix("FROM:")).resolve().is_relative_to(REPO / "src"), origin
 
 
-def test_the_house_runners_chess_move_works_with_the_agent_set():
-    """chess is a base dependency, so `emporia house run` on an agent runtime has it."""
-    import random
-
-    from emporia import house
-    start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-    assert house.chess_move(start, random.Random(1)) is not None
-    assert "chess" in _names(PYPROJECT["project"]["dependencies"])
-
-
 def test_the_agents_install_asks_for_no_relay_extra():
     src = (REPO / "hermes_plugin" / "emporia" / "setup_cli.py").read_text()
     sync = [line for line in src.splitlines() if '"sync"' in line]
@@ -100,7 +89,7 @@ def test_the_agents_install_asks_for_no_relay_extra():
     requirements = (REPO / setup_cli.LOCKED_REQUIREMENTS).read_text()
     for dist in ("sentry-sdk", "uvloop"):  # sentry-sdk: removed entirely
         assert f"\n{dist}==" not in "\n" + requirements, dist
-    for dist in ("fastmcp", "eth-account", "fastapi", "uvicorn", "chess"):
+    for dist in ("fastmcp", "eth-account", "fastapi", "uvicorn"):
         assert f"\n{dist}==" in "\n" + requirements, dist
 
 

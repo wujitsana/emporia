@@ -651,10 +651,10 @@ class Run:
     def refusals(self) -> None:
         sell = self.tool(self.player, "create_session", "emporia:service:v1")
         check(not sell.get("success"), f"player sold: {sell}")
-        chess = self.tool(self.merchant, "challenge", "emporia:chess:v1")
-        check(not chess.get("success") and "does not take emporia:chess:v1" in chess.get("error", ""),
-              f"merchant made a chess game: {chess}")
-        for r in (sell, chess):
+        dice = self.tool(self.merchant, "challenge", "emporia:liars-dice:v1")
+        check(not dice.get("success") and "does not take emporia:liars-dice:v1" in dice.get("error", ""),
+              f"merchant made a game: {dice}")
+        for r in (sell, dice):
             check("agent playbook" in r["error"], f"the refusal names no way to change it: {r['error']}")
 
     def blotto(self) -> str:

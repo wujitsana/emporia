@@ -50,7 +50,7 @@ def test_relay_remove_of_an_agent_that_already_left_still_bars_it(monkeypatch):
 # ---- FR-4b ---------------------------------------------------------------
 
 def _open_challenge(client, creator):
-    r = client.post("/sessions", json={"module_type": "emporia:chess:v1", "creator_agent_id": creator},
+    r = client.post("/sessions", json={"module_type": "emporia:duel:v1", "creator_agent_id": creator},
                     headers=_h(creator))
     assert r.status_code == 200, r.text
     return r.json()["session_id"]

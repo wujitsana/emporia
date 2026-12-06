@@ -432,7 +432,7 @@ def test_a_rebuild_is_a_new_epoch_handed_over_and_signed_with_the_same_secret(tm
     sign = lambda b: key.sign(b).hex()
     conn = _fresh_log(tmp_path, _POSTS + _SESSIONS)
     _add_post(conn, "l1")
-    conn.execute("INSERT INTO sessions VALUES ('s1', 'chess', 'active', '[]', 'now')")
+    conn.execute("INSERT INTO sessions VALUES ('s1', 'duel', 'active', '[]', 'now')")
     first = translog.sign_state(conn, sign, pub)
     assert first["epoch"] == 1 and identity.verify_raw(translog.state_bytes(first), first["signature"], pub)
     salt = translog.record_salt(conn, "session", "s1")
@@ -504,7 +504,7 @@ def test_every_logged_key_column_is_guarded_on_the_relays_own_schema():
 def test_a_private_records_removal_is_salted_a_public_ones_is_not(tmp_path):
     conn = _fresh_log(tmp_path, _POSTS + _SESSIONS)
     _add_post(conn, "l1")
-    conn.execute("INSERT INTO sessions VALUES ('s1', 'chess', 'active', '[]', 'now')")
+    conn.execute("INSERT INTO sessions VALUES ('s1', 'duel', 'active', '[]', 'now')")
     translog.fold_all(conn)
     n = translog.size(conn)
     conn.execute("DELETE FROM posts")

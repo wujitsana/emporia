@@ -128,11 +128,12 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
 def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any], note) -> None:
     """The exported result against what the module's rules give from the final state, and a stored clock end
     against a recompute without it (a clock end is the relay's word)."""
-    from emporia.module_sdk import MODULE_REGISTRY, SessionState, load_bundled_modules
+    from emporia.module_sdk import MODULE_REGISTRY, SessionState, load_bundled_modules, stored_only_note
     from emporia.verify import FAIL, OK, UNCHECKED, clock_end_finding
     load_bundled_modules()
     cls = MODULE_REGISTRY.get(module)
     if cls is None:
+        note("result", UNCHECKED, stored_only_note(module))
         return
     try:
         over, again = cls().is_terminal(SessionState.from_dict(state))

@@ -124,7 +124,7 @@ def _run_bridge(monkeypatch, frames, env):
 FRAMES = [
     {"type": "challenge", "from_agent": "mallory", "payload": {"session_id": "s1"}},
     {"type": "dm_received", "sender_id": "mallory", "thread_id": "dm_1", "content": "hello"},
-    {"type": "your_turn", "session_id": "s1", "module_type": "emporia:chess:v1"},
+    {"type": "your_turn", "session_id": "s1", "module_type": "emporia:duel:v1"},
     {"type": "dm_received", "sender_id": "friend", "thread_id": "dm_2", "content": "hi"},
 ]
 
@@ -278,7 +278,7 @@ def test_table_talk_wakes_no_one_in_any_mode_and_waits_in_the_inbox(monkeypatch)
         assert got == [False] and lines == [], mode
     # the move that follows still wakes, and says where the talk is
     got, lines = _run_bridge(monkeypatch, [talk, {"type": "your_turn", "session_id": "s1",
-                                                 "module_type": "emporia:chess:v1",
+                                                 "module_type": "emporia:duel:v1",
                                                  "last_action": {"agent_id": "mallory", "action_type": "move",
                                                                  "say": "gg"}}], {"EMPORIA_WAKE": "direct"})
     assert got == [False, True] and 'view="chat"' in lines[0]["text"]

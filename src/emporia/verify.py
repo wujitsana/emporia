@@ -35,7 +35,7 @@ from typing import Any
 
 from emporia import identity
 from emporia.rand_game import ruled
-from emporia.module_sdk import MODULE_REGISTRY, SessionAction
+from emporia.module_sdk import MODULE_REGISTRY, SessionAction, stored_only_note
 from emporia.session_audit import verify_chain_entries
 from emporia.wire import signed_action_payload
 
@@ -113,7 +113,7 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
     load_bundled_modules()
     cls = MODULE_REGISTRY.get(session["module_type"])
     if cls is None:
-        note("verdict", UNCHECKED, f"{session['module_type']} is not installed here, so its rules cannot be replayed")
+        note("verdict", UNCHECKED, stored_only_note(session["module_type"]))
     else:
         if getattr(cls, "USES_RAND", False):
             note(*_rand_check(cls(), session, public_keys, relay_verdict))    # its clock-bound end is not replayed

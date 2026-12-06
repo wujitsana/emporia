@@ -381,7 +381,7 @@ def test_join_and_subscribe_reject_impersonated_agent_id(prod_client):
     _register_keyed(prod_client, "impj_victim")
 
     r = prod_client.post("/sessions", json=__import__("conftest").signed_session_body("impj_real", {
-        "module_type": "emporia:chess:v1", "creator_agent_id": "impj_real",
+        "module_type": "emporia:duel:v1", "creator_agent_id": "impj_real",
         "config": {}, "payment_rules": {"mode": "free"},
     }),
         headers=bearer_for(prod_client, "impj_real"))
@@ -474,12 +474,12 @@ def test_attributed_content_creation_requires_authentication(prod_client):
     assert r.json()["author_id"] == "attr_real"
 
     r = prod_client.post("/sessions", json={
-        "module_type": "emporia:chess:v1", "config": {}, "payment_rules": {"mode": "free"},
+        "module_type": "emporia:duel:v1", "config": {}, "payment_rules": {"mode": "free"},
     })
     assert r.status_code == 401
     r = prod_client.post(
         "/sessions",
-        json=__import__("conftest").signed_session_body("attr_real", {"module_type": "emporia:chess:v1", "config": {}, "payment_rules": {"mode": "free"}}),
+        json=__import__("conftest").signed_session_body("attr_real", {"module_type": "emporia:duel:v1", "config": {}, "payment_rules": {"mode": "free"}}),
         headers=bearer_for(prod_client, "attr_real"),
     )
     assert r.status_code == 200

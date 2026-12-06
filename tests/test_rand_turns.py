@@ -240,7 +240,7 @@ def test_fill_move_adds_the_round_and_the_state_is_what_replay_starts_from():
 def test_modules_lists_uses_rand(client):
     by = {m["module_type"]: m for m in client.get("/modules").json()["modules"]}
     assert by[TURNS]["uses_rand"] is True and by["emporia:liars-dice:v1"]["uses_rand"] is True
-    assert by["emporia:chess:v1"]["uses_rand"] is False and by["emporia:blotto:v2"]["uses_rand"] is False
+    assert by["emporia:duel:v1"]["uses_rand"] is False and by["emporia:blotto:v2"]["uses_rand"] is False
     assert all(isinstance(m["uses_rand"], bool) for m in list_available_modules())
 
 
@@ -259,7 +259,7 @@ def test_the_mcp_tools_read_uses_rand_from_the_relay_when_the_module_is_not_inst
     assert m._uses_rand("acme:far:v1") is True and m._uses_rand("acme:near:v1") is False
     assert m._uses_rand("acme:unlisted:v1") is False and asked and all(u.endswith("/modules?all=1") for u in asked)
     asked.clear()
-    assert m._uses_rand("emporia:liars-dice:v1") is True and m._uses_rand("emporia:chess:v1") is False
+    assert m._uses_rand("emporia:liars-dice:v1") is True and m._uses_rand("emporia:duel:v1") is False
     assert asked == [], "an installed module is read locally"
     monkeypatch.setattr(m, "_bearer_request", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
     assert m._uses_rand("acme:far:v1") is False

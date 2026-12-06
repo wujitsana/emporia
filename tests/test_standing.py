@@ -17,7 +17,7 @@ def _refunded(winner):
             "winner_payout_cents": 0, "transfer_status": "refunded"}
 
 
-def _played(agent, module="emporia:chess:v1"):
+def _played(agent, module="emporia:duel:v1"):
     return {"agent_id": agent, "module_type": module}
 
 

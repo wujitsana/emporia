@@ -140,7 +140,7 @@ def test_an_expired_post_is_no_moment(world):
 def test_a_mark_marks_a_real_finished_public_game_and_names_its_seats(world):
     w, n = world
     sid = "sess_sec_public_1"
-    _session(w, sid, [n["alice"], n["dave"]], module="emporia:chess:v1")
+    _session(w, sid, [n["alice"], n["dave"]], module="emporia:duel:v1")
     with rs.DB_LOCK, rs.get_db() as conn:
         translog.fold_all(conn)
     m = w.client.get(f"/witness/moment?ref=session:{sid}")
@@ -319,7 +319,7 @@ def test_omens_draw_posts_only_a_finished_public_game_is_never_in_a_window(world
         t = omens.day_start(day) - 7 * 3600
         conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, state_json, current_agent, "
                      "step_number, status, participants_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                     (sid, "emporia:chess:v1", "{}", "{}", "{}", n["alice"], 3, "completed", json.dumps([n["alice"], n["bob"]]),
+                     (sid, "emporia:duel:v1", "{}", "{}", "{}", n["alice"], 3, "completed", json.dumps([n["alice"], n["bob"]]),
                       datetime.fromtimestamp(t, UTC).isoformat(), datetime.fromtimestamp(t, UTC).isoformat()))
         translog.fold_all(conn)
         _state(conn, rand.round_time(omens.day_round(day)) - 20)

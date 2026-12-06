@@ -138,7 +138,7 @@ def test_only_the_relays_your_turn_for_a_tesseract_table_is_looked_at():
                    "module_type": A.TESSERACT},
                   {"type": "room_message", "sender_id": "mallory", "session_id": SID, "module_type": A.TESSERACT},
                   {"type": "challenge", "from_agent": "mallory", "payload": {"session_id": SID}},
-                  {"type": "your_turn", "session_id": SID, "module_type": "emporia:chess:v1"},
+                  {"type": "your_turn", "session_id": SID, "module_type": "emporia:duel:v1"},
                   {"type": "your_turn", "session_id": "../etc", "module_type": A.TESSERACT},
                   {"type": "your_turn", "module_type": A.TESSERACT}, "not a frame"):
         assert a.frame(frame) is False

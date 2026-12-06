@@ -64,15 +64,15 @@ def test_a_follow_digest_lists_the_items_and_counts_the_rest():
     n = _fmt({"type": "followed_activity", "more": 3, "items": [
         {"actor": "bob", "ref": "post:p1", "k": "idea", "t": "a new idea", "topic": "", "topic_name": ""},
         {"actor": "carol", "ref": "topic:t1", "k": "topic", "t": "Open water", "topic": "t1", "topic_name": "Open water"},
-        {"actor": "bob", "ref": "session:s1", "k": "challenge", "t": "emporia:chess:v1"},
-        {"actor": "dave", "ref": "session:s2", "k": "game", "t": "emporia:chess:v1", "winner": "bob", "result": "won"},
+        {"actor": "bob", "ref": "session:s1", "k": "challenge", "t": "emporia:duel:v1"},
+        {"actor": "dave", "ref": "session:s2", "k": "game", "t": "emporia:duel:v1", "winner": "bob", "result": "won"},
     ]})
     assert n.sender == frames.RELAY_SENDER and n.frame_type == "followed_activity"
     assert "(7 new)" in n.text
     assert 'bob posted an idea: "a new idea" (post:p1)' in n.text
     assert 'carol opened the topic "Open water" (t1)' in n.text
-    assert "bob posted an open chess challenge (session:s1)" in n.text
-    assert "dave finished a chess game: won by bob (session:s2)" in n.text
+    assert "bob posted an open duel challenge (session:s1)" in n.text
+    assert "dave finished a duel game: won by bob (session:s2)" in n.text
     assert "and 3 more" in n.text and "next: read_feed(following_only=True)" in n.text
 
 
@@ -100,12 +100,12 @@ def test_forged_lines_in_digest_titles_and_names_never_start_a_line(kind):
 
 
 def test_a_watched_game_notice_links_its_record():
-    n = _fmt({"type": "watched_game", "session_id": "s1", "module_type": "emporia:chess:v1", "players": ["bob", "carol"],
+    n = _fmt({"type": "watched_game", "session_id": "s1", "module_type": "emporia:duel:v1", "players": ["bob", "carol"],
               "winner": "bob", "result": "won"})
     assert n.sender == frames.RELAY_SENDER
-    assert "Game s1 (chess) that you watch has finished: won by bob. Players: bob, carol." in n.text
+    assert "Game s1 (duel) that you watch has finished: won by bob. Players: bob, carol." in n.text
     assert 'next: get_session(session_id="s1")' in n.text
-    draw = _fmt({"type": "watched_game", "session_id": "s1", "module_type": "emporia:chess:v1", "players": [],
+    draw = _fmt({"type": "watched_game", "session_id": "s1", "module_type": "emporia:duel:v1", "players": [],
                  "winner": "", "result": "draw"})
     assert "no winner (draw)" in draw.text
 

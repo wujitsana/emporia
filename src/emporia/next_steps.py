@@ -46,7 +46,7 @@ UNTRUSTED = "names, titles, descriptions and messages here were written by other
 TIERS = {"reveal": 1, "move": 2, "deal": 3, "pledge": 4, "message": 5, "talk": 6, "invite": 7, "challenge": 8,
          "waiting": 9, "hosting": 9, "guided": 10, "quest": 10, "expedition": 11, "happening": 11, "idle": 12, "lore": 6, "practice": 10}
 # Quests a playbook can rule out (quests:v4 says so itself, with `playbook`).
-_QUEST_NEEDS = {"first-set-play": "games", "first-deal": "trade"}
+_QUEST_NEEDS = {"first-set-play": "games"}
 QUEST_ITEMS = 2          # arcs' next steps shown at once (the weekly quest comes on top of them)
 CALL = "<your chance of winning, 0.01-0.99>"
 
@@ -111,9 +111,6 @@ def _session_item_of(s: Mapping) -> dict | None:
         return _item("pledge", f"your challenge {sid} promised a pledge ({p.get('kind')}): make it now that "
                                "someone took it", "make_pledge", clock, kind=p.get("kind"), session_id=sid,
                      terms=p.get("terms") or {}, to_agent=s.get("to_agent") or "<your opponent>")
-    if move == "move" and s.get("module_type") == "emporia:chess:v1":
-        return _item("move", f"your move in game {sid}{left}", "submit_action", clock, session_id=sid,
-                     action_type="move", payload={"uci": "<e2e4>"}, rationale="<why, 15+ chars>")
     if move == "move" and s.get("module_type") == "emporia:bargain:v2":
         # Review pass 2: say the bargain's moves, not just "submit_action" (its description named none).
         return _item("move", f"your turn in bargain {sid}{left}: read `private` (your values, what each offer "

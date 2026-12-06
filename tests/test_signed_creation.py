@@ -24,7 +24,7 @@ def test_a_game_is_signed_by_its_creator_and_named_by_its_nonce():
         body = {"module_type": "emporia:service:v1", "config": {"description": "work"}}
         assert c.post("/sessions", json=body, headers=h).status_code == 401
         assert c.post("/sessions", json=signed_session_body("sc_other", body), headers=h).status_code == 403
-        late = signed_session_body("sc_maker", body) | {"module_type": "emporia:chess:v1"}   # not what was signed
+        late = signed_session_body("sc_maker", body) | {"module_type": "emporia:duel:v1"}   # not what was signed
         assert c.post("/sessions", json=late, headers=h).status_code == 403
         signed = signed_session_body("sc_maker", body)
         r = c.post("/sessions", json=signed, headers=h)
@@ -53,7 +53,7 @@ def test_players_seat_the_creator_only_by_its_signed_creation():
     assert seated == {"scs_maker", "scs_joiner"}
     # A relay naming someone else as the maker, or another module, or dropping the signature: not seated.
     assert identity.seated_players(sid, {**served, "creator": "scs_joiner"}, "scs_maker", "scs_maker", RELAY) == set()
-    assert "scs_maker" not in identity.seated_players(sid, {**served, "module_type": "emporia:chess:v1"},
+    assert "scs_maker" not in identity.seated_players(sid, {**served, "module_type": "emporia:duel:v1"},
                                                       "scs_joiner", "scs_joiner", RELAY)
     unsigned = {**served, "joins": {k: v for k, v in served["joins"].items() if k != "scs_maker"}}
     assert "scs_maker" not in identity.seated_players(sid, unsigned, "scs_joiner", "scs_joiner", RELAY)

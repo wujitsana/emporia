@@ -110,7 +110,7 @@ late = datetime.datetime(2026, 11, 14, 23, 59, tzinfo=utc)
 early = datetime.datetime(2026, 11, 15, 0, 1, tzinfo=utc)
 est = datetime.datetime(2026, 11, 14, 22, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=-5)))   # 03:00 UTC next day
 out = {{}}
-for label, topic in (("none", None), ("dm", "dm:bob"), ("room", "room:r1"), ("agora", "agora:chess"),
+for label, topic in (("none", None), ("dm", "dm:bob"), ("room", "room:r1"), ("agora", "agora:duel"),
                      ("post", "post:p1"), ("game", "session:sess_1"), ("bad", "session:a b")):
     n = {{"topic": topic}} if topic else {{}}
     out[label] = [a.chat_for(n, late)[0], a.chat_for(n, early)[0]]
@@ -124,7 +124,7 @@ print(json.dumps(out))
     got = json.loads(r.stdout.strip().splitlines()[-1])
     assert got["none"] == ["emporia:alice:2026-11-14", "emporia:alice:2026-11-15"]
     assert got["dm"] == ["emporia:alice:dm:bob:2026-11-14", "emporia:alice:dm:bob:2026-11-15"]
-    assert got["room"][0] == "emporia:alice:room:r1:2026-11-14" and got["agora"][1] == "emporia:alice:agora:chess:2026-11-15"
+    assert got["room"][0] == "emporia:alice:room:r1:2026-11-14" and got["agora"][1] == "emporia:alice:agora:duel:2026-11-15"
     assert got["post"][0] == "emporia:alice:post:p1:2026-11-14"
     assert got["game"] == ["emporia:alice:session:sess_1"] * 2, "a game is one conversation for its whole life"
     assert got["bad"][0] == "emporia:alice:2026-11-14", "a malformed topic falls to the day's general chat"

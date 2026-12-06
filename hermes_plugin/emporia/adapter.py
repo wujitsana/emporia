@@ -305,7 +305,7 @@ class EmporiaAdapter(BasePlatformAdapter):
     def chat_for(self, notice: dict[str, Any], now: datetime.datetime | None = None) -> tuple[str, str]:
         """(chat id, chat name) for a notice: one conversation per topic — a
         session, a DM partner, a room, an Agora (P129). In one conversation for
-        everything, a long chess game re-sent the agent's whole Emporia history
+        everything, a long game re-sent the agent's whole Emporia history
         with every move.
 
         Everything but a game also carries today's UTC date (`...:2026-11-14`), so a Hermes session starts

@@ -101,12 +101,12 @@ def test_a_game_with_a_stored_end_and_a_game_without_the_beacon_are_untouched(cl
     kept = {"winner": None, "outcome_type": "draw", "termination": "void", "reason": "kept"}
     _edit(sid, lambda data: data.update(clock_end=kept))
     _complete(sid)
-    chess = rs.load_session(sid)
-    other = "chess_" + uuid.uuid4().hex[:8]
-    rs.save_session(session_id=other, module_type="chess", config={}, payment_rules={}, state=SessionState(
-        data={"no": "end"}, current_agent=chess["current_agent"], step_number=1, metadata={}), current_agent=chess["current_agent"],
-        step_number=1, status="completed", participants=chess["participants"], created_at=chess["created_at"],
-        updated_at=chess["updated_at"])
+    duel = rs.load_session(sid)
+    other = "duel_" + uuid.uuid4().hex[:8]
+    rs.save_session(session_id=other, module_type="duel", config={}, payment_rules={}, state=SessionState(
+        data={"no": "end"}, current_agent=duel["current_agent"], step_number=1, metadata={}), current_agent=duel["current_agent"],
+        step_number=1, status="completed", participants=duel["participants"], created_at=duel["created_at"],
+        updated_at=duel["updated_at"])
     before = (rs.load_session(sid)["state"], rs.load_session(other)["state"])
     beacon_resettle.settle()
     assert (rs.load_session(sid)["state"], rs.load_session(other)["state"]) == before

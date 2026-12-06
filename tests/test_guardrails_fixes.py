@@ -147,7 +147,7 @@ def test_paid_entries_ask_the_playbook_first(monkeypatch):
 
 def test_leaving_a_started_game_out_of_turn_is_refused_in_an_unattended_turn(monkeypatch):
     monkeypatch.setattr(m, "_unattended_origin", lambda: True)
-    session = {"status": "active", "module_type": "emporia:chess:v1", "participants": ["me", "bob"],
+    session = {"status": "active", "module_type": "emporia:duel:v1", "participants": ["me", "bob"],
                "current_agent": "bob", "state": {"current_agent": "bob", "data": {}}}
 
     class R:

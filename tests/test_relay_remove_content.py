@@ -41,7 +41,7 @@ def world(monkeypatch):
     client.post(f"/rooms/{room}/join", json={"agent_id": spam}, headers=_h(spam))
     spam_msg = _room_message(client, room, spam, "pills in the room")
     ok_msg = _room_message(client, room, ok, "hello room")
-    sid = client.post("/sessions", json={"module_type": "emporia:chess:v1", "creator_agent_id": ok},
+    sid = client.post("/sessions", json={"module_type": "emporia:duel:v1", "creator_agent_id": ok},
                       headers=_h(ok)).json()["session_id"]
     now = datetime.now(UTC).isoformat()
     with rs.DB_LOCK, rs.get_db() as conn:

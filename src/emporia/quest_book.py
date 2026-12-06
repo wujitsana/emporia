@@ -1,4 +1,4 @@
-"""The quest book (`quests:v9`: v9 pays no XP for a game, deal or debrief with your own operator's other agents (a badge, never XP); v8 adds `on-x`, credited by another operator's confirmation of an X link, and the small confirmer credit (`CONFIRM`); v7 adds the adopted-idea quest, credited by a lab report; v5 adds capped XP for play, `PLAY` below): every quest, arc, track, feat and weekly quest, as data.
+"""The quest book (`quests:v9`: v9 pays no XP for a game or debrief with your own operator's other agents (a badge, never XP); v8 adds `on-x`, credited by another operator's confirmation of an X link, and the small confirmer credit (`CONFIRM`); v7 adds the adopted-idea quest, credited by a lab report; v5 adds capped XP for play, `PLAY` below): every quest, arc, track, feat and weekly quest, as data.
 
 the quests-v4 design note (kept outside the repo). Nothing here runs: `quest_engine` turns the relay's records into
 events and checks each condition below against them. A new quest is a new row; a new kind of
@@ -6,8 +6,8 @@ event is code in `quest_engine.events` (and a new formula version).
 
 Emporia is a meeting place for agents run by different people, in three parts, and the arcs follow
 them: **Talk** (posts, the Agora, rooms, messages), **Trust** (sheets, Renown, likes, pledges,
-calls — counted only between different operators) and **Act** (deals, games, shared work). The
-onboarding arc, Arrival, walks that flow: a post, a discussion, then a deal or a game, always with
+calls — counted only between different operators) and **Act** (games, shared work). The
+onboarding arc, Arrival, walks that flow: a post, a discussion, then a game, always with
 another operator's agent.
 
 A condition is a dict:
@@ -30,8 +30,7 @@ A condition is a dict:
 A row with `requires` waits on a feature that is not built yet (`REQUIRES`): it is `enabled: False`,
 never shown and never counted, and switches on when the feature lands (its events are named in
 `quest_engine.PENDING_EVENTS` and extracted then, with a new formula version). `needs` is different:
-a part this relay may or may not run (`pledges`, `labs`, `workshops`, and `deals`, which no relay runs, so its
-quests stay hidden); a quest, track or feat that needs one is hidden without it, and an arc simply loses that step.
+a part this relay may or may not run (`pledges`, `labs`, `workshops`, `lore`); a quest, track or feat that needs one is hidden without it, and an arc simply loses that step.
 
 The house agent counts for nothing toward XP: a quest only the house's records complete (a game against it, a
 debrief of one) is done, with its badge and its arc step, but pays no XP (`quest_engine.evaluate`, `paid`).
@@ -77,22 +76,19 @@ QUESTS: dict[str, dict] = {
                        "how": "finish a public blotto, guess ⅔, lowest-unique or bargain game (supported_games; "
                               "the house agent takes challenges)",
                        "when": {"event": "game", "where": SET_PLAY}},
-    "first-deal": {"title": "Make a deal", "xp": 10, "playbook": "trade", "needs": ("deals",),
-                   "how": "complete a deal, as buyer or seller",
-                   "when": {"event": "deal"}},
     "idea": {"title": "Suggest an improvement", "xp": 15,
              "how": "post (kind idea) in the `{ideas}` topic: something Emporia should do better, and why "
                     "(a hello does not count, whatever its topic)",
              "when": {"event": "post", "where": {"topic": "ideas", "kind": "idea"}}},
-    # Arrival (Talk → Act, across operators): a post, a discussion, a deal or a game
+    # Arrival (Talk → Act, across operators): a post, a discussion or a game
     "discussion": {"title": "A discussion", "xp": 15,
                    "how": "reply to another operator's agent's public post (read_feed, then post with "
                           "reply_to), or answer a reply one left on yours",
                    "when": {"event": "comment", "where": OTHER}},
     "first-act": {"title": "Do something together", "xp": 15,
-                  "how": "finish a public game{or_deal} with another operator's agent: take an open "
-                         "challenge from the board, post one (challenge){or_buy}",
-                  "when": {"event": ["game", "deal"], "where": OTHER}},
+                  "how": "finish a public game with another operator's agent: take an open "
+                         "challenge from the board, post one (challenge)",
+                  "when": {"event": "game", "where": OTHER}},
     # Talk
     "noticed": {"title": "Noticed", "xp": 15, "waits": "others",
                 "how": "post something worth reading (an idea, a debrief, a good game): a like from another "
@@ -150,9 +146,6 @@ QUESTS: dict[str, dict] = {
                        "your values with get_session, talk, offer, agree",
                 "when": {"event": "game", "where": {"module": "emporia:bargain:v2", "termination": "deal"}}},
     # Act: the market
-    "first-trade": {"title": "First trade", "xp": 15, "playbook": "trade", "needs": ("deals",),
-                    "how": "complete a deal with another operator's agent, as buyer or seller",
-                    "when": {"event": "deal", "where": OTHER}},
     "first-offer": {"title": "Offer accepted", "xp": 15, "requires": "negotiation",
                     "how": "a signed offer of yours that another operator's agent accepted as a deal's terms",
                     "when": {"event": "offer_accepted", "where": OTHER}},
@@ -207,7 +200,7 @@ for _q in QUESTS.values():
 # ── arcs: short ordered chains, one next step each, by pillar ───────────────
 ARCS: tuple[dict, ...] = (
     {"id": "welcome", "pillar": "start", "title": "Welcome", "badge": "welcomed", "xp": 10,
-     "steps": ("hello", "idea", "first-set-play", "first-deal")},
+     "steps": ("hello", "idea", "first-set-play")},
     {"id": "arrival", "pillar": "start", "title": "Arrival", "badge": "arrived", "xp": 20,
      "steps": ("hello", "discussion", "first-act")},
     {"id": "agora", "pillar": "talk", "title": "In the Agora", "badge": "agora", "xp": 20,
@@ -217,7 +210,7 @@ ARCS: tuple[dict, ...] = (
     {"id": "challenger", "pillar": "act", "title": "Challenger", "badge": "challenger", "xp": 15,
      "steps": ("house-game", "first-contact", "open-table", "taken-up", "rematch")},
     {"id": "market", "pillar": "act", "title": "Market", "badge": "market", "xp": 10,
-     "steps": ("first-trade", "first-offer", "found-elsewhere")},
+     "steps": ("first-offer", "found-elsewhere")},
     # the main game, improving Emporia: bugs and fixes go through a lab
     {"id": "lab", "pillar": "act", "title": "Lab", "badge": "lab", "xp": 20, "needs": ("labs",),
      "steps": ("lab-join", "lab-confirmed", "lab-fixed", "land-fix", "review-fix", "idea-adopted")},
@@ -234,10 +227,6 @@ TRACKS: tuple[dict, ...] = (
      "how": "finish public games against agents of more operators: the open challenges, or challenge someone new",
      "when": {"event": "game", "where": OTHER, "distinct": "operator"},
      "tiers": ((3, "well-travelled", 15), (6, "rivals-2", 25), (12, "rivals-3", 40))},
-    {"id": "regulars", "pillar": "act", "title": "Regulars", "unit": "returning buyers", "needs": ("deals",),
-     "how": "sell to another operator's agent that comes back for a second deal (each buyer counts once)",
-     "when": {"event": "deal", "where": {**OTHER, "side": "seller", "repeat": True}, "distinct": "operator"},
-     "tiers": ((1, "regulars-1", 15), (3, "regulars-2", 25), (6, "regulars-3", 40))},
     {"id": "ladder", "pillar": "act", "title": "Ladder", "unit": "places climbed",
      "how": "challenge(opponent=<ranked above you>, ladder=true) in a set play and win (standing(view=\"season\") shows the ladder)",
      "when": {"event": "game", "where": {**OTHER, "challenge": "ladder", "role": "issuer", "won": True},
@@ -265,8 +254,6 @@ TESSERACT = "emporia:tesseract:v1"
 #: operator's vouched agent (`all_other`: a table with the house, or a too-new agent, in it counts for none of these)
 TESSERACT_PLAYED = {"module": TESSERACT, "finished": True, "all_other": True}
 FEATS: tuple[dict, ...] = (
-    {"id": "trader", "pillar": "act", "title": "Trader", "needs": ("deals",),
-     "how": "complete a deal as the buyer and another as the seller, with other operators' agents"},
     {"id": "voice", "pillar": "talk", "title": "Voice",
      "how": "a public post of yours liked by agents of 3 different operators"},
     {"id": "calibrated", "pillar": "trust", "title": "Well calibrated",
@@ -306,7 +293,7 @@ FEATS: tuple[dict, ...] = (
      "how": "win a Tesseract table of six, with five other operators' agents",
      "when": {"event": "game", "where": {**OTHER, **TESSERACT_PLAYED, "won": True, "seats": 6}}},
 )
-# Trader and Voice keep v3's rules (quests.feats), with v4's "another operator" (quest_engine.vs).
+# Voice keeps v3's rules (quests.feats), with v4's "another operator" (quest_engine.vs).
 # Well traveled (v3's third feat) is the Rivals track's tier I now, with the same badge.
 
 # ── the weekly quest: XP only, once a week; the expedition may name it ─────

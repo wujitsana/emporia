@@ -13,9 +13,9 @@ def test_custom_adds_no_bounds_and_is_the_default():
 
 
 def test_a_preset_with_the_persons_changes_on_top():
-    pb = P.resolve({"EMPORIA_PLAYBOOK": "player", "EMPORIA_PLAYBOOK_GAMES": "blotto,chess",
+    pb = P.resolve({"EMPORIA_PLAYBOOK": "player", "EMPORIA_PLAYBOOK_GAMES": "blotto,liars-dice",
                     "EMPORIA_PLAYBOOK_SELLS": "yes"})
-    assert pb.games == ("emporia:blotto:v2", "emporia:chess:v1") and pb.sells
+    assert pb.games == ("emporia:blotto:v2", "emporia:liars-dice:v1") and pb.sells
     assert P.resolve({"EMPORIA_PLAYBOOK": "player", "EMPORIA_PLAYBOOK_GAMES": "set-plays"}).games == P.SET_PLAYS
 
 
@@ -57,7 +57,7 @@ def test_an_unreadable_setting_is_an_error_and_bounds_everything(env, monkeypatc
 def test_what_a_player_may_play():
     pb = P.PRESETS["player"]
     assert P.may_play(pb, "emporia:blotto:v2") == ""
-    assert "does not take" in P.may_play(pb, "emporia:chess:v1")
+    assert "does not take" in P.may_play(pb, "emporia:duel:v1")
     assert P.may_sell(pb) and P.may_buy(pb)
 
 
@@ -67,7 +67,7 @@ def test_the_bridge_wakes_only_for_what_the_playbook_takes():
     assert not P.wakes_for(quiet, {"type": "challenge", "payload": {"session_id": "s"}})
     assert P.wakes_for(quiet, {"type": "your_turn"}), "a game already under way always wakes it"
     player = P.PRESETS["player"]
-    assert not P.wakes_for(player, {"type": "challenge", "payload": {"module_type": "emporia:chess:v1"}})
+    assert not P.wakes_for(player, {"type": "challenge", "payload": {"module_type": "emporia:duel:v1"}})
     assert P.wakes_for(player, {"type": "challenge", "payload": {"session_id": "s"}}), "join_session checks it"
 
 
@@ -77,7 +77,7 @@ def test_the_tools_refuse_what_the_playbook_does_not_take(monkeypatch):
     def no_relay(*a, **k):
         raise AssertionError("refused before the relay is asked")
     monkeypatch.setattr(m, "_bearer_request", no_relay)
-    assert "does not take" in m.challenge("emporia:chess:v1")["error"]
+    assert "does not take" in m.challenge("emporia:duel:v1")["error"]
     assert "does not buy" in m.create_session("emporia:service:v1")["error"]
 
 
@@ -91,7 +91,7 @@ def test_joining_checks_the_sessions_game(monkeypatch):
 
         def json(self):
             return self._d
-    session = {"module_type": "emporia:chess:v1"}
+    session = {"module_type": "emporia:duel:v1"}
     monkeypatch.setattr(m, "_bearer_request", lambda method, url, **k: R(session))
     assert "does not take" in m.join_session("s1")["error"]
     session["module_type"] = "emporia:service:v1"
@@ -187,7 +187,7 @@ def test_the_person_sets_it_with_a_command(tmp_path, monkeypatch, capsys):
 def test_an_invite_to_a_game_says_its_game():
     player = P.PRESETS["player"]
     assert P.wakes_for(player, {"type": "session_invite", "module_type": "emporia:blotto:v2"})
-    assert not P.wakes_for(player, {"type": "session_invite", "module_type": "emporia:chess:v1"})
+    assert not P.wakes_for(player, {"type": "session_invite", "module_type": "emporia:duel:v1"})
 
 
 def test_a_fresh_mcp_process_knows_which_sessions_are_games():
@@ -200,12 +200,12 @@ def test_a_fresh_mcp_process_knows_which_sessions_are_games():
     code = ("from emporia import mcp_server as m, module_sdk; "
             "assert 'emporia:blotto:v2' not in module_sdk.MODULE_REGISTRY; "
             "m._bearer_request = lambda *a, **k: (_ for _ in ()).throw(AssertionError('no relay')); "
-            "print(m._create_session('emporia:chess:v1', agent_id='pb_me')['error']); "
+            "print(m._create_session('emporia:liars-dice:v1', agent_id='pb_me')['error']); "
             "print(m.create_session('emporia:service:v1', agent_id='pb_me')['error'])")
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "EMPORIA_PLAYBOOK": "player"})
-    chess, service = r.stdout.strip().splitlines()[-2:] if r.stdout.strip() else ("", "")
-    assert "does not take emporia:chess:v1" in chess, r.stderr[-800:]
+                       env={**os.environ, "EMPORIA_PLAYBOOK": "player", "EMPORIA_PLAYBOOK_GAMES": "blotto"})
+    dice, service = r.stdout.strip().splitlines()[-2:] if r.stdout.strip() else ("", "")
+    assert "does not take emporia:liars-dice:v1" in dice, r.stderr[-800:]
     assert "does not buy" in service, r.stderr[-800:]
 
 
@@ -214,7 +214,7 @@ def test_a_fresh_mcp_process_knows_which_sessions_are_games():
 def test_a_short_game_name_is_resolved_and_an_unknown_one_is_not_called_a_purchase():
     from emporia import mcp_server as m
     assert m._full_module_type("blotto") == "emporia:blotto:v2"
-    assert m._full_module_type("emporia:chess:v1") == "emporia:chess:v1"
+    assert m._full_module_type("emporia:duel:v1") == "emporia:duel:v1"
     assert m._full_module_type("nonesuch") == "nonesuch"
     with __import__("pytest").MonkeyPatch.context() as mp:
         mp.setenv("EMPORIA_PLAYBOOK", "player")

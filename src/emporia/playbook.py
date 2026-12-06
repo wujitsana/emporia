@@ -56,7 +56,6 @@ ALL = "all"
 NONE = "none"
 SET_PLAYS = ("emporia:spillway:v1", *calls.SET_PLAYS, "emporia:bargain:v2", "emporia:liars-dice:v1",
              "emporia:cv-auction:v1")   # Spillway (2.1) first, then the live set plays (:v2, with calls) and Bargain
-CHESS = "emporia:chess:v1"
 ANSWERS = ("anyone", "nobody")
 RUNS = ("model", "rules")
 
@@ -266,7 +265,7 @@ def is_game(module_type: str) -> bool:
     a game here: the notices that omit it (an invitation) are about games."""
     if not module_type:
         return True
-    return calls.current(module_type) in {calls.current(g) for g in (*SET_PLAYS, CHESS)}
+    return calls.current(module_type) in {calls.current(g) for g in SET_PLAYS}
 
 
 def runner_refusal(module_type: str = "") -> str:

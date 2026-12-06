@@ -52,9 +52,9 @@ def test_the_outcome_shape():
 
 
 def test_the_turn_frame_names_the_game_and_the_step_and_keeps_the_reason_off_the_wire():
-    s = {"module_type": "emporia:chess:v1"}
+    s = {"module_type": "emporia:duel:v1"}
     assert turn_notice("sess_1", s, step=3, reason="hand_over", extra={"last_action": {"x": 1}}) == {
-        "type": "your_turn", "session_id": "sess_1", "module_type": "emporia:chess:v1", "step_number": 3,
+        "type": "your_turn", "session_id": "sess_1", "module_type": "emporia:duel:v1", "step_number": 3,
         "last_action": {"x": 1}}
     with pytest.raises(ValueError):
         turn_notice("sess_1", s, step=0, reason="whim")
@@ -63,7 +63,7 @@ def test_the_turn_frame_names_the_game_and_the_step_and_keeps_the_reason_off_the
 def test_the_sdk_hooks_have_real_defaults():
     from emporia.module_sdk import load_bundled_modules
     load_bundled_modules()
-    chess = get_interaction_module("emporia:chess:v1")
-    assert InteractionModule.HAS_CLOCK_PHASE is False and chess.clock_phase({}, 0.0) is None
-    assert chess.on_finished({}, {}) is None
+    duel = get_interaction_module("emporia:duel:v1")
+    assert InteractionModule.HAS_CLOCK_PHASE is False and duel.clock_phase({}, 0.0) is None
+    assert duel.on_finished({}, {}) is None
     assert get_interaction_module("emporia:tesseract:v1").HAS_CLOCK_PHASE is True

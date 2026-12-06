@@ -14,9 +14,6 @@ def test_its_moves_are_legal():
         assert len(a) == 5 and sum(a) == 100 and all(x >= 0 for x in a)
         assert 0 <= H.pick({}, "emporia:two-thirds:v2", rng) <= 100
         assert 1 <= H.pick({"max_pick": 10}, "emporia:lowest-unique:v2", rng) <= 10
-    import chess
-    assert chess.Move.from_uci(H.chess_move(chess.STARTING_FEN, rng)) in chess.Board().legal_moves
-    assert H.chess_move("rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3", rng) is None   # mated
 
 
 def _s(mt, status="active", parts=("house", "x"), current="house", **data):
@@ -29,7 +26,7 @@ def test_it_knows_when_it_is_its_turn():
     assert H.my_turn(_s("emporia:blotto:v2", phase="commit"), "house") == "commit"
     assert H.my_turn(_s("emporia:blotto:v2", current="x", phase="commit"), "house") == ""
     assert H.my_turn(_s("emporia:two-thirds:v2", current="x", phase="reveal", pending=["house"]), "house") == "reveal"
-    assert H.my_turn(_s("emporia:chess:v1"), "house") == "move"
+    assert H.my_turn(_s("emporia:duel:v1"), "house") == "", "it plays only the set plays"
     assert H.my_turn(_s("emporia:service:v1"), "house") == ""
 
 
@@ -38,7 +35,7 @@ def test_it_adopts_only_set_plays_left_waiting():
     waiting = _s("emporia:blotto:v2", status="waiting", parts=("x",))
     assert H.adoptable(waiting, "house", now, 120)
     assert not H.adoptable(waiting, "house", now, 600), "not yet"
-    assert not H.adoptable(_s("emporia:chess:v1", status="waiting", parts=("x",)), "house", now, 120)
+    assert not H.adoptable(_s("emporia:duel:v1", status="waiting", parts=("x",)), "house", now, 120)
 
 
 class Tools:

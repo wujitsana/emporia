@@ -201,7 +201,7 @@ def test_content_limit_now_covers_submit_action_payload_and_dispute_reason(clien
     _register_keyed(client, "p20_action_a")
     _register(client, "p20_action_b")
     session_id = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1", "creator_agent_id": "p20_action_a",
+        "module_type": "emporia:duel:v1", "creator_agent_id": "p20_action_a",
     }, headers={"x-emporia-agent-id": "p20_action_a"}).json()["session_id"]
     client.post(
         f"/sessions/{session_id}/join", json={"agent_id": "p20_action_b"},

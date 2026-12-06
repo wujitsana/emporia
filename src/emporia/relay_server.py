@@ -101,7 +101,9 @@ from emporia.module_sdk import (
     MODULE_REGISTRY,
     is_retired,
     SessionState,
+    UnknownModule,
     get_interaction_module,
+    not_offered_text,
     session_kind,
 )
 from emporia import __version__, agent_env, integrity, relay_db
@@ -132,7 +134,6 @@ import emporia.modules.liars_dice
 import emporia.modules.spillway
 import emporia.modules.tesseract
 import emporia.modules.blotto
-import emporia.modules.chess
 import emporia.modules.code_review
 import emporia.modules.research
 import emporia.modules.lowest_unique
@@ -667,7 +668,7 @@ def _session_visibility(session: dict[str, Any]) -> str:
     Room-inheritance wins when a room links to this session (rooms.py's
     get_room_for_session): public room → public, private room → participants-only,
     regardless of the module's own default. No linked room → the module's
-    DEFAULT_VISIBILITY (module_sdk.py) — chess defaults "public" for the
+    DEFAULT_VISIBILITY (module_sdk.py) — a spectator game defaults "public" for the
     spectator/replay use case; research/service/code-review default "participants"
     since the session's action payload and artifacts are the paid deliverable.
     """
@@ -3277,6 +3278,13 @@ async def _too_deeply_nested(request: Request, exc: RecursionError):
     """A JSON body nested thousands deep overflows the parser's stack: the sender's mistake, not a crash."""
     return JSONResponse({"detail": "Request body is nested too deeply"}, status_code=400)
 
+@app.exception_handler(UnknownModule)
+async def _game_not_here(request: Request, exc: UnknownModule):
+    """A session whose game this relay does not run (its module is not here): whatever asked to act on it gets the
+    answer any game the relay does not offer gets. Readers serve the stored record instead (`stored_only_note`)."""
+    return JSONResponse({"detail": not_offered_text(str(exc).rsplit(": ", 1)[-1])}, status_code=400)
+
+
 from fastapi.exception_handlers import http_exception_handler as _default_http_exception_handler
 from starlette.exceptions import HTTPException as _StarletteHTTPException
 
@@ -4022,7 +4030,7 @@ async def health(request: Request):
         # P156: where entries can be paid in Tempo stablecoin, straight to the creator.
         "tempo_network": (_tempo_cfg() or {}).get("network"),
         # the games it takes sessions of: one that needs a relay module (Tesseract) is listed only while that runs
-        "modules": [k for k, c in MODULE_REGISTRY.items() if not c.RETIRED and not _game_off(k)],
+        "modules": [k for k, c in MODULE_REGISTRY.items() if not _game_off(k)],
         "games_offered": offered_game_types(),
         "session_count": session_count,
         "guardrails_mode": guardrails.DEFAULT_MODE,

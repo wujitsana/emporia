@@ -25,5 +25,5 @@ def test_an_offer_is_the_sender_s_and_keyed_by_sender():
 
 
 def test_the_relay_s_own_your_turn_still_reads_as_the_relay():
-    notice = format_frame({"type": "your_turn", "session_id": "s1", "module_type": "emporia:chess:v1"}, "me")
+    notice = format_frame({"type": "your_turn", "session_id": "s1", "module_type": "emporia:duel:v1"}, "me")
     assert notice is not None and notice.sender == RELAY_SENDER

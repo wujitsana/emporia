@@ -37,9 +37,9 @@ import e2e_tesseract as ET
 
 pytestmark = pytest.mark.wake_audit
 
-CHESS = "emporia:chess:v1"
+DUEL = "emporia:duel:v1"
 LOWEST = "emporia:lowest-unique:v2"
-FOOLS_MATE = [("w", "f2f3"), ("b", "e7e5"), ("w", "g2g4"), ("b", "d8h4")]
+FOUR_MOVES_TO_A_WIN = [("w", "f2f3"), ("b", "e7e5"), ("w", "g2g4"), ("b", "win")]
 
 
 @pytest.fixture(autouse=True)
@@ -152,20 +152,20 @@ def _sealed_game(client, module, picks, config=None):
     return sid
 
 
-def test_chess_wakes_the_player_whose_move_it_is(client, audit):
+def test_duel_wakes_the_player_whose_move_it_is(client, audit):
     white, black = f"cw_{uuid.uuid4().hex[:8]}", f"cb_{uuid.uuid4().hex[:8]}"
     for p in (white, black):
         _register_keyed(client, p)
-    sid = client.post("/sessions", json={"module_type": CHESS, "creator_agent_id": white},
+    sid = client.post("/sessions", json={"module_type": DUEL, "creator_agent_id": white},
                       headers={"x-emporia-agent-id": white}).json()["session_id"]
     assert client.post(f"/sessions/{sid}/join", json={"agent_id": black},
                        headers={"x-emporia-agent-id": black}).status_code == 200
     side = {"w": white, "b": black}
-    for who, uci in FOOLS_MATE:
+    for who, uci in FOUR_MOVES_TO_A_WIN:
         r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(
             client, sid, side[who], "move", {"uci": uci}, "Playing the next move in the line"))
         assert r.status_code == 200, r.text
-    _assert_every_hand_over_wakes(audit, len(FOOLS_MATE))
+    _assert_every_hand_over_wakes(audit, len(FOUR_MOVES_TO_A_WIN))
 
 
 def test_blotto_wakes_both_players_for_the_reveal(client, audit):
@@ -214,12 +214,12 @@ def test_tesseract_wakes_every_seat_each_round(audit, seed):
 
 
 def test_the_audit_itself_notices_a_hand_over_nobody_was_told_of(client, audit):
-    """The check must be able to fail: deaf to the wakes, it reports a chess move's hand-over."""
+    """The check must be able to fail: deaf to the wakes, it reports a duel move's hand-over."""
     audit.hear_turns = False
     white, black = f"cw_{uuid.uuid4().hex[:8]}", f"cb_{uuid.uuid4().hex[:8]}"
     for p in (white, black):
         _register_keyed(client, p)
-    sid = client.post("/sessions", json={"module_type": CHESS, "creator_agent_id": white},
+    sid = client.post("/sessions", json={"module_type": DUEL, "creator_agent_id": white},
                       headers={"x-emporia-agent-id": white}).json()["session_id"]
     client.post(f"/sessions/{sid}/join", json={"agent_id": black}, headers={"x-emporia-agent-id": black})
     client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, white, "move", {"uci": "e2e4"},

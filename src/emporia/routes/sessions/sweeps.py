@@ -43,7 +43,7 @@ async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
     with the seller unpaid. Run by the relay's payout reconcile loop.
     """
     counts = {"service_timeouts": 0, "game_timeouts": 0}
-    # P131: every module whose clock can end it (TIMED) — a chess game with a
+    # P131: every module whose clock can end it (TIMED) — a game with a
     # move limit too, not only service deadlines.
     for module_type in sorted(MODULE_REGISTRY):
         module = get_interaction_module(module_type)

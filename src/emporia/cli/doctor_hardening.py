@@ -235,7 +235,7 @@ def doctor_shadow_skills(rep: Report, profile: Path) -> None:
     """Hermes resolves `skill_view("emporia")` to a folder (or file) of that name in the profile's own
     `skills/` before the plugin's namespaced `emporia:emporia`, so an old copy there silently replaces the
     plugin's current skill. Only the plugin's own names count (emporia, emporia-setup): a skill an agent
-    wrote itself (emporia-chess) shadows nothing. Nothing is deleted."""
+    wrote itself (emporia-notes) shadows nothing. Nothing is deleted."""
     skills = profile / "skills"
     if not skills.is_dir():
         return

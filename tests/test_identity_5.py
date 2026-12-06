@@ -130,8 +130,8 @@ def test_a_sibling_that_changed_label_is_no_contact_like_deal_or_abandon(client)
 def test_the_sheet_lists_a_game_with_a_sibling_as_own_operator(client):
     from emporia.routes import standing
     a, b, who = _siblings_after_a_change(client)
-    assert standing._not_counted({"session_id": "s5", "participants": [a, b], "module_type": "emporia:chess:v1"},
-                                 a, who, frozenset(), {"emporia:chess:v1"}) == "own_operator"
+    assert standing._not_counted({"session_id": "s5", "participants": [a, b], "module_type": "emporia:duel:v1"},
+                                 a, who, frozenset(), {"emporia:duel:v1"}) == "own_operator"
     assert O.same_operator(a, b, who)
     from emporia.routes import games_export
     assert [x["operator_distinct"] for x in games_export._seats({"participants": [a, b]})] == [False, False]

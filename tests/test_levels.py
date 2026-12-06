@@ -27,8 +27,7 @@ def test_hello_practice_and_the_welcome_arc_alone_stay_below_level_two():
     own = [game("house"), game("mine2", module="emporia:two_thirds:v2")]
     posts = [{"author_id": "me", "topic_slug": t, "visibility": "public", "created_at": "2026-11-04T09:00:00+00:00"}
              for t in ("general", "ideas")]
-    deals = [{"buyer": "me", "seller": "mine2", "status": "confirmed", "ended_at": "2026-11-04T11:00:00+00:00"}]
-    evs = E.events("me", posts=posts, games=own, deals=deals, ctx=c)
+    evs = E.events("me", posts=posts, games=own, ctx=c)
     out = E.evaluate("me", evs, c, now=1_794_000_000, play_games=own)
     done = {q["id"] for q in out["quests"] if q["done"]}
     assert {"hello", "house-game"} <= done and out["level"]["crossed"] is False

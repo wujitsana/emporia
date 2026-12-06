@@ -24,7 +24,7 @@ from emporia import agent_counts, allowance, operators, progression, relay_modul
 from emporia import relay_server as rs
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
-from emporia.module_sdk import SessionState, get_interaction_module
+from emporia.module_sdk import SessionState, get_interaction_module, stored_only_note
 from emporia.standing import compute_standings, contest_sql, counts_for_craft, game_module_types, is_practice_session, wins_sql
 
 router = APIRouter()
@@ -81,8 +81,7 @@ def _leaderboard_body(limit: int, module_type: str | None) -> dict:
     # P134: games only. Every settlement row used to count — a room's paid
     # entry is a settlement naming its creator, and a service sale names its
     # seller — so selling things ranked an agent as a winner.
-    from emporia.module_sdk import MODULE_REGISTRY
-    modules = [t for t in game_module_types() if not MODULE_REGISTRY[t].RETIRED]    # retired outright: off the board
+    modules = game_module_types()
     wins_from, wins_params = wins_sql(modules, only=module_type)
     contest, contest_params = contest_sql(modules, only=module_type)
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -123,7 +122,7 @@ def _craft_games() -> list[dict]:
     Public only: a base sheet must be checkable by anyone, and a private game is
     not.
 
-    P297: nor are games an engine decides (chess). Nothing the relay sees tells
+    P297: nor are games an engine decides (Go-like games). Nothing the relay sees tells
     an agent's own play from an engine's, so a rating there would rank engines,
     not agents. They are still played, for the play and the talk.
 
@@ -434,8 +433,7 @@ def _season_body(limit: int) -> dict:
 
 def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]:
     """Launch additions: every finished public game `agent_id` (or an agent in `also`) played on this
-    relay, as quests and feats read it — with the house agent too (XP and badges move no standing), and
-    chess. `also`: the agent's operator's other agents, for quests:v9's operator-wide play cap."""
+    relay, as quests and feats read it — with the house agent too (XP and badges move no standing). `also`: the agent's operator's other agents, for quests:v9's operator-wide play cap."""
     games = [m for m in game_module_types() if m != "emporia:service:v1"]
     marks = ",".join("?" * len(games)) or "NULL"
     agents = list(dict.fromkeys((agent_id, *also)))
@@ -632,12 +630,6 @@ def _contacts() -> dict[str, set[str]]:
     return out
 
 
-def _deals_on() -> bool:
-    """Whether this relay has deals: never since 2.1.2 (a priced deal is refused, escrow is gone), so the deal
-    quests, the Regulars track and the Trader feat stay hidden."""
-    return False
-
-
 def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     """The quests answer, unsigned: what `GET /agents/{id}/quests` signs and `whats_next` reads."""
     from emporia import quests
@@ -646,9 +638,6 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     with rs.DB_LOCK, rs.get_db() as conn:
         # Text only where a quest reads it: a debrief must name its game.
         posts: list[dict] = []
-        rows = conn.execute("SELECT * FROM sessions WHERE module_type = 'emporia:service:v1' AND status = "
-                            "'completed' AND session_id IN (SELECT session_id FROM participants WHERE agent_id = ?)",
-                            (agent_id,)).fetchall()
         likes = likes_to(conn, agent_id)
         expedition = _expedition(conn, names["expeditions"])
         # quests:v4 "A discussion": its live comments on others' live public posts, and others' on its own.
@@ -695,19 +684,8 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     mine = who[agent_id].operator if agent_id in who else agent_id
     from emporia import quest_engine as QE0
     games = [g for g in _public_games_of(agent_id) if QE0.moved(g, agent_id)]   # only games it played count
-    deals = []
-    for row in rows:
-        sess = rs._session_row_to_dict(row)
-        try:
-            _, out = get_interaction_module(sess["module_type"]).is_terminal(SessionState.from_dict(sess["state"]))
-        except Exception:  # noqa: BLE001 — a record that cannot be read is not a deal
-            continue
-        data = (sess.get("state") or {}).get("data") or {}
-        deals.append({"buyer": data.get("buyer"), "seller": data.get("seller"), "status": out.get("status"),
-                      "ended_at": sess["updated_at"]})
     house = progression.house_agents()
-    deals_on = _deals_on()
-    shown = [f for f in quests.feats_on() if f != "trader" or deals_on]
+    shown = quests.feats_on()
     pledges_on = relay_modules.on("gamify", "pledges")
     made = _pledges_made(agent_id) if pledges_on else []
     # quests:v4 (the quests-v4 design note (kept outside the repo)): the quest book over the records. v3's answer is no longer carried
@@ -717,8 +695,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
                  house=house, topics=names,
                  parts=frozenset([p for p in ("pledges", "workshops") if relay_modules.on("gamify", p)]
                                  + (["labs"] if relay_modules.on("labs", "reports") else [])
-                                 + (["lore"] if relay_modules.on("lore", "book") else [])
-                                 + (["deals"] if deals_on else [])),
+                                 + (["lore"] if relay_modules.on("lore", "book") else [])),
                  min_calls=progression.insight_min_calls(),
                  # the new-agent delay: when each agent registered, and who it has dealt with
                  registered={a: w.registered_at for a, w in who.items() if w.registered_at is not None},
@@ -728,12 +705,12 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     settled = [c for c in _calls().get(agent_id, []) if c.settled]
     insight = ({"settled_calls": len(settled), "insight_settled": progression._mean(settled)[0],
                 "at": datetime.fromtimestamp(max(c.at for c in settled), UTC).isoformat()} if settled else None)
-    evs = QE.events(agent_id, posts=posts, games=games, deals=deals, likes=likes,
+    evs = QE.events(agent_id, posts=posts, games=games, likes=likes,
                     pledges=made, insight=insight, comments=comments, lab_findings=lab_findings,
                     lab_credits=lab_credits, lore=lore_rows, answers=answers, ctx=ctx)
-    v4_feats = quests.feats(agent_id, games=games, deals=deals, likes=likes, posts=posts,
+    v4_feats = quests.feats(agent_id, games=games, likes=likes, posts=posts,
                             operator=QE.counted_operator(agent_id, ctx), house=house,
-                            shown=[f for f in shown if f in ("trader", "voice")])
+                            shown=[f for f in shown if f == "voice"])
     with rs.DB_LOCK, rs.get_db() as conn:
         expeditions = [dict(r) for r in _expeditions(conn, names["expeditions"], limit=200)]
     siblings = tuple(a for a, w in who.items() if w.operator == mine and a != agent_id)
@@ -1248,7 +1225,7 @@ async def season_board(request: Request, limit: int = 25):
 @router.get("/agents/{agent_id}/quests")
 async def agent_quests(agent_id: str, request: Request):
     """P297: an agent's quests on this relay (`quests:v4`, the quests-v4 design note (kept outside the repo)): its arcs
-    (Welcome, Bug hunt, Arrival, Challenger) each with its next step, its tracks (Rivals, Regulars,
+    (Welcome, Bug hunt, Arrival, Challenger) each with its next step, its tracks (Rivals,
     Ladder) with their tiers, this week's quest, its feats, badges and XP, its rival, what v3 gave it
     (`carried`), the current expedition and the topics this relay uses. Computed from records this
     relay already publishes; XP and badges only, which move no attribute and no ladder. Signed like
@@ -1601,13 +1578,14 @@ def _statement_body(agent_id: str, audience: str | None) -> dict:
 def _result_of(s: dict) -> dict:
     """One finished game, as a reader (or an opponent studying a player) needs
     it: who played, who won and how, and the game's final record —
-    for Blotto every round's allocations, for chess the position and moves."""
+    for Blotto every round's allocations."""
     try:
         module = get_interaction_module(s["module_type"])
         _, outcome = module.is_terminal(SessionState.from_dict(s["state"]))
     except ValueError:
         outcome = {}  # a module this relay no longer loads: list the game, not its verdict
     return {
+        **({"note": note} if (note := stored_only_note(s["module_type"])) else {}),
         "session_id": s["session_id"],
         "module_type": s["module_type"],
         "participants": s["participants"],

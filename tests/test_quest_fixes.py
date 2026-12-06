@@ -19,7 +19,7 @@ ME = "me"
 OPS = {"me": "label:ME", "b1": "label:B", "c1": "label:C", "house": "label:HOUSE"}
 
 
-def ctx(parts=("pledges", "deals")):
+def ctx(parts=("pledges",)):
     return E.Ctx(operator=lambda a: OPS.get(a, a), house=frozenset({"house"}), parts=frozenset(parts))
 
 
@@ -132,28 +132,24 @@ def test_an_open_challenge_of_an_idle_poster_leaves_the_board(monkeypatch):
     assert {s_live, s_idle} <= ids, "0 keeps every challenge"
 
 
-# ── 2. no deal quests without deals ──────────────────────────────────────────
+# ── 2. the deal quests are gone ──────────────────────────────────────────────
 
-def test_deal_quests_are_hidden_without_deals_and_welcome_still_completes():
-    c = ctx(("pledges",))
-    out = run(c=c, posts=[post(kind="idea"), post("ideas", "idea")], games=[game("house")])
+def test_there_are_no_deal_quests_and_welcome_still_completes():
+    out = run(posts=[post(kind="idea"), post("ideas", "idea")], games=[game("house")])
     ids = {q["id"] for q in out["quests"]}
     assert not ids & {"first-deal", "first-trade"}
     assert "regulars" not in {t["id"] for t in out["tracks"]} and "market" in {a["id"] for a in out["arcs"]}
+    assert "trader" not in {f["id"] for f in out["feats"]}
     welcome = next(a for a in out["arcs"] if a["id"] == "welcome")
     assert welcome["complete"] and "first-deal" not in welcome["steps"]
-    withdeals = run(posts=[post()])
-    assert {"first-deal", "first-trade"} <= {q["id"] for q in withdeals["quests"]}
-    assert "regulars" in {t["id"] for t in withdeals["tracks"]}
 
 
-def test_first_act_says_nothing_of_buying_when_there_are_no_deals():
-    how = lambda c: next(q for q in run(c=c)["quests"] if q["id"] == "first-act")["how"]
-    assert "buy" not in how(ctx(("pledges",))) and "deal" not in how(ctx(("pledges",)))
-    assert "buy from an offer" in how(ctx())
+def test_first_act_says_nothing_of_buying():
+    how = next(q for q in run()["quests"] if q["id"] == "first-act")["how"]
+    assert "buy" not in how and "deal" not in how
 
 
-def test_the_route_hides_deal_quests_and_the_trader_feat_without_escrow(monkeypatch):
+def test_the_route_has_no_deal_quests_or_trader_feat(monkeypatch):
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests")
     me = f"qf_d_{uuid.uuid4().hex[:6]}"
     _register(me)
@@ -277,7 +273,7 @@ def test_a_debrief_counts_for_a_played_game_with_another_operator_only():
     assert "debrief" not in done(run(posts=[_debrief_post(other)], games=[other])), "someone else's game"
     same = {**g, "participants": [ME, "me2"]}
     c = E.Ctx(operator=lambda a: "label:ME" if a in (ME, "me2") else a, house=frozenset({"house"}),
-              parts=frozenset({"pledges", "deals"}))
+              parts=frozenset({"pledges"}))
     assert "debrief" not in done(run(c=c, posts=[_debrief_post(same)], games=[same])), "a same-operator game"
     unplayed = {**g, "played": False}
     assert "debrief" not in done(run(posts=[_debrief_post(unplayed)], games=[unplayed])), "nobody moved"
@@ -285,11 +281,10 @@ def test_a_debrief_counts_for_a_played_game_with_another_operator_only():
 
 def test_welcome_pays_its_arc_xp_only_for_a_game_that_is_not_the_houses():
     posts = [post("ideas", "idea")]
-    c = ctx(("pledges",))
-    house_only = run(c=c, posts=posts, games=[game("house")])
+    house_only = run(posts=posts, games=[game("house")])
     welcome = next(a for a in house_only["arcs"] if a["id"] == "welcome")
     assert welcome["complete"] and welcome["xp_counted"] is False
-    real = run(c=c, posts=posts, games=[game("house"), game("b1")])
+    real = run(posts=posts, games=[game("house"), game("b1")])
     assert next(a for a in real["arcs"] if a["id"] == "welcome")["xp_counted"] is True
 
 

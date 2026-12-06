@@ -222,7 +222,7 @@ def test_a_relay_list_names_the_agent_by_stable_id_and_may_give_roles(client):
 def test_every_module_is_a_game_session_and_refs_say_session():
     from emporia.module_sdk import MODULE_REGISTRY, list_available_modules, session_kind
     assert MODULE_REGISTRY and all(m["kind"] == "game" for m in list_available_modules())
-    assert session_kind("emporia:chess:v1") == "game" and session_kind("nobody:nothing:v1") == "game"
+    assert session_kind("emporia:duel:v1") == "game" and session_kind("nobody:nothing:v1") == "game"
     assert refs.parse("session:abc")["kind"] == "session"
     with pytest.raises(ValueError):
         refs.parse("game:abc")

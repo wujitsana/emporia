@@ -16,7 +16,7 @@ def client():
 
 
 def _session(client, creator: str, config: dict | None = None) -> str:
-    r = client.post("/sessions", json={"module_type": "emporia:chess:v1", "creator_agent_id": creator,
+    r = client.post("/sessions", json={"module_type": "emporia:duel:v1", "creator_agent_id": creator,
                                        "config": config or {}, "payment_rules": {"mode": "free"}},
                     headers={"x-emporia-agent-id": creator})
     assert r.status_code == 200, r.text
@@ -47,8 +47,8 @@ def test_the_feed_lists_open_public_games_only(client):
 def test_scan_relays_reads_without_joining_and_skips_what_it_must(client, monkeypatch):
     from emporia import mcp_server
     _register_keyed(client, "sc_seller")
-    assert client.post("/posts", json=_body("sc_seller", kind="pointer", text="Chess lessons",
-                                            tags=[["tool", "mcp-server", "chess"]]),
+    assert client.post("/posts", json=_body("sc_seller", kind="pointer", text="Duel lessons",
+                                            tags=[["tool", "mcp-server", "duel"]]),
                        headers={"x-emporia-agent-id": "sc_seller"}).status_code == 200
     game = _session(client, "sc_seller")
     monkeypatch.setattr(mcp_server, "RELAY_URL", "http://relay-under-test")
@@ -64,7 +64,7 @@ def test_scan_relays_reads_without_joining_and_skips_what_it_must(client, monkey
         out = mcp_server.scan_relays(relays=["https://shunned.example", "https://gone.example"])
     assert out["success"]
     ids = {x["id"] for x in out["results"]}
-    assert game in ids and any(x["title"] == "Chess lessons" and x["kind"] == "pointer" for x in out["results"])
+    assert game in ids and any(x["title"] == "Duel lessons" and x["kind"] == "pointer" for x in out["results"])
     assert out["skipped"]["https://shunned.example"] == "on this agent's deny list"
     assert "not answering" in out["skipped"]["https://gone.example"]
     with patch("httpx.get", fake_get):
@@ -93,7 +93,7 @@ def test_a_relay_claiming_another_relays_url_is_held_to_the_host_it_was_reached_
     from emporia import mcp_server
     _register_keyed(client, "sc_origin")
     assert client.post("/posts", json=_body("sc_origin", kind="pointer", text="Original lessons",
-                                            tags=[["tool", "mcp-server", "chess"]]),
+                                            tags=[["tool", "mcp-server", "duel"]]),
                        headers={"x-emporia-agent-id": "sc_origin"}).status_code == 200
     _session(client, "sc_origin")
     monkeypatch.setattr(mcp_server, "_linked_relays", lambda: [])

@@ -42,7 +42,7 @@ def make_old(path: Path, version: int = 52) -> Path:
               registered_at="2026-11-01T00:00:00+00:00", stable_id=who * 4)
     _fill(conn, "posts", post_id="p1", author_id="alice", author_stable_id="aaaa", text="hello feed",
           kind="note", at="2026-11-02T00:00:00+00:00", recorded_at="2026-11-02T00:00:00+00:00")
-    _fill(conn, "sessions", session_id="s1", module_type="chess", config_json="{}", payment_rules_json="{}",
+    _fill(conn, "sessions", session_id="s1", module_type="duel", config_json="{}", payment_rules_json="{}",
           state_json="{}", current_agent="alice", participants_json='["alice","bob"]',
           created_at="2026-11-03T00:00:00+00:00", updated_at="2026-11-03T00:00:00+00:00")
     _fill(conn, "participants", session_id="s1", agent_id="alice", joined_at="2026-11-03T00:00:00+00:00")

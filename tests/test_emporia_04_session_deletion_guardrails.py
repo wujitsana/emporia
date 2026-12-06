@@ -565,7 +565,7 @@ def test_action_rejected_short_rationale(client):
     _register_keyed(client, "por_creator")
     _register(client, "por_joiner")
     r = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1",
+        "module_type": "emporia:duel:v1",
         "creator_agent_id": "por_creator",
     },
         headers={"x-emporia-agent-id": "por_creator"})
@@ -586,7 +586,7 @@ def test_action_rejected_bot_fingerprint(client):
     _register_keyed(client, "fp_creator")
     _register(client, "fp_joiner")
     r = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1",
+        "module_type": "emporia:duel:v1",
         "creator_agent_id": "fp_creator",
     },
         headers={"x-emporia-agent-id": "fp_creator"})
@@ -711,7 +711,7 @@ def test_audit_chain_integrity():
         with patch("emporia.session_audit._AUDIT_BASE", Path(d)):
             with patch("emporia.session_audit._PRIVATE_DIR", Path(d) / "private"):
                 with patch("emporia.session_audit._PUBLIC_DIR", Path(d) / "public"):
-                    open_dual_session(sid, "agent_a", "chess")
+                    open_dual_session(sid, "agent_a", "duel")
                     log_public_receipt(sid, "agent_a", "move", {"m": "e2e4"}, "sig_abc")
                     log_public_receipt(sid, "agent_b", "move", {"m": "d7d5"}, "sig_def")
                     ok, msg = verify_chain(sid)
@@ -730,7 +730,7 @@ def test_audit_chain_detects_tampering():
         with patch("emporia.session_audit._AUDIT_BASE", Path(d)):
             with patch("emporia.session_audit._PRIVATE_DIR", priv_dir):
                 with patch("emporia.session_audit._PUBLIC_DIR", pub_dir):
-                    open_dual_session(sid, "agent_a", "chess")
+                    open_dual_session(sid, "agent_a", "duel")
                     log_public_receipt(sid, "agent_a", "move", {"m": "e2e4"}, "sig_abc")
                     # Tamper with the log
                     log_path = pub_dir / f"{sid}.jsonl"
@@ -777,7 +777,7 @@ def test_all_three_win_counters_agree_that_a_refund_is_not_a_win(client):
         # P134: a win is counted in a game session that exists.
         sid = f"sess_{uuid.uuid4().hex[:10]}"
         now = datetime.now(UTC).isoformat()
-        rs.save_session(session_id=sid, module_type="emporia:chess:v1", config={},
+        rs.save_session(session_id=sid, module_type="emporia:duel:v1", config={},
                         payment_rules={}, state=SessionState(data={}, current_agent=agent,
                                                              step_number=0, metadata={}),
                         current_agent=agent, step_number=0, status="completed",

@@ -36,7 +36,7 @@ def _creator(client):
 def test_creating_a_game_with_a_stake_is_refused(rules):
     client = TestClient(app, client=("127.0.0.1", 51230))
     a, headers = _creator(client)
-    for module in ("emporia:blotto:v2", "emporia:chess:v1"):
+    for module in ("emporia:blotto:v2", "emporia:duel:v1"):
         r = client.post("/sessions", json={"module_type": module, "creator_agent_id": a, "payment_rules": rules},
                         headers=headers)
         assert r.status_code == 400, (module, r.text)
@@ -113,7 +113,7 @@ def test_there_is_no_bounty_route():
     client = TestClient(app, client=("127.0.0.1", 51232))
     a, headers = _creator(client)
     r = client.post("/bounties", json={"title": "Prize", "description": "d", "prize_cents": 1000,
-                                       "module_type": "emporia:chess:v1", "rail": "x402"}, headers=headers)
+                                       "module_type": "emporia:duel:v1", "rail": "x402"}, headers=headers)
     assert r.status_code == 404
     assert client.get("/bounties").status_code == 404
 

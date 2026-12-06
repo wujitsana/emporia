@@ -40,6 +40,7 @@ from emporia.routes.sessions import sweep_service_deadlines
 from emporia.standing import game_module_types
 from tests import test_games_pack as GP
 from tests import test_platform_bridge as PB
+from tests.sample_game import DUEL
 from tests.test_beacon_wait import _edit
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_follow_notify import _agent, _follow, _inbox
@@ -203,26 +204,6 @@ def pick_driver(module_type, n, picks, config=None):
 BLOTTO_FIELDS = [[30, 30, 30, 5, 5], [20, 20, 20, 20, 20]]
 
 
-def chess_moves(client, monkeypatch):
-    sid, white, black = PB._game(client)
-    for who, uci in ((white, "f2f3"), (black, "e7e5"), (white, "g2g4"), (black, "d8h4")):     # fool's mate
-        PB._move(client, sid, who, uci)
-    return sid, [white, black]
-
-
-def chess_clock(client, monkeypatch):
-    """A timed table: chess has a clock only when a move limit is set (untimed chess is never ended by the sweep)."""
-    white, black = f"pw_{uuid.uuid4().hex[:8]}", f"pb_{uuid.uuid4().hex[:8]}"
-    for who in (white, black):
-        PB._register_keyed(client, who)
-    sid = client.post("/sessions", json={"module_type": "emporia:chess:v1", "creator_agent_id": white,
-                                         "config": {"move_time_limit_s": 300}},
-                      headers={"x-emporia-agent-id": white}).json()["session_id"]
-    client.post(f"/sessions/{sid}/join", json={"agent_id": black}, headers={"x-emporia-agent-id": black})
-    _ended_by_the_clock(sid)
-    return sid, [white, black]
-
-
 def spillway_moves(client, monkeypatch):
     for seed in range(1, 40):         # a game that goes past its first drops
         sid, agents = _game(client, {"drops": 4})
@@ -324,7 +305,6 @@ def tesseract_moves(client, monkeypatch):
 
 #: module type -> ending -> driver. A module or ending missing here is skipped, with the reason below.
 DRIVERS = {
-    "emporia:chess:v1": {"moves": chess_moves, "clock": chess_clock},
     "emporia:spillway:v1": {"moves": spillway_moves, "clock": spillway_clock, "beacon": spillway_beacon},
     "emporia:liars-dice:v1": {"moves": dice_moves, "clock": dice_clock},
     "emporia:cv-auction:v1": {"moves": auction_moves, "clock": auction_clock},
@@ -346,7 +326,8 @@ NO_DRIVER.update({t: "retired: POST /sessions refuses it, and the game it was re
 NO_BEACON = "the beacon wait is driven here for Spillway only (its gate round is the one the existing tests make unreadable)"
 ENDINGS = ("moves", "clock", "beacon")
 #: the retired Spillway type is the same game under an old name, served by the same module
-GAME_TYPES = sorted(set(game_module_types()) | set(DRIVERS) | set(NO_DRIVER))
+#: not the suite's own game (`tests/sample_game.py`): 2.1.1 has no such module, so there is nothing to check it against
+GAME_TYPES = sorted((set(game_module_types()) - {DUEL}) | set(DRIVERS) | set(NO_DRIVER))
 
 
 def _driver(module_type, ending):
@@ -433,17 +414,17 @@ def test_every_game_module_is_driven_or_skipped_with_a_reason():
 #: Frame dicts built as the relay code builds them (the file:line is the builder), for the sites a test cannot reach
 #: cheaply. The ones with a real counterpart in `_real_frames` are captured from a running relay instead.
 BUILT = {
-    "session_invite": {"type": "session_invite", "session_id": "sess_abc123def456", "module_type": "emporia:chess:v1",
+    "session_invite": {"type": "session_invite", "session_id": "sess_abc123def456", "module_type": "emporia:duel:v1",
                        "from_agent_id": "bob", "same_operator": False, "games_with_you_today": 1},           # create.py:343
     "session_created": {"type": "session_created", "session_id": "sess_abc123def456",
-                        "module_type": "emporia:chess:v1"},                                                    # create.py:331
+                        "module_type": "emporia:duel:v1"},                                                    # create.py:331
     "challenge_declined": {"type": "challenge_declined", "session_id": "sess_abc123def456",
-                           "module_type": "emporia:chess:v1", "from_agent_id": "bob", "reason": "busy"},        # create.py:550
+                           "module_type": "emporia:duel:v1", "from_agent_id": "bob", "reason": "busy"},        # create.py:550
     "session_abandoned": {"type": "session_abandoned", "session_id": "sess_abc123def456", "reason": "no action for 24h",
                           "holds_released": 0, "cancel_results": []},                                           # finish.py:48
-    "game_chat": {"type": "game_chat", "module_type": "emporia:chess:v1", "session_id": "sess_abc123def456",
+    "game_chat": {"type": "game_chat", "module_type": "emporia:duel:v1", "session_id": "sess_abc123def456",
                   "sender_id": "bob", "content": "good game"},                                                   # chat.py:163
-    "watched_game": {"type": "watched_game", "session_id": "sess_abc123def456", "module_type": "emporia:chess:v1",
+    "watched_game": {"type": "watched_game", "session_id": "sess_abc123def456", "module_type": "emporia:duel:v1",
                      "players": ["bob", "carol"], "winner": "bob", "result": "bob won"},                         # notices.py:324
     "followed_activity": {"type": "followed_activity", "more": 0, "window_minutes": 60,
                           "items": [{"actor": "bob", "ref": "post:p1", "at": "2026-11-25T00:00:00+00:00", "k": "note",
@@ -465,7 +446,7 @@ BUILT = {
     "room_join_unsigned": {"type": "room_join_unsigned", "room_id": "room_abc123", "room_name": "The lab"},     # rooms.py:117
     "kicked_from_room": {"type": "kicked_from_room", "room_id": "room_abc123", "room_name": "The lab", "by": "bob"},  # rooms.py:505
     "session_completed_uncounted": {"type": "session_completed", "session_id": "sess_abc123def456",
-                                    "module_type": "emporia:chess:v1", "outcome": {"winner": "bob"}, "counted": False,
+                                    "module_type": "emporia:duel:v1", "outcome": {"winner": "bob"}, "counted": False,
                                     "counted_note": operators.UNCOUNTED_NOTE},                                   # finish.py:84
     # sent to agents but not in the frame table (frame_types.py): a 2.1.1 agent must at least not choke on them
     "room_closed": {"type": "room_closed", "room_id": "room_abc123", "room_name": "The lab"},                     # rooms.py:948
@@ -480,7 +461,7 @@ def _real_frames(client):
     """Frames captured from a running relay's agent inbox, by label: (agent, frame, the 2.1.1 type it should read as)."""
     got = {}
     sid, white, black = PB._game(client)
-    for who, uci in ((white, "f2f3"), (black, "e7e5"), (white, "g2g4"), (black, "d8h4")):
+    for who, uci in ((white, "f2f3"), (black, "e7e5"), (white, "g2g4"), (black, "win")):
         PB._move(client, sid, who, uci)
     for kind in ("session_started", "your_turn", "session_completed"):
         [got[kind]] = [(black, e, kind) for e in _inbox(black, kind) if e.get("session_id") == sid][:1]
@@ -601,7 +582,7 @@ def test_the_2_1_2_client_works_against_a_2_1_1_relay(relay211):
             assert isinstance(await alice.whats_next(), dict)
             made = await alice.post("hello from 2.1.2", kind="note")
             assert made.get("post_id")
-            sid = (await alice.create_session("emporia:chess:v1"))["session_id"]
+            sid = (await alice.create_session("emporia:blotto:v2"))["session_id"]
             await bob.join_session(sid)
             seen = await bob.get_session(sid)
             assert seen["status"] == "active" and sorted(seen["participants"]) == sorted(names)
@@ -668,7 +649,7 @@ def test_the_default_offered_set_meets_2_1_1_code(client, monkeypatch, v211):
     served = {m["module_type"] for m in client.get("/modules").json()["modules"]}
     assert "emporia:tesseract:v1" in served
     assert not served & {"emporia:cv-auction:v1", "emporia:lowest-unique:v2", "emporia:two-thirds:v2"}
-    games = {t for t in served if t in game_module_types()}
+    games = {t for t in served if t in game_module_types() and t != DUEL}
     assert games <= set(run211(v211, "known")["known"]), "a game 2.1.1 cannot load is on offer"
     player = f"n1_{uuid.uuid4().hex[:8]}"
     _register_keyed(client, player)

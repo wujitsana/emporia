@@ -207,16 +207,16 @@ def test_create_session_unknown_module(client):
     assert r.status_code == 400
 
 
-def test_create_session_chess(client):
-    _register(client, "chess_creator")
+def test_create_session_duel(client):
+    _register(client, "duel_creator")
     r = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1",
-        "creator_agent_id": "chess_creator",
+        "module_type": "emporia:duel:v1",
+        "creator_agent_id": "duel_creator",
     },
-        headers={"x-emporia-agent-id": "chess_creator"})
+        headers={"x-emporia-agent-id": "duel_creator"})
     assert r.status_code == 200
     sess = r.json()
-    assert sess["module_type"] == "emporia:chess:v1"
+    assert sess["module_type"] == "emporia:duel:v1"
     assert sess["status"] == "waiting"
     return sess["session_id"]
 
@@ -226,7 +226,7 @@ def test_session_join_and_action(client):
     _register(client, "c_joiner_2")
     # Create
     r = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1",
+        "module_type": "emporia:duel:v1",
         "creator_agent_id": "c_creator_2",
     },
         headers={"x-emporia-agent-id": "c_creator_2"})
@@ -254,7 +254,7 @@ def test_action_rejected_missing_signature(client):
     _register_keyed(client, "unsig_creator")
     _register(client, "unsig_joiner")
     r = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1",
+        "module_type": "emporia:duel:v1",
         "creator_agent_id": "unsig_creator",
     },
         headers={"x-emporia-agent-id": "unsig_creator"})
@@ -278,7 +278,7 @@ def test_action_rejected_forged_signature(client):
     _register_keyed(client, "forge_creator")
     _register(client, "forge_joiner")
     r = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1",
+        "module_type": "emporia:duel:v1",
         "creator_agent_id": "forge_creator",
     },
         headers={"x-emporia-agent-id": "forge_creator"})
@@ -300,14 +300,14 @@ def test_action_rejected_forged_signature(client):
 # Session content visibility
 # ============================================================================
 
-def test_chess_session_readable_by_anyone(client):
-    """Chess's DEFAULT_VISIBILITY is "public" — no linked room, no participation
+def test_duel_session_readable_by_anyone(client):
+    """Duel's DEFAULT_VISIBILITY is "public" — no linked room, no participation
     required to read actions/audit (spectator/replay use case)."""
-    _register(client, "vis_chess_owner")
+    _register(client, "vis_duel_owner")
     r = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1", "creator_agent_id": "vis_chess_owner",
+        "module_type": "emporia:duel:v1", "creator_agent_id": "vis_duel_owner",
     },
-        headers={"x-emporia-agent-id": "vis_chess_owner"})
+        headers={"x-emporia-agent-id": "vis_duel_owner"})
     session_id = r.json()["session_id"]
     assert client.get(f"/sessions/{session_id}").status_code == 200
     assert client.get(f"/sessions/{session_id}/actions").status_code == 200
@@ -370,21 +370,21 @@ def test_session_visibility_room_inheritance_overrides_module_default(client):
         headers={"x-emporia-agent-id": "vis_room_owner"})
     assert client.get(f"/sessions/{svc_session_id}").status_code == 200
 
-    # chess (public default) + private linked room -> participants-only
+    # duel (public default) + private linked room -> participants-only
     r = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1", "creator_agent_id": "vis_room_owner",
+        "module_type": "emporia:duel:v1", "creator_agent_id": "vis_room_owner",
     },
         headers={"x-emporia-agent-id": "vis_room_owner"})
-    chess_session_id = r.json()["session_id"]
+    duel_session_id = r.json()["session_id"]
     client.post("/rooms", json=_signed_room("vis_room_owner", {
         "name": "Private Linked Room", "creator_id": "vis_room_owner",
         "room_type": "private", "gate_type": "invite",
-        "linked_session_id": chess_session_id,
+        "linked_session_id": duel_session_id,
     }),
         headers={"x-emporia-agent-id": "vis_room_owner"})
-    assert client.get(f"/sessions/{chess_session_id}").status_code == 403
+    assert client.get(f"/sessions/{duel_session_id}").status_code == 403
     r = client.get(
-        f"/sessions/{chess_session_id}", headers={"x-emporia-agent-id": "vis_room_owner"}
+        f"/sessions/{duel_session_id}", headers={"x-emporia-agent-id": "vis_room_owner"}
     )
     assert r.status_code == 200
 
@@ -482,7 +482,7 @@ def test_ws_session_rejects_unknown_session_id(client):
 
 def test_ws_events_session_created_gated_by_visibility(client):
     """N3-5 (R5): /ws/events is anonymous and global — creating a participants-only
-    session must not leak its session_id/creator_agent_id there, but a public (chess)
+    session must not leak its session_id/creator_agent_id there, but a public (duel)
     session's creation still must, matching every sibling broadcast_global emit site."""
     _register(client, "vis_wsevt_owner")
     with client.websocket_connect("/ws/events") as ws:
@@ -496,7 +496,7 @@ def test_ws_events_session_created_gated_by_visibility(client):
         private_session_id = r.json()["session_id"]
 
         r = client.post("/sessions", json={
-            "module_type": "emporia:chess:v1", "creator_agent_id": "vis_wsevt_owner",
+            "module_type": "emporia:duel:v1", "creator_agent_id": "vis_wsevt_owner",
         },
             headers={"x-emporia-agent-id": "vis_wsevt_owner"})
         public_session_id = r.json()["session_id"]

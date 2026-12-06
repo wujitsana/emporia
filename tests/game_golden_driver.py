@@ -43,7 +43,6 @@ STEP_CAP = 400
 FILES = {
     "bargain": ["emporia:bargain:v2"],
     "blotto": ["emporia:blotto:v1", "emporia:blotto:v2"],
-    "chess": ["emporia:chess:v1"],
     "code_review": ["emporia:code-review:v1"],
     "cv_auction": ["emporia:cv-auction:v1"],
     "liars_dice": ["emporia:liars-dice:v1"],
@@ -174,16 +173,6 @@ class Table:
 def _composition(rng: random.Random, total: int, parts: int) -> list[int]:
     cuts = sorted(rng.randint(0, total) for _ in range(parts - 1))
     return [b - a for a, b in zip([0, *cuts], [*cuts, total], strict=True)]
-
-
-def next_chess(t: Table, rng: random.Random):
-    import chess
-    d = t.state.data
-    board = chess.Board(d["board_fen"])
-    if t.mod.is_terminal(t.state)[0]:
-        return None
-    moves = sorted(m.uci() for m in board.legal_moves)
-    return None if not moves else (t.state.current_agent, "move", {"move": rng.choice(moves)})
 
 
 def next_service(t: Table, rng: random.Random):
@@ -385,9 +374,6 @@ def setup(module_type: str, seed: int, rng: random.Random, clock: Clock) -> tupl
     """The table and its bot for a module type. Settings are drawn from the seed."""
     short = module_type.split(":")[1]
     mk = lambda players, cfg, **kw: Table(module_type, players, cfg, seed, rng, clock, **kw)
-    if short == "chess":
-        cfg = {"max_moves": rng.randint(3, 12), "move_time_limit_s": 300, "creator_plays": rng.choice(["white", "black"])}
-        return mk(_names(2), cfg), next_chess
     if short == "service":
         t = mk(_names(2), {"description": "a job", "deadline_hours": rng.choice([1, 24])})
         t.mem["confirm"] = rng.random() < 0.6

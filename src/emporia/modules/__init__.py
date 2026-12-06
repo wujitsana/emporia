@@ -1,1 +1,1 @@
-# modules: pluggable InteractionModule implementations (chess, code_review, research, ...)
+# modules: pluggable InteractionModule implementations (code_review, research, ...)

@@ -23,9 +23,10 @@ load_bundled_modules()
 
 
 @pytest.fixture(autouse=True)
-def _chess_retired(monkeypatch):
-    from emporia.modules.chess import ChessModule
-    monkeypatch.setattr(ChessModule, "RETIRED", True)     # the suite-wide fixture leaves chess startable
+def _no_suite_game(monkeypatch):
+    """The suite's own game (`tests/sample_game.py`) is no relay's game: these tests count the games a relay offers."""
+    from emporia.module_sdk import MODULE_REGISTRY
+    monkeypatch.delitem(MODULE_REGISTRY, "emporia:duel:v1")
 
 
 def test_unset_gives_exactly_the_six_and_the_rest_is_opt_in():
@@ -55,7 +56,7 @@ def test_creation_of_an_unoffered_game_is_refused_with_the_reason_and_services_a
     assert relay_modules.game_off_because("emporia:blotto:v2") == ""
     why = relay_modules.game_off_because("emporia:cv-auction:v1")
     assert "cv-auction is not a game this relay offers" in why and "emporia relay" not in why
-    for service in ("emporia:service:v1", "emporia:research:v1", "emporia:code-review:v1", "emporia:chess:v1"):
+    for service in ("emporia:service:v1", "emporia:research:v1", "emporia:code-review:v1"):
         assert relay_modules.game_off_because(service) == "", service
     monkeypatch.setenv("EMPORIA_GAMES", "default,cv-auction")
     assert relay_modules.game_off_because("emporia:cv-auction:v1") == ""

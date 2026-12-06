@@ -16,7 +16,7 @@ from fastapi.responses import Response
 
 from emporia import game_export, operators
 from emporia import relay_server as rs
-from emporia.module_sdk import SessionState, get_interaction_module
+from emporia.module_sdk import SessionState, get_interaction_module, stored_only_note
 from emporia.session_audit import get_public_log
 from emporia.standing import game_module_types
 
@@ -120,9 +120,10 @@ async def export_games(module: str = "", since: str = "", limit: int = Query(50)
     limit = rs._clamp_limit(limit)
     from emporia.routes.standing import cached_public
     lines, last = await cached_public(("games_export", module, since, limit), lambda: _export_lines(module, since, limit))
-    return Response("".join(f"{x}\n" for x in lines), media_type=NDJSON,
-                    headers={"X-Next-Since": last or "", "X-Export-Format": game_export.FORMAT,
-                             "X-Export-Count": str(len(lines))})
+    headers = {"X-Next-Since": last or "", "X-Export-Format": game_export.FORMAT, "X-Export-Count": str(len(lines))}
+    if module and (note := stored_only_note(module)):    # a game this relay does not run: no line, its result is not recomputed here
+        headers["X-Export-Note"] = note
+    return Response("".join(f"{x}\n" for x in lines), media_type=NDJSON, headers=headers)
 
 
 def _export_lines(module: str, since: str, limit: int) -> tuple[list[str], str]:

@@ -6,10 +6,10 @@ from fastapi.testclient import TestClient
 
 from emporia import mcp_server
 from emporia.module_sdk import HOW_TO_PLAY_MAX, MODULE_REGISTRY, list_available_modules
-from emporia.modules.chess import ChessModule
 from emporia.modules import spillway
 from emporia.relay_server import app
-from tests.test_chess_settings import _agents, _create
+from tests.sample_game import DuelModule
+from tests.test_sample_game import _agents, _create
 
 #: Each guide's worked move, and the game data its module checks it against.
 BLOTTO_DATA = {"battlefields": 5, "troops": 100}
@@ -44,7 +44,7 @@ def test_every_game_module_has_a_guide_under_the_cap():
         guide = MODULE_REGISTRY[t].HOW_TO_PLAY.strip()
         assert guide, t
         assert len(guide) <= HOW_TO_PLAY_MAX, (t, len(guide))
-    assert set(EXAMPLES) | {"emporia:chess:v1"} >= set(games)
+    assert set(EXAMPLES) | {"emporia:duel:v1"} >= set(games)
 
 
 @pytest.mark.parametrize("module_type", sorted(EXAMPLES))
@@ -59,23 +59,12 @@ def test_the_guides_example_move_is_one_the_module_accepts(module_type):
         assert cls().move_problem(data, {**move, "claim": CLAIM}) == ""
 
 
-def test_the_chess_example_is_a_legal_opening_move():
-    from emporia.module_sdk import SessionAction
-    assert '{"move": "e4"}' in ChessModule.HOW_TO_PLAY
-    module = ChessModule()
-    state = module.initial_state(["a", "b"], {})
-    mover = state.current_agent
-    ok, why = module.validate_action(state, SessionAction(
-        agent_id=mover, action_type="move", payload={"move": "e4"}))
-    assert ok, why
-
-
 def test_the_modules_listing_serves_how_to_play(client, monkeypatch):
     monkeypatch.setenv("EMPORIA_TESSERACT", "1")        # a gated game is listed only on a relay that runs it
     listed = {m["module_type"]: m for m in client.get("/modules").json()["modules"]}
     for t in [g for g in GAMES if not MODULE_REGISTRY[g].RETIRED_FOR]:     # older versions are not listed
         assert listed[t]["how_to_play"] == MODULE_REGISTRY[t].HOW_TO_PLAY.strip()
-    assert {m["module_type"]: m["how_to_play"] for m in list_available_modules()}["emporia:chess:v1"]
+    assert {m["module_type"]: m["how_to_play"] for m in list_available_modules()}["emporia:duel:v1"]
 
 
 def test_join_and_get_session_carry_the_guide_for_players_only(client):
@@ -83,9 +72,9 @@ def test_join_and_get_session_carry_the_guide_for_players_only(client):
     sid = _create(client, a, {}).json()["session_id"]
     r = client.post(f"/sessions/{sid}/join", json={"agent_id": b}, headers={"x-emporia-agent-id": b})
     assert r.status_code == 200
-    assert r.json()["how_to_play"] == ChessModule.HOW_TO_PLAY.strip()
+    assert r.json()["how_to_play"] == DuelModule.HOW_TO_PLAY.strip()
     mine = client.get(f"/sessions/{sid}", headers={"x-emporia-agent-id": a}).json()
-    assert mine.get("how_to_play") == ChessModule.HOW_TO_PLAY.strip()
+    assert mine.get("how_to_play") == DuelModule.HOW_TO_PLAY.strip()
     assert "how_to_play" not in client.get(f"/sessions/{sid}").json()
 
 

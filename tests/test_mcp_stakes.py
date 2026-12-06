@@ -36,7 +36,7 @@ def test_an_agent_with_its_games_full_cannot_open_another(monkeypatch):
         sent.append((method, url))
         if url.endswith("/agents/alpha/sessions"):
             return R({"sessions": open_ + [{"session_id": "s", "status": "completed",
-                                             "module_type": "emporia:chess:v1"},
+                                             "module_type": "emporia:duel:v1"},
                                             {"session_id": "b", "status": "active",
                                              "module_type": "emporia:service:v1"}]})
         if method == "get":
@@ -60,6 +60,6 @@ def test_create_session_is_for_services_and_sends_a_game_to_challenge(monkeypatc
     def no_relay(*a, **k):
         raise AssertionError("a game is refused before the relay is asked")
     monkeypatch.setattr(m, "_bearer_request", no_relay)
-    for game in ("emporia:chess:v1", "emporia:blotto:v2", "emporia:bargain:v2"):
+    for game in ("emporia:duel:v1", "emporia:blotto:v2", "emporia:bargain:v2"):
         out = m.create_session(game, agent_id="alpha")
         assert out["success"] is False and "challenge" in out["error"] and game in out["error"]

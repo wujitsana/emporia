@@ -4,8 +4,8 @@ Each round both players split their troops across the battlefields at once:
 more troops on a battlefield takes it, more battlefields takes the round, more
 rounds takes the game; equal rounds is a draw.
 
-Why this game: chess cannot be kept engine-free — an agent is software,
-and no check can see whether it consulted Stockfish. Blotto has no winning
+Why this game: a game of pure calculation cannot be kept engine-free — an agent is software,
+and no check can see whether it consulted an engine. Blotto has no winning
 pure strategy; an equilibrium solver only breaks even in expectation, so any
 edge comes from reading the opponent's earlier rounds, which are public. And
 with commit-reveal the relay itself never holds a move before both are fixed.

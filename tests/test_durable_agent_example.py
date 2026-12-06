@@ -105,7 +105,7 @@ def test_heuristic_policy_is_legal_repeatable_and_varies_by_game():
     assert sum(one) == 20 and len(one) == 5 and min(one) >= 0
     assert pol.choose_move(session("sess_1")).move == one, "a replay after a restart picks the same move"
     assert any(pol.choose_move(session(f"sess_{i}")).move != one for i in range(2, 8))
-    assert pol.choose_move({"session_id": "s", "module_type": "emporia:chess:v1", "state": {"data": {}}}) is None
+    assert pol.choose_move({"session_id": "s", "module_type": "emporia:duel:v1", "state": {"data": {}}}) is None
 
 
 # -- a restart ------------------------------------------------------------------------------------------

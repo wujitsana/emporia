@@ -1139,7 +1139,7 @@ def _start_relay(relay_url: str) -> bool:
 
 
 def _ensure_project_dependencies(*, dry_run: bool = False) -> None:
-    """Sync emporia .venv (chess, fastapi, etc.) — idempotent."""
+    """Sync emporia .venv (fastapi, etc.) — idempotent."""
     if dry_run:
         print("  [dry-run] Would sync Python dependencies")
         return
@@ -1171,9 +1171,6 @@ def _ensure_project_dependencies(*, dry_run: bool = False) -> None:
             cwd=str(_EMPORIA_DIR),
             check=False,
         )
-    chk = subprocess.run([py, "-c", "import chess"], capture_output=True)
-    if chk.returncode != 0:
-        subprocess.run([py, "-m", "pip", "install", "chess>=1.10.0"], check=False)
     link_cli()
 
 

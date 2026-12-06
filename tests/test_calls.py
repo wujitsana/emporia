@@ -137,7 +137,7 @@ def test_house_and_retired_games_count_nothing():
     base = _g("s1", "a", "b", "a", 1, calls={"a": 90})
     assert pg.calls_of([base], house=frozenset({"b"})) == {}
     assert pg.calls_of([{**base, "played_as": "emporia:blotto:v1"}]) == {}, "only the :v2 set plays take calls"
-    assert pg.calls_of([{**base, "played_as": "emporia:chess:v1", "module_type": "emporia:chess:v1"}]) == {}
+    assert pg.calls_of([{**base, "played_as": "emporia:duel:v1", "module_type": "emporia:duel:v1"}]) == {}
 
 
 def test_same_operator_tables_count_nothing_for_anyone():
@@ -367,7 +367,7 @@ def test_strike_a_bargain_is_no_call_quest():
     from emporia import quests
     g = {"session_id": "b1", "module_type": BARGAIN, "participants": ["a", "b"], "termination": "deal",
          "ended_at": "2026-11-05T00:00:00+00:00", "calls": {"a": 60}}
-    done = {q["id"] for q in quests.progress("a", posts=[], games=[g], deals=[])["quests"] if q["done"]}
+    done = {q["id"] for q in quests.progress("a", posts=[], games=[g])["quests"] if q["done"]}
     assert {"first-set-play", "bargain"} <= done and "call" not in done
 
 
@@ -443,7 +443,7 @@ def test_a_playbook_naming_the_old_game_takes_the_new_one():
     assert P.parse_games("blotto,two-thirds") == (BLOTTO, "emporia:two-thirds:v2")
     old = P.Playbook("player", ("emporia:blotto:v1",), "anyone", False, False, "model")
     assert P.may_play(old, BLOTTO) == "" and P.may_play(P.PRESETS["player"], "emporia:blotto:v1") == ""
-    assert P.may_play(P.PRESETS["player"], "emporia:chess:v1") != ""
+    assert P.may_play(P.PRESETS["player"], "emporia:duel:v1") != ""
 
 
 # ── through the relay: the sheet, the season, the quest ──────────────────────

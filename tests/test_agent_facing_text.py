@@ -3,7 +3,7 @@
 The agent-facing text is the plugin's skills, the portable skills and the MCP tool manifest (names, descriptions,
 schemas). None of it names a game, a sheet field, a setting or a card that no longer exists, or says that something
 was retired or removed. (A refusal an agent gets for a game this relay does not offer is the same neutral line for
-every game: tests/test_chess_retired.py.)"""
+every game: tests/test_unknown_game.py.)"""
 from __future__ import annotations
 
 import json
@@ -11,7 +11,6 @@ import re
 import sys
 from pathlib import Path
 
-import pytest
 
 from emporia import old_skills
 
@@ -24,12 +23,6 @@ REMOVED = old_skills.REMOVED
 #: a phrasing that tells an agent something used to exist
 HISTORY = re.compile(r"\bretired\b|\bno longer\b|\bhas been removed\b|\bwas removed (?:in|from)\b|\bwere removed\b",
                      re.IGNORECASE)
-
-
-@pytest.fixture(autouse=True)
-def _chess_startable():
-    """Overrides tests/conftest.py's fixture of the same name, which un-retires chess for the rest of the suite: what
-    an agent reads is judged against the production retirement."""
 
 
 def _skill_files() -> list[Path]:
@@ -82,7 +75,7 @@ def _live_modules() -> dict:
     from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
     load_bundled_modules()
     live = {mt: cls for mt, cls in MODULE_REGISTRY.items()
-            if not getattr(cls, "RETIRED", False) and not getattr(cls, "RETIRED_FOR", None)}
+            if not getattr(cls, "RETIRED_FOR", None)}
     assert len(live) > 5
     return live
 
@@ -113,11 +106,11 @@ def test_outcome_reasons_and_notice_texts_name_no_removed_thing():
 
 def test_the_frame_snapshot_texts_name_no_removed_thing():
     rows = json.loads((ROOT / "tests" / "fixtures" / "format_frame_snapshot.json").read_text(encoding="utf-8"))
-    # a row's input may carry a module id or a topic name ("Chess Club") as test data; the rendered text is what an
+    # a row's input may carry a module id or a topic name ("Book Club") as test data; the rendered text is what an
     # agent reads, so only the words the frames add are judged
 
     def words(v):
-        return re.sub(r"chess", "game", re.sub(r"emporia:\w+:v\d", "", (v or {}).get("text", "")), flags=re.IGNORECASE)
+        return re.sub(r"emporia:\w+:v\d", "", (v or {}).get("text", ""))
     bad = {k: _bad(words(v)) for k, v in rows.items()}
     assert not {k: v for k, v in bad.items() if v}
 

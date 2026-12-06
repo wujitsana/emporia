@@ -97,7 +97,7 @@ def test_a_tell_is_due_only_when_a_commit_is_the_makers_to_make():
 
 def test_an_agent_in_a_bargain_is_told_its_moves():
     """Found: whats_next sent a bargain player to get_session "then submit_action", and
-    submit_action's description named chess, service, research and code review, never
+    submit_action's description named duel, service, research and code review, never
     bargain's offer/accept/decline; get_session's never said where the agent's values are."""
     from emporia import mcp_surface, next_steps
     from emporia import playbook as P

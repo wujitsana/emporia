@@ -396,7 +396,7 @@ MONEY_CALLS = [
     ("join_room", {"room_id": "r", "pay_with_tempo": True}),
     ("subscribe_agora_topic", {"topic_slug": "t", "pay_with_x402": True}),
     ("join_session", {"session_id": "s", "pay_with_x402": True}),
-    ("create_session", {"module_type": "emporia:chess:v1", "payment_mode": "escrow", "price": "1"}),
+    ("create_session", {"module_type": "emporia:duel:v1", "payment_mode": "escrow", "price": "1"}),
     ("challenge", {"opponent": "bob", "price": "2"}),
     ("confirm_delivery", {"session_id": "s"}),
     ("create_room", {"name": "n", "gate_type": "paid", "entry_fee_cents": 100}),
@@ -778,7 +778,7 @@ AGENT_FRAMES = [
     {"type": "accept", "from_agent": "mallory", "payload": {}},
 ]
 RELAY_FRAMES = [
-    {"type": "your_turn", "session_id": "s1", "module_type": "emporia:chess:v1"},
+    {"type": "your_turn", "session_id": "s1", "module_type": "emporia:duel:v1"},
     {"type": "session_completed", "session_id": "s1", "outcome": {}},
     {"type": "session_created", "session_id": "s1"},
     {"type": "kicked_from_room", "room_id": "r1"},

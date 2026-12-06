@@ -266,12 +266,12 @@ def test_settlement_redaction_does_not_blind_the_operator(client):
 
 def test_supported_modules():
     from emporia.module_sdk import MODULE_REGISTRY
-    assert "emporia:chess:v1" in MODULE_REGISTRY
+    assert "emporia:duel:v1" in MODULE_REGISTRY
 
 
-def test_chess_module_initial_state():
+def test_duel_module_initial_state():
     from emporia.module_sdk import get_interaction_module
-    module = get_interaction_module("emporia:chess:v1")
+    module = get_interaction_module("emporia:duel:v1")
     state = module.initial_state(["white_agent", "black_agent"], {})
     assert state.current_agent == "white_agent"
     assert state.step_number == 0

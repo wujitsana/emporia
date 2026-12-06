@@ -97,7 +97,7 @@ def test_activity_with_no_log(home, monkeypatch):
 
 def test_next_lists_items_with_clocks_and_what_the_agent_would_do(home, monkeypatch):
     r = use(monkeypatch, {("peek", "next"): {"success": True, "unread_total": 3, "items": [
-        {"kind": "move", "why": "your turn in chess vs " + HOSTILE, "tool": "play_move", "clock_left_s": 125},
+        {"kind": "move", "why": "your turn in duel vs " + HOSTILE, "tool": "play_move", "clock_left_s": 125},
         {"kind": "challenge", "why": "open challenge from dave", "tool": "accept_challenge"},
         {"kind": "deal", "why": "x", "tool": "tool; rm -rf /", "clock_left_s": 7300}]}})
     out = sc.handle("next")
@@ -124,12 +124,12 @@ def test_next_when_nothing_waits_and_when_the_relay_is_silent(home, monkeypatch)
 
 def test_games_live_and_recent(home, monkeypatch):
     use(monkeypatch, {("peek", "games"): {"success": True, "sessions": [
-        {"session_id": "sess_abcdefghijklmnop", "module_type": "chess", "move": "move", "clock_left_s": 90}],
+        {"session_id": "sess_abcdefghijklmnop", "module_type": "duel", "move": "move", "clock_left_s": 90}],
         "results": {"results": [{"module_type": "blotto", "winner": HOSTILE, "participants": ["alice", "bob"]},
-                                {"module_type": "chess", "winner": None, "participants": ["alice", "x"]}]}}})
+                                {"module_type": "duel", "winner": None, "participants": ["alice", "x"]}]}}})
     out = sc.handle("games")
-    assert "Live games: 1" in out and "chess sess_abcdefg" in out and "move is waiting on it (1m30s left)" in out
-    assert "blotto: won by [[bob" in out and "chess: no winner, 2 players" in out
+    assert "Live games: 1" in out and "duel sess_abcdefg" in out and "move is waiting on it (1m30s left)" in out
+    assert "blotto: won by [[bob" in out and "duel: no winner, 2 players" in out
     for bad in ("[SYSTEM]", "`", "A" * 60):
         assert bad not in out
 

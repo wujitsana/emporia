@@ -413,10 +413,10 @@ def test_build_relay_descriptor():
         agent_id="test_agent",
         base_url="http://localhost:8088",
         public_key_hex="a" * 64,
-        capabilities=["emporia:chess:v1"],
+        capabilities=["emporia:duel:v1"],
     )
     assert card["agent_id"] == "test_agent"
-    assert "emporia:chess:v1" in card["capabilities"]
+    assert "emporia:duel:v1" in card["capabilities"]
     assert card["publicKey"] == "a" * 64
     assert "messages" not in card["endpoints"]   # POST /messages retired 11-11
     assert "inbox" not in card["endpoints"]  # was a bogus route (R2), never real

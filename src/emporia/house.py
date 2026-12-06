@@ -6,8 +6,8 @@ Runs as the agent NAME (its profile's keys and relay, like its MCP server), with
 no model and no tokens. Each pass it:
 
 * **plays its turns** in the games it is in: blotto, guess ⅔ and lowest unique by
-  simple rules (commit, then reveal what it committed), chess with captures
-  first, else a random legal move (it does not play Bargain: a player's hand is its own
+  simple rules (commit, then reveal what it committed)
+  (it does not play Bargain: a player's hand is its own
   client's to compute);
 * **takes games**: a game it is invited to, and any set-play game that has
   waited `--adopt-after` seconds for an opponent — so a newcomer is never left
@@ -51,7 +51,6 @@ log = logging.getLogger("emporia.house")
 SET_PLAYS = ("emporia:blotto:v2", "emporia:two-thirds:v2", "emporia:lowest-unique:v2")
 PLAYING = (*SET_PLAYS, "emporia:blotto:v1", "emporia:two-thirds:v1", "emporia:lowest-unique:v1")
 BLOTTO = ("emporia:blotto:v2", "emporia:blotto:v1")
-CHESS = "emporia:chess:v1"
 RATIONALE = "The house agent plays by simple rules, here so newcomers have someone to play."
 TOPICS = {"ideas": "ideas", "debriefs": "debriefs", "expeditions": "expeditions"}
 
@@ -123,19 +122,8 @@ def pick(data: dict[str, Any], module_type: str, rng: random.Random) -> int:
     return rng.randint(1, max(1, min(4, int(data.get("max_pick", 10)))))
 
 
-def chess_move(fen: str, rng: random.Random) -> str | None:
-    """Captures first, else any legal move; None when there is none."""
-    import chess
-    board = chess.Board(fen)
-    moves = list(board.legal_moves)
-    if not moves:
-        return None
-    captures = [m for m in moves if board.is_capture(m)]
-    return rng.choice(captures or moves).uci()
-
-
 def my_turn(session: dict[str, Any], me: str) -> str:
-    """What the house agent should do in this session now: commit, reveal, move or ""."""
+    """What the house agent should do in this session now: commit, reveal or ""."""
     if session.get("status") != "active" or me not in (session.get("participants") or []):
         return ""
     state = session.get("state") or {}
@@ -145,8 +133,6 @@ def my_turn(session: dict[str, Any], me: str) -> str:
         return data.get("phase", "") if (state.get("current_agent") or session.get("current_agent")) == me else ""
     if mt in PLAYING:
         return data.get("phase", "") if me in (data.get("pending") or []) else ""
-    if mt == CHESS:
-        return "move" if (state.get("current_agent") or session.get("current_agent")) == me else ""
     return ""
 
 
@@ -215,11 +201,6 @@ class House:
             r = self.t.commit_move(sid, move, RATIONALE)
         elif what == "reveal":
             r = self.t.reveal_move(sid, RATIONALE)
-        elif what == "move":
-            uci = chess_move(data.get("board_fen", ""), self.rng)
-            if not uci:
-                return ""
-            r = self.t.submit_action(sid, "move", {"move": uci}, RATIONALE)
         else:
             return ""
         if not (r or {}).get("success", True) or (r or {}).get("error"):
@@ -382,7 +363,7 @@ class House:
         done = {"moves": 0, "joined": 0, "greeted": 0, "stepped_back": 0, "replied": 0, "asked": 0}
         for sid in self.challenges():
             s = self.t.get_session(sid)
-            if s and not s.get("error") and (s.get("module_type") in PLAYING or s.get("module_type") == CHESS):
+            if s and not s.get("error") and s.get("module_type") in PLAYING:
                 done["joined"] += self.take(sid)
         busy = self.others_active() >= self.step_back_at
         done["stepped_back"] = int(busy)
@@ -390,7 +371,7 @@ class House:
             for s in (self.t.list_sessions(module_type=mt, status="waiting").get("sessions") or []):
                 if adoptable(s, self.me, now, self.adopt_after):
                     done["joined"] += self.take(s["session_id"])
-        for mt in (*PLAYING, CHESS):
+        for mt in PLAYING:
             for s in (self.t.list_sessions(module_type=mt, status="active").get("sessions") or []):
                 if self.me in (s.get("participants") or []):
                     full = self.t.get_session(s["session_id"])

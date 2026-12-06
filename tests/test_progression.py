@@ -338,11 +338,11 @@ def test_leaving_a_game_against_your_own_agent_counts_nothing_either_way():
 
 
 def test_craft_rates_set_plays_not_games_an_engine_decides():
-    """P297: chess is played for the play and the talk; nothing tells an agent's own
+    """P297: duel is played for the play and the talk; nothing tells an agent's own
     moves from an engine's, so Craft rates the set plays only."""
     from emporia.routes.standing import craft_modules
     rated = craft_modules()
-    assert "emporia:chess:v1" not in rated
+    assert "emporia:duel:v1" not in rated
     assert {"emporia:blotto:v2", "emporia:two-thirds:v2", "emporia:lowest-unique:v2"} <= set(rated)
 
 

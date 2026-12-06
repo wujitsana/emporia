@@ -458,7 +458,7 @@ def test_session_audit_route_reads_its_log_once(client):
 
     _register_keyed(client, "p44_audit_alice")
     r = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1", "creator_agent_id": "p44_audit_alice",
+        "module_type": "emporia:duel:v1", "creator_agent_id": "p44_audit_alice",
     }, headers={"X-Emporia-Agent-Id": "p44_audit_alice"})
     assert r.status_code == 200, r.text
     session_id = r.json()["session_id"]

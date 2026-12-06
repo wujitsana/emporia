@@ -487,7 +487,7 @@ def test_doctor_reads_every_relay_the_same_and_never_judges_it_by_its_games(monk
     from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
     from emporia.schema import SCHEMA_VERSION
     load_bundled_modules()
-    listed = [t for t in MODULE_REGISTRY if t.startswith("emporia:") and not MODULE_REGISTRY[t].RETIRED]
+    listed = [t for t in MODULE_REGISTRY if t.startswith("emporia:")]
     major, minor, patch = (int(x) for x in __version__.split("+")[0].split("-")[0].split(".")[:3])
     later = f"{major}.{minor}.{patch + 1}"
     monkeypatch.setattr(cli, "doctor_federation", lambda rep, h: None)

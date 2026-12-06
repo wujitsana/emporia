@@ -262,8 +262,6 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         raise HTTPException(400, f"{why}: {req.module_type} is not played here")
     if bad := _open_games_limit(caller, req.module_type, req.config or {}):
         raise HTTPException(429, bad)
-    if module.RETIRED:     # taken out: the answer any game this relay does not offer gets
-        raise HTTPException(400, f"{req.module_type} is not a game this relay offers")
     if nxt := module.RETIRED_FOR:   # an older version or name: the same neutral answer, plus the current one if offered
         tail = "" if relay_modules.game_off_because(nxt) else f": create {nxt}, the same game"
         raise HTTPException(400, f"{req.module_type} is not a game this relay offers{tail}")

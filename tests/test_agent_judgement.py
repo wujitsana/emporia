@@ -385,7 +385,7 @@ def test_a_dm_gets_the_chat_count_and_a_relay_report_gets_no_writes_part(wallet,
     for n in (1, 2, 3):
         _, last = _line(ll, dm)
         assert last.endswith(f"this chat {n}/20 this hour"), last
-    _, turn = _line(ll, {"type": "your_turn", "session_id": "s1", "module_type": "emporia:chess:v1"})
+    _, turn = _line(ll, {"type": "your_turn", "session_id": "s1", "module_type": "emporia:duel:v1"})
     assert turn == "limits: no unattended spending", "relay's own: no chat, no writes; no allowance, no spend"
 
 

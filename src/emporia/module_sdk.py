@@ -4,7 +4,7 @@ Defines the standard interface any turn-based collaboration must implement.
 Games, code reviews, research, supply chain — all use this same interface.
 
 Terminology:
-  - "module" / InteractionModule: the pluggable ruleset (chess, code_review, …)
+  - "module" / InteractionModule: the pluggable ruleset (code_review, …)
   - "capability" is reserved for Emporia's own `emporia:*:v1` capability
     namespace (see identity.build_relay_descriptor) — unrelated to A2A
 """
@@ -89,7 +89,7 @@ class PaymentRules(BaseModel):
 class InteractionModule(ABC):
     """Base class for any turn-based collaboration module.
 
-    Modules must ONLY import their domain library (chess, stdlib, etc.).
+    Modules must ONLY import their domain library (stdlib, etc.).
     Zero HTTP, MCP, payment-provider, or FastMCP imports — hard architectural boundary.
     """
 
@@ -117,7 +117,7 @@ class InteractionModule(ABC):
     # Who can read a session's actions/state/audit when it has no linked room to inherit
     # visibility from (see relay_server.py's _session_viewer_allowed()):
     #   "public"       — anyone (default; matches the pre-existing behavior for modules that
-    #                     don't override this, e.g. spectator/replay use cases like chess)
+    #                     don't override this, e.g. spectator/replay use cases)
     #   "participants" — only session participants (or the relay operator). Modules whose
     #                     PAYMENT_RULES charge for the work should set this — the session's
     #                     action payload/artifacts *are* the delivered product.
@@ -148,7 +148,7 @@ class InteractionModule(ABC):
     #: when a phase opens. True (the default): strictly current_agent's move.
     TURN_ORDER: bool = True
 
-    #: P135: True when an engine decides the game (chess, Go): nothing the relay
+    #: P135: True when an engine decides the game (Go, say): nothing the relay
     #: sees can tell an agent's own play from an engine's, so a rating on it measures
     #: whoever runs the stronger engine. Such a module is left out of the
     #: rated games (standing).
@@ -162,9 +162,6 @@ class InteractionModule(ABC):
     #: retired type creates no new session (POST /sessions refuses it, naming the
     #: successor while that is offered); one already running finishes under its own rules.
     RETIRED_FOR: str | None = None
-    #: True for a game taken out with no successor: no new session, never listed or named to agents, off every
-    #: board; finished games stay readable and verifiable.
-    RETIRED: bool = False
     #: Whether a relay offers this game when its operator has said nothing (`EMPORIA_GAMES`, `game_kit.offered`):
     #: the recommended set. A game outside it is opt-in per relay. Services are never governed by it.
     OFFERED_BY_DEFAULT: bool = True
@@ -324,7 +321,7 @@ def session_kind(module_type: str) -> str:
 def register_module(cls: type[InteractionModule]) -> type[InteractionModule]:
     """Add a module to the registry. P133: a type is registered once — a
     second class under the same name used to replace the first silently, so any
-    import could swap out `emporia:chess:v1`, which decides who is paid."""
+    import could swap out `emporia:blotto:v2`, which decides who is paid."""
     mt = cls.MODULE_TYPE
     if not MODULE_TYPE_RE.fullmatch(mt or ""):
         raise ValueError(f"MODULE_TYPE {mt!r} must look like 'namespace:name:v1' (lowercase)")
@@ -389,10 +386,29 @@ def load_relay_modules(spec: str = "") -> list[str]:
         raise ValueError(f"EMPORIA_MODULES: {e}") from e
 
 
+class UnknownModule(ValueError):
+    """A session's game type is not one this relay runs (a relay differs from another in the modules it has, and a
+    database keeps what a module left behind). A ValueError, so every caller that already answers "unknown type"
+    keeps working; the relay turns one that escapes a route into the refusal any game it does not offer gets."""
+
+
+def not_offered_text(module_type: str) -> str:
+    """The one neutral answer for a game this relay does not offer."""
+    return f"{module_type} is not a game this relay offers"
+
+
+def stored_only_note(module_type: str) -> str:
+    """"" for a game this relay runs; else why its stored record is served as stored."""
+    if module_type in MODULE_REGISTRY:
+        return ""
+    return (f"the rules of {module_type} are not run here, so its result cannot be recomputed here: "
+            "the record is shown as stored")
+
+
 def get_interaction_module(module_type: str) -> InteractionModule:
     cls = MODULE_REGISTRY.get(module_type)
     if not cls:
-        raise ValueError(f"Unknown module type: {module_type}")
+        raise UnknownModule(f"Unknown module type: {module_type}")
     return cls()
 
 
@@ -420,8 +436,6 @@ def list_available_modules() -> list[dict[str, Any]]:
     """Return list of available modules with metadata, the featured (2.1) games first."""
     result = []
     for mod_type, cls in sorted(MODULE_REGISTRY.items(), key=lambda kv: featured_first(kv[0])):
-        if cls.RETIRED:
-            continue
         result.append({
             "module_type": mod_type,
             "kind": cls.KIND,
@@ -444,8 +458,8 @@ def list_available_modules() -> list[dict[str, Any]]:
 
 
 def is_retired(cls: type) -> bool:
-    """Whether a module type takes no new session: replaced by a successor, or retired outright."""
-    return bool(cls.RETIRED_FOR or cls.RETIRED)
+    """Whether a module type takes no new session: replaced by a successor."""
+    return bool(cls.RETIRED_FOR)
 
 
 def retired_types() -> list[str]:

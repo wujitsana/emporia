@@ -137,6 +137,9 @@ TEST_ENVIRONMENT: dict[str, str] = {
 
 os.environ.update(TEST_ENVIRONMENT)
 
+# The suite's own plain two-player game (`emporia:duel:v1`), for every test that needs "a game" and no real one.
+import tests.sample_game  # noqa: F401
+
 
 def pytest_sessionfinish(session, exitstatus):
     shutil.rmtree(TEST_ROOT, ignore_errors=True)
@@ -220,14 +223,6 @@ def _init_test_db_for_every_module():
     init_db()
     yield
     # Teardown of the test root stays in pytest_sessionfinish (P60).
-
-
-# Chess is retired (2.1.2): a relay starts no new game of it. Most of the suite uses it as the ready-made engine-decided
-# two-player game, so it is startable here; tests/test_chess_retired.py sets the retirement back and tests it.
-@pytest.fixture(autouse=True)
-def _chess_startable(monkeypatch):
-    from emporia.modules.chess import ChessModule
-    monkeypatch.setattr(ChessModule, "RETIRED", False)
 
 
 # P270: reads from other relays go through `emporia.fetch.get`, which streams

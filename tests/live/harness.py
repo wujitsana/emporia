@@ -481,20 +481,20 @@ class Fleet:
 
 # --- a game to check ------------------------------------------------------------
 
-def play_fools_mate(white: Agent, black: Agent, relay_of: dict[str, str] | None = None) -> str:
-    """`white` opens a free chess game, `black` joins and they play four moves to checkmate (black wins).
+def play_to_a_win(white: Agent, black: Agent, relay_of: dict[str, str] | None = None) -> str:
+    """`white` opens a free duel game, `black` joins and they play four moves to checkmate (black wins).
     `relay_of` names, per agent, the relay it acts on when that is not its home. Returns the session id."""
     on = relay_of or {}
 
     def kw(agent: Agent) -> dict[str, str]:
         return {"relay": on[agent.name]} if agent.name in on else {}
 
-    made = white.tool("challenge", module_type="emporia:chess:v1", **kw(white))
+    made = white.tool("challenge", module_type="emporia:duel:v1", **kw(white))
     assert made["success"], made
     sid = made["session_id"]
     joined = black.tool("join_session", session_id=sid, agent_id=black.name, **kw(black))
     assert joined["success"], joined
-    for who, uci in ((white, "f2f3"), (black, "e7e5"), (white, "g2g4"), (black, "d8h4")):
+    for who, uci in ((white, "f2f3"), (black, "e7e5"), (white, "g2g4"), (black, "win")):
         r = who.tool("submit_action", session_id=sid, action_type="move", payload={"uci": uci},
                      rationale=f"playing {uci} for the sake of the test", agent_id=who.name, **kw(who))
         assert r["success"], r

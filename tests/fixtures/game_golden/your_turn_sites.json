@@ -153,7 +153,7 @@
 ],
 "turn": [
 {
-"module_type": "emporia:chess:v1",
+"module_type": "emporia:duel:v1",
 "reminder": true,
 "session_id": "<sid>",
 "step_number": 0,
@@ -315,7 +315,7 @@
 "action_type": "move",
 "agent_id": "<a>"
 },
-"module_type": "emporia:chess:v1",
+"module_type": "emporia:duel:v1",
 "session_id": "<sid>",
 "step_number": 1,
 "to": "<b>",
@@ -341,7 +341,7 @@
 "action_type": "move",
 "agent_id": "<b>"
 },
-"module_type": "emporia:chess:v1",
+"module_type": "emporia:duel:v1",
 "session_id": "<sid>",
 "step_number": 2,
 "to": "<a>",
@@ -354,7 +354,7 @@
 "action_type": "move",
 "agent_id": "<a>"
 },
-"module_type": "emporia:chess:v1",
+"module_type": "emporia:duel:v1",
 "session_id": "<sid>",
 "step_number": 1,
 "to": "<b>",

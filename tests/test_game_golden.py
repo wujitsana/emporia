@@ -39,6 +39,7 @@ from tests import game_golden_driver as D
 from tests import test_bargain as BG
 from tests import test_games_pack as GP
 from tests.emporia_helpers import _register_keyed, _signed_action_body
+from tests.sample_game import DUEL
 
 FIXTURES = Path(__file__).with_name("fixtures") / "game_golden"
 RECORD = bool(os.environ.get("EMPORIA_RECORD_GOLDEN"))
@@ -72,7 +73,7 @@ def test_golden_replay(name):
 def test_every_registered_module_type_is_replayed():
     from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
     load_bundled_modules()
-    covered = {mt for types in D.FILES.values() for mt in types}
+    covered = {mt for types in D.FILES.values() for mt in types} | {DUEL}      # the suite's own game is no golden game
     assert set(MODULE_REGISTRY) <= covered, f"no golden replay for {sorted(set(MODULE_REGISTRY) - covered)}"
 
 
@@ -141,20 +142,20 @@ def client():
     return TestClient(app, client=("127.0.0.1", 51895))
 
 
-def _chess(client):
+def _duel(client):
     white, black = f"cw_{uuid.uuid4().hex[:8]}", f"cb_{uuid.uuid4().hex[:8]}"
     for p in (white, black):
         _register_keyed(client, p)
-    sid = client.post("/sessions", json={"module_type": "emporia:chess:v1", "creator_agent_id": white},
+    sid = client.post("/sessions", json={"module_type": "emporia:duel:v1", "creator_agent_id": white},
                       headers={"x-emporia-agent-id": white}).json()["session_id"]
     assert client.post(f"/sessions/{sid}/join", json={"agent_id": black},
                        headers={"x-emporia-agent-id": black}).status_code == 200
     return sid, white, black
 
 
-def _chess_move(client, sid, who, uci):
+def _duel_move(client, sid, who, move):
     r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(
-        client, sid, who, "move", {"uci": uci}, "Playing the next move in the line"))
+        client, sid, who, "move", {"move": move}, "Playing the next move in the line"))
     assert r.status_code == 200, r.text
 
 
@@ -181,12 +182,12 @@ def _labels(sid, agents):
 
 def scenario_turn_order_hand_over(client, door):
     """submit_action, a turn-order game: the next player hears `your_turn` with the move that was made."""
-    sid, white, black = _chess(client)
+    sid, white, black = _duel(client)
     names = _labels(sid, [white, black])
     door.take(names)
-    _chess_move(client, sid, white, "e2e4")
+    _duel_move(client, sid, white, "a1")
     first = door.take(names)
-    _chess_move(client, sid, black, "e7e5")
+    _duel_move(client, sid, black, "b1")
     return {"after_white": first, "after_black": door.take(names)}
 
 
@@ -258,7 +259,7 @@ def test_the_your_turn_type_is_the_registrys():
 
 def scenario_reminders(client, door):
     """`_remind`: a turn-order game, a simultaneous phase, and a reveal."""
-    sid, white, black = _chess(client)
+    sid, white, black = _duel(client)
     names = _labels(sid, [white, black])
     door.take(names)
     with patch.object(sessions.asyncio, "sleep", new=AsyncMock()):
@@ -280,9 +281,9 @@ def scenario_reminders(client, door):
 
 def scenario_told_when_drawn(client, door):
     """`_tell_when_drawn`: the players the game waits on, with the extra fields it is given."""
-    sid, white, black = _chess(client)
+    sid, white, black = _duel(client)
     names = _labels(sid, [white, black])
-    _chess_move(client, sid, white, "e2e4")
+    _duel_move(client, sid, white, "a1")
     door.take(names)
     extra = {"last_action": {"agent_id": "<a>", "action_type": "move"}}
     with patch.object(sessions.asyncio, "sleep", new=AsyncMock()):

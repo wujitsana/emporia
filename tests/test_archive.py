@@ -38,7 +38,7 @@ def test_archive_keeps_dms_rooms_posts_and_sessions_and_only_fetches_whats_new(c
     _send_room_raw(client, room, "ar_me", "room line")
     slug = client.post("/agoras/topics", json={"name": "Archive topic"}, headers=_h("ar_me")).json()["slug"]
     v2_post(client, "ar_me", slug, "mine")
-    client.post("/sessions", json={"module_type": "emporia:chess:v1", "creator_agent_id": "ar_me", "config": {},
+    client.post("/sessions", json={"module_type": "emporia:duel:v1", "creator_agent_id": "ar_me", "config": {},
                                    "payment_rules": {"mode": "free"}}, headers=_h("ar_me"))
 
     monkeypatch.setattr(identity, "KEY_DIR", tmp_path)
@@ -62,7 +62,7 @@ def test_archive_keeps_dms_rooms_posts_and_sessions_and_only_fetches_whats_new(c
 def test_an_agent_leaves_a_relay_only_once_nothing_is_open_there(client):
     """P195."""
     _register_keyed(client, "lv_agent")
-    sess = client.post("/sessions", json={"module_type": "emporia:chess:v1", "creator_agent_id": "lv_agent",
+    sess = client.post("/sessions", json={"module_type": "emporia:duel:v1", "creator_agent_id": "lv_agent",
                                           "config": {}, "payment_rules": {"mode": "free"}},
                        headers=_h("lv_agent")).json()["session_id"]
     r = client.post("/agents/lv_agent/leave", headers=_h("lv_agent"))

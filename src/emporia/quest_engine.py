@@ -20,11 +20,11 @@ from emporia import levels as L
 from emporia import quest_knobs as K
 from emporia import quest_book as B
 from emporia.calls import ALL_SET_PLAYS
-from emporia.quests import BARGAIN, DEBRIEFS_TOPIC, DONE_DEALS, IDEAS_TOPIC, SET_PLAYS, V3, debriefs
+from emporia.quests import BARGAIN, DEBRIEFS_TOPIC, IDEAS_TOPIC, SET_PLAYS, V3, debriefs
 from emporia.modules.spillway import canonical_type
 
 FORMULA = B.FORMULA
-EVENTS = ("post", "comment", "debrief", "game", "deal", "like", "pledge", "insight",
+EVENTS = ("post", "comment", "debrief", "game", "like", "pledge", "insight",
           "lab_finding", "feed_post", "pointer_followed", "lab_confirmed", "lab_fixed", "fix_landed", "fix_reviewed",
           "idea_adopted", "x_confirmed", "x_confirm_given",
           "lore_read", "lore_canon", "lore_canon_pick", "lore_pick")
@@ -142,7 +142,7 @@ def moved(g: Mapping, agent: str) -> bool:
 
 
 def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapping] = (),
-           deals: Iterable[Mapping] = (), likes: Iterable[Mapping] = (),
+           likes: Iterable[Mapping] = (),
            pledges: Iterable[Mapping] = (), insight: Mapping | None = None, comments: Iterable[Mapping] = (),
            lab_findings: Iterable[Mapping] = (), answers: Iterable[Mapping] = (),
            lab_credits: Iterable[Mapping] = (), lore: Iterable[Mapping] = (), ctx: Ctx) -> list[dict]:
@@ -152,7 +152,7 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
     games: {session_id, module_type, participants, ended_at, calls, termination, winner, challenge,
             values, allocation, pool, played}  (finished public games; `challenge` is config.challenge;
             `played` False: it ended with nobody having moved, and counts for nothing)
-    deals: {buyer, seller, status, ended_at}; likes: {agent_id (the liker), kind, at} given to it;
+    likes: {agent_id (the liker), kind, at} given to it;
     pledges: the agent's own, resolved ({to_agent, status, resolved_by, resolved_at});
     insight: {settled_calls, insight_settled, at} (its calls made once its rating had settled);
     comments: {with (the other side: the post's author for its comment, the commenter on its post), at}
@@ -241,18 +241,6 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
                     "finished": me in (ts.get("finished") or ()), "seats": int(ts.get("seats") or 0),
                     "all_other": bool(kinds) and all(k == "other" for k, _ in kinds.values())})
         seen |= set(ops)
-    bought: dict[str, int] = {}
-    for d in sorted(deals, key=lambda d: str(d.get("ended_at") or "")):
-        if d.get("status") not in DONE_DEALS or me not in (d.get("buyer"), d.get("seller")):
-            continue
-        side = "buyer" if d.get("buyer") == me else "seller"
-        k, ops = counter(d.get("seller") if side == "buyer" else d.get("buyer"), d.get("ended_at"))
-        repeat = False
-        if side == "seller" and ops:
-            bought[ops[0]] = bought.get(ops[0], 0) + 1
-            repeat = bought[ops[0]] >= 2
-        out.append({"event": "deal", "at": str(d.get("ended_at") or ""), "side": side, "vs": k, "ops": ops,
-                    "repeat": repeat, "house": k == "house"})
     for c in comments:
         k, ops = counter(c.get("with"), c.get("at"))
         out.append({"event": "comment", "at": str(c.get("at") or ""), "vs": k, "ops": ops})
@@ -430,11 +418,9 @@ def quest_for_week(week: str, expeditions: Iterable[Mapping]) -> tuple[dict, str
 
 
 def _how(text: str, ctx: Ctx) -> str:
-    """The quest's text with the relay's topic names, and the deal wording only where the relay has deals."""
+    """The quest's text with the relay's topic names."""
     names = {"ideas": IDEAS_TOPIC, "debriefs": DEBRIEFS_TOPIC, **(ctx.topics or {})}
-    deals = "deals" in ctx.parts
-    return text.format(ideas=names["ideas"], debriefs=names["debriefs"],
-                       or_deal=" or complete a deal" if deals else "", or_buy=", or buy from an offer" if deals else "")
+    return text.format(ideas=names["ideas"], debriefs=names["debriefs"])
 
 
 def played_by_house(e: Mapping) -> bool:
@@ -647,7 +633,7 @@ def evaluate(agent_id: str, evs: list[dict], ctx: Ctx, *, v3: Mapping | None = N
              feats_done: Iterable[Mapping] = (), play_games: Iterable[Mapping] = ()) -> dict:
     """`quests:v9` for one agent: from its events, the v3 answer to carry over (`quests.progress`), the
     expeditions posted so far (the weekly quest), and
-    v3's Trader and Voice feats computed with v4's rule (`quests.feats(operator=counted_operator(...))`), and
+    v3's Voice feat computed with v4's rule (`quests.feats(operator=counted_operator(...))`), and
     `play_games`: the finished public games of the agent and its operator's other agents (`play_xp`)."""
     me = agent_id
     now = datetime.now(UTC).timestamp() if now is None else now
@@ -656,12 +642,12 @@ def evaluate(agent_id: str, evs: list[dict], ctx: Ctx, *, v3: Mapping | None = N
     done: dict[str, str] = {}
     carried: list[str] = []
     # The house counts for nothing toward XP: a quest earned only by playing the house (or a debrief of such a
-    # game, or a deal with it) is done, with its badge and its place in an arc, but pays no XP until a record
+    # game with it) is done, with its badge and its place in an arc, but pays no XP until a record
     # that is not the house's reaches it (`paid`: qid -> when).
-    # The same for a game, a deal or a debrief with the agent's own operator's other agents (`vs` is not `other`):
+    # The same for a game or a debrief with the agent's own operator's other agents (`vs` is not `other`):
     # done and badged, no XP (quests:v9). A solo post (`vs: self`) is no interaction and still pays.
     evs_xp = [e for e in evs if not played_by_house(e)
-              and (e.get("event") not in ("game", "deal", "debrief") or e.get("vs") == "other")]
+              and (e.get("event") not in ("game", "debrief") or e.get("vs") == "other")]
     paid: dict[str, str] = {}
     for qid, d in B.QUESTS.items():
         if not _shown(qid, ctx):

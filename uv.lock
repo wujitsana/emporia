@@ -329,12 +329,6 @@ wheels = [
 ]
 
 [[package]]
-name = "chess"
-version = "1.11.2"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/93/09/7d04d7581ae3bb8b598017941781bceb7959dd1b13e3ebf7b6a2cd843bc9/chess-1.11.2.tar.gz", hash = "sha256:a8b43e5678fdb3000695bdaa573117ad683761e5ca38e591c4826eba6d25bb39", size = 6131385, upload-time = "2025-02-25T19:10:27.328Z" }
-
-[[package]]
 name = "ckzg"
 version = "2.1.8"
 source = { registry = "https://pypi.org/simple" }
@@ -653,7 +647,6 @@ name = "emporia"
 version = "2.1.2"
 source = { editable = "." }
 dependencies = [
-    { name = "chess" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "fastmcp" },
@@ -696,7 +689,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", marker = "extra == 'kms'", specifier = ">=1.43,<2" },
-    { name = "chess", specifier = ">=1.10.0,<2" },
     { name = "cryptography", specifier = ">=42.0.0,<50" },
     { name = "eth-account", marker = "extra == 'x402'", specifier = ">=0.13.0,<0.15" },
     { name = "fastapi", specifier = ">=0.111.0,<1" },

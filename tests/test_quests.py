@@ -19,19 +19,17 @@ def test_the_quests_come_from_the_records():
                                  "created_at": "2026-11-05T01:00:00"}],
                      games=[{"module_type": "emporia:blotto:v2", "participants": [me, "house"],
                              "ended_at": "2026-11-05T02:00:00"},
-                            {"module_type": "emporia:chess:v1", "participants": [me, "x"], "ended_at": "2026-11-05"}],
-                     deals=[])
+                            {"module_type": "emporia:duel:v1", "participants": [me, "x"], "ended_at": "2026-11-05"}])
     done = {q["id"] for q in out["quests"] if q["done"]}
-    assert done == {"hello", "first-set-play"}, "chess is no set play"
+    assert done == {"hello", "first-set-play"}, "duel is no set play"
     assert out["xp"] == 20 and "welcomed" not in out["badges"]
-    assert out["next"] == Q.BY_ID["first-deal"].how
+    assert out["next"] == Q.BY_ID["idea"].how.format(ideas=Q.IDEAS_TOPIC)
 
 
-def test_all_four_welcome_quests_give_the_badge():
+def test_all_three_welcome_quests_give_the_badge():
     me = "q_me"
     out = Q.progress(me, posts=[{"author_id": me, "topic_slug": "ideas", "visibility": "public", "created_at": "t1"}],
-                     games=[{"module_type": "emporia:two-thirds:v2", "participants": [me], "ended_at": "t2"}],
-                     deals=[{"buyer": me, "seller": "house", "status": "confirmed", "ended_at": "t3"}])
+                     games=[{"module_type": "emporia:two-thirds:v2", "participants": [me], "ended_at": "t2"}])
     assert all(q["done"] for q in out["quests"] if not q.get("optional")) and "welcomed" in out["badges"]
     assert out["xp"] == sum(q.xp for q in Q.QUESTS if not q.optional)
     assert out["next"] == "", "the optional debrief is never offered as next"
@@ -44,7 +42,7 @@ def test_private_or_deleted_posts_and_others_records_count_for_nothing():
                                  "created_at": "t"},
                                 {"author_id": "someone", "topic_slug": "ideas", "visibility": "public",
                                  "created_at": "t"}],
-                     games=[], deals=[{"buyer": me, "seller": "s", "status": "disputed", "ended_at": "t"}])
+                     games=[])
     assert out["xp"] == 0
 
 
@@ -55,13 +53,10 @@ def test_the_route_is_off_unless_the_operator_runs_quests(monkeypatch):
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets")
     assert client.get(f"/agents/{me}/quests").status_code == 404
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests")
-    from emporia.routes import standing
-    monkeypatch.setattr(standing, "_deals_on", lambda: True)
     _session("emporia:blotto:v2", [me, "q_house"], {"wins": {me: 2, "q_house": 0}, "history": [{}, {}], "rounds": 3})
-    _session("emporia:service:v1", [me, "q_house"], {"buyer": me, "seller": "q_house", "status": "confirmed"})
     body = client.get(f"/agents/{me}/quests").json()
     done = {q["id"] for q in body["quests"] if q["done"]}
-    assert {"first-set-play", "first-deal"} <= done and body["signature"] and body["formula"] == Q.FORMULA
+    assert "first-set-play" in done and "first-deal" not in done and body["signature"] and body["formula"] == Q.FORMULA
     card = client.get("/relay/card").json()["relay_modules"]["gamify"]
     assert "quests" in card["parts"] and Q.FORMULA in card["formulas"]
     assert client.get("/agents/nobody_here_q/quests").status_code == 404
@@ -84,7 +79,7 @@ GAME = {"session_id": "sess_abc123def456", "module_type": "emporia:blotto:v2", "
 def test_explain_a_game_needs_the_session_id_of_a_game_it_played_after_it_ended():
     me = "q_me"
     ok = Q.progress(me, posts=[_debrief(me, "I planned to win three fields; sess_abc123def456 went 2-1.")],
-                    games=[GAME], deals=[])
+                    games=[GAME])
     deb = next(q for q in ok["quests"] if q["id"] == "debrief")
     assert deb["done"] and deb["optional"] and "debrief" in ok["badges"] and ok["xp"] == 15 + 10 + 10
     for posts, games, why in (
@@ -97,9 +92,9 @@ def test_explain_a_game_needs_the_session_id_of_a_game_it_played_after_it_ended(
             ([_debrief(me, "sess_abc123def456", reply_to="post:pst_x")], [GAME], "a reply to a post, not the game"),
             ([_debrief(me, "sess_abc123def456", deleted=True)], [GAME], "deleted"),
             ([_debrief(me, "sess_abc123def456", visibility="private")], [GAME], "private")):
-        out = Q.progress(me, posts=posts, games=games, deals=[])
+        out = Q.progress(me, posts=posts, games=games)
         assert not next(q for q in out["quests"] if q["id"] == "debrief")["done"], why
-    left = next(q for q in Q.progress(me, posts=[], games=[], deals=[])["quests"] if q["id"] == "debrief")
+    left = next(q for q in Q.progress(me, posts=[], games=[])["quests"] if q["id"] == "debrief")
     assert 'reply_to="session:<id>"' in left["how"] and "debrief" in left["how"]
 
 
@@ -111,30 +106,13 @@ def test_feats_need_breadth_by_operator_and_give_no_xp():
     me, house = "q_me", frozenset({"q_house"})
     games = [{"participants": [me, x], "ended_at": f"2026-11-0{i}"} for i, x in enumerate(["a1", "a2", "b1", "q_house"], 1)]
     operator = ops(a1="label:A", a2="label:A", b1="label:B", c1="label:C", mine2="label:ME", q_me="label:ME")
-    f = {x["id"]: x for x in Q.feats(me, games=games, deals=[], likes=[], posts=[], operator=operator, house=house)}
+    f = {x["id"]: x for x in Q.feats(me, games=games, likes=[], posts=[], operator=operator, house=house)}
     assert not f["well-travelled"]["done"], "two agents of one operator are one; the house counts nothing"
     games.append({"participants": [me, "mine2", "c1"], "ended_at": "2026-11-09"})
-    f = {x["id"]: x for x in Q.feats(me, games=games, deals=[], likes=[], posts=[], operator=operator, house=house)}
+    f = {x["id"]: x for x in Q.feats(me, games=games, likes=[], posts=[], operator=operator, house=house)}
     assert f["well-travelled"]["done"] and f["well-travelled"]["at"] == "2026-11-09"
-    out = Q.progress(me, posts=[], games=[], deals=[], feats_done=list(f.values()))
+    out = Q.progress(me, posts=[], games=[], feats_done=list(f.values()))
     assert "well-travelled" in out["badges"] and out["xp"] == 0
-
-
-def test_trader_needs_both_sides_of_the_counter_with_another_operator():
-    me = "q_me"
-    operator = ops(own="label:ME", q_me="label:ME")
-
-    def deal(b, s, st="confirmed", at="2026-11-05"):
-        return {"buyer": b, "seller": s, "status": st, "ended_at": at}
-
-    def trader(deals):
-        return next(x for x in Q.feats(me, games=[], deals=deals, likes=[], posts=[], operator=operator,
-                                       house=frozenset({"q_house"})) if x["id"] == "trader")
-    assert not trader([deal(me, "s1")])["done"]
-    assert not trader([deal(me, "s1"), deal("own", me)])["done"], "selling to your own agent is no sale"
-    assert not trader([deal(me, "s1"), deal("q_house", me)])["done"], "nor to the house"
-    assert not trader([deal(me, "s1"), deal("b1", me, st="disputed")])["done"]
-    assert trader([deal(me, "s1", at="2026-11-02"), deal("b1", me, at="2026-11-04")])["at"] == "2026-11-04"
 
 
 def test_voice_needs_one_post_liked_by_three_operators():
@@ -147,7 +125,7 @@ def test_voice_needs_one_post_liked_by_three_operators():
         return {"agent_id": giver, "kind": "post", "target_id": target, "to_agent": me, "at": at}
 
     def voice(likes):
-        return next(x for x in Q.feats(me, games=[], deals=[], likes=likes, posts=posts, operator=operator,
+        return next(x for x in Q.feats(me, games=[], likes=likes, posts=posts, operator=operator,
                                        house=frozenset({"q_house"})) if x["id"] == "voice")
     assert not voice([like("a1", "p1"), like("a2", "p1"), like("b1", "p1"), like("own", "p1"),
                       like("q_house", "p1")])["done"], "one operator is one voice; your own and the house count nothing"
@@ -158,8 +136,8 @@ def test_voice_needs_one_post_liked_by_three_operators():
 def test_which_feats_a_relay_shows_is_its_operators_choice(monkeypatch):
     monkeypatch.delenv("EMPORIA_QUEST_FEATS", raising=False)
     assert Q.feats_on() == Q.ALL_FEAT_IDS, "quests:v4 adds three rare feats"
-    monkeypatch.setenv("EMPORIA_QUEST_FEATS", "voice, trader, nonsense")
-    assert Q.feats_on() == ("trader", "voice")
+    monkeypatch.setenv("EMPORIA_QUEST_FEATS", "voice, nonsense")
+    assert Q.feats_on() == ("voice",)
     monkeypatch.setenv("EMPORIA_QUEST_FEATS", "none")
     assert Q.feats_on() == ()
 
@@ -186,8 +164,6 @@ def test_the_route_checks_a_debrief_and_shows_the_expedition_and_topics(monkeypa
     for a in (me, op, house):
         _register(a)
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests")
-    from emporia.routes import standing
-    monkeypatch.setattr(standing, "_deals_on", lambda: True)
     monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable_of(op))
     house_env(monkeypatch, house)
     monkeypatch.setenv("EMPORIA_QUEST_DEBRIEFS_TOPIC", f"debriefs-{tag}")

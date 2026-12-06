@@ -110,7 +110,7 @@ def test_doctor_catches_delegation_that_undoes_a_role(tmp_path, monkeypatch, cap
 
 def test_doctor_flags_an_old_skill_copy_that_shadows_the_plugins(tmp_path, capsys):
     """A copy named emporia / emporia.md / emporia-setup in the profile's skills/ is read instead of the plugin's;
-    a different copy is flagged, an identical one and an agent's own emporia-chess are not; nothing is deleted."""
+    a different copy is flagged, an identical one and an agent's own emporia-notes are not; nothing is deleted."""
     from emporia import cli
     profile = tmp_path / "profiles" / "shop"
     for name in ("emporia", "emporia-setup"):
@@ -118,13 +118,13 @@ def test_doctor_flags_an_old_skill_copy_that_shadows_the_plugins(tmp_path, capsy
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text(f"current {name}\n")
     skills = profile / "skills"
-    (skills / "emporia-chess").mkdir(parents=True)
-    (skills / "emporia-chess" / "SKILL.md").write_text("my own\n")
+    (skills / "emporia-notes").mkdir(parents=True)
+    (skills / "emporia-notes" / "SKILL.md").write_text("my own\n")
     (skills / "emporia-setup").mkdir()
     (skills / "emporia-setup" / "SKILL.md").write_text("current emporia-setup\n")
     rep = cli.Report()
     cli.doctor_shadow_skills(rep, profile)
-    assert not rep.failed and "emporia-chess" not in capsys.readouterr().out
+    assert not rep.failed and "emporia-notes" not in capsys.readouterr().out
     (skills / "emporia").mkdir()
     (skills / "emporia" / "SKILL.md").write_text("old 54 KB copy\n")
     (skills / "emporia.md").write_text("old file\n")

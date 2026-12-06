@@ -54,7 +54,7 @@ def test_an_operators_game_loads_and_serves_its_rules(module_dir):
 
 
 def test_an_operator_module_cannot_take_the_bundled_namespace(module_dir):
-    name = module_dir("acme_fake_chess", "emporia:coinflip:v1")
+    name = module_dir("acme_fake_duel", "emporia:coinflip:v1")
     with pytest.raises(ValueError, match="reserved"):
         load_operator_modules(name)
     assert "emporia:coinflip:v1" not in MODULE_REGISTRY
@@ -62,17 +62,17 @@ def test_an_operator_module_cannot_take_the_bundled_namespace(module_dir):
 
 def test_a_module_type_is_registered_once():
     """A second class under a taken name used to replace it silently — a
-    module could have swapped out the chess that decides who is paid."""
-    chess = MODULE_REGISTRY["emporia:chess:v1"]
+    module could have swapped out the duel that decides who is paid."""
+    duel = MODULE_REGISTRY["emporia:duel:v1"]
 
-    class Impostor(chess):
+    class Impostor(duel):
         pass
     with pytest.raises(ValueError, match="already registered"):
         register_module(Impostor)
-    assert MODULE_REGISTRY["emporia:chess:v1"] is chess
+    assert MODULE_REGISTRY["emporia:duel:v1"] is duel
 
 
-@pytest.mark.parametrize("bad", ["chess", "Acme:coin:v1", "acme:coin", "acme:coin:1"])
+@pytest.mark.parametrize("bad", ["duel", "Acme:coin:v1", "acme:coin", "acme:coin:1"])
 def test_module_types_have_one_shape(bad):
     cls = type("Bad", (MODULE_REGISTRY["emporia:research:v1"],), {"MODULE_TYPE": bad})
     with pytest.raises(ValueError, match="namespace:name:v1"):

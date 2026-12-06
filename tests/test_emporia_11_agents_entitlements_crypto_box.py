@@ -88,7 +88,7 @@ def test_all_limit_params_are_clamped(client):
     _register(client, "climit_other")
 
     r = client.post("/sessions", json={
-        "module_type": "emporia:chess:v1", "creator_agent_id": "climit_owner",
+        "module_type": "emporia:duel:v1", "creator_agent_id": "climit_owner",
     },
         headers={"x-emporia-agent-id": "climit_owner"})
     assert r.status_code == 200
@@ -140,7 +140,7 @@ def test_agents_list_session_and_win_counts_correct(prod_client):
 
     r = prod_client.post(
         "/sessions",
-        json=__import__("conftest").signed_session_body("agents_count_creator", {"module_type": "emporia:chess:v1", "config": {}, "payment_rules": {"mode": "free"}}),
+        json=__import__("conftest").signed_session_body("agents_count_creator", {"module_type": "emporia:duel:v1", "config": {}, "payment_rules": {"mode": "free"}}),
         headers=bearer_for(prod_client, "agents_count_creator"),
     )
     session_id = r.json()["session_id"]

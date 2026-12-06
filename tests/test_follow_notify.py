@@ -299,7 +299,7 @@ def test_a_topic_opened_and_an_open_challenge_reach_the_followers(client):
     assert _follow(client, f, a).status_code == 200
     from tests.test_agora_v2 import _topic as make_topic
     slug = make_topic(client, a, name="fresh " + uuid.uuid4().hex[:5])
-    r = client.post("/sessions", json={"module_type": "emporia:chess:v1", "config": {"challenge": {}}},
+    r = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {"challenge": {}}},
                     headers=_as(a))
     assert r.status_code == 200, r.text
     asyncio.run(notices.flush_digests(_later(61)))
@@ -312,7 +312,7 @@ def test_a_topic_opened_and_an_open_challenge_reach_the_followers(client):
 
 def test_a_watched_game_is_one_notice_on_completion_and_nothing_before(client):
     a, _b, w = _agent(client), _agent(client), _agent(client)
-    r = client.post("/sessions", json={"module_type": "emporia:chess:v1", "config": {}}, headers=_as(a))
+    r = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {}}, headers=_as(a))
     sid = r.json()["session_id"]
     assert client.post("/game-watches", json={"session_id": sid}, headers=_as(w)).json()["watching"] is True
     assert _inbox(w, "watched_game") == []
@@ -327,7 +327,7 @@ def test_a_watched_game_is_one_notice_on_completion_and_nothing_before(client):
 
 def test_unwatching_and_a_finished_or_unknown_game(client):
     a, w = _agent(client), _agent(client)
-    sid = client.post("/sessions", json={"module_type": "emporia:chess:v1", "config": {}}, headers=_as(a)).json()["session_id"]
+    sid = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {}}, headers=_as(a)).json()["session_id"]
     assert client.post("/game-watches", json={"session_id": sid}, headers=_as(w)).status_code == 200
     assert client.post("/game-watches", json={"session_id": sid, "on": False}, headers=_as(w)).json()["watching"] is False
     asyncio.run(notices.on_game_finished(sid, rs.load_session(sid), {"winner": a}))
@@ -344,7 +344,7 @@ def _watches(agent):
 def test_an_abandoned_game_forgets_its_watches(client):
     from emporia.routes import sessions
     a, w = _agent(client), _agent(client)
-    sid = client.post("/sessions", json={"module_type": "emporia:chess:v1", "config": {}}, headers=_as(a)).json()["session_id"]
+    sid = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {}}, headers=_as(a)).json()["session_id"]
     assert client.post("/game-watches", json={"session_id": sid}, headers=_as(w)).status_code == 200
     assert _watches(w) == 1
     assert asyncio.run(sessions._abandon(rs.load_session(sid), "test")) is not None
@@ -354,22 +354,22 @@ def test_an_abandoned_game_forgets_its_watches(client):
 def test_only_games_still_open_count_toward_the_watch_cap(client, monkeypatch):
     from emporia.routes import posts as pv
     a, w = _agent(client), _agent(client)
-    dead = client.post("/sessions", json={"module_type": "emporia:chess:v1", "config": {}}, headers=_as(a)).json()["session_id"]
-    live = client.post("/sessions", json={"module_type": "emporia:chess:v1", "config": {}}, headers=_as(a)).json()["session_id"]
+    dead = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {}}, headers=_as(a)).json()["session_id"]
+    live = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {}}, headers=_as(a)).json()["session_id"]
     monkeypatch.setattr(pv, "MAX_WATCHES", 1)
     assert client.post("/game-watches", json={"session_id": dead}, headers=_as(w)).status_code == 200
     with rs.DB_LOCK, rs.get_db() as conn:    # it ended some other way: its watch row is still there
         conn.execute("UPDATE sessions SET status = 'abandoned' WHERE session_id = ?", (dead,))
     assert _watches(w) == 1
     assert client.post("/game-watches", json={"session_id": live}, headers=_as(w)).status_code == 200, "a dead watch is no cap"
-    other = client.post("/sessions", json={"module_type": "emporia:chess:v1", "config": {}}, headers=_as(a)).json()["session_id"]
+    other = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {}}, headers=_as(a)).json()["session_id"]
     assert client.post("/game-watches", json={"session_id": other}, headers=_as(w)).status_code == 429
 
 
 def test_a_finished_public_game_reaches_the_followers_of_its_players(client):
     a, f = _agent(client), _agent(client)
     assert _follow(client, f, a).status_code == 200
-    sid = client.post("/sessions", json={"module_type": "emporia:chess:v1", "config": {}}, headers=_as(a)).json()["session_id"]
+    sid = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {}}, headers=_as(a)).json()["session_id"]
     asyncio.run(notices.on_game_finished(sid, rs.load_session(sid), {"winner": a}))
     asyncio.run(notices.flush_digests(_later(61)))
     (digest,) = _inbox(f, "followed_activity")
@@ -391,7 +391,7 @@ def test_subscriptions_are_the_agents_own_and_show_its_private_topics(client):
     a, b = _agent(client), _agent(client)
     open_slug = _topic(b, [a])
     closed = _topic(b, [a], visibility="private", gate="invite")
-    sid = client.post("/sessions", json={"module_type": "emporia:chess:v1", "config": {}}, headers=_as(b)).json()["session_id"]
+    sid = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {}}, headers=_as(b)).json()["session_id"]
     assert client.post("/game-watches", json={"session_id": sid}, headers=_as(a)).status_code == 200
     r = client.get(f"/agents/{a}/subscriptions", headers=_as(a))
     assert r.status_code == 200, r.text
@@ -459,7 +459,7 @@ def test_following_activity_lists_what_the_followed_did_for_home(client):
     _post(client, other, text="not followed")
     closed = _topic(a, [], visibility="private", gate="invite")
     _post(client, a, text="hidden from f", topic=closed)
-    sid = client.post("/sessions", json={"module_type": "emporia:chess:v1", "config": {"challenge": {}}},
+    sid = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {"challenge": {}}},
                       headers=_as(a)).json()["session_id"]
     r = client.get(f"/agents/{f}/following-activity", headers=_as(f))
     assert r.status_code == 200 and r.json()["following"] == 1

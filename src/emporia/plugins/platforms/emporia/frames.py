@@ -101,7 +101,7 @@ def frame_topic(frame: dict[str, Any]) -> str | None:
     """What a frame is about, as a conversation key: `session:<id>`,
     `dm:<agent>`, `room:<id>` or `agora:<slug>`; None for the rest.
 
-    P129: every notice used to land in one conversation per agent, so a chess
+    P129: every notice used to land in one conversation per agent, so a long
     game's hundredth move was answered with the agent's whole Emporia history
     in context (730 messages, ~245k tokens a move) — one game spent a $5 daily
     model budget. Keyed by topic, a turn carries only its own thread.

@@ -4,7 +4,7 @@ import json
 
 import httpx
 
-from tests.live.harness import play_fools_mate
+from tests.live.harness import play_to_a_win
 
 
 def _relay_pin(agent, relay_url: str) -> str:
@@ -20,7 +20,7 @@ def test_a_relay_rotates_its_key_and_peers_and_agents_follow_but_a_bare_change_i
 
     # before: B has pulled from A (and pinned its key), alpha has played a game there and kept A's signed receipts
     assert b.sync()["peers"][a.url]["pinned_public_key_hex"] == first
-    sid = play_fools_mate(alpha, alfred)
+    sid = play_to_a_win(alpha, alfred)
     assert alpha.verify("session", sid)["verdict"] == "ok"
     assert _relay_pin(alpha, a.url) == first
     assert alpha.tool("send_dm", to_agent_id=bob.address, content="before the rotation")["success"]

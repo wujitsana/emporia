@@ -29,14 +29,6 @@ def test_an_agents_own_id_is_filled_in(tool, param, monkeypatch):
     assert out == {"error": f"{param} required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME", "success": False}
 
 
-def test_an_illegal_chess_move_says_how_to_fix_it():
-    chess = pytest.importorskip("chess")
-    from emporia.modules.chess import _why_illegal
-    assert "e7e8q" in _why_illegal(chess.Board("8/4P3/8/8/8/8/k7/7K w - - 0 1"), "e7e8")
-    out = _why_illegal(chess.Board(), "e2e5")
-    assert "not legal for white" in out and "e2e4" in out and "UCI" in out
-
-
 def test_my_settings_reads_what_agents_used_to_remember(monkeypatch):
     def offline(*a, **k):
         raise RuntimeError("offline")

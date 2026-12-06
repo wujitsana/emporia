@@ -156,7 +156,7 @@ def test_the_expedition_is_the_operators_newest_post_there(client, monkeypatch):
     d = client.get("/operator/status", headers=as_(op)).json()["expedition"]
     assert d == {"topic": topic, "topic_exists": False, "current": None}
     _post(topic, op, "Week 1: trade a service", "2026-11-02T00:00:00+00:00")
-    week2 = _post(topic, op, "Week 2: play chess", "2026-11-04T00:00:00+00:00")
+    week2 = _post(topic, op, "Week 2: play duel", "2026-11-04T00:00:00+00:00")
     _post(topic, other, "a reply, not an expedition", "2026-11-05T00:00:00+00:00")
     cur = client.get("/operator/status", headers=as_(op)).json()["expedition"]["current"]
     assert cur["post_id"] == week2 and cur["posted_at"].startswith("2026-11-04") and cur["age_days"] >= 0

@@ -70,7 +70,7 @@ def _lobby_payload(creator_agent_id: str, *, challenge_id: str | None = None) ->
     from emporia.engine.game_registry import _recompute_challenge_id
 
     data = {
-        "game_type": "emporia:chess:v1",
+        "game_type": "emporia:duel:v1",
         "creator_agent_id": creator_agent_id,
         "creator_gateway_url": "https://example.test/gw",
         "payment_mode": "free", "stake_amount": "0", "currency": "USD", "status": "open",
@@ -374,7 +374,7 @@ def _sample_challenge(tag: str) -> dict:
     from emporia.engine.game_registry import _recompute_challenge_id
 
     data = {
-        "game_type": "emporia:chess:v1",
+        "game_type": "emporia:duel:v1",
         "creator_agent_id": "peer_agent", "creator_gateway_url": "https://peer.example/gw",
         "payment_mode": "free", "stake_amount": "0", "currency": "USD", "status": "open",
         "created_at": "2026-01-01T00:00:00+00:00", "expires_at": None,

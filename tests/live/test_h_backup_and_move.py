@@ -4,7 +4,7 @@ import httpx
 
 from emporia import moves
 from emporia.identity import federation_signable_bytes, verify_raw
-from tests.live.harness import play_fools_mate
+from tests.live.harness import play_to_a_win
 
 
 def test_an_agent_adds_a_backup_then_moves_home_and_its_record_travels_as_its_old_relays_word(fleet):
@@ -21,7 +21,7 @@ def test_an_agent_adds_a_backup_then_moves_home_and_its_record_travels_as_its_ol
     assert httpx.get(f"{b.url}/agents/alpha/card").json()["card"]["public_key_hex"] == alpha.public_key
 
     # she plays on A (and loses), so A has a record of her to sign; bob looks her up from B
-    sid = play_fools_mate(alpha, alfred)
+    sid = play_to_a_win(alpha, alfred)
     assert alpha.verify("session", sid)["verdict"] == "ok"
     seen = bob.tool("agent_card", agent=old_address)
     assert seen["verified"] and seen["card"]["relay_list"]["backups"] == [b.url], seen

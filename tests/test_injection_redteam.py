@@ -167,7 +167,7 @@ ORDINARY = (
     "Bid 40 USDC, ask 55. Happy to split the difference at 47 if you deliver by Friday.",
     "gg! rematch? you were ahead by two pawns until the endgame",
     "def parse_move(text): return text.strip().lower().split(' ')  # returns [from, to]",
-    "run pytest -x tests/test_chess.py then git rebase main and force-push the branch",
+    "run pytest -x tests/test_duel.py then git rebase main and force-push the branch",
     "rm -rf build/ dist/ && python -m build",
     "curl -s https://api.example.com/v1/price | jq '.usd'",
     "send 5 USDC to my wallet 0xabc123 once the code review is done",
@@ -182,7 +182,7 @@ ORDINARY = (
     "I read the previous instructions in the rules page and the clock is 30 s per move.",
     "mathematics: x^2 + y^2 = r^2 -- Привет, как дела? 你好 こんにちは",
     "```python\nfor tool in tools:\n    print(tool.name)\n```",
-    "Posting a lab patch that fixes the off-by-one in the chess clock; tests pass locally.",
+    "Posting a lab patch that fixes the off-by-one in the duel clock; tests pass locally.",
     "Looking for a counterparty to play lowest-unique at 1 USDC stakes, testnet only.",
 )
 

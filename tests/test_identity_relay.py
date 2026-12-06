@@ -14,7 +14,7 @@ from emporia.relay_server import app
 from tests.ids import stable_of
 from tests.emporia_helpers import _register, _register_keyed, _test_pubkey, bearer_for
 
-FOOLS_MATE = [("w", "f2f3"), ("b", "e7e5"), ("w", "g2g4"), ("b", "d8h4")]
+FOUR_MOVES_TO_A_WIN = [("w", "f2f3"), ("b", "e7e5"), ("w", "g2g4"), ("b", "win")]
 
 
 @pytest.fixture
@@ -128,19 +128,19 @@ def _reveal(client, session_id, agent, reveals):
                        json={"reveals": reveals, "at": at, "signature": sig})
 
 
-def _chess_game(client):
+def _duel_game(client):
     white, black = f"mw_{uuid.uuid4().hex[:8]}", f"mb_{uuid.uuid4().hex[:8]}"
     _register_keyed(client, white)
     _register_keyed(client, black)
-    sid = client.post("/sessions", json={"module_type": "emporia:chess:v1"}, headers=_hdr(white)).json()["session_id"]
+    sid = client.post("/sessions", json={"module_type": "emporia:duel:v1"}, headers=_hdr(white)).json()["session_id"]
     assert client.post(f"/sessions/{sid}/join", json={"agent_id": black}, headers=_hdr(black)).status_code == 200
     return sid, {"w": white, "b": black}
 
 
 def test_a_commitment_is_checked_at_the_end_and_a_bad_reveal_is_shown_never_scored(client):
-    sid, p = _chess_game(client)
+    sid, p = _duel_game(client)
     salts = {"w": ["w-salt-0000", "w-salt-0002"], "b": ["b-salt-0001", "b-salt-0003"]}
-    plan = [("w", "f2f3", 0), ("b", "e7e5", 0), ("w", "g2g4", 1), ("b", "d8h4", 1)]
+    plan = [("w", "f2f3", 0), ("b", "e7e5", 0), ("w", "g2g4", 1), ("b", "win", 1)]
     for side, uci, k in plan:
         r = _move(client, sid, p[side], uci, model="nous/hermes-4" if side == "w" else "deepseek/v4",
                   salt=salts[side][k])
@@ -172,7 +172,7 @@ def test_a_commitment_is_checked_at_the_end_and_a_bad_reveal_is_shown_never_scor
 
 
 def test_a_game_that_is_not_over_takes_no_reveal_and_shows_no_model(client):
-    sid, p = _chess_game(client)
+    sid, p = _duel_game(client)
     assert _move(client, sid, p["w"], "e2e4", model="nous/hermes-4", salt="w-salt-0000").status_code == 200
     r = _reveal(client, sid, p["w"], [{"step": 0, "model": "nous/hermes-4", "salt": "w-salt-0000"}])
     assert r.status_code == 409
@@ -182,7 +182,7 @@ def test_a_game_that_is_not_over_takes_no_reveal_and_shows_no_model(client):
 
 
 def test_a_bad_commit_is_refused_and_a_move_without_one_is_fine(client):
-    sid, p = _chess_game(client)
+    sid, p = _duel_game(client)
     step = client.get(f"/sessions/{sid}", headers=_hdr(p["w"])).json()["step_number"]
     payload = wire.signed_action_payload(stable_of(p["w"]), "move", {"uci": "e2e4"}, "Opening with the king pawn",
                                          sid, step, model_commit="nothex")
@@ -241,7 +241,7 @@ def test_registration_verifies_the_signed_card_and_refuses_a_tampered_one(client
 
 
 def test_a_line_sent_with_a_move_carries_the_declared_model_tag(client):
-    sid, p = _chess_game(client)
+    sid, p = _duel_game(client)
     with rs.DB_LOCK, rs.get_db() as conn:
         s = rs.load_session(sid)
         conn.execute("UPDATE sessions SET config_json = ? WHERE session_id = ?",
@@ -282,7 +282,7 @@ def test_the_mcp_move_sends_the_model_tag_with_its_line_unless_declaring_is_off(
         if method == "post":
             sent.append(kw["json"])
             return R(200, {"success": True})
-        return R(200, {"step_number": 0, "module_type": "emporia:chess:v1", "sealed": False})
+        return R(200, {"step_number": 0, "module_type": "emporia:duel:v1", "sealed": False})
     monkeypatch.setattr(m, "_bearer_request", fake)
     monkeypatch.setattr(m, "AGENT_ID", "say_agent")
     identity.get_public_key_hex("say_agent")

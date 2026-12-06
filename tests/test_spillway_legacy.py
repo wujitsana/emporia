@@ -17,7 +17,7 @@ client, finished = T.client, T.finished     # the fixtures, shared with the Spil
 def test_the_old_type_is_an_alias_of_the_same_rules_and_is_retired_for_spillway():
     old, new = MODULE_REGISTRY[OLD], MODULE_REGISTRY["emporia:spillway:v1"]
     assert issubclass(old, new) and old.RETIRED_FOR == new.MODULE_TYPE and new.RETIRED_FOR is None
-    assert S.canonical_type(OLD) == new.MODULE_TYPE and S.canonical_type("emporia:chess:v1") == "emporia:chess:v1"
+    assert S.canonical_type(OLD) == new.MODULE_TYPE and S.canonical_type("emporia:duel:v1") == "emporia:duel:v1"
     assert get_interaction_module(OLD).__class__ is old
 
 

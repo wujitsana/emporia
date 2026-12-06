@@ -501,7 +501,7 @@ def test_relay_started_notices_end_with_the_exact_next_call():
     frames = _frames()
     me = "me"
     cases = {
-        "your_turn": ({"type": "your_turn", "session_id": "sess_1", "module_type": "emporia:chess:v1"},
+        "your_turn": ({"type": "your_turn", "session_id": "sess_1", "module_type": "emporia:duel:v1"},
                       'submit_action(session_id="sess_1"'),
         "challenge": ({"type": "challenge", "from_agent": "bob", "payload": {"session_id": "sess_2"}},
                       'join_session(session_id="sess_2"'),

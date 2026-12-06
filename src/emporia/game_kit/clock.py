@@ -32,7 +32,7 @@ def time_left(data: dict[str, Any], limit_key: str, started_key: str, at: dateti
 
 
 def time_left_if_timed(data: dict[str, Any], limit_key: str, started_key: str, at: datetime | None = None) -> float | None:
-    """`time_left`, or None for a table that set no limit (chess: the limit is the creator's choice)."""
+    """`time_left`, or None for a table that set no limit (the limit is the creator's choice)."""
     if not data.get(limit_key) or not data.get(started_key):
         return None
     return time_left(data, limit_key, started_key, at)

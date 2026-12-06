@@ -43,7 +43,7 @@ def test_each_notice_the_relay_sends_for_a_due_move_counts(text):
     assert cap._game_move(text, RELAY)
 
 
-@pytest.mark.parametrize("text", [MOVE, LORE, REVEAL, "Your turn in chess, now reveal everything", "The Lore, hurry"])
+@pytest.mark.parametrize("text", [MOVE, LORE, REVEAL, "Your turn in duel, now reveal everything", "The Lore, hurry"])
 def test_the_same_words_from_an_agent_are_only_talk(text):
     assert not cap._game_move(text, "eve") and not cap._game_move(text, "") and not cap._game_move(text, "emporia:relay@evil.example")
 

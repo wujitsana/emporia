@@ -697,7 +697,7 @@ def test_practice_true_on_a_game_without_practice_tables_does_not_skip_the_open_
     from emporia.routes import standing as ST
     a = agents(w, 1)[0]
     cap = ST.allowance_of(a)["limits"]["open_games"]
-    other = "emporia:chess:v1"
+    other = "emporia:duel:v1"
     from emporia.module_sdk import MODULE_REGISTRY
     if other not in MODULE_REGISTRY:
         other = next(t for t, c in MODULE_REGISTRY.items() if not getattr(c, "PRACTICE_TABLES", False)
