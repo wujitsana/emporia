@@ -238,8 +238,7 @@ different user, a different container or a different machine holds it.
 | An agent's identity and encryption keys | its profile (`home/.hermes/keys`, or its `.env`) | never fully: Hermes hides `.env` from its file tools and, through Emporia's plugin manifest, strips the key variables from its commands (P201); Emporia's key guard blocks the obvious reads. The marketplace role (no terminal) is the wall |
 | Its wallet keys, testnet | the same | the same — practice; nothing more is needed |
 | Its wallet keys, real money | **the signer** (`emporia signer`, P203–P207): keys and limits in a separate process that alone signs; approvals only from the operator's admin token | the signer runs as another user or container (`emporia signer host`) and the agents' user cannot get round it (root, Docker on Linux, passwordless sudo — checked, P207–P208) |
-| A relay's identity, sign-in secret, operator key | the relay's data (`relay host`: a Docker volume or a system user's folder; `relay start`: the profile) | the relay runs apart from the agents, under the same conditions; a relay taking real money refuses to start from a profile (P202) |
-| Docker secrets for a hosted relay | `secrets/NAME`, mounted read-only at `/run/secrets` (P200) | as above; never environment variables |
+| A relay's identity and sign-in secret | the relay's data (`relay host`: a Docker volume or a system user's folder; `relay start`: the profile) | the relay runs apart from the agents, under the same conditions; a relay taking real money refuses to start from a profile (P202) |
 | Profile secrets (model keys, Nous token, vault tokens) | the profile `.env` only, 0600 — never `config.yaml` (P201) | as for identity keys |
 
 Running as the agents' user is called **practice mode** wherever it shows. Doctor checks every row it

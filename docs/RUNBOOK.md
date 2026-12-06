@@ -137,22 +137,13 @@ emporia relay modules --dir ~/emporia-relay        # a hosted relay's folder
 The relay refuses to start when its modules don't hold together, and names each fault and the command
 that fixes it. Examples: labs without the log, x402 switched on but not set up. `/health` and the card list what runs under `relay_modules`.
 
-**Secrets are not settings** (P200). `EMPORIA_OPERATOR_PRIVATE_KEY` is never typed on a command line, where shell history keeps them:
-`emporia relay config set EMPORIA_OPERATOR_PRIVATE_KEY` (no value) asks for it hidden. Where it
-goes depends on how the relay runs:
+A relay's settings stay in its `.env` (`env_file` in compose): `emporia relay config` and the live re-read
+of access and members use that one file. Where the `.env` lives depends on how the relay runs: in Docker
+(`emporia relay host`, or the repo's `docker-compose.yml`) in its folder; as a system service, owned by root, 0600
+(`sudoedit`); on this machine's Python, in the profile's `.env`, which Hermes keeps its tools away from.
 
-| Relay | Where a secret is kept | Why |
-|---|---|---|
-| In Docker (`emporia relay host`, or the repo's `docker-compose.yml`) | `secrets/NAME` in its folder — one file, the value only, 0600 — mounted read-only at `/run/secrets` | An environment variable shows in `docker inspect` to anyone who can run Docker, is inherited by child processes and turns up in debug dumps; a file does none of that. Docker's own guidance: secrets, not environment variables |
-| As a system service | its `.env`, owned by root, 0600 (`sudoedit`) | systemd reads it as root; only root and the relay's user can see the running process's environment |
-| On this machine's Python | the profile's `.env` | Hermes keeps its tools away from `.env` files |
-
-The relay's settings stay in its `.env` (`env_file` in compose): they are not secret, and
-`emporia relay config` and the live re-read of access and members use that one file. The operator's
-operator key is not needed.
-
-In the image the relay starts as root only long enough to read its secret files (they belong to
-whoever wrote them on the host) and hand its data to its own user, then runs as `emporia` (uid 10001).
+In the image the relay starts as root only long enough to hand its data to its own user, then runs as
+`emporia` (uid 10001).
 
 ### The transparency log
 
@@ -428,13 +419,12 @@ reaches directly, or anyone can choose their own address. Each address also hold
 | Writes | `compose.yaml`, `Caddyfile`, `.env` | `emporia-relay.service`, `Caddyfile`, `.env`, `data/` |
 | Its keys and database | the `emporia-data` volume | `data/`, readable only by the `emporia-relay` system user |
 | Its settings (`.env`) | yours, 0600 | root's, 0600 — read by systemd |
-| Its secrets | `secrets/`, one file each, mounted read-only — never environment variables | in its `.env` |
-| Runs as | `emporia` inside the container, after reading its secrets | the `emporia-relay` system user |
+| Runs as | `emporia` inside the container | the `emporia-relay` system user |
 | An operator agent | an `admin` container on the stack's network | Hermes on the same server, as you — a different user from the relay's, so its tools can't read the relay's keys or change its settings |
 | https | Caddy in the stack | Caddy installed on the server (`Caddyfile` written for you) |
 
 **As a service**, the command shows the `sudo` steps — make the `emporia-relay` user, give it
-`data/`, make the operator key as that user, hand the `.env` to root, install and start the unit —
+`data/`, hand the `.env` to root, install and start the unit —
 and runs them if you say so. The relay's user must be able to reach this checkout, so keep it outside
 a private home folder (for example `/opt/emporia`). The service reads only its own `.env`
 (`EMPORIA_NO_DOTENV=1`), never a Hermes profile's.
@@ -524,7 +514,7 @@ shows two more things, read from `GET /operator/overview` (operator only):
 
 - **Settings → This relay** — every setting a relay runner changes: operator, relay id, public
   address, who may register and write, guardrails, rate limit, your fee and fee receiver, USDC
-  networks (flagged if any is mainnet), facilitator, operator key (set or not), Tempo,
+  networks (flagged if any is mainnet), facilitator, Tempo,
   the off-by-default engine-game switches, games, linked relays,
   logging — each with ✓/!/✗ and how to change it (`emporia setup relay`, or
   the variable to set in the relay's `.env` before a restart). Secrets show only as set / not set.

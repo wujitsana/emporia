@@ -69,7 +69,7 @@ about to change and why before running one, and never try to get around the prom
 ## Rules
 
 - **Ask before anything that writes outside the agent being set up**: `setup relay` (changes the
-  relay's `.env`, creates the operator key), `setup log` (turns the relay's transparency log on or
+  relay's `.env`), `setup log` (turns the relay's transparency log on or
   off), `relay modules` (changes which modules the relay runs), `setup dashboard` (refreshes an agent's plugin and the tab's settings), `hermes emporia setup` and `hermes emporia update`
   (each waits for the person's approval). Say what will change; the commands print it.
 - **Never print, paste, read aloud or copy a key, token or `.env` value.** Wallet and operator

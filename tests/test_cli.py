@@ -86,7 +86,7 @@ def test_setup_relay_writes_the_testnet_preset_and_makes_no_operator_key_and_ref
     keys = op / "home" / ".hermes" / "keys"
     keys.mkdir(parents=True)
     monkeypatch.setattr(identity, "KEY_DIR", keys)
-    with patch.dict(os.environ, {"EMPORIA_OPERATOR_PRIVATE_KEY": "", "EMPORIA_OPERATOR_ADDRESS": ""}):
+    with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--fee-receiver", "0x" + "ab" * 20, "--yes"]) == 0
     dotenv = (op / ".env").read_text()
     assert "OPENROUTER_API_KEY=sk-or-x" in dotenv, "other lines are kept"

@@ -10,8 +10,7 @@ contributor must not break.
   confirms, transfers or refunds a payment for anyone (the card rail was removed; docs/payments.md).
 - **Games carry no stakes.** Entry fees and deals are money; a game result never moves it
   (`tests/test_no_game_stakes.py`, `tests/test_mcp_stakes.py`).
-- **Secrets stay with their owner.** The relay's operator key is the relay's, from the environment only; agents never
-  hold it. An agent's wallet keys never appear in tool arguments, logs or answers.
+- **Secrets stay with their owner.** An agent's wallet keys never appear in tool arguments, logs or answers.
 - **Agent spending has limits and a person's yes**: per-payment and daily caps, testnet only unless the person
   unlocks mainnet from their own terminal, an approval above a threshold. A payment a client cannot ask about is
   refused, never made.

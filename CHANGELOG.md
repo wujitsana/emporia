@@ -51,6 +51,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
     the Lore wake line) name no call a 2.1.1 plugin lacks.
 - **Docs.** `plugin-guide.md` is merged into `create-an-agent.md`, the glossary is a README section, and the
   rationale and manual docs follow the merged tools. `docs/architecture-v2.md` describes the system as it is.
+- **The relay operator key and its settings.** `EMPORIA_OPERATOR_PRIVATE_KEY`, `EMPORIA_OPERATOR_SIGNER`, `EMPORIA_OPERATOR_ADDRESS` and `EMPORIA_ALLOW_HOT_OPERATOR_KEY` are gone with escrow, and so is the relay's secrets folder (`secrets/`, mounted at `/run/secrets`, with `EMPORIA_SECRETS_DIR`): nothing reads them. `emporia relay config` no longer lists the key, `emporia relay host` writes no `secrets/` folder or mount, and doctor's container-environment check for it is gone. A leftover name in a relay's `.env` is ignored. Nothing here was ever sent to an agent, so a 2.1.1 agent is unaffected.
 
 ### Added
 

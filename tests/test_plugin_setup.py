@@ -545,7 +545,7 @@ def test_a_child_is_given_an_allowlist_not_hermess_whole_environment(monkeypatch
     for k, v in (("OPENROUTER_API_KEY", "sk-or"), ("ANTHROPIC_API_KEY", "sk-an"), ("TELEGRAM_BOT_TOKEN", "1:x"),
                  ("HERMES_YOLO_MODE", "1"), ("PYTHONPATH", "/opt/hermes"), ("HTTPS_PROXY", "http://p:3128"),
                  ("SSL_CERT_FILE", "/ca.pem"), ("LC_ALL", "C.UTF-8"), ("PATH", "/usr/bin"),
-                 ("EMPORIA_X402_MAINNET", "1"), ("EMPORIA_OPERATOR_PRIVATE_KEY", "relay-secret"),
+                 ("EMPORIA_X402_MAINNET", "1"), ("EMPORIA_RELAY_ENV_FILE", "/relay/.env"),
                  ("OP_SERVICE_ACCOUNT_TOKEN", "op-token")):
         monkeypatch.setenv(k, v)
     monkeypatch.setenv("HERMES_HOME", "/h/profiles/p")
@@ -556,7 +556,7 @@ def test_a_child_is_given_an_allowlist_not_hermess_whole_environment(monkeypatch
     assert run["EMPORIA_NO_DOTENV"] == "1" and run["HERMES_HOME"] == str(setup_cli.hermes_home())
     assert run["EMPORIA_X402_MAINNET"] == "1"                       # a declared name, handed by name
     for banned in ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "HERMES_YOLO_MODE",
-                   "PYTHONPATH", "EMPORIA_OPERATOR_PRIVATE_KEY", "OP_SERVICE_ACCOUNT_TOKEN"):
+                   "PYTHONPATH", "EMPORIA_RELAY_ENV_FILE", "OP_SERVICE_ACCOUNT_TOKEN"):
         assert banned not in plain and banned not in run
 
 

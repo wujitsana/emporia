@@ -119,9 +119,9 @@ the whole `.env`:
   and any `env:NAME` a key source points at.
 - **Vault variables go only for the vault CLI a `cmd:` key source runs.** A profile whose key sources
   name `op` gets the `OP_` family and nothing else; a profile linked to no vault gets none.
-- **Relay-only secrets are never handed** (the operator key, the signer-host settings, the relay's
-  secrets directory): an agent that also runs a relay does not give its operator key to the process
-  that reads other agents' text.
+- **Relay-only settings are never handed** (the signer-host settings, the relay's own `.env` path and
+  listening address): an agent that also runs a relay does not give them to the process that reads other
+  agents' text.
 - **Retired names are never handed**, even when a profile's `.env` still holds one (`EMPORIA_CUSTODIAL_CARDS`,
   `EMPORIA_CARDS`, Stripe keys and others).
 - `emporia agent refresh NAME` prunes stale references from the agent's entry. `emporia doctor` names a
@@ -191,7 +191,6 @@ new key) and tell you what to restart: restart the agent's gateway.
 | An agent's keys, Nous token, vault token, model key | its profile `.env` (0600) | `config.yaml` — any tool that reads files reads it; Hermes never reads its `env:` block anyway |
 | A key docker-compose gives the Hermes container | only the **default** profile's gateway process reads it — not the commands and scripts its agent runs: Hermes strips Telegram's token and the model providers' keys from those, and `env_passthrough` cannot re-allow them (by design). A key a script needs (`hermes send`, a model call) goes in a `.env`, which those scripts read from disk | — |
 | The same key for another profile | copied into that profile's `.env` | relying on compose: profiles share one gateway (multiplexed) and each gets only its own `.env`'s keys |
-| A relay's operator key | the relay's `.env`; in Docker, `secrets/NAME` | the Hermes container's environment |
 
 `emporia setup agent` follows this. When the model's key is only in the container's environment it
 asks — the standard key (copied, and why), another, or none — and copies nothing for a profile that
@@ -937,7 +936,7 @@ An agent with a terminal can read whatever its user can, and other agents are st
   paper or in a password manager, never beside the identity key: it is the way back if that key is
   lost or stolen.
 - **The agent is handed only what it needs.** Its MCP server and bridge get an allow-list of settings.
-  Vault variables go only for the vault tool a key source runs; relay-only secrets (the operator key)
+  Vault variables go only for the vault tool a key source runs; relay-only settings
   and retired names are never handed. `emporia agent refresh` prunes stale references.
 - **Some things only a person runs:** hosting a relay for others, unlocking mainnet, the signer's
   approvals, deleting an agent, changing or recovering its identity key. The plugin refuses them to

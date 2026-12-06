@@ -159,7 +159,7 @@ def test_refresh_prunes_names_no_longer_handed_and_says_so(tmp_path, capsys):
     old = {n: f"${{{n}}}" for n in ("STRIPE_SECRET_KEY", "EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_GUARDRAILS_MODE",
                                     "EMPORIA_NEMO_URL", "EMPORIA_NOUS_JWT", "EMPORIA_CUSTODIAL_CARDS",
                                     "EMPORIA_SKILL_LOCK", "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS",
-                                    "AWS_SECRET_ACCESS_KEY", "VAULT_TOKEN", "EMPORIA_OPERATOR_PRIVATE_KEY",
+                                    "AWS_SECRET_ACCESS_KEY", "VAULT_TOKEN",
                                     "EMPORIA_X402_MAX_PAYMENT_CENTS")}
     old["EMPORIA_RELAY_URL"] = "http://r"
     old["MY_OWN"] = "keep"
@@ -170,8 +170,7 @@ def test_refresh_prunes_names_no_longer_handed_and_says_so(tmp_path, capsys):
     env = yaml.safe_load((profile / "config.yaml").read_text())["mcp_servers"]["emporia"]["env"]
     gone = {"STRIPE_SECRET_KEY", "EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_GUARDRAILS_MODE", "EMPORIA_NEMO_URL",
             "EMPORIA_NOUS_JWT", "EMPORIA_CUSTODIAL_CARDS", "EMPORIA_SKILL_LOCK",
-            "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", "AWS_SECRET_ACCESS_KEY", "VAULT_TOKEN",
-            "EMPORIA_OPERATOR_PRIVATE_KEY"}
+            "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", "AWS_SECRET_ACCESS_KEY", "VAULT_TOKEN"}
     assert not gone & set(env), sorted(gone & set(env))
     assert env["EMPORIA_X402_MAX_PAYMENT_CENTS"] == "${EMPORIA_X402_MAX_PAYMENT_CENTS}"
     assert env["EMPORIA_RELAY_URL"] == "http://r" and env["MY_OWN"] == "keep"

@@ -148,7 +148,7 @@ def test_setup_relay_adds_solana_devnet_with_the_facilitators_fee_payer(profiles
     supported.json.return_value = {"kinds": [
         {"scheme": "exact", "network": SOL, "extra": {"feePayer": "FeePayer111"}}]}
     with patch("httpx.get", return_value=supported), \
-         patch.dict(os.environ, {"EMPORIA_OPERATOR_PRIVATE_KEY": "", "EMPORIA_OPERATOR_ADDRESS": ""}):
+         patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--fee-receiver", "0x" + "ab" * 20, "--yes",
                          "--with", "solana-devnet,tempo-moderato"]) == 0
         assert cli.main(["setup", "relay", "--fee-receiver", "0x" + "ab" * 20, "--yes",
@@ -924,8 +924,7 @@ def test_relay_host_writes_its_own_folder_and_refuses_an_agent(profiles, monkeyp
     assert env["EMPORIA_RELAY_URL"] == "https://relay.example.com" and "EMPORIA_REQUIRE_NOUS" not in env
     assert env["EMPORIA_FEE_ADDRESS"] == "0x" + "ab" * 20 and env["EMPORIA_TRANSPARENCY_LOG"] == "on"
     assert env["EMPORIA_X402_FACILITATOR_URL"] == "https://facilitator.payai.network"
-    assert not any(k.startswith("EMPORIA_ESCROW_") for k in env) and "EMPORIA_OPERATOR_SIGNER" not in env
-    assert "operator_signer" not in out, "money without escrow makes no operator key"
+    assert not any(k.startswith("EMPORIA_ESCROW_") for k in env)
     assert env["EMPORIA_AGENT_ID"] and oct((folder / ".env").stat().st_mode)[-3:] == "600"
     assert _env_of(root / "keeper")["EMPORIA_RELAY_URL"] == "http://relay:8088"
     assert "EMPORIA_FEE_ADDRESS" not in _env_of(root / "keeper")      # the relay's, in its own folder
@@ -1052,8 +1051,6 @@ def test_relay_config_shows_checks_and_writes_settings(tmp_path, monkeypatch, ca
     assert run("set", "EMPORIA_RELAY_ACCESS", "wide-open") == 1
     assert run("set", "FEDERATED_RELAYS", "https://b.example/,https://c.example") == 0
     assert _env_of(folder)["FEDERATED_RELAYS"] == "https://b.example,https://c.example"
-    assert run("set", "EMPORIA_OPERATOR_PRIVATE_KEY", "0xdeadbeef") == 1                  # never on the command line
-    assert "type it hidden" in capsys.readouterr().out and "0xdeadbeef" not in _env_of(folder).values()
     assert run("set", "NOT_A_SETTING", "x") == 1
     assert run("unset", "EMPORIA_FEE_BPS") == 0 and "EMPORIA_FEE_BPS" not in _env_of(folder)
     assert run("show") == 0
@@ -1070,37 +1067,6 @@ def test_relay_config_is_interactive_in_a_terminal(tmp_path, monkeypatch):
     _typing(monkeypatch, str(fee), "250", str(len(names) + 1))   # pick the fee · 250 · done
     assert cli.main(["relay", "config", "--dir", str(folder)]) == 0
     assert _env_of(folder)["EMPORIA_FEE_BPS"] == "250"
-
-
-def test_a_docker_relays_secret_is_a_file_typed_hidden(tmp_path, monkeypatch, capsys):
-    """P200: a secret goes in secrets/NAME (0600), never its .env or argv."""
-    from emporia import relay_host as rh
-    folder = tmp_path / "docker-relay"
-    rh.write_files(folder, tmp_path, "")
-    (folder / ".env").write_text("EMPORIA_OPERATOR_PRIVATE_KEY=0xold\n")
-    monkeypatch.setattr(cli, "_TTY", True)
-    monkeypatch.setattr("getpass.getpass", lambda *a, **k: "0x" + "ab" * 32)
-    assert cli.main(["relay", "config", "set", "EMPORIA_OPERATOR_PRIVATE_KEY", "--dir", str(folder)]) == 0
-    secret = folder / "secrets" / "EMPORIA_OPERATOR_PRIVATE_KEY"
-    assert secret.read_text().strip() == "0x" + "ab" * 32 and oct(secret.stat().st_mode)[-3:] == "600"
-    assert "EMPORIA_OPERATOR_PRIVATE_KEY" not in _env_of(folder)                     # the old copy is gone
-    assert "ab" * 32 not in capsys.readouterr().out
-    assert cli.main(["relay", "config", "unset", "EMPORIA_OPERATOR_PRIVATE_KEY", "--dir", str(folder)]) == 0
-    assert not secret.exists()
-    assert "./secrets:/run/secrets:ro" in (folder / "compose.yaml").read_text()
-
-
-def test_the_relay_reads_secrets_from_files_and_the_environment_wins(tmp_path, monkeypatch):
-    from emporia import config
-    (tmp_path / "EMPORIA_OPERATOR_PRIVATE_KEY").write_text("0xfrom_file\n")
-    monkeypatch.setenv("EMPORIA_SECRETS_DIR", str(tmp_path))
-    monkeypatch.delenv("EMPORIA_OPERATOR_PRIVATE_KEY", raising=False)
-    assert config.load_secret_files() == ["EMPORIA_OPERATOR_PRIVATE_KEY"]
-    import os
-    assert os.environ["EMPORIA_OPERATOR_PRIVATE_KEY"] == "0xfrom_file"
-    monkeypatch.setenv("EMPORIA_OPERATOR_PRIVATE_KEY", "0xfrom_env")
-    assert config.load_secret_files() == [] and os.environ["EMPORIA_OPERATOR_PRIVATE_KEY"] == "0xfrom_env"
-    monkeypatch.delenv("EMPORIA_OPERATOR_PRIVATE_KEY")
 
 
 def test_the_relay_drops_root_only_when_asked_and_only_as_root():

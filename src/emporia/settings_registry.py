@@ -21,7 +21,6 @@ class Setting:
     default: str = ""
     choices: tuple[str, ...] = ()
     live: bool = False          # applies without a restart
-    secret: str = ""            # if set: a secret, typed hidden; this says where it comes from
     extra: dict = field(default_factory=dict)
     scope: str = "relay"        # "relay" or "agent"
     # An agent's setting only:

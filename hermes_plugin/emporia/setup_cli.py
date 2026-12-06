@@ -148,9 +148,7 @@ AGENT_MARK = "EMPORIA_AGENT_TOOL"   # what emporia.person reads; `register` sets
 # The Hermes variables a child needs to find its profile, and nothing else of Hermes's.
 _HERMES_ENV = ("HERMES_HOME", "HERMES_REAL_HOME")
 # The relay's own settings and names no agent runtime reads (as emporia.agent_env.RELAY_ONLY_NAMES).
-_NOT_THE_RUNTIMES = frozenset({"EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_ALLOW_HOT_OPERATOR_KEY",
-                               "EMPORIA_OPERATOR_SIGNER", "EMPORIA_OPERATOR_ADDRESS", "EMPORIA_RELAY_ENV_FILE",
-                               "EMPORIA_SECRETS_DIR", "EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT",
+_NOT_THE_RUNTIMES = frozenset({"EMPORIA_RELAY_ENV_FILE", "EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT",
                                "EMPORIA_PYTHON", "EMPORIA_NO_DOTENV", AGENT_MARK})
 # Only the family of the vault CLI a `cmd:` key source runs is handed on (as emporia.agent_env.VAULT_FAMILIES).
 _VAULT_FAMILIES = {"op": ("OP_",), "bw": ("BW_",), "vault": ("VAULT_",), "doppler": ("DOPPLER_",),

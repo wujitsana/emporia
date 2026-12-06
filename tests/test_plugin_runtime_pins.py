@@ -33,9 +33,7 @@ def test_the_plugins_relay_only_names_are_the_runtimes():
     plugin = set(_plugin_literal("setup_cli.py", "_NOT_THE_RUNTIMES"))
     plugin_own = {"EMPORIA_PYTHON", "EMPORIA_NO_DOTENV", "EMPORIA_AGENT_TOOL"}   # the plugin's own child settings and mark
     assert plugin - plugin_own <= set(agent_env.RELAY_ONLY_NAMES)
-    assert {"EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_ALLOW_HOT_OPERATOR_KEY", "EMPORIA_OPERATOR_SIGNER",
-            "EMPORIA_OPERATOR_ADDRESS", "EMPORIA_RELAY_ENV_FILE", "EMPORIA_SECRETS_DIR", "EMPORIA_RELAY_HOST",
-            "EMPORIA_RELAY_PORT"} <= plugin
+    assert {"EMPORIA_RELAY_ENV_FILE", "EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT"} <= plugin
 
 
 def test_the_plugins_vault_families_are_the_runtimes():

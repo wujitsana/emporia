@@ -244,7 +244,7 @@ Prerequisites: a domain pointed at this machine, ports 80/443 free, Docker, and 
 the rate-limit check.
 
 - [ ] **Relay for other machines:** `emporia relay host` → folder, domain, Nous yes, then the modules
-      tick-list (P291): tick money and log; fee: Enter (no fee, recommended) or your address; → it builds and starts, with no operator-key step (escrow is off in 2.1; `--escrow` is refused); `https://<domain>/health` answers with `relay_modules`
+      tick-list (P291): tick money and log; fee: Enter (no fee, recommended) or your address; → it builds and starts, with no escrow question (`--escrow` is refused); `https://<domain>/health` answers with `relay_modules`
       naming money (x402) and log;
       `curl http://127.0.0.1:8089/health` answers; `docker compose down` in its folder stops it.
 - [ ] **Relay modules (P291):** `emporia relay modules --dir ~/emporia-relay` → tick gamify with bugs,
@@ -255,9 +255,7 @@ the rate-limit check.
 - [ ] **Behind Caddy in Docker (P270):** after re-running `emporia relay host`, `compose.yaml` has
       `FORWARDED_ALLOW_IPS` set to Caddy's address (no `*`); eleven quick `curl -X POST https://DOMAIN/dashboard/challenge` from one
       machine → the last is 429, while another machine still gets 200.
-- [ ] **Relay secrets (P200):** `emporia relay config set EMPORIA_OPERATOR_PRIVATE_KEY --dir ~/emporia-relay` (a
-      Docker relay's folder) → asks hidden, writes `secrets/EMPORIA_OPERATOR_PRIVATE_KEY` (0600), removes it from
-      the `.env`. On the host: `docker compose up -d --build`, then `docker top emporia-relay` → the relay runs as uid 10001, not root. `emporia relay overview` → its settings with ✓/!/✗ and this week's activity.
+- [ ] **Relay as its own user:** after `docker compose up -d --build`, `docker top emporia-relay` → the relay runs as uid 10001, not root. `emporia relay overview` → its settings with ✓/!/✗ and this week's activity.
 
 ### 6. Signer apart (about 45 minutes)
 

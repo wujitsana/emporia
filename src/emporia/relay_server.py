@@ -5312,9 +5312,8 @@ def _require_encryption_keys_published(agent_ids: list[str]) -> None:
 # ============================================================================
 
 def drop_root(name: str | None = None) -> str:
-    """P200: in the image the relay starts as root only to read its secret files
-    (config.load_secret_files, at import) and to give its data to its own user;
-    then it runs as that user (`EMPORIA_RUN_AS`). Returns who it now runs as, or
+    """P200: in the image the relay starts as root only to give its data to its own
+    user; then it runs as that user (`EMPORIA_RUN_AS`). Returns who it now runs as, or
     "" when there was nothing to drop."""
     name = (name if name is not None else os.getenv("EMPORIA_RUN_AS", "")).strip()
     if not name or os.getuid() != 0:

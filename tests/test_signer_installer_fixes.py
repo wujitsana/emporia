@@ -71,10 +71,10 @@ def test_as_agent_env_carries_vault_and_env_key_names(tmp_path, monkeypatch):
         "EMPORIA_IDENTITY_KEY_SOURCE": "cmd:op read op://V/i/f",
         "OP_SERVICE_ACCOUNT_TOKEN": "tok", "AWS_SECRET_ACCESS_KEY": "other",
         "EMPORIA_ENCRYPTION_KEY_SOURCE": "env:MY_ENC_KEY", "MY_ENC_KEY": "k",
-        "PYTHONPATH": "/evil", "EMPORIA_OPERATOR_PRIVATE_KEY": "relay-held"})
+        "PYTHONPATH": "/evil", "EMPORIA_RELAY_ENV_FILE": "relay-held"})
     env = cli._agent_child_env(prof, {})
     assert env["OP_SERVICE_ACCOUNT_TOKEN"] == "tok" and env["MY_ENC_KEY"] == "k"
-    assert not {"AWS_SECRET_ACCESS_KEY", "PYTHONPATH", "EMPORIA_OPERATOR_PRIVATE_KEY"} & set(env)
+    assert not {"AWS_SECRET_ACCESS_KEY", "PYTHONPATH", "EMPORIA_RELAY_ENV_FILE"} & set(env)
     assert env["PATH"] == os.defpath
 
 

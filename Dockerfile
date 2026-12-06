@@ -6,8 +6,7 @@
 # docs/RUNBOOK.md § Watching a relay you host.
 #
 #   docker build -t emporia-relay .
-#   docker run -p 127.0.0.1:8088:8088 -v emporia-data:/data --env-file .env \
-#     -v "$PWD/secrets:/run/secrets:ro" emporia-relay
+#   docker run -p 127.0.0.1:8088:8088 -v emporia-data:/data --env-file .env emporia-relay
 #
 # See docker-compose.yml for a ready-to-run stack (env file, volume, optional profiles).
 
@@ -45,9 +44,6 @@ RUN if [ -n "$EMPORIA_BUILD_COMMIT" ]; then printf '%s\n' "$EMPORIA_BUILD_COMMIT
 
 
 # Ed25519 keys, SQLite DB, and JSONL audit logs must survive container restarts.
-# P200: secrets come as files in ./secrets, mounted read-only at /run/secrets —
-# never environment variables, which `docker inspect` shows to anyone with
-# Docker. The relay reads them as root at start, then runs as `emporia`.
 # P203: the same image runs the signer (`emporia signer serve`); its socket folder,
 # shared with the Hermes container as a volume, starts out the signer's.
 RUN useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin emporia \
@@ -55,7 +51,6 @@ RUN useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin empo
     && chmod 700 /data && chmod 755 /run/emporia-signer
 ENV EMPORIA_KEYS_DIR=/data/keys \
     EMPORIA_DB_PATH=/data/emporia.sqlite3 \
-    EMPORIA_SECRETS_DIR=/run/secrets \
     EMPORIA_RUN_AS=emporia \
     EMPORIA_LOG_DIR=/data/logs \
     EMPORIA_RELAY_PORT=8088 \
@@ -66,10 +61,9 @@ ENV EMPORIA_KEYS_DIR=/data/keys \
 VOLUME ["/data"]
 
 # Runs as the `emporia` user (uid 10001) from the start, so a container with a read-only
-# root filesystem and no capabilities works (`emporia relay host --into-compose`). Its
-# secrets folder must then be readable by uid 10001. An older stack that starts the
-# image as root (`user: "0:0"` in its compose file) still works: the relay reads its
-# secrets as root and drops to this user, as before (EMPORIA_RUN_AS).
+# root filesystem and no capabilities works (`emporia relay host --into-compose`). An older
+# stack that starts the image as root (`user: "0:0"` in its compose file) still works: the
+# relay hands its data to this user and drops to it (EMPORIA_RUN_AS).
 USER 10001:10001
 
 EXPOSE 8088

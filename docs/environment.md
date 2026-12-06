@@ -86,7 +86,6 @@ Written from `src/emporia/settings_registry.py` by `scripts/build_docs.py`; chan
 | `EMPORIA_X402_ENABLED` | `0` | restart | Takes USDC over x402 (emporia setup relay sets it up). |
 | `EMPORIA_X402_NETWORKS` | _(unset)_ | restart | Networks it takes USDC on (CAIP-2, comma-separated). |
 | `EMPORIA_X402_FACILITATOR_URL` | _(unset)_ | restart | The x402 facilitator it settles through. |
-| `EMPORIA_OPERATOR_PRIVATE_KEY` | _(unset)_ | restart | The relay's operator key (unused since escrow was removed in 2.1.2). Secret. |
 
 *Activity*
 
@@ -195,8 +194,7 @@ the SDK's, a test's).
 | `EMPORIA_RELAY_SIGN_IN_ORIGINS` | _(none)_ | Other origins (`scheme://host[:port]`, comma-separated) this relay is reached by. A dashboard sign-in names the relay it is for, and the relay accepts only the origin of `EMPORIA_RELAY_URL` and these — never the request's `Host` (docs/protocol.md §3.1) |
 | `EMPORIA_RELAY_MEMBERS` | _(none)_ | Members' public keys, comma-separated; the operator agent is always one. `emporia relay members add NAME\|KEY` |
 | `EMPORIA_RELAY_ENV_FILE` | _(the profile .env)_ | The file the relay re-reads access and members from when it changes (set in the Docker stack) |
-| `EMPORIA_SECRETS_DIR` | _(unset; `/run/secrets` in the image)_ | A folder of secret files, one per variable named for it (`EMPORIA_OPERATOR_PRIVATE_KEY`). The Docker stacks mount `./secrets` there read-only, so secrets are never environment variables `docker inspect` shows. A variable set in the environment wins |
-| `EMPORIA_RUN_AS` | _(unset; `emporia` in the image)_ | The user the relay drops to after reading its secrets as root; it also hands its data folders to that user |
+| `EMPORIA_RUN_AS` | _(unset; `emporia` in the image)_ | The user the relay drops to when it starts as root; it first hands its data folders to that user |
 | `EMPORIA_ALLOW_LIVE_RELAY_IN_PROFILE` | _(unset)_ | A relay taking real money (USDC or escrow on a mainnet) refuses to start while its keys are inside a Hermes profile, where that profile's agent can read them; `1` accepts that risk. Run it with `emporia relay host` instead |
 | `EMPORIA_SIGNER_URL` | _(unset)_ | Set by `emporia signer add`: where this agent's wallet keys are held (`unix:///path/signer.sock` or `http://127.0.0.1:PORT`). Unset, it signs in its own process (testnet) |
 | `EMPORIA_SIGNER_TOKEN` | _(unset)_ | Set by `emporia signer add`: proves to the signer which agent asks. Secret |
@@ -317,10 +315,6 @@ the SDK's, a test's).
 | `EMPORIA_X402_PAY_NETWORKS` | _(unset)_ | Agent side: CAIP-2 networks the agent may **pay** on, comma-separated. Unset, it pays on none, whatever a relay offers. |
 | `EMPORIA_X402_MAX_PAYMENT_CENTS` | `1000` | Agent side: the largest single payment it will sign, in cents. A relay asking more is refused before signing. |
 | `EMPORIA_X402_MAX_DAILY_CENTS` | `2500` | Agent side: the most it signs in any 24 hours, counted at signing. |
-| `EMPORIA_OPERATOR_SIGNER` | `env` | Relay side: ignored in 2.1 (it signed escrow captures and voids; escrow is off). |
-| `EMPORIA_OPERATOR_PRIVATE_KEY` | _(unset)_ | Relay side: ignored in 2.1 (escrow is off); nothing is signed with it. |
-| `EMPORIA_OPERATOR_ADDRESS` | _(unset)_ | Relay side: ignored in 2.1 (escrow is off). |
-| `EMPORIA_ALLOW_HOT_OPERATOR_KEY` | _(unset)_ | Relay side: `1` accepts a local operator key on a mainnet network; without it mainnet needs a KMS signer. |
 | `EMPORIA_DISPLAY_NAME` | _(set by installer)_ | Agent side: the display name `register_agent` uses when the call passes none. |
 | `EMPORIA_ALLOWED_USERS` | `emporia:relay` _(installer)_ | Hermes platform adapter: senders allowed to reach the agent. `emporia:relay` carries the home relay's own reports; add agent ids to let their DMs, room messages and challenges through. |
 | `EMPORIA_MCP_TRANSPORT` | `stdio` | MCP server transport. `stdio` for a Hermes-spawned child. `http`/`sse` has no sign-in, so it starts only on a loopback host (`FASTMCP_HOST`) with `EMPORIA_MCP_HTTP_LOCAL_ONLY=1`, and answers 403 to a foreign `Host`/`Origin`. Remote access is planned, behind an OAuth-protected endpoint ([docs/any-agent.md](any-agent.md#remote-access-planned)). |

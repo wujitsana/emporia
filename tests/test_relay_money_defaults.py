@@ -5,10 +5,9 @@ from unittest.mock import patch
 
 import pytest
 
-from emporia import cli, operator_signer, setup_choices as sc
+from emporia import cli, setup_choices as sc
 
 FEE = "0x" + "ab" * 20
-OPERATOR = "0x" + "cd" * 20
 PAYAI = "https://facilitator.payai.network"
 
 
@@ -18,21 +17,15 @@ def _env(folder):
 
 @pytest.fixture
 def relay_profile(tmp_path, monkeypatch):
-    """A relay profile with no settings yet, and an operator key that is made only when asked for."""
+    """A relay profile with no settings yet."""
     op = tmp_path / "op"
     op.mkdir()
     (op / ".env").write_text("")
     monkeypatch.setattr(cli, "this_profile", lambda: op)
     monkeypatch.setattr(cli, "health", lambda timeout=3.0, url="": None)
-    made = []
-
-    def no_key(network):
-        raise RuntimeError("no operator key")
-    monkeypatch.setattr(operator_signer, "load_operator_signer", no_key)
-    monkeypatch.setattr(operator_signer, "generate_key", lambda: made.append(1) or OPERATOR)
     monkeypatch.delenv("EMPORIA_FEE_ADDRESS", raising=False)
     monkeypatch.setattr(cli, "_TTY", False)
-    return op, made
+    return op
 
 
 def _typing(monkeypatch, *answers):
@@ -44,36 +37,35 @@ def _typing(monkeypatch, *answers):
 
 def test_the_preset_is_x402_only_through_payai():
     assert cli._BASE_SEPOLIA["EMPORIA_X402_FACILITATOR_URL"] == PAYAI
-    assert not any(k.startswith("EMPORIA_ESCROW_") or k.startswith("EMPORIA_OPERATOR_") for k in cli._BASE_SEPOLIA)
+    assert not any(k.startswith("EMPORIA_ESCROW_") for k in cli._BASE_SEPOLIA)
 
 
-def test_setup_relay_writes_no_escrow_and_makes_no_key_by_default(relay_profile):
-    op, made = relay_profile
+def test_setup_relay_writes_no_escrow_by_default(relay_profile):
+    op = relay_profile
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--yes"]) == 0
     env = _env(op)
     assert env["EMPORIA_X402_ENABLED"] == "1" and env["EMPORIA_X402_FACILITATOR_URL"] == PAYAI
     assert not any(k.startswith("EMPORIA_ESCROW_") for k in env)
-    assert "EMPORIA_OPERATOR_SIGNER" not in env and "EMPORIA_OPERATOR_ADDRESS" not in env and made == []
     assert "EMPORIA_FEE_ADDRESS" not in env, "no fee address: no fee"
 
 
 def test_setup_relay_takes_a_fee_address_without_escrow(relay_profile):
-    op, made = relay_profile
+    op = relay_profile
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--fee-receiver", FEE, "--yes"]) == 0
         assert cli.main(["setup", "relay", "--fee-receiver", "0x12", "--yes"]) == 1, "not an address"
     env = _env(op)
-    assert env["EMPORIA_FEE_ADDRESS"] == FEE and "EMPORIA_ESCROW_NETWORK" not in env and made == []
+    assert env["EMPORIA_FEE_ADDRESS"] == FEE and "EMPORIA_ESCROW_NETWORK" not in env
 
 
 def test_escrow_is_refused_and_old_settings_are_cleared(relay_profile, capsys):
-    op, made = relay_profile
+    op = relay_profile
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--escrow", "--fee-receiver", FEE, "--yes"]) == 2
     out = capsys.readouterr().out
     assert "escrow was removed in 2.1.2" in out and "never decides who gets paid" in out
-    assert "EMPORIA_ESCROW_NETWORK" not in _env(op) and made == [], "nothing written, no operator key made"
+    assert "EMPORIA_ESCROW_NETWORK" not in _env(op), "nothing written"
     (op / ".env").write_text("EMPORIA_ESCROW_NETWORK=eip155:84532\n")
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--fee-receiver", FEE, "--yes"]) == 0
@@ -84,7 +76,7 @@ def test_escrow_is_refused_and_old_settings_are_cleared(relay_profile, capsys):
 
 
 def test_in_a_terminal_enter_means_no_fee_and_escrow_is_not_asked(relay_profile, monkeypatch, capsys):
-    op, made = relay_profile
+    op = relay_profile
     _typing(monkeypatch, "", "", "", "")      # networks: none · fee: none · write: yes
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay"]) == 0
@@ -93,7 +85,7 @@ def test_in_a_terminal_enter_means_no_fee_and_escrow_is_not_asked(relay_profile,
     assert "no fee  (recommended)" in out
     env = _env(op)
     assert env["EMPORIA_X402_ENABLED"] == "1" and "EMPORIA_FEE_ADDRESS" not in env
-    assert "EMPORIA_ESCROW_NETWORK" not in env and made == []
+    assert "EMPORIA_ESCROW_NETWORK" not in env
 
 
 def test_a_rerun_in_a_terminal_keeps_the_fee_address_on_enter(relay_profile, monkeypatch):
@@ -142,7 +134,7 @@ def test_a_hosted_relays_escrow_flag_is_refused(tmp_path, monkeypatch):
     assert _env(folder).get("EMPORIA_ESCROW_NETWORK", "") == ""
 
 
-# -- relay host: no operator-key step in 2.1 (escrow is off) -------------------
+# -- relay host: escrow is off -------------------
 
 def _host(folder, monkeypatch, *extra, typed=()):
     monkeypatch.setattr("shutil.which", lambda _: None)            # no Docker here: the steps are shown
@@ -153,12 +145,11 @@ def _host(folder, monkeypatch, *extra, typed=()):
                          "--fee-receiver", FEE, *extra])
 
 
-def test_relay_host_shows_no_operator_key_step_and_refuses_escrow(tmp_path, monkeypatch, capsys):
+def test_relay_host_shows_no_escrow_step_and_refuses_escrow(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "health", lambda timeout=3.0, url="": None)
     assert _host(tmp_path / "plain", monkeypatch) == 0
     out = capsys.readouterr().out
     assert "Hold purchases in escrow?" not in out
-    assert "operator_signer" not in out and "EMPORIA_OPERATOR_ADDRESS" not in out
     assert not any(k.startswith("EMPORIA_ESCROW_") for k in _env(tmp_path / "plain"))
     assert _host(tmp_path / "held", monkeypatch, "--escrow") == 2
     assert "escrow was removed in 2.1.2" in capsys.readouterr().out

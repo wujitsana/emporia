@@ -370,7 +370,7 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
               f"{rh.DIR_PLACEHOLDER} for the real folder:\n")
         print((folder / snippet_name).read_text())
         print("Do these on the host, in order:")
-        for i, step in enumerate(rh.into_compose_steps(front_door, host_dir, domain, [],
+        for i, step in enumerate(rh.into_compose_steps(front_door, host_dir, domain,
                                                        rh.host_path(folder), snippet_name), 1):
             print(f"  {i}. {step}")
         print("\n  Why it is safe beside Hermes, and the firewall, backups and limits: "

@@ -133,7 +133,6 @@ CLI_PUBLIC = [
     "doctor_hermes_version",
     "doctor_identity_key",
     "doctor_labs",
-    "doctor_machine_secrets",
     "doctor_mcp_references",
     "doctor_profile_secrets",
     "doctor_relay",

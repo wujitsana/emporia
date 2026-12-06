@@ -562,15 +562,15 @@ def test_setting_up_the_relays_own_profile_keeps_the_relays_settings(tmp_path, m
     from unittest.mock import patch
     relay = tmp_path / "profiles" / "relayhost"
     relay.mkdir(parents=True)
-    (relay / ".env").write_text("EMPORIA_OPERATOR_PRIVATE_KEY=0xrelay_keeps\nEMPORIA_FEE_BPS=50\n")
-    (relay / "config.yaml").write_text(yaml.dump({"env": {"EMPORIA_OPERATOR_PRIVATE_KEY": "0xrelay_keeps"}}))
+    (relay / ".env").write_text("EMPORIA_X402_EVM_PRIVATE_KEY=0xrelay_keeps\nEMPORIA_FEE_BPS=50\n")
+    (relay / "config.yaml").write_text(yaml.dump({"env": {"EMPORIA_X402_EVM_PRIVATE_KEY": "0xrelay_keeps"}}))
     monkeypatch.setattr(installer, "install_platform_plugin", lambda *a, **k: None)
     monkeypatch.setattr(installer, "_install_skill_link", lambda *a, **k: None)
     monkeypatch.setattr(installer, "_hermes_profile_create", lambda name: None)
     with patch.dict(os.environ):
         installer.create_profile(name="relayhost", relay_url="http://127.0.0.1:8088", current_profile_dir=relay)
     env_text = (relay / ".env").read_text()
-    assert "EMPORIA_OPERATOR_PRIVATE_KEY=0xrelay_keeps" in env_text and "EMPORIA_FEE_BPS=50" in env_text
+    assert "EMPORIA_X402_EVM_PRIVATE_KEY=0xrelay_keeps" in env_text and "EMPORIA_FEE_BPS=50" in env_text
     assert "0xrelay_keeps" not in (relay / "config.yaml").read_text()          # still never in config.yaml
 
 

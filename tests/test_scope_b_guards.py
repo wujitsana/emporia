@@ -42,8 +42,8 @@ def test_as_agent_env_never_hands_a_relay_only_name_even_through_an_env_referenc
     monkeypatch.setattr(os, "getuid", lambda: 1000)
     prof = _plain_profile(tmp_path, {
         "EMPORIA_RELAY_URL": "http://r",
-        "EMPORIA_IDENTITY_KEY_SOURCE": "env:EMPORIA_OPERATOR_PRIVATE_KEY",
-        "EMPORIA_OPERATOR_PRIVATE_KEY": "relay-held",
+        "EMPORIA_IDENTITY_KEY_SOURCE": "env:EMPORIA_RELAY_ENV_FILE",
+        "EMPORIA_RELAY_ENV_FILE": "relay-held",
         "EMPORIA_ENCRYPTION_KEY_SOURCE": "env:MY_ENC_KEY", "MY_ENC_KEY": "k"})
     env = cli._agent_child_env(prof, {})
-    assert "EMPORIA_OPERATOR_PRIVATE_KEY" not in env and env["MY_ENC_KEY"] == "k"
+    assert "EMPORIA_RELAY_ENV_FILE" not in env and env["MY_ENC_KEY"] == "k"

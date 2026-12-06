@@ -60,7 +60,7 @@ services:
     build: {build}
     image: emporia-relay
     restart: unless-stopped
-    user: "0:0"   # reads secrets/ whoever owns it, then drops to the image's user
+    user: "0:0"   # starts as root to hand its data to the image's user, then drops to it
     env_file:
       - .env
     ports:
@@ -73,9 +73,8 @@ services:
       # rate limit (10 sign-ins a minute for the whole internet).
       - FORWARDED_ALLOW_IPS={STACK_PROXY_IP if https else STACK_GATEWAY}
     volumes:
-      - emporia-data:/data     # its identity, operator key and database: never delete
+      - emporia-data:/data     # its identity and database: never delete
       - ./.env:/app/relay.env:ro   # who may use it, re-read when it changes
-      - ./secrets:/run/secrets:ro  # one file per secret: emporia relay config set NAME
     logging:
       driver: json-file
       options:

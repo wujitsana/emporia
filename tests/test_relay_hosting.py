@@ -46,8 +46,8 @@ def test_the_relay_is_hardened_and_published_on_no_port(door):
     assert relay["logging"]["options"]["max-size"]
     mounts = relay["volumes"]
     assert not any("docker.sock" in m for m in mounts)
-    assert any(m.endswith(":/app/relay.env:ro") for m in mounts) and any(m.endswith(":/run/secrets:ro") for m in mounts)
-    assert f"{INSTALL}/data:/data" in mounts                              # identity, operator key, database
+    assert any(m.endswith(":/app/relay.env:ro") for m in mounts) and not any("/run/secrets" in m for m in mounts)
+    assert f"{INSTALL}/data:/data" in mounts                              # identity, database
     assert "emporia-data" not in (snippet(door).get("volumes") or {})
     assert "FORWARDED_ALLOW_IPS=*" not in relay["environment"]
 
@@ -134,7 +134,7 @@ def test_every_mount_is_under_the_install_folder(door):
     host = [m.split(":")[0] for m in mounts]
     named = {"emporia-caddy-data"}
     assert host and all(h.startswith(INSTALL + "/") or h in named for h in host)
-    wanted = {f"{INSTALL}/.env", f"{INSTALL}/secrets", f"{INSTALL}/data",
+    wanted = {f"{INSTALL}/.env", f"{INSTALL}/data",
               f"{INSTALL}/cloudflared" if door == "tunnel" else f"{INSTALL}/Caddyfile"}
     assert wanted <= set(host)
     assert mounts.count(f"{INSTALL}/.env:/app/relay.env:ro") == 1
@@ -149,15 +149,13 @@ def test_the_host_sees_the_folder_through_the_data_volume():
 STAGING = "$HOME/.hermes/profiles/x/emporia-relay"
 
 
-def steps_of(door="tunnel", host_dir=relay_host.INSTALL_DIR, secrets=()):
-    return "\n".join(relay_host.into_compose_steps(door, host_dir, "relay.example.com", list(secrets),
-                                                   STAGING))
+def steps_of(door="tunnel", host_dir=relay_host.INSTALL_DIR):
+    return "\n".join(relay_host.into_compose_steps(door, host_dir, "relay.example.com", STAGING))
 
 
 def test_the_steps_name_the_commands_the_person_runs():
-    steps = steps_of("tunnel", secrets=["money"])
+    steps = steps_of("tunnel")
     assert "Tunnels" in steps and "http://emporia-relay:8088" in steps and "WebSockets" in steps
-    assert "chown -R 10001" in steps
     assert "starts eyJ" in steps and "Ctrl-D" in steps
     assert "sudo docker compose up -d --build emporia-relay emporia-cloudflared" in steps and "docker group" not in steps
     assert "sudo HOME=$HOME docker compose up" not in steps and "sudo HOME=\"$HOME\" docker compose up" not in \
@@ -169,11 +167,11 @@ def test_the_steps_name_the_commands_the_person_runs():
 
 
 def test_the_first_step_fixes_the_folders_once_and_names_a_one_terminal_rule():
-    first = relay_host.into_compose_steps("tunnel", relay_host.INSTALL_DIR, "relay.example.com", [],
+    first = relay_host.into_compose_steps("tunnel", relay_host.INSTALL_DIR, "relay.example.com",
                                           STAGING)[0]
     assert 'D="$HOME/.emporia"' in first and f'S="{STAGING}"' in first
     assert "not inside `sudo -i`" in first and "same" not in first.lower() or "this one terminal" in first
-    custom = relay_host.into_compose_steps("tunnel", "/srv/er", "relay.example.com", [], STAGING)[0]
+    custom = relay_host.into_compose_steps("tunnel", "/srv/er", "relay.example.com", STAGING)[0]
     assert 'D="/srv/er"' in custom
 
 
@@ -184,12 +182,10 @@ def test_the_steps_install_with_owners_and_modes_then_remove_the_staged_copies()
     assert 'sudo chmod 644 "$D/compose.snippet.yaml"' in lines
     assert 'sudo grep -qF -- "- $D/data:/data" "$D/compose.snippet.yaml" || { echo "STOP: the snippet did not install"; exit 1; }' in lines
     assert 'sudo install -o root -g 10001 -m 640 "$S/.env" "$D/.env"' in lines
-    assert 'sudo install -d -o 10001 -g 10001 -m 700 "$D/secrets" "$D/data"' in lines
-    assert 'sudo cp -a "$S/secrets/." "$D/secrets/"' in lines
-    assert 'sudo find "$D/secrets" -type f -exec chmod 600 {} +' in lines
-    assert not any("secrets/*" in ln for ln in lines)                # a glob a non-root shell cannot expand
-    assert 'sudo rm -rf -- "$S/.env" "$S/compose.snippet.yaml" "$S/secrets"' in lines
-    assert 'sudo rm -rf -- "$S/.env" "$S/compose.snippet.yaml" "$S/secrets" "$S/Caddyfile"' in \
+    assert 'sudo install -d -o 10001 -g 10001 -m 700 "$D/data"' in lines
+    assert not any("secrets" in ln for ln in lines)
+    assert 'sudo rm -rf -- "$S/.env" "$S/compose.snippet.yaml"' in lines
+    assert 'sudo rm -rf -- "$S/.env" "$S/compose.snippet.yaml" "$S/Caddyfile"' in \
         [ln.strip() for ln in steps_of("caddy").splitlines()]
     # install and verify come before removal
     text = steps_of("tunnel")
@@ -208,7 +204,7 @@ def test_the_token_goes_straight_to_the_install_folder():
 def test_every_path_in_the_printed_commands_starts_at_D_or_S_or_is_absolute():
     import re
     for door in ("tunnel", "caddy"):
-        for step in relay_host.into_compose_steps(door, relay_host.INSTALL_DIR, "relay.example.com", ["k"], STAGING)[1:]:
+        for step in relay_host.into_compose_steps(door, relay_host.INSTALL_DIR, "relay.example.com", STAGING)[1:]:
             for ln in step.splitlines():
                 ln = ln.strip()
                 if ln.startswith("sudo") or ln.startswith("sed") or ln.startswith("for "):
@@ -515,8 +511,6 @@ def make_old_relay(folder: Path, door: str = "tunnel") -> None:
     folder.mkdir(parents=True)
     (folder / relay_host.SNIPPET).write_text(old_snippet(door))
     (folder / ".env").write_text("EMPORIA_RELAY_ACCESS=open\n")
-    (folder / "secrets").mkdir()
-    (folder / "secrets" / "operator_key").write_text("SECRET-KEY-VALUE")
     if door == "tunnel":
         (folder / "cloudflared").mkdir()
         (folder / "cloudflared" / "token").write_text("eyJSECRET-TOKEN")
@@ -569,7 +563,6 @@ def test_move_out_prints_the_staged_steps_and_builds_from_the_current_pin(tmp_pa
     assert relay["mem_limit"] == "3g" and f"{INSTALL}/data:/data" in relay["volumes"]
     assert "emporia-data" not in (spec.get("volumes") or {})
     assert (folder / relay_host.SNIPPET).read_text() == old_snippet(door)       # the live include is untouched
-    assert (folder / "secrets" / "operator_key").read_text() == "SECRET-KEY-VALUE"
     if door == "tunnel":
         assert 'sudo install -o 65532 -g 65532 -m 400 "$S/cloudflared/token" "$D/cloudflared/token"' in out
 
@@ -587,7 +580,7 @@ def command_lines(step: str) -> list[str]:
 def all_steps():
     for door in ("tunnel", "caddy"):
         yield f"fresh-{door}", relay_host.into_compose_steps(door, relay_host.INSTALL_DIR, "relay.example.com",
-                                                             ["k"], STAGING)
+                                                             STAGING)
         yield f"move-{door}", move_stages(door)
 
 
@@ -644,7 +637,7 @@ def test_the_move_stages_are_ordered_and_stage_2_backs_up_copies_and_verifies():
     tgz = next(i for i, ln in enumerate(cmds2) if "tar czf /to/emporia-data-before-move.tgz" in ln)
     cp = next(i for i, ln in enumerate(cmds2) if "diff -r /from /to" in ln)
     assert tgz < cp and all(":/from:ro" in ln for ln in cmds2 if '-v "$V"' in ln)
-    assert "sudo find" in s2 and "secrets/*" not in s2
+    assert "secrets" not in s2
     assert "up -d emporia-relay" in s4 and "--build" not in s4 and '"$BEFORE" = "$AFTER"' in s4
     assert "SAME RELAY" in s4
     assert "docker volume rm" in s5 and "${V:?}" in s5 and "SAME RELAY" in s5

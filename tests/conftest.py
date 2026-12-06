@@ -119,14 +119,8 @@ TEST_ENVIRONMENT: dict[str, str] = {
     # clients reach the relay as `http://testserver` (TestClient) and `http://relay.test`.
     "EMPORIA_RELAY_SIGN_IN_ORIGINS": "http://testserver,http://relay.test",
 
-    # P99: the x402 escrow operator and its network. The profile .env may name
-    # a real operator address and key; a test that inherited them would sign
-    # with, or be refused for, a key it did not choose. Escrow stays off unless
-    # a test configures it.
-    "EMPORIA_OPERATOR_SIGNER": "env",
-    "EMPORIA_OPERATOR_PRIVATE_KEY": "",
-    "EMPORIA_OPERATOR_ADDRESS": "",
-    "EMPORIA_ALLOW_HOT_OPERATOR_KEY": "",
+    # A profile .env may name an escrow network; a test that inherited it would be refused for a setting it
+    # did not choose. Escrow stays off unless a test configures it.
     "EMPORIA_ESCROW_NETWORK": "",
     "EMPORIA_ESCROW_RPC_URL": "",
     "EMPORIA_ESCROW_CONTRACT": "",

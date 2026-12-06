@@ -5,7 +5,7 @@ how a Hermes agent actually pays — had no wallet at all, so no MCP payment
 tool could pay: x402 reached agents only through the SDK.
 
 This gives each agent one secp256k1 key, `<agent>.x402.secp256k1`, in the
-profile key directory, under the same rules as the operator key (P96): created
+profile key directory, under these rules: created
 only by an explicit command, 0600 from creation, never where git would track it.
 
 Before it signs anything it applies the agent's own policy, because a relay is

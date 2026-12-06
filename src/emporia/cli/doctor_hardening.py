@@ -319,23 +319,6 @@ def doctor_signer(rep: Report, profile: Path, dotenv: dict[str, str]) -> None:
         rep.ok("its wallet keys and limits are held by the signer, apart from it")
 
 
-def doctor_machine_secrets(rep: Report) -> None:
-    """P201: what Docker hands the Hermes container. A relay-only secret there is
-    seen by every process in it, and a relay started from a shell in it takes
-    that value over its own .env's."""
-    rep.section("This machine")
-    from emporia.config import ENV_BEFORE_DOTENV     # P218: not what this profile's .env merged in
-    leaked = [k for k in ("EMPORIA_OPERATOR_PRIVATE_KEY",)
-              if k in ENV_BEFORE_DOTENV and os.environ.get(k)]
-    if leaked:
-        rep.warn(f"{', '.join(leaked)} set for the whole container — only the relay needs them, and a relay "
-                 "started here would use these over its own .env's",
-                 "remove them from the Hermes service in docker-compose; keep them in the relay's .env "
-                 "(or its secrets/ folder in Docker)")
-    else:
-        rep.ok("no relay secret in the container's environment")
-
-
 def doctor_a2a(rep: Report, profile: Path, has_wallet: bool) -> None:
     """P187: Hermes's A2A platform puts a remote agent's task into this agent's
     live session. On an agent with a wallet, that is a stranger asking it to act."""
@@ -422,7 +405,6 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         doctor_unwired_profiles(rep, Path(args.profiles_root) if args.profiles_root else profiles_root())
     doctor_dashboard(rep, [p for p, _ in agents])
     doctor_hermes_plugins(rep)
-    doctor_machine_secrets(rep)
     import shutil
     if not shutil.which("emporia") and not via_plugin():   # P210: every doc says `emporia …`
         rep.warn("`emporia` is not on PATH (it is in this checkout's .venv)",

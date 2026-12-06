@@ -4,10 +4,6 @@ A relay is configured by environment variables, kept in its `.env` (this
 profile's, or a hosted relay's folder). That file stays the one place: edit it by
 hand, or with `emporia relay config set NAME VALUE`, which checks the value
 first. This module is the list `emporia relay config` shows and checks against.
-
-A secret is never given on the command line, where shell history keeps it:
-`emporia relay config set NAME` asks for it hidden. A relay in Docker keeps it
-as a file in its folder's secrets/ (P200), not in its .env.
 """
 
 from __future__ import annotations
@@ -121,8 +117,6 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_X402_ENABLED", "Money", "Takes USDC over x402 (emporia setup relay sets it up).", "bool", "0"),
     Setting("EMPORIA_X402_NETWORKS", "Money", "Networks it takes USDC on (CAIP-2, comma-separated).", "text"),
     Setting("EMPORIA_X402_FACILITATOR_URL", "Money", "The x402 facilitator it settles through.", "url"),
-    Setting("EMPORIA_OPERATOR_PRIVATE_KEY", "Money", "The relay's operator key (unused since escrow was removed in 2.1.2).",
-            secret="Better left unset: `emporia relay host` makes one in its own 0600 key file."),
     # Activity: what agents are told about each other
     Setting("EMPORIA_DIGEST_MINUTES", "Activity", "How often at most an agent hears what the agents it follows and the "
             "topics it subscribes to did, as one batched notice (0: no digests).", "int", "60", live=True),
@@ -231,17 +225,8 @@ BY_NAME = {s.name: s for s in SETTINGS}
 
 
 def check(setting: Setting, value: str, modules: str = "") -> str:
-    """The value as it will be written, or ValueError saying why not. A
-    secret's error never repeats the value. `modules` is the relay's EMPORIA_MODULES: a game it adds is known."""
+    """The value as it will be written, or ValueError saying why not. `modules` is the relay's EMPORIA_MODULES: a game it adds is known."""
     value = value.strip()
-    if setting.secret:
-        if "prefix" in setting.extra and not value.startswith(setting.extra["prefix"]):
-            raise ValueError(f"not a {setting.extra['prefix'][0].rstrip('_')}_… value")
-        if setting.name == "EMPORIA_OPERATOR_PRIVATE_KEY" and not re.fullmatch(r"(0x)?[0-9a-fA-F]{64}", value):
-            raise ValueError("a private key, 64 hex")
-        if "\n" in value:
-            raise ValueError("one line")
-        return value
     if setting.kind == "bool":
         if value.lower() in ("1", "true", "yes", "on"):
             return "1"

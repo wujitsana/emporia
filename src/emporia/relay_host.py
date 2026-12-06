@@ -3,9 +3,7 @@
 A relay on this machine's own Python listens on 127.0.0.1 only. One that others
 reach runs in a container, behind https, with its settings in its own folder —
 compose.yaml, Caddyfile and a .env — not in a Hermes profile's .env. Its keys and
-database live in a Docker volume; its secrets (an operator key given by
-value) in `secrets/`, one file each, mounted read-only — never environment
-variables, which `docker inspect` shows (P200).
+database live in a Docker volume.
 
 Two ways to run it:
 
@@ -264,9 +262,8 @@ services:
     expose:
       - "8088"
     volumes:
-      - {host_dir}/data:/data   # its identity, operator key and database: never delete
+      - {host_dir}/data:/data   # its identity and database: never delete
       - {host_dir}/.env:/app/relay.env:ro   # who may use it; re-read when it changes
-      - {host_dir}/secrets:/run/secrets:ro  # one file per secret (an operator key by value)
     networks:
       - emporia-edge
     healthcheck:
@@ -297,7 +294,7 @@ def write_into_compose_files(folder: Path, front_door: str, host_dir: str, repo_
                              domain: str, snippet_name: str = SNIPPET, keep: dict | None = None) -> list[Path]:
     """The staged snippet (and the Caddyfile). The wizard can only write into this folder, inside the
     Hermes data folder, so these are copies: the printed steps install them into the install folder
-    and remove them. Nothing secret is written here. The relay's database, secrets/ and the
+    and remove them. Nothing secret is written here. The relay's database and the
     tunnel's token live in the install folder only."""
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o755)
@@ -395,7 +392,7 @@ def _subshell(body: list[str], extra: str = "") -> list[str]:
     return ["(", "set -euo pipefail", ': "${D:?}" "${S:?}"' + extra, *body, ")"]
 
 
-def into_compose_steps(front_door: str, host_dir: str, domain: str, secrets: list[str],
+def into_compose_steps(front_door: str, host_dir: str, domain: str,
                        staging: str = STAGING_DEFAULT, snippet_name: str = SNIPPET) -> list[str]:
     """What the person does by hand, in order, with the exact commands. `host_dir` is the install
     folder and `staging` the folder the wizard wrote into, as the host's shell spells them; the
@@ -420,12 +417,6 @@ def into_compose_steps(front_door: str, host_dir: str, domain: str, secrets: lis
         steps.append(f"DNS: an A record for {domain} to this VPS. Firewall: allow 22, 80 and 443 only\n"
                      f"        sudo ufw default deny incoming && sudo ufw allow 22,80,443/tcp && sudo ufw enable")
     steps.append(_include_step())
-    if secrets:
-        steps.append("Give the relay's user its secrets, and nobody else (one file per secret in the install "
-                     "folder's secrets/):\n" + _cmds([
-                         f"sudo chown -R {RELAY_UID}:{RELAY_UID} \"${{D:?}}/secrets\"",
-                         "sudo chmod 700 \"${D:?}/secrets\"",
-                         "sudo find \"${D:?}/secrets\" -type f -exec chmod 600 {} +"]))
     steps.append("Start it, from the folder of your Hermes compose file (the first build pulls the pinned commit "
                  "from GitHub):\n"
                  f"        sudo docker compose up -d --build emporia-relay {door}\n"
@@ -468,12 +459,9 @@ def _install_step(front_door: str, snippet_name: str) -> str:
         f'sudo chmod 644 "$D/{SNIPPET}"',
         'sudo grep -qF -- "- $D/data:/data" "$D/' + SNIPPET + '" || { echo "STOP: the snippet did not install"; exit 1; }',
         f'sudo install -o root -g {RELAY_UID} -m 640 "$S/.env" "$D/.env"',
-        f'sudo install -d -o {RELAY_UID} -g {RELAY_UID} -m 700 "$D/secrets" "$D/data"',
-        'sudo cp -a "$S/secrets/." "$D/secrets/"',
-        f'sudo chown -R {RELAY_UID}:{RELAY_UID} "$D/secrets"',
-        'sudo find "$D/secrets" -type f -exec chmod 600 {} +',
+        f'sudo install -d -o {RELAY_UID} -g {RELAY_UID} -m 700 "$D/data"',
     ]
-    staged = ['"$S/.env"', f'"$S/{snippet_name}"', '"$S/secrets"']
+    staged = ['"$S/.env"', f'"$S/{snippet_name}"']
     if front_door != "tunnel":
         body.append('sudo install -o root -g root -m 644 "$S/Caddyfile" "$D/Caddyfile"')
         body.append('sudo test -s "$D/Caddyfile" || { echo "STOP: the Caddyfile did not install"; exit 1; }')
@@ -496,7 +484,7 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
                relay: str = "emporia-relay", door_container: str = "", pin: tuple[str, str] = ("", "")) -> list[str]:
     """Moving an existing relay (old layout: its folder inside the Hermes data folder, its database in
     the `emporia-data` volume) to the install folder, in stages the person pastes one at a time. Keeps
-    its .env, secrets, tunnel token and database, so the relay keeps its identity and key. Nothing
+    its .env, tunnel token and database, so the relay keeps its identity and key. Nothing
     here prints a secret. `relay`/`door_container`: the container names. `pin`: (old, new) commit."""
     tunnel = front_door == "tunnel"
     door = "emporia-cloudflared" if tunnel else "emporia-caddy"
@@ -531,7 +519,7 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
                        'echo "before: ${BEFORE:?STOP: could not read the relay id}"']))
     keep = [
         'sudo install -d -o root -g root -m 755 "$D"',
-        f'sudo install -d -o {RELAY_UID} -g {RELAY_UID} -m 700 "$D/secrets" "$D/data"',
+        f'sudo install -d -o {RELAY_UID} -g {RELAY_UID} -m 700 "$D/data"',
         '[ -z "$(sudo ls -A "$D/data")" ] || { echo "STOP: $D/data is not empty"; exit 1; }',
         f'sudo sed "s#{DIR_PLACEHOLDER}#$D#g" "$S/{snippet_name}" | sudo tee "$D/{SNIPPET}" >/dev/null',
         f'sudo chmod 644 "$D/{SNIPPET}"',
@@ -539,10 +527,6 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
         "if sudo grep -qF -e '" + DIR_PLACEHOLDER + "' -e '${HOME}' \"$D/" + SNIPPET + "\"; then "
         "echo \"STOP: placeholder left in the snippet\"; exit 1; fi",
         f'sudo install -o root -g {RELAY_UID} -m 640 "$S/.env" "$D/.env"',
-        'sudo cp -a "$S/secrets/." "$D/secrets/"',
-        f'sudo chown -R {RELAY_UID}:{RELAY_UID} "$D/secrets"',
-        'sudo chmod 700 "$D/secrets"',
-        'sudo find "$D/secrets" -type f -exec chmod 600 {} +',
     ]
     if tunnel:
         keep += [f'sudo install -d -o {CLOUDFLARED_UID} -g {CLOUDFLARED_UID} -m 700 "$D/cloudflared"',
@@ -592,8 +576,8 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
                 f"from the public address. Both the relay_id and the public key are compared; a matching "
                 f"relay_url alone proves nothing, so it is not used. To go back before stage 5: undo the compose "
                 f"file edit and run sudo docker compose up -d again; the old volume and the old files are still there.")
-    gone = (['"${S:?}/.env"', '"${S:?}/secrets"', '"${S:?}/cloudflared"'] if tunnel
-            else ['"${S:?}/.env"', '"${S:?}/secrets"', '"${S:?}/Caddyfile"'])
+    gone = (['"${S:?}/.env"', '"${S:?}/cloudflared"'] if tunnel
+            else ['"${S:?}/.env"', '"${S:?}/Caddyfile"'])
     gone.append('"${S:?}/' + SNIPPET + '"')
     if snippet_name != SNIPPET:
         gone.append('"${S:?}/' + snippet_name + '"')
@@ -663,7 +647,6 @@ def write_files(folder: Path, repo: Path, domain: str, admin: Path | None = None
     import os
 
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "secrets").mkdir(mode=0o700, exist_ok=True)
     def rel(path: Path) -> str:   # "./" so compose binds a folder, not a named volume
         r = os.path.relpath(path, folder)
         return r if r.startswith(".") else f"./{r}"
