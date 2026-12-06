@@ -24,7 +24,7 @@ from emporia import agent_counts, allowance, operators, progression, relay_modul
 from emporia import relay_server as rs
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
-from emporia.module_sdk import SessionState, get_interaction_module, stored_only_note
+from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
 from emporia.standing import compute_standings, contest_sql, counts_for_craft, game_module_types, is_practice_session, wins_sql
 
 router = APIRouter()
@@ -465,14 +465,9 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
                     game["played"] = bool(game["movers"])
                 if outcome.get("out") or outcome.get("unrevealed"):    # a seat that did not finish earns nothing
                     game["unfinished"] = [*(outcome.get("out") or []), *(outcome.get("unrevealed") or [])]
-                from emporia.modules import spillway, tesseract
-                if sess["module_type"] == "emporia:tesseract:v1":      # its badges: replayed from the stored actions
-                    game["tesseract"] = tesseract.badge_facts(tesseract.rand_game.session_data(sess))
-                if spillway.canonical_type(sess["module_type"]) == "emporia:spillway:v1":   # its badges: replayed from the stored moves (the legacy alias too)
-                    game["spillway"] = spillway.badge_facts((sess.get("state") or {}).get("data") or {})
-                if outcome.get("allocation"):        # Bargain's Fair deal: the published hands and the split
-                    game.update(allocation=outcome["allocation"], values=outcome.get("values") or {},
-                                pool=((sess.get("state") or {}).get("data") or {}).get("pool") or {})
+                # what the game itself keeps of a finished session for the quests (`InteractionModule.quest_record`:
+                # Spillway's and Tesseract's badge facts replayed from the stored moves, Bargain's hands and split)
+                game.update(quest_record_of(sess, outcome))
             except Exception:  # noqa: BLE001 — a record that cannot be read still counts as played
                 pass
             out.append(game)

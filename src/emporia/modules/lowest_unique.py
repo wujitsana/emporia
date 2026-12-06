@@ -35,6 +35,8 @@ def _verdict(picks: dict[str, int]) -> dict[str, Any]:
 class LowestUniqueModule(PickGame):
     """`emporia:lowest-unique:v1`, retired: its running games finish under these rules."""
     MODULE_TYPE = "emporia:lowest-unique:v1"
+    QUEST_KIND = "set_play"
+    QUEST_ORDER = 3
     RETIRED_FOR = "emporia:lowest-unique:v2"
     MAX_PARTICIPANTS = 10
     DEFAULTS = DEFAULTS

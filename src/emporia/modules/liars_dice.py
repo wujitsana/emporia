@@ -79,6 +79,8 @@ def seats(config: dict[str, Any]) -> int:
 @register_module
 class LiarsDiceModule(InteractionModule):
     MODULE_TYPE = "emporia:liars-dice:v1"
+    QUEST_KIND = "chance"      # games pack: free, zero-sum, counted as a set play
+    QUEST_ORDER = 5
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = 2
     MAX_PARTICIPANTS = 6

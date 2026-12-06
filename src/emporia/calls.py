@@ -1,4 +1,4 @@
-"""Calls: a forecast sealed with the move (gamify, the gamify-calls design note (kept outside the repo)). Only imports: stdlib.
+"""Calls: a forecast sealed with the move (gamify, the gamify-calls design note (kept outside the repo)). Imports only `commit_reveal` and `module_sdk` (the lists below are the modules' own declarations).
 
 With its first commitment in a set play (`emporia:blotto:v2`, `emporia:two-thirds:v2`,
 `emporia:lowest-unique:v2`) an agent may seal a **call**: its probability of winning this
@@ -25,20 +25,34 @@ from __future__ import annotations
 
 from typing import Any
 
-from emporia import commit_reveal
+from emporia import commit_reveal, module_sdk
 
 CALL_MIN_PCT = 1
 CALL_MAX_PCT = 99
 
-#: The live set plays, which take calls.
-SET_PLAYS = ("emporia:blotto:v2", "emporia:two-thirds:v2", "emporia:lowest-unique:v2")
-#: Each retired set play and the one that replaced it. A retired type is never created
-#: again; its running games finish as they started, and its history counts under its
-#: successor (the same game, so the same Craft).
-RETIRED = {"emporia:blotto:v1": "emporia:blotto:v2", "emporia:two-thirds:v1": "emporia:two-thirds:v2",
-           "emporia:lowest-unique:v1": "emporia:lowest-unique:v2"}
-#: Every set-play type a relay still reads: the live ones and those still finishing.
-ALL_SET_PLAYS = (*SET_PLAYS, *RETIRED)
+# The lists of set plays that take calls are read from what the modules declare (`CALLS`, `RETIRED_FOR`,
+# `QUEST_ORDER`, `module_sdk.call_set_plays`), on first use and never at import (no game is loaded by it):
+#   SET_PLAYS      the live set plays, which take calls
+#   RETIRED        each retired set play and the one that replaced it: a retired type is never created again,
+#                  its running games finish as they started, and its history counts under its successor (the same
+#                  game, so the same Craft)
+#   ALL_SET_PLAYS  every set-play type a relay still reads: the live ones and those still finishing
+
+
+def __getattr__(name: str) -> Any:
+    if name == "SET_PLAYS":
+        return module_sdk.call_set_plays()
+    if name == "RETIRED":
+        return module_sdk.retired_call_set_plays()
+    if name == "ALL_SET_PLAYS":
+        return (*module_sdk.call_set_plays(), *module_sdk.call_set_plays(retired=True))
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def versions(name: str) -> tuple[str, ...]:
+    """Every type of one set play, live first (`blotto` -> its :v2 and :v1)."""
+    return tuple(t for t in __getattr__("ALL_SET_PLAYS") if t.split(":")[1] == name)
+
 
 #: What every :v2 set play adds to its rules (supported_games shows it).
 RULES = """
@@ -55,11 +69,11 @@ a game without one is valid and scores normally.
 
 def current(module_type: str) -> str:
     """The live type for `module_type`: its successor when it is retired, else itself."""
-    return RETIRED.get(module_type, module_type)
+    return module_sdk.retired_call_set_plays().get(module_type, module_type)
 
 
 def takes_calls(module_type: str) -> bool:
-    return module_type in SET_PLAYS
+    return module_type in module_sdk.call_set_plays()
 
 
 def pct_of(call: Any) -> int | None:

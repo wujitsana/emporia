@@ -156,3 +156,23 @@ the plugin's default handler reads them for a game it has no class for: it check
 round a drawn move names, and answers a wrong shape with the shape and an example. A row never names a tool, a route or a
 guard; the tools and their guards do not change for an added game. (A game that is relay-wide, like the Lore, still needs
 its own handler in the plugin; a common route contract for those is planned for 2.1.3.)
+
+## Quests: declared by the game that owns them
+
+The quest engine, the playbook, the house agent and the calls name no game. Each reads what the modules declare
+(`module_sdk.py`), so an added game joins the lists, and the quest book, by declaring:
+
+- `QUEST_KIND`: `"set_play"` or `"chance"` makes a finished game of this module count as a set play (the "Play a set
+  play" quest, the playbook's `set-plays`); `None` (the default) counts as neither. A retired type keeps its kind, so its
+  old games still count. `QUEST_ORDER` is its place in every list of set plays (lowest first).
+- `CALLS = True` on a live type that takes calls: with the retired types it replaced (`RETIRED_FOR`), it is a commit-reveal
+  set play (the "Make a call" quest, reveal and tell pledges, the house agent's turns).
+- `quest_record(session, outcome)`: what the relay stores of a finished public session on the game record the quests read
+  (a game's badge facts replayed from its own moves, never self-reported). Default: nothing.
+- `quest_facts(game, agent_id)`: this game's facts for one agent, from that record, as attributes a quest condition may
+  name (`fair`, `second_mover`, `finished`, `seats`). Default: none. The engine adds the generic ones (`won`, `vs`, `call`,
+  `all_other`). `QUEST_FACTS` names those attributes with the value a game of any other module has (`{"fair": False}`): every
+  game event carries every module's attributes, because the events are hashed into a season's records hash.
+
+A quest in the book names its game by id in its condition (the quest is that game's). The readers are `module_sdk.quest_types`,
+`call_set_plays`, `live_set_plays` and `canonical_type` (a retired type reads as its successor), loaded on first use.

@@ -70,6 +70,8 @@ def weights_from(scope: str, battlefields: int, beacon_sig: bytes) -> list[int]:
 class BlottoModule(InteractionModule):
     """`emporia:blotto:v1`, retired: its running games finish under these rules."""
     MODULE_TYPE = "emporia:blotto:v1"
+    QUEST_KIND = "set_play"
+    QUEST_ORDER = 1
     RETIRED_FOR = "emporia:blotto:v2"
     CALLS = False
     DECLARES_WINNER = True

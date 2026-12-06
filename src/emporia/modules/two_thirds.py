@@ -176,6 +176,8 @@ class PickGame(InteractionModule):
 class TwoThirdsModule(PickGame):
     """`emporia:two-thirds:v1`, retired: its running games finish under these rules."""
     MODULE_TYPE = "emporia:two-thirds:v1"
+    QUEST_KIND = "set_play"
+    QUEST_ORDER = 2
     RETIRED_FOR = "emporia:two-thirds:v2"
     MAX_PARTICIPANTS = 8
     RULES = """

@@ -29,6 +29,7 @@ totals draw (`tied`). Table talk (`say`) may be untrue. One seat per operator.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -278,6 +279,7 @@ class TesseractModule(InteractionModule):
     USES_RAND = True
     TURN_ORDER = False
     HAS_CLOCK_PHASE = True
+    QUEST_FACTS = {"finished": False, "seats": 0}
     ZERO_SUM = True
     CHAT_BY_DEFAULT = True
     ONE_SEAT_PER_OPERATOR = True
@@ -315,6 +317,15 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
 """
 
     # ── settings ──────────────────────────────────────────────────────────────
+
+    def quest_record(self, session: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
+        """Its badges, replayed from the stored actions (`badge_facts`)."""
+        return {"tesseract": badge_facts(rand_game.session_data(session))}
+
+    def quest_facts(self, game: dict[str, Any], agent_id: str) -> dict[str, Any]:
+        """This seat played the table to the end, and the table's size."""
+        ts = game.get("tesseract") if isinstance(game.get("tesseract"), Mapping) else {}
+        return {"finished": agent_id in (ts.get("finished") or ()), "seats": int(ts.get("seats") or 0)}
 
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
         if why := rand_game.int_config_problem(config, DEFAULTS, BOUNDS):

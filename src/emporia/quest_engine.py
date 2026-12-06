@@ -19,9 +19,8 @@ from datetime import UTC, datetime, timedelta
 from emporia import levels as L
 from emporia import quest_knobs as K
 from emporia import quest_book as B
-from emporia.calls import ALL_SET_PLAYS
-from emporia.quests import BARGAIN, DEBRIEFS_TOPIC, IDEAS_TOPIC, SET_PLAYS, V3, debriefs
-from emporia.modules.spillway import canonical_type
+from emporia import module_sdk
+from emporia.quests import DEBRIEFS_TOPIC, IDEAS_TOPIC, V3, debriefs
 
 FORMULA = B.FORMULA
 EVENTS = ("post", "comment", "debrief", "game", "like", "pledge", "insight",
@@ -108,26 +107,6 @@ def week_of(at) -> str:
         return ""
     y, w, _ = d.astimezone(UTC).isocalendar()
     return f"{y}-W{w:02d}"
-
-
-def fair_split(pool: Mapping, values: Mapping[str, Mapping], allocation: Mapping[str, Mapping]) -> bool:
-    """Bargain: a deal no other split beats for both (efficient) and worth more than half the pool
-    to each side, from the published hands and the accepted allocation."""
-    from emporia.modules import bargain as BG
-    try:
-        a, b = list(allocation)
-        pv = BG._as_vec(pool)
-        va, vb = BG._as_vec(values[a]), BG._as_vec(values[b])
-        pa, pb = BG.worth(va, BG._as_vec(allocation[a])), BG.worth(vb, BG._as_vec(allocation[b]))
-    except (KeyError, ValueError, TypeError, AttributeError):
-        return False
-    if 2 * pa <= BG.TOTAL or 2 * pb <= BG.TOTAL:
-        return False
-    for k in BG.bundles(pv):
-        x, y = BG.worth(va, k), BG.worth(vb, BG.rest(pv, k))
-        if x >= pa and y >= pb and (x > pa or y > pb):
-            return False
-    return True
 
 
 def moved(g: Mapping, agent: str) -> bool:
@@ -223,22 +202,20 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
                 places = max(0, int((ch.get("ladder") or {}).get("places") or 0))
             except (TypeError, ValueError):
                 places = 0
-        sl = g.get("spillway") if isinstance(g.get("spillway"), Mapping) else {}
-        ts = g.get("tesseract") if isinstance(g.get("tesseract"), Mapping) else {}
-        fair = (g.get("module_type") == BARGAIN and g.get("termination") == "deal"
-                and fair_split(g.get("pool") or {}, g.get("values") or {}, g.get("allocation") or {}))
-        out.append({"event": "game", "at": str(g.get("ended_at") or ""), "session_id": g.get("session_id"),
-                    "module": canonical_type(g.get("module_type")), "set_play": g.get("module_type") in SET_PLAYS,
+        # what the game itself declares of its record (`InteractionModule.quest_facts`): Bargain's `fair`, Spillway's
+        # `second_mover` and `shut_block`, Tesseract's `finished` and `seats`; every event has every module's attributes
+        # (their defaults for a game that is not that module's: the events are hashed into the season's records hash)
+        # and the engine's own keys win
+        out.append({**module_sdk.quest_fact_defaults(), **module_sdk.quest_facts_of(g, me),
+                    "event": "game", "at": str(g.get("ended_at") or ""), "session_id": g.get("session_id"),
+                    "module": module_sdk.canonical_type(g.get("module_type")),
+                    "set_play": module_sdk.quest_kind(g.get("module_type")) is not None,
                     "vs": label, "ops": ops, "house": house, "opponents": others, "won": won,
                     "drawn": not g.get("winner"),
-                    "call": g.get("module_type") in ALL_SET_PLAYS and me in (g.get("calls") or {}),
+                    "call": module_sdk.is_call_set_play(g.get("module_type")) and me in (g.get("calls") or {}),
                     "termination": g.get("termination"), "challenge": kind, "role": role, "places": places,
-                    "fair": fair, "new_rival": bool(set(ops) - seen),
-                    # Spillway, replayed from its moves (`spillway.badge_facts`): how it ended, and the two rare turns
-                    "second_mover": bool(sl.get("second_mover")), "shut_block": bool(sl.get("shut_block")),
-                    # Tesseract, replayed from its stored actions (`tesseract.badge_facts`): this seat played it to the
-                    # end, the table's size, and whether every opponent is another operator's (vouched) agent
-                    "finished": me in (ts.get("finished") or ()), "seats": int(ts.get("seats") or 0),
+                    "new_rival": bool(set(ops) - seen),
+                    # whether every opponent is another operator's (vouched) agent
                     "all_other": bool(kinds) and all(k == "other" for k, _ in kinds.values())})
         seen |= set(ops)
     for c in comments:

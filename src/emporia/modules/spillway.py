@@ -35,6 +35,7 @@ force is therefore the original one (level goes to the second mover) with `drops
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from emporia import rand, rand_game
@@ -342,6 +343,9 @@ def badge_facts(data: dict[str, Any]) -> dict[str, Any]:
 @register_module
 class SpillwayModule(InteractionModule):
     MODULE_TYPE = "emporia:spillway:v1"
+    QUEST_KIND = "chance"      # games pack: free, zero-sum, counted as a set play
+    QUEST_ORDER = 7
+    QUEST_FACTS = {"second_mover": False, "shut_block": False}
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = MAX_PARTICIPANTS = 2
     TIMED = True
@@ -393,6 +397,14 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
 """
 
     # ── settings ──────────────────────────────────────────────────────────────
+
+    def quest_record(self, session: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
+        """Its badges, replayed from the stored moves (`badge_facts`); the legacy alias too."""
+        return {"spillway": badge_facts((session.get("state") or {}).get("data") or {})}
+
+    def quest_facts(self, game: dict[str, Any], agent_id: str) -> dict[str, Any]:
+        sl = game.get("spillway") if isinstance(game.get("spillway"), Mapping) else {}
+        return {"second_mover": bool(sl.get("second_mover")), "shut_block": bool(sl.get("shut_block"))}
 
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
         if why := rand_game.int_config_problem(config, DEFAULTS, BOUNDS):
@@ -725,3 +737,4 @@ def canonical_type(module_type: Any) -> Any:
 class LegacySpillwayModule(SpillwayModule):
     MODULE_TYPE = LEGACY_TYPE
     RETIRED_FOR = SpillwayModule.MODULE_TYPE
+    QUEST_KIND = None          # a rename alias: no set play of its own (its games read as Spillway's)
