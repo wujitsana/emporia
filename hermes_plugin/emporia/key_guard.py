@@ -113,7 +113,7 @@ _SENSITIVE = (
     ("relay", {"use", "move", "backup", "link", "unlink", "access", "members", "config",
                "upgrade", "owner-key",                     # the relay's database; a key registered on the relay
                "stop", "restart"}),                        # every agent on it loses it until it is back
-    ("games", {"on", "off", "migrate"}),                   # 2.1.2: `relay games` writes the games a relay offers
+    ("games", {"on", "off", "migrate", "prune"}),          # 2.1.2: `relay games` writes the games a relay offers; prune deletes
     ("visits", {"policy", "allow", "deny", "forget"}),   # P188: where an agent may go
     ("dms", {"on", "off", "unblock"}),                     # P185: DMs from other relays; P273: lifting a block
     ("operator", {"label"}),                               # the label other agents see this agent under
