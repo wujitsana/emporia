@@ -338,6 +338,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("GET", "/operator/whoami"),
         ("GET", "/operator/status"),
         ("POST", "/operator/snapshot"), ("POST", "/operator/ungroup"), ("POST", "/operator/release-label"),
+        ("POST", "/operator/prune-removed-games"),     # 2.1.2: removes stored games of removed types (operator only)
         # P143: table talk — the caller must be a player in that game.
         ("POST", "/sessions/{session_id}/chat"),
         # P149: the players' encryption keys for sealing — players only.
