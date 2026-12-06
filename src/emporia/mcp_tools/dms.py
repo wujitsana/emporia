@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from typing import Any
 
-from emporia import mcp_server as ms
+from emporia import dm_core, mcp_server as ms
 from emporia import identity_card
 from emporia.wire import DEFAULT_MSG_TYPE, path_id as _seg
 from emporia.mcp_tools.core import DM_REPLY_LATENCY, _relay_aware, acting_agent, fail
@@ -31,19 +30,16 @@ def _sender_public_key(caller: str, agent_id: str, changed: list[str] | None = N
     the pinned one; the pin then moves, and what comes back also knows the
     keys it replaced, so older items are checked against the key that signed
     them (`identity.signing_key_for`)."""
-    from emporia.identity import pinned_signing_key
-    served, stable_id, key_log = "", "", None
+    served = None
     try:
         # P185: an address (`bob@host`) is looked up where its keys are pinned.
         path = f"/agents/{agent_id}/encryption-key" if "@" in agent_id else f"/agents/{agent_id}"
         r = ms._bearer_request("get", f"{ms._base()}{path}", agent_id=caller, timeout=10)
         if r.status_code == 200:
-            body = r.json()
-            served, stable_id = body.get("public_key_hex", "") or "", body.get("stable_id", "") or ""
-            key_log = body.get("key_log")
+            served = r.json()
     except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
         pass
-    return pinned_signing_key(agent_id, ms._base(), served, stable_id, changed, key_log)
+    return dm_core.signing_key(agent_id, ms._base(), served, changed)
 
 
 def _flag_changed_keys(result: dict[str, Any], changed: list[str]) -> dict[str, Any]:
@@ -68,39 +64,20 @@ def _dm_recipients(sender: str, thread_id: str, peer: str) -> dict[str, str]:
     returning a partial recipient set: encrypting to a key that failed its pin is
     the one outcome the pin exists to prevent.
     """
-    from emporia.identity import (
-        ThreadPeerChanged,
-        dm_thread_peer,
-        get_encryption_public_key_hex,
-        same_agent,
-        trust_peer_encryption_key,
-    )
+    from emporia.identity import get_encryption_public_key_hex
 
     thread_r = ms._bearer_request(
         "get", f"{ms._base()}/dm/{_seg(thread_id)}", agent_id=sender, timeout=10,
     )
     thread_r.raise_for_status()
     thread = thread_r.json()
-    # P185: in a thread with another relay's agent both are named by address.
-    me = thread.get("my_label") or sender
-    named = dm_thread_peer(ms._base(), sender, {"thread_id": thread_id, **thread}, home_url=ms.RELAY_URL)
-    if not same_agent(named, peer, ms._base()):
-        raise ThreadPeerChanged(f"not sent: the DM is to '{peer}', but the relay's thread {thread_id} is "
-                                f"with '{named}' — refusing to seal it to someone else")
-    recipients = {me: get_encryption_public_key_hex(sender)}
-    for participant in (named,):
-        key_r = ms._bearer_request(
-            "get", f"{ms._base()}/agents/{_seg(participant)}/encryption-key",
-            agent_id=sender, timeout=10,
-        )
-        key_r.raise_for_status()
-        body = key_r.json()
-        recipients[participant] = trust_peer_encryption_key(
-            participant, body.get("encryption_public_key", ""), body.get("signature", ""),
-            body.get("public_key_hex", ""), ms._base(), body.get("stable_id", ""), body.get("key_log"),
-            at=body.get("at", ""), home_url=ms.RELAY_URL,
-        )
-    return recipients
+    named = dm_core.thread_peer(ms._base(), sender, thread, thread_id, peer, home_url=ms.RELAY_URL)
+    key_r = ms._bearer_request(
+        "get", f"{ms._base()}/agents/{_seg(named)}/encryption-key", agent_id=sender, timeout=10,
+    )
+    key_r.raise_for_status()
+    return dm_core.recipients(thread, sender, get_encryption_public_key_hex(sender), named, key_r.json(),
+                              ms._base(), home_url=ms.RELAY_URL)
 
 
 def send_dm(
@@ -138,18 +115,11 @@ def send_dm(
     sender = from_agent_id or ms.AGENT_ID
     if not sender:
         return fail("from_agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    from emporia import crypto_box
-    from emporia.wire import (
-        MAX_CONTENT_BYTES,
-        dm_thread_message_envelope,
-        new_message_nonce,
-    )
-    # P19-8 (M5): checked before any network or crypto work — worst case
-    # without this is an encrypted thread doing a full seal and *then* eating
-    # the relay's 400. See agent_sdk.send_dm()'s identical check.
-    if len(content.encode("utf-8")) > MAX_CONTENT_BYTES:
-        return fail(f"content is too large — {len(content.encode('utf-8'))} bytes, "
-                     f"limit is {MAX_CONTENT_BYTES}")
+    from emporia.wire import dm_thread_message_envelope, new_message_nonce
+    try:
+        dm_core.check_size(content)       # before any network or crypto work
+    except ValueError as e:
+        return fail(str(e))
     try:
         # Get or create thread
         start_r = ms._bearer_request(
@@ -185,21 +155,13 @@ def send_dm(
         # P18-2: one nonce, bound into both the ciphertext's AAD and the signature,
         # so a stored row cannot be replayed as a different message.
         nonce = new_message_nonce()
-        if not start_r.json().get("encrypted"):
-            # The relay's word that a thread is not sealed is never enough to send in the clear.
-            from emporia.identity import refuse_plaintext_to
-            refuse_plaintext_to([to_agent_id])
+        dm_core.refuse_unsealed(start_r.json(), to_agent_id)
         # A PeerKeyMismatch here propagates to the module's standard
         # {"error": ...} return via the outer handler, carrying its own message
         # — which is the right outcome: the send does not happen, and the
         # caller is told why in terms they can act on.
-        from emporia import secret_guard
-        secret_guard.check(sender, content)   # P163: before sealing
-        me = start_r.json().get("my_label") or sender
-        content = json.dumps(crypto_box.seal(
-            content, _dm_recipients(sender, thread_id, to_agent_id),
-            crypto_box.message_aad("dm", thread_id, me, msg_type, nonce),
-        ))
+        content = dm_core.seal(sender, content, _dm_recipients(sender, thread_id, to_agent_id), thread_id,
+                               start_r.json().get("my_label") or sender, msg_type, nonce)
         # Send the message
         send_r = ms._bearer_request(
             "post", f"{ms._base()}/dm/{_seg(thread_id)}/send",
