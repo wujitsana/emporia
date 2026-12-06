@@ -203,7 +203,7 @@ def _emporia_statements(text: str):
 # command or action word, and nothing the shell makes of it is either: every word a brace expansion gives keeps that
 # start (`/x{,/config}`), while `{config,x/y}` or `config{,/}` start as words and stay read. So `--relay
 # https://r.example/games` is not `games`, unless it holds `$`, a backquote or a parenthesis: the shell splits those.
-_PATHLIKE = re.compile(r"(?:(?<=\s)|(?<=^)|(?<==))(?:[a-z][a-z0-9+.-]*://|\.{0,2}/|~/)[^\s$`()<>;&|]*(?=\s|$)")
+_PATHLIKE = re.compile(r"(?:(?<=\s)|(?<=^)|(?<==))(?:[a-z][a-z0-9+.-]*://|\.{0,2}/|~/)[^\s$`()<>;&|]*")
 
 
 def _words(text: str) -> set[str]:

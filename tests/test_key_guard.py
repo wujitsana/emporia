@@ -240,7 +240,10 @@ def test_reading_a_relays_games_or_modules_and_a_url_that_names_them_pass():
     # listing is a read; a URL or a path is never a command word (argparse never reads `…/games` as `games`)
     for cmd in ("emporia relay games", "emporia relay games list", "emporia relay modules list", "emporia relay db list",
                 "emporia doctor --relay http://r.example/games", "emporia doctor --relay=https://r.example/config",
-                "emporia doctor --dir /srv/relay/config", "emporia relay status"):
+                "emporia doctor --dir /srv/relay/config", "emporia relay status",
+                # a path or URL that ends at a command substitution's `)` or a redirect is still a path
+                "out=$(emporia doctor --relay https://r.example/config)", "(emporia doctor --relay https://r.example/config)",
+                'echo "$(emporia doctor --dir /srv/relay/config)"', "emporia doctor --relay https://r.example/config>out.txt"):
         assert guard.pre_tool_call("terminal", {"command": cmd}) is None, cmd
 
 

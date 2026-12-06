@@ -12,7 +12,7 @@ def add_relay_parsers(sub) -> None:
     r.add_argument("action", choices=["start", "stop", "restart", "status", "logs", "use", "host", "link", "unlink", "links",
                                       "access", "members", "move", "backup", "db", "upgrade", "update", "rotate-key", "rotate-sign-in-secret",
                                       "config", "modules", "games", "overview", "owner-key", "remove", "seed", "watch"])
-    r.add_argument("url", nargs="?", default="", help="use, link, unlink: the other relay's URL; modules: add or remove; games: on or off; "
+    r.add_argument("url", nargs="?", default="", help="use, link, unlink: the other relay's URL; modules: list, add or remove; games: on or off; "
                                                       "seed: the operator agent's profile; watch: the relay whose /health "
                                                       "to check (default: the configured one); db: check, backup, list "
                                                       "or restore")

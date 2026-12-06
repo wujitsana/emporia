@@ -173,7 +173,8 @@ def test_refresh_prunes_names_no_longer_handed_and_says_so(tmp_path, capsys):
     old["MY_OWN"] = "keep"
     (profile / "config.yaml").write_text(yaml.dump({"mcp_servers": {"emporia": {
         "command": "/x/bin/emporia-mcp", "env": old}}}))
-    (profile / ".env").write_text("STRIPE_SECRET_KEY=sk\nEMPORIA_NEMO_URL=u\nEMPORIA_X402_MAX_PAYMENT_CENTS=5\n")
+    (profile / ".env").write_text("STRIPE_SECRET_KEY=sk\nEMPORIA_NEMO_URL=u\nEMPORIA_X402_MAX_PAYMENT_CENTS=5\n"
+                                  "EMPORIA_OPERATOR_PRIVATE_KEY=0xabc\nEMPORIA_SECRETS_DIR=/run/secrets\n")
     cli.installer().refresh_mcp_references(profile)
     env = yaml.safe_load((profile / "config.yaml").read_text())["mcp_servers"]["emporia"]["env"]
     gone = {"STRIPE_SECRET_KEY", "EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_GUARDRAILS_MODE", "EMPORIA_NEMO_URL",

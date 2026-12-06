@@ -24,7 +24,7 @@ const NEXT_HEAD: Record<NextKind, string> = {
 const DUE_KINDS: ReadonlySet<NextKind> = new Set<NextKind>(["reveal", "deal", "pledge"]);
 export const isDue = (it: NextItem): boolean => DUE_KINDS.has(it.kind);
 
-/** The items of the next-steps list that are due: a reveal or a pledge, each with its clock. */
+/** The items of the next-steps list that are due: a reveal, a free deal's turn or a pledge, each with its clock. */
 export function dueItems(facts: NextFacts | null): NextItem[] {
   return rankNext(facts, ALL_NEXT).filter(isDue);
 }

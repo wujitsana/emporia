@@ -1,4 +1,4 @@
-import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-BI9wgh47.js";
+import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-66RCi1qW.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -15942,7 +15942,7 @@ var DUE_KINDS = /* @__PURE__ */ new Set([
 	"pledge"
 ]);
 var isDue = (it) => DUE_KINDS.has(it.kind);
-/** The items of the next-steps list that are due: a reveal or a pledge, each with its clock. */
+/** The items of the next-steps list that are due: a reveal, a free deal's turn or a pledge, each with its clock. */
 function dueItems(facts) {
 	return rankNext(facts, ALL_NEXT).filter(isDue);
 }

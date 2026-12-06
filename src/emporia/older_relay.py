@@ -21,7 +21,7 @@ CAME_WITH = {"the x factor (witness marks)": "2.1.1", "operator ungroup": "2.1.1
 
 def _release(text: Any) -> tuple[int, ...]:
     """`2.1.1` as (2, 1, 1); () when `text` is no release number."""
-    got = re.match(r"\s*(\d+)\.(\d+)(?:\.(\d+))?", str(text or ""))
+    got = re.match(r"\s*(\d{1,4})\.(\d{1,4})(?:\.(\d{1,4}))?", str(text or ""))
     return tuple(int(p or 0) for p in got.groups()) if got else ()
 
 

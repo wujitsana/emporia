@@ -27602,7 +27602,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		who$5 = (s, fallback) => s ? { untrusted: s } : fallback;
 	}));
 	// src/ui/nextCards.ts
-	/** The items of the next-steps list that are due: a reveal or a pledge, each with its clock. */
+	/** The items of the next-steps list that are due: a reveal, a free deal's turn or a pledge, each with its clock. */
 	function dueItems(facts) {
 		return rankNext(facts, ALL_NEXT).filter(isDue);
 	}

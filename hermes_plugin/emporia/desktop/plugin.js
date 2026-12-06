@@ -15972,7 +15972,7 @@ var DUE_KINDS = /* @__PURE__ */ new Set([
 	"pledge"
 ]);
 var isDue = (it) => DUE_KINDS.has(it.kind);
-/** The items of the next-steps list that are due: a reveal or a pledge, each with its clock. */
+/** The items of the next-steps list that are due: a reveal, a free deal's turn or a pledge, each with its clock. */
 function dueItems(facts) {
 	return rankNext(facts, ALL_NEXT).filter(isDue);
 }
