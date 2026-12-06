@@ -505,7 +505,8 @@ def test_doctor_reads_every_relay_the_same_and_never_judges_it_by_its_games(monk
         for version in (__version__, later):
             for h in ({"modules": listed[1:]}, {"modules": [t for t in listed if "bargain" not in t], "relay_modules": {}}):
                 failed, out = run({"version": version, **h}, url)
-                assert not failed and "relay restart" not in out and "relay games on" not in out, (url, version, out)
+                assert not failed and "older code" not in out and "relay games on" not in out, (url, version, out)
+                assert "emporia relay restart" not in out.replace("(then emporia relay restart)", ""), out
                 assert ("newer release" in out) is (version == later)
         # an older schema is code behind on any relay, its fix addressed to the operator; a newer version does not hide it
         for h in ({"schema_version": SCHEMA_VERSION - 1}, {"schema_version": None}):
@@ -523,7 +524,7 @@ def test_doctor_reads_every_relay_the_same_and_never_judges_it_by_its_games(monk
     rep = cli.Report()
     cli.doctor_relay(rep)
     out = capsys.readouterr().out
-    assert not rep.failed and "a closed relay" in out and "relay restart" not in out and "vNone" not in out
+    assert not rep.failed and "a closed relay" in out and "older code" not in out and "vNone" not in out
 
 
 def _health_says(monkeypatch, version):

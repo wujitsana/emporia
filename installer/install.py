@@ -892,9 +892,6 @@ def install_into_profile(
     env_lines, c4 = _set_env_line(env_lines, "EMPORIA_DB_PATH", db_path)
     env_lines, c5 = _set_env_line(env_lines, "EMPORIA_KEYS_DIR", runtime_env["EMPORIA_KEYS_DIR"])
     env_lines, _ = _set_env_line(env_lines, "EMPORIA_DOTENV", str(profile_dir / ".env"))  # P109
-    # P261: and no EMPORIA_TRUST_LOCAL_HEADER_AUTH any more — the relay believes
-    # only a bearer token; an older line is taken out.
-    env_lines = [ln for ln in env_lines if not ln.startswith("EMPORIA_TRUST_LOCAL_HEADER_AUTH=")]
     env_lines, c3 = _set_env_line(env_lines, "EMPORIA_OPERATOR_LABEL", operator_label)
     env_dirty = False
     if any(ln.startswith("EMPORIA_GUARDRAILS_MODE=") for ln in env_lines):   # retired: always on

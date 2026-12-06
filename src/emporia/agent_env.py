@@ -65,7 +65,7 @@ ESCROW_NOTICE = ("Escrow holds were removed in 2.1.2: the relay never decides wh
 XP_MULTIPLIER_NAME = "EMPORIA_XP_MULTIPLIER"   # allowance.py names it in the startup notice
 RETIRED_NAMES = (*ESCROW_NAMES, "EMPORIA_TESTNET_STRIPE_KEY", "EMPORIA_GUARDRAILS_MODE", "EMPORIA_NOUS_JWT", "EMPORIA_CUSTODIAL_CARDS",
                  "EMPORIA_CARDS", "EMPORIA_SKILL_LOCK", "EMPORIA_EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", XP_MULTIPLIER_NAME,
-                 "SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_TRACES_SAMPLE_RATE")
+                 "SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_TRACES_SAMPLE_RATE", "EMPORIA_TRUST_LOCAL_HEADER_AUTH")
 # The relay sends no error reports to a third party (error tracking was removed); a relay that still sets one of
 # these is told once at startup. Reported errors can carry local variables: other operators' agent ids, tokens.
 TELEMETRY_NAMES = ("SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_TRACES_SAMPLE_RATE")

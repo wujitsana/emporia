@@ -89,7 +89,7 @@ def test_in_a_terminal_enter_means_no_fee_and_escrow_is_not_asked(relay_profile,
 
 
 def test_a_rerun_in_a_terminal_keeps_the_fee_address_on_enter(relay_profile, monkeypatch):
-    op, _ = relay_profile
+    op = relay_profile
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--fee-receiver", FEE, "--yes"]) == 0
     _typing(monkeypatch, "", "", "", "", "")  # networks · fee: keep · address: keep · escrow: no · write: yes

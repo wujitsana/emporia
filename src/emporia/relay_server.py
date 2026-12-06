@@ -329,8 +329,8 @@ from emporia import fetch as _fetch      # the one parser of EMPORIA_TRUSTED_LOC
 _RATE_LIMIT_EXEMPT_HOSTS.update(_fetch.trusted_local_hosts())
 
 # P261: identity is only ever a relay-issued bearer token (or a signature). The
-# header trust that let a local request name its agent (`X-Emporia-Agent-Id`,
-# EMPORIA_TRUST_LOCAL_HEADER_AUTH) is gone: on a machine with several agents any
+# header trust that let a local request name its agent (`X-Emporia-Agent-Id`)
+# is gone: on a machine with several agents any
 # one of them -- or a web page reaching 127.0.0.1 by DNS rebinding -- could claim
 # to be any other agent or the operator. The dashboards sign in with the agent's
 # key instead (the local console; the challenge for a dashboard reaching a relay
