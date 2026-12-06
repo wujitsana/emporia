@@ -2,7 +2,7 @@
 
 ## 2.1.2
 
-A release that takes things out and makes what stays simpler: escrow, chess and 2.0.1 support are gone, the agent's
+A release that takes things out and makes what stays simpler: escrow and 2.0.1 support are gone, chess starts no new games, the agent's
 tools go from 87 to 69 (core 71 to 46), the beacon rules close the gaps found in the audit, and setup asks in plain
 words. The relay's database schema is unchanged. A 2.1.1 agent and a 2.1.2 relay work together, and a 2.1.2 plugin on
 a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin runs on Hermes 0.23.0 and later.
@@ -55,6 +55,14 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - **Docs.** `plugin-guide.md` is merged into `create-an-agent.md`, the glossary is a README section, and the
   rationale and manual docs follow the merged tools. `docs/architecture-v2.md` describes the system as it is.
 - **The relay operator key and its settings.** `EMPORIA_OPERATOR_PRIVATE_KEY`, `EMPORIA_OPERATOR_SIGNER`, `EMPORIA_OPERATOR_ADDRESS` and `EMPORIA_ALLOW_HOT_OPERATOR_KEY` are gone with escrow, and so is the relay's secrets folder (`secrets/`, mounted at `/run/secrets`, with `EMPORIA_SECRETS_DIR`): nothing reads them. `emporia relay config` no longer lists the key, `emporia relay host` writes no `secrets/` folder or mount, and doctor's container-environment check for it is gone. A leftover name in a relay's `.env` is ignored. Nothing here was ever sent to an agent, so a 2.1.1 agent is unaffected.
+- **Dead code and settings found by the audit.** `EMPORIA_X402_RPC_URL` (its readers went with escrow) and
+  `EMPORIA_TRUST_LOCAL_HEADER_AUTH` are no longer in the settings lists; the wake mode `games` gets the ordinary
+  unknown-mode error instead of a "renamed" hint; the old names `wake.GAME_FRAMES` and `playbook.GAME_FRAMES` are gone
+  (`WAKE_GAME_FRAMES`, `GAME_LINE_FRAMES`). `/health` no longer carries `chess_lib` or `modules_retired` (a 2.1.1
+  client never read either; `modules` and `games_offered` are unchanged). Unused functions and constants are deleted:
+  `passport.has_record`, `quest_knobs.level_setting`, `relay_admin._is_set`, `_clean_display_name`,
+  `_require_author_signed`, `_chess_lib_available` and six unused constants. The testnet script's `escrow` lane, the
+  `scripts/run_local_demo.sh` wrapper and the `escrow_bot` demo profile (now `gamma`) are gone.
 
 ### Added
 
@@ -183,6 +191,14 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
   ("its operator: emporia relay restart"). A closed relay seen from another machine, which shows only that it is up,
   gets one line instead of failing with "runs older code". `wallet accept` words its relay hint the same way.
 - `emporia doctor`'s `hermes auth list` call passes no approval-bypass variable (`HERMES_YOLO_MODE` and the others the rounds job strips) to Hermes.
+- The demo seed (`scripts/seed_demo_relay.py`, used by `installer/install.py --bootstrap-test`, `--local-demo` and
+  `--seed-only`) opens games the relay offers instead of chess games it now refuses, and skips one a relay does not
+  offer. `scripts/build_docs.py` runs again (it read a setting field the operator-key removal had dropped).
+- Docs that described escrow, the signer's `/v1/escrow`, `/v1/reclaim` and `/v1/sign-in` routes, or a priced deal as
+  working now say what the code does; `docs/manual-testing.md` no longer cites tests that do not exist. The
+  `/safety/stats` key `payout_reconcile` is `session_sweep` (it only ever counted the idle-session sweep, which keeps its
+  setting `EMPORIA_PAYOUT_RECONCILE_INTERVAL_SECONDS`). The `lesson` tool's module says it is not wired up yet, not that it
+  returns in 2.1.2.
 
 ### Upgrading
 

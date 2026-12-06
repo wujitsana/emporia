@@ -79,7 +79,7 @@ def _adapter_values() -> dict:
 
 def test_wake_sets_are_what_they_were():
     from emporia import wake
-    assert set(wake.GAME_FRAMES) == WAKE_GAME_FRAMES
+    assert set(wake.WAKE_GAME_FRAMES) == WAKE_GAME_FRAMES
     assert set(wake.VISITED_GAME_REPORTS) == WAKE_VISITED_GAME_REPORTS
     assert set(wake.NEVER_WAKES) == WAKE_NEVER_WAKES
     assert set(wake.TALK_FRAMES) == WAKE_TALK_FRAMES
@@ -95,9 +95,9 @@ def test_the_set_types_are_what_they_were():
     from emporia import limits, playbook, wake
     from emporia.routes import whats_next
     assert all(isinstance(getattr(wake, n), frozenset) for n in (
-        "GAME_FRAMES", "VISITED_GAME_REPORTS", "NEVER_WAKES", "TALK_FRAMES", "RELAY_TALK_FRAMES", "COOLDOWN_FRAMES"))
+        "WAKE_GAME_FRAMES", "VISITED_GAME_REPORTS", "NEVER_WAKES", "TALK_FRAMES", "RELAY_TALK_FRAMES", "COOLDOWN_FRAMES"))
     assert isinstance(limits.LINE_FRAMES, frozenset)
-    assert isinstance(playbook.GAME_FRAMES, tuple)
+    assert isinstance(playbook.GAME_LINE_FRAMES, tuple)
     assert isinstance(whats_next._INVITES, tuple) and isinstance(whats_next._REPLY_EVENTS, tuple)
 
 
@@ -105,16 +105,16 @@ def test_limits_playbook_and_whats_next_sets():
     from emporia import limits, playbook
     from emporia.routes import whats_next
     assert set(limits.LINE_FRAMES) == LIMITS_LINE_FRAMES
-    assert playbook.GAME_FRAMES == PLAYBOOK_GAME_FRAMES
+    assert playbook.GAME_LINE_FRAMES == PLAYBOOK_GAME_FRAMES
     assert whats_next._INVITES == WHATS_NEXT_INVITES
     assert whats_next._REPLY_EVENTS == WHATS_NEXT_REPLY_EVENTS
 
 
 def test_the_two_game_frames_sets_are_different_things_today():
-    """wake.GAME_FRAMES (what wakes in direct mode) and playbook.GAME_FRAMES (frames that start a game's lines) are
-    different sets that share a name: F-D names them apart; their values stay."""
+    """wake.WAKE_GAME_FRAMES (what wakes in direct mode) and playbook.GAME_LINE_FRAMES (frames that start a game's
+    lines) are different sets."""
     from emporia import playbook, wake
-    assert set(playbook.GAME_FRAMES) != set(wake.GAME_FRAMES)
+    assert set(playbook.GAME_LINE_FRAMES) != set(wake.WAKE_GAME_FRAMES)
 
 
 def test_frames_module_relay_sender():

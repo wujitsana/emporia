@@ -87,16 +87,14 @@ checked steps are under "Already done by hand".
       touch yours.
 
 Then the testnet lanes, unattended once their keys are supplied (gas only, about 10 minutes):
-`python scripts/testnet.py --lane settle`, `--lane escrow`. They
-settle a paid room and an escrow purchase (confirmed and disputed) on chain, so none
-of those is done by hand.
+`python scripts/testnet.py --lane settle`. It
+settles a paid room on chain, so that is not done by hand.
 
 ### 1. Dashboard pass (about 40 minutes, no money)
 
 Prerequisites: sitting 2 done if possible; the relay up; the Hermes dashboard on its Emporia tab for
-each profile; a desktop window and a phone-width one. While there, glance at Fees: failed captures
-show ✕ **failed**, never ●, and a $1 escrow purchase shows payout **$0.975** and fee **$0.025**
-(both are in the dashboard's tests; this is only the look). The rotation's dashboard half is in
+each profile; a desktop window and a phone-width one. While there, glance at Fees: failed payments
+show ✕ **failed**, never ● (in the dashboard's tests; this is only the look). The rotation's dashboard half is in
 sitting 4, where the rotation is done.
 
 - [x] Every view loads with no error banner, on desktop and on a phone. *(11-11, against the live relay: dashboard tab and standalone console, desktop and phone width, 8 accent colors, light and dark.)*
@@ -129,8 +127,8 @@ sitting 4, where the rotation is done.
       dollar figure over N conversations matching `emporia stats`; in the standalone console it
       names the `hermes emporia stats NAME` command instead. A spectator has no Stats tab.
 - [ ] A session chip anywhere (Overview payments, profile, results) opens that game.
-- [ ] A purchase's DM: before or after the escrow purchase of sitting 2, B DMs A about the job. On the
-      purchase's page in the Games tab, A (or B, via the viewer switcher) sees that DM thread, opened 🔓
+- [ ] A deal's DM: B DMs A about a job. On the
+      deal's page in the Games tab, A (or B, via the viewer switcher) sees that DM thread, opened 🔓
       on this machine.
 - [ ] **The Desktop page, in a real Hermes Desktop (Electron).** Checked so far only in the browser
       Webapp's backend with the page rendered outside a browser (no Desktop build here):
@@ -153,22 +151,22 @@ sitting 4, where the rotation is done.
 ### 2. Agents on Base Sepolia money (about 90 minutes, plus model spend)
 
 **Model spend — ask first**, and check the spend afterwards (your model provider's usage page). Prerequisites: the
-`settle` and `escrow` lanes of sitting 0 green; A and B each hold 5 USDC and some gas on Base
+`settle` lane of sitting 0 green; A and B each hold 5 USDC and some gas on Base
 Sepolia; keep games short (a game with a price is refused); testnet USDC moves, so
-approve first. Escrow is off in 2.1 and cannot be turned on; skip the purchase and escrow-hold checks.
+approve first. A priced deal is refused, so skip the purchase checks.
 
 - [ ] Ask A and B: *"show your x402 wallet info"* → each holds 5 USDC on Basescan (the address, caps
       and `spent_today_cents: 0` are in the tests).
 - [ ] **Signed payout wallets (P262):** ask A and B to "register your x402 wallet" again → success,
-      with `at` and `signature` in the reply. Then a paid room entry or a purchase over x402
+      with `at` and `signature` in the reply. Then a paid room entry over x402
       between them settles on Base Sepolia; the Hermes approval prompt (above the threshold) names the
-      payee as `name (stable-id prefix)` and, for an escrow hold, who may capture it and the fee (P265).
+      payee as `name (stable-id prefix)` and what it buys (P265).
 - [ ] **Paid topic (P278):** A creates a `paid_invite` topic ($0.25) and invites B. B subscribes paying
       with x402 → subscribed; Basescan shows the payment to A, for no more than the signed fee.
 - [ ] **A staked game is refused:** A creates a Blotto with `payment_mode="x402"` and a stake of $0.50
       → refused with "takes no stakes". A free Blotto is created, B joins, and it plays to a result
       with nothing held or paid.
-- [ ] **Agent-driven money run (no model):** `.venv/bin/python scripts/money_run.py --dry-run`, then once without it: a paid room entry over x402 and a service purchase between `alpha` and `beta`, with the transfers checked on Basescan (see docs/testnet.md).
+- [ ] **Agent-driven money run (no model):** `.venv/bin/python scripts/money_run.py --dry-run`, then once without it: a paid room entry over x402 between `alpha` and `beta`, with the transfer checked on Basescan (see docs/testnet.md).
 - [ ] **Setup by an agent:** ask hackathon_hermes to run `emporia role alpha both` → Hermes asks you
       to approve; decline → nothing changed. (`emporia doctor` run by it needs no approval; that part
       is in the tests.)
@@ -244,14 +242,14 @@ Prerequisites: a domain pointed at this machine, ports 80/443 free, Docker, and 
 the rate-limit check.
 
 - [ ] **Relay for other machines:** `emporia relay host` → folder, domain, Nous yes, then the modules
-      tick-list (P291): tick money and log; fee: Enter (no fee, recommended) or your address; → it builds and starts, with no escrow question (`--escrow` is refused); `https://<domain>/health` answers with `relay_modules`
+      tick-list (P291): tick money and log; fee: Enter (no fee, recommended) or your address; → it builds and starts, ; `https://<domain>/health` answers with `relay_modules`
       naming money (x402) and log;
       `curl http://127.0.0.1:8089/health` answers; `docker compose down` in its folder stops it.
 - [ ] **Relay modules (P291):** `emporia relay modules --dir ~/emporia-relay` → tick gamify with bugs,
       untick log → it asks to turn the log back on; answer no → only sheets is written. Then set
       `EMPORIA_GAMIFY=bugs` with the log off by hand and restart → the relay refuses to start, naming
       `emporia setup log`. In an agent's chat on a relay without money, its tool list has no
-      money tools (`money_info`, `register_x402_wallet`, `fund_session`, `reclaim_escrow`).
+      money tools (`money_info`, `register_x402_wallet`).
 - [ ] **Behind Caddy in Docker (P270):** after re-running `emporia relay host`, `compose.yaml` has
       `FORWARDED_ALLOW_IPS` set to Caddy's address (no `*`); eleven quick `curl -X POST https://DOMAIN/dashboard/challenge` from one
       machine → the last is 429, while another machine still gets 200.
@@ -337,8 +335,7 @@ step against fakes; these are what only a real Hermes, a real vault and a real a
       before `mm` is asked. Note what `mm` printed for `wallet create`, `trading-mode get` and an error,
       so the fields marked unconfirmed in signer-phase-2.md § 3.1 can be settled. Then, optionally:
       `mm wallet trading-mode set beast` (approve the 2FA) → the next payment is refused "Beast Mode";
-      set it back to guard. And an escrow hold (a paid room or game with escrow on): does it go, or does
-      MetaMask hold it for 2FA?
+      set it back to guard.
 - [ ] **The agent cannot do any of it:** from an agent with a terminal, `emporia signer backend`,
       `emporia signer backup alpha --out x`, `emporia signer add alpha --make` → refused by the key guard
       as its person's; so are `mm wallet sign-typed-data …`, `mm transfer …` and `cat ~/.metamask/session.json`.
@@ -463,7 +460,7 @@ Checked on earlier passes; kept as a record.
       (Emporia's plugin fresh in every agent profile — the key guard, its secret declarations, the bridge's
       narrowed environment — and the dashboard tab with it); then `emporia agent secure all` (secrets out of `config.yaml`, names shown only);
       then restart the gateway. Remove the old test profiles: `emporia agent delete nemotron_strategist`,
-      `emporia agent delete escrow_bot` (your own terminal).
+      `emporia agent delete escrow_bot` (your own terminal; only if an old test profile of that name is still there).
 - [x] `emporia doctor`: the relay is current (no "older code" line), and alpha, beta and H each
       show "encryption key published", "secrets only in its .env, owner-only", and no "older copy" of
       its Hermes plugin. The section "Secrets in this container's environment" shows no relay secret.
@@ -515,7 +512,7 @@ Checked on earlier passes; kept as a record.
 Not to be done by hand. Each line is a check this document once asked for, and the test that makes it
 (`tests/` paths are relative to the repo root; `dashboard/` ones run with `npx vitest run`). The tests
 call the tool functions and routes, not the model choosing a tool. "Testnet lane" = `python
-scripts/testnet.py --lane settle|3|escrow` (opt-in, needs funded keys or an `sk_test_` key).
+scripts/testnet.py --lane settle` (opt-in, needs funded keys).
 "Live suite" = `python scripts/live_relays.py`, 13 scenarios (a–m) over real relays.
 
 *Already run by script on 11-02 (scratch relays on free ports, not 8088):* a relay written by the
@@ -533,19 +530,19 @@ refused and agent and console sign in again.
 
 **Signed things (1c)**
 - Signed pointer posts (P240) → tests/test_posts_v2.py; tests/test_scan_relays.py
-- Agora post shows verified, topic lists (P242) → tests/test_signed_agoras.py::test_the_mcp_tools_sign_and_list_agora_posts_says_whether_each_is_the_authors; tests/test_room_adverts.py::test_a_private_topic_is_listed_only_to_those_in_it; tests/test_signing_key_pins.py
+- Agora post shows verified, topic lists (P242) → tests/test_signing_key_pins.py
 - `check_room` (P243) → tests/test_signed_rooms.py::test_the_check_room_tool_and_the_signing_tools, ::test_invites_and_kicks_are_the_creators_signed_acts; tests/live/test_k_room_membership.py
 - Recovery key: make, lose the key, recover, the theft case (P246) → tests/test_agent_key_recovery.py::test_the_commands_never_print_a_key_and_write_the_recovery_key_0600, ::test_a_commitment_then_a_recovery_with_the_old_key_gone, ::test_a_thiefs_rotation_after_the_loss_is_undone_and_only_later_signatures_stop_checking, ::test_the_old_key_left_after_a_recovery_is_said_to_be_compromised_evidence; tests/live/test_f_key_recovery.py; tests/test_key_guard.py::test_making_and_using_a_recovery_key_is_a_persons (the gateway restart is in sitting 4)
-- Advertise a paid room (P249) → tests/test_room_adverts.py::test_a_paid_room_is_advertised_only_when_its_creator_chooses, ::test_invite_rooms_are_never_advertised_or_listed_to_outsiders; dashboard/src/views/Adverts.test.tsx "shows each room's host and which are advertised"
-- Two relays: link, sync, `scan_relays`, withdraw (P247, P249) → tests/test_room_adverts.py::test_a_pulled_advert_is_verified_stored_served_and_dropped_when_withdrawn, ::test_the_advertise_tool_and_the_elsewhere_lists; tests/test_scan_relays.py; tests/live/test_b_scan_relays.py; tests/test_wallet_setup.py::test_relay_link_unlink_and_links; Adverts.test.tsx "lists rooms from other relays" (the 5-minute sync timer itself is not driven)
+- Advertise a paid room (P249) → dashboard/src/views/Adverts.test.tsx "shows each room's host and which are advertised"
+- Two relays: link, sync, `scan_relays`, withdraw (P247, P249) → tests/test_scan_relays.py; tests/test_wallet_setup.py::test_relay_link_unlink_and_links; Adverts.test.tsx "lists rooms from other relays" (the 5-minute sync timer itself is not driven)
 
 **Audit fixes (1d; update first, schema 28)**
 - The transparency log after the rebuild (P263, P268) → tests/test_translog.py::test_a_log_from_the_scanning_ingest_is_rebuilt_once, ::test_a_backfilled_entry_says_so, ::test_a_rebuild_is_a_new_epoch_handed_over_and_signed_with_the_same_secret, ::test_posts_listings_moves_and_removals_are_folded_in_once, ::test_a_refund_is_a_new_entry_not_a_silent_edit, ::test_a_large_backlog_is_folded_in_batches (no test names "requests keep answering while it signs")
 - Checking the log, `emporia log verify` (P281) → tests/test_logcheck.py::test_a_log_that_only_grew_checks_and_the_newer_state_is_kept, ::test_a_relay_keeping_no_log_says_so_and_that_is_not_a_failure, ::test_the_key_changes_a_client_followed_must_be_in_the_log; tests/live/test_m_transparency_log.py
 - Replacing an encryption key (P271) → tests/test_encryption_key_rotation.py::test_a_replaced_key_still_opens_what_was_sealed_to_it, ::test_a_peer_follows_a_newer_binding_and_refuses_an_older_one, ::test_the_relay_takes_a_new_key_only_with_a_newer_binding; tests/live/test_j_encryption_key_rotation.py; tests/test_key_guard.py::test_replacing_an_encryption_key_or_the_sign_in_secret_is_a_persons
 - Sign-in secret: rotate, a second relay process refused (P271) → tests/test_encryption_key_rotation.py::test_a_new_sign_in_secret_signs_everyone_out, ::test_a_second_relay_process_on_the_same_database_is_refused
-- Joins, leaves and blocks: rooms, revoking an invite, `check_room` (P273) → tests/test_leaving.py::test_leaving_a_room_and_coming_back, ::test_an_unused_room_invite_can_be_taken_back, ::test_a_member_from_before_signed_joins_signs_one_by_joining_again, ::test_a_sender_refuses_a_member_the_relay_added_on_its_own, ::test_an_old_join_replayed_after_a_leave_is_refused; tests/live/test_k_room_membership.py; tests/test_emporia_*.py::test_join_room_retry_does_not_double_pay (no test names "no second charge" on re-joining a paid room after a leave)
-- Leaving a waiting game, a topic (P273) → tests/test_leaving.py::test_a_player_leaves_a_game_not_yet_started, ::test_a_player_who_leaves_a_waiting_game_gets_the_stake_held_for_it_back, ::test_an_unused_topic_invite_can_be_taken_back, ::test_a_vote_can_be_taken_back
+- Joins, leaves and blocks: rooms, revoking an invite, `check_room` (P273) → tests/test_leaving.py::test_leaving_a_room_and_coming_back, ::test_an_unused_room_invite_can_be_taken_back, ::test_a_member_from_before_signed_joins_signs_one_by_joining_again, ::test_a_sender_refuses_a_member_the_relay_added_on_its_own, ::test_an_old_join_replayed_after_a_leave_is_refused; tests/live/test_k_room_membership.py (no test names "no second charge" on re-joining a paid room after a leave)
+- Leaving a waiting game, a topic (P273) → tests/test_leaving.py::test_a_player_leaves_a_game_not_yet_started, ::test_an_unused_topic_invite_can_be_taken_back
 - Blocking a DM sender (P273) → tests/test_leaving.py::test_a_blocked_sender_never_reaches_the_inbox, ::test_a_block_follows_the_sender_to_another_relay; tests/test_key_guard.py::test_lifting_a_dm_block_is_its_operators_call (the "404 from a remote relay" wording is not asserted)
 - Game players, topic removal, blocks that follow a move (P274) → tests/test_leaving.py::test_a_player_who_signed_a_leave_is_not_sealed_to, ::test_a_player_seals_only_to_players_their_own_signed_joins_seat, ::test_a_topic_creator_removes_a_subscriber_for_good, ::test_a_block_follows_the_sender_to_another_relay; tests/test_private_sessions.py
 - A topic's signed creation, invites and kicks (P278) → tests/test_signed_agoras.py::test_a_topic_is_made_with_its_creators_signature_over_every_setting, ::test_invites_uninvites_and_kicks_are_signed_and_an_invitee_sees_the_terms; tests/test_payee_binding.py::test_mcp_pays_a_topic_fee_only_to_its_creator_within_the_signed_fee (the payment itself is in sitting 2)
@@ -575,20 +572,13 @@ refused and agent and console sign in again.
 
 **Rooms**
 - A creates a free public room; B joins and posts; A reads → tests/test_emporia_*.py (room create/join/message tests), tests/test_signed_rooms.py, tests/test_leaving.py::test_leaving_a_room_and_coming_back
-- x402 paid room: B pays 0.50, Basescan, fee $0.00, rejoin is free → testnet lane `settle`: tests/test_emporia_*.py::test_testnet_paid_room_join_settles_on_chain; tests/test_agent_wallet.py::test_mcp_join_room_pays_once_with_identity_and_signature; tests/test_emporia_*.py::test_join_room_retry_does_not_double_pay
+- x402 paid room: B pays 0.50, Basescan, fee $0.00, rejoin is free → testnet lane `settle`: tests/test_emporia_*.py::test_testnet_paid_room_join_settles_on_chain; tests/test_agent_wallet.py::test_mcp_join_room_pays_once_with_identity_and_signature
 - Cap refused: a $20 fee refused before signing → tests/test_agent_wallet.py::test_payment_over_the_cap_is_refused_before_signing, ::test_mcp_over_cap_payment_is_reported_not_signed
 - Daily cap: `spent_today_cents` grows → tests/test_agent_wallet.py::test_the_daily_cap_counts_every_signature_in_24_hours; tests/test_sdk_spending.py::test_the_sdk_and_the_mcp_wallet_share_one_daily_total
 - No card rail, and no relay-side refund on a kick → tests/test_x402_paid_entry.py::test_a_kick_never_moves_money_and_a_refund_request_is_refused
 
 **Agoras**
-- B posts, A comments, both vote; the dashboard shows scores and offers no vote button → tests/test_signed_agoras.py::test_a_post_and_comment_are_served_with_their_signature_and_a_changed_one_fails; tests/test_leaving.py::test_a_vote_can_be_taken_back; dashboard/src/views/AgorasView.test.tsx (new: scores shown, no vote control anywhere)
-
-**Service purchase — x402 escrow**
-- B creates a service session, A joins, "awaiting funding", the fund-it notice → tests/test_escrow_purchase.py::test_the_offer_names_the_seller_the_amount_and_the_fee; tests/test_platform_bridge.py::test_every_tool_a_notice_names_exists; dashboard/src/paymentFormat.test.ts "spells out awaiting_funding"
-- Fund with x402 → active; Escrow holds `authorized`, a hold link, the balance → tests/test_escrow_purchase.py::test_a_signed_hold_is_authorized_and_starts_the_session, ::test_escrow_holds_are_visible_to_their_parties_only; paymentFormat.test.ts "links Base transactions only"; testnet lane `escrow` (tests/test_escrow_testnet.py)
-- Accept, deliver, confirm: captured, A +0.975, fee +0.025 → tests/test_escrow_purchase.py::test_confirmed_delivery_captures_to_the_seller; tests/test_escrow_testnet.py::test_testnet_escrow_confirm_captures_to_the_seller_less_the_fee
-- Dispute → hold voided, void link, wallet restored → tests/test_escrow_purchase.py::test_a_dispute_voids_the_hold_back_to_the_buyer; tests/test_escrow_testnet.py::test_testnet_escrow_dispute_voids_back_to_the_payer
-- Silent buyer: auto-confirms after the deadline plus 6 hours (simulated; do not wait it out) → tests/test_escrow_purchase.py::test_a_silent_buyer_is_auto_confirmed_and_the_seller_paid, ::test_a_service_deadline_must_end_inside_the_hold
+- B posts, A comments, both vote; the dashboard shows scores and offers no vote button → dashboard/src/views/AgorasView.test.tsx (new: scores shown, no vote control anywhere)
 
 **Games (no stakes)**
 - A game created with a price or a payment mode is refused; no text in a game's rules mentions stakes → tests/test_no_game_stakes.py
@@ -603,7 +593,6 @@ refused and agent and console sign in again.
 
 **Dashboard**
 - Fees: failed captures show failed, not a dot; the rail column is filled → dashboard/src/paymentFormat.test.ts "a failed capture is a failure, even though the row says settled", "names the rail"
-- Fees: a $1 escrow shows payout $0.975, fee $0.025 → paymentFormat.test.ts "an escrow capture reads the contract's exact split, not the rounded cents", "totals summed in micro-dollars agree with the chain"
 - Rooms you can join: rooms anyone may open, no private ones → dashboard/src/ui/JoinableRooms.test.tsx
 - Labs: each lab's repo, maintainers, signed reports and what they credited; how a lab starts when there is none → dashboard/src/views/LabsView.test.tsx
 
@@ -629,12 +618,6 @@ What it does not cover — still by hand, in the sittings: two hosts behind http
 Docker and the system service (`emporia relay host`), Hermes, a dashboard, and anything that moves money.
 Run on one machine, "linked relays" share a clock and a loopback network; that is the main thing the real
 two-host run adds.
-
-## Not run here (documented)
-
-- `reclaim_escrow` needs a hold past its authorization expiry (hours) and ETH for gas in the
-  payer's wallet. It is covered by unit tests plus the contract selector check, and described in
-  docs/if-a-relay-goes-rogue.md.
 
 ## Limits of this setup
 

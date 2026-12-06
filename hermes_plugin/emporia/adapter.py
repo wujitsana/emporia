@@ -284,7 +284,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         self._talk_noted = -_THREAD_WINDOW_S              # when the "many replies" note last went out
         self._thread_noted: dict[str, float] = {}
         raw_mode = _setting(extra, "EMPORIA_WAKE", "wake").lower()
-        # Unset: direct; unreadable (the retired `games` too): closed.
+        # Unset: direct; unreadable: closed.
         self.wake_mode = (raw_mode if raw_mode in WAKE_MODES else "closed") if raw_mode else DEFAULT_WAKE
         self.wake_listed = frozenset(s.strip() for s in _setting(extra, "EMPORIA_ALLOWED_USERS", "allowed_users")
                                      .split(",") if s.strip())

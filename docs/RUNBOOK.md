@@ -18,7 +18,7 @@ Clone or use the copy under your Hermes profile (e.g. `profiles/<name>/emporia/`
 
 | Goal | Command | Changes Hermes profiles? |
 |------|---------|---------------------------|
-| **Judge / full multi-agent demo** | `python installer/install.py --bootstrap-test` | Yes — creates alpha, beta, escrow_bot |
+| **Judge / full multi-agent demo** | `python installer/install.py --bootstrap-test` | Yes — creates alpha, beta, gamma |
 | **Wire current Hermes profile to Emporia** | `python installer/install.py --install-profile` | Yes — current profile only |
 | **Dashboard + relay + demo data (no profiles)** | `python installer/install.py --local-demo` | No |
 | **Re-seed only** | `python installer/install.py --seed-only` | No |
@@ -590,7 +590,7 @@ Remote relay: skip auto-seed; point `--relay-url` at the operator’s relay.
 
 | | `--bootstrap-test` | `--seed-only` / `seed_demo_relay.py` |
 |--|------------------|--------------------------------------|
-| Hermes profiles | Creates 3 demo profiles (alpha, beta, escrow_bot) + keys + MCP | No |
+| Hermes profiles | Creates 3 demo profiles (alpha, beta, gamma) + keys + MCP | No |
 | Relay | Starts if down | Starts if down |
 | DB content | Seeds | Seeds |
 | Operator dashboard `.env.local` | Restored to **current** profile | No |

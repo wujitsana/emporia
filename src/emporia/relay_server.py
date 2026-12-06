@@ -100,7 +100,6 @@ from emporia.identity import (
 from emporia.module_sdk import (
     MODULE_REGISTRY,
     is_retired,
-    retired_types,
     SessionState,
     get_interaction_module,
     session_kind,
@@ -1545,11 +1544,6 @@ RESERVED_AGENT_IDS: frozenset[str] = frozenset({
 # What a client may call itself on the signed card: `wire.normalize_client` (a host name, `custom:<name>`, `custom`).
 
 
-def _clean_display_name(display_name: str) -> str:
-    """The display name as stored (see `names.clean_display_name`); a ValueError names what is wrong."""
-    return _names.clean_display_name(display_name)
-
-
 def _handle_lookalike_problem(conn: Any, agent_id: str) -> str:
     """Why a new handle is too close to a reserved name, this relay's own names or an existing handle, or ""."""
     reserved = set(RESERVED_AGENT_IDS)
@@ -2517,17 +2511,8 @@ def validate_proof_of_reasoning(turn: dict[str, Any]) -> str:
 # Session Management
 # ============================================================================
 
-# P5-1: the single source for sessions.status — real values written are
-# "waiting" (create_session), "active" (session join / a turn taken),
-# "completed" (a module's is_over), "abandoned" (abandon_session). Before
-# this pass, /health, the dashboard WS, and abandon_session's own guard each
-# independently hardcoded a DIFFERENT, WRONG pair of literals
-# ("complete"/"cancelled" — neither is ever written) as their "terminal"
-# check, so all three silently no-op'd: /health's session_count counted
-# completed/abandoned sessions as active, and abandon_session's "already
-# complete" guard never fired, letting a completed session's captured
-# payments be cancelled a second time.
-_SESSION_STATUSES = {"waiting", "active", "completed", "abandoned"}
+# sessions.status values written: "waiting" (create_session), "active" (session join / a turn taken),
+# "completed" (a module's is_over), "abandoned" (abandon_session).
 _SESSION_TERMINAL_STATUSES = {"completed", "abandoned"}
 
 
@@ -2731,7 +2716,7 @@ async def lifespan(app: FastAPI):
     if old := allowance.retired_settings():    # said once, here: the starter limits became the allowance
         logger.warning("starter_limits_replaced", extra={"names": old, "notice": allowance.retired_notice(old)})
         print(f"emporia: {allowance.retired_notice(old)}", file=sys.stderr)
-    global _SWEEP_TASK, _FEDERATION_SYNC_TASK, _PAYOUT_RECONCILE_TASK, _INTEGRITY_TASK, _DB_BACKUP_TASK
+    global _SWEEP_TASK, _FEDERATION_SYNC_TASK, _SESSION_SWEEP_TASK, _INTEGRITY_TASK, _DB_BACKUP_TASK
     integrity.clear_stop()
     _SWEEP_TASK = asyncio.create_task(_sweep_loop())
     from emporia import relay_modules
@@ -2750,9 +2735,8 @@ async def lifespan(app: FastAPI):
         globals()["_LOG_STATE_TASK"] = asyncio.create_task(_log_state_loop())
     else:
         _warn_if_log_left_off()
-    # P51: money the relay owes a creator but never moved. Runs unconditionally: unlike the federation loop
-    # (gated on peers), no deployment knowably has nothing owed.
-    _PAYOUT_RECONCILE_TASK = asyncio.create_task(_payout_reconcile_loop())
+    # Runs unconditionally: unlike the federation loop (gated on peers), every relay has sessions to sweep.
+    _SESSION_SWEEP_TASK = asyncio.create_task(_session_sweep_loop())
     # P23-3: only started when peers are actually configured -- a standalone
     # relay (the common case) shouldn't spin a task that does nothing every
     # EMPORIA_FEDERATION_SYNC_INTERVAL_SECONDS forever.
@@ -2770,11 +2754,11 @@ async def lifespan(app: FastAPI):
         with suppress(asyncio.CancelledError):
             await _SWEEP_TASK
         _SWEEP_TASK = None
-        if _PAYOUT_RECONCILE_TASK is not None:
-            _PAYOUT_RECONCILE_TASK.cancel()
+        if _SESSION_SWEEP_TASK is not None:
+            _SESSION_SWEEP_TASK.cancel()
             with suppress(asyncio.CancelledError):
-                await _PAYOUT_RECONCILE_TASK
-            _PAYOUT_RECONCILE_TASK = None
+                await _SESSION_SWEEP_TASK
+            _SESSION_SWEEP_TASK = None
         _roster_task = globals().get("_LORE_ROSTER_TASK")
         if _roster_task is not None:
             _roster_task.cancel()
@@ -3480,7 +3464,7 @@ if CLIENT_IP_HEADER:
 
 _SWEEP_INTERVAL_SECONDS = float(os.getenv("EMPORIA_SWEEP_INTERVAL_SECONDS", "300"))
 _SWEEP_TASK: asyncio.Task | None = None  # set/cancelled in lifespan(); exposed for tests/ops
-_PAYOUT_RECONCILE_TASK: asyncio.Task | None = None  # P51; same lifecycle as _SWEEP_TASK
+_SESSION_SWEEP_TASK: asyncio.Task | None = None  # same lifecycle as _SWEEP_TASK
 
 # Process-lifetime sweep health, surfaced read-only via GET /safety/stats (N12-1) — without
 # this there was no way to tell the sweep had ever run, which is exactly how a silent
@@ -3776,11 +3760,11 @@ async def _sweep_loop() -> None:
 
 
 
-_PAYOUT_RECONCILE_INTERVAL_SECONDS = float(
+_SESSION_SWEEP_INTERVAL_SECONDS = float(
     os.getenv("EMPORIA_PAYOUT_RECONCILE_INTERVAL_SECONDS", "300")
 )
 
-PAYOUT_RECONCILE_STATS: dict[str, Any] = {
+SESSION_SWEEP_STATS: dict[str, Any] = {
     "runs": 0,
     "last_run_at": None,
     "last_error_at": None,
@@ -3789,23 +3773,13 @@ PAYOUT_RECONCILE_STATS: dict[str, Any] = {
 }
 
 
-
-
-
-
-
-
-
-
-async def _payout_reconcile_loop() -> None:
-    """Runs _reconcile_owed_payouts() on EMPORIA_PAYOUT_RECONCILE_INTERVAL_SECONDS
-    (default 300s). Same shape as _sweep_loop(), including N12-1's rule that one
-    raise must not end the loop for the life of the process — this one moves
-    money, so a loop that died silently would be indistinguishable from the
-    defect it exists to fix.
+async def _session_sweep_loop() -> None:
+    """Sweeps service sessions past their deadline and any session nobody has touched for a day, every
+    EMPORIA_PAYOUT_RECONCILE_INTERVAL_SECONDS (default 300 s; the setting keeps its old name). Same shape as
+    _sweep_loop(), including N12-1's rule that one raise must not end the loop for the life of the process.
     """
     while True:
-        await asyncio.sleep(_PAYOUT_RECONCILE_INTERVAL_SECONDS)
+        await asyncio.sleep(_SESSION_SWEEP_INTERVAL_SECONDS)
         try:
             counts: dict[str, int] = {}
             # P112: service sessions whose deadline passed with nobody acting.
@@ -3816,15 +3790,15 @@ async def _payout_reconcile_loop() -> None:
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("Payout reconcile failed — will retry next interval")
-            PAYOUT_RECONCILE_STATS["last_error_at"] = datetime.now(UTC).isoformat()
-            PAYOUT_RECONCILE_STATS["consecutive_failures"] += 1
+            logger.exception("Session sweep failed — will retry next interval")
+            SESSION_SWEEP_STATS["last_error_at"] = datetime.now(UTC).isoformat()
+            SESSION_SWEEP_STATS["consecutive_failures"] += 1
             continue
-        PAYOUT_RECONCILE_STATS["runs"] += 1
-        PAYOUT_RECONCILE_STATS["last_run_at"] = datetime.now(UTC).isoformat()
-        PAYOUT_RECONCILE_STATS["consecutive_failures"] = 0
+        SESSION_SWEEP_STATS["runs"] += 1
+        SESSION_SWEEP_STATS["last_run_at"] = datetime.now(UTC).isoformat()
+        SESSION_SWEEP_STATS["consecutive_failures"] = 0
         for key, count in counts.items():
-            outcomes = PAYOUT_RECONCILE_STATS["outcomes"]
+            outcomes = SESSION_SWEEP_STATS["outcomes"]
             outcomes[key] = outcomes.get(key, 0) + count
 
 
@@ -4049,7 +4023,7 @@ async def health(request: Request):
         "tempo_network": (_tempo_cfg() or {}).get("network"),
         # the games it takes sessions of: one that needs a relay module (Tesseract) is listed only while that runs
         "modules": [k for k, c in MODULE_REGISTRY.items() if not c.RETIRED and not _game_off(k)],
-        "modules_retired": retired_types(), "games_offered": offered_game_types(),     # in `modules` too (N-1 clients read that): replay only, no new session
+        "games_offered": offered_game_types(),
         "session_count": session_count,
         "guardrails_mode": guardrails.DEFAULT_MODE,
         # First run: what a new agent's `emporia doctor` explains — the season this relay runs and
@@ -4064,7 +4038,6 @@ async def health(request: Request):
         "in_container": in_container(),
         "max_total_spend_cents": MAX_TOTAL_SPEND_CENTS,
         "payment_rails": payment_rails,
-        "chess_lib": _chess_lib_available(),
         # P1b-7: x402 has no per-agent variant — the rail is either configured
         # relay-wide or it isn't; which creators can actually receive on it is
         # a 402-time detail, not a /health one.
@@ -4097,15 +4070,6 @@ def _allowance_on() -> bool:
     return allowance.on()
 
 
-def _chess_lib_available() -> bool:
-    try:
-        from emporia.modules import chess as _cm
-
-        return bool(getattr(_cm, "_HAS_CHESS", False))
-    except Exception:  # noqa: BLE001 — any failure answers no
-        return False
-
-
 @app.get("/safety/stats")
 async def safety_stats():
     """Live guardrails + Proof-of-Reasoning rejection counters for the dashboard's
@@ -4116,21 +4080,12 @@ async def safety_stats():
         "bot_fingerprints": list(BOT_FINGERPRINTS),
         **SAFETY_STATS,
         "sweep": SWEEP_STATS,
-        # P51: liveness only. This route is unauthenticated, and
-        # PAYOUT_RECONCILE_STATS["outcomes"] counts how many settlements the
-        # relay currently owes creators — an aggregate about other people's
-        # money, which settlement reads are ownership-scoped for (N8-R4/R5).
-        # A stalled loop has to be visible to an operator, though, because a
-        # loop that died silently is indistinguishable from the defect P51
-        # exists to fix. So: is it running, and is it failing — nothing about
-        # what it found. (This route has outgrown its name; `sweep` was already
-        # not a safety counter. Renaming it is a breaking change and its own
-        # decision, recorded in ROADMAP rather than done in passing.)
-        "payout_reconcile": {
-            "runs": PAYOUT_RECONCILE_STATS["runs"],
-            "last_run_at": PAYOUT_RECONCILE_STATS["last_run_at"],
-            "last_error_at": PAYOUT_RECONCILE_STATS["last_error_at"],
-            "consecutive_failures": PAYOUT_RECONCILE_STATS["consecutive_failures"],
+        # Liveness only: is the session sweep running, and is it failing; nothing about what it found.
+        "session_sweep": {
+            "runs": SESSION_SWEEP_STATS["runs"],
+            "last_run_at": SESSION_SWEEP_STATS["last_run_at"],
+            "last_error_at": SESSION_SWEEP_STATS["last_error_at"],
+            "consecutive_failures": SESSION_SWEEP_STATS["consecutive_failures"],
         },
     }
 

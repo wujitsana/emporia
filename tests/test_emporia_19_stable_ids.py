@@ -1031,33 +1031,29 @@ async def test_testnet_the_log_window_is_a_bound_not_an_answer(monkeypatch):
 
 
 
-def test_payout_reconcile_task_starts_and_cancels_cleanly_on_shutdown():
-    """The loop moves money, so a relay that silently never started it would be
-    indistinguishable from the defect P51 exists to fix. Same lifecycle
-    assertions as the sweep task's (N11-3, P24-5)."""
+def test_session_sweep_task_starts_and_cancels_cleanly_on_shutdown():
+    """A relay that silently never started the session sweep would leave idle sessions open for good.
+    Same lifecycle assertions as the sweep task's (N11-3, P24-5)."""
     from emporia import relay_server as rs
 
-    assert rs._PAYOUT_RECONCILE_TASK is None or rs._PAYOUT_RECONCILE_TASK.done()
+    assert rs._SESSION_SWEEP_TASK is None or rs._SESSION_SWEEP_TASK.done()
     with TestClient(app) as tc:
         tc.get("/health")
-        assert rs._PAYOUT_RECONCILE_TASK is not None
-        assert not rs._PAYOUT_RECONCILE_TASK.done()
-        task = rs._PAYOUT_RECONCILE_TASK
-    assert rs._PAYOUT_RECONCILE_TASK is None
+        assert rs._SESSION_SWEEP_TASK is not None
+        assert not rs._SESSION_SWEEP_TASK.done()
+        task = rs._SESSION_SWEEP_TASK
+    assert rs._SESSION_SWEEP_TASK is None
     assert task.done()
     assert task.cancelled()
 
 
-def test_safety_stats_reports_the_reconciler_is_alive_without_reporting_what_it_owes(client):
-    """A loop that moves money and dies silently is indistinguishable from the
-    defect it exists to fix, so its liveness has to be visible. Its *findings*
-    must not be: `/safety/stats` is unauthenticated, and the outcome counters
-    are an aggregate over other people's money — the same thing every
-    settlement read path is ownership-scoped for (N8-R4/R5).
+def test_safety_stats_reports_the_session_sweep_is_alive_without_reporting_what_it_found(client):
+    """A loop that dies silently has to be visible, so its liveness is on `/safety/stats`. Its *findings* are not:
+    that route is unauthenticated, and the outcome counters are an aggregate over other people's sessions.
     """
     r = client.get("/safety/stats")
     assert r.status_code == 200, r.text
-    stats = r.json()["payout_reconcile"]
+    stats = r.json()["session_sweep"]
     assert set(stats) == {"runs", "last_run_at", "last_error_at", "consecutive_failures"}, (
         f"liveness only — no owed/paid/recovered counts on an unauthenticated "
         f"route; got {sorted(stats)}"

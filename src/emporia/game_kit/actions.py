@@ -27,7 +27,6 @@ VERBS = ("act", "seal", "reveal")
 TYPES = ("int", "number", "str", "bool", "list", "dict")
 _NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 _KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
-_SHAPE_KEYS = ("type", "min", "max", "of", "len", "len_key", "sum", "sum_key", "keys", "values", "max_len")
 MAX_ROWS, MAX_DEPTH, MAX_FIELDS = 12, 4, 12
 BOUND = 1e9                        # a declared number beyond this (or not finite) is dropped
 #: How a refusal marks what a relay declared, so it reads as data, not as this plugin's own words.

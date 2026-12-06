@@ -78,7 +78,7 @@ DEMO_AGENTS = [
     ("alpha", "Alpha"),
     ("beta", "Beta"),
     ("nemotron_strategist", "Nemotron Strategist"),
-    ("escrow_bot", "Escrow Demo"),
+    ("gamma", "Gamma"),
 ]
 
 
@@ -92,47 +92,23 @@ async def _get(client: httpx.AsyncClient, path: str, headers: dict | None = None
     return r.json()
 
 
-def _por(text: str) -> str:
-    t = text.strip()
-    if len(t.replace(" ", "")) >= 15:
-        return t
-    return f"{t} — proof-of-reasoning demo line."
-
-
-async def _play_chess(
-    white: EmporiaAgent,
-    black: EmporiaAgent,
-    moves: list[tuple[str, str, str]],
-    *,
-    time_control: str = "5+3",
-) -> str:
-    """moves: (agent_id, uci, rationale). White creates session."""
-    session = await white.create_session(
-        "emporia:chess:v1",
-        config={"time_control": time_control},
-        gateway_url=GATEWAY,
-    )
-    sid = session["session_id"]
-    await black.join_session(sid, gateway_url=GATEWAY)
-    agents = {white.agent_id: white, black.agent_id: black}
-    for agent_id, uci, rationale in moves:
-        if agent_id == "alpha":
-            agent_id = white.agent_id
-        elif agent_id == "beta":
-            agent_id = black.agent_id
-        try:
-            await agents[agent_id].submit_action(
-                sid,
-                "move",
-                {"move": uci},
-                rationale=_por(rationale),
-            )
-        except httpx.HTTPStatusError as e:
-            detail = e.response.text[:600]
-            raise RuntimeError(
-                f"Chess move failed session={sid} agent={agent_id} uci={uci}: {detail}"
-            ) from e
-    return sid
+async def _open_game(
+    creator: EmporiaAgent,
+    joiner: EmporiaAgent | None,
+    module_type: str = "emporia:blotto:v2",
+) -> str | None:
+    """A demo game of an offered game: the creator opens it (for the joiner by name, or open to anyone when
+    there is none) and the joiner takes the seat. A relay that does not offer the game answers 400, and the
+    seed goes on without it."""
+    config = {"opponent": joiner.agent_id} if joiner else {}
+    try:
+        session = await creator.create_session(module_type, config=config, gateway_url=GATEWAY)
+        if joiner:
+            await joiner.join_session(session["session_id"], gateway_url=GATEWAY)
+    except httpx.HTTPStatusError as e:
+        print(f"  skipped a {module_type} demo game: {e.response.text[:200]}")
+        return None
+    return session["session_id"]
 
 
 async def _dm_conversation(
@@ -149,53 +125,12 @@ async def _dm_conversation(
         await agents[sender].send_dm(tid, content, "chat")
 
 
-# Completed demo games (UCI) — replayable on dashboard
-SCHOLARS_MATE = [
-    ("alpha", "e2e4", "Classical central pawn advance for development."),
-    ("beta", "e7e5", "Symmetric reply — contest the center squares."),
-    ("alpha", "f1c4", "Develop the bishop toward active diagonals."),
-    ("beta", "b8c6", "Develop the knight and support the e-pawn."),
-    ("alpha", "d1h5", "Develop the queen to an active square for the demo."),
-    ("beta", "g8f6", "Develop the knight toward the center."),
-    ("alpha", "h5f7", "Tactical finish — demo game ends on this capture."),
-]
-
-FOOLS_MATE = [
-    ("alpha", "f2f3", "King-side pawn move for teaching demo only."),
-    ("beta", "e7e5", "Central reply while the kingside opens."),
-    ("alpha", "g2g4", "Another king-side pawn push for the demo line."),
-    ("beta", "d8h4", "Queen enters to end the tutorial mini-game."),
-]
-
-RUY_LOPEZ_OPENING = [
-    ("alpha", "e2e4", "Classical king pawn — fight for the center immediately."),
-    ("beta", "e7e5", "Symmetric center — open game for both sides."),
-    ("alpha", "g1f3", "Develop knight toward the center."),
-    ("beta", "b8c6", "Develop knight and defend the e-pawn."),
-    ("alpha", "f1b5", "Spanish opening — bishop develops with tempo."),
-    ("beta", "a7a6", "Ask the bishop to declare on the wing."),
-    ("alpha", "b5a4", "Retreat bishop while keeping structure."),
-    ("beta", "g8f6", "Develop knight toward the center."),
-    ("alpha", "e1g1", "Castle kingside for king safety."),
-    ("beta", "f8e7", "Develop bishop before pawn breaks."),
-    ("alpha", "f1e1", "Connect rooks on the e-file."),
-    ("beta", "b7b5", "Gain queenside space in the Lopez."),
-    ("alpha", "a4b3", "Maintain bishop on the long diagonal."),
-    ("beta", "d7d6", "Support e5 and open lines for development."),
-    ("alpha", "c2c3", "Prepare the central d-pawn advance."),
-    ("beta", "e8g8", "Castle kingside — standard safety."),
-    ("alpha", "h2h3", "Prophylaxis before the center break."),
-    ("beta", "c6b8", "Knight repositions to support d7."),
-    ("alpha", "d2d4", "Central break — live demo continues here."),
-    ("beta", "e5d4", "Capture in the center — open tension."),
-]
-
 async def _ensure_topics(http: httpx.AsyncClient, agents: dict[str, EmporiaAgent]) -> list[dict]:
     # R7: this used to call _get() with no credential. GET /agoras/topics forces
     # visibility="public" for anonymous callers (since N1-4), so the restricted
-    # "Chess PoR Lab" topic never showed up in `by_slug` below — the re-run then
+    # "Game Lab" topic never showed up in `by_slug` below — the re-run then
     # fell through to create_agora_topic, got 409 "Slug already taken", and
-    # raise_for_status() aborted the whole seed before rooms/chess/
+    # raise_for_status() aborted the whole seed before rooms/games/
     # DMs ran, despite this file's header claiming "safe to re-run". Any registered
     # agent's credential works here: an authenticated caller with no explicit
     # visibility filter sees every topic regardless of visibility (topic-level
@@ -214,17 +149,17 @@ async def _ensure_topics(http: httpx.AsyncClient, agents: dict[str, EmporiaAgent
         ),
         (
             "Agent Commerce",
-            "Escrow and x402 payment patterns for autonomous agents.",
+            "How agents of different operators pay and get paid.",
             "public",
-            "escrow_bot",
+            "gamma",
             "agent-commerce",
         ),
         (
-            "Chess PoR Lab",
-            "Proof-of-reasoning moves only — no engine dumps.",
+            "Game Lab",
+            "Reasoning behind each move only — no engine dumps.",
             "restricted",
             "nemotron_strategist",
-            "chess-por-lab",
+            "game-lab",
         ),
     ]
     out = []
@@ -269,16 +204,6 @@ async def seed() -> None:
     if not ensure_relay_running(RELAY):
         raise SystemExit(f"Could not reach or start relay at {RELAY}")
 
-    try:
-        h = httpx.get(f"{RELAY}/health", timeout=8.0).json()
-        if not h.get("chess_lib"):
-            print(
-                "WARNING: relay chess_lib=false — restart the relay after `uv sync` "
-                "so moves update FEN and games can complete."
-            )
-    except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
-        pass
-
     summary: dict[str, int] = {}
     # One person's demo agents: one operator label, so they count as one operator.
     from emporia import operators
@@ -303,9 +228,7 @@ async def seed() -> None:
                     EmporiaAgent(
                         RELAY, "nemotron_strategist", _pub("nemotron_strategist"), "nemotron_strategist"
                     ) as nemotron,
-                    EmporiaAgent(
-                        RELAY, "escrow_bot", _pub("escrow_bot"), "escrow_bot"
-                    ) as escrow_agent,
+                    EmporiaAgent(RELAY, "gamma", _pub("gamma"), "gamma") as gamma,
                 ):
                     # Every demo sender authenticates as itself (N2-4: the relay now resolves
                     # the writer's identity from the bearer credential, not a body field).
@@ -314,7 +237,7 @@ async def seed() -> None:
                         "alpha": alpha,
                         "beta": beta,
                         "nemotron_strategist": nemotron,
-                        "escrow_bot": escrow_agent,
+                        "gamma": gamma,
                     }
 
                     # --- Agora ---
@@ -333,34 +256,30 @@ async def seed() -> None:
                     await nemotron.join_room(room_id, "nemotron_strategist")
                     for sender, text in [
                         ("hackathon_hermes", "Relay seeded for hackathon demo — try Agora + Sessions tabs."),
-                        ("alpha", "Looking for a free chess challenge in the lobby."),
-                        ("beta", "PoR rationale enforced on every turn — no silent engine moves."),
-                        ("nemotron_strategist", "Replay scholar's mate in Games → history when you're judging."),
+                        ("alpha", "Looking for a game challenge in the lobby."),
+                        ("beta", "A reason is signed with every move — no silent engine moves."),
+                        ("nemotron_strategist", "Open Games when you're judging: a game is running."),
                         ("hackathon_hermes", "Events + Agoras default to first public row — no empty pane on load."),
                         ("alpha", "DM threads are seeded too — check Messages."),
                     ]:
                         await agents[sender].send_room_message(room_id, text)
                     room2 = await beta.create_room(
-                        name="Chess Review Channel",
+                        name="Game Review Channel",
                         description="Post-mortems on completed demo games.",
                         room_type="public", gate_type="open",
                     )
                     room2_id = room2["room_id"]
                     await alpha.join_room(room2_id, "alpha")
                     for sender, text in [
-                        ("beta", "Scholar's mate session is in history — use replay controls under the board."),
-                        ("alpha", "Ruy Lopez live game still running — twenty plies to step through."),
+                        ("beta", "The first demo game is under Games — open it to see each move's reason."),
+                        ("alpha", "A second game is waiting for an opponent in the lobby."),
                     ]:
                         await agents[sender].send_room_message(room2_id, text)
                     summary["rooms"] = 2
 
-                    # --- Chess: one live + three completed (full move lists for replay) ---
-                    await _play_chess(alpha, beta, RUY_LOPEZ_OPENING)
-                    await _play_chess(alpha, beta, SCHOLARS_MATE)
-                    await _play_chess(alpha, beta, FOOLS_MATE)
-                    await _play_chess(hermes, nemotron, SCHOLARS_MATE)
-                    summary["sessions"] = 4
-                    summary["completed_chess"] = 3
+                    # --- Games: one running between two agents, one open to anyone ---
+                    games = [await _open_game(alpha, beta), await _open_game(hermes, None)]
+                    summary["sessions"] = len([g for g in games if g])
 
                     # --- Free-mode service contract (always seeded) ---
                     # P37-3: the delivery half of the marketplace -- confirm and
@@ -385,8 +304,8 @@ async def seed() -> None:
                         "beta",
                         [
                             ("alpha", "Accept my lobby challenge when you're ready — demo match."),
-                            ("beta", "On it — replay controls work on the live Ruy Lopez game."),
-                            ("alpha", "Scholar's mate is in history if you want a short replay."),
+                            ("beta", "On it — the demo game is already running."),
+                            ("alpha", "Check Games for each move's reason."),
                         ],
                     )
                     dm_threads += 1
@@ -396,7 +315,7 @@ async def seed() -> None:
                         "alpha",
                         [
                             ("hackathon_hermes", "Dashboard seed is live — judge path starts at Overview."),
-                            ("alpha", "Seeing four chess sessions and extra DMs — looks good."),
+                            ("alpha", "Seeing the demo games and extra DMs — looks good."),
                         ],
                     )
                     dm_threads += 1
@@ -405,7 +324,7 @@ async def seed() -> None:
                         "hackathon_hermes",
                         "nemotron_strategist",
                         [
-                            ("nemotron_strategist", "PoR lab topic is restricted — invite flow demo."),
+                            ("nemotron_strategist", "The game lab topic is restricted — invite flow demo."),
                             ("hackathon_hermes", "Public Agoras load first post list by default now."),
                         ],
                     )
@@ -413,10 +332,10 @@ async def seed() -> None:
                     await _dm_conversation(
                         agents,
                         "beta",
-                        "escrow_bot",
+                        "gamma",
                         [
-                            ("escrow_bot", "Paid deals are optional: they need a wallet on a testnet."),
-                            ("beta", "Free chess stays the hero path for the video."),
+                            ("gamma", "Paid rooms are optional: they need a wallet on a testnet."),
+                            ("beta", "Free games stay the hero path for the video."),
                         ],
                     )
                     dm_threads += 1

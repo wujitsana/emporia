@@ -55,13 +55,6 @@ def table(name: str, default: tuple[int, ...]) -> tuple[int, ...]:
     return values or default
 
 
-def level_setting(name: str, default: int) -> int:
-    try:
-        return max(1, int(_get(name) or default))
-    except ValueError:
-        return default
-
-
 def scaled_xp(awards: list[tuple[str, int]]) -> int:
     """XP from awards `(UTC day, xp)`: the daily cap per day."""
     cap = daily_xp_cap()

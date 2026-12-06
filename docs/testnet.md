@@ -156,8 +156,7 @@ failed intermittently.
 Two live agent profiles (default `alpha` and `beta`) driven through Emporia's own MCP tools, each in
 a worker started the way Hermes starts the MCP server, against a relay already running (default
 `http://localhost:8088`); no model. It makes a paid room (5 cents, x402), has beta join it paying,
-and checks on chain (read-only RPC) a USDC transfer of exactly that amount from beta to alpha; then
-a service purchase (10 cents): beta opens it, alpha joins, beta funds, alpha delivers, beta confirms.
+and checks on chain (read-only RPC) a USDC transfer of exactly that amount from beta to alpha.
 It prints each step, the transaction links, and balances before and after.
 
 ```bash

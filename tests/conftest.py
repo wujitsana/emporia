@@ -119,8 +119,8 @@ TEST_ENVIRONMENT: dict[str, str] = {
     # clients reach the relay as `http://testserver` (TestClient) and `http://relay.test`.
     "EMPORIA_RELAY_SIGN_IN_ORIGINS": "http://testserver,http://relay.test",
 
-    # A profile .env may name an escrow network; a test that inherited it would be refused for a setting it
-    # did not choose. Escrow stays off unless a test configures it.
+    # A profile .env may still hold a retired escrow setting; a test that inherited it would see the startup and
+    # doctor notice for a setting it did not choose. The tests of that notice set them themselves.
     "EMPORIA_ESCROW_NETWORK": "",
     "EMPORIA_ESCROW_RPC_URL": "",
     "EMPORIA_ESCROW_CONTRACT": "",

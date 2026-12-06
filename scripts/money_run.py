@@ -9,11 +9,7 @@ prints a key, a phrase or an environment value: the values go from Hermes into t
 1. Paid room entry: alpha makes a paid room (a paid room is private: the relay refuses a public one) (5 cents, x402); beta joins, is told what to
    pay (`payment_required`), joins again paying with x402. Checked: beta is a member, and on chain
    a USDC transfer of exactly that amount from beta's address to alpha's, with its hash.
-2. Service purchase: beta (the buyer makes the session) opens a service session, alpha joins as the
-   seller, beta funds it. A purchase is paid by a held card charge or an x402 escrow hold; a relay
-   with no escrow and a seller with no card account has no way to take it, and the run reports that
-   as it is (the refusal the relay gives), then abandons the session. When funding works the run
-   goes on: alpha delivers, beta confirms, the settlement record and the transfer are checked.
+2. Service purchase: skipped. This relay does not take priced deals, so there is none to run.
 
 Safety, checked before any payment and again at each one: the network must be Base Sepolia
 (eip155:84532) and the asset its USDC, or nothing is paid; every payment is below the approval

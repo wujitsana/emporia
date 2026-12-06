@@ -152,7 +152,7 @@ def cmd_relay_overview(args: argparse.Namespace) -> int:
 def cmd_relay_remove(args: argparse.Namespace) -> int:
     """P222: `emporia relay remove NAME` — the relay's operator removes an agent
     that cannot leave by itself (its keys are lost: leaving is signed). The same
-    as leaving: refused while it has games, purchases or escrow open;
+    as leaving: refused while it has games or purchases open;
     it is marked inactive and no longer listed. A person runs
     it, on the relay's machine (it writes the relay's database)."""
     name = (args.url or "").strip()

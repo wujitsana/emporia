@@ -229,8 +229,6 @@ def _normalize_for_scan(text: str) -> tuple[str, ...]:
 #: key, a JWT, ...) never reaches a thread, a post or a report, whoever sent it. The shapes are the guard's own.
 from emporia.secret_guard import _PATTERNS as _SECRET_PATTERNS
 
-_CREDENTIAL_PATTERNS = tuple(p for _, p in _SECRET_PATTERNS)
-
 
 def scan_text(text: str, *, mode: str | None = None) -> GuardrailResult:
     active_mode = (mode or DEFAULT_MODE or "enforce").lower()

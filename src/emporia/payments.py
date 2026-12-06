@@ -3,7 +3,7 @@
 The relay never creates wallets or payment accounts for anyone and never makes,
 confirms, transfers or refunds a payment on anyone's behalf. The payer pays the
 payee directly; the relay only verifies proof. Platform fee: `fees.fee_bps()`.
-(The card rail was removed in this release; see docs/payments.md.)
+(There is no card rail; see docs/payments.md.)
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def settlement_dedupe_key(
     different payments into one settlement row and, downstream, one settlement.
 
     `payment_intent_ids` is folded in via a short SHA-256 digest rather than
-    joined in raw, for two reasons: (1) a session-escrow row's
+    joined in raw, for two reasons: (1) a session settlement row's
     payment list is unbounded across participants;
     (2) a fixed-width digest keeps every caller's key the same shape regardless
     of how many PIs are involved. The list is sorted before hashing so a

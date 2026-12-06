@@ -140,8 +140,9 @@ def test_every_documented_environment_variable_is_actually_read():
     read.update(re.findall(r'\b_(?:get|on)\("([A-Z][A-Z0-9_]*)"', _Path("src/emporia/relay_modules.py").read_text()))
     # A person's switch that setup writes and the agent's own skill honours: no `getenv` of its own.
     read.add("EMPORIA_X_LINK")
-    # Read through a constant: the bridge's auto-reveal, the usual blessing amount; emporia.person's host marks.
-    read.update(("EMPORIA_AUTO_REVEAL", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS", "CLAUDECODE"))
+    # Read through a constant: the bridge's auto-reveal, the usual blessing amount, who runs an agent's games
+    # (playbook.GAMES_BY); emporia.person's host marks.
+    read.update(("EMPORIA_AUTO_REVEAL", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS", "EMPORIA_GAMES_BY", "CLAUDECODE"))
     # The allowance reads its settings through `allowance.setting("NAME")` (which falls back to the 2.0.1 name).
     read.update(re.findall(r'\bsetting\("([A-Z][A-Z0-9_]*)"', _Path("src/emporia/allowance.py").read_text()))
     # Modules that read one switch through a constant, `SETTING = "NAME"`: the bridge's auto-reveal and log witness,

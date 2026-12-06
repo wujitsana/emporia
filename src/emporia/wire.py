@@ -1558,7 +1558,6 @@ X_CLAIM_TYPE, X_LINK_TYPE, X_CONFIRM_TYPE = "emporia:x-claim:v1", "emporia:x-lin
 _X_HANDLE = re.compile(r"[a-z0-9_]{1,15}")
 _X_POST_ID = re.compile(r"[0-9]{1,25}")
 X_BIO = "bio"          # the proof is the claim line in the account's bio, not a post
-LINK_SITES = ("x", "erc8004")
 
 
 def clean_x_handle(handle: Any) -> str:

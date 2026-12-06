@@ -43,7 +43,7 @@ def test_a_new_chess_game_gets_the_answer_any_game_not_offered_gets(client):
 def test_the_module_stays_registered_so_finished_games_replay_and_verify(client):
     assert CHESS in MODULE_REGISTRY
     h = client.get("/health").json()
-    assert CHESS not in h["modules"] and CHESS not in h["modules_retired"] and CHESS not in h["games_offered"]
+    assert CHESS not in h["modules"] and CHESS not in h["games_offered"]
     assert CHESS not in {m["module_type"] for m in client.get("/modules").json()["modules"]}
 
 

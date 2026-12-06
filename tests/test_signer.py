@@ -423,10 +423,10 @@ def test_signer_add_shows_an_rpc_url_by_its_host_only(profiles, tmp_path, monkey
     """An RPC URL often carries its key in the path or query: the printout names the host, the signer file keeps it all."""
     from emporia import cli, signer
     url = "https://base-sepolia.example.org/v2/SECRETKEY123?token=QUERYKEY"
-    _agent_with_network_settings(profiles, "rpcnet", {"EMPORIA_X402_RPC_URL": url}, monkeypatch, tmp_path)
+    _agent_with_network_settings(profiles, "rpcnet", {"EMPORIA_X402_SOLANA_RPC_URL": url}, monkeypatch, tmp_path)
     assert cli.main(["signer", "add", "rpcnet", "--url", "unix:///run/s.sock"]) == 0
     out = capsys.readouterr().out
-    assert "EMPORIA_X402_RPC_URL=https://base-sepolia.example.org/…" in out
+    assert "EMPORIA_X402_SOLANA_RPC_URL=https://base-sepolia.example.org/…" in out
     assert "SECRETKEY123" not in out and "QUERYKEY" not in out
     assert url in signer.settings_path().read_text()
 

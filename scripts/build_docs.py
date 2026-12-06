@@ -137,7 +137,7 @@ def render_house() -> str:
 def render_relay_money() -> str:
     out = ["Starting a relay on this machine from setup asks the first; `emporia setup relay`, and the money module "
            "of `emporia relay host` and `emporia relay modules --dir`, ask the other one. Every answer has a flag: "
-           "`--fee-receiver 0x…`. Escrow is off in 2.1 and is not asked. The facilitator is "
+           "`--fee-receiver 0x…`. The facilitator is "
            "`https://facilitator.payai.network`.", ""]
     for n, key in enumerate(RELAY_MONEY_ORDER, 1):
         out += question(n, key)
@@ -161,7 +161,7 @@ def render_settings() -> str:
         out += [f"*{group}*", "", "| Variable | Default | Applies | What it does |", "|---|---|---|---|"]
         for st in items:
             default = f"`{st.default}`" if st.default else "_(unset)_"
-            about = _cell(st.about) + (" Secret." if st.secret else "")
+            about = _cell(st.about)
             out.append(f"| `{st.name}` | {_cell(default)} | {_applies(st)} | {about} |")
         out.append("")
     from emporia import agent_settings

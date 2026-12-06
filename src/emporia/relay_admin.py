@@ -31,10 +31,6 @@ def _on(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def _is_set(name: str) -> str:
-    return "set" if os.getenv(name, "").strip() else "not set"
-
-
 def settings() -> list[dict[str, Any]]:
     """The relay's settings, as its operator would change them."""
     from emporia import relay_access

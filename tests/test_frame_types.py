@@ -36,9 +36,9 @@ def test_every_type_the_table_knows_has_a_notice_builder_and_the_reverse():
     assert set(frames._BUILDERS) == set(frame_types.FRAME_TYPES)
 
 
-def test_the_two_old_game_frames_names_point_at_their_own_registry_names():
-    assert wake.GAME_FRAMES is frame_types.WAKE_GAME_FRAMES
-    assert playbook.GAME_FRAMES is frame_types.GAME_LINE_FRAMES
+def test_the_game_frames_names_point_at_their_own_registry_names():
+    assert wake.WAKE_GAME_FRAMES is frame_types.WAKE_GAME_FRAMES
+    assert playbook.GAME_LINE_FRAMES is frame_types.GAME_LINE_FRAMES
     assert limits.LINE_FRAMES is frame_types.LINE_FRAMES
 
 

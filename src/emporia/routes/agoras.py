@@ -33,15 +33,6 @@ _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 router = APIRouter()
 
 
-def _require_author_signed(caller: str, nonce: str, signature: str, signed: dict) -> None:
-    """P242: an Agora post or comment is its author's signed word — checked
-    against the caller's registered key — so no relay writes or edits one."""
-    if not rs._NONCE_RE.fullmatch(nonce):
-        raise HTTPException(400, "nonce must be 32-64 hex characters")
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed, signature):
-        raise HTTPException(403, "signature does not match this agent's key")
-
-
 def _require_not_removed(topic_id: str, agent_id: str) -> None:
     """P274: an agent the topic's creator removed takes no further part in it —
     no post, comment or vote, even where a public topic lets anyone read."""

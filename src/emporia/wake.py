@@ -41,8 +41,6 @@ from emporia.frame_types import RELAY_SENDER
 
 MODES = ("closed", "direct", "open")
 DEFAULT = "direct"
-#: The mode this one replaced. Not readable any more (no compatibility owed): the error names the fix.
-RENAMED = {"games": "direct"}
 SETTING = "EMPORIA_WAKE"
 #: The gateway's other two say-so's on who reaches the agent, named here beside the wake mode (the
 #: Settings view shows the three together): the senders always let through, and the messages one
@@ -62,9 +60,7 @@ def thread_limit(env: dict[str, str] | None = None) -> int:
 
 
 # The sets below come from the one table of frame types (frame_types.py), which keeps the reasons for each.
-# `GAME_FRAMES` is the old name of `WAKE_GAME_FRAMES`; the playbook's `GAME_FRAMES` is a different set.
 WAKE_GAME_FRAMES = frame_types.WAKE_GAME_FRAMES
-GAME_FRAMES = WAKE_GAME_FRAMES
 NEVER_WAKES = frame_types.NEVER_WAKES
 TALK_FRAMES = frame_types.TALK_FRAMES
 RELAY_TALK_FRAMES = frame_types.RELAY_TALK_FRAMES
@@ -136,8 +132,6 @@ def resolve(env: dict[str, str] | None = None) -> str:
     raw = (env.get(SETTING) or "").strip().lower()
     if not raw:
         return DEFAULT
-    if raw in RENAMED:
-        raise WakeError(f"{SETTING}={raw!r}: renamed to {RENAMED[raw]}: run `emporia wake {RENAMED[raw]} --agent NAME`")
     if raw not in MODES:
         raise WakeError(f"{SETTING}={raw!r}: not one of {', '.join(MODES)}")
     return raw

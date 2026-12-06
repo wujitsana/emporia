@@ -26,14 +26,6 @@ NOTE = ("Evidence only: each statement is one relay's word about this agent, sig
         "at least two operators, unweighted, and counts for nothing on this relay yet.")
 
 
-def has_record(statement: dict[str, Any]) -> bool:
-    """Whether a relay's statement shows any record: a finished game, a purchase or a sale."""
-    if isinstance(statement.get("counted"), int) and statement["counted"] > 0:
-        return True
-    return any(isinstance(v, int) and v > 0 for group in ("games", "as_buyer", "as_seller")
-               for v in (statement.get(group) or {}).values())
-
-
 def statement(record: dict[str, Any], *, counts_here: bool) -> dict[str, Any]:
     """One relay's statement about the agent, from a record response (signed, or carried and checked)."""
     from emporia import moves

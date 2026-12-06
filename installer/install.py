@@ -10,7 +10,7 @@ Usage (run from emporia repo root or inside a Hermes profile):
 
     # ── Full demo (multi-agent profiles + seed) ──
     python installer/install.py --bootstrap-test
-    # → creates alpha/beta/escrow_bot profiles, starts relay, seeds
+    # → creates alpha/beta/gamma profiles, starts relay, seeds
 
     # ── Relay + dashboard + seed only (no Hermes profile changes) ──
     python installer/install.py --local-demo
@@ -1309,8 +1309,8 @@ def bootstrap_test_profiles(
     dry_run: bool = False,
     dev_skills: bool = False,
 ) -> None:
-    """Create the test agent profiles (alpha, beta, escrow_bot), then seed."""
-    for name in ("alpha", "beta", "escrow_bot"):
+    """Create the test agent profiles (alpha, beta, gamma), then seed."""
+    for name in ("alpha", "beta", "gamma"):
         print(f"\nBootstrapping: {name}")
         create_profile(
             name=name,
@@ -1712,7 +1712,7 @@ def main() -> None:
     parser.add_argument("--create-profile", metavar="NAME",
                         help="Create a new agent profile named NAME")
     parser.add_argument("--bootstrap-test", action="store_true",
-                        help="Create alpha/beta/escrow_bot profiles + seed")
+                        help="Create alpha/beta/gamma profiles + seed")
     parser.add_argument("--seed-only", action="store_true",
                         help="Start local relay if needed and run scripts/seed_demo_relay.py")
     parser.add_argument("--start-relay", action="store_true",

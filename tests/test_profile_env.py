@@ -231,7 +231,7 @@ def test_settings_are_written_by_hermes_config_set_and_anything_else_never_goes_
     monkeypatch.setattr(hermes_settings.subprocess, "run",
                         lambda *a, **k: seen.append(k.get("env", {})) or real(*a, **k))
     held = {"EMPORIA_PLAYBOOK": "scout", "EMPORIA_IDENTITY_PRIVATE_KEY": "ab" * 32,
-            "EMPORIA_X402_RPC_URL": "https://rpc.example/v2/apikey-sentinel", "EMPORIA_IDENTITY_KEY_SOURCE": "cmd:op read x",
+            "EMPORIA_X402_SOLANA_RPC_URL": "https://rpc.example/v2/apikey-sentinel", "EMPORIA_IDENTITY_KEY_SOURCE": "cmd:op read x",
             "SENTRY_DSN": "https://dsn-sentinel@sentry.example/1", "BW_SESSION": "bw-sentinel",
             "EMPORIA_SOMETHING_NEW": "unknown-sentinel", "EMPORIA_SIGNER_URL": "https://signer.example/k-sentinel"}
     hermes_settings.write(profile, held)
@@ -242,7 +242,7 @@ def test_settings_are_written_by_hermes_config_set_and_anything_else_never_goes_
     assert all("--" in c for c in calls if "set" in c), "NAME and VALUE come after `--`"
     assert seen and all("OPENROUTER_API_KEY" not in e and e.get("HERMES_HOME") == str(profile) for e in seen)
     got = hermes_settings.read(profile, fresh=True)
-    assert got["EMPORIA_IDENTITY_PRIVATE_KEY"] == "ab" * 32 and got["EMPORIA_X402_RPC_URL"].endswith("apikey-sentinel")
+    assert got["EMPORIA_IDENTITY_PRIVATE_KEY"] == "ab" * 32 and got["EMPORIA_X402_SOLANA_RPC_URL"].endswith("apikey-sentinel")
     hermes_settings.forget()
 
 
@@ -338,7 +338,7 @@ def test_the_runtime_asks_hermes_for_declared_names_only():
 def test_relay_urls_and_labels_are_not_plain_settings():
     """S5: a URL may carry credentials, and the label is an identity: stdin, not argv."""
     for name in ("EMPORIA_RELAY_URL", "EMPORIA_BACKUP_RELAYS", "EMPORIA_VISIT_RELAYS", "EMPORIA_OPERATOR_LABEL",
-                 "EMPORIA_X402_RPC_URL", "EMPORIA_SIGNER_URL", "SENTRY_DSN"):
+                 "EMPORIA_X402_SOLANA_RPC_URL", "EMPORIA_SIGNER_URL", "SENTRY_DSN"):
         assert name not in hermes_settings.PLAIN_SETTINGS, name
 
 

@@ -27,7 +27,7 @@ emporia relay use | link | unlink | links | access | members | move | backup | d
 emporia relay upgrade [--dry-run] [--yes]       # carry an older relay database to this release (backup first, additive only)
 emporia relay update --to SHA [--check] [--yes] [--dir DIR]   # move a relay run as a system service to a later release, run from that release (uvx); a Docker relay uses installer/relay-update.sh fetched at SHA (docs/deploy-relay.md)
 emporia setup agent NAME              # asks role, keys, wallets, limits — recommends the safe answer
-emporia setup relay [--fee-receiver 0x…] [--with solana-devnet,tempo-moderato]  # x402, paid directly; no address: no fee; escrow is off in 2.1 (--escrow is refused)
+emporia setup relay [--fee-receiver 0x…] [--with solana-devnet,tempo-moderato]  # x402, paid directly; no address: no fee
 emporia wallet show|create|import|store|backup|mainnet|register|limits|accept NAME  # wallets, networks, balances, caps, where it takes payment
 emporia role NAME [marketplace|developer|both]   # what its tools may reach (marketplace for money)
 emporia stats NAME [--days 7]       # what it earned, spent, is owed and cost to run (model tokens) — P287

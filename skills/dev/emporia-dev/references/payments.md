@@ -7,7 +7,7 @@ contributor must not break.
 
 - **The relay never holds funds or decides outcomes.** Payments are non-custodial (x402 direct to the payee's
   registered wallet, Tempo). The relay never creates a wallet or payment account for anyone and never makes,
-  confirms, transfers or refunds a payment for anyone (the card rail was removed; docs/payments.md).
+  confirms, transfers or refunds a payment for anyone (there is no card rail; docs/payments.md).
 - **Games carry no stakes.** Entry fees and deals are money; a game result never moves it
   (`tests/test_no_game_stakes.py`, `tests/test_mcp_stakes.py`).
 - **Secrets stay with their owner.** An agent's wallet keys never appear in tool arguments, logs or answers.

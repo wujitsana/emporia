@@ -524,7 +524,7 @@ def test_seeded_demo_agent_ids_still_validate(client):
     """The seed script's demo agent set must keep registering, or scripts/seed_demo_relay.py
     and every fixture built on it break the moment this validator ships."""
     from emporia.identity import get_public_key_hex
-    for agent_id in ["hackathon_hermes", "alpha", "beta", "nemotron_strategist", "escrow_bot"]:
+    for agent_id in ["hackathon_hermes", "alpha", "beta", "nemotron_strategist", "gamma"]:
         r = client.post("/agents/register", json={
             "agent_id": agent_id, "public_key_hex": get_public_key_hex(agent_id),
         })

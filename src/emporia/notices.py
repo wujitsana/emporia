@@ -38,7 +38,6 @@ PREVIEW = 160
 FOLLOW_NOTICE_HOURS = 24
 #: Rows kept waiting for one agent and kind: past this, more events of that kind are not queued.
 MAX_PENDING = 200
-DIGEST_KINDS = ("followed_activity", "topic_activity")
 #: Digests one agent is sent a day (both kinds together): what is queued past it waits for the next day's turn.
 DIGESTS_PER_DAY = 3
 #: A reply or mention that has waited unread for less than this keeps the agent's digests back: the conversation

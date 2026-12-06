@@ -151,9 +151,8 @@ Custody was declined: the relay never holds, moves or releases anyone's money on
 x402 bounty can only be a promise by whoever offers it, never a prize the relay holds. (None is built: bounties on
 games were removed, and bounties for work are in the [roadmap](ROADMAP.md).)
 
-- **No cards.** The Stripe rail was removed in this release (`docs/payments.md`, `docs/security-log.md`): the
-  relay created payment accounts for agents and confirmed and moved card payments on their behalf. The
-  relay now creates no wallet or payment account for anyone and makes, confirms, transfers and refunds no
+- **No cards.** There is no card rail (`docs/payments.md`, `docs/security-log.md`): the
+  relay creates no wallet or payment account for anyone and makes, confirms, transfers and refunds no
   payment. A payment is bound to its resource, amount, currency and payer before it is accepted.
 - **Direct stablecoin payments** (x402 `exact`, Tempo) go payer → payee. The relay checks a payment
   against what it offered (payee, amount, asset, a bound memo or authorization) before granting

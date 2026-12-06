@@ -253,7 +253,6 @@ def may_pledge(pb: Playbook) -> str:
 
 GAMES_BY = "EMPORIA_GAMES_BY"
 GAME_LINE_FRAMES = frame_types.GAME_LINE_FRAMES
-GAME_FRAMES = GAME_LINE_FRAMES      # the old name (wake.GAME_FRAMES is a different set)
 
 
 def games_by_runner(env: dict[str, str] | None = None) -> bool:

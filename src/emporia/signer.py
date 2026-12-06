@@ -48,7 +48,7 @@ from emporia.networks import mainnet_unlocked
 APPROVAL_TTL_S = 3600
 # P206: what the signer needs to reach the chains, signer-wide (its signer.env):
 # RPC URLs may carry a provider's key, so the file is the signer's alone.
-NETWORK_SETTINGS = ("EMPORIA_X402_RPC_URL", "EMPORIA_X402_SOLANA_RPC_URL", "EMPORIA_TEMPO_RPC_URL",
+NETWORK_SETTINGS = ("EMPORIA_X402_SOLANA_RPC_URL", "EMPORIA_TEMPO_RPC_URL",
                     "EMPORIA_TEMPO_NETWORK", "EMPORIA_TEMPO_TOKEN")
 # The rules a signer keeps per agent — the agent_wallet settings, nothing else.
 POLICY_NAMES = ("EMPORIA_X402_PAY_NETWORKS", "EMPORIA_X402_MAX_PAYMENT_CENTS", "EMPORIA_X402_MAX_DAILY_CENTS",

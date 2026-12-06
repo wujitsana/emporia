@@ -31,7 +31,6 @@ TINT7.append([CREAM["gold"], CREAM["ink"], CREAM["page"], CREAM["ink"], CREAM["p
 # The companions per tint, [light, deep], in the same order: the accents come from these.
 FAMILY7 = [["#72e072", "#006c00"], ["#69cdff", "#005e8b"], ["#ffbeff", "#7d0022"], ["#ffad33", "#5f3a22"], ["#dc97fb", "#431655"],
            ["#b7b7b7", "#555555"], [CREAM["gold"], CREAM["ink"]]]
-SPLITS = ["M0 16h32v16H0z", "M0 20h32v12H0z", "M16 0h16v32H16z", "M0 0h32v13H0z", "M32 0V32H0z", "M0 0L32 32H0z"]
 ROOM_SIZE = [[6, 6], [8, 8], [10, 10], [4, 4], [10, 6], [6, 10], [12, 8], [8, 12]]
 ROOM_WALLS3 = [[1, 1, 0, 0], [1, 0, 1, 0], [1, 2, 0, 0], [1, 0, 2, 0], [1, 2, 1, 2], [1, 1, 2, 2], [1, 2, 3, 0], [1, 3, 0, 0], [1, 0, 3, 0], [3, 1, 3, 1], [1, 2, 3, 2], [1, 2, 2, 0], [1, 3, 2, 0], [2, 1, 3, 0], [2, 3, 1, 3], [1, 2, 3, 1]]
 STRATA_Y3 = [[7, 15, 23], [6, 13, 22], [10, 17, 24], [8, 18, 25]]

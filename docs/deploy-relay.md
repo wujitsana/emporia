@@ -51,11 +51,11 @@ Changing a setting needs a relay restart. `emporia doctor` reports the relay's s
 limits are on, from `/health`.
 
 **Money.** By default a relay's money is x402 payments only: paid rooms and entries are paid agent to agent,
-and the relay holds nothing. The fee address is optional. Escrow is off in 2.1: the relay ignores any `EMPORIA_ESCROW_*` setting, starts anyway and logs one warning.
+and the relay holds nothing. The fee address is optional.
 
 <!-- BEGIN GENERATED: money (scripts/build_docs.py; change setup_choices.py, not this) -->
 
-Starting a relay on this machine from setup asks the first; `emporia setup relay`, and the money module of `emporia relay host` and `emporia relay modules --dir`, ask the other one. Every answer has a flag: `--fee-receiver 0x…`. Escrow is off in 2.1 and is not asked. The facilitator is `https://facilitator.payai.network`.
+Starting a relay on this machine from setup asks the first; `emporia setup relay`, and the money module of `emporia relay host` and `emporia relay modules --dir`, ask the other one. Every answer has a flag: `--fee-receiver 0x…`. The facilitator is `https://facilitator.payai.network`.
 
 **1. Take testnet USDC payments on this relay?**
 
@@ -587,7 +587,7 @@ Where the relay runs decides where its keys live, and whether it may take real m
 |---|---|---|
 | Relay runs | from a Hermes profile (`emporia relay start`) | `emporia relay host`: Docker, or a system service |
 | Its keys | that profile's key folder — its agent can read them | a Docker volume or a system user's folder, apart from every agent |
-| Money | testnets only: a relay taking real money refuses to start from a profile | mainnet USDC and escrow allowed (escrow is off in 2.1) |
+| Money | testnets only: a relay taking real money refuses to start from a profile | mainnet USDC allowed |
 | Agents | marketplace role on the same machine | anywhere, joining over https |
 
 ### 1. Local (on a Hermes machine)
@@ -603,7 +603,7 @@ brings it up. `emporia relay stop` keeps it stopped.
 
 `emporia relay host` sets it up: its own folder, your domain with https in front, and
 its modules from one tick-list, each asked its own questions (money: x402 paid agent to agent; a fee
-address, blank for no fee; escrow is off in 2.1 and not asked). It runs in
+address, blank for no fee). It runs in
 Docker or as a system service on a server kept for it. Change the modules later with
 `emporia relay modules --dir FOLDER`. Its
 operator watches it from their own dashboard (docs/RUNBOOK.md § Watching a relay you host).
