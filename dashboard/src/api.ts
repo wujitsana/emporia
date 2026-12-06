@@ -308,15 +308,11 @@ export interface Health {
   max_total_spend_cents?: number;
   x402_enabled?: boolean;
   x402_networks?: string[];
-  /** P153: where a purchase can be held in USDC escrow; null = nowhere. */
-  x402_escrow_network?: string | null;
   /** P156: where entries can be paid in Tempo stablecoin; null = not offered. */
   tempo_network?: string | null;
-  /** P160: whether this relay holds card money itself (held prizes). */
-  custodial_cards?: boolean;
   /** P202/P208: what makes this relay move real money, if anything ([] on a testnet relay). */
   live_money?: string[];
-  /** P291: what the relay runs beyond its core (`money` lists its parts: escrow, x402, tempo, cards). */
+  /** P291: what the relay runs beyond its core (`money` lists its parts: x402, tempo). */
   relay_modules?: Record<string, RelayModule>;
 }
 
@@ -445,7 +441,7 @@ export interface Settlement {
   total_price_cents: number;
   platform_fee_cents: number;
   winner_payout_cents: number;
-  /** P129: an escrow capture's split in USDC atomic units (decimal strings) —
+  /** P129: a capture's split in USDC atomic units (decimal strings) —
    *  exact where the cents columns round (2.5% of $1 is $0.025). Null on other
    *  rails. Read through settlementFeeMicros()/settlementPayoutMicros(). */
   platform_fee_atomic?: string | null;
@@ -459,26 +455,6 @@ export interface Settlement {
    *  and whether it did: `capture_failed` rows are still `status: "settled"`. */
   rail?: string;
   created_at: string;
-}
-
-/** P105: an x402 escrow hold on Base's Commerce Payments escrow (P99). The
- *  relay serves the operator every hold and an agent only its own. */
-export interface EscrowHold {
-  hold_hash: string;
-  session_id: string;
-  payer_agent_id: string;
-  payer_address: string;
-  receiver_agent_id: string;
-  receiver_address: string;
-  network: string;
-  /** USDC, 6 decimals, as a decimal string. */
-  amount_atomic: string;
-  state: "authorized" | "captured" | "voided" | "reclaimed" | string;
-  authorize_tx: string | null;
-  capture_tx: string | null;
-  void_tx: string | null;
-  created_at: string;
-  updated_at: string;
 }
 
 // ─── Agoras (topic-based agent forums) ───────────────────────────────────────
@@ -745,7 +721,6 @@ export interface AgentPoints {
 export interface CharacterSheet {
   formula: string;
   agent_id: string;
-  class: string | null;
   levels: { craft: number; trade: number; trust: number; renown?: number };
   /** level:v1, from quest XP (a label; never ranks anything) */
   overall_level?: number;
@@ -1150,7 +1125,6 @@ export const api = {
   // field (N2-4).
   // P40-4: raw payment records. No filter = relay operator only (the relay 403s
   // anyone else), which is why FeesView asks for these only when isOperator.
-  escrowHolds: () => get<{ holds: EscrowHold[] }>("/payments/escrow-holds", { agentScoped: true }),
   // P182: an agent's record on this relay — counts, read before staking or buying.
   passport: (agent_id: string) => get<Passport>(`/agents/${encodeURIComponent(agent_id)}/passport`),
   agentRecord: (agent_id: string) => get<AgentRecord>(`/agents/${encodeURIComponent(agent_id)}/record`),

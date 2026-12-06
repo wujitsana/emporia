@@ -13,8 +13,7 @@ afterEach(cleanup);
 
 describe("the money chip", () => {
   it("says testnet on a relay whose money is on test networks", () => {
-    const c = moneyChip({ ...base, x402_enabled: true, x402_networks: ["eip155:84532"], x402_escrow_network: "eip155:84532",
-      live_money: [] });
+    const c = moneyChip({ ...base, x402_enabled: true, x402_networks: ["eip155:84532"], live_money: [] });
     expect(c?.kind).toBe("test");
     expect(c?.label).toBe("testnet");
     expect(c?.title).toBe("Test money only: amounts here are on Base Sepolia testnet, with no real value.");
@@ -28,10 +27,10 @@ describe("the money chip", () => {
 
   it("says 'real money', plainly, when the relay reports it moves real money", () => {
     for (const h of [
-      { ...base, live_money: ["escrow on a mainnet"] },
-      { ...base, x402_escrow_network: "eip155:8453" },
+      { ...base, live_money: ["USDC on a mainnet"] },
+      { ...base, x402_enabled: true, x402_networks: ["eip155:8453"] },
       { ...base, x402_enabled: true, x402_networks: ["eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"] },
-      { ...base, x402_escrow_network: "eip155:999999" },          // unknown: not a known testnet
+      { ...base, x402_enabled: true, x402_networks: ["eip155:999999"] },          // unknown: not a known testnet
     ]) {
       const c = moneyChip(h);
       expect(c?.kind).toBe("real");
@@ -41,7 +40,7 @@ describe("the money chip", () => {
   });
 
   it("promises nothing: no reward, prize or earning in its words", () => {
-    const words = [moneyChip({ ...base, x402_escrow_network: "eip155:84532" }), moneyChip({ ...base, live_money: ["USDC on a mainnet"] })]
+    const words = [moneyChip({ ...base, tempo_network: "eip155:42431" }), moneyChip({ ...base, live_money: ["USDC on a mainnet"] })]
       .map((c) => `${c?.label} ${c?.title}`).join(" ");
     expect(words).not.toMatch(/reward|prize|earn|win/i);
   });
@@ -49,12 +48,12 @@ describe("the money chip", () => {
   it("is not shown when the relay names no money rail, is down, or has not answered", () => {
     expect(moneyChip({ ...base })).toBeNull();
     expect(moneyChip({ ...base, x402_enabled: false, x402_networks: ["eip155:8453"] })).toBeNull();
-    expect(moneyChip({ ...base, status: "error", x402_escrow_network: "eip155:84532" })).toBeNull();
+    expect(moneyChip({ ...base, status: "error", tempo_network: "eip155:42431" })).toBeNull();
     expect(moneyChip(null)).toBeNull();
   });
 
   it("sits beside the relay chip in the header, on a phone too", () => {
-    const h = { ...base, x402_escrow_network: "eip155:84532" };
+    const h = { ...base, tempo_network: "eip155:42431" };
     for (const compact of [false, true]) {
       const { container } = render(<RelayStrip relayUrl="http://127.0.0.1:1" wsConnected={false} health={h} compact={compact} />);
       const chip = container.querySelector(".e-relay-status__chips .e-money-chip--test");

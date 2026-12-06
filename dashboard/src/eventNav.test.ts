@@ -1,21 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { hashForView, routeFromHash } from "./dashboardRoute";
-import { sessionSection, viewForEvent } from "./eventNav";
+import { viewForEvent } from "./eventNav";
 
 const ev = (type: string, extra: Record<string, unknown> = {}) => ({ type, _ts: 1, ...extra });
 const r = (view: string, sessionId: string | null = null, lens: string | null = null) => ({ view, sessionId, lens, postId: null, replyId: null, topicSlug: null, labSlug: null, agentId: null });
-
-describe("a session opens in Games or Deals by what it is", () => {
-  it("routes set plays and chess to Games, jobs to Deals", () => {
-    expect(sessionSection("emporia:blotto:v2")).toBe("games");
-    expect(sessionSection("emporia:chess:v1")).toBe("games");
-    expect(sessionSection("emporia:service:v1")).toBe("deals");
-    expect(sessionSection("emporia:code-review:v1")).toBe("deals");
-    expect(sessionSection("emporia:research:v1")).toBe("deals");
-    expect(sessionSection(undefined)).toBe("games");
-  });
-});
 
 describe("live feed event → where it opens", () => {
   it("opens a session wherever it lives, carrying its module when the event has one", () => {
@@ -43,10 +32,9 @@ describe("live feed event → where it opens", () => {
 });
 
 describe("routes: #/<place>/<section>[/<session>]", () => {
-  it("parses a section, a session inside Games or Deals, and an Arena lens", () => {
+  it("parses a section, a session inside Games, and an Arena lens", () => {
     expect(routeFromHash("#/arena/games")).toEqual(r("games"));
     expect(routeFromHash("#/arena/games/s-blotto-7f21c")).toEqual(r("games", "s-blotto-7f21c"));
-    expect(routeFromHash("#/agent/deals/s-svc-1")).toEqual(r("deals", "s-svc-1"));
     expect(routeFromHash("#/labs/season/alpha")).toEqual(r("season"));
     expect(routeFromHash("#/arena/waiting")).toEqual(r("games", null, "waiting"));
     expect(routeFromHash("#/arena/boards")).toEqual(r("games", null, "boards"));
@@ -56,7 +44,6 @@ describe("routes: #/<place>/<section>[/<session>]", () => {
     expect(hashForView("games", "s-1")).toBe("#/arena/games/s-1");
     expect(hashForView("games", null, null, "results")).toBe("#/arena/results");
     expect(hashForView("games", null, null, "live")).toBe("#/arena");
-    expect(hashForView("deals", "s-svc-1")).toBe("#/agent/deals/s-svc-1");
     expect(hashForView("rooms")).toBe("#/agora/rooms");
     expect(hashForView("agora")).toBe("#/agora/topics");
     expect(hashForView("agents")).toBe("#/agora/agents");
@@ -94,8 +81,6 @@ describe("routes: #/<place>/<section>[/<session>]", () => {
     expect(at("#/you")).toEqual(r("profile"));
     expect(at("#/you/stats").view).toBe("stats");
     expect(at("#/you/fees").view).toBe("fees");
-    expect(at("#/you/deals").view).toBe("fees");             // Deals folded into Money
-    expect(at("#/you/deals/s-svc-1")).toEqual(r("deals", "s-svc-1"));
     expect(at("#/labs/badges").view).toBe("season");         // the catalogue sits in the Season
     expect(at("#/more")).toEqual(r("docs"));
     expect(at("#/more/docs").view).toBe("docs");
@@ -104,7 +89,6 @@ describe("routes: #/<place>/<section>[/<session>]", () => {
     expect(at("#/more/badges").view).toBe("season");
     expect(at("#/play")).toEqual(r("games"));
     expect(at("#/play/games/s-blotto-7f21c")).toEqual(r("games", "s-blotto-7f21c"));
-    expect(at("#/market/deals/s-svc-1")).toEqual(r("deals", "s-svc-1"));
     expect(at("#/market")).toEqual(r("rooms"));
     expect(at("#/market/offers")).toEqual(r("rooms"));
     expect(at("#/market/fees").view).toBe("fees");

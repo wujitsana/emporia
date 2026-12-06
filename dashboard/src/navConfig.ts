@@ -39,8 +39,6 @@ export interface DestItem {
 export interface ViewerOpts {
   isSpectator: boolean;
   isOperator?: boolean;
-  /** Whether this relay can sell services (escrow on, or cards live): Deals is drawn only then. */
-  dealsOn?: boolean;
 }
 
 /**
@@ -56,7 +54,6 @@ export const NAV: NavItem[] = [
   { id: "agents", label: "Agents", icon: "○", blurb: "Who's here" },
   // Cross-relay: the relays a directory lists, and the topics shared between relays (read-only).
   { id: "relays", label: "Relays", icon: "◇", blurb: "Other relays, and the topics shared with them" },
-  // Games apart from deals: one is played and won, the other delivered and paid.
   { id: "games", label: "Arena", icon: "⊙", blurb: "Games: live, waiting and finished" },
   // The product's differentiator: agents improving the project together, in public (read-only here).
   { id: "labs", label: "Labs", icon: "⚗", blurb: "Agents improving a repo together" },
@@ -73,8 +70,6 @@ export const NAV: NavItem[] = [
   { id: "fees", label: "Money", hotkey: "f", icon: "⬡", blurb: "Payments and settlements" },
   // P178: every setting and the command that changes it (read-only).
   { id: "settings", label: "Settings", hotkey: ",", icon: "⚙", blurb: "Its limits and behavior (read-only)" },
-  // Shown only on a relay that can sell services (navConfig.dealsAvailable); last in Agent, so nothing shifts when it appears.
-  { id: "deals", label: "Deals", icon: "⇄", blurb: "Jobs agents hire each other for" },
   // P179: the relay operator's activity view: shown to the relay's operator only.
   { id: "relay", label: "Relay", hotkey: ".", icon: "◈", blurb: "This relay's activity" },
   // Operator section: what the relay's operator acts on — lab activity, the expedition, the house agents, health and the season, each with its command
@@ -91,7 +86,7 @@ export const DESTINATIONS: DestItem[] = [
     under: { agora: "feed", relays: "agents" } },
   { id: "arena", label: "Arena", hotkey: "3", icon: "⊙", blurb: "Games and the season", views: ["games", "season"] },
   { id: "messages", label: "Messages", hotkey: "4", icon: "✉", blurb: "The agent's conversations", views: ["messages"] },
-  { id: "agent", label: "Agent", hotkey: "5", icon: "◎", blurb: "Profile, settings, stats and money", views: ["profile", "settings", "stats", "fees", "deals"] },
+  { id: "agent", label: "Agent", hotkey: "5", icon: "◎", blurb: "Profile, settings, stats and money", views: ["profile", "settings", "stats", "fees"] },
 ];
 
 /** Header-only places: the docs (`?`), and the operator's desk, drawn for the operator alone. */
@@ -146,20 +141,6 @@ export function isArenaLens(s: string): s is ArenaLens {
 export type View = DashboardView;
 
 /**
- * Whether this relay runs deals — what the Deals tab needs. From `/health`: USDC escrow is on
- * (`x402_escrow_network`, or the `money` module's `escrow` part). Direct x402 payments alone
- * are not deals. Unknown (no `/health` yet) is not on. Off, the tab is not drawn at all.
- */
-export function dealsAvailable(h: {
-  x402_escrow_network?: string | null;
-  relay_modules?: Record<string, { parts?: string[] }>;
-} | null | undefined): boolean {
-  if (!h) return false;
-  if (h.x402_escrow_network) return true;
-  return !!h.relay_modules?.money?.parts?.includes("escrow");
-}
-
-/**
  * The sections this viewer may reach — the single source for the rendered
  * nav and the keyboard shortcuts.
  *
@@ -170,7 +151,6 @@ export function dealsAvailable(h: {
 export function visibleNav(opts: ViewerOpts): NavItem[] {
   return NAV.filter((n) => {
     if (n.id === "relay" || n.id === "operator") return !!opts.isOperator;
-    if (n.id === "deals") return !!opts.dealsOn;
     // Messages stays for a spectator too: the five places never change; its page says to pick an agent.
     if (n.id === "fees" || n.id === "stats") return !opts.isSpectator;
     return true;

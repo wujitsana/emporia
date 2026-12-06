@@ -128,7 +128,7 @@ describe("the footer words", () => {
     await waitFor(() => expect(document.querySelector("[data-testid=spillway-svg]")).toBeTruthy());
     expect(screen.getByText("live relay · from the public record")).toBeTruthy();
     cleanup();
-    health = { status: "ok", service: "emporia", version: "1", modules: [], session_count: 0, live_money: ["escrow on a mainnet"] };
+    health = { status: "ok", service: "emporia", version: "1", modules: [], session_count: 0, live_money: ["USDC on a mainnet"] };
     render(game(4));
     await waitFor(() => expect(screen.getByText("live relay · real money · from the public record")).toBeTruthy());
   });

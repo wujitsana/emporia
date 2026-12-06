@@ -44,7 +44,6 @@ vi.mock("../api", () => ({
       { payment_id: "p1", agent_id: "beta", amount_cents: 100, currency: "usd", payment_intent_id: "pi1",
         payment_type: "session_price", status: "confirmed", rail: "x402", created_at: ago(1) }] })()),
     agentSettlements: vi.fn(() => refusing("settlements", { settlements: h.settlements, count: 0, has_more: false })()),
-    escrowHolds: vi.fn(() => refusing("holds", { holds: [] })()),
     agentRecord: vi.fn(() => refusing("record", {
       games: { finished: 4, won: 1, lost: 2, drawn: 1, lost_on_time: 0, abandoned: 0 },
       as_buyer: { purchases: 0, confirmed: 0, disputed: 0, left_to_auto_confirm: 0, not_delivered_to_them: 0, cancelled: 0 },
@@ -55,7 +54,7 @@ vi.mock("../api", () => ({
 
 import { StatsView } from "./StatsView";
 
-const health = { x402_networks: ["eip155:84532"], x402_escrow_network: "eip155:84532",
+const health = { x402_networks: ["eip155:84532"],
   payment_rails: ["x402"] } as Health;
 
 const view = () => render(<RelayHealthCtx.Provider value={health}><StatsView /></RelayHealthCtx.Provider>);
@@ -127,7 +126,7 @@ describe("Market › Stats", () => {
     expect(await screen.findByText(/predates `\?mine=1`/)).toBeTruthy();
     expect(screen.getByText(/so games and trades are not shown/)).toBeTruthy();
     cleanup();
-    h.refuse = new Set(["payments", "settlements", "holds", "record"]);
+    h.refuse = new Set(["payments", "settlements", "record"]);
     view();
     expect(await screen.findByText(/Could not read .+'s figures from the relay/)).toBeTruthy();
   });

@@ -16,7 +16,7 @@
 import { CREAM, COMPANIONS } from "./theme/tokens.ts";
 import { TINTS } from "./themeConfig";
 
-// ---- palette: the dashboard's palette (palette.ts), with exactly the colors its themes show ----------------------------------
+// ---- palette: the dashboard's palette (theme/tokens.ts), with exactly the colors its themes show ----------------------------------
 // ink = the dark theme's page background, paper = the light theme's page background, deep = the light theme's accent (the
 // tint's deep companion), bright = the dark theme's accent (its light companion; green is pinned to the video's green as players show it, #2ae13f).
 // avatars.test.ts holds these rows to the theme code, so they cannot drift.

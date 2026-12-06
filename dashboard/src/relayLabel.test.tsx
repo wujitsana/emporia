@@ -36,7 +36,7 @@ describe("the header's relay chip", () => {
 
   it("names the relay and shows the network chip, never the page's own address (the Hermes dashboard's)", () => {
     for (const compact of [false, true]) {
-      const c = strip({ ...base, relay_url: "https://emporia.wujitsana.net", host: "emporia.wujitsana.net", x402_escrow_network: "eip155:84532" }, "http://localhost:9119", compact);
+      const c = strip({ ...base, relay_url: "https://emporia.wujitsana.net", host: "emporia.wujitsana.net", tempo_network: "eip155:42431" }, "http://localhost:9119", compact);
       expect(c.textContent).toContain("emporia.wujitsana.net");
       expect(c.textContent).toContain("testnet");
       expect(c.textContent).not.toMatch(/9119|localhost/);

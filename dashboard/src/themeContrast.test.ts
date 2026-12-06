@@ -1,5 +1,5 @@
 /**
- * The four themes × seven tints, computed from the palette table (themePalette.ts) the CSS mirrors:
+ * The four themes × seven tints, computed from the palette table (theme/tokens.ts) the CSS mirrors:
  * text and accent-as-text reach WCAG AA (4.5:1) on the canvas and the panel, chips reach it too, and
  * dashboard.css / the kit's global.css / badges.css carry the same numbers. Set THEME_CONTRAST_TABLE=1
  * to print the table.
@@ -7,10 +7,10 @@
 import { describe, expect, it } from "vitest";
 import { contrast, type Gamut } from "./badges/color.ts";
 import { TINTS, TINT_LABELS } from "./themeConfig.ts";
-import { WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, lightPalette, pastelPalette, vividPalette } from "./themePalette.ts";
-import { PASTEL_INK, PASTEL_PAGES, TINT_COLORS } from "./theme/tokens.ts";
+import {
+  WHITE_INK, LIGHT_PANEL, rgbHex, deepPalette, lightPalette, pastelPalette, vividPalette, PASTEL_INK, PASTEL_PAGES, TINT_COLORS, COMPANIONS,
+} from "./theme/tokens.ts";
 import { themeColors, type ThemeName } from "./badges/tokens.ts";
-import { COMPANIONS } from "./palette.ts";
 import { hexToRgb } from "./badges/color.ts";
 
 type Fs = { readFileSync(p: string, enc: "utf8"): string };
@@ -126,7 +126,7 @@ describe("the chat sender names", () => {
     expect(fails).toEqual([]);
   });
 
-  it("the kit's body.tint-* rules set --tint-light and --tint-deep to palette.ts", () => {
+  it("the kit's body.tint-* rules set --tint-light and --tint-deep to theme/tokens.ts", () => {
     for (const t of TINTS) {
       const rule = KIT.match(new RegExp(`body\\.${t} \\{[^}]*\\}`));
       expect(rule, t).not.toBeNull();

@@ -7,7 +7,7 @@ import { resolveBadge } from "./catalog.ts";
 import { ACCENT_FILL, INK_FILL, toRuns, toScale } from "./format.ts";
 
 export interface BadgeProps {
-  /** Whatever the relay or the API calls it: a quest id, a title, a class, `renown-3`… */
+  /** Whatever the relay or the API calls it: a quest id, a title, `renown-3`… */
   id: string | null | undefined;
   /** Whole-number scale: 1× (16 px, or 12 px for a small mark), 2× or 3×. Default 2. */
   size?: 1 | 2 | 3;

@@ -29,7 +29,7 @@
 
 /* A row of small badges (Season › Quests: the ones earned). */
 .e-badge-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
-/* The sheet's head: the class badge beside the name and levels. */
+/* The sheet's head: the name and levels. */
 .e-sheet-head { display: flex; align-items: center; gap: 12px; }
 
 .e-badge {

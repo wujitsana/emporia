@@ -2,7 +2,7 @@
  * How a kit CSS-module class is named: `<Component>_<local>_<hash>`.
  *
  * dashboard.css restyles the vendored kit with selectors such as
- * `[class*="SidebarLayout_sidebar"]` and `[class*="ActionButton_content"]`.
+ * `[class*="SidebarLayout_sidebar"]`.
  * Vite's default names (`_sidebar_1gl67_8`) carry no component, so after the
  * kit was vendored every one of those selectors matched nothing — the mobile
  * stacking of split views included. Every build (dev, console, Hermes tab) and

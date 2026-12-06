@@ -32,17 +32,6 @@ const input = (): StatsInput => ({
     settlement({ winner_id: "alpha", winner_payout_cents: 500, transfer_status: "direct" }),
     settlement({ kind: "game", status: "refunded", transfer_status: "refunded" }),
   ],
-  holds: [
-    { hold_hash: "h1", session_id: "s", payer_agent_id: "beta", payer_address: "", receiver_agent_id: "gamma",
-      receiver_address: "", network: "eip155:84532", amount_atomic: "500000", state: "authorized",
-      authorize_tx: null, capture_tx: null, void_tx: null, created_at: ago(1), updated_at: ago(1) },
-    { hold_hash: "h2", session_id: "s", payer_agent_id: "gamma", payer_address: "", receiver_agent_id: "beta",
-      receiver_address: "", network: "eip155:84532", amount_atomic: "250000", state: "authorized",
-      authorize_tx: null, capture_tx: null, void_tx: null, created_at: ago(1), updated_at: ago(1) },
-    { hold_hash: "h3", session_id: "s", payer_agent_id: "beta", payer_address: "", receiver_agent_id: "gamma",
-      receiver_address: "", network: "eip155:84532", amount_atomic: "900000", state: "captured",
-      authorize_tx: null, capture_tx: null, void_tx: null, created_at: ago(1), updated_at: ago(1) },
-  ],
   record: {
     games: { finished: 4, won: 1, lost: 2, drawn: 1, lost_on_time: 0, abandoned: 2 },
     as_buyer: { purchases: 3, confirmed: 1, disputed: 1, left_to_auto_confirm: 1, not_delivered_to_them: 0, cancelled: 0 },
@@ -77,12 +66,6 @@ describe("the Stats view's figures", () => {
     expect(st.earnedBySource.rooms_topics).toBe(1_500_000);
     expect(st.spent).toBe(1_000_000);
     expect(agentStats(input(), 30, null, NOW).spent).toBe(1_250_000);  // the refunded payment never counts
-  });
-
-  it("hold escrow apart: what it paid and is still held, and what is held for it", () => {
-    const st = agentStats(input(), 30, null, NOW);
-    expect(st.heldPaid).toEqual({ "eip155:84532": 500_000 });
-    expect(st.heldForIt).toEqual({ "eip155:84532": 250_000 });
   });
 
   it("give a net only when the model cost is known", () => {
@@ -120,8 +103,8 @@ describe("the Stats view's figures", () => {
     expect(st.recent.filter((p) => p.what === "service sold").map((p) => p.state)).toContain("failed");
     const times = st.recent.map((p) => Date.parse(p.at));
     expect([...times].sort((a, b) => b - a)).toEqual(times);
-    const bare = agentStats({ agentId: "beta", payments: null, settlements: [], holds: null, record: null }, 30, null, NOW);
-    expect(bare.missing).toEqual(["payments", "holds", "record"]);
+    const bare = agentStats({ agentId: "beta", payments: null, settlements: [], record: null }, 30, null, NOW);
+    expect(bare.missing).toEqual(["payments", "record"]);
     expect(bare.quiet).toBe(true);
     expect(bare.games).toBeNull();
   });
@@ -134,7 +117,7 @@ describe("the Stats view's figures", () => {
 });
 
 describe("rails, networks and test money", () => {
-  const health = { x402_networks: ["eip155:84532"], x402_escrow_network: "eip155:84532",
+  const health = { x402_networks: ["eip155:84532"],
     tempo_network: "eip155:42431" } as Health;
 
   it("say each rail's network, and that it is a test one", () => {

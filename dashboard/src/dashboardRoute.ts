@@ -1,8 +1,8 @@
 import { destById, destinationOf, isArenaLens, NAV, type ArenaLens, type View } from "./navConfig";
 import { MODE } from "./transport";
 
-/** Sections whose route can name one session: `#/arena/games/<session_id>`, `#/agent/deals/<session_id>`. */
-const SESSION_ROUTES = new Set<View>(["games", "deals"]);
+/** Sections whose route can name one session: `#/arena/games/<session_id>`. */
+const SESSION_ROUTES = new Set<View>(["games"]);
 
 /**
  * Destinations an earlier layout had, so a stale bookmark still opens something useful: where a bare
@@ -26,7 +26,7 @@ const ROUTE_NAME: Partial<Record<View, string>> = { agora: "topics", fees: "mone
 
 export interface Route {
   view: View;
-  /** The session a games or deals route names, if any. */
+  /** The session a games route names, if any. */
   sessionId: string | null;
   /** The Arena's lens (`#/arena/waiting`), when the route names one. */
   lens: ArenaLens | null;
@@ -118,9 +118,9 @@ export function onRouteChange(fn: () => void): () => void {
 /**
  * Hash routes, v4: `#/<destination>/<section>[/<session_id>]`, or
  * `#/<destination>` alone for its first section: `#/home`, `#/arena/waiting`, `#/arena/games/<id>`,
- * `#/agent/deals/<id>`, `#/agora/rooms`, `#/agora/topics`, `#/labs/season`, `#/help`, `#/desk/relay`.
+ * `#/agora/rooms`, `#/agora/topics`, `#/labs/season`, `#/help`, `#/desk/relay`.
  * Routes from the earlier layouts (`#/talk/feed`, `#/talk/agora`, `#/talk/messages`, `#/agents/agents`,
- * `#/you/fees`, `#/you/deals`, `#/labs/badges`, `#/more/docs`, `#/play/games/<id>`, `#/market/stats`,
+ * `#/you/fees`, `#/labs/badges`, `#/more/docs`, `#/play/games/<id>`, `#/market/stats`,
  * `#/season`) are read too and open where the section lives now.
  *
  * Anything else opens Home.
@@ -160,8 +160,6 @@ export function routeFromHash(hash: string = currentHash()): Route {
       view = dest ? dest.views[0] : legacyView;
       rawId = undefined;
     }
-    // The old You > Deals with no session named is Money now; a deal that names its session keeps its page.
-    if (first === "you" && view === "deals" && !rawId) view = "fees";
   }
   if (!view) return { view: "overview", sessionId: null, lens: null, ...none };
   const id = rawId ? safeDecode(rawId) : "";

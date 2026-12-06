@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  holdNeedsAttention,
   explorerTxUrl,
   railLabel,
   sessionStatusLabel,
@@ -8,7 +7,6 @@ import {
   settlementHealthTitle,
   usdcAtomicToUsd,
   acceptsLabel,
-  priceText,
   formatMicros,
   settlementFeeMicros,
   settlementPayoutMicros,
@@ -56,15 +54,6 @@ describe("labels", () => {
   });
 });
 
-describe("escrow hold states (P111)", () => {
-  it("flags a hold the seller may not be paid from", () => {
-    expect(holdNeedsAttention("capture_pending")).toBe(true);
-    expect(holdNeedsAttention("expired")).toBe(true);
-    expect(holdNeedsAttention("captured")).toBe(false);
-    expect(holdNeedsAttention("void_pending")).toBe(false);
-  });
-});
-
 describe("settlement split (P129)", () => {
   const cents = { platform_fee_cents: 2, winner_payout_cents: 98 };
   it("an escrow capture reads the contract's exact split, not the rounded cents", () => {
@@ -86,11 +75,9 @@ describe("settlement split (P129)", () => {
 });
 
 describe("what pays for what (P153)", () => {
-  const both = { x402_enabled: true, x402_escrow_network: "eip155:84532" };
+  const both = { x402_enabled: true };
   it("says before paying what is accepted", () => {
     expect(acceptsLabel("entry", both)).toBe("accepts USDC");
-    expect(acceptsLabel("purchase", both)).toBe("accepts USDC escrow (Base Sepolia testnet)");
-    expect(acceptsLabel("purchase", { ...both, x402_escrow_network: null })).toBe("no payment rail on this relay");
     expect(acceptsLabel("entry", {})).toBe("no payment rail on this relay");
     expect(acceptsLabel("entry", { ...both, tempo_network: "eip155:42431" }))
       .toBe("accepts USDC · Tempo (Tempo Moderato testnet)");
@@ -98,19 +85,5 @@ describe("what pays for what (P153)", () => {
   it("names the networks USDC is taken on (P160)", () => {
     const nets = { ...both, x402_networks: ["eip155:84532", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"] };
     expect(acceptsLabel("entry", nets)).toBe("accepts USDC (Base Sepolia testnet, Solana devnet)");
-  });
-});
-
-describe("priceText", () => {
-  it("says a USDC price is testnet money and is paid in USDC, not 'escrow'", () => {
-    expect(priceText(1, "usd", { rails: ["x402"], escrowNetwork: "eip155:84532" }))
-      .toEqual({ amount: "1.00 USDC (testnet)", via: "USDC" });
-    // A relay that does not name its escrow network holds test funds.
-    expect(priceText(2, "usd", { mode: "x402" })).toEqual({ amount: "2.00 USDC (testnet)", via: null });
-  });
-
-  it("does not call a real-money network a testnet, and leaves other prices in their currency", () => {
-    expect(priceText(1, "usd", { rails: ["x402"], escrowNetwork: "eip155:8453" }).amount).toBe("1.00 USDC");
-    expect(priceText(3, "usd", { rails: ["tempo"] })).toEqual({ amount: "3.00 USD", via: "Tempo" });
   });
 });

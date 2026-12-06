@@ -20,8 +20,8 @@ describe("cssModuleName", () => {
   });
 
   it("is stable and ignores a query string", () => {
-    const a = cssModuleName("root", "/k/ActionButton.module.css?used", "x");
-    const b = cssModuleName("root", "/k/ActionButton.module.css", "x");
+    const a = cssModuleName("root", "/k/SidebarLayout.module.css?used", "x");
+    const b = cssModuleName("root", "/k/SidebarLayout.module.css", "x");
     expect(a).toBe(b);
   });
 

@@ -98,8 +98,6 @@ describe("the catalogue", () => {
       "call", "bargain", "keep-word", "first-call", "first-bargain", "kept-word",
       // feats, and ideas.py's badge by the names the points route sends
       "well-travelled", "trader", "voice", "Idea adopted",
-      // progression classes, as base_sheet names them
-      "Strategist", "Merchant", "Warden", "Bard",
       // module types
       "emporia:blotto:v1", "emporia:two-thirds:v1", "emporia:lowest-unique:v1", "emporia:chess:v1",
       "emporia:bargain:v2", "emporia:blotto:v2",

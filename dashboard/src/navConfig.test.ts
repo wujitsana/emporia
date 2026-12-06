@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ARENA_LENSES, ARENA_TABS, arenaTabOf, isArenaLens, tabOf, dealsAvailable, DESTINATIONS, destinationOf, HEADER_DESTINATIONS, NAV, navForHotkey, siblingView,
+  ARENA_LENSES, ARENA_TABS, arenaTabOf, isArenaLens, tabOf, DESTINATIONS, destinationOf, HEADER_DESTINATIONS, NAV, navForHotkey, siblingView,
   visibleDestinations, visibleHeaderDestinations, visibleNav,
 } from "./navConfig";
 
@@ -19,7 +19,7 @@ describe("the destinations", () => {
     expect(of("messages")).toEqual(["messages"]);
     expect(of("agora")).toEqual(["feed", "rooms", "labs", "lore", "gallery", "agents", "agora", "relays"]);
     expect(of("arena")).toEqual(["games", "season"]);
-    expect(of("agent")).toEqual(["profile", "settings", "stats", "fees", "deals"]);
+    expect(of("agent")).toEqual(["profile", "settings", "stats", "fees"]);
     expect(HEADER_DESTINATIONS.map((d) => d.views)).toEqual([["docs"], ["relay", "operator"]]);
     for (const gone of ["market", "talk", "you", "more", "agents"])
       expect(DESTINATIONS.map((d) => d.id as string)).not.toContain(gone);
@@ -39,13 +39,10 @@ describe("the destinations", () => {
   });
 
   it("draw each visible section once, and only those", () => {
-    for (const dealsOn of [false, true]) {
-      for (const opts of [{ isSpectator: true }, { isSpectator: false }, { isSpectator: false, isOperator: true }]) {
-        const o = { ...opts, dealsOn };
-        const drawn = [...visibleDestinations(o), ...visibleHeaderDestinations(o)].flatMap((d) => d.items.map((n) => n.id));
-        // Topics and Relays are in Agora but have no tab: they show under Feed and Agents.
-        expect([...drawn, "agora", "relays"].sort()).toEqual(visibleNav(o).map((n) => n.id).sort());
-      }
+    for (const o of [{ isSpectator: true }, { isSpectator: false }, { isSpectator: false, isOperator: true }]) {
+      const drawn = [...visibleDestinations(o), ...visibleHeaderDestinations(o)].flatMap((d) => d.items.map((n) => n.id));
+      // Topics and Relays are in Agora but have no tab: they show under Feed and Agents.
+      expect([...drawn, "agora", "relays"].sort()).toEqual(visibleNav(o).map((n) => n.id).sort());
     }
   });
 
@@ -106,37 +103,6 @@ describe("the destinations", () => {
   });
 });
 
-// Deals is drawn only on a relay that can sell services, and last, so nothing shifts when it appears.
-describe("Deals gating", () => {
-  const agent = (o: { isSpectator: boolean; dealsOn?: boolean }) =>
-    visibleDestinations(o).find((d) => d.id === "agent")!.items.map((n) => n.id);
-
-  it("reads /health: escrow on, or the money module's escrow part", () => {
-    expect(dealsAvailable(null)).toBe(false);
-    expect(dealsAvailable({})).toBe(false);
-    expect(dealsAvailable({ x402_escrow_network: null })).toBe(false);
-    expect(dealsAvailable({ x402_escrow_network: "eip155:84532" })).toBe(true);
-    expect(dealsAvailable({ relay_modules: { money: { parts: ["x402", "escrow"] } } })).toBe(true);
-    expect(dealsAvailable({ relay_modules: { money: { parts: ["x402"] } } })).toBe(false);
-  });
-
-  it("puts Deals last in Agent, only when the relay can sell", () => {
-    expect(agent({ isSpectator: false })).toEqual(["profile", "settings", "stats", "fees"]);
-    expect(agent({ isSpectator: false, dealsOn: true })).toEqual(["profile", "settings", "stats", "fees", "deals"]);
-    expect(agent({ isSpectator: true, dealsOn: true })).toEqual(["profile", "settings", "deals"]);
-  });
-
-  it("takes it out of the keys and the [ ] strip as well as the nav", () => {
-    const off = { isSpectator: false };
-    const on = { isSpectator: false, dealsOn: true };
-    expect(visibleNav(off).map((n) => n.id)).not.toContain("deals");
-    expect(navForHotkey("5", off, { agent: "deals" })?.id).toBe("profile");
-    expect(navForHotkey("5", on, { agent: "deals" })?.id).toBe("deals");
-    expect(siblingView("fees", 1, off)).toBe("profile");
-    expect(siblingView("fees", 1, on)).toBe("deals");
-  });
-});
-
 // P35-2: the nav and the keys once filtered separately, so the sections the nav
 // hides from a spectator stayed one keypress away. Both go through visibleNav.
 describe("visibleNav", () => {
@@ -147,8 +113,8 @@ describe("visibleNav", () => {
     expect(names).not.toContain("stats");
   });
 
-  it("shows every section to an identified operator on a relay that sells, and the relay only to one", () => {
-    expect(visibleNav({ isSpectator: false, isOperator: true, dealsOn: true })).toHaveLength(NAV.length);
+  it("shows every section to an identified operator and the relay only to one", () => {
+    expect(visibleNav({ isSpectator: false, isOperator: true })).toHaveLength(NAV.length);
     expect(visibleNav({ isSpectator: false }).map((n) => n.id)).not.toContain("relay");
   });
 });
@@ -189,7 +155,7 @@ describe("navForHotkey", () => {
 
   it("never claims s, t or T (the tint and theme keys; s is kept free)", () => {
     for (const k of ["s", "t", "T"]) {
-      expect(navForHotkey(k, { isSpectator: false, isOperator: true, dealsOn: true })).toBeUndefined();
+      expect(navForHotkey(k, { isSpectator: false, isOperator: true })).toBeUndefined();
     }
     const keys = [...DESTINATIONS.map((d) => d.hotkey), ...NAV.flatMap((n) => (n.hotkey ? [n.hotkey] : []))];
     expect(new Set(keys).size).toBe(keys.length);
@@ -197,11 +163,9 @@ describe("navForHotkey", () => {
 
   it("reaches every visible section of a destination by its digit and the last-seen memory", () => {
     for (const isSpectator of [true, false]) {
-      for (const dealsOn of [false, true]) {
-        const o = { isSpectator, dealsOn };
-        for (const d of visibleDestinations(o)) {
-          for (const n of d.items) expect(navForHotkey(d.hotkey, o, { [d.id]: n.id })?.id).toBe(n.id);
-        }
+      const o = { isSpectator };
+      for (const d of visibleDestinations(o)) {
+        for (const n of d.items) expect(navForHotkey(d.hotkey, o, { [d.id]: n.id })?.id).toBe(n.id);
       }
     }
   });

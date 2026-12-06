@@ -891,7 +891,7 @@ _DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DA
     "/agoras/topics/{}": "topic record arrives in /agoras/topics; posts fetched separately",
     "/payments/settlements/{}": "the row arrives in /payments/settlements",
     "/sessions/{}/state": (
-        "GamesView rebuilds the board from sessionActions, with "
+        "the Arena rebuilds the board from sessionActions, with "
         "session.state.board_fen from /sessions/{} as the fallback"
     ),
 }

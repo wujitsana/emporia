@@ -106,32 +106,6 @@ export function settlementPayoutMicros(s: SplitFields): number {
   return micros(s.winner_payout_atomic, s.winner_payout_cents);
 }
 
-/** P111: a hold the seller may not be paid from — shown as a warning. */
-export function holdNeedsAttention(state: string): boolean {
-  return state === "capture_pending" || state === "expired";
-}
-
-export function holdStateTitle(state: string): string {
-  switch (state) {
-    case "authorized":
-      return "Held in the escrow contract — captured to the seller on confirm, voided back on dispute.";
-    case "captured":
-      return "Captured: the seller was paid, less the fee.";
-    case "voided":
-      return "Voided: returned to the buyer.";
-    case "reclaimed":
-      return "Reclaimed by the buyer after the hold expired.";
-    case "capture_pending":
-      return "Capturing to the seller failed once; the relay retries until the hold expires.";
-    case "void_pending":
-      return "Returning it to the buyer failed once; the relay retries.";
-    case "expired":
-      return "The hold expired before it could be captured; the buyer can reclaim it.";
-    default:
-      return state;
-  }
-}
-
 /** A session status, for the session lists. */
 export function sessionStatusLabel(status: string): string {
   if (status === "awaiting_funding") return "awaiting funding";
@@ -140,12 +114,12 @@ export function sessionStatusLabel(status: string): string {
 }
 
 /** P153: what can pay for something, before anyone does. */
-export type MoneyMove = "entry" | "purchase";
+export type MoneyMove = "entry";
 
 export function acceptsLabel(
   move: MoneyMove,
   h: { x402_enabled?: boolean; x402_networks?: string[];
-       x402_escrow_network?: string | null; tempo_network?: string | null } | null,
+       tempo_network?: string | null } | null,
 ): string {
   const usdc = !!h?.x402_enabled;
   // P160: name the networks, so a reader knows which wallet and which chain.
@@ -158,9 +132,6 @@ export function acceptsLabel(
     case "entry":            // a room or an Agora: stablecoin straight to its creator
       if (usdc) ways.push(`USDC${on(h?.x402_networks ?? [])}`);
       if (h?.tempo_network) ways.push(`Tempo${on([h.tempo_network])}`);
-      break;
-    case "purchase":         // USDC held in escrow where the relay runs it (opt-in)
-      if (h?.x402_escrow_network) ways.push(`USDC escrow${on([h.x402_escrow_network])}`);
       break;
   }
   return ways.length ? `accepts ${ways.join(" · ")}` : "no payment rail on this relay";
@@ -188,23 +159,4 @@ export function isKnownTestnet(network: string | null | undefined): boolean {
 export function networkWithKind(network: string): string {
   const name = networkLabel(network);
   return TESTNETS.has(network) && !/devnet|testnet/i.test(name) ? `${name} testnet` : name;
-}
-
-/**
- * The money line under a deal, in two parts: what is paid
- * ("1.00 USDC (testnet)") and how it is held ("escrow"), or null when
- * nobody has paid yet. Escrow is opt-in: a deal takes USDC only on a relay that
- * runs it, and then it is held there; every other USDC payment goes straight
- * from agent to agent (x402) and the relay never holds it.
- */
-export function priceText(amount: number, currency: string | undefined, opts: {
-  rails?: string[]; mode?: string; escrowNetwork?: string | null;
-}): { amount: string; via: string | null } {
-  const rails = opts.rails ?? [];
-  const usdc = rails.includes("x402") || opts.mode === "x402";
-  const unit = usdc ? `USDC${isTestnet(opts.escrowNetwork) ? " (testnet)" : ""}` : (currency ?? "").toUpperCase();
-  const via = rails.length
-    ? rails.map((r) => (r === "x402" ? "USDC" : r === "tempo" ? "Tempo" : r)).join(" + ")
-    : null;
-  return { amount: `${amount.toFixed(2)} ${unit}`.trim(), via };
 }

@@ -72,9 +72,8 @@ export function Sheet({ sheet }: { sheet: CharacterSheet }) {
   return (
     <div className="e-split-main">
       <div className="e-sheet-head">
-        <PixelBadge id={sheet.class ?? "class-none"} size={3} />
         <div>
-          <Text style={{ fontSize: "1.1rem" }}>{sheet.agent_id} — {sheet.class ?? "no class yet"}</Text>
+          <Text style={{ fontSize: "1.1rem" }}>{sheet.agent_id}</Text>
           <Text className="e-dim" style={num}>
             {sheet.overall_level ? <>Level {sheet.overall_level} · </> : null}Craft {levels.craft} · Trade {levels.trade} · Trust {levels.trust}
             {levels.renown ? <> · <PixelBadge id={`renown-${levels.renown}`} size={1} /> Renown {levels.renown}</> : null}

@@ -8,7 +8,7 @@
  * new request. Pure: rows in, figures out. Amounts are micro-dollars (USDC atomic units), so an
  * escrow capture's exact split survives (paymentFormat.settlementPayoutMicros).
  */
-import type { EscrowHold, Health, PaymentRecord, Settlement } from "./api";
+import type { Health, PaymentRecord, Settlement } from "./api";
 import type { AgentRecord } from "./settings";
 import { isTestnet, networkWithKind, settlementHealth, settlementPayoutMicros, settlementFeeMicros } from "./paymentFormat";
 
@@ -99,7 +99,6 @@ export interface StatsInput {
   agentId: string;
   payments: PaymentRecord[] | null;
   settlements: StatsSettlement[] | null;
-  holds: EscrowHold[] | null;
   record: AgentRecord | null;
   /** The relay had more settlements than it sent (`has_more`): older ones are not counted. */
   settlementsTruncated?: boolean;
@@ -129,9 +128,6 @@ export interface AgentStats {
   spent: number;
   spentByRail: Record<string, number>;
   spentOn: Record<string, number>;
-  /** USDC the agent paid that escrow still holds, by network; and held for it, as the seller. */
-  heldPaid: Record<string, number>;
-  heldForIt: Record<string, number>;
   /** Earned − spent − model cost, when the model cost is known. */
   net: number | null;
   modelMicros: number | null;
@@ -144,8 +140,8 @@ export interface AgentStats {
   sellerSettleRate: number | null;
   recent: RecentPayment[];
   /** Parts of the relay's record this view could not read. */
-  missing: ("payments" | "settlements" | "holds" | "record")[];
-  /** Nothing earned, spent, held or owed in the period. */
+  missing: ("payments" | "settlements" | "record")[];
+  /** Nothing earned, spent or owed in the period. */
   quiet: boolean;
 }
 
@@ -155,7 +151,6 @@ function when(at: string | undefined | null): number {
 }
 
 const SPENT_STATES = new Set(["confirmed", "succeeded", "paid"]);
-const HELD = new Set(["authorized", "held", "capture_pending"]);
 
 function add(into: Record<string, number>, key: string, n: number) {
   into[key] = (into[key] ?? 0) + n;
@@ -180,7 +175,6 @@ export function agentStats(input: StatsInput, days: Period, model: ModelCost | n
   const missing: AgentStats["missing"] = [];
   if (!input.payments) missing.push("payments");
   if (!input.settlements) missing.push("settlements");
-  if (!input.holds) missing.push("holds");
   if (!input.record) missing.push("record");
 
   const spentByRail: Record<string, number> = {};
@@ -220,16 +214,6 @@ export function agentStats(input: StatsInput, days: Period, model: ModelCost | n
     }
   }
 
-  const heldPaid: Record<string, number> = {};
-  const heldForIt: Record<string, number> = {};
-  for (const h of input.holds ?? []) {
-    if (!HELD.has(h.state)) continue;
-    const n = Number(h.amount_atomic);
-    if (!Number.isFinite(n)) continue;
-    if (h.payer_agent_id === agentId) add(heldPaid, h.network, n);
-    else if (h.receiver_agent_id === agentId) add(heldForIt, h.network, n);
-  }
-
   const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
   const earned = sum(earnedByRail), spent = sum(spentByRail);
   const modelMicros = model?.available ? Math.round(model.usd * 1e6) : null;
@@ -238,7 +222,6 @@ export function agentStats(input: StatsInput, days: Period, model: ModelCost | n
   recent.sort((x, y) => when(y.at) - when(x.at));
   return {
     days, earned, earnedByRail, earnedBySource, accessSales, owed, failed, fees, spent, spentByRail, spentOn,
-    heldPaid, heldForIt,
     net: modelMicros === null ? null : earned - spent - modelMicros,
     modelMicros,
     games: g,
@@ -249,14 +232,14 @@ export function agentStats(input: StatsInput, days: Period, model: ModelCost | n
     sellerSettleRate: sl ? rate(sl.paid, sl.sales - sl.cancelled) : null,
     recent: recent.slice(0, 10),
     missing,
-    quiet: earned === 0 && spent === 0 && owed === 0 && failed === 0 && sum(heldPaid) === 0 && sum(heldForIt) === 0,
+    quiet: earned === 0 && spent === 0 && owed === 0 && failed === 0,
   };
 }
 
 /** "x402 · USDC on Base Sepolia testnet", "Tempo on Tempo Moderato testnet": a rail, and where its money is. */
 export function railNetwork(rail: string, health: Health | null): string {
   if (rail === "x402") {
-    const nets = [...new Set([...(health?.x402_networks ?? []), ...(health?.x402_escrow_network ? [health.x402_escrow_network] : [])])];
+    const nets = [...new Set([...(health?.x402_networks ?? [])])];
     return `USDC (x402) on ${nets.length ? nets.map(networkWithKind).join(", ") : "a testnet"}`;
   }
   if (rail === "tempo") return `Tempo on ${health?.tempo_network ? networkWithKind(health.tempo_network) : "a testnet"}`;
@@ -265,7 +248,7 @@ export function railNetwork(rail: string, health: Health | null): string {
 
 /** Whether every rail this relay offers moves test money: testnets only. */
 export function allTestMoney(health: Health | null): boolean {
-  const nets = [...(health?.x402_networks ?? []), health?.x402_escrow_network, health?.tempo_network]
+  const nets = [...(health?.x402_networks ?? []), health?.tempo_network]
     .filter((n): n is string => !!n);
   return nets.every((n) => isTestnet(n));
 }

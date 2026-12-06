@@ -1,5 +1,5 @@
 import {
-  ARENA_TABS, arenaTabOf, canSee, dealsAvailable, destinationOf, navById, tabOf, visibleDestinations, visibleHeaderDestinations,
+  ARENA_TABS, arenaTabOf, canSee, destinationOf, navById, tabOf, visibleDestinations, visibleHeaderDestinations,
   type ArenaLens, type View,
 } from "./navConfig";
 import { useRelayCtx } from "./relayCtx";
@@ -10,8 +10,7 @@ import type { DashboardView } from "./eventNav";
 export function useViewerOpts() {
   // P35-2: one visibility rule (navConfig.visibleNav) for the nav and the keys.
   const { isSpectator, isRelayOperator } = useRelayCtx();
-  const dealsOn = dealsAvailable(useRelayHealth());
-  return { isSpectator, isOperator: isRelayOperator, dealsOn };
+  return { isSpectator, isOperator: isRelayOperator };
 }
 
 /** One tab of the sub-row. */
@@ -72,8 +71,8 @@ export function useSubItems(
       go: () => go.view(n.id),
     };
   });
-  // Deals is drawn only on a relay that runs them (escrow on); a link to it on one that does not still opens
-  // the page, as a dimmed active tab (hiddenCurrent below), so nothing is left with no tab selected.
+  // A link to a section this viewer may not see still opens the page, as a dimmed active tab
+  // (hiddenCurrent below), so nothing is left with no tab selected.
   const hiddenCurrent = !canSee(view, opts) && !items.some((i) => i.key === view) ? navById(view) : undefined;
   if (hiddenCurrent) {
     items.push({ key: hiddenCurrent.id, label: hiddenCurrent.label, title: hiddenCurrent.blurb, active: true, off: true, go: () => {} });

@@ -102,12 +102,12 @@ describe("a route to a section this viewer may not see", () => {
     expect(await screen.findByText(/the relay did not answer|asking the relay/)).toBeTruthy();
   });
 
-  it("says in one line why Deals is not here when the relay cannot sell services, and draws it nowhere", async () => {
+  it("says why a section is not here for this viewer, and draws it dimmed as the active tab", async () => {
     narrowWindow(false);
-    await renderAt("#/agent/deals");
-    expect(screen.getByText("This relay doesn't run deals.")).toBeTruthy();
+    await renderAt("#/you/fees");
+    expect(screen.getByText("This section is your agent's own.")).toBeTruthy();
     // The row is never left with nothing selected: the hidden page is drawn, dimmed, as the active tab.
-    const here = screen.getAllByRole("button", { name: /^Deals/ }).filter((b) => b.classList.contains("e-subnav__tab"));
+    const here = screen.getAllByRole("button", { name: /^Money/ }).filter((b) => b.classList.contains("e-subnav__tab"));
     expect(here).toHaveLength(1);
     expect(here[0].classList.contains("is-off")).toBe(true);
     expect(here[0].getAttribute("aria-current")).toBe("page");

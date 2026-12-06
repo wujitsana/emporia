@@ -2,10 +2,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
 import { FAMILY, TINT, rooms, strata, tokenAvatar } from "./avatars";
 import { TINTS, TINT_COLORS } from "./themeConfig";
-import { CREAM } from "./theme/tokens.ts";
-import { COMPANIONS } from "./palette";
+import { CREAM, COMPANIONS, rgbHex } from "./theme/tokens.ts";
 import { themeColors } from "./badges/tokens";
-import { rgbHex } from "./themePalette";
 import { bytesToHex } from "./encoding";
 import vectorsText from "../../tests/fixtures/avatar_vectors.json?raw";
 
@@ -42,7 +40,7 @@ describe("cream, the seventh tint", () => {
 });
 
 describe("the picture colors", () => {
-  it("every color in a picture is a tint shade or a companion of the palette, and FAMILY is palette.ts", () => {
+  it("every color in a picture is a tint shade or a companion of the palette, and FAMILY is theme/tokens.ts", () => {
     const allowed = new Set<string>([...TINT.flatMap((r) => r.slice(0, 5) as string[]), ...FAMILY.flat(), ...Object.values(CREAM)]);
     expect(FAMILY).toEqual(TINTS.filter((t) => t !== "tint-cream").map((t) => [COMPANIONS[t].light, COMPANIONS[t].deep]));
     for (let i = 0; i < 1500; i++) {

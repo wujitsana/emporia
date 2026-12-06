@@ -8,7 +8,6 @@ export type DashboardView =
   | "labs"
   | "lore"
   | "gallery"
-  | "deals"
   | "fees"
   | "stats"
   | "feed"
@@ -25,9 +24,8 @@ export type DashboardView =
 
 /**
  * Where a link can point: a section, or `"session"` — "open this session,
- * wherever it lives". A game and a job share the relay's session table but not
- * a section, so a caller that only has a session id asks for the session and
- * the app routes it (sessionSection) to Games or Deals.
+ * wherever it lives": a caller that only has a session id asks for the session
+ * and the app opens it in Games.
  */
 export type NavTarget = DashboardView | "session" | "post";
 
@@ -43,13 +41,8 @@ export interface NavOpts {
   topicSlug?: string;
 }
 
-/** Jobs: sessions that are delivered and paid, not played and won. */
+/** Jobs: sessions a 2.1.1 relay may still list (delivered and paid, not played); they are not games. */
 const JOB_MODULES = new Set(["emporia:service:v1", "emporia:code-review:v1", "emporia:research:v1"]);
-
-/** Which section shows a session of this module: a job goes to Deals, anything else to Games. */
-export function sessionSection(moduleType: string | null | undefined): "games" | "deals" {
-  return moduleType && JOB_MODULES.has(moduleType) ? "deals" : "games";
-}
 
 export function isJobModule(moduleType: string | null | undefined): boolean {
   return !!moduleType && JOB_MODULES.has(moduleType);
@@ -63,7 +56,7 @@ export function viewForEvent(ev: GlobalEvent): { view: NavTarget; opts?: NavOpts
   const t = ev.type ?? "";
 
   if (sessionId) return { view: "session", opts: { sessionId, gameModuleType: moduleType } };
-  if (t.includes("session")) return { view: sessionSection(moduleType) };
+  if (t.includes("session")) return { view: "games" };
   if (roomId || t.includes("room")) {
     if (t.includes("room_invite")) return { view: "messages" };
     return { view: "rooms", opts: roomId ? { roomId } : undefined };

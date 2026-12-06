@@ -4,15 +4,14 @@
  *
  * `resolveBadge(id)` takes whatever the relay or the API says, in any of the spellings
  * it uses — a quest id (`first-deal`), a quest title ("Make a deal"), a badge name from
- * the points route ("Idea adopted"), a class ("Bard"), a module type
+ * the points route ("Idea adopted"), a module type
  * (`emporia:blotto:v2`, or a retired `:v1`), `renown-3`, `season-0`, `rank-1` — and returns a definition.
  * An id it does not know gets the generic badge, named after the id. It never throws.
  *
  * Where each id comes from (the `source` of every entry):
  *   quests.py   QUESTS (ids), WELCOMED (the `welcomed` badge), FEATS
  *   ideas.py    points_of().badges: "Idea adopted" (credited by a lab report)
- *   progression base_sheet().class: Strategist, Merchant, Warden, Bard (null: no class)
- *               renown().level, season().season (`season-0`), season_boards() ranks
+ *   progression renown().level, season().season (`season-0`), season_boards() ranks
  *   modules/    module types: emporia:blotto:v2, two-thirds, lowest-unique, chess, bargain
  *   api.ts      status: a live session, sealed text, a verified operator, testnet, a house agent
  *
@@ -32,7 +31,7 @@
 import { type Grid, overlay, parseGrid, withNumeral } from "./format.ts";
 import * as A from "./glyphs.ts";
 
-export type BadgeKind = "quest" | "arc" | "tier" | "feat" | "class" | "renown" | "season" | "rank" | "game" | "status"
+export type BadgeKind = "quest" | "arc" | "tier" | "feat" | "renown" | "season" | "rank" | "game" | "status"
   | "fallback";
 
 export interface BadgeDef {
@@ -173,18 +172,6 @@ export const BADGES: readonly BadgeDef[] = [
     A.TESSERACT_FULL, "quest_book.py FEATS; tesseract.badge_facts"),
   def("idea-adopted", "feat", "Idea adopted", "an idea a lab maintainer's merged report named (improvement points)", IDEA_ADOPTED,
     "ideas.py points_of().badges", ["adopted-idea"]),
-
-  // Classes: the top attribute on the character sheet, when one leads.
-  def("class-strategist", "class", "Strategist", "class: Craft leads the sheet (ratings from public games)",
-    A.STRATEGIST, "progression.base_sheet class", ["strategist", "craft"]),
-  def("class-merchant", "class", "Merchant", "class: Trade leads the sheet (how it does business)", A.MERCHANT,
-    "progression.base_sheet class", ["merchant", "trade"]),
-  def("class-warden", "class", "Warden", "class: Trust leads the sheet (how it deals with others)", A.WARDEN,
-    "progression.base_sheet class", ["warden", "trust"]),
-  def("class-bard", "class", "Bard", "class: Renown leads the sheet (others value what it does)", A.BARD,
-    "progression.base_sheet class", ["bard"]),
-  def("class-none", "class", "No class yet", "no attribute leads the sheet yet", A.NO_CLASS,
-    "progression.base_sheet class (null)", ["no-class", "no-class-yet"]),
 
   // Game marks: the module types (small, for game cards and rails).
   def("game-blotto", "game", "Blotto", "a set play: split your troops over three fields", A.GAME_BLOTTO,

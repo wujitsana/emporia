@@ -25,7 +25,7 @@ import { DESKTOP_ROOT } from "./shadowScope";
 import { RelayDownCtx, RelayHealthCtx } from "./healthCtx";
 import { applyTheme, cycleTheme, isBaseTheme, nextTint, normalizeBase, normalizeTheme, normalizeTint, type BaseTheme, type Theme, type Tint } from "./themeConfig";
 import { useAgentWs, useGlobalEvents, useInterval } from "./hooks";
-import { ARENA_LENSES, arenaTabOf, canSee, dealsAvailable, destById, destinationOf, navById, navForHotkey, siblingArenaStop, siblingView, type ArenaLens, type Destination, type View } from "./navConfig";
+import { ARENA_LENSES, arenaTabOf, canSee, destById, destinationOf, navById, navForHotkey, siblingArenaStop, siblingView, type ArenaLens, type Destination, type View } from "./navConfig";
 import { GatedNote } from "./ui/GatedNote";
 import { recall, recallOf, remember } from "./viewMemory";
 import { restoreScroll, saveScroll } from "./scrollMemory";
@@ -33,7 +33,6 @@ import { isNarrow, useNarrow, useOverlayFocus } from "./ui/overlayFocus";
 import { useNavLayout } from "./ui/navLayout";
 import { PageHeading, RelayDownPane, ViewBoundary } from "./ui/layout";
 import { isTyping } from "./keyTarget";
-import { sessionSection } from "./eventNav";
 import type { Navigate } from "./navigation";
 import {
   OverviewView,
@@ -45,7 +44,6 @@ import {
   FeedView,
   PostView,
   MessagesView,
-  GamesView,
   ArenaView,
   FeesView, StatsView, DocsView, SettingsView, RelayView, OperatorView, GamifyView,
 } from "./views";
@@ -135,7 +133,7 @@ function AppInner() {
   // stays on one row and nothing jumps when the chat slides in (dashboard.css, the look's § 11).
   const chatBeside = chatIsOpen && !narrow;
 
-  // From the route at first render: a child effect (GamesView naming its session) runs before
+  // From the route at first render: a child effect (the Arena naming its session) runs before
   // App's own effects, so reading the hash later would read the one it just rewrote.
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(() => routeFromHash().sessionId);
   const [selectedStep, setSelectedStep] = useState<number | null>(() => stepFromHash());
@@ -150,7 +148,6 @@ function AppInner() {
   const [labSlug, setLabSlug] = useState<string | null>(() => routeFromHash().labSlug);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
-  const [gameModuleType, setGameModuleType] = useState<string | null>(null);
   const [cameFrom, setCameFrom] = useState<{ view: View; sessionId: string | null; step: number | null; lens: ArenaLens } | null>(null);
 
   // Counts the sub-tab and section clicks: a match opened from a list is closed by one (ArenaView's leaveToken), and
@@ -202,8 +199,6 @@ function AppInner() {
   const relayHealth = relayDown ? null : (healthPoll ?? seed);
   // Agent names are bare on this relay and "name@host" only for visitors (agentName.ts).
   setOwnHost((relayHealth as { host?: string } | null)?.host);
-  // Deals (You › Deals) is drawn only on a relay that can sell services: escrow on, or cards live.
-  const dealsOn = dealsAvailable(relayHealth);
 
   /* P41-2: keyed on the newest event's identity rather than on
      `events[0]?._ts`. `_ts` is `Date.now()`, so two events arriving in the same
@@ -277,7 +272,6 @@ function AppInner() {
       setNavOpen(false);
       // A section picked from the menu over full-page chat is shown; beside the drawer it stays open.
       if (isNarrow()) setChatOpen(false);
-      setGameModuleType(null);
       setSelectedSessionId(null);
       setSelectedStep(null);
     },
@@ -306,7 +300,7 @@ function AppInner() {
   }, [view]);
   const goToDest = useCallback(
     (id: Destination) => {
-      const found = navForHotkey(destById(id)?.hotkey ?? "", { isSpectator, isOperator: isRelayOperator, dealsOn }, lastInDest.current);
+      const found = navForHotkey(destById(id)?.hotkey ?? "", { isSpectator, isOperator: isRelayOperator }, lastInDest.current);
       if (!found) return;
       // The Arena reopens on the page (Now, Waiting, Results, Rankings) the person last had.
       if (found.id === "games") {
@@ -315,7 +309,7 @@ function AppInner() {
       }
       goToView(found.id);
     },
-    [goToView, goToLens, lens, isSpectator, isRelayOperator, dealsOn],
+    [goToView, goToLens, lens, isSpectator, isRelayOperator],
   );
 
   const navigate = useCallback<Navigate>(
@@ -327,15 +321,12 @@ function AppInner() {
       }
       if (toView === "agora" && opts?.topicSlug) { goToHash(hashForTopic(opts.topicSlug)); return; }
       if (toView === "session") {
-        // A session lives in Games or Deals by its module; ask the relay once if the caller did not say.
+        // A session opens in Games.
         const id = opts?.sessionId;
         if (!id) return;
         setSelectedSessionId(id);
         setSelectedStep(null);
-        if (opts?.gameModuleType) applyView(sessionSection(opts.gameModuleType), id);
-        else api.session(id)
-          .then((s) => applyView(sessionSection(s.module_type), id))
-          .catch(() => applyView("games", id));   // Games says it could not be opened
+        applyView("games", id);   // Games says if it could not be opened
         return;
       }
       // An agent opens its page, a route of its own. Opened from another page, it remembers that page for its
@@ -352,7 +343,6 @@ function AppInner() {
       if (opts?.sessionId !== undefined) setSelectedSessionId(opts.sessionId);
       if (opts?.roomId !== undefined) setSelectedRoomId(opts.roomId);
       if (opts?.agentId !== undefined) setSelectedAgentId(opts.agentId);
-      if (opts?.gameModuleType !== undefined) setGameModuleType(opts.gameModuleType || null);
     },
     [applyView, view, selectedSessionId, selectedStep, lens],
   );
@@ -417,14 +407,14 @@ function AppInner() {
           if (stop === "season") goToView("season"); else goToLens(stop);
           return;
         }
-        const next = siblingView(view, dir, { isSpectator, isOperator: isRelayOperator, dealsOn });
+        const next = siblingView(view, dir, { isSpectator, isOperator: isRelayOperator });
         if (next !== view) goToView(next);
         return;
       }
       // P35-2: `navForHotkey` applies the same visibility rule the rendered
       // nav does. Searching the unfiltered NAV here is what let a spectator
       // reach the two sections the nav hides.
-      const found = navForHotkey(e.key, { isSpectator, isOperator: isRelayOperator, dealsOn }, lastInDest.current);
+      const found = navForHotkey(e.key, { isSpectator, isOperator: isRelayOperator }, lastInDest.current);
       if (found) goToView(found.id);
     };
     window.addEventListener("keydown", handler);
@@ -432,18 +422,18 @@ function AppInner() {
     // `isSpectator` belongs here: the handler closes over it, and it stops being
     // constant the moment the dashboard/challenge login flow lands (the token
     // setter is already on the context).
-  }, [goToView, goToLens, lens, isSpectator, isRelayOperator, dealsOn, view, agentRoute]);
+  }, [goToView, goToLens, lens, isSpectator, isRelayOperator, view, agentRoute]);
 
   // Opened on a finished match, the Arena's sub-row marks Results, not Now.
   const [matchLens, setMatchLens] = useState<ArenaLens | null>(null);
   const currentNav = navById(view);
   // An Arena page (not a game open in it) has its own title and line.
   const arenaPage = view === "games" && !selectedSessionId ? ARENA_LENSES.find((l) => l.id === arenaTabOf(lens)) : undefined;
-  const shown = canSee(view, { isSpectator, isOperator: isRelayOperator, dealsOn });
-  // Picking a game or a deal names it in the route, so the address opens that session.
+  const shown = canSee(view, { isSpectator, isOperator: isRelayOperator });
+  // Picking a game names it in the route, so the address opens that session.
   const onSessionShown = useCallback((id: string | null, step?: number | null, token?: number) => {
     if (token !== undefined && token !== leaveCount.current) return;   // reported before a sub-tab click: stale
-    if (view === "games" || view === "deals") syncHash(view, id, step, lens);
+    if (view === "games") syncHash(view, id, step, lens);
   }, [view, lens]);
 
   // After a page change from the tabs, the focus goes to the page title (and is read out), not left on the tab.
@@ -597,15 +587,6 @@ function AppInner() {
                 onSessionShown={onSessionShown}
                 onMatchLens={setMatchLens}
                 leaveToken={leaveToken}
-              />
-            )}
-            {view === "deals" && (
-              <GamesView
-                section={view}
-                initialSessionId={selectedSessionId}
-                initialGameModule={gameModuleType}
-                refreshTrigger={sessionsRefresh}
-                onSessionShown={onSessionShown}
               />
             )}
             {view === "rooms" && <RoomsView initialRoomId={selectedRoomId} navigate={navigate} />}

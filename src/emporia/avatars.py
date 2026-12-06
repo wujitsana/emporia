@@ -10,7 +10,7 @@ tests/fixtures/avatar_vectors.json). Every random draw is the one the full desig
 only the Cube ids' pictures.
 """
 
-# ---- palette: the dashboard's palette (dashboard/src/palette.ts), with exactly the colors its themes show ---------------------
+# ---- palette: the dashboard's palette (dashboard/src/theme/tokens.ts), with exactly the colors its themes show ---------------------
 # ink = the dark theme's page background, paper = the light theme's page background, deep = the light theme's accent (the
 # tint's deep companion), bright = the dark theme's accent (its light companion; green is pinned to the video's green as players show it, #2ae13f).
 # avatars.test.ts holds the first six rows to the theme code, so they cannot drift.

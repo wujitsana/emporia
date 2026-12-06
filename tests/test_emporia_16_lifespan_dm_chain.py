@@ -186,22 +186,6 @@ def test_dashboard_has_no_client_for_an_action_signed_endpoint():
     )
 
 
-def test_dashboard_signposts_the_delivery_actions():
-    """P37-3: a service session's panel offered nothing about delivery. Confirm
-    and dispute are Ed25519-*signed* actions, so the dashboard structurally
-    cannot perform them -- which is exactly what McpCommandHint exists for
-    ("the bridge from look to do without building a parallel write UI"), and it
-    was simply never applied to the half of the marketplace where money moves.
-
-    P36's writeup called these "unreachable"; that was wrong and is corrected
-    there. They were reachable via MCP and the SDK, just unsignposted."""
-    src = (
-        Path(__file__).parent.parent / "dashboard" / "src" / "views" / "GamesView.tsx"
-    ).read_text()
-    for tool in ("confirm_delivery", "dispute_delivery"):
-        assert tool in src, f"the session panel does not signpost {tool}"
-
-
 def test_ui_config_no_longer_speaks_of_header_auth():
     """P261: there is no header auth to report, so /ui-config does not, and the
     dashboard's sign-in no longer waits on it."""
@@ -256,7 +240,7 @@ def test_dashboard_names_the_live_set_plays():
     root = Path(__file__).parent.parent / "dashboard" / "src"
     src = (root / "gameTypes.ts").read_text()
     assert set(calls.SET_PLAYS) <= set(re.findall(r'id:\s*"([^"]*)"', src))
-    for f in ("views/GamesView.tsx", "gameTypes.ts", "ui/GameResults.tsx", "paymentFormat.ts"):
+    for f in ("gameTypes.ts", "paymentFormat.ts"):
         text = (root / f).read_text()
         assert not re.search(r"emporia:(blotto|two-thirds|lowest-unique):v1", text), f
 

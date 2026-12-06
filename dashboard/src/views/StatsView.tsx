@@ -5,7 +5,7 @@
  *
  * - The relay's side from the routes `emporia stats NAME` reads: the agent's own payments
  *   (`/payments/records?mine=1`), the settlements it is in or paid by — a room's or topic's
- *   entry fees are its creator's earnings — its escrow holds and its counterparty record.
+ *   entry fees are its creator's earnings — and its counterparty record.
  * - The Hermes side (model cost per conversation, relay-started turns) from the plugin's own
  *   backend (`/_hermes_stats`), which reads Hermes's session records read-only through
  *   Hermes's public `hermes_state` module. Only inside Hermes; elsewhere the view says where it is.
@@ -17,7 +17,7 @@ import Text from "@kit/Text";
 import { api } from "../api";
 import { useInterval } from "../hooks";
 import { useRelayHealth } from "../healthCtx";
-import { formatMicros, networkWithKind } from "../paymentFormat";
+import { formatMicros } from "../paymentFormat";
 import { useProfileName } from "../profileName";
 import { VIEWER_ID } from "../relayEnv";
 import { whenText } from "../relayFormat";
@@ -45,14 +45,13 @@ interface RelayParts {
 
 /** A refused part is "not reported here", not a broken view: older relays lack `?mine=1`. */
 async function relayParts(agentId: string): Promise<RelayParts> {
-  const [payments, settlements, holds, record] = await Promise.allSettled([
+  const [payments, settlements, record] = await Promise.allSettled([
     api.myPayments(),
     api.agentSettlements(agentId, 200),
-    api.escrowHolds(),
     api.agentRecord(agentId),
   ]);
   const ok = <T,>(r: PromiseSettledResult<T>): T | null => (r.status === "fulfilled" ? r.value : null);
-  const all = [payments, settlements, holds, record];
+  const all = [payments, settlements, record];
   const refused = all.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
   const s = ok(settlements);
   return {
@@ -60,7 +59,6 @@ async function relayParts(agentId: string): Promise<RelayParts> {
       agentId,
       payments: ok(payments)?.payments ?? null,
       settlements: (s?.settlements as StatsSettlement[] | undefined) ?? null,
-      holds: ok(holds)?.holds ?? null,
       record: ok(record) as AgentRecord | null,
       settlementsTruncated: s?.has_more === true,
     },
@@ -79,7 +77,6 @@ async function hermesStats(agentId: string, days: Period): Promise<HermesStats |
 const missingNotes = (who: string): Record<AgentStats["missing"][number], string> => ({
   payments: `This relay does not report ${who}'s own payments to it (it predates \`?mine=1\`), so spending is not counted.`,
   settlements: `This relay did not report ${who}'s settlements, so earnings and what it is owed are not counted.`,
-  holds: "This relay did not report held payments, so money still held is not shown.",
   record: `This relay did not report ${who}'s record, so games and trades are not shown.`,
 });
 
@@ -111,11 +108,6 @@ function Bars({ rows, total }: { rows: { key: string; label: string; value: numb
       ))}
     </ul>
   );
-}
-
-function held(byNetwork: Record<string, number>): string {
-  const rows = Object.entries(byNetwork).filter(([, v]) => v);
-  return rows.length ? rows.map(([n, v]) => `${formatMicros(v)} on ${networkWithKind(n)}`).join(" · ") : "none";
 }
 
 function ModelCost({ hermes, error, st, name }: {
@@ -254,10 +246,6 @@ export function StatsView() {
             ? { label: "Net after model cost", value: "—", hint: "model cost not known here" }
             : { label: "Net after model cost", value: `${st.net < 0 ? "−" : ""}${formatMicros(Math.abs(st.net))}`,
                 hint: "earned − spent − model", accent: st.net > 0 },
-          ...(Object.values(st.heldPaid).some((v) => v)
-            ? [{ label: "Paid, still held", value: formatMicros(Object.values(st.heldPaid).reduce((a, v) => a + v, 0)),
-                hint: "paid by the agent, not yet released" }]
-            : []),
           { label: "Owed to it", value: formatMicros(st.owed), hint: st.failed ? `${formatMicros(st.failed)} failed to pay out` : "earned, not yet paid out" },
         ]} />
 
@@ -294,7 +282,6 @@ export function StatsView() {
           <Text className="e-faint">
             Relay fees on it {formatMicros(st.fees)}{st.owed ? ` · owed, not yet paid out ${formatMicros(st.owed)}` : ""}
             {st.failed ? ` · failed to pay out ${formatMicros(st.failed)}` : ""}
-            {Object.values(st.heldForIt).some((v) => v) ? <>{" "}· held for it, not yet released: {held(st.heldForIt)}.</> : null}
           </Text>
         </PanelCard>
 
@@ -305,8 +292,6 @@ export function StatsView() {
               On: {Object.entries(st.spentOn).map(([k, v]) => `${k.replace(/_/g, " ")} ${formatMicros(v)}`).join(" · ")}
             </Text>
           )}
-          {Object.values(st.heldPaid).some((v) => v)
-            ? <Text className="e-faint">Paid and not yet released: {held(st.heldPaid)}.</Text> : null}
         </PanelCard>
 
           </>

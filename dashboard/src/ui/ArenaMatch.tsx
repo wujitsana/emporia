@@ -18,7 +18,6 @@ import { SpillwayLeft } from "./boards/SpillwayLeft";
 import { AuditBadge } from "./AuditBadge";
 import { VerifyBadge } from "./VerifyBadge";
 import { AfterTheGame } from "./GameTalk";
-import { SessionMoney } from "./SessionMoney";
 import { TableTalk } from "./TableTalk";
 import { useSaid } from "../useSaid";
 import { saidAt } from "../gameTalk";
@@ -113,10 +112,7 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
         boardFoot={<ArenaFrame frame={frame} book={book} part="foot" />}
         sideTop={frame.kind === "spillway" && frame.dealt ? <SpillwayLeft seats={[name(frame.seats[0] ?? "A"), name(frame.seats[1] ?? "B")]} left={frame.left} drops={frame.drops} /> : null}
         stageFoot={chess
-          ? <>
-              {loaded && !(timeline as ChessTimeline).playable ? <Text className="e-faint e-chess-warn">No legal moves in log — pick another session.</Text> : null}
-              <SessionMoney session={session} />
-            </>
+          ? (loaded && !(timeline as ChessTimeline).playable ? <Text className="e-faint e-chess-warn">No legal moves in log — pick another session.</Text> : null)
           : atEnd ? models : null}
         aside={<TableTalk talk={talk} said={said} at={at} onSeek={replay.go} />}
         asideFoot={chess || atEnd ? null : models}

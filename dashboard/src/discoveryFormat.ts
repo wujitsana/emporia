@@ -2,7 +2,7 @@
  * Pure display helpers for the discovery view (rooms and games waiting for a player).
  *
  * These live outside ListingsView.tsx so they can be tested without pulling a
- * component tree — the same reason sessionSelect.ts exists.
+ * component tree.
  */
 
 /** Compact time-to-expiry: "3h", "5d", or "expired". */

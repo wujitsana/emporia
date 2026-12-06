@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { Session, SessionAction } from "./api";
 import { CV_AUCTION, LIARS_DICE, chanceLine, chanceView, isChanceGame } from "./chance";
 import { isTablePlay, SET_PLAY_NAMES } from "./setPlay";
-import { sessionMatches } from "./sessionSelect";
 
 // The games pack as a viewer sees it: nothing is hidden because nothing is known — the relay
 // holds no die and no signal while a game runs; the end publishes what the players revealed.
@@ -18,16 +17,13 @@ const verdict = (result: Record<string, unknown>) => [{
 }] as SessionAction[];
 
 describe("games pack ids", () => {
-  it("counts as set plays in Games, with names", () => {
+  it("count as set plays, with names", () => {
     for (const m of [LIARS_DICE, CV_AUCTION]) {
       expect(isChanceGame(m)).toBe(true);
       expect(isTablePlay(m)).toBe(true);
-      expect(sessionMatches({ module_type: m }, "games", "")).toBe(true);
-      expect(sessionMatches({ module_type: m }, "deals", "")).toBe(false);
     }
     expect(isChanceGame("emporia:bargain:v2")).toBe(false);
     expect(SET_PLAY_NAMES[LIARS_DICE]).toBe("liar's dice");
-    expect(sessionMatches({ module_type: LIARS_DICE }, "games", CV_AUCTION)).toBe(false);
   });
 });
 

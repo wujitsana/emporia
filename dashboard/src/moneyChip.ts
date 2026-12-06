@@ -3,8 +3,7 @@
  * shows an amount also says what kind of money it is.
  *
  * From `/health`: the relay's own `live_money` (what makes it move real money, if anything),
- * where it holds USDC escrow (`x402_escrow_network`), the x402 networks it takes, and where
- * Tempo entries are paid. Only a known test network
+ * the x402 networks it takes, and where Tempo entries are paid. Only a known test network
  * counts as test money (networks.py); anything else is "real money", said plainly, with no
  * promise attached. A relay that names no money rail at all gets no chip: nothing it shows
  * is money.
@@ -21,7 +20,6 @@ export interface MoneyChip {
 export function moneyChip(h: Health | null | undefined): MoneyChip | null {
   if (!h || h.status !== "ok") return null;
   const nets = [
-    h.x402_escrow_network,
     h.tempo_network,
     ...(h.x402_enabled ? h.x402_networks ?? [] : []),
   ].filter((n): n is string => typeof n === "string" && n.length > 0);

@@ -29,7 +29,7 @@ vi.mock("../relayEnv", () => ({ VIEWER_ID: "alpha" }));
 afterEach(cleanup);
 
 const sheet: CharacterSheet = {
-  formula: "progression:v1", agent_id: "alpha", class: "Strategist",
+  formula: "progression:v1", agent_id: "alpha",
   levels: { craft: 4, trade: 1, trust: 2 }, adjusted: true,
   craft: [{ module_type: "emporia:blotto:v1", rating: 1641, rd: 46, games: 60, opponents: 10, provisional: false }],
   trade: { score: 0, level: 1, sold: 0, bought: 0, disputed_as_seller: 0, not_delivered: 0 },
@@ -51,9 +51,9 @@ describe("gamify tab", () => {
     expect(screen.getByText(/This relay runs: sheets/)).toBeTruthy();
   });
 
-  it("shows a sheet: class, levels, Craft per game, the adjustment, the ladder", () => {
+  it("shows a sheet: name, levels, Craft per game, the adjustment, the ladder", () => {
     render(<Sheet sheet={sheet} />);
-    expect(screen.getByText("alpha — Strategist")).toBeTruthy();
+    expect(screen.getByText("alpha")).toBeTruthy();
     expect(screen.getByText("Craft 4 · Trade 1 · Trust 2")).toBeTruthy();
     expect(screen.getByText("1641 ±92")).toBeTruthy();
     expect(screen.getByText(/Adjusted: games and deals/)).toBeTruthy();
