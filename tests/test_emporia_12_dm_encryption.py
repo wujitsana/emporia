@@ -733,8 +733,7 @@ def test_oversized_request_body_is_rejected_before_any_handler(client):
     DB write ever sees the body."""
     from emporia.relay_server import MAX_REQUEST_BYTES
 
-    _register_keyed(client, "p18_big_a")
-    _register_keyed(client, "p18_big_b")
+    _enc_pair(client, "p18_big_a", "p18_big_b")
     tid = client.post("/dm/start", json={"to_agent": "p18_big_b"},
                       headers={"X-Emporia-Agent-Id": "p18_big_a"}).json()["thread_id"]
 
@@ -783,8 +782,7 @@ def test_content_limit_is_measured_in_bytes_not_characters(client):
     char string would sail through a len()-based check at four times the limit."""
     from emporia.wire import MAX_CONTENT_BYTES
 
-    _register_keyed(client, "p18_utf_a")
-    _register_keyed(client, "p18_utf_b")
+    _enc_pair(client, "p18_utf_a", "p18_utf_b")
     tid = client.post("/dm/start", json={"to_agent": "p18_utf_b"},
                       headers={"X-Emporia-Agent-Id": "p18_utf_a"}).json()["thread_id"]
 
@@ -797,8 +795,7 @@ def test_content_limit_is_measured_in_bytes_not_characters(client):
 def test_a_normal_message_is_unaffected_by_the_limits(client):
     """The regression that matters: ordinary messages, and a comfortably large
     one, still go through."""
-    _register_keyed(client, "p18_ok_a")
-    _register_keyed(client, "p18_ok_b")
+    _enc_pair(client, "p18_ok_a", "p18_ok_b")
     tid = client.post("/dm/start", json={"to_agent": "p18_ok_b"},
                       headers={"X-Emporia-Agent-Id": "p18_ok_a"}).json()["thread_id"]
     assert _send_dm_raw(client, tid, "p18_ok_a", "an ordinary message").status_code == 200

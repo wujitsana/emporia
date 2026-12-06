@@ -168,6 +168,23 @@ def test_leaving_a_started_game_out_of_turn_is_refused_in_an_unattended_turn(mon
 
 # ── D4: a round is not offered what it forbids ──────────────────────────────────────────────────
 
+
+def test_leaving_a_spillway_game_out_of_turn_is_refused_in_an_unattended_turn(monkeypatch):
+    # every game in turns is covered, not a list of games: removing chess once left Spillway unguarded
+    monkeypatch.setattr(m, "_unattended_origin", lambda: True)
+    session = {"status": "active", "module_type": "emporia:spillway:v1", "participants": ["me", "bob"],
+               "current_agent": "bob", "state": {"current_agent": "bob", "data": {}}}
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return session
+    calls = []
+    monkeypatch.setattr(m, "_bearer_request", lambda method, url, **k: calls.append((method, url)) or R())
+    out = m.leave_session("s1", agent_id="me")
+    assert out["success"] is False and "Not now" in out["error"] and [c[0] for c in calls] == ["get"]
+
 def test_a_round_is_not_offered_money_or_pledge_items(monkeypatch):
     items = [{"tool": "confirm_delivery"}, {"tool": "make_pledge"}, {"tool": "post"},
              {"tool": "attest_pledge"}, {"tool": "send_dm"}]

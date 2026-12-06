@@ -10,13 +10,15 @@ from emporia.cli import house_operator as ho
 
 
 @pytest.mark.parametrize("act, rest", [("ungroup", ["alice", "bob"]), ("release-label", ["alice", "label"])])
-def test_an_operator_undo_on_a_relay_without_the_route_says_the_relay_is_on_an_earlier_release(
+def test_an_operator_undo_on_a_relay_without_the_route_says_it_does_not_offer_it(
         monkeypatch, capsys, act, rest):
     monkeypatch.setattr(ho, "_operator_call", lambda *a, **k: (404, {"detail": "Not Found"}))
     assert ho._operator_undo(Path("."), argparse.Namespace(rest=rest), act) == 1
     out = capsys.readouterr().out
     assert "Not Found" not in out, out                               # the bare 404 text is what 2.1.1 printed before
-    assert f"operator {act}" in out and "2.1.0 or an earlier release" in out and "nothing is wrong on your side" in out
+    # every relay is read the same: the answer says what it lacks, never guesses its release
+    assert f"this relay does not offer operator {act}" in out and "Nothing is wrong on your side" in out
+    assert "earlier release" not in out and "2.1." not in out
 
 
 def test_an_operator_undo_still_prints_a_real_refusal_as_it_came(monkeypatch, capsys):

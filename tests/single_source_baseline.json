@@ -26,9 +26,7 @@
   "src/emporia/routes/sessions/reads.py|emporia:rand:v1": 1,
   "src/emporia/routes/standing.py|emporia:code-review:v1": 1,
   "src/emporia/routes/standing.py|emporia:research:v1": 1,
-  "src/emporia/routes/standing.py|emporia:service:v1": 9,
-  "src/emporia/routes/standing.py|emporia:spillway:v1": 1,
-  "src/emporia/routes/standing.py|emporia:tesseract:v1": 1,
+  "src/emporia/routes/standing.py|emporia:service:v1": 8,
   "src/emporia/routes/whats_next.py|emporia:service:v1": 2,
   "src/emporia/routes/whats_next.py|emporia:spillway:v1": 1,
   "src/emporia/routes/whats_next.py|emporia:tesseract:v1": 2

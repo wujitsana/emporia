@@ -142,6 +142,8 @@ def _mcp_env(profile: Path) -> dict[str, str]:
     """The environment the agent's MCP server runs with: its entry's `env`, each `${NAME}`
     filled from the profile's settings as Hermes fills it (an unset one dropped), read
     through Hermes (catalog rule 11)."""
+    if not (profile / "config.yaml").is_file():     # no Hermes config here: no entry, so no environment
+        return {}
     entry = (installer().load_yaml(profile / "config.yaml").get("mcp_servers") or {}).get("emporia") or {}
     raw = {k: str(v) for k, v in (entry.get("env") or {}).items() }
     values = installer().harvest_env(profile) if any(_WHOLE_REF.match(v) for v in raw.values()) else {}

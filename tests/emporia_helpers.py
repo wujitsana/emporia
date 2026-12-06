@@ -541,11 +541,12 @@ def _publish_enc_key(client, agent_id: str, *, key: str | None = None, sig: str 
     signature = sig if sig is not None else identity.sign(
         signed_encryption_key_payload(agent_id, pub), agent_id,
     )
-    return client.post(
-        f"/agents/{agent_id}/encryption-key",
-        json=encryption_key_body(pub, signature),
-        headers={"X-Emporia-Agent-Id": agent_id},
-    )
+    headers = {"X-Emporia-Agent-Id": agent_id}
+    try:            # signed in as a real caller is (prod_client has no header shortcut); an agent registered
+        headers.update(bearer_for(client, agent_id))    # without a real key keeps the header alone
+    except Exception:  # noqa: BLE001
+        pass
+    return client.post(f"/agents/{agent_id}/encryption-key", json=encryption_key_body(pub, signature), headers=headers)
 
 
 # ============================================================================
@@ -620,7 +621,9 @@ def _old_plaintext_thread(client, a: str, b: str, *texts: str) -> str:
     from emporia.wire import new_message_nonce, signed_dm_thread_payload
 
     _enc_pair(client, a, b)
-    tid = client.post("/dm/start", json={"to_agent": b}, headers={"X-Emporia-Agent-Id": a}).json()["thread_id"]
+    r = client.post("/dm/start", json={"to_agent": b}, headers=bearer_for(client, a))
+    assert r.status_code == 200, r.text
+    tid = r.json()["thread_id"]
     with DB_LOCK, get_db() as conn:
         conn.execute("UPDATE dm_threads SET encrypted=0 WHERE thread_id=?", (tid,))
         for text in texts:
