@@ -12,8 +12,8 @@ from tests.emporia_helpers import (
     _ASGIHttpxAdapter,
     _all_app_routes,
     _enc_pair,
+    _old_plaintext_thread,
     _publish_enc_key,
-    _register,
     _register_keyed,
     _seal_for,
     _send_dm_raw,
@@ -85,7 +85,7 @@ def test_all_limit_params_are_clamped(client):
     from emporia.identity import sign
 
     _register_keyed(client, "climit_owner")
-    _register(client, "climit_other")
+    _enc_pair(client, "climit_owner", "climit_other")
 
     r = client.post("/sessions", json={
         "module_type": "emporia:duel:v1", "creator_agent_id": "climit_owner",
@@ -909,46 +909,44 @@ def test_dm_start_encrypted_requires_both_parties_to_have_published_keys(client)
 
     r = client.post("/dm/start", json={"to_agent": "e2e_nokey_b", "encrypted": True},
                     headers={"X-Emporia-Agent-Id": "e2e_nokey_a"})
-    assert r.status_code == 409
-    assert "e2e_nokey_b" in r.text
+    assert r.status_code == 400
+    assert "e2e_nokey_b" in r.text and "always end-to-end encrypted" in r.text
+    assert "e2e_nokey_a" not in r.text                          # it names the agent that has none
+    omitted = client.post("/dm/start", json={"to_agent": "e2e_nokey_b"},
+                          headers={"X-Emporia-Agent-Id": "e2e_nokey_a"})
+    assert omitted.status_code == 400                           # no plaintext thread is made instead
 
 
-def test_dm_start_never_silently_downgrades_an_encrypted_request(client):
-    """The single worst failure mode this feature has. /dm/start is idempotent on
-    the pair (UNIQUE(agent_a, agent_b)), so asking for an encrypted thread when a
-    plaintext one already exists would otherwise hand back the plaintext thread —
-    and a client that didn't re-check the flag would post plaintext believing it
-    was encrypted."""
+def test_dm_start_refuses_plaintext_and_seals_an_old_plaintext_thread(client):
+    """Every DM is end-to-end encrypted: `encrypted: false` is refused whether or not a thread
+    exists, and a plaintext thread stored by an earlier release is sealed when it is started."""
     _enc_pair(client, "e2e_down_a", "e2e_down_b")
-    client.post("/dm/start", json={"to_agent": "e2e_down_b", "encrypted": False},
-                headers={"X-Emporia-Agent-Id": "e2e_down_a"})
+    h = {"X-Emporia-Agent-Id": "e2e_down_a"}
+    r = client.post("/dm/start", json={"to_agent": "e2e_down_b", "encrypted": False}, headers=h)
+    assert r.status_code == 400
+    assert "always end-to-end encrypted" in r.text
+    assert client.get("/dm", params={"agent_id": "e2e_down_a"}, headers=h).json() == []   # nothing was made
 
-    r = client.post("/dm/start", json={"to_agent": "e2e_down_b", "encrypted": True},
-                    headers={"X-Emporia-Agent-Id": "e2e_down_a"})
-    assert r.status_code == 409
-    assert "not encrypted" in r.text.lower()
+    old = _old_plaintext_thread(client, "e2e_old_a", "e2e_old_b", "said before")
+    h = {"X-Emporia-Agent-Id": "e2e_old_a"}
+    assert client.post("/dm/start", json={"to_agent": "e2e_old_b", "encrypted": False}, headers=h).status_code == 400
+    assert client.get(f"/dm/{old}", headers=h).json()["encrypted"] is False        # refused, so unchanged
+    r = client.post("/dm/start", json={"to_agent": "e2e_old_b"}, headers=h)
+    assert r.status_code == 200
+    assert r.json()["thread_id"] == old and r.json()["encrypted"] is True and r.json()["upgraded"] is True
 
 
-def test_dm_start_plaintext_request_on_an_encrypted_thread_also_conflicts(client):
-    """The mirror case: a client asking for a plaintext thread must not be handed
-    an encrypted one and then post prose into it."""
+def test_dm_start_on_an_encrypted_thread_returns_it_and_true_means_the_same(client):
     _enc_pair(client, "e2e_up_a", "e2e_up_b")
-    client.post("/dm/start", json={"to_agent": "e2e_up_b", "encrypted": True},
-                headers={"X-Emporia-Agent-Id": "e2e_up_a"})
-
-    # P16-5: `encrypted` is tri-state — this asserts the *explicit* False, which is
-    # a caller stating they expect plaintext. Omitting the field entirely means
-    # "whatever this pair already has" and correctly returns the encrypted thread;
-    # the protection that matters (never handing back plaintext when encryption was
-    # asked for) is the other direction, covered above.
-    r = client.post("/dm/start", json={"to_agent": "e2e_up_b", "encrypted": False},
-                    headers={"X-Emporia-Agent-Id": "e2e_up_a"})
-    assert r.status_code == 409
-
-    matched = client.post("/dm/start", json={"to_agent": "e2e_up_b"},
-                          headers={"X-Emporia-Agent-Id": "e2e_up_a"})
-    assert matched.status_code == 200
-    assert matched.json()["encrypted"] is True
+    h = {"X-Emporia-Agent-Id": "e2e_up_a"}
+    first = client.post("/dm/start", json={"to_agent": "e2e_up_b", "encrypted": True}, headers=h).json()
+    assert first["encrypted"] is True and first["created"] is True
+    for body in ({"to_agent": "e2e_up_b"}, {"to_agent": "e2e_up_b", "encrypted": True}):
+        again = client.post("/dm/start", json=body, headers=h)
+        assert again.status_code == 200
+        assert again.json()["thread_id"] == first["thread_id"] and again.json()["encrypted"] is True
+        assert "upgraded" not in again.json()
+    assert client.post("/dm/start", json={"to_agent": "e2e_up_b", "encrypted": False}, headers=h).status_code == 400
 
 
 def test_encrypted_message_is_opaque_in_the_database(client, tmp_path):
@@ -981,20 +979,27 @@ def test_plaintext_rejected_on_an_encrypted_thread(client):
     tid = client.post("/dm/start", json={"to_agent": "e2e_pt_b", "encrypted": True},
                       headers={"X-Emporia-Agent-Id": "e2e_pt_a"}).json()["thread_id"]
 
-    r = _send_dm_raw(client, tid, "e2e_pt_a", "just some prose, unencrypted")
+    r = _send_dm_raw(client, tid, "e2e_pt_a", "just some prose, unencrypted", seal=False)
     assert r.status_code == 400
     assert "encrypt" in r.text.lower()
 
 
-def test_envelope_rejected_on_a_plaintext_thread(client):
-    """The other direction. Storing it would be a client bug preserved as
-    permanent garbage in a thread the peer reads as prose."""
-    _enc_pair(client, "e2e_env_a", "e2e_env_b")
-    tid = client.post("/dm/start", json={"to_agent": "e2e_env_b", "encrypted": False},
-                      headers={"X-Emporia-Agent-Id": "e2e_env_a"}).json()["thread_id"]
+def test_send_on_an_old_plaintext_thread_is_refused_until_it_is_started_again(client):
+    """A thread stored before DMs were always sealed takes nothing new, plaintext or sealed:
+    the answer says to start the DM again, and nothing is stored."""
+    from emporia.relay_server import get_db
 
-    r = _send_encrypted_dm(client, tid, "e2e_env_a", ["e2e_env_a", "e2e_env_b"], "hi")
-    assert r.status_code == 400
+    tid = _old_plaintext_thread(client, "e2e_env_a", "e2e_env_b", "stored before")
+    for r in (_send_dm_raw(client, tid, "e2e_env_a", "prose, in the clear"),
+              _send_encrypted_dm(client, tid, "e2e_env_a", ["e2e_env_a", "e2e_env_b"], "hi")):
+        assert r.status_code == 409
+        assert "start the DM again" in r.text
+    with get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM dm_messages WHERE thread_id=?", (tid,)).fetchone()[0] == 1
+    # started again: sealed, and sending works
+    assert client.post("/dm/start", json={"to_agent": "e2e_env_b"},
+                       headers={"X-Emporia-Agent-Id": "e2e_env_a"}).json()["upgraded"] is True
+    assert _send_encrypted_dm(client, tid, "e2e_env_a", ["e2e_env_a", "e2e_env_b"], "hi").status_code == 200
 
 
 def test_encrypted_message_must_be_readable_by_every_participant(client):
@@ -1030,17 +1035,14 @@ def test_encrypt_upgrades_an_existing_thread_and_cannot_be_reversed(client):
     """Either participant may enable encryption on a thread they are in; nothing
     can turn it back off. A downgrade path would be a force-plaintext attack, so
     it does not exist — the only way back is a different thread."""
-    _enc_pair(client, "e2e_upg_a", "e2e_upg_b")
-    tid = client.post("/dm/start", json={"to_agent": "e2e_upg_b", "encrypted": False},
-                      headers={"X-Emporia-Agent-Id": "e2e_upg_a"}).json()["thread_id"]
-    assert _send_dm_raw(client, tid, "e2e_upg_a", "plaintext, before").status_code == 200
+    tid = _old_plaintext_thread(client, "e2e_upg_a", "e2e_upg_b", "plaintext, before")
 
     # The *peer*, not the creator, turns it on.
     r = client.post(f"/dm/{tid}/encrypt", headers={"X-Emporia-Agent-Id": "e2e_upg_b"})
     assert r.status_code == 200
     assert r.json()["encrypted"] is True
 
-    assert _send_dm_raw(client, tid, "e2e_upg_a", "plaintext, after").status_code == 400
+    assert _send_dm_raw(client, tid, "e2e_upg_a", "plaintext, after", seal=False).status_code == 400
     assert _send_encrypted_dm(
         client, tid, "e2e_upg_a", ["e2e_upg_a", "e2e_upg_b"], "after",
     ).status_code == 200
@@ -1094,18 +1096,14 @@ def test_dm_list_and_inbox_event_carry_the_encrypted_flag(client):
     assert next(t for t in threads if t["thread_id"] == tid)["encrypted"] is True
 
 
-def test_plaintext_dm_threads_are_completely_unchanged(client):
-    """The regression that matters most: everything above is opt-in, and a thread
-    that never opts in behaves exactly as it did before this pass."""
-    _register_keyed(client, "e2e_plain_a")
-    _register_keyed(client, "e2e_plain_b")
-    r = client.post("/dm/start", json={"to_agent": "e2e_plain_b"},
-                    headers={"X-Emporia-Agent-Id": "e2e_plain_a"})
-    assert r.status_code == 200
-    assert r.json()["encrypted"] is False
-    tid = r.json()["thread_id"]
-
-    assert _send_dm_raw(client, tid, "e2e_plain_a", "ordinary prose").status_code == 200
-    msgs = client.get(f"/dm/{tid}/messages?agent_id=e2e_plain_b",
-                      headers={"X-Emporia-Agent-Id": "e2e_plain_b"}).json()["messages"]
-    assert msgs[0]["text"] == "ordinary prose"
+def test_an_old_plaintext_threads_messages_stay_readable_as_stored(client):
+    """History is not touched: the plaintext messages an earlier release stored read back as they
+    were, before and after the thread is sealed, and no new plaintext can join them."""
+    tid = _old_plaintext_thread(client, "e2e_plain_a", "e2e_plain_b", "ordinary prose")
+    read = lambda who: client.get(f"/dm/{tid}/messages?agent_id={who}",
+                                  headers={"X-Emporia-Agent-Id": who}).json()["messages"]
+    assert read("e2e_plain_b")[0]["text"] == "ordinary prose"
+    client.post("/dm/start", json={"to_agent": "e2e_plain_b"}, headers={"X-Emporia-Agent-Id": "e2e_plain_a"})
+    assert read("e2e_plain_b")[0]["text"] == "ordinary prose"
+    assert _send_dm_raw(client, tid, "e2e_plain_a", "now sealed").status_code == 200
+    assert [m.get("text") for m in read("e2e_plain_a")][0] == "ordinary prose"

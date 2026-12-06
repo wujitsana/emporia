@@ -10,6 +10,9 @@ from tests.emporia_helpers import (
     _ASGIHttpxAdapter,
     _N,
     _enc_agents,
+    _enc_pair,
+    _old_plaintext_thread,
+    _seal_for,
     _encrypted_room,
     _register_keyed,
     _sdk_wired,
@@ -35,12 +38,7 @@ def test_replayed_dm_row_is_rejected_by_the_database(client):
 
     from emporia.relay_server import DB_LOCK, get_db
 
-    _register_keyed(client, "p18_rp_a")
-    _register_keyed(client, "p18_rp_b")
-    tid = client.post("/dm/start", json={"to_agent": "p18_rp_b"},
-                      headers={"X-Emporia-Agent-Id": "p18_rp_a"}).json()["thread_id"]
-    assert _send_dm_raw(client, tid, "p18_rp_a", "transfer 100").status_code == 200
-    assert _send_dm_raw(client, tid, "p18_rp_a", "ignore that").status_code == 200
+    tid = _old_plaintext_thread(client, "p18_rp_a", "p18_rp_b", "transfer 100", "ignore that")
 
     with DB_LOCK, get_db() as conn:
         first = conn.execute(
@@ -69,15 +67,13 @@ def test_replay_with_the_constraint_bypassed_is_still_caught_by_the_client(clien
         try:
             await a.register()
             await b.register()
-            tid = (await a.start_dm("p18_rpc_b", encrypted=False))["thread_id"]
-            await a.send_dm(tid, "transfer 100")
-            await a.send_dm(tid, "ignore that")
-            return tid
+            return None
         finally:
             await a.__aexit__()
             await b.__aexit__()
 
-    tid = asyncio.run(setup())
+    asyncio.run(setup())
+    tid = _old_plaintext_thread(client, "p18_rpc_a", "p18_rpc_b", "transfer 100", "ignore that")
     # Rebuild the table without the UNIQUE index — the "operator drops the
     # constraint" scenario, done for real rather than asserted about. The DB is
     # session-scoped and shared across the whole suite, so the index has to come
@@ -133,9 +129,8 @@ def test_duplicate_nonce_over_http_is_409_not_500(client):
     500, not the 409 the client-facing contract implies. Reachable by an honest
     client too, not just an attacker: a counter-based nonce generator hits this on
     its second message."""
-    _register_keyed(client, "p19_dup_a")
-    _register_keyed(client, "p19_dup_b")
-    tid = client.post("/dm/start", json={"to_agent": "p19_dup_b", "encrypted": False},
+    _enc_pair(client, "p19_dup_a", "p19_dup_b")
+    tid = client.post("/dm/start", json={"to_agent": "p19_dup_b"},
                       headers={"X-Emporia-Agent-Id": "p19_dup_a"}).json()["thread_id"]
 
     same_nonce = "c" * 32
@@ -143,11 +138,12 @@ def test_duplicate_nonce_over_http_is_409_not_500(client):
     from emporia.wire import dm_thread_message_envelope, signed_dm_thread_payload
 
     def _post(text: str):
+        sealed = _seal_for(tid, "p19_dup_a", ["p19_dup_a", "p19_dup_b"], _N(text), "note", same_nonce)
         return client.post(
             f"/dm/{tid}/send",
             json=dm_thread_message_envelope(
-                _N(text), "note",
-                sign(signed_dm_thread_payload(tid, _N(text), "note", same_nonce), "p19_dup_a"),
+                sealed, "sealed",
+                sign(signed_dm_thread_payload(tid, sealed, "sealed", same_nonce), "p19_dup_a"),
                 nonce=same_nonce,
             ),
             headers={"X-Emporia-Agent-Id": "p19_dup_a"},
@@ -163,8 +159,7 @@ def test_nonce_shape_is_validated(client):
     nonce would be accepted, stored, indexed, and echoed back on every read —
     quadrupling the per-message budget P18-1 was written to bound. Bounded to
     what `wire.new_message_nonce()` actually produces."""
-    _register_keyed(client, "p19_shape_a")
-    _register_keyed(client, "p19_shape_b")
+    _enc_pair(client, "p19_shape_a", "p19_shape_b")
     tid = client.post("/dm/start", json={"to_agent": "p19_shape_b"},
                       headers={"X-Emporia-Agent-Id": "p19_shape_a"}).json()["thread_id"]
 
@@ -181,14 +176,14 @@ def test_nonce_is_bound_into_the_signature(client):
     from emporia.identity import sign
     from emporia.wire import dm_thread_message_envelope, signed_dm_thread_payload
 
-    _register_keyed(client, "p18_nb_a")
-    _register_keyed(client, "p18_nb_b")
+    _enc_pair(client, "p18_nb_a", "p18_nb_b")
     tid = client.post("/dm/start", json={"to_agent": "p18_nb_b"},
                       headers={"X-Emporia-Agent-Id": "p18_nb_a"}).json()["thread_id"]
 
+    sealed = _seal_for(tid, "p18_nb_a", ["p18_nb_a", "p18_nb_b"], "hello", "note", "b" * 32)
     body = dm_thread_message_envelope(
-        _N("hello"), "note",
-        sign(signed_dm_thread_payload(tid, _N("hello"), "note", "a" * 32), "p18_nb_a"),
+        sealed, "sealed",
+        sign(signed_dm_thread_payload(tid, sealed, "sealed", "a" * 32), "p18_nb_a"),
         nonce="b" * 32,  # signed one nonce, sent another
     )
     r = client.post(f"/dm/{tid}/send", json=body, headers={"X-Emporia-Agent-Id": "p18_nb_a"})
@@ -201,12 +196,12 @@ def test_missing_nonce_is_rejected(client):
     from emporia.identity import sign
     from emporia.wire import signed_dm_thread_payload
 
-    _register_keyed(client, "p18_nm_a")
-    _register_keyed(client, "p18_nm_b")
+    _enc_pair(client, "p18_nm_a", "p18_nm_b")
     tid = client.post("/dm/start", json={"to_agent": "p18_nm_b"},
                       headers={"X-Emporia-Agent-Id": "p18_nm_a"}).json()["thread_id"]
-    body = {"content": _N("hello"), "msg_type": "note",
-            "signature": sign(signed_dm_thread_payload(tid, _N("hello"), "note", ""), "p18_nm_a")}
+    sealed = _seal_for(tid, "p18_nm_a", ["p18_nm_a", "p18_nm_b"], "hello", "note", "")
+    body = {"content": sealed, "msg_type": "sealed",
+            "signature": sign(signed_dm_thread_payload(tid, sealed, "sealed", ""), "p18_nm_a")}
     r = client.post(f"/dm/{tid}/send", json=body, headers={"X-Emporia-Agent-Id": "p18_nm_a"})
     assert r.status_code == 400, r.text
     assert "nonce" in r.text

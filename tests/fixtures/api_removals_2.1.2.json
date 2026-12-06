@@ -276,5 +276,17 @@
   "kind": "field",
   "shell": false,
   "reason": "The text no longer lists the Lore and Tesseract kinds, which the session tools serve."
+ },
+ {
+  "name": "tool send_dm param encrypted",
+  "kind": "field",
+  "shell": false,
+  "reason": "Every DM is end-to-end encrypted; there is no option to choose."
+ },
+ {
+  "name": "tool send_dm description",
+  "kind": "field",
+  "shell": false,
+  "reason": "The text says every DM is end-to-end encrypted, not only when both have keys."
  }
 ]

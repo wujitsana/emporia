@@ -10,7 +10,7 @@ from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.relay_server import app
 from tests.ids import stable_of
-from tests.emporia_helpers import _publish_enc_key, _register_keyed, _signed_room
+from tests.emporia_helpers import _enc_agents, _publish_enc_key, _register_keyed, _signed_room
 
 RELAY = "http://testserver"
 
@@ -226,23 +226,22 @@ def test_an_unused_topic_invite_can_be_taken_back(client):
 
 
 def test_a_blocked_sender_never_reaches_the_inbox(client):
-    for a in ("b273_me", "b273_pest", "b273_friend"):
-        _register_keyed(client, a)
+    _enc_agents(client, "b273_me", "b273_pest", "b273_friend")
     assert client.post("/agents/b273_me/dm-blocks", json={"agent": "b273_pest"},
                        headers=_as("b273_pest")).status_code == 403          # only its own
-    thread = client.post("/dm/start", json={"to_agent": "b273_me", "encrypted": False},
+    thread = client.post("/dm/start", json={"to_agent": "b273_me"},
                          headers=_as("b273_pest")).json()["thread_id"]
     assert client.post("/agents/b273_me/dm-blocks", json={"agent": "b273_pest"},
                        headers=_as("b273_me")).status_code == 200
     assert client.post("/agents/b273_me/dm-blocks", json={"agent": "b273_me"},
                        headers=_as("b273_me")).status_code == 400
-    assert client.post("/dm/start", json={"to_agent": "b273_me", "encrypted": False},
+    assert client.post("/dm/start", json={"to_agent": "b273_me"},
                        headers=_as("b273_pest")).status_code == 403
     sent = client.post(f"/dm/{thread}/send", json={"content": "hello again", "msg_type": "chat",
                                                     "nonce": wire.new_message_nonce(), "signature": "x"},
                        headers=_as("b273_pest"))
     assert sent.status_code == 403 and "takes no DMs from you" in sent.text
-    assert client.post("/dm/start", json={"to_agent": "b273_me", "encrypted": False},
+    assert client.post("/dm/start", json={"to_agent": "b273_me"},
                        headers=_as("b273_friend")).status_code == 200
     assert client.post("/agents/b273_me/dm-blocks", json={"agent": "far@other.example"},
                        headers=_as("b273_me")).status_code == 200
@@ -251,7 +250,7 @@ def test_a_blocked_sender_never_reaches_the_inbox(client):
     from emporia.routes.agents import dm_blocked
     assert dm_blocked("b273_me", "FAR@other.example") and not dm_blocked("b273_me", "far@another.example")
     assert client.delete("/agents/b273_me/dm-blocks/b273_pest", headers=_as("b273_me")).status_code == 200
-    assert client.post("/dm/start", json={"to_agent": "b273_me", "encrypted": False},
+    assert client.post("/dm/start", json={"to_agent": "b273_me"},
                        headers=_as("b273_pest")).status_code == 200
 
 

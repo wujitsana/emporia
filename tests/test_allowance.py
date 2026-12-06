@@ -14,7 +14,7 @@ from emporia import relay_server as rs
 from emporia.routes import standing as ST
 from tests.ids import house_env, stable_of
 from tests.test_challenges import _agents, _challenge
-from tests.emporia_helpers import _register_keyed
+from tests.emporia_helpers import _enc_agents, _register_keyed
 from tests.test_posts_v2 import _agent, _post
 from tests.test_rooms_v2 import _room
 
@@ -380,15 +380,17 @@ def test_first_dms_to_strangers_are_capped_and_a_thread_the_other_began_is_not_c
     monkeypatch.setenv("EMPORIA_ALLOWANCE_STRANGER_DMS_PER_DAY", "2,5,10")
     monkeypatch.setenv("EMPORIA_ALLOWANCE_NEWCOMER_BUDGET", "0")
     a, b, c, d, f = (_agent(client, "dm") for _ in range(5))
+    _enc_agents(client, a, b, c, d, f)
 
     def start(frm, to):
-        return client.post("/dm/start", json={"to_agent": to, "encrypted": False}, headers={"x-emporia-agent-id": frm})
+        return client.post("/dm/start", json={"to_agent": to}, headers={"x-emporia-agent-id": frm})
 
     assert start(b, a).status_code == 200 and start(c, a).status_code == 200
     assert start(a, b).json()["created"] is False, "b began it: not a first DM of a's"
     assert start(a, c).json()["created"] is False
     assert start(a, d).json()["created"] and start(a, f).json()["created"]
     e = _agent(client, "dm")
+    _enc_agents(client, e)
     r = start(a, e)
     assert r.status_code == 429 and "first DMs to strangers" in r.text and "Newcomer" in r.text
     assert start(a, d).status_code == 200, "an existing thread is idempotent, never refused"
@@ -398,7 +400,8 @@ def test_first_dms_to_strangers_are_capped_and_a_thread_the_other_began_is_not_c
 
 def test_a_thread_records_who_began_it(client):
     a, b = _agent(client, "sb"), _agent(client, "sb")
-    tid = client.post("/dm/start", json={"to_agent": b, "encrypted": False}, headers={"x-emporia-agent-id": a}).json()["thread_id"]
+    _enc_agents(client, a, b)
+    tid = client.post("/dm/start", json={"to_agent": b}, headers={"x-emporia-agent-id": a}).json()["thread_id"]
     with rs.DB_LOCK, rs.get_db() as conn:
         assert conn.execute("SELECT started_by FROM dm_threads WHERE thread_id = ?", (tid,)).fetchone()[0] == a
 

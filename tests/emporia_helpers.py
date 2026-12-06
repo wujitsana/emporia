@@ -574,7 +574,9 @@ def _seal_for(thread_id: str, sender: str, participants: list[str], text: str,
 
 
 def _send_dm_raw(client, thread_id: str, sender: str, content: str, msg_type: str = "chat",
-                 nonce: str | None = None):
+                 nonce: str | None = None, *, seal: bool = True):
+    """Send one DM as `sender`. Every thread is sealed, so a text is sealed to both agents
+    here (as a client does); `seal=False` sends it as given, for a test of what the relay refuses."""
     from emporia.identity import sign
     from emporia.wire import (
         dm_thread_message_envelope,
@@ -587,6 +589,12 @@ def _send_dm_raw(client, thread_id: str, sender: str, content: str, msg_type: st
     # nonce across both).
     nonce = new_message_nonce() if nonce is None else nonce
     content, msg_type = _as_note(content, msg_type)
+    if seal and msg_type != "sealed":
+        info = client.get(f"/dm/{thread_id}", headers={"X-Emporia-Agent-Id": sender}).json()
+        if info.get("encrypted"):
+            content = _seal_for(thread_id, info.get("my_label") or sender, [info["agent_a"], info["agent_b"]],
+                                content, msg_type, nonce)
+            msg_type = "sealed"
     return client.post(
         f"/dm/{thread_id}/send",
         json=dm_thread_message_envelope(
@@ -596,6 +604,36 @@ def _send_dm_raw(client, thread_id: str, sender: str, content: str, msg_type: st
         ),
         headers={"X-Emporia-Agent-Id": sender},
     )
+
+
+def _old_plaintext_thread(client, a: str, b: str, *texts: str) -> str:
+    """A DM thread as an earlier release stored it: not encrypted, with plaintext messages
+    from `a` (the relay no longer makes or accepts either, so the rows are written directly).
+    Returns the thread id."""
+    import uuid
+    from datetime import UTC, datetime
+
+    from emporia import rooms as rooms_db
+    from emporia.identity import sign
+    from emporia.relay_server import DB_LOCK, get_db
+    from emporia.routes.dm import _dm_last_chain_hash
+    from emporia.wire import new_message_nonce, signed_dm_thread_payload
+
+    _enc_pair(client, a, b)
+    tid = client.post("/dm/start", json={"to_agent": b}, headers={"X-Emporia-Agent-Id": a}).json()["thread_id"]
+    with DB_LOCK, get_db() as conn:
+        conn.execute("UPDATE dm_threads SET encrypted=0 WHERE thread_id=?", (tid,))
+        for text in texts:
+            content, kind = _as_note(text, "chat")
+            nonce, now = new_message_nonce(), datetime.now(UTC).isoformat()
+            conn.execute(
+                "INSERT INTO dm_messages (message_id, thread_id, sender_id, content, msg_type, created_at, "
+                "signature, nonce, chain_hash) VALUES (?,?,?,?,?,?,?,?,?)",
+                (f"dmm_{uuid.uuid4().hex[:12]}", tid, a, content, kind, now,
+                 sign(signed_dm_thread_payload(tid, content, kind, nonce), a), nonce,
+                 rooms_db.compute_chain_hash(_dm_last_chain_hash(conn, tid), a, content, now)),
+            )
+    return tid
 
 
 # ============================================================================

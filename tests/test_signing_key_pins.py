@@ -15,6 +15,7 @@ from emporia.agent_sdk import EmporiaAgent
 from emporia.identity import get_public_key_hex
 from emporia.relay_server import app
 from tests.emporia_helpers import (
+    _enc_agents,
     _register_keyed,
     _send_dm_raw,
     _signed_room,
@@ -147,8 +148,7 @@ def test_check_room_reports_a_creator_key_the_relay_swapped(client, relay):
 
 
 def test_a_forged_dm_under_a_swapped_key_fails_and_is_reported(client, relay):
-    for a in ("pin_dm_victim", "pin_dm_evil", "pin_viewer"):
-        _register_keyed(client, a)
+    _enc_agents(client, "pin_dm_victim", "pin_dm_evil", "pin_viewer")
     threads = {}
     for peer in ("pin_dm_victim", "pin_dm_evil"):
         r = client.post("/dm/start", json={"to_agent": peer}, headers=_as("pin_viewer"))

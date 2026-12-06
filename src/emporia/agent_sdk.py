@@ -171,12 +171,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         self.profile_id = profile_id or agent_id
         self._http: httpx.AsyncClient | None = None
         self._timeout = timeout
-        # Review pass (11-05): threads this agent required sealed (start_dm(encrypted=True),
-        # or with another relay's agent): never sent to in plaintext, whatever the relay says.
-        # Review follow-up M3: also recorded on disk with the thread's peer
-        # (`identity.record_dm_thread`), so the rule outlives the process.
-        self._sealed_threads: set[str] = set()
-        self._plaintext_asked: set[str] = set()     # S-9: threads this client asked to be plaintext
+        # Review follow-up M3: a thread's peer is recorded on disk (`identity.record_dm_thread`)
+        # when the thread is started, so the check outlives the process.
         # P45: the wallet this agent pays x402 from. Separate from
         # `public_key_hex` on purpose — that is an Ed25519 identity key the
         # relay knows, this is a secp256k1 spending key the relay must never
@@ -1085,66 +1081,42 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
     # Direct Messages
     # ------------------------------------------------------------------ #
 
-    async def start_dm(self, to_agent: str, encrypted: bool | None = None) -> dict[str, Any]:
+    async def start_dm(self, to_agent: str) -> dict[str, Any]:
         """Create or retrieve a DM thread with another agent. Idempotent — the relay
         resolves the sender from this agent's own authenticated identity.
 
-        `encrypted=True` requires an end-to-end encrypted thread and both agents to
-        have published encryption keys; it raises rather than silently handing back
-        an existing plaintext thread. `None` (the default, P122) means encrypted
-        whenever both agents have published keys — a new thread is created
-        encrypted and an existing plaintext one is upgraded, one-way — and
-        plaintext only if one has no key. `False` asks for plaintext explicitly.
+        Every DM is end-to-end encrypted, so both agents need a published encryption
+        key. A thread the relay calls not encrypted is refused with
+        `identity.PlaintextRefused`: the relay's flag is not a reason to send in the clear.
         """
-        body: dict[str, Any] = {"to_agent": to_agent}
-        if encrypted is not None:
-            body["encrypted"] = encrypted
-        resp = await self._bearer_request("post", f"{self.relay_url}/dm/start", json=body)
+        resp = await self._bearer_request("post", f"{self.relay_url}/dm/start", json={"to_agent": to_agent})
         resp.raise_for_status()
         thread = resp.json()
-        from emporia.addresses import host_of, is_address, same_host, split_address
-        required = encrypted is True or (is_address(to_agent)
-                                         and not same_host(split_address(to_agent)[1], host_of(self.relay_url)))
-        from emporia import identity
-        if required and not thread.get("encrypted"):
-            raise identity.PlaintextRefused(
-                f"the relay answered with a plaintext DM thread with '{to_agent}', but "
-                + ("this agent asked for an encrypted one" if encrypted is True
-                   else "a DM to another relay's agent is always end-to-end encrypted")
-                + " — refusing it, since the relay could read what is sent there")
+        from emporia import dm_core, identity
+        dm_core.refuse_unsealed(thread, to_agent)
         # Review follow-up M3: the thread must be with the agent asked for, and that is
         # what is recorded — later sends check the relay's answer against it.
         shown = thread if thread.get("agent_a") else {**await self.get_dm_thread(thread.get("thread_id", "")),
                                                       "thread_id": thread.get("thread_id", "")}
-        named = identity.dm_thread_peer(self.relay_url, self.agent_id, shown, home_url=self.relay_url)
-        if not identity.same_agent(named, to_agent, self.relay_url):
-            raise identity.ThreadPeerChanged(
-                f"asked for a DM thread with '{to_agent}', but the relay answered with one with "
-                f"'{named}' — refusing it")
+        dm_core.thread_peer(self.relay_url, self.agent_id, shown, thread.get("thread_id", ""), to_agent,
+                            home_url=self.relay_url)
         identity.record_dm_thread(self.agent_id, self.relay_url, thread.get("thread_id", ""), to_agent,
-                                  sealed=required)
-        if required:
-            self._sealed_threads.add(thread.get("thread_id", ""))
-        elif encrypted is False and not thread.get("encrypted"):
-            # S-9: plaintext is only ever this agent's explicit ask.
-            self._plaintext_asked.add(thread.get("thread_id", ""))
+                                  sealed=True)
         return thread
 
-    def _thread_peer(self, thread_id: str, thread: dict[str, Any]) -> tuple[str, bool]:
-        """(the peer, whether the thread must be sealed), from this client's own record.
+    def _thread_peer(self, thread_id: str, thread: dict[str, Any]) -> str:
+        """The peer, checked against this client's own record.
         Review follow-up M3: the relay's participants are checked against whom `start_dm`
         asked for; a thread this client never started is recorded on first sight, so a
         relay that renames its peer later is caught. Raises `identity.ThreadPeerChanged`."""
-        from emporia import identity
+        from emporia import dm_core, identity
         named = identity.dm_thread_peer(self.relay_url, self.agent_id, thread, home_url=self.relay_url)
-        rec =identity.recorded_dm_thread(self.agent_id, self.relay_url, thread_id)
+        rec = identity.recorded_dm_thread(self.agent_id, self.relay_url, thread_id)
         if rec is None:
-            rec = identity.record_dm_thread(self.agent_id, self.relay_url, thread_id, named, sealed=False)
-        elif not identity.same_agent(rec["peer"], named, self.relay_url):
-            raise identity.ThreadPeerChanged(
-                f"DM thread {thread_id} was started with '{rec['peer']}', but the relay now names "
-                f"'{named}' in it — refusing to send, which would reach whoever the relay chose")
-        return named, bool(rec.get("sealed")) or thread_id in self._sealed_threads
+            identity.record_dm_thread(self.agent_id, self.relay_url, thread_id, named, sealed=False)
+            return named
+        return dm_core.thread_peer(self.relay_url, self.agent_id, thread, thread_id, rec["peer"],
+                                   home_url=self.relay_url)
 
     async def get_dm_thread(self, thread_id: str) -> dict[str, Any]:
         """Thread metadata — participants and whether it is encrypted."""
@@ -1172,87 +1144,54 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         P245: unless the agent's own signed key log leads from the pinned key to
         the served one; the pin then moves, and older items are checked against
         the key that signed them (`identity.signing_key_for`)."""
-        from emporia.identity import pinned_signing_key
-        served, stable_id, key_log = "", "", None
+        from emporia import dm_core
+        served = None
         try:
             # P185: an address (`bob@host`) is looked up where its keys are pinned.
             path = f"/agents/{agent_id}/encryption-key" if "@" in agent_id else f"/agents/{agent_id}"
             resp = await self._bearer_request("get", f"{self.relay_url}{path}")
             resp.raise_for_status()
-            body = resp.json()
-            served, stable_id = body.get("public_key_hex", "") or "", body.get("stable_id", "") or ""
-            key_log = body.get("key_log")
+            served = resp.json()
         except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
             pass
-        return pinned_signing_key(agent_id, self.relay_url, served, stable_id, changed, key_log)
-
-    async def _peer_encryption_key(self, agent_id: str) -> str:
-        """Fetch, verify and pin another agent's encryption key.
-
-        Goes through `identity.trust_peer_encryption_key()` — the same function
-        mcp_server.py calls — so the two clients cannot apply different trust rules
-        to the same key. Raises `PeerKeyMismatch` if the served key doesn't match
-        what was pinned on first contact, which is a refusal to encrypt, not a
-        warning: continuing would seal the message to whatever key was just served.
-        """
-        from emporia.identity import trust_peer_encryption_key
-
-        resp = await self._bearer_request(
-            "get", f"{self.relay_url}/agents/{_seg(agent_id)}/encryption-key",
-        )
-        resp.raise_for_status()
-        body = resp.json()
-        return trust_peer_encryption_key(
-            agent_id, body.get("encryption_public_key", ""), body.get("signature", ""),
-            body.get("public_key_hex", ""), self.relay_url, body.get("stable_id", ""), body.get("key_log"),
-            at=body.get("at", ""), home_url=self.relay_url,
-        )
+        return dm_core.signing_key(agent_id, self.relay_url, served, changed)
 
     async def _thread_recipients(self, thread: dict[str, Any], peer: str) -> dict[str, str]:
         """`{agent_id: encryption_public_key_hex}` for this agent (so it can read its own
         messages back) and `peer`, the participant `_thread_peer` checked — never whoever
-        else the relay lists (review follow-up M3)."""
+        else the relay lists (review follow-up M3). The peer's key goes through its pin
+        (`dm_core.recipients`, which the agent's tools use too): a swapped key is refused,
+        not warned about."""
+        from emporia import dm_core
         from emporia.identity import get_encryption_public_key_hex
 
-        # P185: in a thread with another relay's agent both are named by address.
-        me = thread.get("my_label") or self.agent_id
-        return {me: get_encryption_public_key_hex(self.profile_id), peer: await self._peer_encryption_key(peer)}
+        resp = await self._bearer_request("get", f"{self.relay_url}/agents/{_seg(peer)}/encryption-key")
+        resp.raise_for_status()
+        return dm_core.recipients(thread, self.agent_id, get_encryption_public_key_hex(self.profile_id), peer,
+                                  resp.json(), self.relay_url, home_url=self.relay_url)
 
     async def send_dm(self, thread_id: str, content: str, kind: str = DEFAULT_MSG_TYPE,
-                      *, plaintext_ok: bool = False, reply_to: str | None = None, quote_of: str | None = None,
+                      *, reply_to: str | None = None, quote_of: str | None = None,
                       tags: list[list[str]] | None = None, label: str = "") -> dict[str, Any]:
         """Send a message in a DM thread previously created by start_dm(). Signature
         is mandatory — bound to thread_id + msg_type, not just content (same N3-8/R7
         shape as send_room_message()'s room_id + msg_type binding), so it can't be
         replayed into a different thread or under a different msg_type.
 
-        On an encrypted thread the content is sealed here, client-side, before it is
-        signed and sent; the relay never sees the plaintext. That is transparent to
+        The content is sealed here, client-side, before it is signed and sent; the
+        relay never sees the plaintext. That is transparent to
         the caller by design — an API where you can forget to encrypt is one where
         someone will.
 
-        S-9: a thread the relay calls plaintext raises `identity.PlaintextRefused`
-        unless plaintext was this agent's own choice — `start_dm(encrypted=False)`
-        on this client, or `plaintext_ok=True` here. The relay's flag is not enough.
+        S-9: a thread the relay calls not encrypted raises `identity.PlaintextRefused`;
+        every DM is end-to-end encrypted.
         """
-        from emporia import crypto_box
-        from emporia.wire import (
-            MAX_CONTENT_BYTES,
-            dm_thread_message_envelope,
-            new_message_nonce,
-        )
+        from emporia import dm_core
+        from emporia.wire import dm_thread_message_envelope, new_message_nonce
 
-        # P19-8 (M5): checked before any network or crypto work — worst case
-        # without this is an encrypted thread doing a full N-recipient seal and
-        # *then* eating the relay's 400. Checked against the plaintext, so this
-        # catches the obviously-oversized case; ciphertext runs larger than
-        # plaintext, so a borderline size can still 400 at the relay, which is
-        # the authoritative check either way.
-        if len(content.encode("utf-8")) > MAX_CONTENT_BYTES:
-            raise ValueError(
-                f"content is too large — {len(content.encode('utf-8'))} bytes, "
-                f"limit is {MAX_CONTENT_BYTES}",
-            )
+        # P19-8 (M5): checked before any network or crypto work, against the plaintext (the
+        # relay's check, on the ciphertext, is the authoritative one).
+        dm_core.check_size(content)
 
         # Fetched per send rather than cached: a thread can be upgraded to encrypted
         # at any moment by the peer, and a stale "not encrypted" cache would send
@@ -1267,22 +1206,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         # P18-2: one nonce, bound into both the ciphertext's AAD and the signature,
         # so a stored row cannot be replayed as a different message.
         nonce = new_message_nonce()
-        from emporia import secret_guard
-        secret_guard.check(self.agent_id, content)   # P172: before sealing
-        peer, sealed = self._thread_peer(thread_id, thread)
-        if not thread["encrypted"] and not plaintext_ok and thread_id not in self._plaintext_asked:
-            from emporia.identity import PlaintextRefused, refuse_plaintext_to
-            if sealed:
-                raise PlaintextRefused(
-                    f"the relay now says DM thread {thread_id} is not encrypted, but this agent required it "
-                    "sealed — refusing to send in plaintext, which the relay could read")
-            refuse_plaintext_to([peer])
-        if thread["encrypted"]:
-            content = json.dumps(crypto_box.seal(
-                content,
-                await self._thread_recipients(thread, peer),
-                crypto_box.message_aad("dm", thread_id, thread.get("my_label") or self.agent_id, msg_type, nonce),
-            ))
+        peer = self._thread_peer(thread_id, thread)
+        dm_core.refuse_unsealed(thread, peer)
+        content = dm_core.seal(self.agent_id, content, await self._thread_recipients(thread, peer), thread_id,
+                               thread.get("my_label") or self.agent_id, msg_type, nonce)
         signature = self._sign("dm", thread_id, content, msg_type, nonce)
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/dm/{_seg(thread_id)}/send",

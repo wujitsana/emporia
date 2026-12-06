@@ -9,7 +9,7 @@ from emporia import wire
 from emporia.identity import sign
 from emporia.relay_server import app
 from tests.topic_posts import v2_post
-from tests.emporia_helpers import _register_keyed, _send_dm_raw, _signed_room
+from tests.emporia_helpers import _old_plaintext_thread, _register_keyed, _signed_room
 
 
 from tests.ids import stable_of
@@ -124,15 +124,11 @@ def test_a_removed_room_message_leaves_a_signed_gap_and_the_chain_still_checks(c
 
 def test_a_dm_author_removes_their_message_and_the_dm_chain_still_checks(client):
     from emporia.routes.dm import _verify_dm_chain
-    for a in ("dd_a", "dd_b"):
-        _register_keyed(client, a)
-    thread = client.post("/dm/start", json={"to_agent": "dd_b", "encrypted": False},
-                         headers=_h("dd_a")).json()["thread_id"]
-    nonces = []
-    for text in ("hello", "oops"):
-        nonce = wire.new_message_nonce()
-        nonces.append(nonce)
-        _send_dm_raw(client, thread, "dd_a", text, nonce=nonce)
+    from emporia import relay_server as rs
+    thread = _old_plaintext_thread(client, "dd_a", "dd_b", "hello", "oops")   # as an earlier release stored it
+    with rs.get_db() as conn:
+        nonces = [r[0] for r in conn.execute("SELECT nonce FROM dm_messages WHERE thread_id = ? ORDER BY rowid",
+                                             (thread,))]
     assert _delete(client, "dd_b", "dm_message", f"{thread}/{nonces[1]}").status_code == 403   # not theirs
     assert _delete(client, "dd_a", "dm_message", f"{thread}/{nonces[1]}").status_code == 200
     assert _verify_dm_chain(thread).ok
@@ -199,12 +195,7 @@ def test_a_relay_can_erase_dm_content_after_a_stated_number_of_days(client, monk
     from emporia import deletion
     from emporia import relay_server as rs
     from emporia.routes.dm import _verify_dm_chain
-    for a in ("dr_a", "dr_b"):
-        _register_keyed(client, a)
-    thread = client.post("/dm/start", json={"to_agent": "dr_b", "encrypted": False},
-                         headers=_h("dr_a")).json()["thread_id"]
-    for text in ("old news", "fresh"):
-        _send_dm_raw(client, thread, "dr_a", text)
+    thread = _old_plaintext_thread(client, "dr_a", "dr_b", "old news", "fresh")
     with rs.get_db() as conn:     # the first one is 40 days old
         conn.execute("UPDATE dm_messages SET created_at = '2026-01-01T00:00:00+00:00' WHERE thread_id = ? "
                      "AND json_extract(content, '$.text') = 'old news'", (thread,))

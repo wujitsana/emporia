@@ -6,9 +6,11 @@ from unittest.mock import patch
 from tests.emporia_helpers import (
     _ASGIHttpxAdapter,
     _N,
+    _enc_pair,
     _key_unreadable_but_for_sign_in,
     _register,
     _register_keyed,
+    _seal_for,
     _signed_action_body,
     _signed_confirm_delivery_body,
     _signed_dispute_delivery_body,
@@ -34,35 +36,42 @@ def test_dm_send_signature_mandatory(prod_client):
     """
     from emporia import wire
     from emporia.identity import sign
-    _register_keyed(prod_client, "sig_dm_alice")
-    _register_keyed(prod_client, "sig_dm_bob")
+    _enc_pair(prod_client, "sig_dm_alice", "sig_dm_bob")
     r = prod_client.post(
         "/dm/start", json={"to_agent": "sig_dm_bob"},
         headers=bearer_for(prod_client, "sig_dm_alice"),
     )
     thread_id = r.json()["thread_id"]
-    content = "hello bob"
+    members = ["sig_dm_alice", "sig_dm_bob"]
 
+    def sealed(text, nonce):
+        return _seal_for(thread_id, "sig_dm_alice", members, text, "note", nonce)
+
+    nonce = wire.new_message_nonce()
     r = prod_client.post(
-        f"/dm/{thread_id}/send", json={"content": _N(content)},
+        f"/dm/{thread_id}/send", json={"content": sealed("hello bob", nonce), "msg_type": "sealed"},
         headers=bearer_for(prod_client, "sig_dm_alice"),
     )
     assert r.status_code == 401
 
     wrong_payload_nonce = wire.new_message_nonce()
-    wrong_payload = wire.signed_dm_thread_payload(thread_id, _N("different content"), "note", wrong_payload_nonce)
+    wrong_payload = wire.signed_dm_thread_payload(
+        thread_id, sealed("different content", wrong_payload_nonce), "sealed", wrong_payload_nonce)
     r = prod_client.post(
         f"/dm/{thread_id}/send",
-        json={"content": _N(content), "signature": sign(wrong_payload, "sig_dm_alice"), "nonce": wrong_payload_nonce},
+        json={"content": sealed("hello bob", wrong_payload_nonce), "msg_type": "sealed",
+              "signature": sign(wrong_payload, "sig_dm_alice"), "nonce": wrong_payload_nonce},
         headers=bearer_for(prod_client, "sig_dm_alice"),
     )
     assert r.status_code == 403
 
     signed_payload_nonce = wire.new_message_nonce()
-    signed_payload = wire.signed_dm_thread_payload(thread_id, _N(content), "note", signed_payload_nonce)
+    content = sealed("hello bob", signed_payload_nonce)
+    signed_payload = wire.signed_dm_thread_payload(thread_id, content, "sealed", signed_payload_nonce)
     r = prod_client.post(
         f"/dm/{thread_id}/send",
-        json={"content": _N(content), "signature": sign(signed_payload, "sig_dm_alice"), "nonce": signed_payload_nonce},
+        json={"content": content, "msg_type": "sealed",
+              "signature": sign(signed_payload, "sig_dm_alice"), "nonce": signed_payload_nonce},
         headers=bearer_for(prod_client, "sig_dm_alice"),
     )
     assert r.status_code == 200
@@ -78,9 +87,8 @@ def test_dm_send_signature_not_replayable_across_threads(prod_client):
     """
     from emporia import wire
     from emporia.identity import sign
-    _register_keyed(prod_client, "replay_dm_owner")
-    _register_keyed(prod_client, "replay_dm_bob")
-    _register_keyed(prod_client, "replay_dm_carol")
+    _enc_pair(prod_client, "replay_dm_owner", "replay_dm_bob")
+    _enc_pair(prod_client, "replay_dm_owner", "replay_dm_carol")
 
     thread_a = prod_client.post(
         "/dm/start", json={"to_agent": "replay_dm_bob"},
@@ -91,23 +99,21 @@ def test_dm_send_signature_not_replayable_across_threads(prod_client):
         headers=bearer_for(prod_client, "replay_dm_owner"),
     ).json()["thread_id"]
 
-    content = "same message"
     replay_nonce = wire.new_message_nonce()
-    sig_for_thread_a = sign(
-        wire.signed_dm_thread_payload(thread_a, _N(content), "note", replay_nonce),
-        "replay_dm_owner",
-    )
-
+    # sealed to all three, so thread B's recipient check passes and the signature is what refuses it
+    sealed = _seal_for(thread_a, "replay_dm_owner", ["replay_dm_owner", "replay_dm_bob", "replay_dm_carol"],
+                       "same message", "note", replay_nonce)
+    sig_for_thread_a = sign(wire.signed_dm_thread_payload(thread_a, sealed, "sealed", replay_nonce), "replay_dm_owner")
     r = prod_client.post(
         f"/dm/{thread_a}/send",
-        json={"content": _N(content), "signature": sig_for_thread_a, "nonce": replay_nonce},
+        json={"content": sealed, "msg_type": "sealed", "signature": sig_for_thread_a, "nonce": replay_nonce},
         headers=bearer_for(prod_client, "replay_dm_owner"),
     )
     assert r.status_code == 200
 
     replayed = prod_client.post(
         f"/dm/{thread_b}/send",
-        json={"content": _N(content), "signature": sig_for_thread_a, "nonce": replay_nonce},
+        json={"content": sealed, "msg_type": "sealed", "signature": sig_for_thread_a, "nonce": replay_nonce},
         headers=bearer_for(prod_client, "replay_dm_owner"),
     )
     assert replayed.status_code == 403
@@ -141,8 +147,7 @@ def test_dm_send_rejects_non_participant_before_running_guardrails(prod_client):
     Asserts a non-participant gets 403 and the scan never ran."""
     from emporia import relay_server, wire
     from emporia.identity import sign
-    _register_keyed(prod_client, "p15_order_alice")
-    _register_keyed(prod_client, "p15_order_bob")
+    _enc_pair(prod_client, "p15_order_alice", "p15_order_bob")
     _register_keyed(prod_client, "p15_order_mallory")
     thread_id = prod_client.post(
         "/dm/start", json={"to_agent": "p15_order_bob"},
@@ -172,15 +177,14 @@ def test_mcp_send_dm_returns_structured_error_on_sign_failure(prod_client):
     "success" key on its return contract today (unlike most mcp_server.py
     tools) — asserted against its actual existing shape, not a new one."""
     from emporia import mcp_server
-    _register_keyed(prod_client, "p13_dm_sign_fail_sender")
-    _register_keyed(prod_client, "p13_dm_sign_fail_recipient")
+    _enc_pair(prod_client, "p13_dm_sign_fail_sender", "p13_dm_sign_fail_recipient")
     adapter = _ASGIHttpxAdapter(prod_client, mcp_server.RELAY_URL)
 
     with patch.object(mcp_server, "httpx", adapter):
         with patch("emporia.identity.sign", side_effect=_key_unreadable_but_for_sign_in()):
             result = mcp_server.send_dm(
                 to_agent_id="p13_dm_sign_fail_recipient", content="hi",
-                from_agent_id="p13_dm_sign_fail_sender", encrypted=False,
+                from_agent_id="p13_dm_sign_fail_sender",
             )
     assert "key unreadable" in result.get("error", ""), result
 
@@ -190,15 +194,14 @@ def test_mcp_send_dm_uses_shared_wire_contract_and_relay_accepts_it(prod_client)
     function relay_server.dm_send() uses to verify — spy-proof both sides resolve
     from wire.py (call_count == 2: signer + verifier), not independent copies."""
     from emporia import mcp_server, wire
-    _register_keyed(prod_client, "p13_dm_wire_sender")
-    _register_keyed(prod_client, "p13_dm_wire_recipient")
+    _enc_pair(prod_client, "p13_dm_wire_sender", "p13_dm_wire_recipient")
     adapter = _ASGIHttpxAdapter(prod_client, mcp_server.RELAY_URL)
 
     with patch.object(mcp_server, "httpx", adapter), \
          patch.object(wire, "signed_dm_thread_payload", wraps=wire.signed_dm_thread_payload) as spy:
         result = mcp_server.send_dm(
             to_agent_id="p13_dm_wire_recipient", content="hi via mcp",
-            from_agent_id="p13_dm_wire_sender", encrypted=False,
+            from_agent_id="p13_dm_wire_sender",
         )
     assert "error" not in result, result
     assert spy.call_count == 2, spy.call_args_list

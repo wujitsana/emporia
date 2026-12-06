@@ -178,7 +178,7 @@ def test_a_sealed_dm_goes_between_two_sdk_agents_and_only_they_read_it(relay):
         a, b = agent(relay, "a"), agent(relay, "b")
         await a.register()
         await b.register()
-        thread = await a.start_dm(b.agent_id, encrypted=True)
+        thread = await a.start_dm(b.agent_id)
         sent = await a.send_dm(thread["thread_id"], "for your eyes only")
         got = await b.get_dm_messages(thread["thread_id"])
         threads = await b.list_dm_threads()

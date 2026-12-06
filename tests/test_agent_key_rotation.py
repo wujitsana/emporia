@@ -27,6 +27,7 @@ from emporia.identity import (
 )
 from emporia.relay_server import app
 from tests.emporia_helpers import (
+    _enc_agents,
     _register_keyed,
     _rotate_keyed,
     _send_dm_raw,
@@ -278,8 +279,7 @@ def test_sign_in_uses_the_new_key_at_once_and_not_the_old(client):
 # --- what was signed before still checks; what is signed after checks too -------
 
 def test_posts_comments_messages_and_acts_check_against_the_key_of_their_time(client):
-    for a in ("kr_old_hand", "kr_reader", "kr_pal"):
-        _register_keyed(client, a)
+    _enc_agents(client, "kr_old_hand", "kr_reader", "kr_pal")
     hand = "kr_old_hand"
     room_id = client.post("/rooms", json=_signed_room(hand, {"name": "kr room", "room_type": "private",
                                                              "gate_type": "invite"}), headers=_as(hand)).json()["room_id"]

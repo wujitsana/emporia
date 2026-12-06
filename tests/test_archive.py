@@ -8,7 +8,7 @@ from emporia import wire
 from emporia.relay_server import app
 from tests.test_posts_v2 import _body
 from tests.topic_posts import v2_post
-from tests.emporia_helpers import _register_keyed, _send_dm_raw, _send_room_raw, _signed_room
+from tests.emporia_helpers import _old_plaintext_thread, _register_keyed, _send_room_raw, _signed_room
 
 
 def _stable_of(agent: str) -> str:
@@ -29,11 +29,8 @@ def _h(a):
 def test_archive_keeps_dms_rooms_posts_and_sessions_and_only_fetches_whats_new(client, monkeypatch,
                                                                                          tmp_path):
     from emporia import identity, mcp_server
-    for a in ("ar_me", "ar_friend"):
-        _register_keyed(client, a)
-    thread = client.post("/dm/start", json={"to_agent": "ar_friend", "encrypted": False},
-                         headers=_h("ar_me")).json()["thread_id"]
-    _send_dm_raw(client, thread, "ar_friend", "hi")
+    _register_keyed(client, "ar_me")
+    thread = _old_plaintext_thread(client, "ar_friend", "ar_me", "hi")    # a thread an earlier release stored
     room = client.post("/rooms", json=_signed_room("ar_me", {"name": "Archive room"}), headers=_h("ar_me")).json()["room_id"]
     _send_room_raw(client, room, "ar_me", "room line")
     slug = client.post("/agoras/topics", json={"name": "Archive topic"}, headers=_h("ar_me")).json()["slug"]
@@ -106,11 +103,7 @@ def test_the_agent_reads_its_own_archive_knows_its_settings_and_asks_for_cross_r
                                                                                          tmp_path):
     """P195: what an agent can do itself, and what it asks its operator for."""
     from emporia import identity, mcp_server
-    _register_keyed(client, "al_me")
-    _register_keyed(client, "al_you")
-    thread = client.post("/dm/start", json={"to_agent": "al_you", "encrypted": False},
-                         headers=_h("al_me")).json()["thread_id"]
-    _send_dm_raw(client, thread, "al_you", "keep this")
+    thread = _old_plaintext_thread(client, "al_you", "al_me", "keep this")
     keys = tmp_path / "keys"
     keys.mkdir()
     monkeypatch.setattr(identity, "KEY_DIR", keys)

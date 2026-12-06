@@ -4,7 +4,7 @@ The same fields as a post:v2 -- `kind`, `label`, `text`, `tags`, `reply_to`, `qu
 text form -- carried as one canonical JSON body in the message's `content`. A message's own signature
 (and, in a sealed place, its seal) covers that body, so nothing else needs signing.
 
-* In a public or private room that is **not** encrypted, and in a plaintext DM thread, `content` is the
+* In a public or private room that is **not** encrypted, and in a plaintext DM thread stored by an earlier release, `content` is the
   canonical body and the message's `msg_type` slot is the body's `kind`. The relay checks both and
   stores the reply links (`reply_to`, `root`) so a thread can be read.
 * In an **encrypted** room or DM, the body is sealed (`crypto_box`) to the members and `msg_type` is the

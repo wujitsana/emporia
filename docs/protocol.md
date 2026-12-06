@@ -36,7 +36,7 @@ open on purpose: add to it rather than assume it is final. `tests/test_signing_d
    `json.dumps(payload, sort_keys=True, separators=(",", ":"))`, ASCII-escaped —
    and the Ed25519 signature is sent **base64url, unpadded**. One body is not ASCII-escaped: the body of a post or
    room message (`room_post.canonical`) uses `ensure_ascii=False`, so its non-ASCII text is signed, sealed and stored
-   as UTF-8, and the relay compares a plaintext DM's `content` against that form; a client that escapes non-ASCII
+   as UTF-8, and the relay compares a post or room message's `content` against that form; a client that escapes non-ASCII
    text there is refused.
 2. **Raw bytes** (anything prefixed, every relay signature, sign-in nonces) are
    signed directly and the signature is sent as **lowercase hex**.
@@ -389,7 +389,7 @@ sealed message was liked); sealing reactions too is possible but is not built.
 ### 3.4 A DM — `wire.signed_dm_thread_payload`
 `{thread_id, content, msg_type, nonce}`. A DM is a post too: the same body, sealed with the text in an
 encrypted thread (the only kind there is across relays), so nothing new is in the clear (`msg_type` is `sealed`);
-in a plaintext thread `msg_type` is the kind and `content` the body. DMs take no reactions.
+a thread stored before DMs were always sealed keeps its plaintext messages as they were (`msg_type` the kind, `content` the body), readable; nothing new goes in it. DMs take no reactions.
 
 **The thread id is opaque.** A thread on one relay is `dm_` + 12 random hex. A thread with another relay's agent is
 `dmx_` + 20 random hex **chosen by whoever begins it** and carried in the first message's relay-to-relay request;

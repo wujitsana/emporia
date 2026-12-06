@@ -730,13 +730,14 @@ def test_request_bodies_are_single_sourced_across_both_clients():
         agent._http.post = AsyncMock(return_value=resp)
         agent._bearer_headers = AsyncMock(return_value={})
         agent.get_session = AsyncMock(return_value={"step_number": 0})
-        # P16: send_dm() reads the thread's mode before building the body, so that
-        # an encrypted thread gets sealed content. Stubbed plaintext here — this
-        # test is about which function builds the body, not about encryption.
+        # send_dm() reads the thread, then seals. Sealing is stubbed here: this test is about
+        # which function builds the body, not about encryption.
         agent.get_dm_thread = AsyncMock(
-            return_value={"encrypted": False, "agent_a": "sdk_body_agent", "agent_b": "b"},
+            return_value={"encrypted": True, "agent_a": "sdk_body_agent", "agent_b": "b"},
         )
-        with patch.object(wire, wire_fn, wraps=getattr(wire, wire_fn)) as spy:
+        agent._thread_recipients = AsyncMock(return_value={})
+        with patch.object(wire, wire_fn, wraps=getattr(wire, wire_fn)) as spy, \
+             patch("emporia.crypto_box.seal", return_value={"v": 2}):
             await getattr(agent, method)(**kwargs)
         return spy
 
@@ -750,13 +751,15 @@ def test_request_bodies_are_single_sourced_across_both_clients():
     # --- dm-send envelope, both clients ---
     with patch.object(
         wire, "dm_thread_message_envelope", wraps=wire.dm_thread_message_envelope,
-    ) as spy, patch.object(mcp_server, "_bearer_request") as req:
-        req.return_value = MagicMock(status_code=200, **{"json.return_value": {"thread_id": "t1"}})
-        mcp_server.send_dm(to_agent_id="b", content="hi", from_agent_id="sdk_body_agent", encrypted=False)
+    ) as spy, patch.object(mcp_server, "_bearer_request") as req, \
+         patch("emporia.crypto_box.seal", return_value={"v": 2}), \
+         patch("emporia.mcp_tools.dms._dm_recipients", return_value={}):
+        req.return_value = MagicMock(status_code=200, **{"json.return_value": {"thread_id": "t1", "encrypted": True}})
+        mcp_server.send_dm(to_agent_id="b", content="hi", from_agent_id="sdk_body_agent")
     assert spy.call_count == 1, spy.call_args_list
 
     spy = asyncio.run(sdk_call(
-        "send_dm", "dm_thread_message_envelope", thread_id="t1", content="hi", plaintext_ok=True,
+        "send_dm", "dm_thread_message_envelope", thread_id="t1", content="hi",
     ))
     assert spy.call_count == 1, spy.call_args_list
 

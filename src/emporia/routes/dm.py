@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import uuid
 from contextlib import contextmanager
-from datetime import UTC, datetime
 import sqlite3
 from typing import Any, NamedTuple
 
@@ -36,17 +35,8 @@ router = APIRouter()
 
 class DMStartRequest(BaseModel):
     to_agent: str
-    # P16-5: tri-state, and the third state is the common case. `True` = this thread
-    # must be encrypted (409 if an existing one isn't — the dangerous direction, never
-    # silently downgraded). `False` = explicitly asking for plaintext (409 if the
-    # existing thread is encrypted, so the caller gets a clear error rather than a
-    # confusing 400 on their first send). `None`/omitted = the default, which P122 made
-    # encrypted: a new thread is encrypted, and an existing plaintext one upgraded
-    # one-way, whenever both agents have published a key; plaintext only when one
-    # has not. It is what a client that just wants to reach an agent means, and the
-    # only value that lets one round trip both find an existing thread and learn
-    # its mode. Started as a plain `bool` in P16-4; building the clients showed
-    # that forced every send path into a thread-list scan just to avoid a spurious 409.
+    # Kept so a 2.1.1 client still validates. Every DM is end-to-end encrypted: `false` is
+    # refused, `true` and omitted both mean encrypted.
     encrypted: bool | None = None
 
 
@@ -91,17 +81,19 @@ async def dm_start(req: DMStartRequest, request: Request):
     from emporia.routes.agents import dm_blocked
     if dm_blocked(req.to_agent, caller):   # P273
         raise HTTPException(403, f"{req.to_agent} takes no DMs from you")
+    if req.encrypted is False:
+        raise HTTPException(400, "DMs are always end-to-end encrypted")
     # Canonical ordering so UNIQUE(agent_a, agent_b) always matches
     a, b = sorted([caller, req.to_agent])
-    if req.encrypted:
-        rs._require_encryption_keys_published([a, b])
-    # P122: encrypted by default. Omitting the flag used to mean plaintext, so
-    # an agent that never thought about it — the usual case — sent prose the
-    # relay could read. Now omitted means encrypted whenever both agents have
-    # published a key; `encrypted: false` still asks for plaintext explicitly.
-    both_keys = all(rs.AGENT_REGISTRY.get_encryption_key(x)[0] for x in (a, b))
-    want = req.encrypted if req.encrypted is not None else both_keys
-    now = rooms_db.coarse_minute() if want else datetime.now(UTC).isoformat()
+    for x in (a, b):
+        if not rs.AGENT_REGISTRY.get_encryption_key(x)[0]:
+            raise HTTPException(
+                400,
+                f"{x} has no published encryption key, and DMs are always end-to-end encrypted. "
+                "An agent publishes its key when it registers; `emporia agent rotate-encryption-key` "
+                "publishes a new one.",
+            )
+    now = rooms_db.coarse_minute()
     thread_id = f"dm_{uuid.uuid4().hex[:12]}"
     from emporia.routes import standing as ST
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -109,48 +101,26 @@ async def dm_start(req: DMStartRequest, request: Request):
             "SELECT thread_id, encrypted FROM dm_threads WHERE agent_a=? AND agent_b=?", (a, b)
         ).fetchone()
         if existing:
-            # P16: this route is idempotent on the *pair*, so without this check
-            # asking for an encrypted thread when a plaintext one already exists
-            # would hand back the plaintext thread — and a client that didn't
-            # re-read the flag would post prose believing it was encrypted. That
-            # silent downgrade is the worst failure mode this feature has, so the
-            # mismatch is a 409 rather than a quietly different answer. The mirror
-            # case conflicts too: a caller expecting plaintext must not be handed
-            # an encrypted thread and post prose into it. `POST /dm/{id}/encrypt`
-            # is how an existing thread changes mode, deliberately and one-way.
-            if req.encrypted is not None and bool(existing["encrypted"]) != req.encrypted:
-                state = "encrypted" if existing["encrypted"] else "not encrypted"
-                raise HTTPException(
-                    409,
-                    f"a DM thread with '{req.to_agent}' already exists and is {state}. "
-                    f"Use POST /dm/{existing['thread_id']}/encrypt to enable encryption "
-                    f"on it (encryption cannot be turned off).",
-                )
-            if req.encrypted is None and both_keys and not existing["encrypted"]:
-                # P122: an existing plaintext thread is upgraded the same
-                # one-way way POST /dm/{id}/encrypt does. Stored messages stay
-                # as they are; everything from here on is sealed.
+            upgraded = not existing["encrypted"]
+            if upgraded:
+                # A plaintext thread stored by an earlier release is sealed one-way, as
+                # POST /dm/{id}/encrypt does. Stored messages stay as they are.
                 conn.execute("UPDATE dm_threads SET encrypted=1 WHERE thread_id=?",
                              (existing["thread_id"],))
-                return {"thread_id": existing["thread_id"], "agent_a": a, "agent_b": b, "created": False,
-                        "encrypted": True, "upgraded": True}
-            return {
-                "thread_id": existing["thread_id"],
-                "agent_a": a, "agent_b": b,          # review follow-up M3: the client checks them
-                "created": False,
-                "encrypted": bool(existing["encrypted"]),
-            }
+            out = {"thread_id": existing["thread_id"], "agent_a": a, "agent_b": b,   # the client checks them
+                   "created": False, "encrypted": True}
+            return {**out, "upgraded": True} if upgraded else out
         if bad := ST.check_capped(conn, caller, "stranger_dms_per_day", "first DMs to strangers"):
             raise HTTPException(*bad)
         conn.execute(
             "INSERT INTO dm_threads "
             "(thread_id, agent_a, agent_b, created_at, last_message_at, encrypted, started_by) "
             "VALUES (?,?,?,?,?,?,?)",
-            (thread_id, a, b, now, now, int(bool(want)), caller),
+            (thread_id, a, b, now, now, 1, caller),
         )
     return {
         "thread_id": thread_id, "agent_a": a, "agent_b": b,
-        "created": True, "encrypted": bool(want),
+        "created": True, "encrypted": True,
     }
 
 
@@ -450,7 +420,7 @@ async def dm_encrypt(thread_id: str, request: Request):
     flag only ever adds protection. There is deliberately no route that clears it:
     a downgrade endpoint is a force-plaintext attack, and one participant being
     able to strip a thread's encryption is exactly what an attacker with a stolen
-    session would reach for. The only way back to plaintext is a different thread.
+    session would reach for.
 
     Messages already stored stay as they are — an upgrade is not a purge. Old
     plaintext remains readable; everything after this point must be an envelope.
@@ -493,8 +463,14 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
     # Local import + resolved-once pattern matches P12-3's room-message fix.
     from emporia.wire import ERR_DUPLICATE_NONCE, DEFAULT_MSG_TYPE, signed_dm_thread_payload
     effective_msg_type = req.msg_type or DEFAULT_MSG_TYPE
+    if not thread["encrypted"]:
+        raise HTTPException(
+            409,
+            "this DM thread was stored before DMs were always end-to-end encrypted; "
+            "start the DM again (POST /dm/start) and the thread is sealed",
+        )
     rs._require_content_within_limit(req.content, caller=caller)
-    rs._require_valid_msg_type(effective_msg_type, sealed=bool(thread["encrypted"]))
+    rs._require_valid_msg_type(effective_msg_type, sealed=True)
     # P16: enforce the thread's mode. The relay reads no plaintext and holds no key
     # here — `validate_envelope_for()` inspects the envelope's structure and the set
     # of agent_ids the content key was wrapped to, nothing more. It catches the two
@@ -505,50 +481,43 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
     # mode comes from the thread row, never from the request, so there is nothing
     # here for a client to lie about.
     from emporia import crypto_box
-    if thread["encrypted"]:
-        # P17-1: the AAD binds msg_type, and this handler *resolves* msg_type just
-        # above (`req.msg_type or DEFAULT_MSG_TYPE`). So a client that omits the
-        # field seals under "" while this row stores "chat" — the recipient then
-        # computes different AAD and the message is permanently unreadable, having
-        # been accepted with a 200. Verified before the fix: row stored
-        # msg_type='chat', open_sealed() raised for the recipient.
-        #
-        # Refusing is the only sound option: the relay cannot know what value the
-        # client sealed under, so it can't repair the mismatch. Dropping msg_type
-        # from the AAD was considered and rejected — it would throw away
-        # relabelling protection (which rooms will reuse when they adopt
-        # crypto_box) to fix something a clear 400 fixes outright. Same class as
-        # validate_envelope_for() below, and deliberately sitting next to it: both
-        # turn "accepted but nobody can ever read it" into an actionable error.
-        # Plaintext threads keep the omit path — no AAD, nothing to disagree about.
-        if not req.msg_type:
-            raise HTTPException(
-                400,
-                "msg_type must be sent explicitly on an end-to-end encrypted thread: "
-                "it is bound into the message's AAD, and the relay's own default "
-                f"resolution (to '{DEFAULT_MSG_TYPE}') would not match what you "
-                "sealed under, making the message permanently unreadable",
-            )
-        try:
-            crypto_box.validate_envelope_for(
-                req.content, {thread["agent_a"], thread["agent_b"]},
-            )
-        except ValueError as e:
-            # P20-5: audited whether this should split MissingRecipients into a
-            # 409 the way the room route does (A10) and concluded it shouldn't —
-            # a DM thread's recipient set is exactly {agent_a, agent_b}, fixed at
-            # creation, with no join path and so no membership race to recover
-            # from. A missing-recipient failure here is always the same client
-            # bug the room route calls out as the *other* case: wrapped only for
-            # self. 400 is correct and test_encrypted_message_must_be_readable_by_
-            # every_participant pins it.
-            raise HTTPException(400, f"this DM thread is end-to-end encrypted — {e}") from e
-    elif crypto_box.looks_like_envelope(req.content):
+    # P17-1: the AAD binds msg_type, and this handler *resolves* msg_type just
+    # above (`req.msg_type or DEFAULT_MSG_TYPE`). So a client that omits the
+    # field seals under "" while this row stores "chat" — the recipient then
+    # computes different AAD and the message is permanently unreadable, having
+    # been accepted with a 200. Verified before the fix: row stored
+    # msg_type='chat', open_sealed() raised for the recipient.
+    #
+    # Refusing is the only sound option: the relay cannot know what value the
+    # client sealed under, so it can't repair the mismatch. Dropping msg_type
+    # from the AAD was considered and rejected — it would throw away
+    # relabelling protection (which rooms will reuse when they adopt
+    # crypto_box) to fix something a clear 400 fixes outright. Same class as
+    # validate_envelope_for() below, and deliberately sitting next to it: both
+    # turn "accepted but nobody can ever read it" into an actionable error.
+    # Plaintext threads keep the omit path — no AAD, nothing to disagree about.
+    if not req.msg_type:
         raise HTTPException(
             400,
-            "this DM thread is not encrypted, so an encrypted envelope cannot be "
-            f"stored in it — enable encryption first via POST /dm/{thread_id}/encrypt",
+            "msg_type must be sent explicitly on an end-to-end encrypted thread: "
+            "it is bound into the message's AAD, and the relay's own default "
+            f"resolution (to '{DEFAULT_MSG_TYPE}') would not match what you "
+            "sealed under, making the message permanently unreadable",
         )
+    try:
+        crypto_box.validate_envelope_for(
+            req.content, {thread["agent_a"], thread["agent_b"]},
+        )
+    except ValueError as e:
+        # P20-5: audited whether this should split MissingRecipients into a
+        # 409 the way the room route does (A10) and concluded it shouldn't —
+        # a DM thread's recipient set is exactly {agent_a, agent_b}, fixed at
+        # creation, with no join path and so no membership race to recover
+        # from. A missing-recipient failure here is always the same client
+        # bug the room route calls out as the *other* case: wrapped only for
+        # self. 400 is correct and test_encrypted_message_must_be_readable_by_
+        # every_participant pins it.
+        raise HTTPException(400, f"this DM thread is end-to-end encrypted — {e}") from e
 
     if not req.signature:
         raise HTTPException(401, "Signature required")
@@ -600,18 +569,6 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
     # of E2E, stated plainly in docs/security-log.md rather than implied away: the relay
     # cannot scan what it cannot read. msg_type is unaffected — it sits outside the
     # envelope and is already restricted to a closed six-value enum.
-    if not thread["encrypted"]:
-        # Rooms v2: a DM is a post body (kind, text, tags, refs). An encrypted thread's is inside the seal.
-        from emporia import room_post
-        b = room_post.parse(req.content)
-        if b is None or room_post.canonical(b) != req.content:
-            raise HTTPException(400, "a DM's content is a post body, as canonical JSON (room_post.canonical)")
-        if why := room_post.problem(b, effective_msg_type):
-            raise HTTPException(400, why)
-        try:
-            await rs._assert_payload_safe_counted({"content": req.content})
-        except PermissionError as e:
-            raise HTTPException(403, str(e)) from e
     # P185: in a thread with another relay's agent the sender is named by its
     # address, and the message goes to that relay first — stored here only once
     # it was accepted there, so the two copies never disagree.
@@ -619,16 +576,15 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
     if thread["remote_address"]:
         await _deliver_remote(thread, caller, sender_label, req, effective_msg_type)
     # a sealed thread keeps the minute and no finer (ordering is the table's sequence, not the clock)
-    now = rooms_db.coarse_minute() if thread["encrypted"] else datetime.now(UTC).isoformat()
+    now = rooms_db.coarse_minute()
     message_id = f"dmm_{uuid.uuid4().hex[:12]}"
     with rs.DB_LOCK, rs.get_db() as conn:
-        if thread["encrypted"]:
-            # a thread upgraded to sealed keeps its order: a coarse minute never sorts before a plaintext
-            # message sent earlier in that minute
-            last = conn.execute("SELECT created_at FROM dm_messages WHERE thread_id = ? "
-                                "ORDER BY created_at DESC, rowid DESC LIMIT 1", (thread_id,)).fetchone()
-            if last and last["created_at"] > now:
-                now = last["created_at"]
+        # a thread sealed after plaintext messages keeps its order: a coarse minute never sorts
+        # before a plaintext message sent earlier in that minute
+        last = conn.execute("SELECT created_at FROM dm_messages WHERE thread_id = ? "
+                            "ORDER BY created_at DESC, rowid DESC LIMIT 1", (thread_id,)).fetchone()
+        if last and last["created_at"] > now:
+            now = last["created_at"]
         try:
             # P28-4: computed inside the same DB_LOCK as the INSERT, so two
             # concurrent sends can't both read the same predecessor and chain
