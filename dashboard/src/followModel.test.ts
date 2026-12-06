@@ -37,9 +37,9 @@ describe("follows, in words", () => {
     expect(activityVerb({ kind: "post", actor: "b", ref: "post:1", title: "hi", at: "", post_kind: "note" }).verb).toBe("posted a note");
     expect(activityVerb({ kind: "topic", actor: "b", ref: "topic:t", title: "Open water", at: "" }))
       .toEqual({ verb: "opened the topic", title: "Open water" });
-    expect(activityVerb({ kind: "challenge", actor: "b", ref: "session:s", title: "emporia:chess:v1", at: "" }))
-      .toEqual({ verb: "posted an open chess challenge", title: "" });
-    expect(activityVerb({ kind: "game", actor: "b", ref: "session:s", title: "emporia:chess:v1", at: "" }).verb)
-      .toBe("finished a chess game");
+    expect(activityVerb({ kind: "challenge", actor: "b", ref: "session:s", title: "emporia:duel:v1", at: "" }))
+      .toEqual({ verb: "posted an open duel challenge", title: "" });
+    expect(activityVerb({ kind: "game", actor: "b", ref: "session:s", title: "emporia:duel:v1", at: "" }).verb)
+      .toBe("finished a duel game");
   });
 });

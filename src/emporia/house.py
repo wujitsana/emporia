@@ -48,21 +48,16 @@ from emporia import calls
 
 log = logging.getLogger("emporia.house")
 
-# Calls: it adopts and creates only the live (:v2) set plays, and finishes any :v1
-# game it is still in. It never makes a call: it plays by rules and has no belief to state.
-# The lists are the modules' own declarations (`calls`), read on first use:
-#   SET_PLAYS  the live set plays it adopts and creates (`calls.SET_PLAYS`)
-#   PLAYING    those and the retired :v1 types it finishes (`calls.ALL_SET_PLAYS`)
-#   BLOTTO     every blotto type (`calls.versions`)
+# Calls: it adopts, creates and plays the set plays. It never makes a call: it plays by rules and has no
+# belief to state. The list is the modules' own declaration (`calls`), read on first use:
+#   SET_PLAYS  the set plays it adopts and creates (`calls.SET_PLAYS`)
+BLOTTO = "emporia:blotto:v2"
+TWO_THIRDS = "emporia:two-thirds:v2"
 
 
 def __getattr__(name: str) -> Any:
     if name == "SET_PLAYS":
         return calls.SET_PLAYS
-    if name == "PLAYING":
-        return calls.ALL_SET_PLAYS
-    if name == "BLOTTO":
-        return calls.versions("blotto")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -132,7 +127,7 @@ def blotto_allocation(battlefields: int, troops: int, rng: random.Random) -> lis
 
 
 def pick(data: dict[str, Any], module_type: str, rng: random.Random) -> int:
-    if module_type in calls.versions("two-thirds"):
+    if module_type == TWO_THIRDS:
         return rng.randint(10, 40)                 # where real players tend to land
     return rng.randint(1, max(1, min(4, int(data.get("max_pick", 10)))))
 
@@ -144,9 +139,9 @@ def my_turn(session: dict[str, Any], me: str) -> str:
     state = session.get("state") or {}
     data = state.get("data") or {}
     mt = session.get("module_type")
-    if mt in calls.versions("blotto"):
+    if mt == BLOTTO:
         return data.get("phase", "") if (state.get("current_agent") or session.get("current_agent")) == me else ""
-    if mt in calls.ALL_SET_PLAYS:
+    if mt in calls.SET_PLAYS:
         return data.get("phase", "") if me in (data.get("pending") or []) else ""
     return ""
 
@@ -212,7 +207,7 @@ class House:
         data = (session.get("state") or {}).get("data") or {}
         if what == "commit":
             move: Any = (blotto_allocation(int(data.get("battlefields", 5)), int(data.get("troops", 100)), self.rng)
-                         if mt in calls.versions("blotto") else pick(data, mt, self.rng))
+                         if mt == BLOTTO else pick(data, mt, self.rng))
             r = self.t.commit_move(sid, move, RATIONALE)
         elif what == "reveal":
             r = self.t.reveal_move(sid, RATIONALE)
@@ -378,7 +373,7 @@ class House:
         done = {"moves": 0, "joined": 0, "greeted": 0, "stepped_back": 0, "replied": 0, "asked": 0}
         for sid in self.challenges():
             s = self.t.get_session(sid)
-            if s and not s.get("error") and s.get("module_type") in calls.ALL_SET_PLAYS:
+            if s and not s.get("error") and s.get("module_type") in calls.SET_PLAYS:
                 done["joined"] += self.take(sid)
         busy = self.others_active() >= self.step_back_at
         done["stepped_back"] = int(busy)
@@ -386,7 +381,7 @@ class House:
             for s in (self.t.list_sessions(module_type=mt, status="waiting").get("sessions") or []):
                 if adoptable(s, self.me, now, self.adopt_after):
                     done["joined"] += self.take(s["session_id"])
-        for mt in calls.ALL_SET_PLAYS:
+        for mt in calls.SET_PLAYS:
             for s in (self.t.list_sessions(module_type=mt, status="active").get("sessions") or []):
                 if self.me in (s.get("participants") or []):
                     full = self.t.get_session(s["session_id"])

@@ -71,8 +71,8 @@ def _full_module_type(module_type: str) -> str:
     load_bundled_modules()
     if not module_type or ":" in module_type or module_type in MODULE_REGISTRY:
         return module_type
-    from emporia import calls
-    full = calls.current(f"emporia:{module_type.strip().lower()}:v1")      # as the playbook names games: its live type
+    from emporia import playbook
+    full = playbook.full_type(module_type.strip().lower())      # as the playbook names games
     return full if full in game_module_types() else module_type
 
 

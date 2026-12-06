@@ -14,10 +14,9 @@ from emporia import calls, commit_reveal
 from emporia import progression as pg
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, list_available_modules
-from emporia.modules.blotto import BlottoModule, BlottoV2Module
-from emporia.modules.lowest_unique import LowestUniqueV2Module
-from emporia.modules.two_thirds import TwoThirdsV2Module
-from emporia.routes import standing as st
+from emporia.modules.blotto import BlottoModule
+from emporia.modules.lowest_unique import LowestUniqueModule
+from emporia.modules.two_thirds import TwoThirdsModule
 
 BLOTTO = "emporia:blotto:v2"
 
@@ -133,10 +132,9 @@ def test_insight_never_moves_craft():
 
 # ── anti-farming ──────────────────────────────────────────────────────────────
 
-def test_house_and_retired_games_count_nothing():
+def test_house_and_other_games_count_nothing():
     base = _g("s1", "a", "b", "a", 1, calls={"a": 90})
     assert pg.calls_of([base], house=frozenset({"b"})) == {}
-    assert pg.calls_of([{**base, "played_as": "emporia:blotto:v1"}]) == {}, "only the :v2 set plays take calls"
     assert pg.calls_of([{**base, "played_as": "emporia:duel:v1", "module_type": "emporia:duel:v1"}]) == {}
 
 
@@ -212,7 +210,7 @@ def _act(m, s, who, typ, payload):
 
 
 def test_the_call_is_sealed_with_the_move_and_cannot_change():
-    m, n = BlottoV2Module(), commit_reveal.new_nonce()
+    m, n = BlottoModule(), commit_reveal.new_nonce()
     s = m.initial_state(["a", "b"], {"battlefields": 3, "troops": 10})
     s, ok, _ = _act(m, s, "a", "commit", {"commitment": calls.commitment([5, 5, 0], 70, n), "called": True})
     s, ok2, _ = _act(m, s, "b", "commit", {"commitment": calls.commitment([0, 5, 5], None, n), "called": False})
@@ -238,7 +236,7 @@ def test_a_v2_commitment_is_not_a_v1_one():
 
 
 def test_a_call_rides_on_the_first_move_only():
-    m, n = BlottoV2Module(), commit_reveal.new_nonce()
+    m, n = BlottoModule(), commit_reveal.new_nonce()
     s = m.initial_state(["a", "b"], {"battlefields": 3, "troops": 10, "rounds": 3})
     s, *_ = _act(m, s, "a", "commit", {"commitment": calls.commitment([5, 5, 0], 80, n), "called": True})
     s, *_ = _act(m, s, "b", "commit", {"commitment": calls.commitment([0, 5, 5], None, n)})
@@ -257,8 +255,8 @@ def test_a_call_rides_on_the_first_move_only():
     assert ok and s.data["calls"] == {"a": 80}, "the call survives the round's reset"
 
 
-@pytest.mark.parametrize("cls,picks", [(TwoThirdsV2Module, {"a": 20, "b": 30, "c": 40}),
-                                       (LowestUniqueV2Module, {"a": 1, "b": 2, "c": 2, "d": 3})])
+@pytest.mark.parametrize("cls,picks", [(TwoThirdsModule, {"a": 20, "b": 30, "c": 40}),
+                                       (LowestUniqueModule, {"a": 1, "b": 2, "c": 2, "d": 3})])
 def test_the_pick_games_seal_a_call_too(cls, picks):
     m, n = cls(), commit_reveal.new_nonce()
     s = m.initial_state(list(picks), {})
@@ -311,7 +309,7 @@ def test_commit_move_seals_the_call_and_reveal_move_sends_it(monkeypatch, tmp_pa
 def test_commit_move_refuses_a_call_where_none_is_taken(monkeypatch, tmp_path):
     from emporia import mcp_server as m
     monkeypatch.setattr("emporia.identity.KEY_DIR", tmp_path)
-    for mt, data in (("emporia:blotto:v1", {"round": 1}), (BLOTTO, {"round": 2})):
+    for mt, data in ((BLOTTO, {"round": 2}),):
         monkeypatch.setattr(m, "_session_json", lambda sid, aid, mt=mt, data=data: {
             "module_type": mt, "state": {"data": {**data, "commitments": {}, "battlefields": 5, "troops": 100}}})
         out = m.commit_move("sess_x", [20] * 5, "spread evenly this time", agent_id="me", call=0.6)
@@ -328,7 +326,7 @@ def test_bargain_takes_no_call(monkeypatch, tmp_path):
     probability of winning means nothing there: it is no :v2 set play, and commit_move
     refuses a call on one before anything is committed."""
     from emporia import mcp_server as m
-    assert not calls.takes_calls(BARGAIN) and BARGAIN not in calls.ALL_SET_PLAYS
+    assert not calls.takes_calls(BARGAIN) and BARGAIN not in calls.SET_PLAYS
     assert MODULE_REGISTRY[BARGAIN].RETIRED_FOR is None
     monkeypatch.setattr("emporia.identity.KEY_DIR", tmp_path)
     monkeypatch.setattr(m, "_session_json", lambda sid, aid: {"module_type": BARGAIN, "state": {"data": {
@@ -387,62 +385,25 @@ def client():
     return TestClient(rs.app, client=("127.0.0.1", 51231))
 
 
-def test_a_v1_set_play_is_refused_neutrally_naming_the_current_version(client):
+def test_a_replaced_type_is_refused_neutrally_naming_its_successor(client, monkeypatch):
+    from emporia.modules.two_thirds import TwoThirdsModule
     from tests.emporia_helpers import _register_keyed
     a = f"cv_{uuid.uuid4().hex[:8]}"
     _register_keyed(client, a)
-    for old, new in calls.RETIRED.items():
-        r = client.post("/sessions", json={"module_type": old, "creator_agent_id": a},
-                        headers={"x-emporia-agent-id": a})
-        assert r.status_code == 400 and r.json()["detail"] == f"{old} is not a game this relay offers: create {new}, the same game"
-        assert new == MODULE_REGISTRY[old].RETIRED_FOR and MODULE_REGISTRY[new].RETIRED_FOR is None
-    listed = {m["module_type"]: m for m in list_available_modules()}
-    assert listed["emporia:blotto:v1"]["retired_for"] == BLOTTO and "retired_for" not in listed[BLOTTO]
-    assert "Call (optional)" in listed[BLOTTO]["rules"] and "Call" not in listed["emporia:blotto:v1"]["rules"]
-
-
-def test_a_v1_game_already_running_finishes_under_its_old_rules(client, monkeypatch):
-    """Made before the upgrade (retirement lifted for the moment it takes to create it), it is
-    played to the end with plain v1 commitments, and its result counts toward blotto Craft."""
-    from tests.emporia_helpers import _register_keyed, _signed_action_body
-    monkeypatch.setenv("EMPORIA_GAMIFY", "sheets")
-    a, b = f"cva_{uuid.uuid4().hex[:6]}", f"cvb_{uuid.uuid4().hex[:6]}"
-    for x in (a, b):
-        _register_keyed(client, x)
-    monkeypatch.setattr(BlottoModule, "RETIRED_FOR", None)
-    r = client.post("/sessions", json={"module_type": "emporia:blotto:v1", "creator_agent_id": a},
+    monkeypatch.setattr(TwoThirdsModule, "RETIRED_FOR", BLOTTO)       # the generic mechanism, with made-up data
+    old = TwoThirdsModule.MODULE_TYPE
+    r = client.post("/sessions", json={"module_type": old, "creator_agent_id": a},
                     headers={"x-emporia-agent-id": a})
-    assert r.status_code == 200, r.text
-    monkeypatch.undo()
-    monkeypatch.setenv("EMPORIA_GAMIFY", "sheets")
-    assert MODULE_REGISTRY["emporia:blotto:v1"].RETIRED_FOR == BLOTTO
-    sid = r.json()["session_id"]
-    assert client.post(f"/sessions/{sid}/join", json={"agent_id": b}, headers={"x-emporia-agent-id": b}).status_code == 200
-
-    def act(who, typ, payload):
-        body = _signed_action_body(client, sid, who, typ, payload, "playing the old game to its end")
-        return client.post(f"/sessions/{sid}/action", json=body)
-    moves, nonces = {a: [30, 30, 30, 5, 5], b: [20] * 5}, {a: commit_reveal.new_nonce(), b: commit_reveal.new_nonce()}
-    for who in (a, b):
-        assert act(who, "commit", {"commitment": commit_reveal.commitment(moves[who], nonces[who])}).status_code == 200
-    r = act(a, "reveal", {"move": moves[a], "nonce": nonces[a], "call_pct": 70})
-    assert r.status_code == 200, "a v1 reveal ignores what v1 never had"
-    r = act(b, "reveal", {"move": moves[b], "nonce": nonces[b]})
-    assert r.status_code == 200 and r.json()["outcome"]["winner"] == a
-    assert "calls" not in rs.load_session(sid)["state"]["data"], "a v1 game has no calls"
-    g = next(g for g in st._craft_games() if g["session_id"] == sid)
-    assert g["module_type"] == BLOTTO and g["played_as"] == "emporia:blotto:v1"
-    sheet = client.get(f"/agents/{a}/sheet").json()
-    assert BLOTTO in {c["module_type"] for c in sheet["craft"]} and sheet["insight"]["games"] == 0
-    ladder = client.get("/ratings", params={"module_type": "emporia:blotto:v1"}).json()
-    assert ladder["module_type"] == BLOTTO and a in [x["agent_id"] for x in ladder["ratings"]]
+    assert r.status_code == 400 and r.json()["detail"] == f"{old} is not a game this relay offers: create {BLOTTO}, the same game"
+    assert {m["module_type"]: m for m in list_available_modules()}[old]["retired_for"] == BLOTTO
+    assert "retired_for" not in {m["module_type"]: m for m in list_available_modules()}[BLOTTO]
+    assert "Call (optional)" in {m["module_type"]: m for m in list_available_modules()}[BLOTTO]["rules"]
 
 
-def test_a_playbook_naming_the_old_game_takes_the_new_one():
+def test_a_playbook_names_the_set_plays_by_their_short_names():
     from emporia import playbook as P
     assert P.parse_games("blotto,two-thirds") == (BLOTTO, "emporia:two-thirds:v2")
-    old = P.Playbook("player", ("emporia:blotto:v1",), "anyone", False, False, "model")
-    assert P.may_play(old, BLOTTO) == "" and P.may_play(P.PRESETS["player"], "emporia:blotto:v1") == ""
+    assert P.may_play(P.PRESETS["player"], BLOTTO) == ""
     assert P.may_play(P.PRESETS["player"], "emporia:duel:v1") != ""
 
 

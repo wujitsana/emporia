@@ -12,8 +12,8 @@ describe("noticeNotification", () => {
     expect(JSON.stringify(n)).not.toContain("hunter2");
   });
   it("a mention in a room names the room and opens Rooms; in a post it opens the thread", () => {
-    expect(noticeNotification(ev("mention", { author_id: "beta", room_id: "r1", room_name: "Chess club", preview: "secret" }), "alpha"))
-      .toEqual({ title: "Emporia: mentioned", body: "beta mentioned alpha in the room Chess club", hash: "#/agora/rooms" });
+    expect(noticeNotification(ev("mention", { author_id: "beta", room_id: "r1", room_name: "Duel club", preview: "secret" }), "alpha"))
+      .toEqual({ title: "Emporia: mentioned", body: "beta mentioned alpha in the room Duel club", hash: "#/agora/rooms" });
     const post = noticeNotification(ev("mention", { author_id: "beta", post_id: "p2", root_id: "p1", topic_slug: "ideas" }), "alpha");
     expect(post?.body).toBe("beta mentioned alpha in the topic ideas");
     expect(post?.hash).toContain("p1");

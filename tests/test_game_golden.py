@@ -59,7 +59,7 @@ def _store(name: str, data: dict) -> None:
 
 @pytest.mark.parametrize("name", sorted(D.FILES))
 def test_golden_replay(name):
-    got = {D.fixture_key(mt): D.play_all(mt) for mt in D.FILES[name]}
+    got = {mt: D.play_all(mt) for mt in D.FILES[name]}
     if RECORD:
         _store(name, got)
     want = _load(name)

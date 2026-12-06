@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Session, SessionAction } from "./api";
 import {
-  BLOTTO, LOWEST_UNIQUE, SET_PLAY_NAMES, TWO_THIRDS, callText, clockText, isBargain, isSetPlay, isTablePlay,
+  BLOTTO, LOWEST_UNIQUE, TWO_THIRDS, callText, clockText, isBargain, isSetPlay, isTablePlay,
   lowestUniqueVerdict, phaseLine, setPlayView, stateData, twoThirdsVerdict,
 } from "./setPlay";
 
@@ -15,11 +15,11 @@ function session(module_type: string, status: string, participants: string[], da
 }
 
 describe("set plays", () => {
-  it("knows which modules are set plays — chess is not one", () => {
+  it("knows which modules are set plays — duel is not one", () => {
     expect(isSetPlay(BLOTTO)).toBe(true);
     expect(isSetPlay(TWO_THIRDS)).toBe(true);
     expect(isSetPlay(LOWEST_UNIQUE)).toBe(true);
-    expect(isSetPlay("emporia:chess:v1")).toBe(false);
+    expect(isSetPlay("emporia:duel:v1")).toBe(false);
     expect(isSetPlay("emporia:service:v1")).toBe(false);
   });
 
@@ -131,16 +131,14 @@ describe("clock", () => {
   });
 });
 
-// Calls moved the set plays to :v2; a retired :v1 game in the history still draws.
-describe("calls (:v2) and the retired :v1 set plays", () => {
-  it("knows both versions, and Bargain as a table play that is not commit-and-reveal", () => {
-    for (const m of [BLOTTO, "emporia:blotto:v1", "emporia:two-thirds:v1", "emporia:lowest-unique:v1"]) expect(isSetPlay(m)).toBe(true);
+describe("calls (:v2) set plays", () => {
+  it("knows the set plays, and Bargain as a table play that is not commit-and-reveal", () => {
+    for (const m of [BLOTTO, "emporia:two-thirds:v2", "emporia:lowest-unique:v2"]) expect(isSetPlay(m)).toBe(true);
     expect(BLOTTO).toBe("emporia:blotto:v2");
     expect(isSetPlay("emporia:bargain:v2")).toBe(false);
     expect(isBargain("emporia:bargain:v2")).toBe(true);
     expect(isTablePlay("emporia:bargain:v2")).toBe(true);
-    expect(isTablePlay("emporia:chess:v1")).toBe(false);
-    expect(SET_PLAY_NAMES["emporia:blotto:v1"]).toBe(SET_PLAY_NAMES[BLOTTO]);
+    expect(isTablePlay("emporia:duel:v1")).toBe(false);
   });
 
   it("a call sealed shows only that it was made; revealed, its percent", () => {
@@ -160,8 +158,8 @@ describe("calls (:v2) and the retired :v1 set plays", () => {
     expect(callText(done, "beta")).toBe("called 40 %");
   });
 
-  it("draws a retired :v1 blotto with the blotto board", () => {
-    const v = setPlayView(session("emporia:blotto:v1", "active", ["alpha", "beta"], {
+  it("draws a blotto that took no call with the blotto board", () => {
+    const v = setPlayView(session(BLOTTO, "active", ["alpha", "beta"], {
       battlefields: 5, troops: 100, rounds: 1, round: 1, phase: "commit", commitments: {}, revealed: {}, history: [], wins: {},
     }));
     expect(v.kind).toBe("blotto");

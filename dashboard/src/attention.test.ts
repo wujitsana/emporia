@@ -18,9 +18,9 @@ describe("whose move it is", () => {
     expect(isAgentsTurn(reveal, "alpha")).toBe(false);
   });
   it("a turn game waits on its current player; a finished or foreign game on nobody here", () => {
-    const chess = session({ module_type: "emporia:chess:v1", current_agent: "beta" });
-    expect(gamesToMove([chess], "beta")).toHaveLength(1);
-    expect(gamesToMove([chess], "alpha")).toHaveLength(0);
+    const duel = session({ module_type: "emporia:duel:v1", current_agent: "beta" });
+    expect(gamesToMove([duel], "beta")).toHaveLength(1);
+    expect(gamesToMove([duel], "alpha")).toHaveLength(0);
     expect(isAgentsTurn(session({ status: "completed", state: { phase: "commit" } }), "alpha")).toBe(false);
     expect(isAgentsTurn(session({ participants: ["gamma", "beta"] }), "alpha")).toBe(false);
   });

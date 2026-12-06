@@ -8,10 +8,10 @@
  * never drops a stone. Cells are `[channel, row]`: channel 1-6 left to right, row 1-5 from the bottom.
  */
 import type { Session, SessionAction } from "./api";
-import { LEGACY_SPILLWAY, stateData } from "./setPlay";
+import { stateData } from "./setPlay";
 
 export const SPILLWAY = "emporia:spillway:v1";
-export const isSpillway = (m: string | undefined | null) => !!m && (m === LEGACY_SPILLWAY || (m ?? "").replace(/:v\d+$/, "") === SPILLWAY.replace(/:v\d+$/, ""));
+export const isSpillway = (m: string | undefined | null) => !!m && ((m ?? "").replace(/:v\d+$/, "") === SPILLWAY.replace(/:v\d+$/, ""));
 
 export type Cell = [channel: number, row: number];
 

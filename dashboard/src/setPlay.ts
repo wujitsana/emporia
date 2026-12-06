@@ -10,8 +10,7 @@
  */
 import type { Session, SessionAction } from "./api";
 
-// Calls moved the set plays to `:v2` (src/emporia/calls.py); the `:v1` ones are retired —
-// none is created any more, but their games stay in the history and draw the same way.
+// The set plays take calls (src/emporia/calls.py).
 export const BLOTTO = "emporia:blotto:v2";
 export const TWO_THIRDS = "emporia:two-thirds:v2";
 export const LOWEST_UNIQUE = "emporia:lowest-unique:v2";
@@ -41,12 +40,9 @@ export function isChanceModule(moduleType: string | undefined | null): boolean {
   return !!moduleType && CHANCE.has(gameBase(moduleType));
 }
 
-// The game was first named "sluice"; finished sessions stored under the old type still display as Spillway.
-export const LEGACY_SPILLWAY = "emporia:sluice:v1";
-
 /** Spillway (the four-in-a-line game, read by spillway.ts): a table play of its own. */
 export function isSpillwayModule(moduleType: string | undefined | null): boolean {
-  return !!moduleType && (gameBase(moduleType) === "emporia:spillway" || moduleType === LEGACY_SPILLWAY);
+  return !!moduleType && (gameBase(moduleType) === "emporia:spillway");
 }
 
 /** Tesseract (the network game for three to six, read by tesseract.ts): a table play of its own. */

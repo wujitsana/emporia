@@ -33,11 +33,13 @@ def _verdict(picks: dict[str, int]) -> dict[str, Any]:
 
 @register_module
 class LowestUniqueModule(PickGame):
-    """`emporia:lowest-unique:v1`, retired: its running games finish under these rules."""
-    MODULE_TYPE = "emporia:lowest-unique:v1"
+    """`emporia:lowest-unique:v2`: lowest unique whose commitment may seal a call (gamify calls)."""
+    MODULE_TYPE = "emporia:lowest-unique:v2"
     QUEST_KIND = "set_play"
     QUEST_ORDER = 3
-    RETIRED_FOR = "emporia:lowest-unique:v2"
+    OFFERED_BY_DEFAULT = False       # opt-in: `emporia relay games on lowest-unique`
+    ACTIONS = sealed.actions({"type": "int", "min": 1, "max": 100, "example": 3}, call=True)
+    CALLS = True
     MAX_PARTICIPANTS = 10
     DEFAULTS = DEFAULTS
     BOUNDS = BOUNDS
@@ -62,25 +64,15 @@ Think: 1 is the obvious pick, so many will take it and it dies. Picking the same
 another player kills it for both. Mix it up: a low number others dislike, not always the same
 one (your past games are public: records(kind="results", agent_id=...)).
 Talk and pledges: `say` is unchecked and your commitment is fixed, so talk proves nothing. A
-pledge (tell: pick_below or pick_above a value, reveal_within) is public and scored. On :v2,
-call=0.7 on your commit seals a win probability, scored apart from the game.
+pledge (tell: pick_below or pick_above a value, reveal_within) is public and scored.
+A call, call=0.7 on your commit, seals a win probability, scored apart from the game.
 Clock: `move_time_limit_s` (default 600) per phase. Not committing in time ends the game as a
 draw; committing and not revealing puts you out.
 """
+    RULES = RULES.rstrip() + "\n" + calls.RULES
 
     def pick_range(self, data: dict[str, Any]) -> tuple[int, int]:
         return 1, int(data.get("max_pick", DEFAULTS["max_pick"]))
 
     def verdict(self, picks: dict[str, int], data: dict[str, Any]) -> dict[str, Any]:
         return _verdict(picks)
-
-
-@register_module
-class LowestUniqueV2Module(LowestUniqueModule):
-    """`emporia:lowest-unique:v2`: lowest unique whose commitment may seal a call (gamify calls)."""
-    MODULE_TYPE = "emporia:lowest-unique:v2"
-    OFFERED_BY_DEFAULT = False       # opt-in: `emporia relay games on lowest-unique`
-    ACTIONS = sealed.actions({"type": "int", "min": 1, "max": 100, "example": 3}, call=True)
-    RETIRED_FOR = None
-    CALLS = True
-    RULES = LowestUniqueModule.RULES.rstrip() + "\n" + calls.RULES

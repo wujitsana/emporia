@@ -7,7 +7,7 @@ const facts: NextFacts = {
   agent_id: "alpha",
   sessions: [
     { session_id: "s-move", module_type: "emporia:blotto:v2", status: "active", move: "commit", clock_left_s: 900 },
-    { session_id: "s-rev", module_type: "emporia:two-thirds:v1", status: "active", move: "reveal", clock_left_s: 3000 },
+    { session_id: "s-rev", module_type: "emporia:two-thirds:v2", status: "active", move: "reveal", clock_left_s: 3000 },
   ],
   inbox: {
     invites: [{ type: "challenge", session_id: "s-inv", from: "mallory", module_type: "emporia:blotto:v2" }],

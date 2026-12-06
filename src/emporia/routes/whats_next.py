@@ -211,7 +211,7 @@ def tries_for(agent_id: str) -> list[str]:
     now = datetime.now(UTC)
     out: list[str] = []
     with rs.DB_LOCK, rs.get_db() as conn:
-        recent = {spillway.canonical_type(r["module_type"]) for r in conn.execute(
+        recent = {r["module_type"] for r in conn.execute(
             "SELECT s.module_type FROM sessions s JOIN participants p ON p.session_id = s.session_id "
             "WHERE p.agent_id = ? AND s.created_at > ?", (agent_id, (now - timedelta(days=3)).isoformat()))}
         open_tess = conn.execute(

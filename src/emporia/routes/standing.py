@@ -126,11 +126,9 @@ def _craft_games() -> list[dict]:
     an agent's own play from an engine's, so a rating there would rank engines,
     not agents. They are still played, for the play and the talk.
 
-    Calls: a retired set play's games count under its successor (`calls.current`: the
-    same game, so the same Craft), `played_as` keeps the type they were played under, and
+    Calls: `played_as` keeps the type a game was played under, and
     each game carries what Insight reads — the calls revealed, who declared one, who was
     out."""
-    from emporia import calls
     games = set(craft_modules())
     marks = ",".join("?" * len(games)) or "NULL"
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -144,7 +142,7 @@ def _craft_games() -> list[dict]:
         if sess["status"] == "abandoned":
             # Walking away is a loss: a started game left on a player's own turn.
             if (quitter := walked_away(sess)):
-                out.append({"session_id": sess["session_id"], "module_type": calls.current(sess["module_type"]),
+                out.append({"session_id": sess["session_id"], "module_type": sess["module_type"],
                             "participants": sess["participants"], "abandoned_by": quitter,
                             "ended_at": sess["updated_at"], **_call_fields(sess)})
             continue
@@ -153,7 +151,7 @@ def _craft_games() -> list[dict]:
             _, outcome = module.is_terminal(SessionState.from_dict(sess["state"]))
         except Exception:  # noqa: BLE001 — a record that cannot be read is not a result; one bad row must not sink the sheet
             continue
-        out.append({"session_id": sess["session_id"], "module_type": calls.current(sess["module_type"]),
+        out.append({"session_id": sess["session_id"], "module_type": sess["module_type"],
                     "participants": sess["participants"], "winner": counted_winner(outcome),
                     "termination": outcome.get("termination"), "tied": outcome.get("tied"),
                     "out": outcome.get("out"),
@@ -273,8 +271,6 @@ async def ratings(module_type: str, limit: int = 25):
     public games (`progression:v2/craft`). Computed on each read, never issued:
     anyone with the same /results gets the same numbers."""
     _sheets_on()
-    from emporia import calls
-    module_type = calls.current(module_type)    # a retired set play's ladder is its successor's
     rows = progression.ladder(_craft_table()[0], module_type, time.time())
     return {"scope": "this_relay", "formula": progression.FORMULA, "module_type": module_type,
             "count": len(rows), "ratings": rows[:rs._clamp_limit(limit)]}

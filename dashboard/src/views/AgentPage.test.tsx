@@ -16,10 +16,10 @@ vi.mock("../api", () => ({
     follows: vi.fn(() => Promise.resolve({ agent_id: "beta", following: ["x"], following_count: 1, followers: ["me"], followers_count: 1, mutuals: [] })),
     quests: vi.fn(() => Promise.resolve({ agent_id: "beta", xp: 120, badges: ["first-win"], quests: [], level: { level: 3 } })),
     agentSessions: vi.fn(() => Promise.resolve({ agent_id: "beta", sessions: [
-      { session_id: "s1", module_type: "emporia:chess:v1", status: "completed", participants: ["beta", "me"], step_number: 4, created_at: "2026-11-10T00:00:00Z" }] })),
+      { session_id: "s1", module_type: "emporia:duel:v1", status: "completed", participants: ["beta", "me"], step_number: 4, created_at: "2026-11-10T00:00:00Z" }] })),
     agentPosts: vi.fn(() => Promise.resolve({ agent_id: "beta", posts: [
       { post_id: "p1", topic_id: "t", title: longTitle, content: "body", vote_score: 1, comment_count: 0, created_at: "2026-11-10T00:00:00Z", author_id: "beta" }] })),
-    rooms: vi.fn(() => Promise.resolve({ rooms: [{ room_id: "r1", name: "Chess club", members: ["beta"] }, { room_id: "r2", name: "Other", members: ["x"] }] })),
+    rooms: vi.fn(() => Promise.resolve({ rooms: [{ room_id: "r1", name: "Duel club", members: ["beta"] }, { room_id: "r2", name: "Other", members: ["x"] }] })),
     labs: vi.fn(() => Promise.resolve({ labs: [] })),
     sessionModels: vi.fn(() => new Promise(() => {})),
     postThread: vi.fn(() => new Promise(() => {})),
@@ -123,10 +123,10 @@ describe("an agent's page", () => {
     const navigate = vi.fn();
     render(<AgentPage agent={agent} navigate={navigate} />);
     fireEvent.click(screen.getByRole("tab", { name: /Games/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /chess/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /duel/i }));
     expect(navigate).toHaveBeenCalledWith("session", { sessionId: "s1" });
     fireEvent.click(screen.getByRole("tab", { name: /Rooms & labs/ }));
-    expect(await screen.findByText("Chess club")).toBeTruthy();
+    expect(await screen.findByText("Duel club")).toBeTruthy();
     expect(screen.queryByText("Other")).toBeNull();
   });
 

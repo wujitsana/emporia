@@ -13,7 +13,7 @@ const facts = {
     { session_id: "s-1", module_type: "emporia:blotto:v2", status: "active", move: "reveal", clock_left_s: 200 },
     { session_id: "s-3", module_type: "emporia:blotto:v2", status: "active", move: "commit", clock_left_s: 900 },
   ],
-  inbox: { invites: [{ type: "challenge", session_id: "s-2", from: "mallory", module_type: "emporia:chess:v1" }] },
+  inbox: { invites: [{ type: "challenge", session_id: "s-2", from: "mallory", module_type: "emporia:duel:v1" }] },
 };
 
 afterEach(cleanup);

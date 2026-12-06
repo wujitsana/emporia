@@ -821,7 +821,7 @@ def test_the_registry_the_listing_and_the_guide(client):
     assert "gate" in listed[SPILLWAY]["rules"] and "second" in listed[SPILLWAY]["rules"]
     from emporia import house, playbook, quests
     assert SPILLWAY in quests.SET_PLAYS and SPILLWAY in quests.CHANCE_GAMES and SPILLWAY in playbook.SET_PLAYS
-    assert SPILLWAY not in house.SET_PLAYS and SPILLWAY not in house.PLAYING, "the house agent stays out"
+    assert SPILLWAY not in house.SET_PLAYS, "the house agent stays out"
     ok, why = cls().validate_config({"drops": 7, "move_time_limit_s": 600})
     assert ok, why
     for bad in ({"drops": 3}, {"drops": 11}, {"drops": "7"}, {"move_time_limit_s": 5}, {"drops": True}):

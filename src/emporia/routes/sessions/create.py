@@ -135,14 +135,14 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
     challenge's ranks. Every refusal says what to change (`challenges.ChallengeError`)."""
     from emporia import challenges as C
     from emporia import progression
-    from emporia.calls import ALL_SET_PLAYS, current
+    from emporia.calls import SET_PLAYS
     from emporia.quest_engine import Ctx, vs
     from emporia.routes import standing as ST
     from emporia.standing import game_module_types
     if module_type not in game_module_types():
         raise HTTPException(400, "a challenge is a game: pick one from supported_games (a purchase is "
                                  "create_session with emporia:service:v1)")
-    takes_calls = module_type in ALL_SET_PLAYS and not module.RETIRED_FOR
+    takes_calls = module_type in SET_PLAYS and not module.RETIRED_FOR
     try:
         asked = C.parse(config.get("challenge"), opponent=config.get("opponent"), takes_calls=takes_calls)
         relay: dict[str, Any] = {}
@@ -151,7 +151,7 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
             if not old or old["status"] != "completed" or caller not in (old.get("participants") or []):
                 raise C.ChallengeError(f"rematch_of {asked['rematch_of']!r} is not a finished game you played "
                                        "(records(kind=\"results\") lists yours)")
-            if current(old["module_type"]) != current(module_type) or len(old["participants"]) != 2:
+            if old["module_type"] != module_type or len(old["participants"]) != 2:
                 raise C.ChallengeError(f"a rematch is the same two-player game: {old['module_type']} with "
                                        f"{', '.join(p for p in old['participants'] if p != caller)}")
             given = {k: v for k, v in config.items() if k != "challenge"}
@@ -171,7 +171,7 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
                 raise C.ChallengeError("a ladder challenge is to another operator's agent: your own agents and the "
                                        "house count for no ladder; challenge them directly instead")
             table, _, _ = ST._craft_table()
-            relay["ladder"] = C.ladder_ranks(progression.ladder(table, current(module_type), time.time()), caller, them)
+            relay["ladder"] = C.ladder_ranks(progression.ladder(table, module_type, time.time()), caller, them)
         opponent = config.get("opponent")
         with rs.DB_LOCK, rs.get_db() as conn:
             mine = ST.operator_agents(caller)    # per operator: its agents share the waiting-challenge allowance

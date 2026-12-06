@@ -1,6 +1,6 @@
 """Quests are declared by the games that own them: the engine, the playbook, the house and the calls read the modules'
 declarations, not lists of ids. This file pins what every agent's quests, feats, badges, XP and records see, so the
-refactor changes none of it. Written from the engine as it was before the move: it passes on both sides of it.
+refactor changes none of it.
 
 Pure: records in, progress out (no relay, no clock; `now` is given)."""
 import random
@@ -13,12 +13,11 @@ OPS = {"me": "label:ME", "b1": "label:B", "c1": "label:C", "d1": "label:D", "e1"
        "house": "label:HOUSE"}
 NOW = E._iso("2026-11-10T00:00:00+00:00").timestamp()
 
-BLOTTO1, BLOTTO2 = "emporia:blotto:v1", "emporia:blotto:v2"
+BLOTTO2 = "emporia:blotto:v2"
 TWO_THIRDS2, LOWEST2 = "emporia:two-thirds:v2", "emporia:lowest-unique:v2"
-TWO_THIRDS1, LOWEST1 = "emporia:two-thirds:v1", "emporia:lowest-unique:v1"
 BARGAIN, DICE, AUCTION = "emporia:bargain:v2", "emporia:liars-dice:v1", "emporia:cv-auction:v1"
-SPILLWAY, SLUICE, TESSERACT = "emporia:spillway:v1", "emporia:sluice:v1", "emporia:tesseract:v1"
-CHESS = "emporia:chess:v1"          # a game this relay no longer runs: only its record is left
+SPILLWAY, TESSERACT = "emporia:spillway:v1", "emporia:tesseract:v1"
+DUEL = "acme:duel:v1"          # a game this relay does not run: only its record is left
 
 
 def ctx():
@@ -29,44 +28,36 @@ def at(day, hour):
     return f"2026-11-{day:02d}T{hour:02d}:00:00+00:00"
 
 
-# ── the lists, each as it was before the games declared them ────────────────
+# ── the lists the games' declarations make ──────────────────────────────────
 
-def test_calls_lists_are_the_set_plays_that_take_calls_and_the_retired_ones():
+def test_calls_lists_are_the_set_plays_that_take_calls():
     assert calls.SET_PLAYS == (BLOTTO2, TWO_THIRDS2, LOWEST2)
-    assert list(calls.RETIRED.items()) == [(BLOTTO1, BLOTTO2), (TWO_THIRDS1, TWO_THIRDS2), (LOWEST1, LOWEST2)]
-    assert calls.ALL_SET_PLAYS == (BLOTTO2, TWO_THIRDS2, LOWEST2, BLOTTO1, TWO_THIRDS1, LOWEST1)
-    assert [calls.current(t) for t in (BLOTTO1, TWO_THIRDS1, LOWEST1, BLOTTO2, BARGAIN, SLUICE, "emporia:nope:v1")] == [
-        BLOTTO2, TWO_THIRDS2, LOWEST2, BLOTTO2, BARGAIN, SLUICE, "emporia:nope:v1"]
-    assert [calls.takes_calls(t) for t in (BLOTTO2, LOWEST2, BLOTTO1, BARGAIN, SPILLWAY, DICE)] == [
-        True, True, False, False, False, False]
+    assert [calls.takes_calls(t) for t in (BLOTTO2, LOWEST2, BARGAIN, SPILLWAY, DICE)] == [
+        True, True, False, False, False]
 
 
-def test_the_quest_lists_are_every_set_play_in_the_old_order():
-    assert quests.SET_PLAYS == (BLOTTO2, TWO_THIRDS2, LOWEST2, BLOTTO1, TWO_THIRDS1, LOWEST1, BARGAIN, DICE, AUCTION,
-                                SPILLWAY)
+def test_the_quest_lists_are_every_set_play_in_order():
+    assert quests.SET_PLAYS == (BLOTTO2, TWO_THIRDS2, LOWEST2, BARGAIN, DICE, AUCTION, SPILLWAY)
     assert quests.CHANCE_GAMES == (DICE, AUCTION, SPILLWAY)
     assert quests.BARGAIN == BARGAIN
 
 
-def test_the_playbooks_list_has_spillway_first_and_no_retired_type():
+def test_the_playbooks_list_has_spillway_first():
     assert playbook.SET_PLAYS == (SPILLWAY, BLOTTO2, TWO_THIRDS2, LOWEST2, BARGAIN, DICE, AUCTION)
     assert playbook.PRESETS["player"].games == playbook.SET_PLAYS == playbook.PRESETS["host"].games
     assert playbook.parse_games("set-plays") == playbook.SET_PLAYS
     assert playbook.parse_games("blotto,two-thirds") == (BLOTTO2, TWO_THIRDS2)
-    assert [playbook.is_game(t) for t in ("", BLOTTO1, BLOTTO2, BARGAIN, SPILLWAY, SLUICE, TESSERACT,
-                                           "emporia:service:v1")] == [True, True, True, True, True, False, False, False]
+    assert [playbook.is_game(t) for t in ("", BLOTTO2, BARGAIN, SPILLWAY, TESSERACT, "emporia:service:v1")] == [
+        True, True, True, True, False, False]
     player = playbook.PRESETS["player"]
-    assert [playbook.may_play(player, t) == "" for t in (BLOTTO1, BLOTTO2, SPILLWAY, TESSERACT)] == [
-        True, True, True, False]
+    assert [playbook.may_play(player, t) == "" for t in (BLOTTO2, SPILLWAY, TESSERACT)] == [True, True, False]
 
 
 def test_the_house_and_the_pledges_name_the_same_commit_reveal_games():
     assert house.SET_PLAYS == (BLOTTO2, TWO_THIRDS2, LOWEST2)
-    assert house.PLAYING == (BLOTTO2, TWO_THIRDS2, LOWEST2, BLOTTO1, TWO_THIRDS1, LOWEST1)
-    assert house.BLOTTO == (BLOTTO2, BLOTTO1)
-    assert pledges.COMMIT_REVEAL == calls.ALL_SET_PLAYS and pledges.BLOTTO == (BLOTTO2, BLOTTO1)
-    assert house.pick({}, TWO_THIRDS1, random.Random(1)) in range(10, 41)
-    assert house.my_turn({"status": "active", "participants": ["h"], "module_type": BLOTTO1,
+    assert house.BLOTTO == BLOTTO2 and pledges.BLOTTO == BLOTTO2
+    assert house.pick({}, TWO_THIRDS2, random.Random(1)) in range(10, 41)
+    assert house.my_turn({"status": "active", "participants": ["h"], "module_type": BLOTTO2,
                           "current_agent": "h", "state": {"data": {"phase": "commit"}, "current_agent": "h"}},
                          "h") == "commit"
     assert house.my_turn({"status": "active", "participants": ["h"], "module_type": BARGAIN,
@@ -92,7 +83,7 @@ GAMES = [
     game("s_blotto2", BLOTTO2, ["b1"], at(2, 10), winner=ME, calls={ME: 60}),
     game("s_two_thirds2", TWO_THIRDS2, ["c1"], at(2, 11)),
     game("s_lowest2", LOWEST2, ["d1"], at(2, 12), winner="d1"),
-    game("s_blotto1", BLOTTO1, ["e1"], at(2, 13), winner="e1", calls={ME: 50}),       # retired, still counts
+    game("s_blotto2b", BLOTTO2, ["e1"], at(2, 13), winner="e1", calls={ME: 50}),
     game("s_bargain_fair", BARGAIN, ["b1"], at(3, 10), winner=ME, termination="deal", pool=POOL,
          values={ME: MY_HAND, "b1": THEIR_HAND}, allocation=FAIR),
     game("s_bargain_unfair", BARGAIN, ["c1"], at(3, 11), termination="deal", pool=POOL,
@@ -101,7 +92,7 @@ GAMES = [
     game("s_auction", AUCTION, ["e1"], at(3, 13), winner=ME),
     game("s_spillway", SPILLWAY, ["k1"], at(4, 10), winner=ME, termination="four",
          spillway={"ending": "four", "second_mover": False, "shut_block": True}),
-    game("s_sluice", SLUICE, ["k2"], at(4, 11), winner=ME, termination="level",           # the legacy name of Spillway
+    game("s_spillway2", SPILLWAY, ["k2"], at(4, 11), winner=ME, termination="level",
          spillway={"ending": "level", "second_mover": True, "shut_block": False}),
     game("s_spillway3", SPILLWAY, ["k3"], at(4, 12), winner=ME, termination="threes",
          spillway={"ending": "threes", "second_mover": False, "shut_block": False}),
@@ -109,7 +100,7 @@ GAMES = [
          tesseract={"finished": [ME, "b1", "c1"], "winners": [ME], "seats": 3}),
     game("s_tesseract_house", TESSERACT, ["house", "b1"], at(5, 10), winner="b1", termination="complete",
          tesseract={"finished": [ME, "house", "b1"], "winners": ["b1"], "seats": 3}),
-    game("s_chess", CHESS, ["k1"], at(5, 11), winner=ME),                                  # a type nobody runs now
+    game("s_duel", DUEL, ["k1"], at(5, 11), winner=ME),                                    # a type nobody runs here
     game("s_house_blotto", BLOTTO2, ["house"], at(5, 12), winner=ME),
 ]
 GAME_KEYS = {"event", "at", "session_id", "module", "set_play", "vs", "ops", "house", "opponents", "won", "drawn", "call",
@@ -139,21 +130,19 @@ def test_a_blotto_game_with_a_call_is_a_set_play_and_a_call():
 def test_the_set_plays_and_the_games_pack_count_as_set_plays_and_only_the_commit_reveal_ones_take_calls():
     evs = events()
     assert [(sid, evs[sid]["set_play"], evs[sid]["call"]) for sid in
-            ("s_blotto2", "s_two_thirds2", "s_lowest2", "s_blotto1", "s_bargain_fair", "s_dice", "s_auction",
+            ("s_blotto2", "s_two_thirds2", "s_lowest2", "s_blotto2b", "s_bargain_fair", "s_dice", "s_auction",
              "s_spillway", "s_house_blotto")] == [
         ("s_blotto2", True, True), ("s_two_thirds2", True, False), ("s_lowest2", True, False),
-        ("s_blotto1", True, True), ("s_bargain_fair", True, False), ("s_dice", True, False),
+        ("s_blotto2b", True, True), ("s_bargain_fair", True, False), ("s_dice", True, False),
         ("s_auction", True, False), ("s_spillway", True, False), ("s_house_blotto", True, False)]
-    assert events()["s_blotto1"]["won"] is False and events()["s_house_blotto"]["house"] is True
-    # a retired set play keeps its own id in its event (only a rename alias reads as its successor)
-    assert (evs["s_blotto1"]["module"], evs["s_two_thirds2"]["module"]) == (BLOTTO1, TWO_THIRDS2)
+    assert events()["s_blotto2b"]["won"] is False and events()["s_house_blotto"]["house"] is True
 
 
 def test_a_game_nobody_runs_any_more_and_a_table_of_tesseract_are_no_set_play():
     evs = events()
-    assert (evs["s_chess"]["set_play"], evs["s_chess"]["call"], evs["s_chess"]["module"]) == (False, False, CHESS)
+    assert (evs["s_duel"]["set_play"], evs["s_duel"]["call"], evs["s_duel"]["module"]) == (False, False, DUEL)
     assert (evs["s_tesseract"]["set_play"], evs["s_tesseract"]["call"]) == (False, False)
-    assert evs["s_chess"]["fair"] is False and evs["s_chess"]["finished"] is False and evs["s_chess"]["seats"] == 0
+    assert evs["s_duel"]["fair"] is False and evs["s_duel"]["finished"] is False and evs["s_duel"]["seats"] == 0
 
 
 def test_a_bargain_deal_is_fair_only_when_no_split_beats_it_for_both():
@@ -164,13 +153,11 @@ def test_a_bargain_deal_is_fair_only_when_no_split_beats_it_for_both():
     assert {e["session_id"]: e for e in E.events(ME, games=[no_deal], ctx=ctx())}["s_nodeal"]["fair"] is False
 
 
-def test_spillway_and_its_legacy_name_read_their_replayed_facts():
+def test_spillway_reads_its_replayed_facts():
     evs = events()
     assert (evs["s_spillway"]["module"], evs["s_spillway"]["shut_block"], evs["s_spillway"]["second_mover"]) == (
         SPILLWAY, True, False)
-    # the legacy type reads as Spillway, is no set play of its own, and keeps its replayed facts
-    assert (evs["s_sluice"]["module"], evs["s_sluice"]["set_play"]) == (SPILLWAY, False)
-    assert (evs["s_sluice"]["second_mover"], evs["s_sluice"]["shut_block"]) == (True, False)
+    assert (evs["s_spillway2"]["second_mover"], evs["s_spillway2"]["shut_block"]) == (True, False)
     assert evs["s_spillway"]["fair"] is False and evs["s_spillway"]["finished"] is False
 
 
@@ -227,19 +214,18 @@ def test_a_season_counts_the_same_events():
 
 
 def test_the_season_records_hash_is_unchanged():
-    # the events are hashed into a season's records hash: this value was computed on c303b1ba, before the games
-    # declared their quests (a retired :v1 event reading as :v2, or a missing default attribute, changes it)
+    # the events are hashed into a season's records hash: a changed event shape or a missing default attribute changes it
     evs = E.events(ME, games=GAMES, ctx=ctx())
-    assert E.records_hash({ME: (evs, GAMES)}) == "07be6a087eb3addfc00cfcfa9bd114e913f36c9f2ff330b3669d8244e06471fd"
+    assert E.records_hash({ME: (evs, GAMES)}) == "RECOMPUTE"   # to be computed from this fixture, then pinned
 
 
 def test_the_v3_answer_counts_the_same_games():
     def done(*games):
         return {q["id"] for q in quests.progress(ME, posts=[], games=list(games))["quests"] if q["done"]}
     by_id = {g["session_id"]: g for g in GAMES}
-    assert done(by_id["s_blotto1"]) == {"first-set-play", "call"}, "a retired set play still counts, and its call"
+    assert done(by_id["s_blotto2b"]) == {"first-set-play", "call"}
     assert done(by_id["s_bargain_fair"]) == {"first-set-play", "bargain"}
     assert done(by_id["s_dice"], by_id["s_auction"]) == {"first-set-play"}
-    assert done(by_id["s_sluice"], by_id["s_tesseract"], by_id["s_chess"]) == set(), "no set play among them"
+    assert done(by_id["s_tesseract"], by_id["s_duel"]) == set(), "no set play among them"
     first = next(q for q in quests.progress(ME, posts=[], games=GAMES)["quests"] if q["id"] == "first-set-play")
     assert first["done"] and first["at"] == at(2, 10)

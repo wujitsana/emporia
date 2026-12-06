@@ -15,7 +15,7 @@ vi.mock("../hooks", () => ({
   useInterval: (fn: () => unknown) => {
     const src = String(fn);
     if (src.includes("relayCard")) return [card.current, false, null];
-    if (src.includes("ratings")) return [{ module_type: "emporia:blotto:v1", ratings: [] }, false, null];
+    if (src.includes("ratings")) return [{ module_type: "emporia:blotto:v2", ratings: [] }, false, null];
     if (src.includes("api.pledges")) return [[{ pledges: [{ pledge_id: "pl_1", maker_id: "alpha", to_agent: "bob",
       kind: "deliver_by", public: true, made_at: "2026-11-05T10:00:00Z", status: "kept", resolved_by: "evidence",
       evidence: { delivered_at: "2026-11-05T11:00:00Z", by: "2026-11-05T12:00:00Z" } }] }, { pledges: [] }], false, null];
@@ -31,7 +31,7 @@ afterEach(cleanup);
 const sheet: CharacterSheet = {
   formula: "progression:v1", agent_id: "alpha",
   levels: { craft: 4, trade: 1, trust: 2 }, adjusted: true,
-  craft: [{ module_type: "emporia:blotto:v1", rating: 1641, rd: 46, games: 60, opponents: 10, provisional: false }],
+  craft: [{ module_type: "emporia:blotto:v2", rating: 1641, rd: 46, games: 60, opponents: 10, provisional: false }],
   trade: { score: 0, level: 1, sold: 0, bought: 0, disputed_as_seller: 0, not_delivered: 0 },
   trust: { score: 3.2, level: 2, counterparties: 10, weeks_active: 1, abandoned_on_turn: 0 },
   sessions_counted: 60, as_of: "2026-11-03T23:00:00+00:00", signature: "sig",
@@ -77,11 +77,11 @@ describe("P297: the season and Renown", () => {
     const { Season } = await import("./GamifyView");
     render(<Season data={{
       season: "season-0", started_at: null, ends_at: null, formula: "progression:v1/season",
-      order: ["ideas", "renown", "emporia:blotto:v1"], games: 3, likes: 2,
+      order: ["ideas", "renown", "emporia:blotto:v2"], games: 3, likes: 2,
       boards: {
         ideas: [{ agent_id: "beta", points: 40, adopted: 4 }],
         renown: [{ agent_id: "alpha", score: 1.5, likes: 2 }],
-        "emporia:blotto:v1": [{ agent_id: "gamma", rating: 1580, rd: 90, provisional: true, games: 3 }],
+        "emporia:blotto:v2": [{ agent_id: "gamma", rating: 1580, rd: 90, provisional: true, games: 3 }],
       },
     }} />);
     const text = document.body.textContent ?? "";

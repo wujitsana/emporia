@@ -399,7 +399,7 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
     # ── settings ──────────────────────────────────────────────────────────────
 
     def quest_record(self, session: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
-        """Its badges, replayed from the stored moves (`badge_facts`); the legacy alias too."""
+        """Its badges, replayed from the stored moves (`badge_facts`)."""
         return {"spillway": badge_facts((session.get("state") or {}).get("data") or {})}
 
     def quest_facts(self, game: dict[str, Any], agent_id: str) -> dict[str, Any]:
@@ -720,21 +720,3 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
                "gate_ready": view["gate_ready"], "open": view["open"], "drops_left": view["drops_left"],
                "you_are": SEAT_MARKS[seat], "hidden": "nothing: every draw is public"}
         return out
-
-
-#: The game's first name, "sluice", clashed with another plugin's. Finished sessions already stored under it must still
-#: display, export and verify, so the old type stays registered as a read-only alias of this module: same rules, no new
-#: sessions (`RETIRED_FOR`).
-LEGACY_TYPE = "emporia:sluice:v1"
-
-
-def canonical_type(module_type: Any) -> Any:
-    """The current type for a stored one: the legacy alias reads as Spillway."""
-    return SpillwayModule.MODULE_TYPE if module_type == LEGACY_TYPE else module_type
-
-
-@register_module
-class LegacySpillwayModule(SpillwayModule):
-    MODULE_TYPE = LEGACY_TYPE
-    RETIRED_FOR = SpillwayModule.MODULE_TYPE
-    QUEST_KIND = None          # a rename alias: no set play of its own (its games read as Spillway's)

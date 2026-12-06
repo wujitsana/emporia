@@ -28,7 +28,7 @@ import os
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-from emporia import calls, frame_types, module_sdk
+from emporia import frame_types, module_sdk
 
 #: Unattended spending a day when the person has set nothing, and every network the agent pays on is a testnet.
 TESTNET_AUTONOMOUS_SPEND_CENTS = 100
@@ -166,6 +166,11 @@ def _yes(raw: str) -> bool:
     raise PlaybookError(f"{raw!r} is not yes or no")
 
 
+def full_type(name: str) -> str:
+    """A bare game name (`blotto`) as the type of the set play of that name, else `emporia:<name>:v1`."""
+    return next((t for t in module_sdk.live_set_plays() if t.split(":")[1] == name), f"emporia:{name}:v1")
+
+
 def parse_games(raw: str) -> tuple[str, ...] | str:
     raw = raw.strip()
     if raw.lower() in (ALL, NONE):
@@ -177,7 +182,7 @@ def parse_games(raw: str) -> tuple[str, ...] | str:
         if part == "set-plays":
             names += module_sdk.live_set_plays()
             continue
-        names.append(calls.current(part if ":" in part else f"emporia:{part}:v1"))   # blotto → its live type
+        names.append(part if ":" in part else full_type(part))
     return tuple(dict.fromkeys(names)) or NONE
 
 
@@ -232,10 +237,7 @@ def _how_to_change() -> str:
 
 def may_play(pb: Playbook, module_type: str) -> str:
     """"" when it may take this game, else why not (said to the agent)."""
-    # Calls: a retired set play is its successor here, both ways — a playbook that names
-    # blotto:v1 takes blotto:v2, and a blotto:v1 game still running is a blotto game.
-    if pb.games == NONE or (pb.games != ALL and calls.current(module_type)
-                            not in {calls.current(g) for g in pb.games}):
+    if pb.games == NONE or (pb.games != ALL and module_type not in pb.games):
         return (f"your playbook ({pb.preset}) does not take {module_type} games; "
                 + _how_to_change())
     return ""
@@ -288,7 +290,7 @@ def is_game(module_type: str) -> bool:
     a game here: the notices that omit it (an invitation) are about games."""
     if not module_type:
         return True
-    return calls.current(module_type) in {calls.current(g) for g in module_sdk.live_set_plays()}
+    return module_type in module_sdk.live_set_plays()
 
 
 def runner_refusal(module_type: str = "") -> str:

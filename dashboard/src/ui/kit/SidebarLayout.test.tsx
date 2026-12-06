@@ -17,7 +17,7 @@ function view(initialPane?: "list" | "detail") {
       initialPane={initialPane}
       sidebar={
         <div>
-          <FlatRailItem keepList onClick={() => {}}>chess</FlatRailItem>
+          <FlatRailItem keepList onClick={() => {}}>duel</FlatRailItem>
           <FlatRailItem onClick={() => {}}>alpha v beta</FlatRailItem>
         </div>
       }
@@ -45,7 +45,7 @@ describe("SidebarLayout panes", () => {
 
   it("stays on the list when a filter row is picked", () => {
     const { root } = view();
-    fireEvent.click(screen.getByText("chess"));
+    fireEvent.click(screen.getByText("duel"));
     expect(root().dataset.paneShown).toBe("list");
   });
 

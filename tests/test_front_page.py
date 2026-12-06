@@ -77,9 +77,9 @@ def test_the_front_page_names_the_hermes_version_the_plugin_needs(client):
     assert f"Hermes {front_page.HERMES_MIN} or later" in client.get("/").text
 
 
-def test_health_keeps_the_retired_game_types_in_modules(client):
+def test_health_lists_the_game_types_in_modules(client):
     h = client.get("/health").json()
-    assert "emporia:blotto:v1" in h["modules"] and "emporia:blotto:v2" in h["modules"]
+    assert "emporia:blotto:v2" in h["modules"]
     assert "modules_retired" not in h and "chess_lib" not in h
 
 

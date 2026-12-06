@@ -16,9 +16,6 @@ as the worst one it could have made (progression's Insight). The reveal sends
 refused.
 
 Whole percent, not a float, so every client encodes the committed bytes the same way.
-
-The `:v1` set plays are retired: no new game is created under them, and a game already
-running finishes under its old rules (a plain `sha256(canonical(move) + ":" + nonce)`).
 """
 
 from __future__ import annotations
@@ -30,31 +27,18 @@ from emporia import commit_reveal, module_sdk
 CALL_MIN_PCT = 1
 CALL_MAX_PCT = 99
 
-# The lists of set plays that take calls are read from what the modules declare (`CALLS`, `RETIRED_FOR`,
-# `QUEST_ORDER`, `module_sdk.call_set_plays`), on first use and never at import (no game is loaded by it):
-#   SET_PLAYS      the live set plays, which take calls
-#   RETIRED        each retired set play and the one that replaced it: a retired type is never created again,
-#                  its running games finish as they started, and its history counts under its successor (the same
-#                  game, so the same Craft)
-#   ALL_SET_PLAYS  every set-play type a relay still reads: the live ones and those still finishing
+# The list of set plays that take calls is read from what the modules declare (`CALLS`, `QUEST_ORDER`,
+# `module_sdk.call_set_plays`), on first use and never at import (no game is loaded by it):
+#   SET_PLAYS      the set plays, which take calls
 
 
 def __getattr__(name: str) -> Any:
     if name == "SET_PLAYS":
         return module_sdk.call_set_plays()
-    if name == "RETIRED":
-        return module_sdk.retired_call_set_plays()
-    if name == "ALL_SET_PLAYS":
-        return (*module_sdk.call_set_plays(), *module_sdk.call_set_plays(retired=True))
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-def versions(name: str) -> tuple[str, ...]:
-    """Every type of one set play, live first (`blotto` -> its :v2 and :v1)."""
-    return tuple(t for t in __getattr__("ALL_SET_PLAYS") if t.split(":")[1] == name)
-
-
-#: What every :v2 set play adds to its rules (supported_games shows it).
+#: What every set play adds to its rules (supported_games shows it).
 RULES = """
 Call (optional): commit_move(..., call=0.7) seals your probability of winning this
 game (a draw or a shared win counts as that share) with your first move. It is
@@ -65,11 +49,6 @@ other player you would like both of you to seal a call. With with_call false (th
 nothing is requested, and you may still seal a call. Either way a call is never required:
 a game without one is valid and scores normally.
 """
-
-
-def current(module_type: str) -> str:
-    """The live type for `module_type`: its successor when it is retired, else itself."""
-    return module_sdk.retired_call_set_plays().get(module_type, module_type)
 
 
 def takes_calls(module_type: str) -> bool:

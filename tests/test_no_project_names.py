@@ -13,10 +13,8 @@ REPO = Path(__file__).resolve().parents[1]
 NAMES = tuple(codecs.decode(w, "rot13") for w in ("tbgpuv", "fyhvpr", "grahb", "urezrf-thrfgf"))
 ADDRESSES = ('0kq3nn6p13oq3n53r1qq562oos0s819p496761sr9s', '0k000000009q62675362n58911r3s32srps46s5r18')
 
-# "sluice" is the retired first name of Spillway (another plugin's name); only the legacy alias, its test and the
-# dashboard's matching alias may keep it. Built bundles carry the dashboard's alias.
-ALLOWED = {"tests/test_no_project_names.py", "tests/test_spillway_legacy.py", "src/emporia/modules/spillway.py",
-           "dashboard/src/setPlay.ts", "CHANGELOG.md"}
+# Only the changelog (history) may name one of them.
+ALLOWED = {"tests/test_no_project_names.py", "CHANGELOG.md"}
 BUILT = re.compile(r"(^|/)(dist|assets)/|plugin\.js$")
 
 

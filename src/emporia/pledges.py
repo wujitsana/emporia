@@ -61,21 +61,11 @@ FORMULA = "pledges:v1"
 TRUST_FORMULA = "pledges:v1/trust"
 
 DEALS = ("emporia:service:v1",)
-# gamify-all: the commit-reveal set plays are :v2 (calls); a :v1 game still running keeps its
-# pledges too. Bargain is no commit-reveal game, so it takes no reveal or tell pledge.
-# COMMIT_REVEAL (`calls.ALL_SET_PLAYS`) and BLOTTO (`calls.versions("blotto")`) are read from the modules'
-# declarations on first use, never at import
-
-
-def __getattr__(name: str) -> Any:
-    if name == "COMMIT_REVEAL":
-        return calls.ALL_SET_PLAYS
-    if name == "BLOTTO":
-        return calls.versions("blotto")
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-PICK_GAMES = ("emporia:two-thirds:v2", "emporia:lowest-unique:v2", "emporia:two-thirds:v1", "emporia:lowest-unique:v1")
+# The commit-reveal set plays are the ones that take calls (`calls.SET_PLAYS`, read from the modules'
+# declarations on first use, never at import). Bargain is no commit-reveal game, so it takes no reveal or
+# tell pledge.
+BLOTTO = "emporia:blotto:v2"
+PICK_GAMES = ("emporia:two-thirds:v2", "emporia:lowest-unique:v2")
 TELLS = ("even_split", "pick_below", "pick_above", "move")
 STATUSES = ("open", "kept", "broken", "disputed", "void")
 VERDICTS = ("kept", "broken")
@@ -166,13 +156,13 @@ def check_terms(kind: str, terms: Mapping[str, Any], module_type: str, now: floa
         s = terms.get("seconds")
         if isinstance(s, bool) or not isinstance(s, int) or not MIN_SECONDS <= s <= MAX_SECONDS:
             return f"terms.seconds: a whole number, {MIN_SECONDS}-{MAX_SECONDS}"
-    if kind in ("reveal_within", "tell") and module_type not in calls.ALL_SET_PLAYS:
+    if kind in ("reveal_within", "tell") and module_type not in calls.SET_PLAYS:
         return f"{kind}: only in a commit-reveal game ({', '.join(calls.SET_PLAYS)})"
     if kind == "tell":
         t, v = terms.get("tell"), terms.get("value")
         if t not in TELLS:
             return f"terms.tell: one of {', '.join(TELLS)}"
-        if t == "even_split" and (module_type not in calls.versions("blotto") or "value" in terms):
+        if t == "even_split" and (module_type != BLOTTO or "value" in terms):
             return "even_split: blotto only, and takes no value"
         if t in ("pick_below", "pick_above") and (module_type not in PICK_GAMES or isinstance(v, bool)
                                                    or not isinstance(v, int)):

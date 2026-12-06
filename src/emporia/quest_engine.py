@@ -208,7 +208,7 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
         # and the engine's own keys win
         out.append({**module_sdk.quest_fact_defaults(), **module_sdk.quest_facts_of(g, me),
                     "event": "game", "at": str(g.get("ended_at") or ""), "session_id": g.get("session_id"),
-                    "module": module_sdk.quest_module(g.get("module_type")),
+                    "module": g.get("module_type"),
                     "set_play": module_sdk.quest_kind(g.get("module_type")) is not None,
                     "vs": label, "ops": ops, "house": house, "opponents": others, "won": won,
                     "drawn": not g.get("winner"),

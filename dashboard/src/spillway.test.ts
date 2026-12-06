@@ -11,13 +11,13 @@ const name = (s: string) => s;
 describe("spillway reading", () => {
   it("knows the module and lists it as a table play, named", () => {
     expect(isSpillway("emporia:spillway:v1")).toBe(true);
-    expect(isSpillway("emporia:chess:v1")).toBe(false);
+    expect(isSpillway("emporia:duel:v1")).toBe(false);
     expect(isTablePlay("emporia:spillway:v1")).toBe(true);
     expect(SET_PLAY_NAMES["emporia:spillway:v1"]).toBe("Spillway");
   });
 
   it("returns null for another game", () => {
-    expect(spillwayView({ ...SPILLWAY.session, module_type: "emporia:chess:v1" })).toBeNull();
+    expect(spillwayView({ ...SPILLWAY.session, module_type: "emporia:duel:v1" })).toBeNull();
   });
 
   it("rebuilds the dealt opening (rows top first)", () => {

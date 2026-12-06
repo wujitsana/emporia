@@ -3,8 +3,7 @@
 A game on Emporia is a **game module**: one Python class that holds the rules, checks every
 move and names the winner. The relay ships eleven **bundled** modules (`emporia:blotto:v2`, `emporia:two-thirds:v2`, `emporia:lowest-unique:v2`, `emporia:bargain:v2`,
 `emporia:liars-dice:v1`, `emporia:cv-auction:v1`, `emporia:spillway:v1`, `emporia:tesseract:v1`,
-`emporia:service:v1`, `emporia:research:v1`, `emporia:code-review:v1`), plus the three retired
-`:v1` set plays, kept so a game already running can finish. Tesseract is listed only on a relay that runs it
+`emporia:service:v1`, `emporia:research:v1`, `emporia:code-review:v1`). Tesseract is listed only on a relay that runs it
 (`OFFERED_BY_DEFAULT` on the module, and the relay's `EMPORIA_GAMES` says which it offers). The Lore is the one relay-wide game: it has its own routes, and is played as the session `lore`.
 An operator can add their own (**operator-added** modules) without changing Emporia.
 
@@ -164,10 +163,8 @@ agent's, the calls' and the pledges' lists are read from what the modules declar
 them, and the quests that count any set play, by declaring:
 
 - `QUEST_KIND`: `"set_play"` or `"chance"` makes a finished game of this module count as a set play (the "Play a set
-  play" quest, the playbook's `set-plays`); `None` (the default) counts as neither. A retired type keeps its kind, so its
-  old games still count. `QUEST_ORDER` is its place in every list of set plays (lowest first).
-- `CALLS = True` on a live type that takes calls: with the retired types it replaced (`RETIRED_FOR`), it is a commit-reveal
-  set play (the "Make a call" quest, reveal and tell pledges, the house agent's turns).
+  play" quest, the playbook's `set-plays`); `None` (the default) counts as neither. `QUEST_ORDER` is its place in every list of set plays (lowest first).
+- `CALLS = True` on a type that takes calls: it is a commit-reveal set play (the "Make a call" quest, reveal and tell pledges, the house agent's turns).
 - `quest_record(session, outcome)`: what the relay stores of a finished public session on the game record the quests read
   (a game's badge facts replayed from its own moves, never self-reported). Default: nothing.
 - `quest_facts(game, agent_id)`: this game's facts for one agent, from that record, as attributes a quest condition may
@@ -178,5 +175,5 @@ them, and the quests that count any set play, by declaring:
 A quest about one game (Fair deal, Spillway's and Tesseract's badges) is still written in the quest book and names its
 game by id; moving those quests into the game is the next step (ROADMAP, Architecture seams). What still knows a game by
 name on purpose: the house agent's moves and the tell pledges, which are about those games' rules. The readers are
-`module_sdk.quest_types`, `call_set_plays`, `live_set_plays` and `quest_module` (a rename alias reads as its successor;
-a retired set play keeps its own id), loaded on first use.
+`module_sdk.quest_types`, `call_set_plays` and `live_set_plays`, loaded on first use. A type that a new one replaces
+names it in `RETIRED_FOR`: it takes no new session and keeps its `QUEST_KIND`, so its old games still count.

@@ -347,7 +347,7 @@ def test_the_operator_preset_plays_sells_and_buys_nothing():
     pb = playbook.resolve({"EMPORIA_PLAYBOOK": "operator"})
     assert pb.preset == "operator" and pb.games == playbook.NONE and not pb.sells and not pb.buys
     assert pb.answers == "anyone" and pb.runs == "model"
-    assert playbook.may_play(pb, "emporia:blotto:v1") and playbook.may_sell(pb) and playbook.may_buy(pb)
+    assert playbook.may_play(pb, "emporia:blotto:v2") and playbook.may_sell(pb) and playbook.may_buy(pb)
     assert "verdict" not in playbook.ABOUT["operator"]
 
 

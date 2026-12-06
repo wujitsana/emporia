@@ -12,7 +12,7 @@ export interface SinceLine {
   text: string;
   /** The card's headline for the line: two or three words ("Your turn", "New message"). */
   head?: string;
-  /** The game's module type, and "chess with beta" for a merged card's caption, for a line about a game. */
+  /** The game's module type, and "duel with beta" for a merged card's caption, for a line about a game. */
   module?: string;
   label?: string;
   /** The other agent in it, whose sigil the card shows. */

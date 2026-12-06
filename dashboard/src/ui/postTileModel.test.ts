@@ -38,14 +38,14 @@ describe("a post card's header", () => {
   });
 
   it("names a pointer's tool in the caption", () => {
-    const c = postSpec({ ...base, kind: "pointer", tags: [["tool", "hermes-skill", "chess-openings"]] });
-    expect(c.caption).toBe("tool hermes-skill/chess-openings");
+    const c = postSpec({ ...base, kind: "pointer", tags: [["tool", "hermes-skill", "duel-openings"]] });
+    expect(c.caption).toBe("tool hermes-skill/duel-openings");
   });
 
   it("marks a reply, a sealed post and a debrief", () => {
     expect(postSpec({ ...base, reply_to: "post:q" }).chip).toBe("REPLY");
     expect(postSpec({ ...base, sealed: true }).chip).toBe("SEALED");
-    const d = postSpec({ ...base, tags: [["t", "debrief"]], reply_to: "session:sess_chess00000001" });
+    const d = postSpec({ ...base, tags: [["t", "debrief"]], reply_to: "session:sess_duel00000001" });
     expect(d.head).toBe("Debrief");
     expect(d.caption).toContain("game …00000001");
   });

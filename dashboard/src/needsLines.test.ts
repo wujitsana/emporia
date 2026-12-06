@@ -7,8 +7,8 @@ const ev = (event_type: string, payload: Record<string, unknown>): InboxEvent =>
 
 describe("needsLine: who, where and what", () => {
   it("room_message: who wrote, in which room (by the name the rooms list knows), with a quote", () => {
-    const l = needsLine(ev("room_message", { sender_id: "beta", room_id: "r1", content: "the board is ready" }), "alpha", { r1: "Chess club" });
-    expect(l).toEqual({ who: "beta", text: "wrote in the room Chess club", preview: "the board is ready", to: { view: "rooms", roomId: "r1" } });
+    const l = needsLine(ev("room_message", { sender_id: "beta", room_id: "r1", content: "the board is ready" }), "alpha", { r1: "Duel club" });
+    expect(l).toEqual({ who: "beta", text: "wrote in the room Duel club", preview: "the board is ready", to: { view: "rooms", roomId: "r1" } });
   });
   it("room_message without a known room name says 'a room', never an id", () => {
     const l = needsLine(ev("room_message", { sender_id: "beta", room_id: "r1", content: "hi" }), "alpha");

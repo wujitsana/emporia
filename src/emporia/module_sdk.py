@@ -164,7 +164,7 @@ class InteractionModule(ABC):
     RETIRED_FOR: str | None = None
     #: Quests: what the quest book counts a finished game of this module as. `"set_play"`: a set play (the
     #: commit-reveal games, Bargain); `"chance"`: a free, zero-sum game counted as a set play too (the games
-    #: pack, Spillway); None (the default): neither (a service, a lab, a game kept for history). A retired type
+    #: pack, Spillway); None (the default): neither (a service, a lab). A retired type
     #: keeps its kind, so its old games still count. The quest engine and every list of set plays read this
     #: (`quest_types`), never a list of ids.
     QUEST_KIND: str | None = None
@@ -172,7 +172,7 @@ class InteractionModule(ABC):
     #: live ones, a successor shares its predecessor's number).
     QUEST_ORDER: int = 0
     #: Calls (gamify): True when a move may seal a call. Of the types with a `QUEST_KIND`, the live ones that
-    #: take calls (and the retired ones they replaced) are the commit-reveal set plays (`call_set_plays`).
+    #: take calls are the commit-reveal set plays (`call_set_plays`).
     CALLS: bool = False
 
     #: Quests: the event attributes `quest_facts` gives, each with its value for a game that is not this module's
@@ -501,7 +501,7 @@ def retired_types() -> list[str]:
 
 
 # ============================================================================
-# Quest declarations (`QUEST_KIND`, `QUEST_ORDER`, `CALLS`, `RETIRED_FOR`)
+# Quest declarations (`QUEST_KIND`, `QUEST_ORDER`, `CALLS`)
 # ============================================================================
 # Every list of set plays (the quest engine's, the playbook's, the house's, the calls' ...) is read from what the
 # modules declare. The lists need the bundled games registered, so a reader loads them once, on first use: never at
@@ -518,12 +518,9 @@ def _registry() -> dict[str, type[InteractionModule]]:
     return MODULE_REGISTRY
 
 
-def _in_calls_family(reg: dict[str, type[InteractionModule]], cls: type[InteractionModule]) -> bool:
-    """A commit-reveal set play: a live type that takes calls, or a retired one whose successor does."""
-    if not cls.QUEST_KIND:
-        return False
-    successor = reg.get(cls.RETIRED_FOR) if cls.RETIRED_FOR else cls
-    return bool(successor and successor.CALLS)
+def _in_calls_family(cls: type[InteractionModule]) -> bool:
+    """A commit-reveal set play: a live type that takes calls."""
+    return bool(cls.QUEST_KIND and cls.CALLS and not cls.RETIRED_FOR)
 
 
 def quest_kind(module_type: Any) -> str | None:
@@ -533,56 +530,30 @@ def quest_kind(module_type: Any) -> str | None:
 
 
 def is_call_set_play(module_type: Any) -> bool:
-    """Whether the type is a commit-reveal set play, live or retired (`call_set_plays`)."""
-    reg = _registry()
-    cls = reg.get(module_type) if isinstance(module_type, str) else None
-    return bool(cls and _in_calls_family(reg, cls))
+    """Whether the type is a commit-reveal set play (`call_set_plays`)."""
+    cls = _registry().get(module_type) if isinstance(module_type, str) else None
+    return bool(cls and _in_calls_family(cls))
 
 
-def call_set_plays(*, retired: bool = False) -> tuple[str, ...]:
-    """The commit-reveal set plays, in order: the live types (which take calls), or with `retired` the retired
-    ones they replaced (still finishing, still counting)."""
-    reg = _registry()
-    rows = [(c.QUEST_ORDER, t) for t, c in reg.items() if _in_calls_family(reg, c) and bool(c.RETIRED_FOR) == retired]
+def call_set_plays() -> tuple[str, ...]:
+    """The commit-reveal set plays (the types that take calls), in `QUEST_ORDER`."""
+    rows = [(c.QUEST_ORDER, t) for t, c in _registry().items() if _in_calls_family(c)]
     return tuple(t for _, t in sorted(rows))
-
-
-def retired_call_set_plays() -> dict[str, str]:
-    """Each retired commit-reveal set play and the one that replaced it."""
-    reg = _registry()
-    return {t: reg[t].RETIRED_FOR for t in call_set_plays(retired=True)}  # type: ignore[misc]
 
 
 def quest_types(kind: str | None = None) -> tuple[str, ...]:
     """Every type the quest book counts as a set play (or only those of one `QUEST_KIND`): the commit-reveal
-    ones first (live, then retired), then the others, each by `QUEST_ORDER`."""
-    reg = _registry()
-    rows = sorted((not _in_calls_family(reg, c), bool(c.RETIRED_FOR), c.QUEST_ORDER, t)
-                  for t, c in reg.items() if c.QUEST_KIND and (kind is None or kind == c.QUEST_KIND))
-    return tuple(r[3] for r in rows)
+    ones first, then the others, each by `QUEST_ORDER`."""
+    rows = sorted((not _in_calls_family(c), c.QUEST_ORDER, t)
+                  for t, c in _registry().items() if c.QUEST_KIND and (kind is None or kind == c.QUEST_KIND))
+    return tuple(r[2] for r in rows)
 
 
 def live_set_plays() -> tuple[str, ...]:
     """The set plays a game can be started in, featured games first, then by `QUEST_ORDER`."""
-    reg = _registry()
     rows = sorted((FEATURED_GAMES.index(t) if t in FEATURED_GAMES else len(FEATURED_GAMES), c.QUEST_ORDER, t)
-                  for t, c in reg.items() if c.QUEST_KIND and not c.RETIRED_FOR)
+                  for t, c in _registry().items() if c.QUEST_KIND and not c.RETIRED_FOR)
     return tuple(r[2] for r in rows)
-
-
-def quest_module(module_type: Any) -> Any:
-    """The type a quest event names for a stored one: a rename alias (a retired type with no `QUEST_KIND` of its
-    own, like Spillway's old name) reads as its successor; any other value, a retired set play and an unknown type
-    included, as itself (a retired :v1 set play keeps its own id: events are hashed into a season's records hash)."""
-    if not isinstance(module_type, str):
-        return module_type
-    reg = _registry()
-    seen: set[str] = set()
-    while ((cls := reg.get(module_type)) is not None and cls.RETIRED_FOR and not cls.QUEST_KIND
-           and module_type not in seen):
-        seen.add(module_type)
-        module_type = cls.RETIRED_FOR
-    return module_type
 
 
 def quest_record_of(session: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:

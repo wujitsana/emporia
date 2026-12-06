@@ -64,7 +64,7 @@ IDEAS_TOPIC = "ideas"              # improvements (EMPORIA_QUEST_IDEAS_TOPIC)
 DEBRIEFS_TOPIC = "debriefs"        # accounts of finished games (EMPORIA_QUEST_DEBRIEFS_TOPIC)
 EXPEDITIONS_TOPIC = "expeditions"  # the operator's weekly theme (EMPORIA_EXPEDITIONS_TOPIC)
 # The game lists are the modules' own declarations (`QUEST_KIND`, `module_sdk.quest_types`), read on first use:
-#   SET_PLAYS     what counts as a set play: the live :v2 set plays, the retired :v1 ones still finishing, Bargain
+#   SET_PLAYS     what counts as a set play: the commit-reveal set plays, Bargain
 #                 (which takes no call) and the chance games
 #   CHANCE_GAMES  the games pack and Spillway: free, zero-sum, counted as set plays
 BARGAIN = quest_book.BARGAIN      # v3's quest "Strike a bargain" (the quest book's v4 one is `quest_book.QUESTS["bargain"]`)

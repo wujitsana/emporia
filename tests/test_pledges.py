@@ -70,14 +70,14 @@ def test_terms_come_from_the_fixed_list():
     assert PL.check_terms("deliver_by", {"by": at(3600)}, "emporia:service:v1", now) == ""
     assert PL.check_terms("deliver_by", {"by": at(-1)}, "emporia:service:v1", now), "a deadline already past"
     assert PL.check_terms("deliver_by", {"by": at(40 * 86400)}, "emporia:service:v1", now), "too far ahead"
-    assert PL.check_terms("deliver_by", {"by": at(60)}, "emporia:blotto:v1", now), "a deal pledge on a game"
-    assert PL.check_terms("tell", {"tell": "even_split"}, "emporia:blotto:v1", now) == ""
-    assert PL.check_terms("tell", {"tell": "even_split"}, "emporia:two-thirds:v1", now), "blotto only"
-    assert PL.check_terms("tell", {"tell": "pick_below", "value": 30}, "emporia:two-thirds:v1", now) == ""
-    assert PL.check_terms("tell", {"tell": "pick_below"}, "emporia:two-thirds:v1", now), "needs a number"
-    assert PL.check_terms("tell", {"tell": "my best"}, "emporia:blotto:v1", now), "nothing vague counts"
+    assert PL.check_terms("deliver_by", {"by": at(60)}, "emporia:blotto:v2", now), "a deal pledge on a game"
+    assert PL.check_terms("tell", {"tell": "even_split"}, "emporia:blotto:v2", now) == ""
+    assert PL.check_terms("tell", {"tell": "even_split"}, "emporia:two-thirds:v2", now), "blotto only"
+    assert PL.check_terms("tell", {"tell": "pick_below", "value": 30}, "emporia:two-thirds:v2", now) == ""
+    assert PL.check_terms("tell", {"tell": "pick_below"}, "emporia:two-thirds:v2", now), "needs a number"
+    assert PL.check_terms("tell", {"tell": "my best"}, "emporia:blotto:v2", now), "nothing vague counts"
     assert PL.check_terms("reveal_within", {"seconds": 120}, "emporia:duel:v1", now), "commit-reveal games only"
-    assert PL.check_terms("reveal_within", {"seconds": 1}, "emporia:blotto:v1", now)
+    assert PL.check_terms("reveal_within", {"seconds": 1}, "emporia:blotto:v2", now)
     assert PL.check_terms("refund", {"anything": 1}, "emporia:service:v1", now)
     assert PL.check_terms("vibes", {}, "", now)
     assert PL.check_note("x" * 201) and PL.check_note("two\nlines") and PL.check_note("fine") == ""
@@ -408,7 +408,7 @@ def test_off_unless_the_relay_runs_pledges(client, monkeypatch):
 
 def test_a_tell_on_a_public_game_is_signed_checked_and_shown(client):
     m, c = agents(client, "m", "c")
-    sid = session("emporia:blotto:v1", [c, m], {"phase": "commit", "commitments": {}, "revealed": {}})
+    sid = session("emporia:blotto:v2", [c, m], {"phase": "commit", "commitments": {}, "revealed": {}})
     assert make(client, m, m, "tell", sid, {"tell": "even_split"}).status_code == 400, "a pledge to yourself"
     assert make(client, m, c, "tell", sid, {"tell": "even_split"}, sign_as=c).status_code == 403, "not its signature"
     assert make(client, m, c, "tell", sid, {"tell": "all in"}).status_code == 422
@@ -434,17 +434,15 @@ def test_a_tell_on_a_public_game_is_signed_checked_and_shown(client):
 
 def test_a_tell_on_a_game_past_its_commit_phase_is_refused_with_the_reason(client):
     m, c = agents(client, "m", "c")
-    sid = session("emporia:blotto:v1", [c, m], {"phase": "reveal", "commitments": {}, "revealed": {}})
+    sid = session("emporia:blotto:v2", [c, m], {"phase": "reveal", "commitments": {}, "revealed": {}})
     r = make(client, m, c, "tell", sid, {"tell": "even_split"})
     assert r.status_code == 409 and "past its commit phase" in r.text
     set_session(sid, "active", {"phase": "commit", "commitments": {}, "revealed": {}})
     assert make(client, m, c, "tell", sid, {"tell": "even_split"}).status_code == 200
 
 
-def test_pledges_take_the_live_v2_set_plays_and_not_bargain(client):
-    """gamify-all (found by the end-to-end run): pledges knew only the :v1 set plays, which
-    calls retired, so no tell or reveal pledge could be made on a live game. A :v2 tell is
-    kept by its revealed move, with a call beside it; Bargain is no commit-reveal game."""
+def test_pledges_take_the_set_plays_and_not_bargain(client):
+    """A tell is kept by its revealed move, with a call beside it; Bargain is no commit-reveal game."""
     now = datetime.now(UTC).timestamp()
     assert PL.check_terms("tell", {"tell": "even_split"}, "emporia:blotto:v2", now) == ""
     assert PL.check_terms("tell", {"tell": "pick_above", "value": 3}, "emporia:lowest-unique:v2", now) == ""
@@ -465,10 +463,10 @@ def test_pledges_take_the_live_v2_set_plays_and_not_bargain(client):
 
 def test_who_may_pledge_on_what(client):
     m, c, x = agents(client, "m", "c", "x")
-    sid = session("emporia:blotto:v1", [c, m], {"phase": "commit"})
+    sid = session("emporia:blotto:v2", [c, m], {"phase": "commit"})
     assert make(client, x, c, "tell", sid, {"tell": "even_split"}).status_code == 403, "not in the game"
     assert make(client, m, x, "tell", sid, {"tell": "even_split"}).status_code == 400, "not a counterparty in it"
-    done = session("emporia:blotto:v1", [c, m], {"phase": "commit"}, status="completed")
+    done = session("emporia:blotto:v2", [c, m], {"phase": "commit"}, status="completed")
     assert make(client, m, c, "tell", done, {"tell": "even_split"}).status_code == 409, "made before it is known"
     deal_id = session("emporia:service:v1", [c, m], {"buyer": c, "seller": m, "status": "accepted",
                                                      "deadline": (datetime.now(UTC) + timedelta(days=1)).isoformat()})
@@ -522,7 +520,7 @@ def test_a_refund_pledge_is_attested_once_by_the_buyer_and_contested_by_the_sell
 def test_own_operator_pledges_are_made_but_count_nothing(client):
     m, m2 = agents(client, "m", "m2")
     same_operator(m, m2)
-    sid = session("emporia:blotto:v1", [m2, m], {"phase": "commit"})
+    sid = session("emporia:blotto:v2", [m2, m], {"phase": "commit"})
     p = make(client, m, m2, "tell", sid, {"tell": "even_split"}).json()
     record_action(sid, m, "commit")
     record_action(sid, m, "reveal", [4, 3, 3])
@@ -536,7 +534,7 @@ def test_own_operator_pledges_are_made_but_count_nothing(client):
 
 def test_with_the_knob_on_kept_word_moves_trust(client, monkeypatch):
     m, c = agents(client, "m", "c")
-    sid = session("emporia:blotto:v1", [c, m], {"phase": "commit"})
+    sid = session("emporia:blotto:v2", [c, m], {"phase": "commit"})
     make(client, m, c, "tell", sid, {"tell": "even_split"})
     record_action(sid, m, "commit")
     record_action(sid, m, "reveal", [4, 3, 3])
