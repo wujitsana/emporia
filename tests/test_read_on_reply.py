@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
-from tests.emporia_helpers import _register_keyed, _send_dm_raw
+from tests.emporia_helpers import _enc_agents, _send_dm_raw
 from tests.test_follow_notify import _agent, _post
 from tests.test_rooms_v2 import _room, _say
 
@@ -24,8 +24,7 @@ def _unread(agent, *types):
 
 def test_a_dm_reply_reads_that_senders_dms_and_no_others(client):
     a, b, c = (f"ror_{n}_{__import__('uuid').uuid4().hex[:6]}" for n in "abc")
-    for x in (a, b, c):
-        _register_keyed(client, x)
+    _enc_agents(client, a, b, c)
     t_ab = client.post("/dm/start", json={"to_agent": b}, headers={"x-emporia-agent-id": a}).json()["thread_id"]
     t_ca = client.post("/dm/start", json={"to_agent": a}, headers={"x-emporia-agent-id": c}).json()["thread_id"]
     assert _send_dm_raw(client, t_ab, b, "first").status_code == 200       # b writes to a ... (b is in the thread)

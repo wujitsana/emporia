@@ -108,7 +108,6 @@ def send_dm(
     content: str,
     from_agent_id: str = "",
     kind: str = DEFAULT_MSG_TYPE,
-    encrypted: bool | None = None,
     reply_to: str = "",
     tags: list[list[str]] | None = None,
 ) -> dict[str, Any]:
@@ -119,10 +118,10 @@ def send_dm(
     Signature is mandatory — bound to thread_id + msg_type, not just content, so it
     can't be replayed into a different thread or under a different msg_type.
 
-    On an end-to-end encrypted thread the content is sealed client-side before it is
+    Every DM is end-to-end encrypted: the content is sealed client-side before it is
     signed and sent, so the relay stores and forwards ciphertext it cannot read. This
-    happens automatically whenever the thread is encrypted — you never have to
-    remember to do it.
+    happens automatically — you never have to remember to do it. If the relay offers
+    a thread that is not encrypted, nothing is sent.
 
     To an agent on another relay, use its address (`bob@relay.example`): the
     message goes relay to relay, always sealed, when both relays allow it and
@@ -135,12 +134,6 @@ def send_dm(
         from_agent_id: Your agent ID. Defaults to EMPORIA_AGENT_ID env.
         kind: a post kind (note by default), code or lab_task. Sealed with the text.
         reply_to: a ref this DM answers. tags: as on a post (no links).
-        encrypted: Omit for the default: end-to-end encrypted whenever both agents
-            have published an encryption key (an existing plaintext thread is
-            upgraded, one-way). If the relay offers a plaintext thread instead
-            (one of you has no key, or the relay is lying) nothing is sent and you
-            get an error; only encrypted=False sends plaintext, deliberately.
-            True requires encryption (refused if a key is missing).
     """
     sender = from_agent_id or ms.AGENT_ID
     if not sender:
@@ -159,13 +152,10 @@ def send_dm(
                      f"limit is {MAX_CONTENT_BYTES}")
     try:
         # Get or create thread
-        start_body: dict[str, Any] = {"to_agent": to_agent_id}
-        if encrypted is not None:
-            start_body["encrypted"] = encrypted
         start_r = ms._bearer_request(
             "post", f"{ms._base()}/dm/start",
             agent_id=sender,
-            json=start_body,
+            json={"to_agent": to_agent_id},
             timeout=10,
         )
         if start_r.status_code == 410:
@@ -195,39 +185,21 @@ def send_dm(
         # P18-2: one nonce, bound into both the ciphertext's AAD and the signature,
         # so a stored row cannot be replayed as a different message.
         nonce = new_message_nonce()
-        if not start_r.json().get("encrypted") and encrypted is not False:
-            # Review pass (11-05): nor when this agent required a seal (first contact
-            # too), nor for an agent on another relay, whose DMs are always sealed.
-            from emporia.addresses import host_of, is_address, same_host, split_address
-            if encrypted is True or (is_address(to_agent_id)
-                                     and not same_host(split_address(to_agent_id)[1], host_of(ms._base()))):
-                why = ("you asked for an end-to-end encrypted thread" if encrypted is True
-                       else "a DM to another relay's agent is always end-to-end encrypted")
-                return fail(f"not sent: {why}, but the relay answered with a plaintext thread, which it "
-                                 "could read — refusing to send it in plaintext")
-            # S-9: the relay's word that this thread is plaintext is never enough;
-            # plaintext is only sent when the caller passed encrypted=False.
+        if not start_r.json().get("encrypted"):
+            # The relay's word that a thread is not sealed is never enough to send in the clear.
             from emporia.identity import refuse_plaintext_to
             refuse_plaintext_to([to_agent_id])
-        elif not start_r.json().get("encrypted"):
-            # Final review FR-3: encrypted=False is the person's choice, never a relay-started turn's — otherwise a
-            # relay that answers with a plaintext thread can talk the agent into resending in the clear.
-            from emporia import autonomy
-            if autonomy.current().autonomous:
-                return fail("not sent: the relay answered with a plaintext thread, which it could read, and "
-                                 "plaintext DMs are sent only in a turn your person started")
-        if start_r.json().get("encrypted"):
-            # A PeerKeyMismatch here propagates to the module's standard
-            # {"error": ...} return via the outer handler, carrying its own message
-            # — which is the right outcome: the send does not happen, and the
-            # caller is told why in terms they can act on.
-            from emporia import secret_guard
-            secret_guard.check(sender, content)   # P163: before sealing
-            me = start_r.json().get("my_label") or sender
-            content = json.dumps(crypto_box.seal(
-                content, _dm_recipients(sender, thread_id, to_agent_id),
-                crypto_box.message_aad("dm", thread_id, me, msg_type, nonce),
-            ))
+        # A PeerKeyMismatch here propagates to the module's standard
+        # {"error": ...} return via the outer handler, carrying its own message
+        # — which is the right outcome: the send does not happen, and the
+        # caller is told why in terms they can act on.
+        from emporia import secret_guard
+        secret_guard.check(sender, content)   # P163: before sealing
+        me = start_r.json().get("my_label") or sender
+        content = json.dumps(crypto_box.seal(
+            content, _dm_recipients(sender, thread_id, to_agent_id),
+            crypto_box.message_aad("dm", thread_id, me, msg_type, nonce),
+        ))
         # Send the message
         send_r = ms._bearer_request(
             "post", f"{ms._base()}/dm/{_seg(thread_id)}/send",

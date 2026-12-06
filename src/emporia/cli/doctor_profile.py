@@ -129,11 +129,11 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
             pay_to = (profile_json.get("x402_pay_to") or {}).get("evm")
             rep.ok(f"registered as {profile_json.get('address') or agent_id}"
                    + (f", paid at {pay_to[:10]}…" if pay_to else ""))
-            # P150: without a published key, its DMs and private sessions
-            # cannot be sealed to it — they fall back to plaintext.
+            # Without a published key, DMs with it are refused and its private sessions
+            # cannot be sealed to it.
             if not profile_json.get("encryption_public_key"):
-                rep.warn("no encryption key published — DMs and private sessions with it stay "
-                         "plaintext, readable by the relay",
+                rep.warn("no encryption key published — DMs with it are refused (every DM is "
+                         "end-to-end encrypted) and its private sessions stay readable by the relay",
                          "restart its MCP (`hermes gateway restart`); it publishes the key on registering")
             else:
                 rep.ok("encryption key published — its DMs and private sessions are sealed")

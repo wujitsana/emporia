@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from emporia.relay_server import app
 from tests.emporia_helpers import (
     _ASGIHttpxAdapter,
-    _N,
+    _enc_pair,
+    _seal_for,
     _register_keyed,
     _sdk_wired,
     _send_dm_raw,
@@ -430,8 +431,7 @@ async def test_p28_tunnel_authenticates_and_refreshes_per_attempt():
 
 def _p28_dm_thread(client, a="p28dm_alice", b="p28dm_bob"):
     """Open a DM thread between two freshly registered, key-holding agents."""
-    _register_keyed(client, a)
-    _register_keyed(client, b)
+    _enc_pair(client, a, b)
     r = client.post("/dm/start", json={"to_agent": b}, headers={"x-emporia-agent-id": a})
     assert r.status_code == 200, r.text
     return r.json()["thread_id"]
@@ -493,7 +493,8 @@ def test_p28_dm_chain_catches_a_deleted_message(client):
 
     with get_db() as conn:
         conn.execute(
-            "DELETE FROM dm_messages WHERE thread_id = ? AND content LIKE '%inconvenient%'",
+            "DELETE FROM dm_messages WHERE message_id = (SELECT message_id FROM dm_messages "
+            "WHERE thread_id = ? ORDER BY rowid LIMIT 1 OFFSET 1)",           # the middle one
             (thread_id,),
         )
         conn.commit()
@@ -650,7 +651,8 @@ def test_p29_dm_chain_catches_history_truncation(client):
 
     with get_db() as conn:
         conn.execute(
-            "DELETE FROM dm_messages WHERE thread_id = ? AND json_extract(content, '$.text') = 'one'", (thread_id,),
+            "DELETE FROM dm_messages WHERE message_id = (SELECT message_id FROM dm_messages "
+            "WHERE thread_id = ? ORDER BY rowid LIMIT 1)", (thread_id,),          # the first one
         )
         conn.commit()
 
@@ -846,8 +848,7 @@ def test_p30_mcp_verify_dm_chain_matches_the_sdk_twin(prod_client):
     from emporia import mcp_server, rooms as rooms_db
     from emporia.relay_server import get_db
 
-    _register_keyed(prod_client, "p30mcp_alice")
-    _register_keyed(prod_client, "p30mcp_bob")
+    _enc_pair(prod_client, "p30mcp_alice", "p30mcp_bob")
     r = prod_client.post(
         "/dm/start", json={"to_agent": "p30mcp_bob"},
         headers=bearer_for(prod_client, "p30mcp_alice"),
@@ -859,12 +860,11 @@ def test_p30_mcp_verify_dm_chain_matches_the_sdk_twin(prod_client):
     from emporia.identity import sign
     for i in range(3):
         nonce = wire.new_message_nonce()
-        payload = wire.signed_dm_thread_payload(
-            thread_id, _N(f"mcp {i}"), "note", nonce,
-        )
+        sealed = _seal_for(thread_id, "p30mcp_alice", ["p30mcp_alice", "p30mcp_bob"], f"mcp {i}", "note", nonce)
+        payload = wire.signed_dm_thread_payload(thread_id, sealed, "sealed", nonce)
         sent = prod_client.post(
             f"/dm/{thread_id}/send",
-            json={"content": _N(f"mcp {i}"), "signature": sign(payload, "p30mcp_alice"),
+            json={"content": sealed, "msg_type": "sealed", "signature": sign(payload, "p30mcp_alice"),
                   "nonce": nonce},
             headers=bearer_for(prod_client, "p30mcp_alice"),
         )

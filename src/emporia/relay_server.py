@@ -703,7 +703,7 @@ def session_sealed(session: dict[str, Any]) -> bool:
     """P149: a private session whose players have all published encryption
     keys — its free text (the module's PRIVATE_TEXT_FIELDS, and table talk)
     must then arrive sealed to them, so the relay holds ciphertext only. The
-    same rule as DMs, encrypted by default once both keys exist (P122)."""
+    same sealing as DMs, which are always encrypted."""
     if _session_visibility(session) != "participants":
         return False
     players = session.get("participants") or []

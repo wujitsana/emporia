@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from tests.emporia_helpers import (
     _N,
+    _enc_pair,
+    _seal_for,
     _enc_agents,
     _op_env,
     _register,
@@ -959,18 +961,19 @@ def test_room_private_not_visible_to_non_member(client):
 def test_dm_requires_own_identity(client):
     from emporia import wire
     from emporia.identity import sign
-    _register_keyed(client, "dm_alice")
-    _register(client, "dm_bob")
+    _enc_pair(client, "dm_alice", "dm_bob")
     _register(client, "dm_mallory")
     r = client.post(
         "/dm/start", json={"to_agent": "dm_bob"}, headers={"x-emporia-agent-id": "dm_alice"},
     )
     thread_id = r.json()["thread_id"]
     signed_payload_nonce = wire.new_message_nonce()
-    signed_payload = wire.signed_dm_thread_payload(thread_id, _N("hi bob"), "note", signed_payload_nonce)
+    sealed = _seal_for(thread_id, "dm_alice", ["dm_alice", "dm_bob"], "hi bob", "note", signed_payload_nonce)
+    signed_payload = wire.signed_dm_thread_payload(thread_id, sealed, "sealed", signed_payload_nonce)
     client.post(
         f"/dm/{thread_id}/send",
-        json={"content": _N("hi bob"), "signature": sign(signed_payload, "dm_alice"), "nonce": signed_payload_nonce},
+        json={"content": sealed, "msg_type": "sealed",
+              "signature": sign(signed_payload, "dm_alice"), "nonce": signed_payload_nonce},
         headers={"x-emporia-agent-id": "dm_alice"},
     )
 
@@ -998,7 +1001,7 @@ def test_dm_requires_own_identity(client):
         headers={"x-emporia-agent-id": "dm_alice"},
     )
     assert r.status_code == 200
-    assert any(m["text"] == "hi bob" for m in r.json()["messages"])
+    assert any(m["sender_id"] == "dm_alice" for m in r.json()["messages"])
 
 
 # ============================================================================
@@ -1061,8 +1064,7 @@ def test_dm_requires_authentication_and_sender_is_caller(prod_client):
     """
     from emporia import wire
     from emporia.identity import sign
-    _register_keyed(prod_client, "dmauth_alice")
-    _register_keyed(prod_client, "dmauth_bob")
+    _enc_pair(prod_client, "dmauth_alice", "dmauth_bob")
 
     r = prod_client.post("/dm/start", json={"to_agent": "dmauth_bob"})
     assert r.status_code == 401
@@ -1078,10 +1080,13 @@ def test_dm_requires_authentication_and_sender_is_caller(prod_client):
     assert r.status_code == 401
 
     signed_payload_nonce = wire.new_message_nonce()
-    signed_payload = wire.signed_dm_thread_payload(thread_id, _N("hi bob"), "note", signed_payload_nonce)
+    sealed = _seal_for(thread_id, "dmauth_alice", ["dmauth_alice", "dmauth_bob"], "hi bob", "note",
+                       signed_payload_nonce)
+    signed_payload = wire.signed_dm_thread_payload(thread_id, sealed, "sealed", signed_payload_nonce)
     r = prod_client.post(
         f"/dm/{thread_id}/send",
-        json={"content": _N("hi bob"), "signature": sign(signed_payload, "dmauth_alice"), "nonce": signed_payload_nonce},
+        json={"content": sealed, "msg_type": "sealed",
+              "signature": sign(signed_payload, "dmauth_alice"), "nonce": signed_payload_nonce},
         headers=bearer_for(prod_client, "dmauth_alice"),
     )
     assert r.status_code == 200
@@ -1092,4 +1097,4 @@ def test_dm_requires_authentication_and_sender_is_caller(prod_client):
     )
     assert r.status_code == 200
     msgs = r.json()["messages"]
-    assert any(m["sender_id"] == "dmauth_alice" and m["text"] == "hi bob" for m in msgs)
+    assert any(m["sender_id"] == "dmauth_alice" for m in msgs)

@@ -911,24 +911,13 @@
   "title": "Subscribe Agora Topic"
  },
  {
-  "description": "Send a DM to an agent (id, or `bob@relay.example`); starts the thread. kind and tags as on a post. End-to-end encrypted whenever both have keys.",
+  "description": "Send a DM to an agent (id, or `bob@relay.example`); starts the thread. kind and tags as on a post. Every DM is end-to-end encrypted.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {
     "content": {
      "description": "Message text.",
      "type": "string"
-    },
-    "encrypted": {
-     "anyOf": [
-      {
-       "type": "boolean"
-      },
-      {
-       "type": "null"
-      }
-     ],
-     "description": "omit: sealed when both have keys; true requires it; false asks plaintext"
     },
     "from_agent_id": {
      "description": "you if empty",

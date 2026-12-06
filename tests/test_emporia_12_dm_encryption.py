@@ -12,6 +12,7 @@ from emporia.relay_server import app
 from tests.emporia_helpers import (
     _ASGIHttpxAdapter,
     _enc_pair,
+    _old_plaintext_thread,
     _register_keyed,
     _sdk_wired,
     _send_dm_raw,
@@ -57,7 +58,7 @@ def test_sdk_encrypted_dm_round_trip_is_opaque_at_the_relay(prod_client):
         try:
             await alice.register()
             await bob.register()
-            thread = await alice.start_dm("p16_sdk_bob", encrypted=True)
+            thread = await alice.start_dm("p16_sdk_bob")
             tid = thread["thread_id"]
             assert thread["encrypted"] is True
             await alice.send_dm(tid, secret)
@@ -94,7 +95,7 @@ def test_sdk_undecryptable_message_does_not_break_history(prod_client):
         try:
             await alice.register()
             await bob.register()
-            tid = (await alice.start_dm("p16_sdk_bad_b", encrypted=True))["thread_id"]
+            tid = (await alice.start_dm("p16_sdk_bad_b"))["thread_id"]
             await alice.send_dm(tid, "this one is fine")
             return tid
         finally:
@@ -126,7 +127,7 @@ def test_sdk_undecryptable_message_does_not_break_history(prod_client):
     assert msgs[0]["decrypted"] is False
     # P17-3: and `encrypted` True — this is ciphertext that could not be opened,
     # which the flag pair now distinguishes from a message that was never encrypted
-    # (see test_sdk_plaintext_dm_still_works_unchanged, which asserts False/False).
+    # (see test_sdk_reads_an_old_plaintext_threads_messages_as_stored, which asserts False/False).
     assert msgs[0]["encrypted"] is True
     assert crypto_box.looks_like_envelope(msgs[0]["content"]), "the raw envelope is preserved"
 
@@ -145,7 +146,7 @@ def test_sdk_refuses_to_send_when_the_peer_key_changed(prod_client):
         try:
             await alice.register()
             await bob.register()
-            tid = (await alice.start_dm("p16_sub_b", encrypted=True))["thread_id"]
+            tid = (await alice.start_dm("p16_sub_b"))["thread_id"]
             await alice.send_dm(tid, "first message, pins bob's key")
             return tid
         finally:
@@ -170,19 +171,16 @@ def test_sdk_refuses_to_send_when_the_peer_key_changed(prod_client):
         asyncio.run(resend())
 
 
-def test_sdk_plaintext_dm_still_works_unchanged(prod_client):
+def test_sdk_reads_an_old_plaintext_threads_messages_as_stored(prod_client):
     import asyncio
 
+    tid = _old_plaintext_thread(prod_client, "p16_sdk_pt_a", "p16_sdk_pt_b", "ordinary prose")
+
     async def scenario():
-        alice, bob = _sdk_wired("p16_sdk_pt_a"), _sdk_wired("p16_sdk_pt_b")
+        bob = _sdk_wired("p16_sdk_pt_b")
         try:
-            await alice.register()
-            await bob.register()
-            tid = (await alice.start_dm("p16_sdk_pt_b", encrypted=False))["thread_id"]
-            await alice.send_dm(tid, "ordinary prose")
             return await bob.get_dm_messages(tid)
         finally:
-            await alice.__aexit__()
             await bob.__aexit__()
 
     msgs = asyncio.run(scenario())["messages"]
@@ -204,7 +202,7 @@ def test_mcp_encrypted_dm_round_trip(prod_client):
     with patch.object(mcp_server, "httpx", adapter):
         mcp_server.register_agent(agent_id="p16_mcp_a")
         mcp_server.register_agent(agent_id="p16_mcp_b")
-        sent = mcp_server.send_dm("p16_mcp_b", secret, from_agent_id="p16_mcp_a", encrypted=True)
+        sent = mcp_server.send_dm("p16_mcp_b", secret, from_agent_id="p16_mcp_a")
         assert "error" not in sent, sent
         tid = sent["thread_id"]
         read = mcp_server.get_dm_messages(tid, agent_id="p16_mcp_b")
@@ -232,15 +230,14 @@ def test_both_clients_seal_through_crypto_box(prod_client):
         with patch.object(mcp_server, "httpx", adapter):
             mcp_server.register_agent(agent_id="p16_drift_a")
             mcp_server.register_agent(agent_id="p16_drift_b")
-            mcp_server.send_dm("p16_drift_b", "via mcp", from_agent_id="p16_drift_a",
-                               encrypted=True)
+            mcp_server.send_dm("p16_drift_b", "via mcp", from_agent_id="p16_drift_a")
 
         async def via_sdk():
             a, b = _sdk_wired("p16_drift_c"), _sdk_wired("p16_drift_d")
             try:
                 await a.register()
                 await b.register()
-                tid = (await a.start_dm("p16_drift_d", encrypted=True))["thread_id"]
+                tid = (await a.start_dm("p16_drift_d"))["thread_id"]
                 await a.send_dm(tid, "via sdk")
             finally:
                 await a.__aexit__()
@@ -254,13 +251,16 @@ def test_both_clients_seal_through_crypto_box(prod_client):
 def test_sdk_can_upgrade_an_existing_thread_to_encrypted(prod_client):
     import asyncio
 
+    from emporia import identity
+
     async def scenario():
         a, b = _sdk_wired("p16_upg_a"), _sdk_wired("p16_upg_b")
         try:
             await a.register()
             await b.register()
-            tid = (await a.start_dm("p16_upg_b", encrypted=False))["thread_id"]
-            await a.send_dm(tid, "before")
+            tid = _old_plaintext_thread(prod_client, "p16_upg_a", "p16_upg_b", "before")
+            with pytest.raises(identity.PlaintextRefused):     # not sent to a thread that is not encrypted
+                await a.send_dm(tid, "refused")
             await b.enable_dm_encryption(tid)
             await a.send_dm(tid, "after")
             return await b.get_dm_messages(tid)
@@ -329,7 +329,7 @@ def test_dm_signature_is_persisted_and_verifies(client):
     from emporia.wire import signed_dm_thread_payload
 
     _enc_pair(client, "p17_sig_a", "p17_sig_b")
-    tid = client.post("/dm/start", json={"to_agent": "p17_sig_b", "encrypted": False},
+    tid = client.post("/dm/start", json={"to_agent": "p17_sig_b"},
                       headers={"X-Emporia-Agent-Id": "p17_sig_a"}).json()["thread_id"]
     _send_dm_raw(client, tid, "p17_sig_a", "integrity matters")
 
@@ -358,15 +358,13 @@ def test_sdk_flags_a_tampered_dm_without_breaking_the_thread(client, prod_client
         try:
             await a.register()
             await b.register()
-            tid = (await a.start_dm("p17_tamper_b", encrypted=False))["thread_id"]
-            await a.send_dm(tid, "first message")
-            await a.send_dm(tid, "second message")
-            return tid
+            return None
         finally:
             await a.__aexit__()
             await b.__aexit__()
 
-    tid = asyncio.run(setup())
+    asyncio.run(setup())
+    tid = _old_plaintext_thread(client, "p17_tamper_a", "p17_tamper_b", "first message", "second message")
     with DB_LOCK, get_db() as conn:
         victim = conn.execute(
             "SELECT message_id FROM dm_messages WHERE thread_id=? AND json_extract(content, '$.text')=?",
@@ -398,10 +396,7 @@ def test_replayed_dm_envelope_is_caught_by_the_signature(client):
     from emporia.relay_server import DB_LOCK, get_db
 
     _enc_pair(client, "p17_replay_a", "p17_replay_b")
-    tid = client.post("/dm/start", json={"to_agent": "p17_replay_b", "encrypted": False},
-                      headers={"X-Emporia-Agent-Id": "p17_replay_a"}).json()["thread_id"]
-    _send_dm_raw(client, tid, "p17_replay_a", "transfer 100")
-    _send_dm_raw(client, tid, "p17_replay_a", "ignore that")
+    tid = _old_plaintext_thread(client, "p17_replay_a", "p17_replay_b", "transfer 100", "ignore that")
 
     with DB_LOCK, get_db() as conn:
         first = conn.execute(
@@ -510,12 +505,10 @@ def test_encrypted_flag_distinguishes_plaintext_from_failed_decryption(client, p
         try:
             await a.register()
             await b.register()
-            plain = (await a.start_dm("p17_flag_b", encrypted=False))["thread_id"]
-            await a.send_dm(plain, "never encrypted")
-            enc = (await a.start_dm("p17_flag_c", encrypted=True))["thread_id"]
+            enc = (await a.start_dm("p17_flag_c"))["thread_id"]
             await a.send_dm(enc, "opened fine")
             await a.send_dm(enc, "will be corrupted")
-            return plain, enc
+            return enc
         finally:
             await a.__aexit__()
             await b.__aexit__()
@@ -528,7 +521,8 @@ def test_encrypted_flag_distinguishes_plaintext_from_failed_decryption(client, p
             await c.__aexit__()
 
     asyncio.run(setup_c())
-    plain, enc = asyncio.run(setup())
+    enc = asyncio.run(setup())
+    plain = _old_plaintext_thread(client, "p17_flag_a", "p17_flag_b", "never encrypted")
 
     with DB_LOCK, get_db() as conn:
         row = conn.execute(
@@ -692,7 +686,7 @@ def test_sdk_low_order_epk_does_not_break_the_thread(client, prod_client):
         try:
             await a.register()
             await b.register()
-            tid = (await a.start_dm("p17_lo_b", encrypted=True))["thread_id"]
+            tid = (await a.start_dm("p17_lo_b"))["thread_id"]
             await a.send_dm(tid, "poisoned")
             await a.send_dm(tid, "still fine")
             return tid

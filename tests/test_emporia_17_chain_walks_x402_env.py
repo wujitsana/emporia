@@ -10,7 +10,8 @@ from unittest.mock import patch
 from conftest import TEST_DB as _test_db
 from tests.emporia_helpers import (
     _DOC_ROOT,
-    _N,
+    _enc_pair,
+    _seal_for,
     _P45_PAY_TO,
     _P45_USDC_84532,
     _normalize_route,
@@ -378,12 +379,10 @@ def _p44_send_dm(client, thread_id: str, sender: str, content: str):
     from emporia import wire
     from emporia.identity import sign
     nonce = wire.new_message_nonce()
+    sealed = _seal_for(thread_id, sender, [sender, sender.rsplit("_", 1)[0] + "_b"], content, "note", nonce)
     body = {
-        "content": _N(content), "nonce": nonce,
-        "signature": sign(
-            wire.signed_dm_thread_payload(thread_id, _N(content), "note", nonce),
-            sender,
-        ),
+        "content": sealed, "msg_type": "sealed", "nonce": nonce,
+        "signature": sign(wire.signed_dm_thread_payload(thread_id, sealed, "sealed", nonce), sender),
     }
     r = client.post(f"/dm/{thread_id}/send", json=body,
                     headers={"X-Emporia-Agent-Id": sender})
@@ -396,8 +395,7 @@ def test_dm_chain_route_declares_its_verification_scope(client):
     first place."""
     from emporia import relay_server
 
-    _register_keyed(client, "p44_dm_a")
-    _register_keyed(client, "p44_dm_b")
+    _enc_pair(client, "p44_dm_a", "p44_dm_b")
     r = client.post("/dm/start", json={"to_agent": "p44_dm_b"},
                     headers={"X-Emporia-Agent-Id": "p44_dm_a"})
     assert r.status_code == 200, r.text
@@ -426,8 +424,7 @@ def test_dm_chain_with_an_unhashed_row_fails_even_under_the_cap(client):
 
     from emporia import relay_server
 
-    _register_keyed(client, "p44_dmu_a")
-    _register_keyed(client, "p44_dmu_b")
+    _enc_pair(client, "p44_dmu_a", "p44_dmu_b")
     thread_id = client.post("/dm/start", json={"to_agent": "p44_dmu_b"},
                             headers={"X-Emporia-Agent-Id": "p44_dmu_a"}).json()["thread_id"]
     for i in range(4):

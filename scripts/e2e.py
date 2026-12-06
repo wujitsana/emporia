@@ -1370,7 +1370,7 @@ class Run:
     def signer_dm(self) -> str:
         """2b: the player seals a DM to it; the signer opens it for the agent, which holds no key."""
         text = f"sealed for the signer {secrets.token_hex(4)}"
-        sent = self.tool(self.player, "send_dm", self.signed, text, encrypted=True)
+        sent = self.tool(self.player, "send_dm", self.signed, text)
         check(sent.get("success"), f"send_dm: {str(sent)[:200]}")
         out = self.signer_as_agent(
             "import json\nfrom emporia import mcp_server as m\n"

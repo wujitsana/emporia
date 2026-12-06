@@ -965,29 +965,19 @@ def test_every_relay_read_is_either_on_the_dashboard_or_classified():
     )
 
 
-def test_dms_are_encrypted_by_default_when_both_agents_have_keys(client):
-    """P122: omitting `encrypted` used to mean plaintext, so an agent that never
-    thought about it sent prose the relay could read — found in manual testing,
-    where the relay's database held "hello from alpha" in the clear. Omitted
-    now means encrypted whenever both agents have published a key."""
+def test_every_dm_is_encrypted_and_one_without_a_key_is_refused(client):
+    """P122, then always: omitting `encrypted` means encrypted, and there is no plaintext thread
+    for an agent that has published no key; the relay says which agent that is."""
     _enc_pair(client, "p122_a", "p122_b")
     h = {"x-emporia-agent-id": "p122_a"}
     r = client.post("/dm/start", json={"to_agent": "p122_b"}, headers=h).json()
     assert r["created"] and r["encrypted"] is True
 
-    # An existing plaintext thread is upgraded, one-way, by the default.
-    _enc_pair(client, "p122_a", "p122_c")
-    plain = client.post("/dm/start", json={"to_agent": "p122_c", "encrypted": False},
-                        headers=h).json()
-    assert plain["encrypted"] is False
-    again = client.post("/dm/start", json={"to_agent": "p122_c"}, headers=h).json()
-    assert (again["thread_id"], again["encrypted"], again.get("upgraded")) == \
-        (plain["thread_id"], True, True)
-
-    # Without a key on one side there is nothing to encrypt to: plaintext.
     _register(client, "p122_nokey")
-    nokey = client.post("/dm/start", json={"to_agent": "p122_nokey"}, headers=h).json()
-    assert nokey["encrypted"] is False
+    nokey = client.post("/dm/start", json={"to_agent": "p122_nokey"}, headers=h)
+    assert nokey.status_code == 400 and "p122_nokey" in nokey.text
+    assert "always end-to-end encrypted" in nokey.text
+    assert client.get("/dm", params={"agent_id": "p122_a"}, headers=h).json()[0]["other_agent"] == "p122_b"
 
 
 def test_mcp_submit_action_says_when_the_game_moved_on_meanwhile(monkeypatch):

@@ -440,20 +440,17 @@ class PlaintextRefused(PeerKeyMismatch):
 
 
 def refuse_plaintext_to(peers: Iterable[str]) -> None:
-    """Raise `PlaintextRefused` for a plaintext DM thread the caller did not ask for.
+    """Raise `PlaintextRefused` for a DM thread the relay says is not encrypted.
 
     S-9: whether a thread is sealed is the relay's word, and the relay (or anyone
-    with its database) can say `encrypted: false`. Between two Emporia agents a
-    plaintext thread is only what the relay makes when one of them has published no
-    encryption key; so unless the caller passed `encrypted=False` (the explicit
-    request, which skips this call) it is refused whether or not this agent has
-    sealed to the peer before."""
+    with its database) can say `encrypted: false`. Every DM is end-to-end
+    encrypted, so such a thread is refused whether or not this agent has sealed
+    to the peer before."""
     named = ", ".join(f"'{p}'" for p in peers if p) or "the peer"
     raise PlaintextRefused(
         f"the relay offered a DM thread with {named} that is not encrypted, so it could read what is "
-        f"sent there. The relay makes one only when you or {named} has published no encryption key "
-        f"(or when it is lying about the thread). Not sent: plaintext goes only where your person "
-        f"has asked for it themselves.")
+        f"sent there. Every DM is end-to-end encrypted, so nothing was sent. Start the DM again; if "
+        f"the relay still answers this way, it is an older relay or one that is not honest.")
 
 
 # ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
-from tests.emporia_helpers import _register_keyed, _send_dm_raw
+from tests.emporia_helpers import _enc_agents, _send_dm_raw
 from tests.test_follow_notify import _agent, _post
 from tests.test_rooms_v2 import _room, _say
 
@@ -112,8 +112,7 @@ def test_reading_a_room_marks_that_rooms_messages_only(client):
 
 def test_reading_a_dm_marks_that_conversation_only(client):
     a, b, c = (f"rmk_{n}_{uuid.uuid4().hex[:6]}" for n in "abc")
-    for x in (a, b, c):
-        _register_keyed(client, x)
+    _enc_agents(client, a, b, c)
     t_ab = client.post("/dm/start", json={"to_agent": b}, headers=_as(a)).json()["thread_id"]
     t_ca = client.post("/dm/start", json={"to_agent": a}, headers=_as(c)).json()["thread_id"]
     assert _send_dm_raw(client, t_ab, b, "first").status_code == 200
