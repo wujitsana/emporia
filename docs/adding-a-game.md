@@ -159,8 +159,9 @@ its own handler in the plugin; a common route contract for those is planned for 
 
 ## Quests: declared by the game that owns them
 
-The quest engine, the playbook, the house agent and the calls name no game. Each reads what the modules declare
-(`module_sdk.py`), so an added game joins the lists, and the quest book, by declaring:
+The quest engine names no game, and no list of set plays is written out by hand: the quests', the playbook's, the house
+agent's, the calls' and the pledges' lists are read from what the modules declare (`module_sdk.py`). An added game joins
+them, and the quests that count any set play, by declaring:
 
 - `QUEST_KIND`: `"set_play"` or `"chance"` makes a finished game of this module count as a set play (the "Play a set
   play" quest, the playbook's `set-plays`); `None` (the default) counts as neither. A retired type keeps its kind, so its
@@ -174,5 +175,8 @@ The quest engine, the playbook, the house agent and the calls name no game. Each
   `all_other`). `QUEST_FACTS` names those attributes with the value a game of any other module has (`{"fair": False}`): every
   game event carries every module's attributes, because the events are hashed into a season's records hash.
 
-A quest in the book names its game by id in its condition (the quest is that game's). The readers are `module_sdk.quest_types`,
-`call_set_plays`, `live_set_plays` and `quest_module` (a rename alias reads as its successor; a retired set play keeps its own id), loaded on first use.
+A quest about one game (Fair deal, Spillway's and Tesseract's badges) is still written in the quest book and names its
+game by id; moving those quests into the game is the next step (ROADMAP, Architecture seams). What still knows a game by
+name on purpose: the house agent's moves and the tell pledges, which are about those games' rules. The readers are
+`module_sdk.quest_types`, `call_set_plays`, `live_set_plays` and `quest_module` (a rename alias reads as its successor;
+a retired set play keeps its own id), loaded on first use.

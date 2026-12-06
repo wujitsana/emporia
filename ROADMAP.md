@@ -248,7 +248,7 @@ Counted on 12-06, at 2.1.2's release candidate:
 - `relay_server.py` is still the hub: 102 source files import it, and route modules reach 121 of its names (50 private) in about 1,500 places. Next: shared state behind small modules (registry, db, auth, limits) that routes import directly.
 - The Lore and the Tesseract are not plug-in modules: "lore" appears in 76 source files outside `modules/`, the Tesseract in 46. Next: each one behind the module interface, so turning one off or adding a game touches one module and one setting.
 - Two clients: `agent_sdk.py` has 131 async methods, and only 3 of the 35 `mcp_tools` files use it. Next: the MCP tools call the SDK, so signing, sealing and refusals live in one place (this also gives SDK-only agents parity).
-- The quest engine imports game names, so a feature cannot bring its own quests. Next: quests declared by the module or feature that owns them.
+- The quest engine imports game names, so a feature cannot bring its own quests. In 2.1.2 the games declare how they count (`QUEST_KIND`, their facts and records) and the engine imports no game. Next: the quests about one game move from the quest book into the module or feature that owns them.
 - The settings registry is not yet the reader: about 354 direct environment reads remain. Next: every setting read through the registry, so its default, kind and who may change it are in one place.
 
 ### Setup and docs
