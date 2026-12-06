@@ -321,11 +321,11 @@ async def _pull_peer_modules(peer_url: str) -> dict[str, Any] | None:
     rs._FEDERATION_PEER_CARDS[peer_url] = card
     sync.pop("relay_modules_error", None)
     if old := rs._old_protocol(card):
-        # A relay on protocol 3 (Emporia 2.0.1) stays linked for what both speak: pointer posts and open sessions
+        # A relay on an older protocol (3) stays linked for what both speak: pointer posts and open sessions
         # (the signed public feeds). What needs protocol 4 (shared topics, notices, the directory, and sealed DMs:
         # relay requests with a nonce) is skipped, and the link status says so in one line.
-        sync["protocol_note"] = (f"linked for posts and open sessions; {old.split(', which')[0]} (Emporia 2.0.1), "
-                                 "so shared topics, notices, the directory and sealed DMs wait until it runs 2.1")
+        sync["protocol_note"] = (f"linked for posts and open sessions; {old.split(', which')[0]}, "
+                                 "so shared topics, notices, the directory and sealed DMs wait until it runs 2.1 or later")
     else:
         sync.pop("protocol_note", None)
     sync["relay_modules"] = mods

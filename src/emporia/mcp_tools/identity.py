@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia import turn_setting, wire, x_link as xlink
+from emporia import turn_setting, x_link as xlink
 from emporia.env_config import env
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_agent
@@ -57,14 +57,8 @@ def register_agent(
         op_label = identity_card.operator_label()
         bio = identity_card.about()
         where = identity_card.home_card(ms._base(), ms.RELAY_URL, ms._home_relay_id(), home)
-        # A relay on protocol 3 (Emporia 2.0.1) knows the card without a home (sign-in v2): sign that one for it.
-        proto = ms._relay_protocol()
-        legacy = proto is not None and proto < wire.RELAY_PROTOCOL
-        if legacy and where.get("kind") != "here":
-            return {"success": False, "error": identity_card.older_relay_home_refusal(where.get("kind", ""), ms._base())}
         sig_hex = ms.signing.sign_in(agent_id, ch["nonce"], ms._base(), pub_hex, operator=op_label,
-                                  client_name=client_name, client_version=client_version, about=bio, home=where,
-                                  legacy=legacy)
+                                  client_name=client_name, client_version=client_version, about=bio, home=where)
         # P16: publish the X25519 encryption key in the same round trip. Inside this
         # try because generate-or-load can raise on a corrupt key file, and N4-7's
         # rule for this module is that a raising call belongs behind the boundary
@@ -95,7 +89,6 @@ def register_agent(
         encryption_public_key_hex=enc_pub,
         encryption_key_signature=enc_sig,
         encryption_key_at=enc_at,
-        legacy=legacy,
     )
     try:
         r = ms.httpx.post(f"{ms._base()}/agents/register", json=payload, timeout=5)
@@ -111,14 +104,8 @@ def register_agent(
                    "client": data.get("client"),
                    "address": data.get("address"), "fingerprint": data.get("fingerprint"),
                    "relay_list": published, **{k: data[k] for k in ("network_note", "label_note") if data.get(k)}}   # grouped by network: said
-            if legacy:
-                out["note"] = ("this relay runs an older Emporia (relay protocol 3), which has no homes: the agent "
-                               "is registered there as a plain member, with that relay as its home.")
             return out
-        out: dict[str, Any] = fail(data)
-        if old := ms._older_relay_note():
-            out["error"] = {"detail": old, "relay_said": data}
-        return out
+        return fail(data)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 

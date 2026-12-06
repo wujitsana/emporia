@@ -116,13 +116,10 @@ def dashboard_sign_in_problem(nonce: Any, relay: Any) -> str:
     return ""
 
 
-#: The relay protocol this code speaks (a relay card's `version`). 2.0.1 runs 3; 2.1 runs 4.
+#: The relay protocol this code speaks (a relay card's `version`).
 RELAY_PROTOCOL = 4
 
 REGISTRATION_TYPE = "emporia:sign-in:v3"
-#: The card before it named a home (`home`), 2.0.1's. A relay accepts it as home `here`; a client signs it for a relay
-#: that runs relay protocol 3.
-REGISTRATION_TYPE_V2 = "emporia:sign-in:v2"
 #: Where an agent lives, as its signed card says: `here` (the relay it registers with is its home), `relay` (it
 #: visits: its home is the relay named by `relay_id` and `url`) or `none` (a nomad: no home).
 HOME_KINDS = ("here", "relay", "none")
@@ -200,16 +197,6 @@ def signed_registration_payload(nonce: str, relay: str, agent_id: str, public_ke
             "about": str(about or ""), "home": where}
 
 
-def legacy_registration_payload(nonce: str, relay: str, agent_id: str, public_key: str, operator: str = "",
-                                client_name: str = "", client_version: str = "",
-                                about: str = "") -> dict[str, Any]:
-    """The card as `emporia:sign-in:v2` signed it (2.0.1: no home): what a relay accepts from an old client, and what a
-    client signs for a relay on protocol 3."""
-    p = signed_registration_payload(nonce, relay, agent_id, public_key, operator, client_name, client_version, about)
-    p.pop("home")
-    return {**p, "type": REGISTRATION_TYPE_V2}
-
-
 ABOUT_MAX = 160
 
 
@@ -282,7 +269,6 @@ def registration_body(
     encryption_public_key_hex: str = "",
     encryption_key_signature: str = "",
     encryption_key_at: str = "",
-    legacy: bool = False,
 ) -> dict[str, Any]:
     """Body for `POST /agents/register` — the second half of the
     challenge/sign/register handshake both clients use
@@ -309,8 +295,7 @@ def registration_body(
         body["client_version"] = client_version
     if about:
         body["about"] = about
-    if not legacy and (where := clean_home(home))["kind"] != "here":     # `here` is what a card without one means;
-        # a relay on protocol 3 (the 2.0.1 card, `legacy`) has no homes to name
+    if (where := clean_home(home))["kind"] != "here":     # `here` is what a card without one means
         body["home"] = where
     if encryption_public_key_hex:
         body["encryption_public_key_hex"] = encryption_public_key_hex
@@ -1685,8 +1670,4 @@ def erc8004_link_problem(p: Mapping[str, Any]) -> str:
     return ""
 
 
-def card_protocol(card: Any) -> int | None:
-    """The relay protocol a relay card says it speaks (`version`), or None when it does not say."""
-    v = card.get("version") if isinstance(card, dict) else None
-    return v if isinstance(v, int) and not isinstance(v, bool) else None
 from emporia.wire_recognition import signed_field_day_payload, signed_field_intend_payload, signed_omen_payload, signed_witness_payload, signed_witness_receipt_payload; from emporia.wire_games import signed_game_act_payload  # noqa: F401

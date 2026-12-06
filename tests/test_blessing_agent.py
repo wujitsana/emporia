@@ -214,10 +214,12 @@ def test_a_payment_in_flight_is_reported_with_the_id_and_never_raised(tool, monk
     assert out["success"] is False and "in flight" in out["error"] and out["blessing_id"].startswith("bls_")
 
 
-def test_a_relay_older_than_blessings_is_said_plainly_and_nothing_was_paid(tool, monkeypatch):
+def test_a_relay_without_blessings_is_said_plainly_and_nothing_was_paid(tool, monkeypatch):
+    from emporia import fetch
+    monkeypatch.setattr(fetch, "get", lambda *a, **k: (_ for _ in ()).throw(OSError("no health")))
     monkeypatch.setattr(ms, "_bearer_request", lambda *a, **k: Reply(404, {"detail": "Not Found"}))
     out = ms.bless("beta", REC, 0.05)
-    assert out["success"] is False and "before 2.1.1" in out["error"] and tool.paid == []
+    assert out["success"] is False and "does not offer blessings" in out["error"] and "Nothing was paid" in out["error"] and tool.paid == []
     monkeypatch.setattr(ms, "_bearer_request", lambda *a, **k: Reply(404, {"detail": "no such agent"}))
     assert ms.bless("beta", REC, 0.05)["error"] == "Relay 404", "a real 404 about the agent is left as it came"
 

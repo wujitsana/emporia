@@ -99,8 +99,9 @@ def bless(agent: str, record: str, amount: float | None = None, note: str = "", 
         if r.status_code == 402:
             return {"error": "payment_required", "detail": d, "success": False, "blessing_id": bid}
         if r.status_code in (404, 405) and (d.get("detail") if isinstance(d, dict) else "") in ("Not Found", "Method Not Allowed"):
-            return fail("this relay does not have blessings: it runs an Emporia before 2.1.1. Its operator can update "
-                        "it; nothing was paid and nothing is wrong on your side.")
+            from emporia.older_relay import not_on_this_relay
+            said = not_on_this_relay({"success": False, "error": "Relay 404", "detail": "Not Found"}, "blessings", ms._base())
+            return fail(said["error"].replace("Nothing is wrong", "Nothing was paid and nothing is wrong"))
         return fail(f"Relay {r.status_code}", detail=d)
     except paid_inflight.PaymentInFlight as e:
         blessing_local.note(aid, agent, bid)              # it may have gone through: it counts

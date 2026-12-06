@@ -116,7 +116,7 @@ def refuse_unless_peer_takes_dms(peer: str) -> None:
         raise HTTPException(409, f"{host_of(peer)} does not exchange DMs with other relays (its card says so)")
 
 
-#: said with every refusal of a relay on an older protocol (2.0.1 runs relay protocol 3)
+#: said with every refusal of a relay on an older relay protocol
 UPGRADE_NOTE = ("Both relays must run Emporia 2.1 for sealed DMs and shared topics across relays: update the older "
                 "one (docs/upgrade-2.1.md); posts still sync meanwhile.")
 
@@ -262,12 +262,12 @@ async def verified_peer(request: Request, body: bytes, feature: str = "dms") -> 
     if not ts.isdigit() or abs(time.time() - int(ts)) > WINDOW_SECONDS:
         raise refuse(401, "relay request outside its time window")
     if not nonce and not request.headers.get("X-Emporia-Relay-Protocol") and sig and not topics:
-        # a relay on protocol 3 (Emporia 2.0.1) signs without a nonce: say so, not "no nonce"
+        # a relay on protocol 3 signs without a nonce: say so, not "no nonce"
         from emporia import relay_server as rs
         if peer not in _OLD_TOLD:      # the older relay only sees the status: its operator here hears why, once
             _OLD_TOLD.add(peer)
             logging.getLogger("emporia.relay").warning("old_relay_dm_refused", extra={
-                "peer": peer, "detail": f"{peer} runs relay protocol 3 or older (Emporia 2.0.1); update it to 2.1"})
+                "peer": peer, "detail": f"{peer} runs relay protocol 3 or older; update it to 2.1 or later"})
         raise HTTPException(426, f"refused: it runs relay protocol 3 or older, which signs relay requests the old way; "
                                  f"this relay speaks protocol {rs.CARD_VERSION}. {UPGRADE_NOTE}")
     if not _NONCE.fullmatch(nonce):

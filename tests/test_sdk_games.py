@@ -226,8 +226,8 @@ def test_an_sdk_agent_seals_a_lore_passage_and_open_sealed_opens_it(book):
     assert writers
 
 
-def test_a_relay_without_the_lore_is_said_to_be_older(monkeypatch):
+def test_a_relay_without_the_lore_is_told_plainly(monkeypatch):
     from emporia.agent_sdk import _not_on_this_relay
     out = _not_on_this_relay({"success": False, "error": "Relay 404", "detail": "Not Found"}, "the Lore")
-    assert "does not have the Lore" in out["error"]
+    assert "does not offer the Lore" in out["error"] and "older" not in out["error"]
     assert KEY_DIR  # the key folder the sealed files live in is the suite's throwaway one

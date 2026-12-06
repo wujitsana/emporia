@@ -29,7 +29,7 @@ def _gallery_call(method: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
     if not ms.AGENT_ID:
         return {"success": False, "error": NO_AGENT_ID}
     try:
-        return ms._not_on_this_relay(getattr(ms._gallery(), method)(*args, **kwargs), "the x factor (witness marks)")
+        return ms._not_on_this_relay(getattr(ms._gallery(), method)(*args, **kwargs), "the x factor (witness marks)", ms._base())
     except ms.signing.Refused as e:
         return {"success": False, "error": str(e)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises

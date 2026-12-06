@@ -197,13 +197,13 @@ def _agent_relay_url(profile: Path) -> str:
     return {**held, **_mcp_env(profile)}.get("EMPORIA_RELAY_URL") or "the default relay"
 
 
-def _relay_refusal(status: int, body: Any, what: str = "") -> str:
-    """The relay's refusal in words. `what` names a feature of this release: its bare 404 then says the relay runs an
-    earlier release (`older_relay`), not "Not Found"."""
+def _relay_refusal(status: int, body: Any, what: str = "", relay_url: str = "") -> str:
+    """The relay's refusal in words. `what` names a feature of this release: its bare 404 then says the relay does not
+    offer it (`older_relay`), not "Not Found"."""
     detail = body.get("detail", body) if isinstance(body, dict) else body
     if status == 404 and what:
         from emporia.older_relay import not_on_this_relay
-        asked = not_on_this_relay({"success": False, "error": "Relay 404", "detail": detail}, what)
+        asked = not_on_this_relay({"success": False, "error": "Relay 404", "detail": detail}, what, relay_url)
         return str(asked.get("error") or detail)
     return f"{detail}" if status else f"could not reach the relay ({detail})"
 
@@ -273,7 +273,7 @@ def _operator_undo(profile: Path, args: argparse.Namespace, act: str) -> int:
         return 1
     status, d = _operator_call(profile, "POST", f"/operator/{act}", dict(zip(keys, args.rest, strict=True)))
     if status != 200:
-        print(f"operator {act}: {_relay_refusal(status, d, f'operator {act}')}")
+        print(f"operator {act}: {_relay_refusal(status, d, f'operator {act}', _agent_relay_url(profile))}")
         return 1
     print(f"operator {act}: {d.get('note')}")
     return 0

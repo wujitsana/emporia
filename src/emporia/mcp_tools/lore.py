@@ -68,7 +68,7 @@ def _lore_call(method: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
     if not ms.AGENT_ID:
         return {"success": False, "error": NO_AGENT_ID}
     try:
-        return ms._not_on_this_relay(getattr(_lore_client(), method)(*args, **kwargs), "the Lore")
+        return ms._not_on_this_relay(getattr(_lore_client(), method)(*args, **kwargs), "the Lore", ms._base())
     except ms.signing.Refused as e:
         return {"success": False, "error": str(e)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises

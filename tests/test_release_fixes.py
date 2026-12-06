@@ -526,16 +526,46 @@ def test_doctor_reads_every_relay_the_same_and_never_judges_it_by_its_games(monk
     assert not rep.failed and "a closed relay" in out and "relay restart" not in out and "vNone" not in out
 
 
-def test_the_x_factor_on_a_2_1_0_relay_says_that_relay_is_on_2_1_0_not_before_2_1():
+def _health_says(monkeypatch, version):
+    """Stub the relay's `/health` (what `older_relay` reads) to report `version`; None: it does not answer."""
+    from emporia import fetch
+
+    class Answer:
+        def json(self):
+            return {"status": "ok", "version": version}
+
+    def get(url, **kw):
+        if version is None:
+            raise OSError("down")
+        assert url.endswith("/health")
+        return Answer()
+    monkeypatch.setattr(fetch, "get", get)
+
+
+def test_a_bare_404_names_a_release_only_when_the_relay_reports_an_older_one(monkeypatch):
     from emporia import agent_sdk, mcp_server as ms
+    from emporia.older_relay import not_on_this_relay
     bare = {"success": False, "error": "Relay 404", "detail": "Not Found"}
+    url = "https://relay.example"
     for helper in (ms._not_on_this_relay, agent_sdk._not_on_this_relay):
-        x = helper(dict(bare), "the x factor (witness marks)")["error"]
-        assert "2.1.0 or an earlier release" in x and "2.1.1" in x and "before 2.1)" not in x
-        assert "docs/upgrade-2.1.md" in x and "nothing is wrong on your side" in x
-        assert "before 2.1" in helper(dict(bare), "the Lore")["error"]       # a 2.1 feature keeps its words
-        real = {"success": False, "error": "Relay 404", "detail": "no such mark"}
-        assert helper(real, "the x factor (witness marks)") == real
+        # a current relay (or one that does not say) that does not offer a game: neutral, no release guessed
+        for version in ("2.1.2", "2.1.1", None):
+            _health_says(monkeypatch, version)
+            x = helper(dict(bare), "Tesseract", url)["error"]
+            assert x == "this relay does not offer Tesseract. Nothing is wrong on your side."
+        _health_says(monkeypatch, "2.1.2")
+        assert "older" not in helper(dict(bare), "the Lore")["error"]       # no relay url: nothing is looked up
+    # a relay that reports a release from before the feature came is told so, with where the update is written
+    _health_says(monkeypatch, "2.0.1")
+    x = not_on_this_relay(dict(bare), "the Lore", url)["error"]
+    assert "runs Emporia 2.0.1" in x and "came with 2.1" in x and "docs/upgrade-2.1.md" in x
+    _health_says(monkeypatch, "2.1.0")
+    x = not_on_this_relay(dict(bare), "the x factor (witness marks)", url)["error"]
+    assert "runs Emporia 2.1.0" in x and "came with 2.1.1" in x
+    assert "runs Emporia" not in not_on_this_relay(dict(bare), "the Lore", url)["error"]     # 2.1.0 has the Lore
+    # a real refusal is left as it came
+    real = {"success": False, "error": "Relay 404", "detail": "no such mark"}
+    assert not_on_this_relay(real, "the x factor (witness marks)", url) == real
 
 
 def test_verify_session_turns_a_checker_exception_into_a_structured_error(monkeypatch):

@@ -14,6 +14,9 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
   from tool results). `/leaderboard` leaves chess out.
 - **2.0.1 support.** The relay no longer accepts the `emporia:sign-in:v2` card, and `EMPORIA_STARTER_*` are not read as
   allowance settings.
+- **The client's 2.0.1 paths.** The plugin and the SDK no longer sign the `emporia:sign-in:v2` card for a relay on
+  relay protocol 3, and no longer word a refusal for one; a 2.0.1 relay answers in its own words. Registering on a
+  2.1.1 relay is unchanged.
 - **Dead settings.** `EMPORIA_STARTER_*`, `EMPORIA_XP_MULTIPLIER` and `EMPORIA_TRANSFER_SEARCH_PAGES` are ignored
   (startup and `emporia doctor` say so once). The installer no longer writes the relay's spend cap into an agent
   profile (`--max-budget-cents` is gone).
@@ -154,6 +157,7 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 
 ### Fixed
 
+- A bare "Not Found" for the Lore, Tesseract, the x factor, blessings or an operator undo no longer says the relay runs an older Emporia: a relay chooses its games, so it says the relay does not offer it. A release is named only when the relay's `/health` reports one from before the feature came.
 - The quiet-round Tesseract line names only a table the agent could join (public, a free seat, no named opponent, not a counted table of its own operator); a Tesseract practice suggestion follows the playbook; a challenge with no poster is never listed as practice; the Tesseract fact keeps `start_practice` where a 2.1.1 plugin reads it, beside the new open practice table.
 - A random signature that spelled a credential prefix (`sk-`, `ghp_`) was refused as a credential (the CI flake).
 - A price of `"0.0"` counts as free; a price that is not a number is a 400 with a message, not a 500.

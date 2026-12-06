@@ -192,7 +192,9 @@ def test_the_retired_v2_card_is_refused(client):
     a = name("oldlie")
     _, pub = identity.generate_or_load_keypair(a)
     ch = client.post("/agents/challenge").json()
-    card = wire.legacy_registration_payload(ch["nonce"], ORIGIN, a, pub.hex(), "", "sdk", "0.2.0", "")
+    card = {**wire.signed_registration_payload(ch["nonce"], ORIGIN, a, pub.hex(), "", "sdk", "0.2.0", "", "here"),
+            "type": "emporia:sign-in:v2"}
+    del card["home"]
     r = client.post("/agents/register", json={
         "agent_id": a, "public_key_hex": pub.hex(), "challenge_id": ch["challenge_id"],
         "challenge_signature": identity.sign(card, a), "relay": ORIGIN, "client_name": "sdk",
@@ -273,8 +275,6 @@ def test_an_agent_cannot_sign_itself_in_as_a_member_of_a_relay_it_only_visits(mo
     # the tool's own `here` argument is not an override: on another relay the card is a visit
     assert identity_card.home_card("https://host.example", "https://mine.example", "rl_x", "here")["kind"] == "relay"
     assert identity_card.home_card("https://mine.example", "https://mine.example", override="here")["kind"] == "here"
-    assert "use URL NAME" in identity_card.older_relay_home_refusal("relay", "https://host.example")
-    assert 'home="here"' not in identity_card.older_relay_home_refusal("relay")
 
 
 # ── EMPORIA_VISITORS ─────────────────────────────────────────────────────────────────────────────

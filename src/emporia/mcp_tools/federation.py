@@ -8,33 +8,11 @@ import os
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia import wire
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import acting_agent, fail
 
 
 logger = logging.getLogger("emporia.mcp")
-
-
-def _relay_protocol() -> int | None:
-    """The relay protocol this relay's card says it speaks (Emporia 2.0.1 runs 3, this code speaks 4), or None when
-    its card does not come."""
-    try:
-        return wire.card_protocol(ms.fetch.get(f"{ms._base()}/relay/card", timeout=5).json())
-    except Exception:  # noqa: BLE001 - no card: say nothing of versions
-        return None
-
-
-def _older_relay_note() -> str:
-    """When this relay runs an older relay protocol, the plain words for what still differs: "" when it is current
-    or its card does not come (so a real refusal is shown as the relay said it)."""
-    v = ms._relay_protocol()
-    if v is not None and v < wire.RELAY_PROTOCOL:
-        return (f"this relay runs an older Emporia (relay protocol {v}; this plugin speaks {wire.RELAY_PROTOCOL}, "
-                "Emporia 2.1). Registering, posting and games work with it; what is new in 2.1 (Lore, Tesseract, "
-                "shared topics, allowance, passport) is not there until its operator updates the relay to "
-                "2.1 (docs/upgrade-2.1.md).")
-    return ""
 
 
 def _home_relay_id() -> str:
