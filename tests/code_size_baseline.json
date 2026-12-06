@@ -8,7 +8,7 @@
  "files": {
   "dashboard/src/App.tsx": 638,
   "dashboard/src/api.ts": 1312,
-  "dashboard/src/badges/glyphs.ts": 1148,
+  "dashboard/src/badges/glyphs.ts": 1051,
   "dashboard/src/integrityCheck.ts": 748,
   "examples/durable_agent/agent.py": 609,
   "hermes_plugin/emporia/adapter.py": 659,

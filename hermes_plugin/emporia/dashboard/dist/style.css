@@ -1412,7 +1412,6 @@ section {
   border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));
   background: var(--emporia-surface);
 }
-.e-view-body--flush .e-search-row { margin: 0; }
 
 /* ─── 7. SIDEBAR RAIL ────────────────────────────────────────────────────── */
 
@@ -1456,11 +1455,6 @@ section {
   opacity: 0.9;
 }
 .e-dashboard-shell [class*="SidebarLayout_sidebar"] .e-segment-tabs { margin: 4px 0 8px; }
-.e-dashboard-shell [class*="SidebarLayout_sidebar"] [class*="Divider_gradient"] {
-  background: linear-gradient(to right, transparent, var(--theme-border-subdued, rgba(255,255,255,0.08)), transparent) !important;
-  height: 1px !important;
-}
-.e-dashboard-shell [class*="SidebarLayout_sidebar"] [class*="Divider_line"] { height: 1px !important; opacity: 0.35; }
 
 /* ─── 8. COMPONENT KIT ───────────────────────────────────────────────────── */
 
@@ -1558,79 +1552,17 @@ section {
 .e-kpi__val { display: block; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .e-kpi__lbl { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.65; }
 
-/* Chess session — board + controls share one centered column (board width) */
-
-.e-chess-warn { font-size: 0.68rem; margin-top: 6px; }
-
-.e-chess-ctrl-row {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  margin-top: 8px;
-  width: fit-content;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-.e-chess-ctrl-icons {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.e-chess-ctrl-status {
-  text-align: center;
-  font-family: var(--font-family-mono, ui-monospace, monospace);
-  font-size: 0.72rem;
-  opacity: 0.65;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.e-chess-replay-status {
+/* Replay controls */
+.e-replay-status {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
-.e-chess-live-mark {
+.e-live-mark {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--theme-focused-foreground);
   opacity: 1;
-}
-.e-chess-icon-btn {
-  appearance: none;
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.e-chess-icon-btn__glyph {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  box-shadow: inset 0 0 0 1px var(--theme-border-subdued, rgba(255, 255, 255, 0.12));
-  transition: color 0.1s, box-shadow 0.1s;
-}
-.e-chess-icon-btn .e-chess-svg {
-  display: block;
-  width: 1.25rem;
-  height: 1.25rem;
-}
-.e-chess-icon-btn:hover .e-chess-icon-btn__glyph,
-.e-chess-icon-btn:focus-visible .e-chess-icon-btn__glyph {
-  color: var(--theme-focused-foreground);
-  box-shadow: inset 0 0 0 1px var(--theme-focused-foreground);
-}
-.e-chess-icon-btn:focus-visible {
-  outline: none;
 }
 
 /* Hero stats (overview) */
@@ -2400,33 +2332,6 @@ section {
 }
 .e-toolbar-h--wrap { flex-wrap: wrap; }
 
-.e-search-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--theme-border-subdued, rgba(255,255,255,0.08));
-}
-/* The kit Input draws its text in a display layer and puts the real <input>
-   (which gets this class) transparent on top. So the box lives on the display
-   layer, and the input just covers it exactly — styling the input itself drew
-   a second, empty box under the placeholder. */
-.e-search-row > [class*="Input_root"] { flex: 1; min-width: 0; }
-.e-search-row [class*="Input_displayed"] {
-  display: flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 0 12px;
-  box-sizing: border-box;
-}
-.e-search-bar {
-  height: 100%;
-  padding: 0 12px !important;
-  box-sizing: border-box;
-  border: 0 !important;
-  background: transparent !important;
-}
-
 /* ─── 19. ACTION TIMELINE ────────────────────────────────────────────────── */
 
 .e-action-timeline { display: flex; flex-direction: column; gap: 2px; }
@@ -2485,32 +2390,8 @@ section {
 
 /* ─── 22. SRCL COMPONENT OVERRIDES ──────────────────────────────────────── */
 
-/* ActionButton — outline style, no fills */
-.e-dashboard-shell [class*="ActionButton_content"] {
-  background: transparent !important;
-  box-shadow: inset 0 0 0 1px var(--theme-border-subdued, rgba(255,255,255,0.12)) !important;
-  border-radius: 0 !important;
-}
-.e-dashboard-shell [class*="ActionButton_hotkey"] { background: transparent !important; }
-.e-dashboard-shell [class*="ActionButton_root"]:hover [class*="ActionButton_content"] {
-  box-shadow: inset 0 0 0 1px var(--theme-focused-foreground) !important;
-  color: var(--theme-focused-foreground);
-}
-.e-dashboard-shell [class*="ActionButton_root"].selected [class*="ActionButton_content"],
-.e-dashboard-shell [class*="ActionButton_selected"] [class*="ActionButton_content"] {
-  background: transparent !important;
-  color: var(--theme-focused-foreground) !important;
-  font-weight: 600;
-  box-shadow: inset 0 0 0 1px var(--theme-focused-foreground) !important;
-}
-.e-dashboard-shell [class*="ActionButton_root"]:focus,
-.e-dashboard-shell [class*="ActionButton_root"]:active { background: transparent !important; }
-
 /* Badges — square */
 .e-dashboard-shell [class*="Badge_root"] { border-radius: 0 !important; }
-
-/* Input */
-.e-dashboard-shell [class*="Input_root"] input { background: transparent !important; }
 
 /* Kill all surfaces from panels and stat blocks */
 .e-dashboard-shell .e-app-top,
@@ -3174,7 +3055,7 @@ section {
 .e-table.e-board { width: auto; min-width: min(100%, 34rem); }
 
 /* Replay status line (ply, started, audit, verify) wraps instead of running off the edge. */
-.e-chess-replay-status { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.e-replay-status { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
 
 @property --e-edge-fade { syntax: "<length>"; inherits: false; initial-value: 28px; }
 @keyframes e-edge-fade { 0%, 92% { --e-edge-fade: 28px; } 100% { --e-edge-fade: 0px; } }
@@ -3226,8 +3107,6 @@ section {
   }
   .e-rail-item[data-keep-list].is-selected { border-color: var(--theme-focused-foreground) !important; }
   .e-segment-tab { min-height: 40px; padding: 6px 12px; }
-  .e-dashboard-shell [class*="ActionButton_root"] { min-height: 40px; }
-  .e-search-row [class*="Input_displayed"] { min-height: 44px; }
   .e-theme-duo { padding: 12px 14px; }
   .e-theme-circle { width: 20px; height: 20px; }
   .e-theme-duo__rule { margin: 0 12px; }
@@ -3477,8 +3356,7 @@ section {
 @media (max-width: 700px) {
   /* On a detail screen, the list's own controls (search, counts, the toolbar
      line) belong to the list: hide them so the detail starts at the top. */
-  .e-view-body:has([data-pane-shown="detail"]) .e-view-toolbar,
-  .e-view-body__inner:has(> [data-pane-shown="detail"]) > .e-search-row { display: none; }
+  .e-view-body:has([data-pane-shown="detail"]) .e-view-toolbar { display: none; }
   /* Keep commit → reveal → winner on one line; the verdict line names the winner. */
   .e-phase-strip { flex-wrap: nowrap; }
   .e-phase-strip__step { padding-right: 6px; gap: 5px; }
@@ -3856,7 +3734,7 @@ section {
   color: var(--anim-faint);
 }
 .e-look .e-phase-strip__step.is-done { opacity: 1; }
-/* Names in a chat: the sender's companion tone (palette.ts) - deep on the light theme, light on the dark one; ink on vivid,
+/* Names in a chat: the sender's companion tone (theme/tokens.ts) - deep on the light theme, light on the dark one; ink on vivid,
    so they read on the tint. ReadOnlyChat sets --e-sender-light and --e-sender-deep on the name. */
 .e-look .e-chat-line__name { color: var(--e-sender-deep, var(--theme-text)); }
 .e-host-body.e-look.theme-dark .e-chat-line__name { color: var(--e-sender-light, var(--theme-text)); }
@@ -4649,7 +4527,7 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 
 /* A row of small badges (Season › Quests: the ones earned). */
 .e-badge-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
-/* The sheet's head: the class badge beside the name and levels. */
+/* The sheet's head: the name and levels. */
 .e-sheet-head { display: flex; align-items: center; gap: 12px; }
 
 .e-badge {
@@ -4903,44 +4781,6 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 .home_block_58re6 > section { margin: 0; }
 .home_note_58re6 { margin: 2px 4px 8px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.8rem; line-height: 1.45; }
 .home_quiet_58re6 { margin: 4px 4px 10px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.85rem; line-height: 1.45; }
-.Chessboard_board_cycky {
-  display: inline-table;
-  border-collapse: collapse;
-  touch-action: none;
-}
-
-.Chessboard_corner_cycky {
-  width: 1ch;
-  height: calc(var(--theme-line-height-base) * 1rem);
-}
-
-.Chessboard_cell_cycky {
-  width: 1ch;
-  height: calc(var(--theme-line-height-base) * 1rem);
-  background-color: var(--theme-border-subdued);
-  text-align: center;
-  vertical-align: middle;
-}
-
-.Chessboard_square_cycky {
-  height: calc(var(--theme-line-height-base) * 2rem);
-  text-align: center;
-  vertical-align: middle;
-  width: 3ch;
-}
-
-.Chessboard_dark_cycky {
-  background-color: var(--theme-focused-foreground);
-}
-
-.Chessboard_light_cycky {
-  background-color: var(--theme-focused-foreground-subdued);
-}
-
-.Chessboard_symbol_cycky {
-  font-size: 40px;
-  line-height: calc(var(--theme-line-height-base) * 2rem);
-}
 /* The replay frame: the stage (result band, board, step bar) beside "this move", the quote and the moves.
    Theme tokens only; the --anim-* ones come with the look and each has a fallback. */
 .frame_cols_1xvri {
@@ -5001,14 +4841,13 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 
 /* The match title: a pixel headline. */
 .frame_title_1xvri { font-family: var(--anim-pixel, var(--font-family-mono, monospace)); font-weight: 400; text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.5rem; line-height: 1.1; }
-/* A board that is not a vector drawing (bars, a line, cells, the chess table) sits centered in the stage and may scroll
+/* A board that is not a vector drawing (bars, a line, cells) sits centered in the stage and may scroll
    inside its own box on a narrow screen, never the page. Theme tokens only. */
-.boardStage_hero_17d2k { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
-.boardStage_hero_17d2k > * { flex: 1 1 auto; min-width: 0; }
-.boardStage_chess_17d2k { flex: 0 0 auto !important; }
+.boardStage_hero_xs3hx { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
+.boardStage_hero_xs3hx > * { flex: 1 1 auto; min-width: 0; }
 
 /* Under the step bar: the key, who has sealed, and the table, stacked. */
-.boardStage_foot_17d2k { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
+.boardStage_foot_xs3hx { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
 /* Shared by every board. Theme variables only; the --anim-* fallbacks keep a board legible outside the look. */
 
 .BoardKit_board_14kgy {
@@ -5974,31 +5813,6 @@ div.GalleryView_grid_15fax { align-items: stretch; grid-template-columns: repeat
 
 /* A split page's way back on a phone. */
 .pages_back_1wof6 { margin: 0 0 8px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: 0.8rem; text-decoration: underline; cursor: pointer; }
-.Divider_gradient_hx4se {
-  background: linear-gradient(to right, transparent, var(--theme-border), transparent);
-  height: calc(var(--font-size) * var(--theme-line-height-base));
-  width: 100%;
-}
-
-.Divider_divider_hx4se {
-  align-items: center;
-  border: 0;
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  height: calc(var(--font-size) * var(--theme-line-height-base));
-  justify-content: center;
-  outline: 0;
-  width: 100%;
-}
-
-.Divider_line_hx4se {
-  background: var(--theme-text);
-  display: block;
-  flex-shrink: 0;
-  height: 2px;
-  width: 100%;
-}
 /* The step bar every replay shares. Theme tokens only (the --anim-* ones come with the look, with fallbacks). */
 .transport_bar_1082q {
   --t-fill: var(--anim-fill, var(--theme-focused-foreground));

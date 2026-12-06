@@ -186,13 +186,11 @@ export interface Session {
   current_agent: string;
   step_number: number;
   created_at: string;
-  state?: { board_fen?: string; [k: string]: unknown };
+  state?: Record<string, unknown>;
   /** The settings the table was made with (a game may carry `practice: true`: it counts for nothing). */
   config?: { practice?: boolean; [k: string]: unknown };
   /** A purchase's price rule; a list read may omit it. */
   payment_rules?: { mode?: string; price?: string; currency?: string };
-  /** P153 (single-session read only): rails its payments were made on. */
-  paid_by?: string[];
   /** P149 (single-session read only): its private text is sealed to its players. */
   sealed?: boolean;
   /** Set when the relay does not run this session's game: the record is served as stored, with no outcome. */
