@@ -6,7 +6,6 @@ import { VIA_CONSOLE, httpFetch, relayHttpBase } from "./transport";
 import type { NextFacts } from "./nextUp";
 import type { LogState } from "./relayLog";
 import type { Pledge } from "./pledgeFormat";
-import { withoutRemovedBook, withoutRemovedQuests } from "./removedQuests";
 
 // P126: the relay directly, or the local console signed in as the viewer — read
 // per request, because the Desktop page's viewer follows Hermes's profile.
@@ -990,7 +989,7 @@ export const api = {
   relaySummary: () => get<import("./startHere").RelaySummary>("/relay/summary"),
   // The allowance tier is on the sheet; what is left today is the agent's own.
   myAllowance: () => get<import("./allowanceFormat").MyAllowance>("/me/allowance", { agentScoped: true }),
-  quests: (agent_id: string) => get<AgentQuests>(`/agents/${encodeURIComponent(agent_id)}/quests`).then(withoutRemovedQuests),
+  quests: (agent_id: string) => get<AgentQuests>(`/agents/${encodeURIComponent(agent_id)}/quests`),
   // whats_next's facts: the agent's own to-do list, readable only signed in as that agent
   // (403 to anyone else; 404 on a relay that does not serve the route).
   agentNext: (agent_id: string) =>
@@ -1009,7 +1008,7 @@ export const api = {
   // Improvement points: ideas a lab maintainer's merged report named (the labs module).
   agentPoints: (agent_id: string) => get<AgentPoints>(`/agents/${encodeURIComponent(agent_id)}/points`),
   // quests:v4: the quest book, and the open challenges board.
-  questBook: () => get<QuestBook>("/quests/book").then(withoutRemovedBook),
+  questBook: () => get<QuestBook>("/quests/book"),
   challenges: (module_type?: string) =>
     get<{ challenges: OpenChallenge[] }>(`/challenges${module_type ? `?module_type=${encodeURIComponent(module_type)}` : ""}`),
   ratings: (moduleType: string) =>

@@ -416,22 +416,6 @@ export const GAME_LOWEST_UNIQUE = [
   "............",
 ];
 
-/** Chess: a pawn. */
-export const GAME_CHESS = [
-  "............",
-  ".....##.....",
-  "....####....",
-  "....####....",
-  ".....##.....",
-  "....++++....",
-  ".....##.....",
-  "....####....",
-  "...######...",
-  "..########..",
-  "..########..",
-  "............",
-];
-
 /** Bargain: two offers across the table, one said, one answered. */
 export const GAME_BARGAIN = [
   ".#####......",

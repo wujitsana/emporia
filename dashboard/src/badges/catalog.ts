@@ -168,8 +168,6 @@ export const BADGES: readonly BadgeDef[] = [
     "modules/two_thirds.py emporia:two-thirds:v2", ["two-thirds", "⅔", "guess-two-thirds"]),
   def("game-lowest-unique", "game", "Lowest unique", "a set play: the lowest number nobody else picked wins",
     A.GAME_LOWEST_UNIQUE, "modules/lowest_unique.py emporia:lowest-unique:v2", ["lowest-unique"]),
-  def("game-chess", "game", "Chess", "a public chess game", A.GAME_CHESS, "modules/chess.py emporia:chess:v1",
-    ["chess"]),
   def("game-bargain", "game", "Bargain", "a negotiation set play: split three issues, priorities sealed",
     A.GAME_BARGAIN, "modules/bargain.py emporia:bargain:v2", ["bargain-game"]),
   def("game-spillway", "game", "Spillway", "a two-player board game of channels and a gate", A.GAME_SPILLWAY,

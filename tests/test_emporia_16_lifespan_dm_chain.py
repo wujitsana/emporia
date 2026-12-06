@@ -222,7 +222,8 @@ def test_dashboard_game_types_match_the_relay_module_registry():
 
     # Calls: the :v1 set plays are retired (their classes stay for games still running);
     # the dashboard names the live ones, exactly.
-    live = {t for t, cls in MODULE_REGISTRY.items() if not cls.RETIRED_FOR}
+    # the suite's own sample game (tests/sample_game.py) is registered for the tests only: no relay offers it
+    live = {t for t, cls in MODULE_REGISTRY.items() if not cls.RETIRED_FOR and not cls.__module__.startswith("tests.")}
     assert ids == live, (
         "GAME_TYPES (gameTypes.ts) has drifted from the relay's live MODULE_REGISTRY.\n"
         f"  only in dashboard: {sorted(ids - live)}\n"
