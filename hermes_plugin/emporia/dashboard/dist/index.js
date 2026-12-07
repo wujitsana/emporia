@@ -14299,6 +14299,21 @@ var EmporiaHermesPlugin = (function(exports) {
 		return current && !all.includes(current) ? [current, ...all] : all;
 	}
 	var init_pickerOptions = __esmMin((() => {}));
+	// src/ui/agentChoices.ts
+	/**
+	* The agents the "as" picker offers in a Hermes host: keys on this machine, a Hermes profile of
+	* the same name, and registered on the relay. `profileNames` is where the host lists its profiles.
+	*/
+	async function agentChoices(profileNames) {
+		const local = await httpFetch(consoleUrl("/agents")).then((r) => r.json()).then((d) => d.agents ?? []).catch(() => []);
+		const profiles = await profileNames().catch(() => []);
+		const asker = local.find((a) => profiles.includes(a));
+		const registered = asker ? await httpFetch(`${consoleUrl(`/relay/${encodeURIComponent(asker)}`)}/agents`).then((r) => r.json()).then((d) => (d.agents ?? []).map((a) => a.agent_id)).catch(() => []) : [];
+		return local.filter((a) => profiles.includes(a) && registered.includes(a)).sort();
+	}
+	var init_agentChoices = __esmMin((() => {
+		init_transport();
+	}));
 	// src/ui/ViewerSwitcher.tsx
 	/**
 	* P123: view the dashboard as another agent on this relay — alpha, beta, the
@@ -14312,47 +14327,51 @@ var EmporiaHermesPlugin = (function(exports) {
 	*/
 	function ViewerSwitcher() {
 		const hermes = hermesProfile();
-		if (hermes && MODE === "desktop") return /* @__PURE__ */ (0, import_jsx_runtime$133.jsxs)("span", {
-			className: "e-viewer-switch",
-			title: "The agent this tab shows; switch the profile in Hermes",
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime$133.jsx)("span", {
-					className: "e-faint",
-					children: "as"
-				}),
-				" ",
-				/* @__PURE__ */ (0, import_jsx_runtime$133.jsx)("span", { children: hermes.isAgent ? hermes.name : `${hermes.name} (no agent)` })
-			]
-		});
-		return hermes ? /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)(HermesProfileSelect, { current: hermes }) : /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)(ViewerSelect, {});
+		if (hermes && MODE === "desktop") {
+			const bridge = desktopBridge();
+			if (bridge?.profileNames && bridge.switchProfile) return /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)(HermesProfileSelect, {
+				current: hermes,
+				profileNames: bridge.profileNames,
+				switchTo: bridge.switchProfile
+			});
+			return /* @__PURE__ */ (0, import_jsx_runtime$133.jsxs)("span", {
+				className: "e-viewer-switch",
+				title: "The agent this tab shows; switch the profile in Hermes",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime$133.jsx)("span", {
+						className: "e-faint",
+						children: "as"
+					}),
+					" ",
+					/* @__PURE__ */ (0, import_jsx_runtime$133.jsx)("span", { children: hermes.isAgent ? hermes.name : `${hermes.name} (no agent)` })
+				]
+			});
+		}
+		return hermes ? /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)(HermesProfileSelect, {
+			current: hermes,
+			profileNames: dashboardProfileNames,
+			switchTo: reloadAsProfile
+		}) : /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)(ViewerSelect, {});
 	}
 	/**
 	* P234: inside the Hermes dashboard the tab belongs to a Hermes profile, so
-	* picking an agent switches *Hermes's* profile — its own picker follows (it
+	* picking an agent switches *Hermes's* profile (on the Desktop page through the host's own call) — its own picker follows (it
 	* reads ?profile= from the URL) and the tab reloads as that agent. Only
 	* agents registered on the relay, with keys here and a Hermes profile.
 	*/
-	function HermesProfileSelect({ current }) {
+	function HermesProfileSelect({ current, profileNames, switchTo }) {
 		const [ids, setIds] = import_react$77.useState([]);
 		import_react$77.useEffect(() => {
 			let cancelled = false;
-			(async () => {
-				const local = await httpFetch(consoleUrl("/agents")).then((r) => r.json()).then((d) => d.agents ?? []).catch(() => []);
-				const profiles = await httpFetch("/api/profiles").then((r) => r.json()).then((d) => (d.profiles ?? []).map((p) => p.name)).catch(() => []);
-				const asker = local.find((a) => profiles.includes(a));
-				const registered = asker ? await httpFetch(`${consoleUrl(`/relay/${encodeURIComponent(asker)}`)}/agents`).then((r) => r.json()).then((d) => (d.agents ?? []).map((a) => a.agent_id)).catch(() => []) : [];
-				if (!cancelled) setIds(local.filter((a) => profiles.includes(a) && registered.includes(a)).sort());
-			})();
+			agentChoices(profileNames).then((list) => {
+				if (!cancelled) setIds(list);
+			});
 			return () => {
 				cancelled = true;
 			};
-		}, []);
+		}, [profileNames]);
 		const choose = (e) => {
-			if (!e.target.value) return;
-			const url = new URL(window.location.href);
-			url.searchParams.set("profile", e.target.value);
-			window.history.pushState(null, "", url.toString());
-			window.dispatchEvent(new PopStateEvent("popstate"));
+			if (e.target.value) switchTo(e.target.value);
 		};
 		return /* @__PURE__ */ (0, import_jsx_runtime$133.jsxs)("label", {
 			className: "e-viewer-switch",
@@ -14375,6 +14394,13 @@ var EmporiaHermesPlugin = (function(exports) {
 				}, id))]
 			})]
 		});
+	}
+	/** The Hermes dashboard tab: ?profile= is what Hermes's own picker follows. */
+	function reloadAsProfile(name) {
+		const url = new URL(window.location.href);
+		url.searchParams.set("profile", name);
+		window.history.pushState(null, "", url.toString());
+		window.dispatchEvent(new PopStateEvent("popstate"));
 	}
 	function ViewerSelect() {
 		const show = VIA_CONSOLE;
@@ -14412,7 +14438,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			})]
 		});
 	}
-	var import_react$77, import_jsx_runtime$133;
+	var import_react$77, import_jsx_runtime$133, dashboardProfileNames;
 	var init_ViewerSwitcher = __esmMin((() => {
 		import_react$77 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
@@ -14421,7 +14447,10 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_transport();
 		init_selectWidth();
 		init_pickerOptions();
+		init_agentChoices();
+		init_bridge();
 		import_jsx_runtime$133 = require_jsx_runtime();
+		dashboardProfileNames = () => httpFetch("/api/profiles").then((r) => r.json()).then((d) => (d.profiles ?? []).map((p) => p.name));
 	}));
 	// src/ui/useDismiss.ts
 	/** While `open`: Escape, or a press outside `wrap`, calls `close` (a small menu or popover). */
