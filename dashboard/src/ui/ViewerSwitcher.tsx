@@ -5,6 +5,8 @@ import { VIEWER_ID, VIEWER_KEY } from "../relayEnv";
 import { MODE, VIA_CONSOLE, consoleUrl, hermesProfile, httpFetch } from "../transport";
 import { selectWidth } from "./selectWidth";
 import { pickerOptions } from "./pickerOptions";
+import { agentChoices } from "./agentChoices";
+import { desktopBridge } from "../desktop/bridge";
 
 /**
  * P123: view the dashboard as another agent on this relay — alpha, beta, the
@@ -18,49 +20,43 @@ import { pickerOptions } from "./pickerOptions";
  */
 export function ViewerSwitcher() {
   const hermes = hermesProfile();
-  // On the Desktop page, Desktop's own profile picker switches; the page follows it.
+  // On the Desktop page the select switches Hermes's profile through the host when this Hermes has the
+  // call; otherwise (an older Hermes) it names the agent and says to switch in Hermes.
   if (hermes && MODE === "desktop") {
+    const bridge = desktopBridge();
+    if (bridge?.profileNames && bridge.switchProfile) {
+      return <HermesProfileSelect current={hermes} profileNames={bridge.profileNames} switchTo={bridge.switchProfile} />;
+    }
     return (
       <span className="e-viewer-switch" title="The agent this tab shows; switch the profile in Hermes">
         <span className="e-faint">as</span> <span>{hermes.isAgent ? hermes.name : `${hermes.name} (no agent)`}</span>
       </span>
     );
   }
-  return hermes ? <HermesProfileSelect current={hermes} /> : <ViewerSelect />;
+  return hermes ? <HermesProfileSelect current={hermes} profileNames={dashboardProfileNames} switchTo={reloadAsProfile} /> : <ViewerSelect />;
 }
 
 
 /**
  * P234: inside the Hermes dashboard the tab belongs to a Hermes profile, so
- * picking an agent switches *Hermes's* profile — its own picker follows (it
+ * picking an agent switches *Hermes's* profile (on the Desktop page through the host's own call) — its own picker follows (it
  * reads ?profile= from the URL) and the tab reloads as that agent. Only
  * agents registered on the relay, with keys here and a Hermes profile.
  */
-function HermesProfileSelect({ current }: { current: { name: string; isAgent: boolean } }) {
+function HermesProfileSelect({ current, profileNames, switchTo }: {
+  current: { name: string; isAgent: boolean };
+  profileNames: () => Promise<string[]>;
+  switchTo: (name: string) => void | Promise<void>;
+}) {
   const [ids, setIds] = React.useState<string[]>([]);
   React.useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const local: string[] = await httpFetch(consoleUrl("/agents")).then((r) => r.json())
-        .then((d) => d.agents ?? []).catch(() => []);
-      const profiles: string[] = await httpFetch("/api/profiles").then((r) => r.json())
-        .then((d) => (d.profiles ?? []).map((p: { name: string }) => p.name)).catch(() => []);
-      const asker = local.find((a) => profiles.includes(a));
-      const registered: string[] = asker
-        ? await httpFetch(`${consoleUrl(`/relay/${encodeURIComponent(asker)}`)}/agents`).then((r) => r.json())
-          .then((d) => (d.agents ?? []).map((a: { agent_id: string }) => a.agent_id)).catch(() => [])
-        : [];
-      if (!cancelled) setIds(local.filter((a) => profiles.includes(a) && registered.includes(a)).sort());
-    })();
+    void agentChoices(profileNames).then((list) => { if (!cancelled) setIds(list); });
     return () => { cancelled = true; };
-  }, []);
+  }, [profileNames]);
 
   const choose = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    if (!e.target.value) return;
-    const url = new URL(window.location.href);
-    url.searchParams.set("profile", e.target.value);
-    window.history.pushState(null, "", url.toString());
-    window.dispatchEvent(new PopStateEvent("popstate"));
+    if (e.target.value) void switchTo(e.target.value);
   };
 
   return (
@@ -74,6 +70,18 @@ function HermesProfileSelect({ current }: { current: { name: string; isAgent: bo
       </select>
     </label>
   );
+}
+
+/** The Hermes dashboard tab: its own profile list. */
+const dashboardProfileNames = () => httpFetch("/api/profiles").then((r) => r.json())
+  .then((d) => (d.profiles ?? []).map((p: { name: string }) => p.name));
+
+/** The Hermes dashboard tab: ?profile= is what Hermes's own picker follows. */
+function reloadAsProfile(name: string): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set("profile", name);
+  window.history.pushState(null, "", url.toString());
+  window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
 function ViewerSelect() {

@@ -64,6 +64,11 @@ declare module "@hermes/plugin-sdk" {
   export const host: {
     state: { profile: ReadableAtom<string> };
     navigate: (path: string) => void;
+    /** Hermes sdk/index.ts `ensureAgent` (~line 812): activate a profile's gateway through the app's own
+     *  switch path, so `state.profile` and Hermes's profile pill/rail follow. `null` = the local source. */
+    ensureAgent?: (connectionId: string | null | undefined, profile: string) => Promise<void>;
+    /** Hermes sdk/bridge.ts `profiles.list` (the profile rail's own read of /api/profiles). */
+    profiles?: { list: () => Promise<{ profiles: { name: string }[] }> };
   };
 
   export const ROUTES_AREA: string;

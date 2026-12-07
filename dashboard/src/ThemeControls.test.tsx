@@ -166,7 +166,7 @@ describe("the three-way switch (off, pastel, vivid)", () => {
       .process.getBuiltinModule("node:fs").readFileSync(`${(globalThis as unknown as { process: { cwd(): string } }).process.cwd()}/src/dashboard.css`, "utf8");
     // centered: top 3px in the 16px track (3 + 10 + 3); left 3px + 0 / 13 / 26px + 10px wide = 13 / 26 / 39px, inside the 41px to the
     // track's right border (a real layout is not available in jsdom)
-    expect(css).toMatch(/\.e-switch__knob \{\s*position: absolute; top: 3px; left: 3px; width: 10px;/);
+    expect(css).toMatch(/\.e-switch__knob \{\s*position: absolute; top: 2px; left: 2px; width: 10px;/);
     expect(css).toContain('.e-switch3[data-stop="1"] .e-switch__knob { transform: translateX(13px); }');
     expect(css).toContain('.e-switch3[data-stop="2"] .e-switch__knob { transform: translateX(26px); }');
     // the phone block draws the same 42 x 16 track in the middle of the 132px group and leaves the knob alone

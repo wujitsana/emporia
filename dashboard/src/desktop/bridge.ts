@@ -31,6 +31,10 @@ export interface DesktopBridge {
   storage?: DesktopStorage;
   /** `host.navigate`: open another Desktop page (Settings links to Messaging, where Hermes edits them). */
   navigate?: (path: string) => void;
+  /** `host.profiles.list`: the Hermes profile names; absent where Hermes has no such call. */
+  profileNames?: () => Promise<string[]>;
+  /** Switch Hermes's own profile (its rail and pill follow); absent where no call moves them. */
+  switchProfile?: (name: string) => Promise<void>;
 }
 
 let current: DesktopBridge | null = null;
