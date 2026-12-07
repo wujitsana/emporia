@@ -991,12 +991,12 @@ def test_ready_in_the_seal_and_open_phases_as_in_2_1_1(w):
     names = agents(w, 3)
     sid = w.table(names)
     w.clock.advance(20)
-    assert T.view_of(w.state(sid)["state"]["data"], w.clock.t)["board"]["ready"] is True       # seal, round 1
+    v = w.tools(names[0]).view(sid)
+    assert v["phase"] == "seal" and v["ready"] is True                                   # seal, round 1
     for n in names:
         assert w.tools(n).push(sid, {"XY>X": 2})["success"]
-    board = T.view_of(w.state(sid)["state"]["data"], w.clock.t)["board"]
-    assert board["phase"] == "open" and board["ready"] is True       # as in 2.1.1: its client reads false as "waiting"
     v = w.tools(names[0]).view(sid)
+    assert v["phase"] == "open" and v["ready"] is True           # as in 2.1.1: its client reads false as "waiting"
     assert "waiting" not in v, "an open phase is not waiting on a draw or a clock"
 
 
