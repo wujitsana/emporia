@@ -169,6 +169,13 @@ def judge_session(conn: sqlite3.Connection, session_id: str, running: Any, termi
     return item
 
 
+def posts_hold_game(conn: sqlite3.Connection, session_id: str) -> bool:
+    """True for a members-only game with posts hung from it: its own row is what keeps those posts closed to
+    everyone else, so neither the prune nor the single delete removes it."""
+    r = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+    return bool(r) and has_posts(conn, session_id) and not _is_public(r)
+
+
 def _is_public(row: Any) -> bool:
     from emporia import relay_server as rs
     return rs._session_visibility(rs._session_row_to_dict(row)) == "public"

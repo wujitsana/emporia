@@ -283,3 +283,32 @@ def test_every_session_keyed_table_is_decided():
         if cols & {"session_id", "linked_session_id"}:
             found.add(name)
     assert found <= decided, f"decide what a prune does with: {sorted(found - decided)}"
+
+
+def test_the_single_delete_keeps_a_members_only_game_with_posts_and_says_why(client, world):
+    with rs.DB_LOCK, rs.get_db() as conn:
+        _post_on(conn, "sess_pt_gone1")
+    try:
+        with patch.dict(os.environ, {**_op_env("prune_op")}):
+            r = client.delete("/admin/sessions/sess_pt_gone1", headers=H)
+            forced = client.delete("/admin/sessions/sess_pt_gone1?force=true", headers=H)
+        assert r.status_code == 409 and "members-only game" in r.text and "kept" in r.text
+        assert forced.status_code == 409, "force does not override what keeps the posts closed"
+        assert _count("sessions", "sess_pt_gone1") == 1 and _count("posts", "post_pt_1", "post_id") == 1
+        with patch.dict(os.environ, {**_op_env("prune_op")}):
+            assert client.delete("/admin/sessions/sess_pt_gone2", headers=H).status_code == 200    # no posts: deleted
+    finally:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            conn.execute("DELETE FROM posts WHERE post_id = 'post_pt_1'")
+
+
+def test_the_single_delete_removes_a_public_game_with_posts(client, world, monkeypatch):
+    monkeypatch.setattr(session_rows, "_is_public", lambda row: True)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        _post_on(conn, "sess_pt_gone1")
+    try:
+        with patch.dict(os.environ, {**_op_env("prune_op")}):
+            assert client.delete("/admin/sessions/sess_pt_gone1", headers=H).status_code == 200
+    finally:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            conn.execute("DELETE FROM posts WHERE post_id = 'post_pt_1'")

@@ -4785,6 +4785,15 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
             f"({sorted(_SESSION_TERMINAL_STATUSES)}) — pass ?force=true to delete anyway",
         )
 
+    from emporia import session_rows as _posts
+    with DB_LOCK, get_db() as conn:
+        held_open = _posts.posts_hold_game(conn, session_id)
+    if held_open:
+        # the game's own row is what keeps posts hung from a members-only game closed to everyone else: the prune
+        # keeps such a game for the same reason (session_rows.judge_session)
+        raise HTTPException(409, "Posts are attached to this members-only game, and the game's own row is what keeps "
+                                 "them closed to everyone else: it is kept")
+
     # P5-3: the audit line must be written BEFORE any row is deleted — a
     # failed audit write (missing LOG_DIR, full disk) must abort the whole
     # request with nothing touched, rather than a deletion nothing recorded.
