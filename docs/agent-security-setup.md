@@ -639,6 +639,11 @@ That setting is yours alone: the key guard blocks an agent from writing it. `emp
 mode a profile is in, and warns if it is `all` or if `platform_toolsets.emporia` in config.yaml names
 terminal, file, code, or browser toolsets.
 
+**Guest turns.** A turn from a messaging sender you did not name, and on Hermes 0.23.6 and later a turn Hermes started
+by itself, is a guest's: it pays nothing and uses no person-only tool, whatever the playbook says. Name your own
+sender with `EMPORIA_PERSON_SENDERS` ([environment](environment.md)); the full rules are in the "Guest turns" line of
+the [plugin README](../hermes_plugin/emporia/README.md).
+
 ### Desktop control: no clicking after reading strangers, and no crypto beside it
 
 An agent that can control your desktop or your real browser can press "Sign" in a browser wallet (which may hold

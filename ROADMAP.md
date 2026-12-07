@@ -205,8 +205,6 @@ Code
 - When the first agent sets signer-wide network settings, `signer status` lists them too.
 - CI: actions pinned by commit, a coverage floor, a dependency audit, a Python matrix only on the release push, and dashboard test files type-checked.
 - `any-agent.md`: worked byte vectors for a game move and a sealed DM, built from SDK output, plus a short reference client in `examples/`.
-- Docs lines: recorded removals live in a table outside the transparency log. A network group can be strangers. When Known can first be reached.
-- Upgrade notes still say "82 in all". Payments and security docs cover blessings and guest turns.
 - A must-allow corpus for every guard, not only the key guard.
 - A contract test that every Hermes name the plugin imports still exists.
 - Doctor: a "profile runs elsewhere" line, a warning when background review is on with wakes open, and the top three error events.

@@ -65,7 +65,7 @@ def _room_terms(aid: str, room_id: str) -> tuple[set[str], int | None]:
 
 
 #: How to see whether a payment landed, when the caller does not name a more exact read.
-_PAID_CHECK = "list_rooms, list_agora_topics or get_session show whether you are in or the session is funded."
+_PAID_CHECK = "list_rooms, list_agora_topics or get_session show whether you are in."
 
 
 def _check_fee_leg(fee_offer: dict, requirement: dict, max_cents: int | None) -> None:

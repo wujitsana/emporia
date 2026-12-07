@@ -8,7 +8,7 @@ Two rules, both refusals, never a grant:
   for a messaging sender who is not the person. That row refuses more than paying (settings, `witness` and `intend`,
   claim lines, moderation, and it caps writes), for as long as the turn is live and for the whole profile, as every
   autonomous row does (`autonomy.current` takes the most restrictive live turn). It is not confined to the one session:
-  that is the server's single-table rule, and `fund_session` and wallet changes are refused only there. The refusal
+  that is the server's single-table rule, and wallet changes are refused only there. The refusal
   wording for such a turn never names `EMPORIA_PERSON_SENDERS` (`autonomy_origins.WHO_HERMES`).
 * A background review (`fork_origin() == "background_review"`) of a session another agent or the rounds started may not
   write memory or skills: what it would save came from text the person never read.
