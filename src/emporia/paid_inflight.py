@@ -322,7 +322,7 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
                    if v.get("svm") or v.get("tag") or float(v.get("expires") or 0) > now}
         held = entries.get(key)
         if held and (float(held.get("expires") or 0) > now or held.get("tag") != entry.get("tag")):
-            raise PaymentInFlight(_words(held, "read your membership or funding first."))
+            raise PaymentInFlight(_words(held, "read your membership first."))
         entries[key] = entry
         _write(aid, entries)
 
