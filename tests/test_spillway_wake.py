@@ -160,7 +160,7 @@ def _dice_data(bids=()):
         scope = f"sess_{i}"
         sig = bytes.fromhex(fake_beacon_sig(5000))
         if LD.turn_order(scope, sig, seats)[0] == "beta":
-            return {"seats": seats, "players": 2, "dice": 5, "bids": list(bids), "ended": None, "voided": None,
+            return {"seats": seats, "players": 2, "dice": 5, "ones_wild": True, "bids": list(bids), "ended": None, "voided": None,
                     "rand": {"scope": scope, "round": 5000, "beacon_sig": fake_beacon_sig(5000)}}
     raise AssertionError("no scope put seat two first")
 
