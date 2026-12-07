@@ -26,6 +26,7 @@ import {
 } from "@hermes/plugin-sdk";
 import { EMPORIA_VERSION } from "../buildInfo";
 import { setDesktopBridge } from "./bridge";
+import { profileNamesFrom, switcherFrom } from "./hostProfile";
 import { COMMANDS, openAt, PAGE_PATH } from "./routes";
 import { EmporiaPage, SettingsPage, StatusChip } from "./views";
 
@@ -38,7 +39,8 @@ const plugin: HermesPlugin & { version: string } = {
   defaultEnabled: false,
   register(ctx) {
     setDesktopBridge({ rest: ctx.rest, socket: ctx.socket, storage: ctx.storage,
-      navigate: (path) => host.navigate(path) });
+      navigate: (path) => host.navigate(path),
+      profileNames: profileNamesFrom(host), switchProfile: switcherFrom(host) });
     ctx.onDispose(() => setDesktopBridge(null));
     ctx.registerMany([
       { id: "page", area: ROUTES_AREA, title: "Emporia", data: { path: PAGE_PATH }, render: () => <EmporiaPage /> },
