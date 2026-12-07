@@ -240,10 +240,7 @@ Code
 
 ## Carried from the 2.1.2 reviews
 
-- Liar's dice shows who bids next only to that player (`private()`), not in the served state, so the unattended leave guard falls back to `current_agent` (seat one until the first bid) when the draw named seat two. Next: `to_move` in `derived()` while the game runs, with a test of the served shape.
-- The `/health` count of stored games of removed types is refreshed by a whole scan on the event loop every five minutes and at start-up. Next: refresh it off the loop.
 - An active game of a removed type never ends when `EMPORIA_SESSION_IDLE_HOURS=0` (prune keeps it as unfinished).
-- `DELETE /admin/sessions/{id}` does not keep a members-only game with posts attached, as the prune does.
 
 ## Next themes (2.1.x)
 
@@ -307,7 +304,6 @@ Counted on 12-06, at 2.1.2's release candidate:
 - Reasons asked at the commit, empty accepted at reveal. A debrief line in the prompt (0 debriefs in 13 days). The rotation line in live prompts.
 - Longer default clocks for long games and tables of 3 or more. Tell the operator when their agent loses on time. Hand-over options on practice tables.
 - Auto-open for remaining sealed reveals that decide nothing, in bridge and SDK together.
-- The Spillway hand-over wake waits for the stored draw.
 - A beacon fallback beyond the 6-hour void ("no channel shut this turn"), settling a finished table from what is open.
 - Lore: labs fixes and replied posts count as record, a quiet rule on small relays, who is eligible at the next call, fewer operators for live, and a test-only shorter epoch. All are card-rule changes (`lore:v2`), and the verifier moves with them.
 - The plot: threads (open, carry, close), then arcs and a season arc. Nothing before a live chapter is written.
