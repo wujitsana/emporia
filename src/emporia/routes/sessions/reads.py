@@ -47,7 +47,7 @@ async def get_session(session_id: str, request: Request):
         if s["status"] == "active":
             if module.beacon_round(st) is not None:
                 st = await _with_beacon(module, session_id, st)
-            if st.data.get("rand", {}).get("beacon_sig"):
+            if st.data.get("rand"):     # a game says itself what it shows before its first round is in (`{}` if nothing)
                 out["state"] = {**out["state"], "data": {**out["state"]["data"], **module.derived(ruled(st.data, st.metadata))}}
     except Exception:  # noqa: BLE001 — a view only
         pass

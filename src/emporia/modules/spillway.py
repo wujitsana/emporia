@@ -50,6 +50,8 @@ from emporia.module_sdk import (
     register_module,
 )
 
+#: The public beacon the game draws from, as `draw` names it (the same chain `emporia.rand` pins).
+BEACON_NAME = "drand quicknet"
 COLS, ROWS = 6, 5
 SILT, EMPTY = "#", "."
 SEAT_MARKS = ("A", "B")
@@ -315,6 +317,22 @@ def _view(data: dict[str, Any]) -> dict[str, Any] | None:
             "drops_left": {p: data["drops"] - sum(1 for m in moves if m["by"] == p) for p in seats}}
 
 
+def _draw(data: dict[str, Any], view: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The beacon round the game waits on now, and whether it is stored: the opening's before the opening is drawn,
+    then the gate's. `due_at` is when the round is expected (the beacon's own cadence), an expectation and never a
+    deadline. None when nothing is waited on (over, or a turn with one channel open)."""
+    if data.get("ended") or data.get("voided"):
+        return None
+    if view is None:
+        rnd = (data.get("rand") or {}).get("round")
+        stored = bool(_sig(data, rnd))
+    else:
+        rnd, stored = view["gate_round"], view["gate_ready"]
+    if not rnd or (view is not None and not view["needs_gate"]):
+        return None
+    return {"round": rnd, "due_at": clock.iso(rand.round_time(rnd)), "stored": stored, "beacon": BEACON_NAME}
+
+
 def badge_facts(data: dict[str, Any]) -> dict[str, Any]:
     """What the quests read from a finished game, replayed from the stored opening and moves alone (nothing
     self-reported): `ending` ("four", "threes", "level" or "coin"), `second_mover` (the winner moved second) and
@@ -375,7 +393,7 @@ fills, the player with more live threes wins (a line of four cells with three of
 cell). Level goes to the player who moved second. There is no draw.
 Clock: `move_time_limit_s` (config, 30-43200, default 600) per move, from the moment the turn's gate is
 published (a few seconds after the previous move; if get_session says `gate_ready` is false, wait
-`gate_at`: submit_action waits up to 20 s for it by itself). Running out loses. Leaving once started counts as a walk-away. A commitment you did not see
+`gate_at`: submit_action waits up to 20 s for it by itself; `draw` names the beacon round the game waits on, when it is due and whether it is stored). Running out loses. Leaving once started counts as a walk-away. A commitment you did not see
 before the round was published voids the game, only before it: submit_action(session_id,
 "void", {"reason": "late_commit"}); the relay refuses a void from 3 seconds before the round. At a table still filling, the last seat leaves first. Talk: table chat is on; `say` with a move is visible and unchecked.
 Score: winner +1, loser -1. Points only. Known limit: a relay working with one player could accept that
@@ -486,8 +504,9 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
 
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         view = _view(data)
+        draw = _draw(data, view)
         if view is None:
-            return {}
+            return {"draw": draw} if draw else {}
         gate_round = view["gate_round"]
         last = view["last_round"] or 0
         out: dict[str, Any] = {
@@ -497,6 +516,8 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             "gate_at": clock.iso(rand.round_time(gate_round)) if gate_round else None,
             "name_round": max(rand.client_turn_round(clock.now().timestamp()), int(last) + 1),
         }
+        if draw:
+            out["draw"] = draw
         return out
 
     # ── moves ─────────────────────────────────────────────────────────────────

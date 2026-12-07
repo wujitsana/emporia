@@ -285,9 +285,10 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         extra = {"last_action": last_action,
                  **({"reveal": True, "reveal_by": new_state.data.get("reveal_by")} if reveal_now else {})}
         later: list[str] = []
-        if phase_opened and not reveal_now and _draw_pending(module, new_state):
-            # A new phase that opens on a draw not published yet (a Tesseract round): its players are told when it
-            # is, and hear the line then. A turn handed over (Spillway) and a reveal are told now, as before.
+        if not reveal_now and _draw_pending(module, new_state):
+            # A move whose next turn opens on a draw not published yet: a new phase (a Tesseract round) or a turn
+            # handed over (Spillway's gate, drawn from a beacon round a few seconds on). The players it waits on are
+            # told when the draw is stored and hear the line then; a reveal is told now, as before.
             later = [a for a in waiting if a in (new_state.data.get("pending") or [])]
             told.update(later)
             _schedule(_tell_when_drawn(session_id, later, s["step_number"] + 1, extra))
