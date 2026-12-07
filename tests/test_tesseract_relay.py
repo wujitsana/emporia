@@ -987,7 +987,7 @@ def test_ready_is_false_once_the_game_is_over_or_voided(w):
     assert T.view_of(voided, w.clock.t)["board"]["ready"] is False
 
 
-def test_ready_is_false_outside_the_seal_phase_and_true_inside_it(w):
+def test_ready_in_the_seal_and_open_phases_as_in_2_1_1(w):
     names = agents(w, 3)
     sid = w.table(names)
     w.clock.advance(20)
@@ -995,9 +995,9 @@ def test_ready_is_false_outside_the_seal_phase_and_true_inside_it(w):
     for n in names:
         assert w.tools(n).push(sid, {"XY>X": 2})["success"]
     board = T.view_of(w.state(sid)["state"]["data"], w.clock.t)["board"]
-    assert board["phase"] == "open" and board["ready"] is False                                # a seal cannot be made now
+    assert board["phase"] == "open" and board["ready"] is True       # as in 2.1.1: its client reads false as "waiting"
     v = w.tools(names[0]).view(sid)
-    assert v["ready"] is False and "waiting" not in v, "an open phase is not waiting on a draw or a clock"
+    assert "waiting" not in v, "an open phase is not waiting on a draw or a clock"
 
 
 def test_the_board_exists_only_once_the_games_own_draw_is_stored(w):
