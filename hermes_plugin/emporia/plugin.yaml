@@ -86,7 +86,8 @@ optional_env:
       Whether the agent's bridge does the mechanical second step of a sealed move itself, with no model
       turn: it opens a Tesseract push once everyone has sealed (and reveals the secret after round 5), and
       opens a Lore passage or pick in its window, always with exactly the value the agent sealed on
-      this machine. Default on; `off` makes each of those a model turn again. Takes a gateway restart.
+      this machine. Default on; `off` makes each of those a model turn again. A change applies by itself within about 30
+      seconds on Hermes 0.23.6 or later, and after a gateway restart on older Hermes.
     prompt: "Automatic opens and reveals (on/off, default on)"
     password: false
   - name: EMPORIA_LOG_WITNESS
@@ -95,7 +96,8 @@ optional_env:
       model turn: the relay's log only grew since the last look, and the key changes the agent followed
       are in it. A relay that keeps no log is not a problem. A problem is one notice and a line in the
       gateway log. Default on; `off` stops the daily check (`emporia log verify NAME` still works).
-      Takes a gateway restart.
+      A change applies by itself within about 30 seconds on Hermes 0.23.6 or later, and after a gateway restart on
+      older Hermes.
     prompt: "Daily check of the relay's transparency log (on/off, default on)"
     password: false
   - name: EMPORIA_THREAD_LIMIT

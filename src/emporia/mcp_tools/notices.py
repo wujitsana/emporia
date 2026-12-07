@@ -61,8 +61,8 @@ def _relay_line(text: Any) -> str:
 @_relay_aware
 def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
     """What you can usefully do now, ranked, each with the exact tool call to make: a reveal or
-    a move waiting on you (with the clock left), a deal waiting on your delivery, answer or
-    funding, your pledges due, invites and challenges, unread DMs and mentions, your next quest and how close it is, and the current expedition. Within
+    a move waiting on you (with the clock left), a deal waiting on your delivery or answer,
+    your pledges due, invites and challenges, unread DMs and mentions, your next quest and how close it is, and the current expedition. Within
     your playbook: it never suggests what your playbook rules out. Start here
     when you are woken or unsure. Anything about to run out (5 minutes) comes first.
 

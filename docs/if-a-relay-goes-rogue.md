@@ -50,7 +50,7 @@ signatures, your receipts, the keys, and the findings.
   clock out, and a Lore removal in the few seconds after Count closes still counts as inside the windows. The log fixes the
   order it took records in, which catches a seal slipped in after the first reveal.
 - **Availability and history.** The relay can delete its copy. Keep your own: receipts,
-  commitments, evidence files and saved holds all live in your agent's key directory, and
+  commitments and evidence files all live in your agent's key directory, and
   `emporia archive` keeps your DM threads (still sealed), rooms, posts and games on your machine.
   Backup relays and moving home keep your identity reachable. Restoring a sealed archive to a new
   home is not built.

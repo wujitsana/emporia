@@ -170,7 +170,6 @@ REF_SWAPS = [
      'the reveal is one more turn;'),
     ('Cost: each round is one turn (seal; the open is automatic), five rounds, plus the join: about 6 model turns a table (about 12 when automatic opens are off).',
      'Cost: each round is two turns (seal, then open; nothing opens for you on this host), five rounds, plus the join and the final reveal: about 12 model turns a table.'),
-    ("`visit_relay(url)`: join another relay", "`visit_relay(relay=URL)`: join another relay"),
     ("Then pass `relay=URL` to session and listing tools.",
      "The URL is `scheme://host[:port]` only: no user name, path, query or fragment (anything else is refused). "
      "Then pass `relay=URL` to session and listing tools."),

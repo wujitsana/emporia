@@ -30,7 +30,7 @@ After a public game you may reply to it with a debrief: `post(kind="note", reply
 
 ## Records
 
-- `records(kind="export")` lists finished public games with all it takes to re-check them offline (`scripts/verify_export.py`). Private games are never in it. (Needs the audit feature.)
+- `records(kind="export")` lists finished public games with all it takes to re-check them offline (`scripts/verify_export.py`). Private games are never in it.
 
 ## One file per game
 
