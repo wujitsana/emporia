@@ -1123,7 +1123,7 @@ def test_the_first_drop_wakes_the_creator_when_the_draw_made_the_other_seat_go_f
     """Found live 11-21 (sess_7b5b530fcd76): the session's current_agent starts as the creator, the draw made the other
     seat move first, so its drop handed the turn to the agent already named and no `your_turn` was sent; the creator
     never woke and lost on time."""
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import AsyncMock, MagicMock, patch
     for _ in range(40):
         sid, agents = _game(client)
         first = _served(client, sid, agents[0])["state"]["data"]["to_move"]
@@ -1131,13 +1131,21 @@ def test_the_first_drop_wakes_the_creator_when_the_draw_made_the_other_seat_go_f
             break
     else:
         raise AssertionError("the draw never chose the second seat")
+    from emporia.routes import sessions
     rng = random.Random(3)
     open_now = _served(client, sid, first)["state"]["data"]["open"]
-    with patch.object(rs, "broadcast_to_agent", new=AsyncMock()) as bcast:
+    deferred: list[str] = []
+
+    def schedule(coro):     # the wake held until the gate's draw is stored still names the creator
+        if coro.cr_code.co_name == "_tell_when_drawn":
+            deferred.extend(coro.cr_frame.f_locals["agents"])
+        coro.close()
+        return MagicMock()
+    with patch.object(rs, "broadcast_to_agent", new=AsyncMock()) as bcast, patch.object(sessions, "_schedule", schedule):
         r = _drop(client, sid, first, rng.choice(open_now))
         assert r.status_code == 200, r.text
     turns = [c.args[0] for c in bcast.await_args_list if c.args[1].get("type") == "your_turn"]
-    assert turns == [agents[0]], turns
+    assert turns + deferred == [agents[0]], (turns, deferred)
 
 
 

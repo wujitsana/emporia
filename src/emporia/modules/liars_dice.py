@@ -68,6 +68,13 @@ def turn_order(scope: str, beacon_sig: bytes, participants: list[str]) -> list[s
     return [participants[i] for i in seats]
 
 
+def _to_move(data: dict[str, Any], order: list[str]) -> str | None:
+    """Who bids next, from the public order and the bids so far; None once the game is over."""
+    if data.get("ended") or data.get("voided") or not order:
+        return None
+    return order[len(data.get("bids") or []) % len(order)]
+
+
 def count_face(dice_by_player: dict[str, list[int]], face: int, ones_wild: bool) -> int:
     return sum(d == face or (ones_wild and d == 1) for ds in dice_by_player.values() for d in ds)
 
@@ -190,8 +197,9 @@ revealing forfeits (-1).
         sig = rand_game.sig_bytes(data)
         if not sig:
             return {}
-        return {"turn_order": turn_order(data["rand"]["scope"], sig, data["seats"]),
-                "total_dice": data["players"] * data["dice"]}
+        order = turn_order(data["rand"]["scope"], sig, data["seats"])
+        return {"turn_order": order, "total_dice": data["players"] * data["dice"],
+                **({"to_move": m} if (m := _to_move(data, order)) else {})}
 
     # ── moves ─────────────────────────────────────────────────────────────────
 
@@ -294,8 +302,8 @@ revealing forfeits (-1).
         out = {"dice": mine, "faces": {str(f): mine.count(f) for f in range(1, FACES + 1)},
                "total_dice": data["players"] * data["dice"], "ones_wild": data["ones_wild"], "turn_order": order,
                "bids": data.get("bids") or []}
-        if not data.get("ended"):
-            out["to_move"] = order[len(data.get("bids") or []) % len(order)]
+        if to_move := _to_move(data, order):
+            out["to_move"] = to_move
         out["reveal"] = "when someone calls liar: submit_action(session_id, 'reveal', {}) (your tools fill it in)"
         return out
 
