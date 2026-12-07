@@ -103,3 +103,12 @@ def test_a_repeat_of_your_own_drop_is_read_as_not_your_turn_not_as_an_illegal_mo
     assert "shut this turn" in turns._move_problem("emporia:spillway:v1", data, {"channel": 4}, "alpha")
     assert "shut this turn" in turns._move_problem("emporia:spillway:v1", data, {"channel": 4})   # no caller named
     assert turns._move_problem("emporia:spillway:v1", {**data, "to_move": None}, {"channel": 1}, "beta") == ""
+
+
+def test_a_second_call_for_the_drop_just_made_says_it_was_taken():
+    data = {"gate_ready": True, "gate": 4, "open": [1, 2, 3, 5, 6], "to_move": "alpha", "gate_round": 9,
+            "moves": [{"n": 6, "by": "alpha", "channel": 2}, {"n": 7, "by": "beta", "channel": 4}]}
+    why = turns._move_problem("emporia:spillway:v1", data, {"channel": 4}, "beta")
+    assert why == "your drop in channel 4 was already taken (move 7): it is alpha's turn, not yours"
+    # someone else's last move is not the caller's: the plain refusal
+    assert turns._move_problem("emporia:spillway:v1", data, {"channel": 4}, "gamma") == "it is alpha's turn, not yours"

@@ -183,6 +183,10 @@ def _move_problem(module_type: str, data: dict[str, Any], move: Any, agent_id: s
     (one the relay's operator added) is checked from the shape its module declares. Whose turn comes first: a repeat
     of the caller's own move, checked against the board it made, read as an illegal one (beta, Spillway, 12-03)."""
     if agent_id and data.get("to_move") and data["to_move"] != agent_id:
+        last = (data.get("moves") or [None])[-1]
+        if isinstance(last, dict) and last.get("by") == agent_id and last.get("channel") is not None:
+            return (f"your drop in channel {last['channel']} was already taken (move {last.get('n', len(data['moves']))}): "
+                    f"it is {data['to_move']}'s turn, not yours")       # a second call for the move just made
         return f"it is {data['to_move']}'s turn, not yours"
     cls = _load_game_module(module_type)
     if cls is None:
