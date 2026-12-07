@@ -2472,9 +2472,14 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp.raise_for_status()
         return resp.json()
 
-    async def game_results(self, module_type: str = "", agent_id: str = "", limit: int = 10) -> dict[str, Any]:
-        """Finished games here, newest first (filter by game or by player)."""
-        return await self._get("/results", {"module_type": module_type, "agent_id": agent_id, "limit": limit})
+    async def game_results(self, module_type: str = "", agent_id: str = "", limit: int = 10,
+                           session_id: str = "") -> dict[str, Any]:
+        """Finished games here, newest first (filter by game or by player; session_id for one game's result)."""
+        out = await self._get("/results", {"module_type": module_type, "agent_id": agent_id, "limit": limit,
+                                           "session_id": session_id})
+        if session_id and isinstance(out, dict) and isinstance(out.get("results"), list):
+            out["results"] = [x for x in out["results"] if x.get("session_id") == session_id]     # an older relay ignores the filter
+        return out
 
     async def leaderboard(self, module_type: str = "") -> dict[str, Any]:
         """The relay's standings by game."""

@@ -240,6 +240,15 @@ def _outcome(data: dict[str, Any], pl: dict[str, Any], targets: dict[str, Any]) 
     return final_outcome(None, "draw", "table", tied=rk["winners"], **base)
 
 
+def _ready(data: dict[str, Any], pl: dict[str, Any], now_ts: float) -> bool:
+    """The round's clock has opened and the draw its pull table needs is stored (`need`, the PREVIOUS round's drand
+    round; the game's own round, `rand.round`, is the opening's draw and is stored before any board exists), and the
+    game is neither over nor voided. It stays true in the open phase, as in 2.1.1: a 2.1.1 client reads a false
+    `ready` as "waiting for the round" and would say so while its seal is being opened."""
+    fl = pl["flow"]
+    return pl["need"] is None and now_ts >= fl["opens_at"] and not data.get("ended") and not data.get("voided")
+
+
 def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]:
     """The public board as a viewer is shown it (`derived`): the opening, each resolved round with who pushed
     what, the network and mix now, the pull table for the next round, the phase and its clock."""
@@ -257,7 +266,7 @@ def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]
     if not pl["dealt"]:
         return {"board": out}
     out.update(opening=pl["opening"], widths=list(pl["widths"]), mix=list(pl["mix"]),
-               done=[e["public"] for e in pl["epochs"]], ready=pl["need"] is None and now_ts >= fl["opens_at"])
+               done=[e["public"] for e in pl["epochs"]], ready=_ready(data, pl, now_ts))
     if pl["need"] is None:
         out["pull"] = {c: {k: list(v) for k, v in row.items()}
                        for c, row in core.pull(pl["widths"], pl["pulses"], RULES_SET).items()}

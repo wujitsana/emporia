@@ -2720,7 +2720,7 @@ async def lifespan(app: FastAPI):
     global _SWEEP_TASK, _FEDERATION_SYNC_TASK, _SESSION_SWEEP_TASK, _INTEGRITY_TASK, _DB_BACKUP_TASK
     integrity.clear_stop()
     _SWEEP_TASK = asyncio.create_task(_sweep_loop())
-    if (gone := removed_games_summary(fresh=True))["count"]:    # said, never acted on: the operator decides
+    if (gone := await asyncio.to_thread(removed_games_summary, True))["count"]:    # said, never acted on: the operator decides
         note = (f"{gone['count']} stored games of game types this relay no longer runs: its operator: "
                 "`emporia relay games prune NAME` (a dry run first, which lists them)")
         logger.info("removed_game_sessions", extra={"count": gone["count"]})
@@ -3998,6 +3998,18 @@ def removed_games_summary(fresh: bool = False) -> dict[str, Any]:
     return value
 
 
+_REMOVED_GAMES_REFRESH: list[asyncio.Task] = []      # at most one refresh in flight
+
+
+def removed_games_cached() -> dict[str, Any]:
+    """The count `/health` serves: the cached value always, never a scan on the event loop. When the five minutes
+    are over, one refresh runs in a worker thread meanwhile and the next read sees its answer."""
+    import time as _time
+    if _time.monotonic() - _REMOVED_GAMES_CACHE["at"] >= 300 and not any(not t.done() for t in _REMOVED_GAMES_REFRESH):
+        _REMOVED_GAMES_REFRESH[:] = [asyncio.ensure_future(asyncio.to_thread(removed_games_summary, True))]
+    return _REMOVED_GAMES_CACHE["value"]
+
+
 @app.get("/health")
 async def health(request: Request):
     from emporia import relay_access
@@ -4021,7 +4033,7 @@ async def health(request: Request):
     except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
         pass
     payment_rails = _payment_rails()
-    removed_games = removed_games_summary()
+    removed_games = removed_games_cached()
     from emporia import deletion, integrity
     from emporia.payments import _x402_enabled, _x402_facilitator_url, _x402_networks
     return {
@@ -4772,6 +4784,15 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
             f"Session status is {s['status']!r}, not terminal "
             f"({sorted(_SESSION_TERMINAL_STATUSES)}) — pass ?force=true to delete anyway",
         )
+
+    from emporia import session_rows as _posts
+    with DB_LOCK, get_db() as conn:
+        held_open = _posts.posts_hold_game(conn, session_id)
+    if held_open:
+        # the game's own row is what keeps posts hung from a members-only game closed to everyone else: the prune
+        # keeps such a game for the same reason (session_rows.judge_session)
+        raise HTTPException(409, "Posts are attached to this members-only game, and the game's own row is what keeps "
+                                 "them closed to everyone else: it is kept")
 
     # P5-3: the audit line must be written BEFORE any row is deleted — a
     # failed audit write (missing LOG_DIR, full disk) must abort the whole

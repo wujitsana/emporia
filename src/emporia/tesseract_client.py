@@ -136,7 +136,7 @@ class Table:
                            for c, w in zip(board["channels"], board["widths"], strict=True)]
         out["owners"] = {"epoch": last["epoch"], "pushes": last["pushes"], "silent": last.get("silent") or []} if last else {}
         out["ready"] = bool(board.get("ready"))
-        if not out["ready"]:
+        if not out["ready"] and board.get("phase") == "seal":
             out["waiting"] = (f"the draw of round {max(e - 1, 0)} is not stored yet (drand round "
                               f"{board.get('need_round')}): the pull table follows in a few seconds"
                               if board.get("need_round") else f"round {e} opens at {board.get('opens_at')}")

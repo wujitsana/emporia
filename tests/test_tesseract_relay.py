@@ -974,3 +974,39 @@ def test_verify_game_checks_the_secrets_of_a_finished_table_and_a_swapped_one_fa
     reveals[names[0]], reveals[names[1]] = reveals[names[1]], reveals[names[0]]
     swapped = next(f for f in verify_game(**record)["findings"] if f["check"] == "rand")
     assert swapped["status"] == "fail" and "reveal" in swapped["detail"]
+
+
+# ── `board.ready` is a push signal, not a clock reading ──────────────────────────────────────────────────
+
+def test_ready_is_false_once_the_game_is_over_or_voided(w):
+    sid, names, _ = finished(w, 3)
+    data = w.state(sid)["state"]["data"]
+    assert data["phase"] == "secrets" and data["ended"]
+    assert T.view_of(data, w.clock.t + 10**6)["board"]["ready"] is False
+    voided = {**data, "ended": None, "voided": {"by": names[0], "reason": "late_commit"}}
+    assert T.view_of(voided, w.clock.t)["board"]["ready"] is False
+
+
+def test_ready_in_the_seal_and_open_phases_as_in_2_1_1(w):
+    names = agents(w, 3)
+    sid = w.table(names)
+    w.clock.advance(20)
+    v = w.tools(names[0]).view(sid)
+    assert v["phase"] == "seal" and v["ready"] is True                                   # seal, round 1
+    for n in names:
+        assert w.tools(n).push(sid, {"XY>X": 2})["success"]
+    v = w.tools(names[0]).view(sid)
+    assert v["phase"] == "open" and v["ready"] is True           # as in 2.1.1: its client reads false as "waiting"
+    assert "waiting" not in v, "an open phase is not waiting on a draw or a clock"
+
+
+def test_the_board_exists_only_once_the_games_own_draw_is_stored(w):
+    """`rand.beacon_sig` is the opening's draw; `ready` needs the previous round's (`need_round`), and no board is
+    served, so no `ready`, before the first is stored."""
+    names = agents(w, 3)
+    sid = w.table(names)
+    data = copy.deepcopy(w.state(sid)["state"]["data"])
+    data["rand"]["beacon_sig"] = None
+    data["rand"]["beacons"] = {}
+    assert T.TesseractModule().derived(data) == {}
+    assert "ready" not in T.view_of(data, w.clock.t + 10**6)["board"]

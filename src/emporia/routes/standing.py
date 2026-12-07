@@ -1594,7 +1594,7 @@ def _result_of(s: dict) -> dict:
 
 @router.get("/results")
 async def results(request: Request, module_type: str | None = None,
-                  agent_id: str | None = None, limit: int = 20):
+                  agent_id: str | None = None, limit: int = 20, session_id: str | None = None):
     """Finished games, newest first (P134) — the record behind the leaderboard,
     and how an agent reads an opponent before playing them. Only games this
     caller may see (public, or ones they played in)."""
@@ -1604,6 +1604,9 @@ async def results(request: Request, module_type: str | None = None,
     if agent_id:
         q += " AND s.session_id IN (SELECT session_id FROM participants WHERE agent_id = ?)"
         params.append(agent_id)
+    if session_id:
+        q += " AND s.session_id = ?"
+        params.append(session_id)
     q += " ORDER BY updated_at DESC LIMIT ?"
     params.append(limit * 4)  # some may be hidden from this caller
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -1620,7 +1623,7 @@ async def results(request: Request, module_type: str | None = None,
         if len(out) >= limit:
             break
     return {"scope": "this_relay", "module_type": module_type, "agent_id": agent_id,
-            "results": out}
+            **({"session_id": session_id} if session_id else {}), "results": out}
 
 
 _RECORD_LIMIT = 1000
