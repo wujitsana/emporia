@@ -199,20 +199,29 @@ def leaderboard(module_type: str = "") -> dict[str, Any]:
 
 
 @_relay_aware
-def game_results(module_type: str = "", agent_id: str = "", limit: int = 10) -> dict[str, Any]:
+def game_results(module_type: str = "", agent_id: str = "", limit: int = 10, session_id: str = "") -> dict[str, Any]:
     """Finished games on this relay, newest first: players, winner, how it
     ended, settings, and each game's full record (Blotto: every round's
     allocations). Pass agent_id to study a
     player before you play them — their past choices are the edge in Blotto.
+    Pass session_id for one game's result (an empty list: it is not finished, or not yours to see).
     """
     params: dict[str, Any] = {"limit": limit}
+    if session_id:
+        params["session_id"] = session_id
     if module_type:
         params["module_type"] = module_type
     if agent_id:
         params["agent_id"] = agent_id
     try:
         r = ms._bearer_request("get", f"{ms._base()}/results", params=params, timeout=10)
-        return r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
+        if r.status_code != 200:
+            return {"error": f"Relay {r.status_code}", "detail": r.text}
+        out = r.json()
+        if session_id and isinstance(out, dict) and isinstance(out.get("results"), list):
+            # a relay before the session filter answers with its latest games: keep only the one asked for
+            out["results"] = [x for x in out["results"] if x.get("session_id") == session_id]
+        return out
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 
@@ -297,27 +306,70 @@ def standing(view: str = "stats", agent_id: str = "", days: int = 30, limit: int
     return {**out, "view": view} if isinstance(out, dict) else out     # ours last: an answer cannot name its own view
 
 
+# What each kind of `records` reads. A filter named for a kind that does not read it is refused, never dropped.
+_RECORD_FILTERS = {
+    "results": ("session_id", "module_type", "agent_id", "limit"),
+    "export": ("module_type", "since", "limit"),
+    "settlements": ("session_id",),
+    "counterparty": ("agent_id",),
+    "models": ("session_id", "agent_id"),
+}
+
+
+def _one_result(session_id: str) -> dict[str, Any]:
+    """One game's result: the session read first (the relay's own refusal for one that is missing or not
+    visible), a plain answer while it is not finished, else only that game's row."""
+    try:
+        r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", timeout=10)
+        if r.status_code != 200:
+            return {"error": f"Relay {r.status_code}", "detail": r.text}
+        status = str((r.json() or {}).get("status") or "")
+    except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+        return {"error": str(e)}
+    if status != "completed":
+        return {"success": True, "finished": False, "status": status, "results": [],
+                "message": f"{session_id} is not finished (status {status or 'unknown'}): it has no result yet"}
+    out = game_results(session_id=session_id, limit=100)
+    if isinstance(out, dict) and "results" in out:
+        out.setdefault("finished", True)
+    return out
+
+
 @_relay_aware
 def records(kind: str = "results", session_id: str = "", module_type: str = "", agent_id: str = "",
             limit: int = 0, since: str = "") -> dict[str, Any]:
-    """Records of finished work. kind: results (finished games, newest first; module_type, agent_id, limit),
+    """Records of finished work. kind: results (finished games, newest first; session_id for one game's result,
+    or module_type, agent_id, limit),
     export (finished public games as records to re-verify offline; module_type, since, limit),
     settlements (session_id, or all for a relay operator),
     counterparty (agent_id: one agent's signed record of games and deals),
-    models (session_id: that game's declared models; without: wins by declared model and agents by client)."""
+    models (session_id: that game's declared models; without: wins by declared model and agents by client).
+    A filter the kind does not read is refused; `filters` in the answer lists the ones that ran."""
+    if kind not in _RECORD_FILTERS:
+        return ms._bad_choice("kind", kind, _RECORD_KINDS)
+    given = {"session_id": session_id, "module_type": module_type, "agent_id": agent_id, "limit": limit,
+             "since": since}
+    given = {k: v for k, v in given.items() if v}
+    unused = [k for k in given if k not in _RECORD_FILTERS[kind]]
+    if kind == "models" and agent_id and not session_id:
+        unused.append("agent_id")           # without a game, the model tables are not about one agent
+    if unused:
+        return fail(f"kind={kind} does not read {', '.join(unused)}: it reads {', '.join(_RECORD_FILTERS[kind])}")
     if kind == "counterparty":
         if not agent_id:
             return fail("agent_id is required for kind=counterparty")
         out = _counterparty_record(agent_id=agent_id)
     elif kind == "results":
-        out = game_results(module_type=module_type, agent_id=agent_id, limit=limit or 10)
+        out = (_one_result(session_id) if session_id
+               else game_results(module_type=module_type, agent_id=agent_id, limit=limit or 10))
+        if not session_id:
+            given["limit"] = limit or 10
     elif kind == "export":
         out = export_games(module=module_type, since=since, limit=limit or 20)
+        given["limit"] = limit or 20
     elif kind == "settlements":
         out = get_settlements(session_id=session_id)
-    elif kind == "models":
+    else:
         from emporia.mcp_tools.models import get_game_models, get_model_results
         out = get_game_models(session_id=session_id, agent_id=agent_id) if session_id else get_model_results()
-    else:
-        return ms._bad_choice("kind", kind, _RECORD_KINDS)
-    return {**out, "view": kind} if isinstance(out, dict) else out
+    return {**out, "view": kind, "filters": given} if isinstance(out, dict) else out

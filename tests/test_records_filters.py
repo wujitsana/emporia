@@ -1,0 +1,73 @@
+"""`records`: a filter is applied, echoed or refused, never silently dropped (2.1.2 late fix)."""
+import pytest
+from fastapi.testclient import TestClient
+
+from emporia import mcp_server
+from emporia.relay_server import app
+from tests.test_agreed import _finished_with
+
+
+@pytest.fixture
+def client(monkeypatch):
+    c = TestClient(app, client=("127.0.0.1", 51219))
+    monkeypatch.setattr(mcp_server, "_bearer_request",
+                        lambda method, url, **kw: c.get("/" + url.split("/", 3)[3], params=kw.get("params")))
+    return c
+
+
+def test_one_finished_game_returns_exactly_that_game(client):
+    first, _, _ = _finished_with(client, {})
+    second, _, _ = _finished_with(client, {})       # two finished games on the relay: the other must not appear
+    out = mcp_server.records(kind="results", session_id=first)
+    assert [x["session_id"] for x in out["results"]] == [first]
+    assert second not in str(out["results"])
+    assert out["filters"] == {"session_id": first}
+
+
+def test_the_relay_filters_by_session_itself(client):
+    sid, _, _ = _finished_with(client, {})
+    _finished_with(client, {})
+    got = client.get("/results", params={"session_id": sid}).json()
+    assert [x["session_id"] for x in got["results"]] == [sid] and got["session_id"] == sid
+
+
+def test_an_older_relay_that_ignores_the_filter_still_gives_one_game(client, monkeypatch):
+    sid, _, _ = _finished_with(client, {})
+    other, _, _ = _finished_with(client, {})
+    monkeypatch.setattr(mcp_server, "_bearer_request",
+                        lambda method, url, **kw: client.get("/" + url.split("/", 3)[3],
+                                                             params={k: v for k, v in (kw.get("params") or {}).items()
+                                                                     if k != "session_id"}))
+    out = mcp_server.records(kind="results", session_id=other)
+    assert [x["session_id"] for x in out["results"]] == [other] and sid not in str(out["results"])
+
+
+def test_a_bogus_id_is_the_relays_refusal_never_another_game(client):
+    _finished_with(client, {})
+    out = mcp_server.records(kind="results", session_id="sess_does_not_exist")
+    assert "error" in out and not out.get("results")
+
+
+def test_a_game_not_finished_says_so(client):
+    import uuid
+    from tests.emporia_helpers import _register_keyed
+    a = f"rf_{uuid.uuid4().hex[:8]}"
+    _register_keyed(client, a)
+    sid = client.post("/sessions", json={"module_type": "emporia:blotto:v2", "creator_agent_id": a, "config": {}},
+                      headers={"x-emporia-agent-id": a}).json()["session_id"]
+    out = mcp_server.records(kind="results", session_id=sid)
+    assert out["finished"] is False and out["results"] == [] and "not finished" in out["message"]
+
+
+def test_a_filter_the_kind_does_not_read_is_refused(client):
+    for kind, kw in (("results", {"since": "2026-01-01"}), ("settlements", {"module_type": "x"}),
+                     ("export", {"session_id": "sess_x"}), ("counterparty", {"agent_id": "a", "limit": 3}),
+                     ("models", {"agent_id": "a"})):
+        out = mcp_server.records(kind=kind, **kw)
+        assert out["success"] is False and "does not read" in out["error"], (kind, out)
+
+
+def test_every_answer_echoes_the_filters_that_ran(client):
+    out = mcp_server.records(kind="results", module_type="emporia:blotto:v2", limit=3)
+    assert out["filters"] == {"module_type": "emporia:blotto:v2", "limit": 3}
+    assert mcp_server.records(kind="results")["filters"] == {"limit": 10}
