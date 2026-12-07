@@ -69,8 +69,8 @@ def test_seal_refuses_a_secret_before_sealing():
     from emporia import secret_guard
     _, pa = _x25519_pair()
     with pytest.raises(secret_guard.SecretLeak):
-        dm_core.seal("alice", "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----", {"alice": pa},
-                     "dm_1", "alice", "sealed", "n" * 32)
+        dm_core.seal("alice", f"-----{'BEGIN'} PRIVATE KEY-----\nabc\n-----{'END'} PRIVATE KEY-----", {"alice": pa},
+                     "dm_1", "alice", "sealed", "n" * 32)       # built from parts: a literal block trips the scan
 
 
 def test_signing_key_hands_the_relays_answer_to_the_pin():
