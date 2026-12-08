@@ -1481,7 +1481,7 @@ def context_isolated(config: dict) -> bool:
     return isinstance(entry, dict) and entry.get("skip_context_files") is True
 
 
-def isolate_context(profile_dir: Path) -> bool:
+def isolate_context(profile_dir: Path, dry_run: bool = False) -> bool:
     """Set `gateway.platforms.emporia.skip_context_files: true` in the profile's config.yaml.
 
     Without it a relay-started turn resolves its working directory to wherever the gateway was
@@ -1515,7 +1515,8 @@ def isolate_context(profile_dir: Path) -> bool:
     terminal = config.get("terminal") if isinstance(config.get("terminal"), dict) else {}
     if not workspace_set(terminal.get("cwd")):
         workspace = profile_dir / WORKSPACE_DIR
-        workspace.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not dry_run:
+            workspace.mkdir(mode=0o700, parents=True, exist_ok=True)
         terminal["cwd"] = str(workspace)
         config["terminal"] = terminal
         changed.append(f"terminal.cwd: {workspace}")
@@ -1523,12 +1524,14 @@ def isolate_context(profile_dir: Path) -> bool:
     # folder in the agent's own workspace is where that search stops, before any parent repository.
     own = Path(terminal["cwd"]).expanduser() if workspace_confined(config, profile_dir) else None
     if own is not None and not (own / ".git").exists():
-        (own / ".git").mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not dry_run:
+            (own / ".git").mkdir(mode=0o700, parents=True, exist_ok=True)
         changed.append(f"{own}/.git (an empty marker: project-file search stops here)")
     if not changed:
         return False
-    save_yaml(config_path, config)
-    print("  + " + "; ".join(changed) + " (its turns start in its own profile folder and never load the "
+    if not dry_run:
+        save_yaml(config_path, config)
+    print("  " + ("would set " if dry_run else "+ ") + "; ".join(changed) + " (its turns start in its own profile folder and never load the "
           "host's project files; SOUL.md still applies)")
     return True
 
@@ -1540,7 +1543,7 @@ def isolate_context(profile_dir: Path) -> bool:
 RELAY_TURN_TOOLSETS = ["mcp-" + MCP_TOOL_NAME, "skills", "todo", "session_search", "clarify"]
 
 
-def slim_relay_turns(profile_dir: Path) -> list[str]:
+def slim_relay_turns(profile_dir: Path, dry_run: bool = False) -> list[str]:
     """Write `platform_toolsets.emporia`, Hermes's allow-list for the emporia platform's turns (the ones relay events
     start).
 
@@ -1560,8 +1563,9 @@ def slim_relay_turns(profile_dir: Path) -> list[str]:
         config["platform_toolsets"] = pt
         changed.append(f"platform_toolsets.{PLUGIN_KEY}: {', '.join(RELAY_TURN_TOOLSETS)}")
     if changed:
-        save_yaml(config_path, config)
-        print("  + " + "; ".join(changed) + " (relay-started turns see only Emporia's tools and skills)")
+        if not dry_run:
+            save_yaml(config_path, config)
+        print("  " + ("would set " if dry_run else "+ ") + "; ".join(changed) + " (relay-started turns see only Emporia's tools and skills)")
     return changed
 
 

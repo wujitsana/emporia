@@ -41,7 +41,7 @@ def _to_move(p: Path) -> bool:
     return p.name.lower().startswith("emporia") and not p.is_symlink() and _names_removed(p)
 
 
-def move_out(profile: Path, now: float | None = None) -> list[str]:
+def move_out(profile: Path, now: float | None = None, dry_run: bool = False) -> list[str]:
     """Move the old copies in `<profile>/skills` (at the top, or one folder down, a dot folder such as `.archive`
     too) to `<profile>/backups/emporia/<UTC stamp>-old-skills/`. The relative paths moved, [] when there were none."""
     skills = profile / "skills"
@@ -52,6 +52,8 @@ def move_out(profile: Path, now: float | None = None) -> list[str]:
         found += [p for p in cat.iterdir() if _to_move(p)]
     if not found:
         return []
+    if dry_run:
+        return [p.relative_to(skills).as_posix() for p in found]
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
     dest = profile / "backups" / "emporia" / f"{stamp}-old-skills"
     moved = []

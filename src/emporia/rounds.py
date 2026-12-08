@@ -279,6 +279,32 @@ def turn_on(profile: str, every: str = DEFAULT_EVERY, plugin_dir: Path | None = 
     return f"rounds on: every {every} (job {m.group(1) if m else '?'}, prompt v{prompt_version(text)}{note})"
 
 
+_EVERY_SCHEDULE = re.compile(r"^every\s+(\d+)\s*([mh])$", re.I)
+
+
+def refresh_prompt(profile: str, profile_dir: Path, *, dry_run: bool = False) -> str:
+    """Bring an existing rounds job's stored prompt to the one `rounds on` writes now, by the same path as
+    `rounds on` (`turn_on`: the job, its schedule, model and gate stay). "" when this profile has no rounds job (none
+    is made) or Hermes cannot be asked; else one line saying what was done (or, on a dry run, would be)."""
+    from emporia import rounds_stale, templates
+    found = jobs_or_none(profile)
+    if not found:
+        return ""
+    job = found[0]
+    if rounds_stale.check(profile_dir, job.id)[0] == "current":
+        return f"rounds prompt already current (job {job.id})"
+    m = _EVERY_SCHEDULE.match(job.schedule.strip())
+    every = f"{int(m.group(1)) // (60 if m.group(2).lower() == 'm' else 1)}h" if m else ""
+    if every not in INTERVALS:
+        return (f"rounds prompt not rewritten: the job's schedule ({job.schedule or '?'}) is not one `rounds on` "
+                f"offers; run `emporia rounds on --agent {profile} --every 4h` to write it")
+    if dry_run:
+        return f"rounds prompt would be rewritten (job {job.id}, every {every}; the job is kept)"
+    key = templates.current(profile_dir)
+    turn_on(profile, every, profile_dir=profile_dir, template="" if key == templates.DEFAULT else key)
+    return f"rounds prompt brought up to date (job {job.id}, every {every}; the job is kept)"
+
+
 def jobs_or_none(profile: str) -> list[Job]:
     """`jobs`, or [] when Hermes cannot be asked (setup goes on either way)."""
     try:
@@ -326,7 +352,7 @@ def status_line(profile: str, profile_dir: Path | None = None) -> str:
 
 # ─── what the last rounds did (read-only: `hermes cron runs`) ────────────────────────────────
 
-_RUN_LINE = re.compile(r"^([0-9a-f]{6,64})\s+(\w+)\s+job=([0-9a-f]+)\s+(?:source=\S+\s+)?(\d{4}-\d\d-\d\dT\S+)\s*$")
+_RUN_LINE = re.compile(r"^([0-9a-f]{6,64})\s+(\w+)\s+(?:delivery=.*?\s+)?job=([0-9a-f]+)\s+(?:source=\S+\s+)?(\d{4}-\d\d-\d\dT\S+)\s*$")
 #: Run states Hermes records (`cron/executions.py`): `failed` and `unknown` (a run that was lost) are the bad ones.
 BAD_STATES = ("failed", "unknown")
 _NOTE_MAX = 160

@@ -520,7 +520,7 @@ def _moves_waited(now: float) -> int:
 _ROUNDS_JOB = "Emporia — rounds"
 _JOB_ID_LINE = re.compile(r"^\s*([0-9a-f]{8,32})\s+\[([^\]]+)\]\s*$")
 _JOB_NAME_LINE = re.compile(r"^\s+Name:\s*(.*?)\s*$")
-_RUN_LINE = re.compile(r"^([0-9a-f]{6,64})\s+(\w+)\s+job=([0-9a-f]+)\s+(?:source=\S+\s+)?(\d{4}-\d\d-\d\dT\S+)\s*$")
+_RUN_LINE = re.compile(r"^([0-9a-f]{6,64})\s+(\w+)\s+(?:delivery=.*?\s+)?job=([0-9a-f]+)\s+(?:source=\S+\s+)?(\d{4}-\d\d-\d\dT\S+)\s*$")
 _BAD_RUN_STATES = ("failed", "unknown")
 _ROUNDS_TTL = 60.0
 _rounds_cache: dict = {"at": 0.0, "value": None}
