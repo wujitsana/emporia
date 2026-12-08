@@ -153,6 +153,33 @@ def ruled(data: dict[str, Any], metadata: dict[str, Any] | None) -> dict[str, An
     return {**data, _RULE_KEY: rule} if rule else data
 
 
+_ROW_KEY = "_row"                 # a transient key on a read copy of the data, like `_RULE_KEY`: never stored, never replayed
+
+
+def with_row(data: dict[str, Any], sess: dict[str, Any]) -> dict[str, Any]:
+    """A read copy of `data` that carries what the session's row says of its end (its status and the time the row
+    took it), for `view_end`. The reader of a session that is over adds it; nothing else does."""
+    return {**data, _ROW_KEY: {"status": sess.get("status"), "at": sess.get("updated_at")}}
+
+
+def view_end(data: dict[str, Any]) -> dict[str, Any] | None:
+    """How a table that is over reads in its view, `{"how", "at"}`, or None while it plays. A view only: derived at
+    read time, never written into the replayed `data`. Over = voided (`how` "voided"), or its row says completed (the
+    stored `ended.how`, else "completed") or abandoned ("abandoned"). `data.ended` alone is not over: a game may set
+    it while moves are still owed. `at` is a stored time (the end's own, else the row's) or None; never the time of
+    the read, so two reads give the same answer."""
+    row = data.get(_ROW_KEY) or {}
+    over = row.get("status") in ("completed", "abandoned")
+    stored = data.get("voided") or (over and data.get("ended")) or {}
+    if data.get("voided"):
+        how = "voided"
+    elif not over:
+        return None
+    else:
+        how = "abandoned" if row["status"] == "abandoned" else stored.get("how") or "completed"
+    return {"how": how, "at": stored.get("at") or (row.get("at") if over else None) or None}
+
+
 def session_data(sess: dict[str, Any]) -> dict[str, Any]:
     """The state data of a session dict, with the table's stated round rule on it (see `ruled`)."""
     st = sess.get("state") or {}
