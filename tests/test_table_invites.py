@@ -576,12 +576,14 @@ def test_a_closed_practice_table_is_offered_to_nobody_it_does_not_name(client):
     sid = _table(client, a, [b, c], module=TESSERACT, players=3, practice=True).json()["session_id"]
     assert (_open_practice_table(b) or {}).get("session_id") == sid, "a named agent is offered its seat"
     assert (_open_practice_table(stranger) or {}).get("session_id") != sid, "the join would refuse it"
+    assert client.post(f"/sessions/{sid}/decline", json={}, headers=_hdr(b)).status_code == 200
+    assert (_open_practice_table(b) or {}).get("session_id") != sid, "said no: not offered again"
 
 
 def test_an_invite_list_over_the_cap_with_nothing_waiting_says_to_name_fewer(client, monkeypatch):
     monkeypatch.setattr(C, "MAX_OPEN", 2)
     a, b, c, d = _agents(client, "a", "b", "c", "d")
     r = _table(client, a, [b, c, d], players=4)
-    assert r.status_code == 400 and "names 3 agents" in r.text and "at most 2" in r.text and "name fewer" in r.text
+    assert r.status_code == 400 and "names 3 agents" in r.text and "at most 2" in r.text and "open_seats" in r.text
     assert "leave_session" not in r.text, "nothing waits, so there is nothing to withdraw"
     assert not any(_invites(client, x) for x in (b, c, d))

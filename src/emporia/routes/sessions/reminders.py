@@ -90,8 +90,9 @@ async def _waiting_at(session_id: str, s: dict[str, Any], data: dict[str, Any]) 
                     return list(drawn)
                 if "pending" not in data:
                     return []
-        except Exception:  # noqa: BLE001 — the stored answer then
-            pass
+        except Exception:  # noqa: BLE001 — the stored answer then, except where it is only the first seat
+            if "pending" not in data:
+                return []
     return _waiting_now(s, data)
 
 

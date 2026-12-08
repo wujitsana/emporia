@@ -283,9 +283,10 @@ _EVERY_SCHEDULE = re.compile(r"^every\s+(\d+)\s*([mh])$", re.I)
 
 
 def refresh_prompt(profile: str, profile_dir: Path, *, dry_run: bool = False) -> str:
-    """Bring an existing rounds job's stored prompt to the one `rounds on` writes now, by the same path as
-    `rounds on` (`turn_on`: the job, its schedule, model and gate stay). "" when this profile has no rounds job (none
-    is made) or Hermes cannot be asked; else one line saying what was done (or, on a dry run, would be)."""
+    """Bring an existing rounds job's stored prompt to the one `rounds on` writes now, with a prompt-only
+    `cron edit`: the job, its state (a paused job stays paused), schedule, model, gate, delivery and skill stay. ""
+    when this profile has no rounds job (none is made) or Hermes cannot be asked; else one line saying what was done
+    (or, on a dry run, would be)."""
     from emporia import rounds_stale, templates
     found = jobs_or_none(profile)
     if not found:

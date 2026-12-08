@@ -205,8 +205,8 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
                        if asks > 1 or any(table_invites.named(w) for w in waiting) else "")
             if not waiting:     # nothing to withdraw: the invite list alone is over the cap
                 raise C.ChallengeError(f"this invite names {asks} agents and each counts as one waiting challenge: "
-                                       f"your operator's agents may have at most {cap}; name fewer, or set "
-                                       "\"open_seats\": true and invite fewer"
+                                       f"your operator's agents may have at most {cap}; set \"open_seats\": true and "
+                                       f"name at most {cap} (anyone may take the other seats), or set fewer players"
                                        f"{more.replace(' (', '; (', 1) if more else ''}")
             raise C.ChallengeError(f"your operator's agents have {len(waiting)} challenge(s) waiting (at most {cap})"
                                    f"{counted}: "

@@ -153,6 +153,7 @@ def _open_practice_table(agent_id: str) -> dict[str, Any] | None:
         if T.is_practice(d.get("config")) and agent_id not in d["participants"] and len(d["participants"]) < seats \
                 and rs._session_viewer_allowed(d, None) \
                 and not table_invites.join_refusal(d.get("config"), (d["participants"] or [""])[0], agent_id) \
+                and agent_id not in (((d.get("state") or {}).get("metadata") or {}).get("invite_declined") or []) \
                 and not (d.get("config") or {}).get("opponent"):
             return {"session_id": d["session_id"], "from": (d["participants"] or [""])[0],
                     "seated": len(d["participants"]), "seats": seats}
