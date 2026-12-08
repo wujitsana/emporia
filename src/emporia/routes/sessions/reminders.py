@@ -59,6 +59,42 @@ def _waiting_now(s: dict[str, Any], data: dict[str, Any]) -> list[str]:
     return _waiting_on(s, data)
 
 
+async def _first_mover_now(module, session_id: str, sess: dict[str, Any]) -> tuple[dict[str, Any], list[str] | None]:
+    """The game's data and whom `module.first_to_move` names, for a game whose first mover is drawn: `[]` while the
+    draw is not published, None for a game that draws none. The draw is stored in the game only when someone moves;
+    until then it is read from the beacon cache, as the game view does (found live 11-21, sess_6d9713a97d9b:
+    nothing was stored, the tries ran out, nobody was told)."""
+    stored = ((sess.get("state") or {}).get("data") or {})
+    if module.first_to_move(stored) != []:
+        return stored, module.first_to_move(stored)
+    try:
+        st = SessionState.from_dict(sess["state"])
+        if module.beacon_round(st) is not None:
+            st = await _with_beacon(module, session_id, st)
+        return st.data, module.first_to_move(st.data)
+    except Exception:  # noqa: BLE001 — the stored state answers then
+        return stored, module.first_to_move(stored)
+
+
+async def _waiting_at(session_id: str, s: dict[str, Any], data: dict[str, Any]) -> list[str]:
+    """Whom a game waits on now, for a reminder. Before the first move of a game that draws its first mover the
+    stored current agent is only the first seat (found live 12-08, sess_fef88f14756f: Liar's dice told its creator,
+    and the drawn first bidder's reminder was dropped), so the drawn player is read as the opening notice reads it.
+    With the draw out of reach, a game that keeps no `pending` list waits on nobody the relay can name."""
+    if int(s.get("step_number") or 0) == 0 and s.get("module_type"):
+        try:
+            module = get_interaction_module(s["module_type"])
+            if module.first_to_move(data) is not None:
+                _, drawn = await _first_mover_now(module, session_id, s)
+                if drawn:
+                    return list(drawn)
+                if "pending" not in data:
+                    return []
+        except Exception:  # noqa: BLE001 — the stored answer then
+            pass
+    return _waiting_now(s, data)
+
+
 def _first_turn_opens_at(data: dict[str, Any]) -> datetime | None:
     """When a new game's first turn opens, if that is later than now (a game dealt from a public draw)."""
     raw = data.get("turn_started_at") or data.get("phase_started_at")
@@ -112,7 +148,7 @@ async def _remind(session_id: str, agents: list[str], step: int, delay_s: float,
         # 11-21, sess_1a6e290755f4: a seat's reminder was dropped by another seat's seal, and it timed out).
         if not isinstance(data.get("pending"), (list, tuple, set)) and int(s.get("step_number") or 0) != step:
             return
-        waiting = set(_waiting_now(s, data))
+        waiting = set(await _waiting_at(session_id, s, data))
         due = [a for a in agents if a in waiting]
         step = int(s.get("step_number") or step)
     for agent in due:

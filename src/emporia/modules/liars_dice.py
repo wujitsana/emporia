@@ -193,6 +193,16 @@ revealing forfeits (-1).
         sig = rand_game.sig_bytes(data)
         return turn_order(data["rand"]["scope"], sig, participants) if sig else []
 
+    def first_to_move(self, data: dict[str, Any]) -> list[str]:
+        """The beacon picks the first bidder (the stored current agent is only the first seat until someone bids):
+        only that player is told it is their turn, once the draw is there. `[]` until then, and once the play is
+        over (nobody is waited on for a bid)."""
+        sig = rand_game.sig_bytes(data)
+        if not sig or not data.get("seats"):
+            return []
+        mover = _to_move(data, turn_order(data["rand"]["scope"], sig, data["seats"]))
+        return [mover] if mover else []
+
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         sig = rand_game.sig_bytes(data)
         if not sig:

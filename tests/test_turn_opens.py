@@ -1,12 +1,30 @@
 """11-10 live test: a game dealt from a public draw (bargain, liar's dice) opens its first turn about a minute after
 it starts. The first mover was told "you move first" at once, found nothing dealt, and nothing woke it again."""
 import asyncio
+import time
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from emporia import relay_server  # noqa: F401  (loads the routes in their order)
+import pytest
+from conftest import fake_beacon_sig
+from fastapi.testclient import TestClient
+
+from emporia import rand
+from emporia import relay_server as rs  # (loads the routes in their order)
+from emporia.module_sdk import get_interaction_module
+from emporia.modules import liars_dice as LD
 from emporia.plugins.platforms.emporia.frames import format_frame
+from emporia.relay_server import app
 from emporia.routes import sessions
+from tests import test_games_pack as GP
+from tests import test_spillway as SP
+
+DICE = "emporia:liars-dice:v1"
+
+
+@pytest.fixture
+def client():
+    return TestClient(app, client=("127.0.0.1", 51896))
 
 
 def test_only_a_later_first_turn_is_scheduled():
@@ -140,3 +158,182 @@ def test_a_simultaneous_phase_still_reminds_a_player_after_another_players_move(
     turn_order = {"status": "active", "step_number": 5, "module_type": "emporia:bargain:v2", "current_agent": "beta",
                   "state": {"data": {}}}
     _run_remind(turn_order, ["beta"], 4).assert_not_awaited()      # a turn-order game: a move since makes it moot
+
+
+# ── a dealt game whose first mover the beacon draws (Liar's dice) ─────────────
+# Found live 12-08 (sess_fef88f14756f): four players, the beacon put the third seat first. The stored current agent of
+# a new table is its creator, so the opening notice and the half-clock reminder went to the creator; the drawn first
+# bidder was never told and the table sat at step 0 until its clock ran.
+
+def _dice_table(client, first_seat: int, n: int = 3):
+    """A Liar's dice table whose beacon order starts with seat `first_seat`. The order is drawn from the session's own
+    id, so tables are made until one fits."""
+    for _ in range(60):
+        sid, agents = GP._game(client, DICE, n)
+        order = GP._order(sid)
+        if order[0] == agents[first_seat]:
+            return sid, agents, order
+    raise AssertionError("no table with the wanted first bidder in 60 tries")
+
+
+def _open_table(sid, signature=fake_beacon_sig):
+    """Run the opening notice of a real table: who heard `your_turn`, and whom the reminder was set for."""
+    remind = MagicMock()
+    with patch.object(sessions.rs, "broadcast_to_agent", new=AsyncMock()) as bcast, \
+         patch.object(sessions.asyncio, "sleep", new=AsyncMock()), \
+         patch.object(sessions, "_remind_later", new=remind), \
+         patch.object(sessions.beacon_route, "signature", new=signature):
+        asyncio.run(sessions._tell_when_open(sid, datetime.now(UTC) - timedelta(seconds=5)))
+    told = [(c.args[0], c.args[1]["type"], c.args[1]["step_number"]) for c in bcast.await_args_list]
+    return told, remind
+
+
+def _remind_table(sid, agents, step=0, signature=fake_beacon_sig):
+    with patch.object(sessions.rs, "broadcast_to_agent", new=AsyncMock()) as bcast, \
+         patch.object(sessions.asyncio, "sleep", new=AsyncMock()), \
+         patch.object(sessions.beacon_route, "signature", new=signature):
+        asyncio.run(sessions._remind(sid, list(agents), step, 150.0, False))
+    return [c.args[0] for c in bcast.await_args_list]
+
+
+def _park(coro):
+    coro.close()
+    return MagicMock()
+
+
+def test_liars_dice_names_the_first_bidder_the_beacon_drew():
+    m = LD.LiarsDiceModule()
+    seats = ["wu", "alpha", "beta", "hack"]
+    sig = fake_beacon_sig(5000)
+    firsts = set()
+    for i in range(40):
+        data = m.initial_state(seats, {"players": 4, "rand": {"scope": f"s{i}", "commits": {}}}).data
+        assert m.first_to_move(data) == [], "no draw yet: nobody, and the relay asks again"
+        drawn = {**data, "rand": {**data["rand"], "round": 5000, "beacon_sig": sig}}
+        order = LD.turn_order(f"s{i}", bytes.fromhex(sig), seats)
+        assert m.first_to_move(drawn) == [order[0]] == [m.derived(drawn)["to_move"]], "the order the game serves"
+        firsts.add(order[0])
+        bid = {**drawn, "bids": [{"n": 1, "by": order[0], "quantity": 1, "face": 2}]}
+        assert m.first_to_move(bid) == [order[1]]
+        assert m.first_to_move({**bid, "ended": {"how": "liar", "by": order[1], "bid": 1, "bidder": order[0]}}) == []
+    assert firsts == set(seats), "every seat opens some table: the creator is first only one time in four"
+    # Bargain's first offer is its creator's by rule, not a draw: it keeps the default
+    assert get_interaction_module("emporia:bargain:v2").first_to_move({}) is None
+
+
+def test_only_the_drawn_first_bidder_is_told_when_the_dice_table_opens(client):
+    sid, agents, order = _dice_table(client, first_seat=2)
+    s = rs.load_session(sid)
+    assert s["current_agent"] == agents[0] and s["step_number"] == 0, "the stored current agent is the creator"
+    assert not s["state"]["data"]["rand"]["beacon_sig"], "the draw is stored only when someone moves"
+    told, remind = _open_table(sid)
+    assert told == [(agents[2], "your_turn", 0)], told
+    assert remind.call_args.args[:3] == (sid, [agents[2]], 0), "the half-clock reminder is the first bidder's too"
+    after = rs.load_session(sid)
+    assert after["current_agent"] == agents[0] and after["state"] == s["state"], "the table is read, not changed"
+
+
+def test_the_creator_is_told_at_the_opening_only_when_the_beacon_drew_it(client):
+    sid, agents, _ = _dice_table(client, first_seat=0)
+    told, _ = _open_table(sid)
+    assert told == [(agents[0], "your_turn", 0)], told
+
+
+def test_nobody_is_told_while_the_dice_draw_is_not_published_and_it_is_asked_again(client):
+    sid, agents, order = _dice_table(client, first_seat=1)
+    told, remind = _open_table(sid, signature=lambda rnd: None)
+    assert told == [], "no draw after every try: nobody, never the creator"
+    assert remind.call_args.args[1] == []
+    asked = []
+
+    def late(rnd):
+        asked.append(rnd)
+        return fake_beacon_sig(rnd) if len(asked) >= 3 else None
+    told, remind = _open_table(sid, signature=late)
+    assert len(asked) == 3 and told == [(agents[1], "your_turn", 0)], (asked, told)
+    assert remind.call_args.args[1] == [agents[1]]
+
+
+def test_nobody_is_told_at_the_opening_once_someone_has_bid(client):
+    sid, agents, order = _dice_table(client, first_seat=1)
+    assert GP._act(client, sid, order[0], "bid", {"quantity": 1, "face": 2}).status_code == 200
+    told, remind = _open_table(sid)
+    assert told == [] and not remind.called
+
+
+def test_the_dice_started_notice_tells_no_seat_it_moves_first():
+    rnd = rand.round_at(time.time()) + 40                  # two minutes on: the first turn opens then
+    scheduled = []
+
+    def park(coro):
+        scheduled.append(coro.cr_code.co_name)
+        return _park(coro)
+
+    def start(module_type, players):
+        frames = []
+        cfg = {"players": len(players),
+               "rand": {"scope": "sess_x", "commits": {p: {"beacon_round": rnd} for p in players}}}
+        with patch.object(sessions.rs, "save_session"), patch.object(sessions, "_schedule", new=park), \
+             patch.object(sessions.rs, "broadcast_to_agent",
+                          new=AsyncMock(side_effect=lambda a, f: frames.append((a, f)))):
+            asyncio.run(sessions._start("sess_x", {"module_type": module_type, "config": cfg, "created_at": "t"},
+                                        list(players), {}))
+        return frames
+
+    players = ["wu", "alpha", "beta"]
+    sent = start(DICE, players)
+    assert [a for a, _ in sent] == players and scheduled == ["_tell_when_open"], (sent, scheduled)
+    for agent, frame in sent:
+        assert frame["type"] == "session_started" and "opens_at" in frame
+        assert "current_agent" not in frame, "the creator is only the first seat: the beacon has not drawn yet"
+        text = format_frame(frame, agent).text
+        assert "You move first" not in text and "your turn" in text
+    # Bargain opens with its creator by rule: its notice still names it
+    sent = start("emporia:bargain:v2", ["wu", "alpha"])
+    assert sent and all(f["current_agent"] == "wu" for _, f in sent)
+    assert "You move first" in format_frame(sent[0][1], "wu").text
+
+
+def test_the_opening_reminder_goes_to_the_drawn_first_bidder_not_the_creator(client):
+    sid, agents, order = _dice_table(client, first_seat=2)
+    assert _remind_table(sid, [agents[2]]) == [agents[2]]
+    assert _remind_table(sid, agents) == [agents[2]], "a table told all at once still reminds only the first bidder"
+    assert _remind_table(sid, [agents[0]]) == [], "the creator is not waited on"
+    assert _remind_table(sid, agents, signature=lambda rnd: None) == [], "the draw out of reach: nobody is named"
+    # after the first bid the stored turn is the game's own again
+    assert GP._act(client, sid, order[0], "bid", {"quantity": 1, "face": 2}).status_code == 200
+    assert _remind_table(sid, agents, step=1) == [order[1]]
+
+
+def test_the_opening_clock_runs_out_on_the_drawn_first_bidder_who_was_the_one_told(client):
+    sid, agents, order = _dice_table(client, first_seat=2)
+    told, _ = _open_table(sid)
+    assert [a for a, _, _ in told] == [agents[2]]
+    GP._age(sid, "turn_started_at", 601)
+    GP._sweep()
+    s, out = GP._outcome(sid)
+    assert s["status"] == "completed" and out["termination"] == "timeout", out
+    assert out["points"][agents[2]] == -1, "the player who was told and did not bid"
+    assert out["winner"] == order[-1] and out["points"][agents[0]] >= 0, "never the creator for being the first seat"
+
+
+def test_a_later_bid_hands_over_as_before(client):
+    sid, agents, order = _dice_table(client, first_seat=2)
+    for i, bid in enumerate(({"quantity": 1, "face": 2}, {"quantity": 1, "face": 3})):
+        with patch.object(rs, "broadcast_to_agent", new=AsyncMock()) as bcast, \
+             patch.object(sessions, "_schedule", _park):
+            assert GP._act(client, sid, order[i], "bid", bid).status_code == 200
+        turns = [(c.args[0], c.args[1]["step_number"]) for c in bcast.await_args_list
+                 if c.args[1].get("type") == "your_turn"]
+        assert turns == [(order[i + 1], i + 1)], turns
+
+
+def test_spillway_reminds_its_drawn_first_mover_as_before():
+    data = SP._stored_game()
+    first = SP.S._opening_for(data, SP._sig(5000))["first"]
+    s = {"status": "active", "step_number": 0, "module_type": SP.SPILLWAY, "current_agent": "alpha",
+         "participants": ["alpha", "beta"], "state": {"data": data, "metadata": {"participants": ["alpha", "beta"]}}}
+    assert [c.args[0] for c in _run_remind(s, [first], 0).await_args_list] == [first]
+    unread = {**s, "state": {**s["state"], "data": {**data, "rand": {**data["rand"], "beacon_sig": None, "beacons": {}}}}}
+    with patch.object(sessions.beacon_route, "signature", new=lambda rnd: None):
+        assert [c.args[0] for c in _run_remind(unread, [first], 0).await_args_list] == [first], "its `pending` answers"
