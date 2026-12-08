@@ -53,6 +53,7 @@ EPOCHS = RULES_SET.epochs
 DEFAULTS = {"players": 3, "move_time_limit_s": DEFAULT_MOVE_S, "reveal_window_s": 600}
 BOUNDS = {"players": (3, 6), "move_time_limit_s": MOVE_BOUNDS, "reveal_window_s": MOVE_BOUNDS}
 INF = float("inf")
+_LEAD = rand.MIN_TURN_LEAD_ROUNDS       # as the rules text states it
 EVEN = (25, 25, 25, 25)
 PAYLOAD_KEYS = {"seal": {"commitment", "round", "epoch"}, "open": {"move", "nonce", "epoch"}}
 LIMITS = {"channels": RULES_SET.push_channels, "budget": RULES_SET.push_budget, "unit": RULES_SET.unit_cap,
@@ -243,24 +244,31 @@ def _outcome(data: dict[str, Any], pl: dict[str, Any], targets: dict[str, Any]) 
 def _ready(data: dict[str, Any], pl: dict[str, Any], now_ts: float) -> bool:
     """The round's clock has opened and the draw its pull table needs is stored (`need`, the PREVIOUS round's drand
     round; the game's own round, `rand.round`, is the opening's draw and is stored before any board exists), and the
-    game is not voided. It stays true in the open and secrets phases, as in 2.1.1: a 2.1.1 client reads a false
-    `ready` as "waiting for the round" and would say so while a seal is being opened or a secret is owed (`ended` is
-    set when the secrets phase opens, with every reveal still to come)."""
+    table is not over (`rand_game.view_end`: voided, or its row completed or abandoned). It stays true in the open and
+    secrets phases, as in 2.1.1: a 2.1.1 client reads a false `ready` as "waiting for the round" and would say so
+    while a seal is being opened or a secret is owed (the stored `ended` is set when the secrets phase opens, with
+    every reveal still to come, so it does not make a table over; 2.1.1 reads the board of an active table only)."""
     fl = pl["flow"]
-    return pl["need"] is None and now_ts >= fl["opens_at"] and not data.get("voided")
+    return pl["need"] is None and now_ts >= fl["opens_at"] and not rand_game.view_end(data)
 
 
 def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]:
     """The public board as a viewer is shown it (`derived`): the opening, each resolved round with who pushed
-    what, the network and mix now, the pull table for the next round, the phase and its clock."""
+    what, the network and mix now, the pull table for the next round, the phase and its clock. A table that is over
+    says so (view only, nothing stored): `ended` {how, at}, `phase` "ended", `ready` false, and no `name_round`
+    (nothing is left to seal, and it would change with every read)."""
     now_ts = clock.now().timestamp() if now_ts is None else now_ts
     pl = play(data, now_ts)
     fl = pl["flow"]
-    out: dict[str, Any] = {"game": GAME_ID, "epochs": EPOCHS, "phase": fl["phase"], "epoch": fl["epoch"],
+    end = rand_game.view_end(data)
+    out: dict[str, Any] = {"game": GAME_ID, "epochs": EPOCHS, "phase": "ended" if end else fl["phase"], "epoch": fl["epoch"],
                            "pending": list(fl["pending"]), "by": clock.iso(fl["deadline"]), "opens_at": clock.iso(fl["opens_at"]),
                            "limits": LIMITS, "channels": list(core.channel_ids()), "out": sorted(fl["out"]),
                            "dealt": pl["dealt"], "rules": PARAGRAPH,
                            "name_round": max(rand.client_turn_round(now_ts), int(fl["last_round"]) + 1)}
+    if end:
+        del out["name_round"]
+        out["ended"] = end
     if data.get("practice"):
         out["practice"] = True
         out["practice_note"] = PRACTICE_NOTE
@@ -311,6 +319,14 @@ hashes. Your score for a round: the distance to your target the pushes saved whe
 (never a number you can read before the end except by your own client). Highest total wins; equal totals draw.
 Nobody deals: the opening network, your target and every round's pulses and dark channels come from public drand
 rounds named by signed commitments and seals; anyone re-derives them (verify_session).
+Each seal names a drand round (your tools add it); the round's draw is the latest round its seals name, or the seal
+deadline's round when a seat never sealed. The board's `name_round` is the round a seal sent now would name: it
+moves with the clock and is not a round the table waits on (that one is `need_round`, shown only while a draw is not
+stored yet). A seal must name a round at least {_LEAD} drand rounds ({_LEAD * rand.PERIOD_S} s) ahead of the relay's clock
+(`MIN_TURN_LEAD_ROUNDS` = {_LEAD}; the relay refuses an earlier one), so no seal can name a round already published: the
+last player to seal cannot pick the round's draw.
+A table that is over says so on its board: `ended` (`how`: rounds_played, voided, abandoned or completed; `at`: the
+stored time, or null), `phase` "ended", `ready` false.
 Clock: `move_time_limit_s` (default 600) per phase, `reveal_window_s` (default 600) for the secret. Not sealing: an
 empty push. Sealing and not opening: you are out (total 0, last). Not revealing: total 0, last. Points only.
 """

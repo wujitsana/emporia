@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from emporia import relay_server as rs
-from emporia.rand_game import ruled
+from emporia.rand_game import ruled, with_row
 from emporia.module_sdk import (
     how_to_play_for,
     SessionState,
@@ -63,7 +63,8 @@ async def get_session(session_id: str, request: Request):
             module = get_interaction_module(s["module_type"])
             if module.SERVE_DERIVED_WHEN_OVER and out.get("state"):   # a record worth replaying: its beacons read again
                 st = await _with_beacon(module, session_id, SessionState.from_dict(s["state"]))
-                out["state"] = {**out["state"], "data": {**out["state"]["data"], **st.data, **module.derived(ruled(st.data, st.metadata))}}
+                out["state"] = {**out["state"], "data": {**out["state"]["data"], **st.data,
+                                                 **module.derived(with_row(ruled(st.data, st.metadata), s))}}
             if module.USES_RAND and out.get("state"):
                 values = module.is_terminal(SessionState.from_dict(s["state"]))[1].get("values") or {}
                 if values:

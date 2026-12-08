@@ -1012,3 +1012,102 @@ def test_the_board_exists_only_once_the_games_own_draw_is_stored(w):
     data["rand"]["beacons"] = {}
     assert T.TesseractModule().derived(data) == {}
     assert "ready" not in T.view_of(data, w.clock.t + 10**6)["board"]
+
+
+# ── a table that is over says so on its board (a view: derived at read time, nothing stored) ────────────────
+
+def _served(w, sid, who):
+    return w.client.get(f"/sessions/{sid}", headers=w.hdr(who)).json()
+
+
+def test_a_finished_table_reads_ended_not_ready_and_the_same_on_every_read(w):
+    sid, names, _ = finished(w, 3)
+    first = _served(w, sid, names[0])
+    board = first["state"]["data"]["board"]
+    assert first["status"] == "completed" and first["updated_at"]
+    assert board["ended"] == {"how": "rounds_played", "at": first["updated_at"]}
+    assert board["ready"] is False and board["phase"] == "ended" and "name_round" not in board
+    assert len(board["done"]) == 5 and board["epoch"] == 6, "the record of the rounds is still served"
+    w.clock.advance(3600)                                  # `at` is the row's stored time, never the time of the read
+    again = _served(w, sid, names[0])
+    assert again["state"]["data"]["board"] == board and again["updated_at"] == first["updated_at"]
+    # the view only: what is stored and replayed is as the moves left it
+    stored = w.state(sid)["state"]["data"]
+    assert stored["ended"] == {"how": "rounds_played"} and stored["phase"] == "secrets" and not stored.get("voided")
+    assert first["state"]["data"]["ended"] == stored["ended"] and first["state"]["data"]["phase"] == "secrets"
+    assert "_row" not in stored and "_row" not in first["state"]["data"]
+
+
+def test_a_voided_table_reads_ended_voided_in_the_view_only(w):
+    from emporia import rand_game
+    sid, names, _ = finished(w, 3)
+    sess = w.state(sid)
+    data = {**session_data(sess), "ended": None, "voided": {"by": names[0], "reason": "late_commit"}}
+    board = T.view_of(data, w.clock.t)["board"]            # no row given: the void alone ends it, with no time to show
+    assert board["ended"] == {"how": "voided", "at": None}
+    assert board["ready"] is False and board["phase"] == "ended" and "name_round" not in board
+    rowed = T.view_of(rand_game.with_row(data, sess), w.clock.t)["board"]
+    assert rowed["ended"] == {"how": "voided", "at": sess["updated_at"]}
+    assert data["voided"] == {"by": names[0], "reason": "late_commit"} and data["ended"] is None, "nothing is written back"
+    assert T.view_of(rand_game.with_row(data, sess), w.clock.t + 3600)["board"]["ended"] == rowed["ended"]
+
+
+def test_a_row_without_a_time_reads_at_null_and_an_abandoned_table_says_abandoned(w):
+    from emporia import rand_game
+    sid, names, _ = finished(w, 3)
+    data = session_data(w.state(sid))
+    old = T.view_of(rand_game.with_row(data, {"status": "completed"}), w.clock.t)["board"]
+    assert old["ended"] == {"how": "rounds_played", "at": None} and old["ready"] is False
+    assert T.view_of(rand_game.with_row(data, {"status": "completed"}), w.clock.t + 3600)["board"]["ended"] == old["ended"]
+    row = {"status": "abandoned", "updated_at": "2026-12-08T00:00:00+00:00"}
+    left = T.view_of(rand_game.with_row({**data, "ended": None}, row), w.clock.t)["board"]
+    assert left["ended"] == {"how": "abandoned", "at": row["updated_at"]} and left["phase"] == "ended"
+    assert rand_game.view_end(rand_game.with_row({"ended": None}, {"status": "completed", "updated_at": "t"})) == \
+        {"how": "completed", "at": "t"}
+
+
+def test_an_active_table_reads_as_before_also_while_its_secrets_are_owed(w):
+    from emporia import rand_game
+    names = agents(w, 3)
+    sid = w.table(names)
+    w.clock.advance(20)
+    board = _served(w, sid, names[0])["state"]["data"]["board"]
+    assert "ended" not in board and board["phase"] == "seal" and board["ready"] is True
+    assert isinstance(board["name_round"], int)
+    # the stored `ended` is set when the secrets phase opens: with the row still active the table is not over
+    sid2, _names2, _ = finished(w, 3)
+    sess = w.state(sid2)
+    owing = rand_game.with_row(session_data(sess), {**sess, "status": "active"})
+    b = T.view_of(owing, w.clock.t)["board"]
+    assert "ended" not in b and b["phase"] == "secrets" and b["ready"] is True and isinstance(b["name_round"], int)
+    assert rand_game.view_end(session_data(sess)) is None, "a reader that gives no row sees no end"
+
+
+def test_the_ended_view_changes_nothing_verify_or_the_replay_reads(w, monkeypatch):
+    from emporia import beacon
+    from emporia.verify import verify_game
+    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == E.fake_beacon_sig(rnd))
+    sid, names, _ = finished(w, 3)
+    hdr = w.hdr(names[0])
+    session = _served(w, sid, names[0])
+    assert session["state"]["data"]["board"]["ended"]["how"] == "rounds_played"
+    record = {"session": session, "log": w.client.get(f"/sessions/{sid}/audit", headers=hdr).json()["chain"],
+              "public_keys": {n: w.client.get(f"/agents/{n}", headers=hdr).json()["public_key_hex"] for n in names},
+              "receipts": [], "relay_key": w.client.get("/health").json()["relay_public_key"],
+              "relay_verdict": verdict_of(w, sid)}
+    rand_finding = next(f for f in verify_game(**record)["findings"] if f["check"] == "rand")
+    assert rand_finding["status"] == "ok", rand_finding
+    verified(w, sid)
+    mod = get_interaction_module(GAME)
+    assert mod.rand_problem(session_data(session), session["participants"], verdict_of(w, sid)) == ""
+    assert T.flow(session_data(w.state(sid)), w.clock.t)["phase"] == "secrets", "the clock's phase is as before"
+
+
+def test_the_rules_say_what_name_round_is_and_that_a_seal_names_a_round_ahead():
+    from emporia import rand
+    rules = " ".join(T.TesseractModule.RULES.split())
+    assert T._LEAD == 3 and f"`MIN_TURN_LEAD_ROUNDS` = {T._LEAD}" in rules
+    assert f"at least {T._LEAD} drand rounds ({T._LEAD * rand.PERIOD_S} s) ahead of the relay's clock" in rules
+    assert "`name_round` is the round a seal sent now would name: it moves with the clock" in rules
+    assert "is not a round the table waits on" in rules and "the last player to seal cannot pick the round's draw" in rules
+    assert '`phase` "ended"' in rules and "`ready` false" in rules
