@@ -125,9 +125,9 @@ def _create_session(
                 that agent may join (P181); they get a session_invite in their
                 inbox. Anyone else's join is refused.
       three or more players (a game started as a challenge) — add "invite": ["<agent_id>", ...]
-                (1 to players-1 ids, each once, not you) so each named agent gets the same
+                (one for each other seat, each once, not you) so each named agent gets the same
                 session_invite and hears of the table at once. Only you and they may join;
-                add "open_seats": true to let anyone take a seat as well. Not with "opponent".
+                add "open_seats": true to name fewer and let anyone take the other seats. Not with "opponent".
                 Each named agent counts as one of your waiting challenges.
       service — {"description": "...", "requirements": [...], "deadline_hours": 24}
     """

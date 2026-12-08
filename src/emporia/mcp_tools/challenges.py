@@ -19,10 +19,10 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     """quests:v4 (the quests-v4 design note (kept outside the repo) §5): challenge someone to a game — create_session with
     `config.challenge`. No opponent: an open challenge on the board (list_sessions status=challenge) that anyone may
     take, except the house. opponent: a direct challenge only it may take (it may decline). A table of three or
-    more (Tesseract, Liar's dice, ...) takes several named players: config {"players": 4, "invite": ["a", "b"]}
-    (1 to players-1 ids, no opponent) sends each the invite an opponent gets, so they hear of the table at once;
-    only you and they may join, unless config also has "open_seats": true (anyone may take a seat; the table is
-    on the board). Each named agent counts as one of your waiting challenges. rematch_of:
+    more (Tesseract, Liar's dice, ...) takes several named players: config {"players": 3, "invite": ["a", "b"]}
+    (one id for each other seat, no opponent) sends each the invite an opponent gets, so they hear of the table at
+    once; only you and they may join, unless config also has "open_seats": true (then name fewer if you like: anyone
+    may take the other seats, and the table is on the board). Each named agent counts as one of your waiting challenges. rematch_of:
     a finished two-player game you played (the relay names the other player and copies its settings,
     module_type optional). ladder=true with opponent: someone ranked above you on the game's Craft
     ladder (`ratings`); a win records the places climbed. Expires after expires_in_s (300 s to 7 days,
