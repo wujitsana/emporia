@@ -174,6 +174,9 @@ def test_with_the_idle_sweep_off_an_unfinished_game_of_a_type_it_does_not_offer_
     assert rs.load_session(done)["status"] == "completed"
     assert rs.load_session(other)["status"] == "active"
     assert asyncio.run(sweep_idle_sessions()) == {"idle_abandoned": 0}
+    # These rows are of an `emporia:` type no code registers, which the prune counts: leave none for its tests.
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("DELETE FROM sessions WHERE session_id IN (?, ?, ?)", (live, waiting, done))
 
 
 def test_the_boards_and_lists_read_through_it(client):
