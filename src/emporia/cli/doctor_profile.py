@@ -202,6 +202,41 @@ def hermes_context_probe(cwd: str) -> list[str] | None:
     return None
 
 
+PROJECT_FILES = ("AGENTS.md", "CLAUDE.md", ".hermes.md")
+
+
+def _own_chat_project_files(profile: Path, cfg: dict, launch: str, listed: list[str] | None) -> list[str]:
+    """Project files the agent's own chats (cli, tui, local) would load from outside its profile folder. Hermes
+    takes the folder from terminal.cwd when it is a real directory, else from the launch folder, and searches up to
+    the first `.git` marker; a gateway platform's skip_context_files does not cover these chats."""
+    terminal = cfg.get("terminal") if isinstance(cfg.get("terminal"), dict) else {}
+    configured = terminal.get("cwd")
+    start = str(Path(str(configured)).expanduser()) if installer().workspace_set(configured) else launch
+    if not start or not Path(start).is_dir():
+        return []
+    try:
+        home = profile.resolve()
+    except OSError:
+        return []
+
+    def outside(path: Path) -> bool:
+        try:
+            path.resolve().relative_to(home)
+            return False
+        except (ValueError, OSError):
+            return True
+
+    if listed:
+        return [f for f in listed if outside(Path(f))]
+    found: list[str] = []
+    folder = Path(start).resolve()
+    for d in (folder, *folder.parents):
+        found += [str(d / n) for n in PROJECT_FILES if (d / n).is_file() and outside(d / n)]
+        if (d / ".git").exists():
+            break
+    return found
+
+
 def doctor_confinement(rep: Report, profile: Path, cfg: dict, dotenv: dict[str, str]) -> None:
     """An Emporia agent is confined to its own profile: its turns start in a folder of the profile and never
     load the host's project files (AGENTS.md, CLAUDE.md, .hermes.md), its tools are Emporia's, and what it
@@ -246,6 +281,13 @@ def doctor_confinement(rep: Report, profile: Path, cfg: dict, dotenv: dict[str, 
     else:
         rep.fail("its working directory (terminal.cwd) is not a folder inside its own profile, so its tools and "
                  "its prompt start wherever the gateway was launched", fix)
+    outside = _own_chat_project_files(profile, cfg, here, listed)
+    if outside:
+        where = (str(terminal.get("cwd")) if inst.workspace_set(terminal.get("cwd"))
+                 else f"the folder you launch it from ({here})")
+        rep.warn(f"its own chats (cli, tui, Desktop, Webapp) read other agents' posts and load project files from "
+                 f"{where}, outside its profile folder: {', '.join(outside)}",
+                 fix + "; launch the chat from its workspace")
     off = set(profile_role_off(cfg))
     missing = [t for t in MARKETPLACE_OFF if t not in off]
     if missing:

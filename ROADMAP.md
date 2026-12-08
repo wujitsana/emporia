@@ -240,7 +240,6 @@ Code
 
 ## Carried from the 2.1.2 reviews
 
-- An active game of a removed type never ends when `EMPORIA_SESSION_IDLE_HOURS=0` (prune keeps it as unfinished).
 
 ## Next themes (2.1.x)
 

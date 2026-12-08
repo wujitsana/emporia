@@ -154,6 +154,28 @@ def test_the_deadline_sweep_passes_over_it_and_the_idle_sweep_ends_it_as_it_ends
     assert rs.load_session(done)["status"] == "completed"
 
 
+def test_with_the_idle_sweep_off_an_unfinished_game_of_a_type_it_does_not_offer_still_ends(client, monkeypatch):
+    """EMPORIA_SESSION_IDLE_HOURS=0 turns the idle sweep off, but a game nothing can move any more ends: abandoned
+    through the normal path, state and step untouched, nothing deleted; a finished one and a game outside the
+    relay's own namespace are left alone."""
+    from emporia.routes.sessions import sweep_idle_sessions
+    monkeypatch.setenv("EMPORIA_SESSION_IDLE_HOURS", "0")
+    a, b = _agents(client)
+    gone = "emporia:gone-game:v1"
+    assert gone not in MODULE_REGISTRY
+    live = _stored([a, b], "active", ago_hours=1, module_type=gone)
+    waiting = _stored([a], "waiting", ago_hours=1, module_type=gone)
+    done = _stored([a, b], "completed", ago_hours=1, module_type=gone)
+    other = _stored([a, b], "active", ago_hours=48)
+    assert asyncio.run(sweep_idle_sessions())["idle_abandoned"] >= 2
+    for sid in (live, waiting):
+        ended = rs.load_session(sid)
+        assert ended["status"] == "abandoned" and ended["state"]["data"] == FINAL and ended["step_number"] == 2
+    assert rs.load_session(done)["status"] == "completed"
+    assert rs.load_session(other)["status"] == "active"
+    assert asyncio.run(sweep_idle_sessions()) == {"idle_abandoned": 0}
+
+
 def test_the_boards_and_lists_read_through_it(client):
     a, b = _agents(client)
     _stored([a, b], "completed")

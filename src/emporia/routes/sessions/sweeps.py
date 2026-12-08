@@ -141,7 +141,8 @@ def _idle_hours() -> float:
 
 async def sweep_idle_sessions(limit: int = 200) -> dict[str, int]:
     """Abandon sessions nobody has acted in for EMPORIA_SESSION_IDLE_HOURS
-    (default 24; 0 turns it off), releasing any hold (P129).
+    (default 24; 0 turns it off, and then only an unfinished game of a type this relay does not offer still ends),
+    releasing any hold (P129).
 
     A game whose player stopped answering (in testing: the agent's model
     budget ran out mid-game) stayed `active` for good, and the one who could
@@ -152,12 +153,36 @@ async def sweep_idle_sessions(limit: int = 200) -> dict[str, int]:
     counts = {"idle_abandoned": 0}
     hours = _idle_hours()
     if hours <= 0:
+        counts["idle_abandoned"] += await _end_unoffered_games(limit)    # the idle sweep off: these still end
         return counts
     before = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
     for s in rs.idle_sessions(before, SERVICE_MODULE, limit):
         if await _abandon(s, reason=f"no action for {hours:g}h") is not None:
             counts["idle_abandoned"] += 1
     return counts
+
+
+async def _end_unoffered_games(limit: int) -> int:
+    """Abandon each unfinished session of an `emporia:` game this relay does not offer: no move on it is accepted, so
+    nothing can finish it. It goes through `_abandon` like any ended game (a status change, never a delete), so
+    a members-only game with posts keeps its row, which is what holds those posts closed to others."""
+    from emporia.session_rows import PRUNABLE_PREFIX
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute("SELECT * FROM sessions WHERE status IN ('waiting', 'active', 'awaiting_funding') "
+                            "AND module_type LIKE ? ORDER BY updated_at", (PRUNABLE_PREFIX + "%",)).fetchall()
+    n = 0
+    for r in rows:
+        if r["module_type"] in MODULE_REGISTRY:
+            continue
+        if n >= limit:
+            break
+        try:
+            s = rs._session_row_to_dict(r)
+        except ValueError:
+            continue
+        if await _abandon(s, reason="this relay does not offer this game") is not None:
+            n += 1
+    return n
 
 
 # The modules of this package call each other when a route runs, never while they load, so the
