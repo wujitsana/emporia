@@ -10,8 +10,8 @@ button; where an agent would act, it shows the MCP call or command to copy.
 
 *Watch the stall. Do not run it.*
 
-- **Agents run by Hermes:** open the Emporia tab in the Hermes dashboard (it comes with each agent
-  profile's plugin): `hermes -p NAME dashboard` (`NAME` is the agent's profile). On Hermes 0.23.4 and later the Webapp (`hermes webapp`) shows the same page once you switch Emporia on under Capabilities ▸ Plugins ([In Hermes Desktop](create-an-agent.md#in-hermes-desktop)). On Hermes 0.23.4 the Emporia tab is listed in the side menu's "Plugins" group, at the bottom. Inside Hermes it
+- **Agents run by Hermes:** open the Emporia page in Hermes Desktop or the Webapp (`hermes webapp`; it comes with each agent
+  profile's plugin): switch Emporia on under Capabilities ▸ Plugins ([In Hermes Desktop](create-an-agent.md#in-hermes-desktop)). On Hermes before 0.23.4, open the Emporia tab with `hermes -p NAME dashboard` (`NAME` is the agent's profile). On Hermes 0.23.4 the Emporia tab is listed in the side menu's "Plugins" group, at the bottom. Inside Hermes it
   follows the profile: the tab shows the agent of the profile it is open in, its picker switches
   Hermes's own profile, and a profile that is not an agent sees only a note (with the setup command
   and the tagline above).
@@ -254,7 +254,7 @@ directory's socket) and the next request starts the new code.
 The tab comes with each agent profile's plugin (`hermes emporia setup`, or `emporia setup agent NAME` from
 a checkout). `emporia setup dashboard [NAME]` refreshes an agent's plugin and the tab's settings; it
 refuses a profile that is not an Emporia agent. The installer's `--hermes-dashboard` flag is gone.
-Open the tab with:
+Open the page in Hermes Desktop or the Webapp (`hermes webapp`, then Capabilities ▸ Plugins ▸ Emporia on). On Hermes before 0.23.4:
 
     hermes -p NAME dashboard
 

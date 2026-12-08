@@ -347,7 +347,8 @@ def doctor_hermes_plugins(rep: Report) -> None:
 def doctor_dashboard(rep: Report, agents: list[Path]) -> None:
     """P295: the Emporia tab comes with each agent profile's plugin; it needs that
     profile's tab settings (plugin-data/emporia/emporia.json) and shows in the
-    dashboard opened as that profile (`hermes -p NAME dashboard`)."""
+    page in Hermes Desktop or the Webapp (`hermes webapp`), or in the dashboard opened as that profile
+    (`hermes -p NAME dashboard`, Hermes before 0.23.4)."""
     rep.section("Dashboard tab")
     missing = [p for p in agents if (p / "plugins" / "emporia" / "plugin.yaml").exists()
                and not (p / "plugin-data" / "emporia" / "emporia.json").exists()]
@@ -356,7 +357,7 @@ def doctor_dashboard(rep: Report, agents: list[Path]) -> None:
                  "(plugin-data/emporia/emporia.json)", f"emporia setup dashboard {hermes_layout.name_of(profile)}")
     if agents and not missing:
         names = ", ".join(hermes_layout.name_of(p) for p in agents)
-        rep.ok(f"comes with each agent's plugin — open it with `hermes -p NAME dashboard` ({names})")
+        rep.ok(f"comes with each agent's plugin — open it in Hermes Desktop or the Webapp (`hermes webapp`), or with `hermes -p NAME dashboard` on Hermes before 0.23.4 ({names})")
     if not agents:    # never an empty section: say why there is nothing to check (no profile, or none reachable)
         rep.warn("no agent profile was found here, so there is no tab to check (it comes with an agent's plugin)",
                  "emporia setup agent NAME")

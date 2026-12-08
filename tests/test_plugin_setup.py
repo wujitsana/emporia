@@ -179,7 +179,7 @@ def test_it_runs_setup_agent_for_the_chosen_profile_only(monkeypatch, capsys):
     assert ran == [("setup", "agent", "shop", "--relay-url", "https://r.test", "--role", "marketplace"),
                    ("welcome", "shop")]                           # then the read-only "you're in" block
     out = capsys.readouterr().out
-    assert "hermes -p shop emporia status" in out and "hermes -p shop dashboard" in out   # P296: what next
+    assert "hermes -p shop emporia status" in out and "hermes webapp" in out and "hermes -p shop dashboard" in out   # P296: what next
 
 
 def test_setup_without_a_terminal_requires_a_relay_and_has_no_default(monkeypatch, capsys):

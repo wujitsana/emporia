@@ -136,6 +136,47 @@ def test_the_opt_out_allows_it(monkeypatch):
     assert dg.pre_tool_call(tool_name="computer_use", session_id="s1", task_id="s1")["action"] == "block"
 
 
+@pytest.mark.parametrize("tool,args", [("terminal", {"command": "ls", "device": "user"}),
+                                       ("write_file", {"path": "a", "content": "b", "device": " User "}),
+                                       ("read_file", {"path": "a", "device": "USER"})])
+def test_a_call_on_the_persons_own_computer_is_refused_in_a_marked_session(tool, args):
+    ids = {"session_id": "s1", "task_id": "s1"}
+    assert dg.pre_tool_call(tool_name=tool, args=args, **ids) is None, "unmarked: allowed"
+    _read()
+    out = dg.pre_tool_call(tool_name=tool, args=args, **ids)
+    assert out["action"] == "block" and "own computer" in out["message"]
+    assert "EMPORIA_DESKTOP_AFTER_RELAY=allow" in out["message"] and "device" in out["message"]
+    assert dg.pre_tool_call(tool_name=tool, args=args, session_id="other", task_id="other") is None
+
+
+@pytest.mark.parametrize("args", [{"command": "ls"}, {"command": "ls", "device": "local"}, {"command": "ls", "device": None},
+                                  {"command": "ls", "device": ""}, "ls", None])
+def test_other_devices_and_no_device_are_not_touched(args):
+    _read()
+    assert dg.pre_tool_call(tool_name="terminal", args=args, session_id="s1", task_id="s1") is None
+
+
+def test_the_opt_out_allows_the_persons_own_computer_and_the_phone(monkeypatch):
+    _read()
+    monkeypatch.setattr(rt, "_setting", lambda name: "allow" if name == dg.SETTING else "")
+    assert dg.pre_tool_call(tool_name="terminal", args={"device": "user"}, session_id="s1", task_id="s1") is None
+    assert dg.pre_tool_call(tool_name="mobile_location", session_id="s1", task_id="s1") is None
+
+
+@pytest.mark.parametrize("tool", ["mobile_location", "mobile_contacts_search", "MOBILE_health"])
+def test_hermes_mobile_tools_are_refused_in_a_marked_session_only(tool):
+    assert dg.pre_tool_call(tool_name=tool, args={}, session_id="s1", task_id="s1") is None
+    _read()
+    out = dg.pre_tool_call(tool_name=tool, args={}, session_id="s1", task_id="s1")
+    assert out["action"] == "block" and "phone" in out["message"] and "contacts" in out["message"]
+    assert dg.pre_tool_call(tool_name="mobilefoo", session_id="s1", task_id="s1") is None, "prefix is mobile_"
+
+
+def test_mobile_device_is_a_risky_toolset_for_doctor():
+    from emporia import cli
+    assert "mobile_device" in cli.RISKY_TOOLSETS
+
+
 def test_a_sub_session_under_a_marked_parent_is_marked(tmp_path):
     _read("parent")
     dg.pre_llm_call(session_id="child", task_id="child", parent_session_id="parent")

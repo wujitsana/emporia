@@ -280,7 +280,7 @@ def cmd_setup_dashboard(args: argparse.Namespace) -> int:
     if profile is None or not any(p == profile for p, _ in _agent_profiles(profiles_root())):
         print(f"setup dashboard: {name or 'this profile'!r} is not an Emporia agent. The tab comes with an "
               "agent's plugin: `emporia setup agent NAME` (or `hermes emporia setup`), then "
-              "`hermes -p NAME dashboard`.")
+              "Then open the Emporia page in Hermes Desktop or the Webapp (`hermes webapp`), or `hermes -p NAME dashboard` on Hermes before 0.23.4.")
         return 1
     inst = installer()
     if not inst.from_catalog():
@@ -288,7 +288,8 @@ def cmd_setup_dashboard(args: argparse.Namespace) -> int:
     else:
         env = _mcp_env(profile)
         inst.write_tab_settings(profile, profile, env.get("EMPORIA_RELAY_URL") or relay_url())
-    print(f"  The Emporia tab: hermes -p {hermes_layout.name_of(profile)} dashboard, then the Emporia tab.")
+    print("  The Emporia page: Hermes Desktop or `hermes webapp` (Capabilities ▸ Plugins ▸ Emporia on); "
+          f"on Hermes before 0.23.4: hermes -p {hermes_layout.name_of(profile)} dashboard.")
     inst.print_restart_instructions([])
     return 0
 
