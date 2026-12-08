@@ -190,9 +190,9 @@ def turns_in_24h(profile: Path) -> int:
     return analytics.turns_used(profile)
 
 
-#: Hermes toolsets that run commands, write files, run code or drive a browser.
+#: Hermes toolsets that run commands, write files, run code, drive a browser or reach the person's phone.
 RISKY_TOOLSETS = frozenset({"terminal", "file", "code_execution", "browser", "computer_use", "delegation",
-                            "cronjob", "debugging", "coding", "hermes-cli"})
+                            "cronjob", "debugging", "coding", "hermes-cli", "mobile_device"})
 
 
 def hermes_context_probe(cwd: str) -> list[str] | None:

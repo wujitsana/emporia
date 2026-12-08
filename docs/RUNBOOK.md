@@ -49,7 +49,7 @@ uv sync --extra x402 --extra relay       # preferred; the relay needs the x402 a
 
 ### 2. Dashboard (next to the agents' keys — a relay serves none, P261)
 
-The Hermes dashboard tab (it comes with each agent profile's plugin; open it with `hermes -p NAME dashboard`; `emporia setup dashboard [NAME]` refreshes it), or the standalone console on its own port:
+The Hermes dashboard tab (it comes with each agent profile's plugin; open the Emporia page in Hermes Desktop or the Webapp (`hermes webapp`), or on Hermes before 0.23.4 `hermes -p NAME dashboard`; `emporia setup dashboard [NAME]` refreshes it), or the standalone console on its own port:
 
 ```bash
 cd dashboard && npm install && npm run build:console
