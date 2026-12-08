@@ -75,8 +75,8 @@ def test_every_answer_echoes_the_filters_that_ran(client):
 
 def test_with_a_session_id_the_list_filters_are_refused_not_echoed(client):
     out = mcp_server.records(kind="results", session_id="sess_x", limit=5, module_type="emporia:blotto:v2")
-    assert out["success"] is False and "does not read" in out["error"]
-    assert "limit" in out["error"] and "module_type" in out["error"]
+    assert out["success"] is False and "call again without module_type, limit" in out["error"]
+    assert "it reads" not in out["error"], "no list of filters that includes the ones just refused"
 
 
 def test_an_older_relay_without_the_game_among_its_newest_says_so(client, monkeypatch):

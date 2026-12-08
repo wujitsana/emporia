@@ -353,11 +353,12 @@ def records(kind: str = "results", session_id: str = "", module_type: str = "", 
     given = {"session_id": session_id, "module_type": module_type, "agent_id": agent_id, "limit": limit,
              "since": since}
     given = {k: v for k, v in given.items() if v}
+    if kind == "results" and session_id and len(given) > 1:     # one game's result: the list filters do not apply
+        return fail(f"with session_id, kind=results returns that one game: call again without "
+                    f"{', '.join(k for k in given if k != 'session_id')}")
     unused = [k for k in given if k not in _RECORD_FILTERS[kind]]
     if kind == "models" and agent_id and not session_id:
         unused.append("agent_id")           # without a game, the model tables are not about one agent
-    if kind == "results" and session_id:
-        unused += [k for k in given if k != "session_id"]     # one game's result: the list filters do not apply
     if unused:
         return fail(f"kind={kind} does not read {', '.join(unused)}: it reads {', '.join(_RECORD_FILTERS[kind])}")
     if kind == "counterparty":

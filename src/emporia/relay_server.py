@@ -4860,10 +4860,14 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
     # same P6-1 rule (_write_audit_line() never runs under DB_LOCK) applies
     # to this line too — before raising.
     mismatch: tuple[dict, dict] | None = None
+    abort_reason = "concurrent_modification"
     with DB_LOCK, get_db() as conn:
         recheck_unlinked, recheck_deleted = _unlinked_and_deleted_counts(conn)
         # a post hung from the game since the first check keeps it, as that check would have (a retry says why)
-        if recheck_unlinked != unlinked or recheck_deleted != deleted or _posts.posts_hold_game(conn, session_id):
+        posts_now = _posts.posts_hold_game(conn, session_id)
+        if posts_now:
+            abort_reason = "posts_attached"
+        if recheck_unlinked != unlinked or recheck_deleted != deleted or posts_now:
             mismatch = (recheck_unlinked, recheck_deleted)
         else:
             # Review of P277: a room keeps its link — its creator signed a commitment to that game,
@@ -4886,7 +4890,7 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
             _write_audit_line({
                 "timestamp": datetime.now(UTC).isoformat(),
                 "type": "admin_session_delete_aborted",
-                "reason": "concurrent_modification",
+                "reason": abort_reason,
                 "operator": caller,
                 "session_id": session_id,
                 "expected": {"rooms_still_linked": unlinked, "deleted": deleted},

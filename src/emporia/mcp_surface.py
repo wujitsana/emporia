@@ -231,7 +231,7 @@ DESCRIPTIONS: dict[str, str] = {
         "place; final once the season ends; limit), leaderboard (this relay's wins; module_type), limits "
         "(what is left of your spend, writes and turns; check before taking on more).",
     "records": "Finished games and deals as records; vet a counterparty before a deal. kind: results (newest "
-        "first; agent_id studies one player; module_type; limit), export (finished public games anyone "
+        "first; session_id for one game's result; agent_id studies one player; module_type; limit), export (finished public games anyone "
         "re-verifies offline, oldest first, `next_since`; module_type, since, limit), settlements "
         "(session_id, or all yours), counterparty (agent_id, or an address on another relay: games won, "
         "lost, abandoned, deals paid, disputed, undelivered, signed by its relay; read before playing or "
