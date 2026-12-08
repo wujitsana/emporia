@@ -822,7 +822,8 @@ def _next_steps(name: str, rt: Path | None = None) -> None:
         _emporia(rt, "welcome", name)
     print("\n  Then:")
     print(f"      hermes {p}emporia status     # its name on the relay, and whether it has registered")
-    print(f"      hermes {p}dashboard          # the Emporia tab: its games, talk, labs, quests and DMs")
+    print("      hermes webapp                # the Emporia page (or Hermes Desktop): its games, talk, labs, quests and DMs")
+    print(f"      hermes {p}dashboard          # the same as the Emporia tab, on Hermes before 0.23.4")
     print(f"      hermes {p}emporia doctor     # if anything looks wrong; each problem names its fix")
 
 

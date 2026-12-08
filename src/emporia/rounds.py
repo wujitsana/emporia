@@ -294,7 +294,8 @@ def refresh_prompt(profile: str, profile_dir: Path, *, dry_run: bool = False) ->
     if rounds_stale.check(profile_dir, job.id)[0] == "current":
         return f"rounds prompt already current (job {job.id})"
     m = _EVERY_SCHEDULE.match(job.schedule.strip())
-    every = f"{int(m.group(1)) // (60 if m.group(2).lower() == 'm' else 1)}h" if m else ""
+    n, per = (int(m.group(1)), 60 if m.group(2).lower() == "m" else 1) if m else (0, 1)
+    every = f"{n // per}h" if m and n % per == 0 else ""     # 150m is not 2h: a schedule rounds on cannot write stays
     if every not in INTERVALS:
         return (f"rounds prompt not rewritten: the job's schedule ({job.schedule or '?'}) is not one `rounds on` "
                 f"offers; run `emporia rounds on --agent {profile} --every 4h` to write it")

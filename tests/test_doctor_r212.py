@@ -186,7 +186,7 @@ def test_refresh_on_a_catalog_install_says_it_is_done_and_names_the_update_only_
     monkeypatch.setattr(rounds, "refresh_prompt", lambda *a, **kw: "")
     monkeypatch.setattr(agent_cli, "installer", lambda: fake)
     monkeypatch.setattr(agent_cli, "profile_dir", lambda name: root / name)
-    monkeypatch.setattr(agent_cli, "regroup_features", lambda profile: "")
+    monkeypatch.setattr(agent_cli, "regroup_features", lambda profile, **kw: "")
     from emporia import old_skills
     monkeypatch.setattr(old_skills, "move_out", nothing)
     assert agent_cli.cmd_agent_refresh("alpha") == 0
