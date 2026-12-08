@@ -180,9 +180,10 @@ def test_refresh_on_a_catalog_install_says_it_is_done_and_names_the_update_only_
                                                                                             capsys):
     # The 2.1.2 update path: refresh runs after the plugin and runtime updates, so it must not read as "update first".
     root = _two_profiles(tmp_path, monkeypatch)
-    nothing = lambda profile: []
-    fake = SimpleNamespace(refresh_mcp_references=nothing, isolate_context=lambda p: False,
-                           slim_relay_turns=lambda p: False, from_catalog=lambda: True)
+    nothing = lambda profile, **kw: []
+    fake = SimpleNamespace(refresh_mcp_references=nothing, isolate_context=lambda p, **kw: False,
+                           slim_relay_turns=lambda p, **kw: False, from_catalog=lambda: True)
+    monkeypatch.setattr(rounds, "refresh_prompt", lambda *a, **kw: "")
     monkeypatch.setattr(agent_cli, "installer", lambda: fake)
     monkeypatch.setattr(agent_cli, "profile_dir", lambda name: root / name)
     monkeypatch.setattr(agent_cli, "regroup_features", lambda profile: "")
@@ -211,3 +212,85 @@ def test_the_counter_prints_six_numbers_and_reads_only():
     got = json.loads(done.stdout)
     assert set(got) >= {"setup_questions", "settings", "core_tools", "doc_pages", "key_guard_rules", "operator_surface"}
     assert got["core_tools"] <= got["all_tools"] and got["doc_pages"] > 0 and got["settings"] > 0
+
+
+# ── R212: `agent refresh --dry-run` writes nothing; refresh brings an existing rounds prompt up to date ──
+
+JOB_LIST = "\n  bbbbbbbbbbbb [active]\n    Name:      Emporia — rounds\n    Schedule:  every 240m\n"
+
+
+def _snapshot(root: Path) -> dict:
+    return {str(p.relative_to(root)): (p.read_bytes() if p.is_file() else None) for p in sorted(root.rglob("*"))}
+
+
+def _one_agent(tmp_path, monkeypatch):
+    root = tmp_path / "profiles"
+    alpha = root / "alpha"
+    (alpha / "skills" / "emporia").mkdir(parents=True)
+    (alpha / "skills" / "emporia" / "SKILL.md").write_text("old copy")
+    (alpha / "config.yaml").write_text("mcp_servers:\n  emporia:\n    command: python\n    args: []\n    env: {}\n")
+    monkeypatch.setattr(agent_cli, "profiles_root", lambda: root)
+    monkeypatch.setattr(agent_cli, "profile_dir", lambda name: root / name)
+    monkeypatch.setattr(agent_cli, "this_profile_name", lambda p: p.name)
+    return alpha
+
+
+class _Cron:
+    def __init__(self, listing):
+        self.listing, self.calls = listing, []
+
+    def __call__(self, argv):
+        self.calls.append(list(argv))
+        return self.listing if "list" in argv else ""
+
+
+def test_refresh_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
+    alpha = _one_agent(tmp_path, monkeypatch)
+    cron = _Cron(JOB_LIST)
+    monkeypatch.setattr(rounds, "run_hermes", cron)
+    before = _snapshot(tmp_path)
+    assert agent_cli.cmd_agent_refresh("alpha", dry_run=True) == 0
+    assert _snapshot(tmp_path) == before, "a dry run changes no file and makes no folder"
+    assert [a for a in cron.calls if "edit" in a or "create" in a] == [], "and edits no cron job"
+    out = capsys.readouterr().out
+    assert "dry run, nothing was written" in out and "would" in out
+    assert "alpha: rounds prompt would be rewritten (job bbbbbbbbbbbb" in out
+    assert (alpha / "skills" / "emporia" / "SKILL.md").exists()
+
+
+def test_refresh_rewrites_the_prompt_of_an_existing_rounds_job_and_keeps_the_job(tmp_path, monkeypatch, capsys):
+    alpha = _one_agent(tmp_path, monkeypatch)
+    cron = _Cron(JOB_LIST)
+    monkeypatch.setattr(rounds, "run_hermes", cron)
+    _jobs_file(alpha, "bbbbbbbbbbbb", "[emporia-rounds v1]\nold words")
+    nothing = lambda profile, **kw: []
+    fake = SimpleNamespace(refresh_mcp_references=nothing, isolate_context=lambda p, **kw: False,
+                           slim_relay_turns=lambda p, **kw: False, from_catalog=lambda: True)
+    monkeypatch.setattr(agent_cli, "installer", lambda: fake)
+    monkeypatch.setattr(agent_cli, "regroup_features", lambda profile, **kw: "")
+    assert agent_cli.cmd_agent_refresh("alpha") == 0
+    edits = [a for a in cron.calls if "edit" in a]
+    assert len(edits) == 1 and edits[0][edits[0].index("edit") + 1] == "bbbbbbbbbbbb"
+    assert "--schedule" in edits[0] and edits[0][edits[0].index("--schedule") + 1] == "every 4h"
+    assert not any("create" in a for a in cron.calls)
+    assert "alpha: rounds prompt brought up to date (job bbbbbbbbbbbb" in capsys.readouterr().out
+
+
+def test_refresh_says_a_current_rounds_prompt_is_already_current_and_makes_no_job_where_there_is_none(
+        tmp_path, monkeypatch, capsys):
+    alpha = _one_agent(tmp_path, monkeypatch)
+    cron = _Cron(JOB_LIST)
+    monkeypatch.setattr(rounds, "run_hermes", cron)
+    _jobs_file(alpha, "bbbbbbbbbbbb", rounds_stale.expected_prompt(alpha))
+    nothing = lambda profile, **kw: []
+    fake = SimpleNamespace(refresh_mcp_references=nothing, isolate_context=lambda p, **kw: False,
+                           slim_relay_turns=lambda p, **kw: False, from_catalog=lambda: True)
+    monkeypatch.setattr(agent_cli, "installer", lambda: fake)
+    monkeypatch.setattr(agent_cli, "regroup_features", lambda profile, **kw: "")
+    assert agent_cli.cmd_agent_refresh("alpha") == 0
+    assert "rounds prompt already current" in capsys.readouterr().out
+    assert not any("edit" in a or "create" in a for a in cron.calls)
+    cron.listing = ""
+    assert agent_cli.cmd_agent_refresh("alpha") == 0
+    assert "rounds prompt" not in capsys.readouterr().out
+    assert not any("edit" in a or "create" in a for a in cron.calls)

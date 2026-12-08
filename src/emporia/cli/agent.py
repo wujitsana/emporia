@@ -8,6 +8,7 @@ import shlex
 import sys
 from pathlib import Path
 from typing import Any
+from emporia.cli.wake import this_profile_name
 from emporia.cli.common import _TTY, _persons_terminal, ask, choose, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile
 
 
@@ -55,7 +56,7 @@ def _confirm_refresh_all(targets: list[Path], yes: bool) -> bool:
     return True
 
 
-def regroup_features(profile: Path) -> str:
+def regroup_features(profile: Path, dry_run: bool = False) -> str:
     """Write an agent's tool selection in the current groups: the older room and topic names read as `hosting`, and
     a Host template turns `hosting` on. The new EMPORIA_FEATURES value, "" when it was already right."""
     from emporia import features as F, templates as T
@@ -71,16 +72,19 @@ def regroup_features(profile: Path) -> str:
     new = F.render([*names, *(a for a in adds if not F.read_only(raw))], F.read_only(raw))
     if new == raw:
         return ""
-    merge_env_file(profile / ".env", {F.SETTING: new})
+    if not dry_run:
+        merge_env_file(profile / ".env", {F.SETTING: new})
     return new
 
 
-def cmd_agent_refresh(name: str, yes: bool = False) -> int:
+def cmd_agent_refresh(name: str, yes: bool = False, dry_run: bool = False) -> int:
     """P224: `emporia agent refresh NAME|all` — the Emporia plugin copied fresh into
     each profile that has one (P295: the one plugin, carrying its skills and the
     dashboard tab), the old copies of its skills removed. No questions: what
     doctor's "older copy" warnings ask for, without the whole setup wizard.
-    Installed from the catalog, the plugin is the catalog's: `hermes plugins update emporia`."""
+    Installed from the catalog, the plugin is the catalog's: `hermes plugins update emporia`.
+    An agent that has a rounds job gets its stored prompt rewritten too (the job is kept). `--dry-run` says what
+    would change and writes nothing."""
     # Only profiles that are Emporia agents (an `emporia` MCP server in their config):
     # never one that merely shows the dashboard tab, like a Hermes root left alone.
     root = profiles_root().parent
@@ -92,24 +96,40 @@ def cmd_agent_refresh(name: str, yes: bool = False) -> int:
     if name == "all" and not _confirm_refresh_all(targets, yes):
         return 1
     inst = installer()
-    from emporia import old_skills
+    from emporia import old_skills, rounds
+    would = "would be " if dry_run else ""
     for profile in targets:
-        if moved := old_skills.move_out(profile):
-            print(f"  {profile.name}: old Emporia skill copies moved to its backups ({', '.join(moved)})")
-        if new := regroup_features(profile):
-            print(f"  {profile.name}: its tools follow the current groups ({new}); restart the gateway")
+        if moved := old_skills.move_out(profile, dry_run=dry_run):
+            print(f"  {profile.name}: old Emporia skill copies {would}moved to its backups ({', '.join(moved)})")
+        if new := regroup_features(profile, dry_run=dry_run):
+            print(f"  {profile.name}: its tools {'would follow' if dry_run else 'follow'} the current groups ({new})"
+                  + ("" if dry_run else "; restart the gateway"))
     # Catalog rule 11: each agent's MCP entry names every setting Hermes hands its server.
     for profile in targets:
-        if added := inst.refresh_mcp_references(profile):
-            print(f"  {profile.name}: {len(added)} item(s) in its MCP entry updated for Hermes ({', '.join(added)}) "
-                  "(restart the gateway, or /reload mcp (on Hermes 0.23.5 or older: /reload-mcp))")
+        if added := inst.refresh_mcp_references(profile, dry_run=dry_run):
+            print(f"  {profile.name}: {len(added)} item(s) in its MCP entry {would}updated for Hermes ({', '.join(added)})"
+                  + ("" if dry_run else " (restart the gateway, or /reload mcp (on Hermes 0.23.5 or older: /reload-mcp))"))
         # Relay-started turns never load the host's project files (AGENTS.md, CLAUDE.md, .hermes.md).
     for profile in targets:
-        if inst.isolate_context(profile):
+        if inst.isolate_context(profile, dry_run=dry_run) and not dry_run:
             print(f"  {profile.name}: restart the gateway so relay turns stop loading project files")
     for profile in targets:
-        if inst.slim_relay_turns(profile):
+        if inst.slim_relay_turns(profile, dry_run=dry_run) and not dry_run:
             print(f"  {profile.name}: restart the gateway so relay turns carry Emporia's tools only")
+    # An agent that already has a rounds job gets its stored prompt written now (the job stays); none is made.
+    for profile in targets:
+        try:
+            line = rounds.refresh_prompt(this_profile_name(profile), profile, dry_run=dry_run)
+        except rounds.RoundsError as e:
+            line = f"rounds prompt not rewritten: {e}"
+        if line:
+            print(f"  {profile.name}: {line}")
+    if dry_run:
+        for profile in targets:
+            if not inst.from_catalog():
+                inst.install_platform_plugin(profile, dry_run=True)
+        print("agent refresh: dry run, nothing was written")
+        return 0
     if inst.from_catalog():
         print("agent refresh: done. The plugin and its skills come with the catalog: if a profile's copy is older, "
               "`hermes -p NAME plugins update emporia` in it, then `hermes emporia update` once")

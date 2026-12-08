@@ -55,7 +55,7 @@ def _agent_recovery_and_card_arguments(ag2) -> None:
     ag2.add_argument("--chain", default="", help="link-8004, unlink-8004: base, base-sepolia, robinhood, robinhood-testnet; register-8004, set-8004-wallet, update-8004-image: base-sepolia")
     ag2.add_argument("--agent-id", dest="agent_8004", default="", help="link-8004, unlink-8004, set-8004-wallet, update-8004-image: the ERC-8004 agent's number (update-8004-image: default the agent's proven link)")
     ag2.add_argument("--dry-run", dest="dry_run", action="store_true",
-                     help="update-8004-image: print the call and the old and new registration files; send nothing")
+                     help="refresh: say what would change and write nothing; update-8004-image: print the call and the old and new registration files; send nothing")
     ag2.add_argument("--signer", default="", help="link-8004: the wallet that controls it (default: the registry's owner); "
                                                   "register-8004: the wallet that will send (only for the gas estimate; default: any)")
     ag2.add_argument("--tx", default="", help="register-8004: the hash of the transaction your wallet sent; reads it, then continues into link-8004; update-8004-image: reads one already sent (with --agent-id)")
@@ -118,7 +118,7 @@ def add_agent_parsers(sub) -> None:
                      _agent_init.run(_agent_init.namespace_from_cli(a)) if a.action == "init" else
                      _agent_init.mcp_config(a) if a.action == "mcp-config" else
                      cmd_agent_secure(a.url_or_name) if a.action == "secure" else
-                     cmd_agent_refresh(a.url_or_name, a.yes) if a.action == "refresh" else
+                     cmd_agent_refresh(a.url_or_name, a.yes, a.dry_run) if a.action == "refresh" else
                      cmd_agent_rotate_key(a.url_or_name, a.yes) if a.action == "rotate-key" else
                      cmd_agent_rotate_encryption_key(a.url_or_name, a.yes) if a.action == "rotate-encryption-key" else
                      cmd_agent_recovery_key(a.agent or a.url_or_name, a.out) if a.action == "recovery-key" else

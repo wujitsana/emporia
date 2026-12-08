@@ -490,6 +490,51 @@ def test_cron_runs_rows_are_parsed_with_the_first_line_of_a_failure():
     assert "\x1b" not in bad[0]["note"] and len(bad[0]["note"]) <= 160
 
 
+RUNS_10 = """390ba733053c4c858fa6777de3ea6767  failed     delivery=nothing sent  job=bbbbbbbbbbbb  source=builtin  2026-11-14T00:35:39.723369+00:00
+    Emporia round could not run: no Emporia tools exist in this session.
+d4b73c3458904c93976de0d3c99b2aac  completed  delivery=nothing sent  job=bbbbbbbbbbbb  source=builtin  2026-11-13T16:35:09.116980+00:00
+c34a24b06da049a4ae61e0e3fd0e1ddf  completed  delivery=local  job=bbbbbbbbbbbb  2026-11-13T08:35:09.131973+00:00
+a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0  completed  job=bbbbbbbbbbbb  2026-11-13T04:35:09.131973+00:00
+"""
+
+
+def test_hermes_1_0_cron_runs_rows_with_a_delivery_field_are_parsed_too():
+    from emporia import rounds
+    rows = rounds.parse_runs(RUNS_10)
+    assert [r["status"] for r in rows] == ["failed", "completed", "completed", "completed"]
+    assert [r["job"] for r in rows] == ["bbbbbbbbbbbb"] * 4
+    assert rows[0]["at"] == "2026-11-14T00:35:39.723369+00:00" and rows[3]["at"].startswith("2026-11-13T04")
+    assert rows[0]["note"].startswith("Emporia round could not run")
+    # a 0.23-style row (no delivery) still reads the same
+    old = rounds.parse_runs("d4b73c3458904c93976de0d3c99b2aac  completed  job=bbbbbbbbbbbb  source=builtin  2026-11-13T16:35:09+00:00\n")
+    assert old[0]["status"] == "completed" and old[0]["job"] == "bbbbbbbbbbbb"
+
+
+def test_doctor_sees_the_last_round_and_the_last_failure_on_hermes_1_0(monkeypatch):
+    from emporia import rounds
+    monkeypatch.setattr(rounds, "run_hermes", lambda argv: LISTING if "list" in argv else RUNS_10)
+    level, text, _ = rounds.runs_report("beta")
+    assert level == "warn" and "the last round failed (2026-11-14 00:35 UTC)" in text
+    monkeypatch.setattr(rounds, "run_hermes", lambda argv: LISTING if "list" in argv else RUNS_10.split("\n", 2)[-1])
+    level, text, _ = rounds.runs_report("beta")
+    assert level == "ok" and "the last round completed" in text
+
+
+def test_the_dashboard_tab_reads_hermes_1_0_run_rows(monkeypatch):
+    spec = importlib.util.spec_from_file_location("emporia_plugin_api_hf10", PLUGIN / "dashboard" / "plugin_api.py")
+    api = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api)
+    monkeypatch.setattr(api, "_hermes_cron", lambda *a: LISTING if a[0] == "list" else RUNS_10)
+    got = api._rounds_status()
+    assert got["on"] and got["last"]["status"] == "failed" and "no Emporia tools" in got["last"]["note"]
+    assert got["last_failure"]["at"].startswith("2026-11-14")
+    api._rounds_cache.update({"at": 0.0, "value": None})
+    monkeypatch.setattr(api, "_hermes_cron", lambda *a: LISTING if a[0] == "list" else RUNS_10.split("\n", 2)[-1])
+    got = api._rounds_status()
+    assert got["last"]["status"] == "completed" and got["last_failure"] is None
+    api._rounds_cache.update({"at": 0.0, "value": None})
+
+
 def test_doctor_text_names_the_last_round_and_the_last_failure(monkeypatch):
     from emporia import rounds
     seen = []
