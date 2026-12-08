@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from emporia import frame_types, notices, operators, relay_modules
 from emporia import relay_server as rs
-from emporia.module_sdk import MODULE_REGISTRY
+from emporia.module_sdk import MODULE_REGISTRY, get_interaction_module
 from emporia.modules.service import BUYER_CONFIRM_WINDOW_HOURS
 
 router = APIRouter()
@@ -72,7 +72,17 @@ def waiting_on(agent_id: str, sess: dict[str, Any], now: float) -> tuple[str, in
     started = data.get("turn_started_at") or data.get("phase_started_at")
     clock = _secs(started, data.get("move_time_limit_s"), now) if data.get("move_time_limit_s") else None
     turn_order = bool(getattr(module, "TURN_ORDER", True))
-    mine = (agent_id in (data.get("pending") or [])) if not turn_order else sess.get("current_agent") == agent_id
+    if turn_order or "pending" in data:
+        mine = (agent_id in (data.get("pending") or [])) if not turn_order else sess.get("current_agent") == agent_id
+    elif data.get("ended") or data.get("voided"):
+        return None          # a reveal is anyone's and has its own notice; no bid or offer is due
+    else:
+        # Offers and bids that still go in turn though a reveal is anyone's (Bargain, Liar's dice): the stored
+        # current agent, except before the first move of a game that draws its first mover (found live 12-08,
+        # sess_fef88f14756f: no bid ever showed as due), where the game names that player once the draw is stored.
+        drawn = (get_interaction_module(sess["module_type"]).first_to_move(data)
+                 if int(sess.get("step_number") or 0) == 0 else None)
+        mine = agent_id in drawn if drawn is not None else sess.get("current_agent") == agent_id
     if not mine:
         return None
     if phase in ("commit", "reveal"):

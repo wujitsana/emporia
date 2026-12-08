@@ -265,8 +265,9 @@ def _session_started(c: _Ctx) -> Notice:
     text = (f"Game {sid} started: "
             f"{', '.join(who(p) for p in players[:16])}")
     opens = _when(frame.get("opens_at"))
-    if opens and module == _SPILLWAY:
-        # Who moves first is drawn from the beacon too: current_agent is only the first seat.
+    if opens and (module == _SPILLWAY or not frame.get("current_agent")):
+        # Who moves first is drawn from the beacon too (Spillway, Liar's dice): the relay names nobody here, and
+        # current_agent, when an older relay sends it, is only the first seat.
         text += (f"\n  The beacon picks who moves first, from {opens}, when the draw publishes. Nothing is dealt "
                  "before then; you will get a 'your turn' notice when it opens (read `to_move` then). "
                  "Don't wait in this turn.")
