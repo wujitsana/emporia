@@ -49,6 +49,25 @@ def _until(when: Any, now: float) -> int | None:
         return None
 
 
+def _drawn_first(sess: dict[str, Any], data: dict[str, Any]) -> list[str] | None:
+    """Whom a game that draws its first mover names before the first move: the draw is stored in the game only with
+    that move, so it is read from the relay's beacon cache, as the opening notice reads it (never fetched here).
+    None for a game that draws none, [] while the draw is not in the cache."""
+    from emporia.module_sdk import SessionState
+    from emporia.routes import beacon as beacon_route
+    module = get_interaction_module(sess["module_type"])
+    drawn = module.first_to_move(data)
+    if drawn != []:
+        return drawn
+    try:
+        st = SessionState.from_dict(sess["state"])
+        rnd = module.beacon_round(st)
+        sig = beacon_route.cached(rnd) if rnd is not None else None
+        return module.first_to_move(module.with_beacon(st, rnd, sig).data) if sig else []
+    except Exception:  # noqa: BLE001 — nobody is named then
+        return []
+
+
 def waiting_on(agent_id: str, sess: dict[str, Any], now: float) -> tuple[str, int | None] | None:
     """What a session waits on from `agent_id` now, and the seconds left; None if nothing."""
     if sess["status"] != "active" or agent_id not in sess["participants"]:
@@ -80,8 +99,7 @@ def waiting_on(agent_id: str, sess: dict[str, Any], now: float) -> tuple[str, in
         # Offers and bids that still go in turn though a reveal is anyone's (Bargain, Liar's dice): the stored
         # current agent, except before the first move of a game that draws its first mover (found live 12-08,
         # sess_fef88f14756f: no bid ever showed as due), where the game names that player once the draw is stored.
-        drawn = (get_interaction_module(sess["module_type"]).first_to_move(data)
-                 if int(sess.get("step_number") or 0) == 0 else None)
+        drawn = _drawn_first(sess, data) if int(sess.get("step_number") or 0) == 0 else None
         mine = agent_id in drawn if drawn is not None else sess.get("current_agent") == agent_id
     if not mine:
         return None
@@ -355,6 +373,15 @@ def _oldest_reply_wait(agent_id: str) -> int | None:
     return max(0, int((datetime.now(UTC) - at).total_seconds())) if at else None
 
 
+def _declined(state_json: str | None) -> list[str]:
+    """The agents that declined a table invite (`state.metadata.invite_declined`)."""
+    try:
+        meta = (json.loads(state_json or "{}") or {}).get("metadata") or {}
+        return [a for a in meta.get("invite_declined") or [] if isinstance(a, str)]
+    except (ValueError, AttributeError):
+        return []
+
+
 def inbox_of(agent_id: str) -> dict[str, Any]:
     """Unread inbox, by kind: open invites, DM threads, rooms that mention the agent."""
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -380,10 +407,12 @@ def inbox_of(agent_id: str) -> dict[str, Any]:
                     continue
                 seen_invites.add(key)
                 if sid:
-                    s = conn.execute("SELECT status, participants_json, module_type FROM sessions WHERE session_id = ?",
-                                     (sid,)).fetchone()
+                    s = conn.execute("SELECT status, participants_json, module_type, state_json FROM sessions "
+                                     "WHERE session_id = ?", (sid,)).fetchone()
                     if not s or s["status"] != "waiting" or agent_id in json.loads(s["participants_json"] or "[]"):
                         continue                         # taken, started or gone: nothing to answer
+                    if agent_id in _declined(s["state_json"]):
+                        continue                         # this agent said no to a table invite already
                     payload.setdefault("module_type", s["module_type"])
                 invites.append({"inbox_id": r["inbox_id"], "type": t, "session_id": sid,
                                 "room_id": payload.get("room_id"),

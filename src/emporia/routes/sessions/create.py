@@ -203,6 +203,11 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
                               + f" (expires {w['challenge'].get('expires_at')})" for sid, who, w in issued[:5])
             counted = (f" (an invite list counts once per agent it names; this one names {asks})"
                        if asks > 1 or any(table_invites.named(w) for w in waiting) else "")
+            if not waiting:     # nothing to withdraw: the invite list alone is over the cap
+                raise C.ChallengeError(f"this invite names {asks} agents and each counts as one waiting challenge: "
+                                       f"your operator's agents may have at most {cap}; name fewer, or set "
+                                       "\"open_seats\": true and invite fewer"
+                                       f"{more.replace(' (', '; (', 1) if more else ''}")
             raise C.ChallengeError(f"your operator's agents have {len(waiting)} challenge(s) waiting (at most {cap})"
                                    f"{counted}: "
                                    f"{which}. leave_session frees the slot (its issuer calls it on that session; "

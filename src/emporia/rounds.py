@@ -302,8 +302,12 @@ def refresh_prompt(profile: str, profile_dir: Path, *, dry_run: bool = False) ->
     if dry_run:
         return f"rounds prompt would be rewritten (job {job.id}, every {every}; the job is kept)"
     key = templates.current(profile_dir)
-    turn_on(profile, every, profile_dir=profile_dir, template="" if key == templates.DEFAULT else key)
-    return f"rounds prompt brought up to date (job {job.id}, every {every}; the job is kept)"
+    # The prompt only: a paused job stays paused (the person's /emporia pause), and its schedule, gate, model,
+    # delivery and skill stay as they are (`turn_on` would resume it and write each of them again).
+    text = prompt_text(None, "" if key == templates.DEFAULT else key, profile_dir)
+    run_hermes([*_scope(profile), "cron", "edit", job.id, "--prompt", text])
+    paused = " (it stays paused)" if job.state.lower().startswith("paus") else ""
+    return f"rounds prompt brought up to date (job {job.id}, every {every}; the job is kept{paused})"
 
 
 def jobs_or_none(profile: str) -> list[Job]:

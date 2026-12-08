@@ -397,9 +397,12 @@ def _challenge_declined(c: _Ctx) -> Notice:
     reason = _one_line(frame.get("reason"), 140)
     sid = c.oid(frame.get("session_id"))
     if frame.get("table") is True:      # one invited agent of a table of three or more: the table is still there
+        state = ("only the agents you invited may sit, so it cannot fill unless they change their mind: "
+                 f"leave_session(session_id=\"{sid}\") withdraws it" if frame.get("cannot_fill") is True
+                 else "the table stays open")
         return c.agent(frame.get("from_agent_id"),
-                       f"{decliner} declined: {reason} (your invite to table {sid}; the table stays open)" if reason
-                       else f"{decliner} declined your invite to table {sid}; the table stays open.")
+                       f"{decliner} declined: {reason} (your invite to table {sid}; {state})" if reason
+                       else f"{decliner} declined your invite to table {sid}; {state}.")
     return c.agent(frame.get("from_agent_id"),
                    f"{decliner} declined: {reason} (your challenge, game {sid})" if reason
                    else f"{decliner} declined your challenge, game {sid}.")

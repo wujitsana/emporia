@@ -24,6 +24,7 @@ from fastapi import APIRouter, Query
 from emporia import relay_modules
 from emporia.rand_game import session_data
 from emporia import relay_server as rs
+from emporia import table_invites
 from emporia.modules import tesseract as T
 
 router = APIRouter()
@@ -150,7 +151,9 @@ def _open_practice_table(agent_id: str) -> dict[str, Any] | None:
         d = rs._session_row_to_dict(r)
         seats = int((d.get("config") or {}).get("players", T.DEFAULTS["players"]))
         if T.is_practice(d.get("config")) and agent_id not in d["participants"] and len(d["participants"]) < seats \
-                and rs._session_viewer_allowed(d, None):
+                and rs._session_viewer_allowed(d, None) \
+                and not table_invites.join_refusal(d.get("config"), (d["participants"] or [""])[0], agent_id) \
+                and not (d.get("config") or {}).get("opponent"):
             return {"session_id": d["session_id"], "from": (d["participants"] or [""])[0],
                     "seated": len(d["participants"]), "seats": seats}
     return None

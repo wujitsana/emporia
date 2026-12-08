@@ -135,7 +135,12 @@ async def _tell_when_open(session_id: str, opens_at: datetime) -> None:
                    else list(s.get("participants") or []))
     for agent in waiting:
         await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=0, reason="opening"))
-    _remind_later(session_id, list(waiting), 0, data)
+    # The draw still out of reach after the tries: nobody is named now. A game that keeps no `pending` list (Liar's
+    # dice) gets the half-clock reminder set for every seat: it reads the draw again then and tells only the drawn
+    # player (`_waiting_at`). Spillway's `pending` would name every seat there, so it keeps none (its sweep holds the
+    # clock until the draw).
+    late = drawn == [] and "pending" not in data
+    _remind_later(session_id, list(s.get("participants") or []) if late else list(waiting), 0, data)
     if module.HAS_CLOCK_PHASE:
         _watch_clock(session_id)            # a first round nobody seals in still tells the next
 

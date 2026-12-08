@@ -104,11 +104,15 @@ async def _decline_invite(s: dict[str, Any], caller: str, reason: str) -> dict[s
     if problem == "again":
         raise HTTPException(400, "you already declined this invite")
     creator = (s.get("participants") or [""])[0]
+    # a closed table needs every invited seat: after a no it cannot fill unless the agent changes its mind
+    stuck = table_invites.closed(s.get("config"))
     await rs.broadcast_to_agent(creator, {"type": "challenge_declined", "session_id": session_id,
                                           "module_type": s["module_type"], "from_agent_id": caller, "table": True,
+                                          **({"cannot_fill": True} if stuck else {}),
                                           **({"reason": reason} if reason else {})})
     return {"session_id": session_id, "declined": True,
-            "note": "declined without penalty: the table stays open for the others"}
+            "note": ("declined without penalty: the table waits for its invited agents only, so its creator is told "
+                     "it cannot fill" if stuck else "declined without penalty: the table stays open for the others")}
 
 
 # The modules of this package call each other when a route runs, never while they load, so the

@@ -72,7 +72,8 @@ def join_refusal(config: Mapping[str, Any] | None, creator: str, agent_id: str) 
 
 def check(config: Mapping[str, Any], caller: str, seats: int, registered: Callable[[str], bool]) -> list[str]:
     """The creator's `config.invite`, checked: [] when it gives none, else the ids. One to seats-1 distinct ids of
-    registered agents, never the creator, never beside `opponent`, on a table of three or more."""
+    registered agents, never the creator, never beside `opponent`, on a table of three or more; a closed table (no
+    `open_seats`) names one for each other seat, since a table starts only once every seat is taken."""
     if INVITE not in config:
         if OPEN_SEATS in config:
             raise InviteError("open_seats goes with invite (a list of agent ids to tell of the table): "
@@ -99,6 +100,11 @@ def check(config: Mapping[str, Any], caller: str, seats: int, registered: Callab
     for a in raw:
         if not registered(a):
             raise InviteError(f"invite: {a!r} is not registered on this relay")
+    if len(raw) < seats - 1 and config.get(OPEN_SEATS) is not True:
+        # a table starts only when every seat is taken: closed to all but the named, it could never fill
+        raise InviteError(f"invite names {len(raw)} agents and this table has {seats - 1} seats beside yours: "
+                          "name one for each seat, set fewer players, or add \"open_seats\": true so others "
+                          "may take the rest")
     return list(raw)
 
 

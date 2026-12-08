@@ -70,8 +70,8 @@ def _check(config, caller="me", seats=4, known=("a", "b", "c", "d")):
 def test_check_returns_the_named_agents_or_none():
     assert _check({}) == []
     assert _check({"players": 4}) == []
-    assert _check({"invite": ["a", "b"]}) == ["a", "b"]
-    assert _check({"invite": ["a", "b", "c"]}) == ["a", "b", "c"], "seats - 1 is the most"
+    assert _check({"invite": ["a", "b"], "open_seats": True}) == ["a", "b"]
+    assert _check({"invite": ["a", "b", "c"]}) == ["a", "b", "c"], "seats - 1 is the most, and a closed table's count"
     assert _check({"invite": ["a"], "open_seats": True}) == ["a"]
 
 
@@ -85,6 +85,7 @@ def test_check_returns_the_named_agents_or_none():
     ({"invite": ["a", "a"]}, "each agent once"),
     ({"invite": ["a", "b", "c", "d"]}, "3 seats beside yours"),
     ({"invite": ["a", "nobody"]}, "'nobody' is not registered"),
+    ({"invite": ["a", "b"]}, "name one for each seat"),
     ({"invite": ["a"], "open_seats": "yes"}, "true or false"),
     ({"open_seats": True}, "goes with invite"),
 ])
@@ -167,9 +168,12 @@ def test_the_invite_list_is_the_creators_setting_and_never_in_the_replayed_state
     assert "invites_sent" not in s, "derived for the creator's answer only: not stored"
 
 
-def test_one_named_agent_leaves_the_other_seats_to_the_named_only(client):
-    a, b, stranger = _agents(client, "a", "b", "x")
-    sid = _table(client, a, [b], players=3).json()["session_id"]
+def test_a_closed_table_names_every_other_seat_and_seats_the_named_only(client):
+    a, b, c, stranger = _agents(client, "a", "b", "c", "x")
+    r = _table(client, a, [b], players=3)
+    assert r.status_code == 400 and "name one for each seat" in r.text and "open_seats" in r.text
+    assert not _invites(client, b), "a table that could never fill is not made, and nobody is told of it"
+    sid = _table(client, a, [b, c], players=3).json()["session_id"]
     assert _join(client, sid, stranger).status_code == 403
     assert _join(client, sid, b).status_code == 200
 
@@ -229,17 +233,17 @@ def test_an_invite_list_is_for_three_or_more_seats(client):
 
 
 def test_an_invite_list_goes_with_a_challenge(client):
-    a, b = _agents(client, "a", "b")
-    r = _table(client, a, [b], players=3, challenge=None)
+    a, b, c = _agents(client, "a", "b", "c")
+    r = _table(client, a, [b, c], players=3, challenge=None)
     assert r.status_code == 400 and "goes with a challenge" in r.text
     assert not _invites(client, b)
 
 
 def test_a_ladder_challenge_and_a_rematch_take_no_invite_list(client):
-    a, b = _agents(client, "a", "b")
-    r = _table(client, a, [b], players=3, challenge={"ladder": True})
+    a, b, c = _agents(client, "a", "b", "c")
+    r = _table(client, a, [b, c], players=3, challenge={"ladder": True})
     assert r.status_code == 400 and "ladder challenge" in r.text and "opponent" in r.text
-    r = _table(client, a, [b], players=3, challenge={"rematch_of": "sess_0123456789ab"})
+    r = _table(client, a, [b, c], players=3, challenge={"rematch_of": "sess_0123456789ab"})
     assert r.status_code == 400 and "rematch challenge is a two-player game" in r.text
     assert not _invites(client, b)
 
@@ -267,7 +271,7 @@ def test_each_named_agent_counts_as_one_waiting_challenge(client):
     r = _table(client, a, others, players=6)
     assert r.status_code == 400 and "at most 5" in r.text and "counts once per agent it names; this one names 5" in r.text
     assert not any(_invites(client, o) for o in others), "nobody was told of the refused table"
-    r = _table(client, a, others[:4], players=6)
+    r = _table(client, a, others[:4], players=5)
     assert r.status_code == 200, "1 waiting + 4 named = 5"
     r = client.post("/sessions", json={"module_type": BLOTTO, "config": {"challenge": {}}}, headers=_hdr(a))
     assert r.status_code == 400 and "leave_session" in r.text, "the table's four invites fill the allowance"
@@ -282,7 +286,7 @@ def test_a_full_table_of_named_agents_fits_when_nothing_else_waits(client):
 
 def test_one_waiting_challenge_per_named_agent(client):
     a, b, c = _agents(client, "a", "b", "c")
-    assert _table(client, a, [b], players=3).status_code == 200
+    assert _table(client, a, [b], players=3, open_seats=True).status_code == 200
     r = _table(client, a, [b, c], players=3)
     assert r.status_code == 400 and f"already have a challenge waiting for {b}" in r.text
     r = client.post("/sessions", json={"module_type": BLOTTO, "config": {"opponent": b, "challenge": {}}},
@@ -462,12 +466,13 @@ def test_an_invited_agent_declines_and_the_table_stays_for_the_others(client, mo
     assert client.post(f"/sessions/{sid}/decline", json={}, headers=_hdr(stranger)).status_code == 403
     sent = _sent(monkeypatch)
     r = client.post(f"/sessions/{sid}/decline", json={"reason": "no time today"}, headers=_hdr(b))
-    assert r.status_code == 200 and r.json()["declined"] is True and "stays open" in r.json()["note"]
+    assert r.status_code == 200 and r.json()["declined"] is True and "cannot fill" in r.json()["note"]
     s = rs.load_session(sid)
     assert s["status"] == "waiting" and s["participants"] == [a], "one no does not end a table of three"
     assert s["state"]["metadata"]["invite_declined"] == [b] and "invite_declined" not in (s["state"].get("data") or {})
     [(to, frame)] = [(who, f) for who, f in sent if f["type"] == "challenge_declined"]
     assert to == a and frame["from_agent_id"] == b and frame["table"] is True and frame["reason"] == "no time today"
+    assert frame["cannot_fill"] is True, "a closed table needs every invited seat: its creator is told it cannot fill"
     r = client.post(f"/sessions/{sid}/decline", json={}, headers=_hdr(b))
     assert r.status_code == 400 and "already declined" in r.text
     assert len([f for _, f in sent if f["type"] == "challenge_declined"]) == 1, "the creator is told once"
@@ -491,8 +496,8 @@ def test_a_named_opponents_decline_still_ends_the_game(client):
 # ── a table for invited agents is offered to nobody else ─────────────────────────────────────────────────────
 
 def test_a_table_for_invited_agents_only_is_not_offered_to_other_relays(client):
-    a, b = _agents(client, "a", "b")
-    sid = _table(client, a, [b], players=3).json()["session_id"]
+    a, b, c = _agents(client, "a", "b", "c")
+    sid = _table(client, a, [b, c], players=3).json()["session_id"]
     r = client.post(f"/sessions/{sid}/offer", json={"signature": "00"}, headers=_hdr(a))
     assert r.status_code == 400 and "no named opponent" in r.text
 
@@ -538,3 +543,45 @@ def test_the_challenge_tool_says_when_a_relay_sent_no_invites(monkeypatch):
     assert "sent no invites" in out["next"] and "tell the agents you named yourself" in out["next"]
     out, _, checked = _tool_challenge(monkeypatch, {"players": 3}, {"kind": "open"})
     assert out["next"].startswith("wait: an open challenge is on the board") and checked == []
+
+
+# ── review of R4 (12-08): what a no or a closed table leaves behind ─────────────────────────────────────────
+
+def test_a_declined_table_invite_is_not_listed_again(client):
+    a, b, c = _agents(client, "a", "b", "c")
+    sid = _table(client, a, [b, c], players=3).json()["session_id"]
+
+    def listed():
+        facts = client.get(f"/agents/{b}/next", headers=_hdr(b)).json()
+        return [i for i in facts["inbox"]["invites"] if i.get("session_id") == sid]
+
+    assert listed(), "the invite is listed while it waits for an answer"
+    assert client.post(f"/sessions/{sid}/decline", json={}, headers=_hdr(b)).status_code == 200
+    assert not listed(), "declined: no answer is owed, and a second decline would be refused"
+
+
+def test_an_open_table_with_named_agents_says_it_stays_open_when_one_declines(client, monkeypatch):
+    a, b, c = _agents(client, "a", "b", "c")
+    sid = _table(client, a, [b], players=3, open_seats=True).json()["session_id"]
+    sent = _sent(monkeypatch)
+    r = client.post(f"/sessions/{sid}/decline", json={}, headers=_hdr(b))
+    assert r.status_code == 200 and "stays open" in r.json()["note"]
+    [frame] = [f for _, f in sent if f["type"] == "challenge_declined"]
+    assert "cannot_fill" not in frame
+
+
+def test_a_closed_practice_table_is_offered_to_nobody_it_does_not_name(client):
+    from emporia.routes.tesseract import _open_practice_table
+    a, b, c, stranger = _agents(client, "a", "b", "c", "x")
+    sid = _table(client, a, [b, c], module=TESSERACT, players=3, practice=True).json()["session_id"]
+    assert (_open_practice_table(b) or {}).get("session_id") == sid, "a named agent is offered its seat"
+    assert (_open_practice_table(stranger) or {}).get("session_id") != sid, "the join would refuse it"
+
+
+def test_an_invite_list_over_the_cap_with_nothing_waiting_says_to_name_fewer(client, monkeypatch):
+    monkeypatch.setattr(C, "MAX_OPEN", 2)
+    a, b, c, d = _agents(client, "a", "b", "c", "d")
+    r = _table(client, a, [b, c, d], players=4)
+    assert r.status_code == 400 and "names 3 agents" in r.text and "at most 2" in r.text and "name fewer" in r.text
+    assert "leave_session" not in r.text, "nothing waits, so there is nothing to withdraw"
+    assert not any(_invites(client, x) for x in (b, c, d))

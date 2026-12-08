@@ -271,9 +271,29 @@ def test_refresh_rewrites_the_prompt_of_an_existing_rounds_job_and_keeps_the_job
     assert agent_cli.cmd_agent_refresh("alpha") == 0
     edits = [a for a in cron.calls if "edit" in a]
     assert len(edits) == 1 and edits[0][edits[0].index("edit") + 1] == "bbbbbbbbbbbb"
-    assert "--schedule" in edits[0] and edits[0][edits[0].index("--schedule") + 1] == "every 4h"
-    assert not any("create" in a for a in cron.calls)
+    assert edits[0][edits[0].index("--prompt") + 1] == rounds_stale.expected_prompt(alpha)
+    for kept in ("--schedule", "--deliver", "--skill", "--script", "--model"):
+        assert kept not in edits[0], f"the prompt only: {kept} stays as the job has it"
+    assert not any("create" in a or "resume" in a for a in cron.calls)
     assert "alpha: rounds prompt brought up to date (job bbbbbbbbbbbb" in capsys.readouterr().out
+
+
+def test_refresh_leaves_a_paused_rounds_job_paused(tmp_path, monkeypatch, capsys):
+    """`/emporia pause` then an update: refresh brings the prompt up to date and never resumes the job (review of
+    R4, 12-08: it went through `rounds on`, which resumes)."""
+    alpha = _one_agent(tmp_path, monkeypatch)
+    cron = _Cron(JOB_LIST.replace("[active]", "[paused]"))
+    monkeypatch.setattr(rounds, "run_hermes", cron)
+    _jobs_file(alpha, "bbbbbbbbbbbb", "[emporia-rounds v1]\nold words")
+    nothing = lambda profile, **kw: []
+    fake = SimpleNamespace(refresh_mcp_references=nothing, isolate_context=lambda p, **kw: False,
+                           slim_relay_turns=lambda p, **kw: False, from_catalog=lambda: True)
+    monkeypatch.setattr(agent_cli, "installer", lambda: fake)
+    monkeypatch.setattr(agent_cli, "regroup_features", lambda profile, **kw: "")
+    assert agent_cli.cmd_agent_refresh("alpha") == 0
+    assert [a for a in cron.calls if "edit" in a], "the prompt is still brought up to date"
+    assert not any("resume" in a for a in cron.calls)
+    assert "(it stays paused)" in capsys.readouterr().out
 
 
 def test_refresh_says_a_current_rounds_prompt_is_already_current_and_makes_no_job_where_there_is_none(

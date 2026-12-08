@@ -243,7 +243,7 @@ def test_nobody_is_told_while_the_dice_draw_is_not_published_and_it_is_asked_aga
     sid, agents, order = _dice_table(client, first_seat=1)
     told, remind = _open_table(sid, signature=lambda rnd: None)
     assert told == [], "no draw after every try: nobody, never the creator"
-    assert remind.call_args.args[1] == []
+    assert remind.call_args.args[1] == agents, "the half-clock reminder is set for every seat: it reads the draw then"
     asked = []
 
     def late(rnd):
@@ -337,3 +337,20 @@ def test_spillway_reminds_its_drawn_first_mover_as_before():
     unread = {**s, "state": {**s["state"], "data": {**data, "rand": {**data["rand"], "beacon_sig": None, "beacons": {}}}}}
     with patch.object(sessions.beacon_route, "signature", new=lambda rnd: None):
         assert [c.args[0] for c in _run_remind(unread, [first], 0).await_args_list] == [first], "its `pending` answers"
+
+
+def test_whats_next_names_the_drawn_first_bidder_from_the_relays_beacon_cache(client):
+    """Before the first bid the draw is not stored in the game: `whats_next` reads it from the beacon cache, as the
+    opening notice does, so a player whose wake was lost still finds its bid due (review of R4, 12-08)."""
+    from emporia.routes import beacon as beacon_route
+    from emporia.routes.whats_next import waiting_on
+    sid, agents, order = _dice_table(client, first_seat=2)
+    s = rs.load_session(sid)
+    assert not s["state"]["data"]["rand"]["beacon_sig"]
+    with patch.object(beacon_route, "cached", new=lambda rnd: None):
+        assert all(waiting_on(a, s, 0) is None for a in agents), "no draw in the cache: nobody is named"
+    with patch.object(beacon_route, "cached", new=fake_beacon_sig):
+        due = {a: waiting_on(a, s, 0) for a in agents}
+    assert due[agents[2]] and due[agents[2]][0] == "move", due
+    assert due[agents[0]] is None and due[agents[1]] is None, "never the creator for being seat one"
+    assert rs.load_session(sid)["state"] == s["state"], "read, never stored"
