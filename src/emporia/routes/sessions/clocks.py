@@ -10,7 +10,6 @@ from emporia import relay_server as rs
 from emporia.rand_game import ruled, session_data
 from emporia.routes.session_notify import turn_notice
 from emporia.module_sdk import (
-    SessionState,
     get_interaction_module,
 )
 
@@ -111,22 +110,13 @@ async def _tell_when_open(session_id: str, opens_at: datetime) -> None:
         return
     data = ((s.get("state") or {}).get("data") or {})
     # Whom the game waits on: a simultaneous phase's pending players, else the one whose turn it is (bargain and
-    # liar's dice say TURN_ORDER = False because a reveal is anyone's, but their offers and bids go in turn).
+    # liar's dice say TURN_ORDER = False because a reveal is anyone's, but their offers and bids go in turn). A game
+    # whose first mover is drawn (Spillway, Liar's dice) says who that is itself: its stored current agent is only
+    # the first seat (found live 12-08, sess_fef88f14756f: the creator was told, the drawn first bidder never was).
     module = get_interaction_module(s["module_type"])
 
     async def drawn_now(sess: dict[str, Any]) -> tuple[dict[str, Any], list[str] | None]:
-        # The draw is stored in the game only when someone moves; until then it is read from the beacon cache, as the
-        # game view does (found live 11-21, sess_6d9713a97d9b: nothing was stored, the tries ran out, nobody was told).
-        stored = ((sess.get("state") or {}).get("data") or {})
-        if module.first_to_move(stored) != []:
-            return stored, module.first_to_move(stored)
-        try:
-            st = SessionState.from_dict(sess["state"])
-            if module.beacon_round(st) is not None:
-                st = await _with_beacon(module, session_id, st)
-            return st.data, module.first_to_move(st.data)
-        except Exception:  # noqa: BLE001 — the stored state answers then
-            return stored, module.first_to_move(stored)
+        return await _first_mover_now(module, session_id, sess)
 
     data, drawn = await drawn_now(s)
     for _ in range(FIRST_MOVER_TRIES):
@@ -201,10 +191,10 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
 
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.routes.sessions.rand_commits import _with_beacon
 from emporia.routes.sessions.reminders import (
     FIRST_MOVER_TRIES,
     FIRST_MOVER_WAIT_S,
+    _first_mover_now,
     _first_turn_opens_at,
     _remind_later,
     _schedule,
