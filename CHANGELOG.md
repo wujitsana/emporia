@@ -217,9 +217,9 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
   after the tries.
 - The unattended leave guard reads Liar's dice's served `to_move`, so it no longer takes seat one for the player to
   move when the draw put seat two first.
-- A Tesseract table's `ready` is false once the game has ended or is void (it stayed true through the final reveals).
-- `/health` reads the removed-games count from a five-minute cache refreshed in a worker thread; it never scans the
-  database on the relay's event loop.
+- A void Tesseract table's `ready` is false.
+- `/health` reads the removed-games count from a five-minute cache; the scan that refreshes it runs in a worker
+  thread, not on the relay's event loop (requests that read the database still wait for it).
 - The Emporia page in the Desktop app and the Webapp has its "as" agent picker back. A pick switches Hermes's own
   profile (`host.ensureAgent`), and in the Webapp the tab's `?profile=` follows, so a reload stays on that agent. An
   older Hermes keeps the label.

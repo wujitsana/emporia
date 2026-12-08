@@ -312,3 +312,18 @@ def test_the_single_delete_removes_a_public_game_with_posts(client, world, monke
     finally:
         with rs.DB_LOCK, rs.get_db() as conn:
             conn.execute("DELETE FROM posts WHERE post_id = 'post_pt_1'")
+
+
+def test_a_post_that_lands_between_the_check_and_the_delete_keeps_the_game(client, world, monkeypatch):
+    """The posts check runs again where the rows are deleted: a reply landing after the first check aborts the
+    delete (a retry then says why), as the first check would have."""
+    seen = []
+
+    def holds(conn, session_id):
+        seen.append(session_id)
+        return len(seen) > 1                 # no posts at the first check, one by the time the rows would go
+    monkeypatch.setattr(session_rows, "posts_hold_game", holds)
+    with patch.dict(os.environ, {**_op_env("prune_op")}):
+        r = client.delete("/admin/sessions/sess_pt_gone1", headers=H)
+    assert r.status_code == 409 and "concurrent" in r.text, r.text
+    assert len(seen) == 2 and _count("sessions", "sess_pt_gone1") == 1

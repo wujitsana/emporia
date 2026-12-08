@@ -4862,7 +4862,8 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
     mismatch: tuple[dict, dict] | None = None
     with DB_LOCK, get_db() as conn:
         recheck_unlinked, recheck_deleted = _unlinked_and_deleted_counts(conn)
-        if recheck_unlinked != unlinked or recheck_deleted != deleted:
+        # a post hung from the game since the first check keeps it, as that check would have (a retry says why)
+        if recheck_unlinked != unlinked or recheck_deleted != deleted or _posts.posts_hold_game(conn, session_id):
             mismatch = (recheck_unlinked, recheck_deleted)
         else:
             # Review of P277: a room keeps its link — its creator signed a commitment to that game,

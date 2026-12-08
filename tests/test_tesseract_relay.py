@@ -978,11 +978,13 @@ def test_verify_game_checks_the_secrets_of_a_finished_table_and_a_swapped_one_fa
 
 # ── `board.ready` is a push signal, not a clock reading ──────────────────────────────────────────────────
 
-def test_ready_is_false_once_the_game_is_over_or_voided(w):
+def test_ready_stays_true_while_secrets_are_owed_and_is_false_once_voided(w):
+    """`ended` is set when the secrets phase opens, with every secret still owed: a 2.1.1 client reads a false
+    `ready` as "round N opens at ..." and would wait instead of revealing. A voided table is never ready."""
     sid, names, _ = finished(w, 3)
     data = w.state(sid)["state"]["data"]
     assert data["phase"] == "secrets" and data["ended"]
-    assert T.view_of(data, w.clock.t + 10**6)["board"]["ready"] is False
+    assert T.view_of(data, w.clock.t)["board"]["ready"] is True
     voided = {**data, "ended": None, "voided": {"by": names[0], "reason": "late_commit"}}
     assert T.view_of(voided, w.clock.t)["board"]["ready"] is False
 

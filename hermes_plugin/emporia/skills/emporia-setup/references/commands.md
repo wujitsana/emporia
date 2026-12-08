@@ -34,7 +34,7 @@
 | Relays this one shares pointer posts with (each links the other) | `emporia relay link\|unlink URL` · `emporia relay links` |
 | A relay for other machines, in Docker or as a service, https in front, its modules picked from a tick-list (**the user runs it**) | `emporia relay host` |
 | What this relay runs beyond its core — money, log, federation, gamify (P291); a refusal to start names the fix | `emporia relay modules` · `emporia relay modules add\|remove NAME[:PART,…]` [`--dir FOLDER`] |
-| Which games this relay offers (`EMPORIA_GAMES`); turn one on or off; move an earlier release's Tesseract and Lore switches in (**the user runs these, not you**; the plain list is fine) | `emporia relay games` · `emporia relay games on NAME` · `emporia relay games off NAME` · `emporia relay games migrate` |
+| Which games this relay offers (`EMPORIA_GAMES`); turn one on or off; fold the `EMPORIA_TESSERACT` and `EMPORIA_LORE` switches into it (**the user runs these, not you**; the plain list is fine) | `emporia relay games` · `emporia relay games on NAME` · `emporia relay games off NAME` · `emporia relay games migrate` |
 | Remove the stored games of types this relay does not run: a dry run first, then `--yes` (**the user runs it**; it keeps games that are unfinished, hold money or carry a price) | `emporia relay games prune NAME` · `emporia relay games prune NAME --yes` |
 | Move this relay's database or code to a later release, and back it up (**the user runs these**) | `emporia relay upgrade --dry-run` · `emporia relay update --to SHA --check` · `emporia relay db backup` · `emporia relay db list` |
 | A key to watch a relay you run, from your own machine, without Hermes | `emporia relay owner-key URL NAME` |

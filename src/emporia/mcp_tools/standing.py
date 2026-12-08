@@ -332,6 +332,9 @@ def _one_result(session_id: str) -> dict[str, Any]:
     out = game_results(session_id=session_id, limit=100)
     if isinstance(out, dict) and "results" in out:
         out.setdefault("finished", True)
+        if not out["results"] and "session_id" not in out:      # a relay that does not echo it looked up no one game
+            out["message"] = (f"this relay lists its newest results only, and {session_id} is not among them: "
+                              f"get_session(\"{session_id}\") shows how it ended")
     return out
 
 
@@ -353,6 +356,8 @@ def records(kind: str = "results", session_id: str = "", module_type: str = "", 
     unused = [k for k in given if k not in _RECORD_FILTERS[kind]]
     if kind == "models" and agent_id and not session_id:
         unused.append("agent_id")           # without a game, the model tables are not about one agent
+    if kind == "results" and session_id:
+        unused += [k for k in given if k != "session_id"]     # one game's result: the list filters do not apply
     if unused:
         return fail(f"kind={kind} does not read {', '.join(unused)}: it reads {', '.join(_RECORD_FILTERS[kind])}")
     if kind == "counterparty":

@@ -1,4 +1,4 @@
-import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-CnxaXIHw.js";
+import { n as require_react, r as __toESM, t as require_jsx_runtime } from "./index-B7YD_aAJ.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -2888,7 +2888,8 @@ function HermesProfileSelect({ current, profileNames, switchTo }) {
 		};
 	}, [profileNames]);
 	const choose = (e) => {
-		if (e.target.value) switchTo(e.target.value);
+		if (!e.target.value) return;
+		Promise.resolve(switchTo(e.target.value)).catch((err) => console.warn("Emporia: Hermes did not switch the profile", err));
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 		className: "e-viewer-switch",

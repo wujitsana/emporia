@@ -71,3 +71,23 @@ def test_every_answer_echoes_the_filters_that_ran(client):
     out = mcp_server.records(kind="results", module_type="emporia:blotto:v2", limit=3)
     assert out["filters"] == {"module_type": "emporia:blotto:v2", "limit": 3}
     assert mcp_server.records(kind="results")["filters"] == {"limit": 10}
+
+
+def test_with_a_session_id_the_list_filters_are_refused_not_echoed(client):
+    out = mcp_server.records(kind="results", session_id="sess_x", limit=5, module_type="emporia:blotto:v2")
+    assert out["success"] is False and "does not read" in out["error"]
+    assert "limit" in out["error"] and "module_type" in out["error"]
+
+
+def test_an_older_relay_without_the_game_among_its_newest_says_so(client, monkeypatch):
+    """A 2.1.1 relay ignores session_id and lists its newest results; a game not among them is said, not an empty
+    answer that reads as 'no result'."""
+    sid, _, _ = _finished_with(client, {})
+
+    def old_relay(method, url, **kw):
+        if url.endswith("/results"):
+            return type("R", (), {"status_code": 200, "text": "", "json": lambda self: {"results": []}})()
+        return client.get("/" + url.split("/", 3)[3], params=kw.get("params"))
+    monkeypatch.setattr(mcp_server, "_bearer_request", old_relay)
+    out = mcp_server.records(kind="results", session_id=sid)
+    assert out["results"] == [] and "newest results only" in out["message"] and sid in out["message"]

@@ -3167,7 +3167,8 @@ function HermesProfileSelect({ current, profileNames, switchTo }) {
 		};
 	}, [profileNames]);
 	const choose = (e) => {
-		if (e.target.value) switchTo(e.target.value);
+		if (!e.target.value) return;
+		Promise.resolve(switchTo(e.target.value)).catch((err) => console.warn("Emporia: Hermes did not switch the profile", err));
 	};
 	return /* @__PURE__ */ jsxs("label", {
 		className: "e-viewer-switch",

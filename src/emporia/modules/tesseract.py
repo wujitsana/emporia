@@ -243,10 +243,11 @@ def _outcome(data: dict[str, Any], pl: dict[str, Any], targets: dict[str, Any]) 
 def _ready(data: dict[str, Any], pl: dict[str, Any], now_ts: float) -> bool:
     """The round's clock has opened and the draw its pull table needs is stored (`need`, the PREVIOUS round's drand
     round; the game's own round, `rand.round`, is the opening's draw and is stored before any board exists), and the
-    game is neither over nor voided. It stays true in the open phase, as in 2.1.1: a 2.1.1 client reads a false
-    `ready` as "waiting for the round" and would say so while its seal is being opened."""
+    game is not voided. It stays true in the open and secrets phases, as in 2.1.1: a 2.1.1 client reads a false
+    `ready` as "waiting for the round" and would say so while a seal is being opened or a secret is owed (`ended` is
+    set when the secrets phase opens, with every reveal still to come)."""
     fl = pl["flow"]
-    return pl["need"] is None and now_ts >= fl["opens_at"] and not data.get("ended") and not data.get("voided")
+    return pl["need"] is None and now_ts >= fl["opens_at"] and not data.get("voided")
 
 
 def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]:

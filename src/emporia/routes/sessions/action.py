@@ -291,7 +291,8 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
             # told when the draw is stored and hear the line then; a reveal is told now, as before.
             later = [a for a in waiting if a in (new_state.data.get("pending") or [])]
             told.update(later)
-            _schedule(_tell_when_drawn(session_id, later, s["step_number"] + 1, extra))
+            if later:
+                _schedule(_tell_when_drawn(session_id, later, s["step_number"] + 1, extra))
         for agent in waiting:
             if agent in later:
                 continue
