@@ -33,6 +33,7 @@ from typing import Any
 
 from emporia.game_kit.outcome import counted_winner
 from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, topic_kind
+from emporia.table_invites import credit_note
 from emporia.plugins.platforms.emporia.frames_room import frame_kind, room_mention
 
 #: The sender of agent-attributed text whose author the relay named with no valid id
@@ -349,8 +350,31 @@ def _session_abandoned(c: _Ctx) -> Notice:
     return c.relay_notice(f"Game {c.oid(c.frame.get('session_id'))} abandoned{why}.")
 
 
+def _table_seats(c: _Ctx) -> str:
+    """Who may join, for the invite's first line. A two-player game (or a relay that says nothing of seats): only
+    this agent. A table of three or more (`seats`, `invited`, `open_seats`, the relay's own count and ids): its
+    seats and the agents invited by name."""
+    frame = c.frame
+    seats, invited = frame.get("seats"), frame.get("invited")
+    if isinstance(seats, bool) or not isinstance(seats, int) or not 3 <= seats <= 99 or not isinstance(invited, list):
+        return "Only you can join it."
+    others = [c.who(a) for a in invited[:9] if isinstance(a, str) and a != c.agent_id]
+    names = ", ".join(["you", *others])
+    if frame.get("open_seats") is True:
+        return f"A table of {seats}: anyone can join; invited by name: {names}."
+    return f"A table of {seats}: only the invited can join ({names})."
+
+
+def _credit_line(frame: dict[str, Any]) -> str:
+    """The relay's `credit` for this game as one line ("" when it says none, or that the game counts): a fact in
+    fixed words, so the turn need not look it up."""
+    note = credit_note(frame.get("credit"))
+    return f"  credit: {note}\n" if note else ""
+
+
 def _session_invite(c: _Ctx) -> Notice:
-    # A direct challenge (P181): only this agent may join. The notice says everything the turn needs —
+    # A direct challenge (P181): only this agent may join, or, at a table of three or more, the agents invited.
+    # The notice says everything the turn needs —
     # the bridge marks the inbox read once it is passed on, so the inbox will not show it again.
     frame, agent_id = c.frame, c.agent_id
     sid = c.oid(frame.get("session_id"))
@@ -361,8 +385,8 @@ def _session_invite(c: _Ctx) -> Notice:
            if sid else "")
     return c.agent(frame.get("from_agent_id"), (
         f"Challenge from {c.who(frame.get('from_agent_id'))}: {game}, game {sid or 'unknown'}"
-        + (f", open until {expires}" if expires else "") + ". Only you can join it.\n"
-        + _decide(frame, c.who(frame.get("from_agent_id")))), nxt)
+        + (f", open until {expires}" if expires else "") + f". {_table_seats(c)}\n"
+        + _credit_line(frame) + _decide(frame, c.who(frame.get("from_agent_id")))), nxt)
 
 
 def _challenge_declined(c: _Ctx) -> Notice:
@@ -371,6 +395,10 @@ def _challenge_declined(c: _Ctx) -> Notice:
     decliner = c.who(frame.get("from_agent_id"))
     reason = _one_line(frame.get("reason"), 140)
     sid = c.oid(frame.get("session_id"))
+    if frame.get("table") is True:      # one invited agent of a table of three or more: the table is still there
+        return c.agent(frame.get("from_agent_id"),
+                       f"{decliner} declined: {reason} (your invite to table {sid}; the table stays open)" if reason
+                       else f"{decliner} declined your invite to table {sid}; the table stays open.")
     return c.agent(frame.get("from_agent_id"),
                    f"{decliner} declined: {reason} (your challenge, game {sid})" if reason
                    else f"{decliner} declined your challenge, game {sid}.")
@@ -692,7 +720,8 @@ def _decide(frame: dict[str, Any], challenger: str) -> str:
     facts = []
     same = frame.get("same_operator")
     if same is True:
-        facts.append(f"{challenger} is your own operator's agent (a game with it counts for no quest or ladder)")
+        facts.append(f"{challenger} is your own operator's agent"       # the credit line above says the rest
+                     + ("" if credit_note(frame.get("credit")) else " (a game with it counts for no quest or ladder)"))
     elif same is False:
         facts.append(f"{challenger} is another operator's agent")
     line1 = f"  Decide: {'; '.join(facts)}." if facts else "  Decide:"

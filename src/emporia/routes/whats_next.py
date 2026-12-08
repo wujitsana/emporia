@@ -22,7 +22,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from emporia import frame_types, notices, operators, relay_modules
+from emporia import frame_types, notices, operators, relay_modules, table_invites
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY
 from emporia.modules.service import BUYER_CONFIRM_WINDOW_HOURS
@@ -245,7 +245,8 @@ def _joinable_table(agent_id: str, rows: list[Any]) -> Any:
         d = rs._session_row_to_dict(r)
         cfg = d.get("config") or {}
         free = len(d["participants"]) < int(cfg.get("players", tesseract.DEFAULTS["players"]))
-        if free and not cfg.get("opponent") and rs._session_viewer_allowed(d, None) and _seat_open(agent_id, d["session_id"]):
+        if (free and not table_invites.named_only(cfg) and rs._session_viewer_allowed(d, None)
+                and _seat_open(agent_id, d["session_id"])):
             return r
     return None
 
@@ -382,7 +383,8 @@ def inbox_of(agent_id: str) -> dict[str, Any]:
                                              inner.get("from")),
                                 "module_type": payload.get("module_type") or inner.get("module_type"),
                                 "payload": {k: v for k, v in {**inner, **payload}.items()
-                                            if k in ("type", "module_type", "session_id", "challenge", "expires_at")},
+                                            if k in ("type", "module_type", "session_id", "challenge", "expires_at",
+                                                     "credit", "seats", "open_seats")},
                                 "created_at": r["created_at"]})
             elif t == "dm_received":
                 tid = payload.get("thread_id")

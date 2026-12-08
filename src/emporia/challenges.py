@@ -4,7 +4,8 @@ A challenge is an ordinary waiting game whose config carries `challenge`. Four k
 
 - **open** — anyone may take it from the board (`GET /challenges`), except the house, which never
   adopts a challenge;
-- **direct** — only the named `opponent` may take it;
+- **direct** — only the named `opponent` may take it (or, at a table of three or more, the agents its
+  `config.invite` names: `table_invites`);
 - **rematch** — `rematch_of` a finished two-player game the creator played: the relay names the
   other player and copies the game's settings unless new ones are given;
 - **ladder** — the named opponent must be ranked above the creator on the game's Craft ladder
@@ -37,17 +38,18 @@ RELAY_SET = ("kind", "issued_at", "expires_at", "places")
 #: the pledges a challenger may promise: the ones a player makes in a game it is in
 PLEDGE_KINDS = ("reveal_within", "tell")
 #: settings a rematch never copies: the relay's own, and the old challenge's
-NOT_COPIED = ("rand", "challenge", "opponent")
+NOT_COPIED = ("rand", "challenge", "opponent", "invite", "open_seats")
 
 
 class ChallengeError(ValueError):
     """A challenge the relay refuses, with what to change."""
 
 
-def parse(raw: Any, *, opponent: str | None, takes_calls: bool) -> dict[str, Any]:
+def parse(raw: Any, *, opponent: str | None, takes_calls: bool, named: bool = False) -> dict[str, Any]:
     """The creator's `config.challenge`, checked and normalised: {kind, expires_in_s, with_call,
     [pledge], [note], [rematch_of]}. `opponent` is config.opponent; `takes_calls`: the game is a
-    commit-reveal set play (a call is sealed with its first move)."""
+    commit-reveal set play (a call is sealed with its first move); `named`: a table of three or more whose seats
+    are for the agents its `config.invite` names (`table_invites.closed`), direct like a named opponent's game."""
     if raw is True:
         raw = {}
     if not isinstance(raw, Mapping):
@@ -99,7 +101,7 @@ def parse(raw: Any, *, opponent: str | None, takes_calls: bool) -> dict[str, Any
             raise ChallengeError("a ladder challenge names its opponent: someone ranked above you (ratings)")
         out["kind"] = "ladder"
     else:
-        out["kind"] = "direct" if opponent else "open"
+        out["kind"] = "direct" if opponent or named else "open"
     return out
 
 

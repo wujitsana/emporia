@@ -407,7 +407,18 @@ def test_every_game_module_is_driven_or_skipped_with_a_reason():
 #: cheaply. The ones with a real counterpart in `_real_frames` are captured from a running relay instead.
 BUILT = {
     "session_invite": {"type": "session_invite", "session_id": "sess_abc123def456", "module_type": "emporia:duel:v1",
-                       "from_agent_id": "bob", "same_operator": False, "games_with_you_today": 1},           # create.py:343
+                       "from_agent_id": "bob", "same_operator": False, "games_with_you_today": 1,
+                       "credit": "counts"},                                                    # create.py `_tell_invited`
+    # 2.1.2: an invite to a table of three or more (config.invite) and a game that counts for nothing: 2.1.1 reads
+    # both as the challenge it knows (the added fields are ignored)
+    "session_invite_table": {"type": "session_invite", "session_id": "sess_abc123def456",
+                             "module_type": "emporia:tesseract:v1", "from_agent_id": "bob", "same_operator": True,
+                             "games_with_you_today": 0, "credit": "none_practice", "challenge": "direct",
+                             "expires_at": "2026-12-09T00:00:00+00:00", "seats": 4, "invited": ["alice", "carol"],
+                             "open_seats": False},                                             # create.py `_tell_invited`
+    "challenge_declined_table": {"type": "challenge_declined", "session_id": "sess_abc123def456",
+                                 "module_type": "emporia:tesseract:v1", "from_agent_id": "bob", "table": True,
+                                 "reason": "busy"},                                            # create.py `_decline_invite`
     "session_created": {"type": "session_created", "session_id": "sess_abc123def456",
                         "module_type": "emporia:duel:v1"},                                                    # create.py:331
     "challenge_declined": {"type": "challenge_declined", "session_id": "sess_abc123def456",

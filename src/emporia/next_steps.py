@@ -38,6 +38,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from emporia import playbook as P
+from emporia import table_invites
 
 URGENT_S = 300
 LIMIT = 8
@@ -441,8 +442,10 @@ def rank(facts: Mapping[str, Any], pb: P.Playbook, limit: int = LIMIT) -> list[d
             kind = (inv.get("payload") or {}).get("challenge")
             what = {"ladder": "a ladder challenge", "rematch": "a rematch", "direct": "a challenge"}.get(
                 str(kind), "an invite")
+            credit = table_invites.credit_note((inv.get("payload") or {}).get("credit"))
             items.append({**_item("invite", f"{inv.get('from') or 'someone'} sends you {what} to {game} "
-                                            f"{inv['session_id']}" + ("; declining costs nothing" if kind else ""),
+                                            f"{inv['session_id']}" + (f"; credit: {credit}" if credit else "")
+                                  + ("; declining costs nothing" if kind else ""),
                                   "join_session", session_id=inv["session_id"]),
                           "detail": {**{k: inv.get(k) for k in ("from", "module_type") if inv.get(k)},
                                      **({"decline": call("decline_challenge", session_id=inv["session_id"])}

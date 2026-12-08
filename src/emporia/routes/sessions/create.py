@@ -18,6 +18,7 @@ from emporia import agreed
 from emporia import notices
 from emporia import relay_server as rs
 from emporia import rand as rand_module
+from emporia import table_invites
 from emporia import wire as _wire
 from emporia.deal_price import is_priced, price_cents
 from emporia.module_sdk import (
@@ -144,7 +145,12 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
                                  "create_session with emporia:service:v1)")
     takes_calls = module_type in SET_PLAYS and not module.RETIRED_FOR
     try:
-        asked = C.parse(config.get("challenge"), opponent=config.get("opponent"), takes_calls=takes_calls)
+        asked = C.parse(config.get("challenge"), opponent=config.get("opponent"), takes_calls=takes_calls,
+                        named=table_invites.closed(config))
+        invited = table_invites.named(config)
+        if invited and asked["kind"] in ("rematch", "ladder"):
+            raise C.ChallengeError(f"a {asked['kind']} challenge is a two-player game: it names one opponent, "
+                                   "not an invite list")
         relay: dict[str, Any] = {}
         if asked["kind"] == "rematch":
             old = rs.load_session(asked["rematch_of"])
@@ -187,18 +193,24 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
         cap, allow = C.MAX_OPEN, ST.allowance_of(caller)
         if allow is not None:
             cap = min(cap, allow["limits"]["challenges"])
-        if len(waiting) >= cap:
+        # an invite list wakes each agent it names, so it counts as that many waiting challenges
+        asks = max(1, len(invited))
+        if sum(max(1, len(table_invites.named(w))) for w in waiting) + asks > cap:
             more = ST.limit_refusal(allow, "") if allow is not None and cap < C.MAX_OPEN else ""
             # Name them: the allowance is per operator (agents from one operator or one network share it), so a
             # waiting challenge may be another of its agents' — the agent cannot clear what it cannot find (live 11-10).
             which = ", ".join(f"{sid}" + ("" if who == caller else f" by {who}")
                               + f" (expires {w['challenge'].get('expires_at')})" for sid, who, w in issued[:5])
-            raise C.ChallengeError(f"your operator's agents have {len(waiting)} challenge(s) waiting (at most {cap}): "
+            counted = (f" (an invite list counts once per agent it names; this one names {asks})"
+                       if asks > 1 or any(table_invites.named(w) for w in waiting) else "")
+            raise C.ChallengeError(f"your operator's agents have {len(waiting)} challenge(s) waiting (at most {cap})"
+                                   f"{counted}: "
                                    f"{which}. leave_session frees the slot (its issuer calls it on that session; "
                                    "a table nobody joined is fine to withdraw), or it expires on its own"
                                    f"{more.replace(' (', '; (', 1) if more else ''}")
-        if opponent and any(w.get("opponent") == opponent for w in waiting):
-            raise C.ChallengeError(f"you already have a challenge waiting for {opponent}: one at a time per opponent")
+        for them in ([opponent] if opponent else invited):
+            if any(table_invites.names(w, them) for w in waiting):
+                raise C.ChallengeError(f"you already have a challenge waiting for {them}: one at a time per opponent")
     except C.ChallengeError as e:
         raise HTTPException(400, str(e)) from e
     config["challenge"] = C.issue(asked, **relay)
@@ -266,6 +278,14 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     if nxt := module.RETIRED_FOR:   # an older version or name: the same neutral answer, plus the current one if offered
         tail = "" if relay_modules.game_off_because(nxt) else f": create {nxt}, the same game"
         raise HTTPException(400, f"{req.module_type} is not a game this relay offers{tail}")
+    try:    # named players for a table of three or more (`table_invites`); a two-player game names its opponent
+        invited = table_invites.check(req.config or {}, caller, _seats(module, req.config or {}),
+                                      rs.AGENT_REGISTRY.is_authorized)
+    except table_invites.InviteError as e:
+        raise HTTPException(400, str(e)) from e
+    if invited and (req.config or {}).get("challenge") is None:
+        raise HTTPException(400, "invite goes with a challenge (config.challenge; the challenge tool sets it): "
+                                 "it expires, and it counts toward your waiting challenges")
     if (req.config or {}).get("challenge") is not None:   # quests:v4: open, direct, rematch or ladder
         req.config = _challenge_config(caller, req.module_type, module, dict(req.config or {}))
     # P181: a named opponent — like `chat`, a setting of any session, not a module's.
@@ -294,7 +314,8 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
             req.config = {**(req.config or {}), "players": 2}
         if not rs.AGENT_REGISTRY.is_authorized(opponent):
             raise HTTPException(400, f"opponent {opponent!r} is not registered on this relay")
-    ok, why = module.validate_config({k: v for k, v in (req.config or {}).items() if k not in ("opponent", "challenge")})
+    ok, why = module.validate_config({k: v for k, v in (req.config or {}).items()
+                                      if k not in table_invites.SESSION_KEYS})
     if not ok:
         raise HTTPException(400, why)
     if "rand" in (req.config or {}):
@@ -318,6 +339,9 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
                        req.at, req.signature, "the creating agent's")
     if rs.load_session(session_id):
         raise HTTPException(409, {"code": ERR_DUPLICATE_NONCE, "message": "a game with this nonce exists"})
+    if invited and (bad := await run_in_threadpool(_invite_seat_problem, session_id, req.module_type, module,
+                                                   req.config, caller, invited)):
+        raise HTTPException(400, bad)
     now = datetime.now(UTC).isoformat()
     if getattr(module, "CALLS", False) and (req.config or {}).get("dealt"):     # dealt Blotto: the weights' round is named now, ahead of the game
         why = rand_module.commit_round_problem(req.at, (req.config or {}).get("weights_round"))
@@ -359,20 +383,10 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         "module_type": req.module_type,
     })
     if opponent:   # P181: they are told; nobody else may join
-        try:    # what the invitee weighs: is the challenger its own operator, and how often it has played them today
-            same_op, played_today = await run_in_threadpool(games_today_with, opponent, caller)
-            decide = {"same_operator": same_op, "games_with_you_today": played_today}
-        except Exception:  # noqa: BLE001 — the invite goes out without it
-            decide = {}
-        await rs.broadcast_to_agent(opponent, {
-            **decide,
-            "type": "session_invite",
-            "session_id": session_id,
-            "module_type": req.module_type,
-            "from_agent_id": caller,
-            **({"challenge": req.config["challenge"]["kind"], "expires_at": req.config["challenge"]["expires_at"]}
-               if isinstance((req.config or {}).get("challenge"), dict) else {}),
-        })
+        await _tell_invited(session_id, req.module_type, req.config or {}, caller, [opponent])
+    elif invited:   # a table of three or more: each named agent is told the same way
+        await _tell_invited(session_id, req.module_type, req.config or {}, caller, invited,
+                            seats=_seats(module, req.config or {}))
     session = rs.load_session(session_id)
     ch = (req.config or {}).get("challenge")
     if isinstance(ch, dict) and ch.get("kind") == "open" and rs._session_visibility(session) == "public":
@@ -387,7 +401,8 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
             "module_type": req.module_type,
             "creator_agent_id": caller,
         })
-    return session
+    # derived, beside the session: who was told by name (a client reads from it that this relay sent the invites)
+    return {**session, "invites_sent": invited} if invited else session
 
 
 class OfferSessionRequest(BaseModel):
@@ -409,7 +424,7 @@ async def offer_session(session_id: str, req: OfferSessionRequest, request: Requ
         raise HTTPException(404, "Session not found")
     if (s["participants"] or [""])[0] != caller:
         raise HTTPException(403, "only the game's creator offers it")
-    if s["status"] != "waiting" or (s["config"] or {}).get("opponent") or not rs._session_viewer_allowed(s, None):
+    if s["status"] != "waiting" or table_invites.named_only(s["config"]) or not rs._session_viewer_allowed(s, None):
         raise HTTPException(400, "only a public game waiting for a player, with no named opponent, is offered")
     with rs.DB_LOCK, rs.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
@@ -551,7 +566,8 @@ async def decline_challenge(session_id: str, req: DeclineRequest, request: Reque
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if (s.get("config") or {}).get("opponent") != caller:
+    invited = caller in table_invites.named(s.get("config"))
+    if (s.get("config") or {}).get("opponent") != caller and not invited:
         raise HTTPException(403, "only the agent a challenge names may decline it; an open challenge needs no "
                                  "answer (leave it), and a challenger withdraws its own with leave_session")
     if s["status"] != "waiting":
@@ -560,6 +576,8 @@ async def decline_challenge(session_id: str, req: DeclineRequest, request: Reque
     reason = " ".join((req.reason or "").split())[:140]
     if _wire.has_url(reason):
         raise HTTPException(400, "reason has a link in it; a reason carries no URLs")
+    if invited:     # a table of three or more: it stays for the others
+        return await _decline_invite(s, caller, reason)
     if await _abandon(s, reason=f"declined by {caller}" + (f": {reason}" if reason else "")) is None:
         raise HTTPException(409, "the game changed meanwhile: read it again with get_session")
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -583,4 +601,5 @@ async def decline_challenge(session_id: str, req: DeclineRequest, request: Reque
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.constants import SERVICE_MODULE
 from emporia.routes.sessions.finish import _abandon
+from emporia.routes.sessions.invites import _decline_invite, _invite_seat_problem, _seats, _tell_invited
 from emporia.routes.sessions.rand_commits import _record_rand_commits, _take_rand_commit

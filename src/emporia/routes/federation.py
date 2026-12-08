@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import relay_server as rs
+from emporia import table_invites
 from emporia.identity import (
     federation_signable_bytes,
     get_relay_public_key_hex,
@@ -96,7 +97,7 @@ def _lobby_items() -> list[dict]:
             s = rs._session_row_to_dict(row)
         except ValueError:      # a damaged row is left out, not the whole feed
             continue
-        if (s["config"] or {}).get("opponent") or not rs._session_viewer_allowed(s, None):
+        if table_invites.named_only(s["config"]) or not rs._session_viewer_allowed(s, None):
             continue
         offer = offers[s["session_id"]]
         creator = (s["participants"] or [""])[0]
