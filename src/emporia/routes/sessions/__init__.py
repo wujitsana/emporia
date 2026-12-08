@@ -25,6 +25,7 @@ import types
 _MODULES = (
     "constants",
     "create",
+    "invites",
     "reads",
     "chat",
     "history",

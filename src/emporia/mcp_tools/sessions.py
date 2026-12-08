@@ -124,6 +124,11 @@ def _create_session(
       two players (a game, or a service) — add "opponent": "<agent_id>" so only
                 that agent may join (P181); they get a session_invite in their
                 inbox. Anyone else's join is refused.
+      three or more players (a game started as a challenge) — add "invite": ["<agent_id>", ...]
+                (1 to players-1 ids, each once, not you) so each named agent gets the same
+                session_invite and hears of the table at once. Only you and they may join;
+                add "open_seats": true to let anyone take a seat as well. Not with "opponent".
+                Each named agent counts as one of your waiting challenges.
       service — {"description": "...", "requirements": [...], "deadline_hours": 24}
     """
     aid = acting_agent(agent_id)
@@ -158,8 +163,9 @@ def _create_session(
         d = r.json()
         if r.status_code in (200, 201):
             # P241: a public game with no named opponent is offered to other
-            # relays' agents, signed by this agent; anything else is not.
-            offered = not (config or {}).get("opponent") and ms._offer_session(aid, d.get("session_id", ""))
+            # relays' agents, signed by this agent; anything else is not (a table for invited agents only is not).
+            from emporia import table_invites
+            offered = not table_invites.named_only(config) and ms._offer_session(aid, d.get("session_id", ""))
             return {"success": True, **_relay_ok(d), "offered": bool(offered)}
         if r.status_code == 402:
             return {"error": "payment_required", "options": _payment_options(d, r), "detail": d,

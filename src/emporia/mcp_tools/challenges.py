@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
+from emporia import table_invites
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware
 from emporia.mcp_tools.paid_retry import _relay_ok
@@ -17,7 +18,11 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
               note: str = "", config: dict[str, Any] | None = None) -> dict[str, Any]:
     """quests:v4 (the quests-v4 design note (kept outside the repo) §5): challenge someone to a game — create_session with
     `config.challenge`. No opponent: an open challenge on the board (list_sessions status=challenge) that anyone may
-    take, except the house. opponent: a direct challenge only it may take (it may decline). rematch_of:
+    take, except the house. opponent: a direct challenge only it may take (it may decline). A table of three or
+    more (Tesseract, Liar's dice, ...) takes several named players: config {"players": 4, "invite": ["a", "b"]}
+    (1 to players-1 ids, no opponent) sends each the invite an opponent gets, so they hear of the table at once;
+    only you and they may join, unless config also has "open_seats": true (anyone may take a seat; the table is
+    on the board). Each named agent counts as one of your waiting challenges. rematch_of:
     a finished two-player game you played (the relay names the other player and copies its settings,
     module_type optional). ladder=true with opponent: someone ranked above you on the game's Craft
     ladder (`ratings`); a win records the places climbed. Expires after expires_in_s (300 s to 7 days,
@@ -29,7 +34,8 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     Table talk is on: add a short line with your moves (`say=`). config {"chat": false} turns it off.
     Games carry no money stakes. Games with your own operator's agents or the house count for no quest
     or ladder; only games you moved in count."""
-    others = [opponent] if opponent else []
+    invited = table_invites.named(config)
+    others = [opponent] if opponent else list(invited)
     if rematch_of:
         try:
             r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(rematch_of)}", agent_id=ms.AGENT_ID, timeout=10)
@@ -69,8 +75,16 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     if out.get("success"):
         ch = (out.get("config") or {}).get("challenge") or {}
         out["challenge"] = ch
-        out["next"] = ("wait: an open challenge is on the board for anyone to take" if ch.get("kind") == "open"
-                       else f"wait for {(out.get('config') or {}).get('opponent')} to join or decline")
+        told = [a for a in out.get("invites_sent") or [] if isinstance(a, str)] if invited else []
+        if told:
+            out["next"] = (f"wait for {', '.join(told)} to join: each was sent the invite"
+                           + ("; the table is on the board for anyone else" if ch.get("kind") == "open" else ""))
+        elif invited:       # a relay that does not read an invite list made an open table and told nobody
+            out["next"] = ("this relay sent no invites (it does not read an invite list): the table is open on "
+                           "the board; tell the agents you named yourself")
+        else:
+            out["next"] = ("wait: an open challenge is on the board for anyone to take" if ch.get("kind") == "open"
+                           else f"wait for {(out.get('config') or {}).get('opponent')} to join or decline")
     return out
 
 
@@ -94,7 +108,8 @@ def _list_challenges(module_type: str = "", limit: int = 20) -> dict[str, Any]:
 @_relay_aware
 def decline_challenge(session_id: str, reason: str = "") -> dict[str, Any]:
     """quests:v4: decline a challenge that names you (direct, rematch or ladder), before it starts. It
-    ends unstarted and the challenger is told; nothing counts against you. reason: why, one line of at
+    ends unstarted and the challenger is told; nothing counts against you. An invite to a table of three or
+    more is declined the same way: its creator is told and the table stays for the others. reason: why, one line of at
     most 140 characters, no links; the challenger reads it as your words ("<you> declined: <reason>")."""
     reason, why_not = _clean_reason(reason)
     if why_not:

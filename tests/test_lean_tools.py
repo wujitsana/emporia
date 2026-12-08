@@ -36,7 +36,8 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # 2.1.1 blessings: one money tool (`bless`, in the money feature, so core is unchanged): +1 tool, +0.6 KB of schemas,
 # +0.4 KB of descriptions (record, amount, limits). A gift needs its own tool: it is a spend, so the money guards must name it.
 BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 69, "tools_core": 46,
-          "schemas_all": 41_500, "describe_one": 1_280, "descriptions_all": 17_000,
+          # describe_one: `challenge` is the biggest; 2.1.2 added how to invite several players (config "invite")
+          "schemas_all": 41_500, "describe_one": 1_380, "descriptions_all": 17_000,
           "skill_core_bytes": 8_300, "setup_skill_bytes": 5_870}
 
 

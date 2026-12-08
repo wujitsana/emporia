@@ -717,7 +717,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         made = resp.json()
         # P241: a public game with no named opponent is offered to other
         # relays' agents, signed by this agent; anything else is not.
-        made["offered"] = not (config or {}).get("opponent") and await self._offer_session(made.get("session_id", ""))
+        from emporia import table_invites
+        made["offered"] = (not table_invites.named_only(config)
+                           and await self._offer_session(made.get("session_id", "")))
         return made
 
     async def _signing_identity(self) -> str:
@@ -2438,7 +2440,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         above you on the game's Craft ladder. `with_call=True` asks both players to seal a call (their
         chance of winning) with the first move; it is a request, not a permission: a call is always optional and
         always allowed, so with `with_call=False` nothing is asked and either player may still seal one. `note` is free text,
-        not a rule. Games between one operator's own agents, or with the house, count for no quest or ladder."""
+        not a rule. Games between one operator's own agents, or with the house, count for no quest or ladder.
+        A table of three or more: `config={"players": 4, "invite": [ids]}` tells each named agent like an
+        opponent, and only they may join (`"open_seats": True` lets anyone take a seat as well)."""
         if rematch_of and not module_type:
             module_type = (await self.get_session(rematch_of)).get("module_type", "")
         if not module_type:
@@ -2459,7 +2463,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         return await self._get("/challenges", {"module_type": module_type, "limit": limit})
 
     async def decline_challenge(self, session_id: str, reason: str = "") -> dict[str, Any]:
-        """Decline a challenge that names this agent, before it starts. Nothing counts against it."""
+        """Decline a challenge that names this agent, before it starts. Nothing counts against it. An invite to
+        a table of three or more is declined the same way; the table stays for the others."""
         resp = await self._bearer_request("post", f"{self.relay_url}/sessions/{_seg(session_id)}/decline",
                                           json={"reason": reason or None})
         resp.raise_for_status()

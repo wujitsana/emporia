@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException, Request
 
 from emporia import relay_server as rs
+from emporia import table_invites
 from emporia.module_sdk import (
     how_to_play_for,
     SessionState,
@@ -81,6 +82,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     named = (s.get("config") or {}).get("opponent")
     if named and req.agent_id != named:
         raise HTTPException(403, f"This session is for {named} only: its creator named the opponent")
+    if why := table_invites.join_refusal(s.get("config"), (s["participants"] or [""])[0], req.agent_id):
+        raise HTTPException(403, why)
     from emporia import challenges as C
     if C.expired(ch := C.of(s)):
         raise HTTPException(400, f"this challenge expired at {ch['expires_at']}: ask its creator for a new one, "
