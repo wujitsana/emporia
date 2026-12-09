@@ -51,26 +51,51 @@ def _hdr(agent):
 
 # ── the clock itself ─────────────────────────────────────────────────────────────────────────────────────────
 
-def test_a_checked_round_newer_than_the_clock_proves_the_lag_and_now_adds_it(anchored):
-    local = 1_800_000_000.0
-    assert beacon_clock.now(local) == local and beacon_clock.behind_s() == 0.0
+class Clocks:
+    """This machine's two clocks in a test's hands: `wall` (the one that can be stepped) and `mono` (only ever
+    forward). `tick` is time passing on both; `step` is somebody setting the wall clock."""
+
+    def __init__(self, wall=1_800_000_000.0, mono=5_000.0):
+        self.wall, self.mono = wall, mono
+
+    def tick(self, seconds):
+        self.wall += seconds
+        self.mono += seconds
+
+    def step(self, seconds):
+        self.wall += seconds
+
+
+@pytest.fixture
+def clocks(anchored, monkeypatch):
+    c = Clocks()
+    monkeypatch.setattr(beacon_clock, "_local", lambda: c.wall)
+    monkeypatch.setattr(beacon_clock, "_mono", lambda: c.mono)
+    return c
+
+
+def test_a_checked_round_newer_than_the_clock_proves_the_lag_and_now_reads_the_proven_time(clocks):
+    local = clocks.wall
+    assert beacon_clock.now() == local and beacon_clock.behind_s() == 0.0
     ahead = rand.round_at(local) + 4                       # published 9 to 12 s after `local`
-    beacon_clock.note(ahead, local)
+    beacon_clock.note(ahead)
     lag = rand.round_time(ahead) - local
     assert 9 < lag <= 12 and beacon_clock.behind_s() == lag
-    assert beacon_clock.now(local) == rand.round_time(ahead), "at least the round's time"
-    assert beacon_clock.now(local + 30) == local + 30 + lag, "a lag, not a floor: it does not wear off as time passes"
-    beacon_clock.note(ahead - 2, local)                    # an older proof does not lower it
+    assert beacon_clock.now() == rand.round_time(ahead), "at least the round's time"
+    clocks.tick(30)
+    assert beacon_clock.now() == local + 30 + lag and beacon_clock.behind_s() == lag, \
+        "the proof moves on with time: a clock that stays slow stays corrected"
+    beacon_clock.note(ahead - 2)                           # an older proof does not lower it
     assert beacon_clock.behind_s() == lag
+    assert beacon_clock.now(local + 500) == local + 500, "never lower than the time a caller reads"
 
 
-def test_the_corrected_time_is_never_lower_than_the_local_clock(anchored):
+def test_the_corrected_time_is_never_lower_than_the_local_clock(clocks):
     """A relay whose clock is right, or ahead, changes nothing: only a round newer than the clock moves it."""
-    local = 1_800_000_000.0
+    local = clocks.wall
     for back in (0, 1, 50, 10**6):
-        beacon_clock.note(rand.round_at(local) - back, local)
-        assert beacon_clock.behind_s() == 0.0 and beacon_clock.now(local) == local
-    assert beacon_clock.now() >= time.time() - 1
+        beacon_clock.note(rand.round_at(local) - back)
+        assert beacon_clock.behind_s() == 0.0 and beacon_clock.now() == local == beacon_clock.now(local)
 
 
 def test_the_correction_is_off_where_rounds_are_made_up():
@@ -81,14 +106,13 @@ def test_the_correction_is_off_where_rounds_are_made_up():
     assert beacon_clock.refresh(lambda url: {"round": 5, "signature": "00"}) is None
 
 
-def test_a_true_signature_is_the_proof_and_a_false_one_is_not(anchored, monkeypatch):
+def test_a_true_signature_is_the_proof_and_a_false_one_is_not(clocks):
     """`beacon.verify` notes a round only when its signature is the chain's: a recorded real round, read on a
     machine whose clock says the round is still 12 s away."""
     if not beacon.bls_available():
         pytest.skip("py_ecc is not installed")
     rnd, sig = R1000["round"], R1000["signature"]
-    slow = rand.round_time(rnd) - 12
-    monkeypatch.setattr(beacon_clock, "_local", lambda: slow)
+    clocks.wall = float(rand.round_time(rnd) - 12)
     flipped = sig[:-2] + ("00" if sig[-2:] != "00" else "01")
     assert not beacon.verify(rnd, flipped) and not beacon.verify(rnd + 1, sig)
     assert beacon_clock.behind_s() == 0.0, "a signature that does not verify proves nothing"
@@ -100,16 +124,17 @@ def _latest(rnd, sig="aa"):
     return lambda url: {"round": rnd, "signature": sig}
 
 
-def test_refresh_measures_the_lag_from_drands_newest_round_and_only_from_a_verified_one(anchored, monkeypatch):
+def test_refresh_measures_the_lag_from_drands_newest_round_and_only_from_a_verified_one(clocks, monkeypatch):
     checked = []
     monkeypatch.setattr(beacon, "verify", lambda rnd, sig: checked.append((rnd, sig)) or sig == "good")
-    t = 1_800_000_000.0
+    t = clocks.wall
     cur = rand.round_at(t)
-    assert beacon_clock.refresh(_latest(cur + 5, "forged"), clock=lambda: t) is None
+    assert beacon_clock.refresh(_latest(cur + 5, "forged")) is None
     assert beacon_clock.behind_s() == 0.0 and checked, "a newest round whose signature fails is not believed"
     for junk in ({"round": "x"}, {"round": True, "signature": "good"}, None, {"signature": "good"}):
-        assert beacon_clock.refresh(lambda url, j=junk: j, clock=lambda: t) is None
-    lag = beacon_clock.refresh(_latest(cur + 5, "good"), clock=lambda: t)
+        assert beacon_clock.refresh(lambda url, j=junk: j) is None
+    assert beacon_clock.status()["read_at"] is None, "no reading yet"
+    lag = beacon_clock.refresh(_latest(cur + 5, "good"))
     assert lag == rand.round_time(cur + 5) - t and beacon_clock.behind_s() == lag
     st = beacon_clock.status()
     assert st["behind_s"] == round(lag, 1) and st["round"] == cur + 5 and st["read_at"]
@@ -122,34 +147,35 @@ def test_refresh_measures_the_lag_from_drands_newest_round_and_only_from_a_verif
             raise OSError("down")
         return {"round": cur + 5, "signature": "good"}
 
-    assert beacon_clock.refresh(first_host_down, clock=lambda: t) == lag and len(asked) == 2, "the next host is asked"
+    assert beacon_clock.refresh(first_host_down) == lag and len(asked) == 2, "the next host is asked"
 
 
-def test_a_fresh_reading_replaces_the_old_one_so_a_clock_set_right_stops_being_corrected(anchored, monkeypatch):
+def test_a_reading_that_cannot_be_had_leaves_the_proof_as_it_was(clocks, monkeypatch):
     monkeypatch.setattr(beacon, "verify", lambda rnd, sig: True)
-    t = 1_800_000_000.0
-    cur = rand.round_at(t)
-    assert beacon_clock.refresh(_latest(cur + 5), clock=lambda: t) > 12
-    assert beacon_clock.refresh(_latest(cur), clock=lambda: t) == 0.0, "the newest round is not ahead of the clock now"
-    assert beacon_clock.behind_s() == 0.0 and beacon_clock.now(t) == t
-    assert beacon_clock.refresh(lambda url: None, clock=lambda: t) is None and beacon_clock.behind_s() == 0.0
+    lag = beacon_clock.refresh(_latest(rand.round_at(clocks.wall) + 5))
+    assert lag > 12
+    assert beacon_clock.refresh(lambda url: None) is None and beacon_clock.behind_s() == lag
 
 
-def test_the_lag_is_taken_when_the_answer_arrived_not_when_it_was_asked(anchored, monkeypatch):
+def test_the_lag_is_taken_when_the_answer_arrived_not_when_it_was_asked(clocks, monkeypatch):
     """A slow answer must not read as a slow clock: the round was out when the answer came."""
     monkeypatch.setattr(beacon, "verify", lambda rnd, sig: True)
-    t = 1_800_000_000.0
-    times = iter([t + 9])                                  # the clock when the answer is in hand
-    assert beacon_clock.refresh(_latest(rand.round_at(t) + 2), clock=lambda: next(times)) == 0.0
+    rnd = rand.round_at(clocks.wall) + 2
+
+    def slow(url):
+        clocks.tick(9)                                     # the answer is nine seconds in coming
+        return {"round": rnd, "signature": "aa"}
+
+    assert beacon_clock.refresh(slow) == 0.0
 
 
-def test_a_clock_found_behind_is_said_once_in_the_log(anchored, caplog):
-    local = 1_800_000_000.0
+def test_a_clock_found_behind_is_said_once_in_the_log(clocks, caplog):
+    local = clocks.wall
     with caplog.at_level("ERROR", logger="emporia.beacon_clock"):
-        beacon_clock.note(rand.round_at(local) + 1, local)                 # under a round: not said
+        beacon_clock.note(rand.round_at(local) + 1)                        # under a round: not said
         assert not caplog.records
-        beacon_clock.note(rand.round_at(local) + 6, local)
-        beacon_clock.note(rand.round_at(local) + 6, local)
+        beacon_clock.note(rand.round_at(local) + 6)
+        beacon_clock.note(rand.round_at(local) + 6)
     said = [r for r in caplog.records if "behind the drand beacon" in r.getMessage()]
     assert len(said) == 1
 
@@ -300,7 +326,7 @@ def test_the_games_round_checks_share_the_corrected_clock(monkeypatch):
     assert not rand_game.published(rnd) and not beacon.available(rnd)
     _relay_clock_is_behind(monkeypatch)
     assert rand_game.published(rnd) and beacon.available(rnd)
-    assert rand_game.beacon_now(now) == now + beacon_clock.behind_s()
+    assert now < rand_game.beacon_now(now) == pytest.approx(time.time() + beacon_clock.behind_s(), abs=0.5)
     assert rand_game.not_dealt_problem({"rand": {"round": rnd}}) == ""
     assert "Nothing is dealt yet" in rand_game.not_dealt_problem({"rand": {"round": rnd + 20}})
 

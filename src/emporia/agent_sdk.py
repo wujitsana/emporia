@@ -706,7 +706,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             from emporia import rand as _rand
             if config.get("dealt") and "weights_round" not in config:
                 # dealt Blotto: the field weights come from a drand round named now, ahead of the game
-                config["weights_round"] = _rand.round_at(self._clock()) + _rand.CLIENT_LEAD_ROUNDS
+                config["weights_round"] = _rand.round_at(self._round_clock()) + _rand.CLIENT_LEAD_ROUNDS
             extra["rand_commit"] = self._rand_commit(session_id_for(nonce), 0)
             extra.update(self._rand_seen(session_id_for(nonce), 0, None))
         resp = await self._bearer_request(
@@ -907,7 +907,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             body.update(self._rand_seen(session_id, seat, before))
             if seat + 1 >= rand_client.need_of(before):
                 with self._rand_store(session_id) as saved:
-                    saved["seen_all_at"] = self._clock()
+                    saved["seen_all_at"] = self._round_clock()
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions/{_seg(session_id)}/join", json=body,
         )
@@ -927,6 +927,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
     #: (a test swaps these for a fake clock)
     _sleep = staticmethod(asyncio.sleep)
     _clock = staticmethod(time.time)
+
+    def _round_clock(self) -> float:
+        """The time every naming or check of a drand round reads on this machine: its clock, or the time the beacon
+        proves when that is later (`emporia.beacon_clock`). The same clock as the MCP tools read."""
+        from emporia import beacon_clock
+        return beacon_clock.now(self._clock())
 
     async def _await_gate(self, session_id: str, session: dict[str, Any]) -> dict[str, Any]:
         """A move right after the opponent's can land before the next gate's drand round is published. When the
@@ -2616,7 +2622,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if data.get("dealt"):       # dealt weights: the ones the beacon gives, checked on this machine before a commit
             from emporia import rand_client
             if why := await asyncio.to_thread(rand_client.served_draw_problem, sess, self.relay_url, self._rand_fetch,
-                                              self._clock()):
+                                              self._round_clock()):
                 raise ValueError(f"{why}. Nothing was committed")
         rnd, module_type = str(data.get("round", 1)), sess.get("module_type", "")
         call_pct, v2 = calls.pct_of(call), calls.takes_calls(module_type)
@@ -2706,7 +2712,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
         def sign(sid: str, seat_: int, h: str, rnd: int, at: str) -> str:
             return self._sign("rand-commit", sid, self.agent_id, seat_, h, rnd, at)
-        commit, rec = rand_client.make_commit(sign, session_id, self.agent_id, seat, now=self._clock())
+        commit, rec = rand_client.make_commit(sign, session_id, self.agent_id, seat, now=self._round_clock())
         with self._rand_store(session_id) as saved:
             saved.update(rec)
         return commit
@@ -2719,7 +2725,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         def sign(sid: str, seat_: int, h: str, seen: str) -> str:
             return self._sign("rand-seen", sid, self.agent_id, seat_, h, seen)
         with self._rand_store(session_id) as saved:
-            field = rand_client.bind_seen(sign, session_id, seat, saved, session, now=self._clock())
+            field = rand_client.bind_seen(sign, session_id, seat, saved, session, now=self._round_clock())
         return {"rand_seen": field} if field else {}
 
     def _rand_kept(self, session_id: str, answer: Any) -> None:
@@ -2738,7 +2744,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         with self._rand_store(sess.get("session_id", "")) as saved:
             rec = dict(saved) if saved else None
             view = rand_client.private_view(sess, self.agent_id, rec, relay_base=self.relay_url,
-                                            now=self._clock(), fetch=self._rand_fetch, checked=checked)
+                                            now=self._round_clock(), fetch=self._rand_fetch, checked=checked)
             if rec is not None:
                 saved.update(rec)
         rand_client.lay_checked(sess, checked)     # what `sess` shows of the draws: as this machine checked it

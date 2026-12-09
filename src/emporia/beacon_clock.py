@@ -1,16 +1,34 @@
 """The clock every check of a drand round reads: this machine's own, corrected by what the beacon proves.
 
 A chain signature of round R cannot exist before R is published, so a signature this process has checked against
-the pinned key (`emporia.beacon.verify`) proves the true time is at least `rand.round_time(R)`. When this machine's
-clock reads less at that moment it is behind by at least the difference (`lag`), and `now()` adds it: a slow clock is
-corrected by proof, never by anyone's word. The corrected time is never lower than the local clock. A clock that
-runs ahead cannot be proven so (a late answer looks the same); `ahead_s` is an estimate only, and a relay that is
-ahead is on the safe side of every round check (it only refuses more).
+the pinned key (`emporia.beacon.verify`) proves the true time is at least `rand.round_time(R)` at the moment of the
+check. When this machine's clock reads less it is behind (`behind_s`), and `now()` reads the proven time instead: a
+slow clock is corrected by proof, never by anyone's word. The corrected time is never lower than the local clock.
+A clock that runs ahead cannot be proven so (a late answer looks the same); `ahead_s` is an estimate only, and a
+relay that is ahead is on the safe side of every round check (it only refuses more).
+
+**A proof is kept against the monotonic clock, never as seconds to add to the wall clock.** The wall clock is the
+thing in doubt: it is stepped (time sync, a person, a VM resumed), and a lag of 40 s measured before a step would
+be added for ever to a clock that is now right, so honest rounds would read as named late (a STOP on a client, a
+refusal on a relay). So each proof is stored as `round_time(R) - time.monotonic()`, a lower bound of (true time
+less monotonic time), and only the best one is kept: `floor() = time.monotonic() + best` is then the earliest the
+true time can be now, and `behind_s() = max(0, floor() - time.time())` is worked out on every call. A wall clock
+stepped forward to the right time reads 0 behind at once; one stepped back reads its new lag at once; no new
+reading is needed for either. Every proof only adds (`note`, `refresh`): nothing lowers a valid one, and a reading
+of drand's newest round that is a few seconds old cannot undo what a fresher signature proved.
+
+Why monotonic keeps it a lower bound: `time.monotonic()` never goes back and is not stepped with the wall clock,
+and where it stands still (on Linux it does not count time the machine is suspended) the floor only falls further
+below the true time, which is the safe side: a proof never claims more time has passed than has. The one
+assumption is that it does not run faster than true time: time sync disciplines its rate, and a machine with no
+sync at all gains seconds a day at the worst.
 
 Why it matters: a relay whose clock is slow takes a void after the deal can be read (3 s), a turn's round that is
 already public (9 s) and a commitment that names a published round (30 s). Every one of those checks
 (`emporia.round_gate`) reads this clock. A relay asks drand for its newest round about once a minute while a game
-that draws from the beacon is open (`refresh`), so the lag is measured without waiting for a game to need a round.
+that draws from the beacon is open (`refresh`), so a slow clock is found without waiting for a game to need a round.
+
+The state is this process's: a relay run as several workers proves, corrects and reports per worker.
 
 Stdlib and `emporia.rand` only; `emporia.beacon` is imported where a round is fetched.
 """
@@ -31,10 +49,10 @@ log = logging.getLogger(__name__)
 #: stand-in signatures turns it off (tests/conftest.py `rand_testmode`), and the tests of the rule put it back.
 ANCHOR = True
 
-#: What the beacon has proven: `lag` (seconds this machine's clock is behind, at the least; 0 when nothing shows
-#: it behind), the newest checked `round`, and when the lag was last measured from drand's newest round (`read_at`,
-#: local unix time; None before the first `refresh`).
-_STATE: dict[str, Any] = {"lag": 0.0, "round": 0, "read_at": None}
+#: What the beacon has proven: `best`, the highest proven lower bound of (true time - `time.monotonic()`), None
+#: before any proof; the newest checked `round`; when this clock was last compared with drand's newest round
+#: (`read_at`, local unix time; None before the first `refresh`); and the lag last said in the log (`said`).
+_STATE: dict[str, Any] = {"best": None, "round": 0, "read_at": None, "said": 0.0}
 
 #: A lag above this is said aloud (the relay's log, `/health`, `emporia doctor`): one round.
 BEHIND_NOTE_S = float(rand.PERIOD_S)
@@ -45,41 +63,61 @@ def _local() -> float:
     return time.time()
 
 
+def _mono() -> float:
+    """This machine's monotonic clock, which every proof is kept against (a seam for tests)."""
+    return time.monotonic()
+
+
 def reset() -> None:
     """Forget what was proven (tests, and nothing else)."""
-    _STATE.update(lag=0.0, round=0, read_at=None)
+    _STATE.update(best=None, round=0, read_at=None, said=0.0)
     _AHEAD.clear()
 
 
-def note(round_no: int, local: float | None = None) -> None:
-    """A signature of `round_no` was just checked against the chain's key: the true time is at least its
-    publication time. Raises the lag when this machine's clock reads less; never lowers it (`refresh` does, with a
-    fresh reading)."""
+def note(round_no: int, mono: float | None = None) -> None:
+    """A signature of `round_no` was just checked against the chain's key (at monotonic time `mono`; now when
+    None): the true time was at least its publication time then. Kept when it proves more than the best proof so
+    far; a proof is never lowered."""
     if not ANCHOR:
         return
-    local = _local() if local is None else local
     _STATE["round"] = max(int(_STATE["round"]), int(round_no))
-    lag = rand.round_time(round_no) - local
-    if lag > _STATE["lag"]:
-        _say_if_behind(lag)
-        _STATE["lag"] = lag
+    bound = rand.round_time(round_no) - (_mono() if mono is None else mono)
+    if _STATE["best"] is None or bound > _STATE["best"]:
+        _STATE["best"] = bound
+        _say_if_behind(behind_s())
 
 
 def _say_if_behind(lag: float) -> None:
-    """One error line when the clock is found behind by more than a round, or further behind than it was said."""
-    if lag > BEHIND_NOTE_S and lag - max(float(_STATE["lag"]), 0.0) > BEHIND_NOTE_S:
+    """One error line when the clock is found behind by more than a round, or a round further behind than it was
+    last said; a clock found right again is forgotten, so a later lag is said anew."""
+    if lag <= BEHIND_NOTE_S:
+        _STATE["said"] = 0.0
+    elif lag - float(_STATE["said"]) > BEHIND_NOTE_S:
+        _STATE["said"] = lag
         log.error("emporia: this machine's clock is behind the drand beacon by at least %.0f s: every check of a "
                   "drand round uses the corrected time; set the clock (time sync)", lag)
 
 
+def floor() -> float | None:
+    """The earliest the true time can be now, by what the beacon proved (None: nothing proven, or the correction
+    is off): the best proof, carried forward by the monotonic clock."""
+    best = _STATE["best"] if ANCHOR else None
+    return None if best is None else _mono() + float(best)
+
+
 def behind_s() -> float:
-    """Seconds this machine's clock is proven behind the beacon, at the least (0.0: nothing shows it behind)."""
-    return float(_STATE["lag"]) if ANCHOR else 0.0
+    """Seconds this machine's clock is behind the beacon right now, at the least (0.0: nothing shows it behind).
+    Worked out on every call from the proof and both clocks, so a clock that was set right reads 0.0 at once."""
+    proven = floor()
+    return 0.0 if proven is None else max(0.0, proven - _local())
 
 
 def now(local: float | None = None) -> float:
-    """The time a round check reads: `local` (this machine's clock when None) plus the proven lag."""
-    return (_local() if local is None else local) + behind_s()
+    """The time a round check reads: `local` (this machine's clock when None), or the time the beacon proves when
+    that is later. Never lower than `local`."""
+    local = _local() if local is None else local
+    proven = floor()
+    return local if proven is None else max(local, proven)
 
 
 def status() -> dict[str, Any]:
@@ -101,29 +139,30 @@ def behind_line(state: Any) -> str:
             "that much, and its other times (deadlines, logs) are that late")
 
 
-def refresh(get: Callable[[str], dict | None] | None = None, clock: Callable[[], float] | None = None) -> float | None:
-    """Measure the lag from drand's newest round: read `public/latest`, check its signature against the pinned key,
-    and compare its publication time with this machine's clock when the answer arrived. Returns the lag now in use
-    (0.0: not behind), or None when no host answered with a round that verifies (the lag stays as it was). A fresh
-    reading replaces the old one, so a clock that was set right stops being corrected."""
+def refresh(get: Callable[[str], dict | None] | None = None, mono: Callable[[], float] | None = None) -> float | None:
+    """Compare this clock with drand's newest round: read `public/latest`, check its signature against the pinned
+    key, and keep it as one more proof, taken at the moment the answer arrived (`note`). Returns the seconds this
+    clock is behind now (0.0: not behind), or None when no host answered with a round that verifies. A reading only
+    ever adds a proof: the newest round is up to a period old when it is read (older behind a cache), so it must
+    not replace what a fresher signature proved; and a clock that was set right needs no reading to stop being
+    corrected (`behind_s`)."""
     from emporia import beacon
     if not ANCHOR:
         return None
-    get, clock = get or beacon.http_get, clock or _local
+    get, mono = get or beacon.http_get, mono or _mono
     for base in beacon.DRAND_URLS:
         try:
             d = get(f"{base.rstrip('/')}/{rand.CHAIN_HASH}/public/latest")
         except Exception:  # noqa: BLE001 - the next host
             continue
-        got = clock()
+        got = mono()
         rnd = d.get("round") if isinstance(d, dict) else None
         if isinstance(rnd, bool) or not isinstance(rnd, int) or rnd < 1 \
                 or not beacon.verify(rnd, str(d.get("signature") or "")):
             continue
-        lag = max(0.0, rand.round_time(rnd) - got)
-        _say_if_behind(lag)
-        _STATE.update(lag=lag, round=max(int(_STATE["round"]), rnd), read_at=got)
-        return lag
+        note(rnd, got)
+        _STATE["read_at"] = _local()
+        return behind_s()
     return None
 
 
@@ -142,7 +181,7 @@ def ahead_s(get: Callable[[str], dict | None] | None = None, clock: Callable[[],
     round, which a valid signature would not prevent, and all a raised answer does is turn a STOP that rests on
     this machine's own clock (`round_gate.sight`) into advice. `cache` is where the reading is kept (`_AHEAD`)."""
     from emporia import beacon
-    get, clock = get or beacon.http_get, clock or time.time
+    get, clock = get or beacon.http_get, clock or _local
     kept = _AHEAD if cache is None else cache
     if kept and 0 <= clock() - kept["at"] < AHEAD_TTL_S:
         return kept["ahead"]

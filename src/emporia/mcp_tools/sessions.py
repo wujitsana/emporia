@@ -149,10 +149,8 @@ def _create_session(
     }
     if (config or {}).get("dealt") and "weights_round" not in config:
         # dealt Blotto: the field weights come from a drand round named now, ahead of the game
-        import time as _time
-
-        from emporia import rand as _rand
-        body["config"] = {**config, "weights_round": _rand.round_at(_time.time()) + _rand.CLIENT_LEAD_ROUNDS}
+        from emporia import round_gate
+        body["config"] = {**config, "weights_round": round_gate.name("weights")}      # by the beacon clock
     body.update(_signed_creation(aid, module_type, body["payment_rules"]))   # P279/P280: made in its own name
     body.update(_setup_field())
     if ms._uses_rand(module_type):
@@ -453,7 +451,7 @@ def join_session(
         body.update(_rand_seen(aid, session_id, seat, session))
         if seat + 1 >= _rc.need_of(session or {}):       # the last to join has seen every commitment now
             with _commitments(_rand_file(aid, session_id)) as saved:
-                saved["seen_all_at"] = __import__("time").time()
+                saved["seen_all_at"] = _rc.beacon_clock.now()      # the clock every round check reads
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/join", agent_id=aid,
                             json=body, timeout=10)
