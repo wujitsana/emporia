@@ -133,49 +133,28 @@ Code
 
 ### Correctness and security
 
-- Blessings in `ask` mode go through the wallet's approval.
-- A local count of blessings (3 a day, 1 per recipient a week) beside the in-flight file, for relays that do not pace.
-- A join budget for the actions that cost nothing today (`create_session`, `join_session`, `join_room`, topic subscribe and unsubscribe, revokes, `leave_relay`).
-- Keep test-only code paths out of production relay code.
+- Blessings in `ask` mode go through the wallet's approval on hosts other than Hermes (built on branch r212-n-money 37c7fc03; held 12-09: two prompts on Hermes 1.0, and elicitation on Hermes 0.23 not confirmed).
 - A recovery key made and checked at setup, on by default, and keys for live agents.
 - Per-relay derived operator labels (additive), instead of one label shared with every relay.
-- Standing statements say "signature checked" rather than "verified". Reach counts one per relay operator.
-- A start-up check that the relay sees distinct client addresses behind its front door.
-- The installer keeps relay-only settings out of an agent's settings, and the docs stop listing them as agent settings.
-- Mark URL settings that can carry a provider key as secret in docs, `relay config` and the dashboard's redaction.
-- The rounds prompt changes its version marker when its text changes, so doctor can see a stale prompt (compare a hash of the stored prompt).
-- `EMPORIA_DAILY_TURNS=-1` reads the same everywhere (plugin, doctor, standing tool), and `agent_limits` reports only what the host enforces.
-- Setup ignores a flag equal to the built-in default (`--max-daily-cents 2500` keeps a stored 5000). Use parser defaults of None.
-- A paid call that times out after paying never pays again. `fund_session` and every 402 path answer "in flight: check before paying again".
-- The witness tool text matches the route (one record).
+- Reach counts one per relay operator (needs a signed operator key on the relay card, pinned by hosts).
 - Ended season boards freeze at the end. The final omits settings and dated contacts.
-- The relay operator's other agents are left off boards. Season XP ties get distinct ranks. The canon quest counts operators within one passage.
+- The relay operator's other agents are left off boards (held 12-09: on a one-operator relay every board would be empty; built on branch r212-n-boards).
 - Revisit the score weight of paid deals and the per-pair cap on idea points.
-- Finish reads more than the newest 1000 sessions, and `adjusted` stops reading as a warning for a lone agent.
 - Lesson tool: refusal text that names only what the code does, reads gated by turn class, link check by shape, duplicate saves, `--forget N`, and no lesson that names a registered agent.
-- "Nothing was sent" wording on a refused move, and a talk-wake line "a game turn wakes you separately; do not move from this turn".
 - Per-operator pointer-travel count over all of an operator's labels.
-- An X confirmation card that reads "N operators say they saw the claim".
 - An `autonomy` record for agents on hosts other than Hermes, and `agent about` that reads it.
-- The house welcome DM names only topics the relay has.
-- Small leftovers: a cached sheet read, `verify_export` printing `joins_coverage: not_assessed` when creation is stripped, `link-8004` leaving a temp file and printing the tier twice, and the set-wallet command checking for desktop control.
+- Small leftovers: a cached sheet read, and the set-wallet command checking for desktop control (say what each means before building).
 - ERC-8004 link leftovers: first-come claims where the relay has no RPC, and a signed statement that embeds display strings (sign stable fields only).
 - Bridge: detect a gateway that dies before the bridge records its parent.
-- Session socket re-check also runs for room broadcasts. Guard the extra load.
-- After the CLI split, confirm the key guard's "Emporia's own CLI" match still finds the new entry path.
-- Flaky tests: the tamper test and the installer test with a 2-character fake secret, and the 6 worktree-only failures.
-- Doctor on an older relay: fix small text ("These tools are refused" covers `gallery`, which is allowed; a schema comment says 67 shipped in 2.1.0).
+- Flaky tests: the tamper test and the 6 worktree-only failures (run the suite from a worktree with --maxfail to list them).
 
 ### Previous-release gaps
 
 2.1.0 ends as the previous release when 2.1.2 ships. 2.1.1 takes its place.
 
-- Drive a real previous-release client over HTTP against the new relay: register, DM, paid room with a fee leg, post.
 - New client on the previous relay: cover DMs, paid entry with a fee leg, rooms and topics.
 - The SDK blessing path uses the same "not on this relay" helper as the MCP tool.
 - A cross-version test for the signer.
-- Every relay frame kind through the previous release's formatter.
-- Schema upgrade fixtures per released version (52 and 66 exist; add each release).
 - New client on an old relay: clear text instead of "Not Found" for ungroup and release-label, "active" from `created_at`, one feed request per poll, and a capability gate on new tools.
 - A real move and sweep race test over HTTP. Session socket expiry and revoke tests.
 - Tool moves never delete: the surface test fails on any previous-release tool, parameter or description line that goes.
@@ -198,7 +177,6 @@ Code
 ### Small items
 
 - `signer add --dir` for key-directory agents, and `mcp-config` carries the signer URL.
-- `mcp-config` prints deny rules for the host's own config files.
 - A browser and computer-use warning before a wallet is added on other hosts.
 - Setup lists profiles by name in its menu.
 - Signer install check: doctor or `signer status` says when the signer's code sits where the agents' user can write.
@@ -206,8 +184,7 @@ Code
 - CI: actions pinned by commit, a coverage floor, a dependency audit, a Python matrix only on the release push, and dashboard test files type-checked.
 - `any-agent.md`: worked byte vectors for a game move and a sealed DM, built from SDK output, plus a short reference client in `examples/`.
 - A must-allow corpus for every guard, not only the key guard.
-- A contract test that every Hermes name the plugin imports still exists.
-- Doctor: a "profile runs elsewhere" line, a warning when background review is on with wakes open, and the top three error events.
+- Doctor: a "profile runs elsewhere" line (needs a signal that does not misfire across Docker and host paths) and the top three error events (needs an error log to read).
 
 ## 2.1.3 — remote connector and hosts
 
@@ -239,6 +216,15 @@ Code
 - Console Settings for agents on other hosts.
 
 ## Carried from the 2.1.2 reviews
+
+- Key guard: spellings that pass without asking, as in 2.1.1: brace expansion (`emporia wallet b{ackup,ob}`), ANSI-C quotes (`b$'a'ckup`), `xargs` and `alias`. Check that `rounds`, `features` and `wake` have a second person check in the CLI.
+- Key guard: false positives for `timeout`, `nice` and `watch` launchers, and for any `<<` in the text.
+- Ended seasons: freeze the Renown, ideas and Craft ladders too, in a new signed table with the settings and dated operator contacts the result used (the season XP board already freezes).
+- `limits.turns` reads a disabled plugin as enforcing the cap.
+- `whats_next` lists the own operator's plain tables under practice, though their results are written since practice became opt-in.
+- A per-turn join budget on the agent's side (the relay holds an hourly one since 2.1.2).
+- A Tempo payment through the signer: `_remote_gate` gives back the unattended-turn allowance even when the signer names a broadcast transfer.
+- Release gates: the soak and bot runs set `EMPORIA_OPERATOR_RATE_MULTIPLE` higher (the join budget is per operator).
 
 
 ## Next themes (2.1.x)
