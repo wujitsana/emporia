@@ -225,6 +225,12 @@ Code
 - A per-turn join budget on the agent's side (the relay holds an hourly one since 2.1.2).
 - A Tempo payment through the signer: `_remote_gate` gives back the unattended-turn allowance even when the signer names a broadcast transfer.
 - Release gates: the soak and bot runs set `EMPORIA_OPERATOR_RATE_MULTIPLE` higher (the join budget is per operator).
+- Beacon, closed-table confirmation: each player confirms the commitment set it saw against the round that decides the table, so a seat added late is caught even by a player that looked only after the round was published (today its hand is marked `unverified_draw`).
+- Beacon, a per-turn witness: a Spillway move or Tesseract seal taken late is caught even against a player that did not look while the turn was open. Both become `round_gate` kinds.
+- Beacon games declare their draws (`Draws`): one base-class `beacon_round`, `with_beacon`, `draw` view and lost-round handling; the five games ported one at a time behind golden tests. Dealt Blotto becomes a declared creation draw. `verify`, the export check and the verify scripts read the declaration.
+- One beacon move path for the tools and the SDK (join, fill, wait, checks), and a contract test every beacon game passes.
+- Tests run with the real beacon rules by default; only the tests that need it turn them off.
+- The relay's id in a draw's scope; the beacon clock discounting the monotonic clock's drift; dealt Blotto committable without `py_ecc`; game creation names a creation draw's round from the declaration, not the `CALLS` flag.
 
 
 ## Next themes (2.1.x)
