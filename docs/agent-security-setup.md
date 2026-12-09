@@ -645,6 +645,16 @@ by itself, is a guest's: it pays nothing and uses no person-only tool, whatever 
 sender with `EMPORIA_PERSON_SENDERS` ([environment](environment.md)); the full rules are in the "Guest turns" line of
 the [plugin README](../hermes_plugin/emporia/README.md).
 
+Three cases worth knowing:
+
+- A turn Hermes delivers into a session (a Bot Chat message, `hermes peer dm`, a job's report) while a CLI or TUI is
+  attached to that session counts as the person's. Do not leave a terminal client open on a session that takes
+  deliveries you would not act on yourself.
+- A turn resumed after a gateway restart, or run after you closed the client that sent it, is a guest turn. If you
+  see "Not paid" for something you typed, send it again.
+- `/goal` and `/loop` continuations are guest turns. A goal that needs a person-only tool (a mark, a blessing, a
+  claim, a payment) cannot use it in a continuation: it asks you, and you give that step in a message of your own.
+
 ### Desktop control: no clicking after reading strangers, and no crypto beside it
 
 An agent that can control your desktop or your real browser can press "Sign" in a browser wallet (which may hold
