@@ -41,7 +41,8 @@ def test_a_table_of_the_own_operator_is_listed_as_practice_apart_from_the_counte
     sibling = w.register("sibling_" + me, operator=me)
     sid = w.create(sibling, players=3, practice=True)
     facts = facts_of(w, me)
-    assert [p["session_id"] for p in facts["practice"]] == [sid] and facts["practice"][0]["practice"] is True
+    # first: anyone's practice tables (other tests' here) come after the own operator's and the house's
+    assert facts["practice"][0]["session_id"] == sid and facts["practice"][0]["practice"] is True
     assert sid not in [x["session_id"] for x in facts["waiting"] + facts["challenges"]], "kept apart from the counted"
     items = N.rank(facts, PB, 20)
     mine = [i for i in items if i["args"].get("session_id") == sid]

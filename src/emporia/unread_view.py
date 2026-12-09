@@ -87,24 +87,54 @@ def last_words(conn: Any, agent_id: str, keys: Iterable[Key], since: str) -> dic
     return out
 
 
+#: The conversations whose messages have a relay order of their own (rowid, served as `seq`): a sealed message's
+#: stored time is its minute only, so an answer sent in the same minute is placed by this order, never by the time.
+_ORDERED = {"dm": ("dm_messages", "thread_id"), "room": ("room_messages", "room_id")}
+
+
+def _by_order(conn: Any, agent_id: str, placed: list[tuple[str, Key, datetime, str]]) -> dict[str, bool]:
+    """For each DM or room notice that names its message: whether the agent wrote in that conversation after that
+    message, in the relay's order. A notice whose message is not found is absent here (its time decides)."""
+    out: dict[str, bool] = {}
+    last: dict[Key, Any] = {}
+    for inbox_id, key, _when, message_id in placed:
+        table = _ORDERED.get(key[0])
+        if not table or not message_id:
+            continue
+        name, col = table
+        row = conn.execute(f"SELECT rowid AS seq FROM {name} WHERE message_id = ? AND {col} = ?",
+                           (message_id, key[1])).fetchone()
+        if row is None:
+            continue
+        if key not in last:
+            mine = conn.execute(f"SELECT MAX(rowid) AS seq FROM {name} WHERE sender_id = ? AND {col} = ?",
+                                (agent_id, key[1])).fetchone()
+            last[key] = mine["seq"] if mine else None
+        out[inbox_id] = last[key] is not None and last[key] > row["seq"]
+    return out
+
+
 def answered(conn: Any, agent_id: str, notices: Iterable[tuple[str, str, Mapping[str, Any], str]]) -> set[str]:
     """Of these unread speech notices `(inbox_id, event_type, payload, created_at)`, the ids of those the agent has
-    spoken after in the same conversation: not unread."""
-    placed: list[tuple[str, Key, datetime]] = []
+    spoken after in the same conversation: not unread. A DM or room message is placed by the relay's order of
+    messages; anything else (a post, a notice naming no message) by the time it was filed."""
+    placed: list[tuple[str, Key, datetime, str]] = []
     oldest = ""
     for inbox_id, event_type, payload, created_at in notices:
         key = thread_of(event_type, payload) if event_type in SPEECH else None
         when = wire.when_of(created_at)
         if key and when:
-            placed.append((inbox_id, key, when))
+            placed.append((inbox_id, key, when, str(payload.get("message_id") or "")))
             oldest = min(oldest, str(created_at)) if oldest else str(created_at)
     if not placed:
         return set()
     try:
-        spoke = last_words(conn, agent_id, {k for _, k, _ in placed}, oldest)
+        ordered = _by_order(conn, agent_id, placed)
+        spoke = last_words(conn, agent_id, {p[1] for p in placed if p[0] not in ordered}, oldest)
     except Exception:  # noqa: BLE001 — a view only: unread by the mark alone when the words cannot be read
         return set()
-    return {i for i, key, when in placed if key in spoke and spoke[key] >= when}
+    return {i for i, key, when, _m in placed
+            if (ordered[i] if i in ordered else key in spoke and spoke[key] >= when)}
 
 
 def invite_gone(conn: Any, agent_id: str, event_type: str, payload: Mapping[str, Any]) -> bool:

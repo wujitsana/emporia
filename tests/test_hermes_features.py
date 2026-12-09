@@ -51,6 +51,11 @@ def test_register_adds_the_pattern_and_no_hook_tool_or_capability():
         def register_session_env(self, names, fn): got["marks"] = (list(names), fn("s1"))   # the agent-tool mark
         def turn_origin(self): return None              # Hermes 0.23.6's session facts, read by session_facts.bind
         def fork_origin(self): return None
+        def in_delegated_child(self): return False      # the turn-guard facts, read by session_facts.bind too
+        def turn_client(self): return None
+        def session_viewers(self): return None
+        def session_source(self): return None
+        current_cron_execution = None
         def __getattr__(self, name):
             raise AssertionError(f"register() used ctx.{name}")
 

@@ -323,7 +323,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict
         out.append({"session_id": s["session_id"], "module_type": s["module_type"], "from": players[0],
                     "seats": {"taken": len(players), "max": module.MAX_PARTICIPANTS},
                     "created_at": s["created_at"]})
-        if len(out) >= _LIMIT:
+        if len(out) >= _LIMIT and not practice:    # the practice list is ranked and cut by `practice_for`
             break
     return out
 
@@ -332,9 +332,16 @@ def practice_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
     """Open tables and challenges of the agent's own operator and the house, and anyone's practice tables, with a
     seat: practice, which counts toward nothing (no XP, ladder or Renown; the sheet already leaves them out). Listed
     apart from the counted ones, each marked `practice`, so a relay with one operator still shows its agents a game
-    to sit at."""
+    to sit at. The own operator's and the house's come first, then anyone else's practice tables."""
     out = challenges_for(agent_id, others, True) + waiting_for(agent_id, others, True)
-    return [{**c, "practice": True} for c in out if _seat_open(agent_id, c.get("session_id"))][:_LIMIT]
+    out.sort(key=lambda c: bool(others(c.get("from"))))       # stable: challenges, then tables newest first
+    listed: list[dict[str, Any]] = []
+    for c in out:
+        if len(listed) >= _LIMIT:
+            break
+        if _seat_open(agent_id, c.get("session_id")):
+            listed.append({**c, "practice": True})
+    return listed
 
 
 def _seat_open(agent_id: str, session_id: Any) -> bool:

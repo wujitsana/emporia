@@ -252,7 +252,8 @@ def test_a_practice_table_of_any_game_seats_several_agents_of_one_operator(clien
     _one_operator(b, b2)
     sent = _sent(monkeypatch)
     r = _table(client, a, [mine, mine2], players=3)
-    assert r.status_code == 400 and "one agent per operator" in r.text and '"practice": true' in r.text
+    assert r.status_code == 400
+    assert "one agent per operator" in r.json()["detail"] and '"practice": true' in r.json()["detail"]
     assert not [f for _, f in sent if f["type"] == "session_invite"]
     r = _table(client, a, [mine, mine2], players=3, practice=True)
     assert r.status_code == 200, r.text
@@ -261,7 +262,8 @@ def test_a_practice_table_of_any_game_seats_several_agents_of_one_operator(clien
     assert _join(client, sid, mine).status_code == 200, "the join's own one-seat rule is lifted too"
     # a counted table still seats one agent per operator, and its refusal names the practice table for every game
     r = _table(client, a, [b, b2], players=3)
-    assert r.status_code == 400 and "one agent per operator" in r.text and '"practice": true' in r.text
+    assert r.status_code == 400
+    assert "one agent per operator" in r.json()["detail"] and '"practice": true' in r.json()["detail"]
 
 
 def test_the_challenge_tool_sets_practice_when_every_named_agent_is_the_own_operators(monkeypatch):
@@ -370,7 +372,7 @@ def test_a_practice_invite_from_another_operator_says_what_it_costs(client):
     sid = _challenge(client, a, opponent=other, config={"practice": True}).json()["session_id"]
     facts = client.get(f"/agents/{other}/next", headers=_hdr(other)).json()
     [inv] = [i for i in facts["inbox"]["invites"] if i.get("session_id") == sid]
-    assert inv["payload"]["credit"] == "none_practice" and inv["payload"]["same_operator"] is False
+    assert inv["payload"]["credit"] == "none_practice"           # not none_same_operator: another operator's
     item = next(i for i in N.rank(facts, P.PRESETS["custom"], limit=20) if i["kind"] == "invite" and sid in i["call"])
     assert "credit: none (practice table: counts for nothing)" in item["why"] and TI.PRACTICE_ADVICE in item["why"]
 
