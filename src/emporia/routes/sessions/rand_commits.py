@@ -18,10 +18,14 @@ from emporia.module_sdk import (
 )
 
 
-def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[str, Any] | None) -> dict[str, Any]:
+def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[str, Any] | None,
+                      seen: dict[str, Any] | None = None) -> dict[str, Any]:
     """`emporia:rand:v1`: a player's signed commitment `sha256(s || nonce)` and the drand round it
     names, with its create or join. The relay checks the shape, the signature and the round rule
-    (at least 10 rounds after the signing time) and stores it; it never sees the secret."""
+    (at least 10 rounds after the signing time) and stores it; it never sees the secret. `seen`
+    (`rand_seen`, optional) is the player's signed word of the commitments already in: kept with the
+    commitment once its signature verifies, and never compared with anything here (the players' clients
+    and `verify` do that)."""
     from emporia import rand, wire
     from emporia.routes.agents import _signed_at
     c = commit if isinstance(commit, dict) else {}
@@ -44,17 +48,29 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
             session_id, rs.AGENT_REGISTRY.get_stable_id(agent_id) or "", seat, c["hash"], c["beacon_round"],
             c["at"]), c["signature"]):
         raise HTTPException(403, "rand_commit's signature does not verify over this game, seat and your key")
+    kept = {}
+    if seen is not None:
+        if not isinstance(seen, dict) or set(seen) != {"seen", "signature"} or not rand.is_hex(seen["seen"], 32) \
+                or not isinstance(seen["signature"], str):
+            raise HTTPException(400, "rand_seen is {seen: 64 hex, signature}: the commitments already in, as your "
+                                     "Emporia tools sign them with your own (or leave it out)")
+        if not rs.AGENT_REGISTRY.verify_signature(agent_id, wire.signed_rand_seen_payload(
+                session_id, rs.AGENT_REGISTRY.get_stable_id(agent_id) or "", seat, c["hash"], seen["seen"]),
+                seen["signature"]):
+            raise HTTPException(403, "rand_seen's signature does not verify over this game, seat, commitment "
+                                     "and your key")
+        kept = {"seen": seen["seen"], "seen_signature": seen["signature"]}
     return {"seat": seat, "stable_id": rs.AGENT_REGISTRY.get_stable_id(agent_id) or "",
-            **{k: c[k] for k in ("hash", "beacon_round", "at", "signature")}}
+            **{k: c[k] for k in ("hash", "beacon_round", "at", "signature")}, **kept}
 
 
 def _take_join_commit(session_id: str, agent_id: str, participants: list[str], r: dict[str, Any],
-                      commit: dict[str, Any] | None) -> dict[str, Any]:
+                      commit: dict[str, Any] | None, seen: dict[str, Any] | None = None) -> dict[str, Any]:
     """A joiner's commitment, for the next seat; refused when the seats already signed are out of order."""
     from emporia import rand_game
     if r.get("commits") and (why := rand_game.seat_problem(participants, r["commits"])):
         raise HTTPException(409, f"this table's seats are out of order ({why}): ask its creator to abandon it")
-    return _take_rand_commit(session_id, agent_id, len(participants), commit)
+    return _take_rand_commit(session_id, agent_id, len(participants), commit, seen)
 
 
 def _record_rand_commits(session_id: str, config: dict[str, Any]) -> None:

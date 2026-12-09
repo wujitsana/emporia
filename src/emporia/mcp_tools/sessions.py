@@ -158,6 +158,7 @@ def _create_session(
     if ms._uses_rand(module_type):
         from emporia.wire import session_id_for
         body["rand_commit"] = ms._rand_commit(aid, session_id_for(body["nonce"]), 0)
+        body.update(_rand_seen(aid, session_id_for(body["nonce"]), 0, None))
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
         d = r.json()
@@ -207,6 +208,18 @@ def _rand_commit(aid: str, session_id: str, seat: int) -> dict[str, Any]:
     with _commitments(_rand_file(aid, session_id)) as saved:
         saved.update(rec)
     return commit
+
+
+def _rand_seen(aid: str, session_id: str, seat: int, session: dict[str, Any] | None) -> dict[str, Any]:
+    """`{"rand_seen": ...}` for the create or join that carries the commitment just made: this agent's signed
+    word of the commitments already in (`rand_client.bind_seen`), kept with its secret. `{}` when not signed."""
+    from emporia import rand_client
+
+    def sign(sid: str, seat_: int, h: str, seen: str) -> str:
+        return ms.signing.sign(aid, "rand-seen", sid, aid, seat_, h, seen)
+    with _commitments(_rand_file(aid, session_id)) as saved:
+        field = rand_client.bind_seen(sign, session_id, seat, saved, session)
+    return {"rand_seen": field} if field else {}
 
 
 def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
@@ -417,6 +430,7 @@ def join_session(
         with _commitments(_rand_file(aid, session_id)) as saved:
             kept_before = dict(saved)      # restored if the relay does not take this join (nothing else replaces it)
         body["rand_commit"] = ms._rand_commit(aid, session_id, seat)
+        body.update(_rand_seen(aid, session_id, seat, session))
         from emporia import rand_client as _rc
         if seat + 1 >= _rc.need_of(session or {}):       # the last to join has seen every commitment now
             with _commitments(_rand_file(aid, session_id)) as saved:

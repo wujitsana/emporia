@@ -446,7 +446,11 @@ def _signed_join(request):
         rs = sys.modules.get("emporia.relay_server")
         s = rs.load_session(sid) if rs else None
         if s and _uses_rand(s.get("module_type")):
-            body["rand_commit"] = make_test_commit(sid, body["agent_id"], len(s.get("participants") or []))
+            seat = len(s.get("participants") or [])
+            body["rand_commit"] = make_test_commit(sid, body["agent_id"], seat)
+            if RAND_SEEN:
+                earlier = ((s.get("config") or {}).get("rand") or {}).get("commits") or {}
+                body["rand_seen"] = make_test_seen(sid, body["agent_id"], seat, body["rand_commit"], earlier.values())
     headers = {k: v for k, v in request.headers.items() if k.lower() != "content-length"}
     return type(request)(request.method, request.url, headers=headers, content=_json.dumps(body).encode(),
                          extensions=request.extensions)
@@ -569,6 +573,8 @@ def _signed_creation(request, named, at):
         wire.price_terms(body.get("payment_rules"))), named)
     if _uses_rand(body.get("module_type")) and "rand_commit" not in body:
         body["rand_commit"] = make_test_commit(wire.session_id_for(body["nonce"]), named, 0)
+        if RAND_SEEN:
+            body["rand_seen"] = make_test_seen(wire.session_id_for(body["nonce"]), named, 0, body["rand_commit"])
     headers = {k: v for k, v in request.headers.items() if k.lower() != "content-length"}
     return type(request)(request.method, request.url, headers=headers, content=_json.dumps(body).encode(),
                          extensions=request.extensions)
@@ -601,6 +607,20 @@ def make_test_commit(session_id: str, agent_id: str, seat: int, *, round_offset:
     return {"hash": h, "beacon_round": rnd, "at": at,
             "signature": identity.sign(wire.signed_rand_commit_payload(session_id, _stable_of(agent_id), seat, h, rnd, at),
                                        agent_id)}
+
+
+#: Set True (monkeypatch) for the shim to send `rand_seen` with the commitments it adds, as this release's tools do.
+#: Off by default: a test that sends nothing is a client that signs no set.
+RAND_SEEN = False
+
+
+def make_test_seen(session_id: str, agent_id: str, seat: int, commit: dict, earlier=()) -> dict:
+    """A signed `rand_seen` to go with `commit`: `agent_id`'s word that `earlier` (the stored commitments of the
+    seats before `seat`) were the ones already in."""
+    from emporia import identity, rand, wire
+    seen = rand.seen_hash(earlier, seat)
+    return {"seen": seen, "signature": identity.sign(
+        wire.signed_rand_seen_payload(session_id, _stable_of(agent_id), seat, commit["hash"], seen), agent_id)}
 
 
 def fake_beacon_sig(rnd: int) -> str:

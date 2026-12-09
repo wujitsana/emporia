@@ -164,6 +164,41 @@ def test_a_bargain_v2_joiner_commits_and_reads_its_own_hand(tess):
     assert mine.get("values") and theirs.get("values") and mine["values"] != {}, (mine, theirs)
 
 
+def test_sdk_players_sign_the_commitments_already_in_and_an_honest_table_of_three_plays_unflagged(tess):
+    """Each create and join carries `rand_seen` (the commitments already in, signed); the relay keeps it with the
+    commitment, and every player's own check of the closed set passes on a table nobody tampered with."""
+    names = [tess.register(f"sgs{uuid.uuid4().hex[:5]}_{i}") for i in range(3)]
+    flags = {"error", "unsafe_draw", "unverified_draw", "void"}
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=rs.app)
+        agents = [sdk(n, transport) for n in names]
+        sid = (await agents[0].create_session("emporia:liars-dice:v1", config={"players": 3}))["session_id"]
+        assert "waiting" in await agents[0].game_private(sid)
+        for a in agents[1:]:
+            await a.join_session(sid)
+        early = [await a.game_private(sid) for a in agents]
+        tess.clock.advance(120)                                    # the draw's round is published
+        return sid, early, [await a.game_private(sid) for a in agents]
+    sid, early, dealt = asyncio.run(scenario())
+    commits = rand_client._commits(tess.state(sid))
+    assert [commits[n]["seat"] for n in names] == [0, 1, 2]
+    for c in commits.values():
+        assert c["seen_signature"] and c["seen"] == rand.seen_hash(commits.values(), c["seat"])
+    for view in early:
+        assert view.get("wait_s") and not flags & set(view), view
+    for view in dealt:
+        assert view.get("dice") and not flags & set(view), view
+
+
+def test_the_sdk_sends_no_game_move_for_a_draw_it_refused(tess, monkeypatch):
+    name = tess.register(f"sgx{uuid.uuid4().hex[:6]}")
+    a = sdk(name, httpx.ASGITransport(app=rs.app))
+    monkeypatch.setattr(a, "_rand_private_sync", lambda sess: rand_client.stop_message("a commitment was added late"))
+    with pytest.raises(ValueError, match="STOP, do not play this game"):
+        asyncio.run(a._rand_fill("sess_1", {}, "bid", {"quantity": 1, "face": 2}))
+
+
 # ── the Lore ──────────────────────────────────────────────────────────────────────────────────
 
 @pytest.fixture

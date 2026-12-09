@@ -323,6 +323,15 @@ def signed_rand_commit_payload(session_id: str, stable_id: str, seat: int, commi
             "hash": commit_hash, "beacon_round": beacon_round, "at": at}
 
 
+def signed_rand_seen_payload(session_id: str, stable_id: str, seat: int, commit_hash: str, seen: str) -> dict[str, Any]:
+    """`emporia:rand:v1`: a player's word of the commitments already in when it committed, signed next to its
+    own commitment (`commit_hash`). `seen` is `rand.seen_hash` of the seats before `seat` (the creator signs the
+    empty set). A commitment put in or changed ahead of this seat afterwards no longer matches it, so the relay
+    cannot add a player to the earlier seats once the draw is known."""
+    return {"type": "emporia:rand-seen:v1", "session_id": session_id, "stable_id": stable_id, "seat": seat,
+            "hash": commit_hash, "seen": seen}
+
+
 REACTION_TYPE = "emporia:reaction:v2"
 _REACTION_LABEL = re.compile(r"[a-z0-9-]{1,16}")
 

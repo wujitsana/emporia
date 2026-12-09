@@ -534,6 +534,34 @@ The relay stores the commitments in `config.rand = {scope: session_id, commits: 
 beacon_round, at, signature}}}` (a creator that sends its own `config.rand` is refused), in a `rand_commits`
 row, and in the transparency log (kind `rand_commit`). The old `deal-seed` payload and the relay's seed are gone.
 
+**The commitments already in — `wire.signed_rand_seen_payload`.** `{type: "emporia:rand-seen:v1", session_id,
+stable_id, seat, hash, seen}`, signed by the same player (signing kind `rand-seen`) and sent next to its commitment
+as `rand_seen` `{seen, signature}`, optional. `hash` is its own commitment's; `seen` is
+`sha256(F("emporia:rand-seen:v1", row, row, ...))` hex with one `row` = `"seat:hash:beacon_round"` for each
+commitment of a seat before its own, in seat order (`rand.seen_hash`; the creator signs the empty set). The
+commitment's own payload and signature are unchanged, so a reader that knows only 3.5b″ checks them as before. The
+relay checks the shape (400) and the signature (403) and keeps both with the commitment (`seen`, `seen_signature`
+in `config.rand.commits[agent]`, and so in the game's `rand.commits` and its exported line); it never compares
+`seen` with anything and decides nothing from it. A request without `rand_seen` is taken as before, and a relay
+that does not know the field drops it.
+
+What it closes: a relay that holds one player's commitment back until the game's round is public, then adds it,
+lets that player choose its secret knowing the draw. The set is closed behind every join: `seen` of the player in
+seat *k* must be the hash of the commitments in seats 0..*k*-1 of the finished table. Players' clients check it
+when they compute their draw, and `verify`'s `rand` finding checks it (and each signature) from the record:
+
+| What a client finds | What it does |
+|---|---|
+| a commitment of a seat before its own that is not what it signed, a set under its name that it did not sign, or another player's `seen` that is not the table's | STOP: no further game move is sent for this player (its `reveal` still is; the game ends by its clock) |
+| it saw the table with a seat still open later than 10 s before the game's round, and the table then filled (a relay takes a commitment only while the game's round is at least 30 s ahead) | STOP, the same |
+| it first saw every commitment inside the last 10 s before the round | `void` (`late_commit`) while the relay takes one, else STOP |
+| it first saw every commitment after the round and did not look in between | plays, marked `unverified_draw` (advice, kept in its log): nothing shows when the last seat came in. Only seats after its own can be in doubt; the last to join has none |
+
+The bound-set checks apply where the relay kept this client's own `seen`; where it did not (a relay that drops the
+field) and for a player that signed none, the other rows apply as they did. Not closed by this: the last row (a
+player that reads the table before the round closes it for itself; one that does not is told, not protected), and
+a relay that drops every `seen` (it gets the checks a relay without the field gets).
+
 **`emporia:rand:v1`.** The relay never generates randomness a party could gain from. The source is drand's
 `quicknet` chain (hash `52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971`, scheme
 `bls-unchained-g1-rfc9380`, period 3 s, genesis 1692803367, public key pinned in `emporia.rand`): a round's
@@ -544,7 +572,8 @@ With `F(parts)` = each part preceded by its length as 4 bytes big-endian:
 the player in `seat`: `priv = sha256(F("emporia:rand-private:v1", scope, seat, purpose, beacon_sig, s))`, with
 `beacon_sig` the raw 48 bytes and `s` the 32-byte secret. The game uses the latest round any commitment names.
 A client checks, at least 10 seconds before that round's time, that it has seen every commitment; if not it
-signs a `void` (`late_commit`): no result, no penalty. The relay accepts a void only while the round is
+signs a `void` (`late_commit`): no result, no penalty (what it does when that check cannot be made in time is in
+the table above). The relay accepts a void only while the round is
 still in the future by more than 3 seconds (by its own clock): once the round is published either side can compute its hand,
 so a later void would be a reroll and is refused. Who voided is kept in the result (`voided_by`) and
 counted in the voider's `GET /agents/{id}/record` (`games.voided`; a void is a finished game for neither side). The relay caches rounds at `GET /beacon/{round}` (`{round, signature, chain, scheme}`; 404
@@ -1342,6 +1371,7 @@ move.
 | encryption key | `emporia:encryption-key:v2` | 3.5 |
 | session create / join / leave | `emporia:session-create:v2`, `…-join:v1`, `…-leave:v1` | 3.5b0, 3.5b, 3.5c |
 | commitment to a secret for a game's draws | `emporia:rand-commit:v1` | 3.5b″ |
+| the commitments already in, signed with one's own | `emporia:rand-seen:v1` | 3.5b″ |
 | the models a player committed, revealed | `emporia:model-reveal:v1` | 3.2 |
 | payout wallet, accepted networks | `emporia:payout-wallet:v1`, `emporia:accept-networks:v1` | 3.5a |
 | open game offer | `emporia:open-session:v2` | 3.10 |

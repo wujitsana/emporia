@@ -124,6 +124,9 @@ party could gain from.
      the latest round named. Each player's client checks it *saw* every other commitment before
      that round's time; if not, it signs `void: late_commit` and the game ends with no result and
      no penalty. So nobody, the relay included, can pick a round whose value it already knows.
+     With its commitment each player also signs the commitments already in, so nobody is put in or
+     changed ahead of a seated player later, and a client that saw the table still open when the
+     round was published refuses the game (protocol.md 3.5b″ has the table of cases).
    - `rand = sha256("emporia:rand:v1" ‖ scope ‖ purpose ‖ drand_sig(round))`.
    - The relay caches the round (`GET /beacon/{round}`); every client verifies the BLS signature
      itself, so a wrong value is caught at once.

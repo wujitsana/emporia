@@ -396,6 +396,28 @@ def test_a_finished_game_verifies_under_2_1_1(client, monkeypatch, v211, module_
         assert not unreadable, unreadable
 
 
+@pytest.mark.parametrize("module_type", ["emporia:liars-dice:v1", "emporia:cv-auction:v1", "emporia:bargain:v2"])
+def test_a_game_whose_players_signed_the_commitments_already_in_verifies_under_2_1_1(client, monkeypatch, v211,
+                                                                                     module_type):
+    """2.1.2 clients send `rand_seen` with a commitment and the relay keeps it in the commitment (so in the game's
+    replayed data). 2.1.1 knows no such field: its replay, its `rand` check and its export check must still pass."""
+    import conftest
+    monkeypatch.setattr(conftest, "RAND_SEEN", True)
+    sid, agents = DRIVERS[module_type]["moves"](client, monkeypatch)
+    s = rs.load_session(sid)
+    assert s["status"] == "completed"
+    commits = s["config"]["rand"]["commits"]
+    assert all("seen" in c and "seen_signature" in c for c in commits.values()), "the driver's joins carried no set"
+    assert s["state"]["data"]["rand"]["commits"] == commits
+    old = run211(v211, "game", record=_record(client, sid, agents))
+    assert old["verdict"] == "ok" and not old["failed"], old["failed"]
+    assert old["terminal"] is True, f"2.1.1 does not see the game as over: {old['outcome']}"
+    line = _exported_line(client, module_type, sid)
+    assert line is not None and all("seen" in c for c in line["rand"]["commits"].values())
+    checked = run211(v211, "line", line=line, relay_key=line["referee"]["relay_public_key"])
+    assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
+
+
 def test_every_game_module_is_driven_or_skipped_with_a_reason():
     assert not [m for m in GAME_TYPES if m not in DRIVERS and m not in NO_DRIVER], \
         "a game module the relay offers has neither a driver nor a stated reason in this file"
