@@ -704,3 +704,27 @@ def test_the_version_helper():
     from emporia import hermes_version as hv
     assert hv.supports_lazy_mcp((0, 23, 2)) and hv.supports_lazy_mcp((1, 0, 0))
     assert not hv.supports_lazy_mcp((0, 23, 1)) and not hv.supports_lazy_mcp(None)
+
+
+def test_setup_keeps_the_relays_own_settings_out_of_an_agents_config(tmp_path, monkeypatch):
+    """A relay setting that sits in an existing profile's `env:` block is not carried into the agent's config."""
+    import os
+    from unittest.mock import patch
+
+    import yaml
+
+    from emporia import agent_env
+
+    relay = tmp_path / "profiles" / "relay_profile"
+    agent = tmp_path / "profiles" / "agent_r"
+    for d in (relay, agent):
+        d.mkdir(parents=True)
+    (relay / "config.yaml").write_text(yaml.dump({}))
+    held = {n: "1" for n in agent_env.RELAY_ONLY_NAMES} | {"EMPORIA_THREAD_LIMIT": "5"}
+    (agent / "config.yaml").write_text(yaml.dump({"env": held}))
+    _quiet_installer(monkeypatch)
+    with patch.dict(os.environ):
+        installer.create_profile(name="agent_r", relay_url="http://127.0.0.1:8088", current_profile_dir=relay)
+    env = yaml.safe_load((agent / "config.yaml").read_text())["env"]
+    assert not set(agent_env.RELAY_ONLY_NAMES) & set(env)
+    assert env["EMPORIA_THREAD_LIMIT"] == "5"
