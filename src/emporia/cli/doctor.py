@@ -145,7 +145,12 @@ def doctor_relay(rep: Report) -> dict | None:
     from emporia import beacon_clock
     if line := beacon_clock.behind_line(h.get("beacon_clock")):
         # every game that draws from drand rests on the relay's clock: a slow one is corrected, and said here
-        rep.warn(line, OPERATOR + "set that machine's clock (turn on time sync: chrony, systemd-timesyncd or the host's)")
+        fix = OPERATOR + "set that machine's clock (turn on time sync: chrony, systemd-timesyncd or the host's)"
+        if beacon_clock.too_far_behind(h.get("beacon_clock")):
+            rep.fail(line + ". That is too far for a game with a draw per turn: it refuses every move that names a "
+                            "round until the clock is set", fix)
+        else:
+            rep.warn(line, fix)
     from emporia.networks import label
     if h.get("x402_enabled"):
         rep.ok(f"USDC (x402) on {', '.join(label(n) for n in h.get('x402_networks') or [])}")

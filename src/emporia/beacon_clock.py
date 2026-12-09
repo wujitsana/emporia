@@ -56,6 +56,11 @@ _STATE: dict[str, Any] = {"best": None, "round": 0, "read_at": None, "said": 0.0
 
 #: A lag above this is said aloud (the relay's log, `/health`, `emporia doctor`): one round.
 BEHIND_NOTE_S = float(rand.PERIOD_S)
+#: A relay further behind than this plays no game with a draw per turn: a move's round is too early by the corrected
+#: clock or too far ahead of the time the move is recorded with, whichever round is named (the round a client is
+#: asked for, `CLIENT_TURN_LEAD_ROUNDS` ahead, no longer fits under `MAX_TURN_LEAD_ROUNDS`). `round_gate` refuses
+#: such a move naming the relay's clock (`clocks_apart`), and `emporia doctor` reports a failure, not a warning.
+BEHIND_FAIL_S = float((rand.MAX_TURN_LEAD_ROUNDS - rand.CLIENT_TURN_LEAD_ROUNDS) * rand.PERIOD_S)
 
 
 def _local() -> float:
@@ -137,6 +142,13 @@ def behind_line(state: Any) -> str:
         return ""
     return (f"this relay's clock is behind the beacon by {behind:.0f} s: it corrects every check of a drand round by "
             "that much, and its other times (deadlines, logs) are that late")
+
+
+def too_far_behind(state: Any) -> bool:
+    """Whether a relay's `beacon_clock` (as `/health` serves it) shows a clock too far behind for a game with a draw
+    per turn to be played there (`BEHIND_FAIL_S`)."""
+    behind = state.get("behind_s") if isinstance(state, dict) else None
+    return not isinstance(behind, bool) and isinstance(behind, int | float) and behind > BEHIND_FAIL_S
 
 
 def refresh(get: Callable[[str], dict | None] | None = None, mono: Callable[[], float] | None = None) -> float | None:

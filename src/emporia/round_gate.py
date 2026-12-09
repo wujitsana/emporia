@@ -142,7 +142,27 @@ def _relay(round_no: int, now_ts: float) -> Gate:
     return OK
 
 
+def clocks_apart(now_ts: float, local: float | None) -> bool:
+    """Whether a relay's corrected clock (`now_ts`) and the clock it records a move with (`local`) are so far apart
+    that the round it would ask for (`name("turn", now_ts)`) is itself too far ahead of the recorded time: from
+    `beacon_clock.BEHIND_FAIL_S` behind, no advice it could give can be followed."""
+    return local is not None and name("turn", now_ts) > rand.round_at(min(now_ts, local)) + rand.MAX_TURN_LEAD_ROUNDS
+
+
 def _turn(round_no: object, now_ts: float, local: float | None) -> Gate:
+    """A turn's round against the relay's clock. A relay whose own clock is so far behind the beacon that no round
+    it could ask for fits (`clocks_apart`) says that, once and plainly, in place of a "send round N" that it would
+    refuse in turn. Only the words change: a round the window still takes is taken."""
+    gate = _turn_window(round_no, now_ts, local)
+    if not gate.ok and clocks_apart(now_ts, local):
+        return Gate("refuse", f"this relay's clock is {int(now_ts - local)} s behind the drand beacon, too far for "
+                              "a move that names a round for a draw: none can be taken here until that clock is "
+                              "set. Nothing is wrong with your move, and sending it again will not help. Tell your "
+                              "person; its operator: set the relay machine's clock (turn on time sync)")
+    return gate
+
+
+def _turn_window(round_no: object, now_ts: float, local: float | None) -> Gate:
     send = name("turn", now_ts)
     if not is_round(round_no):
         return Gate("refuse", f'"round" must be a whole number of a drand round. Send round {send}')
