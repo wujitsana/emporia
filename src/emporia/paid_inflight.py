@@ -12,14 +12,17 @@ with how to check. A repeat call to the same route finds the record in `guard()`
 
   - the route answers 200 (already a member, already subscribed): `answered_free()` drops the record, nobody pays;
   - or the record has run out: its x402 authorization is past its `validBefore`, so it can no longer settle,
-    or (a Tempo payment whose transaction this process never saw: a signer's call that failed) the window
-    below has passed with the route still asking.
+    or (a Tempo transfer that was mined and failed on chain, so it moved nothing) the window below has passed
+    with the route still asking.
 
 A Tempo transfer is made by the payer itself, before the paid request: once it is sent the money is on its way
 whatever the relay answers. So what the relay is handed for it (the offer and the transaction hash) is kept in the
 record, and a repeat call hands the same transfer in again instead of making another. Such a record is never
 dropped by this host's clock or by a refusal: only the route answering 200, or its person (`emporia wallet
-release`), ends it.
+release`), ends it. `tempo.pay` knows the transaction's hash before it broadcasts, and a signer names the transfer
+in its error, so a failure after the broadcast still leaves the transfer in the record. When a signer may have
+sent one and nothing says which (no answer at all, or an answer that does not say), there is nothing to hand in
+and nothing that shows it did not go: the record is marked `hold`, and it too ends only with a 200 or its person.
 
 A Solana payment has no nonce, but it carries a memo that is its own. That memo (and, for a split entry, the
 fee leg's) is recorded before the payment is sent, with the chain's own clock: the slot and the last block
@@ -127,6 +130,14 @@ def _words(entry: dict[str, Any], check: str) -> str:
                 f"Nothing else is signed for this route, however long it takes, so you do not pay twice. Call again "
                 f"with pay_with_tempo=True: the same transfer is handed to the relay again, and nothing more is "
                 f"paid. Check: {check} If it never shows you in, ask the payee. {_release_words(entry)}")
+    if entry.get("hold"):
+        return (f"in flight: a Tempo transfer of {entry['amount']} (atomic) to {entry['payee'] or 'the payee'} for "
+                f"{entry['route']} may have been sent by your signer (memo {entry['ref'] or 'unknown'}), and its "
+                f"answer did not say which transaction it was, so it cannot be handed to the relay from here. "
+                f"Nothing more is signed for this route, on any rail, until the route shows you in or your person "
+                f"releases it: waiting does not end this hold. Check: {check} If you are not in, tell your person: "
+                f"they can look for a transfer with that memo to the payee, and release the route if there is "
+                f"none. {_release_words(entry)}")
     if entry.get("tag"):
         return (f"in flight: the payment for {entry['tag']} may have gone through. A payment of {entry['amount']} (atomic) "
                 f"to {entry['payee'] or 'the payee'} for {entry['route']} was sent and its answer never came back "
@@ -167,7 +178,8 @@ def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
     nothing about the held one. It is never dropped here; only the same tag may be paid again (`begin`), and only
     the relay's answer (`answered_free`), a refusal, or its person (`release`) ends it.
     Nor is a record that holds a Tempo transfer (`keep_credential`): the money was sent, so nothing else is signed
-    for the route on any rail, and only the Tempo retry hands the same transfer in again.
+    for the route on any rail, and only the Tempo retry hands the same transfer in again. Nor one marked `hold` (a
+    signer may have sent a transfer and did not say which): only the route's 200 or its person ends that.
     A Solana payment is looked up on chain first (`_guard_svm`)."""
     now = time.time() if now is None else now
     entry = _read(aid).get(key)
@@ -179,7 +191,7 @@ def guard(aid: str, key: str, check: str, now: float | None = None) -> None:
         entry = entries.get(key)
         if not entry:
             return
-        if float(entry.get("expires") or 0) > now or entry.get("tempo"):
+        if float(entry.get("expires") or 0) > now or entry.get("tempo") or entry.get("hold"):
             raise PaymentInFlight(_words(entry, check))
         if entry.get("tag"):
             return
@@ -313,6 +325,16 @@ def keep_credential(aid: str, key: str, credential: str) -> None:
             _write(aid, entries)
 
 
+def hold(aid: str, key: str) -> None:
+    """A Tempo transfer may have been sent for `key` and nothing says which (the signer's answer was lost, or did
+    not name it): the record no longer runs out on the clock. Only the route answering 200 or its person ends it."""
+    with _held(aid):
+        entries = _read(aid)
+        if key in entries and not entries[key].get("tempo"):
+            entries[key]["hold"] = True
+            _write(aid, entries)
+
+
 def held_credential(aid: str, key: str) -> str:
     """What to hand the relay for the Tempo transfer held for `key`, or "" when none is."""
     return str((_read(aid).get(key) or {}).get("tempo") or "")
@@ -354,11 +376,12 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
         entry["tag"], entry["tag_cents"] = plain_text(tag, 80), int(tag_cents or 0)
     with _held(aid):
         # A Solana record is never pruned here: only `_guard_svm` removes one, on the chain's word; nor is a tagged one.
-        # Nor one that holds a Tempo transfer: the money was sent.
+        # Nor one that holds a Tempo transfer (the money was sent), or is held for its person.
         entries = {k: v for k, v in _read(aid).items()
-                   if v.get("svm") or v.get("tag") or v.get("tempo") or float(v.get("expires") or 0) > now}
+                   if v.get("svm") or v.get("tag") or v.get("tempo") or v.get("hold")
+                   or float(v.get("expires") or 0) > now}
         held = entries.get(key)
-        if held and (float(held.get("expires") or 0) > now or held.get("tempo")
+        if held and (float(held.get("expires") or 0) > now or held.get("tempo") or held.get("hold")
                      or held.get("tag") != entry.get("tag")):
             raise PaymentInFlight(_words(held, "read your membership first."))
         entries[key] = entry
@@ -473,6 +496,10 @@ def unsent(aid: str, key: str, *refusals: type[BaseException]):
     except refusals as e:
         if not getattr(e, "maybe_sent", False):     # a signer's timeout or failed answer may follow a broadcast
             _forget(aid, key)
+        elif credential := str(getattr(e, "credential", "") or ""):     # the signer named the transfer it sent
+            keep_credential(aid, key, credential)
+        elif getattr(e, "hold", False):             # it may have sent one, and nothing says which
+            hold(aid, key)
         raise
     except Exception as e:
         # A transfer that was broadcast and not yet mined names itself: it is kept, and handed in on a repeat.

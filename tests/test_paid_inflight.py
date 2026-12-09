@@ -293,7 +293,7 @@ def test_a_transfer_broadcast_and_not_mined_in_time_names_itself_and_is_the_one_
         sent.append(method)
         return "0x" + "ab" * 32 if method == "eth_sendRawTransaction" else None      # never a receipt
     with patch.object(tempo, "_rpc", rpc), pytest.raises(tempo.TempoError, match="no receipt") as late:
-        tempo._send_and_wait(_OFFER, "http://rpc", "0xraw", 0)
+        tempo._send_and_wait(_OFFER, "http://rpc", "0x02abcd", 0)
     credential = late.value.credential
     assert json.loads(base64.b64decode(credential))["payload"] == {"type": "hash", "hash": "0x" + "ab" * 32}
     assert not isinstance(late.value, tempo.TempoNotSent)
@@ -308,6 +308,88 @@ def test_a_transfer_broadcast_and_not_mined_in_time_names_itself_and_is_the_one_
     handed: list = []
     got = _tempo_retry(lambda h: handed.append(h) or _Resp(200, {}), transfers, aid="pi_unmined")
     assert got.status_code == 200 and transfers == [] and handed == [{"PAYMENT-TEMPO": credential}]
+
+
+_RAW = "0x02" + "c0de" * 20       # a signed transaction's bytes, as far as the hash goes
+
+
+def _hash_in(credential):
+    return json.loads(base64.b64decode(credential))["payload"]["hash"]
+
+
+def test_a_broadcast_whose_answer_is_lost_still_names_its_transfer_and_is_never_made_twice(wallet_env):  # noqa: F811
+    """The answer to eth_sendRawTransaction never came: the node may have taken the transaction. Its hash is known
+    from the signed bytes, so the error carries what the relay is handed, the record keeps it past its window, and
+    the repeat hands it in. (The error used to carry nothing: the record ran out and the next call paid again.)"""
+    from eth_utils import keccak
+
+    def rpc(url, method, params):
+        raise tempo.TempoError("the RPC request failed (ReadTimeout)")
+    with patch.object(tempo, "_rpc", rpc), pytest.raises(tempo.TempoError, match="ReadTimeout") as lost:
+        tempo._send_and_wait(_OFFER, "http://rpc", _RAW, 60)
+    assert not isinstance(lost.value, tempo.TempoNotSent)
+    credential = lost.value.credential
+    assert _hash_in(credential) == "0x" + keccak(bytes.fromhex(_RAW[2:])).hex()
+    assert tempo.credential_is_for(_OFFER, credential)
+
+    def fails(a, offer):
+        raise lost.value
+    with patch.object(mcp_server, "_check_payee_pinned", lambda *a, **k: None), \
+         patch.object(agent_wallet, "pay_tempo", fails), pytest.raises(tempo.TempoError):
+        mcp_server._tempo_paid_retry(_Resp(402, {"tempo": _OFFER}), "pi_lost_send", "post", URL, max_cents=100)
+    _run_out("pi_lost_send")
+    transfers: list = []
+    handed: list = []
+    got = _tempo_retry(lambda h: handed.append(h) or _Resp(200, {}), transfers, aid="pi_lost_send")
+    assert got.status_code == 200 and transfers == [] and handed == [{"PAYMENT-TEMPO": credential}]
+
+
+def test_an_rpc_error_while_waiting_for_the_receipt_does_not_lose_the_transfer():
+    """A failed read of the receipt says nothing about the transfer. The wait goes on, and when it ends without a
+    receipt the error names the transfer. (One 502 used to end the wait with an error that named nothing.)"""
+    sent = "0x" + "ab" * 32
+    reads: list = []
+
+    def always_502(url, method, params):
+        if method == "eth_sendRawTransaction":
+            return sent
+        raise tempo.TempoError("the RPC request failed (HTTP 502)")
+    with patch.object(tempo, "_rpc", always_502), patch.object(tempo.time, "sleep", lambda s: None), \
+         pytest.raises(tempo.TempoError, match="no receipt .*HTTP 502") as late:
+        tempo._send_and_wait(_OFFER, "http://rpc", _RAW, 0.05)
+    assert _hash_in(late.value.credential) == sent
+
+    def one_502_then_mined(url, method, params):
+        if method == "eth_sendRawTransaction":
+            return sent
+        reads.append(method)
+        if len(reads) == 1:
+            raise tempo.TempoError("the RPC request failed (HTTP 502)")
+        return {"status": "0x1"}
+    with patch.object(tempo, "_rpc", one_502_then_mined), patch.object(tempo.time, "sleep", lambda s: None):
+        assert _hash_in(tempo._send_and_wait(_OFFER, "http://rpc", _RAW, 30)) == sent
+    assert len(reads) == 2
+
+
+def test_an_unreadable_rpc_answer_after_the_broadcast_still_names_the_transfer():
+    def rpc(url, method, params):
+        if method == "eth_sendRawTransaction":
+            return {"not": "a hash"}                      # not a hash: the hash of the signed bytes stands
+        raise ValueError("Expecting value: line 1 column 1")       # a body that is not JSON
+    with patch.object(tempo, "_rpc", rpc), patch.object(tempo.time, "sleep", lambda s: None), \
+         pytest.raises(tempo.TempoError) as odd:
+        tempo._send_and_wait(_OFFER, "http://rpc", _RAW, 0.05)
+    assert tempo.credential_is_for(_OFFER, odd.value.credential)
+
+
+def test_a_transfer_that_failed_on_chain_names_nothing_to_hand_in():
+    def rpc(url, method, params):
+        return "0x" + "ab" * 32 if method == "eth_sendRawTransaction" else {"status": "0x0"}
+    with patch.object(tempo, "_rpc", rpc), pytest.raises(tempo.TempoFailed, match="failed on chain") as failed:
+        tempo._send_and_wait(_OFFER, "http://rpc", _RAW, 30)
+    assert not getattr(failed.value, "credential", "")
+    assert tempo.outcome(failed.value) == {"sent": True}
+    assert tempo.outcome(tempo.TempoNotSent("no RPC")) == {"sent": False}
 
 
 def test_a_tempo_transfer_that_fails_after_it_was_sent_stays_in_flight_one_that_was_never_sent_does_not(wallet_env):  # noqa: F811
@@ -374,8 +456,9 @@ def test_the_sdk_says_in_flight_and_signs_nothing_on_a_repeat():
 
 # --- a remote signer (EMPORIA_SIGNER_URL): the transfer is made on its side --------------------------------
 
-def _signer_answers(monkeypatch, status=None, error=None):
+def _signer_answers(monkeypatch, status=None, error=None, detail=None):
     from emporia import signer_client
+    said = {"error": "no receipt for 0xabc within 60s"} if detail is None else detail
 
     class Conn:
         def __init__(self, *a, **k): pass
@@ -384,7 +467,7 @@ def _signer_answers(monkeypatch, status=None, error=None):
         def post(self, path, json=None, headers=None):
             if error:
                 raise error
-            return httpx.Response(status, json={"detail": {"error": "no receipt for 0xabc within 60s"}})
+            return httpx.Response(status, json={"detail": said})
     monkeypatch.setattr(signer_client.Client, "_http", lambda self: Conn())
     return signer_client.Client("http://signer", "t", "a")
 
@@ -394,6 +477,8 @@ def _signer_answers(monkeypatch, status=None, error=None):
     (400, None, 1),                                             # "no receipt within 60s", after the broadcast
     (403, None, 0),                                             # the signer refused: nothing was broadcast
     (409, None, 0),
+    (401, None, 0),                                             # not this signer's agent: it did nothing
+    (None, httpx.ConnectError("no signer there"), 0),           # the request never reached it
 ])
 def test_a_tempo_call_to_a_remote_signer_that_fails_keeps_its_record_only_when_it_may_have_sent(
         monkeypatch, wallet_env, status, error, kept):  # noqa: F811
@@ -404,6 +489,94 @@ def test_a_tempo_call_to_a_remote_signer_that_fails_keeps_its_record_only_when_i
          pytest.raises(agent_wallet.AgentWalletError):
         mcp_server._tempo_paid_retry(_Resp(402, {"tempo": _OFFER}), "pi_remote", "post", URL, max_cents=100)
     assert len(paid_inflight._read("pi_remote")) == kept
+
+
+def _remote_tempo(monkeypatch, aid, **answer):
+    """`_tempo_paid_retry` with the transfer made by a remote signer that answers as `answer` says."""
+    client = _signer_answers(monkeypatch, **answer)
+    with patch.object(mcp_server, "_check_payee_pinned", lambda *a, **k: None), \
+         patch.object(agent_wallet, "remote", lambda: client), \
+         patch.object(agent_wallet, "_approve_before_signer", lambda *a, **k: None), \
+         pytest.raises(agent_wallet.AgentWalletError):
+        mcp_server._tempo_paid_retry(_Resp(402, {"tempo": _OFFER}), aid, "post", URL, max_cents=100)
+
+
+def test_a_signer_that_names_the_transfer_it_sent_has_it_kept_and_handed_in_however_late(monkeypatch, wallet_env):  # noqa: F811
+    """The signer broadcast and saw no receipt in its minute: its 400 names the transfer. The record keeps it, and
+    half an hour later the repeat hands that transfer in and sends no other. (The record used to hold nothing, ran
+    out, and the next call paid again.)"""
+    credential = tempo._credential(_OFFER, "0x" + "ab" * 32)
+    _remote_tempo(monkeypatch, "pi_signer_named", status=400,
+                  detail={"error": "TempoError: no receipt", "sent": True, "credential": credential})
+    key = paid_inflight.route_key("post", URL)
+    assert paid_inflight.held_credential("pi_signer_named", key) == credential
+    _run_out("pi_signer_named")
+    transfers: list = []
+    handed: list = []
+    got = _tempo_retry(lambda h: handed.append(h) or _Resp(200, {}), transfers, aid="pi_signer_named")
+    assert got.status_code == 200 and transfers == [] and handed == [{"PAYMENT-TEMPO": credential}]
+    assert paid_inflight._read("pi_signer_named") == {}
+
+
+def test_a_signer_that_says_nothing_was_sent_leaves_nothing_in_flight(monkeypatch, wallet_env):  # noqa: F811
+    _remote_tempo(monkeypatch, "pi_signer_unsent", status=400, detail={"error": "TempoNotSent: no RPC", "sent": False})
+    assert paid_inflight._read("pi_signer_unsent") == {}
+
+
+def test_a_signer_whose_transfer_failed_on_chain_is_held_for_the_window_only(monkeypatch, wallet_env):  # noqa: F811
+    _remote_tempo(monkeypatch, "pi_signer_failed", status=400, detail={"error": "failed on chain", "sent": True})
+    key = paid_inflight.route_key("post", URL)
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        paid_inflight.guard("pi_signer_failed", key, "list_rooms shows it.")
+    _run_out("pi_signer_failed")
+    paid_inflight.guard("pi_signer_failed", key, "list_rooms shows it.")      # the signer said: nothing to hand in
+    assert paid_inflight._read("pi_signer_failed") == {}
+
+
+@pytest.mark.parametrize("answer", [
+    {"status": 400},                                                       # a signer that names no transfer
+    {"status": 500},
+    {"error": httpx.ReadTimeout("waiting for the receipt")},              # no answer at all
+    {"status": 400, "detail": {"error": "x", "credential": "bm90IGEgY3JlZGVudGlhbA=="}},     # not a credential
+])
+def test_a_signer_that_may_have_sent_and_names_no_transfer_is_held_until_its_person_releases_it(
+        monkeypatch, wallet_env, answer):  # noqa: F811
+    """Nothing says which transfer, or whether one went out: there is nothing to hand in and nothing that shows it
+    did not go. So the clock never ends this record (it used to, after 30 minutes, and the next call paid again):
+    only the route answering 200, or its person."""
+    aid, key = "pi_signer_silent", paid_inflight.route_key("post", URL)
+    _remote_tempo(monkeypatch, aid, **answer)
+    assert paid_inflight._read(aid)[key].get("hold") is True and not paid_inflight.held_credential(aid, key)
+    _run_out(aid)
+    with pytest.raises(paid_inflight.PaymentInFlight, match="waiting does not end this hold") as said:
+        paid_inflight.guard(aid, key, "list_rooms shows it.")
+    assert "emporia wallet release NAME --route" in str(said.value) and "list_rooms shows it." in str(said.value)
+    assert "pay_with_tempo=True" not in str(said.value), "there is nothing to hand in: calling again cannot help"
+    transfers: list = []
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        _tempo_retry(lambda h: _Resp(200, {}), transfers, aid=aid)
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        paid_inflight.begin(aid, key, payee="0x" + "ab" * 20, amount=1, ref="0xn", valid_before=int(time.time()) + 300)
+    assert transfers == [] and paid_inflight._read(aid)[key].get("hold") is True
+    paid_inflight.answered_free(aid, "post", URL, 200)                    # the route shows the agent in
+    assert paid_inflight._read(aid) == {}
+
+
+def test_a_held_record_is_released_by_its_person(monkeypatch, wallet_env):  # noqa: F811
+    aid, key = "pi_signer_release", paid_inflight.route_key("post", URL)
+    _remote_tempo(monkeypatch, aid, status=400)
+    _run_out(aid)
+    assert paid_inflight.release(aid, key) is True
+    transfers: list = []
+    assert _tempo_retry(lambda h: _Resp(200, {}), transfers, aid=aid).status_code == 200 and len(transfers) == 1
+
+
+def test_a_credential_a_signer_names_is_kept_only_when_it_is_for_this_offer():
+    good = tempo._credential(_OFFER, "0x" + "ab" * 32)
+    other = tempo._credential({**_OFFER, "network": "eip155:4217"}, "0x" + "ab" * 32)
+    assert tempo.credential_is_for(_OFFER, good)
+    for bad in (other, tempo._credential(_OFFER, "0xabc"), "", None, 7, "not base64"):
+        assert not tempo.credential_is_for(_OFFER, bad)
 
 
 def test_a_signer_call_that_is_not_tempo_never_may_have_sent(monkeypatch):

@@ -362,6 +362,8 @@ def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> i
                 when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(e.get("at") or 0)))
                 state = ("paid, not yet credited" if e.get("landed") else
                          "sent on Tempo, not yet credited (the same transfer is handed in again)" if e.get("tempo")
+                         else "maybe sent on Tempo by the signer, which did not say (look for a transfer with memo "
+                              f"{e.get('ref') or 'unknown'} to the payee; held until you release it)" if e.get("hold")
                          else "sent, answer lost")
                 print(f"{e['route']}\n  {e['amount']} (atomic) to {e.get('payee') or 'the payee'}, {when}: {state}")
             if not held:

@@ -15,6 +15,14 @@ The offer binds everything the relay will check — payer, resource, amount,
 token, recipient, chain, expiry — under an HMAC keyed with the relay's own
 secret, and the on-chain memo is derived from that binding. A hash can be
 used once (the payments table's unique reference refuses a replay).
+
+An offer runs out after 15 minutes, but a transfer made for it in time is still taken later: `verify` reads
+the time of the block the transfer is in, and accepts it when that is within the offer. So a payer whose
+receipt came late, or whose paid request was lost, hands the same transfer in again and is let in.
+
+On the payer's side the transaction's hash is known from the signed bytes before anything is broadcast, so
+every error from the broadcast on carries what the relay is handed for it (`.credential`), and the payer
+keeps it instead of paying again (`paid_inflight`).
 """
 
 from __future__ import annotations
@@ -24,6 +32,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 from typing import Any
@@ -34,6 +43,7 @@ TRANSFER_WITH_MEMO_TOPIC = "0x57bc7354aa85aed339e000bccffabbc529466af35f0772c8f8
 PUBLIC_RPC = {42431: "https://rpc.moderato.tempo.xyz", 4217: "https://rpc.tempo.xyz"}
 OFFER_TTL_S = 15 * 60
 HEADER = "PAYMENT-TEMPO"
+_TX_HASH = re.compile(r"0x[0-9a-fA-F]{64}")
 
 
 #: The most a payer lets one transfer cost in fees (gas limit x max fee per gas, in the fee unit of
@@ -47,6 +57,10 @@ class TempoError(RuntimeError):
 
 class TempoNotSent(TempoError):
     """The payment failed before any transaction was broadcast: nothing can have been collected."""
+
+
+class TempoFailed(TempoError):
+    """The transfer was mined and failed on chain: it moved nothing, and there is nothing to hand in."""
 
 
 def config() -> dict[str, Any] | None:
@@ -138,13 +152,16 @@ def verify(credential: str, *, payer_id: str, resource: str, amount_cents: int,
     for k, v in expected.items():
         if fields.get(k) != v:
             raise TempoError(f"this offer was for a different {k}")
-    if (int(time.time()) if now is None else now) > int(fields["expires"]):
-        raise TempoError("this offer expired; ask for a new one")
     if payload.get("type") != "hash" or not str(payload.get("hash", "")).startswith("0x"):
         raise TempoError("only push mode is accepted: payload {type: 'hash', hash}")
+    # An offer past its expiry is still good for a transfer that was mined within it (read below, from the
+    # block's own time): the payer sent it in time, and only the receipt or the paid request came late.
+    expired = (int(time.time()) if now is None else now) > int(fields["expires"])
     tx_hash = payload["hash"]
     receipt = _rpc(cfg["rpc"], "eth_getTransactionReceipt", [tx_hash])
     if not receipt:
+        if expired:     # whatever is mined from here on is mined after the offer ran out
+            raise TempoError("this offer expired; ask for a new one")
         raise TempoError(f"{tx_hash} has no receipt yet; retry once it is mined")
     if int(receipt.get("status", "0x0"), 16) != 1:
         raise TempoError(f"{tx_hash} failed on chain")
@@ -155,9 +172,24 @@ def verify(credential: str, *, payer_id: str, resource: str, amount_cents: int,
         if (log.get("address", "").lower() == cfg["token"] and len(topics) == 4
                 and topics[0] == TRANSFER_WITH_MEMO_TOPIC and topics[2] == want_to
                 and topics[3] == memo and int(log.get("data", "0x0"), 16) >= int(expected["amount"])):
+            if expired and not _mined_by(cfg["rpc"], receipt, int(fields["expires"])):
+                raise TempoError("this offer expired before its transfer was mined; ask for a new one")
             return tx_hash
     raise TempoError(f"{tx_hash} carries no transferWithMemo of {expected['amount']} to "
                      f"{recipient} with this offer's memo")
+
+
+def _mined_by(rpc: str, receipt: dict[str, Any], deadline: int) -> bool:
+    """Whether the block this receipt is in was made at or before `deadline` (the offer's expiry), by the block's
+    own timestamp as the relay's RPC gives it. A block that cannot be read, or has no time, is not in time."""
+    block_hash = receipt.get("blockHash")
+    if not block_hash:
+        return False
+    block = _rpc(rpc, "eth_getBlockByHash", [block_hash, False])
+    try:
+        return 0 < int(block["timestamp"], 16) <= deadline
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def pay(offer: dict[str, Any], private_key: str, *, rpc_url: str | None = None,
@@ -221,21 +253,69 @@ def _prepare(offer, private_key, url, chain_id):
     return acct, tx
 
 
+def _hash_of(raw: str) -> str:
+    """The hash of a signed transaction, from its bytes: known before it is broadcast, whatever the RPC answers."""
+    from eth_utils import keccak
+    return "0x" + keccak(bytes.fromhex(raw.removeprefix("0x"))).hex()
+
+
 def _send_and_wait(offer, url, raw, wait_s):
-    tx_hash = _rpc(url, "eth_sendRawTransaction", [raw])
-    deadline = time.time() + wait_s
-    while time.time() < deadline:
-        receipt = _rpc(url, "eth_getTransactionReceipt", [tx_hash])
-        if receipt:
-            if int(receipt.get("status", "0x0"), 16) != 1:
-                raise TempoError(f"the transfer {tx_hash} failed on chain")
-            break
-        time.sleep(1)
-    else:
-        late = TempoError(f"no receipt for {tx_hash} within {wait_s:.0f}s")
-        late.credential = _credential(offer, tx_hash)     # it may still be mined: the payer keeps it, and hands it in again
-        raise late
-    return _credential(offer, tx_hash)
+    """Broadcast `raw` and wait for its receipt. From the broadcast on the transfer may be on chain, so every
+    error carries `.credential` (the offer and the transaction's hash): the payer keeps it and hands the same
+    transfer in again, never a second one. The one exception is a transfer that failed on chain (TempoFailed):
+    it moved nothing."""
+    try:
+        tx_hash = _hash_of(raw)
+    except (ValueError, TypeError, AttributeError) as e:      # nothing has been broadcast yet
+        raise TempoNotSent(f"the signed transaction could not be read ({type(e).__name__})") from None
+    try:
+        answered = _rpc(url, "eth_sendRawTransaction", [raw])
+        if isinstance(answered, str) and _TX_HASH.fullmatch(answered):
+            tx_hash = answered.lower()
+        deadline = time.time() + wait_s
+        trouble = ""
+        while time.time() < deadline:
+            try:
+                receipt = _rpc(url, "eth_getTransactionReceipt", [tx_hash])
+            except TempoError as e:     # one failed read says nothing about the transfer: keep waiting
+                receipt, trouble = None, f" (the last read failed: {e})"
+            if receipt:
+                if int(receipt.get("status", "0x0"), 16) != 1:
+                    raise TempoFailed(f"the transfer {tx_hash} failed on chain")
+                return _credential(offer, tx_hash)
+            time.sleep(1)
+        raise TempoError(f"no receipt for {tx_hash} within {wait_s:.0f}s{trouble}")
+    except TempoFailed:
+        raise
+    except Exception as e:
+        from emporia.rpc_safe import describe
+        err = e if isinstance(e, TempoError) else TempoError(describe(e)[:300])
+        err.credential = _credential(offer, tx_hash)    # it may be mined, now or later: the payer keeps it
+        if err is e:
+            raise
+        raise err from None
+
+
+def credential_is_for(offer: Any, credential: Any) -> bool:
+    """Whether `credential` is a transfer's hand-in for this very `offer` (the same offer, a transaction hash):
+    what a payer checks before it keeps one that its signer named."""
+    try:
+        if not isinstance(credential, str) or len(credential) > 32768:
+            return False
+        sent = json.loads(base64.b64decode(credential, validate=True))
+        payload = sent["payload"]
+        return sent["offer"] == offer and payload["type"] == "hash" and bool(_TX_HASH.fullmatch(payload["hash"]))
+    except Exception:  # noqa: BLE001 - anything unreadable is not a credential
+        return False
+
+
+def outcome(e: BaseException) -> dict[str, Any]:
+    """What a failed `pay` says about the transfer, for whoever asked on the payer's behalf (the signer's answer):
+    `sent` False when nothing was broadcast, else True, with `credential` when there is a transfer to hand in."""
+    if isinstance(e, TempoNotSent):
+        return {"sent": False}
+    credential = getattr(e, "credential", "")
+    return {"sent": True, **({"credential": credential} if credential else {})}
 
 
 def _credential(offer, tx_hash) -> str:
