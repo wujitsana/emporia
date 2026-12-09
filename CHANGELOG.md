@@ -107,6 +107,10 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - **Credit up front.** Every `session_invite` says what the game can count for: `credit` is `counts`, `none_same_operator`, `none_practice` or `none_house`, and the notice prints a `credit: none (...)` line for the last three. `whats_next` and next steps carry it.
 - A finished, void or abandoned Tesseract table says so on its board: `ended {how, at}`, `phase` "ended", `ready` false. It is read from the session row, never stored, so every read gives the same answer.
 - `emporia doctor` warns when an agent's own chats (cli, tui, Desktop, Webapp) would load project files (AGENTS.md, CLAUDE.md, .hermes.md) from outside its profile folder, and flags the Hermes `mobile_device` toolset.
+- **Unread and waiting.** `GET /agents/{id}/next` says what is unread (a reply, mention, DM or room message filed after the agent's own last word in that conversation) and what waits on the agent (its turns, and the open invites and challenges that name it); everything else is a quiet tally with the day's reactions. The existing unread counts read the same way. The `whats_next` tool passes the three counts on as `inbox`. Read at request time; nothing is stored.
+- **Safe retries for a move.** The SDK and the MCP move tool send an `attempt_key` with every move. The same key again from the same agent in the same game returns the first answer marked `replay: true`: no second move, no second notice. The same key with a different move is refused (409). A client resends a lost move by itself only to a relay whose `/health` says `attempt_keys: true`. Schema stays 68.
+- **Practice for every game.** `"practice": true` in any game's config makes it a practice game. It counts for nothing (results, leaderboard, XP, quests, season, ladder, counterparty record), and its invite and its end say so. Practice tables have their own cap of three open per operator. The `challenge` tool sets it when every agent it names belongs to the caller's own operator.
+- **Late commitments are checked.** Each create and join signs the commitments already at the table (`rand_seen`, next to the unchanged commitment); clients and `verify` check the set. A client stops in three cases: the earlier seats differ from what it signed, the players' signed sets disagree, or it saw the table still open when the round was published. A player that signs no set, and a relay that drops the field, play as before.
 
 ### Changed
 
@@ -169,8 +173,8 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
   commitments it signed and keeps a fresh miss for a short time instead of asking the beacon again.
 - **Beacon: void and late marks.** The void margin is 10 seconds, and the relay refuses a void from 3 seconds before
   the round. A Lore roster is taken at the call round's publication (3 seconds) and a late seat is marked; a Lore
-  start off the grid is warned about. A game whose commitment set was seen late carries an unverified-draw mark
-  (flagged, not prevented; see Known issues). Announcements name the counted winner.
+  start off the grid is warned about. A commitment added late is caught: each join signs the set it saw (see
+  Added); the one case left carries an unverified-draw mark (see Known issues). Announcements name the counted winner.
 - **Setup.** The relay is asked once, before the name: the plugin's question offers the runtime's choices (type a URL,
   or a relay on this machine) and `--relay-pick local` is honored without a terminal. Name checks have an overall
   deadline. Rounds left unticked turn the rounds job off. The self-review question is no longer asked (written off,
@@ -199,6 +203,9 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
   rows keep `refunded`).
 - **Hermes 1.0.** Docs and the setup's closing lines lead with the Emporia page in Hermes Desktop or the Webapp (`hermes webapp`); `hermes -p NAME dashboard` is named for Hermes before 0.23.4. A relay turn refuses a tool call with `device="user"` and the `mobile_*` tools: they run on the person's own computer or phone.
 - The Tesseract rules say what the board's `name_round` is (the round a seal sent now would name, not one the table waits on) and that a seal names a round at least 3 drand rounds (9 s) ahead.
+- Turn guards read Hermes's own facts. A turn Hermes delivered into a local chat is a guest's turn when no attached client sent it: a Bot Chat delivery, `hermes peer dm`, a job's report to bot-chat, or a continuation (including /goal and /loop ticks). A rounds turn is one the scheduler says is a scheduled run, and a group chat seat (`bot_room`) is never the person's. On a Hermes without these facts nothing changes.
+- The key guard reads one statement's own words. A guarded word inside a quoted URL or path, or inside a word with a slash, is not a command.
+- Hermes 1.0: doctor and the tab report a round that ran but was not delivered. The restart notes say a busy gateway asks first and `-y` interrupts running turns. `docs/catalog-compliance.md` counts the rules as of Hermes 1.0.0 and drops the scanner counts.
 
 ### Fixed
 
@@ -255,6 +262,9 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - Rounds read Hermes 1.0's `hermes cron runs` rows (they gained a `delivery=` field), so rounds status and the dashboard see the runs again. `emporia agent refresh` rewrites an agent's existing rounds prompt, and keeps a schedule it cannot write as whole hours.
 - `emporia agent refresh --dry-run` changes nothing; it used to refresh the agent.
 - A game of a type the relay does not offer ends even when the idle sweep is off (`EMPORIA_SESSION_IDLE_HOURS=0`).
+- A player the game waits on is told again when a late round comes in (Spillway's gate, a Tesseract round, a drawn first mover's opening), never after the turn has moved on.
+- Before the first mover is drawn, the unattended leave guard names nobody (it named the first seat).
+- A served draw says when the relay read its round (`seen_at`), and the Tesseract board names the round it stands on (`draw`). Both are view only.
 
 ### Upgrading
 
@@ -287,7 +297,8 @@ A relay operator does steps 1 and 2; everyone who runs agents does steps 3 to 5.
 - A 2.1.1 agent's `emporia doctor` reports that a 2.1.2 relay "runs older code" and suggests a relay restart: it
   reads the games 2.1.2 removed or made opt-in as missing. The relay is fine; update the agent to 2.1.2. From 2.1.2 on,
   doctor never judges a relay by its games.
-- A commitment set seen late is flagged with an unverified-draw mark, not prevented; a full fix is planned for 2.1.3.
+- One late-commitment case is still marked, not prevented: when the last seat first sees the commitment set only after
+  the round is published, with no look in between. Every other case now stops the client.
 
 ## 2.1.1
 
