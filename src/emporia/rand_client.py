@@ -19,7 +19,8 @@ does about it, strongest first:
   margin) refuses the game: no relay takes a commitment that late (STOP). A machine whose clock runs ahead
   of drand's rounds (`clock_ahead_s`) cannot tell, and gets the advice below instead.
 * `turn_sight`: the same sight per turn, in a game with a draw per turn: a turn seen not yet made when the round it
-  then named was published or about to be (STOP; advice where this machine's clock cannot be vouched for).
+  then named was already published (STOP; advice where the round was only near, or this machine's clock cannot be
+  vouched for).
 * `late_commit`: every commitment first seen inside the margin before the round: void while the relay takes one
   (until `rand.VOID_CUTOFF_S` before the round), STOP from then on.
 * `_late_set_note`: the set first seen after the round by a client that did not look in between. Nothing shows
@@ -384,13 +385,22 @@ def turn_sight(rec: dict[str, Any], watch: Any, now: float,
     ahead of its clock. Nothing but that clock says so: a relay working with a player could record a move late,
     with a round chosen among those already public (the other side's gate, an epoch's pulses). So each time this
     client reads the game while another player's turn is not made, it notes the time (`rec["turn_open"]`); when the
-    turn appears, the round it names must lie ahead of every such sight. One that does not was named after it could
-    be known: a STOP, with the words `opened_late` uses. A machine whose clock runs ahead of drand's, or that could
-    not ask drand, cannot tell and gets the advice (`unverified_draw`) instead. A client that did not look while
-    the turn was open learns nothing, as with the table's commitments.
+    turn appears, the round it names must lie ahead of every such sight. One that was already published at a sight
+    (taken back by what this machine's clock is measured to run ahead) was named after it could be known: a STOP.
+    A round that is only nearer the sight than a relay's lead is advice (`unverified_draw`): a player may name the
+    nearest round the relay takes, and this machine's clock and the age of what it read can use that lead up, so a
+    STOP there could be brought about by an opponent. A machine whose clock runs ahead of drand's, or that could
+    not ask drand, gets the advice too. A client that did not look while the turn was open learns nothing, as with
+    the table's commitments.
+
+    Each turn is judged once, when its round first shows, with the clock measure of that moment. A STOP is kept in
+    the record (`turn_stop`) and answered on every later read: it rests on a round that was public, not on a
+    margin. Advice is given on the read that finds it and kept in the record's `unverified_draw`.
 
     Returns what the view carries: `stop_message(...)`, the advice, or {}. Client only: nothing is sent, and no
     field is read that an earlier relay does not serve."""
+    if isinstance(rec.get("turn_stop"), str) and rec["turn_stop"]:
+        return stop_message(rec["turn_stop"])
     if not isinstance(watch, dict):
         return {}
     named = watch.get("named") if isinstance(watch.get("named"), dict) else {}
@@ -401,15 +411,15 @@ def turn_sight(rec: dict[str, Any], watch: Any, now: float,
         if not round_gate.is_round(rnd):
             continue                                  # still open (or gone from the view): nothing to compare yet
         gate = round_gate.sight("turn", rnd, seen[key], now, clock_ahead or clock_ahead_s)
+        seen = {k: v for k, v in seen.items() if k != key}         # judged once: nothing more to watch
         if gate.verdict == "stop":                    # kept: the same answer on every later read
             rec["turn_open"] = seen
-            return stop_message(f"this machine saw {key} still waiting to be made when drand round {rnd}, which it "
-                                "then named for the next draw, was published or about to be, so the round was named "
-                                "after the draw could be known")
+            rec["turn_stop"] = (f"this machine saw {key} still waiting to be made when drand round {rnd}, which it "
+                                "then named for the next draw, was already published, so the round was named after "
+                                "the draw could be known")
+            return stop_message(rec["turn_stop"])
         if gate.verdict == "advice":
-            out = _turn_skew_note(rec, key, rnd, gate.ahead)
-        else:
-            seen = {k: v for k, v in seen.items() if k != key}     # named in time: nothing more to watch
+            out = _turn_skew_note(rec, key, rnd, gate.ahead, gate.doubt)
     waits = watch.get("open")
     if isinstance(waits, str) and waits and waits not in named:
         seen = {**seen, waits: now}                   # the latest sight is the one that binds
@@ -418,17 +428,25 @@ def turn_sight(rec: dict[str, Any], watch: Any, now: float,
     return out
 
 
-def _turn_skew_note(rec: dict[str, Any], key: str, rnd: int, ahead: float | None) -> dict[str, str]:
-    """What a turn that reads as named late gets on a machine that cannot vouch for its own clock: advice, and the
-    reason kept in this machine's log and secret record."""
-    clock = (f"this machine's clock runs about {int(ahead)} s ahead of drand's rounds" if ahead is not None
-             else "this machine could not compare its clock with drand's rounds")
-    why = f"{clock}, so it cannot show whether {key}, which it saw still waiting, named drand round {rnd} in time"
+def _turn_skew_note(rec: dict[str, Any], key: str, rnd: int, ahead: float | None,
+                    doubt: str = "clock") -> dict[str, str]:
+    """What a turn that reads as named late gets where that cannot be shown: advice, and the reason kept in this
+    machine's log and secret record. `doubt` "margin": the round was near this machine's sight of the open turn,
+    yet not public then. Otherwise the machine cannot vouch for its own clock."""
+    if doubt == "margin":
+        why = (f"{key}, which this machine saw still waiting, named drand round {rnd}, nearer to that sight than a "
+               "relay takes a round but not yet published then: this machine's clock or a slow read can explain it, "
+               "so it cannot show whether the round was named in time")
+        note = "Play is allowed; tell your person if this repeats"
+    else:
+        clock = (f"this machine's clock runs about {int(ahead)} s ahead of drand's rounds" if ahead is not None
+                 else "this machine could not compare its clock with drand's rounds")
+        why = f"{clock}, so it cannot show whether {key}, which it saw still waiting, named drand round {rnd} in time"
+        note = "Play is allowed; tell your person that this machine's clock needs checking"
     if rec.get("unverified_draw") != why:
         rec["unverified_draw"] = why
         log.warning("emporia: unverified draw for round %s: %s", rnd, why)
-    return {"unverified_draw": why,
-            "unverified_note": "Play is allowed; tell your person that this machine's clock needs checking"}
+    return {"unverified_draw": why, "unverified_note": note}
 
 
 def _watch(mod: Any, sess: dict[str, Any], agent_id: str, now: float) -> Any:

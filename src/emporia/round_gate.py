@@ -30,11 +30,11 @@ from emporia import beacon_clock, rand
 #: A client checks that it has seen every commitment this long before the round is published, and voids then if
 #: not: the relay refuses a void `rand.VOID_CUTOFF_S` before the round (a hand could be seen).
 VOID_MARGIN_S = 10
-#: A turn's round may be one round short of what this machine's sight of the open turn allows before it counts: the
-#: state a client reads is a moment old when it stamps it.
+#: A turn's round may be one round short of what this machine's sight of the open turn allows before it is looked
+#: at (`late`): the state a client reads is a moment old when it stamps it. Nearer than that is advice at the least.
 TURN_TOLERANCE_ROUNDS = 1
-#: A machine whose clock runs further ahead of drand's than this cannot tell a turn's round chosen late from one
-#: named in time (one round): its `turn` sight is advice, never a STOP.
+#: A machine whose clock is measured to run further ahead of drand's than this cannot tell a turn's round chosen
+#: late from one named in time (one round): its `turn` sight is advice, never a STOP.
 TURN_SKEW_S = float(rand.PERIOD_S)
 
 KINDS = ("commit", "weights", "turn", "void")
@@ -49,6 +49,9 @@ class Gate:
     verdict: str = "ok"
     words: str = ""
     ahead: float | None = None
+    #: For a `turn` sight that is advice: "clock" (this machine's clock cannot be vouched for) or "margin" (the round
+    #: is nearer the sight than a relay takes one, yet was not public then).
+    doubt: str = ""
 
     @property
     def ok(self) -> bool:
@@ -177,7 +180,7 @@ def late(kind: str, round_no: int, seen_at: float | None) -> bool:
     and `open` (a seat last seen open): inside the void margin before the round, or after it. `turn` (a turn last
     seen not yet made, whose move then named `round_no`): the relay takes a turn's round only
     `rand.MIN_TURN_LEAD_ROUNDS` ahead of its clock, so a round nearer than that to the sight (less one round of
-    tolerance) was named after it could be known. False when nothing was noted."""
+    tolerance) is looked at further (`sight`). False when nothing was noted."""
     if kind not in SIGHTS:
         raise ValueError(f"round_gate: no sight {kind!r}")
     if seen_at is None:
@@ -196,9 +199,15 @@ def sight(kind: str, round_no: int, seen_at: float | None, now: float | None = N
       (nothing shows when the last seat came in).
     * `open`: late is a `stop`, unless this machine's clock runs ahead of drand's by more than the margin
       (`ahead()`, asked only then): `advice`, with the seconds.
-    * `turn`: late is a `stop` only when this machine's clock is known not to run ahead by more than a round;
-      otherwise (ahead, or drand could not be asked) `advice`: the tolerance is one round, and a STOP that rests on
-      a clock nobody checked would end fair games."""
+    * `turn`: late is a `stop` only on what no honest game shows: the round was already published at the sight
+      itself, taken back by what this machine's clock is measured to run ahead (`ahead()`), on a machine measured
+      at most a round ahead. Then the turn was still open when its round could be read. Everything nearer than a
+      relay's lead but short of that is `advice` (`doubt` "margin"): an honest relay takes a round
+      `rand.MIN_TURN_LEAD_ROUNDS` ahead of its clock, a player may name exactly that, and this machine's clock
+      (the measure is a lower bound, a round short at the worst) and the age of the state it stamped can use the
+      whole lead up. So a STOP keeps `MIN_TURN_LEAD_ROUNDS` rounds of margin over the measure, and no player can
+      bring one about by naming the nearest round the relay takes. A clock measured further ahead, or one drand
+      could not be asked about, is `advice` too (`doubt` "clock")."""
     if not late(kind, round_no, seen_at):
         return OK
     if kind == "set":
@@ -208,4 +217,8 @@ def sight(kind: str, round_no: int, seen_at: float | None, now: float | None = N
     skew = (ahead or beacon_clock.ahead_s)()
     if kind == "open":
         return Gate("stop", ahead=skew) if skew is None or skew <= VOID_MARGIN_S else Gate("advice", ahead=skew)
-    return Gate("stop", ahead=skew) if skew is not None and skew <= TURN_SKEW_S else Gate("advice", ahead=skew)
+    if skew is None or skew > TURN_SKEW_S:
+        return Gate("advice", ahead=skew, doubt="clock")
+    if round_no <= rand.round_at(seen_at - max(0.0, skew)):      # public at a sight of the turn still open
+        return Gate("stop", ahead=skew)
+    return Gate("advice", ahead=skew, doubt="margin")

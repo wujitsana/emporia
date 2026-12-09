@@ -3,8 +3,9 @@
 A Spillway drop names the round the next gate is drawn from, a Tesseract seal the round of the epoch's pulses. The
 relay takes such a round only 3 rounds ahead of its clock, and nothing else said so: a relay working with a player
 could record the move late, with a round picked among those already public. A client that read the game while the
-turn was still open now holds the time it saw that, and a round too near that sight is a STOP (advice where this
-machine's own clock cannot be vouched for). Client only: nothing is sent, no new field is read."""
+turn was still open now holds the time it saw that, and a round already public at that sight is a STOP (advice
+where the round was only near, or this machine's own clock cannot be vouched for). Client only: nothing is sent, no
+new field is read."""
 import hashlib
 from datetime import UTC, datetime
 
@@ -45,15 +46,16 @@ def _open(key="move 2"):
     return {"open": key, "named": {}}
 
 
-def test_a_turn_seen_open_when_its_round_was_about_to_be_published_is_a_stop():
+def test_a_turn_seen_open_when_its_round_was_already_published_is_a_stop():
     rec: dict = {}
     assert rand_client.turn_sight(rec, _open(), T, ON_TIME) == {} and rec["turn_open"] == {"move 2": T}
-    made = {"open": None, "named": {"move 2": CUR + 1}}          # recorded late: the round was 3 s from public at T
+    made = {"open": None, "named": {"move 2": CUR}}              # recorded late: the round was public at T
     view = rand_client.turn_sight(rec, made, T + 40, ON_TIME)
-    assert "STOP" in view["error"] and "move 2" in view["unsafe_draw"] and str(CUR + 1) in view["unsafe_draw"]
+    assert "STOP" in view["error"] and "move 2" in view["unsafe_draw"] and str(CUR) in view["unsafe_draw"]
     assert "named after the draw could be known" in view["unsafe_draw"]
-    again = rand_client.turn_sight(rec, {"open": "move 4", "named": {"move 2": CUR + 1}}, T + 90, ON_TIME)
+    again = rand_client.turn_sight(rec, {"open": "move 4", "named": {"move 2": CUR}}, T + 90, ON_TIME)
     assert again == view, "a game refused stays refused on every later read"
+    assert rand_client.turn_sight(rec, None, T + 95, lambda: 60.0) == view, "whatever the clock measures later"
 
 
 def test_an_honest_turn_raises_no_flag_and_is_forgotten():
@@ -66,14 +68,16 @@ def test_an_honest_turn_raises_no_flag_and_is_forgotten():
     assert rec["turn_open"] == {} and not asked, "drand is asked about this clock only when a turn reads as late"
 
 
-def test_the_round_may_be_one_short_of_the_relays_lead_and_no_more():
+def test_a_round_near_the_sight_is_advice_and_only_a_round_public_at_the_sight_is_a_stop():
     """The relay asks 3 rounds ahead of its clock when it takes the move; the state this client stamped was a moment
-    old, so one round is allowed for that."""
-    for ahead, stop in ((3, False), (2, False), (1, True), (0, True), (-6, True)):
+    old, so one round is allowed for that with no word. Nearer, but not public at the sight: advice. Public: STOP."""
+    stop, advice = {"error", "unsafe_draw"}, {"unverified_draw"}
+    for ahead, want in ((3, set()), (2, set()), (1, advice), (0, stop), (-6, stop)):
         rec: dict = {}
         rand_client.turn_sight(rec, _open(), T, ON_TIME)
         view = rand_client.turn_sight(rec, {"open": None, "named": {"move 2": CUR + ahead}}, T + 30, ON_TIME)
-        assert ("unsafe_draw" in view) is stop, (ahead, view)
+        assert FLAGS & set(view) == want, (ahead, view)
+        assert rec["turn_open"] == {}, "judged once, whatever the answer"
     assert round_gate.TURN_TOLERANCE_ROUNDS == 1
 
 
@@ -94,8 +98,8 @@ def test_a_machine_whose_clock_runs_ahead_or_cannot_ask_drand_gets_advice_not_a_
         assert word in view["unverified_draw"] and "Play is allowed" in view["unverified_note"]
         assert rec["unverified_draw"] == view["unverified_draw"], "kept in the secret record for the operator"
     rec = {}
-    rand_client.turn_sight(rec, _open(), T, lambda: 3.0)
-    assert "STOP" in rand_client.turn_sight(rec, {"open": None, "named": {"move 2": CUR + 1}}, T + 40, lambda: 3.0)["error"]
+    rand_client.turn_sight(rec, _open(), T, lambda: 3.0)       # measured a round ahead: the sight is taken back by it
+    assert "STOP" in rand_client.turn_sight(rec, {"open": None, "named": {"move 2": CUR - 1}}, T + 40, lambda: 3.0)["error"]
 
 
 def test_a_client_that_did_not_look_while_the_turn_was_open_learns_nothing():
@@ -205,11 +209,11 @@ def _rec():
 
 def test_a_spillway_move_recorded_late_stops_the_player_who_was_watching():
     """The scenario: `a` is to move, `me` reads the game at T, and later a move by `a` shows up naming a round that
-    was about to be published at T (the relay held the turn open and recorded the drop with an earlier time)."""
+    was already published at T (the relay held the turn open and recorded the drop with an earlier time)."""
     rec = _rec()
     first = _view(_spillway(), rec, T)
     assert not FLAGS & set(first) and first["to_move"] == "a" and rec["turn_open"] == {"move 1": T}
-    late = _spillway([_move(1, "a", 3, CUR + 1, at=T - 10)])
+    late = _spillway([_move(1, "a", 3, CUR - 1, at=T - 10)])
     view = _view(late, rec, T + 40)
     assert "STOP" in view["error"] and "move 1" in view["unsafe_draw"] and "board" not in view, view
     assert "STOP" in _view(late, rec, T + 90)["error"]
