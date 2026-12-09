@@ -814,7 +814,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         # A payment sent for this route whose answer never came back may have settled: sign nothing more
         # until a check shows it did not (paid_inflight.py).
         key = paid_inflight.route_key(resp.request.method, resp.request.url)
-        check = (gift or {}).get("check") or "get_rooms() / get_room(room_id) show whether you are a member; get_session(session_id) whether it is funded."
+        check = (gift or {}).get("check") or "get_rooms() / get_room(room_id) show whether you are a member."
         paid_inflight.guard(self.profile_id, key, check)
         # Imported here, not at module scope: signing lives in the optional
         # `x402` extra, and an SDK user who never pays with x402 must not need

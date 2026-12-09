@@ -232,6 +232,12 @@ def _send_and_wait(offer, url, raw, wait_s):
             break
         time.sleep(1)
     else:
-        raise TempoError(f"no receipt for {tx_hash} within {wait_s:.0f}s")
+        late = TempoError(f"no receipt for {tx_hash} within {wait_s:.0f}s")
+        late.credential = _credential(offer, tx_hash)     # it may still be mined: the payer keeps it, and hands it in again
+        raise late
+    return _credential(offer, tx_hash)
+
+
+def _credential(offer, tx_hash) -> str:
     return base64.b64encode(json.dumps(
         {"offer": offer, "payload": {"type": "hash", "hash": tx_hash}}).encode()).decode()

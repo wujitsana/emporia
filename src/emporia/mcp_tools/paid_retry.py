@@ -90,12 +90,15 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
     checks the receipt. A 402 without a Tempo offer is returned as it is.
     `max_cents`: the fee its payee signed, as for x402 (6-decimal stablecoin). The transfer is on chain before
     the paid request goes out, so a paid request whose answer is lost is "in flight" (`paid_inflight`), never
-    paid again; `check`: how to see whether it landed."""
+    paid again; `check`: how to see whether it landed. The transfer made is kept in the record: a repeat hands the
+    same one to the relay again and sends no other, and only a 200 closes it (`_tempo_present`)."""
     from emporia import agent_wallet, payee, tempo
 
     if r.status_code != 402 or not (r.json() or {}).get("tempo"):
         return r
     key = paid_inflight.route_key(method, url)
+    if held := paid_inflight.held_credential(aid, key):
+        return _tempo_present(aid, key, method, url, held, check or _PAID_CHECK, **kwargs)
     paid_inflight.guard(aid, key, check or _PAID_CHECK)
     offer = r.json()["tempo"]
     ms._check_payee_pinned(offer.get("payee"), "evm", (offer.get("request") or {}).get("recipient"), payees)
@@ -110,9 +113,20 @@ def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees
                         ref=(request.get("methodDetails") or {}).get("memo") or "")
     with paid_inflight.unsent(aid, key, tempo.TempoNotSent, agent_wallet.AgentWalletError):
         header = agent_wallet.pay_tempo(aid, offer)
-    with paid_inflight.sending(aid, key, check or _PAID_CHECK) as paid:
+    paid_inflight.keep_credential(aid, key, header)
+    return _tempo_present(aid, key, method, url, header, check or _PAID_CHECK, **kwargs)
+
+
+def _tempo_present(aid: str, key: str, method: str, url: str, header: str, check: str,
+                   **kwargs: Any) -> httpx.Response:
+    """Hand the relay a Tempo transfer this agent already made. A 200 closes its record. Any other answer (the relay
+    has not seen the receipt yet, the offer ran out, a refusal) keeps it and is "in flight": the money was sent, so
+    nothing more is paid for the route, and the answer says how to check."""
+    with paid_inflight.sending(aid, key, check) as paid:
         resp = ms._bearer_request(method, url, agent_id=aid, headers={"PAYMENT-TEMPO": header}, **kwargs)
         paid.answered(resp)
+    if resp.status_code != 200:
+        raise paid_inflight.PaymentInFlight(f"{paid._words()} (The relay answered {resp.status_code} to it just now.)")
     return resp
 
 
