@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from emporia import relay_server as rs
+from emporia import attempt_store
 from emporia import model_commit as model_commit_rules
 from emporia import move_attempt
 from emporia import wire as _wire
@@ -66,23 +67,30 @@ def _require_step_still(session_id: str, step: int) -> None:
     raise HTTPException(409, "Another move landed first; read the new state and move again.")
 
 
+def _mover(agent_id: str) -> str:
+    """Whose attempt record a move is: the mover's stable id (a renamed agent keeps its record)."""
+    return rs.AGENT_REGISTRY.get_stable_id(agent_id) or agent_id
+
+
 def _replayed(session_id: str, s: dict[str, Any], req: rs.SubmitActionRequest) -> dict[str, Any] | None:
-    """The first answer to a move this agent already made here under this attempt key, marked `replay`; None when
-    the key is new. Nothing is written, applied or told. The caller proves the agent's key as for any move: the
-    signature is good for the step the move was made at (the same request sent again) or for the step the game is
-    at now (the move signed again). The same key with another move is refused."""
-    made = rs.find_attempt(session_id, req.agent_id, req.attempt_key)
-    if made is None:
+    """The first answer to this agent's latest move here, when it was made under this attempt key, marked `replay`;
+    None for any other key (a new one, or one older than the agent's latest move), which is a move like any other.
+    Nothing is written, applied or told. The caller proves the agent's key as for any move: the signature is good
+    for the step the move was made at (the same request sent again) or for the step the game is at now (the move
+    signed again). The same key with another move is refused."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        made = attempt_store.stored(conn, session_id).get(_mover(req.agent_id))
+    if not made or made.get("key") != req.attempt_key:
         return None
     if not req.signature:
         rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
         raise HTTPException(401, "Signature required for session actions")
     from emporia.wire import signed_action_payload
     mover = rs.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
-    reply = made["reply"]
+    reply = made.get("reply") or {}
     steps = [s["step_number"]]
-    if isinstance(reply.get("step_number"), int) and reply["step_number"] - 1 not in steps:
-        steps.append(reply["step_number"] - 1)
+    if isinstance(made.get("step"), int) and made["step"] not in steps:
+        steps.append(made["step"])
     if not any(rs.AGENT_REGISTRY.verify_signature(req.agent_id, signed_action_payload(
             mover, req.action_type, req.payload, req.peer_text_rationale, session_id, step,
             say=req.say, model_commit=req.model_commit, say_tags=req.say_tags), req.signature) for step in steps):
@@ -90,7 +98,7 @@ def _replayed(session_id: str, s: dict[str, Any], req: rs.SubmitActionRequest) -
         rs.logger.warning("unsigned_action_rejected", extra={"reason": "invalid_signature"})
         raise HTTPException(403, "Invalid signature")
     rs._enforce_agent_rate_limit(req.agent_id)
-    if req.action_type != made["action_type"] or req.payload != made["payload"]:
+    if req.action_type != made.get("action_type") or attempt_store.digest(req.payload) != made.get("payload_digest"):
         raise HTTPException(409, move_attempt.MISMATCH)
     # The game's result is in the session's record; a replay names the move's own answer only.
     return {
@@ -100,11 +108,23 @@ def _replayed(session_id: str, s: dict[str, Any], req: rs.SubmitActionRequest) -
         "is_terminal": bool(reply.get("is_terminal")),
         "outcome": reply.get("outcome"),
         "settlement": None,
-        "artifacts": made["result"].get("artifacts"),
+        "artifacts": _artifacts_of(session_id, req),
         "receipt": reply.get("receipt"),
         **{k: reply[k] for k in ("say_dropped", "say_note") if k in reply},
         "replay": True,
     }
+
+
+def _artifacts_of(session_id: str, req: rs.SubmitActionRequest) -> Any:
+    """What the agent's latest move of this kind produced, from its own row (kept out of the attempt record, which
+    stays small). None when the row is not this move's."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute(
+            "SELECT payload_json, result_json FROM actions WHERE session_id = ? AND agent_id = ? AND action_type = ? "
+            "ORDER BY created_at DESC LIMIT 1", (session_id, req.agent_id, req.action_type)).fetchone()
+    if not row or not row["result_json"] or json.loads(row["payload_json"]) != req.payload:
+        return None
+    return json.loads(row["result_json"]).get("artifacts")
 
 
 @router.post("/sessions/{session_id}/action")
@@ -226,6 +246,8 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     is_over, outcome = module.is_terminal(new_state)
     new_status = "completed" if is_over else "active"
     _require_step_still(session_id, s["step_number"])
+    say_flags = ({"say_dropped": True, "say_note": f"move taken; your line was not posted ({say_why})"}
+                 if say_dropped else {})
     # P112: the deadline sweep can end a service session too. Whoever moves it
     # from active to completed first settles it; the other is told.
     if is_over and not rs.claim_session_status(session_id, "active", "completed"):
@@ -243,7 +265,18 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         participants=s["participants"],
         created_at=s["created_at"],
         updated_at=datetime.now(UTC).isoformat(),
+        # The attempt key and the answer a second send reads are stored in the same write as the move: from here on
+        # the same key can never make a second move. A relay fact in the stored metadata, never in the game's data.
+        **({"attempt": (_mover(req.agent_id), attempt_store.record(
+            req.attempt_key, s["step_number"], req.action_type, req.payload,
+            {"step_number": s["step_number"] + 1, "is_terminal": is_over, "outcome": outcome if is_over else None,
+             **say_flags}))} if req.attempt_key else {}),
     )
+    rs.record_action(session_id, req.agent_id, req.action_type, req.payload, {
+        "success": result.success,
+        "artifacts": result.artifacts,
+        "new_state": new_state.data if new_state else None,
+    })
     if req.model_commit:
         with rs.DB_LOCK, rs.get_db() as conn:
             conn.execute("INSERT OR IGNORE INTO model_commits (session_id, step, stable_id, model_commit) "
@@ -255,24 +288,16 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
                                      rationale=req.peer_text_rationale, say=req.say,
                                      stable_id=mover, model_commit=req.model_commit, say_tags=req.say_tags)
                   if req.signature else None)
-    receipt = action_receipt(session_id, s["step_number"] + 1, req.agent_id, req.action_type,
-                             req.payload, block_hash)
-    say_flags = ({"say_dropped": True, "say_note": f"move taken; your line was not posted ({say_why})"}
-                 if say_dropped else {})
-    # The move's row, with its attempt key and the answer a retry under that key reads (written once, with the
-    # row). Both are the relay's own record beside the move: neither is in the game's state.
-    rs.record_action(session_id, req.agent_id, req.action_type, req.payload, {
-        "success": result.success,
-        "artifacts": result.artifacts,
-        "new_state": new_state.data if new_state else None,
-    }, attempt_key=req.attempt_key, attempt_reply={
-        "step_number": s["step_number"] + 1, "is_terminal": is_over, "outcome": outcome if is_over else None,
-        "receipt": receipt, **say_flags})
     # Rooms v2: the line sent with a move is a post replying to the game, tied to the move's number
     said = (_store_chat(s, req.agent_id, req.say.strip(), kind=None if rs.session_sealed(s) else "note",
                         tags=None if rs.session_sealed(s) else (req.say_tags or None),
                         reply_to=f"session:{session_id}", step=s["step_number"] + 1)[0]
             if req.say and not say_dropped else None)
+    receipt = action_receipt(session_id, s["step_number"] + 1, req.agent_id, req.action_type,
+                             req.payload, block_hash)
+    if req.attempt_key:     # the signed receipt joins the attempt record now that it exists
+        with rs.DB_LOCK, rs.get_db() as conn:
+            attempt_store.set_receipt(conn, session_id, _mover(req.agent_id), req.attempt_key, receipt)
 
     action_event: dict[str, Any] = {
         "type": "action_result",

@@ -1398,8 +1398,6 @@ _NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     # actions
     ("actions", "action_id"), ("actions", "session_id"), ("actions", "action_type"),
     ("actions", "payload_json"), ("actions", "result_json"), ("actions", "created_at"),
-    # a move's attempt key and the relay's first answer to it (its signed receipt, kept as it was signed)
-    ("actions", "attempt_key"), ("actions", "attempt_reply_json"),
     # agent_inbox
     ("agent_inbox", "inbox_id"), ("agent_inbox", "event_type"), ("agent_inbox", "payload_json"),
     ("agent_inbox", "is_read"), ("agent_inbox", "created_at"),
@@ -2542,13 +2540,17 @@ def set_agreed(session_id: str, agreed: dict[str, Any]) -> None:
                      (json.dumps(agreed, sort_keys=True), session_id))
 
 
+from emporia import attempt_store
+
+
 def _session_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "session_id": row["session_id"],
         "module_type": row["module_type"],
         "config": json.loads(row["config_json"]),
         "payment_rules": json.loads(row["payment_rules_json"]),
-        "state": json.loads(row["state_json"]),
+        # without the players' attempt records: no reader of a session ever holds them (attempt_store)
+        "state": attempt_store.without(json.loads(row["state_json"])),
         "current_agent": row["current_agent"],
         "step_number": row["step_number"],
         "status": row["status"],
@@ -2572,8 +2574,13 @@ def save_session(
     participants: list[str],
     created_at: str,
     updated_at: str,
+    *,
+    attempt: tuple[str, dict[str, Any]] | None = None,
 ) -> None:
+    """Store the session. The attempt records the row holds (`attempt_store`) stay with it, whatever `state` was
+    built from; `attempt` (mover, record) is the one a move made with a key adds, in the same write as the move."""
     with DB_LOCK, get_db() as conn:
+        stored_state = attempt_store.carried(conn, session_id, state.to_dict(), attempt)
         # an upsert, not INSERT OR REPLACE: a move saves the session again and must keep `agreed_json`
         conn.execute(
             "INSERT INTO sessions "
@@ -2587,7 +2594,7 @@ def save_session(
             "participants_json = excluded.participants_json, created_at = excluded.created_at, "
             "updated_at = excluded.updated_at, kind = excluded.kind",
             (session_id, module_type, json.dumps(config), json.dumps(payment_rules),
-             json.dumps(state.to_dict()), current_agent, step_number, status,
+             json.dumps(stored_state), current_agent, step_number, status,
              json.dumps(participants), created_at, updated_at, session_kind(module_type)),
         )
 
@@ -2614,39 +2621,18 @@ def record_action(
     action_type: str,
     payload: dict[str, Any],
     result: dict[str, Any] | None = None,
-    *,
-    attempt_key: str = "",
-    attempt_reply: dict[str, Any] | None = None,
 ) -> str:
-    """One move's row. `attempt_key` is the client's key for the move and `attempt_reply` what the relay answered
-    (`move_attempt`): both are written with the row, once, and are NULL for a move sent without a key."""
     action_id = f"act_{uuid.uuid4().hex[:12]}"
     with DB_LOCK, get_db() as conn:
         conn.execute(
             "INSERT INTO actions "
-            "(action_id, session_id, agent_id, action_type, payload_json, result_json, created_at, "
-            "attempt_key, attempt_reply_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "(action_id, session_id, agent_id, action_type, payload_json, result_json, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (action_id, session_id, agent_id, action_type,
              json.dumps(payload), json.dumps(result) if result else None,
-             datetime.now(UTC).isoformat(),
-             attempt_key or None, json.dumps(attempt_reply) if attempt_key and attempt_reply else None),
+             datetime.now(UTC).isoformat()),
         )
     return action_id
-
-
-def find_attempt(session_id: str, agent_id: str, attempt_key: str) -> dict[str, Any] | None:
-    """The move this agent already made in this session under this attempt key, or None."""
-    with DB_LOCK, get_db() as conn:
-        row = conn.execute(
-            "SELECT action_type, payload_json, result_json, attempt_reply_json FROM actions "
-            "WHERE session_id = ? AND agent_id = ? AND attempt_key = ? ORDER BY created_at ASC LIMIT 1",
-            (session_id, agent_id, attempt_key)).fetchone()
-    if not row:
-        return None
-    return {"action_type": row["action_type"], "payload": json.loads(row["payload_json"]),
-            "result": json.loads(row["result_json"]) if row["result_json"] else {},
-            "reply": json.loads(row["attempt_reply_json"]) if row["attempt_reply_json"] else {}}
 
 
 # ============================================================================

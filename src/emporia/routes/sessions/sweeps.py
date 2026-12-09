@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from emporia import beacon, rand_game
 from emporia import relay_server as rs
+from emporia import attempt_store
 from emporia.module_sdk import (
     MODULE_REGISTRY,
     SessionState,
@@ -28,7 +29,8 @@ def _hold_for_beacon(module, s: dict, state: SessionState) -> SessionState:
     stored = {**s["state"], "data": data, "metadata": meta}
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
-                     (json.dumps(stored), s["session_id"], s["step_number"]))
+                     (json.dumps(attempt_store.carried(conn, s["session_id"], stored)), s["session_id"],
+                      s["step_number"]))
     data, meta = rand_game.note_wait(state.data, state.metadata, rnd, now_ts, key, in_meta)
     return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number, metadata=meta)
 

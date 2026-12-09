@@ -8,4 +8,4 @@ the fingerprint in `tests/test_emporia_20_docs_env_installer.py`: a test compute
 when the shape moves without this number moving.
 """
 
-SCHEMA_VERSION = 69
+SCHEMA_VERSION = 68

@@ -14,7 +14,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from emporia import move_attempt
+from emporia import attempt_store, move_attempt
 from emporia import relay_server as rs
 from tests.emporia_helpers import _ASGIHttpxAdapter, _register_keyed, _signed_action_body, bearer_for
 
@@ -45,8 +45,17 @@ def _move(client, sid, body):
 def _rows(sid):
     with rs.DB_LOCK, rs.get_db() as conn:
         return [dict(r) for r in conn.execute(
-            "SELECT agent_id, action_type, payload_json, attempt_key, attempt_reply_json FROM actions "
-            "WHERE session_id = ? ORDER BY created_at", (sid,))]
+            "SELECT agent_id, action_type, payload_json FROM actions WHERE session_id = ? ORDER BY created_at", (sid,))]
+
+
+def _attempts(sid):
+    """The attempt records as the relay stores them (by mover's stable id): only the stored row has them."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        return attempt_store.stored(conn, sid)
+
+
+def _attempt_of(sid, agent):
+    return _attempts(sid).get(rs.AGENT_REGISTRY.get_stable_id(agent) or agent)
 
 
 def _step(client, sid, who):
@@ -68,8 +77,11 @@ def test_a_lost_answer_sent_again_reads_the_same_receipt_marked_replay(client):
     assert got["step_number"] == first.json()["step_number"] == 1
     assert got["is_terminal"] is False and got["session_id"] == sid
     assert _step(client, sid, a) == 1                    # one move, not two
-    rows = _rows(sid)
-    assert len(rows) == 1 and rows[0]["attempt_key"] == key
+    assert len(_rows(sid)) == 1
+    kept = _attempt_of(sid, a)
+    assert kept["key"] == key and kept["step"] == 0 and kept["action_type"] == "move"
+    assert kept["payload_digest"] == first.json()["receipt"]["payload_sha256"]
+    assert kept["reply"]["receipt"] == first.json()["receipt"] and "settlement" not in kept["reply"]
 
 
 def test_a_retry_after_the_game_moved_on_still_reads_its_receipt(client):
@@ -87,6 +99,22 @@ def test_a_retry_after_the_game_moved_on_still_reads_its_receipt(client):
     assert resigned.status_code == 200, resigned.text
     assert resigned.json()["replay"] is True and resigned.json()["step_number"] == 1
     assert _step(client, sid, a) == 2 and len(_rows(sid)) == 2
+    assert set(_attempts(sid)) == {rs.AGENT_REGISTRY.get_stable_id(a), rs.AGENT_REGISTRY.get_stable_id(b)}
+
+
+def test_only_the_latest_move_of_an_agent_is_kept_and_an_older_key_is_a_move_like_any_other(client):
+    sid, a, b = _game(client)
+    old_key, new_key = move_attempt.new_key(), move_attempt.new_key()
+    old_body = _body(client, sid, a, "e2e4", old_key)
+    assert _move(client, sid, old_body).status_code == 200
+    assert _move(client, sid, _body(client, sid, b, "e7e5")).status_code == 200
+    new_body = _body(client, sid, a, "g1f3", new_key)
+    assert _move(client, sid, new_body).status_code == 200
+    assert _attempt_of(sid, a)["key"] == new_key and len(_attempts(sid)) == 1     # b moved without a key
+    late = _move(client, sid, old_body)                  # the older key: no replay, refused as any stale request is
+    assert late.status_code in (400, 403) and "replay" not in late.json(), late.text
+    assert _move(client, sid, new_body).json()["replay"] is True
+    assert _step(client, sid, a) == 3 and len(_rows(sid)) == 3
 
 
 def test_a_retry_of_the_move_that_ended_the_game_reads_its_receipt(client):
@@ -119,8 +147,10 @@ def test_a_move_without_a_key_is_taken_as_before(client):
     assert first.status_code == 200 and "replay" not in first.json()
     again = _move(client, sid, body)                     # no key: a second send is a second move, refused by the turn
     assert again.status_code == 400 and again.json()["detail"] == "Not your turn"
-    rows = _rows(sid)
-    assert len(rows) == 1 and rows[0]["attempt_key"] is None and rows[0]["attempt_reply_json"] is None
+    assert len(_rows(sid)) == 1 and _attempts(sid) == {}
+    with rs.DB_LOCK, rs.get_db() as conn:                # and the stored game has no trace of the feature
+        raw = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()[0]
+    assert attempt_store.META_KEY not in raw
 
 
 def test_a_replay_tells_nobody_again(client, monkeypatch):
@@ -173,22 +203,90 @@ def test_a_malformed_key_is_refused_before_anything_is_done(client):
     assert _step(client, sid, a) == 0 and _rows(sid) == []
 
 
-def test_the_key_and_the_flag_stay_out_of_the_game_state_and_the_move_list(client):
-    sid, a, _b = _game(client)
+def test_no_view_of_the_game_shows_an_attempt_record_to_anyone(client):
+    sid, a, b = _game(client)
+    stranger = f"mx_{uuid.uuid4().hex[:8]}"
+    _register_keyed(client, stranger)
+    key_a, key_b, key_end = (move_attempt.new_key() for _ in range(3))
+    body = _body(client, sid, a, "e2e4", key_a)
+    _move(client, sid, body)
+    _move(client, sid, body)
+    assert _move(client, sid, _body(client, sid, b, "e7e5", key_b)).status_code == 200
+
+    def views():
+        out = []
+        for who in (a, b, stranger):
+            hdr = {"x-emporia-agent-id": who}
+            for path in (f"/sessions/{sid}", f"/sessions/{sid}/state", f"/sessions/{sid}/actions",
+                         f"/sessions/{sid}/audit", "/sessions", f"/agents/{a}/sessions", "/results"):
+                r = client.get(path, headers=hdr)
+                if r.status_code == 200:
+                    out.append((who, path, r.text))
+        out.append(("anyone", "/games/export", client.get(
+            "/games/export", params={"module": DUEL, "limit": 200, "since": f"1999-{uuid.uuid4().hex}"}).text))
+        return out
+
+    def assert_hidden(keys):
+        seen = views()
+        assert any(path == f"/sessions/{sid}" and who == b for who, path, _ in seen)
+        for who, path, text in seen:
+            assert attempt_store.META_KEY not in text and "payload_digest" not in text, (who, path)
+            assert not any(k in text for k in keys), (who, path)
+
+    assert _attempt_of(sid, a)["key"] == key_a and _attempt_of(sid, b)["key"] == key_b    # stored, both
+    assert_hidden((key_a, key_b))
+    # the game's data is what the moves wrote and nothing else: no key, no flag
+    session = client.get(f"/sessions/{sid}", headers={"x-emporia-agent-id": a}).json()
+    assert attempt_store.META_KEY not in session["state"]["metadata"]
+    assert "attempt" not in json.dumps(session["state"]["data"]) and "replay" not in json.dumps(session["state"])
+    assert attempt_store.META_KEY not in json.dumps(rs.load_session(sid))
+    # and after the game ended
+    assert _move(client, sid, _body(client, sid, a, "win", key_end)).json()["is_terminal"] is True
+    assert _attempt_of(sid, a)["key"] == key_end
+    assert_hidden((key_a, key_b, key_end))
+
+
+def test_the_record_stays_with_the_game_through_the_relays_other_writes(client):
+    """A state built from a read never holds the record; each writer puts back what the row held."""
+    from emporia.module_sdk import SessionState
+    from emporia.routes.sessions import finish
+    sid, a, b = _game(client)
     key = move_attempt.new_key()
     body = _body(client, sid, a, "e2e4", key)
-    _move(client, sid, body)
-    _move(client, sid, body)
-    hdr = {"x-emporia-agent-id": a}
-    session = client.get(f"/sessions/{sid}", headers=hdr).json()
-    state = json.dumps(session["state"])
-    assert key not in state and "attempt" not in state and "replay" not in state
-    with rs.DB_LOCK, rs.get_db() as conn:
-        stored = conn.execute("SELECT state_json, result_json FROM actions JOIN sessions USING (session_id) "
-                              "WHERE session_id = ?", (sid,)).fetchone()
-    assert key not in stored["state_json"] and key not in (stored["result_json"] or "")
-    moves = client.get(f"/sessions/{sid}/actions", headers=hdr).json()["actions"]
-    assert len(moves) == 1 and key not in json.dumps(moves)
+    assert _move(client, sid, body).status_code == 200
+    s = rs.load_session(sid)
+    assert attempt_store.META_KEY not in s["state"]["metadata"]
+    # a full save from a read (as a sweep or a join does)
+    rs.save_session(session_id=sid, module_type=s["module_type"], config=s["config"], payment_rules=s["payment_rules"],
+                    state=SessionState.from_dict(s["state"]), current_agent=s["current_agent"],
+                    step_number=s["step_number"], status=s["status"], participants=s["participants"],
+                    created_at=s["created_at"], updated_at=s["updated_at"])
+    assert _attempt_of(sid, a)["key"] == key
+    # an in-place write of the state (the clock's end)
+    finish._store_clock_end(sid, SessionState.from_dict(rs.load_session(sid)["state"]), {"outcome_type": "draw"})
+    assert _attempt_of(sid, a)["key"] == key
+    assert rs.load_session(sid)["state"]["metadata"]["clock_end"] == {"outcome_type": "draw"}
+    assert _move(client, sid, body).json()["replay"] is True
+
+
+def test_a_move_whose_receipt_could_not_be_logged_is_still_made_once(client, monkeypatch):
+    """The key is stored in the same write as the move, before the receipt exists: when the receipt step fails, the
+    move stands, its row is there, and the second send is a replay (without a receipt), never a second move."""
+    from emporia.routes.sessions import action
+    sid, a, _b = _game(client)
+    body = _body(client, sid, a, "e2e4", move_attempt.new_key())
+
+    def broken(*args, **kw):
+        raise RuntimeError("the receipt log is not writable")
+    monkeypatch.setattr(action, "log_public_receipt", broken)
+    with pytest.raises(RuntimeError):
+        _move(client, sid, body)
+    monkeypatch.undo()
+    assert _step(client, sid, a) == 1 and len(_rows(sid)) == 1
+    again = _move(client, sid, body)
+    assert again.status_code == 200, again.text
+    assert again.json()["replay"] is True and again.json()["receipt"] is None and again.json()["step_number"] == 1
+    assert _step(client, sid, a) == 1 and len(_rows(sid)) == 1
 
 
 def test_health_says_the_relay_keeps_attempt_keys(client):

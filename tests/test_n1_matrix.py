@@ -625,6 +625,44 @@ def test_a_2_1_2_move_with_its_attempt_key_is_taken_by_a_2_1_1_relay(relay211):
     asyncio.run(play())
 
 
+def test_a_game_played_with_attempt_keys_reads_the_same_under_2_1_1(client, monkeypatch, v211):
+    """The attempt records live in the stored metadata. A 2.1.1 client never gets them (no read or export carries
+    them), and 2.1.1's own code, handed the stored state with them in it (a 2.1.1 relay started on this database),
+    replays the game to the same verdict: the key is one it does not read."""
+    from emporia import attempt_store, move_attempt
+    module_type = "emporia:two-thirds:v2"
+    sid, players = _pick_table(client, module_type, 3)
+    why, picks = "Judging how deep they think", dict(zip(players, (50, 22, 0), strict=True))
+    nonces = {p: commit_reveal.new_nonce() for p in players}
+    for action, payload in (("commit", lambda p: {"commitment": calls.commitment(picks[p], None, nonces[p])}),
+                            ("reveal", lambda p: {"move": picks[p], "nonce": nonces[p]})):
+        for p in players:
+            body = {**_signed_action_body(client, sid, p, action, payload(p), why),
+                    "attempt_key": move_attempt.new_key()}
+            assert client.post(f"/sessions/{sid}/action", json=body).status_code == 200
+            again = client.post(f"/sessions/{sid}/action", json=body)
+            assert again.status_code == 200 and again.json()["replay"] is True, again.text
+    assert rs.load_session(sid)["status"] == "completed"
+    with rs.DB_LOCK, rs.get_db() as conn:
+        raw = json.loads(conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()[0])
+    kept = raw["metadata"][attempt_store.META_KEY]
+    assert len(kept) == len(players) and all(r["action_type"] == "reveal" for r in kept.values())
+    # what a 2.1.1 client is given: the record and the exported line, neither with a trace of it
+    record = _record(client, sid, players)
+    line = _exported_line(client, module_type, sid)
+    assert line is not None, "the finished public game is not in /games/export"
+    for text in (json.dumps(record), json.dumps(line)):
+        assert attempt_store.META_KEY not in text and not any(r["key"] in text for r in kept.values())
+    old = run211(v211, "game", record=record)
+    assert old["verdict"] == "ok" and not old["failed"] and old["terminal"] is True, old
+    checked = run211(v211, "line", line=line, relay_key=line["referee"]["relay_public_key"])
+    assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
+    # and the stored state as it is on disk, read by 2.1.1's code
+    as_stored = {**record, "session": {**record["session"], "state": raw}}
+    old = run211(v211, "game", record=as_stored)
+    assert old["verdict"] == "ok" and not old["failed"] and old["terminal"] is True, old
+
+
 # ── the Tesseract deadline round, stated by the relay in `state.metadata` ───────────────────────────────────────────
 
 def _silent_sealer_table(client, monkeypatch, *, flagged: bool):
