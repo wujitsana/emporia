@@ -14,6 +14,10 @@ server (`emporia.autonomy`) and kept in memory for the Hermes tool hook. Self-co
   A `cron` turn has the rounds limits inside Emporia's tools; Hermes's own tools stay as the person set them.
 * A person marks one of their own jobs in ``plugin-data/emporia/person-jobs.json`` (a list of job ids, written by
   `emporia agent access NAME --mark-job ID`; the key guard keeps the agent's tools from writing it).
+* Where Hermes says which scheduled run a turn is (``ctx.current_cron_execution()``, passed in as `cron`), that
+  answer comes first: the scheduler sets it and no prompt can. A turn Hermes says is no scheduled run is never a
+  rounds turn, whatever its text starts with, and a run's job id is the scheduler's. Without the call (an older
+  Hermes), the marker line and the job id in the session id decide.
 """
 
 from __future__ import annotations
@@ -34,8 +38,11 @@ PERSON_JOBS = "person-jobs.json"
 #: The surfaces of this machine's owner (Hermes: `gateway/owner_identity.py`): never a sender to check. An empty platform is
 #: a library call with no gateway, which is the same.
 LOCAL_PLATFORMS = frozenset({"", "cli", "tui", "local", "desktop", "webapp", "web", "dashboard", "acp"})
-#: Platforms whose turns are a payload or a post, never a person typing: not the person even with an id.
-NEVER_PERSON = frozenset({"webhook", "api_server", "email", "msgraph_webhook", "relay"})
+#: Platforms whose turns are a payload or a post, never a person typing: not the person even with an id. `bot_room` is
+#: a member's seat in a Hermes group chat: every member bot, on this machine or another, writes there.
+NEVER_PERSON = frozenset({"webhook", "api_server", "email", "msgraph_webhook", "relay", "bot_room"})
+#: `classify(cron=NO_FACT)`: this Hermes does not say which scheduled run a turn is (no such call, or it failed).
+NO_FACT = object()
 PERSON_SENDERS = "EMPORIA_PERSON_SENDERS"
 #: How many leading non-empty lines may precede the rounds marker (the gate's script-output block is at most 8).
 ROUNDS_WINDOW = 12
@@ -114,17 +121,26 @@ def describe(setting: Any) -> str:
 
 
 def classify(platform: str, session_id: str, user_message: Any, sender_id: str, data_dir: Path,
-             setting: Any = None) -> tuple[str, str, str]:
-    """(origin, kind, sender label) of this turn. `setting` reads a profile setting by name (default: the environment)."""
+             setting: Any = None, cron: Any = NO_FACT) -> tuple[str, str, str]:
+    """(origin, kind, sender label) of this turn. `setting` reads a profile setting by name (default: the environment).
+    `cron` is Hermes's answer to "which scheduled run is this" (`ctx.current_cron_execution()`): the run (it has a
+    `job_id`), None (no scheduled run), or `NO_FACT` when this Hermes cannot say."""
     if setting is None:
         import os
         setting = lambda name: os.environ.get(name, "")
     if platform == PLATFORM:
         return "relay", ("notice" if sender_id == RELAY_SENDER else ""), str(sender_id or "")
-    if platform != CRON_PLATFORM and not is_person(platform, sender_id, setting):
+    scheduled, job, marker = platform == CRON_PLATFORM, _job_of(session_id), True
+    if cron is not NO_FACT and cron is not None:
+        scheduled, job = True, str(getattr(cron, "job_id", "") or "")     # the scheduler's own word for run and job
+    elif cron is None and not (scheduled and job):
+        # Hermes says this is no scheduled run, and the session is not the scheduler's either (a cron label on another
+        # session id is a job's delegated child): no text makes it a rounds turn or a person's marked job.
+        marker, job = False, ""
+    if not scheduled and not is_person(platform, sender_id, setting):
         return "guest", "", str(sender_id or "")[:80]     # first: a guest who types the rounds marker stays a guest
-    if is_rounds_prompt(user_message):
+    if marker and is_rounds_prompt(user_message):
         return "rounds", "", "rounds"
-    if platform == CRON_PLATFORM:       # a scheduled job: its person's when they marked it, else the rounds' limits
-        return ("person", "", "") if _job_of(session_id) in person_jobs(data_dir) else ("rounds", "cron", "cron")
+    if scheduled:                       # a scheduled job: its person's when they marked it, else the rounds' limits
+        return ("person", "", "") if job and job in person_jobs(data_dir) else ("rounds", "cron", "cron")
     return "person", "", ""

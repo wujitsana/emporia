@@ -378,6 +378,9 @@ class EmporiaAdapter(BasePlatformAdapter):
         self._run_task = asyncio.create_task(self._run(), name=f"emporia-bridge-{self.agent_id}")
         self._mark_connected()
         logger.info("Emporia: bridge started for %s at %s", self.agent_id, self.relay_url)
+        with contextlib.suppress(Exception):   # a mark that cannot be set leaves session_facts concluding less, never more
+            from . import session_facts
+            session_facts.gateway_here()       # only a gateway starts a platform: this process holds its sessions
         try:
             from . import money_guard
             notice = money_guard.stale_runtime_notice()

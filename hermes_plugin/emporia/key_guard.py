@@ -203,11 +203,31 @@ def _emporia_statements(text: str):
 # command or action word, and nothing the shell makes of it is either: every word a brace expansion gives keeps that
 # start (`/x{,/config}`), while `{config,x/y}` or `config{,/}` start as words and stay read. So `--relay
 # https://r.example/games` is not `games`, unless it holds `$`, a backquote or a parenthesis: the shell splits those.
-_PATHLIKE = re.compile(r"(?:(?<=\s)|(?<=^)|(?<==))(?:[a-z][a-z0-9+.-]*://|\.{0,2}/|~/)[^\s$`()<>;&|]*")
+_PATH_START = r"(?:[a-z][a-z0-9+.-]*://|\.{0,2}/|~/)"
+_PATHLIKE = re.compile(r"(?:(?<=\s)|(?<=^)|(?<==))" + _PATH_START + r"[^\s$`()<>;&|]*")
+# Two more shapes that are one argument holding a slash, so never a command or action word (argparse takes its
+# commands from a fixed list, and none holds a slash). Both are read only in ONE statement that leaves no word to
+# the shell (`strict`): the whole-text bag and a statement with `$VAR`, `$(…)` or a format field keep every word.
+_WORD_END = r"(?=$|[\s<>;&|)])"
+# A URL or path that is the whole of one quoted word: `--relay "https://r.example/games/on"`, `--dir='./relay/config'`.
+# No space inside (`sh -c "/bin/emporia wallet backup"` is a command line, not a path), nothing a shell expands, and
+# the closing quote ends the word (`'/x'{config,}` goes on, and is read).
+_QUOTED_PATH = re.compile(r"""(?:(?<=\s)|(?<=^)|(?<==))(["'])""" + _PATH_START
+                          + r"""[^\s"'$`\\{}()<>;&|*?\[\]]*\1""" + _WORD_END)
+# A bare word made only of plain characters with a slash in it: `r.example/games/on`, `notes/games/on.txt`, `on/`.
+# A brace, quote, `$`, backquote, backslash, glob or parenthesis anywhere in the word leaves it read (`{config,x/y}`,
+# `config{,/}`, `"/"config`).
+_SLASH_WORD = re.compile(r"(?:(?<=\s)|(?<=^))[a-z0-9._~%+@:,#=-]*/[a-z0-9._~%+@:,#=/-]*" + _WORD_END)
 
 
-def _words(text: str) -> set[str]:
-    lowered = _PATHLIKE.sub(" ", text.lower())
+def _unpathed(lowered: str, strict: bool) -> str:
+    """`lowered` without the tokens that are a URL or a path (`strict`: also the two one-argument shapes above)."""
+    lowered = _PATHLIKE.sub(" ", lowered)
+    return _SLASH_WORD.sub(" ", _QUOTED_PATH.sub(" ", lowered)) if strict else lowered
+
+
+def _words(text: str, strict: bool = False) -> set[str]:
+    lowered = _unpathed(text.lower(), strict)
     # EMPORIA_RELAY_HOST is one word; so is a hyphenated command, besides the words it joins
     return set(re.findall(r"[a-z][a-z0-9_]*", lowered)) | set(re.findall(r"[a-z][a-z0-9_-]*", lowered))
 
@@ -216,10 +236,11 @@ def _words(text: str) -> set[str]:
 _COMMAND_BEFORE_CLI = frozenset({"plugins"})
 
 
-def _bag_matches(text: str, rules, after_cli: str | None = None) -> bool:
+def _bag_matches(text: str, rules, after_cli: str | None = None, strict: bool = False) -> bool:
     """A rule's command word and one of its action words (anywhere in `text`); the command word must come after the
-    CLI token (be in `after_cli`) when that is given, unless it is one that may come before it."""
-    words, commands = _words(text), _words(text if after_cli is None else after_cli)
+    CLI token (be in `after_cli`) when that is given, unless it is one that may come before it. `strict`: a word
+    inside a one-argument URL or path is not read (see `_QUOTED_PATH`, `_SLASH_WORD`)."""
+    words, commands = _words(text, strict), _words(text if after_cli is None else after_cli, strict)
     return any((cmd in commands or cmd in _COMMAND_BEFORE_CLI and cmd in words) and words & actions
                for cmd, actions in rules)
 
@@ -235,7 +256,9 @@ def _cli_matches(text: str, rules) -> bool:
     opaque = False
     for stmt in _split_statements(text):
         m = _VARIABLE_CLI.match(stmt) or _EMPORIA_CLI.search(stmt)
-        if m and _bag_matches(stmt, rules, stmt[m.end():]):
+        # one statement's own words: a word inside a one-argument URL or path is not among them (the bag above and
+        # the opaque fallback below still read every word)
+        if m and _bag_matches(stmt, rules, stmt[m.end():], strict=True):
             return True
         # words left to a variable: after the CLI token, or in a statement that already holds a rule's words
         opaque = opaque or bool(_EXPANSION.search(stmt[m.end():] if m else stmt)) and (bool(m) or _bag_matches(stmt, rules))
@@ -259,7 +282,8 @@ def _person_only_cli(text: str) -> bool:
 
 def _sensitive_cli(text: str) -> bool:
     return _cli_matches(text, _SENSITIVE) or ("modules" in text and any(
-        _RELAY_MODULES.search(_PATHLIKE.sub(" ", tail.lower())) for _, tail in _emporia_statements(text)))
+        _RELAY_MODULES.search(_unpathed(tail.lower(), strict=not _EXPANSION.search(tail)))
+        for _, tail in _emporia_statements(text)))
 
 
 # Operator section: the relay operator's controls — the house agent's runner, a copy of the
