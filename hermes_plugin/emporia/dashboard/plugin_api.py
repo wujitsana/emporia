@@ -520,10 +520,15 @@ def _moves_waited(now: float) -> int:
 _ROUNDS_JOB = "Emporia — rounds"
 _JOB_ID_LINE = re.compile(r"^\s*([0-9a-f]{8,32})\s+\[([^\]]+)\]\s*$")
 _JOB_NAME_LINE = re.compile(r"^\s+Name:\s*(.*?)\s*$")
-_RUN_LINE = re.compile(r"^([0-9a-f]{6,64})\s+(\w+)\s+(?:delivery=.*?\s+)?job=([0-9a-f]+)\s+(?:source=\S+\s+)?(\d{4}-\d\d-\d\dT\S+)\s*$")
+_RUN_LINE = re.compile(r"^(?P<id>[0-9a-f]{6,64})\s+(?P<status>\w+)\s+(?:delivery=(?P<delivery>.*?)\s+)?job=(?P<job>[0-9a-f]+)\s+(?:source=\S+\s+)?(?P<at>\d{4}-\d\d-\d\dT\S+)\s*$")
 _BAD_RUN_STATES = ("failed", "unknown")
 _ROUNDS_TTL = 60.0
 _rounds_cache: dict = {"at": 0.0, "value": None}
+
+
+def _undelivered(delivery: str | None) -> bool:
+    """Hermes 1.0's `delivery=` field says NOT delivered; absent on older Hermes (then False)."""
+    return re.sub(r"\x1b\[[0-9;]*m", "", delivery or "").strip() == "NOT delivered"
 
 
 def _plain(text: str, limit: int = 160) -> str:
@@ -566,11 +571,13 @@ def _rounds_status() -> dict:
             for line in _hermes_cron("runs", job_id, "--limit", "30").splitlines():
                 m = _RUN_LINE.match(line)
                 if m:
-                    rows.append({"status": m.group(2).lower(), "job": m.group(3), "at": m.group(4), "note": ""})
+                    rows.append({"status": m["status"].lower(), "job": m["job"], "at": m["at"], "note": "",
+                                 "undelivered": _undelivered(m["delivery"])})
                 elif rows and line.strip() and line[:1].isspace() and not rows[-1]["note"]:
                     rows[-1]["note"] = _plain(line)
             rows = [r for r in rows if r["job"] == job_id and r["status"] != "claimed"]
-            pick = lambda r: None if r is None else {k: r[k] for k in ("status", "at", "note")}
+            pick = lambda r: None if r is None else {k: r[k] for k in ("status", "at", "note")} | (
+                {"undelivered": True} if r["undelivered"] else {})
             out.update({"on": True, "state": state, "last": pick(rows[0] if rows else None),
                         "last_failure": pick(next((r for r in rows if r["status"] in _BAD_RUN_STATES), None))})
     except Exception:  # noqa: BLE001 — a view must never break the page

@@ -68,7 +68,7 @@ export function includedText(m: ModelCost): string {
 }
 
 /** The agent's rounds job and what its last runs did, read from Hermes's cron records (read-only). */
-export interface RoundRun { status: string; at: string; note: string }
+export interface RoundRun { status: string; at: string; note: string; undelivered?: boolean }
 export interface RoundsStatus {
   on: boolean;
   state: string;
@@ -84,6 +84,7 @@ export function roundsText(r: RoundsStatus | null | undefined): string {
   if (!r.last) return `Rounds ${r.state}; no round has run yet.`;
   const bad = r.last.status === "failed" || r.last.status === "unknown";
   let text = `Last round: ${r.last.status} ${when(r.last)}${bad && r.last.note ? ` (${r.last.note})` : ""}.`;
+  if (!bad && r.last.undelivered) text += " It ran but its result was not delivered.";
   if (!bad && r.last_failure) text += ` Last failure: ${when(r.last_failure)}${r.last_failure.note ? ` (${r.last_failure.note})` : ""}.`;
   return text;
 }

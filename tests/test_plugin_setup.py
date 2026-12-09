@@ -785,6 +785,7 @@ def test_update_with_nothing_to_do_says_so_and_names_each_profile_to_restart(mon
     assert setup_cli.dispatch(parser.parse_args(["update"])) == 0           # first: installs, then restarts
     out = capsys.readouterr().out
     assert out.count("hermes gateway restart") == 1, "one shared gateway: one line, however many profiles"
+    assert "asks first" in out and "-y interrupts running turns" in out
     assert "relay restart" in out and out.index("relay restart") < out.index("hermes gateway restart"), \
         "a relay this machine runs restarts first"
     assert out.count("sessions refresh-prompts") == 2 and "-p shop " in out and "-p judge " in out

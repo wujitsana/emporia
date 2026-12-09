@@ -95,7 +95,8 @@ def test_no_pull_updates_packages_agents_plugins_and_relay(calls, monkeypatch, t
     assert not calls.ran("git") and not calls.ran("npm")
     assert calls.ran("pip", "install", "-e") or calls.ran("uv", "sync")
     assert seen == {"refresh": "all", "relay": "restart", "restart": True}
-    assert "gateway restart" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "gateway restart" in out and "asks first" in out and "-y interrupts running turns" in out
 
 
 def test_a_relay_not_started_here_is_named_not_killed(calls, monkeypatch, tmp_path, capsys):

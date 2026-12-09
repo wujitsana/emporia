@@ -358,7 +358,7 @@ def status_line(profile: str, profile_dir: Path | None = None) -> str:
 
 # ─── what the last rounds did (read-only: `hermes cron runs`) ────────────────────────────────
 
-_RUN_LINE = re.compile(r"^([0-9a-f]{6,64})\s+(\w+)\s+(?:delivery=.*?\s+)?job=([0-9a-f]+)\s+(?:source=\S+\s+)?(\d{4}-\d\d-\d\dT\S+)\s*$")
+_RUN_LINE = re.compile(r"^(?P<id>[0-9a-f]{6,64})\s+(?P<status>\w+)\s+(?:delivery=(?P<delivery>.*?)\s+)?job=(?P<job>[0-9a-f]+)\s+(?:source=\S+\s+)?(?P<at>\d{4}-\d\d-\d\dT\S+)\s*$")
 #: Run states Hermes records (`cron/executions.py`): `failed` and `unknown` (a run that was lost) are the bad ones.
 BAD_STATES = ("failed", "unknown")
 _NOTE_MAX = 160
@@ -370,6 +370,13 @@ def _plain(text: str, limit: int = _NOTE_MAX) -> str:
     return clean if len(clean) <= limit else clean[: limit - 1].rstrip() + "…"
 
 
+def _undelivered(delivery: str | None) -> bool:
+    """True when Hermes 1.0's `delivery=` field says the run's message was NOT delivered (outcome `failed`). Rows
+    without the field (older Hermes), and the other outcomes (nothing sent, no target, pending), are False."""
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", delivery or "").strip()
+    return clean == "NOT delivered"
+
+
 def parse_runs(listing: str) -> list[dict]:
     """`hermes cron runs` rows, newest first as Hermes prints them: {id, status, job, at, note} (note = the first
     line of the error text under a row, if any)."""
@@ -377,7 +384,8 @@ def parse_runs(listing: str) -> list[dict]:
     for line in listing.splitlines():
         m = _RUN_LINE.match(line)
         if m:
-            rows.append({"id": m.group(1), "status": m.group(2).lower(), "job": m.group(3), "at": m.group(4), "note": ""})
+            rows.append({"id": m["id"], "status": m["status"].lower(), "job": m["job"], "at": m["at"], "note": "",
+                         "undelivered": _undelivered(m["delivery"])})
         elif rows and line.strip() and line[:1].isspace() and not rows[-1]["note"]:
             rows[-1]["note"] = _plain(line)
     return rows
@@ -414,6 +422,8 @@ def runs_report(profile: str) -> tuple[str, str, str]:
         return "ok", "no round has run yet", ""
     when = last["at"][:16].replace("T", " ") + " UTC"
     fix = f"hermes -p {profile} cron runs {r['job']}" if profile not in ("", "default") else f"hermes cron runs {r['job']}"
+    if last["status"] not in BAD_STATES and last.get("undelivered"):
+        return "warn", f"the last round ran but its result was not delivered ({when})", fix
     if last["status"] in BAD_STATES:
         hint = ("; on Hermes 0.23.6+ a round whose calls were all refused by the agent's guards is also recorded as "
                 "failed: check the agent's own log or access view")

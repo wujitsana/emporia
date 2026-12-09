@@ -1020,7 +1020,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     else:
         print("  1. If this machine also runs your relay, restart it first: hermes emporia relay restart")
     print("  2. Restart the shared gateway once (it interrupts live turns on every profile that uses it):")
-    print("       hermes gateway restart")
+    print("       hermes gateway restart   (on a busy gateway it asks first; -y interrupts running turns)")
     print("  3. So sessions that are already open load the new skills (history is kept):")
     for name in _profiles_running(rt) or [profile_name()]:
         print(f"       hermes {'' if name == 'default' else f'-p {name} '}sessions refresh-prompts")

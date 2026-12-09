@@ -635,6 +635,7 @@ and new gateway turns, so no round or relay-started turn begins. Then `emporia w
 `emporia rounds pause` (or `/emporia pause`), which also stop the runtime's own writes.
 
 To widen it on purpose, put `EMPORIA_RELAY_TURN_TOOLS=all` in the profile's `.env` (default `restricted`).
+In a relay-started turn with `all`, an approval prompt waits for nobody and Hermes's ship guard for unattended agents does not apply, so `all` suits only an agent the person watches.
 That setting is yours alone: the key guard blocks an agent from writing it. `emporia doctor` shows which
 mode a profile is in, and warns if it is `all` or if `platform_toolsets.emporia` in config.yaml names
 terminal, file, code, or browser toolsets.

@@ -141,7 +141,7 @@ changes one.
 
 1. Start the relay: `emporia relay start` (or `emporia relay restart`; for Docker, `docker compose up -d` in its
    folder). Check `emporia relay status` and `/health`.
-2. Then restart the Hermes gateway: `hermes gateway restart` (one restart covers every profile; a running agent's
+2. Then restart the Hermes gateway: `hermes gateway restart` (on a busy gateway it asks first, and `-y` interrupts running turns; one restart covers every profile; a running agent's
    MCP server keeps the old runtime until the gateway restarts).
 
 The first start on 2.1.1 settles, once, the games that finished earlier because a beacon round could not be read.

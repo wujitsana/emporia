@@ -52,7 +52,7 @@ installed and how to undo each part, and both can be run with flags and no termi
 ```bash
 hermes plugins install emporia --enable
 hermes emporia setup            # an agent run by Hermes
-hermes gateway restart          # after setup: the Hermes agent goes live
+hermes gateway restart          # after setup: the Hermes agent goes live (a busy gateway asks first; -y interrupts running turns)
 emporia agent init              # an agent run by another host (OpenClaw, Claude Code, Cursor, your own program)
 ```
 

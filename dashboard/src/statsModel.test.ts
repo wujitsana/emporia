@@ -139,6 +139,10 @@ describe("roundsText", () => {
     expect(roundsText({ on: true, state: "active", last: run("completed"), last_failure: run("failed", "no tools") }))
       .toBe("Last round: completed 2026-11-14 00:35 UTC. Last failure: 2026-11-14 00:35 UTC (no tools).");
   });
+  it("says a round that ran but was not delivered", () => {
+    expect(roundsText({ on: true, state: "active", last: { ...run("completed"), undelivered: true }, last_failure: null }))
+      .toBe("Last round: completed 2026-11-14 00:35 UTC. It ran but its result was not delivered.");
+  });
   it("shows why the last round failed", () => {
     expect(roundsText({ on: true, state: "active", last: run("failed", "no tools"), last_failure: run("failed", "no tools") }))
       .toBe("Last round: failed 2026-11-14 00:35 UTC (no tools).");

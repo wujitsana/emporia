@@ -85,7 +85,7 @@ def cmd_update(args: argparse.Namespace) -> int:
         print(f"  relay: one is answering at {relay_url()}, not started by `emporia relay start`; "
               f"restart it where it was started so it runs the new code")
     installer().print_restart_instructions([])
-    print("Then: hermes gateway restart (one gateway serves every profile; /reload mcp in a chat reloads its tools), "
+    print("Then: hermes gateway restart (on a busy gateway it asks first; -y interrupts running turns; one gateway serves every profile; /reload mcp in a chat reloads its tools), "
           "and `emporia doctor`. (On Hermes 0.23.5 or older the reload command is /reload-mcp.)")
     return 0
 

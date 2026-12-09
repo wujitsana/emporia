@@ -621,3 +621,32 @@ def test_doctor_warns_when_the_background_review_is_on(capsys):
         cli.doctor_self_review(cli.Report(), {"auxiliary": {"background_review": {"enabled": off}}}, "alpha")
         out = capsys.readouterr().out
         assert "is on" not in out and "no automatic memory and skill review" in out
+
+
+RUNS_UNDELIVERED = (
+    "aa11bb22cc33dd44  completed  delivery=NOT delivered  job=bbbbbbbbbbbb  source=builtin  2026-11-14T00:35:39+00:00\n"
+    "bb11bb22cc33dd44  completed  delivery=nothing sent  job=bbbbbbbbbbbb  source=builtin  2026-11-13T00:35:39+00:00\n"
+    "cc11bb22cc33dd44  completed  job=bbbbbbbbbbbb  2026-11-12T00:35:39+00:00\n")
+
+
+def test_a_run_whose_delivery_failed_is_parsed_and_reported_but_old_rows_are_unchanged(monkeypatch):
+    from emporia import rounds
+    rows = rounds.parse_runs(RUNS_UNDELIVERED)
+    assert [r["undelivered"] for r in rows] == [True, False, False]
+    colored = rounds.parse_runs("aa11bb22cc33dd44  completed  delivery=\x1b[31mNOT delivered\x1b[0m  job=bbbbbbbbbbbb  2026-11-14T00:35:39+00:00\n")
+    assert colored[0]["undelivered"] is True
+    monkeypatch.setattr(rounds, "run_hermes", lambda argv: LISTING if "list" in argv else RUNS_UNDELIVERED)
+    level, text, fix = rounds.runs_report("beta")
+    assert level == "warn" and "ran but its result was not delivered" in text and "2026-11-14 00:35" in text and fix
+    monkeypatch.setattr(rounds, "run_hermes", lambda argv: LISTING if "list" in argv else RUNS_UNDELIVERED.split("\n", 1)[1])
+    level, text, _ = rounds.runs_report("beta")
+    assert level == "ok" and "not delivered" not in text
+
+
+def test_the_dashboard_tab_shows_a_run_that_was_not_delivered_read_only(monkeypatch):
+    spec = importlib.util.spec_from_file_location("emporia_plugin_api_undel", PLUGIN / "dashboard" / "plugin_api.py")
+    api = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api)
+    monkeypatch.setattr(api, "_hermes_cron", lambda *a: LISTING if a[0] == "list" else RUNS_UNDELIVERED)
+    got = api._rounds_status()
+    assert got["last"]["undelivered"] is True and "undelivered" not in (got["last_failure"] or {})
