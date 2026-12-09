@@ -210,14 +210,14 @@ def _timeout(headers):
 
 def test_a_timed_out_tempo_entry_is_in_flight_and_a_repeat_sends_no_second_transfer(wallet_env):  # noqa: F811
     transfers: list = []
-    with pytest.raises(paid_inflight.PaymentInFlight, match="in flight: the payment may have gone through"):
+    with pytest.raises(paid_inflight.PaymentInFlight, match="in flight: a Tempo transfer of 1000000"):
         _tempo_retry(_timeout, transfers, check="list_rooms shows it.")
     with pytest.raises(paid_inflight.PaymentInFlight, match="list_rooms shows it"):
         _tempo_retry(_timeout, transfers, check="list_rooms shows it.")
     assert len(transfers) == 1
 
 
-def test_a_tempo_repeat_pays_nothing_once_a_check_shows_membership_and_pays_when_it_does_not_settle(wallet_env):  # noqa: F811
+def test_a_tempo_repeat_pays_nothing_once_a_check_shows_membership_and_a_later_purchase_is_its_own(wallet_env):  # noqa: F811
     transfers: list = []
     with pytest.raises(paid_inflight.PaymentInFlight):
         _tempo_retry(_timeout, transfers)
@@ -225,16 +225,89 @@ def test_a_tempo_repeat_pays_nothing_once_a_check_shows_membership_and_pays_when
     assert paid_inflight._read("pi_tempo") == {}
     assert _tempo_retry(lambda h: _Resp(200, {}), transfers).status_code == 200
     assert len(transfers) == 2, "this is a new purchase, not a repeat of the lost one"
-    # and when the check shows it did not settle (the window has run out with the route still asking):
-    transfers.clear()
-    with pytest.raises(paid_inflight.PaymentInFlight):
-        _tempo_retry(_timeout, transfers, aid="pi_tempo2")
-    entries = paid_inflight._read("pi_tempo2")
+
+
+def _run_out(aid):
+    entries = paid_inflight._read(aid)
     for e in entries.values():
         e["expires"] = time.time() - 1
-    paid_inflight._write("pi_tempo2", entries)
-    assert _tempo_retry(lambda h: _Resp(200, {}), transfers, aid="pi_tempo2").status_code == 200
-    assert len(transfers) == 2, "the lost one, then the one made after the check showed it had not settled"
+    paid_inflight._write(aid, entries)
+
+
+def test_a_tempo_transfer_whose_answer_was_lost_is_handed_in_again_however_late_and_never_made_twice(wallet_env):  # noqa: F811
+    """The transfer is on chain and the paid request never reached the relay, so the route keeps asking. Half an
+    hour later the record's window has run out: the repeat still makes no second transfer. It hands the relay the
+    same one, and the relay's 200 closes the record."""
+    transfers: list = []
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        _tempo_retry(_timeout, transfers, aid="pi_late")
+    _run_out("pi_late")
+    handed: list = []
+    got = _tempo_retry(lambda h: handed.append(h) or _Resp(200, {}), transfers, aid="pi_late")
+    assert got.status_code == 200 and len(transfers) == 1, "one transfer, however often the call is repeated"
+    assert handed == [{"PAYMENT-TEMPO": "header"}], "the transfer already made is what the relay is handed"
+    assert paid_inflight._read("pi_late") == {}
+
+
+@pytest.mark.parametrize("status", [400, 402, 409])
+def test_a_relay_that_does_not_take_a_tempo_transfer_yet_is_in_flight_and_the_same_one_is_handed_in_again(
+        wallet_env, status):  # noqa: F811
+    """The relay's RPC has not seen the receipt, or it refuses: the money was sent all the same. The record stays
+    (a refusal used to drop it, and the next call sent a second transfer)."""
+    transfers: list = []
+    aid = f"pi_refused_{status}"
+    with pytest.raises(paid_inflight.PaymentInFlight, match=f"The relay answered {status}") as said:
+        _tempo_retry(lambda h: _Resp(status, {"error": "payment_required"}), transfers, aid=aid, check="list_rooms shows it.")
+    assert "pay_with_tempo=True" in str(said.value) and "list_rooms shows it." in str(said.value)
+    assert "emporia wallet release" in str(said.value) and paid_inflight.held_credential(aid, f"POST {URL}") == "header"
+    _run_out(aid)
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        _tempo_retry(lambda h: _Resp(status, {}), transfers, aid=aid)
+    assert _tempo_retry(lambda h: _Resp(200, {}), transfers, aid=aid).status_code == 200
+    assert len(transfers) == 1 and paid_inflight._read(aid) == {}
+
+
+def test_while_a_tempo_transfer_is_held_no_other_rail_pays_for_the_route_whatever_the_clock_says(wallet_env):  # noqa: F811
+    transfers: list = []
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        _tempo_retry(_timeout, transfers, aid="pi_rails")
+    _run_out("pi_rails")
+    key = paid_inflight.route_key("post", URL)
+    with pytest.raises(paid_inflight.PaymentInFlight, match="pay_with_tempo=True"):
+        paid_inflight.guard("pi_rails", key, "list_rooms shows it.")        # what the x402 retry and the SDK ask first
+    with pytest.raises(paid_inflight.PaymentInFlight):
+        paid_inflight.begin("pi_rails", key, payee="0x" + "ab" * 20, amount=1, ref="0xn", valid_before=int(time.time()) + 300)
+    signed: list = []
+    with patch.object(agent_wallet, "sign_entry", lambda *a, **k: signed.append(a) or {}), \
+         pytest.raises(paid_inflight.PaymentInFlight):
+        mcp_server._x402_paid_retry(_Resp(402, {"x402": {"accepts": []}}), "pi_rails", "post", URL)
+    assert signed == [] and paid_inflight.held_credential("pi_rails", key) == "header"
+
+
+def test_a_transfer_broadcast_and_not_mined_in_time_names_itself_and_is_the_one_handed_in_later(wallet_env):  # noqa: F811
+    """`tempo.pay` gave up waiting for the receipt: the transaction may still be mined. Its error carries what the
+    relay is handed for it, the record keeps that, and the repeat hands it in: no second transfer."""
+    sent: list = []
+
+    def rpc(url, method, params):
+        sent.append(method)
+        return "0x" + "ab" * 32 if method == "eth_sendRawTransaction" else None      # never a receipt
+    with patch.object(tempo, "_rpc", rpc), pytest.raises(tempo.TempoError, match="no receipt") as late:
+        tempo._send_and_wait(_OFFER, "http://rpc", "0xraw", 0)
+    credential = late.value.credential
+    assert json.loads(base64.b64decode(credential))["payload"] == {"type": "hash", "hash": "0x" + "ab" * 32}
+    assert not isinstance(late.value, tempo.TempoNotSent)
+
+    def gives_up(a, offer):
+        raise late.value
+    with patch.object(mcp_server, "_check_payee_pinned", lambda *a, **k: None), \
+         patch.object(agent_wallet, "pay_tempo", gives_up), pytest.raises(tempo.TempoError):
+        mcp_server._tempo_paid_retry(_Resp(402, {"tempo": _OFFER}), "pi_unmined", "post", URL, max_cents=100)
+    _run_out("pi_unmined")
+    transfers: list = []
+    handed: list = []
+    got = _tempo_retry(lambda h: handed.append(h) or _Resp(200, {}), transfers, aid="pi_unmined")
+    assert got.status_code == 200 and transfers == [] and handed == [{"PAYMENT-TEMPO": credential}]
 
 
 def test_a_tempo_transfer_that_fails_after_it_was_sent_stays_in_flight_one_that_was_never_sent_does_not(wallet_env):  # noqa: F811

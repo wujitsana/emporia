@@ -360,7 +360,9 @@ def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> i
             held = paid_inflight.pending(agent_id)
             for e in held:
                 when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(e.get("at") or 0)))
-                state = "paid, not yet credited" if e.get("landed") else "sent, answer lost"
+                state = ("paid, not yet credited" if e.get("landed") else
+                         "sent on Tempo, not yet credited (the same transfer is handed in again)" if e.get("tempo")
+                         else "sent, answer lost")
                 print(f"{e['route']}\n  {e['amount']} (atomic) to {e.get('payee') or 'the payee'}, {when}: {state}")
             if not held:
                 print(f"{args.name} has no payment in flight.")
