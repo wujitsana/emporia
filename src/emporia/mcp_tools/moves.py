@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 from typing import Any
 
-import httpx
 
 from emporia import mcp_server as ms
 from emporia.rand_game import session_data
@@ -47,7 +46,7 @@ def _post_move(aid: str, url: str, body: dict[str, Any]):
     send waits a short time only (`move_attempt.REPLAY_TIMEOUT_S`): a replay is answered from the relay's record."""
     try:
         return ms._bearer_request("post", url, agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
-    except httpx.TransportError:
+    except ms.httpx.TransportError:
         try:
             kept = move_attempt.kept_by(ms.httpx.get(f"{ms._base()}/health", timeout=10).json())
         except Exception:  # noqa: BLE001 — a relay that cannot say so is not sent the move again

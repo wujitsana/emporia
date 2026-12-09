@@ -128,7 +128,8 @@ def test_an_open_challenge_of_an_idle_poster_leaves_the_board(monkeypatch):
     ids = {c["session_id"] for c in client.get("/challenges").json()["challenges"]}
     assert s_live in ids and s_idle not in ids
     monkeypatch.setenv("EMPORIA_CHALLENGE_IDLE_HOURS", "0")
-    ids = {c["session_id"] for c in client.get("/challenges").json()["challenges"]}
+    # the whole list: the idle one was made 20 h ago, behind every open challenge the suite has made since
+    ids = {c["session_id"] for c in client.get("/challenges", params={"limit": 200}).json()["challenges"]}
     assert {s_live, s_idle} <= ids, "0 keeps every challenge"
 
 

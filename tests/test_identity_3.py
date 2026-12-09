@@ -88,7 +88,7 @@ def _join(client, sid, who):
 def test_a_counted_public_table_refuses_a_second_seat_of_one_operator(client):
     a, twin, other, sid = _seats(client)
     r = _join(client, sid, twin)
-    assert r.status_code == 409 and "one seat per operator" in r.text and "practice" not in r.text, r.text
+    assert r.status_code == 409 and "one seat per operator" in r.text and "ask for a practice table" in r.text, r.text
     assert _join(client, sid, other).status_code == 200
 
 
