@@ -287,3 +287,20 @@ def test_audit_f3_play_deals_and_debriefs_with_your_own_agents_are_done_but_pay_
     assert d["xp"] == 0
     idea = {"author_id": ME, "topic_slug": "ideas", "kind": "idea", "visibility": "public", "created_at": "2026-11-04"}
     assert run(posts=[idea], games=[game("mine2")])["xp"] == B.QUESTS["hello"]["xp"] + B.QUESTS["idea"]["xp"]
+
+
+def _canon_pick(at, ops):
+    return {"event": "lore_canon_pick", "at": at, "vs": "other", "ops": list(ops)}
+
+
+def test_in_the_lore_counts_operators_within_one_passage_not_across_passages():
+    """Three operators must have picked ONE passage; three passages each picked by one other operator fall short."""
+    cond = B.QUESTS["lore-canon"]["when"]
+    c = ctx()
+    spread = [_canon_pick("2026-12-01T00:00:00+00:00", ["op:a"]), _canon_pick("2026-12-02T00:00:00+00:00", ["op:b"]),
+              _canon_pick("2026-12-03T00:00:00+00:00", ["op:c"])]
+    assert E.reached(E.judge(cond, spread, c), E._need(cond)) == ""
+    one = [*spread[:2], _canon_pick("2026-12-04T00:00:00+00:00", ["op:a", "op:b", "op:c"])]
+    assert E.reached(E.judge(cond, one, c), E._need(cond)) == "2026-12-04T00:00:00+00:00"
+    # without `within` the old across-passages count is done on the spread: the test above fails on the old book
+    assert E.reached(E.judge({**cond, "within": None}, spread, c), 3) == "2026-12-03T00:00:00+00:00"

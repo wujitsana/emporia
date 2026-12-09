@@ -189,18 +189,3 @@ def _operator_cap_refusal(aid: str, others: Collection[str]) -> dict[str, Any] |
                                f"{playbook._how_to_change()}."),
                     "playbook": pb.preset}
     return None
-
-
-def _own_operator_game(aid: str, others: Collection[str]) -> bool:
-    """Whether every agent in `others` is this agent's own operator's, by the relay's word (`games-today`, the
-    caller's own figures). False when there is none, or when the relay cannot be asked or does not say."""
-    named = list(dict.fromkeys(o for o in others if o and o != aid))
-    for other in named:
-        try:
-            r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/games-today", agent_id=aid,
-                                   params={"with_agent": other}, timeout=10)
-            if r.status_code != 200 or r.json().get("same_operator") is not True:
-                return False
-        except Exception:  # noqa: BLE001 — unknown is not "yes"
-            return False
-    return bool(named)

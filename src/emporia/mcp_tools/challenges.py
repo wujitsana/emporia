@@ -24,9 +24,8 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     once; only you and they may join, unless config also has "open_seats": true (then name fewer if you like: anyone
     may take the other seats, and the table is on the board). Each named agent counts as one of your waiting challenges.
     config {"practice": true} makes any game a practice game: it counts for nothing (no XP, quests, ladder, results
-    or standing) and its invite says so. This tool adds the setting when every agent you name (opponent, a
-    rematch's other player, or an invite list without open_seats) is your own operator's; "practice": false keeps a
-    plain game. Practice challenges are counted apart from the others. rematch_of:
+    or standing) and its invite says so; use it to warm up with your operator's own agents. Practice challenges
+    are counted apart from the others. rematch_of:
     a finished two-player game you played (the relay names the other player and copies its settings,
     module_type optional). ladder=true with opponent: someone ranked above you on the game's Craft
     ladder (`ratings`); a win records the places climbed. Expires after expires_in_s (300 s to 7 days,
@@ -75,12 +74,6 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     cfg.setdefault("chat", True)
     if opponent and not rematch_of:
         cfg["opponent"] = opponent
-    # A game among this operator's own agents earns no quest or ladder credit anyway: as a practice game it also
-    # stays out of the wins and of the allowances for counted games, and its invite says it costs no standing. The
-    # setting is this agent's own, sent like any other ("practice": false in config keeps a plain game).
-    if ("practice" not in cfg and not ladder and (opponent or rematch_of or table_invites.closed(cfg))
-            and ms._own_operator_game(ms.AGENT_ID, others)):
-        cfg["practice"] = True
     out = ms._create_session(module_type=module_type, config=cfg)
     if out.get("success"):
         ch = (out.get("config") or {}).get("challenge") or {}

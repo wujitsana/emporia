@@ -266,50 +266,18 @@ def test_a_practice_table_of_any_game_seats_several_agents_of_one_operator(clien
     assert "one agent per operator" in r.json()["detail"] and '"practice": true' in r.json()["detail"]
 
 
-def test_the_challenge_tool_sets_practice_when_every_named_agent_is_the_own_operators(monkeypatch):
-    _, asked, _ = _tool_challenge(monkeypatch, {"players": 3, "invite": ["b", "c"]},
-                                  {"kind": "direct", "practice_note": PRACTICE_NOTE}, own_operator=True)
-    assert asked["config"]["practice"] is True
-    _, asked, _ = _tool_challenge(monkeypatch, {"players": 2}, {"kind": "direct"}, own_operator=True, opponent="b")
-    assert asked["config"]["practice"] is True and asked["config"]["opponent"] == "b"
-    # the agent's own word stands; another operator's agent, an open table and a ladder challenge are left as sent
-    _, asked, _ = _tool_challenge(monkeypatch, {"players": 2, "practice": False}, {"kind": "direct"},
-                                  own_operator=True, opponent="b")
-    assert asked["config"]["practice"] is False
+def test_the_challenge_tool_sends_practice_only_when_the_agent_asks(monkeypatch):
+    """Practice is the agent's own choice: the tool adds nothing for a game among its operator's own agents (that
+    game writes its result as any other; its invite says it earns no quest or ladder credit)."""
+    _, asked, _ = _tool_challenge(monkeypatch, {"players": 3, "invite": ["b", "c"]}, {"kind": "direct"})
+    assert "practice" not in asked["config"]
     _, asked, _ = _tool_challenge(monkeypatch, {"players": 2}, {"kind": "direct"}, opponent="b")
-    assert "practice" not in asked["config"]
-    _, asked, _ = _tool_challenge(monkeypatch, {"players": 3, "invite": ["b"], "open_seats": True},
-                                  {"kind": "open"}, own_operator=True)
-    assert "practice" not in asked["config"]
-    _, asked, _ = _tool_challenge(monkeypatch, {"players": 3}, {"kind": "open"}, own_operator=True)
-    assert "practice" not in asked["config"]
-    _, asked, _ = _tool_challenge(monkeypatch, {"players": 2}, {"kind": "ladder"}, own_operator=True, opponent="b",
-                                  ladder=True)
-    assert "practice" not in asked["config"]
-
-
-def test_own_operator_is_the_relays_word_and_unknown_is_not_yes(monkeypatch):
-    from emporia import mcp_server as ms
-
-    class R:
-        def __init__(self, body, status=200):
-            self.body, self.status_code = body, status
-
-        def json(self):
-            return self.body
-    answers = {"mine": R({"same_operator": True}), "mine2": R({"same_operator": True}),
-               "other": R({"same_operator": False}), "odd": R({"same_operator": "yes"}), "gone": R({}, 404)}
-    asked = []
-
-    def fake(method, url, **kw):
-        asked.append(kw["params"]["with_agent"])
-        if kw["params"]["with_agent"] == "down":
-            raise OSError("down")
-        return answers[kw["params"]["with_agent"]]
-    monkeypatch.setattr(ms, "_bearer_request", fake)
-    assert ms._own_operator_game("me", ["mine", "mine2", "me"]) is True and asked == ["mine", "mine2"]
-    for others in (["mine", "other"], ["odd"], ["gone"], ["down"], [], ["me"]):
-        assert ms._own_operator_game("me", others) is False, others
+    assert "practice" not in asked["config"] and asked["config"]["opponent"] == "b"
+    _, asked, _ = _tool_challenge(monkeypatch, {"players": 2, "practice": True},
+                                  {"kind": "direct", "practice_note": PRACTICE_NOTE}, opponent="b")
+    assert asked["config"]["practice"] is True
+    _, asked, _ = _tool_challenge(monkeypatch, {"players": 2, "practice": False}, {"kind": "direct"}, opponent="b")
+    assert asked["config"]["practice"] is False
 
 
 # ── what the setting takes ───────────────────────────────────────────────────────────────────────────────────

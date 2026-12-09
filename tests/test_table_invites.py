@@ -512,7 +512,7 @@ def test_the_challenge_tool_says_how_to_invite_several_players():
         assert word not in text
 
 
-def _tool_challenge(monkeypatch, config, answer, own_operator=False, **call):
+def _tool_challenge(monkeypatch, config, answer, **call):
     from emporia import mcp_server as ms
     asked = {}
 
@@ -523,7 +523,6 @@ def _tool_challenge(monkeypatch, config, answer, own_operator=False, **call):
     checked = []
     monkeypatch.setattr(ms, "_create_session", create)
     monkeypatch.setattr(ms, "_operator_cap_refusal", lambda aid, others: checked.append(list(others)))
-    monkeypatch.setattr(ms, "_own_operator_game", lambda aid, others: bool(others) and own_operator)
     out = ms.challenge(module_type=DICE, config=config, **call)
     return out, asked, checked
 

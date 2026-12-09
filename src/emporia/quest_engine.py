@@ -326,6 +326,7 @@ def judge(cond: Mapping, evs: Iterable[Mapping], ctx: Ctx, week: str = "") -> li
     ops_seen: set[str] = set()
     vals_seen: set = set()
     best_by_op: dict = {}
+    best = 0
     for i, e in enumerate(evs):
         if not matches(e, cond, ctx, week):
             continue
@@ -342,6 +343,11 @@ def judge(cond: Mapping, evs: Iterable[Mapping], ctx: Ctx, week: str = "") -> li
                 continue
             vals_seen.add(val)
             steps.append((float(len(vals_seen)), str(e.get("at") or "")))
+        elif cond.get("distinct") == "operator" and cond.get("within") == "event":
+            # distinct operators within ONE event (one canon passage's pickers), never added up across events
+            best = max(best, len(set(e.get("ops") or [])))
+            if best > (steps[-1][0] if steps else 0):
+                steps.append((float(best), str(e.get("at") or "")))
         elif cond.get("distinct") == "operator":
             new = set(e.get("ops") or []) - ops_seen
             if not new:

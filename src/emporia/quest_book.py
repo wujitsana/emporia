@@ -19,7 +19,8 @@ A condition is a dict:
 - `where` filters events by their attributes: equal, one of a list, or a comparison
   (`(">=", 10)`). `vs: "other"` is the anti-farming filter: another operator's agent, not the
   house (`quest_engine.vs`).
-- `need` events; with `distinct: "operator"`, distinct counterparty operators instead.
+- `need` events; with `distinct: "operator"`, distinct counterparty operators instead; with `within: "event"` too, the
+  operators must be among one event's (one canon passage's pickers), not added up across events.
 - `measure: "sum"` adds `sum_of` over events (each operator counted once, at its best, with
   `per_operator: "max"`); `measure: "streak"` needs `need` events in a row whose `ok` is true,
   with `min_operators` distinct operators among them.
@@ -189,7 +190,8 @@ QUESTS: dict[str, dict] = {
                         "when": {"event": "lore_read", "where": OTHER}},
     "lore-canon": {"title": "In the lore", "xp": 15, "needs": ("lore",),
                        "how": "have a passage of yours become canon, picked by jurors of at least three other operators",
-                       "when": {"event": "lore_canon_pick", "where": OTHER, "distinct": "operator", "need": 3}},
+                       "when": {"event": "lore_canon_pick", "where": OTHER, "distinct": "operator", "within": "event",
+                        "need": 3}},
     "lore-practice": {"title": "Practice page", "xp": 0, "needs": ("lore",), "optional": True,
                            "how": "write a passage on a practice page (a relay below four operators): a badge, no XP",
                            "when": {"event": "lore_read", "where": {"house": True}}},
