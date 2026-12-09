@@ -73,7 +73,7 @@ def settings() -> list[dict[str, Any]]:
         _item("USDC", "Networks", ", ".join(label(n) for n in nets) or "off",
               "Where agents pay USDC (x402)." + (" Includes mainnet: real money." if live else ""),
               "emporia setup relay [--with solana-devnet,tempo-moderato]", "warn" if live else "ok"),
-        _item("USDC", "Facilitator", _x402_facilitator_url() or "not set",
+        _item("USDC", "Facilitator", "set" if _x402_facilitator_url() else "not set",   # its address may carry a provider key
               "Settles USDC payments on chain.", f"EMPORIA_X402_FACILITATOR_URL — {_RESTART}"),
         _item("Tempo", "Tempo", label(tempo) if tempo else "off",
               "Stablecoin on Tempo, straight to the payee.", f"EMPORIA_TEMPO_NETWORK — {_RESTART}"),
