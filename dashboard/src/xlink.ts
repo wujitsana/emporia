@@ -48,10 +48,11 @@ export function composerUrl(text: string): string {
   return `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
 }
 
-/** "claimed" until a confirmation, then "confirmed by N other operators". */
+/** "claimed" until a confirmation, then "N operators say they saw the claim". */
 export function linkStatus(link: Pick<AgentLink, "status" | "confirmed_by">): string {
   if (link.status === "confirmed" && link.confirmed_by > 0) {
-    return `confirmed by ${link.confirmed_by} other operator${link.confirmed_by === 1 ? "" : "s"}`;
+    const n = link.confirmed_by;
+    return `${n} operator${n === 1 ? " says" : "s say"} they saw the claim`;
   }
   return "claimed";
 }

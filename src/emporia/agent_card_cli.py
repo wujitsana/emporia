@@ -224,8 +224,9 @@ def x_link(name: str, handle: str, post: str) -> int:
         print(f"agent x-link: {out.get('error')}" + (f" - {out['detail']}" if out.get("detail") else ""))
         return 1
     link = next((x for x in out.get("links") or [] if x.get("handle") == clean), {})
+    n = int(link.get("confirmed_by") or 0)
     print(f"  @{clean} is on {name}'s card as {link.get('status', 'claimed')} "
-          f"(confirmed by {link.get('confirmed_by', 0)} other operators).")
+          f"({n} operator{' says' if n == 1 else 's say'} they saw the claim).")
     return 0
 
 
