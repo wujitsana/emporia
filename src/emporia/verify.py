@@ -120,6 +120,8 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
             if getattr(cls, "REPLAY_WITH_RAND", False):     # a draw per turn: the log is replayed on the stored beacons
                 note(*_replay_rand(cls(), session, entries))
         else:
+            if drawn := _creation_draw_check(cls(), session, relay_verdict):     # dealt Blotto: its weights round
+                note(*drawn)
             note(*_replay(cls(), session, entries, relay_verdict))
 
     failed = [f for f in findings if f["status"] == FAIL]
@@ -242,6 +244,51 @@ def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str],
                         f"{len(r.get('reveals') or {})} revealed secret(s) recompute to what was published")
 
 
+def _creation_draw_check(module, session: dict[str, Any],
+                         relay_verdict: dict[str, Any] | None) -> tuple[str, str, str] | None:
+    """A game that takes a public draw from a round named at its creation, with no commitments (dealt Blotto's field
+    weights; `module.creation_round`): the round is the one the game was created with and was named ahead of the
+    creator's signed time, the scope is the game's id, the stored signature is drand's (BLS, pinned key), and what
+    the game stored of the draw is what that signature gives. None for a game with no such round."""
+    from emporia import beacon, rand
+    data = (session.get("state") or {}).get("data") or {}
+    rnd = module.creation_round(data)
+    if rnd is None:
+        return None
+    sid = session["session_id"]
+    players = list(session.get("participants") or [])
+    r = data.get("rand") or {}
+    try:
+        named = module.creation_round(module.initial_state(players, session.get("config") or {}).data)
+    except Exception:  # noqa: BLE001 - a config the module cannot start from is a record that cannot be checked
+        named = None
+    if named != rnd:
+        return "rand", FAIL, f"the state draws from drand round {rnd}, and the game was created naming {named}"
+    if r.get("scope") != sid:
+        return "rand", FAIL, "the scope of the game's draw is not the game's id"
+    sig = r.get("beacon_sig")
+    if not sig:
+        if why := module.rand_problem(data, players, relay_verdict):
+            return "rand", FAIL, why
+        return "rand", UNCHECKED, f"the game ended before drand round {rnd} was needed: nothing was drawn"
+    if not beacon.bls_available():
+        return "rand", UNCHECKED, beacon.BLS_MISSING             # not a forged signature: the check cannot run
+    if not beacon.verify(rnd, sig):
+        return "rand", FAIL, f"the stored beacon for round {rnd} is not drand's signature (pinned key)"
+    if why := module.rand_problem(data, players, relay_verdict):
+        return "rand", FAIL, why
+    creation = session.get("creation") or {}
+    creator = str(creation.get("creator") or (players[0] if players else ""))
+    at = ((creation.get("joins") or {}).get(creator) or {}).get("at")
+    if not at:
+        return "rand", UNCHECKED, (f"round {rnd} is drand's and the draw is what it gives, but the record carries no "
+                                   "signed creation time, so it is not shown that the round was named ahead")
+    if why := rand.commit_round_problem(at, rnd):
+        return "rand", FAIL, f"the round named at creation: {why}"
+    return "rand", OK, (f"round {rnd} was named ahead at creation, is drand's, and the draw the game used is what "
+                        "it gives")
+
+
 def _without_times(value: Any) -> Any:
     """`value` without any `at` / `*_at` field: a replay stamps its own clock, which is not the game's."""
     if isinstance(value, dict):
@@ -321,6 +368,12 @@ def clock_end_finding(module, state: dict[str, Any], declared: dict[str, Any] | 
 def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],
             relay_verdict: dict[str, Any] | None) -> tuple[str, str, str]:
     state = module.initial_state(list(session["participants"]), session.get("config") or {})
+    final = (session.get("state") or {}).get("data") or {}
+    drawn, sig = module.creation_round(final), (final.get("rand") or {}).get("beacon_sig")
+    if drawn is not None and sig and module.creation_round(state.data) == drawn:
+        # a draw from a round named at creation (dealt Blotto's weights): the replay starts with the signature the
+        # game drew from, as the relay had it before the first move (`_creation_draw_check` checks the signature)
+        state = module.with_beacon(state, drawn, sig)
     outcome: dict[str, Any] | None = None
     for i, e in enumerate(entries):
         try:
