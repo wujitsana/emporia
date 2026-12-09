@@ -338,6 +338,52 @@ def test_a_person_only_command_is_refused_whatever_path_sits_beside_it(cmd):
     assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "block", cmd
 
 
+#: A statement that only NAMES the CLI is text another program may rewrite into a command (`tr / ' '` makes
+#: `games/on` the words `games on`): every word of it is read, slash words too. The same for a here-document's lines
+#: and a backquoted command inside a real one.
+TEXT_THAT_NAMES_THE_CLI_ASKS = (
+    "echo emporia relay games/on | tr / ' ' | sh",
+    "printf '%s\\n' emporia relay games/on | tr / ' ' | bash",
+    "cat <<EOF | tr / ' ' | sh\nemporia relay games/on\nEOF",
+    "x=$(echo emporia relay games/on | tr / ' '); eval \"$x\"",
+    "echo x; y=$(echo emporia relay games/on | tr / ' ' | sh)",
+    "emporia status \"`echo emporia relay games/on | tr / ' ' | sh`\"",
+    "xargs -a words.txt emporia relay games/on",
+    "echo emporia relay modules/add labs | tr / ' ' | sh",
+)
+#: The CLI token as the statement's command word, behind the usual launchers: its arguments are argparse's own.
+COMMAND_WORD_FORMS_PASS = (
+    'emporia --relay "https://r.example/games/on" status',
+    "hermes -p alpha emporia status --relay r.example/games/on",
+    "hermes emporia status --relay r.example/games/on",
+    "sudo -u hermes emporia status --relay r.example/games/on",
+    "FOO=1 BAR='x y' emporia status --relay r.example/games/on",
+    "python3 -m emporia.cli status --relay r.example/games/on",
+    "uv run emporia status --relay r.example/games/on",
+    ".venv/bin/emporia status --relay r.example/games/on",
+    "if emporia status --relay r.example/games/on; then echo ok; fi",
+    "(emporia status --relay r.example/games/on)",
+    "cd /srv && emporia status --relay r.example/games/on | jq .",
+    "$BIN status --relay r.example/games/on",
+    "emporia relay modules list --relay r.example/relay/modules",
+)
+
+
+@pytest.mark.parametrize("cmd", TEXT_THAT_NAMES_THE_CLI_ASKS)
+def test_a_statement_that_only_names_the_cli_keeps_every_word(cmd):
+    assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
+
+
+def test_a_person_only_command_spelled_with_a_slash_in_printed_text_is_refused():
+    cmd = "echo emporia wallet/backup | tr / ' ' | sh"
+    assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "block"
+
+
+@pytest.mark.parametrize("cmd", COMMAND_WORD_FORMS_PASS)
+def test_the_cli_as_the_command_word_reads_a_slash_word_as_one_argument(cmd):
+    assert guard.pre_tool_call("terminal", {"command": cmd}) is None, cmd
+
+
 def test_stopping_the_relay_asks_and_restoring_its_database_is_the_persons():
     # every agent on the relay loses it until it is back; a restore replaces the relay's whole database
     for cmd in ("emporia relay stop", "emporia relay restart"):
