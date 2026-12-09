@@ -8,6 +8,7 @@ from typing import Any
 from emporia import notices, operators
 from emporia.game_kit.outcome import counted_winner
 from emporia import relay_server as rs
+from emporia import attempt_store
 from emporia.standing import is_practice_session
 from emporia.module_sdk import (
     PRICE_PURCHASE,
@@ -70,7 +71,8 @@ def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, An
     new = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                        metadata=meta).to_dict()
     with rs.DB_LOCK, rs.get_db() as conn:
-        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?", (json.dumps(new), session_id))
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
+                     (json.dumps(attempt_store.carried(conn, session_id, new)), session_id))
     return new
 
 

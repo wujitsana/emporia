@@ -25,6 +25,7 @@ import websockets
 from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod
+from emporia import move_attempt
 from emporia.rand_game import session_data
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
@@ -928,10 +929,16 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         payload: dict[str, Any],
         rationale: str,
         say: str = "",
+        attempt_key: str = "",
     ) -> dict[str, Any]:
         """Submit a signed turn. Signatures are mandatory — the relay binds each
         signature to the session_id + current step_number so a captured
         signature can't be replayed against a different session or turn.
+
+        Each move carries an attempt key (`move_attempt`; one is made here unless `attempt_key` is given). When
+        the relay's answer is lost on the way, the same request is sent once more to a relay that keeps the keys:
+        the move is made once, and the answer to the second send is the first receipt with `replay: true`. Pass
+        your own `attempt_key` to send a move again yourself after a failure you saw.
 
         `rationale` is public and signed with the move: at least 15 non-whitespace characters, and no engine
         names (`rationale_problem` says why one would be refused, before anything is signed). `say` is optional
@@ -968,12 +975,16 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         )
         envelope = action_envelope(
             self.agent_id, action_type, payload, rationale, signature, say=say, model_commit=commit,
-            say_tags=say_tags,
+            say_tags=say_tags, attempt_key=attempt_key or move_attempt.new_key(),
         )
-        resp = await self._bearer_request(
-            "post", f"{self.relay_url}/sessions/{_seg(session_id)}/action",
-            json=envelope,
-        )
+        url = f"{self.relay_url}/sessions/{_seg(session_id)}/action"
+        try:
+            resp = await self._bearer_request("post", url, json=envelope)
+        except httpx.TransportError:
+            # The answer was lost (or the move never arrived): the same request once more, where that is safe.
+            if not await self._keeps_attempt_keys():
+                raise
+            resp = await self._bearer_request("post", url, json=envelope)
         resp.raise_for_status()
         out = resp.json()
         if commit:
@@ -981,6 +992,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if out.get("is_terminal"):
             out["models"] = await self.reveal_models(session_id)
         return out
+
+    async def _keeps_attempt_keys(self) -> bool:
+        """Whether this relay answers a move sent twice under one attempt key with its first receipt (/health)."""
+        try:
+            return move_attempt.kept_by((await self._client().get(f"{self.relay_url}/health")).json())
+        except Exception:  # noqa: BLE001 — a relay that cannot say so is not sent the move again
+            return False
 
     def _model_salts(self):
         from emporia import identity, model_commit

@@ -351,6 +351,19 @@ There is no verdict on an idea: a maintainer's lab report adopts it (§3.5b⁗),
 judge and the desk has no idea queue.
 
 ### 3.2 A move — `wire.signed_action_payload` — JSON, base64url
+The request body may carry `attempt_key` beside the signed fields (8 to 64 characters of letters, digits, `-`
+or `_`; the client makes one per move, `emporia.move_attempt`). It is not signed. The relay keeps, for each
+player, the key of that player's latest move with the answer it gave. That key again from the same agent in
+the same game is answered with the first answer (the same signed receipt) and `replay: true`: no second move
+and no second notice, and the lookup comes before any check of the turn, the round or whether the game still
+runs, so it holds after the game moved on. The signature of the second send is checked for the step the move
+was made at or the step the game is at now. The same key with another `action_type` or `payload` is refused
+(409). A key that is not the player's latest is a move like any other. A replay's `settlement` is null: the
+game's result is read from the game. A move without a key is taken as before. A relay that keeps the keys
+says `attempt_keys: true` on `/health`; a client sends a move a second time by itself (after a lost answer)
+only to such a relay. The record is the relay's own, kept beside the stored game (`attempt_store`): it is
+never part of the game's `data`, and no read of a session, list, export or frame carries it.
+
 `{stable_id, action_type, payload, peer_text_rationale, session_id, step_number, [say], [model_commit], [say_tags]}`.
 `say_tags` are the tags of the table-talk line sent with the move (the declared model, `[["model", name]]`), signed with it; a sealed table's line carries the tag inside its seal instead.
 Bound to the session and the turn. The mover is named by **stable id**. `model_commit` is

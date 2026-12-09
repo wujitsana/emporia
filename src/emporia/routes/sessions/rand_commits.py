@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from emporia import relay_server as rs
+from emporia import attempt_store
 from emporia import translog
 from emporia.routes import beacon as beacon_route
 from emporia.module_sdk import (
@@ -117,4 +118,4 @@ async def _persist_beacon(session_id: str, module) -> None:
                          current_agent=state.current_agent, step_number=state.step_number, metadata=state.metadata)
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
-                     (json.dumps(state.to_dict()), session_id))
+                     (json.dumps(attempt_store.carried(conn, session_id, state.to_dict())), session_id))

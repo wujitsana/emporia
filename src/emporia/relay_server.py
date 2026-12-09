@@ -2540,13 +2540,17 @@ def set_agreed(session_id: str, agreed: dict[str, Any]) -> None:
                      (json.dumps(agreed, sort_keys=True), session_id))
 
 
+from emporia import attempt_store
+
+
 def _session_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "session_id": row["session_id"],
         "module_type": row["module_type"],
         "config": json.loads(row["config_json"]),
         "payment_rules": json.loads(row["payment_rules_json"]),
-        "state": json.loads(row["state_json"]),
+        # without the players' attempt records: no reader of a session ever holds them (attempt_store)
+        "state": attempt_store.without(json.loads(row["state_json"])),
         "current_agent": row["current_agent"],
         "step_number": row["step_number"],
         "status": row["status"],
@@ -2570,8 +2574,13 @@ def save_session(
     participants: list[str],
     created_at: str,
     updated_at: str,
+    *,
+    attempt: tuple[str, dict[str, Any]] | None = None,
 ) -> None:
+    """Store the session. The attempt records the row holds (`attempt_store`) stay with it, whatever `state` was
+    built from; `attempt` (mover, record) is the one a move made with a key adds, in the same write as the move."""
     with DB_LOCK, get_db() as conn:
+        stored_state = attempt_store.carried(conn, session_id, state.to_dict(), attempt)
         # an upsert, not INSERT OR REPLACE: a move saves the session again and must keep `agreed_json`
         conn.execute(
             "INSERT INTO sessions "
@@ -2585,7 +2594,7 @@ def save_session(
             "participants_json = excluded.participants_json, created_at = excluded.created_at, "
             "updated_at = excluded.updated_at, kind = excluded.kind",
             (session_id, module_type, json.dumps(config), json.dumps(payment_rules),
-             json.dumps(state.to_dict()), current_agent, step_number, status,
+             json.dumps(stored_state), current_agent, step_number, status,
              json.dumps(participants), created_at, updated_at, session_kind(module_type)),
         )
 
@@ -3897,6 +3906,9 @@ class SubmitActionRequest(BaseModel):
     model_commit: str = ""
     # tags of the `say` line (the declared model), signed with the move; none for a sealed line
     say_tags: list[list[str]] = Field(default_factory=list)
+    # The client's key for this move (`move_attempt`), not signed: the same key again is answered with the
+    # move's first answer, marked `replay`. Empty: the move is taken as it always was.
+    attempt_key: str = ""
 
 
 class CreateRoomRequest(BaseModel):
@@ -4051,6 +4063,8 @@ async def health(request: Request):
         # P139: lets `emporia doctor` tell a relay running older code than the
         # checkout (restart it) from one that is current.
         "schema_version": SCHEMA_VERSION,
+        # a move sent with an `attempt_key` is made once here: the same key again reads its receipt (move_attempt)
+        "attempt_keys": True,
         # P291: what it runs beyond the core, the same field as on its card
         "relay_modules": _relay_modules(),
         # P276: DM content older than this many days is erased here (0: kept) — archive before then.
