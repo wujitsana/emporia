@@ -288,6 +288,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     if last_at and _when(req.at) <= _when(last_at):
         raise HTTPException(409, "this join was signed before your last join or leave here — sign a new one")
     rs._enforce_agent_rate_limit(req.agent_id)
+    rs._enforce_join_budget(req.agent_id)
     if rooms_db.is_member(room_id, req.agent_id, db_path=rs.DATABASE_PATH):
         # P50: membership is not proof of purchase — finish the settlement a
         # crash may have cut short before answering. See
@@ -553,6 +554,7 @@ async def revoke_room_invite(room_id: str, req: UninviteRequest, request: Reques
         raise HTTPException(404, "Room not found")
     rs._require_caller_is(room.creator_id, request)
     rs._enforce_agent_rate_limit(room.creator_id)
+    rs._enforce_join_budget(room.creator_id)
     signed = signed_room_uninvite_payload(room_id, req.invitee_id, req.at,
                                           rs.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
     _require_creator_signed(room.creator_id, signed, req.at, req.signature)

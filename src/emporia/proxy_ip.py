@@ -82,3 +82,59 @@ class ClientIPFromProxy:
             if real != peer[0]:
                 scope = {**scope, "client": (real, 0)}
         return await self.inner(scope, receive, send)
+
+
+class FrontDoorCheck:
+    """Does the relay see who is calling? Watched over the first requests after start-up, since nothing can tell
+    before a request arrives.
+
+    The sign that it does not: requests reach it from one private or loopback address (a proxy's) and carry a
+    forwarding header that names different public addresses, which nobody told the relay to believe. Every caller
+    behind that proxy then shares one rate limit (none at all from loopback, which is exempt). `see` returns the
+    finding once, when `NEEDED` different clients have come hidden behind one address, and the watch ends; it also
+    ends unanswered after `SAMPLE` requests that carried a forwarding header. It never refuses anything.
+    """
+
+    NEEDED = 2
+    SAMPLE = 500
+
+    def __init__(self) -> None:
+        self.done = False
+        self._carried = 0
+        self._hidden: dict[tuple[str, str], set[str]] = {}
+
+    def see(self, peer: str, headers) -> dict | None:
+        """One request: `peer` is the address the relay took as the client's, `headers` its headers (any mapping
+        with `get`). The finding `{proxy, header, clients}` when this request settles it, else None."""
+        if self.done:
+            return None
+        named = [(h, v) for h in HEADERS if (v := headers.get(h))]
+        if not named:
+            return None
+        self._carried += 1
+        seen_as = _address(peer or "")
+        if seen_as is not None and (seen_as.is_private or seen_as.is_loopback):
+            for header, value in named:
+                claimed = _address(value.split(",")[-1])      # the last entry is the nearest proxy's word
+                if claimed is None or not claimed.is_global or claimed == seen_as:
+                    continue
+                clients = self._hidden.setdefault((str(seen_as), header), set())
+                clients.add(str(claimed))
+                if len(clients) >= self.NEEDED:
+                    self.done = True
+                    self._hidden.clear()
+                    return {"proxy": str(seen_as), "header": header, "clients": self.NEEDED}
+        if self._carried >= self.SAMPLE:
+            self.done = True
+            self._hidden.clear()
+        return None
+
+
+def front_door_fix(finding: dict) -> str:
+    """What the operator reads once: what was seen and the two settings that mend it."""
+    return (f"this relay does not see who is calling: requests from different client addresses all arrive from "
+            f"{finding['proxy']} (its front door), which names the client in `{finding['header']}`, and nothing tells "
+            "the relay to believe it. Every caller behind it shares one rate limit, or none when that address is this "
+            f"machine. Fix: set EMPORIA_TRUSTED_PROXIES={finding['proxy']} and "
+            f"EMPORIA_CLIENT_IP_HEADER={finding['header']} in the relay's .env, then restart (docs/deploy-relay.md, "
+            "section 9). Do this only when nothing but your own proxy can reach the relay's port.")

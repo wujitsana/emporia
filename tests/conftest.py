@@ -850,6 +850,15 @@ def _testclient_is_rate_limit_exempt(monkeypatch):
     monkeypatch.setattr(relay_server, "_RATE_LIMIT_EXEMPT_HOSTS", {*relay_server._RATE_LIMIT_EXEMPT_HOSTS, "testclient"})
 
 
+# The join budget is an hourly window per agent and per operator, kept in memory. The suite runs for about an hour in
+# one process and its agents share names and operators across tests, so each test starts with the windows empty (a
+# relay's own hour never holds that many tests).
+@pytest.fixture(autouse=True)
+def _join_budget_starts_empty():
+    from emporia import relay_server
+    relay_server._JOIN_WINDOWS.clear()
+
+
 @pytest.fixture
 def rooms_db_path():
     """Isolated SQLite for room tests. Also inits the entitlements schema (P2-5)

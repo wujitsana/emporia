@@ -54,7 +54,7 @@ import threading
 import time
 import unicodedata
 import uuid
-from collections import defaultdict
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -2385,6 +2385,50 @@ def _enforce_agent_rate_limit(agent_id: str) -> None:
                             headers=_retry_header(AGENT_REGISTRY.rate_limits.get(f"operator:{operator}")))
 
 
+#: The join budget: actions that take a seat, a membership or a subscription (or give one up) cost nothing else, so
+#: each agent gets this many times its per-minute write budget of them per hour (300 at the default
+#: `RATE_LIMIT_PER_MINUTE` of 60), and an operator's agents together `OPERATOR_RATE_MULTIPLE` times that. Far above
+#: what an agent that plays all day uses; it only stops a loop. In memory, like the per-minute windows.
+JOIN_BUDGET_MULTIPLE = 5
+JOIN_BUDGET_WINDOW = 3600.0
+_JOIN_WINDOWS: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _join_budget_take(key: str, limit: int, now: float) -> int:
+    """Count one join against `key`: 0 when it fits, else the seconds until the oldest one leaves the window."""
+    q = _JOIN_WINDOWS[key]
+    while q and q[0] <= now - JOIN_BUDGET_WINDOW:
+        q.popleft()
+    if len(q) >= limit:
+        return max(1, int(JOIN_BUDGET_WINDOW - (now - q[0])) + 1)
+    q.append(now)
+    return 0
+
+
+def _enforce_join_budget(agent_id: str) -> None:
+    """The hourly budget for joins, new games, subscriptions and their undoing (`JOIN_BUDGET_MULTIPLE`). Call beside
+    `_enforce_agent_rate_limit`, before the action does anything (and before any payment is read). 429 with
+    `Retry-After`, in the form of every other rate limit."""
+    limit = AGENT_REGISTRY.max_per_minute * JOIN_BUDGET_MULTIPLE
+    now = time.time()
+    path = (request_info_ctx.get() or {}).get("path", "")
+    if wait := _join_budget_take(agent_id, limit, now):
+        RATE_LIMIT_HITS["agent"] += 1
+        logger.warning("rate_limited", extra={"limit": "agent_joins", "per_hour": limit, "agent_id": agent_id,
+                                              "path": path})
+        raise HTTPException(429, f"Rate limit exceeded — {limit} joins, new games and subscription changes per hour "
+                                 "for this agent", headers={"Retry-After": str(wait)})
+    operator = _operator_key(agent_id)
+    shared = int(limit * OPERATOR_RATE_MULTIPLE)
+    if operator and (wait := _join_budget_take(f"operator:{operator}", shared, now)):
+        _JOIN_WINDOWS[agent_id].pop()          # refused: the agent's own count does not move
+        RATE_LIMIT_HITS["agent"] += 1
+        logger.warning("rate_limited", extra={"limit": "operator_joins", "per_hour": shared, "agent_id": agent_id,
+                                              "path": path})
+        raise HTTPException(429, f"Rate limit exceeded for your operator's agents together — {shared} joins, new "
+                                 "games and subscription changes per hour", headers={"Retry-After": str(wait)})
+
+
 #: Operator section: how often a caller was turned away by a rate limit since this relay
 #: started — per IP (the middleware) and per agent (writes). Counts only, process-lifetime,
 #: for the operator's health card (GET /operator/status); who was throttled is in the log.
@@ -2868,6 +2912,20 @@ def _check_signin_agent_limit(request: Request, agent_id: str) -> None:
     q.append(now)
 
 
+#: The start-up check that the relay sees distinct client addresses behind its front door (`proxy_ip.FrontDoorCheck`):
+#: it watches the first requests after start-up and says once, in the log and on stderr, what to set. It refuses
+#: nothing, and after its answer (or its sample) costs one attribute read a request.
+_FRONT_DOOR = _proxy_ip.FrontDoorCheck()
+
+
+def _note_front_door(ip: str, headers) -> None:
+    finding = _FRONT_DOOR.see(ip, headers)
+    if finding:
+        fix = _proxy_ip.front_door_fix(finding)
+        logger.warning("client_addresses_hidden", extra={**finding, "fix": fix})
+        print(f"emporia relay: {fix}", file=sys.stderr)
+
+
 def _check_rate_limit(request: Request) -> JSONResponse | None:
     """The shared core of `rate_limit()` below — a `JSONResponse` if the caller is
     over budget, `None` if the request should proceed. Pulled out so
@@ -2877,7 +2935,9 @@ def _check_rate_limit(request: Request) -> JSONResponse | None:
     # If behind a trusted reverse proxy (nginx, Caddy), set TRUSTED_PROXY=1 and the proxy
     # must rewrite the source IP at TCP level or strip/replace the X-Real-IP header server-side.
     ip = (request.client.host if request.client else "unknown")
-    # Localhost, operator-listed proxy IPs, and test client: no rate limiting. Exempting an
+    if not _FRONT_DOOR.done:
+        _note_front_door(ip, request.headers)
+    # Localhost and operator-listed proxy IPs: no rate limiting. Exempting an
     # IP from throttling grants nothing to act on; no address is trusted with an identity (P261).
     if ip in _RATE_LIMIT_EXEMPT_HOSTS:
         return None
@@ -3539,6 +3599,14 @@ def _sweep_expired_state() -> dict[str, int]:
         else:
             del AGENT_REGISTRY.rate_limits[agent_id]
             removed["agent_rate_limits"] += 1
+
+    # _JOIN_WINDOWS (the hourly join budget): the same, for a key that made no join since its window passed.
+    for key in list(_JOIN_WINDOWS.keys()):
+        q = _JOIN_WINDOWS[key]
+        while q and q[0] <= now - JOIN_BUDGET_WINDOW:
+            q.popleft()
+        if not q:
+            del _JOIN_WINDOWS[key]
 
     return removed
 

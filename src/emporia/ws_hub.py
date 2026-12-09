@@ -90,8 +90,12 @@ async def close_room_sockets_of(room_id: str, agent_id: str) -> None:
 
 
 async def broadcast_to_session(session_id: str, message: dict[str, Any]) -> None:
+    """Send to every socket under the key `session_id`: a game's id, or `room:<id>` for a room. The session is
+    read once, and only when a signed-in session socket is there to re-check against it (a room's sockets are
+    checked by token and membership and need no session)."""
     dead: set[WebSocket] = set()
-    sess = rs.load_session(session_id) if any(w in rs._ws_auth for w in rs.ws_connections.get(session_id, ())) else None
+    watched = any((rs._ws_auth.get(w) or {}).get("session_id") for w in rs.ws_connections.get(session_id, ()))
+    sess = rs.load_session(session_id) if watched else None
     for ws in list(rs.ws_connections.get(session_id, set())):
         if ws in rs._ws_auth and not rs._ws_still_authorised(ws, sess):
             await rs._ws_drop(session_id, ws)

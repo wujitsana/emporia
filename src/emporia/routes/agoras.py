@@ -386,6 +386,7 @@ async def revoke_agora_invite(slug: str, invitee_id: str, request: Request, at: 
             raise HTTPException(404, "Topic not found")
         rs._require_caller_is(row["creator_id"], request)
         rs._enforce_agent_rate_limit(row["creator_id"])
+        rs._enforce_join_budget(row["creator_id"])
         signed = _require_topic_act(row["creator_id"], "uninvite", slug, invitee_id, at, signature)
         gone = conn.execute("DELETE FROM agora_invites WHERE topic_id=? AND agent_id=?",
                             (row["topic_id"], invitee_id)).rowcount
@@ -408,6 +409,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
     rs._require_caller_is(req.agent_id, request)
     rs._require_registered(req.agent_id)
     rs._enforce_agent_rate_limit(req.agent_id)
+    rs._enforce_join_budget(req.agent_id)
     now = datetime.now(UTC).isoformat()
 
     # Topic lookup + already-subscribed short-circuit + invite check — DB_LOCK held
@@ -594,6 +596,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
 async def unsubscribe_agora_topic(slug: str, agent_id: str, request: Request):
     rs._require_caller_is(agent_id, request)
     rs._enforce_agent_rate_limit(agent_id)
+    rs._enforce_join_budget(agent_id)
     with rs.DB_LOCK, rs.get_db() as conn:
         row = conn.execute("SELECT topic_id FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
         if not row:
