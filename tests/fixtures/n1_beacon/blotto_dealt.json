@@ -1,0 +1,189 @@
+{
+ "by": "tests/fixtures/n1_beacon/record_from_tag.py",
+ "game_round": 5000000,
+ "players_clock_slow_s": 6,
+ "recorded_from": "v2.1.1",
+ "session_id": "sess_n1_beacon",
+ "snapshots": [
+  {
+   "at": 1707803424.0,
+   "note": "created: the weights round is not published yet",
+   "read": [],
+   "session": {
+    "config": {
+     "dealt": true,
+     "rand": {
+      "scope": "sess_n1_beacon"
+     },
+     "weights_round": 5000040
+    },
+    "module_type": "emporia:blotto:v2",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "battlefields": 5,
+      "called": [],
+      "calls": {},
+      "commitments": {},
+      "dealt": true,
+      "history": [],
+      "move_time_limit_s": 600,
+      "phase": "commit",
+      "rand": {
+       "beacon_sig": null,
+       "scope": "sess_n1_beacon"
+      },
+      "revealed": {},
+      "round": 1,
+      "rounds": 1,
+      "troops": 100,
+      "turn_started_at": "2024-02-13T05:50:24+00:00",
+      "weights": null,
+      "weights_round": 5000040,
+      "wins": {
+       "a": 0,
+       "b": 0
+      }
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:50:24+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803485.0,
+   "note": "the weights drawn for this answer, the round not stored yet",
+   "read": [
+    5000040
+   ],
+   "session": {
+    "config": {
+     "dealt": true,
+     "rand": {
+      "scope": "sess_n1_beacon"
+     },
+     "weights_round": 5000040
+    },
+    "module_type": "emporia:blotto:v2",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "battlefields": 5,
+      "called": [],
+      "calls": {},
+      "commitments": {},
+      "dealt": true,
+      "history": [],
+      "move_time_limit_s": 600,
+      "phase": "commit",
+      "rand": {
+       "beacon_sig": null,
+       "scope": "sess_n1_beacon"
+      },
+      "revealed": {},
+      "round": 1,
+      "rounds": 1,
+      "troops": 100,
+      "turn_started_at": "2024-02-13T05:50:24+00:00",
+      "weights": [
+       5,
+       3,
+       4,
+       5,
+       5
+      ],
+      "weights_round": 5000040,
+      "wins": {
+       "a": 0,
+       "b": 0
+      }
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:50:24+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803485.0,
+   "note": "the weights round stored",
+   "read": [],
+   "session": {
+    "config": {
+     "dealt": true,
+     "rand": {
+      "scope": "sess_n1_beacon"
+     },
+     "weights_round": 5000040
+    },
+    "module_type": "emporia:blotto:v2",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "battlefields": 5,
+      "called": [],
+      "calls": {},
+      "commitments": {},
+      "dealt": true,
+      "history": [],
+      "move_time_limit_s": 600,
+      "phase": "commit",
+      "rand": {
+       "beacon_sig": "a7fcdafa25a6e0cb69cf0d444ccc41aec5fdbc8962451c74dfb14952194ad5cf7812442d593fd07da2c143d98e0a49ec",
+       "scope": "sess_n1_beacon"
+      },
+      "revealed": {},
+      "round": 1,
+      "rounds": 1,
+      "troops": 100,
+      "turn_started_at": "2024-02-13T05:50:24+00:00",
+      "weights": [
+       5,
+       3,
+       4,
+       5,
+       5
+      ],
+      "weights_round": 5000040,
+      "wins": {
+       "a": 0,
+       "b": 0
+      }
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:50:24+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  }
+ ],
+ "weights_round": 5000040
+}

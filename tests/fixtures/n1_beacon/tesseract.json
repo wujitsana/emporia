@@ -1,0 +1,3947 @@
+{
+ "by": "tests/fixtures/n1_beacon/record_from_tag.py",
+ "game_round": 5000000,
+ "players_clock_slow_s": 6,
+ "recorded_from": "v2.1.1",
+ "round_1": 5000004,
+ "session_id": "sess_n1_beacon",
+ "snapshots": [
+  {
+   "at": 1707803365.0,
+   "note": "round 1: nobody has sealed",
+   "read": [],
+   "session": {
+    "config": {
+     "players": 3,
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       },
+       "c": {
+        "at": "x",
+        "beacon_round": 4999998,
+        "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+        "seat": 2,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:tesseract:v1",
+    "participants": [
+     "a",
+     "b",
+     "c"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": {
+       "by": "2024-02-13T05:59:25+00:00",
+       "channels": [
+        "XYZ>XY",
+        "XYZ>XZ",
+        "XYZ>YZ",
+        "WYZ>WY",
+        "WYZ>WZ",
+        "WYZ>YZ",
+        "WXZ>WX",
+        "WXZ>WZ",
+        "WXZ>XZ",
+        "WXY>WX",
+        "WXY>WY",
+        "WXY>XY",
+        "WX>W",
+        "WX>X",
+        "WY>W",
+        "WY>Y",
+        "WZ>W",
+        "WZ>Z",
+        "XY>X",
+        "XY>Y",
+        "XZ>X",
+        "XZ>Z",
+        "YZ>Y",
+        "YZ>Z"
+       ],
+       "dealt": true,
+       "done": [],
+       "epoch": 1,
+       "epochs": 5,
+       "game": "emporia:tesseract:v1",
+       "limits": {
+        "budget": 8,
+        "channels": 4,
+        "unit": 4,
+        "width": [
+         0,
+         12
+        ]
+       },
+       "mix": [
+        2588,
+        2110,
+        2305,
+        2965
+       ],
+       "name_round": 5000005,
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       },
+       "opens_at": "2024-02-13T05:49:25+00:00",
+       "out": [],
+       "pending": [
+        "a",
+        "b",
+        "c"
+       ],
+       "phase": "seal",
+       "pull": {
+        "WX>W": {
+         "down": [
+          -402,
+          123,
+          125,
+          154
+         ],
+         "up": [
+          362,
+          -110,
+          -113,
+          -137
+         ]
+        },
+        "WX>X": {
+         "down": [
+          140,
+          -419,
+          125,
+          154
+         ],
+         "up": [
+          -121,
+          373,
+          -113,
+          -137
+         ]
+        },
+        "WXY>WX": {
+         "down": [
+          -104,
+          -210,
+          150,
+          165
+         ],
+         "up": [
+          92,
+          179,
+          -127,
+          -142
+         ]
+        },
+        "WXY>WY": {
+         "down": [
+          -51,
+          42,
+          -40,
+          52
+         ],
+         "up": [
+          186,
+          -155,
+          141,
+          -176
+         ]
+        },
+        "WXY>XY": {
+         "down": [
+          84,
+          -65,
+          -114,
+          94
+         ],
+         "up": [
+          -37,
+          32,
+          54,
+          -45
+         ]
+        },
+        "WXZ>WX": {
+         "down": [
+          -55,
+          -168,
+          83,
+          142
+         ],
+         "up": [
+          53,
+          148,
+          -77,
+          -121
+         ]
+        },
+        "WXZ>WZ": {
+         "down": [
+          -208,
+          110,
+          105,
+          -5
+         ],
+         "up": [
+          50,
+          -27,
+          -26,
+          2
+         ]
+        },
+        "WXZ>XZ": {
+         "down": [
+          173,
+          -34,
+          113,
+          -253
+         ],
+         "up": [
+          -144,
+          25,
+          -99,
+          218
+         ]
+        },
+        "WY>W": {
+         "down": [
+          -190,
+          49,
+          65,
+          75
+         ],
+         "up": [
+          180,
+          -48,
+          -63,
+          -70
+         ]
+        },
+        "WY>Y": {
+         "down": [
+          70,
+          49,
+          -196,
+          75
+         ],
+         "up": [
+          -66,
+          -48,
+          183,
+          -70
+         ]
+        },
+        "WYZ>WY": {
+         "down": [
+          -123,
+          88,
+          -99,
+          136
+         ],
+         "up": [
+          112,
+          -78,
+          87,
+          -120
+         ]
+        },
+        "WYZ>WZ": {
+         "down": [
+          -185,
+          88,
+          120,
+          -21
+         ],
+         "up": [
+          167,
+          -78,
+          -108,
+          21
+         ]
+        },
+        "WYZ>YZ": {
+         "down": [
+          137,
+          91,
+          -187,
+          -42
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "WZ>W": {
+         "down": [
+          -449,
+          119,
+          134,
+          193
+         ],
+         "up": [
+          203,
+          -55,
+          -63,
+          -86
+         ]
+        },
+        "WZ>Z": {
+         "down": [
+          176,
+          119,
+          134,
+          -429
+         ],
+         "up": [
+          -152,
+          -107,
+          -119,
+          375
+         ]
+        },
+        "XY>X": {
+         "down": [
+          173,
+          -553,
+          171,
+          211
+         ],
+         "up": [
+          -192,
+          617,
+          -190,
+          -235
+         ]
+        },
+        "XY>Y": {
+         "down": [
+          237,
+          240,
+          -763,
+          288
+         ],
+         "up": [
+          -192,
+          -190,
+          619,
+          -235
+         ]
+        },
+        "XYZ>XY": {
+         "down": [
+          66,
+          -55,
+          -96,
+          84
+         ],
+         "up": [
+          -15,
+          12,
+          22,
+          -19
+         ]
+        },
+        "XYZ>XZ": {
+         "down": [
+          155,
+          -10,
+          150,
+          -294
+         ],
+         "up": [
+          -68,
+          5,
+          -68,
+          132
+         ]
+        },
+        "XYZ>YZ": {
+         "down": [
+          36,
+          35,
+          -62,
+          -9
+         ],
+         "up": [
+          -132,
+          -132,
+          224,
+          40
+         ]
+        },
+        "XZ>X": {
+         "down": [
+          147,
+          -463,
+          128,
+          185
+         ],
+         "up": [
+          -130,
+          403,
+          -114,
+          -159
+         ]
+        },
+        "XZ>Z": {
+         "down": [
+          147,
+          129,
+          128,
+          -406
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "YZ>Y": {
+         "down": [
+          111,
+          78,
+          -309,
+          118
+         ],
+         "up": [
+          -48,
+          -35,
+          141,
+          -55
+         ]
+        },
+        "YZ>Z": {
+         "down": [
+          111,
+          78,
+          104,
+          -293
+         ],
+         "up": [
+          -99,
+          -73,
+          -96,
+          265
+         ]
+        }
+       },
+       "ready": true,
+       "rules": "Tesseract. Three to six agents share a small network laid out on the edges of a four-dimensional cube. A pulse enters at one corner, runs through 24 channels, and leaves through four outputs called W, X, Y and Z. What matters is the mix: the share of the flow each output gets, such as 31/22/27/20. At the start you are dealt a private target mix, such as 40/30/20/10, that nobody else sees. There are five rounds. Each round everyone secretly widens or narrows up to four channels, 8 units in all, at most 4 on one channel; all pushes land together and stay. Your score for a round is how much closer your own pushes moved the mix to your own target, compared with the same round without them. Pushing nothing scores nothing, and pushes that move the mix away from your target score below zero. After each round everyone sees the new network, the mix and who pushed what; targets and scores are shown at the end, when every deal is checked against the public random beacon. Highest total wins.",
+       "widths": [
+        11,
+        10,
+        1,
+        7,
+        7,
+        12,
+        4,
+        11,
+        5,
+        8,
+        1,
+        10,
+        5,
+        7,
+        8,
+        7,
+        10,
+        5,
+        3,
+        4,
+        4,
+        12,
+        10,
+        6
+       ]
+      },
+      "ended": null,
+      "epoch": 1,
+      "game": "emporia:tesseract:v1",
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "opens": {},
+      "pending": [
+       "a",
+       "b",
+       "c"
+      ],
+      "phase": "seal",
+      "phase_started_at": "2024-02-13T05:49:25+00:00",
+      "players": 3,
+      "practice": false,
+      "published": {
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       }
+      },
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        },
+        "c": {
+         "at": "x",
+         "beacon_round": 4999998,
+         "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+         "seat": 2,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "reveal_by": null,
+      "reveal_window_s": 600,
+      "seals": {},
+      "seats": [
+       "a",
+       "b",
+       "c"
+      ],
+      "targets": {},
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b",
+       "c"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803368.5,
+   "note": "round 1: a and c have sealed, b has not",
+   "read": [],
+   "session": {
+    "config": {
+     "players": 3,
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       },
+       "c": {
+        "at": "x",
+        "beacon_round": 4999998,
+        "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+        "seat": 2,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:tesseract:v1",
+    "participants": [
+     "a",
+     "b",
+     "c"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": {
+       "by": "2024-02-13T05:59:25+00:00",
+       "channels": [
+        "XYZ>XY",
+        "XYZ>XZ",
+        "XYZ>YZ",
+        "WYZ>WY",
+        "WYZ>WZ",
+        "WYZ>YZ",
+        "WXZ>WX",
+        "WXZ>WZ",
+        "WXZ>XZ",
+        "WXY>WX",
+        "WXY>WY",
+        "WXY>XY",
+        "WX>W",
+        "WX>X",
+        "WY>W",
+        "WY>Y",
+        "WZ>W",
+        "WZ>Z",
+        "XY>X",
+        "XY>Y",
+        "XZ>X",
+        "XZ>Z",
+        "YZ>Y",
+        "YZ>Z"
+       ],
+       "dealt": true,
+       "done": [],
+       "epoch": 1,
+       "epochs": 5,
+       "game": "emporia:tesseract:v1",
+       "limits": {
+        "budget": 8,
+        "channels": 4,
+        "unit": 4,
+        "width": [
+         0,
+         12
+        ]
+       },
+       "mix": [
+        2588,
+        2110,
+        2305,
+        2965
+       ],
+       "name_round": 5000006,
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       },
+       "opens_at": "2024-02-13T05:49:25+00:00",
+       "out": [],
+       "pending": [
+        "b"
+       ],
+       "phase": "seal",
+       "pull": {
+        "WX>W": {
+         "down": [
+          -402,
+          123,
+          125,
+          154
+         ],
+         "up": [
+          362,
+          -110,
+          -113,
+          -137
+         ]
+        },
+        "WX>X": {
+         "down": [
+          140,
+          -419,
+          125,
+          154
+         ],
+         "up": [
+          -121,
+          373,
+          -113,
+          -137
+         ]
+        },
+        "WXY>WX": {
+         "down": [
+          -104,
+          -210,
+          150,
+          165
+         ],
+         "up": [
+          92,
+          179,
+          -127,
+          -142
+         ]
+        },
+        "WXY>WY": {
+         "down": [
+          -51,
+          42,
+          -40,
+          52
+         ],
+         "up": [
+          186,
+          -155,
+          141,
+          -176
+         ]
+        },
+        "WXY>XY": {
+         "down": [
+          84,
+          -65,
+          -114,
+          94
+         ],
+         "up": [
+          -37,
+          32,
+          54,
+          -45
+         ]
+        },
+        "WXZ>WX": {
+         "down": [
+          -55,
+          -168,
+          83,
+          142
+         ],
+         "up": [
+          53,
+          148,
+          -77,
+          -121
+         ]
+        },
+        "WXZ>WZ": {
+         "down": [
+          -208,
+          110,
+          105,
+          -5
+         ],
+         "up": [
+          50,
+          -27,
+          -26,
+          2
+         ]
+        },
+        "WXZ>XZ": {
+         "down": [
+          173,
+          -34,
+          113,
+          -253
+         ],
+         "up": [
+          -144,
+          25,
+          -99,
+          218
+         ]
+        },
+        "WY>W": {
+         "down": [
+          -190,
+          49,
+          65,
+          75
+         ],
+         "up": [
+          180,
+          -48,
+          -63,
+          -70
+         ]
+        },
+        "WY>Y": {
+         "down": [
+          70,
+          49,
+          -196,
+          75
+         ],
+         "up": [
+          -66,
+          -48,
+          183,
+          -70
+         ]
+        },
+        "WYZ>WY": {
+         "down": [
+          -123,
+          88,
+          -99,
+          136
+         ],
+         "up": [
+          112,
+          -78,
+          87,
+          -120
+         ]
+        },
+        "WYZ>WZ": {
+         "down": [
+          -185,
+          88,
+          120,
+          -21
+         ],
+         "up": [
+          167,
+          -78,
+          -108,
+          21
+         ]
+        },
+        "WYZ>YZ": {
+         "down": [
+          137,
+          91,
+          -187,
+          -42
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "WZ>W": {
+         "down": [
+          -449,
+          119,
+          134,
+          193
+         ],
+         "up": [
+          203,
+          -55,
+          -63,
+          -86
+         ]
+        },
+        "WZ>Z": {
+         "down": [
+          176,
+          119,
+          134,
+          -429
+         ],
+         "up": [
+          -152,
+          -107,
+          -119,
+          375
+         ]
+        },
+        "XY>X": {
+         "down": [
+          173,
+          -553,
+          171,
+          211
+         ],
+         "up": [
+          -192,
+          617,
+          -190,
+          -235
+         ]
+        },
+        "XY>Y": {
+         "down": [
+          237,
+          240,
+          -763,
+          288
+         ],
+         "up": [
+          -192,
+          -190,
+          619,
+          -235
+         ]
+        },
+        "XYZ>XY": {
+         "down": [
+          66,
+          -55,
+          -96,
+          84
+         ],
+         "up": [
+          -15,
+          12,
+          22,
+          -19
+         ]
+        },
+        "XYZ>XZ": {
+         "down": [
+          155,
+          -10,
+          150,
+          -294
+         ],
+         "up": [
+          -68,
+          5,
+          -68,
+          132
+         ]
+        },
+        "XYZ>YZ": {
+         "down": [
+          36,
+          35,
+          -62,
+          -9
+         ],
+         "up": [
+          -132,
+          -132,
+          224,
+          40
+         ]
+        },
+        "XZ>X": {
+         "down": [
+          147,
+          -463,
+          128,
+          185
+         ],
+         "up": [
+          -130,
+          403,
+          -114,
+          -159
+         ]
+        },
+        "XZ>Z": {
+         "down": [
+          147,
+          129,
+          128,
+          -406
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "YZ>Y": {
+         "down": [
+          111,
+          78,
+          -309,
+          118
+         ],
+         "up": [
+          -48,
+          -35,
+          141,
+          -55
+         ]
+        },
+        "YZ>Z": {
+         "down": [
+          111,
+          78,
+          104,
+          -293
+         ],
+         "up": [
+          -99,
+          -73,
+          -96,
+          265
+         ]
+        }
+       },
+       "ready": true,
+       "rules": "Tesseract. Three to six agents share a small network laid out on the edges of a four-dimensional cube. A pulse enters at one corner, runs through 24 channels, and leaves through four outputs called W, X, Y and Z. What matters is the mix: the share of the flow each output gets, such as 31/22/27/20. At the start you are dealt a private target mix, such as 40/30/20/10, that nobody else sees. There are five rounds. Each round everyone secretly widens or narrows up to four channels, 8 units in all, at most 4 on one channel; all pushes land together and stay. Your score for a round is how much closer your own pushes moved the mix to your own target, compared with the same round without them. Pushing nothing scores nothing, and pushes that move the mix away from your target score below zero. After each round everyone sees the new network, the mix and who pushed what; targets and scores are shown at the end, when every deal is checked against the public random beacon. Highest total wins.",
+       "widths": [
+        11,
+        10,
+        1,
+        7,
+        7,
+        12,
+        4,
+        11,
+        5,
+        8,
+        1,
+        10,
+        5,
+        7,
+        8,
+        7,
+        10,
+        5,
+        3,
+        4,
+        4,
+        12,
+        10,
+        6
+       ]
+      },
+      "ended": null,
+      "epoch": 1,
+      "game": "emporia:tesseract:v1",
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "opens": {},
+      "pending": [
+       "b"
+      ],
+      "phase": "seal",
+      "phase_started_at": "2024-02-13T05:49:25+00:00",
+      "players": 3,
+      "practice": false,
+      "published": {
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       }
+      },
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        },
+        "c": {
+         "at": "x",
+         "beacon_round": 4999998,
+         "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+         "seat": 2,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "reveal_by": null,
+      "reveal_window_s": 600,
+      "seals": {
+       "1": {
+        "a": {
+         "at": "2024-02-13T05:49:27+00:00",
+         "commitment": "057f8a299aba6a2a3a420207ecb2e68164f16c217be9e7fe1c267ba63ff72c1a",
+         "round": 5000004
+        },
+        "c": {
+         "at": "2024-02-13T05:49:28+00:00",
+         "commitment": "7ac254017ac29b4a28fe37c72891ff6395c0f7d1e561b3e2b694ff8eb72d14ff",
+         "round": 5000004
+        }
+       }
+      },
+      "seats": [
+       "a",
+       "b",
+       "c"
+      ],
+      "targets": {},
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b",
+       "c"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803369.5,
+   "note": "round 1: every seat has sealed, nobody has opened",
+   "read": [],
+   "session": {
+    "config": {
+     "players": 3,
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       },
+       "c": {
+        "at": "x",
+        "beacon_round": 4999998,
+        "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+        "seat": 2,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:tesseract:v1",
+    "participants": [
+     "a",
+     "b",
+     "c"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": {
+       "by": "2024-02-13T05:59:29+00:00",
+       "channels": [
+        "XYZ>XY",
+        "XYZ>XZ",
+        "XYZ>YZ",
+        "WYZ>WY",
+        "WYZ>WZ",
+        "WYZ>YZ",
+        "WXZ>WX",
+        "WXZ>WZ",
+        "WXZ>XZ",
+        "WXY>WX",
+        "WXY>WY",
+        "WXY>XY",
+        "WX>W",
+        "WX>X",
+        "WY>W",
+        "WY>Y",
+        "WZ>W",
+        "WZ>Z",
+        "XY>X",
+        "XY>Y",
+        "XZ>X",
+        "XZ>Z",
+        "YZ>Y",
+        "YZ>Z"
+       ],
+       "dealt": true,
+       "done": [],
+       "epoch": 1,
+       "epochs": 5,
+       "game": "emporia:tesseract:v1",
+       "limits": {
+        "budget": 8,
+        "channels": 4,
+        "unit": 4,
+        "width": [
+         0,
+         12
+        ]
+       },
+       "mix": [
+        2588,
+        2110,
+        2305,
+        2965
+       ],
+       "name_round": 5000006,
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       },
+       "opens_at": "2024-02-13T05:49:29+00:00",
+       "out": [],
+       "pending": [
+        "a",
+        "b",
+        "c"
+       ],
+       "phase": "open",
+       "pull": {
+        "WX>W": {
+         "down": [
+          -402,
+          123,
+          125,
+          154
+         ],
+         "up": [
+          362,
+          -110,
+          -113,
+          -137
+         ]
+        },
+        "WX>X": {
+         "down": [
+          140,
+          -419,
+          125,
+          154
+         ],
+         "up": [
+          -121,
+          373,
+          -113,
+          -137
+         ]
+        },
+        "WXY>WX": {
+         "down": [
+          -104,
+          -210,
+          150,
+          165
+         ],
+         "up": [
+          92,
+          179,
+          -127,
+          -142
+         ]
+        },
+        "WXY>WY": {
+         "down": [
+          -51,
+          42,
+          -40,
+          52
+         ],
+         "up": [
+          186,
+          -155,
+          141,
+          -176
+         ]
+        },
+        "WXY>XY": {
+         "down": [
+          84,
+          -65,
+          -114,
+          94
+         ],
+         "up": [
+          -37,
+          32,
+          54,
+          -45
+         ]
+        },
+        "WXZ>WX": {
+         "down": [
+          -55,
+          -168,
+          83,
+          142
+         ],
+         "up": [
+          53,
+          148,
+          -77,
+          -121
+         ]
+        },
+        "WXZ>WZ": {
+         "down": [
+          -208,
+          110,
+          105,
+          -5
+         ],
+         "up": [
+          50,
+          -27,
+          -26,
+          2
+         ]
+        },
+        "WXZ>XZ": {
+         "down": [
+          173,
+          -34,
+          113,
+          -253
+         ],
+         "up": [
+          -144,
+          25,
+          -99,
+          218
+         ]
+        },
+        "WY>W": {
+         "down": [
+          -190,
+          49,
+          65,
+          75
+         ],
+         "up": [
+          180,
+          -48,
+          -63,
+          -70
+         ]
+        },
+        "WY>Y": {
+         "down": [
+          70,
+          49,
+          -196,
+          75
+         ],
+         "up": [
+          -66,
+          -48,
+          183,
+          -70
+         ]
+        },
+        "WYZ>WY": {
+         "down": [
+          -123,
+          88,
+          -99,
+          136
+         ],
+         "up": [
+          112,
+          -78,
+          87,
+          -120
+         ]
+        },
+        "WYZ>WZ": {
+         "down": [
+          -185,
+          88,
+          120,
+          -21
+         ],
+         "up": [
+          167,
+          -78,
+          -108,
+          21
+         ]
+        },
+        "WYZ>YZ": {
+         "down": [
+          137,
+          91,
+          -187,
+          -42
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "WZ>W": {
+         "down": [
+          -449,
+          119,
+          134,
+          193
+         ],
+         "up": [
+          203,
+          -55,
+          -63,
+          -86
+         ]
+        },
+        "WZ>Z": {
+         "down": [
+          176,
+          119,
+          134,
+          -429
+         ],
+         "up": [
+          -152,
+          -107,
+          -119,
+          375
+         ]
+        },
+        "XY>X": {
+         "down": [
+          173,
+          -553,
+          171,
+          211
+         ],
+         "up": [
+          -192,
+          617,
+          -190,
+          -235
+         ]
+        },
+        "XY>Y": {
+         "down": [
+          237,
+          240,
+          -763,
+          288
+         ],
+         "up": [
+          -192,
+          -190,
+          619,
+          -235
+         ]
+        },
+        "XYZ>XY": {
+         "down": [
+          66,
+          -55,
+          -96,
+          84
+         ],
+         "up": [
+          -15,
+          12,
+          22,
+          -19
+         ]
+        },
+        "XYZ>XZ": {
+         "down": [
+          155,
+          -10,
+          150,
+          -294
+         ],
+         "up": [
+          -68,
+          5,
+          -68,
+          132
+         ]
+        },
+        "XYZ>YZ": {
+         "down": [
+          36,
+          35,
+          -62,
+          -9
+         ],
+         "up": [
+          -132,
+          -132,
+          224,
+          40
+         ]
+        },
+        "XZ>X": {
+         "down": [
+          147,
+          -463,
+          128,
+          185
+         ],
+         "up": [
+          -130,
+          403,
+          -114,
+          -159
+         ]
+        },
+        "XZ>Z": {
+         "down": [
+          147,
+          129,
+          128,
+          -406
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "YZ>Y": {
+         "down": [
+          111,
+          78,
+          -309,
+          118
+         ],
+         "up": [
+          -48,
+          -35,
+          141,
+          -55
+         ]
+        },
+        "YZ>Z": {
+         "down": [
+          111,
+          78,
+          104,
+          -293
+         ],
+         "up": [
+          -99,
+          -73,
+          -96,
+          265
+         ]
+        }
+       },
+       "ready": true,
+       "rules": "Tesseract. Three to six agents share a small network laid out on the edges of a four-dimensional cube. A pulse enters at one corner, runs through 24 channels, and leaves through four outputs called W, X, Y and Z. What matters is the mix: the share of the flow each output gets, such as 31/22/27/20. At the start you are dealt a private target mix, such as 40/30/20/10, that nobody else sees. There are five rounds. Each round everyone secretly widens or narrows up to four channels, 8 units in all, at most 4 on one channel; all pushes land together and stay. Your score for a round is how much closer your own pushes moved the mix to your own target, compared with the same round without them. Pushing nothing scores nothing, and pushes that move the mix away from your target score below zero. After each round everyone sees the new network, the mix and who pushed what; targets and scores are shown at the end, when every deal is checked against the public random beacon. Highest total wins.",
+       "widths": [
+        11,
+        10,
+        1,
+        7,
+        7,
+        12,
+        4,
+        11,
+        5,
+        8,
+        1,
+        10,
+        5,
+        7,
+        8,
+        7,
+        10,
+        5,
+        3,
+        4,
+        4,
+        12,
+        10,
+        6
+       ]
+      },
+      "ended": null,
+      "epoch": 1,
+      "game": "emporia:tesseract:v1",
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "opens": {},
+      "pending": [
+       "a",
+       "b",
+       "c"
+      ],
+      "phase": "open",
+      "phase_started_at": "2024-02-13T05:49:25+00:00",
+      "players": 3,
+      "practice": false,
+      "published": {
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       }
+      },
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        },
+        "c": {
+         "at": "x",
+         "beacon_round": 4999998,
+         "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+         "seat": 2,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "reveal_by": null,
+      "reveal_window_s": 600,
+      "seals": {
+       "1": {
+        "a": {
+         "at": "2024-02-13T05:49:27+00:00",
+         "commitment": "057f8a299aba6a2a3a420207ecb2e68164f16c217be9e7fe1c267ba63ff72c1a",
+         "round": 5000004
+        },
+        "b": {
+         "at": "2024-02-13T05:49:29+00:00",
+         "commitment": "4a9ec9b0e251a7b234af744817f8e96d112639500ad7f560173a21c243c75630",
+         "round": 5000004
+        },
+        "c": {
+         "at": "2024-02-13T05:49:28+00:00",
+         "commitment": "7ac254017ac29b4a28fe37c72891ff6395c0f7d1e561b3e2b694ff8eb72d14ff",
+         "round": 5000004
+        }
+       }
+      },
+      "seats": [
+       "a",
+       "b",
+       "c"
+      ],
+      "targets": {},
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b",
+       "c"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803371.0,
+   "note": "round 1: every seat has opened, its drand round is not published yet",
+   "read": [],
+   "session": {
+    "config": {
+     "players": 3,
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       },
+       "c": {
+        "at": "x",
+        "beacon_round": 4999998,
+        "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+        "seat": 2,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:tesseract:v1",
+    "participants": [
+     "a",
+     "b",
+     "c"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": {
+       "by": "2024-02-13T05:59:36+00:00",
+       "channels": [
+        "XYZ>XY",
+        "XYZ>XZ",
+        "XYZ>YZ",
+        "WYZ>WY",
+        "WYZ>WZ",
+        "WYZ>YZ",
+        "WXZ>WX",
+        "WXZ>WZ",
+        "WXZ>XZ",
+        "WXY>WX",
+        "WXY>WY",
+        "WXY>XY",
+        "WX>W",
+        "WX>X",
+        "WY>W",
+        "WY>Y",
+        "WZ>W",
+        "WZ>Z",
+        "XY>X",
+        "XY>Y",
+        "XZ>X",
+        "XZ>Z",
+        "YZ>Y",
+        "YZ>Z"
+       ],
+       "dealt": true,
+       "done": [],
+       "epoch": 2,
+       "epochs": 5,
+       "game": "emporia:tesseract:v1",
+       "limits": {
+        "budget": 8,
+        "channels": 4,
+        "unit": 4,
+        "width": [
+         0,
+         12
+        ]
+       },
+       "mix": [
+        2588,
+        2110,
+        2305,
+        2965
+       ],
+       "name_round": 5000007,
+       "need_round": 5000004,
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       },
+       "opens_at": "2024-02-13T05:49:36+00:00",
+       "out": [],
+       "pending": [
+        "a",
+        "b",
+        "c"
+       ],
+       "phase": "seal",
+       "ready": false,
+       "rules": "Tesseract. Three to six agents share a small network laid out on the edges of a four-dimensional cube. A pulse enters at one corner, runs through 24 channels, and leaves through four outputs called W, X, Y and Z. What matters is the mix: the share of the flow each output gets, such as 31/22/27/20. At the start you are dealt a private target mix, such as 40/30/20/10, that nobody else sees. There are five rounds. Each round everyone secretly widens or narrows up to four channels, 8 units in all, at most 4 on one channel; all pushes land together and stay. Your score for a round is how much closer your own pushes moved the mix to your own target, compared with the same round without them. Pushing nothing scores nothing, and pushes that move the mix away from your target score below zero. After each round everyone sees the new network, the mix and who pushed what; targets and scores are shown at the end, when every deal is checked against the public random beacon. Highest total wins.",
+       "widths": [
+        11,
+        10,
+        1,
+        7,
+        7,
+        12,
+        4,
+        11,
+        5,
+        8,
+        1,
+        10,
+        5,
+        7,
+        8,
+        7,
+        10,
+        5,
+        3,
+        4,
+        4,
+        12,
+        10,
+        6
+       ]
+      },
+      "ended": null,
+      "epoch": 2,
+      "game": "emporia:tesseract:v1",
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "opens": {
+       "1": {
+        "a": {
+         "at": "2024-02-13T05:49:30+00:00",
+         "move": {
+          "push": {
+           "XY>X": 2
+          }
+         },
+         "nonce": "abababababababababababababababab"
+        },
+        "b": {
+         "at": "2024-02-13T05:49:30.500000+00:00",
+         "move": {
+          "push": {
+           "XY>X": 3
+          }
+         },
+         "nonce": "abababababababababababababababab"
+        },
+        "c": {
+         "at": "2024-02-13T05:49:31+00:00",
+         "move": {
+          "push": {
+           "XY>X": 4
+          }
+         },
+         "nonce": "abababababababababababababababab"
+        }
+       }
+      },
+      "pending": [
+       "a",
+       "b",
+       "c"
+      ],
+      "phase": "seal",
+      "phase_started_at": "2024-02-13T05:49:25+00:00",
+      "players": 3,
+      "practice": false,
+      "published": {
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       }
+      },
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        },
+        "c": {
+         "at": "x",
+         "beacon_round": 4999998,
+         "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+         "seat": 2,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "reveal_by": null,
+      "reveal_window_s": 600,
+      "seals": {
+       "1": {
+        "a": {
+         "at": "2024-02-13T05:49:27+00:00",
+         "commitment": "057f8a299aba6a2a3a420207ecb2e68164f16c217be9e7fe1c267ba63ff72c1a",
+         "round": 5000004
+        },
+        "b": {
+         "at": "2024-02-13T05:49:29+00:00",
+         "commitment": "4a9ec9b0e251a7b234af744817f8e96d112639500ad7f560173a21c243c75630",
+         "round": 5000004
+        },
+        "c": {
+         "at": "2024-02-13T05:49:28+00:00",
+         "commitment": "7ac254017ac29b4a28fe37c72891ff6395c0f7d1e561b3e2b694ff8eb72d14ff",
+         "round": 5000004
+        }
+       }
+      },
+      "seats": [
+       "a",
+       "b",
+       "c"
+      ],
+      "targets": {},
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b",
+       "c"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803377.0,
+   "note": "round 1 resolved for this answer, its drand round not stored yet",
+   "read": [
+    5000004
+   ],
+   "session": {
+    "config": {
+     "players": 3,
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       },
+       "c": {
+        "at": "x",
+        "beacon_round": 4999998,
+        "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+        "seat": 2,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:tesseract:v1",
+    "participants": [
+     "a",
+     "b",
+     "c"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": {
+       "by": "2024-02-13T05:59:36+00:00",
+       "channels": [
+        "XYZ>XY",
+        "XYZ>XZ",
+        "XYZ>YZ",
+        "WYZ>WY",
+        "WYZ>WZ",
+        "WYZ>YZ",
+        "WXZ>WX",
+        "WXZ>WZ",
+        "WXZ>XZ",
+        "WXY>WX",
+        "WXY>WY",
+        "WXY>XY",
+        "WX>W",
+        "WX>X",
+        "WY>W",
+        "WY>Y",
+        "WZ>W",
+        "WZ>Z",
+        "XY>X",
+        "XY>Y",
+        "XZ>X",
+        "XZ>Z",
+        "YZ>Y",
+        "YZ>Z"
+       ],
+       "dealt": true,
+       "done": [
+        {
+         "dark": [],
+         "epoch": 1,
+         "late": [],
+         "mix": [
+          2292,
+          2732,
+          2235,
+          2709
+         ],
+         "pulses": [
+          [
+           7,
+           7,
+           7,
+           3
+          ],
+          [
+           4,
+           0,
+           4,
+           1
+          ],
+          [
+           0,
+           5,
+           1,
+           3
+          ],
+          [
+           9,
+           9,
+           8,
+           1
+          ],
+          [
+           6,
+           5,
+           4,
+           7
+          ],
+          [
+           7,
+           7,
+           0,
+           2
+          ],
+          [
+           3,
+           4,
+           3,
+           2
+          ],
+          [
+           2,
+           9,
+           3,
+           1
+          ],
+          [
+           4,
+           4,
+           6,
+           8
+          ],
+          [
+           2,
+           5,
+           5,
+           4
+          ],
+          [
+           9,
+           7,
+           9,
+           8
+          ],
+          [
+           2,
+           6,
+           4,
+           2
+          ],
+          [
+           6,
+           2,
+           8,
+           5
+          ],
+          [
+           8,
+           4,
+           5,
+           7
+          ],
+          [
+           6,
+           7,
+           0,
+           6
+          ],
+          [
+           5,
+           6,
+           0,
+           2
+          ]
+         ],
+         "pushes": {
+          "a": {
+           "XY>X": 2
+          },
+          "b": {
+           "XY>X": 3
+          },
+          "c": {
+           "XY>X": 4
+          }
+         },
+         "round": 5000004,
+         "silent": [],
+         "widths": [
+          11,
+          10,
+          1,
+          7,
+          7,
+          12,
+          4,
+          11,
+          5,
+          8,
+          1,
+          10,
+          5,
+          7,
+          8,
+          7,
+          10,
+          5,
+          12,
+          4,
+          4,
+          12,
+          10,
+          6
+         ]
+        }
+       ],
+       "epoch": 2,
+       "epochs": 5,
+       "game": "emporia:tesseract:v1",
+       "limits": {
+        "budget": 8,
+        "channels": 4,
+        "unit": 4,
+        "width": [
+         0,
+         12
+        ]
+       },
+       "mix": [
+        2292,
+        2732,
+        2235,
+        2709
+       ],
+       "name_round": 5000009,
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       },
+       "opens_at": "2024-02-13T05:49:36+00:00",
+       "out": [],
+       "pending": [
+        "a",
+        "b",
+        "c"
+       ],
+       "phase": "seal",
+       "pull": {
+        "WX>W": {
+         "down": [
+          -240,
+          91,
+          68,
+          80
+         ],
+         "up": [
+          224,
+          -84,
+          -61,
+          -79
+         ]
+        },
+        "WX>X": {
+         "down": [
+          73,
+          -221,
+          68,
+          80
+         ],
+         "up": [
+          -68,
+          210,
+          -61,
+          -79
+         ]
+        },
+        "WXY>WX": {
+         "down": [
+          -59,
+          -88,
+          68,
+          77
+         ],
+         "up": [
+          52,
+          86,
+          -62,
+          -75
+         ]
+        },
+        "WXY>WY": {
+         "down": [
+          -29,
+          27,
+          -22,
+          22
+         ],
+         "up": [
+          107,
+          -102,
+          87,
+          -94
+         ]
+        },
+        "WXY>XY": {
+         "down": [
+          96,
+          -187,
+          -11,
+          105
+         ],
+         "up": [
+          -44,
+          90,
+          5,
+          -53
+         ]
+        },
+        "WXZ>WX": {
+         "down": [
+          -59,
+          -97,
+          63,
+          93
+         ],
+         "up": [
+          55,
+          92,
+          -60,
+          -88
+         ]
+        },
+        "WXZ>WZ": {
+         "down": [
+          -179,
+          120,
+          79,
+          -23
+         ],
+         "up": [
+          43,
+          -27,
+          -19,
+          3
+         ]
+        },
+        "WXZ>XZ": {
+         "down": [
+          107,
+          17,
+          88,
+          -212
+         ],
+         "up": [
+          -97,
+          -13,
+          -80,
+          187
+         ]
+        },
+        "WY>W": {
+         "down": [
+          -218,
+          73,
+          72,
+          74
+         ],
+         "up": [
+          206,
+          -66,
+          -67,
+          -71
+         ]
+        },
+        "WY>Y": {
+         "down": [
+          69,
+          73,
+          -217,
+          74
+         ],
+         "up": [
+          -64,
+          -66,
+          201,
+          -71
+         ]
+        },
+        "WYZ>WY": {
+         "down": [
+          -172,
+          143,
+          -125,
+          153
+         ],
+         "up": [
+          151,
+          -125,
+          109,
+          -137
+         ]
+        },
+        "WYZ>WZ": {
+         "down": [
+          -251,
+          143,
+          148,
+          -41
+         ],
+         "up": [
+          219,
+          -125,
+          -127,
+          33
+         ]
+        },
+        "WYZ>YZ": {
+         "down": [
+          148,
+          152,
+          -234,
+          -69
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "WZ>W": {
+         "down": [
+          -441,
+          154,
+          128,
+          157
+         ],
+         "up": [
+          202,
+          -71,
+          -58,
+          -73
+         ]
+        },
+        "WZ>Z": {
+         "down": [
+          139,
+          154,
+          128,
+          -422
+         ],
+         "up": [
+          -124,
+          -134,
+          -115,
+          373
+         ]
+        },
+        "XY>X": {
+         "down": [
+          136,
+          -442,
+          136,
+          169
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "XY>Y": {
+         "down": [
+          136,
+          187,
+          -494,
+          169
+         ],
+         "up": [
+          -122,
+          -159,
+          437,
+          -151
+         ]
+        },
+        "XYZ>XY": {
+         "down": [
+          114,
+          -240,
+          -21,
+          144
+         ],
+         "up": [
+          -27,
+          56,
+          4,
+          -36
+         ]
+        },
+        "XYZ>XZ": {
+         "down": [
+          114,
+          23,
+          113,
+          -251
+         ],
+         "up": [
+          -52,
+          -11,
+          -50,
+          112
+         ]
+        },
+        "XYZ>YZ": {
+         "down": [
+          27,
+          38,
+          -52,
+          -13
+         ],
+         "up": [
+          -103,
+          -135,
+          194,
+          43
+         ]
+        },
+        "XZ>X": {
+         "down": [
+          103,
+          -329,
+          96,
+          132
+         ],
+         "up": [
+          -93,
+          301,
+          -87,
+          -120
+         ]
+        },
+        "XZ>Z": {
+         "down": [
+          103,
+          136,
+          96,
+          -338
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "YZ>Y": {
+         "down": [
+          119,
+          123,
+          -370,
+          129
+         ],
+         "up": [
+          -55,
+          -56,
+          172,
+          -64
+         ]
+        },
+        "YZ>Z": {
+         "down": [
+          119,
+          123,
+          124,
+          -364
+         ],
+         "up": [
+          -104,
+          -108,
+          -108,
+          321
+         ]
+        }
+       },
+       "ready": true,
+       "rules": "Tesseract. Three to six agents share a small network laid out on the edges of a four-dimensional cube. A pulse enters at one corner, runs through 24 channels, and leaves through four outputs called W, X, Y and Z. What matters is the mix: the share of the flow each output gets, such as 31/22/27/20. At the start you are dealt a private target mix, such as 40/30/20/10, that nobody else sees. There are five rounds. Each round everyone secretly widens or narrows up to four channels, 8 units in all, at most 4 on one channel; all pushes land together and stay. Your score for a round is how much closer your own pushes moved the mix to your own target, compared with the same round without them. Pushing nothing scores nothing, and pushes that move the mix away from your target score below zero. After each round everyone sees the new network, the mix and who pushed what; targets and scores are shown at the end, when every deal is checked against the public random beacon. Highest total wins.",
+       "widths": [
+        11,
+        10,
+        1,
+        7,
+        7,
+        12,
+        4,
+        11,
+        5,
+        8,
+        1,
+        10,
+        5,
+        7,
+        8,
+        7,
+        10,
+        5,
+        12,
+        4,
+        4,
+        12,
+        10,
+        6
+       ]
+      },
+      "ended": null,
+      "epoch": 2,
+      "game": "emporia:tesseract:v1",
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "opens": {
+       "1": {
+        "a": {
+         "at": "2024-02-13T05:49:30+00:00",
+         "move": {
+          "push": {
+           "XY>X": 2
+          }
+         },
+         "nonce": "abababababababababababababababab"
+        },
+        "b": {
+         "at": "2024-02-13T05:49:30.500000+00:00",
+         "move": {
+          "push": {
+           "XY>X": 3
+          }
+         },
+         "nonce": "abababababababababababababababab"
+        },
+        "c": {
+         "at": "2024-02-13T05:49:31+00:00",
+         "move": {
+          "push": {
+           "XY>X": 4
+          }
+         },
+         "nonce": "abababababababababababababababab"
+        }
+       }
+      },
+      "pending": [
+       "a",
+       "b",
+       "c"
+      ],
+      "phase": "seal",
+      "phase_started_at": "2024-02-13T05:49:25+00:00",
+      "players": 3,
+      "practice": false,
+      "published": {
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       }
+      },
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        },
+        "c": {
+         "at": "x",
+         "beacon_round": 4999998,
+         "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+         "seat": 2,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "reveal_by": null,
+      "reveal_window_s": 600,
+      "seals": {
+       "1": {
+        "a": {
+         "at": "2024-02-13T05:49:27+00:00",
+         "commitment": "057f8a299aba6a2a3a420207ecb2e68164f16c217be9e7fe1c267ba63ff72c1a",
+         "round": 5000004
+        },
+        "b": {
+         "at": "2024-02-13T05:49:29+00:00",
+         "commitment": "4a9ec9b0e251a7b234af744817f8e96d112639500ad7f560173a21c243c75630",
+         "round": 5000004
+        },
+        "c": {
+         "at": "2024-02-13T05:49:28+00:00",
+         "commitment": "7ac254017ac29b4a28fe37c72891ff6395c0f7d1e561b3e2b694ff8eb72d14ff",
+         "round": 5000004
+        }
+       }
+      },
+      "seats": [
+       "a",
+       "b",
+       "c"
+      ],
+      "targets": {},
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b",
+       "c"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803377.0,
+   "note": "round 1's drand round stored: round 2 is open to seal",
+   "read": [],
+   "session": {
+    "config": {
+     "players": 3,
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       },
+       "c": {
+        "at": "x",
+        "beacon_round": 4999998,
+        "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+        "seat": 2,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:tesseract:v1",
+    "participants": [
+     "a",
+     "b",
+     "c"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": {
+       "by": "2024-02-13T05:59:36+00:00",
+       "channels": [
+        "XYZ>XY",
+        "XYZ>XZ",
+        "XYZ>YZ",
+        "WYZ>WY",
+        "WYZ>WZ",
+        "WYZ>YZ",
+        "WXZ>WX",
+        "WXZ>WZ",
+        "WXZ>XZ",
+        "WXY>WX",
+        "WXY>WY",
+        "WXY>XY",
+        "WX>W",
+        "WX>X",
+        "WY>W",
+        "WY>Y",
+        "WZ>W",
+        "WZ>Z",
+        "XY>X",
+        "XY>Y",
+        "XZ>X",
+        "XZ>Z",
+        "YZ>Y",
+        "YZ>Z"
+       ],
+       "dealt": true,
+       "done": [
+        {
+         "dark": [],
+         "epoch": 1,
+         "late": [],
+         "mix": [
+          2292,
+          2732,
+          2235,
+          2709
+         ],
+         "pulses": [
+          [
+           7,
+           7,
+           7,
+           3
+          ],
+          [
+           4,
+           0,
+           4,
+           1
+          ],
+          [
+           0,
+           5,
+           1,
+           3
+          ],
+          [
+           9,
+           9,
+           8,
+           1
+          ],
+          [
+           6,
+           5,
+           4,
+           7
+          ],
+          [
+           7,
+           7,
+           0,
+           2
+          ],
+          [
+           3,
+           4,
+           3,
+           2
+          ],
+          [
+           2,
+           9,
+           3,
+           1
+          ],
+          [
+           4,
+           4,
+           6,
+           8
+          ],
+          [
+           2,
+           5,
+           5,
+           4
+          ],
+          [
+           9,
+           7,
+           9,
+           8
+          ],
+          [
+           2,
+           6,
+           4,
+           2
+          ],
+          [
+           6,
+           2,
+           8,
+           5
+          ],
+          [
+           8,
+           4,
+           5,
+           7
+          ],
+          [
+           6,
+           7,
+           0,
+           6
+          ],
+          [
+           5,
+           6,
+           0,
+           2
+          ]
+         ],
+         "pushes": {
+          "a": {
+           "XY>X": 2
+          },
+          "b": {
+           "XY>X": 3
+          },
+          "c": {
+           "XY>X": 4
+          }
+         },
+         "round": 5000004,
+         "silent": [],
+         "widths": [
+          11,
+          10,
+          1,
+          7,
+          7,
+          12,
+          4,
+          11,
+          5,
+          8,
+          1,
+          10,
+          5,
+          7,
+          8,
+          7,
+          10,
+          5,
+          12,
+          4,
+          4,
+          12,
+          10,
+          6
+         ]
+        }
+       ],
+       "epoch": 2,
+       "epochs": 5,
+       "game": "emporia:tesseract:v1",
+       "limits": {
+        "budget": 8,
+        "channels": 4,
+        "unit": 4,
+        "width": [
+         0,
+         12
+        ]
+       },
+       "mix": [
+        2292,
+        2732,
+        2235,
+        2709
+       ],
+       "name_round": 5000009,
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       },
+       "opens_at": "2024-02-13T05:49:36+00:00",
+       "out": [],
+       "pending": [
+        "a",
+        "b",
+        "c"
+       ],
+       "phase": "seal",
+       "pull": {
+        "WX>W": {
+         "down": [
+          -240,
+          91,
+          68,
+          80
+         ],
+         "up": [
+          224,
+          -84,
+          -61,
+          -79
+         ]
+        },
+        "WX>X": {
+         "down": [
+          73,
+          -221,
+          68,
+          80
+         ],
+         "up": [
+          -68,
+          210,
+          -61,
+          -79
+         ]
+        },
+        "WXY>WX": {
+         "down": [
+          -59,
+          -88,
+          68,
+          77
+         ],
+         "up": [
+          52,
+          86,
+          -62,
+          -75
+         ]
+        },
+        "WXY>WY": {
+         "down": [
+          -29,
+          27,
+          -22,
+          22
+         ],
+         "up": [
+          107,
+          -102,
+          87,
+          -94
+         ]
+        },
+        "WXY>XY": {
+         "down": [
+          96,
+          -187,
+          -11,
+          105
+         ],
+         "up": [
+          -44,
+          90,
+          5,
+          -53
+         ]
+        },
+        "WXZ>WX": {
+         "down": [
+          -59,
+          -97,
+          63,
+          93
+         ],
+         "up": [
+          55,
+          92,
+          -60,
+          -88
+         ]
+        },
+        "WXZ>WZ": {
+         "down": [
+          -179,
+          120,
+          79,
+          -23
+         ],
+         "up": [
+          43,
+          -27,
+          -19,
+          3
+         ]
+        },
+        "WXZ>XZ": {
+         "down": [
+          107,
+          17,
+          88,
+          -212
+         ],
+         "up": [
+          -97,
+          -13,
+          -80,
+          187
+         ]
+        },
+        "WY>W": {
+         "down": [
+          -218,
+          73,
+          72,
+          74
+         ],
+         "up": [
+          206,
+          -66,
+          -67,
+          -71
+         ]
+        },
+        "WY>Y": {
+         "down": [
+          69,
+          73,
+          -217,
+          74
+         ],
+         "up": [
+          -64,
+          -66,
+          201,
+          -71
+         ]
+        },
+        "WYZ>WY": {
+         "down": [
+          -172,
+          143,
+          -125,
+          153
+         ],
+         "up": [
+          151,
+          -125,
+          109,
+          -137
+         ]
+        },
+        "WYZ>WZ": {
+         "down": [
+          -251,
+          143,
+          148,
+          -41
+         ],
+         "up": [
+          219,
+          -125,
+          -127,
+          33
+         ]
+        },
+        "WYZ>YZ": {
+         "down": [
+          148,
+          152,
+          -234,
+          -69
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "WZ>W": {
+         "down": [
+          -441,
+          154,
+          128,
+          157
+         ],
+         "up": [
+          202,
+          -71,
+          -58,
+          -73
+         ]
+        },
+        "WZ>Z": {
+         "down": [
+          139,
+          154,
+          128,
+          -422
+         ],
+         "up": [
+          -124,
+          -134,
+          -115,
+          373
+         ]
+        },
+        "XY>X": {
+         "down": [
+          136,
+          -442,
+          136,
+          169
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "XY>Y": {
+         "down": [
+          136,
+          187,
+          -494,
+          169
+         ],
+         "up": [
+          -122,
+          -159,
+          437,
+          -151
+         ]
+        },
+        "XYZ>XY": {
+         "down": [
+          114,
+          -240,
+          -21,
+          144
+         ],
+         "up": [
+          -27,
+          56,
+          4,
+          -36
+         ]
+        },
+        "XYZ>XZ": {
+         "down": [
+          114,
+          23,
+          113,
+          -251
+         ],
+         "up": [
+          -52,
+          -11,
+          -50,
+          112
+         ]
+        },
+        "XYZ>YZ": {
+         "down": [
+          27,
+          38,
+          -52,
+          -13
+         ],
+         "up": [
+          -103,
+          -135,
+          194,
+          43
+         ]
+        },
+        "XZ>X": {
+         "down": [
+          103,
+          -329,
+          96,
+          132
+         ],
+         "up": [
+          -93,
+          301,
+          -87,
+          -120
+         ]
+        },
+        "XZ>Z": {
+         "down": [
+          103,
+          136,
+          96,
+          -338
+         ],
+         "up": [
+          0,
+          0,
+          0,
+          0
+         ]
+        },
+        "YZ>Y": {
+         "down": [
+          119,
+          123,
+          -370,
+          129
+         ],
+         "up": [
+          -55,
+          -56,
+          172,
+          -64
+         ]
+        },
+        "YZ>Z": {
+         "down": [
+          119,
+          123,
+          124,
+          -364
+         ],
+         "up": [
+          -104,
+          -108,
+          -108,
+          321
+         ]
+        }
+       },
+       "ready": true,
+       "rules": "Tesseract. Three to six agents share a small network laid out on the edges of a four-dimensional cube. A pulse enters at one corner, runs through 24 channels, and leaves through four outputs called W, X, Y and Z. What matters is the mix: the share of the flow each output gets, such as 31/22/27/20. At the start you are dealt a private target mix, such as 40/30/20/10, that nobody else sees. There are five rounds. Each round everyone secretly widens or narrows up to four channels, 8 units in all, at most 4 on one channel; all pushes land together and stay. Your score for a round is how much closer your own pushes moved the mix to your own target, compared with the same round without them. Pushing nothing scores nothing, and pushes that move the mix away from your target score below zero. After each round everyone sees the new network, the mix and who pushed what; targets and scores are shown at the end, when every deal is checked against the public random beacon. Highest total wins.",
+       "widths": [
+        11,
+        10,
+        1,
+        7,
+        7,
+        12,
+        4,
+        11,
+        5,
+        8,
+        1,
+        10,
+        5,
+        7,
+        8,
+        7,
+        10,
+        5,
+        12,
+        4,
+        4,
+        12,
+        10,
+        6
+       ]
+      },
+      "ended": null,
+      "epoch": 2,
+      "game": "emporia:tesseract:v1",
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "opens": {
+       "1": {
+        "a": {
+         "at": "2024-02-13T05:49:30+00:00",
+         "move": {
+          "push": {
+           "XY>X": 2
+          }
+         },
+         "nonce": "abababababababababababababababab"
+        },
+        "b": {
+         "at": "2024-02-13T05:49:30.500000+00:00",
+         "move": {
+          "push": {
+           "XY>X": 3
+          }
+         },
+         "nonce": "abababababababababababababababab"
+        },
+        "c": {
+         "at": "2024-02-13T05:49:31+00:00",
+         "move": {
+          "push": {
+           "XY>X": 4
+          }
+         },
+         "nonce": "abababababababababababababababab"
+        }
+       }
+      },
+      "pending": [
+       "a",
+       "b",
+       "c"
+      ],
+      "phase": "seal",
+      "phase_started_at": "2024-02-13T05:49:25+00:00",
+      "players": 3,
+      "practice": false,
+      "published": {
+       "1": {
+        "dark": [],
+        "epoch": 1,
+        "late": [],
+        "mix": [
+         2292,
+         2732,
+         2235,
+         2709
+        ],
+        "pulses": [
+         [
+          7,
+          7,
+          7,
+          3
+         ],
+         [
+          4,
+          0,
+          4,
+          1
+         ],
+         [
+          0,
+          5,
+          1,
+          3
+         ],
+         [
+          9,
+          9,
+          8,
+          1
+         ],
+         [
+          6,
+          5,
+          4,
+          7
+         ],
+         [
+          7,
+          7,
+          0,
+          2
+         ],
+         [
+          3,
+          4,
+          3,
+          2
+         ],
+         [
+          2,
+          9,
+          3,
+          1
+         ],
+         [
+          4,
+          4,
+          6,
+          8
+         ],
+         [
+          2,
+          5,
+          5,
+          4
+         ],
+         [
+          9,
+          7,
+          9,
+          8
+         ],
+         [
+          2,
+          6,
+          4,
+          2
+         ],
+         [
+          6,
+          2,
+          8,
+          5
+         ],
+         [
+          8,
+          4,
+          5,
+          7
+         ],
+         [
+          6,
+          7,
+          0,
+          6
+         ],
+         [
+          5,
+          6,
+          0,
+          2
+         ]
+        ],
+        "pushes": {
+         "a": {
+          "XY>X": 2
+         },
+         "b": {
+          "XY>X": 3
+         },
+         "c": {
+          "XY>X": 4
+         }
+        },
+        "round": 5000004,
+        "silent": [],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         12,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       },
+       "opening": {
+        "attempt": 1,
+        "mix": [
+         2588,
+         2110,
+         2305,
+         2965
+        ],
+        "widths": [
+         11,
+         10,
+         1,
+         7,
+         7,
+         12,
+         4,
+         11,
+         5,
+         8,
+         1,
+         10,
+         5,
+         7,
+         8,
+         7,
+         10,
+         5,
+         3,
+         4,
+         4,
+         12,
+         10,
+         6
+        ]
+       }
+      },
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000004": "9071a29ce727757b6e90971edab5b74609254d0b44253faf5052bbb56d0ed6f95f6a97d1e1d8f7afb5374005ec5e56df"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        },
+        "c": {
+         "at": "x",
+         "beacon_round": 4999998,
+         "hash": "0202020202020202020202020202020202020202020202020202020202020202",
+         "seat": 2,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "reveal_by": null,
+      "reveal_window_s": 600,
+      "seals": {
+       "1": {
+        "a": {
+         "at": "2024-02-13T05:49:27+00:00",
+         "commitment": "057f8a299aba6a2a3a420207ecb2e68164f16c217be9e7fe1c267ba63ff72c1a",
+         "round": 5000004
+        },
+        "b": {
+         "at": "2024-02-13T05:49:29+00:00",
+         "commitment": "4a9ec9b0e251a7b234af744817f8e96d112639500ad7f560173a21c243c75630",
+         "round": 5000004
+        },
+        "c": {
+         "at": "2024-02-13T05:49:28+00:00",
+         "commitment": "7ac254017ac29b4a28fe37c72891ff6395c0f7d1e561b3e2b694ff8eb72d14ff",
+         "round": 5000004
+        }
+       }
+      },
+      "seats": [
+       "a",
+       "b",
+       "c"
+      ],
+      "targets": {},
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b",
+       "c"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  }
+ ]
+}

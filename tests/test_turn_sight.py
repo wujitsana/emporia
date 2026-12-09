@@ -12,12 +12,12 @@ from datetime import UTC, datetime
 import pytest
 
 from emporia import rand, rand_client, round_gate
+from emporia.modules import spillway as SP
 from emporia.modules.spillway import SpillwayModule
 from emporia.modules.tesseract import TesseractModule
 
 T = 1_800_000_000.0
 CUR = rand.round_at(T)
-D = CUR - 40                       # the table's round: long published
 SID = "sess_turns"
 FLAGS = {"error", "unsafe_draw", "unverified_draw", "void"}
 
@@ -38,6 +38,18 @@ def _sig(rnd: int) -> str:
 
 def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, UTC).isoformat()
+
+
+def _a_round_that_puts_a_first() -> int:
+    """The table's round: long published, and one whose draw has `a` move first (the client draws the opening and
+    the first mover again from the round, so a state that says otherwise is a STOP of its own)."""
+    rnd = CUR - 40
+    while SP.first(SID, bytes.fromhex(_sig(rnd)), ["a", "me"]) != "a":
+        rnd -= 1
+    return rnd
+
+
+D = _a_round_that_puts_a_first()
 
 
 # ── the sight itself ─────────────────────────────────────────────────────────────────────────────────────────
@@ -112,15 +124,17 @@ def test_a_client_that_did_not_look_while_the_turn_was_open_learns_nothing():
 
 # ── what the two games tell the client ───────────────────────────────────────────────────────────────────────
 
-def _spillway(moves=(), first="a"):
-    """A Spillway state as any relay stores it (nothing a later release added): `a` and `me`, `first` to move."""
+def _spillway(moves=()):
+    """A Spillway state as any relay stores it (nothing a later release added): `a` and `me`, `a` to move first, with
+    the opening the table's round gives."""
     rounds = {D: _sig(D), **{m["round"]: _sig(m["round"]) for m in moves}}
-    return {"seats": ["a", "me"], "drops": 7, "move_time_limit_s": 600,
-            "opening": {"silt": [], "stones": {"a": [], "me": []}, "first": first, "attempt": 0},
-            "moves": list(moves),
+    data = {"seats": ["a", "me"], "drops": 7, "move_time_limit_s": 600, "opening": None, "moves": list(moves),
             "rand": {"scope": SID, "round": D, "beacon_sig": _sig(D), "beacons": {str(r): s for r, s in rounds.items()},
                      "commits": {"a": {"hash": "h-a", "beacon_round": D, "seat": 0},
                                  "me": {"hash": "h-me", "beacon_round": D, "seat": 1}}}}
+    data["opening"] = SP._opening_for(data, bytes.fromhex(_sig(D)))
+    assert data["opening"]["first"] == "a"
+    return data
 
 
 def _move(n, by, channel, rnd, at=T):

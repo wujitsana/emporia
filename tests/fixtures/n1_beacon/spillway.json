@@ -1,0 +1,2313 @@
+{
+ "by": "tests/fixtures/n1_beacon/record_from_tag.py",
+ "game_round": 5000000,
+ "players_clock_slow_s": 6,
+ "recorded_from": "v2.1.1",
+ "session_id": "sess_n1_beacon",
+ "snapshots": [
+  {
+   "at": 1707803365.0,
+   "note": "the opening: the first mover's turn is open",
+   "read": [],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       "......",
+       ".B...B",
+       ".A...#",
+       ".BA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 10,
+       "b": 10
+      },
+      "ended": null,
+      "gate": 5,
+      "gate_at": "2024-02-13T05:49:24+00:00",
+      "gate_ready": true,
+      "gate_round": 5000000,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [],
+      "name_round": 5000005,
+      "open": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "a",
+       "b"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "a",
+      "turn_started_at": "2024-02-13T05:49:25+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803366.5,
+   "note": "move 1 made: its gate round is not published yet",
+   "read": [],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       "......",
+       ".B...B",
+       ".A...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 9,
+       "b": 10
+      },
+      "ended": null,
+      "gate": null,
+      "gate_at": "2024-02-13T05:49:33+00:00",
+      "gate_ready": false,
+      "gate_round": 5000003,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       }
+      ],
+      "name_round": 5000005,
+      "open": [],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "b"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "b",
+      "turn_started_at": "2024-02-13T05:49:33+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803374.0,
+   "note": "move 1's gate drawn for this answer, the round not stored yet",
+   "read": [
+    5000003
+   ],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       "......",
+       ".B...B",
+       ".A...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 9,
+       "b": 10
+      },
+      "ended": null,
+      "gate": 4,
+      "gate_at": "2024-02-13T05:49:33+00:00",
+      "gate_ready": true,
+      "gate_round": 5000003,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       }
+      ],
+      "name_round": 5000008,
+      "open": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "b"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "b",
+      "turn_started_at": "2024-02-13T05:49:33+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803374.0,
+   "note": "move 1's gate round stored: the next turn is open",
+   "read": [],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       "......",
+       ".B...B",
+       ".A...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 9,
+       "b": 10
+      },
+      "ended": null,
+      "gate": 4,
+      "gate_at": "2024-02-13T05:49:33+00:00",
+      "gate_ready": true,
+      "gate_round": 5000003,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       }
+      ],
+      "name_round": 5000008,
+      "open": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "b"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000003": "f67a916fcd0afd5838b0dd9f16eea3102e6f6944a5cae7cba2c8476f19c2142cfe2e4be551d3581309329919b9d5e1bf"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "b",
+      "turn_started_at": "2024-02-13T05:49:33+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803375.5,
+   "note": "move 2 made: its gate round is not published yet",
+   "read": [],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       "......",
+       ".B...B",
+       "BA...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 9,
+       "b": 9
+      },
+      "ended": null,
+      "gate": null,
+      "gate_at": "2024-02-13T05:49:42+00:00",
+      "gate_ready": false,
+      "gate_round": 5000006,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       },
+       {
+        "at": "2024-02-13T05:49:35+00:00",
+        "by": "b",
+        "channel": 1,
+        "gate": 4,
+        "n": 2,
+        "round": 5000006,
+        "row": 2
+       }
+      ],
+      "name_round": 5000008,
+      "open": [],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "a"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000003": "f67a916fcd0afd5838b0dd9f16eea3102e6f6944a5cae7cba2c8476f19c2142cfe2e4be551d3581309329919b9d5e1bf"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "a",
+      "turn_started_at": "2024-02-13T05:49:42+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803383.0,
+   "note": "move 2's gate drawn for this answer, the round not stored yet",
+   "read": [
+    5000006
+   ],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       "......",
+       ".B...B",
+       "BA...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 9,
+       "b": 9
+      },
+      "ended": null,
+      "gate": 2,
+      "gate_at": "2024-02-13T05:49:42+00:00",
+      "gate_ready": true,
+      "gate_round": 5000006,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       },
+       {
+        "at": "2024-02-13T05:49:35+00:00",
+        "by": "b",
+        "channel": 1,
+        "gate": 4,
+        "n": 2,
+        "round": 5000006,
+        "row": 2
+       }
+      ],
+      "name_round": 5000011,
+      "open": [
+       1,
+       3,
+       4,
+       5,
+       6
+      ],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "a"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000003": "f67a916fcd0afd5838b0dd9f16eea3102e6f6944a5cae7cba2c8476f19c2142cfe2e4be551d3581309329919b9d5e1bf"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "a",
+      "turn_started_at": "2024-02-13T05:49:42+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803383.0,
+   "note": "move 2's gate round stored: the next turn is open",
+   "read": [],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       "......",
+       ".B...B",
+       "BA...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 9,
+       "b": 9
+      },
+      "ended": null,
+      "gate": 2,
+      "gate_at": "2024-02-13T05:49:42+00:00",
+      "gate_ready": true,
+      "gate_round": 5000006,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       },
+       {
+        "at": "2024-02-13T05:49:35+00:00",
+        "by": "b",
+        "channel": 1,
+        "gate": 4,
+        "n": 2,
+        "round": 5000006,
+        "row": 2
+       }
+      ],
+      "name_round": 5000011,
+      "open": [
+       1,
+       3,
+       4,
+       5,
+       6
+      ],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "a"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000003": "f67a916fcd0afd5838b0dd9f16eea3102e6f6944a5cae7cba2c8476f19c2142cfe2e4be551d3581309329919b9d5e1bf",
+        "5000006": "12ca0689eef2058d3ff399c77abbd18a00479b17da05b08b2cbda7e8849168fac439602ec10a2124d19dc4046cba4c59"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "a",
+      "turn_started_at": "2024-02-13T05:49:42+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803384.5,
+   "note": "move 3 made: its gate round is not published yet",
+   "read": [],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       "......",
+       "AB...B",
+       "BA...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 8,
+       "b": 9
+      },
+      "ended": null,
+      "gate": null,
+      "gate_at": "2024-02-13T05:49:51+00:00",
+      "gate_ready": false,
+      "gate_round": 5000009,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       },
+       {
+        "at": "2024-02-13T05:49:35+00:00",
+        "by": "b",
+        "channel": 1,
+        "gate": 4,
+        "n": 2,
+        "round": 5000006,
+        "row": 2
+       },
+       {
+        "at": "2024-02-13T05:49:44+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 2,
+        "n": 3,
+        "round": 5000009,
+        "row": 3
+       }
+      ],
+      "name_round": 5000011,
+      "open": [],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "b"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000003": "f67a916fcd0afd5838b0dd9f16eea3102e6f6944a5cae7cba2c8476f19c2142cfe2e4be551d3581309329919b9d5e1bf",
+        "5000006": "12ca0689eef2058d3ff399c77abbd18a00479b17da05b08b2cbda7e8849168fac439602ec10a2124d19dc4046cba4c59"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "b",
+      "turn_started_at": "2024-02-13T05:49:51+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803392.0,
+   "note": "move 3's gate drawn for this answer, the round not stored yet",
+   "read": [
+    5000009
+   ],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       "......",
+       "AB...B",
+       "BA...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 8,
+       "b": 9
+      },
+      "ended": null,
+      "gate": 1,
+      "gate_at": "2024-02-13T05:49:51+00:00",
+      "gate_ready": true,
+      "gate_round": 5000009,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       },
+       {
+        "at": "2024-02-13T05:49:35+00:00",
+        "by": "b",
+        "channel": 1,
+        "gate": 4,
+        "n": 2,
+        "round": 5000006,
+        "row": 2
+       },
+       {
+        "at": "2024-02-13T05:49:44+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 2,
+        "n": 3,
+        "round": 5000009,
+        "row": 3
+       }
+      ],
+      "name_round": 5000014,
+      "open": [
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "b"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000003": "f67a916fcd0afd5838b0dd9f16eea3102e6f6944a5cae7cba2c8476f19c2142cfe2e4be551d3581309329919b9d5e1bf",
+        "5000006": "12ca0689eef2058d3ff399c77abbd18a00479b17da05b08b2cbda7e8849168fac439602ec10a2124d19dc4046cba4c59"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "b",
+      "turn_started_at": "2024-02-13T05:49:51+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803392.0,
+   "note": "move 3's gate round stored: the next turn is open",
+   "read": [],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       "......",
+       "AB...B",
+       "BA...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 8,
+       "b": 9
+      },
+      "ended": null,
+      "gate": 1,
+      "gate_at": "2024-02-13T05:49:51+00:00",
+      "gate_ready": true,
+      "gate_round": 5000009,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       },
+       {
+        "at": "2024-02-13T05:49:35+00:00",
+        "by": "b",
+        "channel": 1,
+        "gate": 4,
+        "n": 2,
+        "round": 5000006,
+        "row": 2
+       },
+       {
+        "at": "2024-02-13T05:49:44+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 2,
+        "n": 3,
+        "round": 5000009,
+        "row": 3
+       }
+      ],
+      "name_round": 5000014,
+      "open": [
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "b"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000003": "f67a916fcd0afd5838b0dd9f16eea3102e6f6944a5cae7cba2c8476f19c2142cfe2e4be551d3581309329919b9d5e1bf",
+        "5000006": "12ca0689eef2058d3ff399c77abbd18a00479b17da05b08b2cbda7e8849168fac439602ec10a2124d19dc4046cba4c59",
+        "5000009": "c0f8debd8bea5e76515256bae64776e818c4b950549fec077f161ad64d85ca411b2906081cdf190336150ce23c45071d"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "b",
+      "turn_started_at": "2024-02-13T05:49:51+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803393.5,
+   "note": "move 4 made: its gate round is not published yet",
+   "read": [],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       ".B....",
+       "AB...B",
+       "BA...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 8,
+       "b": 8
+      },
+      "ended": null,
+      "gate": null,
+      "gate_at": "2024-02-13T05:50:00+00:00",
+      "gate_ready": false,
+      "gate_round": 5000012,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       },
+       {
+        "at": "2024-02-13T05:49:35+00:00",
+        "by": "b",
+        "channel": 1,
+        "gate": 4,
+        "n": 2,
+        "round": 5000006,
+        "row": 2
+       },
+       {
+        "at": "2024-02-13T05:49:44+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 2,
+        "n": 3,
+        "round": 5000009,
+        "row": 3
+       },
+       {
+        "at": "2024-02-13T05:49:53+00:00",
+        "by": "b",
+        "channel": 2,
+        "gate": 1,
+        "n": 4,
+        "round": 5000012,
+        "row": 4
+       }
+      ],
+      "name_round": 5000014,
+      "open": [],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "a"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000003": "f67a916fcd0afd5838b0dd9f16eea3102e6f6944a5cae7cba2c8476f19c2142cfe2e4be551d3581309329919b9d5e1bf",
+        "5000006": "12ca0689eef2058d3ff399c77abbd18a00479b17da05b08b2cbda7e8849168fac439602ec10a2124d19dc4046cba4c59",
+        "5000009": "c0f8debd8bea5e76515256bae64776e818c4b950549fec077f161ad64d85ca411b2906081cdf190336150ce23c45071d"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "a",
+      "turn_started_at": "2024-02-13T05:50:00+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803401.0,
+   "note": "move 4's gate drawn for this answer, the round not stored yet",
+   "read": [
+    5000012
+   ],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       ".B....",
+       "AB...B",
+       "BA...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 8,
+       "b": 8
+      },
+      "ended": null,
+      "gate": 4,
+      "gate_at": "2024-02-13T05:50:00+00:00",
+      "gate_ready": true,
+      "gate_round": 5000012,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       },
+       {
+        "at": "2024-02-13T05:49:35+00:00",
+        "by": "b",
+        "channel": 1,
+        "gate": 4,
+        "n": 2,
+        "round": 5000006,
+        "row": 2
+       },
+       {
+        "at": "2024-02-13T05:49:44+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 2,
+        "n": 3,
+        "round": 5000009,
+        "row": 3
+       },
+       {
+        "at": "2024-02-13T05:49:53+00:00",
+        "by": "b",
+        "channel": 2,
+        "gate": 1,
+        "n": 4,
+        "round": 5000012,
+        "row": 4
+       }
+      ],
+      "name_round": 5000017,
+      "open": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "a"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000003": "f67a916fcd0afd5838b0dd9f16eea3102e6f6944a5cae7cba2c8476f19c2142cfe2e4be551d3581309329919b9d5e1bf",
+        "5000006": "12ca0689eef2058d3ff399c77abbd18a00479b17da05b08b2cbda7e8849168fac439602ec10a2124d19dc4046cba4c59",
+        "5000009": "c0f8debd8bea5e76515256bae64776e818c4b950549fec077f161ad64d85ca411b2906081cdf190336150ce23c45071d"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "a",
+      "turn_started_at": "2024-02-13T05:50:00+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  },
+  {
+   "at": 1707803401.0,
+   "note": "move 4's gate round stored: the next turn is open",
+   "read": [],
+   "session": {
+    "config": {
+     "rand": {
+      "commits": {
+       "a": {
+        "at": "x",
+        "beacon_round": 5000000,
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "seat": 0,
+        "signature": "y"
+       },
+       "b": {
+        "at": "x",
+        "beacon_round": 4999999,
+        "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+        "seat": 1,
+        "signature": "y"
+       }
+      },
+      "scope": "sess_n1_beacon"
+     }
+    },
+    "module_type": "emporia:spillway:v1",
+    "participants": [
+     "a",
+     "b"
+    ],
+    "session_id": "sess_n1_beacon",
+    "state": {
+     "data": {
+      "board": [
+       "......",
+       ".B....",
+       "AB...B",
+       "BA...#",
+       "ABA.A#"
+      ],
+      "cols": 6,
+      "drops": 10,
+      "drops_left": {
+       "a": 8,
+       "b": 8
+      },
+      "ended": null,
+      "gate": 4,
+      "gate_at": "2024-02-13T05:50:00+00:00",
+      "gate_ready": true,
+      "gate_round": 5000012,
+      "leaving_counts": true,
+      "move_time_limit_s": 600,
+      "moves": [
+       {
+        "at": "2024-02-13T05:49:26+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 5,
+        "n": 1,
+        "round": 5000003,
+        "row": 1
+       },
+       {
+        "at": "2024-02-13T05:49:35+00:00",
+        "by": "b",
+        "channel": 1,
+        "gate": 4,
+        "n": 2,
+        "round": 5000006,
+        "row": 2
+       },
+       {
+        "at": "2024-02-13T05:49:44+00:00",
+        "by": "a",
+        "channel": 1,
+        "gate": 2,
+        "n": 3,
+        "round": 5000009,
+        "row": 3
+       },
+       {
+        "at": "2024-02-13T05:49:53+00:00",
+        "by": "b",
+        "channel": 2,
+        "gate": 1,
+        "n": 4,
+        "round": 5000012,
+        "row": 4
+       }
+      ],
+      "name_round": 5000017,
+      "open": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ],
+      "opening": {
+       "attempt": 0,
+       "first": "a",
+       "silt": [
+        [
+         6,
+         1
+        ],
+        [
+         6,
+         2
+        ]
+       ],
+       "stones": {
+        "a": [
+         [
+          5,
+          1
+         ],
+         [
+          3,
+          1
+         ],
+         [
+          2,
+          2
+         ]
+        ],
+        "b": [
+         [
+          2,
+          1
+         ],
+         [
+          6,
+          3
+         ],
+         [
+          2,
+          3
+         ]
+        ]
+       }
+      },
+      "pending": [
+       "a"
+      ],
+      "rand": {
+       "beacon_sig": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+       "beacons": {
+        "5000000": "24c545ae7cef032aefa1c9a7563b837ba82890f589b3fa72b808c651be07ee71310c3ec3fb4aa8d70c02c71e7cc48bce",
+        "5000003": "f67a916fcd0afd5838b0dd9f16eea3102e6f6944a5cae7cba2c8476f19c2142cfe2e4be551d3581309329919b9d5e1bf",
+        "5000006": "12ca0689eef2058d3ff399c77abbd18a00479b17da05b08b2cbda7e8849168fac439602ec10a2124d19dc4046cba4c59",
+        "5000009": "c0f8debd8bea5e76515256bae64776e818c4b950549fec077f161ad64d85ca411b2906081cdf190336150ce23c45071d",
+        "5000012": "7e8ec876518b6b9fb0ea1cb3604e44bfdbace479a713b8bfc75dd3c3829e266ef74a30f25230c5653e55526198cad16d"
+       },
+       "commits": {
+        "a": {
+         "at": "x",
+         "beacon_round": 5000000,
+         "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+         "seat": 0,
+         "signature": "y"
+        },
+        "b": {
+         "at": "x",
+         "beacon_round": 4999999,
+         "hash": "0101010101010101010101010101010101010101010101010101010101010101",
+         "seat": 1,
+         "signature": "y"
+        }
+       },
+       "reveals": {},
+       "round": 5000000,
+       "scope": "sess_n1_beacon"
+      },
+      "rows": 5,
+      "seats": [
+       "a",
+       "b"
+      ],
+      "to_move": "a",
+      "turn_started_at": "2024-02-13T05:50:00+00:00",
+      "voided": null
+     },
+     "metadata": {
+      "created_at": "2024-02-13T05:49:25+00:00",
+      "participants": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "status": "active"
+   }
+  }
+ ]
+}
