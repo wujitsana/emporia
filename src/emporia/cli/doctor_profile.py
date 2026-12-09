@@ -425,7 +425,7 @@ def doctor_rounds_prompt(rep: Report, profile: Path) -> None:
     state, note = rounds_stale.check(profile, jobs[0].id)
     if state == "stale":
         rep.warn(f"the rounds job's stored prompt is out of date ({note}): it may name a tool or step this release "
-                 "changed", f"emporia rounds on --agent {profile.name}   (writes the current prompt; keeps the job)")
+                 "changed", f"emporia agent refresh {profile.name}   (writes the current prompt; keeps the job)")
 
 
 def doctor_waiting_replies(rep: Report, profile: Path, rounds_state: str) -> None:
