@@ -386,6 +386,7 @@ def test_the_recovery_route_has_no_credential_and_is_throttled_like_sign_in():
             self.client = SimpleNamespace(host="203.0.113.77")
             self.url = SimpleNamespace(path=path)
             self.method = "POST"
+            self.headers = {}
 
     rs._RATE_WINDOWS.pop(("203.0.113.77", "auth"), None)
     try:

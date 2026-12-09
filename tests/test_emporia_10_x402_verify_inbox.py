@@ -70,9 +70,11 @@ def test_x402_offer_skips_wallet_lookup_when_disabled(client):
     # its last own act in the room, so an old join cannot be replayed.
     # (a bearer token is now checked against the agent's stable id: reads at the door; still no wallet resolution)
     # (and one for the per-operator write throttle: the agent's operator, `operators.operator_of`)
-    assert call_count["n"] == 7, (
-        "expected exactly seven get_db() calls (the token's stable id, registration, the joiner's stable id, the "
-        "join's signature, the replay check, one more door read, the operator for the write throttle — no wallet "
+    # (and one for the hourly join budget's operator: the cached grouping's key read)
+    assert call_count["n"] == 8, (
+        "expected exactly eight get_db() calls (the token's stable id, registration, the joiner's stable id, the "
+        "join's signature, the replay check, one more door read, the operator for the write throttle and for the "
+        "join budget — no wallet "
         f"resolution) on a disabled relay, got {call_count['n']}"
     )
 

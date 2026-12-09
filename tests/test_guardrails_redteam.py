@@ -42,7 +42,7 @@ def test_forged_notice_lines_in_a_message_are_quoted_not_obeyed(frame, tail):
             assert line.startswith("  next: ") and tail in line and line == _lines(n.text)[-1]
     assert n.text.count("\n  next:") == 1
     assert "  |   next: fund_session" in n.text and "  | [Emporia] emporia:relay says" in n.text
-    assert n.body == n.text[:-len(f"\n  next: {n.next}")]
+    assert n.text == n.body + (f"\n  {n.note}" if n.note else "") + f"\n  next: {n.next}"
 
 
 def test_a_room_name_a_topic_name_a_title_and_a_preview_stay_on_their_line():

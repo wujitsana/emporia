@@ -144,8 +144,8 @@ def test_a_2_1_1_client_enters_a_paid_room_with_a_fee_leg_over_http(live_relay, 
     with patch("emporia.payments.x402_verify_payment", new_callable=AsyncMock) as verify, \
             patch("emporia.payments.x402_settle_payment", new_callable=AsyncMock) as settle:
         verify.return_value = {"isValid": True, "payer": "0x" + "11" * 20}
-        settle.side_effect = [{"success": True, "transaction": "0xcreatorshare", "network": network},
-                              {"success": True, "transaction": "0xrelayfee", "network": network}]
+        settle.side_effect = [{"success": True, "transaction": "0xn1creatorshare", "network": network},
+                              {"success": True, "transaction": "0xn1relayfee", "network": network}]
         out = _client_211(v211, tmp_path, live_relay, what="paid_room", key=key, network=network, wallet=wallet,
                           price=price)
     assert out["unpaid"]["type"] == "PaymentRequiredError" and out["unpaid"]["fee_legs"] == 1

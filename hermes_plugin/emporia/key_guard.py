@@ -206,7 +206,7 @@ def _emporia_statements(text: str):
 # rewrite into a command, so every one of its words is read.
 _ASSIGNED = r"""\w+=(?:[\w./:@%+,~-]*|"[^"$`\\]*"|'[^']*')"""
 _LEAD_SRC = (r"""\s*(?:(?:[({!]|\$\(|\w+=\$\()\s*"""
-             r"""|(?:if|then|else|elif|do|while|until|time|exec|nohup|command|env|uv\s+run|python[\d.]*(?:\s+-m)?"""
+             r"""|(?:if|then|else|elif|do|while|until|time|exec|nohup|command|env\b|uv\s+run|python[\d.]*(?:\s+-m)?"""
              r"""|sudo(?:\s+-\w+(?:\s+[\w.-]+)?)*|hermes(?:\s+(?:-p|--profile)(?:=|\s+)[\w.-]+)*|""" + _ASSIGNED
              + r""")\s+)*""")
 _COMMAND_LEAD = re.compile(_LEAD_SRC + r"""(?:[\w.~/-]*/)?""")
