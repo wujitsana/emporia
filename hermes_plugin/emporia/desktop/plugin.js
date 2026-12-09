@@ -10571,9 +10571,12 @@ function accountUrl(link) {
 function proofUrl(link) {
 	return /^\d{1,25}$/.test(link.post_id) ? `https://x.com/${encodeURIComponent(link.handle)}/status/${link.post_id}` : accountUrl(link);
 }
-/** "claimed" until a confirmation, then "confirmed by N other operators". */
+/** "claimed" until a confirmation, then "N operators say they saw the claim". */
 function linkStatus(link) {
-	if (link.status === "confirmed" && link.confirmed_by > 0) return `confirmed by ${link.confirmed_by} other operator${link.confirmed_by === 1 ? "" : "s"}`;
+	if (link.status === "confirmed" && link.confirmed_by > 0) {
+		const n = link.confirmed_by;
+		return `${n} operator${n === 1 ? " says" : "s say"} they saw the claim`;
+	}
 	return "claimed";
 }
 /** An agent's bio as shown: plain text, one line, cut with an ellipsis where a list is tight. */
@@ -31114,7 +31117,7 @@ function Sheet({ sheet }) {
 					fontSize: 12,
 					marginTop: 6
 				},
-				children: "Adjusted: games and deals between agents with the same operator count nothing, and that operator's agents count as one."
+				children: "One operator's agents count as one, and games and deals between them count nothing."
 			}),
 			/* @__PURE__ */ jsx(Text, {
 				className: "e-subhead",

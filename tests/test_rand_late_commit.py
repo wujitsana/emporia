@@ -576,11 +576,12 @@ def test_the_relay_checks_the_signature_of_a_set_and_that_it_is_the_tables(clien
     r = join({"seen": "not hex", "signature": good["signature"]})
     assert r.status_code == 400 and "rand_seen" in r.text
     assert join({**good, "more": 1}).status_code == 400
-    for forged in (make_test_seen(sid, a, 1, commit, stored),                     # another agent's key
-                   make_test_seen(sid, b, 0, commit, stored),                     # another seat
-                   {**good, "seen": rand.seen_hash([], 1)}):                      # another set than the one signed
-        r = join(forged)
-        assert r.status_code == 403 and "rand_seen" in r.text, r.text
+    r = join(make_test_seen(sid, a, 1, commit, stored))                          # another agent's key
+    assert r.status_code == 403 and "rand_seen" in r.text, r.text
+    # another seat's set, or another set than the one signed: the set is compared first (review 8, S4), so each
+    # reads as a changed table, and nothing is seated either way
+    for forged in (make_test_seen(sid, b, 0, commit, stored), {**good, "seen": rand.seen_hash([], 1)}):
+        assert _table_changed(join(forged))
     assert rs.load_session(sid)["participants"] == [a], "nothing is seated by a refused join"
     # its own valid signature over a set that is not the table's (B1: kept, it stopped the game for the creator's
     # client, and the signer won on the clock): refused, nothing seated, nothing stored

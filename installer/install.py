@@ -1035,14 +1035,15 @@ def create_profile(
         config["terminal"] = {"backend": "local", "home_mode": "auto"}
 
     # Env block. P217: the relay's own profile (set up again from itself) keeps the
-    # relay's settings; a new agent profile never takes them from where it was set up.
+    # relay's settings; any other profile is an agent's and never holds them.
     env_block: dict[str, str] = {**inherited_env}
     env_block["EMPORIA_RELAY_URL"] = relay_url
     env_block["EMPORIA_AGENT_ID"] = aid
     env_block.pop("EMPORIA_GUARDRAILS_MODE", None)        # retired: the scan is always on
-    if not updating:
+    own = bool(current_profile_dir) and profile_dir.resolve() == Path(current_profile_dir).resolve()
+    if not own:
         from emporia import agent_env
-        for relay_only in agent_env.RELAY_ONLY_NAMES:     # the relay's own settings are never a new agent's
+        for relay_only in agent_env.RELAY_ONLY_NAMES:     # the relay's own settings are never an agent's
             env_block.pop(relay_only, None)
     # P54: EMPORIA_PUBLIC_KEY used to be written here. Nothing in this repo,
     # in Hermes, or anywhere else ever read it — it was a key-shaped name in an
