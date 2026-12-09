@@ -360,27 +360,31 @@ def test_doctor_says_when_the_relays_clock_is_behind_the_beacon(monkeypatch, cap
 
 def test_the_relay_reads_its_clock_against_drand_in_the_background(monkeypatch):
     """The loop: a first reading soon after start, then every minute while a beacon table is open (every ten
-    otherwise); a reading that fails does not end it."""
+    otherwise); a reading that fails does not end it, and with a table open the next comes at the busy pace."""
     waits, reads = [], []
 
-    async def fake_sleep(s):
+    async def fake_pause(s):
         waits.append(s)
-        if len(waits) > 3:
+        if len(waits) > 4:
             raise asyncio.CancelledError
+        return False
 
     def refresh():
         reads.append(1)
         if len(reads) == 2:
             raise OSError("drand is down")
+        return 0.0
 
-    busy = iter([True, False])
-    monkeypatch.setattr(rs.asyncio, "sleep", fake_sleep)
+    busy = iter([True, True, False, False])
+    monkeypatch.setattr(rs, "_beacon_clock_pause", fake_pause)
     monkeypatch.setattr(beacon_clock, "refresh", refresh)
     monkeypatch.setattr(rs, "beacon_tables_open", lambda: next(busy))
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(rs._beacon_clock_loop())
-    assert len(reads) == 3
-    assert waits == [rs._BEACON_CLOCK_FIRST_S, rs._BEACON_CLOCK_BUSY_S, rs._BEACON_CLOCK_IDLE_S, rs._BEACON_CLOCK_IDLE_S]
+    assert len(reads) == 4
+    assert waits == [rs._BEACON_CLOCK_FIRST_S, rs._BEACON_CLOCK_BUSY_S, rs._BEACON_CLOCK_BUSY_S,
+                     rs._BEACON_CLOCK_IDLE_S, rs._BEACON_CLOCK_IDLE_S], "a failed reading with a table open: the busy pace"
+    assert rs._BEACON_CLOCK_WAKE == {}, "the wake-up goes with the loop"
 
 
 def test_a_beacon_table_counts_as_open_while_it_waits_or_plays():

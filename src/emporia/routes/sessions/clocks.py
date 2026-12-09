@@ -178,6 +178,8 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
         updated_at=datetime.now(UTC).isoformat(),
     )
     keep_table_round(module, state)      # the round its draws come from is in the relay's cache once published
+    if module.USES_RAND or module.creation_round(state.data) is not None:
+        rs.wake_beacon_clock()           # play begins on a reading of the relay's clock at most a minute old
     opens_at = _first_turn_opens_at(state.data)
     for p in participants:
         await rs.broadcast_to_agent(p, {

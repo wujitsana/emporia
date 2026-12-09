@@ -412,6 +412,8 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
                                             signature=req.signature))
     if module.USES_RAND:
         _record_rand_commits(session_id, req.config)
+    if module.USES_RAND or module.creation_round(state.data) is not None:
+        rs.wake_beacon_clock()      # a beacon table opened: the relay's clock is read against drand now, not in ten minutes
     open_dual_session(session_id, caller, req.module_type)
 
     await rs.broadcast_to_agent(caller, {

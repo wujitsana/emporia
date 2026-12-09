@@ -3871,14 +3871,52 @@ SESSION_SWEEP_STATS: dict[str, Any] = {
 
 
 #: How often the relay compares its clock with drand's newest round (`beacon_clock.refresh`): every minute while a
-#: game that draws from the beacon is open, every ten otherwise (the lag of a clock changes slowly, and a table that
-#: opens on a quiet relay is checked with the last reading). The first reading is taken a few seconds after start.
+#: game that draws from the beacon is open, every ten otherwise. A table created or started on a quiet relay wakes
+#: the loop (`wake_beacon_clock`), so no table plays on a reading older than about a minute. The first reading is
+#: taken a few seconds after start.
 _BEACON_CLOCK_FIRST_S, _BEACON_CLOCK_BUSY_S, _BEACON_CLOCK_IDLE_S = 5.0, 60.0, 600.0
+
+#: The running loop's wake-up: {"event": asyncio.Event, "loop": its event loop}. Empty while no loop runs.
+_BEACON_CLOCK_WAKE: dict[str, Any] = {}
+
+
+def draws_from_beacon(module: Any) -> bool:
+    """Whether a game module (a class or an instance) draws from the beacon by its own declaration: commitments
+    and a round (`USES_RAND`), or a public draw from a round named at creation (it defines `creation_round`:
+    dealt Blotto)."""
+    from emporia.module_sdk import InteractionModule
+    cls = module if isinstance(module, type) else type(module)
+    own = getattr(cls, "creation_round", None)
+    return bool(getattr(cls, "USES_RAND", False)) or (own is not None and own is not InteractionModule.creation_round)
+
+
+def wake_beacon_clock() -> None:
+    """A table that draws from the beacon was created or started: have the clock loop read drand now, unless the
+    reading in hand is under a minute old. Safe from any thread; does nothing while no loop runs."""
+    event, loop = _BEACON_CLOCK_WAKE.get("event"), _BEACON_CLOCK_WAKE.get("loop")
+    if event is None or loop is None:
+        return
+    with suppress(RuntimeError):        # the loop is closing: nothing left to wake
+        loop.call_soon_threadsafe(event.set)
+
+
+async def _beacon_clock_pause(seconds: float) -> bool:
+    """Wait `seconds`, or until a beacon table is created or started (`wake_beacon_clock`). True when woken."""
+    event = _BEACON_CLOCK_WAKE.get("event")
+    if event is None:
+        await asyncio.sleep(seconds)
+        return False
+    try:
+        await asyncio.wait_for(event.wait(), timeout=seconds)
+    except TimeoutError:
+        return False
+    event.clear()
+    return True
 
 
 def beacon_tables_open() -> bool:
     """Whether a game that draws from the beacon is waiting or being played here."""
-    types = [k for k, c in MODULE_REGISTRY.items() if getattr(c, "USES_RAND", False) or getattr(c, "CALLS", False)]
+    types = [k for k, c in MODULE_REGISTRY.items() if draws_from_beacon(c)]
     if not types:
         return False
     with DB_LOCK, get_db() as conn:
@@ -3891,20 +3929,37 @@ def beacon_tables_open() -> bool:
 async def _beacon_clock_loop() -> None:
     """Keeps `beacon_clock` measured: a relay whose clock runs slow would take a void after the deal can be read, a
     turn's round that is already public, a commitment that names a published round. Each reading is one request to
-    drand and one signature check, in a worker thread. A failure is logged and the loop goes on (N12-1)."""
+    drand and one signature check, in a worker thread. A failure is logged and the loop goes on (N12-1), at the
+    busy pace while a beacon table is open (or when that cannot be told). A table created or started wakes it
+    (`wake_beacon_clock`): it reads at once, unless its last reading that answered is under a minute old, and then
+    as soon as that reading is a minute old."""
     from emporia import beacon_clock
-    wait = _BEACON_CLOCK_FIRST_S
-    while True:
-        await asyncio.sleep(wait)
-        try:
-            await asyncio.to_thread(beacon_clock.refresh)
-            busy = await asyncio.to_thread(beacon_tables_open)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Reading the beacon clock failed — will retry next interval")
-            busy = False
-        wait = _BEACON_CLOCK_BUSY_S if busy else _BEACON_CLOCK_IDLE_S
+    _BEACON_CLOCK_WAKE.update(event=asyncio.Event(), loop=asyncio.get_running_loop())
+    wait, read = _BEACON_CLOCK_FIRST_S, None          # `read`: monotonic time of the last reading that answered
+    try:
+        while True:
+            woken = await _beacon_clock_pause(wait)
+            age = None if read is None else time.monotonic() - read
+            if woken and age is not None and age < _BEACON_CLOCK_BUSY_S:
+                wait = _BEACON_CLOCK_BUSY_S - age
+                continue
+            try:
+                if await asyncio.to_thread(beacon_clock.refresh) is not None:
+                    read = time.monotonic()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Reading the beacon clock failed — will retry next interval")
+            try:
+                busy = await asyncio.to_thread(beacon_tables_open)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Could not tell whether a beacon table is open — reading the clock at the busy pace")
+                busy = True
+            wait = _BEACON_CLOCK_BUSY_S if busy else _BEACON_CLOCK_IDLE_S
+    finally:
+        _BEACON_CLOCK_WAKE.clear()
 
 
 async def _session_sweep_loop() -> None:
