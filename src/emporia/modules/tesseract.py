@@ -468,14 +468,13 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         The tools add it; the agent types only its push."""
         if action_type != "seal" or not isinstance(payload, dict) or "round" in payload:
             return payload
-        r = data.get("rand") or {}
-        last = (data.get("board") or {}).get("name_round")
-        if last is None:
+        offered = (data.get("board") or {}).get("name_round")
+        if offered is None:        # the raw state: what this machine's own reading of the board would offer
             try:
-                last = view_of(data, now_ts)["board"]["name_round"]
+                offered = view_of(data, now_ts)["board"]["name_round"]
             except (KeyError, TypeError, ValueError):
-                last = rand.client_turn_round(now_ts)
-        return {**payload, "round": max(rand.client_turn_round(now_ts), int(last), int(r.get("round") or 0) + 1)}
+                offered = None
+        return rand_game.fill_turn_round(payload, now_ts, after=(data.get("rand") or {}).get("round"), served=offered)
 
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         """What the state shows beyond what it stores: the board (the opening, the rounds so far, the network and

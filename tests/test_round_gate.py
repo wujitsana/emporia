@@ -199,3 +199,55 @@ def test_a_sight_of_an_open_seat_is_a_stop_unless_the_clock_runs_ahead():
     assert round_gate.sight("open", rnd, at - 5, at, ahead(10.0)).verdict == "stop"
     gate = round_gate.sight("open", rnd, at - 5, at, ahead(25.0))
     assert gate.verdict == "advice" and gate.ahead == 25.0
+
+
+# ── one fill for a turn's round (Spillway, Tesseract, declared games) ────────────────────────────────────────
+
+def _fills(data, now):
+    """The round each of the three fills names for the same state and clock."""
+    from emporia.game_kit import actions
+    from emporia.modules.spillway import SpillwayModule
+    from emporia.modules.tesseract import TesseractModule
+    board = {"board": {"name_round": data["name_round"]}} if "name_round" in data else {}
+    return (SpillwayModule().fill_move("drop", {"channel": 3}, data, now)["round"],
+            actions.fill_draw({"channel": 3}, data, now)["round"],
+            TesseractModule().fill_move("seal", {"commitment": "c", "epoch": 1}, {**data, **board}, now)["round"])
+
+
+def test_spillway_names_the_relays_round_when_its_own_clock_is_slow():
+    """A machine 9 s slow named a round the relay refused as too early on every drop, until the model typed the
+    round the refusal names. Tesseract already took the larger of its own and the relay's `name_round`; now every
+    fill does."""
+    slow = T - 9
+    served = {"rand": {"round": CUR - 30}, "moves": [], "name_round": CUR + 5}          # the state as a relay serves it
+    own = rand.round_at(slow) + rand.CLIENT_TURN_LEAD_ROUNDS
+    assert own == CUR + 2 and rand.turn_round_problem(T, own) != "", "what its own clock names, the relay refuses"
+    assert _fills(served, slow) == (CUR + 5, CUR + 5, CUR + 5)
+    assert rand.turn_round_problem(T, CUR + 5) == ""
+
+
+def test_a_fill_never_names_earlier_than_its_own_clock_or_the_round_before():
+    served = {"rand": {"round": CUR - 30}, "moves": [], "name_round": CUR + 5}
+    assert _fills(served, T + 9) == (CUR + 8,) * 3, "a clock that is ahead names its own, later round"
+    after = {"rand": {"round": CUR + 11}, "moves": [], "name_round": CUR + 5}
+    assert _fills(after, T) == (CUR + 12,) * 3, "later than the round named before"
+    raw = {"rand": {"round": CUR - 30}, "moves": []}                                       # no offer: its own clock
+    from emporia.game_kit import actions
+    from emporia.modules.spillway import SpillwayModule
+    assert SpillwayModule().fill_move("drop", {"channel": 3}, raw, T)["round"] == CUR + 5
+    assert actions.fill_draw({"channel": 3}, raw, T)["round"] == CUR + 5
+    for junk in ("soon", True, -4, 2.5, None):
+        assert SpillwayModule().fill_move("drop", {"channel": 3}, {**raw, "name_round": junk}, T)["round"] == CUR + 5
+
+
+def test_a_fill_leaves_a_named_round_and_another_verb_alone():
+    from emporia.modules.spillway import SpillwayModule
+    data = {"rand": {"round": CUR - 30}, "moves": [], "name_round": CUR + 5}
+    assert SpillwayModule().fill_move("drop", {"channel": 3, "round": 4}, data, T) == {"channel": 3, "round": 4}
+    assert SpillwayModule().fill_move("void", {"reason": "late_commit"}, data, T) == {"reason": "late_commit"}
+    assert rand_game_fill("not a dict") == "not a dict"
+
+
+def rand_game_fill(payload):
+    from emporia import rand_game
+    return rand_game.fill_turn_round(payload, T, after=CUR, served=CUR + 9)

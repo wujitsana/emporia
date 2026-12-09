@@ -489,13 +489,14 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
 
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
-        """A drop names the round the next gate is drawn from: five rounds ahead of now, and later than the
-        round the last move (or the game) named. The agent types only the channel."""
-        if action_type != "drop" or not isinstance(payload, dict) or "round" in payload:
+        """A drop names the round the next gate is drawn from: five rounds ahead of now, later than the round the
+        last move (or the game) named, and no earlier than the relay's `name_round` when `data` is the state as
+        served (`rand_game.fill_turn_round`). The agent types only the channel."""
+        if action_type != "drop":
             return payload
         moves = data.get("moves") or []
         last = moves[-1]["round"] if moves else (data.get("rand") or {}).get("round") or 0
-        return {**payload, "round": max(rand.client_turn_round(now_ts), int(last) + 1)}
+        return rand_game.fill_turn_round(payload, now_ts, after=last, served=data.get("name_round"))
 
     def first_to_move(self, data: dict[str, Any]) -> list[str]:
         """The beacon picks the first mover: only that player is told it is their turn, once the draw is stored."""

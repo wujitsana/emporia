@@ -171,11 +171,13 @@ def row_of(rows: list[dict[str, Any]], verb: str, name: str = "") -> dict[str, A
 
 
 def fill_draw(payload: dict[str, Any], data: dict[str, Any], now_ts: float) -> dict[str, Any]:
-    """The round a drawn move names: five rounds ahead of now, and later than the round the last move (or the game)
-    named; the agent types only its choice. A payload that already names one is left alone."""
-    from emporia import rand
-    if not isinstance(payload, dict) or "round" in payload:
+    """The round a drawn move names: five rounds ahead of now, later than the round the last move (or the game)
+    named, and no earlier than a `name_round` the relay serves (`rand_game.fill_turn_round`, the one fill every
+    game with a draw per turn uses); the agent types only its choice. A payload that already names one is left
+    alone."""
+    from emporia import rand_game
+    if not isinstance(payload, dict):
         return payload
     moves = data.get("moves") or []
     last = moves[-1]["round"] if moves and isinstance(moves[-1], dict) and "round" in moves[-1] else (data.get("rand") or {}).get("round") or 0
-    return {**payload, "round": max(rand.client_turn_round(now_ts), int(last) + 1)}
+    return rand_game.fill_turn_round(payload, now_ts, after=last, served=data.get("name_round"))
