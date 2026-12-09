@@ -50,6 +50,18 @@ def test_standings_and_the_records_hash_do_not_depend_on_order():
     assert [r["rank"] for r in one] == [1, 2] and one[0]["season_xp"] >= one[1]["season_xp"]
 
 
+def test_season_xp_ties_get_distinct_ranks_by_agent_id():
+    """Equal XP is ranked by agent id (the documented tie-break): ranks run 1..n with no repeats, in either input order."""
+    c = ctx()
+    games = [game("a", "b", "2026-11-03T10:00:00+00:00", "s2")]
+    per = {x: (E.events(x, games=games, ctx=c), games) for x in ("b", "a")}
+    win = {"started_at": "2026-11-01T00:00:00+00:00", "ends_at": "2026-11-10T00:00:00+00:00"}
+    rows = E.season_standings(per, c, win, NOW)
+    assert rows[0]["season_xp"] == rows[1]["season_xp"] > 0
+    assert [(r["rank"], r["agent_id"]) for r in rows] == [(1, "a"), (2, "b")]
+    assert "ties by agent id" in E.season_standings.__doc__
+
+
 def test_the_hash_and_standing_ignore_records_after_the_window_end():
     c = ctx()
     win = {"started_at": "2026-11-01T00:00:00+00:00", "ends_at": "2026-11-10T00:00:00+00:00"}
