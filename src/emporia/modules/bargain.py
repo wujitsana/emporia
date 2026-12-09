@@ -89,18 +89,14 @@ def draw(scope: str, seat: int, beacon_sig: bytes, s: bytes) -> tuple[tuple[int,
 
 def game_round(commits: dict[str, Any]) -> int | None:
     """The round the game uses: the latest any commitment names (None until both are in)."""
-    rounds = [int(c["beacon_round"]) for c in commits.values()]
-    return max(rounds) if len(rounds) >= 2 else None
+    return rand_game.game_round(commits, 2)
 
 
-def reveal_problem(commit: dict[str, Any], payload: Any) -> str:
-    """Why `payload` ({"s", "nonce"}) is not what `commit` committed to, or ""."""
-    if not isinstance(payload, dict) or set(payload) != {"s", "nonce"} \
-            or not rand.is_hex(payload["s"], 32) or not rand.is_hex(payload["nonce"], 32):
-        return 'a reveal is {"s": <64 hex>, "nonce": <64 hex>}, the secret and nonce you committed'
-    if rand.commit_hash(bytes.fromhex(payload["s"]), bytes.fromhex(payload["nonce"])) != commit["hash"]:
-        return "that secret and nonce are not what your commitment hashes"
-    return ""
+reveal_problem = rand_game.reveal_problem     # why a revealed secret is not what a commitment hashes, or ""
+
+#: Bargain's own words in the refusals it shares with every game that draws (`rand_game.WORDS`).
+WORDS = {"over": "The bargain is over", "missing": "the other player's commitment is not in yet", "seen": "a hand",
+         "not_dealt": "The hands are not dealt yet"}
 
 
 def worth_of_offers(offers: list[dict[str, Any]], agent_id: str, hand: tuple[int, ...]) -> list[dict[str, Any]]:
@@ -277,19 +273,9 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
         r = data.get("rand") or {}
         if data.get("voided"):
             return False, "This bargain was voided"
-        if action.action_type == "void":
-            if data.get("ended"):
-                return False, "The bargain is over: reveal your secret, or let the reveal window pass"
-            if (action.payload or {}).get("reason") != "late_commit":
-                return False, 'void takes {"reason": "late_commit"}: a commitment you did not see in time'
-            rnd = r.get("round")
-            if not rnd:
-                return False, "Nothing to void: the other player's commitment is not in yet"
-            if rand.void_closed(rnd, rand_game.beacon_now()):
-                # By then either side can compute its hand: a void would be a reroll.
-                return False, (f"Too late to void: drand round {rnd} is published or about to be, so a hand can be seen. "
-                               "A void is for a commitment missing before the round, and is checked then")
-            return True, ""
+        if action.action_type == "void":      # by the round either side can compute its hand: a void would be a reroll
+            why = rand_game.void_problem(data, action.payload, bool(data.get("ended")), WORDS)
+            return (False, why) if why else (True, "")
         if action.action_type == "reveal":
             if not data.get("ended"):
                 return False, "Reveal once the bargain has ended"
@@ -303,9 +289,8 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             return False, f"Not your turn: waiting for {state.current_agent}"
         if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
             return False, "Your time for this move ran out — the game is lost on time"
-        if r.get("round") and not rand_game.published(r["round"]):
-            when = datetime.fromtimestamp(rand.round_time(r["round"]), UTC).isoformat()
-            return False, f"The hands are not dealt yet: drand round {r['round']} is published at {when}"
+        if why := rand_game.not_dealt_problem(data, WORDS):
+            return False, why
         if action.action_type not in ACTIONS:
             return False, "Send 'offer' (payload {\"keep\": {...}}), 'accept', or 'decline' to the last offer"
         offers = data.get("offers") or []

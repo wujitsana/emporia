@@ -21,7 +21,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any
 
-from emporia import commit_reveal
+from emporia import commit_reveal, rand_client
 from emporia.rand_game import session_data
 from emporia.modules import tesseract as T
 from emporia.modules import tesseract_core as core
@@ -123,7 +123,12 @@ class Table:
         if not board.get("dealt") or "widths" not in board:
             out["waiting"] = "the opening is dealt when the game's drand round is published"
             return out
-        history = [{"epoch": 0, **_axes(board["opening"]["mix"])}] + [{"epoch": d["epoch"], **_axes(d["mix"])} for d in done]
+        # this player's own view first: it lays the board this machine checked against the beacon over the served
+        # one (`rand_client.lay_checked`), so everything read below is drawn from signatures checked here
+        you = self._you(sess)
+        board = ((sess.get("state") or {}).get("data") or {}).get("board") or board
+        done = board.get("done") or []
+        history =[{"epoch": 0, **_axes(board["opening"]["mix"])}] + [{"epoch": d["epoch"], **_axes(d["mix"])} for d in done]
         last = done[-1] if done else None
         moved: dict[str, int] = {}
         for pushes in ((last or {}).get("pushes") or {}).values():
@@ -142,7 +147,7 @@ class Table:
             out["waiting"] = (f"the draw of round {max(e - 1, 0)} is not stored yet (drand round "
                               f"{board.get('need_round')}): the pull table follows in a few seconds"
                               if board.get("need_round") else f"round {e} opens at {board.get('opens_at')}")
-        out["you"] = self._you(sess)
+        out["you"] = you
         out["rules"] = board["rules"] if e <= 1 else "read the rules once with the first round (see HOW_TO_PLAY)"
         return out
 
@@ -245,10 +250,15 @@ class Table:
             return {"success": False, "error": "you are out of this game"}
         if self.aid not in (board.get("pending") or []):
             return {"success": False, "error": f"you already sealed round {board['epoch']}"}
-        if (you := self._private(sess)) and isinstance(you, dict) and you.get("unsafe_draw"):
-            return {"success": False, "error": you.get("error") or you["unsafe_draw"]}     # a draw someone could choose
-        if isinstance(you, dict) and you.get("void") and you.get("do"):
-            return {"success": False, "error": "this game is not fair to play: " + you["do"]}
+        # the same question every tool asks before a move of a game that draws (a draw someone could choose: no seal).
+        # `_ready` above has already waited for the deal, so a wait is not asked about again here
+        if why := rand_client.may_move(T.TesseractModule, "seal", lambda: self._private(sess), wait=False):
+            return {"success": False, "error": why}
+        board = ((sess.get("state") or {}).get("data") or {}).get("board") or board      # as this machine checked it
+        if board.get("unchecked"):
+            return {"success": False, "error": f"the draw this round stands on (drand round {board.get('need_round')}) "
+                                               "could not be checked against the beacon yet: try again in a few "
+                                               "seconds. Nothing was sent"}
         epoch = int(board["epoch"])
         clean = core.validate_move(move, T.RULES_SET)
         nonce = commit_reveal.new_nonce()

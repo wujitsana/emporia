@@ -91,12 +91,7 @@ def seats(config: dict[str, Any]) -> int:
     return int(config.get("players", DEFAULTS["players"]))
 
 
-def _sig(data: dict[str, Any], round_no: Any) -> bytes:
-    """The stored signature of `round_no`: under `beacons`, or the game's own round in `beacon_sig`."""
-    sig = rand_game.beacon_of(data, round_no)
-    if not sig and round_no is not None and (data.get("rand") or {}).get("round") == round_no:
-        sig = rand_game.sig_bytes(data)
-    return sig
+_sig = rand_game.stored_sig      # a round's stored signature: under `beacons`, or the game's own in `beacon_sig`
 
 
 # ── the clock: who may act when, from the stored actions and the time alone (no beacon needed) ──────────────
@@ -320,6 +315,7 @@ class TesseractModule(InteractionModule):
     ONE_SEAT_PER_OPERATOR = True
     PRACTICE_TABLES = True       # config `practice: true` lifts the seat rule and the scoring (see is_practice)
     SERVE_DERIVED_WHEN_OVER, CHECKED_ACTIONS = True, ()
+    DRAW_FREE_ACTIONS = ("reveal", "void", "open")     # an open shows a push sealed before its round's draw: it still goes
     reveal_problem = staticmethod(rand_game.reveal_problem)      # the public check of a revealed secret, for verify_game
     RULES = f"""
 Tesseract (v1), 3-6 players (config `players`, default 3; it starts when that many have joined, one seat per
@@ -442,9 +438,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         return None
 
     def with_beacon(self, state: SessionState, round_no: int, sig: str) -> SessionState:
-        r = {**state.data["rand"], "beacons": {**(state.data["rand"].get("beacons") or {}), str(round_no): sig}}
-        if round_no == r.get("round"):
-            r["beacon_sig"] = sig
+        r = rand_game.with_beacon(state.data["rand"], round_no, sig)
         data = self._published({**state.data, "rand": r}, state.metadata)
         return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
                             metadata=state.metadata)
@@ -624,11 +618,58 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
 
     # ── the result ────────────────────────────────────────────────────────────
 
+    def draw_check(self, data: dict[str, Any], sig_of: Any, now_ts: float) -> tuple[dict[str, Any], str]:
+        """A player's client: the board's opening, each resolved round's pulses, dark channels, widths and mix, and
+        the pull table, replayed here from the stored seals and opens on signatures the client checked
+        (`rand_client.checked_beacons`), never read from the board the relay serves. A served opening or round
+        that is not what the beacon gives is a STOP. A round the relay shows as resolved before it stored the
+        signature is read by this client; while one cannot be read the board here is not `ready` (`unchecked`)."""
+        r = data.get("rand") or {}
+        served = data.get("board")
+        if not isinstance(served, dict) or "widths" not in served or not data.get("seats") or not sig_of(r.get("round")):
+            return {}, ""
+        try:                # every round the relay shows as closed is closed here too, whatever this machine's clock says
+            at = max(now_ts, _ts(served["opens_at"]))
+        except (KeyError, TypeError, ValueError):
+            at = now_ts
+        shown = [d for d in served.get("done") or [] if isinstance(d, dict)]
+        beacons = dict(r.get("beacons") or {})
+        pl = play({**data, "rand": {**r, "beacons": beacons}}, at)
+        while pl["dealt"] and pl["need"] is not None and len(pl["epochs"]) < len(shown):
+            sig = sig_of(pl["need"], read=True)
+            if not sig:
+                break
+            beacons[str(pl["need"])] = sig.hex()
+            pl = play({**data, "rand": {**r, "beacons": beacons}}, at)
+        if not pl["dealt"]:
+            return {}, ""
+        complete = len(pl["epochs"]) >= len(shown)
+        mine = pl["epochs"][:len(shown)]
+        last = mine[-1]["pub"] if mine else None
+        widths = tuple(last.widths_after) if last else tuple(pl["opening"]["widths"])
+        board = {**served, "opening": pl["opening"], "widths": list(widths), "done": [e["public"] for e in mine],
+                 "mix": list(last.mix) if last else list(pl["opening"]["mix"])}
+        board.pop("pull", None)
+        if not complete:
+            board.update(ready=False, need_round=pl["need"], unchecked=True)
+        elif "pull" in served:
+            pulses = last.pulses if last else core.draw_pulses(rand.rand(pl["scope"], "tesseract", pl["sig0"]), 0, RULES_SET)
+            board["pull"] = {c: {k: list(v) for k, v in row.items()} for c, row in core.pull(widths, pulses, RULES_SET).items()}
+        why = ""
+        if served.get("opening") is not None and served["opening"] != pl["opening"]:
+            why = f"this relay shows an opening that drand round {r.get('round')} does not give"
+        for own, theirs in zip(board["done"], shown, strict=False):
+            if not why and any(theirs.get(k) != own[k] for k in ("round", "pulses", "dark", "widths", "mix")):
+                why = (f"this relay shows a round {own['epoch']} (its drand round, pulses, dark channels, widths or "
+                       f"mix) that the stored pushes and drand round {own['round']} do not give")
+        return {"board": board}, why
+
     def private(self, data: dict[str, Any], scope: str, seat: int, sig: bytes, s: bytes,
                 sess: dict[str, Any]) -> dict[str, Any]:
         """What only this player's client computes: its target and what follows from it (the gap to the mix, its
         distance, its points so far, its own pushes last round and the moves that close its gap most). Read from the
-        public board the relay serves (the rounds so far, with who pushed what), so it needs no other beacon."""
+        public board (the rounds so far, with who pushed what) as the player's client checked it (`draw_check`), so it
+        needs no other beacon."""
         board = data.get("board")
         if not board or "widths" not in board:
             if not (data.get("rand") or {}).get("beacon_sig"):

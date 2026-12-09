@@ -130,6 +130,42 @@ nobody has moved, it is a draw.
         d = state.data
         return d.get("weights_round") if d.get("dealt") and not (d.get("rand") or {}).get("beacon_sig") else None
 
+    def creation_round(self, data: dict[str, Any]) -> int | None:
+        """A dealt game's weights round: named by its creator at creation, its signature kept in `rand.beacon_sig`."""
+        rnd = data.get("weights_round") if data.get("dealt") else None
+        return rnd if isinstance(rnd, int) and not isinstance(rnd, bool) and rnd >= 1 else None
+
+    def draw_check(self, data: dict[str, Any], sig_of: Any, now_ts: float) -> tuple[dict[str, Any], str]:
+        """A player's client: a dealt game's field weights, drawn here from the weights round's signature as the
+        client checked it. Weights the relay shows that the beacon does not give are a STOP; weights shown before
+        the client can read the round are not shown here (None)."""
+        rnd = self.creation_round(data)
+        if rnd is None:
+            return {}, ""
+        sig = sig_of(rnd, read=bool(data.get("weights")))
+        if not sig:
+            return {"weights": None}, ""
+        own = weights_from((data.get("rand") or {}).get("scope", ""), data["battlefields"], sig)
+        if data.get("weights") and data["weights"] != own:
+            return {"weights": own}, (f"this relay shows the field weights {data['weights']}, and drand round {rnd} "
+                                      f"gives {own}")
+        return {"weights": own}, ""
+
+    def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
+        """`verify`, for a dealt game: every weight the game stored and scored with is the one its weights round
+        gives (the round's signature is checked by the caller)."""
+        if not data.get("dealt"):
+            return ""
+        sig = (data.get("rand") or {}).get("beacon_sig")
+        stored = [data["weights"]] if data.get("weights") else []
+        stored += [h["weights"] for h in data.get("history") or [] if isinstance(h, dict) and "weights" in h]
+        if not sig:
+            return "the game stores field weights but no beacon signature they were drawn from" if stored else ""
+        want = weights_from((data.get("rand") or {}).get("scope", ""), data["battlefields"], bytes.fromhex(sig))
+        if any(w != want for w in stored):
+            return f"the stored field weights are not the ones drand round {data.get('weights_round')} gives ({want})"
+        return ""
+
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         """What the state shows beyond what it stores: a dealt game's field weights, once the round is in."""
         w = self._weights(data)

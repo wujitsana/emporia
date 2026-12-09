@@ -213,6 +213,11 @@ class InteractionModule(ABC):
     #: `state.data["rand"]["beacon_sig"]` (public) once `beacon_round(state)` has been published.
     USES_RAND: bool = False
 
+    #: USES_RAND: the actions a player's tools send whatever their check of the draw says (`rand_client.may_move`).
+    #: Every other action of the game waits for the draw and is not sent on a draw that cannot be trusted. A reveal
+    #: opens what was fixed before the draw could be known, and a void is the way out; a game adds its own here.
+    DRAW_FREE_ACTIONS: tuple[str, ...] = ("reveal", "void")
+
     #: USES_RAND, a draw per turn: True when verification also replays the signed log through the module
     #: (`replay_state`) and the board it gives must equal the stored one. A game that names more than one
     #: round keeps each in `state.data["rand"]["beacons"]` ({"<round>": sig}); `verify` BLS-checks all.
@@ -284,6 +289,21 @@ class InteractionModule(ABC):
         A key reads as a phrase ("move 5", "the seals of round 2"). `data` is the state as served. None: no draw
         per turn, or nothing to watch yet."""
         return None
+
+    def creation_round(self, data: dict[str, Any]) -> int | None:
+        """A game that takes a public draw from a round named at its creation (dealt Blotto's field weights), with
+        no commitments: that round, whose signature the state keeps in `rand.beacon_sig`. None (the default) for
+        every other game. A player's client and `verify` check the signature and the draw through it."""
+        return None
+
+    def draw_check(self, data: dict[str, Any], sig_of: Any, now_ts: float) -> tuple[dict[str, Any], str]:
+        """A client-side hook, pure: `(overlay, why)`. What the served state `data` shows of the game's draws (a
+        gate, an opening, pulses, weights), recomputed from beacon signatures the player's own client checked:
+        `data["rand"]` holds only those, and `sig_of(round, read=False)` gives one as bytes (b"" if none; `read=True`
+        also reads a round the relay shows as drawn but has not stored). `overlay` is the keys of the served state to
+        replace with the recomputed values (None for one that cannot be checked yet); `why` is "" or why a served
+        value is not what the beacon gives (the client stops the game). The default checks nothing."""
+        return {}, ""
 
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
