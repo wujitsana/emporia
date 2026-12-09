@@ -1108,7 +1108,8 @@ def test_the_rules_say_what_name_round_is_and_that_a_seal_names_a_round_ahead():
     assert T._LEAD == 3 and f"`MIN_TURN_LEAD_ROUNDS` = {T._LEAD}" in rules
     assert f"at least {T._LEAD} drand rounds ({T._LEAD * rand.PERIOD_S} s) ahead of the relay's clock" in rules
     assert "`name_round` is the round a seal sent now would name: it moves with the clock" in rules
-    assert "is not a round the table waits on" in rules and "the last player to seal cannot pick the round's draw" in rules
+    assert "is not a round the table waits on" in rules and "a player alone cannot name a round already published" in rules \
+        and "they stop the game" in rules
     assert '`phase` "ended"' in rules and "`ready` false" in rules
 
 

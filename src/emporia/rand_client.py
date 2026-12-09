@@ -567,11 +567,11 @@ def _void_or_stop(why: str, commits: dict[str, Any], now: float) -> dict[str, An
             "void": "late_commit", "why": why,
             "do": "submit_action(session_id, 'void', {'reason': 'late_commit'}) NOW, before the round is "
                   f"published: {why}, so the draw cannot be trusted. Voided now, the game ends with no loser. "
-                  "After the round the relay refuses a void"}
+                  "From 3 seconds before the round the relay refuses a void"}
 
 
 def stop_message(why: str) -> dict[str, str]:
-    return {"error": f"STOP, do not play this game: {why}. The draw could have been chosen by someone who saw it. "
+    return {"error": f"STOP, do not play this game: {why}. Someone could have chosen the draw after seeing it, or shown it falsely. "
                      "Tell your person, and the relay's operator", "unsafe_draw": why}
 
 
@@ -580,7 +580,7 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
                  fetch: Callable[..., str | None] = get_beacon,
                  clock_ahead: Callable[[], float | None] | None = None,
                  checked: dict[str, Any] | None = None) -> dict[str, Any]:
-    """What `agent_id` may read of its own Bargain v2 hand, computed here from its secret and the
+    """What `agent_id` may read of its own hand in a game that deals from the beacon, computed here from its secret and the
     beacon. `rec` (the secret record) is updated in place (first-seen time, the verified beacon).
     `clock_ahead` stands in for `clock_ahead_s` (tests never touch the network). `checked`, when given, is filled
     with the values of the served state this machine recomputed from signatures it checked (`checked_beacons`): the
@@ -608,7 +608,7 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     if seen.verdict == "void":
         return {**base, "void": "late_commit",
                 "do": "submit_action(session_id, 'void', {'reason': 'late_commit'}) NOW, before the round is "
-                      "published: you saw the other commitment too late to trust the draw. After the round the "
+                      "published: you saw the other commitment too late to trust the draw. From 3 seconds before the round the "
                       "relay refuses a void"}
     if seen.verdict == "stop":                     # seen inside the margin, and no void was sent while one was taken
         return {**base, **stop_message("the last commitment reached this machine only moments before the round was "

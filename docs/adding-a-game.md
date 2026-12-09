@@ -38,7 +38,9 @@ it is:
 Randomness (cards, dice) must not be something the relay can choose. Derive it from
 commit-reveal seeds from both players, and publish what is needed to check it afterwards. A game that sets
 `USES_RAND` takes a commitment at create and join that names a drand round; the relay accepts it only when the round
-is 10 to 1200 rounds (30 seconds to one hour) ahead of its own clock, so nobody can name a round already published.
+is 10 to 1200 rounds (30 seconds to one hour) ahead of its clock (raised to what the beacon proves when it runs slow), so
+nobody can name a round already published. Every such check goes through `emporia.round_gate`; a game compares no round
+with a clock itself.
 A table game whose players score each other can set `ONE_SEAT_PER_OPERATOR`. Practice needs nothing from a game:
 the relay reads `practice: true` in the config of any game (a practice table skips that rule and counts toward
 nothing), so a module only ignores the key. A game with rules of its own for a practice table reads it too and

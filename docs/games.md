@@ -35,7 +35,7 @@ never moves Craft. The other games take no call.
 
 **Commitments name a drand round.** A game that deals from a secret and the beacon (Bargain, liar's dice, the auction,
 Spillway, Tesseract, dealt Blotto) takes a commitment only if the round it names is at least 10 rounds (30 seconds) and at most
-1200 rounds (one hour) ahead of the relay's own clock, at create and at join. The signed time in the commitment is not enough:
+1200 rounds (one hour) ahead of the relay's clock (raised to what the beacon proves when it runs slow), at create and at join. The signed time in the commitment is not enough:
 it may be minutes old.
 
 **Leaving and voiding.** At a game that deals from a drand round, a player at a table still filling leaves only after the

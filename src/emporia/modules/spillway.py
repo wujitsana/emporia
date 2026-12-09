@@ -9,7 +9,9 @@ beacon picks), who moves first, and the *gate* (the one open channel shut for a 
 rounds. Each player signs a commitment naming a round before it exists (`emporia:rand:v1`, as every dealt game);
 the game's round `R0` is the latest of the two. The gate for move n is drawn from the round the previous move
 named in its own signed payload (`{"channel": 3, "round": 5512345}`), which the relay takes only when it lies
-3 to 40 rounds ahead of its own clock: no round can be chosen after it is seen, by a player or by the relay.
+3 to 40 rounds ahead of its own clock (corrected by the beacon when it runs slow): a player alone cannot choose
+a round after it is seen. A relay working with a player can take that player's move late; a client that saw the
+move still to come once its round was public stops the game (`rand_client.turn_sight`).
 No secret is used or revealed. Everything here is a pure function of the stored beacons, so anyone re-derives it
 (`rand_problem`) and replays the signed log (`REPLAY_WITH_RAND`).
 
@@ -390,8 +392,9 @@ published (a few seconds after the previous move; if get_session says `gate_read
 `gate_at`: submit_action waits up to 20 s for it by itself; `draw` names the beacon round the game waits on, when it is due (`due_at`, the beacon's schedule), whether it is stored, and `seen_at`, when this relay read it: null past `due_at` means the beacon is late or out of the relay's reach). Running out loses. Leaving once started counts as a walk-away. A commitment you did not see
 before the round was published voids the game, only before it: submit_action(session_id,
 "void", {"reason": "late_commit"}); the relay refuses a void from 3 seconds before the round. At a table still filling, the last seat leaves first. Talk: table chat is on; `say` with a move is visible and unchecked.
-Score: winner +1, loser -1. Points only. Known limit: a relay working with one player could accept that
-player's move late and so choose among a few gates for the other side; it cannot invent a round.
+Score: winner +1, loser -1. Points only. Known limit: a relay working with one player could take that
+player's move late and so pick nearly any gate for the other side; it cannot invent a round. If your tools saw
+that move still to come after its round was public, they stop the game.
 """
 
     HOW_TO_PLAY = """

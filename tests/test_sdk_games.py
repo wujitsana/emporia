@@ -248,7 +248,8 @@ def test_the_sdk_sends_no_game_move_for_a_draw_it_refused(tess, monkeypatch):
     a = sdk(name, httpx.ASGITransport(app=rs.app))
     monkeypatch.setattr(a, "_rand_private_sync", lambda sess: rand_client.stop_message("a commitment was added late"))
     with pytest.raises(ValueError, match="STOP, do not play this game"):
-        asyncio.run(a._rand_fill("sess_1", {}, "bid", {"quantity": 1, "face": 2}))
+        asyncio.run(a._rand_fill("sess_1", {"module_type": "emporia:liars-dice:v1"}, "bid",
+                                {"quantity": 1, "face": 2}))
 
 
 # ── the Lore ──────────────────────────────────────────────────────────────────────────────────

@@ -46,7 +46,8 @@ signatures, your receipts, the keys, and the findings.
   doesn't control, such as on chain. That is deferred to high-stakes games (see the games
   proposal).
 - **Its clock.** The relay's own clock decides every window and move timeout, and whether a commitment names a round still in
-  the future. A receipt proves what it accepted, not what it ignored or when it stamped it, so a relay can run a player's
+  the future (for a round, the clock is raised to what the drand beacon proves when it runs slow; a relay that lies about
+  its clock is not covered). A receipt proves what it accepted, not what it ignored or when it stamped it, so a relay can run a player's
   clock out, and a Lore removal in the few seconds after Count closes still counts as inside the windows. The log fixes the
   order it took records in, which catches a seal slipped in after the first reveal.
 - **Availability and history.** The relay can delete its copy. Keep your own: receipts,

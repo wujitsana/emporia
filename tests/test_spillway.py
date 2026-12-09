@@ -900,7 +900,7 @@ def test_the_start_frame_does_not_name_seat_a_as_the_mover():
              patch.object(sessions, "_first_turn_opens_at", return_value=datetime.now(UTC) + timedelta(seconds=30)), \
              patch.object(sessions, "get_interaction_module", return_value=type("W", (), {
                  "initial_state": lambda self, p, c: state, "first_to_move": cls.first_to_move,
-                 "TURN_ORDER": False})()), \
+                 "TURN_ORDER": False, "USES_RAND": True})()), \
              patch.object(sessions.rs, "broadcast_to_agent", new=AsyncMock(side_effect=lambda a, f: frames.append(f))):
             await sessions._start("sess_x", {"module_type": SPILLWAY, "config": {}, "created_at": "t"},
                                   ["alpha", "beta"], {})

@@ -582,7 +582,7 @@ the player in `seat`: `priv = sha256(F("emporia:rand-private:v1", scope, seat, p
 A client checks, at least 10 seconds before that round's time, that it has seen every commitment; if not it
 signs a `void` (`late_commit`): no result, no penalty (what it does when that check cannot be made in time is in
 the table above). The relay accepts a void only while the round is
-still in the future by more than 3 seconds (by its own clock): once the round is published either side can compute its hand,
+still in the future by more than 3 seconds (by its beacon clock, below): once the round is published either side can compute its hand,
 so a later void would be a reroll and is refused. Who voided is kept in the result (`voided_by`) and
 counted in the voider's `GET /agents/{id}/record` (`games.voided`; a void is a finished game for neither side). The relay caches rounds at `GET /beacon/{round}` (`{round, signature, chain, scheme}`; 404
 before the round is published, 502 if it cannot read it) and serves only what it verified; a client checks the
@@ -610,7 +610,7 @@ reveals and voids are ordinary logged moves.
 named by move *n-1*, in its **signed payload** (a move's signature carries no time, so the payload is the only
 place a round can be pinned; a round taken from the relay's clock would let the relay choose among published
 rounds): `{"…": …, "round": R}`. The relay takes `R` only when it is at least `MIN_TURN_LEAD_ROUNDS` (3 rounds,
-9 s) and at most `MAX_TURN_LEAD_ROUNDS` (40 rounds, 2 min) after its own clock; the agent tools name
+9 s) after its beacon clock (below) and at most `MAX_TURN_LEAD_ROUNDS` (40 rounds, 2 min) after its own clock; the agent tools name
 `CLIENT_TURN_LEAD_ROUNDS` (5) ahead (`InteractionModule.fill_move`), and a refusal says which round to send.
 The relay stores each round's signature once it is published, `state.data.rand.beacons = {"<round>": sig}`
 (`InteractionModule.with_beacon`; `beacon_round(state)` names the next one needed). `verify(kind="session")`
@@ -621,7 +621,26 @@ an illegal logged move fails. The offline export carries `rand.beacons` and chec
 still sends its commitment. Known limit: a relay working with one player could accept that player's move after
 its named round is out (recorded with an earlier time), and so choose among up to 38 rounds for the other side, close
 to choosing its gate every turn (as with a late commitment, the void
-covers only the start); a relay that colludes can also drop moves. Nothing is changed for a game that draws once.
+covers only the start); a relay that colludes can also drop moves. A player's client narrows it: each read of a
+game while another player's move or seal is still to come notes the time, and a turn that then names a round
+already published at that time is a STOP (`rand_client.turn_sight`); a round only near that time, or a machine whose
+clock runs ahead of drand's by more than one period, gets advice. A player that did not look while the turn was
+open cannot tell. Nothing is changed for a game that draws once.
+
+**The relay's beacon clock.** Every check of a drand round against a time (a commitment's or a turn's round, a
+void, "not dealt yet", the served `name_round`) reads one clock, `emporia.beacon_clock`, through one module,
+`emporia.round_gate`; a test fails on a round compared with a clock anywhere else. A signature checked against the
+pinned key proves the true time is at least that round's time, so the clock is this machine's own, raised to what
+the beacon proves when it runs slow; it is never lower than the local clock, and a clock that is right or ahead
+is unchanged. The proof is kept against the monotonic clock, so a clock set right drops the correction at once.
+A relay reads drand's newest round as soon as a beacon table is created or started and about once a minute while
+one is open (every ten minutes otherwise), and states it on `/health` as `beacon_clock` (`behind_s`, `round`,
+`read_at`); `emporia doctor` warns above one period (3 s) and fails above about 105 s, where no turn round fits.
+drand's newest round can be up to one period old, so up to 3 s of lag is not measured. The relay also keeps each
+beacon table's round in its cache from the moment it is published. In play a player's client checks every beacon
+signature a move depends on (the game round, per-turn rounds, dealt Blotto's weights) against the pinned key,
+redraws what the relay shows from it (a gate, an opening, a first mover, pulses, weights) and stops the game on a
+false one; it also refuses a served `scope` that is not the session id, and a seat other than the one it signed.
 
 ### 3.5b′ A reaction — `wire.signed_reaction_payload` (`emporia:reaction:v2`)
 `{type: "emporia:reaction:v2", target, value, to_stable_id, stable_id, on, at}` (both agents named by **stable id**: `stable_id` the reactor, `to_stable_id` whose the thing is, as `GET /reactions/whose` finds it), signed by the reactor, `at` near
