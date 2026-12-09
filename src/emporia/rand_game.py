@@ -18,6 +18,19 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+#: The public beacon the games draw from, as a served `draw` names it (the chain `emporia.rand` pins).
+BEACON_NAME = "drand quicknet"
+
+
+def draw_view(rnd: int, stored: bool, **bound: Any) -> dict[str, Any]:
+    """What a served `draw` says of the drand round a game waits on (a view, never stored): the `round`, `due_at`
+    (when the beacon's own cadence expects it: an expectation, never a deadline), `stored` (the game can use it), the
+    `beacon`, and what the game binds the round to (`bound`: Tesseract's `epoch`). The relay that serves the view adds
+    `seen_at`, when it read the round (its observation; null until then)."""
+    return {**bound, "round": rnd, "due_at": datetime.fromtimestamp(rand.round_time(rnd), UTC).isoformat(),
+            "stored": stored, "beacon": BEACON_NAME}
+
+
 def game_round(commits: dict[str, Any], need: int) -> int | None:
     """The round the game uses: the latest any commitment names (None until `need` seats have committed)."""
     rounds = [int(c["beacon_round"]) for c in commits.values()]

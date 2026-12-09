@@ -354,3 +354,132 @@ def test_whats_next_names_the_drawn_first_bidder_from_the_relays_beacon_cache(cl
     assert due[agents[2]] and due[agents[2]][0] == "move", due
     assert due[agents[0]] is None and due[agents[1]] is None, "never the creator for being seat one"
     assert rs.load_session(sid)["state"] == s["state"], "read, never stored"
+
+
+# ── the whole start of a dealt table, as the relay runs it (the wake audit's session-start scene) ─────────────
+# The audit recorded only what followed a move, so it never saw an opening that told the wrong player: the scene below
+# runs the joins that fill the table and the opening notice the last one schedules, and reads every frame on the way.
+
+def test_a_dice_table_from_its_last_join_to_its_opening_tells_only_the_drawn_first_bidder(client):
+    scheduled, frames = [], []
+
+    def park(coro):
+        scheduled.append(coro)
+        return MagicMock()
+
+    async def heard(agent, frame, *a, **k):
+        frames.append((agent, frame))
+    with patch.object(sessions, "_schedule", new=park), patch.object(rs, "broadcast_to_agent", new=heard):
+        sid, agents = GP._game(client, DICE, 3, ahead=40)          # the round is two minutes on: the turn opens then
+    opening = [c for c in scheduled if c.cr_code.co_name == "_tell_when_open"]
+    for c in scheduled:
+        if c not in opening:
+            c.close()
+    assert len(opening) == 1, [c.cr_code.co_name for c in scheduled]
+    started = [(a, f) for a, f in frames if f.get("type") == "session_started" and f.get("session_id") == sid]
+    assert [a for a, _ in started] == agents and all("current_agent" not in f for _, f in started)
+    assert not [a for a, f in frames if f.get("type") == "your_turn"], "no seat is told a turn before the draw"
+    order = GP._order(sid)
+    remind = MagicMock()
+    with patch.object(sessions.rs, "broadcast_to_agent", new=AsyncMock()) as told, \
+         patch.object(sessions.asyncio, "sleep", new=AsyncMock()), patch.object(sessions, "_remind_later", new=remind):
+        asyncio.run(opening[0])
+    assert [(c.args[0], c.args[1]["type"], c.args[1]["step_number"]) for c in told.await_args_list] == \
+        [(order[0], "your_turn", 0)], "the drawn first bidder, and nobody else"
+    assert remind.call_args.args[:3] == (sid, [order[0]], 0)
+    assert rs.load_session(sid)["current_agent"] == agents[0], "the stored current agent is still only the first seat"
+
+
+# ── a draw that comes after every short try (a late beacon) ───────────────────────────────────────────────────
+# The opening notice asked a bounded number of times and gave up: nobody was named, a dice table kept only the
+# half-clock reminder and a Spillway table nothing at all. The asking now goes on at a slower pace, and the drawn
+# player is told when the round is in.
+
+def _late_by(asks: int):
+    asked = []
+
+    def signature(rnd):
+        asked.append(rnd)
+        return fake_beacon_sig(rnd) if len(asked) > asks else None
+    return asked, signature
+
+
+def test_a_dice_draw_that_comes_after_every_try_still_tells_the_drawn_first_bidder_alone(client):
+    sid, agents, _ = _dice_table(client, first_seat=1)
+    _, late = _late_by(1 + sessions.FIRST_MOVER_TRIES + 3)         # the first read, every try, three late asks
+    told, remind = _open_table(sid, signature=late)
+    assert told == [(agents[1], "your_turn", 0)], told
+    assert [c.args[1] for c in remind.call_args_list] == [agents, [agents[1]]], \
+        "every seat's reminder while nobody could be named, then the drawn bidder's own from its notice"
+
+
+def test_a_spillway_opening_drawn_late_tells_its_first_mover_and_sets_its_reminder(client):
+    sid, agents = SP._game(client)
+    first = SP._served(client, sid, agents[0])["state"]["data"]["to_move"]
+    assert rs.load_session(sid)["step_number"] == 0
+    _, late = _late_by(1 + sessions.FIRST_MOVER_TRIES + 3)
+    told, remind = _open_table(sid, signature=late)
+    assert told == [(first, "your_turn", 0)], told
+    assert [c.args[1] for c in remind.call_args_list] == [[], [first]], "no reminder until the draw names the mover"
+
+
+def test_a_late_draw_tells_nobody_once_someone_has_moved(client):
+    sid, agents, _ = _dice_table(client, first_seat=1)
+    asked, never = _late_by(10**9)
+    load = rs.load_session
+
+    def moved(session_id):
+        s = load(session_id)
+        return {**s, "step_number": 1} if len(asked) > 1 + sessions.FIRST_MOVER_TRIES + 1 else s
+    with patch.object(rs, "load_session", new=moved):
+        told, _ = _open_table(sid, signature=never)
+    tries = 1 + sessions.FIRST_MOVER_TRIES
+    assert told == [] and tries < len(asked) <= tries + 3, "asked on after the tries, and stopped at the move"
+
+
+# ── a seat that leaves before the draw ────────────────────────────────────────────────────────────────────────
+# Until the first bid the draw is not stored and the stored current agent is the creator (seat one). Leaving a started
+# table is abandoning it: nothing on that path may read the creator as the player to move.
+
+def test_a_seat_that_abandons_before_the_first_bid_wakes_nobody_and_is_the_one_who_walked_away(client):
+    from emporia.routes.standing import walked_away
+    sid, agents, order = _dice_table(client, first_seat=2)
+    with patch.object(rs, "broadcast_to_agent", new=AsyncMock()) as bcast:
+        r = client.post(f"/sessions/{sid}/abandon", headers=GP._hdr(agents[1]))
+    assert r.status_code == 200, r.text
+    heard = [(c.args[0], c.args[1]["type"]) for c in bcast.await_args_list]
+    assert {a for a, kind in heard if kind == "session_abandoned"} == set(agents), "every seat hears the end"
+    assert not [h for h in heard if h[1] == "your_turn"], "and nobody a turn"
+    told, remind = _open_table(sid)
+    assert told == [] and not remind.called, "the opening notice of a table that is over tells nobody"
+    assert _remind_table(sid, agents) == []
+    s = rs.load_session(sid)
+    assert s["current_agent"] == agents[0] and s["step_number"] == 0, "the stored turn is still the first seat"
+    assert walked_away(s) == agents[1], "the seat that left: never the creator for being the stored current agent"
+
+
+def test_a_table_the_idle_sweep_ends_before_the_first_bid_is_nobodys_walk_away(client):
+    from emporia.routes.standing import walked_away
+    sid, agents, _ = _dice_table(client, first_seat=2)
+    with patch.object(rs, "broadcast_to_agent", new=AsyncMock()):
+        assert asyncio.run(sessions._abandon(rs.load_session(sid), reason="no action for 24h")) is not None
+    s = rs.load_session(sid)
+    assert s["status"] == "abandoned" and walked_away(s) is None, "no move was owed by a named player: nobody is blamed"
+
+
+def test_a_table_refilled_after_a_seat_left_opens_on_the_first_bidder_drawn_among_who_sits(client):
+    from tests import test_beacon_refusals_seats as BS
+    from tests.emporia_helpers import _register_keyed
+    sid, (a, b, c) = BS._waiting(client, 3)
+    d = f"st3_{sid[-6:]}"
+    _register_keyed(client, d)
+    assert BS._join(client, sid, b).status_code == 200
+    assert BS._leave(client, sid, b).status_code == 200            # the last seat leaves a table still filling
+    assert BS._join(client, sid, d).status_code == 200
+    assert BS._join(client, sid, c).status_code == 200             # full: it starts with a, d, c
+    s = rs.load_session(sid)
+    assert s["status"] == "active" and s["participants"] == [a, d, c] and s["current_agent"] == a
+    order = GP._order(sid)
+    told, remind = _open_table(sid)
+    assert told == [(order[0], "your_turn", 0)] and b not in order, told
+    assert remind.call_args.args[:3] == (sid, [order[0]], 0)

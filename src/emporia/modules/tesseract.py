@@ -252,11 +252,26 @@ def _ready(data: dict[str, Any], pl: dict[str, Any], now_ts: float) -> bool:
     return pl["need"] is None and now_ts >= fl["opens_at"] and not rand_game.view_end(data)
 
 
+def _draw(data: dict[str, Any], pl: dict[str, Any]) -> dict[str, Any] | None:
+    """The drand round the board stands on, bound to the round of play it is the draw of (`epoch`; 0: the opening's):
+    the one a pull table still waits for (`stored` false: the game's own round before anything is dealt, then
+    `need_round`), else the last one read. None for a table that names no round yet. A view: nothing here is stored."""
+    done, rounds = pl.get("epochs") or [], pl["flow"]["epochs"]
+    if not pl["dealt"]:
+        rnd, epoch = (data.get("rand") or {}).get("round"), 0
+    elif pl["need"] is not None:
+        rnd, epoch = pl["need"], rounds[len(done)]["epoch"]
+    else:
+        rnd, epoch = (done[-1]["ep"]["round"], done[-1]["ep"]["epoch"]) if done else (data["rand"]["round"], 0)
+    return rand_game.draw_view(int(rnd), pl["dealt"] and pl["need"] is None, epoch=epoch) if rnd else None
+
+
 def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]:
     """The public board as a viewer is shown it (`derived`): the opening, each resolved round with who pushed
     what, the network and mix now, the pull table for the next round, the phase and its clock. A table that is over
     says so (view only, nothing stored): `ended` {how, at}, `phase` "ended", `ready` false, and no `name_round`
-    (nothing is left to seal, and it would change with every read)."""
+    (nothing is left to seal, and it would change with every read). While it plays, `draw` names the drand round the
+    board stands on (`_draw`)."""
     now_ts = clock.now().timestamp() if now_ts is None else now_ts
     pl = play(data, now_ts)
     fl = pl["flow"]
@@ -269,6 +284,8 @@ def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]
     if end:
         del out["name_round"]
         out["ended"] = end
+    elif (draw := _draw(data, pl)):
+        out["draw"] = draw
     if data.get("practice"):
         out["practice"] = True
         out["practice_note"] = PRACTICE_NOTE
@@ -322,7 +339,9 @@ rounds named by signed commitments and seals; anyone re-derives them (verify_ses
 Each seal names a drand round (your tools add it); the round's draw is the latest round its seals name, or the seal
 deadline's round when a seat never sealed. The board's `name_round` is the round a seal sent now would name: it
 moves with the clock and is not a round the table waits on (that one is `need_round`, shown only while a draw is not
-stored yet). A seal must name a round at least {_LEAD} drand rounds ({_LEAD * rand.PERIOD_S} s) ahead of the relay's clock
+stored yet). `draw` names the drand round the board stands on: the `epoch` it is the draw of (0: the opening), `due_at`
+(when the beacon's schedule expects it), `stored`, and `seen_at` (when this relay read it; null until then).
+A seal must name a round at least {_LEAD} drand rounds ({_LEAD * rand.PERIOD_S} s) ahead of the relay's clock
 (`MIN_TURN_LEAD_ROUNDS` = {_LEAD}; the relay refuses an earlier one), so no seal can name a round already published: the
 last player to seal cannot pick the round's draw.
 A table that is over says so on its board: `ended` (`how`: rounds_played, voided, abandoned or completed; `at`: the

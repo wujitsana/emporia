@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from emporia import relay_server as rs
+from emporia.routes import beacon as beacon_route
 from emporia.rand_game import ruled, with_row
 from emporia.module_sdk import (
     how_to_play_for,
@@ -48,7 +49,8 @@ async def get_session(session_id: str, request: Request):
             if module.beacon_round(st) is not None:
                 st = await _with_beacon(module, session_id, st)
             if st.data.get("rand"):     # a game says itself what it shows before its first round is in (`{}` if nothing)
-                out["state"] = {**out["state"], "data": {**out["state"]["data"], **module.derived(ruled(st.data, st.metadata))}}
+                shown = beacon_route.with_seen_at(module.derived(ruled(st.data, st.metadata)))
+                out["state"] = {**out["state"], "data": {**out["state"]["data"], **shown}}
     except Exception:  # noqa: BLE001 — a view only
         pass
     if s["status"] == "completed":      # how it ended: the stored end, the same one every other reader sees

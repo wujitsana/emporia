@@ -1111,3 +1111,75 @@ def test_the_rules_say_what_name_round_is_and_that_a_seal_names_a_round_ahead():
     assert "`name_round` is the round a seal sent now would name: it moves with the clock" in rules
     assert "is not a round the table waits on" in rules and "the last player to seal cannot pick the round's draw" in rules
     assert '`phase` "ended"' in rules and "`ready` false" in rules
+
+
+# ── the board names the drand round it stands on (`draw`: a view, derived at read time, nothing stored) ──────
+
+def _draw_of(w, sid, who):
+    return _served(w, sid, who)["state"]["data"]["board"]
+
+
+def test_the_board_names_the_round_it_stands_on_bound_to_its_epoch(w, monkeypatch):
+    """Like Spillway's `draw`: the drand round, the round of play it is the draw of (`epoch`, 0 for the opening), when
+    the beacon's schedule expects it, whether it is stored, and when this relay read it. Three agents had read
+    `name_round` (the round a seal sent now would name) as the round the table waits on."""
+    from datetime import UTC, datetime
+
+    from conftest import fake_beacon_sig
+
+    from emporia import rand
+    from emporia.routes import beacon as beacon_route
+    names = agents(w, 3)
+    sid = w.table(names)
+    w.clock.advance(20)
+    own = w.state(sid)["state"]["data"]["rand"]["round"]
+
+    def due(rnd):
+        return datetime.fromtimestamp(rand.round_time(rnd), UTC).isoformat()
+    board = _draw_of(w, sid, names[0])
+    assert set(board["draw"]) == {"epoch", "round", "due_at", "stored", "beacon", "seen_at"}
+    assert {k: v for k, v in board["draw"].items() if k != "seen_at"} == {
+        "epoch": 0, "round": own, "due_at": due(own), "stored": True, "beacon": "drand quicknet"}
+    assert board["draw"]["round"] != board["name_round"], "not the round a seal sent now would name"
+    assert w.tools(names[0]).view(sid)["draw"] == board["draw"], "the table tool shows it as served"
+    # round 1 is sealed and opened; its drand round is not in yet: the pull table of round 2 waits on it
+    monkeypatch.setattr(beacon_route, "signature", lambda rnd: fake_beacon_sig(rnd) if rnd == own else None)
+    for n in names:
+        assert w.tools(n).push(sid, {"XY>X": 2})["success"]
+    for n in names:
+        assert w.tools(n).open(sid)["success"]
+    board = _draw_of(w, sid, names[0])
+    first = board["need_round"]
+    assert board["ready"] is False and first != own
+    assert {k: v for k, v in board["draw"].items() if k != "seen_at"} == {
+        "epoch": 1, "round": first, "due_at": due(first), "stored": False, "beacon": "drand quicknet"}
+    # the round is in: the same round, now stored, and the relay's own observation of it beside the expectation
+    monkeypatch.setattr(beacon_route, "signature", fake_beacon_sig)
+    seen = "2026-12-09T10:00:07+00:00"
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("INSERT OR IGNORE INTO beacon_rounds (round, signature, fetched_at) VALUES (?, ?, ?)",
+                     (first, fake_beacon_sig(first), seen))
+        conn.execute("UPDATE beacon_rounds SET fetched_at = ? WHERE round = ?", (seen, first))
+    w.clock.advance(20)
+    board = _draw_of(w, sid, names[0])
+    assert "need_round" not in board and board["ready"] is True
+    assert board["draw"] == {"epoch": 1, "round": first, "due_at": due(first), "stored": True,
+                             "beacon": "drand quicknet", "seen_at": seen}
+    # a view only: the stored, replayed state holds no board, no draw and no relay observation
+    stored = w.state(sid)["state"]
+    assert "board" not in stored["data"] and "draw" not in stored["data"] and "seen_at" not in json.dumps(stored)
+    assert "seen_at" not in T.view_of(session_data(w.state(sid)), w.clock.t)["board"]["draw"], \
+        "the game's own view names no relay fact: the read path adds it"
+
+
+def test_a_table_not_dealt_yet_names_its_own_round_and_a_finished_one_names_none(w):
+    names = agents(w, 3)
+    sid = w.table(names)
+    data = copy.deepcopy(w.state(sid)["state"]["data"])
+    data["rand"]["beacon_sig"] = None
+    data["rand"]["beacons"] = {}
+    assert T.TesseractModule().derived(data) == {}, "no board is served before the opening's draw, as before"
+    draw = T.view_of(data, w.clock.t)["board"]["draw"]
+    assert draw["epoch"] == 0 and draw["round"] == data["rand"]["round"] and draw["stored"] is False
+    sid, names, _ = finished(w, 3)
+    assert "draw" not in _draw_of(w, sid, names[0]), "nothing is waited on once the table is over"

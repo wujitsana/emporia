@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from emporia import relay_server as rs
-from emporia.rand_game import ruled
+from emporia.rand_game import BEACON_GIVE_UP_S, ruled
 from emporia import rand as rand_module
 from emporia.routes.session_notify import turn_notice
 from emporia.module_sdk import (
@@ -163,6 +163,47 @@ FIRST_MOVER_TRIES, FIRST_MOVER_WAIT_S = 15, 2.0
 DRAW_WAIT_MAX_S = 300.0
 
 
+#: After the short tries, a draw that is still out is asked for again at a growing pace: 5 s, doubling to a minute.
+LATE_DRAW_WAIT_S, LATE_DRAW_WAIT_MAX_S = 5.0, 60.0
+
+
+async def _late_draw(session_id: str, same_turn, ready) -> dict[str, Any] | None:
+    """The wait for a draw the short tries did not get (drand late, or out of the relay's reach for a while): the
+    wake that waits asks again at a growing pace until the round counts as lost (`BEACON_GIVE_UP_S`: the sweep ends
+    the game then). A miss costs little: the beacon route remembers one for a minute and more (`miss_ttl`). Returns the game as loaded once `ready(s)` says the draw is
+    there; None when the game ended, moved on (`same_turn(s)` false: that turn has its own notice) or time ran out."""
+    wait, waited = LATE_DRAW_WAIT_S, 0.0
+    while waited < BEACON_GIVE_UP_S:
+        await asyncio.sleep(wait)
+        waited += wait
+        wait = min(wait * 2, LATE_DRAW_WAIT_MAX_S)
+        s = rs.load_session(session_id)
+        if not s or s.get("status") != "active" or not same_turn(s):
+            return None
+        try:
+            if await ready(s):
+                return s
+        except Exception:  # noqa: BLE001 — a read that failed is asked again
+            continue
+    return None
+
+
+def _turn_key(module, s: dict[str, Any]) -> Any:
+    """What stays the same while a game waits on the same turn: its step, or, for a game whose phase several players
+    move in and the clock can close (Tesseract), the phase and its round (another seat's move changes the step and
+    not the turn of the seats still pending)."""
+    if module.HAS_CLOCK_PHASE:
+        data = ((s.get("state") or {}).get("data") or {})
+        try:
+            cp = module.clock_phase(ruled(data, (s.get("state") or {}).get("metadata")), datetime.now(UTC).timestamp())
+            if cp is not None:
+                return cp["phase"], cp["epoch"]
+        except Exception:  # noqa: BLE001 — the stored phase then
+            pass
+        return data.get("phase"), data.get("epoch")
+    return int(s.get("step_number") or 0)
+
+
 def _draw_pending(module, state: SessionState) -> bool:
     """True when the state names a public draw the relay has not stored yet (a Tesseract round that opens when its
     drand round publishes)."""
@@ -176,7 +217,9 @@ async def _tell_when_drawn(session_id: str, agents: list[str], step: int, extra:
     """Tell `agents` it is their turn once the draw the new phase opens on is published and stored, never before
     (found live 11-21, sess_1a6e290755f4: a Tesseract round's wake came a few seconds before its drand round, the
     players read `ready: false`, rightly did nothing, and nothing woke them again). The beacon is read the way the
-    game view reads it; when it does not come, they are told anyway once the tries run out."""
+    game view reads it; when it does not come, they are told anyway once the tries run out, and once more when the
+    round is in after all (`_tell_drawn_late`): told with the draw still out, a player reads that nothing is drawn,
+    does nothing, and was not woken again when the round came late (only its half-clock reminder could reach it)."""
     s = rs.load_session(session_id)
     if not s or s.get("status") != "active":
         return
@@ -188,23 +231,47 @@ async def _tell_when_drawn(session_id: str, agents: list[str], step: int, extra:
             await asyncio.sleep(min(max(0.0, wait), DRAW_WAIT_MAX_S))
     except Exception:  # noqa: BLE001 — the tries below still run
         pass
+
+    async def drawn(sess: dict[str, Any]) -> bool:
+        st = await _with_beacon(module, session_id, SessionState.from_dict(sess["state"]))
+        return module.beacon_round(st) is None
+
+    async def tell(sess: dict[str, Any]) -> list[str]:
+        waiting = set(_waiting_now(sess, ((sess.get("state") or {}).get("data") or {})))
+        due = [a for a in agents if a in waiting]
+        for agent in due:
+            await rs.broadcast_to_agent(agent, turn_notice(session_id, sess, reason="drawn", extra=extra,
+                                                           step=int(sess.get("step_number") or step)))
+        return due
+
+    out = False                   # the draw is still out after the tries
     for _ in range(FIRST_MOVER_TRIES):
         s = rs.load_session(session_id)
         if not s or s.get("status") != "active":
             return
         try:
-            st = await _with_beacon(module, session_id, SessionState.from_dict(s["state"]))
-            if module.beacon_round(st) is None:
+            if await drawn(s):
                 break
         except Exception:  # noqa: BLE001 — tell them anyway
             break
         await asyncio.sleep(FIRST_MOVER_WAIT_S)
-    data = ((s.get("state") or {}).get("data") or {})
-    waiting = set(_waiting_now(s, data))
-    due = [a for a in agents if a in waiting]
-    for agent in due:
-        await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=int(s.get("step_number") or step),
-                                                       reason="drawn", extra=extra))
+    else:
+        out = True
+    told = await tell(s)
+    if not (out and told):
+        return
+    # The round may still come, late: the players the same turn still waits on are told again then, now that there
+    # is something to read. Never a player whose turn it is not (`tell` asks who is waited on then), never after the
+    # game moved on. Handed on, so a caller that awaits this wake (the clock's timer) goes on to its next deadline.
+    key = _turn_key(module, s)
+    _schedule(_tell_drawn_late(session_id, lambda now: _turn_key(module, now) == key, drawn, tell))
+
+
+async def _tell_drawn_late(session_id: str, same_turn, drawn, tell) -> None:
+    """The second half of `_tell_when_drawn` for a round the short tries did not get: wait for it (`_late_draw`), then
+    tell whoever that same turn still waits on."""
+    if (s := await _late_draw(session_id, same_turn, drawn)) is not None:
+        await tell(s)
 
 
 # The modules of this package call each other when a route runs, never while they load, so the
