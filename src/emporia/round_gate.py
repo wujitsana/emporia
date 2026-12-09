@@ -185,12 +185,14 @@ def name(kind: str, now: float | None = None, *, after: object = 0, served: obje
     """The round a client names at `now`: for a `commit` or `weights` round `rand.CLIENT_LEAD_ROUNDS` ahead; for a
     `turn` five rounds ahead, later than the round named before it (`after`), and no earlier than the round the
     relay offers (`served`, its `name_round`: the relay's clock decides whether the move is taken, so a machine
-    whose own clock is slow names what the relay will take; a relay can only push the round later this way)."""
+    whose own clock is slow names what the relay will take; a relay can only push the round later this way, and
+    no further than `rand.MAX_TURN_LEAD_ROUNDS` ahead of this machine's clock: a round beyond the window every
+    check of the game reads is not signed on a relay's word)."""
     now_round = rand.round_at(_now(now))
     if kind != "turn":
         return now_round + rand.CLIENT_LEAD_ROUNDS
-    return max(now_round + rand.CLIENT_TURN_LEAD_ROUNDS, (int(after) if is_round(after) else 0) + 1,
-               int(served) if is_round(served) else 0)
+    offered = min(int(served), now_round + rand.MAX_TURN_LEAD_ROUNDS) if is_round(served) else 0
+    return max(now_round + rand.CLIENT_TURN_LEAD_ROUNDS, (int(after) if is_round(after) else 0) + 1, offered)
 
 
 # ── what a client concludes from a time it noted ─────────────────────────────────────────────────────────────

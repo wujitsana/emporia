@@ -180,6 +180,21 @@ def keep_table_round(module, state: SessionState) -> asyncio.Task | None:
     return task
 
 
+async def stop_keeping() -> None:
+    """At the relay's shutdown: cancel the table rounds still being waited for (`keep_table_round`), so none is left
+    pending when the loop closes. A round not kept is read by whoever needs it, as before."""
+    tasks = [t for t in list(_KEEPING) if not t.done()]
+    for t in tasks:
+        t.cancel()
+    here = asyncio.get_running_loop()
+    for t in tasks:
+        if t.get_loop() is here:
+            try:
+                await t
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001 - a courtesy read being stopped
+                pass
+
+
 async def _persist_beacon(session_id: str, module) -> None:
     """A finished game keeps the round its result was computed from, in its state, so anyone
     re-checks it without asking. Idempotent."""

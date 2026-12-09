@@ -469,6 +469,15 @@ def stored_only_note(module_type: str) -> str:
             "the record is shown as stored")
 
 
+def draws_from_beacon(module: Any) -> bool:
+    """Whether a game module (a class or an instance) draws from the beacon by its own declaration: commitments
+    and a round (`USES_RAND`), or a public draw from a round named at creation (it defines `creation_round`:
+    dealt Blotto)."""
+    cls = module if isinstance(module, type) else type(module)
+    own = getattr(cls, "creation_round", None)
+    return bool(getattr(cls, "USES_RAND", False)) or (own is not None and own is not InteractionModule.creation_round)
+
+
 def get_interaction_module(module_type: str) -> InteractionModule:
     cls = MODULE_REGISTRY.get(module_type)
     if not cls:

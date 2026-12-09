@@ -116,6 +116,20 @@ def _is_later_release(version: Any) -> bool:
 OPERATOR = "its operator: "
 
 
+def _clock_unread(h: dict) -> bool:
+    """Whether a relay that offers a game drawing from the beacon says it has never compared its clock with drand's
+    newest round (`beacon_clock.read_at` null). A relay that says nothing of its clock, or offers no such game, is
+    not asked."""
+    clock = h.get("beacon_clock")
+    if not isinstance(clock, dict) or clock.get("read_at"):
+        return False
+    from emporia.module_sdk import MODULE_REGISTRY, draws_from_beacon, load_bundled_modules
+    load_bundled_modules()
+    offered = h.get("games_offered")
+    return isinstance(offered, list) and any(
+        t in MODULE_REGISTRY and draws_from_beacon(MODULE_REGISTRY[t]) for t in offered if isinstance(t, str))
+
+
 def doctor_relay(rep: Report) -> dict | None:
     rep.section(f"Relay  {relay_url()}")
     h = health()
@@ -151,6 +165,11 @@ def doctor_relay(rep: Report) -> dict | None:
                             "round until the clock is set", fix)
         else:
             rep.warn(line, fix)
+    elif _clock_unread(h):
+        rep.warn("this relay has not compared its clock with the drand beacon yet, so nothing shows whether it is "
+                 "behind (it does so a few seconds after it starts, then at least every ten minutes)",
+                 "if the relay has just started, run this again in a minute; otherwise " + OPERATOR
+                 + "check that its machine can reach drand's public hosts")
     from emporia.networks import label
     if h.get("x402_enabled"):
         rep.ok(f"USDC (x402) on {', '.join(label(n) for n in h.get('x402_networks') or [])}")

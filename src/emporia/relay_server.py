@@ -2819,6 +2819,8 @@ async def lifespan(app: FastAPI):
             with suppress(asyncio.CancelledError):
                 await _SESSION_SWEEP_TASK
             _SESSION_SWEEP_TASK = None
+        from emporia.routes.sessions.rand_commits import stop_keeping
+        await stop_keeping()               # the table rounds still waited for (`keep_round`)
         _clock_task = globals().get("_BEACON_CLOCK_TASK")
         if _clock_task is not None:
             _clock_task.cancel()
@@ -3880,16 +3882,6 @@ _BEACON_CLOCK_FIRST_S, _BEACON_CLOCK_BUSY_S, _BEACON_CLOCK_IDLE_S = 5.0, 60.0, 6
 _BEACON_CLOCK_WAKE: dict[str, Any] = {}
 
 
-def draws_from_beacon(module: Any) -> bool:
-    """Whether a game module (a class or an instance) draws from the beacon by its own declaration: commitments
-    and a round (`USES_RAND`), or a public draw from a round named at creation (it defines `creation_round`:
-    dealt Blotto)."""
-    from emporia.module_sdk import InteractionModule
-    cls = module if isinstance(module, type) else type(module)
-    own = getattr(cls, "creation_round", None)
-    return bool(getattr(cls, "USES_RAND", False)) or (own is not None and own is not InteractionModule.creation_round)
-
-
 def wake_beacon_clock() -> None:
     """A table that draws from the beacon was created or started: have the clock loop read drand now, unless the
     reading in hand is under a minute old. Safe from any thread; does nothing while no loop runs."""
@@ -3916,6 +3908,7 @@ async def _beacon_clock_pause(seconds: float) -> bool:
 
 def beacon_tables_open() -> bool:
     """Whether a game that draws from the beacon is waiting or being played here."""
+    from emporia.module_sdk import draws_from_beacon
     types = [k for k, c in MODULE_REGISTRY.items() if draws_from_beacon(c)]
     if not types:
         return False

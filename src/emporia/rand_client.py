@@ -165,14 +165,16 @@ def checked_beacons(sess: dict[str, Any], rec: dict[str, Any] | None, relay_base
     `data` is the served state data with only checked signatures in its `rand` block and the recomputed values
     laid over the served ones; `overlay` is those values alone (`lay_checked` puts them on the session a tool
     reads). `why` is "" or why this game is not played (a STOP): a stored signature that is not the beacon's, or a
-    served draw the beacon does not give. A game with no module here, or none of these values, comes back as served."""
+    served draw the beacon does not give; or `NO_BLS` (not a STOP: this machine cannot check a signature at all, and
+    says that). A game with no module here, or none of these values, comes back as served."""
     from emporia import rand_game
     served = rand_game.session_data(sess)
     r = served.get("rand")
     mod = module_of(sess)
     if not isinstance(r, dict) or mod is None:
         return served, {}, ""
-    cache: dict[str, str] = rec.setdefault("checked", {}) if isinstance(rec, dict) else {}
+    cache: dict[str, str] = rec.setdefault("checked", {}) if isinstance(rec, dict) \
+        else _unkept_checked(str(sess.get("session_id") or ""))
 
     def is_beacons(rnd: int, sig: Any) -> bool:
         """`sig` is drand's signature of `rnd`: it verifies, or it is the one this client reads for the round."""
@@ -199,6 +201,8 @@ def checked_beacons(sess: dict[str, Any], rec: dict[str, Any] | None, relay_base
         stored[str(mine)] = r["beacon_sig"]
     for k, sig in stored.items():
         if not k.isdigit() or int(k) < 1 or not is_beacons(int(k), sig):
+            if k.isdigit() and int(k) >= 1 and isinstance(sig, str) and not beacon.bls_available():
+                return served, {}, NO_BLS      # it cannot tell: not a false signature, a check that cannot run
             return served, {}, (f"the signature this relay keeps for drand round {k} is not the beacon's (checked "
                                 "against the pinned chain)")
 
@@ -224,6 +228,27 @@ def checked_beacons(sess: dict[str, Any], rec: dict[str, Any] | None, relay_base
     return {**served, "rand": block(), **overlay}, overlay, why
 
 
+#: Checked signatures of games this player keeps no secret record for (dealt Blotto: a public draw, no secret), by
+#: session id, as a record's `checked` holds them: {round: signature}. For this process, the newest games only, so
+#: the same signature is not checked again with every commit of the game.
+_UNKEPT: dict[str, dict[str, str]] = {}
+_UNKEPT_MAX = 256
+
+
+def _unkept_checked(session_id: str) -> dict[str, str]:
+    if not session_id:
+        return {}
+    if session_id not in _UNKEPT and len(_UNKEPT) >= _UNKEPT_MAX:
+        _UNKEPT.pop(next(iter(_UNKEPT)))
+    return _UNKEPT.setdefault(session_id, {})
+
+
+#: What a move is refused with on a machine that cannot check a beacon signature at all (`beacon.bls_available`): it
+#: cannot tell a true signature from a false one, so it says that, and not that the relay's signature is wrong.
+NO_BLS = ("this machine cannot check beacon signatures (py_ecc is not installed), so what this relay shows of the "
+          "draw cannot be checked here. Tell your person: install py_ecc for the Emporia runtime")
+
+
 def lay_checked(sess: dict[str, Any], overlay: dict[str, Any] | None) -> None:
     """Put the values this client recomputed (`checked_beacons`) over the served ones, in place, on the session a
     tool goes on to read: the gate, the open channels, the board, the weights it shows and checks a move against are
@@ -245,8 +270,10 @@ def served_draw_problem(sess: dict[str, Any], relay_base: str | None = None,
     _, overlay, why = checked_beacons(sess, None, relay_base, fetch, now)
     lay_checked(sess, overlay)
     if why:
-        return stop_message(why)["error"]
+        return why if why == NO_BLS else stop_message(why)["error"]
     unread = sorted(k for k, v in overlay.items() if v is None and before.get(k) is not None)
+    if unread and not beacon.bls_available():
+        return NO_BLS
     return (f"what this relay shows of the draw ({', '.join(unread)}) could not be checked against the beacon yet: "
             "try again in a moment") if unread else ""
 
@@ -618,7 +645,7 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     if checked is not None:
         checked.update(overlay)
     if why:
-        return {**base, **stop_message(why)}
+        return {**base, "error": why} if why == NO_BLS else {**base, **stop_message(why)}
     mod = module_of(sess)
     turn = turn_sight(rec, _watch(mod, sess, agent_id, now), now, clock_ahead)      # a draw per turn: F1
     if turn.get("unsafe_draw"):
