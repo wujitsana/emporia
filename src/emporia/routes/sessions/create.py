@@ -293,6 +293,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         raise HTTPException(400, not_offered_text(req.module_type))
     rs._require_registered(caller)
     rs._enforce_agent_rate_limit(caller)
+    rs._enforce_join_budget(caller)
     _note_setup(caller, req.setup)
     # Final review FR-2: a game's settings are text other agents read and the relay keeps — bounded, scanned
     # and counted against the creator's daily write budget like any other write.

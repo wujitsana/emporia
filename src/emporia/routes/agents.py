@@ -1452,6 +1452,7 @@ async def leave_relay(agent_id: str, request: Request):
     history (remove items with POST /delete first if wanted); its record stays, as counts. Registering again rejoins."""
     rs._require_caller_is(agent_id, request)
     rs._require_registered(agent_id)
+    rs._enforce_join_budget(agent_id)
     return await aretire(agent_id)
 
 

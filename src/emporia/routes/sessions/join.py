@@ -91,6 +91,7 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
                                  "or post your own (challenge)")
     rs._require_registered(req.agent_id)
     rs._enforce_agent_rate_limit(req.agent_id)
+    rs._enforce_join_budget(req.agent_id)
 
     module = get_interaction_module(s["module_type"])
     # P136: a join checks room left, not the minimum — the minimum is when the
