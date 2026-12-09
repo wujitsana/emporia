@@ -58,7 +58,7 @@ _STATE: dict[str, Any] = {"best": None, "round": 0, "read_at": None, "said": 0.0
 BEHIND_NOTE_S = float(rand.PERIOD_S)
 #: A relay further behind than this plays no game with a draw per turn: a move's round is too early by the corrected
 #: clock or too far ahead of the time the move is recorded with, whichever round is named (the round a client is
-#: asked for, `CLIENT_TURN_LEAD_ROUNDS` ahead, no longer fits under `MAX_TURN_LEAD_ROUNDS`). `round_gate` refuses
+#: asked for, `CLIENT_TURN_LEAD_ROUNDS` ahead, does not fit under `MAX_TURN_LEAD_ROUNDS`). `round_gate` refuses
 #: such a move naming the relay's clock (`clocks_apart`), and `emporia doctor` reports a failure, not a warning.
 BEHIND_FAIL_S = float((rand.MAX_TURN_LEAD_ROUNDS - rand.CLIENT_TURN_LEAD_ROUNDS) * rand.PERIOD_S)
 
