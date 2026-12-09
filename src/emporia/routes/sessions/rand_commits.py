@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
@@ -133,6 +135,49 @@ async def _with_beacon(module, session_id: str, state: SessionState) -> SessionS
             break
         state = module.with_beacon(state, rnd, sig)
     return state
+
+
+#: A table's round is read into the relay's cache when it is published (`keep_round`): this many tries, this far
+#: apart, once the round is due. drand serves a round within a second or two of its time.
+KEEP_ROUND_TRIES, KEEP_ROUND_WAIT_S = 15, 2.0
+_KEEPING: set[asyncio.Task] = set()
+
+
+async def keep_round(rnd: int, sleep=asyncio.sleep) -> bool:
+    """Read drand round `rnd` into this relay's cache once it is published, and say whether it got it. The cache
+    only (`beacon_rounds`, what `GET /beacon/{round}` serves whatever the round's age): no game's state is touched,
+    so nothing a replay or an earlier release reads moves. Never raises: a round it could not read is asked for
+    again by whoever needs it."""
+    from emporia import rand
+    try:
+        wait = rand.round_time(int(rnd)) - beacon_clock.now()
+        if wait > rand.MAX_LEAD_ROUNDS * rand.PERIOD_S + 60:       # no table names a round further off than this
+            return False
+        await sleep(max(0.0, wait))
+        for _ in range(KEEP_ROUND_TRIES):
+            if await run_in_threadpool(beacon_route.signature, int(rnd)):
+                return True
+            await sleep(KEEP_ROUND_WAIT_S)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001 - a courtesy read: the games read what they need themselves
+        logging.getLogger(__name__).warning("emporia: round %s was not kept for its table: %s", rnd, e)
+    return False
+
+
+def keep_table_round(module, state: SessionState) -> asyncio.Task | None:
+    """At a table's start: keep the round every draw of the game comes from (the latest any commitment names), for
+    every game that draws from the beacon. Bargain and the auction read their round only when the game has ended, so
+    until then a player whose machine cannot reach drand could not read its hand from this relay once the round was
+    ten minutes old (the relay looks up only recent rounds for a reader); the other games stored theirs already.
+    Runs in the background; None when the game names no round."""
+    rnd = (state.data.get("rand") or {}).get("round") if getattr(module, "USES_RAND", False) else None
+    if isinstance(rnd, bool) or not isinstance(rnd, int) or rnd < 1:
+        return None
+    task = asyncio.get_running_loop().create_task(keep_round(rnd))
+    _KEEPING.add(task)
+    task.add_done_callback(_KEEPING.discard)
+    return task
 
 
 async def _persist_beacon(session_id: str, module) -> None:

@@ -177,6 +177,7 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
         created_at=s["created_at"],
         updated_at=datetime.now(UTC).isoformat(),
     )
+    keep_table_round(module, state)      # the round its draws come from is in the relay's cache once published
     opens_at = _first_turn_opens_at(state.data)
     for p in participants:
         await rs.broadcast_to_agent(p, {
@@ -210,6 +211,7 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
 
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.routes.sessions.rand_commits import keep_table_round
 from emporia.routes.sessions.reminders import (
     FIRST_MOVER_TRIES,
     FIRST_MOVER_WAIT_S,
