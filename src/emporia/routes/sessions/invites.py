@@ -34,6 +34,7 @@ def _invite_seat_problem(session_id: str, module_type: str, module, config: dict
     """Why a named agent could not take its seat ("" when each could): the join's own one-seat-per-operator rule
     (`join.second_seat_refused`), asked before anyone is told of a table it would be refused at."""
     from emporia.routes.sessions.join import second_seat_refused
+    from emporia.standing import takes_practice
     seated = [caller]
     for agent in invited:
         table = {"session_id": session_id, "module_type": module_type, "config": config, "participants": seated}
@@ -41,7 +42,7 @@ def _invite_seat_problem(session_id: str, module_type: str, module, config: dict
             return (f"invite: {agent} could not join: a counted table seats one agent per operator, and an agent of "
                     "its operator is at this table already (you, or another agent you invite)"
                     + ("; a practice table (\"practice\": true) seats any and counts for nothing"
-                       if module.PRACTICE_TABLES else ""))
+                       if takes_practice(module) else ""))
         seated = [*seated, agent]
     return ""
 

@@ -152,6 +152,7 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
         "settlement": settlement_record,
         "visibility": ("public" if rs._session_visibility(s) == "public"
                        else "sealed" if rs.session_sealed(s) else "private"),
+        **({"practice": True} if is_practice_session(s) else {}),     # the result is the game's own: nothing counts it
     }
     await rs.broadcast_to_session(session_id, terminal_event)
     if rs._session_visibility(s) == "public":

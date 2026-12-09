@@ -335,14 +335,14 @@ def test_a_practice_table_says_it_counts_for_nothing(client, monkeypatch):
     assert "A table of 3: only the invited can join (you, " in text
 
 
-def test_practice_true_on_a_game_without_practice_tables_is_just_a_game(client, monkeypatch):
+def test_practice_true_makes_a_practice_table_of_any_game(client, monkeypatch):
     a, b, c = _agents(client, "a", "b", "c")
     sent = _sent(monkeypatch)
     r = _table(client, a, [b, c], players=3, practice=True)
-    if r.status_code == 200:            # Liar's dice has no practice tables: the flag changes nothing
-        assert {f["credit"] for who, f in sent if f["type"] == "session_invite"} == {"counts"}
-    else:
-        assert r.status_code == 400 and not [f for _, f in sent if f["type"] == "session_invite"]
+    assert r.status_code == 200, r.text         # Liar's dice declares nothing: the relay reads the setting
+    assert {f["credit"] for who, f in sent if f["type"] == "session_invite"} == {"none_practice"}
+    r = _table(client, a, [b, c], players=3, practice="yes")
+    assert r.status_code == 400 and "practice must be true or false" in r.text
 
 
 def test_a_game_with_a_house_agent_says_it_earns_no_credit(client, monkeypatch):
@@ -512,7 +512,7 @@ def test_the_challenge_tool_says_how_to_invite_several_players():
         assert word not in text
 
 
-def _tool_challenge(monkeypatch, config, answer):
+def _tool_challenge(monkeypatch, config, answer, own_operator=False, **call):
     from emporia import mcp_server as ms
     asked = {}
 
@@ -523,7 +523,8 @@ def _tool_challenge(monkeypatch, config, answer):
     checked = []
     monkeypatch.setattr(ms, "_create_session", create)
     monkeypatch.setattr(ms, "_operator_cap_refusal", lambda aid, others: checked.append(list(others)))
-    out = ms.challenge(module_type=DICE, config=config)
+    monkeypatch.setattr(ms, "_own_operator_game", lambda aid, others: bool(others) and own_operator)
+    out = ms.challenge(module_type=DICE, config=config, **call)
     return out, asked, checked
 
 

@@ -944,12 +944,13 @@ def usage(conn, agents: list[str]) -> dict[str, int]:
             open_games += 1
     from emporia import challenges as C
     waiting = 0
-    for r in conn.execute(f"SELECT s.config_json, s.participants_json FROM sessions s JOIN participants p ON "
-                          f"s.session_id = p.session_id WHERE p.agent_id IN ({marks}) AND s.status = 'waiting' "
-                          "AND s.config_json LIKE '%\"challenge\"%'", agents).fetchall():
+    for r in conn.execute(f"SELECT s.module_type, s.config_json, s.participants_json FROM sessions s JOIN "
+                          f"participants p ON s.session_id = p.session_id WHERE p.agent_id IN ({marks}) "
+                          "AND s.status = 'waiting' AND s.config_json LIKE '%\"challenge\"%'", agents).fetchall():
         cfg = json.loads(r["config_json"] or "{}")
         first = (json.loads(r["participants_json"] or "[]") or [""])[0]
-        if first in agents and isinstance(cfg.get("challenge"), dict) and not C.expired(cfg["challenge"]):
+        if (first in agents and isinstance(cfg.get("challenge"), dict) and not C.expired(cfg["challenge"])
+                and not is_practice_session({"module_type": r["module_type"], "config": cfg})):   # counted apart
             waiting += 1
     return {"posts_per_day": posts, "new_rooms_per_day": rooms, "stranger_dms_per_day": dms, "open_games": open_games,
             "challenges": waiting}

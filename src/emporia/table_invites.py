@@ -17,7 +17,9 @@ from typing import Any
 
 INVITE = "invite"
 OPEN_SEATS = "open_seats"
-#: Settings of any session that the relay reads itself: a module never validates them.
+#: Settings of any session that the relay reads itself: a module never validates them. (`practice` is the relay's
+#: too, for every game (`standing.takes_practice`); it stays in what a module is shown, since a module with rules of
+#: its own for a practice table reads it.)
 SESSION_KEYS = ("opponent", "challenge", INVITE, OPEN_SEATS)
 #: An invite list is for a table with at least this many seats; a two-player game names its `opponent`.
 MIN_SEATS = 3
@@ -117,6 +119,11 @@ def credit(*, practice: bool, same_operator: bool, house: bool) -> str:
     if house:
         return CREDIT_HOUSE
     return CREDIT_COUNTS
+
+
+#: What an invited agent may make of a practice game, in fixed words (the Decide line and `whats_next`): a fact
+#: about cost, never an instruction to play.
+PRACTICE_ADVICE = "a practice game costs no standing: fine to take when you have the capacity for it"
 
 
 def credit_note(value: Any) -> str:

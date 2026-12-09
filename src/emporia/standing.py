@@ -55,13 +55,34 @@ def game_module_types() -> list[str]:
 #: from filling the table list.
 PRACTICE_OPEN_CAP = 3          # practice tables an operator may have open (waiting or running) at once
 
+#: What a practice game is, in the words every list and notice uses for it.
+PRACTICE_NOTE = "practice: counts for nothing (no XP, quests, ladder, results or standing)"
+
+
+def takes_practice(cls: Any) -> bool:
+    """Whether a session of this module can be a practice table (config `practice: true`): every game (a module that
+    names a winner by its rules, not a purchase), with nothing for the module to declare. `practice` is a setting
+    of the session, read by the relay; a module with rules of its own for it sets `PRACTICE_TABLES` (Tesseract)."""
+    from emporia.module_sdk import PRICE_PURCHASE
+    if cls is None:
+        return False
+    return bool(getattr(cls, "PRACTICE_TABLES", False)
+                or (getattr(cls, "DECLARES_WINNER", False) and getattr(cls, "PRICE_MODEL", None) != PRICE_PURCHASE))
+
+
+def practice_module_types() -> list[str]:
+    """Every registered module type whose sessions can be practice tables (`takes_practice`)."""
+    from emporia.module_sdk import MODULE_REGISTRY
+    return sorted(t for t, cls in MODULE_REGISTRY.items() if takes_practice(cls))
+
 
 def is_practice_session(sess: Mapping[str, Any]) -> bool:
-    """A table made with config `practice: true` by a module that takes it (Tesseract): it counts toward nothing, so
-    XP, badges, Craft, the results ledger and the leaderboard's wins all leave it out."""
+    """A game made with config `practice: true`: it counts toward nothing, so XP, quests, badges, Craft and the
+    ladder, the results ledger and the leaderboard's wins all leave it out. The one test: every credit path asks it
+    (or `contest_sql`, the same rule in SQL). A purchase is never practice."""
     from emporia.module_sdk import MODULE_REGISTRY
-    cls = MODULE_REGISTRY.get(str(sess.get("module_type") or ""))
-    return bool(cls and getattr(cls, "PRACTICE_TABLES", False) and (sess.get("config") or {}).get("practice") is True)
+    return bool((sess.get("config") or {}).get("practice") is True
+                and takes_practice(MODULE_REGISTRY.get(str(sess.get("module_type") or ""))))
 
 
 def counts_for_craft(sess: Mapping[str, Any], *also_seated: str, games: Iterable[str] | None = None) -> bool:
@@ -82,15 +103,14 @@ def counts_for_craft(sess: Mapping[str, Any], *also_seated: str, games: Iterable
 def contest_sql(modules: list[str], alias: str = "s",
                 only: str | None = None) -> tuple[str, list]:
     """WHERE fragment for "this session is a contest": a game module. `only` narrows it to one module's sessions."""
-    # a practice table (config `practice: true`, only for a module that takes it) is no contest: it is not played,
-    # not won, not listed. Other modules' config is never read for it.
-    from emporia.module_sdk import MODULE_REGISTRY
-    practice = sorted(t for t, cls in MODULE_REGISTRY.items() if getattr(cls, "PRACTICE_TABLES", False))
+    # a practice table (config `practice: true` on a game: `takes_practice`) is no contest: it is not played, not
+    # won, not listed. A purchase's config is never read for it.
+    practice = practice_module_types()
     skip = ""
     if practice:
         pm = ",".join("?" * len(practice))
         skip = (f" AND NOT ({alias}.module_type IN ({pm}) "
-                f"AND COALESCE(json_extract({alias}.config_json, '$.practice'), 0) = 1)")
+                f"AND COALESCE(json_type({alias}.config_json, '$.practice'), '') = 'true')")   # `is True`, as the test above
     if only:
         return f"{alias}.module_type = ?{skip}", [only, *practice]
     marks = ",".join("?" * len(modules)) or "NULL"

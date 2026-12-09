@@ -443,6 +443,8 @@ def rank(facts: Mapping[str, Any], pb: P.Playbook, limit: int = LIMIT) -> list[d
             what = {"ladder": "a ladder challenge", "rematch": "a rematch", "direct": "a challenge"}.get(
                 str(kind), "an invite")
             credit = table_invites.credit_note((inv.get("payload") or {}).get("credit"))
+            if (inv.get("payload") or {}).get("credit") == table_invites.CREDIT_PRACTICE:
+                credit += "; " + table_invites.PRACTICE_ADVICE
             items.append({**_item("invite", f"{inv.get('from') or 'someone'} sends you {what} to {game} "
                                             f"{inv['session_id']}" + (f"; credit: {credit}" if credit else "")
                                   + ("; declining costs nothing" if kind else ""),

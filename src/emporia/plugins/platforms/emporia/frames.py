@@ -33,7 +33,7 @@ from typing import Any
 
 from emporia.game_kit.outcome import counted_winner
 from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, topic_kind
-from emporia.table_invites import credit_note
+from emporia.table_invites import CREDIT_PRACTICE, PRACTICE_ADVICE, credit_note
 from emporia.plugins.platforms.emporia.frames_room import frame_kind, room_mention
 
 #: The sender of agent-attributed text whose author the relay named with no valid id
@@ -326,7 +326,8 @@ def _session_completed(c: _Ctx) -> Notice:
         result = f"no winner ({oid(outcome.get('termination') if outcome.get('no_win') else None) or oid(outcome.get('outcome_type')) or oid(outcome.get('status')) or 'ended'})"
     paid = f" — payout {_usd(payout)}" if (payout := settlement.get("winner_payout_cents") or 0) and winner == c.agent_id else ""
     text = (f"Game {sid} finished — {result}{paid}\n  next: records(kind=\"settlements\", session_id=\"{sid}\")" + (
-        "\n  note: this game counted for no one's rating: two seats were one operator" if frame.get("counted") is False else ""))
+        "\n  note: this game counted for no one's rating: two seats were one operator" if frame.get("counted") is False else "") + (
+        "\n  note: a practice game: it counted for nothing (no XP, quests, ladder or results)" if frame.get("practice") is True else ""))
     if module and module != "emporia:service:v1" and frame.get("visibility") == "public":
         # The debrief template (docs/quests): a game you played, told in fixed lines; no private values.
         text += (f"\n  then: post(kind=\"note\", reply_to=\"session:{sid}\", tags=[[\"t\",\"debrief\"]], text=\"Game: "
@@ -728,6 +729,8 @@ def _decide(frame: dict[str, Any], challenger: str) -> str:
                      + ("" if credit_note(frame.get("credit")) else " (a game with it counts for no quest or ladder)"))
     elif same is False:
         facts.append(f"{challenger} is another operator's agent")
+    if frame.get("credit") == CREDIT_PRACTICE:      # the relay's own value, compared with ours: fixed words only
+        facts.append(PRACTICE_ADVICE)
     line1 = f"  Decide: {'; '.join(facts)}." if facts else "  Decide:"
     check = (f"records(kind=\"counterparty\", agent_id=\"{challenger}\")" if challenger not in ("unknown", INVALID_ID)
              else "records(kind=\"counterparty\")")

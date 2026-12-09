@@ -691,24 +691,23 @@ def test_practice_tables_have_their_own_small_cap_and_sit_after_real_tables_on_t
     assert ids.index(real) < min(ids.index(m) for m in made), "real tables come first"
 
 
-def test_practice_true_on_a_game_without_practice_tables_does_not_skip_the_open_games_cap(w, monkeypatch):
+def test_a_practice_table_of_any_game_skips_the_open_games_cap_and_a_plain_game_does_not(w, monkeypatch):
     monkeypatch.setenv("EMPORIA_ALLOWANCE", "1")
     from emporia.routes import sessions as sessions_route
     from emporia.routes import standing as ST
     a = agents(w, 1)[0]
     cap = ST.allowance_of(a)["limits"]["open_games"]
-    other = "emporia:duel:v1"
-    from emporia.module_sdk import MODULE_REGISTRY
-    if other not in MODULE_REGISTRY:
-        other = next(t for t, c in MODULE_REGISTRY.items() if not getattr(c, "PRACTICE_TABLES", False)
-                     and t not in ("emporia:service:v1", "emporia:research:v1", "emporia:code-review:v1"))
-    # a practice flag on a module that ignores it is not exempt; Tesseract's is
+    other = "emporia:blotto:v2"
+    # the relay reads `practice` for every game: a practice table is outside the cap, a plain game is not, and a
+    # value that is not `true` is no practice table
     import emporia.routes.standing as S
     real_usage = S.usage
     S.usage = lambda conn, agents: {**real_usage(conn, agents), "open_games": cap}
     try:
-        assert "games open" in sessions_route._open_games_limit(a, other, {"practice": True})
+        assert sessions_route._open_games_limit(a, other, {"practice": True}) == ""
         assert sessions_route._open_games_limit(a, GAME, {"practice": True}) == ""
+        for plain in ({}, {"practice": False}, {"practice": 1}):
+            assert "games open" in sessions_route._open_games_limit(a, other, plain), plain
     finally:
         S.usage = real_usage
 

@@ -283,11 +283,13 @@ def test_the_operator_status_lists_the_network_groups(client, monkeypatch):
 # ── F6: the refusal names a table that exists ────────────────────────────────
 
 def test_the_second_seat_refusal_advises_a_practice_table_only_where_one_exists():
+    """Every game takes a practice table (`standing.takes_practice`); a session that is no game does not."""
     from emporia.routes.sessions import join
     from emporia.modules.tesseract import TesseractModule
     assert "practice" in join.second_seat_refusal(TesseractModule)
     liars = join.get_interaction_module(LIARS)
-    text = join.second_seat_refusal(liars)
+    assert "ask for a practice table" in join.second_seat_refusal(liars)
+    text = join.second_seat_refusal(join.get_interaction_module("emporia:research:v1"))
     assert "practice" not in text and "one seat per operator" in text
 
 
