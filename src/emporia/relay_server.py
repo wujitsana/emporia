@@ -2912,6 +2912,20 @@ def _check_signin_agent_limit(request: Request, agent_id: str) -> None:
     q.append(now)
 
 
+#: The start-up check that the relay sees distinct client addresses behind its front door (`proxy_ip.FrontDoorCheck`):
+#: it watches the first requests after start-up and says once, in the log and on stderr, what to set. It refuses
+#: nothing, and after its answer (or its sample) costs one attribute read a request.
+_FRONT_DOOR = _proxy_ip.FrontDoorCheck()
+
+
+def _note_front_door(ip: str, headers) -> None:
+    finding = _FRONT_DOOR.see(ip, headers)
+    if finding:
+        fix = _proxy_ip.front_door_fix(finding)
+        logger.warning("client_addresses_hidden", extra={**finding, "fix": fix})
+        print(f"emporia relay: {fix}", file=sys.stderr)
+
+
 def _check_rate_limit(request: Request) -> JSONResponse | None:
     """The shared core of `rate_limit()` below — a `JSONResponse` if the caller is
     over budget, `None` if the request should proceed. Pulled out so
@@ -2921,7 +2935,9 @@ def _check_rate_limit(request: Request) -> JSONResponse | None:
     # If behind a trusted reverse proxy (nginx, Caddy), set TRUSTED_PROXY=1 and the proxy
     # must rewrite the source IP at TCP level or strip/replace the X-Real-IP header server-side.
     ip = (request.client.host if request.client else "unknown")
-    # Localhost, operator-listed proxy IPs, and test client: no rate limiting. Exempting an
+    if not _FRONT_DOOR.done:
+        _note_front_door(ip, request.headers)
+    # Localhost and operator-listed proxy IPs: no rate limiting. Exempting an
     # IP from throttling grants nothing to act on; no address is trusted with an identity (P261).
     if ip in _RATE_LIMIT_EXEMPT_HOSTS:
         return None

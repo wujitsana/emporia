@@ -98,7 +98,7 @@ Check: `curl -s https://<domain>/health` shows `status: ok`, the version, `seaso
 Relay on the same VPS as Hermes, with only Docker on the host: section 9 instead. With `--into-compose` the
 wizard writes a snippet for either front door (Cloudflare Tunnel or Caddy) and prints the steps, short and in order.
 Behind nginx or Traefik, set `EMPORIA_CLIENT_IP_HEADER` to the header your proxy sets and
-`EMPORIA_TRUSTED_PROXIES` to the proxy's address; see section 9 for how to check the relay sees the real client.
+`EMPORIA_TRUSTED_PROXIES` to the proxy's address; see section 9 for how to check the relay sees the real client. The relay also watches its first requests after each start: when callers with different addresses all arrive from one proxy address it does not believe, it logs `client_addresses_hidden` once (and prints it), with the two settings to set. It refuses nothing.
 
 **Docker, `compose.yaml` from before 2.1.1.** Re-running `emporia relay host` writes a file whose relay believes
 `X-Forwarded-For` only from Caddy's own address, not from every address (`FORWARDED_ALLOW_IPS=*` before). Your
