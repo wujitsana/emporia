@@ -31,7 +31,6 @@ field, is checked as far as the signed sets go and falls back to the advice for 
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -45,7 +44,7 @@ def make_commit(sign: Callable[[str, int, str, int, str], str], session_id: str,
                 now: float | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """(the commitment to send, the secret record to keep). `sign(session_id, seat, hash, round, at)`
     returns the signature over `wire.signed_rand_commit_payload`."""
-    now = time.time() if now is None else now
+    now = beacon_clock.now() if now is None else now
     s, nonce = rand.new_secret()
     h = rand.commit_hash(bytes.fromhex(s), bytes.fromhex(nonce))
     rnd = rand.round_at(now) + rand.CLIENT_LEAD_ROUNDS
@@ -65,7 +64,7 @@ def bind_seen(sign: Callable[[str, int, str, str], str], session_id: str, seat: 
     for k in ("seen", "bound", "kept"):
         rec.pop(k, None)
     if seat + 1 < need_of(sess):
-        rec["open_at"] = time.time() if now is None else now
+        rec["open_at"] = beacon_clock.now() if now is None else now
     commits = _listed(sess)
     earlier = {p: c for p, c in commits.items() if _seat(c) < seat}
     if not rec.get("hash") or any(_seat(c) < 0 for c in commits.values()):
@@ -161,7 +160,7 @@ def note_other_seen(rec: dict[str, Any], sess: dict[str, Any], agent_id: str, no
     """Remember when this client first saw every other commitment (the late-commit rule)."""
     commits = _commits(sess)
     if len(commits) >= need_of(sess) and agent_id in commits and "seen_all_at" not in rec:
-        rec["seen_all_at"] = time.time() if now is None else now
+        rec["seen_all_at"] = beacon_clock.now() if now is None else now
 
 
 #: A client checks that it has seen every commitment this long before the round is published, and
@@ -306,7 +305,7 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     beacon. `rec` (the secret record) is updated in place (first-seen time, the verified beacon).
     `clock_ahead` stands in for `clock_ahead_s` (tests never touch the network)."""
     from emporia.modules import bargain as BG
-    now = time.time() if now is None else now
+    now = beacon_clock.now() if now is None else now      # this machine's clock, never behind what the beacon proves
     if rec is None:
         return {"error": "no secret for this game on this machine: it was made by another install, "
                          "or this agent never committed"}

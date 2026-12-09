@@ -633,8 +633,10 @@ def fake_beacon_sig(rnd: int) -> str:
 def rand_testmode(monkeypatch):
     """Games that draw from `emporia:rand:v1` are played at once in tests: any round may be named, and a round is
     'published' with a fake signature. Tests of the real rules put these back."""
-    from emporia import rand
+    from emporia import beacon_clock, rand
     from emporia.routes import beacon as beacon_route
+    beacon_clock.reset()
+    monkeypatch.setattr(beacon_clock, "ANCHOR", False)      # made-up rounds prove nothing about the time
     monkeypatch.setattr(rand, "MIN_LEAD_ROUNDS", -10**6)
     monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", -10**6)
     monkeypatch.setattr(rand, "RELAY_CLOCK_CHECK", False)

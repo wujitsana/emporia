@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import agreed
+from emporia import beacon_clock
 from emporia import notices
 from emporia import relay_server as rs
 from emporia import rand as rand_module
@@ -383,7 +384,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         why = rand_module.commit_round_problem(req.at, (req.config or {}).get("weights_round"))
         if why:
             raise HTTPException(400, "weights_round: " + why)
-        why = rand_module.relay_clock_problem((req.config or {})["weights_round"], datetime.now(UTC).timestamp())
+        why = rand_module.relay_clock_problem((req.config or {})["weights_round"], beacon_clock.now())
         if why:
             raise HTTPException(400, "weights_round: " + why)
         req.config = {**req.config, "rand": {"scope": session_id}}

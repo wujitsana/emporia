@@ -21,7 +21,7 @@ def _hold_for_beacon(module, s: dict, state: SessionState) -> SessionState:
     in the stored game and start the players' move clock no earlier, so nobody is timed out for the relay's wait. The
     sweep asks again next time; the game ends only if the round stays lost (`rand_game.BEACON_GIVE_UP_S`)."""
     rnd, now_ts = module.beacon_round(state), rand_game.now().timestamp()
-    if not rnd or not beacon.available(rnd, now_ts):
+    if not rnd or not beacon.available(rnd, rand_game.beacon_now(now_ts)):
         return state
     key = None if module.HAS_CLOCK_PHASE else next((k for k in ("turn_started_at", "phase_started_at") if state.data.get(k)), None)
     in_meta = bool(getattr(module, "REPLAY_WITH_RAND", False))

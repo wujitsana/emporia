@@ -40,6 +40,11 @@ _STATE: dict[str, Any] = {"lag": 0.0, "round": 0, "read_at": None}
 BEHIND_NOTE_S = float(rand.PERIOD_S)
 
 
+def _local() -> float:
+    """This machine's own clock (a seam for tests)."""
+    return time.time()
+
+
 def reset() -> None:
     """Forget what was proven (tests, and nothing else)."""
     _STATE.update(lag=0.0, round=0, read_at=None)
@@ -52,7 +57,7 @@ def note(round_no: int, local: float | None = None) -> None:
     fresh reading)."""
     if not ANCHOR:
         return
-    local = time.time() if local is None else local
+    local = _local() if local is None else local
     _STATE["round"] = max(int(_STATE["round"]), int(round_no))
     lag = rand.round_time(round_no) - local
     if lag > _STATE["lag"]:
@@ -74,7 +79,7 @@ def behind_s() -> float:
 
 def now(local: float | None = None) -> float:
     """The time a round check reads: `local` (this machine's clock when None) plus the proven lag."""
-    return (time.time() if local is None else local) + behind_s()
+    return (_local() if local is None else local) + behind_s()
 
 
 def status() -> dict[str, Any]:
@@ -104,7 +109,7 @@ def refresh(get: Callable[[str], dict | None] | None = None, clock: Callable[[],
     from emporia import beacon
     if not ANCHOR:
         return None
-    get, clock = get or beacon.http_get, clock or time.time
+    get, clock = get or beacon.http_get, clock or _local
     for base in beacon.DRAND_URLS:
         try:
             d = get(f"{base.rstrip('/')}/{rand.CHAIN_HASH}/public/latest")

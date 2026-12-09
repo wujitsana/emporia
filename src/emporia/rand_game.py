@@ -1,5 +1,5 @@
 """What the games that draw from `emporia:rand:v1` share (Liar's dice, the common-value auction;
-Bargain v2 predates it). Pure: stdlib, `emporia.rand` and the round checks (`emporia.round_gate`) only.
+Bargain v2 predates it). Pure: stdlib, `emporia.rand`, the round checks (`emporia.round_gate`) and their clock (`emporia.beacon_clock`) only.
 
 A seated player commits `sha256(s || nonce)` with its create or join, naming a drand round. The game's
 round is the latest any commitment names, fixed once every seat has committed; a player's private draw
@@ -11,17 +11,18 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import rand, round_gate
+from emporia import beacon_clock, rand, round_gate
 
 
 def now() -> datetime:
     return datetime.now(UTC)
 
 
-def beacon_now() -> float:
+def beacon_now(now_ts: float | None = None) -> float:
     """The unix time a live check of a drand round reads (is it published, may it still be named or voided): the
-    game clock `now()`. Times a game stores (a move's `at`, a deadline) stay on `now()` itself."""
-    return now().timestamp()
+    game clock `now()` (or `now_ts`), corrected by what the beacon proves when this machine's clock is behind
+    (`emporia.beacon_clock`). Times a game stores (a move's `at`, a deadline) stay on `now()` itself."""
+    return beacon_clock.now(now().timestamp() if now_ts is None else now_ts)
 
 
 def published(rnd: int) -> bool:

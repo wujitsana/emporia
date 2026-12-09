@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
+from emporia import beacon_clock
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia import translog
@@ -49,8 +50,9 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
     why = rand.commit_round_problem(c["at"], c["beacon_round"])
     if why:
         raise HTTPException(400, why)
-    # The relay's own clock too: a backdated `at` must not let a commitment name a round already published.
-    why = rand.relay_clock_problem(c["beacon_round"], datetime.now(UTC).timestamp())
+    # The relay's own clock too: a backdated `at` must not let a commitment name a round already published. The
+    # clock is the beacon-corrected one: a relay whose clock runs slow would take a round that is already out.
+    why = rand.relay_clock_problem(c["beacon_round"], beacon_clock.now())
     if why:
         raise HTTPException(400, why)
     if seen is not None:

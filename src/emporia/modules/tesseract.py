@@ -280,7 +280,7 @@ def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]
                            "pending": list(fl["pending"]), "by": clock.iso(fl["deadline"]), "opens_at": clock.iso(fl["opens_at"]),
                            "limits": LIMITS, "channels": list(core.channel_ids()), "out": sorted(fl["out"]),
                            "dealt": pl["dealt"], "rules": PARAGRAPH,
-                           "name_round": max(rand.client_turn_round(now_ts), int(fl["last_round"]) + 1)}
+                           "name_round": max(rand.client_turn_round(rand_game.beacon_now(now_ts)), int(fl["last_round"]) + 1)}
     if end:
         del out["name_round"]
         out["ended"] = end
@@ -546,11 +546,12 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             if why := sealed.commitment_problem(payload["commitment"], "your client's seal"):
                 return False, why
             rnd = payload["round"]
-            if why := rand.turn_round_problem(now_ts, rnd):
+            round_now = rand_game.beacon_now(now_ts)      # too early by the corrected clock, too far by the recorded one
+            if why := rand.turn_round_problem(round_now, rnd, now_ts):
                 return False, why
             if rnd <= fl["last_round"]:
                 return False, (f"round {rnd} must be later than the round before ({fl['last_round']}). Send round "
-                               f"{max(rand.client_turn_round(now_ts), fl['last_round'] + 1)}")
+                               f"{max(rand.client_turn_round(round_now), fl['last_round'] + 1)}")
             return True, ""
         committed = ((data.get("seals") or {}).get(str(e)) or {}).get(me, {}).get("commitment")
         if not commit_reveal.matches(committed or "", payload["move"], payload["nonce"]):

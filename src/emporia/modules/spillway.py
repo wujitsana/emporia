@@ -514,7 +514,7 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             "gate": view["gate"], "gate_ready": view["gate_ready"], "open": view["open"],
             "drops_left": view["drops_left"], "gate_round": gate_round,
             "gate_at": clock.iso(rand.round_time(gate_round)) if gate_round else None,
-            "name_round": max(rand.client_turn_round(clock.now().timestamp()), int(last) + 1),
+            "name_round": max(rand.client_turn_round(rand_game.beacon_now()), int(last) + 1),
         }
         if draw:
             out["draw"] = draw
@@ -547,8 +547,9 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             if view["gate"] == ch:
                 return f"channel {ch} is shut this turn (the gate): drop in one of {view['open']}"
         if "round" in move:
-            now_ts = clock.now().timestamp()
-            if why := rand.turn_round_problem(now_ts, move["round"]):
+            local_ts = clock.now().timestamp()
+            now_ts = rand_game.beacon_now(local_ts)       # too early by the corrected clock, too far by the recorded one
+            if why := rand.turn_round_problem(now_ts, move["round"], local_ts):
                 return why
             last = view["last_round"] if view is not None else None
             if last and move["round"] <= last:

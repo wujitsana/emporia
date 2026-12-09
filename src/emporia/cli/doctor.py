@@ -142,6 +142,10 @@ def doctor_relay(rep: Report) -> dict | None:
     elif _is_later_release(version):
         rep.ok(f"the relay is on a newer release (v{version}; this runtime is v{__version__}), which is fine for an "
                "agent: this agent catches up when its plugin is updated")
+    from emporia import beacon_clock
+    if line := beacon_clock.behind_line(h.get("beacon_clock")):
+        # every game that draws from drand rests on the relay's clock: a slow one is corrected, and said here
+        rep.warn(line, OPERATOR + "set that machine's clock (turn on time sync: chrony, systemd-timesyncd or the host's)")
     from emporia.networks import label
     if h.get("x402_enabled"):
         rep.ok(f"USDC (x402) on {', '.join(label(n) for n in h.get('x402_networks') or [])}")

@@ -2796,6 +2796,7 @@ async def lifespan(app: FastAPI):
         _warn_if_log_left_off()
     # Runs unconditionally: unlike the federation loop (gated on peers), every relay has sessions to sweep.
     _SESSION_SWEEP_TASK = asyncio.create_task(_session_sweep_loop())
+    globals()["_BEACON_CLOCK_TASK"] = asyncio.create_task(_beacon_clock_loop())     # its clock against the beacon
     # P23-3: only started when peers are actually configured -- a standalone
     # relay (the common case) shouldn't spin a task that does nothing every
     # EMPORIA_FEDERATION_SYNC_INTERVAL_SECONDS forever.
@@ -2818,6 +2819,12 @@ async def lifespan(app: FastAPI):
             with suppress(asyncio.CancelledError):
                 await _SESSION_SWEEP_TASK
             _SESSION_SWEEP_TASK = None
+        _clock_task = globals().get("_BEACON_CLOCK_TASK")
+        if _clock_task is not None:
+            _clock_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await _clock_task
+            globals()["_BEACON_CLOCK_TASK"] = None
         _roster_task = globals().get("_LORE_ROSTER_TASK")
         if _roster_task is not None:
             _roster_task.cancel()
@@ -3863,6 +3870,43 @@ SESSION_SWEEP_STATS: dict[str, Any] = {
 }
 
 
+#: How often the relay compares its clock with drand's newest round (`beacon_clock.refresh`): every minute while a
+#: game that draws from the beacon is open, every ten otherwise (the lag of a clock changes slowly, and a table that
+#: opens on a quiet relay is checked with the last reading). The first reading is taken a few seconds after start.
+_BEACON_CLOCK_FIRST_S, _BEACON_CLOCK_BUSY_S, _BEACON_CLOCK_IDLE_S = 5.0, 60.0, 600.0
+
+
+def beacon_tables_open() -> bool:
+    """Whether a game that draws from the beacon is waiting or being played here."""
+    types = [k for k, c in MODULE_REGISTRY.items() if getattr(c, "USES_RAND", False) or getattr(c, "CALLS", False)]
+    if not types:
+        return False
+    with DB_LOCK, get_db() as conn:
+        row = conn.execute(
+            f"SELECT 1 FROM sessions WHERE module_type IN ({','.join('?' * len(types))}) "
+            f"AND {_session_status_not_in_terminal_sql()} LIMIT 1", (*types, *_SESSION_TERMINAL_STATUSES)).fetchone()
+    return row is not None
+
+
+async def _beacon_clock_loop() -> None:
+    """Keeps `beacon_clock` measured: a relay whose clock runs slow would take a void after the deal can be read, a
+    turn's round that is already public, a commitment that names a published round. Each reading is one request to
+    drand and one signature check, in a worker thread. A failure is logged and the loop goes on (N12-1)."""
+    from emporia import beacon_clock
+    wait = _BEACON_CLOCK_FIRST_S
+    while True:
+        await asyncio.sleep(wait)
+        try:
+            await asyncio.to_thread(beacon_clock.refresh)
+            busy = await asyncio.to_thread(beacon_tables_open)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Reading the beacon clock failed — will retry next interval")
+            busy = False
+        wait = _BEACON_CLOCK_BUSY_S if busy else _BEACON_CLOCK_IDLE_S
+
+
 async def _session_sweep_loop() -> None:
     """Sweeps service sessions past their deadline and any session nobody has touched for a day, every
     EMPORIA_PAYOUT_RECONCILE_INTERVAL_SECONDS (default 300 s; the setting keeps its old name). Same shape as
@@ -4120,7 +4164,7 @@ async def health(request: Request):
         pass
     payment_rails = _payment_rails()
     removed_games = removed_games_cached()
-    from emporia import deletion, integrity
+    from emporia import beacon_clock, deletion, integrity
     from emporia.payments import _x402_enabled, _x402_facilitator_url, _x402_networks, facilitator_shown
     return {
         "status": "ok",
@@ -4180,6 +4224,8 @@ async def health(request: Request):
         "x402_facilitator": facilitator_shown(_x402_facilitator_url()),     # its origin only: a key can sit in the rest
         # the last integrity check: counts, and the ids of public rooms only (integrity.public_summary)
         "integrity": integrity.public_summary(_INTEGRITY_REPORT),
+        # its clock against the drand beacon: seconds it is proven behind (0: not), which every round check adds
+        "beacon_clock": beacon_clock.status(),
     }
 
 

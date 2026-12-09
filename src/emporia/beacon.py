@@ -10,10 +10,9 @@ anywhere else, a relay's cache too, is therefore as good as drand's own.
 from __future__ import annotations
 
 import hashlib
-import time
 from collections.abc import Callable
 
-from emporia import rand, round_gate
+from emporia import beacon_clock, rand, round_gate
 
 DST = b"BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_"
 #: Where a client reads a round when its relay has none. Each answer is verified anyway.
@@ -60,7 +59,10 @@ def verify(round_no: int, sig_hex: str) -> bool:
         h = hash_to_G1(msg, DST, hashlib.sha256)
         check = final_exponentiate(pairing(neg(G2), sig, final_exponentiate=False)
                                    * pairing(pk, h, final_exponentiate=False))
-        return check == check.one()
+        if check != check.one():
+            return False
+        beacon_clock.note(round_no)      # a true signature proves the time is at least the round's (beacon_clock)
+        return True
     except Exception:  # noqa: BLE001 — any malformed input is simply "not valid"
         return False
 
@@ -71,7 +73,8 @@ def randomness(sig_hex: str) -> str:
 
 
 def available(round_no: int, now: float | None = None) -> bool:
-    return round_gate.published(round_no, time.time() if now is None else now)
+    """Whether `round_no` is published at `now` (unix time; the beacon clock when None: `beacon_clock.now`)."""
+    return round_gate.published(round_no, now)
 
 
 def fetch(round_no: int, get: Callable[[str], dict | None], bases: tuple[str, ...] = DRAND_URLS) -> str | None:

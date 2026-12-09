@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from starlette.concurrency import run_in_threadpool
 
-from emporia import beacon, rand, round_gate
+from emporia import beacon, beacon_clock, rand, round_gate
 from emporia import relay_server as rs
 
 router = APIRouter()
@@ -74,7 +74,7 @@ def miss_ttl(round_no: int, now: float) -> float:
 def signature(round_no: int) -> str | None:
     """The verified signature of a round that has been published, from the cache or drand; else None. A failed
     lookup is remembered for `MISS_TTL_S`; a caller that gets None waits and asks again later."""
-    if not beacon.available(round_no, time.time()):
+    if not beacon.available(round_no, beacon_clock.now()):
         return None
     sig = cached(round_no)
     if sig:
