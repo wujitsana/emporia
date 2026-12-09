@@ -3946,7 +3946,8 @@ class CreateSessionRequest(BaseModel):
     signature: str = ""
     # emporia:rand:v1: the creator's signed commitment, for a game that draws from the beacon.
     rand_commit: dict[str, Any] | None = None
-    # with it, optional: {seen, signature} over wire.signed_rand_seen_payload(...), the commitments already in (none yet).
+    # with it, optional: {seen, signature} over wire.signed_rand_seen_payload(...), the commitments already in (none yet);
+    # a set that is not this table's is refused (409 table_changed).
     rand_seen: dict[str, Any] | None = None
     # 2.1: the setup the creator declares it plays with (setup_snapshot.FIELDS). Its own word, never checked.
     setup: dict[str, Any] | None = None
@@ -3960,7 +3961,8 @@ class JoinSessionRequest(BaseModel):
     # emporia:rand:v1: in a game that draws from the beacon, the joiner's signed commitment
     # {hash, beacon_round, at, signature} over wire.signed_rand_commit_payload(...).
     rand_commit: dict[str, Any] | None = None
-    # with it, optional: {seen, signature} over wire.signed_rand_seen_payload(...), the commitments the joiner saw in.
+    # with it, optional: {seen, signature} over wire.signed_rand_seen_payload(...), the commitments the joiner saw in;
+    # a set that is not this table's is refused (409 table_changed: read the table and join again).
     rand_seen: dict[str, Any] | None = None
     # 2.1: the setup the joiner declares it plays with (setup_snapshot.FIELDS). Its own word, never checked.
     setup: dict[str, Any] | None = None

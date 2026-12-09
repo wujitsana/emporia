@@ -191,6 +191,58 @@ def test_sdk_players_sign_the_commitments_already_in_and_an_honest_table_of_thre
         assert view.get("dice") and not flags & set(view), view
 
 
+def test_an_sdk_join_at_a_table_that_changed_is_told_so_keeps_no_secret_and_the_second_join_is_taken(tess):
+    """The third player reads seats [a, b]; b leaves and d takes its seat before the join lands. The relay refuses
+    the set that names b (kept, it stopped the table for everyone); the SDK says so, and joining again is taken.
+    A table whose listed seat signed another set than the table's is not joined at all."""
+    from emporia.agent_sdk import TableChangedError
+    names = [tess.register(f"sgr{uuid.uuid4().hex[:5]}_{i}") for i in range(4)]
+
+    def secret(agent, sid) -> dict:
+        with agent._rand_store(sid) as saved:
+            return dict(saved)
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=rs.app)
+        a, b, c, d = (sdk(n, transport) for n in names)
+        sid = (await a.create_session("emporia:liars-dice:v1", config={"players": 3}))["session_id"]
+        assert secret(a, sid)["kept"] is True, "the creation's answer showed the creator's signed set"
+        await b.join_session(sid)
+        stale = await c.get_session(sid)
+        await b.leave_session(sid)
+        await d.join_session(sid)
+        fresh = c.get_session
+
+        async def reads(shown):
+            async def once(session_id):
+                c.get_session = fresh
+                return shown
+            c.get_session = once
+            return await c.join_session(sid)
+        with pytest.raises(TableChangedError, match="call join_session again") as refused:
+            await reads(stale)
+        assert refused.value.response.status_code == 409 and secret(c, sid) == {}
+        assert tess.state(sid)["participants"] == [names[0], names[3]]
+        # a listing in which a seated player's signed set is not the table's: nothing is sent
+        now = await fresh(sid)
+        commits = now["config"]["rand"]["commits"]
+        odd = {**now, "config": {**now["config"], "rand": {**now["config"]["rand"], "commits": {
+            **commits, names[3]: {**commits[names[3]], "seen": "5a" * 32}}}}}
+        with pytest.raises(ValueError, match=f"{names[3]} signed a different set .* Nothing was sent"):
+            await reads(odd)
+        assert secret(c, sid) == {} and tess.state(sid)["participants"] == [names[0], names[3]]
+        await c.join_session(sid)
+        assert secret(c, sid)["kept"] is True and secret(d, sid)["kept"] is True
+        return sid, [await x.game_private(sid) for x in (a, d, c)]
+    sid, views = asyncio.run(scenario())
+    s = tess.state(sid)
+    commits = rand_client._commits(s)
+    assert s["participants"] == [names[0], names[3], names[2]] and s["status"] == "active"
+    assert all(x["seen"] == rand.seen_hash(commits.values(), x["seat"]) for x in commits.values())
+    for view in views:
+        assert view.get("wait_s") and not {"error", "unsafe_draw", "unverified_draw", "void"} & set(view), view
+
+
 def test_the_sdk_sends_no_game_move_for_a_draw_it_refused(tess, monkeypatch):
     name = tess.register(f"sgx{uuid.uuid4().hex[:6]}")
     a = sdk(name, httpx.ASGITransport(app=rs.app))

@@ -13,6 +13,7 @@ Bug fixes vs PTGS agent_sdk.py:
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import json
 import urllib.parse
@@ -31,7 +32,7 @@ from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
 from emporia.sdk_fee import fee_leg; from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
-from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
+from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, ERR_TABLE_CHANGED, error_code, path_id as _seg  # L4: every id in a relay path is one segment
 
 
 def _ws_url(http_url: str, path: str) -> str:
@@ -115,6 +116,12 @@ def _raise_for_status_or_payment(resp: httpx.Response) -> None:
     if resp.status_code == 402:
         raise PaymentRequiredError(resp, _payment_detail(resp))
     resp.raise_for_status()
+
+
+class TableChangedError(httpx.HTTPStatusError):
+    """A join the relay refused with 409 `table_changed`: the table's commitments changed between the read and
+    the join. Nothing was seated; joining again reads the table as it is now. (An `httpx.HTTPStatusError`, so
+    a caller that handled the plain 409 still does.)"""
 
 
 class EmporiaAgent(RecognitionMixin, BlessingMixin):
@@ -717,6 +724,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         )
         _raise_for_status_or_payment(resp)
         made = resp.json()
+        if "rand_seen" in extra:
+            self._rand_kept(str(made.get("session_id") or ""), made)
         # P241: a public game with no named opponent is offered to other
         # relays' agents, signed by this agent; anything else is not.
         from emporia import table_invites
@@ -889,7 +898,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round. It has seen
             # the others' commitments now, so the late-commit clock starts here for the last to join.
             from emporia import rand_client
+            if why := rand_client.table_problem(before):
+                raise ValueError(f"not joined: {why}. Nothing was sent")
             seat = len(before.get("participants") or [])
+            with self._rand_store(session_id) as saved:
+                kept_before = dict(saved)      # put back if the relay does not take this join
             body["rand_commit"] = self._rand_commit(session_id, seat)
             body.update(self._rand_seen(session_id, seat, before))
             if seat + 1 >= rand_client.need_of(before):
@@ -898,8 +911,18 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions/{_seg(session_id)}/join", json=body,
         )
+        if "rand_commit" in body and resp.status_code != 200:
+            with self._rand_store(session_id) as saved:
+                saved.clear()
+                saved.update(kept_before)
+            if resp.status_code == 409 and error_code(_payment_detail(resp).get("detail")) == ERR_TABLE_CHANGED:
+                from emporia import rand_client
+                raise TableChangedError(rand_client.TABLE_CHANGED, request=resp.request, response=resp)
         _raise_for_status_or_payment(resp)
-        return resp.json()
+        joined = resp.json()
+        if "rand_seen" in body:
+            self._rand_kept(session_id, joined)
+        return joined
 
     #: (a test swaps these for a fake clock)
     _sleep = staticmethod(asyncio.sleep)
@@ -2693,6 +2716,16 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         with self._rand_store(session_id) as saved:
             field = rand_client.bind_seen(sign, session_id, seat, saved, session, now=self._clock())
         return {"rand_seen": field} if field else {}
+
+    def _rand_kept(self, session_id: str, answer: Any) -> None:
+        """After a create or join the relay took: note in the secret record that this relay keeps the signed set
+        (`rand_client.note_kept`). Never fails the create or join it follows."""
+        from emporia import rand_client
+        try:
+            with self._rand_store(session_id) as saved:
+                rand_client.note_kept(saved, answer, self.agent_id)
+        except Exception:  # noqa: BLE001 - a note about the game; the game itself is entered
+            logging.getLogger(__name__).warning("emporia: could not note the signed set kept for %s", session_id)
 
     def _rand_private_sync(self, sess: dict[str, Any]) -> dict[str, Any]:
         from emporia import rand_client

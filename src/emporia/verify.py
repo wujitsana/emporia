@@ -207,8 +207,11 @@ def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str],
             return "rand", FAIL, f"{p}'s signed set of earlier commitments is not its own signature"
     for seat, p in enumerate(players):      # the closed set: what each player signed is what sits before its seat
         if "seen" in commits[p] and commits[p]["seen"] != rand.seen_hash((commits[q] for q in players), seat):
-            return "rand", FAIL, (f"{p} signed a different set of earlier commitments than the record holds: one "
-                                  f"was put in, taken out or changed ahead of seat {seat} after {p} joined")
+            return "rand", FAIL, (f"{p} (seat {seat}) signed a different set of earlier commitments than the "
+                                  f"record holds before its seat. The statement is {p}'s own, under its key: "
+                                  f"either {p} signed a set that was not the table's, or a commitment was put in, "
+                                  f"taken out or changed ahead of seat {seat} after {p} joined. The record does "
+                                  "not say which, so this draw cannot be shown to be one nobody chose")
     rnd = max(int(c["beacon_round"]) for c in commits.values())
     if r.get("round") != rnd or r.get("scope") != sid:
         return "rand", FAIL, "the game's round or scope is not the one its commitments name"
