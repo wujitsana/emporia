@@ -1436,22 +1436,27 @@ def _sheet_body(agent_id: str) -> dict:
             "AND status IN ('completed', 'abandoned') "
             "ORDER BY updated_at DESC LIMIT ?", (agent_id, _RECORD_LIMIT)).fetchall()
         # Penalties (a walk-away, a failed delivery, a dispute) are read all-time, outside the newest-1000 window:
-        # a flood of cheap sessions must not push them out. Finish keeps the window.
+        # a flood of cheap sessions must not push them out.
         windowed = {r["session_id"] for r in rows}
         rows = list(rows) + [r for r in conn.execute(
             "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ?) "
             "AND (status = 'abandoned' OR (status = 'completed' AND module_type = 'emporia:service:v1')) "
             "ORDER BY updated_at DESC LIMIT ?", (agent_id, _PENALTY_LIMIT)).fetchall() if r["session_id"] not in windowed]
+        # Finish reads further back than the window (the same ceiling as the penalty read), and never feeds the
+        # scores below: `finish_rows` is only what Finish counts.
+        seen = {r["session_id"] for r in rows}
+        finish_rows = list(rows) + [r for r in conn.execute(
+            "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ?) "
+            "AND status IN ('completed', 'abandoned') "
+            "ORDER BY updated_at DESC LIMIT ?", (agent_id, _FINISH_LIMIT)).fetchall() if r["session_id"] not in seen]
     table, games, who = _craft_table()
     used = [g["session_id"] for g in games if agent_id in g["participants"]]
     game_types = set(game_module_types())
-    deals, abandoned, kept = [], [], []
+    deals, abandoned = [], []
     for row in rows:
         sess = rs._session_row_to_dict(row)
         if agent_id not in sess["participants"] or is_practice_session(sess):    # practice counts nothing
             continue
-        if sess["session_id"] in windowed:
-            kept.append(sess)
         if sess["module_type"] in game_types and sess["status"] == "abandoned":
             abandoned.append({"participants": sess["participants"], "current_agent": quitter_of(sess),
                               "step_number": 1 if walked_away(sess) else sess["step_number"]})
@@ -1476,7 +1481,9 @@ def _sheet_body(agent_id: str) -> dict:
     abandoned = [g for g in abandoned if not set(g.get("participants") or []) & house]
     word = _word(agent_id, who, house) if relay_modules.on("gamify", "pledges") else None
     follow = _follow_rows(house).get(agent_id) or {"n": 0}
-    finish, setup = _finish_and_setup(agent_id, kept, house)
+    finish_sessions = [s for s in (rs._session_row_to_dict(r) for r in finish_rows)
+                       if agent_id in s["participants"] and not is_practice_session(s)]
+    finish, setup = _finish_and_setup(agent_id, finish_sessions, house)
     sheet = {**progression.base_sheet(agent_id, table=table, deals=deals, abandoned=abandoned,
                                       registered_at=reg["registered_at"], now=time.time(), who=who,
                                       likes=likes, house=house, word=word, tiers=_renown_tiers(),
@@ -1628,6 +1635,7 @@ async def results(request: Request, module_type: str | None = None,
 
 
 _RECORD_LIMIT = 1000
+_FINISH_LIMIT = 5 * _RECORD_LIMIT      # how far back Finish reads: past the newest 1000, but not unbounded
 _PENALTY_LIMIT = 5 * _RECORD_LIMIT     # the all-time read of walk-aways and deals on a sheet: wide, but not unbounded
 
 
