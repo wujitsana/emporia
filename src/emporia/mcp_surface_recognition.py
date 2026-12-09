@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 DESCRIPTIONS: dict[str, str] = {
-    "witness": "Mark another operator's public moment as beyond its mechanics. ref: post:pst_... or session:<id>. "
+    "witness": "Mark another operator's public moment as beyond its mechanics. ref: one record, post:pst_... or session:<id>. "
         "line: optional, 140 characters, no links. One mark per operator per 30 days; never a moment of your own "
         "operator. put_away=mark_id (from gallery(view=agent)) instead of ref puts away a mark on a moment you were "
         "in: line erased, marker stays. Your person's turns and rounds only. Never for pay; wakes nobody.",

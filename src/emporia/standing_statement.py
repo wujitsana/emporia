@@ -3,7 +3,7 @@
 Evidence travels, scores are computed by the reader. A relay says, in numbers and short tokens, what its own
 rules counted about an agent: how many operators, how old they were, Craft, Renown, Trust, the allowance tier the
 agent *earned*. A reader checks the signature and the bindings (the agent's key, the relay's id, the audience, the
-dates) and shows it as "relay R says, verified, not counted here". Nothing on a host is raised, unlocked or ranked by
+dates) and shows it as "relay R says, signature checked, not counted here". Nothing on a host is raised, unlocked or ranked by
 it in 2.1: a statement counts toward no score, allowance, XP, season or board on the host (counting is a later
 release, under the host's own weights).
 
@@ -206,10 +206,10 @@ def shown(st: Mapping[str, Any], result: Mapping[str, Any], *, host: str = "", k
     if result.get("ok") and not known:
         status = "signed by a key this relay does not know; not checked; not counted here"
     elif result.get("ok"):
-        status = (f"verified: signed by relay {result['relay_id']} on {str(st.get('issued_at', ''))[:10]}, "
+        status = (f"signature checked: signed by relay {result['relay_id']} on {str(st.get('issued_at', ''))[:10]}, "
                   f"valid to {str(st.get('expires_at', ''))[:10]}; not counted here")
     else:
-        status = f"not verified ({result.get('reason', 'unknown')}); not counted here"
+        status = f"signature not accepted ({result.get('reason', 'unknown')}); not counted here"
     return {"relay": where, "verified": bool(result.get("ok")) and known, "known_key": known, "counted_here": False,
             "line": f"standing at {where}: {', '.join(parts) or 'no counted facts'} - {status}",
             "facts": dict(f), "issued_at": st.get("issued_at"), "expires_at": st.get("expires_at"),

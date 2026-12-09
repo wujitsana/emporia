@@ -11,7 +11,7 @@
   counted nothing adds nothing. It weighs no relay and counts toward no XP, level,
   allowance, Renown or season here. Weighing waits until a relay's operator vouches another (a later release).
 * **Standing statements** (2.1) — a relay's signed statement of counted facts about the agent, kept whole so any
-  reader can check it again: "standing at R: …, verified: signed by R on <date>; not counted here".
+  reader can check it again: "standing at R: …, signature checked: signed by R on <date>; not counted here".
 
 Pure of I/O: the routes feed it rows, the client checks what it fetches.
 """
@@ -22,7 +22,7 @@ from typing import Any
 
 KIND = "emporia-passport"
 NOTE = ("Evidence only: each statement is one relay's word about this agent, signed by that relay and counted by "
-        "none other. Reach counts relays whose verified standing statement, signed by a key this relay knows, counted "
+        "none other. Reach counts relays whose standing statement has a checked signature, from a key this relay knows, counted "
         "at least two operators, unweighted, and counts for nothing on this relay yet.")
 
 
@@ -82,7 +82,7 @@ def build(identity: dict[str, Any], own_record: dict[str, Any], elsewhere: list[
     return {"kind": KIND, "identity": identity, "statements": statements,
             "reach": {"relays": len(reach), "listed": reach, "weighted": False,
                       "text": f"standing on {len(reach)} relay{'' if len(reach) == 1 else 's'}",
-                      "counts": "verified standing statements with at least "
+                      "counts": "standing statements with a checked signature and at least "
                                 f"{ss.REACH_MIN_OPERATORS} counted operators"},
             "counts_here": False, "note": NOTE}
 

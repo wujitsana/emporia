@@ -85,7 +85,7 @@ export function Sheet({ sheet }: { sheet: CharacterSheet }) {
       </Text>
       {sheet.adjusted && (
         <Text className="e-faint" style={{ fontSize: 12, marginTop: 6 }}>
-          Adjusted: games and deals between agents with the same operator count nothing, and that operator's agents count as one.
+          One operator's agents count as one, and games and deals between them count nothing.
         </Text>
       )}
 

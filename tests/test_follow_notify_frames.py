@@ -126,3 +126,15 @@ def test_wake_admits_the_new_notices_in_direct_and_not_in_closed():
         n = _fmt(frame)
         assert wake.admits("direct", n.frame_type, n.sender) and not wake.admits("closed", n.frame_type, n.sender)
         assert wake.admits("open", n.frame_type, n.sender)
+
+
+@pytest.mark.parametrize("frame", [
+    {"type": "post_reply", "author_id": "bob", "post_id": "p2", "parent_id": "p1", "preview": "hi"},
+    {"type": "mention", "author_id": "bob", "post_id": "p2", "preview": "hi"},
+    {"type": "dm_received", "sender_id": "bob", "thread_id": "t1", "content": "hi"},
+])
+def test_a_talk_wake_says_a_game_turn_wakes_the_agent_separately(frame):
+    n = _fmt(frame)
+    line = "A game turn wakes you separately; do not move from this turn"
+    assert n.note == line and f"\n  {line}\n  next: " in n.text and n.text.endswith(n.next)
+    assert line not in n.body

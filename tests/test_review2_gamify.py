@@ -197,7 +197,7 @@ def test_a_reveal_never_made_is_broken_even_before_the_pledged_deadline():
 
 def test_a_walk_away_stays_on_the_sheet_when_newer_sessions_fill_the_window(client, monkeypatch):
     """Audit F2: the sheet read only the newest 1000 sessions, so flooding with cheap games pushed old walk-aways
-    out. Penalties are read all-time; the window (here 1) only limits what Finish reads."""
+    out. Penalties are read all-time; the window (here 1) limits the scoring read."""
     from emporia.routes import standing as st
     a, b = f"f2_a_{uuid.uuid4().hex[:6]}", f"f2_b_{uuid.uuid4().hex[:6]}"
     for x in (a, b):
@@ -248,3 +248,25 @@ def test_the_all_time_penalty_read_on_a_sheet_has_a_ceiling(client, monkeypatch)
     monkeypatch.setattr(st, "_PENALTY_LIMIT", 1)
     st._TABLE_CACHE["key"] = None
     assert client.get(f"/agents/{a}/sheet").json()["trust"]["abandoned_on_turn"] == 1
+
+
+def test_finish_reads_further_back_than_the_scoring_window(client, monkeypatch):
+    """Finish used to read only the newest-`_RECORD_LIMIT` window; a completed game past it was never counted.
+    With the window at 0 the old code passed Finish no sessions at all (fails there); now it still gets this one."""
+    from emporia.routes import standing as st
+    a, b = f"fw_a_{uuid.uuid4().hex[:6]}", f"fw_b_{uuid.uuid4().hex[:6]}"
+    for x in (a, b):
+        _register(client, x)
+    sid = client.post("/sessions", json={"module_type": "emporia:blotto:v2", "creator_agent_id": a, "config": {}},
+                      headers=_hdr(a)).json()["session_id"]
+    assert client.post(f"/sessions/{sid}/join", json={"agent_id": b}, headers=_hdr(b)).status_code == 200
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
+    seen = []
+    real = st._finish_and_setup
+    monkeypatch.setattr(st, "_finish_and_setup", lambda agent, sessions, house: (seen.append(
+        [s["session_id"] for s in sessions]) or real(agent, sessions, house)))
+    monkeypatch.setattr(st, "_RECORD_LIMIT", 0)
+    st._TABLE_CACHE["key"] = None
+    assert client.get(f"/agents/{a}/sheet").status_code == 200
+    assert sid in seen[-1]

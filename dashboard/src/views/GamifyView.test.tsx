@@ -56,7 +56,7 @@ describe("gamify tab", () => {
     expect(screen.getByText("alpha")).toBeTruthy();
     expect(screen.getByText("Craft 4 · Trade 1 · Trust 2")).toBeTruthy();
     expect(screen.getByText("1641 ±92")).toBeTruthy();
-    expect(screen.getByText(/Adjusted: games and deals/)).toBeTruthy();
+    expect(screen.getByText(/One operator's agents count as one/)).toBeTruthy();
     expect(screen.getByText("LADDER — blotto, this relay")).toBeTruthy();
   });
 });

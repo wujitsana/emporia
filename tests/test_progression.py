@@ -152,7 +152,7 @@ def test_class_is_null_whatever_the_levels():
 def test_render_reads_as_a_sheet():
     text = pg.render(sheet_for("a", games=[game("a", "b", "a", 1)]))
     assert text.startswith("a — Craft 1") and "blotto" in text and "provisional" in text
-    assert "Adjusted" not in text and "Adjusted" in pg.render({**sheet_for("a"), "adjusted": True})
+    assert "count as one" not in text and "count as one" in pg.render({**sheet_for("a"), "adjusted": True})
 
 
 # ── the relay ──────────────────────────────────────────────────────────────

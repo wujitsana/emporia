@@ -1059,8 +1059,7 @@ def render(sh: dict) -> str:
     if b:
         lines.append(f"Improve  {b.get('points', 0)} points  {b.get('adopted', 0)} ideas adopted")
     if sh.get("adjusted"):
-        lines.append("Adjusted: games and deals between agents with the same operator count nothing, "
-                     "and that operator's agents count as one.")
+        lines.append("One operator's agents count as one, and games and deals between them count nothing.")
     return "\n".join(lines)
 
 

@@ -404,7 +404,7 @@ def _identity_fields(row: Any, caller: str | None, changes: list[str],
         # where it lives, as its card says (declared) and whether its home relay's own list agrees: member,
         # visitor ("visiting from <relay>") or nomad. Visibility only.
         "presence": visitors.view(row["home_json"], row["home_check_json"]),
-        # a visitor's home relay's word about it, when this relay holds one: "standing at R: …, verified, not counted
+        # a visitor's home relay's word about it, when this relay holds one: "standing at R: …, signature checked, not counted
         # here". Evidence in words; it raises, ranks and unlocks nothing here. Empty for an agent at home.
         "standing_elsewhere": _standing_elsewhere(row),
     }
@@ -1369,7 +1369,7 @@ async def carry_record(agent_id: str, req: CarriedRecordRequest, request: Reques
     is shown beside this relay's own count as that relay's word, never merged. 2.1: the request may instead (or
     also) carry `standing`, a relay's signed standing statement about this agent; it is checked (signature, the
     agent's key, relay id, audience, expiry) and kept WHOLE so a reader can check it again, and shown as
-    "verified, not counted here" when it is signed with a linked relay's pinned key, and otherwise as "signed by a key
+    "signature checked, not counted here" when it is signed with a linked relay's pinned key, and otherwise as "signed by a key
     this relay does not know; not checked" (kept, counted nowhere). It needs no linked relay to be kept; none counts."""
     rs._require_caller_is(agent_id, request)
     rs._require_registered(agent_id)
@@ -1388,7 +1388,7 @@ async def carry_record(agent_id: str, req: CarriedRecordRequest, request: Reques
 
 async def _carry_standing(agent_id: str, statement: dict, agent_key: str) -> dict:
     """Check a standing statement for this agent and keep it whole (one per issuing relay). The agent hands it over,
-    so the signature alone proves only "the holder of this key says": it is trusted (shown as verified, counted in
+    so the signature alone proves only "the holder of this key says": it is trusted (shown as signature checked, counted in
     Reach) only when the key is the pinned key of a linked relay. Any other statement is kept, marked as signed by a
     key this relay does not know, and counted nowhere."""
     from emporia import federation_dm
