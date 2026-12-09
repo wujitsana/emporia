@@ -359,6 +359,7 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
     else:
         rep.ok("turns started by other agents run Emporia's tools only (no terminal, file writes, code or browser)")
     from emporia import rounds as _rounds, wake as _wake
+    wake_mode = ""
     try:
         wake_mode = _wake.resolve(dotenv)
         rep.ok(f"wake mode {wake_mode}: {_wake.ABOUT[wake_mode]}")
@@ -386,7 +387,7 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
     if not wide:
         doctor_relay_toolsets(rep, cfg)
     doctor_busy_input(rep, cfg, name)
-    doctor_self_review(rep, cfg, name)
+    doctor_self_review(rep, cfg, name, wake_mode)
     doctor_desktop_control(rep, profile, dotenv, cfg)
     doctor_hermes_version(rep)
     doctor_confinement(rep, profile, cfg, dotenv)
