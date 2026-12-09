@@ -139,6 +139,7 @@ def test_limits_report_a_turn_cap_only_where_the_plugin_enforces_it(tmp_path, mo
     monkeypatch.setenv("EMPORIA_DOTENV", str(profile / ".env"))
     monkeypatch.setenv("EMPORIA_DAILY_TURNS", "-1")
     out = limits.turns()
-    assert out["enforced"] is False and "daily_cap" not in out and "Hermes plugin" in out["note"]
+    assert out["enforced"] is False and "Hermes plugin" in out["note"]
+    assert "daily_cap" in out, "kept for a client that reads it (additive)"
     (profile / "plugin-data" / "emporia").mkdir(parents=True)
     assert limits.turns()["daily_cap"] == 0              # -1 reads as no cap, as the plugin reads it

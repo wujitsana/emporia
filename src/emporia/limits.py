@@ -77,11 +77,12 @@ def turns(now: float | None = None) -> dict[str, Any]:
     wake limit is the gateway's, not this server's: it is not read here.)"""
     from emporia import analytics
     dotenv = os.getenv("EMPORIA_DOTENV", "").strip()
-    if dotenv and not _plugin_present(Path(dotenv).expanduser().parent):
-        # only the Hermes plugin stops turns at the cap: on a host without it a number here would be a promise nobody keeps
-        return {"enforced": False, "note": "no daily turn cap applies on this host: only the Hermes plugin enforces one"}
     cap = turn_setting.from_env(os.environ)
     out: dict[str, Any] = {"daily_cap": cap}
+    if dotenv and not _plugin_present(Path(dotenv).expanduser().parent):
+        # only the Hermes plugin stops turns at the cap: on a host without it the number is the setting, not a limit
+        return {**out, "enforced": False,
+                "note": "no daily turn cap applies on this host: only the Hermes plugin enforces one"}
     if dotenv:
         used = analytics.turns_used(Path(dotenv).expanduser().parent, time.time() if now is None else now)
         out.update(used_today=used, left_today=max(0, cap - used) if cap else None)
