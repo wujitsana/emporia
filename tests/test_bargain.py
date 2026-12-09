@@ -418,7 +418,9 @@ def test_the_client_voids_at_round_time_minus_a_margin_not_after():
     rnd = B.game_round(sess["config"]["rand"]["commits"])
     t = rand.round_time(rnd)
     seen_late = dict(sa, seen_all_at=t - 2)          # inside the margin: too late to trust
-    assert rand_client.private_view(sess, "a", seen_late, now=t - 1)["void"] == "late_commit"
+    assert rand_client.private_view(sess, "a", dict(sa, seen_all_at=t - 8), now=t - 7)["void"] == "late_commit"
+    closed = rand_client.private_view(sess, "a", dict(seen_late), now=t - 1)      # the relay refuses a void by now
+    assert "void" not in closed and "STOP" in closed["error"]
     seen_ok = dict(sa, seen_all_at=t - 30)
     assert "void" not in rand_client.private_view(sess, "a", seen_ok, now=t - 1)
     after = rand_client.private_view(sess, "a", dict(seen_late), now=t + 1, fetch=lambda r, base=None: fake_beacon_sig(r))
@@ -524,8 +526,8 @@ def test_the_players_view_is_computed_client_side_from_its_secret(monkeypatch):
     assert view["values"] == B._as_dict(hand) and view["walk_away"] == walk and view["all_goods_worth"] == 10
     assert view["offers"] == [{"n": 1, "by": "a", "worth_to_you": B.worth(hand, (3, 0, 0))}]
     # a client that first saw the other commitment only after the round voids
-    late = dict(sa, seen_all_at=rand.round_time(rnd) - 1)
-    assert rand_client.private_view(sess, "a", late, now=rand.round_time(rnd) - 0.5)["void"] == "late_commit"
+    late = dict(sa, seen_all_at=rand.round_time(rnd) - 6)
+    assert rand_client.private_view(sess, "a", late, now=rand.round_time(rnd) - 5.5)["void"] == "late_commit"
 
 
 def test_the_mcp_tools_commit_on_create_and_join_and_reveal_from_the_local_secret(monkeypatch, tmp_path):

@@ -18,7 +18,8 @@ does about it, strongest first:
 * `opened_late`: a client that saw the table with a seat still open at the round's time (less the void
   margin) refuses the game: no relay takes a commitment that late (STOP). A machine whose clock runs ahead
   of drand's rounds (`clock_ahead_s`) cannot tell, and gets the advice below instead.
-* `late_commit`: every commitment first seen inside the margin before the round: void, or STOP once it is out.
+* `late_commit`: every commitment first seen inside the margin before the round: void while the relay takes one
+  (until `rand.VOID_CUTOFF_S` before the round), STOP from then on.
 * `_late_set_note`: the set first seen after the round by a client that did not look in between. Nothing shows
   when the last seat came in, so the hand is computed and marked `unverified_draw` (advice). Only a seat after
   this player's own can be in doubt; the last to join has none.
@@ -329,7 +330,7 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
                 "do": "submit_action(session_id, 'void', {'reason': 'late_commit'}) NOW, before the round is "
                       "published: you saw the other commitment too late to trust the draw. After the round the "
                       "relay refuses a void"}
-    if seen.verdict == "stop":                                       # seen inside the margin, and no void was sent
+    if seen.verdict == "stop":                     # seen inside the margin, and no void was sent while one was taken
         return {**base, **stop_message("the last commitment reached this machine only moments before the round was "
                                        "published, and the game was not voided in time")}
     opened = round_gate.sight("open", rnd, rec.get("open_at"), now, clock_ahead or clock_ahead_s)

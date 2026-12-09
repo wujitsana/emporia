@@ -191,9 +191,9 @@ def sight(kind: str, round_no: int, seen_at: float | None, now: float | None = N
           ahead: Callable[[], float | None] | None = None) -> Gate:
     """What a client does about a time it noted (`late`), at `now`. Words are the caller's.
 
-    * `set`: not late: ok. Late and the round is not published: `void`. Late, seen before the round, and the
-      round is out: `stop` (it was not voided in time). First seen after the round: `advice` (nothing shows when
-      the last seat came in).
+    * `set`: not late: ok. Late and the relay still takes a void (`void_closed`): `void`. Late, seen before the
+      round, and the void is closed: `stop` (it was not voided in time). First seen after the round: `advice`
+      (nothing shows when the last seat came in).
     * `open`: late is a `stop`, unless this machine's clock runs ahead of drand's by more than the margin
       (`ahead()`, asked only then): `advice`, with the seconds.
     * `turn`: late is a `stop` only when this machine's clock is known not to run ahead by more than a round;
@@ -202,8 +202,8 @@ def sight(kind: str, round_no: int, seen_at: float | None, now: float | None = N
     if not late(kind, round_no, seen_at):
         return OK
     if kind == "set":
-        if not published(round_no, _now(now)):
-            return Gate("void")
+        if not void_closed(round_no, _now(now)):     # the relay refuses a void from then on: advising one would
+            return Gate("void")                      # send the player into a refusal while the round comes out
         return Gate("advice") if published(round_no, seen_at) else Gate("stop")
     skew = (ahead or beacon_clock.ahead_s)()
     if kind == "open":

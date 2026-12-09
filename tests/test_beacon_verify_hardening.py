@@ -107,7 +107,11 @@ def test_a_commitment_seen_in_the_last_seconds_and_not_voided_is_not_played_on()
     commits = {"a": _commit("h-a", rnd), "me": _commit("h-me", rnd, 1)}
     t = rand.round_time(rnd)
     mine = {"s": "11" * 32, "nonce": "22" * 32, "seat": 1, "hash": "h-me"}
-    assert rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 2), now=t - 1)["void"] == "late_commit"
+    assert rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 8), now=t - 7)["void"] == "late_commit"
+    # between the relay's cutoff and the round a void is refused: none is advised, the true answer is the STOP
+    for now in (t - rand.VOID_CUTOFF_S, t - 2, t - 0.5):
+        closing = rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 5), now=now)
+        assert "void" not in closing and "do" not in closing and "STOP" in closing["error"], (now, closing)
     view = rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 2), now=t + 1, fetch=_fetch)
     assert view["unsafe_draw"] and "values" not in view and "dice" not in view
     ok = rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 40), now=t + 1, fetch=_fetch)
