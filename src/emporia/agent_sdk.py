@@ -700,6 +700,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 # dealt Blotto: the field weights come from a drand round named now, ahead of the game
                 config["weights_round"] = _rand.round_at(self._clock()) + _rand.CLIENT_LEAD_ROUNDS
             extra["rand_commit"] = self._rand_commit(session_id_for(nonce), 0)
+            extra.update(self._rand_seen(session_id_for(nonce), 0, None))
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions",
             json={
@@ -889,6 +890,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             from emporia import rand_client
             seat = len(before.get("participants") or [])
             body["rand_commit"] = self._rand_commit(session_id, seat)
+            body.update(self._rand_seen(session_id, seat, before))
             if seat + 1 >= rand_client.need_of(before):
                 with self._rand_store(session_id) as saved:
                     saved["seen_all_at"] = self._clock()
@@ -2662,6 +2664,17 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             saved.update(rec)
         return commit
 
+    def _rand_seen(self, session_id: str, seat: int, session: dict[str, Any] | None) -> dict[str, Any]:
+        """`{"rand_seen": ...}` for the create or join that carries the commitment just made: this agent's signed
+        word of the commitments already in (`rand_client.bind_seen`), kept with its secret. `{}` when not signed."""
+        from emporia import rand_client
+
+        def sign(sid: str, seat_: int, h: str, seen: str) -> str:
+            return self._sign("rand-seen", sid, self.agent_id, seat_, h, seen)
+        with self._rand_store(session_id) as saved:
+            field = rand_client.bind_seen(sign, session_id, seat, saved, session, now=self._clock())
+        return {"rand_seen": field} if field else {}
+
     def _rand_private_sync(self, sess: dict[str, Any]) -> dict[str, Any]:
         from emporia import rand_client
         with self._rand_store(sess.get("session_id", "")) as saved:
@@ -2692,6 +2705,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             view = await asyncio.to_thread(self._rand_private_sync, session)
             if view.get("void"):
                 raise ValueError("this game is not fair to play: " + view["do"])
+            if view.get("unsafe_draw"):
+                raise ValueError(view["error"])
             if view.get("wait_s") is not None:
                 raise ValueError(f"nothing is dealt yet: {view['note']} (about {view['wait_s']} s)")
         return payload

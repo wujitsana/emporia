@@ -125,6 +125,8 @@ def submit_action(
             view = ms._rand_private(aid, sess)
             if view.get("void"):
                 return fail("this game is not fair to play: " + view["do"])
+            if view.get("unsafe_draw"):
+                return fail(view["error"])
             if view.get("wait_s") is not None:
                 return fail(f"nothing is dealt yet: {view['note']} (about {view['wait_s']} s)")
     if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):

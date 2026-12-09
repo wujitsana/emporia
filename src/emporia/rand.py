@@ -21,10 +21,13 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import Any
 
 LABEL_PUBLIC = "emporia:rand:v1"
 LABEL_PRIVATE = "emporia:rand-private:v1"
+LABEL_SEEN = "emporia:rand-seen:v1"
 
 #: Pinned from the live chain (api.drand.sh/<hash>/info, read 2026-11-06). Verified in
 #: `emporia.beacon` against `PUBLIC_KEY`; the genesis and period are what `round_time` uses.
@@ -82,6 +85,14 @@ def priv(scope: str, seat: int, purpose: str, beacon_sig: bytes, s: bytes) -> by
 def commit_hash(s: bytes, nonce: bytes) -> str:
     """sha256(s || nonce), hex: what a player signs before the round."""
     return hashlib.sha256(s + nonce).hexdigest()
+
+
+def seen_hash(commits: Iterable[dict[str, Any]], seat: int) -> str:
+    """What the player taking `seat` signs with its commitment (`wire.signed_rand_seen_payload`): the
+    commitments of the seats before its own, each as "seat:hash:beacon_round", in seat order. With it the
+    set is closed behind every join: nobody can be put in, or changed, ahead of a player who signed."""
+    rows = sorted((c["seat"], c["hash"], c["beacon_round"]) for c in commits if c["seat"] < seat)
+    return hashlib.sha256(_f(LABEL_SEEN, *(f"{s}:{h}:{r}" for s, h, r in rows))).hexdigest()
 
 
 def new_secret() -> tuple[str, str]:

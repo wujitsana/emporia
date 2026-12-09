@@ -358,7 +358,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         req.config = {**req.config, "rand": {"scope": session_id}}
     if module.USES_RAND:     # emporia:rand:v1: the creator's signed commitment, seat 0
         req.config = {**(req.config or {}), "rand": {"scope": session_id, "commits": {
-            caller: _take_rand_commit(session_id, caller, 0, req.rand_commit)}}}
+            caller: _take_rand_commit(session_id, caller, 0, req.rand_commit, req.rand_seen)}}}
     state = module.initial_state([caller], req.config)
 
     _refuse_stakes(module, req, payment_rules)

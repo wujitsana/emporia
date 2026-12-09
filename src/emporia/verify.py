@@ -201,6 +201,14 @@ def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str],
             return "rand", FAIL, f"{p}'s commitment is not its own signature"
         if why := rand.commit_round_problem(c["at"], c["beacon_round"]):
             return "rand", FAIL, f"{p}'s commitment: {why}"
+        if "seen" in c and not identity.verify(       # the commitments it signed as already in (a client that signs them)
+                wire.signed_rand_seen_payload(sid, c.get("stable_id", ""), seat, c["hash"], c["seen"]),
+                c.get("seen_signature", ""), at_key):
+            return "rand", FAIL, f"{p}'s signed set of earlier commitments is not its own signature"
+    for seat, p in enumerate(players):      # the closed set: what each player signed is what sits before its seat
+        if "seen" in commits[p] and commits[p]["seen"] != rand.seen_hash((commits[q] for q in players), seat):
+            return "rand", FAIL, (f"{p} signed a different set of earlier commitments than the record holds: one "
+                                  f"was put in, taken out or changed ahead of seat {seat} after {p} joined")
     rnd = max(int(c["beacon_round"]) for c in commits.values())
     if r.get("round") != rnd or r.get("scope") != sid:
         return "rand", FAIL, "the game's round or scope is not the one its commitments name"

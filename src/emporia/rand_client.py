@@ -4,6 +4,24 @@ the hand. Nothing here is the relay's: it never receives a secret, a hand or a w
 A player's tools call `make_commit` once (with the create or join), keep the returned record in a
 0600 file next to the agent's keys, and call `private_view` whenever they read the game. The relay
 only ever sees the hash.
+
+**A commitment added late.** A relay could hold one player's commitment back until the round that decides
+the draw is public, then add it: that player would have chosen its secret knowing the draw. What a client
+does about it, strongest first:
+
+* `bind_seen`: with its commitment each player signs the commitments already in, so the set is closed
+  behind it. A commitment put in, taken out or changed ahead of a seated player is refused
+  (`bound_problem`, STOP), and `verify` checks the same from the record.
+* `opened_late`: a client that saw the table with a seat still open at the round's time (less the void
+  margin) refuses the game: no relay takes a commitment that late (STOP).
+* `late_commit`: every commitment first seen inside the margin before the round: void, or STOP once it is out.
+* `_late_set_note`: the set first seen after the round by a client that did not look in between. Nothing shows
+  when the last seat came in, so the hand is computed and marked `unverified_draw` (advice). Only a seat after
+  this player's own can be in doubt; the last to join has none.
+
+A STOP keeps the game finishable: the tools send no further game move for this player, its reveal still goes,
+and the game ends by its clock. A table with a player whose client signs no set, or a relay that drops the
+field, is checked as far as the signed sets go and falls back to the advice for the rest.
 """
 
 from __future__ import annotations
@@ -30,6 +48,39 @@ def make_commit(sign: Callable[[str, int, str, int, str], str], session_id: str,
     at = datetime.fromtimestamp(now, UTC).isoformat()
     commit = {"hash": h, "beacon_round": rnd, "at": at, "signature": sign(session_id, seat, h, rnd, at)}
     return commit, {"s": s, "nonce": nonce, "seat": seat, "hash": h, "beacon_round": rnd}
+
+
+def bind_seen(sign: Callable[[str, int, str, str], str], session_id: str, seat: int, rec: dict[str, Any],
+              sess: dict[str, Any] | None, now: float | None = None) -> dict[str, str] | None:
+    """What a create or join sends as `rand_seen`, next to the commitment just made (`rec`, its secret record):
+    this player's signed word of the commitments already in, `rand.seen_hash` of the seats before its own.
+    `sign(session_id, seat, hash, seen)` signs `wire.signed_rand_seen_payload`. `rec` keeps what was signed
+    (`seen`, `bound`), and when the table was last seen with a seat still open (`open_at`). None when nothing
+    could be signed (a signer that has no such kind yet): the join goes without, and nothing is checked."""
+    sess = sess or {}
+    rec.pop("seen", None)
+    rec.pop("bound", None)
+    if seat + 1 < need_of(sess):
+        rec["open_at"] = time.time() if now is None else now
+    # a table still filling keeps its commitments in the config (its state is the creator's opening one)
+    commits = ((sess.get("config") or {}).get("rand") or {}).get("commits") or _commits(sess)
+    earlier = {p: c for p, c in commits.items() if _seat(c) < seat}
+    if not rec.get("hash") or any(_seat(c) < 0 for c in commits.values()):
+        return None
+    seen = rand.seen_hash(earlier.values(), seat)
+    try:
+        signature = sign(session_id, seat, rec["hash"], seen)
+    except Exception as e:  # noqa: BLE001 - the commitment itself is signed; this one is an addition
+        log.warning("emporia: the commitments already in were not signed for %s: %s", session_id, e)
+        return None
+    rec.update(seen=seen, bound={p: [c["hash"], c["beacon_round"]] for p, c in earlier.items()})
+    return {"seen": seen, "signature": signature}
+
+
+def _seat(commit: Any) -> int:
+    """The seat a stored commitment names, -1 when it names none."""
+    seat = commit.get("seat") if isinstance(commit, dict) else None
+    return seat if isinstance(seat, int) and not isinstance(seat, bool) and seat >= 0 else -1
 
 
 def get_beacon(rnd: int, relay_base: str | None = None, get: Callable[[str], dict | None] = beacon.http_get) -> str | None:
@@ -79,15 +130,61 @@ def late_commit(rec: dict[str, Any], rnd: int) -> bool:
     return rec.get("seen_all_at") is not None and rec["seen_all_at"] >= rand.round_time(rnd) - VOID_MARGIN_S
 
 
-def _late_set_note(rec: dict[str, Any], rnd: int, ready_at: float) -> dict[str, str]:
-    """A commitment set first seen after the round was published (outside the void margin) cannot be told from one
-    the relay held back: the hand is still computed, marked `unverified_draw` (advice, not a guard: nothing here
-    prevents the draw, and no one can prove it was chosen), and kept in this machine's log and secret record for
-    the operator. Each join signing the commitments already in is the 2.1.3 fix (a set no one could add to late)."""
+def opened_late(rec: dict[str, Any], rnd: int) -> bool:
+    """True when this client saw the table with a seat still open at the check time or later. A relay takes a
+    commitment only while the game's round is at least `rand.MIN_LEAD_ROUNDS` (30 s) ahead of its clock, so a
+    table that fills after that was filled by a relay that held a commitment back, or took one, once the draw
+    could be known. Unlike `late_commit` this is seen, not guessed: the game is not played."""
+    return rec.get("open_at") is not None and rec["open_at"] >= rand.round_time(rnd) - VOID_MARGIN_S
+
+
+def _signed_set_kept(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -> bool:
+    """Whether the relay kept the set this player signed (`bind_seen`). A relay that does not know the field
+    drops it; nothing more than before can be checked there, so the checks below stand aside."""
+    return bool(rec.get("seen")) and "seen" in (commits.get(agent_id) or {})
+
+
+def bound_problem(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -> str:
+    """Why the commitments are not the closed set the players signed, or "". Each player signed the commitments
+    of the seats before its own when it committed: this one's (kept in `rec`) must be exactly the ones the game
+    uses there, and every other player's signed set must be the table's too. A difference means a commitment was
+    put in, taken out or changed ahead of a seated player. Whether the signatures are the players' own is
+    `verify`'s check; here the relay's own listing has to agree with itself and with this machine's record."""
+    if not _signed_set_kept(rec, commits, agent_id):
+        return ""
+    if any(_seat(c) < 0 for c in commits.values()):
+        return "a commitment of this game names no seat"
+    if commits[agent_id]["seen"] != rec["seen"]:
+        return "the set of earlier commitments shown under your name is not the one this machine signed"
+    before = {p: [c.get("hash"), c.get("beacon_round")] for p, c in commits.items()
+              if _seat(c) < _seat(commits[agent_id])}
+    bound = rec.get("bound") or {}
+    if changed := sorted(p for p in {*before, *bound} if before.get(p) != bound.get(p)):
+        return (f"the commitment of {', '.join(changed)}, seated before you, is not what this machine signed as "
+                "already in when it joined")
+    if odd := sorted(p for p, c in commits.items()
+                     if "seen" in c and c["seen"] != rand.seen_hash(commits.values(), _seat(c))):
+        return f"{', '.join(odd)} signed a different set of earlier commitments than this game now shows"
+    return ""
+
+
+def _late_set_note(rec: dict[str, Any], rnd: int, ready_at: float, commits: dict[str, Any],
+                   agent_id: str) -> dict[str, str]:
+    """A commitment set first seen after the round was published (outside the void margin), by a client that never
+    saw the table open that late (`opened_late`), cannot be told from one the relay held back: the hand is still
+    computed, marked `unverified_draw` (advice, not a guard: nothing here prevents the draw, and no one can prove
+    it was chosen), and kept in this machine's log and secret record for the operator. The seats before this
+    player's own are not in doubt when it signed them (`bound_problem`): only a later seat can have been added,
+    and the last to join has none."""
     if not (late_commit(rec, rnd) and rec["seen_all_at"] >= ready_at):
         return {}
     why = ("this machine first saw every commitment only after the round was published, so it cannot show that "
            "the draw was fixed before the last commitment was in")
+    if _signed_set_kept(rec, commits, agent_id):
+        after = sorted(p for p, c in commits.items() if _seat(c) > _seat(commits[agent_id]))
+        if not after:
+            return {}
+        why += f" (it signed the seats before its own; {', '.join(after)} joined after it)"
     if rec.get("unverified_draw") != why:
         rec["unverified_draw"] = why
         log.warning("emporia: unverified draw for round %s: %s", rnd, why)
@@ -122,9 +219,10 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     commits = _commits(sess)
     need = need_of(sess)
     if agent_id not in commits or len(commits) < need:
+        rec["open_at"] = now      # the table is still open now: see `opened_late`
         return {"waiting": f"for the other players' commitments ({len(commits)} of {need} in)"}
     note_other_seen(rec, sess, agent_id, now)
-    if why := pin_problem(rec, commits, agent_id):
+    if why := pin_problem(rec, commits, agent_id) or bound_problem(rec, commits, agent_id):
         return stop_message(why)
     data = (sess.get("state") or {}).get("data") or {}
     rnd = max(int(c["beacon_round"]) for c in commits.values())
@@ -138,7 +236,11 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     if late_commit(rec, rnd) and rec["seen_all_at"] < ready_at:      # seen inside the margin, and no void was sent
         return {**base, **stop_message("the last commitment reached this machine only moments before the round was "
                                        "published, and the game was not voided in time")}
-    unverified = _late_set_note(rec, rnd, ready_at)
+    if opened_late(rec, rnd):
+        return {**base, **stop_message(f"this machine saw the table still waiting for a commitment when drand round "
+                                       f"{rnd} was published or about to be, so one was added after the draw could "
+                                       "be known")}
+    unverified = _late_set_note(rec, rnd, ready_at, commits, agent_id)
     if now < ready_at:
         return {**base, "wait_s": round(ready_at - now, 1),
                 "note": "the draw is made when this drand round is published; moves wait for it"}

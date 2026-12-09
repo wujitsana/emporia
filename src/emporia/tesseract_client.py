@@ -243,6 +243,8 @@ class Table:
             return {"success": False, "error": "you are out of this game"}
         if self.aid not in (board.get("pending") or []):
             return {"success": False, "error": f"you already sealed round {board['epoch']}"}
+        if (you := self._private(sess)) and isinstance(you, dict) and you.get("unsafe_draw"):
+            return {"success": False, "error": you.get("error") or you["unsafe_draw"]}     # a draw someone could choose
         epoch = int(board["epoch"])
         clean = core.validate_move(move, T.RULES_SET)
         nonce = commit_reveal.new_nonce()

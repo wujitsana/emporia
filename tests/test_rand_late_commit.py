@@ -1,0 +1,366 @@
+"""A commitment added late (`emporia:rand:v1`): a relay that holds one player's commitment back until the round that
+decides the draw is public, then adds it, would let that player choose its secret knowing the draw.
+
+With its commitment each player signs the commitments already in (`rand_seen`), so the set is closed behind every
+join; the relay stores that and never judges it; the players' clients and `verify` do. What a client does:
+
+* a commitment put in or changed ahead of a seated player: STOP;
+* a table it saw still open when the round was published, which then filled: STOP;
+* a set it first saw after the round without having looked in between: `unverified_draw` (advice), for the seats
+  after its own only;
+* a player who signs no set, or a relay that drops the field: as before, nothing refused that was played before.
+
+The client half drives `rand_client` over a table kept here as the relay keeps one (no network); the relay half
+drives the real routes and `verify_game`. 2.1.1's own code reading such a game is in tests/test_n1_matrix.py."""
+import copy
+import uuid
+
+import pytest
+from conftest import fake_beacon_sig, make_test_commit, make_test_seen, signed_session_body
+from fastapi.testclient import TestClient
+
+from emporia import beacon, rand, rand_client, signing, wire
+from emporia import relay_server as rs
+from emporia.module_sdk import get_interaction_module
+from emporia.modules import liars_dice as LD
+from emporia.relay_server import app
+from emporia.verify import verify_game
+from tests import test_games_pack as GP
+from tests.emporia_helpers import _register_keyed
+
+DICE = "emporia:liars-dice:v1"
+SID = "sess_late"
+T0 = 1_900_000_000.0
+STORED_BEFORE = {"seat", "stable_id", "hash", "beacon_round", "at", "signature"}      # what a relay kept until now
+#: The advice as it was worded before a client signed anything: what a table that cannot be checked still gets.
+ADVICE = ("this machine first saw every commitment only after the round was published, so it cannot show that "
+          "the draw was fixed before the last commitment was in")
+
+
+class Table:
+    """A table as a relay keeps and serves it, and each player's secret record as its tools keep it."""
+
+    def __init__(self, seats: int, keeps_seen: bool = True):
+        self.seats, self.keeps_seen = seats, keeps_seen
+        self.commits: dict = {}
+        self.recs: dict = {}
+
+    def sess(self, commits=None) -> dict:
+        commits = self.commits if commits is None else commits
+        players = sorted(commits, key=lambda p: commits[p]["seat"])
+        config = {"players": self.seats, "dice": 2, "rand": {"scope": SID, "commits": commits}}
+        if len(commits) >= self.seats:
+            data = LD.LiarsDiceModule().initial_state(players, config).data
+        else:       # still filling: the state is the creator's opening one, the commitments are in the config
+            data = {"rand": {"scope": SID, "commits": {p: commits[p] for p in players[:1]}}}
+        return {"session_id": SID, "module_type": DICE, "participants": players, "config": config,
+                "status": "active" if len(commits) >= self.seats else "waiting", "state": {"data": data}}
+
+    def join(self, name: str, at: float, signs: bool = True, shown=None) -> None:
+        """`name` takes the next seat at time `at`, as the tools do it. `signs=False`: a client that signs no set.
+        `shown`: the commitments the relay showed it instead of the real ones."""
+        seat = len(self.commits)
+        before = self.sess(shown) if self.commits else None
+        commit, rec = rand_client.make_commit(lambda *a: "sig", SID, name, seat, now=at)
+        field = rand_client.bind_seen(lambda *a: "seen-sig", SID, seat, rec, before, now=at) if signs else None
+        if seat + 1 >= self.seats:
+            rec["seen_all_at"] = at                      # the last to join has seen every commitment
+        stored = {"seat": seat, "stable_id": name, **commit}
+        if field and self.keeps_seen:
+            stored |= {"seen": field["seen"], "seen_signature": field["signature"]}
+        self.commits = {**self.commits, name: stored}
+        self.recs[name] = rec
+
+    def view(self, name: str, at: float, commits=None) -> dict:
+        return rand_client.private_view(self.sess(commits), name, self.recs[name], now=at,
+                                        fetch=lambda rnd, base=None: fake_beacon_sig(rnd))
+
+    @property
+    def ready(self) -> float:
+        return rand.round_time(max(c["beacon_round"] for c in self.commits.values()))
+
+
+FLAGS = {"error", "unsafe_draw", "unverified_draw", "void"}
+
+
+# ── the client ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_an_honest_table_of_three_plays_with_no_flag():
+    t = Table(3)
+    t.join("a", T0)
+    assert "waiting" in t.view("a", T0 + 1)
+    t.join("b", T0 + 5)
+    assert "waiting" in t.view("a", T0 + 6) and "waiting" in t.view("b", T0 + 6)
+    t.join("c", T0 + 10)
+    # each signed exactly the seats before its own, and the relay kept it with the commitment
+    assert t.recs["a"]["bound"] == {} and set(t.recs["b"]["bound"]) == {"a"} and set(t.recs["c"]["bound"]) == {"a", "b"}
+    assert all(c["seen"] == rand.seen_hash(t.commits.values(), c["seat"]) for c in t.commits.values())
+    assert len({c["seen"] for c in t.commits.values()}) == 3
+    for p in "abc":
+        assert t.view(p, T0 + 20)["wait_s"] > 0
+        view = t.view(p, t.ready + 1)
+        assert len(view["dice"]) == 2 and not FLAGS & set(view), view
+
+
+def test_a_table_seen_open_when_the_round_was_published_and_filled_after_is_refused():
+    """The attack itself: two honest players wait, the round they named is published, and only then does the relay
+    show a third commitment (signed with an earlier time, naming an earlier round, so the game's round is theirs)."""
+    t = Table(3)
+    t.join("a", T0)
+    t.join("b", T0 + 5)
+    ready = t.ready
+    assert "waiting" in t.view("a", ready + 2) and "waiting" in t.view("b", ready + 2)
+    t.join("x", T0 + 2)
+    assert t.ready == ready, "the held-back commitment names a round that is already public"
+    for p in "ab":
+        view = t.view(p, ready + 5)
+        assert "STOP" in view["error"] and "still waiting" in view["unsafe_draw"] and "dice" not in view, view
+    # seen open inside the last seconds before the round counts the same (no relay takes a commitment that late)
+    t2 = Table(3)
+    t2.join("a", T0)
+    t2.join("b", T0 + 5)
+    assert "waiting" in t2.view("a", t2.ready - 4)
+    t2.join("x", T0 + 2)
+    assert "STOP" in t2.view("a", t2.ready + 5)["error"]
+
+
+def test_a_set_first_seen_after_the_round_without_a_look_in_between_is_advice_for_the_later_seats_only():
+    """What stays open: a player that did not look between the last join and the round cannot tell a slow read from
+    a commitment held back. It is told (advice), names the seats that can be in doubt, and the last to join has none."""
+    t = Table(3)
+    t.join("a", T0)
+    t.join("b", T0 + 5)
+    assert "waiting" in t.view("a", T0 + 20) and "waiting" in t.view("b", T0 + 20)      # an early look only
+    ready = t.ready
+    t.join("x", T0 + 2)
+    t.recs["x"]["seen_all_at"] = ready + 3           # when it really came in
+    for p, later in (("a", "b, x"), ("b", "x")):
+        view = t.view(p, ready + 5)
+        assert "error" not in view and len(view["dice"]) == 2, view
+        assert view["unverified_draw"].startswith(ADVICE) and f"{later} joined after it" in view["unverified_draw"]
+        assert t.recs[p]["unverified_draw"] == view["unverified_draw"]
+    last = t.view("x", ready + 5)
+    assert not FLAGS & set(last) and len(last["dice"]) == 2, "nobody sits after the last to join"
+
+
+def test_a_commitment_changed_ahead_of_a_seated_player_stops_it_even_before_its_first_full_view():
+    """Before, a client pinned the others' commitments only at its first full view: a swap between its join and that
+    view went unseen. What it signed at its join is checked now."""
+    t = Table(2)
+    t.join("a", T0)
+    t.join("b", T0 + 5)
+    swapped = {**t.commits, "a": {**t.commits["a"], "hash": "ab" * 32}}
+    view = t.view("b", T0 + 20, swapped)
+    assert "STOP" in view["error"] and "a, seated before you" in view["unsafe_draw"], view
+    assert "wait_s" in t.view("a", T0 + 20), "the table as it really is plays on"
+
+
+def test_a_player_whose_signed_set_is_not_the_tables_stops_the_others():
+    """The relay showed the third player a table without the second: its signed set says so to everyone."""
+    t = Table(3)
+    t.join("a", T0)
+    t.join("b", T0 + 5)
+    t.join("c", T0 + 10, shown={"a": t.commits["a"]})
+    assert t.commits["c"]["seat"] == 2 and t.recs["c"]["bound"].keys() == {"a"}
+    for p in "ab":
+        view = t.view(p, T0 + 20)
+        assert "STOP" in view["error"] and "c signed a different set" in view["unsafe_draw"], view
+    mine = t.view("c", T0 + 20)
+    assert "STOP" in mine["error"] and "b, seated before you" in mine["unsafe_draw"], mine
+    # and a set shown under this player's name that it did not sign
+    t2 = Table(2)
+    t2.join("a", T0)
+    t2.join("b", T0 + 5)
+    forged = {**t2.commits, "b": {**t2.commits["b"], "seen": rand.seen_hash([], 1)}}
+    assert "not the one this machine signed" in rand_client.bound_problem(t2.recs["b"], forged, "b")
+
+
+def test_a_table_with_a_player_who_signs_no_set_is_played_and_keeps_the_advice():
+    t = Table(3)
+    t.join("a", T0)
+    t.join("old", T0 + 5, signs=False)                  # the previous release's client: a commitment, no set
+    t.join("c", T0 + 10)
+    assert set(t.commits["old"]) == STORED_BEFORE and "seen" not in t.recs["old"]
+    assert t.commits["c"]["seen"] == rand.seen_hash(t.commits.values(), 2), "the unsigned seat is in the later set"
+    for p in ("a", "old", "c"):
+        assert rand_client.bound_problem(t.recs[p], t.commits, p) == ""
+        view = t.view(p, T0 + 20)
+        assert view["wait_s"] > 0 and not FLAGS & set(view), view
+    # first seen late, with no look in between: advice, never a refusal; the old client's is worded as before
+    late = Table(3)
+    late.join("a", T0)
+    late.join("old", T0 + 5, signs=False)
+    late.join("c", T0 + 10)
+    for p in ("a", "old"):
+        view = late.view(p, late.ready + 5)
+        assert "error" not in view and len(view["dice"]) == 2 and view["unverified_draw"].startswith(ADVICE), view
+    assert late.view("old", late.ready + 6)["unverified_draw"] == ADVICE
+
+
+def test_a_relay_that_drops_the_field_gets_the_checks_and_the_advice_it_had():
+    t = Table(3, keeps_seen=False)
+    for i, p in enumerate("abc"):
+        t.join(p, T0 + 5 * i)
+    assert all(set(c) == STORED_BEFORE for c in t.commits.values()) and t.recs["c"]["bound"].keys() == {"a", "b"}
+    for p in "abc":
+        view = t.view(p, T0 + 20)
+        assert view["wait_s"] > 0 and not FLAGS & set(view), view
+    # such a relay lets a seated player leave a filling table in any order: what this machine signed is not held
+    # against it there (the pin from the first full view still is)
+    other = {**t.commits, "a": {**t.commits["a"], "hash": "cd" * 32}}
+    assert rand_client.bound_problem(t.recs["c"], other, "c") == ""
+    late = Table(3, keeps_seen=False)
+    for i, p in enumerate("abc"):
+        late.join(p, T0 + 5 * i)
+    view = late.view("a", late.ready + 5)
+    assert view["unverified_draw"] == ADVICE and "error" not in view and len(view["dice"]) == 2, view
+
+
+def test_a_signer_that_refuses_the_new_kind_leaves_the_join_as_it_was():
+    def refuse(*_):
+        raise signing.Refused("no rule for signing 'rand-seen'")
+    _, rec = rand_client.make_commit(lambda *a: "sig", SID, "a", 0, now=T0)
+    assert rand_client.bind_seen(refuse, SID, 0, rec, None, now=T0) is None
+    assert "seen" not in rec and "bound" not in rec
+    assert signing.KINDS["rand-seen"].builder == "signed_rand_seen_payload" and not signing.KINDS["rand-seen"].person
+
+
+def test_the_commitment_payload_is_signed_as_before_and_the_set_is_a_payload_of_its_own():
+    assert wire.signed_rand_commit_payload("s", "st", 1, "h", 7, "t") == {
+        "type": "emporia:rand-commit:v1", "session_id": "s", "stable_id": "st", "seat": 1, "hash": "h",
+        "beacon_round": 7, "at": "t"}
+    assert wire.signed_rand_seen_payload("s", "st", 1, "h", "set") == {
+        "type": "emporia:rand-seen:v1", "session_id": "s", "stable_id": "st", "seat": 1, "hash": "h", "seen": "set"}
+    one = {"seat": 0, "hash": "h0", "beacon_round": 5}
+    two = {"seat": 1, "hash": "h1", "beacon_round": 6}
+    assert rand.seen_hash([two, one], 2) == rand.seen_hash([one, two], 2) != rand.seen_hash([one], 2)
+    assert rand.seen_hash([one, two], 1) == rand.seen_hash([one], 1), "only the seats before its own"
+    assert rand.seen_hash([one], 1) != rand.seen_hash([{**one, "beacon_round": 6}], 1)
+
+
+# ── the relay stores it and never judges it; verify checks it ───────────────────────────────────────────────────
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == fake_beacon_sig(rnd))
+    monkeypatch.setattr(beacon, "bls_available", lambda: True)
+    return TestClient(app, client=("127.0.0.1", 51263))
+
+
+def _hdr(agent):
+    return {"x-emporia-agent-id": agent}
+
+
+def _table(client, signs=(True, True, True), shown=None):
+    """A Liar's dice table filled over the real routes. `signs[seat]`: whether that player sends `rand_seen`;
+    `shown[seat]`: the commitments it signs as already in, in place of the stored ones."""
+    agents = [f"lc{i}_{uuid.uuid4().hex[:6]}" for i in range(len(signs))]
+    for a in agents:
+        _register_keyed(client, a)
+    body = signed_session_body(agents[0], {"module_type": DICE, "config": {"players": len(signs)}})
+    sid = wire.session_id_for(body["nonce"])
+    commit = make_test_commit(sid, agents[0], 0)
+    extra = {"rand_seen": make_test_seen(sid, agents[0], 0, commit)} if signs[0] else {}
+    r = client.post("/sessions", json={**body, "rand_commit": commit, **extra}, headers=_hdr(agents[0]))
+    assert r.status_code == 200, r.text
+    for seat, p in enumerate(agents[1:], start=1):
+        earlier = list(rs.load_session(sid)["config"]["rand"]["commits"].values())
+        commit = make_test_commit(sid, p, seat)
+        seen = make_test_seen(sid, p, seat, commit, (shown or {}).get(seat, earlier))
+        r = client.post(f"/sessions/{sid}/join", headers=_hdr(p),
+                        json={"agent_id": p, "rand_commit": commit, **({"rand_seen": seen} if signs[seat] else {})})
+        assert r.status_code == 200, r.text
+    return sid, agents
+
+
+def _finish(client, sid, agents):
+    order = GP._order(sid)
+    assert GP._act(client, sid, order[0], "bid", {"quantity": 1, "face": 2}).status_code == 200
+    assert GP._act(client, sid, order[1], "liar").status_code == 200
+    for p in agents:
+        assert GP._reveal(client, sid, p).status_code == 200
+    assert rs.load_session(sid)["status"] == "completed"
+    hdr = _hdr(agents[0])
+    return {
+        "session": client.get(f"/sessions/{sid}", headers=hdr).json(),
+        "log": client.get(f"/sessions/{sid}/audit", headers=hdr).json()["chain"],
+        "public_keys": {x: client.get(f"/agents/{x}", headers=hdr).json()["public_key_hex"] for x in agents},
+        "receipts": [], "relay_key": client.get("/health").json()["relay_public_key"],
+        "relay_verdict": next(r for r in client.get("/results", params={"agent_id": agents[0]}).json()["results"]
+                              if r["session_id"] == sid),
+    }
+
+
+def _rand_finding(record):
+    return next(f for f in verify_game(**record)["findings"] if f["check"] == "rand")
+
+
+def test_the_relay_keeps_a_signed_set_with_its_commitment_and_a_join_without_one_as_before(client):
+    sid, agents = _table(client, signs=(True, False, True))
+    s = rs.load_session(sid)
+    commits = s["config"]["rand"]["commits"]
+    assert s["status"] == "active"
+    assert set(commits[agents[1]]) == STORED_BEFORE, "a join that sends no set is stored exactly as it was"
+    for seat in (0, 2):
+        c = commits[agents[seat]]
+        assert set(c) == STORED_BEFORE | {"seen", "seen_signature"}
+        assert c["seen"] == rand.seen_hash(commits.values(), seat)
+    # the game's replayed data holds the commitments as the config does: replaying the config gives the same data
+    assert s["state"]["data"]["rand"]["commits"] == commits
+    replayed = get_interaction_module(DICE).initial_state(s["participants"], s["config"])
+    assert replayed.data["rand"]["commits"] == commits and replayed.data["rand"]["round"] == s["state"]["data"]["rand"]["round"]
+    served = client.get(f"/sessions/{sid}", headers=_hdr(agents[0])).json()
+    assert served["state"]["data"]["rand"]["commits"][agents[2]]["seen"] == commits[agents[2]]["seen"]
+
+
+def test_the_relay_checks_the_signature_of_a_set_and_nothing_else(client):
+    a, b = (f"lj{i}_{uuid.uuid4().hex[:6]}" for i in range(2))
+    for x in (a, b):
+        _register_keyed(client, x)
+    body = signed_session_body(a, {"module_type": DICE, "config": {"players": 2}})
+    sid = wire.session_id_for(body["nonce"])
+    commit = make_test_commit(sid, a, 0)
+    assert client.post("/sessions", json={**body, "rand_commit": commit, "rand_seen": make_test_seen(sid, a, 0, commit)},
+                       headers=_hdr(a)).status_code == 200
+    stored = list(rs.load_session(sid)["config"]["rand"]["commits"].values())
+    commit = make_test_commit(sid, b, 1)
+
+    def join(seen):
+        return client.post(f"/sessions/{sid}/join", json={"agent_id": b, "rand_commit": commit, "rand_seen": seen},
+                           headers=_hdr(b))
+    good = make_test_seen(sid, b, 1, commit, stored)
+    r = join({"seen": "not hex", "signature": good["signature"]})
+    assert r.status_code == 400 and "rand_seen" in r.text
+    assert join({**good, "more": 1}).status_code == 400
+    for forged in (make_test_seen(sid, a, 1, commit, stored),                     # another agent's key
+                   make_test_seen(sid, b, 0, commit, stored),                     # another seat
+                   {**good, "seen": rand.seen_hash([], 1)}):                      # another set than the one signed
+        r = join(forged)
+        assert r.status_code == 403 and "rand_seen" in r.text, r.text
+    assert rs.load_session(sid)["participants"] == [a], "nothing is seated by a refused join"
+    # its own signature over a set that is not the table's: stored as sent, never compared here
+    wrong = make_test_seen(sid, b, 1, commit, [])
+    assert join(wrong).status_code == 200
+    assert rs.load_session(sid)["config"]["rand"]["commits"][b]["seen"] == wrong["seen"] != good["seen"]
+
+
+def test_verify_checks_the_signed_sets_of_a_finished_game(client):
+    sid, agents = _table(client)
+    record = _finish(client, sid, agents)
+    assert verify_game(**record)["verdict"] == "ok" and _rand_finding(record)["status"] == "ok"
+    # a signature that is not the player's own
+    forged = copy.deepcopy(record)
+    theirs = forged["session"]["config"]["rand"]["commits"]
+    theirs[agents[2]]["seen_signature"] = theirs[agents[1]]["seen_signature"]
+    found = _rand_finding(forged)
+    assert found["status"] == "fail" and "signed set of earlier commitments is not its own signature" in found["detail"]
+    # a table with a player that signed no set still checks out
+    sid, agents = _table(client, signs=(True, False, True))
+    assert _rand_finding(_finish(client, sid, agents))["status"] == "ok"
+
+
+def test_verify_fails_a_game_whose_player_signed_another_set_than_the_record_holds(client):
+    """The third player was shown a table without the second and signed that: the record cannot hide it."""
+    sid, agents = _table(client, shown={2: []})
+    found = _rand_finding(_finish(client, sid, agents))
+    assert found["status"] == "fail" and f"{agents[2]} signed a different set" in found["detail"], found
