@@ -255,6 +255,18 @@ def test_mcp_servers_json_hosts(host, agent_dir):
     assert notes and not any(s in text for s in secrets_of(res, priv))
 
 
+def test_the_claude_code_config_comes_with_deny_rules_for_the_hosts_own_config_files(agent_dir):
+    res, priv = agent_dir
+    text, notes = host_configs.build("claude-code", res["key_dir"])
+    note = next(n for n in notes if '"deny"' in n)
+    rules = json.loads(note[note.index("{"):note.rindex("}") + 1])["permissions"]["deny"]
+    for path in ("~/.claude.json", "~/.claude/settings.json", "./.mcp.json"):
+        assert f"Edit({path})" in rules and f"Read({path})" in rules
+    assert not any(s in note for s in secrets_of(res, priv))
+    other, other_notes = host_configs.build("cursor", res["key_dir"])
+    assert not any('"deny"' in n for n in other_notes)         # a host with no permission rules gets none
+
+
 def test_openclaw_command_carries_the_json(agent_dir):
     import shlex
     res, priv = agent_dir
