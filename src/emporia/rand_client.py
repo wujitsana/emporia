@@ -140,6 +140,133 @@ def get_beacon(rnd: int, relay_base: str | None = None, get: Callable[[str], dic
     return beacon.fetch(rnd, get)
 
 
+# ── every signature a move depends on, checked here (the single reader of signatures on the client) ─────────
+
+
+def checked_beacons(sess: dict[str, Any], rec: dict[str, Any] | None, relay_base: str | None = None,
+                    fetch: Callable[..., str | None] = get_beacon, now: float | None = None,
+                    own: tuple[int, str] | None = None) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """`(data, overlay, why)`: the game's state as this client may play on it.
+
+    A relay keeps copies of the drand signatures a game uses (`rand.beacon_sig`, the game's own round; `rand.beacons`,
+    a round per turn) and serves values drawn from them (a gate, an opening, pulses, field weights). `verify` checks
+    the stored record after the game; a value shown to one player during it is checked only here:
+
+    * every stored signature is checked against the pinned chain (`beacon.verify`), once: checked rounds are
+      remembered in the secret record `rec` (`checked`). The game's own round must be the signature this client
+      read and verified itself (`own`: `(round, signature)`), and the round the commitments name.
+    * the game's module then recomputes what the state shows of the draws from those checked signatures alone
+      (`InteractionModule.draw_check`), asking for a round the relay shows as drawn but does not store yet
+      (read by this client, relay cache first, then drand: `fetch`).
+
+    `data` is the served state data with only checked signatures in its `rand` block and the recomputed values
+    laid over the served ones; `overlay` is those values alone (`lay_checked` puts them on the session a tool
+    reads). `why` is "" or why this game is not played (a STOP): a stored signature that is not the beacon's, or a
+    served draw the beacon does not give. A game with no module here, or none of these values, comes back as served."""
+    from emporia import rand_game
+    served = rand_game.session_data(sess)
+    r = served.get("rand")
+    mod = module_of(sess)
+    if not isinstance(r, dict) or mod is None:
+        return served, {}, ""
+    cache: dict[str, str] = rec.setdefault("checked", {}) if isinstance(rec, dict) else {}
+
+    def is_beacons(rnd: int, sig: Any) -> bool:
+        """`sig` is drand's signature of `rnd`: it verifies, or it is the one this client reads for the round."""
+        if not isinstance(sig, str):
+            return False
+        if cache.get(str(rnd)) == sig:
+            return True
+        if not (beacon.verify(rnd, sig) or fetch(rnd, relay_base) == sig):
+            return False
+        cache[str(rnd)] = sig
+        return True
+
+    module = mod()
+    mine = own[0] if own else module.creation_round(served)
+    if own:
+        cache[str(own[0])] = own[1]
+        if r.get("round") not in (None, own[0]):
+            return served, {}, (f"the round this relay keeps for the game ({r.get('round')}) is not the one the "
+                                f"commitments name ({own[0]})")
+    stored = {str(k): v for k, v in (r.get("beacons") or {}).items()}
+    if r.get("beacon_sig") and mine:
+        if stored.get(str(mine), r["beacon_sig"]) != r["beacon_sig"]:
+            return served, {}, f"this relay keeps two signatures for drand round {mine}"
+        stored[str(mine)] = r["beacon_sig"]
+    for k, sig in stored.items():
+        if not k.isdigit() or int(k) < 1 or not is_beacons(int(k), sig):
+            return served, {}, (f"the signature this relay keeps for drand round {k} is not the beacon's (checked "
+                                "against the pinned chain)")
+
+    keep = {k: cache[k] for k in stored}
+
+    def sig_of(rnd: Any, read: bool = False) -> bytes:
+        """The checked signature of `rnd`, b"" if this client has none. `read`: when the state stores none, read the
+        round here (the relay showed a draw from it before storing it)."""
+        if isinstance(rnd, bool) or not isinstance(rnd, int) or rnd < 1:
+            return b""
+        if str(rnd) not in cache and read and (sig := fetch(rnd, relay_base)):
+            cache[str(rnd)] = sig
+        if str(rnd) not in cache:
+            return b""
+        keep[str(rnd)] = cache[str(rnd)]         # a round the game's module used: `data` carries it
+        return bytes.fromhex(cache[str(rnd)])
+
+    def block() -> dict[str, Any]:
+        return {**r, "beacon_sig": cache.get(str(mine)) if mine else None,
+                **({"beacons": dict(keep)} if "beacons" in r else {})}
+
+    overlay, why = module.draw_check({**served, "rand": block()}, sig_of, time.time() if now is None else now)
+    return {**served, "rand": block(), **overlay}, overlay, why
+
+
+def lay_checked(sess: dict[str, Any], overlay: dict[str, Any] | None) -> None:
+    """Put the values this client recomputed (`checked_beacons`) over the served ones, in place, on the session a
+    tool goes on to read: the gate, the open channels, the board, the weights it shows and checks a move against are
+    then the beacon's, whatever the relay served."""
+    data = (sess.get("state") or {}).get("data")
+    if overlay and isinstance(data, dict):
+        data.update(overlay)
+
+
+def served_draw_problem(sess: dict[str, Any], relay_base: str | None = None,
+                        fetch: Callable[..., str | None] = get_beacon, now: float | None = None) -> str:
+    """For a game whose draw is public and named at its creation (dealt Blotto's field weights; no secret, so no
+    private view): why no move is committed on what this relay shows, or "". The checked values are laid over the
+    session in place (`lay_checked`)."""
+    before = dict((sess.get("state") or {}).get("data") or {})
+    scope = (before.get("rand") or {}).get("scope")
+    if scope and scope != sess.get("session_id"):
+        return stop_message(SCOPE_PROBLEM)["error"]
+    _, overlay, why = checked_beacons(sess, None, relay_base, fetch, now)
+    lay_checked(sess, overlay)
+    if why:
+        return stop_message(why)["error"]
+    unread = sorted(k for k, v in overlay.items() if v is None and before.get(k) is not None)
+    return (f"what this relay shows of the draw ({', '.join(unread)}) could not be checked against the beacon yet: "
+            "try again in a moment") if unread else ""
+
+
+#: What a STOP says when the relay serves a draw scope that is not this game's id (every draw is bound to it).
+SCOPE_PROBLEM = ("this relay names another game as the scope of this game's draws, so a hand computed here would not "
+                 "be the one the game scores")
+
+
+def identity_problem(sess: dict[str, Any], rec: dict[str, Any], mine: dict[str, Any]) -> str:
+    """Why the game and the seat a draw would be computed for are not this player's, or "". Every draw is bound to
+    the game's id (its scope) and to the seat the player signed: a relay that serves another scope, or lists this
+    player under another seat, has it compute a hand that is not its own. The stored record keeps the right ones,
+    so `verify` would not show it. The seat is checked for a record that holds a signed set (`seen`): its seat is
+    the one this machine signed with the join the relay took."""
+    if r_scope(sess) != str(sess.get("session_id") or ""):
+        return SCOPE_PROBLEM
+    if rec.get("seen") and "seat" in mine and mine["seat"] != rec.get("seat"):
+        return (f"this relay lists you in seat {mine['seat']}, and this machine signed seat {rec.get('seat')}, so a "
+                "hand computed here would not be yours")
+    return ""
+
+
 def _commits(sess: dict[str, Any]) -> dict[str, Any]:
     return (((sess.get("state") or {}).get("data") or {}).get("rand") or {}).get("commits") \
         or ((sess.get("config") or {}).get("rand") or {}).get("commits") or {}
@@ -155,6 +282,44 @@ def need_of(sess: dict[str, Any]) -> int:
     """How many commitments the game waits for: two for Bargain, its `players` setting for the rest."""
     cls = module_of(sess)
     return cls().seats(sess.get("config") or {}) if cls else 2
+
+
+# ── which moves wait on the draw check (one rule for every game and every tool) ─────────────────────────────
+
+#: The actions that go out whatever the draw check says, unless a game's module names its own
+#: (`InteractionModule.DRAW_FREE_ACTIONS`): a reveal opens what was fixed before the draw could be known, and a void
+#: is the way out of a game whose draw cannot be trusted.
+DRAW_FREE_ACTIONS = ("reveal", "void")
+
+
+def checks_draw(cls: Any, action_type: str) -> bool:
+    """Whether `action_type` of the game module `cls` is sent only once this player's draw check has passed: every
+    action of a game that draws (`USES_RAND`) except the ones named free of it. There is no list of verbs to keep:
+    a new game's moves are checked without anyone adding them anywhere."""
+    return bool(getattr(cls, "USES_RAND", False)) \
+        and action_type not in getattr(cls, "DRAW_FREE_ACTIONS", DRAW_FREE_ACTIONS)
+
+
+def move_refusal(view: Any, wait: bool = True) -> str:
+    """Why this player's tools send no move on `view` (what `private_view` answered), or "": the game is to be
+    voided, its draw is not safe (a STOP), or (`wait`) nothing is dealt yet. Any other view lets the move go: the
+    relay's own answer is the better one."""
+    if not isinstance(view, dict):
+        return ""
+    if view.get("void") and view.get("do"):
+        return "this game is not fair to play: " + view["do"]
+    if view.get("unsafe_draw"):
+        return view.get("error") or view["unsafe_draw"]
+    if wait and view.get("wait_s") is not None:
+        return f"nothing is dealt yet: {view.get('note')} (about {view['wait_s']} s)"
+    return ""
+
+
+def may_move(cls: Any, action_type: str, view_of: Callable[[], Any], wait: bool = True) -> str:
+    """Why `action_type` is not sent now, or "": the one question every tool asks before it signs a move of a game
+    that draws (the MCP move tool, the SDK, the Tesseract client). `view_of()` reads this player's private view and is
+    called only for an action the check covers (`checks_draw`)."""
+    return move_refusal(view_of(), wait) if checks_draw(cls, action_type) else ""
 
 
 def note_other_seen(rec: dict[str, Any], sess: dict[str, Any], agent_id: str, now: float | None = None) -> None:
@@ -317,10 +482,13 @@ def stop_message(why: str) -> dict[str, str]:
 def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None,
                  relay_base: str | None = None, now: float | None = None,
                  fetch: Callable[..., str | None] = get_beacon,
-                 clock_ahead: Callable[[], float | None] | None = None) -> dict[str, Any]:
+                 clock_ahead: Callable[[], float | None] | None = None,
+                 checked: dict[str, Any] | None = None) -> dict[str, Any]:
     """What `agent_id` may read of its own Bargain v2 hand, computed here from its secret and the
     beacon. `rec` (the secret record) is updated in place (first-seen time, the verified beacon).
-    `clock_ahead` stands in for `clock_ahead_s` (tests never touch the network)."""
+    `clock_ahead` stands in for `clock_ahead_s` (tests never touch the network). `checked`, when given, is filled
+    with the values of the served state this machine recomputed from signatures it checked (`checked_beacons`): the
+    caller lays them over the session it reads (`lay_checked`)."""
     from emporia.modules import bargain as BG
     now = time.time() if now is None else now
     if rec is None:
@@ -371,11 +539,21 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     if mine.get("hash") and rec.get("hash") and mine["hash"] != rec["hash"]:
         return {"error": "the secret kept on this machine is not the one the relay holds for this game: nothing here "
                          "can be computed for you. Tell your person (a second join or another install replaced it)"}
-    seat = int(mine.get("seat", rec["seat"]))
+    if why := identity_problem(sess, rec, mine):         # the scope and the seat every draw is bound to
+        return {**base, **stop_message(why)}
+    seat = int(rec["seat"] if rec.get("seen") else mine.get("seat", rec["seat"]))
+    # Every signature the game's state holds, and what it shows of the draws, checked here before anything is read
+    # from them: from here on `data` holds checked signatures and values this machine computed from them.
+    data, overlay, why = checked_beacons(sess, rec, relay_base, fetch, now, own=(rnd, sig))
+    if checked is not None:
+        checked.update(overlay)
+    if why:
+        return {**base, **stop_message(why)}
     mod = module_of(sess)
     if mod is not None and hasattr(mod, "private"):      # the game's own reading of what only this player knows
+        own_sess = {**sess, "state": {**(sess.get("state") or {}), "data": data}}
         return {**base, **mod().private(data, r_scope(sess), seat, bytes.fromhex(sig),
-                                        bytes.fromhex(rec["s"]), sess)}
+                                        bytes.fromhex(rec["s"]), own_sess)}
     hand, walk = BG.draw(r_scope(sess), seat, bytes.fromhex(sig), bytes.fromhex(rec["s"]))
     pool = BG._as_vec(data.get("pool") or BG.POOL)
     return {**base, "values": BG._as_dict(hand), "total": BG.TOTAL, "walk_away": walk,

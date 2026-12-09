@@ -141,19 +141,13 @@ def submit_action(
     if why:
         return fail(why)
     if getattr(cls, "USES_RAND", False):
+        from emporia import rand_client
         if action_type == "reveal" and "move" not in (payload or {}):   # (a sealed bid's reveal carries its move)
             # the secret never leaves this machine until now
-            from emporia import rand_client
             with _commitments(ms._rand_file(aid, session_id)) as saved:
                 payload = rand_client.reveal_payload(dict(saved)) or payload
-        elif action_type in ("offer", "accept", "decline", "bid", "liar", "commit", "drop"):
-            view = ms._rand_private(aid, sess)
-            if view.get("void"):
-                return fail("this game is not fair to play: " + view["do"])
-            if view.get("unsafe_draw"):
-                return fail(view["error"])
-            if view.get("wait_s") is not None:
-                return fail(f"nothing is dealt yet: {view['note']} (about {view['wait_s']} s)")
+        elif why := rand_client.may_move(cls, action_type, lambda: ms._rand_private(aid, sess)):
+            return fail(why)      # every move of a game that draws: void it, STOP, or nothing is dealt yet
     if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
         data = (sess.get("state") or {}).get("data") or {}
         if why := _move_problem(sess.get("module_type", ""), data, dict(payload or {}), aid):
@@ -263,6 +257,10 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
     if runner:
         return runner
     data = (sess.get("state") or {}).get("data") or {}
+    if data.get("dealt"):       # dealt weights: the ones the beacon gives, checked on this machine before a commit
+        from emporia import rand_client
+        if why := rand_client.served_draw_problem(sess, ms._base()):
+            return fail(f"{why}. Nothing was committed")
     rnd = str(data.get("round", 1))
     try:
         call_pct = calls.pct_of(call)

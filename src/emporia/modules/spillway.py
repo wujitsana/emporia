@@ -722,10 +722,38 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
         late, winner = view["to_move"], next(p for p in participants if p != view["to_move"])
         return True, final_outcome(winner, "won", "timeout", reason=f"{late} did not move in time", points={winner: 1, late: -1}, moves=n)
 
+    def draw_check(self, data: dict[str, Any], sig_of: Any, now_ts: float) -> tuple[dict[str, Any], str]:
+        """A player's client: the opening, the first mover, this turn's gate and the open channels, drawn here from
+        signatures the client checked (`rand_client.checked_beacons`), never read from what the relay serves. A
+        served opening or gate that is not the beacon's is a STOP. A gate the relay shows as drawn from a round it
+        has not stored yet is drawn from the round as this client reads it; one it cannot read is not ready here."""
+        r = data.get("rand") or {}
+        rnd = r.get("round")
+        if len(data.get("seats") or []) < 2 or not rnd or not sig_of(rnd):
+            return {}, ""
+        moves = data.get("moves") or []
+        gate_round = moves[-1]["round"] if moves else rnd
+        beacons = dict(r.get("beacons") or {})
+        if sig := sig_of(gate_round, read=bool(data.get("gate_ready"))):
+            beacons[str(gate_round)] = sig.hex()
+        # the opening is dealt again from the game's own round, whatever the state says it was
+        view = _view({**data, "opening": None, "rand": {**r, "beacons": beacons}})
+        if view is None:
+            return {}, ""
+        overlay = {"opening": view["opening"], "board": board_rows(view["grid"]), "to_move": view["to_move"],
+                   "gate": view["gate"], "gate_ready": view["gate_ready"], "open": view["open"]}
+        if data.get("opening") and data["opening"] != view["opening"]:
+            return overlay, ("this relay shows an opening or a first mover that drand round "
+                             f"{rnd} does not give")
+        if data.get("gate_ready") and view["gate_ready"] and view["needs_gate"] and data.get("gate") != view["gate"]:
+            return overlay, (f"this relay shows the gate on channel {data.get('gate')}, and drand round {gate_round} "
+                             f"puts it on channel {view['gate']}")
+        return overlay, ""
+
     def private(self, data: dict[str, Any], scope: str, seat: int, sig: bytes, s: bytes,
                 sess: dict[str, Any]) -> dict[str, Any]:
         """Nothing in Spillway is hidden: a player's own view is the public one (so the client does not fall back to
-        another game's hand)."""
+        another game's hand). `data` is the state as the player's client checked it (`draw_check`)."""
         view = _view(data)
         if view is None:
             return {"note": "the opening is dealt when the game's drand round is published"}

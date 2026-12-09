@@ -2613,6 +2613,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             raise ValueError(why)
         sess = await self.get_session(session_id)
         data = (sess.get("state") or {}).get("data") or {}
+        if data.get("dealt"):       # dealt weights: the ones the beacon gives, checked on this machine before a commit
+            from emporia import rand_client
+            if why := await asyncio.to_thread(rand_client.served_draw_problem, sess, self.relay_url, self._rand_fetch,
+                                              self._clock()):
+                raise ValueError(f"{why}. Nothing was committed")
         rnd, module_type = str(data.get("round", 1)), sess.get("module_type", "")
         call_pct, v2 = calls.pct_of(call), calls.takes_calls(module_type)
         if call_pct is not None and not v2:
@@ -2729,12 +2734,14 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     def _rand_private_sync(self, sess: dict[str, Any]) -> dict[str, Any]:
         from emporia import rand_client
+        checked: dict[str, Any] = {}
         with self._rand_store(sess.get("session_id", "")) as saved:
             rec = dict(saved) if saved else None
             view = rand_client.private_view(sess, self.agent_id, rec, relay_base=self.relay_url,
-                                            now=self._clock(), fetch=self._rand_fetch)
+                                            now=self._clock(), fetch=self._rand_fetch, checked=checked)
             if rec is not None:
                 saved.update(rec)
+        rand_client.lay_checked(sess, checked)     # what `sess` shows of the draws: as this machine checked it
         return view
 
     async def game_private(self, session_id: str) -> dict[str, Any]:
@@ -2753,14 +2760,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if action_type == "reveal" and "move" not in (payload or {}):      # (a sealed bid's reveal carries its move)
             with self._rand_store(session_id) as saved:
                 return rand_client.reveal_payload(dict(saved)) or payload
-        if action_type in ("offer", "accept", "decline", "bid", "liar", "commit", "drop"):
-            view = await asyncio.to_thread(self._rand_private_sync, session)
-            if view.get("void"):
-                raise ValueError("this game is not fair to play: " + view["do"])
-            if view.get("unsafe_draw"):
-                raise ValueError(view["error"])
-            if view.get("wait_s") is not None:
-                raise ValueError(f"nothing is dealt yet: {view['note']} (about {view['wait_s']} s)")
+        if rand_client.checks_draw(self._game_module(session.get("module_type", "")), action_type):
+            view = await asyncio.to_thread(self._rand_private_sync, session)     # every move of a game that draws
+            if why := rand_client.move_refusal(view):
+                raise ValueError(why)
         return payload
 
     # ------------------------------------------------------------------ #

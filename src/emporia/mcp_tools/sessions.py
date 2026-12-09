@@ -236,13 +236,17 @@ def _rand_kept(aid: str, session_id: str, answer: Any) -> None:
 
 
 def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
-    """A Bargain v2 player's own hand, computed on this machine from its secret and the beacon."""
+    """A Bargain v2 player's own hand, computed on this machine from its secret and the beacon. What `sess` shows of
+    the game's draws (a gate, a board, an opening) is replaced, in place, by what this machine computed from the
+    signatures it checked (`rand_client.checked_beacons`): a tool that goes on to read `sess` reads those."""
     from emporia import rand_client
+    checked: dict[str, Any] = {}
     with _commitments(_rand_file(aid, sess.get("session_id", ""))) as saved:
         rec = dict(saved) if saved else None
-        view = rand_client.private_view(sess, aid, rec, relay_base=ms._base())
+        view = rand_client.private_view(sess, aid, rec, relay_base=ms._base(), checked=checked)
         if rec is not None:
             saved.update(rec)
+    rand_client.lay_checked(sess, checked)
     return view
 
 
