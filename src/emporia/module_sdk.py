@@ -274,6 +274,17 @@ class InteractionModule(ABC):
         return SessionState(data={**state.data, "rand": r}, current_agent=state.current_agent,
                             step_number=state.step_number, metadata=state.metadata)
 
+    def turn_watch(self, data: dict[str, Any], me: str, now_ts: float) -> dict[str, Any] | None:
+        """A game with a draw per turn tells a player's client which turn it waits on and which rounds the turns
+        already made named, so the client can check for itself that no round was named after it could be known
+        (`rand_client.turn_sight`): `{"open": key | None, "named": {key: round}}`. `open` is the turn another
+        player still has to make now (None when none, or when only `me` is waited on); `named` holds, for each
+        turn another player completed, the round it named, and only where the relay took that round against its
+        clock when the turn was completed (a move; a set of seals every seat signed, never one a deadline closed).
+        A key reads as a phrase ("move 5", "the seals of round 2"). `data` is the state as served. None: no draw
+        per turn, or nothing to watch yet."""
+        return None
+
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
         """A client-side hook, pure: the payload the agent's tools sign for `action_type`, with what the

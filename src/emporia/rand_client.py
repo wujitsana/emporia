@@ -18,6 +18,8 @@ does about it, strongest first:
 * `opened_late`: a client that saw the table with a seat still open at the round's time (less the void
   margin) refuses the game: no relay takes a commitment that late (STOP). A machine whose clock runs ahead
   of drand's rounds (`clock_ahead_s`) cannot tell, and gets the advice below instead.
+* `turn_sight`: the same sight per turn, in a game with a draw per turn: a turn seen not yet made when the round it
+  then named was published or about to be (STOP; advice where this machine's clock cannot be vouched for).
 * `late_commit`: every commitment first seen inside the margin before the round: void while the relay takes one
   (until `rand.VOID_CUTOFF_S` before the round), STOP from then on.
 * `_late_set_note`: the set first seen after the round by a client that did not look in between. Nothing shows
@@ -210,6 +212,71 @@ def _skew_note(rec: dict[str, Any], rnd: int, ahead: float) -> dict[str, str]:
             "unverified_note": "Play is allowed; tell your person that this machine's clock needs setting"}
 
 
+def turn_sight(rec: dict[str, Any], watch: Any, now: float,
+               clock_ahead: Callable[[], float | None] | None = None) -> dict[str, str]:
+    """The per-turn form of `opened_late`, for a game with a draw per turn (`module.turn_watch`): a move, or a full
+    set of seals, names the round its next draw comes from, and the relay takes it only `rand.MIN_TURN_LEAD_ROUNDS`
+    ahead of its clock. Nothing but that clock says so: a relay working with a player could record a move late,
+    with a round chosen among those already public (the other side's gate, an epoch's pulses). So each time this
+    client reads the game while another player's turn is not made, it notes the time (`rec["turn_open"]`); when the
+    turn appears, the round it names must lie ahead of every such sight. One that does not was named after it could
+    be known: a STOP, with the words `opened_late` uses. A machine whose clock runs ahead of drand's, or that could
+    not ask drand, cannot tell and gets the advice (`unverified_draw`) instead. A client that did not look while
+    the turn was open learns nothing, as with the table's commitments.
+
+    Returns what the view carries: `stop_message(...)`, the advice, or {}. Client only: nothing is sent, and no
+    field is read that an earlier relay does not serve."""
+    if not isinstance(watch, dict):
+        return {}
+    named = watch.get("named") if isinstance(watch.get("named"), dict) else {}
+    seen = rec.get("turn_open") if isinstance(rec.get("turn_open"), dict) else {}
+    out: dict[str, str] = {}
+    for key in sorted(seen):
+        rnd = named.get(key)
+        if not round_gate.is_round(rnd):
+            continue                                  # still open (or gone from the view): nothing to compare yet
+        gate = round_gate.sight("turn", rnd, seen[key], now, clock_ahead or clock_ahead_s)
+        if gate.verdict == "stop":                    # kept: the same answer on every later read
+            rec["turn_open"] = seen
+            return stop_message(f"this machine saw {key} still waiting to be made when drand round {rnd}, which it "
+                                "then named for the next draw, was published or about to be, so the round was named "
+                                "after the draw could be known")
+        if gate.verdict == "advice":
+            out = _turn_skew_note(rec, key, rnd, gate.ahead)
+        else:
+            seen = {k: v for k, v in seen.items() if k != key}     # named in time: nothing more to watch
+    waits = watch.get("open")
+    if isinstance(waits, str) and waits and waits not in named:
+        seen = {**seen, waits: now}                   # the latest sight is the one that binds
+    if seen or "turn_open" in rec:
+        rec["turn_open"] = seen
+    return out
+
+
+def _turn_skew_note(rec: dict[str, Any], key: str, rnd: int, ahead: float | None) -> dict[str, str]:
+    """What a turn that reads as named late gets on a machine that cannot vouch for its own clock: advice, and the
+    reason kept in this machine's log and secret record."""
+    clock = (f"this machine's clock runs about {int(ahead)} s ahead of drand's rounds" if ahead is not None
+             else "this machine could not compare its clock with drand's rounds")
+    why = f"{clock}, so it cannot show whether {key}, which it saw still waiting, named drand round {rnd} in time"
+    if rec.get("unverified_draw") != why:
+        rec["unverified_draw"] = why
+        log.warning("emporia: unverified draw for round %s: %s", rnd, why)
+    return {"unverified_draw": why,
+            "unverified_note": "Play is allowed; tell your person that this machine's clock needs checking"}
+
+
+def _watch(mod: Any, sess: dict[str, Any], agent_id: str, now: float) -> Any:
+    """What the game says of its turns for `turn_sight`, or None (no draw per turn, or a state it cannot read)."""
+    from emporia import rand_game
+    if mod is None or not hasattr(mod, "turn_watch"):
+        return None
+    try:
+        return mod().turn_watch(rand_game.session_data(sess), agent_id, now)
+    except Exception:  # noqa: BLE001 - a check on top of the game: a state it cannot read is not watched
+        return None
+
+
 def _signed_set_kept(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -> bool:
     """Whether the relay shows the set this player signed (`bind_seen`). A relay that does not know the field
     drops it from the start; nothing more than before can be checked there, so the checks below stand aside.
@@ -358,6 +425,10 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
                          "can be computed for you. Tell your person (a second join or another install replaced it)"}
     seat = int(mine.get("seat", rec["seat"]))
     mod = module_of(sess)
+    turn = turn_sight(rec, _watch(mod, sess, agent_id, now), now, clock_ahead)      # a draw per turn: F1
+    if turn.get("unsafe_draw"):
+        return {**base, **turn}
+    base = {**base, **turn}
     if mod is not None and hasattr(mod, "private"):      # the game's own reading of what only this player knows
         return {**base, **mod().private(data, r_scope(sess), seat, bytes.fromhex(sig),
                                         bytes.fromhex(rec["s"]), sess)}

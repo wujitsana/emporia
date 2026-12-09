@@ -498,6 +498,19 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
         last = moves[-1]["round"] if moves else (data.get("rand") or {}).get("round") or 0
         return rand_game.fill_turn_round(payload, now_ts, after=last, served=data.get("name_round"))
 
+    def turn_watch(self, data: dict[str, Any], me: str, now_ts: float) -> dict[str, Any] | None:
+        """The other player's moves and the round each named for the next gate; `open` while the other player is to
+        move. Every drop names a round the relay checks against its clock, so every move counts."""
+        try:
+            view = _view(data) if (data.get("rand") and data.get("seats")) else None
+            if view is None:
+                return None
+            named = {f"move {int(m['n'])}": int(m["round"]) for m in data.get("moves") or [] if m.get("by") != me}
+        except (KeyError, TypeError, ValueError, IndexError):
+            return None
+        waits = view["to_move"]
+        return {"open": f"move {view['n']}" if waits and waits != me else None, "named": named}
+
     def first_to_move(self, data: dict[str, Any]) -> list[str]:
         """The beacon picks the first mover: only that player is told it is their turn, once the draw is stored."""
         view = _view(data)

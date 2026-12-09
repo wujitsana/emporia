@@ -462,6 +462,30 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             pub.setdefault(str(e["public"]["epoch"]), e["public"])
         return {**data, "published": pub}
 
+    def turn_watch(self, data: dict[str, Any], me: str, now_ts: float) -> dict[str, Any] | None:
+        """Each round of play whose seals every seat still in the game signed, and the drand round they name (the
+        latest named); `open` while the seal phase waits on another seat. A seal phase the clock closed is left out:
+        its round can rest on seals made long before, or on the deadline."""
+        try:
+            if data.get("voided") or not data.get("seats") or not data.get("phase_started_at"):
+                return None
+            fl = flow(data, now_ts)
+            named: dict[str, int] = {}
+            full = [(ep["epoch"], ep["sealed"]) for ep in fl["epochs"] if not ep["silent"]]
+            if fl["phase"] == "open":
+                active = [p for p in data["seats"] if p not in fl["out"]]
+                seals = (data.get("seals") or {}).get(str(fl["epoch"])) or {}
+                if active and all(p in seals for p in active):
+                    full.append((fl["epoch"], active))
+            for e, who in full:
+                seals = (data.get("seals") or {}).get(str(e)) or {}
+                if any(p != me for p in who):
+                    named[f"the seals of round {e}"] = max(int(seals[p]["round"]) for p in who)
+            waits = fl["phase"] == "seal" and any(p != me for p in fl["pending"])
+            return {"open": f"the seals of round {fl['epoch']}" if waits else None, "named": named}
+        except (KeyError, TypeError, ValueError, IndexError):
+            return None
+
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
         """A seal names the round its pulses come from: five rounds ahead of now, later than the last round named.
