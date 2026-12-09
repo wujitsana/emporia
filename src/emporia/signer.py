@@ -967,7 +967,13 @@ def _run(request: Request, fn):
             raise HTTPException(403, {"error": f"not paid: {e}"}) from None
         except Exception as e:   # noqa: BLE001 — audited, then refused as a 400 naming the error; a malformed offer, a refused requirement: say so, never a traceback
             audit({"agent": aid, "op": op, "result": "error", "why": _safe_error(e)[:300]})
-            raise HTTPException(400, {"error": _safe_error(e)}) from None
+            detail = {"error": _safe_error(e)}
+            if op == "tempo":
+                # Whether a transfer went out, and what the relay is handed for it (the offer and the transaction
+                # hash, nothing secret): the agent's side keeps it and hands the same transfer in again.
+                from emporia import tempo
+                detail.update(tempo.outcome(e))
+            raise HTTPException(400, detail) from None
         audit({"agent": aid, "op": op, "result": "signed",
                "amount_atomic": agent_wallet.spent_today_atomic(aid) - before})
         return out

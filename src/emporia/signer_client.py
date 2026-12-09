@@ -11,6 +11,8 @@ import httpx
 
 _CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
 _TTL_S = 30
+#: A Tempo call: the signer prepares the transfer, sends it and waits 60 s for its receipt before it answers.
+_TEMPO_TIMEOUT_S = 150
 
 
 class Client:
@@ -31,13 +33,36 @@ class Client:
     def _headers(self) -> dict:
         return {"authorization": f"Bearer {self.token}", "x-emporia-agent": self.agent_id}
 
-    def _fail(self, what: str, detail, maybe_sent: bool = False) -> None:
-        """`maybe_sent`: a payment the signer may have made before this failed (paid_inflight keeps its record)."""
+    def _fail(self, what: str, detail, maybe_sent: bool = False, credential: str = "", hold: bool = False) -> None:
+        """`maybe_sent`: a payment the signer may have made before this failed (paid_inflight keeps its record).
+        `credential`: what the relay is handed for a Tempo transfer the signer sent, when it said (the record keeps
+        it, and a repeat hands it in). `hold`: it may have sent one and nothing says which, so the record is held
+        until its person releases it."""
         from emporia.agent_wallet import AgentWalletError
         msg = detail.get("error") if isinstance(detail, dict) else str(detail)
         err = AgentWalletError(f"the signer refused ({what}): {msg}")
-        err.maybe_sent = maybe_sent
+        err.maybe_sent, err.credential, err.hold = maybe_sent, credential, hold
         raise err
+
+    def _tempo_fail(self, r: httpx.Response, offer) -> None:
+        """A Tempo call the signer did not answer with a header. 401, 403 and 409 are its refusals before anything
+        is broadcast. Any other answer comes from the paying itself, and says what became of the transfer:
+        `sent: false` (nothing went out), a `credential` (the transfer to hand in), or `sent: true` alone (it
+        failed on chain). An answer that says none of this leaves it unknown: held for its person."""
+        from emporia import tempo
+        try:
+            detail = r.json().get("detail", r.text)
+        except (ValueError, AttributeError):
+            detail = r.text
+        if r.status_code in (401, 403, 409):
+            self._fail("tempo", detail)
+        said = detail if isinstance(detail, dict) else {}
+        if said.get("sent") is False:
+            self._fail("tempo", detail)
+        credential = said.get("credential")
+        credential = credential if tempo.credential_is_for(offer, credential) else ""
+        self._fail("tempo", detail, maybe_sent=True, credential=credential,
+                   hold=not credential and said.get("sent") is not True)
 
     def health(self) -> dict:
         with self._http() as h:
@@ -61,14 +86,17 @@ class Client:
     def call(self, op: str, payload: dict) -> dict:
         try:
             with self._http() as h:
+                if op == "tempo":     # the signer waits a minute for the receipt: outwait it, to hear which transfer
+                    h.timeout = httpx.Timeout(_TEMPO_TIMEOUT_S)
                 r = h.post(f"/v1/{op}", json=payload, headers=self._headers())
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:      # the request never reached the signer
+            self._fail(op, f"not reachable at {self.url} — {e}")
         except httpx.HTTPError as e:      # a Tempo transfer may be on chain while the signer waits for its receipt
-            self._fail(op, f"not reachable at {self.url} — {e}", maybe_sent=op == "tempo")
+            self._fail(op, f"not reachable at {self.url} — {e}", maybe_sent=op == "tempo", hold=op == "tempo")
+        if r.status_code != 200 and op == "tempo":
+            self._tempo_fail(r, payload.get("offer"))
         if r.status_code != 200:
-            # 403 and 409 are the signer's refusals before anything is broadcast; any other failure of a Tempo
-            # call (the 400 for a missing receipt) comes after the broadcast
-            self._fail(op, r.json().get("detail", r.text),
-                       maybe_sent=op == "tempo" and r.status_code not in (403, 409))
+            self._fail(op, r.json().get("detail", r.text))
         _CACHE.pop((self.url, self.agent_id), None)     # spent today changed
         return r.json()
 

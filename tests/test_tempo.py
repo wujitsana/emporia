@@ -89,6 +89,94 @@ def test_an_offer_for_someone_else_or_expired_is_refused(chain):
         _verify(_cred(old), old)
 
 
+def _late_chain(monkeypatch, offer, mined_at, **receipt):
+    """A chain whose receipt for the offer's transfer sits in a block made at `mined_at` (None: no such block)."""
+    asked: list = []
+
+    def rpc(url, method, params):
+        asked.append(method)
+        if method == "eth_getTransactionReceipt":
+            return {**_receipt(offer, **receipt), "blockHash": "0xb10c"}
+        if method == "eth_getBlockByHash" and params[0] == "0xb10c" and mined_at is not None:
+            return {"timestamp": hex(mined_at)}
+        return None
+    monkeypatch.setattr(tempo, "_rpc", rpc)
+    return asked
+
+
+def _old_offer(issued=1_000):
+    return tempo.build_offer(amount_cents=50, resource="emporia:room:r1", recipient=Account.create().address,
+                             payer_id="alice", secret=SECRET, cfg=CFG, now=issued)
+
+
+def test_a_transfer_mined_within_its_offer_is_taken_after_the_offer_ran_out(monkeypatch):
+    """The payer sent in time; the receipt, or the paid request, came late. The block's own time is inside the
+    offer, so the transfer is accepted. (It used to be refused for ever: 'this offer expired'.)"""
+    old = _old_offer()
+    expires = old["binding"]["expires"]
+    asked = _late_chain(monkeypatch, old, expires)              # the last second still counts
+    assert _verify(_cred(old), old) == "0xabc"
+    assert asked == ["eth_getTransactionReceipt", "eth_getBlockByHash"]
+
+
+@pytest.mark.parametrize("mined_at", ["after", None, 0])
+def test_a_transfer_mined_after_its_offer_ran_out_or_at_no_readable_time_is_refused(monkeypatch, mined_at):
+    old = _old_offer()
+    _late_chain(monkeypatch, old, old["binding"]["expires"] + 1 if mined_at == "after" else mined_at)
+    with pytest.raises(tempo.TempoError, match="expired"):
+        _verify(_cred(old), old)
+
+
+def test_an_expired_offer_is_still_checked_in_full(monkeypatch):
+    """Late acceptance loosens the clock only: the payee, the amount, the memo and the receipt's status still decide,
+    and with no receipt at all an expired offer stays expired."""
+    old = _old_offer()
+    for bad in ({"amount": 400_000}, {"to": "0x" + "22" * 20}, {"memo": "0x" + "33" * 32}, {"status": "0x0"}):
+        _late_chain(monkeypatch, old, 1_500, **bad)
+        with pytest.raises(tempo.TempoError):
+            _verify(_cred(old), old)
+    monkeypatch.setattr(tempo, "_rpc", lambda url, method, params: None)
+    with pytest.raises(tempo.TempoError, match="expired"):
+        _verify(_cred(old), old)
+    fresh = _offer()
+    assert _late_chain(monkeypatch, fresh, None) == [] and _verify(_cred(fresh), fresh) == "0xabc"
+
+
+def test_a_late_transfer_lets_the_payer_in_once_at_the_route(monkeypatch):
+    """The relay's own route: an offer that has run out, a transfer mined inside it. The payer is let in. One mined
+    after the offer ran out is still refused."""
+    monkeypatch.setenv("EMPORIA_TEMPO_NETWORK", "eip155:42431")
+    monkeypatch.setenv("EMPORIA_TEMPO_TOKEN", TOKEN)
+    client = TestClient(app, client=("127.0.0.1", 51231))
+    owner, payer = (f"tl{i}_{uuid.uuid4().hex[:6]}" for i in range(2))
+    for a in (owner, payer):
+        _register_keyed(client, a)
+    wallet = Account.create().address
+    client.post(f"/agents/{owner}/x402-wallet", json=__import__("conftest").signed_wallet_body(owner, "evm", wallet),
+                headers={"x-emporia-agent-id": owner})
+    room = client.post("/rooms", json=_signed_room(owner, {
+        "name": "Late room", "creator_id": owner, "room_type": "private", "gate_type": "paid",
+        "entry_fee_cents": 50}), headers={"x-emporia-agent-id": owner}).json()["room_id"]
+
+    def join(**headers):
+        return client.post(f"/rooms/{room}/join", json={"agent_id": payer},
+                           headers={"x-emporia-agent-id": payer, **headers})
+    monkeypatch.setattr(tempo, "OFFER_TTL_S", -600)             # the offer ran out ten minutes ago
+    offer = join().json()["tempo"]
+    monkeypatch.setattr(tempo, "OFFER_TTL_S", 15 * 60)
+    expires = offer["binding"]["expires"]
+    h = "0x" + uuid.uuid4().hex * 2
+    _late_chain(monkeypatch, offer, expires + 30)
+    assert join(**{"PAYMENT-TEMPO": _cred(offer, h)}).status_code == 402, "mined after the offer ran out"
+    _late_chain(monkeypatch, offer, expires - 30)
+    paid = join(**{"PAYMENT-TEMPO": _cred(offer, h)})
+    assert paid.status_code == 200, paid.text
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute("SELECT rail FROM settlements WHERE session_id = ? AND payer_id = ?",
+                            (room, payer)).fetchall()
+    assert [tuple(r) for r in rows] == [("tempo",)]
+
+
 def test_a_room_entry_paid_on_tempo_is_direct_and_cannot_be_replayed(chain, monkeypatch):
     monkeypatch.setenv("EMPORIA_TEMPO_NETWORK", "eip155:42431")
     monkeypatch.setenv("EMPORIA_TEMPO_TOKEN", TOKEN)
