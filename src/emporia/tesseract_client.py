@@ -118,6 +118,8 @@ class Table:
         if self.aid in (board.get("out") or []):
             out["out"] = True
         out["due"] = self._due(board)
+        if isinstance(board.get("draw"), dict):     # the drand round the board stands on (a relay that serves it)
+            out["draw"] = board["draw"]
         if not board.get("dealt") or "widths" not in board:
             out["waiting"] = "the opening is dealt when the game's drand round is published"
             return out

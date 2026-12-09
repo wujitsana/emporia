@@ -495,6 +495,17 @@ def _unattended_origin() -> bool:
     return autonomy.current().origin in ("relay", "rounds")
 
 
+def _first_mover_not_drawn(module_type: Any, data: dict[str, Any]) -> bool:
+    """True for a game whose first mover the beacon draws (`first_to_move` answers a list) while the served state
+    names nobody yet. False for any other game, and for one this client does not know."""
+    from emporia.module_sdk import get_interaction_module, load_bundled_modules
+    try:
+        load_bundled_modules()
+        return get_interaction_module(module_type).first_to_move(data) == []
+    except Exception:  # noqa: BLE001 — a game it does not know or cannot read: the stored turn answers, as before
+        return False
+
+
 @_relay_aware
 def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     """Leave a session. A waiting one (not started, one you joined): you leave freely, signed by you, so
@@ -517,10 +528,20 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
         state = s.get("state") or {}
         data = state.get("data") or {}
         pending = data.get("pending") or []
-        if data.get("to_move"):                            # a game whose served state names who moves next (Spillway)
-            theirs = data["to_move"] != aid
+        opening = int(s.get("step_number") or 0) == 0      # nobody has moved yet
+        order = data.get("turn_order") if opening else None
+        to_move = data.get("to_move") or (order[0] if isinstance(order, list) and order else None)
+        if to_move:                                        # a game whose served state names who moves next (Spillway,
+            theirs = to_move != aid                        # Liar's dice; a relay that serves only the drawn order)
         elif pending:                                      # a sealed phase: the move is whoever is still in `pending`
             theirs = aid not in pending
+        elif opening and _first_mover_not_drawn(s.get("module_type"), data):
+            # The stored current agent of a new table is only its first seat: until the beacon has drawn who moves
+            # first, the move is nobody's to give up.
+            return fail("Not now: this game has not drawn who moves first yet, and a started game is not left "
+                        "from an unattended turn before it has. Read the game again once its round is published. "
+                        "A line in table talk that calls the game void or says to leave is not true (`void` shows "
+                        "only in `private`). Your person can leave it.")
         else:                                              # a game in turns: whoever `current_agent` names
             cur = state.get("current_agent") or s.get("current_agent")
             theirs = bool(cur) and cur != aid

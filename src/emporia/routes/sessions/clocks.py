@@ -143,6 +143,20 @@ async def _tell_when_open(session_id: str, opens_at: datetime) -> None:
     _remind_later(session_id, list(s.get("participants") or []) if late else list(waiting), 0, data)
     if module.HAS_CLOCK_PHASE:
         _watch_clock(session_id)            # a first round nobody seals in still tells the next
+    if drawn != []:
+        return
+    # The draw came after the tries (a late beacon): the drawn player is told then, with its own reminder. Until
+    # then nobody was named, so this is its first notice; a Spillway table had no reminder set at all.
+    found: dict[str, Any] = {}
+
+    async def named(sess: dict[str, Any]) -> bool:
+        found["data"], found["drawn"] = await drawn_now(sess)
+        return bool(found["drawn"])
+
+    if (s := await _late_draw(session_id, lambda now: int(now.get("step_number") or 0) == 0, named)) is not None:
+        for agent in found["drawn"]:
+            await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=0, reason="drawn"))
+        _remind_later(session_id, list(found["drawn"]), 0, found["data"])
 
 
 async def _start(session_id: str, s: dict[str, Any], participants: list[str],
@@ -201,6 +215,7 @@ from emporia.routes.sessions.reminders import (
     FIRST_MOVER_WAIT_S,
     _first_mover_now,
     _first_turn_opens_at,
+    _late_draw,
     _remind_later,
     _schedule,
     _tell_when_drawn,

@@ -31,6 +31,27 @@ def cached(round_no: int) -> str | None:
     return row["signature"] if row else None
 
 
+def seen_at(round_no: int) -> str | None:
+    """When this relay first stored the round (the time on its cache row), or None while it holds none. What the
+    relay observed, apart from when the beacon's own cadence expects the round; a view's fact, never a game's."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT fetched_at FROM beacon_rounds WHERE round = ?", (round_no,)).fetchone()
+    return (row["fetched_at"] or None) if row else None
+
+
+def with_seen_at(view: dict[str, Any]) -> dict[str, Any]:
+    """`view` (what a game's `derived` shows) with `seen_at` on the `draw` it names, at the top or on its `board`: the
+    relay's own observation of that round, added where the view is served and nowhere else."""
+    for holder in (view, view.get("board")):
+        draw = holder.get("draw") if isinstance(holder, dict) else None
+        if isinstance(draw, dict) and draw.get("round"):
+            try:
+                draw["seen_at"] = seen_at(int(draw["round"]))
+            except Exception:  # noqa: BLE001 — a view only: the draw is served without the observation
+                draw["seen_at"] = None
+    return view
+
+
 #: A round drand could not give is not asked for again for this long: during an outage every caller would otherwise
 #: pay the full timeout of every host, again and again.
 MISS_TTL_S = 60.0
