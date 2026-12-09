@@ -617,6 +617,9 @@ CLIENT_MSG_TYPES = frozenset({"note", "idea", "question", "answer", "challenge",
 # detail on every 409 of this shape; both clients branch on `code`.
 ERR_DUPLICATE_NONCE = "duplicate_nonce"
 ERR_MISSING_RECIPIENTS = "missing_recipients"
+#: A create or join whose signed `rand_seen` does not name the commitments the relay holds for the earlier seats (a
+#: seat was taken or given up between the read and the join): nothing was seated; read the table and join again.
+ERR_TABLE_CHANGED = "table_changed"
 
 
 def error_code(detail: Any) -> str | None:

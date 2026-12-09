@@ -18,14 +18,23 @@ from emporia.module_sdk import (
 )
 
 
+def _seen_differs(held: dict[str, Any], seat: int, seen: str) -> bool:
+    """Whether a signed `seen` is not `rand.seen_hash` of the commitments this relay holds for the seats before
+    `seat` (`held`: the table's stored commitments, by agent)."""
+    from emporia import rand
+    return seen != rand.seen_hash(held.values(), seat)
+
+
 def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[str, Any] | None,
-                      seen: dict[str, Any] | None = None) -> dict[str, Any]:
+                      seen: dict[str, Any] | None = None, held: dict[str, Any] | None = None) -> dict[str, Any]:
     """`emporia:rand:v1`: a player's signed commitment `sha256(s || nonce)` and the drand round it
     names, with its create or join. The relay checks the shape, the signature and the round rule
     (at least 10 rounds after the signing time) and stores it; it never sees the secret. `seen`
     (`rand_seen`, optional) is the player's signed word of the commitments already in: kept with the
-    commitment once its signature verifies, and never compared with anything here (the players' clients
-    and `verify` do that)."""
+    commitment once its signature verifies and it names the commitments held here for the earlier seats
+    (`held`). A statement that disagrees with the table is refused, not stored: kept, it would stop the game
+    for every other player's client. That is the relay declining an inconsistent statement, never vouching for
+    the set: the players' clients and `verify` still check it against what they are shown."""
     from emporia import rand, wire
     from emporia.routes.agents import _signed_at
     c = commit if isinstance(commit, dict) else {}
@@ -59,6 +68,10 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
                 seen["signature"]):
             raise HTTPException(403, "rand_seen's signature does not verify over this game, seat, commitment "
                                      "and your key")
+        if _seen_differs(held or {}, seat, seen["seen"]):
+            raise HTTPException(409, {"code": wire.ERR_TABLE_CHANGED, "message": (
+                f"rand_seen does not name the commitments this table holds ahead of seat {seat}: the table "
+                "changed since you read it. Read it and join again (nothing was seated)")})
         kept = {"seen": seen["seen"], "seen_signature": seen["signature"]}
     return {"seat": seat, "stable_id": rs.AGENT_REGISTRY.get_stable_id(agent_id) or "",
             **{k: c[k] for k in ("hash", "beacon_round", "at", "signature")}, **kept}
@@ -70,7 +83,7 @@ def _take_join_commit(session_id: str, agent_id: str, participants: list[str], r
     from emporia import rand_game
     if r.get("commits") and (why := rand_game.seat_problem(participants, r["commits"])):
         raise HTTPException(409, f"this table's seats are out of order ({why}): ask its creator to abandon it")
-    return _take_rand_commit(session_id, agent_id, len(participants), commit, seen)
+    return _take_rand_commit(session_id, agent_id, len(participants), commit, seen, r.get("commits") or {})
 
 
 def _record_rand_commits(session_id: str, config: dict[str, Any]) -> None:

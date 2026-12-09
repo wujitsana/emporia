@@ -540,10 +540,15 @@ as `rand_seen` `{seen, signature}`, optional. `hash` is its own commitment's; `s
 `sha256(F("emporia:rand-seen:v1", row, row, ...))` hex with one `row` = `"seat:hash:beacon_round"` for each
 commitment of a seat before its own, in seat order (`rand.seen_hash`; the creator signs the empty set). The
 commitment's own payload and signature are unchanged, so a reader that knows only 3.5b″ checks them as before. The
-relay checks the shape (400) and the signature (403) and keeps both with the commitment (`seen`, `seen_signature`
-in `config.rand.commits[agent]`, and so in the game's `rand.commits` and its exported line); it never compares
-`seen` with anything and decides nothing from it. A request without `rand_seen` is taken as before, and a relay
-that does not know the field drops it.
+relay checks the shape (400) and the signature (403), and that `seen` is `rand.seen_hash` of the commitments it
+holds for the earlier seats: any other is refused with 409 `{code: "table_changed", message}` and nothing is seated
+(a seat was taken or given up between the read and the join: read the table and join again). A wrong set, kept,
+would stop the game for every other player's client. Refusing it is the relay declining an inconsistent statement,
+not vouching for the set: a relay that shows players different tables is still caught by the clients and by
+`verify`. What it takes it keeps with the commitment (`seen`, `seen_signature` in `config.rand.commits[agent]`,
+and so in the game's `rand.commits` and its exported line), and its answer to the create or join shows it. A
+request without `rand_seen` is taken as before, with no comparison, and a relay that does not know the field drops
+it.
 
 What it closes: a relay that holds one player's commitment back until the game's round is public, then adds it,
 lets that player choose its secret knowing the draw. The set is closed behind every join: `seen` of the player in
@@ -552,15 +557,18 @@ when they compute their draw, and `verify`'s `rand` finding checks it (and each 
 
 | What a client finds | What it does |
 |---|---|
-| a commitment of a seat before its own that is not what it signed, a set under its name that it did not sign, or another player's `seen` that is not the table's | STOP: no further game move is sent for this player (its `reveal` still is; the game ends by its clock) |
-| it saw the table with a seat still open later than 10 s before the game's round, and the table then filled (a relay takes a commitment only while the game's round is at least 30 s ahead) | STOP, the same |
+| before it joins: a seat already listed whose `seen` is not the commitments listed before it | does not join; nothing is committed or sent |
+| a commitment of a seat before its own that is not what it signed, a set under its name that it did not sign, another player's `seen` that is not the table's, or its own `seen` missing from a game whose create or join answer showed it | `void` (`late_commit`) while the relay takes one: the game ends with no loser. After that, STOP: no further game move is sent for this player (its `reveal` still is; the game ends by its clock) |
+| it saw the table with a seat still open later than 10 s before the game's round, and the table then filled (a relay takes a commitment only while the game's round is at least 30 s ahead) | STOP, the same. On a machine whose clock runs more than 10 s ahead of drand's newest round (asked of drand, once per process), its own times show nothing: plays, marked `unverified_draw` |
 | it first saw every commitment inside the last 10 s before the round | `void` (`late_commit`) while the relay takes one, else STOP |
 | it first saw every commitment after the round and did not look in between | plays, marked `unverified_draw` (advice, kept in its log): nothing shows when the last seat came in. Only seats after its own can be in doubt; the last to join has none |
 
-The bound-set checks apply where the relay kept this client's own `seen`; where it did not (a relay that drops the
-field) and for a player that signed none, the other rows apply as they did. Not closed by this: the last row (a
-player that reads the table before the round closes it for itself; one that does not is told, not protected), and
-a relay that drops every `seen` (it gets the checks a relay without the field gets).
+The bound-set checks apply where the relay kept this client's own `seen`; where it never did (a relay that drops the
+field from the start) and for a player that signed none, the other rows apply as they did. Not closed by this: the
+last row (a player that reads the table before the round closes it for itself; one that does not is told, not
+protected), and a relay that never shows any `seen` (it gets the checks a relay without the field gets). `verify`'s
+finding for a set that does not match names the seat whose signed statement disagrees and says that the record
+cannot show who caused it: the player who signed, or whoever changed a commitment ahead of it.
 
 **`emporia:rand:v1`.** The relay never generates randomness a party could gain from. The source is drand's
 `quicknet` chain (hash `52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971`, scheme

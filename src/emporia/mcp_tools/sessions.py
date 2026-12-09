@@ -7,7 +7,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.commitment_store import Commitments as _commitments
-from emporia.wire import path_id as _seg
+from emporia.wire import ERR_TABLE_CHANGED, error_code, path_id as _seg
 from emporia.mcp_tools import game_handlers
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options, _relay_ok
@@ -163,6 +163,8 @@ def _create_session(
         r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
         d = r.json()
         if r.status_code in (200, 201):
+            if "rand_seen" in body:
+                _rand_kept(aid, str(d.get("session_id") or ""), d)
             # P241: a public game with no named opponent is offered to other
             # relays' agents, signed by this agent; anything else is not (a table for invited agents only is not).
             from emporia import table_invites
@@ -220,6 +222,17 @@ def _rand_seen(aid: str, session_id: str, seat: int, session: dict[str, Any] | N
     with _commitments(_rand_file(aid, session_id)) as saved:
         field = rand_client.bind_seen(sign, session_id, seat, saved, session)
     return {"rand_seen": field} if field else {}
+
+
+def _rand_kept(aid: str, session_id: str, answer: Any) -> None:
+    """After a create or join the relay took: note in the secret record that this relay keeps the signed set
+    (`rand_client.note_kept`). Never fails the create or join it follows."""
+    from emporia import rand_client
+    try:
+        with _commitments(_rand_file(aid, session_id)) as saved:
+            rand_client.note_kept(saved, answer, aid)
+    except Exception:  # noqa: BLE001 - a note about the game; the game itself is entered
+        logger.warning("emporia: could not note the signed set kept for %s", session_id)
 
 
 def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
@@ -423,15 +436,17 @@ def join_session(
     body: dict[str, Any] = {"agent_id": aid, "at": at,
                             "signature": ms.signing.sign(aid, "session-join", session_id, aid, at)}
     body.update(_setup_field())
+    from emporia import rand_client as _rc
     if ms._uses_rand(joining):
         # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round. It has
         # seen the creator's commitment now, so the late-commit clock starts here.
+        if why := _rc.table_problem(session):
+            return fail(f"not joined: {why}. Nothing was sent")
         seat = len((session or {}).get("participants") or [])
         with _commitments(_rand_file(aid, session_id)) as saved:
             kept_before = dict(saved)      # restored if the relay does not take this join (nothing else replaces it)
         body["rand_commit"] = ms._rand_commit(aid, session_id, seat)
         body.update(_rand_seen(aid, session_id, seat, session))
-        from emporia import rand_client as _rc
         if seat + 1 >= _rc.need_of(session or {}):       # the last to join has seen every commitment now
             with _commitments(_rand_file(aid, session_id)) as saved:
                 saved["seen_all_at"] = __import__("time").time()
@@ -443,8 +458,12 @@ def join_session(
             # P182: who you are now playing or trading with, before any money moves.
             _GUIDE_SENT.add(session_id)       # the join carries the game's how_to_play
             _record_reason("join_session", session_id, "joined", reason)
+            if "rand_seen" in body:
+                _rand_kept(aid, session_id, d)
             return {"success": True, **_relay_ok(d), **ms._counterparties(session, aid)}
         _restore_rand(aid, session_id, locals().get("kept_before"))
+        if r.status_code == 409 and error_code(d.get("detail") if isinstance(d, dict) else None) == ERR_TABLE_CHANGED:
+            return fail(_rc.TABLE_CHANGED)
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         _restore_rand(aid, session_id, locals().get("kept_before"))

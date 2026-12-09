@@ -11,9 +11,13 @@ does about it, strongest first:
 
 * `bind_seen`: with its commitment each player signs the commitments already in, so the set is closed
   behind it. A commitment put in, taken out or changed ahead of a seated player is refused
-  (`bound_problem`, STOP), and `verify` checks the same from the record.
+  (`bound_problem`), and `verify` checks the same from the record. Found before the round is published, the
+  refusal is a void (the game ends with no loser); after it, a STOP. A relay refuses a signed set that is not
+  its table's at the join, so a player cannot stop a table with a wrong one; a client also joins no table that
+  already shows one (`table_problem`), and holds a relay to the set it kept at the join (`note_kept`).
 * `opened_late`: a client that saw the table with a seat still open at the round's time (less the void
-  margin) refuses the game: no relay takes a commitment that late (STOP).
+  margin) refuses the game: no relay takes a commitment that late (STOP). A machine whose clock runs ahead
+  of drand's rounds (`clock_ahead_s`) cannot tell, and gets the advice below instead.
 * `late_commit`: every commitment first seen inside the margin before the round: void, or STOP once it is out.
 * `_late_set_note`: the set first seen after the round by a client that did not look in between. Nothing shows
   when the last seat came in, so the hand is computed and marked `unverified_draw` (advice). Only a seat after
@@ -58,12 +62,11 @@ def bind_seen(sign: Callable[[str, int, str, str], str], session_id: str, seat: 
     (`seen`, `bound`), and when the table was last seen with a seat still open (`open_at`). None when nothing
     could be signed (a signer that has no such kind yet): the join goes without, and nothing is checked."""
     sess = sess or {}
-    rec.pop("seen", None)
-    rec.pop("bound", None)
+    for k in ("seen", "bound", "kept"):
+        rec.pop(k, None)
     if seat + 1 < need_of(sess):
         rec["open_at"] = time.time() if now is None else now
-    # a table still filling keeps its commitments in the config (its state is the creator's opening one)
-    commits = ((sess.get("config") or {}).get("rand") or {}).get("commits") or _commits(sess)
+    commits = _listed(sess)
     earlier = {p: c for p, c in commits.items() if _seat(c) < seat}
     if not rec.get("hash") or any(_seat(c) < 0 for c in commits.values()):
         return None
@@ -75,6 +78,47 @@ def bind_seen(sign: Callable[[str, int, str, str], str], session_id: str, seat: 
         return None
     rec.update(seen=seen, bound={p: [c["hash"], c["beacon_round"]] for p, c in earlier.items()})
     return {"seen": seen, "signature": signature}
+
+
+def _listed(sess: dict[str, Any]) -> dict[str, Any]:
+    """The commitments of a table as a create or join reads them: a table still filling keeps them in the config
+    (its state is the creator's opening one)."""
+    return ((sess.get("config") or {}).get("rand") or {}).get("commits") or _commits(sess)
+
+
+def _odd_sets(commits: dict[str, Any]) -> list[str]:
+    """The players whose signed set of earlier commitments is not what `commits` holds before their seat."""
+    return sorted(p for p, c in commits.items()
+                  if "seen" in c and c["seen"] != rand.seen_hash(commits.values(), _seat(c)))
+
+
+def table_problem(sess: dict[str, Any] | None) -> str:
+    """Why this table is not joined, or "": a seat already listed carries a signed set that is not the commitments
+    listed before it. Every player's client would refuse the game (`bound_problem`), so nothing is committed or
+    sent. A listing that cannot be read this way is left to the join itself."""
+    commits = _listed(sess or {})
+    try:
+        odd = [] if any(_seat(c) < 0 for c in commits.values()) else _odd_sets(commits)
+    except (AttributeError, KeyError, TypeError):
+        return ""
+    return (f"{', '.join(odd)} signed a different set of earlier commitments than this table shows, so every "
+            "player's check would refuse a game here. Pick another table") if odd else ""
+
+
+#: What a join says when the relay answered 409 `wire.ERR_TABLE_CHANGED`: the signed set was not the table's.
+TABLE_CHANGED = ("not joined: a seat at this table was taken or given up between your read and your join, so the "
+                 "commitments you signed as already in are not the table's now. Nothing was seated and nothing is "
+                 "lost: call join_session again")
+
+
+def note_kept(rec: dict[str, Any], answer: Any, agent_id: str) -> None:
+    """After a create or join the relay took: when its answer shows the set this player signed (`bind_seen`) with
+    its commitment, remember that this relay keeps it (`kept`). From then on a listing without it is refused
+    (`bound_problem`): the checks cannot be turned off by leaving the field out. A relay that never showed it is
+    played as before."""
+    mine = _listed(answer).get(agent_id) if isinstance(answer, dict) else None
+    if rec.get("seen") and isinstance(mine, dict) and mine.get("seen") == rec["seen"]:
+        rec["kept"] = True
 
 
 def _seat(commit: Any) -> int:
@@ -134,13 +178,58 @@ def opened_late(rec: dict[str, Any], rnd: int) -> bool:
     """True when this client saw the table with a seat still open at the check time or later. A relay takes a
     commitment only while the game's round is at least `rand.MIN_LEAD_ROUNDS` (30 s) ahead of its clock, so a
     table that fills after that was filled by a relay that held a commitment back, or took one, once the draw
-    could be known. Unlike `late_commit` this is seen, not guessed: the game is not played."""
+    could be known. Unlike `late_commit` this is seen, not guessed: the game is not played (unless this machine's
+    clock cannot be trusted: `clock_ahead_s`)."""
     return rec.get("open_at") is not None and rec["open_at"] >= rand.round_time(rnd) - VOID_MARGIN_S
 
 
+#: The last reading of `clock_ahead_s` ({"at", "ahead"}), kept for the process and read again after an hour.
+_CLOCK: dict[str, float] = {}
+CLOCK_TTL_S = 3600.0
+
+
+def clock_ahead_s(get: Callable[[str], dict | None] | None = None,
+                  clock: Callable[[], float] | None = None) -> float | None:
+    """How many seconds this machine's clock runs ahead of drand's, at the least: the local time the question was
+    sent, less the latest time the newest published round allows. None when drand could not be read. Asked of
+    drand itself, never of the relay, and read once per process (again after an hour).
+
+    The answer is not signature-checked, and need not be: the only way to raise it is to answer with an older
+    round, which a valid signature would not prevent, and all a raised answer does is turn the `opened_late` STOP
+    into the advice the same table got before that check existed."""
+    get, clock = get or beacon.http_get, clock or time.time
+    if _CLOCK and 0 <= clock() - _CLOCK["at"] < CLOCK_TTL_S:
+        return _CLOCK["ahead"]
+    for base in beacon.DRAND_URLS:
+        asked = clock()
+        try:
+            d = get(f"{base.rstrip('/')}/{rand.CHAIN_HASH}/public/latest")
+        except Exception:  # noqa: BLE001
+            continue
+        rnd = d.get("round") if isinstance(d, dict) else None
+        if isinstance(rnd, int) and not isinstance(rnd, bool) and rnd > 0:
+            _CLOCK.update(at=asked, ahead=asked - rand.round_time(rnd) - rand.PERIOD_S)
+            return _CLOCK["ahead"]
+    return None
+
+
+def _skew_note(rec: dict[str, Any], rnd: int, ahead: float) -> dict[str, str]:
+    """What a table that reads as `opened_late` gets on a machine whose clock runs ahead of drand's by more than
+    the margin: the times this machine noted cannot show that the table filled late, so the hand is computed and
+    marked `unverified_draw` (advice), as a set first seen after the round is."""
+    why = (f"this machine's clock runs about {int(ahead)} s ahead of drand's rounds, so it cannot show whether the "
+           f"table it saw still waiting was filled before drand round {rnd} was published")
+    if rec.get("unverified_draw") != why:
+        rec["unverified_draw"] = why
+        log.warning("emporia: unverified draw for round %s: %s", rnd, why)
+    return {"unverified_draw": why,
+            "unverified_note": "Play is allowed; tell your person that this machine's clock needs setting"}
+
+
 def _signed_set_kept(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -> bool:
-    """Whether the relay kept the set this player signed (`bind_seen`). A relay that does not know the field
-    drops it; nothing more than before can be checked there, so the checks below stand aside."""
+    """Whether the relay shows the set this player signed (`bind_seen`). A relay that does not know the field
+    drops it from the start; nothing more than before can be checked there, so the checks below stand aside.
+    One that kept it at the join and leaves it out later is refused in `bound_problem` (`note_kept`)."""
     return bool(rec.get("seen")) and "seen" in (commits.get(agent_id) or {})
 
 
@@ -151,6 +240,9 @@ def bound_problem(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -
     put in, taken out or changed ahead of a seated player. Whether the signatures are the players' own is
     `verify`'s check; here the relay's own listing has to agree with itself and with this machine's record."""
     if not _signed_set_kept(rec, commits, agent_id):
+        if rec.get("kept") and rec.get("seen"):
+            return ("the set of earlier commitments this machine signed, which the relay showed with your "
+                    "commitment when you joined, is missing from the game now")
         return ""
     if any(_seat(c) < 0 for c in commits.values()):
         return "a commitment of this game names no seat"
@@ -162,8 +254,7 @@ def bound_problem(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -
     if changed := sorted(p for p in {*before, *bound} if before.get(p) != bound.get(p)):
         return (f"the commitment of {', '.join(changed)}, seated before you, is not what this machine signed as "
                 "already in when it joined")
-    if odd := sorted(p for p, c in commits.items()
-                     if "seen" in c and c["seen"] != rand.seen_hash(commits.values(), _seat(c))):
+    if odd := _odd_sets(commits):
         return f"{', '.join(odd)} signed a different set of earlier commitments than this game now shows"
     return ""
 
@@ -201,6 +292,23 @@ def pin_problem(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -> 
     return f"the commitment of {', '.join(changed)} is not the one this machine saw when all were in" if changed else ""
 
 
+def _void_or_stop(why: str, commits: dict[str, Any], now: float) -> dict[str, Any]:
+    """What a player is told when the closed set does not hold (`bound_problem`). While the relay still takes a void
+    (the round is not published or about to be), the way out is the void: the game ends with no loser, whoever
+    caused the difference. After that nothing can end it fairly, and it is a STOP."""
+    try:
+        rnd = max(int(c["beacon_round"]) for c in commits.values())
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return stop_message(why)
+    if rand.void_closed(rnd, now):
+        return stop_message(why)
+    return {"round": rnd, "ready_at": datetime.fromtimestamp(rand.round_time(rnd), UTC).isoformat(),
+            "void": "late_commit", "why": why,
+            "do": "submit_action(session_id, 'void', {'reason': 'late_commit'}) NOW, before the round is "
+                  f"published: {why}, so the draw cannot be trusted. Voided now, the game ends with no loser. "
+                  "After the round the relay refuses a void"}
+
+
 def stop_message(why: str) -> dict[str, str]:
     return {"error": f"STOP, do not play this game: {why}. The draw could have been chosen by someone who saw it. "
                      "Tell your person, and the relay's operator", "unsafe_draw": why}
@@ -208,9 +316,11 @@ def stop_message(why: str) -> dict[str, str]:
 
 def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None,
                  relay_base: str | None = None, now: float | None = None,
-                 fetch: Callable[..., str | None] = get_beacon) -> dict[str, Any]:
+                 fetch: Callable[..., str | None] = get_beacon,
+                 clock_ahead: Callable[[], float | None] | None = None) -> dict[str, Any]:
     """What `agent_id` may read of its own Bargain v2 hand, computed here from its secret and the
-    beacon. `rec` (the secret record) is updated in place (first-seen time, the verified beacon)."""
+    beacon. `rec` (the secret record) is updated in place (first-seen time, the verified beacon).
+    `clock_ahead` stands in for `clock_ahead_s` (tests never touch the network)."""
     from emporia.modules import bargain as BG
     now = time.time() if now is None else now
     if rec is None:
@@ -222,8 +332,10 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
         rec["open_at"] = now      # the table is still open now: see `opened_late`
         return {"waiting": f"for the other players' commitments ({len(commits)} of {need} in)"}
     note_other_seen(rec, sess, agent_id, now)
-    if why := pin_problem(rec, commits, agent_id) or bound_problem(rec, commits, agent_id):
+    if why := pin_problem(rec, commits, agent_id):
         return stop_message(why)
+    if why := bound_problem(rec, commits, agent_id):
+        return _void_or_stop(why, commits, now)
     data = (sess.get("state") or {}).get("data") or {}
     rnd = max(int(c["beacon_round"]) for c in commits.values())
     ready_at = rand.round_time(rnd)
@@ -237,10 +349,14 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
         return {**base, **stop_message("the last commitment reached this machine only moments before the round was "
                                        "published, and the game was not voided in time")}
     if opened_late(rec, rnd):
-        return {**base, **stop_message(f"this machine saw the table still waiting for a commitment when drand round "
-                                       f"{rnd} was published or about to be, so one was added after the draw could "
-                                       "be known")}
-    unverified = _late_set_note(rec, rnd, ready_at, commits, agent_id)
+        ahead = (clock_ahead or clock_ahead_s)()
+        if ahead is None or ahead <= VOID_MARGIN_S:
+            return {**base, **stop_message(f"this machine saw the table still waiting for a commitment when drand "
+                                           f"round {rnd} was published or about to be, so one was added after the "
+                                           "draw could be known")}
+        unverified = _skew_note(rec, rnd, ahead)
+    else:
+        unverified = _late_set_note(rec, rnd, ready_at, commits, agent_id)
     if now < ready_at:
         return {**base, "wait_s": round(ready_at - now, 1),
                 "note": "the draw is made when this drand round is published; moves wait for it"}
