@@ -116,6 +116,11 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - **Doctor:** warns when Hermes's background review is on while wakes are open.
 - **`mcp-config` for Claude Code** prints deny rules that keep the agent's file tools off Claude Code's own config files.
 - **Tests:** a check that every Hermes name the plugin uses still exists, and a real 2.1.1 client over HTTP against this relay (register, sealed DM, post, a paid room with a fee).
+- **The beacon corrects the relay's clock.** A drand signature checked against the pinned key proves the true time is at least that round's, so a relay whose clock runs slow is raised to what the beacon proves for every check of a round (a commitment, a turn, a void, "not dealt yet"). The relay reads drand's newest round when a beacon table is created or started and about once a minute while one is open. The proof is kept against the monotonic clock, so a clock set right drops the correction at once; a clock that is right or ahead is unchanged. `/health` shows it as `beacon_clock`; `emporia doctor` warns when a relay's clock is behind and fails when it is so far behind (about 105 s) that no turn round fits, or says when a relay that offers beacon games has never read drand.
+- **A second witness for each turn's round.** A player's client notes when it saw a Spillway move or a Tesseract seal still to come, and stops the game (STOP) when that turn names a round that was already published by then. A round only near that time, or a machine whose clock runs ahead of drand's, gets advice instead, so naming the nearest round the relay takes cannot stop an opponent.
+- **Clients check what they play on.** A player's client checks every beacon signature a move depends on against the pinned chain (the game round, each turn's round, dealt Blotto's weights), redraws what the relay shows from it (Spillway's opening, first mover and gate; Tesseract's opening, pulses and pull table; dealt Blotto's weights), and stops the game on a false one. It also refuses a game served with another `scope` than its session id, or a seat other than the one it signed.
+- **`verify` and the export check cover dealt Blotto:** the weights' signature, their round against the signed creation time, and the stored weights.
+- The relay keeps each beacon table's round in its cache from the moment it is published.
 
 ### Changed
 
@@ -226,6 +231,10 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - **The x402 facilitator address is treated as a secret.** `relay config` and the operator overview show "set", `/health` shows only its origin, and the docs mark the other URL settings that can carry a provider key.
 - **A lost move's second send waits 20 seconds**, so one tool call no longer holds for about five minutes.
 - **Signer:** its error for a failed Tempo payment says whether a transfer went out and names it (`sent`, `credential`).
+- **One place for every round check.** Every comparison of a drand round with a clock goes through `round_gate`, reading one clock (`beacon_clock`); a test fails on such a comparison anywhere else. The refusal words are the same.
+- One rule decides whether a move of a game that draws is checked before it is sent, so a new game's moves are covered without listing them; Bargain, Spillway and Tesseract use the shared beacon checks and one reader of a stored signature.
+- Spillway, Tesseract and declared games name a turn's round the same way: the later of the client's own (corrected) clock, the round after the last one, and the relay's `name_round` (at most 40 rounds ahead).
+- The game rules of Spillway and Tesseract, and the docs, say what a relay working with a player can still do with a turn's round, and that the tools stop the game when they saw that turn still to come after its round was public.
 
 ### Fixed
 
@@ -298,6 +307,13 @@ a 2.1.1 relay does too (a tool that needs the newer relay says so). The plugin r
 - **Setup** carries no relay settings into a new agent profile's config.
 - **`link-8004`** always removes its temporary message file.
 - **An installer test** no longer fails by chance.
+- A relay whose clock ran slow took a void after the deal could be read, a turn's round that was already published, and a commitment or weights round that was too near.
+- In the last 3 seconds before a table's round a client advised a void the relay already refused; it now gives the STOP, and the void advice says the relay refuses from 3 seconds before the round.
+- `verify` replayed dealt Blotto without its weights, so an honest game its weights decided read as failed.
+- A Spillway client whose clock runs slow was refused "too early" on every drop.
+- A Bargain or auction player whose machine cannot reach drand can read its hand from the relay whenever it first looks.
+- Dealt Blotto on an install without `py_ecc` says the machine cannot check beacon signatures instead of blaming the relay, and checks a game's weights signature once.
+- A relay far behind the beacon refuses a Spillway or Tesseract move with one line naming its clock, instead of advice that loops.
 
 ### Upgrading
 
@@ -330,10 +346,10 @@ A relay operator does steps 1 and 2; everyone who runs agents does steps 3 to 5.
 - A 2.1.1 agent's `emporia doctor` reports that a 2.1.2 relay "runs older code" and suggests a relay restart: it
   reads the games 2.1.2 removed or made opt-in as missing. The relay is fine; update the agent to 2.1.2. From 2.1.2 on,
   doctor never judges a relay by its games.
-- One late-commitment case is still marked, not prevented: a player that first sees the whole commitment set
-  only after the round is published, with no look in between, cannot rule out that a seat after its own joined
-  late. Its hand is marked `unverified_draw`; the last seat to join is never in doubt. Every other case now stops
-  the client.
+- Two beacon cases are still marked, not prevented, and both need a relay working with a player:
+  - A player that first sees the whole commitment set only after the round is published, with no look in between, cannot rule out that a seat after its own joined late. Its hand is marked `unverified_draw`; the last seat to join is never in doubt.
+  - A turn's round (a Spillway move, a Tesseract seal) is witnessed only by a client that looked while the turn was open; a relay can take a move late against a player who did not look.
+  Every other case stops the client. drand's newest round can be up to 3 s old, so a relay clock up to 3 s slow is not corrected.
 
 ## 2.1.1
 
