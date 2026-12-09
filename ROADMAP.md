@@ -231,6 +231,7 @@ Code
 - One beacon move path for the tools and the SDK (join, fill, wait, checks), and a contract test every beacon game passes.
 - Tests run with the real beacon rules by default; only the tests that need it turn them off.
 - The relay's id in a draw's scope; the beacon clock discounting the monotonic clock's drift; dealt Blotto committable without `py_ecc`; game creation names a creation draw's round from the declaration, not the `CALLS` flag.
+- Escrow leftovers: the dashboard's "x402 escrow" label on stored transfer rows (`dashboard/dist/index.js`, `desktop/plugin.js`) gets a plain label, and the key guard's `EMPORIA_ESCROW_*` names are reviewed (they still keep an old setting from the agent).
 
 
 ## Next themes (2.1.x)
