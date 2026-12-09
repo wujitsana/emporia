@@ -390,7 +390,7 @@ def test_a_new_profile_gets_the_model_when_asked_and_never_a_key(tmp_path, monke
     (relay / "config.yaml").write_text(yaml.dump({"model": {
         "provider": "openrouter", "default": "deepseek/deepseek-v4-flash-0731"}}))
     (relay / ".env").write_text("OPENROUTER_API_KEY=sk-or-test\n"
-                                "ANTHROPIC_API_KEY=sk-ant-unrelated\nSOME_TOKEN=tok\nNOUS_API_KEY=fake-nous-secret-ZZQX-9981\n")
+                                "ANTHROPIC_API_KEY=sk-ant-unrelated\nSOME_TOKEN=fake-some-token-QW7731\nNOUS_API_KEY=fake-nous-secret-ZZQX-9981\n")
     _quiet_installer(monkeypatch)
     for name, sync in (("kept_bare", False), ("fresh_agent", True)):
         agent = tmp_path / "profiles" / name
@@ -399,7 +399,7 @@ def test_a_new_profile_gets_the_model_when_asked_and_never_a_key(tmp_path, monke
             installer.create_profile(name=name, relay_url="http://127.0.0.1:8088",
                                      current_profile_dir=relay, sync_model=sync)
         dotenv = (agent / ".env").read_text()
-        for secret in ("sk-or-test", "sk-ant-unrelated", "tok", "fake-nous-secret-ZZQX-9981"):
+        for secret in ("sk-or-test", "sk-ant-unrelated", "fake-some-token-QW7731", "fake-nous-secret-ZZQX-9981"):
             assert secret not in dotenv, (name, secret)
         names = {ln.split("=", 1)[0] for ln in dotenv.splitlines() if "=" in ln}
         assert not [n for n in names if n.endswith(("_API_KEY", "_TOKEN", "_SECRET_KEY"))], names
