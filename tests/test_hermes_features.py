@@ -628,6 +628,18 @@ def test_doctor_warns_when_the_background_review_is_on(capsys):
         assert "is on" not in out and "no automatic memory and skill review" in out
 
 
+def test_doctor_names_the_background_review_with_open_wakes_and_gives_one_fix(capsys):
+    from emporia import cli
+    cli.doctor_self_review(cli.Report(), {}, "alpha", "open")
+    out = capsys.readouterr().out
+    assert "while wakes are open" in out
+    assert "hermes -p alpha config set auxiliary.background_review.enabled false" in out
+    cli.doctor_self_review(cli.Report(), {}, "alpha", "direct")      # any other mode keeps the plain warning
+    assert "while wakes are open" not in capsys.readouterr().out
+    cli.doctor_self_review(cli.Report(), {"auxiliary": {"background_review": {"enabled": False}}}, "alpha", "open")
+    assert "while wakes are open" not in capsys.readouterr().out
+
+
 RUNS_UNDELIVERED = (
     "aa11bb22cc33dd44  completed  delivery=NOT delivered  job=bbbbbbbbbbbb  source=builtin  2026-11-14T00:35:39+00:00\n"
     "bb11bb22cc33dd44  completed  delivery=nothing sent  job=bbbbbbbbbbbb  source=builtin  2026-11-13T00:35:39+00:00\n"

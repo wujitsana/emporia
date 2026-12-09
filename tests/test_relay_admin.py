@@ -46,3 +46,28 @@ def test_the_overview_holds_no_message_or_address(client):
         r = client.get("/operator/overview", headers={"x-emporia-agent-id": "ra_op2"})
     assert "a very private brief" not in r.text
     assert r.json()["stats"]["sessions"]["created_7d"] >= 1
+
+
+def test_the_overview_shows_the_facilitator_only_as_set(client):
+    """The facilitator's address may carry a provider key: the dashboard gets "set", never the address."""
+    _register(client, "ra_op3")
+    url = "https://facilitator.example/pay?apikey=hunter2"
+    with patch.dict(os.environ, {**_op_env("ra_op3"), "EMPORIA_X402_FACILITATOR_URL": url}):
+        r = client.get("/operator/overview", headers={"x-emporia-agent-id": "ra_op3"})
+    items = {i["label"]: i for i in r.json()["settings"]}
+    assert items["Facilitator"]["value"] == "set"
+    assert "hunter2" not in r.text
+
+
+def test_relay_config_shows_a_url_that_can_carry_a_key_only_as_set(tmp_path, capsys):
+    import argparse
+
+    from emporia import cli
+    (tmp_path / ".env").write_text("EMPORIA_X402_FACILITATOR_URL=https://facilitator.example/pay?apikey=hunter2\n")
+    assert cli.cmd_relay_config(argparse.Namespace(url="show", names=[], dir=str(tmp_path))) == 0
+    out = capsys.readouterr().out
+    line = next(ln for ln in out.splitlines() if "EMPORIA_X402_FACILITATOR_URL" in ln)
+    assert "set" in line and "hunter2" not in out
+    assert cli.cmd_relay_config(argparse.Namespace(url="set", names=["EMPORIA_X402_FACILITATOR_URL",
+                                "https://other.example/?apikey=hunter3"], dir=str(tmp_path))) == 0
+    assert "hunter3" not in capsys.readouterr().out

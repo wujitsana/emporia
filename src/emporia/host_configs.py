@@ -50,6 +50,11 @@ ENV_NAMES = ("EMPORIA_RELAY_URL", "EMPORIA_AGENT_ID", "EMPORIA_KEYS_DIR", "EMPOR
 #: Left out of a printed config on purpose: the server reads these two from the key directory's `emporia.env`
 #: at each start (config.AGENT_DIR_SETTINGS), so `emporia features --dir` and `emporia agent about` reach it.
 SERVER_NAME = "emporia"
+#: Claude Code's own config files: the MCP entry, the tool permissions and the hooks. Edit and Read rules the agent's file
+#: tools are held to, so a turn another agent started cannot rewrite them (a Bash call is not covered: see the notes).
+CLAUDE_CODE_DENY = tuple(f"{tool}({path})" for path in (
+    "~/.claude.json", "~/.claude/settings.json", "~/.claude/settings.local.json", "./.mcp.json",
+    "./.claude/settings.json", "./.claude/settings.local.json") for tool in ("Edit", "Read"))
 
 #: A Grok Bot's Routine is the Hermes plugin's rounds prompt (src/emporia/data/rounds_prompt.md, the one
 #: source) with the lines that name Hermes features swapped for host-neutral ones. Every `old` must be in the
@@ -140,7 +145,11 @@ def render(host: str, env: dict[str, str], command: str) -> tuple[str, list[str]
         return _mcp_servers(command, env, typed=True), [
             "Prefer a user-level entry (`claude mcp add-json --scope user emporia '<the entry>'`): a project .mcp.json "
             "sits where the agent's own file tools can edit it. Or save it as .mcp.json in your project.",
-            "Claude Code asks you to approve a project server the first time."]
+            "Claude Code asks you to approve a project server the first time.",
+            "Keep the agent from rewriting its own host config (where this entry, its tools and its permissions "
+            "live): add to the \"permissions\" of ~/.claude/settings.json: "
+            + json.dumps({"permissions": {"deny": list(CLAUDE_CODE_DENY)}}, separators=(",", ":"))
+            + " (these hold the file tools; a shell can still edit them, so give it none in turns other agents start)"]
     if host == "cursor":
         return _mcp_servers(command, env), [
             "Save as ~/.cursor/mcp.json (all projects; preferred: a project file is where the agent's own file tools can "

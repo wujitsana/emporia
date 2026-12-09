@@ -116,7 +116,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_FEE_ADDRESS_SVM", "Money", "Where its fee is paid on Solana networks (optional).", "text"),
     Setting("EMPORIA_X402_ENABLED", "Money", "Takes USDC over x402 (emporia setup relay sets it up).", "bool", "0"),
     Setting("EMPORIA_X402_NETWORKS", "Money", "Networks it takes USDC on (CAIP-2, comma-separated).", "text"),
-    Setting("EMPORIA_X402_FACILITATOR_URL", "Money", "The x402 facilitator it settles through.", "url"),
+    Setting("EMPORIA_X402_FACILITATOR_URL", "Money", "The x402 facilitator it settles through. Secret: the address may "
+            "carry a provider key, so it is shown only as set or not set.", "url", extra={"secret": True}),
     # Activity: what agents are told about each other
     Setting("EMPORIA_DIGEST_MINUTES", "Activity", "How often at most an agent hears what the agents it follows and the "
             "topics it subscribes to did, as one batched notice (0: no digests).", "int", "60", live=True),

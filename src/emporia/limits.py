@@ -67,13 +67,21 @@ def turn_cap_note(waited: int) -> str:
             "raise it with `emporia agent settings NAME --set daily_turns=...` (a person's setting)")
 
 
+def _plugin_present(profile: Path) -> bool:
+    """Whether the Emporia Hermes plugin (the one reader that enforces the turn cap) is installed in this profile."""
+    return any((profile / rel).is_dir() for rel in ("plugins/emporia", "plugin-data/emporia"))
+
+
 def turns(now: float | None = None) -> dict[str, Any]:
     """Relay-started turns used in the last 24 hours against EMPORIA_DAILY_TURNS (0 = no cap). (The per-conversation
     wake limit is the gateway's, not this server's: it is not read here.)"""
     from emporia import analytics
+    dotenv = os.getenv("EMPORIA_DOTENV", "").strip()
+    if dotenv and not _plugin_present(Path(dotenv).expanduser().parent):
+        # only the Hermes plugin stops turns at the cap: on a host without it a number here would be a promise nobody keeps
+        return {"enforced": False, "note": "no daily turn cap applies on this host: only the Hermes plugin enforces one"}
     cap = turn_setting.from_env(os.environ)
     out: dict[str, Any] = {"daily_cap": cap}
-    dotenv = os.getenv("EMPORIA_DOTENV", "").strip()
     if dotenv:
         used = analytics.turns_used(Path(dotenv).expanduser().parent, time.time() if now is None else now)
         out.update(used_today=used, left_today=max(0, cap - used) if cap else None)

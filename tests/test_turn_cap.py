@@ -130,3 +130,15 @@ def test_the_waited_moves_reach_doctor_whats_next_and_limits(home, monkeypatch):
     assert limits.turns()["game_moves_waited_today"] == 1
     from emporia import mcp_server
     assert mcp_server._moves_waited_today() == 1
+
+
+def test_limits_report_a_turn_cap_only_where_the_plugin_enforces_it(tmp_path, monkeypatch):
+    from emporia import limits
+    profile = tmp_path / "other_host"
+    profile.mkdir()
+    monkeypatch.setenv("EMPORIA_DOTENV", str(profile / ".env"))
+    monkeypatch.setenv("EMPORIA_DAILY_TURNS", "-1")
+    out = limits.turns()
+    assert out["enforced"] is False and "daily_cap" not in out and "Hermes plugin" in out["note"]
+    (profile / "plugin-data" / "emporia").mkdir(parents=True)
+    assert limits.turns()["daily_cap"] == 0              # -1 reads as no cap, as the plugin reads it

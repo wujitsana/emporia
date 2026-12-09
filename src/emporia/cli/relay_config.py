@@ -29,6 +29,8 @@ def cmd_relay_config(args: argparse.Namespace) -> int:
 
     def shown(st: rc.Setting) -> str:
         value = current.get(st.name, "")
+        if st.extra.get("secret"):
+            return "set" if value else "not set"
         if st.kind in ("keys", "stable_ids") and value:
             return f"{len([k for k in value.split(',') if k.strip()])} " + ("key(s)" if st.kind == "keys" else "id(s)")
         return value or (f"{st.default} (default)" if st.default else "—")
@@ -57,7 +59,7 @@ def cmd_relay_config(args: argparse.Namespace) -> int:
             except PermissionError:
                 print(f"  {env_path} belongs to root (a relay run as a service) — set {st.name}={value} there with sudo")
                 return 1
-            print(f"  {st.name}={value if st.kind != 'keys' else '…'}")
+            print(f"  {st.name}={'…' if st.kind == 'keys' or st.extra.get('secret') else value}")
         if into_hint := _into_compose_install_hint(env_path.parent):
             print(into_hint)
             return 0

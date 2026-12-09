@@ -115,6 +115,9 @@ def test_a_remote_vault_token_is_never_read():
     ".venv/bin/python src/emporia/cli.py wallet import alpha",
     ".venv/bin/python src/emporia/cli/__main__.py wallet import alpha",     # cli.py became a package
     "python src/emporia/cli/signer.py role alpha both",
+    "python -m emporia.cli.__main__ wallet import alpha",                   # the package's entry modules, as `-m`
+    "python -m emporia.cli.signer role alpha both",
+    ".venv/bin/emporia wallet import alpha",                                # the installed console script
 ])
 def test_reordered_or_indirect_commands_still_need_the_operator(command):
     out = guard.pre_tool_call(tool_name="terminal", args={"command": command})

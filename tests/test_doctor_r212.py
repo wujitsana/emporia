@@ -63,7 +63,7 @@ def test_doctor_warns_with_the_refresh_command(tmp_path, monkeypatch):
     rep = Rep()
     doctor_profile.doctor_rounds_prompt(rep, profile)
     assert len(rep.warned) == 1 and "out of date" in rep.warned[0][0]
-    assert rep.warned[0][1].startswith("emporia rounds on --agent shop")
+    assert rep.warned[0][1].startswith("emporia agent refresh shop")
     _jobs_file(profile, "abc", rounds.prompt_text())
     rep = Rep()
     doctor_profile.doctor_rounds_prompt(rep, profile)

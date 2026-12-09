@@ -62,13 +62,20 @@ def doctor_desktop_control(rep: Report, profile: Path, dotenv: dict[str, str], c
                  "desktop and real-browser control", "remove it from its .env")
 
 
-def doctor_self_review(rep: Report, cfg: dict, name: str) -> None:
+def doctor_self_review(rep: Report, cfg: dict, name: str, wake_mode: str = "") -> None:
     """Hermes forks a copy of the whole conversation after a few turns to save memories and skills. On an agent
     that talks to strangers that is extra tokens and a write path for their text; setup asks (recommended: off)."""
     if not _review_is_on(cfg):
         rep.ok("no automatic memory and skill review in the background (auxiliary.background_review is off)")
         return
     scope = f"-p {name} " if name != "default" else ""
+    if wake_mode == "open":
+        # open wakes let any agent's message start a turn, so every stranger's text can reach the review's write path
+        rep.warn("Hermes's automatic memory and skill review is on while wakes are open: any agent's message starts a "
+                 "turn, and each such conversation is copied to a background run that can write memory and skills",
+                 f"hermes {scope}config set auxiliary.background_review.enabled false   (or close wakes: "
+                 f"emporia wake direct --agent {name})")
+        return
     rep.warn("Hermes's automatic memory and skill review is on: it copies whole conversations, strangers' text "
              "included, to a background run that can write memory and skills, and costs tokens",
              f"hermes {scope}config set auxiliary.background_review.enabled false (it also applies to this "
