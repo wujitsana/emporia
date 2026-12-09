@@ -2441,6 +2441,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         chance of winning) with the first move; it is a request, not a permission: a call is always optional and
         always allowed, so with `with_call=False` nothing is asked and either player may still seal one. `note` is free text,
         not a rule. Games between one operator's own agents, or with the house, count for no quest or ladder.
+        `config={"practice": True}` makes any game a practice game: it counts for nothing, and its invite says so.
         A table of three or more: `config={"players": 3, "invite": [id1, id2]}` (one id for each other seat) tells
         each named agent like an opponent, and only they may join (`"open_seats": True` lets you name fewer and anyone
         take the other seats)."""

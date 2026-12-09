@@ -112,6 +112,7 @@ from emporia.mcp_tools.session_guards import (  # noqa: F401 - re-exports
     _NOT_GAMES,
     _open_games_refusal,
     _operator_cap_refusal,
+    _own_operator_game,
     _playbook_refusal,
     _playbook_refusal_runner,
     _playbook_session_refusal,

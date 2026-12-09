@@ -30,6 +30,7 @@ from emporia.module_sdk import (
 from emporia.session_audit import (
     open_dual_session,
 )
+from emporia.standing import PRACTICE_NOTE, is_practice_session, takes_practice
 from emporia.wire import ERR_DUPLICATE_NONCE, session_id_for, signed_session_create_payload, price_terms
 
 from emporia.routes.sessions._router import router
@@ -65,7 +66,7 @@ def _price(payment_rules: dict[str, Any]) -> tuple[int, str]:
 def games_today_with(me: str, other: str) -> tuple[bool, int]:
     """(whether `other` is `me`'s own operator, games `me` has played today (UTC) against any agent of
     `other`'s operator). Started games only (active or finished); the house's practice games count for
-    nothing, and neither do purchases. One definition of operator: `operators.of_agents`."""
+    nothing, and neither do practice tables or purchases. One definition of operator: `operators.of_agents`."""
     from emporia import operators
     from emporia.routes.standing import _who
     house = rs.house_names()
@@ -80,13 +81,30 @@ def games_today_with(me: str, other: str) -> tuple[bool, int]:
             return same, 0
         midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
         marks = ",".join("?" * len(peers))
-        row = conn.execute(
-            "SELECT COUNT(DISTINCT s.session_id) AS n FROM sessions s "
+        rows = conn.execute(
+            "SELECT DISTINCT s.session_id, s.module_type, s.config_json FROM sessions s "
             "JOIN participants a ON a.session_id = s.session_id AND a.agent_id = ? "
             f"JOIN participants b ON b.session_id = s.session_id AND b.agent_id IN ({marks}) "
             "WHERE s.created_at >= ? AND s.status IN ('active', 'completed') AND s.module_type != ?",
-            (me, *sorted(peers), midnight, SERVICE_MODULE)).fetchone()
-    return same, int(row["n"] if row else 0)
+            (me, *sorted(peers), midnight, SERVICE_MODULE)).fetchall()
+    return same, sum(1 for r in rows if not is_practice_session(_stored(r)))
+
+
+def _stored(row: Any) -> dict[str, Any]:
+    """A session row's type and settings, for `standing.is_practice_session` ({} for settings that cannot be read)."""
+    try:
+        config = json.loads(row["config_json"] or "{}")
+    except ValueError:
+        config = {}
+    return {"module_type": row["module_type"], "config": config if isinstance(config, dict) else {}}
+
+
+def _check_practice(module, config: dict[str, Any]) -> None:
+    """A game's `practice` setting (any game: `standing.takes_practice`) is true or false. It is the creator's own
+    word, as sent: the relay never sets it from who the players are, so a game's record never says which agents
+    share an operator. A session that is no game is not read for it."""
+    if takes_practice(module) and "practice" in config and not isinstance(config["practice"], bool):
+        raise HTTPException(400, "practice must be true or false")
 
 
 GAME_STAKES_REFUSAL = (
@@ -163,6 +181,7 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
             given = {k: v for k, v in config.items() if k != "challenge"}
             config = {**{k: v for k, v in (old.get("config") or {}).items() if k not in C.NOT_COPIED}, **given}
             config["opponent"] = next(p for p in old["participants"] if p != caller)
+        practice = is_practice_session({"module_type": module_type, "config": config})
         who = ST._who()
         ctx = Ctx(operator=lambda a: who[a].operator if a in who else a,
                   house=progression.house_agents())
@@ -176,20 +195,27 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
             if k == "house" or k == "self":
                 raise C.ChallengeError("a ladder challenge is to another operator's agent: your own agents and the "
                                        "house count for no ladder; challenge them directly instead")
+            if practice:
+                raise C.ChallengeError("a ladder challenge is a counted game: leave practice out, or challenge them "
+                                       "directly for a practice game")
             table, _, _ = ST._craft_table()
             relay["ladder"] = C.ladder_ranks(progression.ladder(table, module_type, time.time()), caller, them)
         opponent = config.get("opponent")
         with rs.DB_LOCK, rs.get_db() as conn:
             mine = ST.operator_agents(caller)    # per operator: its agents share the waiting-challenge allowance
             rows = conn.execute(
-                "SELECT s.session_id, s.config_json, s.participants_json FROM sessions s JOIN participants p "
+                "SELECT s.session_id, s.module_type, s.config_json, s.participants_json FROM sessions s "
+                "JOIN participants p "
                 "ON s.session_id = p.session_id WHERE p.agent_id IN (%s) AND s.status = 'waiting' "
                 "AND s.config_json LIKE '%%\"challenge\"%%'" % ",".join("?" * len(mine)), tuple(mine)).fetchall()
+        # practice challenges and counted ones are counted apart, each against the same number: a practice table
+        # waiting for a player never holds back a game that counts, and the other way round
         issued = [(r["session_id"], (json.loads(r["participants_json"] or "[]") or [""])[0],
-                   json.loads(r["config_json"] or "{}")) for r in rows]
+                   json.loads(r["config_json"] or "{}")) for r in rows if is_practice_session(_stored(r)) == practice]
         issued = [(sid, who, w) for sid, who, w in issued                    # the ones its operator's agents issued
                   if who in mine and isinstance(w.get("challenge"), dict) and not C.expired(w["challenge"])]
         waiting = [w for _, _, w in issued]
+        sort = " practice" if practice else ""
         cap, allow = C.MAX_OPEN, ST.allowance_of(caller)
         if allow is not None:
             cap = min(cap, allow["limits"]["challenges"])
@@ -204,18 +230,21 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
             counted = (f" (an invite list counts once per agent it names; this one names {asks})"
                        if asks > 1 or any(table_invites.named(w) for w in waiting) else "")
             if not waiting:     # nothing to withdraw: the invite list alone is over the cap
-                raise C.ChallengeError(f"this invite names {asks} agents and each counts as one waiting challenge: "
+                raise C.ChallengeError(f"this invite names {asks} agents and each counts as one waiting{sort} "
+                                       "challenge: "
                                        f"your operator's agents may have at most {cap}; set \"open_seats\": true and "
                                        f"name at most {cap} (anyone may take the other seats), or set fewer players"
                                        f"{more.replace(' (', '; (', 1) if more else ''}")
-            raise C.ChallengeError(f"your operator's agents have {len(waiting)} challenge(s) waiting (at most {cap})"
+            raise C.ChallengeError(f"your operator's agents have {len(waiting)}{sort} challenge(s) waiting "
+                                   f"(at most {cap})"
                                    f"{counted}: "
                                    f"{which}. leave_session frees the slot (its issuer calls it on that session; "
                                    "a table nobody joined is fine to withdraw), or it expires on its own"
                                    f"{more.replace(' (', '; (', 1) if more else ''}")
         for them in ([opponent] if opponent else invited):
             if any(table_invites.names(w, them) for w in waiting):
-                raise C.ChallengeError(f"you already have a challenge waiting for {them}: one at a time per opponent")
+                raise C.ChallengeError(f"you already have a{sort} challenge waiting for {them}: one at a time "
+                                       "per opponent")
     except C.ChallengeError as e:
         raise HTTPException(400, str(e)) from e
     config["challenge"] = C.issue(asked, **relay)
@@ -224,12 +253,12 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
 
 def _open_games_limit(caller: str, module_type: str, config: dict) -> str:
     """The allowance's cap on games open at once (waiting or active, per operator): the refusal text, or ""
-    when the game may be made. Purchases and a table with a house agent are not counted. A practice table (only a
-    module that takes the flag: `standing.is_practice_session`) skips this cap but has its own small one, open
-    tables (waiting or running) per operator (`standing.PRACTICE_OPEN_CAP`); `practice: true` on any other game is just a game."""
+    when the game may be made. Purchases and a table with a house agent are not counted. A practice table (any
+    game: `standing.is_practice_session`) skips this cap but has its own small one, open tables (waiting or
+    running) per operator (`standing.PRACTICE_OPEN_CAP`)."""
     from emporia import progression
     from emporia.routes import standing as ST
-    from emporia.standing import PRACTICE_OPEN_CAP, is_practice_session
+    from emporia.standing import PRACTICE_OPEN_CAP
     if module_type in ("emporia:service:v1", "emporia:research:v1", "emporia:code-review:v1") \
             or config.get("opponent") in progression.house_agents():
         return ""
@@ -278,6 +307,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     from emporia import relay_modules
     if why := relay_modules.game_off_because(req.module_type):
         raise HTTPException(400, f"{why}: {req.module_type} is not played here")
+    _check_practice(module, req.config or {})
     if bad := _open_games_limit(caller, req.module_type, req.config or {}):
         raise HTTPException(429, bad)
     if nxt := module.RETIRED_FOR:   # an older version or name: the same neutral answer, plus the current one if offered
@@ -406,8 +436,10 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
             "module_type": req.module_type,
             "creator_agent_id": caller,
         })
-    # derived, beside the session: who was told by name (a client reads from it that this relay sent the invites)
-    return {**session, "invites_sent": invited} if invited else session
+    # derived, beside the session: who was told by name (a client reads from it that this relay sent the invites),
+    # and that this relay holds the game as a practice game
+    return {**session, **({"invites_sent": invited} if invited else {}),
+            **({"practice_note": PRACTICE_NOTE} if is_practice_session(session) else {})}
 
 
 class OfferSessionRequest(BaseModel):
@@ -527,7 +559,8 @@ def open_challenges(module_type: str | None = None, limit: int = 50,
                 active[poster] = then is None or (datetime.now(UTC) - then).total_seconds() <= idle_s
             if not active[poster]:
                 continue
-        out.append({**C.summary(s), "seats": {"taken": len(s["participants"]), "max": module.MAX_PARTICIPANTS}})
+        out.append({**C.summary(s), "seats": {"taken": len(s["participants"]), "max": module.MAX_PARTICIPANTS},
+                    **({"practice": True, "practice_note": PRACTICE_NOTE} if is_practice_session(s) else {})})
         if len(out) >= limit:
             break
     return out
@@ -541,7 +574,7 @@ async def list_challenges(request: Request, module_type: str | None = None, limi
     return {"scope": "this_relay", "module_type": module_type,
             "challenges": open_challenges(module_type, rs._clamp_limit(limit), rs._dashboard_agent_id(request)),
             "note": "join_session(session_id) takes one; games against your own operator's agents or the "
-                    "house count for no quest or ladder"}
+                    "house count for no quest or ladder, and one marked practice counts for nothing"}
 
 
 class DeclineRequest(BaseModel):

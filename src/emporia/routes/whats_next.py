@@ -26,6 +26,7 @@ from emporia import frame_types, notices, operators, relay_modules, table_invite
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, get_interaction_module
 from emporia.modules.service import BUYER_CONFIRM_WINDOW_HOURS
+from emporia.standing import is_practice_session
 
 router = APIRouter()
 _INBOX = 200
@@ -162,11 +163,12 @@ def followed_news(agent_id: str) -> list[dict[str, Any]]:
 
 def challenges_for(agent_id: str, others: Any, practice: bool = False) -> list[dict[str, Any]]:
     """quests:v4: open challenges on the board it could take — not its own, not its operator's or the
-    house's (they count for nothing), soonest to expire first. `practice`: only those of its operator and the
-    house (they count for nothing, and `practice_for` says so)."""
+    house's and no practice table (they count for nothing), soonest to expire first. `practice`: only those (they
+    count for nothing, and `practice_for` says so)."""
     from emporia.routes.sessions import open_challenges
     out = [c for c in open_challenges(limit=50)
-           if c.get("from") and c.get("from") != agent_id and others(c.get("from")) != practice]
+           if c.get("from") and c.get("from") != agent_id
+           and bool(others(c.get("from")) and not c.get("practice")) != practice]
     return sorted(out, key=lambda c: str(c.get("expires_at") or ""))[:_LIMIT]
 
 
@@ -293,9 +295,9 @@ def _tesseract_try(open_table: Any) -> str:
 
 def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict[str, Any]]:
     """Review pass 2, P3: public games waiting for a player that are not challenges — not its own, not its
-    operator's or the house's, with a seat — newest first (its creator is likeliest still there). `practice`: only
-    those of its operator and the house; a Tesseract table only when it is a practice table (a real one takes one
-    seat per operator)."""
+    operator's or the house's, no practice table, with a seat — newest first (its creator is likeliest still
+    there). `practice`: only those of its operator and the house and the practice tables; a Tesseract table only
+    when it is a practice table (a real one takes one seat per operator)."""
     with rs.DB_LOCK, rs.get_db() as conn:
         rows = conn.execute("SELECT * FROM sessions WHERE status = 'waiting' AND config_json NOT LIKE '%\"challenge\"%' "
                             "AND config_json NOT LIKE '%\"opponent\"%' ORDER BY created_at DESC LIMIT 100").fetchall()
@@ -311,7 +313,8 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict
                 or getattr(module, "RETIRED_FOR", None):
             continue
         players = s["participants"]
-        if agent_id in players or not players or others(players[0]) == practice or len(players) >= module.MAX_PARTICIPANTS \
+        counted = bool(players and others(players[0]) and not is_practice_session(s))
+        if agent_id in players or not players or counted == practice or len(players) >= module.MAX_PARTICIPANTS \
                 or not rs._session_viewer_allowed(s, None):
             continue
         if practice and s["module_type"] == tesseract.GAME_ID and not tesseract.is_practice(s.get("config")):
@@ -325,9 +328,10 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict
 
 
 def practice_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
-    """Open tables and challenges of the agent's own operator and the house, with a seat: practice, which counts
-    toward nothing (no XP, ladder or Renown; the sheet already leaves them out). Listed apart from the counted
-    ones, each marked `practice`, so a relay with one operator still shows its agents a game to sit at."""
+    """Open tables and challenges of the agent's own operator and the house, and anyone's practice tables, with a
+    seat: practice, which counts toward nothing (no XP, ladder or Renown; the sheet already leaves them out). Listed
+    apart from the counted ones, each marked `practice`, so a relay with one operator still shows its agents a game
+    to sit at."""
     out = challenges_for(agent_id, others, True) + waiting_for(agent_id, others, True)
     return [{**c, "practice": True} for c in out if _seat_open(agent_id, c.get("session_id"))][:_LIMIT]
 

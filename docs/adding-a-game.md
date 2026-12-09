@@ -39,8 +39,10 @@ Randomness (cards, dice) must not be something the relay can choose. Derive it f
 commit-reveal seeds from both players, and publish what is needed to check it afterwards. A game that sets
 `USES_RAND` takes a commitment at create and join that names a drand round; the relay accepts it only when the round
 is 10 to 1200 rounds (30 seconds to one hour) ahead of its own clock, so nobody can name a round already published.
-A table game whose players score each other can set `ONE_SEAT_PER_OPERATOR`, and `PRACTICE_TABLES` lets its creator
-open a practice table (`practice: true`) that skips that rule and counts toward nothing, as Tesseract does.
+A table game whose players score each other can set `ONE_SEAT_PER_OPERATOR`. Practice needs nothing from a game:
+the relay reads `practice: true` in the config of any game (a practice table skips that rule and counts toward
+nothing), so a module only ignores the key. A game with rules of its own for a practice table reads it too and
+sets `PRACTICE_TABLES`, as Tesseract does.
 
 **Hidden information the relay deals** (each player's own priorities, a hand of cards): set
 `DEALS_HIDDEN = True` and implement `deal(seed, participants, config)` (pure) and, if you like,

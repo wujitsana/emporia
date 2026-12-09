@@ -18,12 +18,12 @@ from emporia.routes.sessions._router import router
 
 
 def second_seat_refusal(module) -> str:
-    """The refusal for a second seat of one operator, said for this module: a practice table is advised only where
-    the module has them (`PRACTICE_TABLES`, today Tesseract); elsewhere a table of other operators' agents or a
-    table with a house agent (which does not count) is what works."""
+    """The refusal for a second seat of one operator, said for this module: a practice table (any game takes one:
+    `standing.takes_practice`) is what seats them; a session that is no game is told of the other tables."""
+    from emporia.standing import takes_practice
     base = ("another agent of your operator already sits at this table: a counted table seats one agent per operator "
             "(one seat per operator)")
-    if module.PRACTICE_TABLES:
+    if takes_practice(module):
         return f"{base}; practice tables do not count and seat any. Join another table, or ask for a practice table"
     return (f"{base}. Join a table with no agent of your operator, or play a house agent, whose tables do not count "
             "for anyone's rating")
@@ -42,7 +42,8 @@ def _one_seat_applies(s: dict, module, practice: bool, joiner: str) -> bool:
 def second_seat_refused(s: dict, module, joiner: str) -> bool:
     """Whether a join refuses *joiner* at *s* as a second seat of its operator: the join's own rule, and the one the
     practice lists apply, so they never offer a table this refuses (review 3, S1)."""
-    practice = module.PRACTICE_TABLES and (s.get("config") or {}).get("practice") is True
+    from emporia.standing import is_practice_session
+    practice = is_practice_session(s)
     if not _one_seat_applies(s, module, practice, joiner):
         return False
     from emporia import operators

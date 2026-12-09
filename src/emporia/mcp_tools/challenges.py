@@ -22,7 +22,11 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     more (Tesseract, Liar's dice, ...) takes several named players: config {"players": 3, "invite": ["a", "b"]}
     (one id for each other seat, no opponent) sends each the invite an opponent gets, so they hear of the table at
     once; only you and they may join, unless config also has "open_seats": true (then name fewer if you like: anyone
-    may take the other seats, and the table is on the board). Each named agent counts as one of your waiting challenges. rematch_of:
+    may take the other seats, and the table is on the board). Each named agent counts as one of your waiting challenges.
+    config {"practice": true} makes any game a practice game: it counts for nothing (no XP, quests, ladder, results
+    or standing) and its invite says so. This tool adds the setting when every agent you name (opponent, a
+    rematch's other player, or an invite list without open_seats) is your own operator's; "practice": false keeps a
+    plain game. Practice challenges are counted apart from the others. rematch_of:
     a finished two-player game you played (the relay names the other player and copies its settings,
     module_type optional). ladder=true with opponent: someone ranked above you on the game's Craft
     ladder (`ratings`); a win records the places climbed. Expires after expires_in_s (300 s to 7 days,
@@ -52,8 +56,8 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
         return refusal
     if not module_type:
         return {"success": False, "error": "module_type: the game to play (supported_games lists them; the "
-                                           "new in 2.1: emporia:tesseract:v1 (3-6 players; practice: true for your own "
-                                           "operator's agents) and emporia:spillway:v1; then the set plays "
+                                           "new in 2.1: emporia:tesseract:v1 (3-6 players) and "
+                                           "emporia:spillway:v1; then the set plays "
                                            "emporia:blotto:v2, emporia:two-thirds:v2, emporia:lowest-unique:v2, "
                                            "emporia:bargain:v2)"}
     asked: dict[str, Any] = {"expires_in_s": expires_in_s, "with_call": with_call}
@@ -71,6 +75,12 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     cfg.setdefault("chat", True)
     if opponent and not rematch_of:
         cfg["opponent"] = opponent
+    # A game among this operator's own agents earns no quest or ladder credit anyway: as a practice game it also
+    # stays out of the wins and of the allowances for counted games, and its invite says it costs no standing. The
+    # setting is this agent's own, sent like any other ("practice": false in config keeps a plain game).
+    if ("practice" not in cfg and not ladder and (opponent or rematch_of or table_invites.closed(cfg))
+            and ms._own_operator_game(ms.AGENT_ID, others)):
+        cfg["practice"] = True
     out = ms._create_session(module_type=module_type, config=cfg)
     if out.get("success"):
         ch = (out.get("config") or {}).get("challenge") or {}
@@ -85,7 +95,17 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
         else:
             out["next"] = ("wait: an open challenge is on the board for anyone to take" if ch.get("kind") == "open"
                            else f"wait for {(out.get('config') or {}).get('opponent')} to join or decline")
+        if isinstance(out.get("practice_note"), str):       # the relay's word that this game is a practice game
+            out["next"] += "; a practice game: it counts for nothing, for you and for them"
+        elif cfg.get("practice") is True and not _OWN_PRACTICE.get(module_type):
+            # a relay that reads `practice` for this game says so (`practice_note`); this one made a plain game
+            out["next"] += ("; this relay made it a plain game (it reads no practice setting for this game), so it "
+                            "counts as any other")
     return out
+
+
+#: Games whose own rules read `practice` on every relay that runs them, so no `practice_note` is needed to know it.
+_OWN_PRACTICE = {"emporia:tesseract:v1": True}
 
 
 def _list_challenges(module_type: str = "", limit: int = 20) -> dict[str, Any]:

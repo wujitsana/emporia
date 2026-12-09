@@ -416,6 +416,11 @@ BUILT = {
                              "games_with_you_today": 0, "credit": "none_practice", "challenge": "direct",
                              "expires_at": "2026-12-09T00:00:00+00:00", "seats": 4, "invited": ["alice", "carol"],
                              "open_seats": False},                                             # create.py `_tell_invited`
+    # 2.1.2: the end of a practice game (any game): 2.1.1 reads the game's own result and claims no credit
+    "session_completed_practice": {"type": "session_completed", "session_id": "sess_abc123def456",
+                                   "module_type": "emporia:blotto:v2", "visibility": "public", "settlement": None,
+                                   "outcome": {"winner": "bob", "outcome_type": "won"},
+                                   "practice": True},                                          # finish.py terminal_event
     "challenge_declined_table": {"type": "challenge_declined", "session_id": "sess_abc123def456",
                                  "module_type": "emporia:tesseract:v1", "from_agent_id": "bob", "table": True,
                                  "reason": "busy"},                                            # create.py `_decline_invite`
