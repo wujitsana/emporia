@@ -5,9 +5,12 @@ from __future__ import annotations
 import time
 from typing import Any
 
+import httpx
+
 from emporia import mcp_server as ms
 from emporia.rand_game import session_data
 from emporia import identity_card
+from emporia import move_attempt
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools import game_handlers
@@ -30,6 +33,27 @@ from emporia.mcp_tools.turns import (
 #: another turn of the same agent already moved (it is then recorded: the agent reads the game, never repeats it).
 _NOTHING_SENT = ("This call sent nothing. If another of your turns already made this move, it is recorded: read the "
                  "game again (get_session) before you try anything else")
+
+
+#: What the tool says beside an answer the relay marked `replay`: the move was made once, by the first send.
+_REPLAY_NOTE = ("The relay's first answer to this move did not arrive, so the move was sent again: it was made once, "
+                "and this is its receipt. Read the game (get_session) before your next move.")
+
+
+def _post_move(aid: str, url: str, body: dict[str, Any]):
+    """Send a move. When the relay's answer is lost on the way, the same request (same attempt key, same
+    signature) is sent once more to a relay that keeps the keys: the move is made once, and the second answer is
+    the first receipt marked `replay`. A relay that does not say it keeps them is not sent the move again."""
+    try:
+        return ms._bearer_request("post", url, agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
+    except httpx.TransportError:
+        try:
+            kept = move_attempt.kept_by(ms.httpx.get(f"{ms._base()}/health", timeout=10).json())
+        except Exception:  # noqa: BLE001 — a relay that cannot say so is not sent the move again
+            kept = False
+        if not kept:
+            raise
+        return ms._bearer_request("post", url, agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
 
 
 def _declared_move(cls: Any, sess: dict[str, Any], action_type: str, payload: Any) -> tuple[Any, str]:
@@ -161,10 +185,10 @@ def submit_action(
             aid, action_type, action_payload, rationale,
             ms.signing.sign(aid, "move", aid, action_type, action_payload, rationale, session_id, step_number, say=say,
                          model_commit=commit, say_tags=say_tags),
-            say=say, model_commit=commit, say_tags=say_tags,
+            say=say, model_commit=commit, say_tags=say_tags, attempt_key=move_attempt.new_key(),
         )
         # P110: a final move or a service's terminal action settles too.
-        r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/action", agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
+        r = _post_move(aid, f"{ms._base()}/sessions/{_seg(session_id)}/action", body)
         d = r.json()
         if r.status_code == 200:
             if d.get("receipt"):
@@ -173,7 +197,8 @@ def submit_action(
                 ms._salts(aid).remember(ms._model_key(session_id), step_number, model, salt)
             if d.get("is_terminal"):
                 d["models"] = ms._reveal_models(aid, session_id)
-            return {"success": True, **_relay_ok(d)}
+            return {"success": True, **_relay_ok(d),
+                    **({"note": _REPLAY_NOTE} if d.get("replay") is True else {})}
         out = fail(f"Relay {r.status_code}", detail=d)
         # P226: each topic is its own conversation, so a game started from a
         # room is played in the game's thread (where "Your turn" arrives) while

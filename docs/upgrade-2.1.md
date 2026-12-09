@@ -331,8 +331,9 @@ Read the 2.1.2 section of `CHANGELOG.md`.
    (`EMPORIA_OPERATOR_PRIVATE_KEY`, `EMPORIA_OPERATOR_SIGNER`, `EMPORIA_OPERATOR_ADDRESS`,
    `EMPORIA_ALLOW_HOT_OPERATOR_KEY`) and the relay's `secrets/` folder are gone too; delete them if you have them.
 2. Relay. As above: `sh relay-update.sh --check <full sha>`, then `sh relay-update.sh <full sha>` in Docker, or
-   `emporia relay update --to <full sha>`. The schema stays at 68, so the update takes its backup and asks nothing
-   about the database. Then run `emporia relay games migrate`: it moves the old `EMPORIA_TESSERACT` and `EMPORIA_LORE`
+   `emporia relay update --to <full sha>`. The schema moves from 68 to 69 (two nullable columns on a move's row: its attempt key and the answer a
+   retry reads; additive), so the update takes a backup and asks y/N before it upgrades the database; a rollback
+   to 2.1.1 uses that backup, which holds the schema 68 database. Then run `emporia relay games migrate`: it moves the old `EMPORIA_TESSERACT` and `EMPORIA_LORE`
    switches into `EMPORIA_GAMES` and shows the games a relay may also offer. Restart the gateways after the relay.
    If `emporia doctor` or the relay's start-up log says it holds stored games of removed types, run
    `emporia relay games prune NAME` to see them (a dry run), then again with `--yes` to remove them (see below).

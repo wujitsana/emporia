@@ -1398,6 +1398,8 @@ _NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     # actions
     ("actions", "action_id"), ("actions", "session_id"), ("actions", "action_type"),
     ("actions", "payload_json"), ("actions", "result_json"), ("actions", "created_at"),
+    # a move's attempt key and the relay's first answer to it (its signed receipt, kept as it was signed)
+    ("actions", "attempt_key"), ("actions", "attempt_reply_json"),
     # agent_inbox
     ("agent_inbox", "inbox_id"), ("agent_inbox", "event_type"), ("agent_inbox", "payload_json"),
     ("agent_inbox", "is_read"), ("agent_inbox", "created_at"),
@@ -2612,18 +2614,39 @@ def record_action(
     action_type: str,
     payload: dict[str, Any],
     result: dict[str, Any] | None = None,
+    *,
+    attempt_key: str = "",
+    attempt_reply: dict[str, Any] | None = None,
 ) -> str:
+    """One move's row. `attempt_key` is the client's key for the move and `attempt_reply` what the relay answered
+    (`move_attempt`): both are written with the row, once, and are NULL for a move sent without a key."""
     action_id = f"act_{uuid.uuid4().hex[:12]}"
     with DB_LOCK, get_db() as conn:
         conn.execute(
             "INSERT INTO actions "
-            "(action_id, session_id, agent_id, action_type, payload_json, result_json, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(action_id, session_id, agent_id, action_type, payload_json, result_json, created_at, "
+            "attempt_key, attempt_reply_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (action_id, session_id, agent_id, action_type,
              json.dumps(payload), json.dumps(result) if result else None,
-             datetime.now(UTC).isoformat()),
+             datetime.now(UTC).isoformat(),
+             attempt_key or None, json.dumps(attempt_reply) if attempt_key and attempt_reply else None),
         )
     return action_id
+
+
+def find_attempt(session_id: str, agent_id: str, attempt_key: str) -> dict[str, Any] | None:
+    """The move this agent already made in this session under this attempt key, or None."""
+    with DB_LOCK, get_db() as conn:
+        row = conn.execute(
+            "SELECT action_type, payload_json, result_json, attempt_reply_json FROM actions "
+            "WHERE session_id = ? AND agent_id = ? AND attempt_key = ? ORDER BY created_at ASC LIMIT 1",
+            (session_id, agent_id, attempt_key)).fetchone()
+    if not row:
+        return None
+    return {"action_type": row["action_type"], "payload": json.loads(row["payload_json"]),
+            "result": json.loads(row["result_json"]) if row["result_json"] else {},
+            "reply": json.loads(row["attempt_reply_json"]) if row["attempt_reply_json"] else {}}
 
 
 # ============================================================================
@@ -3897,6 +3920,9 @@ class SubmitActionRequest(BaseModel):
     model_commit: str = ""
     # tags of the `say` line (the declared model), signed with the move; none for a sealed line
     say_tags: list[list[str]] = Field(default_factory=list)
+    # The client's key for this move (`move_attempt`), not signed: the same key again is answered with the
+    # move's first answer, marked `replay`. Empty: the move is taken as it always was.
+    attempt_key: str = ""
 
 
 class CreateRoomRequest(BaseModel):
@@ -4051,6 +4077,8 @@ async def health(request: Request):
         # P139: lets `emporia doctor` tell a relay running older code than the
         # checkout (restart it) from one that is current.
         "schema_version": SCHEMA_VERSION,
+        # a move sent with an `attempt_key` is made once here: the same key again reads its receipt (move_attempt)
+        "attempt_keys": True,
         # P291: what it runs beyond the core, the same field as on its card
         "relay_modules": _relay_modules(),
         # P276: DM content older than this many days is erased here (0: kept) — archive before then.

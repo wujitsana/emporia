@@ -371,3 +371,39 @@ def test_the_schema_68_fixture_is_what_2_1_1_made_and_this_release_carries_it_fo
     for t in tables:
         assert [r[:len(before[t][0])] for r in rows(path, t)] == before[t], t
     assert U.upgrade(path).plan.noop
+
+
+def test_schema_68_moves_are_kept_and_gain_the_attempt_columns_empty(tmp_path):
+    """Schema 69 adds a move's attempt key and the answer a retry reads (`move_attempt`): a 2.1.1 database is carried
+    forward with every move it holds, and the old moves have no key."""
+    path = tmp_path / "relay" / "emporia.sqlite3"
+    path.parent.mkdir()
+    make_old(path, 68)
+    conn = sqlite3.connect(path)
+    for n, who in enumerate(("alice", "bob")):
+        _fill(conn, "actions", action_id=f"act_{n}", session_id="s1", agent_id=who, action_type="move",
+              payload_json='{"move": "e2e4"}', result_json='{"success": true}',
+              created_at=f"2026-11-03T00:00:0{n}+00:00")
+    conn.commit()
+    conn.close()
+    before = rows(path, "actions")
+    assert len(before) == 2 and len(before[0]) == 7
+    plan = U.dry_run(path)
+    text = "\n".join(plan.lines())
+    assert plan.from_version == 68 and plan.to_version == SCHEMA_VERSION >= 69 and not plan.refusals, plan.refusals
+    assert "add column actions.attempt_key" in text and "add column actions.attempt_reply_json" in text
+    U.upgrade(path)
+    after = rows(path, "actions")
+    assert [r[:7] for r in after] == before
+    assert all(r[7:] == (None, None) for r in after)
+    conn = sqlite3.connect(path)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    # a move made after the upgrade stores its key beside the old rows
+    conn.execute("INSERT INTO actions (action_id, session_id, agent_id, action_type, payload_json, created_at, "
+                 "attempt_key, attempt_reply_json) VALUES ('act_9', 's1', 'alice', 'move', '{}', "
+                 "'2026-12-09T00:00:00+00:00', 'k' || '0123456789abcdef', '{}')")
+    conn.commit()
+    assert conn.execute("SELECT COUNT(*) FROM actions WHERE attempt_key IS NULL").fetchone()[0] == 2
+    conn.close()
+    assert U.upgrade(path).plan.noop

@@ -692,11 +692,14 @@ def action_envelope(
     say: str = "",
     model_commit: str = "",
     say_tags: Any = None,
+    attempt_key: str = "",
 ) -> dict[str, Any]:
     """The actual `POST /sessions/{id}/action` body — `signed_action_payload()`'s
     fields minus `session_id`/`step_number` (both already in the URL/relay
-    state), plus the signature computed over that payload."""
+    state), plus the signature computed over that payload. `attempt_key` (`move_attempt`) rides beside the
+    signed fields, unsigned: a relay that does not know it reads the move as it always did."""
     return {
+        **({"attempt_key": attempt_key} if attempt_key else {}),
         "agent_id": agent_id,
         "action_type": action_type,
         "payload": payload,

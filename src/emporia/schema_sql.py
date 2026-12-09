@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS actions (
                 payload_json TEXT NOT NULL,
                 result_json TEXT,
                 created_at TEXT NOT NULL
-            );
+            , attempt_key TEXT, attempt_reply_json TEXT);
 
 CREATE TABLE IF NOT EXISTS messages (
                 message_id TEXT PRIMARY KEY,

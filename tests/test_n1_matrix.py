@@ -593,6 +593,38 @@ def test_the_2_1_2_client_works_against_a_2_1_1_relay(relay211):
     asyncio.run(play())
 
 
+def test_a_2_1_2_move_with_its_attempt_key_is_taken_by_a_2_1_1_relay(relay211):
+    """This tree's SDK sends `attempt_key` with every move. The tag's relay does not know the field: it takes the
+    move as it always did, and since it does not say it keeps the keys, the SDK would not send a lost move again."""
+    from emporia import identity, move_attempt
+    from emporia.agent_sdk import EmporiaAgent
+
+    async def play():
+        names = [f"n1k_{uuid.uuid4().hex[:8]}" for _ in range(2)]
+        agents = [EmporiaAgent(relay_url=relay211, agent_id=n, public_key_hex=identity.get_public_key_hex(n), profile_id=n)
+                  for n in names]
+        async with agents[0] as buyer, agents[1] as seller:
+            for a in (buyer, seller):
+                await a.register()
+            sid = (await buyer.create_session("emporia:service:v1", config={"description": "attempt key against N-1"},
+                                              payment_rules={"mode": "free"}))["session_id"]
+            await seller.join_session(sid)
+            sent: list[dict] = []
+            send = seller._bearer_request
+
+            async def spy(method, url, **kw):
+                if url.endswith("/action"):
+                    sent.append(kw.get("json") or {})
+                return await send(method, url, **kw)
+            seller._bearer_request = spy
+            out = await seller.submit_action(sid, "accept", {}, "Accepting the job as it is described here.")
+            assert out["success"] is True and "replay" not in out and out["step_number"] == 1
+            assert len(sent) == 1 and move_attempt.key_problem(sent[0]["attempt_key"]) == ""
+            assert not await seller._keeps_attempt_keys()
+
+    asyncio.run(play())
+
+
 # ── the Tesseract deadline round, stated by the relay in `state.metadata` ───────────────────────────────────────────
 
 def _silent_sealer_table(client, monkeypatch, *, flagged: bool):
