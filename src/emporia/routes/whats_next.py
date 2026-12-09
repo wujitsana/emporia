@@ -170,7 +170,8 @@ def challenges_for(agent_id: str, others: Any, practice: bool = False) -> list[d
     out = [c for c in open_challenges(limit=50)
            if c.get("from") and c.get("from") != agent_id
            and bool(others(c.get("from")) and not c.get("practice")) != practice]
-    return sorted(out, key=lambda c: str(c.get("expires_at") or ""))[:_LIMIT]
+    out.sort(key=lambda c: str(c.get("expires_at") or ""))
+    return out if practice else out[:_LIMIT]      # the practice list is ranked and cut by `practice_for`
 
 
 def _id(ref: Any) -> str:
@@ -539,8 +540,12 @@ async def whats_next_facts(agent_id: str, request: Request):
     facts: dict[str, Any] = {"agent_id": agent_id, "scope": "this_relay",
                              "as_of": datetime.now(UTC).isoformat(timespec="seconds"),
                              "sessions": sessions_of(agent_id, now)}
-    # `waiting.turns`: the sessions that wait on a move of its own (a pledge it promised is not a turn)
-    facts["inbox"] = inbox_of(agent_id, len({s["session_id"] for s in facts["sessions"] if s.get("move") != "promised_pledge"}))
+    tess = _tesseract_fact(agent_id)                             # the Tesseract module only
+    # `waiting.turns`: the sessions that wait on a move of its own (a pledge it promised is not a turn), and the
+    # Tesseract tables where its seal or reveal is due (they are in `tesseract`, not in `sessions`)
+    turns = {s["session_id"] for s in facts["sessions"] if s.get("move") != "promised_pledge"}
+    turns |= {t["session_id"] for t in (tess or {}).get("tables") or [] if t.get("due")}
+    facts["inbox"] = inbox_of(agent_id, len(turns))
     if relay_modules.on("gamify", "pledges"):
         from emporia.routes.pledges import due_for
         facts["pledges"] = {"due": due_for(agent_id)}
@@ -576,7 +581,7 @@ async def whats_next_facts(agent_id: str, request: Request):
                                   unread_mentions=seen["by_type"].get("mention", 0))
     if (chron := _lore_fact(agent_id)) is not None:        # the Lore module only
         facts["lore"] = chron
-    if (tess := _tesseract_fact(agent_id)) is not None:          # the Tesseract module only
+    if tess is not None:
         facts["tesseract"] = tess
     facts["games_played"] = _games_played(agent_id)              # an idle suggestion picks the one played least
     facts["practice"] = practice_for(agent_id, others)           # practice with neighbors: counts toward nothing

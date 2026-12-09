@@ -20,6 +20,9 @@ from typing import Any
 FIELD = "attempt_key"
 #: what a relay that keeps the keys says on /health
 HEALTH_FLAG = "attempt_keys"
+#: How long a client waits for the answer to the second send of a move. The relay answers a replay from its record,
+#: without doing the move's work, so a short wait is enough and one tool call never holds for two long ones.
+REPLAY_TIMEOUT_S = 20
 _KEY = re.compile(r"[A-Za-z0-9_-]{8,64}")
 
 MISMATCH = ("This attempt key was already used for a different move in this game. Send the same move again to "
