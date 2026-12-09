@@ -91,12 +91,7 @@ def seats(config: dict[str, Any]) -> int:
     return int(config.get("players", DEFAULTS["players"]))
 
 
-def _sig(data: dict[str, Any], round_no: Any) -> bytes:
-    """The stored signature of `round_no`: under `beacons`, or the game's own round in `beacon_sig`."""
-    sig = rand_game.beacon_of(data, round_no)
-    if not sig and round_no is not None and (data.get("rand") or {}).get("round") == round_no:
-        sig = rand_game.sig_bytes(data)
-    return sig
+_sig = rand_game.stored_sig      # a round's stored signature: under `beacons`, or the game's own in `beacon_sig`
 
 
 # ── the clock: who may act when, from the stored actions and the time alone (no beacon needed) ──────────────
@@ -442,9 +437,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         return None
 
     def with_beacon(self, state: SessionState, round_no: int, sig: str) -> SessionState:
-        r = {**state.data["rand"], "beacons": {**(state.data["rand"].get("beacons") or {}), str(round_no): sig}}
-        if round_no == r.get("round"):
-            r["beacon_sig"] = sig
+        r = rand_game.with_beacon(state.data["rand"], round_no, sig)
         data = self._published({**state.data, "rand": r}, state.metadata)
         return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
                             metadata=state.metadata)

@@ -47,27 +47,33 @@ def reveal_problem(commit: dict[str, Any], payload: Any) -> str:
     return ""
 
 
-def void_problem(data: dict[str, Any], payload: Any, over: bool) -> str:
+#: The few words of the shared refusals that name a game's own things. A game whose players know them by other
+#: words passes its own (Bargain: "the bargain", "a hand").
+WORDS = {"over": "The game is over", "missing": "not every player's commitment is in yet", "seen": "a draw",
+         "not_dealt": "Nothing is dealt yet"}
+
+
+def void_problem(data: dict[str, Any], payload: Any, over: bool, words: dict[str, str] = WORDS) -> str:
     """Why a `void` is refused now, or "": it is for a commitment missing before the round is published
     (after it a draw can be seen, and a void would be a reroll)."""
     if over:
-        return "The game is over: reveal your secret, or let the reveal window pass"
+        return f"{words['over']}: reveal your secret, or let the reveal window pass"
     if (payload or {}).get("reason") != "late_commit":
         return 'void takes {"reason": "late_commit"}: a commitment you did not see in time'
     rnd = (data.get("rand") or {}).get("round")
     if not rnd:
-        return "Nothing to void: not every player's commitment is in yet"
+        return f"Nothing to void: {words['missing']}"
     if rand.void_closed(rnd, now().timestamp()):
-        return (f"Too late to void: drand round {rnd} is published or about to be, so a draw can be seen. "
+        return (f"Too late to void: drand round {rnd} is published or about to be, so {words['seen']} can be seen. "
                 "A void is for a commitment missing before the round, and is checked then")
     return ""
 
 
-def not_dealt_problem(data: dict[str, Any]) -> str:
+def not_dealt_problem(data: dict[str, Any], words: dict[str, str] = WORDS) -> str:
     r = data.get("rand") or {}
     if r.get("round") and now().timestamp() < rand.round_time(r["round"]):
         when = datetime.fromtimestamp(rand.round_time(r["round"]), UTC).isoformat()
-        return f"Nothing is dealt yet: drand round {r['round']} is published at {when}"
+        return f"{words['not_dealt']}: drand round {r['round']} is published at {when}"
     return ""
 
 
@@ -90,6 +96,24 @@ def beacon_of(data: dict[str, Any], round_no: int | None) -> bytes:
     """The stored signature of `round_no` (`data["rand"]["beacons"]`, a draw per turn), b"" if absent."""
     sig = ((data.get("rand") or {}).get("beacons") or {}).get(str(round_no))
     return bytes.fromhex(sig) if sig else b""
+
+
+def stored_sig(data: dict[str, Any], round_no: Any) -> bytes:
+    """The stored signature of `round_no`, wherever the state keeps it: under `beacons` (a draw per turn), or the
+    game's own round in `beacon_sig`. b"" if absent."""
+    sig = beacon_of(data, round_no)
+    if not sig and round_no is not None and (data.get("rand") or {}).get("round") == round_no:
+        sig = sig_bytes(data)
+    return sig
+
+
+def with_beacon(r: dict[str, Any], round_no: int, sig: str) -> dict[str, Any]:
+    """The `rand` block `r` with the signature of `round_no` stored, for a game that draws per turn: under
+    `beacons`, and as `beacon_sig` too when it is the game's own round."""
+    r = {**r, "beacons": {**(r.get("beacons") or {}), str(round_no): sig}}
+    if round_no == r.get("round"):
+        r["beacon_sig"] = sig
+    return r
 
 
 #: How long a tool waits for a turn's gate when the served state says it is not drawn yet (see `gate_wait_s`).
