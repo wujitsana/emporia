@@ -182,10 +182,10 @@ def test_shown_is_evidence_with_the_why_and_never_counted():
     st = relay.statement()
     seen = ss.shown(st, ss.verify(st, now=NOW), source=relay.url)
     assert seen["verified"] and seen["counted_here"] is False
-    assert "standing at https://relay-a.example" in seen["line"] and "verified: signed by relay" in seen["line"]
+    assert "standing at https://relay-a.example" in seen["line"] and "signature checked: signed by relay" in seen["line"]
     assert "not counted here" in seen["line"] and "Renown 1.5" in seen["line"]
     bad = ss.shown(st, {"ok": False, "reason": "the statement has expired"})
-    assert not bad["verified"] and "not verified (the statement has expired)" in bad["line"]
+    assert not bad["verified"] and "signature not accepted (the statement has expired)" in bad["line"]
 
 
 # ── Reach counts only what verifies and counted standing ─────────────────────────────────────────

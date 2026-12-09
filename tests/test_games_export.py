@@ -285,3 +285,4 @@ def test_the_export_shows_who_entered_the_game_and_a_forged_join_fails():
     del older["creation"], older["signed_terms"]                        # a line from before 2.1
     rep = game_export.verify_line(older, relay_key=older["referee"]["relay_public_key"])
     assert rep["verdict"] == "ok" and _status(rep, "join_signature") == ["unchecked"]
+    assert rep["joins_coverage"] == "not_assessed" and good_export()["creation"]["joins"]   # stripped: not assessed, not "complete"

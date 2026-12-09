@@ -364,11 +364,11 @@ def link_8004(name: str, chain: str, agent_id: str, signer: str = "", signature:
             return 1
         here = bool(out.get("tier")) and _cli()._persons_terminal()
         path = _save_link_message(out["typed_data"]) if here else ""
-        _print_ask(name, out, path)
-        if not here:
-            return 0
         # A person is here: take the signature now (pasted, or read from a file), instead of a second command.
         try:
+            _print_ask(name, out, path)
+            if not here:
+                return 0
             if path:
                 print(f"  With a command line: cast wallet sign --data --from-file {path} --private-key ... > sig.txt\n")
             got = _cli().prompt("Paste the signature (0x...), or the path to a file holding it (Enter stops)", "").strip()
