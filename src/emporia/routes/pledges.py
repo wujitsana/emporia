@@ -25,6 +25,7 @@ from pydantic import BaseModel
 from emporia import pledges as PL
 from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
+from emporia.standing import is_practice_session
 from emporia import translog, wire
 
 router = APIRouter()
@@ -118,6 +119,8 @@ def load(where: str = "", params: tuple = (), limit: int = _LOAD_LIMIT) -> list[
         res = PL.resolve(p, _subject_view(sess) if sess else None, actions.get(sid, []), acts.get(p["pledge_id"]), now)
         p.update(res)
         p["acts"] = acts.get(p["pledge_id"], {})
+        if sess and is_practice_session(sess):      # counts for nothing, like its game (`pledges.counted`)
+            p["practice"] = True
     return out
 
 

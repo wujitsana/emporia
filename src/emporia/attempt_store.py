@@ -15,6 +15,12 @@ Two rules keep it private and keep it at all:
 
 A writer that forgets `carried` loses the record (the second send is then answered as any late move is); nothing
 can show it.
+
+On a relay rolled back to code that does not know the record, a read would show `last_attempt` as it is stored.
+That exposes nothing new: a move's payload is already public in the action log and in the frames sent when it was
+made (a hidden move is a commitment hash with a nonce, here as there), `payload_digest` is a hash of it, the
+receipt in `reply` was already given to the mover and logged, and a key alone replays nothing without the mover's
+signature over the same move.
 """
 
 from __future__ import annotations

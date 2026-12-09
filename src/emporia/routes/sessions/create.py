@@ -182,6 +182,9 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
             config = {**{k: v for k, v in (old.get("config") or {}).items() if k not in C.NOT_COPIED}, **given}
             config["opponent"] = next(p for p in old["participants"] if p != caller)
         practice = is_practice_session({"module_type": module_type, "config": config})
+        if practice and asked.get("pledge"):
+            raise C.ChallengeError("a pledge is a promise about a counted game: leave the pledge out for a practice "
+                                   "game, or set \"practice\": false in config for a game that counts")
         who = ST._who()
         ctx = Ctx(operator=lambda a: who[a].operator if a in who else a,
                   house=progression.house_agents())

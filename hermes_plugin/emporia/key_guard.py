@@ -199,6 +199,30 @@ def _emporia_statements(text: str):
             yield stmt, stmt[m.end():]
 
 
+# The CLI token is a statement's COMMAND WORD when nothing but assignments, shell keywords, an opening `(`, `{` or
+# `$(`, and the usual launchers (`hermes -p NAME`, `python -m`, `uv run`, `sudo`, `env`, a path to the binary) stand
+# before it. Then the statement's words are argparse's own arguments. A statement that only NAMES the CLI (`echo
+# emporia relay games/on | tr / ' ' | sh`, a `printf`, an `ssh host emporia ...`) is text some other program may
+# rewrite into a command, so every one of its words is read.
+_ASSIGNED = r"""\w+=(?:[\w./:@%+,~-]*|"[^"$`\\]*"|'[^']*')"""
+_LEAD_SRC = (r"""\s*(?:(?:[({!]|\$\(|\w+=\$\()\s*"""
+             r"""|(?:if|then|else|elif|do|while|until|time|exec|nohup|command|env|uv\s+run|python[\d.]*(?:\s+-m)?"""
+             r"""|sudo(?:\s+-\w+(?:\s+[\w.-]+)?)*|hermes(?:\s+(?:-p|--profile)(?:=|\s+)[\w.-]+)*|""" + _ASSIGNED
+             + r""")\s+)*""")
+_COMMAND_LEAD = re.compile(_LEAD_SRC + r"""(?:[\w.~/-]*/)?""")
+_VARIABLE_COMMAND = re.compile(_LEAD_SRC + r"""["']?\$\{?\w+\}?["']?""")
+
+
+def _is_command(stmt: str, m: re.Match) -> bool:
+    """True when the CLI token matched by `m` is `stmt`'s command word (see `_COMMAND_LEAD`). A backquote anywhere
+    in the statement leaves it unsure (its text is run as a command of its own): not the command word."""
+    if "`" in stmt:
+        return False
+    if m.re is _VARIABLE_CLI:
+        return bool(_VARIABLE_COMMAND.fullmatch(m.group()))
+    return bool(_COMMAND_LEAD.fullmatch(stmt, 0, m.start()))
+
+
 # A token that STARTS as a URL or a path (`https://…`, `/…`, `./…`, `../…`, `~/…`, also after `--opt=`) is not a
 # command or action word, and nothing the shell makes of it is either: every word a brace expansion gives keeps that
 # start (`/x{,/config}`), while `{config,x/y}` or `config{,/}` start as words and stay read. So `--relay
@@ -207,7 +231,9 @@ _PATH_START = r"(?:[a-z][a-z0-9+.-]*://|\.{0,2}/|~/)"
 _PATHLIKE = re.compile(r"(?:(?<=\s)|(?<=^)|(?<==))" + _PATH_START + r"[^\s$`()<>;&|]*")
 # Two more shapes that are one argument holding a slash, so never a command or action word (argparse takes its
 # commands from a fixed list, and none holds a slash). Both are read only in ONE statement that leaves no word to
-# the shell (`strict`): the whole-text bag and a statement with `$VAR`, `$(…)` or a format field keep every word.
+# the shell and has the CLI token as its command word (`strict`): the whole-text bag, a statement with `$VAR`,
+# `$(…)` or a format field, a statement that only names the CLI (`echo emporia …`) and a text with a here-document
+# keep every word.
 _WORD_END = r"(?=$|[\s<>;&|)])"
 # A URL or path that is the whole of one quoted word: `--relay "https://r.example/games/on"`, `--dir='./relay/config'`.
 # No space inside (`sh -c "/bin/emporia wallet backup"` is a command line, not a path), nothing a shell expands, and
@@ -253,12 +279,12 @@ def _cli_matches(text: str, rules) -> bool:
     # the bag does not match is out at once: that keeps a large file cheap.
     if not (_EMPORIA_NAMED.search(text) and _bag_matches(text, rules)):
         return False
-    opaque = False
+    opaque, heredoc = False, "<<" in text      # a here-document's lines are text for another program
     for stmt in _split_statements(text):
         m = _VARIABLE_CLI.match(stmt) or _EMPORIA_CLI.search(stmt)
-        # one statement's own words: a word inside a one-argument URL or path is not among them (the bag above and
-        # the opaque fallback below still read every word)
-        if m and _bag_matches(stmt, rules, stmt[m.end():], strict=True):
+        # one statement's own words: where the CLI token is its command word, a word inside a one-argument URL or
+        # path is not among them (the bag above and the opaque fallback below still read every word)
+        if m and _bag_matches(stmt, rules, stmt[m.end():], strict=not heredoc and _is_command(stmt, m)):
             return True
         # words left to a variable: after the CLI token, or in a statement that already holds a rule's words
         opaque = opaque or bool(_EXPANSION.search(stmt[m.end():] if m else stmt)) and (bool(m) or _bag_matches(stmt, rules))
@@ -281,9 +307,20 @@ def _person_only_cli(text: str) -> bool:
 
 
 def _sensitive_cli(text: str) -> bool:
-    return _cli_matches(text, _SENSITIVE) or ("modules" in text and any(
-        _RELAY_MODULES.search(_unpathed(tail.lower(), strict=not _EXPANSION.search(tail)))
-        for _, tail in _emporia_statements(text)))
+    if _cli_matches(text, _SENSITIVE):
+        return True
+    if "modules" not in text or not _EMPORIA_NAMED.search(text):
+        return False
+    heredoc = "<<" in text
+    for stmt in _split_statements(text):
+        m = _VARIABLE_CLI.match(stmt) or _EMPORIA_CLI.search(stmt)
+        if not m:
+            continue
+        tail = stmt[m.end():]
+        strict = not heredoc and not _EXPANSION.search(tail) and _is_command(stmt, m)
+        if _RELAY_MODULES.search(_unpathed(tail.lower(), strict=strict)):
+            return True
+    return False
 
 
 # Operator section: the relay operator's controls — the house agent's runner, a copy of the

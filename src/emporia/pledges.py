@@ -402,13 +402,17 @@ def resolve(p: Mapping[str, Any], subject: Mapping[str, Any] | None, actions: It
 WHY = {
     "operator": "pledges to your own operator's agents count nothing",
     "house": "pledges with a house agent count nothing",
+    "practice": "pledges about a practice game count nothing",
     "swap": "kept, as two operators attested for each other: a swap weighs nothing in Trust",
     "weight": "an attestation weighs what its giver stands for (fully after 30 days)",
 }
 
 
 def counted(p: Mapping, operator: Callable[[str], str], house: frozenset[str]) -> str:
-    """'' when the pledge counts, else why not (a WHY key)."""
+    """'' when the pledge counts, else why not (a WHY key). `practice` is set by the relay's loader on a pledge whose
+    subject is a practice game: such a game counts for nothing, and neither does a word given about it."""
+    if p.get("practice"):
+        return "practice"
     if p["maker_id"] in house or p["to_agent"] in house:
         return "house"
     if operator(p["maker_id"]) == operator(p["to_agent"]):

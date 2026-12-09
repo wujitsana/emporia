@@ -986,7 +986,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             # The answer was lost (or the move never arrived): the same request once more, where that is safe.
             if not await self._keeps_attempt_keys():
                 raise
-            resp = await self._bearer_request("post", url, json=envelope)
+            resp = await self._bearer_request("post", url, json=envelope, timeout=move_attempt.REPLAY_TIMEOUT_S)
         resp.raise_for_status()
         out = resp.json()
         if commit:

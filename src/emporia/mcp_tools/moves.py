@@ -43,7 +43,8 @@ _REPLAY_NOTE = ("The relay's first answer to this move did not arrive, so the mo
 def _post_move(aid: str, url: str, body: dict[str, Any]):
     """Send a move. When the relay's answer is lost on the way, the same request (same attempt key, same
     signature) is sent once more to a relay that keeps the keys: the move is made once, and the second answer is
-    the first receipt marked `replay`. A relay that does not say it keeps them is not sent the move again."""
+    the first receipt marked `replay`. A relay that does not say it keeps them is not sent the move again. The second
+    send waits a short time only (`move_attempt.REPLAY_TIMEOUT_S`): a replay is answered from the relay's record."""
     try:
         return ms._bearer_request("post", url, agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
     except httpx.TransportError:
@@ -53,7 +54,7 @@ def _post_move(aid: str, url: str, body: dict[str, Any]):
             kept = False
         if not kept:
             raise
-        return ms._bearer_request("post", url, agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
+        return ms._bearer_request("post", url, agent_id=aid, json=body, timeout=move_attempt.REPLAY_TIMEOUT_S)
 
 
 def _declared_move(cls: Any, sess: dict[str, Any], action_type: str, payload: Any) -> tuple[Any, str]:

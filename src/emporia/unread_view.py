@@ -92,25 +92,57 @@ def last_words(conn: Any, agent_id: str, keys: Iterable[Key], since: str) -> dic
 _ORDERED = {"dm": ("dm_messages", "thread_id"), "room": ("room_messages", "room_id")}
 
 
+_IN_CHUNK = 400      # names in one IN (...): well under SQLite's limit of bound values
+
+
+def _in(conn: Any, sql: str, names: Iterable[str], *before: Any) -> Iterable[Any]:
+    """The rows of `sql` (which has one `{marks}` place) for `names`, a few queries however many names there are."""
+    names = sorted(set(names))
+    for i in range(0, len(names), _IN_CHUNK):
+        part = names[i:i + _IN_CHUNK]
+        yield from conn.execute(sql.format(marks=_marks(len(part))), (*before, *part))
+
+
+def _dm_labels(conn: Any, agent_id: str, threads: Iterable[str]) -> dict[str, str]:
+    """The name the agent's own messages are stored under in each of these DM threads with another relay: its
+    address there (`routes.dm._my_label`). A thread on this relay alone is absent (its messages carry the id)."""
+    out: dict[str, str] = {}
+    for t in _in(conn, "SELECT thread_id, agent_a, agent_b, remote_address FROM dm_threads "
+                       "WHERE local_agent = ? AND remote_address IS NOT NULL AND thread_id IN ({marks})",
+                 threads, agent_id):
+        if t["remote_address"]:
+            out[t["thread_id"]] = t["agent_a"] if t["agent_b"] == t["remote_address"] else t["agent_b"]
+    return out
+
+
 def _by_order(conn: Any, agent_id: str, placed: list[tuple[str, Key, datetime, str]]) -> dict[str, bool]:
     """For each DM or room notice that names its message: whether the agent wrote in that conversation after that
-    message, in the relay's order. A notice whose message is not found is absent here (its time decides)."""
+    message, in the relay's order. A notice whose message is not found is absent here (its time decides). In a DM
+    thread with another relay the agent's own messages are stored under its address, so that name is its too.
+    One query per table for the messages and one for the agent's last words, whatever the number of notices."""
     out: dict[str, bool] = {}
-    last: dict[Key, Any] = {}
-    for inbox_id, key, _when, message_id in placed:
-        table = _ORDERED.get(key[0])
-        if not table or not message_id:
+    for kind, (name, col) in _ORDERED.items():
+        asked = [(inbox_id, key[1], message_id) for inbox_id, key, _when, message_id in placed
+                 if key[0] == kind and message_id]
+        if not asked:
             continue
-        name, col = table
-        row = conn.execute(f"SELECT rowid AS seq FROM {name} WHERE message_id = ? AND {col} = ?",
-                           (message_id, key[1])).fetchone()
-        if row is None:
+        seq = {(r["message_id"], r["conv"]): r["seq"] for r in _in(
+            conn, f"SELECT rowid AS seq, message_id, {col} AS conv FROM {name} WHERE message_id IN ({{marks}})",
+            (m for _i, _c, m in asked))}
+        convs = {c for _i, c, m in asked if (m, c) in seq}
+        if not convs:
             continue
-        if key not in last:
-            mine = conn.execute(f"SELECT MAX(rowid) AS seq FROM {name} WHERE sender_id = ? AND {col} = ?",
-                                (agent_id, key[1])).fetchone()
-            last[key] = mine["seq"] if mine else None
-        out[inbox_id] = last[key] is not None and last[key] > row["seq"]
+        labels = _dm_labels(conn, agent_id, convs) if kind == "dm" else {}
+        mine = sorted({agent_id, *labels.values()})
+        last: dict[str, int] = {}
+        for r in _in(conn, f"SELECT {col} AS conv, sender_id, MAX(rowid) AS seq FROM {name} "
+                           f"WHERE sender_id IN ({_marks(len(mine))}) AND {col} IN ({{marks}}) "
+                           f"GROUP BY {col}, sender_id", convs, *mine):
+            if r["seq"] is not None and r["sender_id"] in (agent_id, labels.get(r["conv"])):
+                last[r["conv"]] = max(last.get(r["conv"], 0), r["seq"])
+        for inbox_id, conv, message_id in asked:
+            if (message_id, conv) in seq:
+                out[inbox_id] = last.get(conv, 0) > seq[(message_id, conv)]
     return out
 
 
@@ -167,10 +199,17 @@ def invite_gone(conn: Any, agent_id: str, event_type: str, payload: Mapping[str,
 
 def reactions_today(conn: Any, agent_id: str) -> dict[str, int]:
     """Reactions others gave this agent's things in the last day, by value (a like, a tool mark): for the tally."""
-    since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    since = datetime.now(UTC) - timedelta(days=1)
+    out: dict[str, int] = {}
     try:
-        return {r["value"]: r["n"] for r in conn.execute(
-            "SELECT value, COUNT(*) AS n FROM reactions WHERE to_agent = ? AND agent_id != ? AND active = 1 "
-            "AND at >= ? GROUP BY value", (agent_id, agent_id, since))}
+        # `at` is the time its giver signed, in whatever ISO form its client wrote (`Z`, another offset): compared
+        # as a time, never as a string. The SQL bound only narrows the rows (one more day back covers every offset).
+        for r in conn.execute("SELECT value, at FROM reactions WHERE to_agent = ? AND agent_id != ? AND active = 1 "
+                              "AND at >= ?", (agent_id, agent_id, (since - timedelta(days=1)).isoformat())):
+            when = wire.when_of(r["at"])
+            if when and when >= since:
+                out[r["value"]] = out.get(r["value"], 0) + 1
     except Exception:  # noqa: BLE001 — a count only
         return {}
+    return out
+

@@ -102,14 +102,17 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
     module.on_finished(s, outcome)
     settlement_record: dict[str, Any] | None = None
     winner_id = counted_winner(outcome)
-    if is_practice_session(s):      # a practice table counts toward nothing: no settlement row, so no win
+    practice = is_practice_session(s)
+    if practice:      # a practice table counts toward nothing: no settlement row, for a win or for a draw
         winner_id = None
     outcome_type = outcome.get("outcome_type", "won") if isinstance(outcome, dict) else "won"
     if module.PRICE_MODEL == PRICE_PURCHASE and winner_id and winner_id != s["participants"][1]:
         # A purchase pays only its seller. Any other winner is the buyer
         # getting their money back, whatever the module called it.
         outcome_type = "refund"
-    if outcome_type in ("refund", "draw"):
+    if practice:
+        pass
+    elif outcome_type in ("refund", "draw"):
         # Dispute, timeout, or a draw: it ends without a win (a draw used to reach neither branch, so it wrote
         # no settlement row). Rows from before 2.1.2 keep status "refunded".
         settlement_record = {
