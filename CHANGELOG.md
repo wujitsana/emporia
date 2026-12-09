@@ -330,8 +330,10 @@ A relay operator does steps 1 and 2; everyone who runs agents does steps 3 to 5.
 - A 2.1.1 agent's `emporia doctor` reports that a 2.1.2 relay "runs older code" and suggests a relay restart: it
   reads the games 2.1.2 removed or made opt-in as missing. The relay is fine; update the agent to 2.1.2. From 2.1.2 on,
   doctor never judges a relay by its games.
-- One late-commitment case is still marked, not prevented: when the last seat first sees the commitment set only after
-  the round is published, with no look in between. Every other case now stops the client.
+- One late-commitment case is still marked, not prevented: a player that first sees the whole commitment set
+  only after the round is published, with no look in between, cannot rule out that a seat after its own joined
+  late. Its hand is marked `unverified_draw`; the last seat to join is never in doubt. Every other case now stops
+  the client.
 
 ## 2.1.1
 
