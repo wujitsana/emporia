@@ -41863,6 +41863,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		if (!r.last) return `Rounds ${r.state}; no round has run yet.`;
 		const bad = r.last.status === "failed" || r.last.status === "unknown";
 		let text = `Last round: ${r.last.status} ${when(r.last)}${bad && r.last.note ? ` (${r.last.note})` : ""}.`;
+		if (!bad && r.last.undelivered) text += " It ran but its result was not delivered.";
 		if (!bad && r.last_failure) text += ` Last failure: ${when(r.last_failure)}${r.last_failure.note ? ` (${r.last_failure.note})` : ""}.`;
 		return text;
 	}
