@@ -59,10 +59,10 @@ def verify(round_no: int, sig_hex: str) -> bool:
         h = hash_to_G1(msg, DST, hashlib.sha256)
         check = final_exponentiate(pairing(neg(G2), sig, final_exponentiate=False)
                                    * pairing(pk, h, final_exponentiate=False))
-        if check != check.one():
-            return False
-        beacon_clock.note(round_no)      # a true signature proves the time is at least the round's (beacon_clock)
-        return True
+        valid = check == check.one()
+        if valid:
+            beacon_clock.note(round_no)      # a true signature proves the time is at least the round's (beacon_clock)
+        return valid
     except Exception:  # noqa: BLE001 — any malformed input is simply "not valid"
         return False
 
