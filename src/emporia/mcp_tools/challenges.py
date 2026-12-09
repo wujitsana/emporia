@@ -54,10 +54,9 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     if others and (refusal := ms._operator_cap_refusal(ms.AGENT_ID, others)):
         return refusal
     if not module_type:
-        return {"success": False, "error": "module_type: the game to play (supported_games lists them; the "
-                                           "new in 2.1: emporia:tesseract:v1 (3-6 players) and "
-                                           "emporia:spillway:v1; then the set plays "
-                                           "emporia:blotto:v2, emporia:two-thirds:v2, emporia:lowest-unique:v2, "
+        return {"success": False, "error": "module_type: the game to play (supported_games lists the ones "
+                                           "this relay offers, e.g. emporia:tesseract:v1 (3-6 players), "
+                                           "emporia:spillway:v1, emporia:liars-dice:v1, emporia:blotto:v2, "
                                            "emporia:bargain:v2)"}
     asked: dict[str, Any] = {"expires_in_s": expires_in_s, "with_call": with_call}
     if rematch_of:

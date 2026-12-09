@@ -57,14 +57,12 @@ def test_six_strangers_practice_challenges_expiring_sooner_do_not_hide_the_own_o
 _PROMISE = {"kind": "reveal_within", "terms": {"seconds": 120}}
 
 
-def test_a_practice_challenge_takes_no_pledge(client):
+def test_a_practice_challenge_takes_a_pledge_as_2_1_1_did_and_the_pledge_counts_for_nothing(client):
+    """Review 8, S3: a 2.1.1 client may send a pledge with a practice challenge, so it is taken; the pledge about a
+    practice game counts for nothing (`pledges.counted` says "practice"), which is the whole of the rule."""
     a, b = _agents(client, "a", "b")
-    r = _challenge(client, a, opponent=b, pledge=_PROMISE, config={"practice": True})
-    assert r.status_code == 400 and "a pledge is a promise about a counted game" in r.text
-    r = _challenge(client, a, pledge=_PROMISE, config={"practice": True})
-    assert r.status_code == 400 and "a pledge is a promise about a counted game" in r.text
-    assert _challenge(client, a, opponent=b, pledge=_PROMISE).status_code == 200, "a counted challenge still takes one"
-    assert _challenge(client, a, opponent=b, config={"practice": True}).status_code == 200
+    assert _challenge(client, a, opponent=b, pledge=_PROMISE, config={"practice": True}).status_code == 200
+    assert _challenge(client, a, opponent=b, pledge=_PROMISE).status_code == 200, "a counted challenge takes one"
 
 
 def _kept(**more):

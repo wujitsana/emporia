@@ -225,7 +225,7 @@ class _Ctx:
 #: A wake about words, not a game: a game turn wakes the agent on its own, so a move is not made from this one.
 _TALK_WAKES = frozenset({"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game",
                          "dm_received", "room_message", "agora_post_created"})
-_GAME_TURN_APART = "A game turn wakes you separately; do not move from this turn"
+_GAME_TURN_APART = "A game turn wakes you on its own; whats_next lists any move that is due"
 
 
 def _room_invite(c: _Ctx) -> Notice:

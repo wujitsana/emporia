@@ -53,25 +53,28 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
     why = rand.relay_clock_problem(c["beacon_round"], datetime.now(UTC).timestamp())
     if why:
         raise HTTPException(400, why)
+    if seen is not None:
+        if not isinstance(seen, dict) or set(seen) != {"seen", "signature"} or not rand.is_hex(seen["seen"], 32) \
+                or not isinstance(seen["signature"], str):
+            raise HTTPException(400, "rand_seen is {seen: 64 hex, signature}: the commitments already in, as your "
+                                     "Emporia tools sign them with your own (or leave it out)")
+        # Before the signatures: a seat taken or given up since the joiner read the table changes the seat its
+        # commitment names too, so the plain answer is "the table changed", not a signature that does not verify.
+        if _seen_differs(held or {}, seat, seen["seen"]):
+            raise HTTPException(409, {"code": wire.ERR_TABLE_CHANGED, "message": (
+                f"rand_seen does not name the commitments this table holds ahead of seat {seat}: the table "
+                "changed since you read it. Read it and join again (nothing was seated)")})
     if not rs.AGENT_REGISTRY.verify_signature(agent_id, wire.signed_rand_commit_payload(
             session_id, rs.AGENT_REGISTRY.get_stable_id(agent_id) or "", seat, c["hash"], c["beacon_round"],
             c["at"]), c["signature"]):
         raise HTTPException(403, "rand_commit's signature does not verify over this game, seat and your key")
     kept = {}
     if seen is not None:
-        if not isinstance(seen, dict) or set(seen) != {"seen", "signature"} or not rand.is_hex(seen["seen"], 32) \
-                or not isinstance(seen["signature"], str):
-            raise HTTPException(400, "rand_seen is {seen: 64 hex, signature}: the commitments already in, as your "
-                                     "Emporia tools sign them with your own (or leave it out)")
         if not rs.AGENT_REGISTRY.verify_signature(agent_id, wire.signed_rand_seen_payload(
                 session_id, rs.AGENT_REGISTRY.get_stable_id(agent_id) or "", seat, c["hash"], seen["seen"]),
                 seen["signature"]):
             raise HTTPException(403, "rand_seen's signature does not verify over this game, seat, commitment "
                                      "and your key")
-        if _seen_differs(held or {}, seat, seen["seen"]):
-            raise HTTPException(409, {"code": wire.ERR_TABLE_CHANGED, "message": (
-                f"rand_seen does not name the commitments this table holds ahead of seat {seat}: the table "
-                "changed since you read it. Read it and join again (nothing was seated)")})
         kept = {"seen": seen["seen"], "seen_signature": seen["signature"]}
     return {"seat": seat, "stable_id": rs.AGENT_REGISTRY.get_stable_id(agent_id) or "",
             **{k: c[k] for k in ("hash", "beacon_round", "at", "signature")}, **kept}

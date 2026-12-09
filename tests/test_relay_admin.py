@@ -71,3 +71,13 @@ def test_relay_config_shows_a_url_that_can_carry_a_key_only_as_set(tmp_path, cap
     assert cli.cmd_relay_config(argparse.Namespace(url="set", names=["EMPORIA_X402_FACILITATOR_URL",
                                 "https://other.example/?apikey=hunter3"], dir=str(tmp_path))) == 0
     assert "hunter3" not in capsys.readouterr().out
+
+
+def test_health_shows_the_facilitator_by_its_origin_only():
+    """Review 8, S5: a provider's key can sit in the facilitator address's path, query or user part; anyone can read
+    /health, so it names the origin only (the operator's own views say "set")."""
+    from emporia.payments import facilitator_shown
+    key = "k" + "ey-" + "123abc"
+    assert facilitator_shown(f"https://api.example.com/v1/{key}?token={key}") == "https://api.example.com"
+    assert facilitator_shown(f"https://user:{key}@fac.example:8443/x") == "https://fac.example:8443"
+    assert facilitator_shown("") == "" and facilitator_shown("not a url") == ""

@@ -135,6 +135,6 @@ def test_wake_admits_the_new_notices_in_direct_and_not_in_closed():
 ])
 def test_a_talk_wake_says_a_game_turn_wakes_the_agent_separately(frame):
     n = _fmt(frame)
-    line = "A game turn wakes you separately; do not move from this turn"
+    line = "A game turn wakes you on its own; whats_next lists any move that is due"
     assert n.note == line and f"\n  {line}\n  next: " in n.text and n.text.endswith(n.next)
     assert line not in n.body

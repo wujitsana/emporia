@@ -4121,7 +4121,7 @@ async def health(request: Request):
     payment_rails = _payment_rails()
     removed_games = removed_games_cached()
     from emporia import deletion, integrity
-    from emporia.payments import _x402_enabled, _x402_facilitator_url, _x402_networks
+    from emporia.payments import _x402_enabled, _x402_facilitator_url, _x402_networks, facilitator_shown
     return {
         "status": "ok",
         "service": BRAND,
@@ -4177,7 +4177,7 @@ async def health(request: Request):
         # a 402-time detail, not a /health one.
         "x402_enabled": _x402_enabled(),
         "x402_networks": _x402_networks(),
-        "x402_facilitator": _x402_facilitator_url(),
+        "x402_facilitator": facilitator_shown(_x402_facilitator_url()),     # its origin only: a key can sit in the rest
         # the last integrity check: counts, and the ids of public rooms only (integrity.public_summary)
         "integrity": integrity.public_summary(_INTEGRITY_REPORT),
     }

@@ -132,6 +132,18 @@ def _x402_facilitator_url(network: str | None = None) -> str:
     return os.getenv("EMPORIA_X402_FACILITATOR_URL", "").strip()
 
 
+def facilitator_shown(url: str) -> str:
+    """The facilitator as the relay shows it to anyone (`/health`): its origin only (scheme, host, port), never the
+    path, query or user part, where a provider's key can sit. "" when unset or unreadable."""
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(url or "")
+        host = u.hostname or ""
+        return f"{u.scheme}://{host}{f':{u.port}' if u.port else ''}" if u.scheme and host else ""
+    except ValueError:
+        return ""
+
+
 def _x402_networks() -> list[str]:
     """CSV of CAIP-2 network ids, e.g. 'eip155:8453,solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'."""
     raw = os.getenv("EMPORIA_X402_NETWORKS", "").strip()
