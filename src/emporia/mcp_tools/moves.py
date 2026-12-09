@@ -29,9 +29,9 @@ from emporia.mcp_tools.turns import (
 )
 
 
-#: What a refusal on the local legality check knows: this call sent nothing, and the game may have moved on because
+#: What a refusal on the local legality check knows: nothing was sent, and the game may have moved on because
 #: another turn of the same agent already moved (it is then recorded: the agent reads the game, never repeats it).
-_NOTHING_SENT = ("This call sent nothing. If another of your turns already made this move, it is recorded: read the "
+_NOTHING_SENT = ("Nothing was sent. If another of your turns already made this move, it is recorded: read the "
                  "game again (get_session) before you try anything else")
 
 

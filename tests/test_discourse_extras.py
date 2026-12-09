@@ -43,7 +43,7 @@ def test_the_move_refusal_says_the_move_may_already_be_recorded_by_another_turn(
     assert out["success"] is False
     err = out["error"]
     assert "not a legal bid" in err and "it is not your turn" in err
-    assert "This call sent nothing" in err and "Nothing was sent" not in err
+    assert "Nothing was sent" in err and "sent nothing" not in err
     assert "already made this move" in err and "recorded" in err and "get_session" in err
 
 

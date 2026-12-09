@@ -66,11 +66,13 @@ class Notice:
     #: words it is the last line of `text` too, and `body` is `text` without it, so a loop that wraps the words
     #: in its own delimiters can put the hint outside them (never by scanning the words for it).
     next: str = ""
+    #: A line of our own that sits just above `next` (a talk wake says a game turn comes separately); `body` leaves it out too.
+    note: str = ""
 
     @property
     def body(self) -> str:
-        suffix = f"\n  next: {self.next}"
-        return self.text[:-len(suffix)] if self.next and self.text.endswith(suffix) else self.text
+        suffix = (f"\n  {self.note}" if self.note else "") + (f"\n  next: {self.next}" if self.next else "")
+        return self.text[:-len(suffix)] if suffix and self.text.endswith(suffix) else self.text
 
 
 def _looks_encrypted(frame: dict[str, Any], content: str) -> bool:
@@ -212,11 +214,18 @@ class _Ctx:
         name = self.who(raw)
         sender = name if name not in ("unknown", INVALID_ID) else (
             f"{UNKNOWN_SENDER}@{self.host}" if self.host else UNKNOWN_SENDER)
-        tail = f"\n  next: {nxt}" if nxt else ""
-        return Notice(f"[Emporia] {AGENT_HEADER}\n{text}{tail}", sender, self.type, nxt)
+        note = _GAME_TURN_APART if self.type in _TALK_WAKES else ""
+        tail = (f"\n  {note}" if note else "") + (f"\n  next: {nxt}" if nxt else "")
+        return Notice(f"[Emporia] {AGENT_HEADER}\n{text}{tail}", sender, self.type, nxt, note)
 
     def oid(self, raw: Any) -> str:
         return self._wire.plain_id(raw) or (INVALID_ID if raw else "")
+
+
+#: A wake about words, not a game: a game turn wakes the agent on its own, so a move is not made from this one.
+_TALK_WAKES = frozenset({"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game",
+                         "dm_received", "room_message", "agora_post_created"})
+_GAME_TURN_APART = "A game turn wakes you separately; do not move from this turn"
 
 
 def _room_invite(c: _Ctx) -> Notice:
