@@ -261,6 +261,83 @@ def test_a_word_the_shell_makes_out_of_a_url_or_path_shape_is_still_read():
         assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "block", cmd
 
 
+#: One argument that is a URL or a path, quoted whole or a plain word holding a slash: argparse takes its commands from
+#: a fixed list and none holds a slash, so a guarded word inside one is not a command (each of these asked or was
+#: refused before; the last four were always reads).
+ONE_ARGUMENT_URLS_AND_PATHS = (
+    "emporia status --relay 'https://r.example/games/on'",
+    'emporia status --relay "https://r.example/games/on" --json',
+    'emporia doctor --relay "https://r.example/relay/config"',
+    "emporia status --dir '~/relay/config'",
+    'emporia status --dir="./relay/config"',
+    'emporia status --relay "https://r.example/wallet/create"',
+    'emporia status --relay "https://r.example/wallet/backup"',
+    "emporia status --relay 'https://r.example/wallet/backup'",
+    "emporia status --relay r.example/games/on",
+    "emporia status --relay r.example/wallet/backup",
+    "emporia feed --out notes/games/on.txt",
+    "emporia relay status --out=logs/relay/stop.txt",
+    "emporia relay games --relay relay.example/games/off",
+    'emporia relay modules list --relay "https://r.example/relay/modules"',
+    "emporia status --relay r.example/relay/modules",
+    'emporia status --relay "https://r.example/modules" --dir relay/x',
+    "out=$(emporia status --relay r.example/games/on)",
+    # a word with a slash is not the action it holds: argparse refuses `on/`, `a/../games` and `config/` as unknown
+    "emporia relay games on/ lore", "emporia relay a/../games on", "emporia relay config/ set A 1",
+    "emporia relay games", "hermes -p alpha emporia relay games", "emporia relay games --json | jq .on",
+    "emporia relay games | grep -i off",
+)
+#: What must keep asking: the command and its action as words of their own, however a URL or path sits beside them,
+#: and every shape a shell or a program could turn into those words.
+STILL_ASKS = (
+    "emporia relay games on lore", 'emporia relay games "on"', "emporia relay games 'off' lore",
+    'emporia relay "games" on lore', "emporia relay games on --relay 'https://r.example/x' ",
+    'emporia relay games on --relay "https://r.example/games"', 'emporia relay games on --relay="https://r.example/games/off"',
+    "emporia relay games on --dir ./games/x", "emporia relay games on --out notes/games/off.txt",
+    "emporia relay --dir a/b config set A 1", "emporia wallet create alpha --dir a/b",
+    "emporia relay modules add labs --dir a/b", "emporia relay --dir a/b modules",
+    'emporia relay modules --relay "https://r.example/x"',
+    # the closing quote does not end the word, or the quoted part has a space: read
+    "emporia relay '/x'{games,} on", 'emporia relay games "/x"{on,} lore', 'emporia relay config"/"x set A 1',
+    'emporia relay "/x"modules add labs', 'emporia relay --dir "/x y/z" games on', 'sh -c "/usr/bin/emporia relay games on"',
+    "emporia relay games 'https://x/'on", 'emporia relay games "./"on lore',
+    # a brace, an operator or a substitution in or beside the word: read
+    "emporia relay games {on,a/b} lore", "emporia relay --dir a/b{,/c} config set A 1",
+    "emporia relay games on>/var/log/x", "emporia relay games on</dev/null", "emporia relay games on;ls /x",
+    "emporia relay games on&&ls a/b", "emporia relay games on|tee a/b", "emporia relay games $(echo on) a/b",
+    "emporia relay games `echo on`/x",
+    # a statement that leaves words to a variable or to code keeps the whole text's words, slash words too
+    "emporia status --relay r.example/games/on --agent $NAME", "x=games/on; emporia relay ${x//\\// }",
+    "for w in games/on; do emporia relay ${w%/*} ${w#*/}; done",
+    """python3 -c 'import os; os.system("emporia relay games/on".replace("/", " "))'""",
+    """python3 -c 'import os; x = "/games/on"; os.system("emporia relay" + x.replace("/", " "))'""",
+)
+STILL_REFUSED = (
+    "emporia wallet backup alpha", "emporia wallet 'backup' alpha", "emporia wallet backup>/tmp/x",
+    "emporia wallet backup --out a/b", "sh -c '/opt/x/emporia wallet backup'",
+    'emporia status --relay "https://r.example/$(emporia wallet backup)"',
+    'emporia status --relay "https://r.example/`emporia wallet backup`"',
+    "emporia status --relay 'https://r.example/'$(emporia wallet backup)",
+    'emporia status --relay "https://r.example/x" wallet backup', 'emporia status --relay "https://r.example/x"wallet backup',
+    "emporia relay host --domain relay.example.com/x", "emporia wallet mainnet alpha --note a/b",
+)
+
+
+@pytest.mark.parametrize("cmd", ONE_ARGUMENT_URLS_AND_PATHS)
+def test_a_guarded_word_inside_one_url_or_path_argument_is_not_a_command(cmd):
+    assert guard.pre_tool_call("terminal", {"command": cmd}) is None, cmd
+
+
+@pytest.mark.parametrize("cmd", STILL_ASKS)
+def test_a_url_or_path_beside_a_real_command_changes_nothing(cmd):
+    assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
+
+
+@pytest.mark.parametrize("cmd", STILL_REFUSED)
+def test_a_person_only_command_is_refused_whatever_path_sits_beside_it(cmd):
+    assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "block", cmd
+
+
 def test_stopping_the_relay_asks_and_restoring_its_database_is_the_persons():
     # every agent on the relay loses it until it is back; a restore replaces the relay's whole database
     for cmd in ("emporia relay stop", "emporia relay restart"):

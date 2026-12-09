@@ -180,7 +180,9 @@ dependencies, sign-in and the Desktop half (`hermes_cli/plugins_cmd_catalog.py:p
 does not change and an update asks nothing new. (Hermes older than 0.23.0 is already refused by `requires_hermes`.)
 
 2.1.2 adds three callbacks on hooks already declared (`session_facts.py`: `pre_tool_call`, `pre_llm_call`,
-`post_compaction`, reading Hermes 0.23.6's `ctx.turn_origin()` and `ctx.fork_origin()`; they only refuse) and one
+`post_compaction`, reading Hermes 0.23.6's `ctx.turn_origin()` and `ctx.fork_origin()` and, where Hermes has them,
+`ctx.turn_client()`, `ctx.session_viewers()`, `ctx.session_source()`, `ctx.in_delegated_child()` and
+`ctx.current_cron_execution()`; they only refuse) and one
 registration that is not a declared capability: `ctx.register_session_env` (Hermes 0.23.6 and later) puts
 `EMPORIA_AGENT_TOOL=1` in the environment of a session's terminal tools, so person-only commands refuse there. It is
 not a row of `hermes_cli/plugin_capabilities.py` and `plugin_surface` does not compare it, so the entry does not

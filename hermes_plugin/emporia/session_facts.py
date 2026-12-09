@@ -1,6 +1,8 @@
-"""Hermes 0.23.6's session facts (`ctx.turn_origin()`, `ctx.fork_origin()`), used only to narrow what a turn may do.
+"""Hermes's session facts (`ctx.turn_origin()`, `ctx.fork_origin()` from 0.23.6; `ctx.turn_client()`,
+`ctx.session_viewers()`, `ctx.session_source()`, `ctx.in_delegated_child()` and `ctx.current_cron_execution()` where a
+later Hermes has them), used only to narrow what a turn may do.
 
-Two rules, both refusals, never a grant:
+Three rules, all refusals, never a grant:
 
 * A turn Hermes started itself inside a person's session is not the person typing. Hermes defines any non-empty
   `turn_origin()` as a Hermes producer (today `process_notification` and `delegation_result`; it may add more), so any
@@ -12,10 +14,24 @@ Two rules, both refusals, never a grant:
   wording for such a turn never names `EMPORIA_PERSON_SENDERS` (`autonomy_origins.WHO_HERMES`).
 * A background review (`fork_origin() == "background_review"`) of a session another agent or the rounds started may not
   write memory or skills: what it would save came from text the person never read.
+* A turn Hermes put into a local chat without any attached client sending it is not the person typing either
+  (`delivered`). Hermes runs these on the person's own surface label, with the person's id as sender and an empty
+  `turn_origin()`: a message another bot sent to this profile's Bot Chat (from this machine, or relayed from another), a
+  `hermes peer dm` from another machine, a scheduled job's report delivered to `bot-chat`, a goal continuation or a
+  `/loop` tick. What tells them apart is who sent the turn. Hermes stamps a turn with the client that submitted it
+  (`turn_client()`) when that client announced itself, as the Desktop and the Webapp do; the CLI and the TUI announce
+  nothing, so their turns carry no stamp. So a turn is a delivery when it has no stamp AND no unannounced client is
+  attached to its session (`session_viewers()`): every attached client would have stamped it, or nobody is attached at
+  all. "Nobody attached" counts only in a process known to hold the gateway's sessions (Emporia's bridge was started in
+  it, or a viewer was seen in it before): a worker process and a CLI without a gateway always answer with no viewers.
+  Such a turn is recorded as a guest's, as above, with the sender label `hermes:delivery`.
+  What stays the person's: any turn with a client stamp; any turn while a CLI, TUI or other unannounced client is
+  attached to the session (it may have typed it); every turn where one of the three calls is missing, fails or answers
+  something else; every turn outside a session with a launch label (`session_source()` empty).
 
-Where a fact is missing (Hermes 0.23.4 has neither call, or the call fails), nothing here does anything and behavior is
-what it was. `session_source()` (`tool`, `oneshot`) is deliberately not read: it is a launch label, not proof of who is
-typing.
+Where a fact is missing (Hermes 0.23.4 has none of these calls, or a call fails), nothing here does anything and
+behavior is what it was. `session_source()` is read only as "this is a gateway's local session" (non-empty): its value
+(`tool`, `oneshot`) is a launch label, not proof of who is typing.
 """
 
 from __future__ import annotations
@@ -41,23 +57,66 @@ REVIEW_WRITES = frozenset({"memory", "skill_manage"})
 
 HERMES_TURN = ("Emporia: this turn was started by Hermes itself (a background process or a delegated task reported back), "
                "not by your person typing, so nothing is paid in it. Not paid. Your person can ask in a new message.")
+#: The origin recorded for a turn Hermes delivered into a local chat (`delivered`); the sender label is `hermes:delivery`.
+DELIVERY = "delivery"
+DELIVERED_TURN = ("Emporia: Hermes put this turn into the chat itself (a message from another bot or machine, a scheduled "
+                  "job's report, or a continuation of earlier work) and no attached client sent it, so nothing is paid in "
+                  "it. Not paid. Your person can ask in a message of their own.")
 REVIEW_REFUSED = ("Blocked by Emporia: this review looks at a session another agent's message or the rounds started, so "
                   "`{tool}` is off here: what it saved would outlive text your person never read. Nothing is saved.")
 
+#: The three calls `delivered` needs together; with one missing it concludes nothing.
+PRESENCE = ("turn_client", "session_viewers", "session_source")
 _facts: dict[str, Any] = {}
 _lock = threading.Lock()
 _started: OrderedDict[str, str] = OrderedDict()     # session or task id -> the origin Hermes named for its latest turn
 _MAX = 4096
+_gateway = False            # this process holds the gateway's sessions (see `gateway_here`)
 
 
 def bind(ctx: Any) -> None:
     """Keep the context's fact calls (the ones this Hermes has); called once from `register`."""
-    for name in ("turn_origin", "fork_origin"):
+    for name in ("turn_origin", "fork_origin", "in_delegated_child", *PRESENCE):
         fn = getattr(ctx, name, None)
         if callable(fn):
             _facts[name] = fn
         else:
             _facts.pop(name, None)
+    keep = getattr(relay_turn, "bind_cron", None)       # the turn classifier reads the scheduler's identity itself
+    if callable(keep):
+        keep(getattr(ctx, "current_cron_execution", None))
+
+
+def gateway_here() -> None:
+    """This process holds the gateway's sessions, so "no client is attached" is a real answer here: Emporia's bridge was
+    started in it (only a gateway starts a platform), or a session answered with a viewer."""
+    global _gateway
+    _gateway = True
+
+
+def delivered() -> bool:
+    """Whether Hermes's facts say no attached client sent the running local turn (the module text has the reasoning).
+    False whenever a fact is missing, fails or reads as anything else: the turn stays the person's."""
+    calls = [_facts.get(name) for name in PRESENCE]
+    child = _facts.get("in_delegated_child")
+    if any(fn is None for fn in calls):
+        return False
+    try:
+        if child is not None and child():
+            return False                        # a delegated child has no client or viewers of its own: its parent's record decides
+        client, viewers, source = (fn() for fn in calls)
+    except Exception:  # noqa: BLE001 — a fact that cannot be read is a fact that is missing
+        return False
+    if not isinstance(viewers, list) or not all(isinstance(v, dict) for v in viewers):
+        return False
+    if viewers:
+        gateway_here()                          # only a process that holds the gateway's sessions answers with one
+    if client is not None or not isinstance(source, str) or not source:
+        return False                            # a client sent it; or no launch label: not a gateway's local session
+    if not viewers:
+        return _gateway
+    # An announced client (it has a name) would have stamped a turn it sent; one that announced nothing may have typed this.
+    return all(isinstance(v.get("name"), str) and v.get("name") for v in viewers)
 
 
 def _ask(name: str) -> str:
@@ -83,17 +142,27 @@ def hermes_started(session_id: str = "", task_id: str = "") -> bool:
     """Whether Hermes's latest turn in this session started itself. The record the turn left is read too: a detached
     fork has no origin of its own, and after the person steers the turn `turn_origin()` is empty though the context still
     holds the notification's text (so paying stays refused)."""
-    if turn_origin():
-        return True
+    return bool(started_by(session_id, task_id))
+
+
+def started_by(session_id: str = "", task_id: str = "") -> str:
+    """What Hermes's latest turn in this session was started by ("" for a turn a person sent): the origin Hermes names
+    now, else the one recorded when the turn began (`DELIVERY` for a turn Hermes put into the chat)."""
+    origin = turn_origin()
+    if origin:
+        return origin
     with _lock:
-        return any(_started.get(k) for k in (session_id, task_id) if k)
+        return next((_started[k] for k in (session_id, task_id) if k and _started.get(k)), "")
 
 
 def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", parent_session_id: str = "",
                  **_ignored: Any) -> None:
-    """After `relay_turn.pre_llm_call`: a turn Hermes started becomes a guest's, but only a person's (an unattended turn
-    keeps its own, narrower row)."""
+    """After `relay_turn.pre_llm_call`: a turn Hermes started or delivered becomes a guest's, but only a person's (an
+    unattended turn keeps its own, narrower row)."""
     origin = turn_origin()
+    local = (platform or "").lower() in relay_turn.turn_kinds.LOCAL_PLATFORMS
+    if not origin and local and not parent_session_id and not fork_origin() and delivered():
+        origin = DELIVERY
     keys = [k for k in (session_id, task_id) if k]
     with _lock:
         if not origin and parent_session_id:
@@ -139,6 +208,8 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
     if name in REVIEW_WRITES and fork_origin() == REVIEW_FORK and relay_turn.autonomous_kind(session_id, task_id):
         return {"action": "block", "message": REVIEW_REFUSED.format(tool=name)}
     prefix = money_guard.TOOL_PREFIX
-    if name.startswith(prefix) and name[len(prefix):] in money_guard.MONEY_TOOLS and hermes_started(session_id, task_id):
-        return {"action": "block", "message": HERMES_TURN}
+    if name.startswith(prefix) and name[len(prefix):] in money_guard.MONEY_TOOLS:
+        origin = started_by(session_id, task_id)
+        if origin:
+            return {"action": "block", "message": DELIVERED_TURN if origin == DELIVERY else HERMES_TURN}
     return None

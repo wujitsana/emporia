@@ -120,6 +120,28 @@ _MAX = 4096
 STATE_FILE, LOG_FILE = "autonomy.json", "autonomous-actions.jsonl"
 TURN_TTL = 20 * 60          # a live entry older than this is ignored (a missed post_llm_call)
 DAY = 24 * 3600
+_cron_call: Any = None      # `ctx.current_cron_execution`, where this Hermes has it (`session_facts.bind` sets it)
+
+
+def bind_cron(fn: Any) -> None:
+    """Keep Hermes's "which scheduled run is this" call, or forget it (an older Hermes has none)."""
+    global _cron_call
+    _cron_call = fn if callable(fn) else None
+
+
+def cron_fact() -> Any:
+    """Hermes's answer for the running turn: the scheduled run (it names its job), None (no scheduled run), or
+    `turn_kinds.NO_FACT` when there is no call, it fails, or it answers something this code does not read."""
+    if _cron_call is None:
+        return turn_kinds.NO_FACT
+    try:
+        run = _cron_call()
+    except Exception:  # noqa: BLE001 — a fact that cannot be read is a fact that is missing
+        return turn_kinds.NO_FACT
+    if run is None:
+        return None
+    job = getattr(run, "job_id", None)
+    return run if isinstance(job, str) and job else turn_kinds.NO_FACT
 
 
 def restricted() -> bool:
@@ -221,7 +243,7 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
         with _lock:
             platform = _origin.get(parent_session_id, "")
     kind, narrow, sender = turn_kinds.classify(platform, session_id or parent_session_id, user_message, sender_id,
-                                               data_dir(), _setting)
+                                               data_dir(), _setting, cron_fact())
     # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
     tool_kind = "cron" if narrow == "cron" else kind      # `cron`: Hermes's own tools stay as set, config files do not
     if parent_session_id and not session_id:
