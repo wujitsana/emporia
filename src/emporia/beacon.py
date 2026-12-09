@@ -13,7 +13,7 @@ import hashlib
 import time
 from collections.abc import Callable
 
-from emporia import rand
+from emporia import rand, round_gate
 
 DST = b"BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_"
 #: Where a client reads a round when its relay has none. Each answer is verified anyway.
@@ -71,7 +71,7 @@ def randomness(sig_hex: str) -> str:
 
 
 def available(round_no: int, now: float | None = None) -> bool:
-    return (time.time() if now is None else now) >= rand.round_time(round_no)
+    return round_gate.published(round_no, time.time() if now is None else now)
 
 
 def fetch(round_no: int, get: Callable[[str], dict | None], bases: tuple[str, ...] = DRAND_URLS) -> str | None:

@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from starlette.concurrency import run_in_threadpool
 
-from emporia import beacon, rand
+from emporia import beacon, rand, round_gate
 from emporia import relay_server as rs
 
 router = APIRouter()
@@ -121,7 +121,7 @@ async def get_beacon(round_no: int) -> dict[str, Any]:
     sig = await run_in_threadpool(cached, round_no)
     if not sig:
         now = time.time()
-        if rand.round_at(now) - round_no > RECENT_ROUNDS:
+        if round_gate.older_than(round_no, RECENT_ROUNDS, now):
             raise HTTPException(404, {"error": "this relay holds only recent rounds and the ones its games used; "
                                                "ask drand directly", "round": round_no})
         if not _lookup_budget(now):

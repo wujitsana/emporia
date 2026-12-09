@@ -36,7 +36,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import beacon, rand
+from emporia import beacon, beacon_clock, rand, round_gate
 
 log = logging.getLogger(__name__)
 
@@ -166,12 +166,12 @@ def note_other_seen(rec: dict[str, Any], sess: dict[str, Any], agent_id: str, no
 
 #: A client checks that it has seen every commitment this long before the round is published, and
 #: voids then if not: the relay refuses a void once the round is out (a hand could be seen).
-VOID_MARGIN_S = 10
+VOID_MARGIN_S = round_gate.VOID_MARGIN_S
 
 
 def late_commit(rec: dict[str, Any], rnd: int) -> bool:
     """True when this client first saw every commitment only after the check time (round time minus a margin)."""
-    return rec.get("seen_all_at") is not None and rec["seen_all_at"] >= rand.round_time(rnd) - VOID_MARGIN_S
+    return round_gate.late("set", rnd, rec.get("seen_all_at"))
 
 
 def opened_late(rec: dict[str, Any], rnd: int) -> bool:
@@ -180,37 +180,21 @@ def opened_late(rec: dict[str, Any], rnd: int) -> bool:
     table that fills after that was filled by a relay that held a commitment back, or took one, once the draw
     could be known. Unlike `late_commit` this is seen, not guessed: the game is not played (unless this machine's
     clock cannot be trusted: `clock_ahead_s`)."""
-    return rec.get("open_at") is not None and rec["open_at"] >= rand.round_time(rnd) - VOID_MARGIN_S
+    return round_gate.late("open", rnd, rec.get("open_at"))
 
 
 #: The last reading of `clock_ahead_s` ({"at", "ahead"}), kept for the process and read again after an hour.
-_CLOCK: dict[str, float] = {}
-CLOCK_TTL_S = 3600.0
+_CLOCK: dict[str, float] = beacon_clock._AHEAD
+CLOCK_TTL_S = beacon_clock.AHEAD_TTL_S
 
 
 def clock_ahead_s(get: Callable[[str], dict | None] | None = None,
                   clock: Callable[[], float] | None = None) -> float | None:
-    """How many seconds this machine's clock runs ahead of drand's, at the least: the local time the question was
-    sent, less the latest time the newest published round allows. None when drand could not be read. Asked of
-    drand itself, never of the relay, and read once per process (again after an hour).
-
-    The answer is not signature-checked, and need not be: the only way to raise it is to answer with an older
-    round, which a valid signature would not prevent, and all a raised answer does is turn the `opened_late` STOP
-    into the advice the same table got before that check existed."""
-    get, clock = get or beacon.http_get, clock or time.time
-    if _CLOCK and 0 <= clock() - _CLOCK["at"] < CLOCK_TTL_S:
-        return _CLOCK["ahead"]
-    for base in beacon.DRAND_URLS:
-        asked = clock()
-        try:
-            d = get(f"{base.rstrip('/')}/{rand.CHAIN_HASH}/public/latest")
-        except Exception:  # noqa: BLE001
-            continue
-        rnd = d.get("round") if isinstance(d, dict) else None
-        if isinstance(rnd, int) and not isinstance(rnd, bool) and rnd > 0:
-            _CLOCK.update(at=asked, ahead=asked - rand.round_time(rnd) - rand.PERIOD_S)
-            return _CLOCK["ahead"]
-    return None
+    """How many seconds this machine's clock runs ahead of drand's, at the least, or None when drand could not be
+    read: `beacon_clock.ahead_s` (asked of drand itself, never of the relay; once per process, again after an
+    hour). All a raised answer does is turn the `opened_late` STOP into the advice the same table got before that
+    check existed."""
+    return beacon_clock.ahead_s(get, clock, cache=_CLOCK)
 
 
 def _skew_note(rec: dict[str, Any], rnd: int, ahead: float) -> dict[str, str]:
@@ -267,7 +251,7 @@ def _late_set_note(rec: dict[str, Any], rnd: int, ready_at: float, commits: dict
     it was chosen), and kept in this machine's log and secret record for the operator. The seats before this
     player's own are not in doubt when it signed them (`bound_problem`): only a later seat can have been added,
     and the last to join has none."""
-    if not (late_commit(rec, rnd) and rec["seen_all_at"] >= ready_at):
+    if not (late_commit(rec, rnd) and round_gate.published(rnd, rec["seen_all_at"])):
         return {}
     why = ("this machine first saw every commitment only after the round was published, so it cannot show that "
            "the draw was fixed before the last commitment was in")
@@ -300,7 +284,7 @@ def _void_or_stop(why: str, commits: dict[str, Any], now: float) -> dict[str, An
         rnd = max(int(c["beacon_round"]) for c in commits.values())
     except (AttributeError, KeyError, TypeError, ValueError):
         return stop_message(why)
-    if rand.void_closed(rnd, now):
+    if not round_gate.check("void", rnd, now).ok:
         return stop_message(why)
     return {"round": rnd, "ready_at": datetime.fromtimestamp(rand.round_time(rnd), UTC).isoformat(),
             "void": "late_commit", "why": why,
@@ -340,24 +324,25 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     rnd = max(int(c["beacon_round"]) for c in commits.values())
     ready_at = rand.round_time(rnd)
     base = {"round": rnd, "ready_at": datetime.fromtimestamp(ready_at, UTC).isoformat()}
-    if late_commit(rec, rnd) and now < ready_at:
+    seen = round_gate.sight("set", rnd, rec.get("seen_all_at"), now)
+    if seen.verdict == "void":
         return {**base, "void": "late_commit",
                 "do": "submit_action(session_id, 'void', {'reason': 'late_commit'}) NOW, before the round is "
                       "published: you saw the other commitment too late to trust the draw. After the round the "
                       "relay refuses a void"}
-    if late_commit(rec, rnd) and rec["seen_all_at"] < ready_at:      # seen inside the margin, and no void was sent
+    if seen.verdict == "stop":                                       # seen inside the margin, and no void was sent
         return {**base, **stop_message("the last commitment reached this machine only moments before the round was "
                                        "published, and the game was not voided in time")}
-    if opened_late(rec, rnd):
-        ahead = (clock_ahead or clock_ahead_s)()
-        if ahead is None or ahead <= VOID_MARGIN_S:
-            return {**base, **stop_message(f"this machine saw the table still waiting for a commitment when drand "
-                                           f"round {rnd} was published or about to be, so one was added after the "
-                                           "draw could be known")}
-        unverified = _skew_note(rec, rnd, ahead)
+    opened = round_gate.sight("open", rnd, rec.get("open_at"), now, clock_ahead or clock_ahead_s)
+    if opened.verdict == "stop":
+        return {**base, **stop_message(f"this machine saw the table still waiting for a commitment when drand "
+                                       f"round {rnd} was published or about to be, so one was added after the "
+                                       "draw could be known")}
+    if opened.verdict == "advice":
+        unverified = _skew_note(rec, rnd, opened.ahead)
     else:
         unverified = _late_set_note(rec, rnd, ready_at, commits, agent_id)
-    if now < ready_at:
+    if not round_gate.published(rnd, now):
         return {**base, "wait_s": round(ready_at - now, 1),
                 "note": "the draw is made when this drand round is published; moves wait for it"}
     sig = rec.get("beacon_sig") or fetch(rnd, relay_base)

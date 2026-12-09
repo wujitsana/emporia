@@ -1,0 +1,211 @@
+"""The one place a drand round is compared with a clock.
+
+A round decides a draw only while nobody can know it, so every use of one comes with the question "was it still in
+the future?". Each call site used to answer for itself, with its own clock and its own margin; here they share one
+answer. A game, a route or a client states the *kind* of round and gets a `Gate`: `ok`, or `refuse` (the relay does
+not take it), `void` (a player ends the table with no loser), `stop` (a player's client does not play on) or
+`advice` (play goes on, with a note), and the words.
+
+* `check(kind, round, now)`: what a relay refuses. `commit` and `weights` (a round named with a commitment, or for
+  dealt weights at creation) against the signing time (`by="signer"`) and against the relay's own clock
+  (`by="relay"`); `turn` (the round a move or seal names for the next draw); `void` (a table's round, for a void).
+* `sight(kind, round, seen_at, ...)`: what a client concludes from a time it noted itself. `set`: when it first saw
+  every commitment; `open`: when it last saw a seat open; `turn`: when it last saw a turn not yet made.
+* `name(kind, now, ...)`: the round a client names.
+* `published`, `void_closed`, `lost`, `older_than`: the plain comparisons the rest is made of.
+
+The clock is the caller's: `emporia.beacon_clock.now()` wherever a check runs live (it is this machine's clock
+corrected by what the beacon proves), a recorded time where a finished game is checked again. The limits live in
+`emporia.rand` and are read when a check runs. `tests/test_round_gate_guard.py` fails on a comparison of
+`round_time` or `round_at` anywhere else. Stdlib, `emporia.rand` and `emporia.beacon_clock` only.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from emporia import beacon_clock, rand
+
+#: A client checks that it has seen every commitment this long before the round is published, and voids then if
+#: not: the relay refuses a void `rand.VOID_CUTOFF_S` before the round (a hand could be seen).
+VOID_MARGIN_S = 10
+#: A turn's round may be one round short of what this machine's sight of the open turn allows before it counts: the
+#: state a client reads is a moment old when it stamps it.
+TURN_TOLERANCE_ROUNDS = 1
+#: A machine whose clock runs further ahead of drand's than this cannot tell a turn's round chosen late from one
+#: named in time (one round): its `turn` sight is advice, never a STOP.
+TURN_SKEW_S = float(rand.PERIOD_S)
+
+KINDS = ("commit", "weights", "turn", "void")
+SIGHTS = ("set", "open", "turn")
+
+
+@dataclass(frozen=True)
+class Gate:
+    """What a round check answers: `verdict` ("ok", "refuse", "void", "stop" or "advice"), the `words` for it (a
+    refusal's text; "" where the caller has its own), and for a sight judged with this machine's clock in doubt,
+    the seconds it runs `ahead` of drand's (None: not asked or not known)."""
+    verdict: str = "ok"
+    words: str = ""
+    ahead: float | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.verdict == "ok"
+
+
+OK = Gate()
+
+
+def _now(now: float | None) -> float:
+    return beacon_clock.now() if now is None else now
+
+
+def is_round(value: object) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int) and value >= 1
+
+
+# ── the plain comparisons ────────────────────────────────────────────────────────────────────────────────────
+
+def published(round_no: int, now: float | None = None) -> bool:
+    """True once `round_no` is published at `now` (by the beacon's own cadence)."""
+    return _now(now) >= rand.round_time(round_no)
+
+
+def void_closed(round_no: int, now: float | None = None) -> bool:
+    """True when a `void` naming `round_no` is too late at `now` (one period before the round is published)."""
+    return _now(now) >= rand.round_time(round_no) - rand.VOID_CUTOFF_S
+
+
+def lost(round_no: int, now: float, give_up_s: float) -> bool:
+    """True when `round_no` is still unread `give_up_s` after it was published."""
+    return now > rand.round_time(int(round_no)) + give_up_s
+
+
+def older_than(round_no: int, rounds: int, now: float | None = None) -> bool:
+    """True when `round_no` lies more than `rounds` rounds behind the one current at `now`."""
+    return rand.round_at(_now(now)) - round_no > rounds
+
+
+# ── what a relay refuses ─────────────────────────────────────────────────────────────────────────────────────
+
+def check(kind: str, round_no: object, now: float | str | None = None, *, by: str = "relay",
+          local: float | None = None) -> Gate:
+    """Whether a round of `kind` may be named, or a table's round voided, at `now` (unix time, or an ISO time for a
+    signed one; the beacon clock when None). `by` is whose time `now` is for a `commit` or `weights` round: the
+    "signer"'s own `at`, or the "relay"'s clock. `local` is the uncorrected clock of a relay whose `now` is the
+    corrected one: a `turn` round is too early by `now` and too far by `local`, the time the move is recorded with,
+    so a check of the stored game (`verify`) reads the same window."""
+    if kind not in KINDS:
+        raise ValueError(f"round_gate: no kind {kind!r}")
+    if kind == "void":
+        return Gate("refuse") if void_closed(int(round_no), _ts(now)) else OK      # the words are the game's
+    if kind == "turn":
+        return _turn(round_no, _ts(now), local)
+    if not is_round(round_no):
+        return Gate("refuse", "beacon_round must be a whole number of a drand round")
+    return _signed(round_no, _ts(now)) if by == "signer" else _relay(round_no, _ts(now))
+
+
+def _ts(now: float | str | None) -> float:
+    return rand.to_ts(now) if isinstance(now, str) else _now(now)
+
+
+def _signed(round_no: int, signed_ts: float) -> Gate:
+    need = rand.round_at(signed_ts) + rand.MIN_LEAD_ROUNDS
+    if round_no < need:
+        return Gate("refuse", f"beacon_round {round_no} is too early: it must be at least {rand.MIN_LEAD_ROUNDS} "
+                              f"rounds ({rand.MIN_LEAD_ROUNDS * rand.PERIOD_S} s) after the commitment is signed "
+                              f"(round {need} or later)")
+    if round_no > rand.round_at(signed_ts) + rand.MAX_LEAD_ROUNDS:
+        return Gate("refuse", f"beacon_round {round_no} is too far ahead: it may be at most {rand.MAX_LEAD_ROUNDS} "
+                              f"rounds ({rand.MAX_LEAD_ROUNDS * rand.PERIOD_S} s) after the commitment is signed")
+    return OK
+
+
+def _relay(round_no: int, now_ts: float) -> Gate:
+    if not rand.RELAY_CLOCK_CHECK:
+        return OK
+    if round_no > rand.round_at(now_ts) + rand.MAX_LEAD_ROUNDS:
+        return Gate("refuse", f"beacon_round {round_no} is too far ahead of the relay's clock: it may be at most "
+                              f"{rand.MAX_LEAD_ROUNDS} rounds ({rand.MAX_LEAD_ROUNDS * rand.PERIOD_S} s) ahead of "
+                              "now")
+    need = rand.round_at(now_ts) + rand.MIN_LEAD_ROUNDS
+    if round_no < need:
+        return Gate("refuse", f"beacon_round {round_no} is too early by the relay's clock: it must be at least "
+                              f"{rand.MIN_LEAD_ROUNDS} rounds ({rand.MIN_LEAD_ROUNDS * rand.PERIOD_S} s) ahead of "
+                              f"now (round {need} or later)")
+    return OK
+
+
+def _turn(round_no: object, now_ts: float, local: float | None) -> Gate:
+    send = name("turn", now_ts)
+    if not is_round(round_no):
+        return Gate("refuse", f'"round" must be a whole number of a drand round. Send round {send}')
+    now_round = rand.round_at(now_ts)
+    if round_no < now_round + rand.MIN_TURN_LEAD_ROUNDS:
+        return Gate("refuse", f"round {round_no} is too early: it must be at least {rand.MIN_TURN_LEAD_ROUNDS} "
+                              f"rounds ({rand.MIN_TURN_LEAD_ROUNDS * rand.PERIOD_S} s) ahead of now (round "
+                              f"{now_round}), so nobody has seen it yet. Send round {send}")
+    far_round = rand.round_at(min(now_ts, now_ts if local is None else local))
+    if round_no > far_round + rand.MAX_TURN_LEAD_ROUNDS:
+        return Gate("refuse", f"round {round_no} is too far ahead: at most {rand.MAX_TURN_LEAD_ROUNDS} rounds "
+                              f"({rand.MAX_TURN_LEAD_ROUNDS * rand.PERIOD_S} s) ahead of now (round {far_round}). "
+                              f"Send round {send}")
+    return OK
+
+
+# ── what a client names ──────────────────────────────────────────────────────────────────────────────────────
+
+def name(kind: str, now: float | None = None, *, after: object = 0, served: object = None) -> int:
+    """The round a client names at `now`: for a `commit` or `weights` round `rand.CLIENT_LEAD_ROUNDS` ahead; for a
+    `turn` five rounds ahead, later than the round named before it (`after`), and no earlier than the round the
+    relay offers (`served`, its `name_round`: the relay's clock decides whether the move is taken, so a machine
+    whose own clock is slow names what the relay will take; a relay can only push the round later this way)."""
+    now_round = rand.round_at(_now(now))
+    if kind != "turn":
+        return now_round + rand.CLIENT_LEAD_ROUNDS
+    return max(now_round + rand.CLIENT_TURN_LEAD_ROUNDS, (int(after) if is_round(after) else 0) + 1,
+               int(served) if is_round(served) else 0)
+
+
+# ── what a client concludes from a time it noted ─────────────────────────────────────────────────────────────
+
+def late(kind: str, round_no: int, seen_at: float | None) -> bool:
+    """Whether a time this machine noted (`seen_at`) is too late for `round_no`. `set` (every commitment first seen)
+    and `open` (a seat last seen open): inside the void margin before the round, or after it. `turn` (a turn last
+    seen not yet made, whose move then named `round_no`): the relay takes a turn's round only
+    `rand.MIN_TURN_LEAD_ROUNDS` ahead of its clock, so a round nearer than that to the sight (less one round of
+    tolerance) was named after it could be known. False when nothing was noted."""
+    if kind not in SIGHTS:
+        raise ValueError(f"round_gate: no sight {kind!r}")
+    if seen_at is None:
+        return False
+    if kind == "turn":
+        return round_no < rand.round_at(seen_at) + rand.MIN_TURN_LEAD_ROUNDS - TURN_TOLERANCE_ROUNDS
+    return seen_at >= rand.round_time(round_no) - VOID_MARGIN_S
+
+
+def sight(kind: str, round_no: int, seen_at: float | None, now: float | None = None,
+          ahead: Callable[[], float | None] | None = None) -> Gate:
+    """What a client does about a time it noted (`late`), at `now`. Words are the caller's.
+
+    * `set`: not late: ok. Late and the round is not published: `void`. Late, seen before the round, and the
+      round is out: `stop` (it was not voided in time). First seen after the round: `advice` (nothing shows when
+      the last seat came in).
+    * `open`: late is a `stop`, unless this machine's clock runs ahead of drand's by more than the margin
+      (`ahead()`, asked only then): `advice`, with the seconds.
+    * `turn`: late is a `stop` only when this machine's clock is known not to run ahead by more than a round;
+      otherwise (ahead, or drand could not be asked) `advice`: the tolerance is one round, and a STOP that rests on
+      a clock nobody checked would end fair games."""
+    if not late(kind, round_no, seen_at):
+        return OK
+    if kind == "set":
+        if not published(round_no, _now(now)):
+            return Gate("void")
+        return Gate("advice") if published(round_no, seen_at) else Gate("stop")
+    skew = (ahead or beacon_clock.ahead_s)()
+    if kind == "open":
+        return Gate("stop", ahead=skew) if skew is None or skew <= VOID_MARGIN_S else Gate("advice", ahead=skew)
+    return Gate("stop", ahead=skew) if skew is not None and skew <= TURN_SKEW_S else Gate("advice", ahead=skew)

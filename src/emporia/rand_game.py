@@ -1,5 +1,5 @@
 """What the games that draw from `emporia:rand:v1` share (Liar's dice, the common-value auction;
-Bargain v2 predates it). Pure: stdlib and `emporia.rand` only.
+Bargain v2 predates it). Pure: stdlib, `emporia.rand` and the round checks (`emporia.round_gate`) only.
 
 A seated player commits `sha256(s || nonce)` with its create or join, naming a drand round. The game's
 round is the latest any commitment names, fixed once every seat has committed; a player's private draw
@@ -11,11 +11,22 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import rand
+from emporia import rand, round_gate
 
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+def beacon_now() -> float:
+    """The unix time a live check of a drand round reads (is it published, may it still be named or voided): the
+    game clock `now()`. Times a game stores (a move's `at`, a deadline) stay on `now()` itself."""
+    return now().timestamp()
+
+
+def published(rnd: int) -> bool:
+    """Whether drand round `rnd` is published now, by the clock every round check reads."""
+    return round_gate.published(rnd, beacon_now())
 
 
 #: The public beacon the games draw from, as a served `draw` names it (the chain `emporia.rand` pins).
@@ -57,7 +68,7 @@ def void_problem(data: dict[str, Any], payload: Any, over: bool) -> str:
     rnd = (data.get("rand") or {}).get("round")
     if not rnd:
         return "Nothing to void: not every player's commitment is in yet"
-    if rand.void_closed(rnd, now().timestamp()):
+    if rand.void_closed(rnd, beacon_now()):
         return (f"Too late to void: drand round {rnd} is published or about to be, so a draw can be seen. "
                 "A void is for a commitment missing before the round, and is checked then")
     return ""
@@ -65,7 +76,7 @@ def void_problem(data: dict[str, Any], payload: Any, over: bool) -> str:
 
 def not_dealt_problem(data: dict[str, Any]) -> str:
     r = data.get("rand") or {}
-    if r.get("round") and now().timestamp() < rand.round_time(r["round"]):
+    if r.get("round") and not published(r["round"]):
         when = datetime.fromtimestamp(rand.round_time(r["round"]), UTC).isoformat()
         return f"Nothing is dealt yet: drand round {r['round']} is published at {when}"
     return ""
@@ -227,7 +238,7 @@ BEACON_GIVE_UP_S = 6 * 3600
 
 
 def beacon_lost(rnd: int | None, now_ts: float) -> bool:
-    return bool(rnd) and now_ts > rand.round_time(int(rnd)) + BEACON_GIVE_UP_S
+    return bool(rnd) and round_gate.lost(int(rnd), now_ts, BEACON_GIVE_UP_S)
 
 
 def beacon_lost_outcome(rnd: int | None, **extra: Any) -> dict[str, Any]:

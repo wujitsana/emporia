@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from emporia import rand, rand_client
+from emporia import rand, rand_client, round_gate
 
 T = 1_800_000_000.0
 CUR = 35732212          # rand.round_at(T)
@@ -106,3 +106,92 @@ def test_a_sight_inside_the_void_margin_is_late(before, late):
 def test_the_relay_clock_check_can_be_off_and_then_says_nothing():
     rand.RELAY_CLOCK_CHECK = False          # the fixture puts it back
     assert rand.relay_clock_problem(CUR - 5, T) == ""
+
+
+# ── the gate itself ──────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("kind", "ahead", "words"), GOLDEN)
+def test_the_gate_gives_the_same_words_with_a_verdict(kind, ahead, words):
+    if kind == "turn":
+        gate = round_gate.check("turn", CUR + ahead, T)
+    else:
+        gate = round_gate.check("commit", CUR + ahead, AT if kind == "commit" else T,
+                                by="signer" if kind == "commit" else "relay")
+    assert gate.words == words and gate.verdict == ("refuse" if words else "ok") and gate.ok is (not words)
+
+
+def test_a_weights_round_is_checked_as_a_commitment_is():
+    for ahead in (-5, 9, 10, 1201):
+        for by, now in (("signer", AT), ("relay", T)):
+            assert round_gate.check("weights", CUR + ahead, now, by=by) == round_gate.check("commit", CUR + ahead, now, by=by)
+
+
+def test_a_void_gate_refuses_from_one_period_before_the_round():
+    rnd = CUR + 20
+    for before, closed in VOID:
+        gate = round_gate.check("void", rnd, rand.round_time(rnd) - before)
+        assert gate.verdict == ("refuse" if closed else "ok"), before
+
+
+def test_an_unknown_kind_is_an_error_not_a_pass():
+    with pytest.raises(ValueError):
+        round_gate.check("deal", CUR + 20, T)
+    with pytest.raises(ValueError):
+        round_gate.late("deal", CUR + 20, T)
+
+
+def test_a_turn_round_is_too_early_by_the_corrected_clock_and_too_far_by_the_recorded_one():
+    """A relay whose clock is 12 s behind checks "too early" against the corrected time and "too far" against the
+    time it records the move with, so the stored move is inside the window `verify` reads from that time."""
+    local, corrected = T - 12, T
+    assert round_gate.check("turn", CUR + 2, corrected, local=local).verdict == "refuse"       # published by true time
+    assert round_gate.check("turn", CUR + 2, local).ok, "the same round passes the uncorrected clock: the gap M1 closes"
+    assert round_gate.check("turn", CUR + 3, corrected, local=local).ok
+    far = rand.round_at(local) + rand.MAX_TURN_LEAD_ROUNDS
+    assert round_gate.check("turn", far, corrected, local=local).ok
+    gate = round_gate.check("turn", far + 1, corrected, local=local)
+    assert gate.verdict == "refuse" and "too far ahead" in gate.words
+    assert rand.turn_round_problem(local, far) == "" and rand.turn_round_problem(local, CUR + 3) == "", "verify's read"
+
+
+def test_published_lost_and_older_than_read_the_time_they_are_given():
+    rnd = CUR + 20
+    at = rand.round_time(rnd)
+    assert round_gate.published(rnd, at) and not round_gate.published(rnd, at - 0.01)
+    assert round_gate.lost(rnd, at + 3601, 3600) and not round_gate.lost(rnd, at + 3600, 3600)
+    assert round_gate.older_than(CUR - 201, 200, T) and not round_gate.older_than(CUR - 200, 200, T)
+
+
+def test_the_round_a_client_names():
+    assert round_gate.name("commit", T) == CUR + rand.CLIENT_LEAD_ROUNDS == round_gate.name("weights", T)
+    assert round_gate.name("turn", T) == CUR + 5 == rand.client_turn_round(T)
+    assert round_gate.name("turn", T, after=CUR + 9) == CUR + 10, "later than the round named before"
+    assert round_gate.name("turn", T, after=CUR + 2, served=CUR + 8) == CUR + 8, "no earlier than the relay's offer"
+    assert round_gate.name("turn", T, served=CUR + 1) == CUR + 5, "a relay only pushes the round later"
+    for junk in (None, "x", True, -3, 1.5):
+        assert round_gate.name("turn", T, after=junk, served=junk) == CUR + 5
+
+
+def test_a_sight_of_the_set_is_void_then_stop_or_advice():
+    rnd = CUR + 20
+    at = rand.round_time(rnd)
+    assert round_gate.sight("set", rnd, None, at - 60).ok and round_gate.sight("set", rnd, at - 60, at + 5).ok
+    assert round_gate.sight("set", rnd, at - 8, at - 7).verdict == "void"
+    assert round_gate.sight("set", rnd, at - 8, at + 1).verdict == "stop", "seen in the margin, not voided in time"
+    assert round_gate.sight("set", rnd, at + 4, at + 5).verdict == "advice", "first seen after the round"
+
+
+def test_a_sight_of_an_open_seat_is_a_stop_unless_the_clock_runs_ahead():
+    rnd = CUR + 20
+    at = rand.round_time(rnd)
+    asked = []
+
+    def ahead(v):
+        return lambda: asked.append(v) or v
+
+    assert round_gate.sight("open", rnd, at - 60, at, ahead(99.0)).ok and not asked, "drand is asked only when it matters"
+    assert round_gate.sight("open", rnd, at - 5, at, ahead(0.0)).verdict == "stop"
+    assert round_gate.sight("open", rnd, at - 5, at, ahead(None)).verdict == "stop"
+    assert round_gate.sight("open", rnd, at - 5, at, ahead(10.0)).verdict == "stop"
+    gate = round_gate.sight("open", rnd, at - 5, at, ahead(25.0))
+    assert gate.verdict == "advice" and gate.ahead == 25.0

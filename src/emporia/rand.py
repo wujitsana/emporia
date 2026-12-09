@@ -108,7 +108,8 @@ VOID_CUTOFF_S = PERIOD_S
 
 def void_closed(round_no: int, now_ts: float) -> bool:
     """True when a `void` naming `round_no` is too late at `now_ts` (one period before the round is published)."""
-    return now_ts >= round_time(round_no) - VOID_CUTOFF_S
+    from emporia import round_gate
+    return round_gate.void_closed(round_no, now_ts)
 
 
 def round_time(round_no: int) -> float:
@@ -129,18 +130,13 @@ def to_ts(when: str | datetime) -> float:
     return when.timestamp()
 
 
+# The checks below are asked here and answered in `emporia.round_gate`, the one place a round is compared with a
+# clock (imported when a check runs: it reads the limits above).
+
 def commit_round_problem(signed_at: str, beacon_round: object) -> str:
     """Why a commitment signed at `signed_at` may not name `beacon_round`, or ""."""
-    if isinstance(beacon_round, bool) or not isinstance(beacon_round, int) or beacon_round < 1:
-        return "beacon_round must be a whole number of a drand round"
-    need = round_at(to_ts(signed_at)) + MIN_LEAD_ROUNDS
-    if beacon_round < need:
-        return (f"beacon_round {beacon_round} is too early: it must be at least {MIN_LEAD_ROUNDS} rounds "
-                f"({MIN_LEAD_ROUNDS * PERIOD_S} s) after the commitment is signed (round {need} or later)")
-    if beacon_round > round_at(to_ts(signed_at)) + MAX_LEAD_ROUNDS:
-        return (f"beacon_round {beacon_round} is too far ahead: it may be at most {MAX_LEAD_ROUNDS} rounds "
-                f"({MAX_LEAD_ROUNDS * PERIOD_S} s) after the commitment is signed")
-    return ""
+    from emporia import round_gate
+    return round_gate.check("commit", beacon_round, signed_at, by="signer").words
 
 
 def relay_clock_problem(beacon_round: int, now_ts: float) -> str:
@@ -149,16 +145,8 @@ def relay_clock_problem(beacon_round: int, now_ts: float) -> str:
     ahead of the relay's now. A late joiner of a waiting game is fine: the game's round is the latest any
     commitment names, its own included, so it is still in the future and nobody can see the deal; a table's
     round exists only once every seat is in, and a full table takes no joins."""
-    if not RELAY_CLOCK_CHECK:
-        return ""
-    if beacon_round > round_at(now_ts) + MAX_LEAD_ROUNDS:
-        return (f"beacon_round {beacon_round} is too far ahead of the relay's clock: it may be at most "
-                f"{MAX_LEAD_ROUNDS} rounds ({MAX_LEAD_ROUNDS * PERIOD_S} s) ahead of now")
-    need = round_at(now_ts) + MIN_LEAD_ROUNDS
-    if beacon_round < need:
-        return (f"beacon_round {beacon_round} is too early by the relay's clock: it must be at least "
-                f"{MIN_LEAD_ROUNDS} rounds ({MIN_LEAD_ROUNDS * PERIOD_S} s) ahead of now (round {need} or later)")
-    return ""
+    from emporia import round_gate
+    return round_gate.check("commit", beacon_round, now_ts, by="relay").words
 
 
 def client_turn_round(now_ts: float) -> int:
@@ -166,20 +154,11 @@ def client_turn_round(now_ts: float) -> int:
     return round_at(now_ts) + CLIENT_TURN_LEAD_ROUNDS
 
 
-def turn_round_problem(now_ts: float, round_no: object) -> str:
-    """Why a move taken at unix time `now_ts` may not name `round_no` for its next draw, or ""."""
-    send = client_turn_round(now_ts)
-    if isinstance(round_no, bool) or not isinstance(round_no, int) or round_no < 1:
-        return f'"round" must be a whole number of a drand round. Send round {send}'
-    now_round = round_at(now_ts)
-    if round_no < now_round + MIN_TURN_LEAD_ROUNDS:
-        return (f"round {round_no} is too early: it must be at least {MIN_TURN_LEAD_ROUNDS} rounds "
-                f"({MIN_TURN_LEAD_ROUNDS * PERIOD_S} s) ahead of now (round {now_round}), so nobody has seen "
-                f"it yet. Send round {send}")
-    if round_no > now_round + MAX_TURN_LEAD_ROUNDS:
-        return (f"round {round_no} is too far ahead: at most {MAX_TURN_LEAD_ROUNDS} rounds "
-                f"({MAX_TURN_LEAD_ROUNDS * PERIOD_S} s) ahead of now (round {now_round}). Send round {send}")
-    return ""
+def turn_round_problem(now_ts: float, round_no: object, local_ts: float | None = None) -> str:
+    """Why a move taken at unix time `now_ts` may not name `round_no` for its next draw, or "". `local_ts`: the
+    uncorrected clock of a relay whose `now_ts` is the beacon-corrected one (`round_gate.check`)."""
+    from emporia import round_gate
+    return round_gate.check("turn", round_no, now_ts, local=local_ts).words
 
 
 def is_hex(value: object, nbytes: int) -> bool:

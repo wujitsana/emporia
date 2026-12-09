@@ -285,7 +285,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             rnd = r.get("round")
             if not rnd:
                 return False, "Nothing to void: the other player's commitment is not in yet"
-            if rand.void_closed(rnd, clock.now().timestamp()):
+            if rand.void_closed(rnd, rand_game.beacon_now()):
                 # By then either side can compute its hand: a void would be a reroll.
                 return False, (f"Too late to void: drand round {rnd} is published or about to be, so a hand can be seen. "
                                "A void is for a commitment missing before the round, and is checked then")
@@ -303,7 +303,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             return False, f"Not your turn: waiting for {state.current_agent}"
         if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
             return False, "Your time for this move ran out — the game is lost on time"
-        if r.get("round") and clock.now().timestamp() < rand.round_time(r["round"]):
+        if r.get("round") and not rand_game.published(r["round"]):
             when = datetime.fromtimestamp(rand.round_time(r["round"]), UTC).isoformat()
             return False, f"The hands are not dealt yet: drand round {r['round']} is published at {when}"
         if action.action_type not in ACTIONS:
