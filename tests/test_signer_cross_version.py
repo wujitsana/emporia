@@ -2,7 +2,7 @@
 
 A 2.1.1 plugin reaches the signer through `signer_client.Client` (unchanged in 2.1.2): `GET /v1/wallet`,
 `GET /v1/identity`, `POST /v1/x402`, `POST /v1/tempo`, `POST /v1/sign`, `POST /v1/open`. 2.1.2's signer dropped
-`POST /v1/escrow` and `POST /v1/reclaim` (listed in tests/fixtures/api_removals_2.1.2.json) and its MetaMask back end signs
+`POST /v1/escrow` and `POST /v1/reclaim` (listed as removed in 2.1.2's release notes) and its MetaMask back end signs
 only the typed data x402 uses. Reverse direction (a 2.1.2 plugin against a 2.1.1 signer): the plugin makes the same
 calls as above and no others, so it works against the older signer.
 
