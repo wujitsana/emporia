@@ -374,12 +374,13 @@ def _drawn_problem(module: Any, data: dict[str, Any], players: list[str], publis
 def stored_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]] | None) -> tuple[str, int] | None:
     """`(why, n)`: the moves the record stores against the signed log (its public audit chain): `why` "" when every
     stored move is one its player signed and every signed move is stored, `n` the stored moves tied to a signed one.
-    None when the game does not say where it keeps its moves (`stored_moves_problem`) or there is no log to read.
+    None when the game does not say where it keeps its moves (`stored_moves_problem`) or no log was given (None); a
+    log given empty is read as one: every stored move is then one the log does not hold.
     That each logged move is its player's signature is `verify`'s per-move check; this ties the record to it."""
-    entries = [e for e in (log or []) if isinstance(e, dict) and not e.get("genesis")]
     hook = getattr(module, "stored_moves_problem", None)
-    if hook is None or not entries:
+    if hook is None or log is None:
         return None
+    entries = [e for e in log if isinstance(e, dict) and not e.get("genesis")]
     try:
         return hook(_data(session), entries)
     except (KeyError, TypeError, ValueError, AttributeError) as exc:

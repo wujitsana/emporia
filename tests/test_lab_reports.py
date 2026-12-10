@@ -315,16 +315,23 @@ def test_a_commitment_from_someone_who_did_not_play_fails_the_record_check(w, mo
         "the record holds a commitment from lr_ghost, who did not play this game"), rand_finding
 
 
+def _stable_ids(record: dict) -> dict[str, str]:
+    return {e["sender"]: e["stable_id"] for e in record["log"] if e.get("stable_id") and e.get("sender")}
+
+
 def test_a_move_from_someone_not_seated_or_without_its_signed_step_fails_and_is_not_replayed(game):  # noqa: F811
-    """P2: such a move was 'unchecked' and still replayed, so a relay could write one and keep an ok verdict."""
+    """P2: such a move was 'unchecked' and still replayed, so a relay could write one and keep an ok verdict. A name
+    outside the seats fails only when the record names every player's stable id and the entry's is none of them."""
     import copy
 
     from emporia.verify import verify_game
     from tests.test_verify import _rechain
     record, a, b = game
+    ids = _stable_ids(record)
     r = copy.deepcopy(record)
+    r["session"]["creation"] = {"creator": a, "joins": {p: {"stable_id": ids[p]} for p in (a, b)}}
     victim = next(e for e in r["log"] if e.get("sender") == a and e.get("action") == "reveal")
-    victim["sender"] = "lr_mallory"
+    victim["sender"], victim["stable_id"] = "lr_mallory", "st" + "_lr_" + "mallory"
     _rechain(r["log"])
     out = verify_game(**r)
     assert out["verdict"] == "fail"
@@ -337,9 +344,9 @@ def test_a_move_from_someone_not_seated_or_without_its_signed_step_fails_and_is_
     old["session"].pop("creation", None)            # a game from before signed entries: "before P144", unchecked
     old_era = verify_game(**old)
     assert any(f["status"] == "unchecked" and "before P144" in f["detail"] for f in old_era["findings"])
-    assert next(f for f in old_era["findings"] if f["check"] == "verdict")["status"] != "ok", \
-        "a move whose signature was not checked is not replayed into the verdict"
-    assert old_era["result_checked"] is False
+    assert next(f for f in old_era["findings"] if f["check"] == "verdict")["status"] == "unchecked", \
+        "a log with a move whose signature was not checked is not replayed"
+    assert old_era["verdict"] == "ok" and old_era["result_checked"] is False
     # a game whose players' entries are signed was made after P144: a move without its signed step is a failure
     r["session"]["creation"] = {"creator": a, "joins": {a: {"at": "2026-12-10T00:00:00+00:00", "signature": "x"}}}
     out = verify_game(**r)
@@ -348,9 +355,9 @@ def test_a_move_from_someone_not_seated_or_without_its_signed_step_fails_and_is_
         and "logged without the step and rationale its signature covers" in f["detail"] for f in out["findings"])
 
 
-def test_a_move_whose_signature_could_not_be_checked_is_left_out_of_the_replay(game):  # noqa: F811
-    """No key for a player: its moves are unchecked, so the result is not replayed from them, and the answer says
-    the result was not checked rather than an unqualified ok."""
+def test_a_log_with_an_unchecked_move_is_not_replayed_in_part(game):  # noqa: F811
+    """Review F2: with one player's key missing, replaying only the other's moves put them out of turn and gave a
+    false "fail". A partial log is never replayed: the result reads unchecked, and nothing fails."""
     import copy
 
     from emporia.verify import verify_game
@@ -359,10 +366,76 @@ def test_a_move_whose_signature_could_not_be_checked_is_left_out_of_the_replay(g
     r["public_keys"].pop(b)
     out = verify_game(**r)
     verdict = next(f for f in out["findings"] if f["check"] == "verdict")
-    assert verdict["status"] == "unchecked" and out["result_checked"] is False, verdict
+    assert out["verdict"] == "ok" and out["failures"] == 0, [f for f in out["findings"] if f["status"] == "fail"]
+    assert verdict["status"] == "unchecked" and "was not replayed" in verdict["detail"], verdict
+    assert out["result_checked"] is False
     assert out["moves_coverage"] == "incomplete" and b not in out["moves_checked"]
     honest = verify_game(**copy.deepcopy(record))
     assert honest["verdict"] == "ok" and honest["result_checked"] is True
+
+
+def test_a_renamed_players_moves_are_found_by_stable_id_and_never_fail_for_the_name(game):  # noqa: F811
+    """Review F3: a rename rewrites the seats, not the hash-chained log, so an older game's entries keep the old name.
+    Matched by the stable id the record holds for the seat, they check and replay as that player's; with no stable id
+    to match them by they are unchecked, never a failure."""
+    import copy
+
+    from emporia.verify import verify_game
+    record, a, b = game
+    ids = _stable_ids(record)
+    renamed = "lr_" + a + "_new"
+    r = copy.deepcopy(record)
+    s = r["session"]
+    s["participants"] = [renamed if p == a else p for p in s["participants"]]
+    s["creation"] = {"creator": renamed, "joins": {renamed: {"stable_id": ids[a]}, b: {"stable_id": ids[b]}}}
+    r["public_keys"] = {renamed if p == a else p: k for p, k in r["public_keys"].items()}
+    v = r["relay_verdict"]
+    v["winner"] = renamed if v.get("winner") == a else v.get("winner")
+    v["participants"] = [renamed if p == a else p for p in v.get("participants") or []]
+    out = verify_game(**r)
+    assert out["failures"] == 0, [f for f in out["findings"] if f["status"] == "fail"]
+    assert not [f for f in out["findings"] if f["check"] == "move_signature" and f["status"] != "ok"]
+    assert out["moves_checked"].get(renamed) and out["moves_coverage"] == "complete"
+    assert next(f for f in out["findings"] if f["check"] == "verdict")["status"] == "ok"
+    # the same record with nothing to match the old name by: unchecked, not a failure
+    s.pop("creation")
+    out = verify_game(**r)
+    names = [f for f in out["findings"] if f["check"] == "move_signature" and a in f["detail"]]
+    assert names and all(f["status"] == "unchecked" and "no stable id to match it" in f["detail"] for f in names)
+    assert not [f for f in out["findings"] if f["status"] == "fail"]
+
+
+def test_stored_moves_with_an_empty_log_fail(w, monkeypatch):  # noqa: F811
+    """Review F4: a relay serving `chain: []` skipped the stored-moves check and kept an ok. An empty log is read as
+    one; no log at all (the export check, which has none) is still not assessed."""
+    from emporia import beacon, beacon_game
+    from emporia.verify import verify_game
+    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == E.fake_beacon_sig(rnd))
+    sid, names, _ = finished(w, 3)
+    record = _record(w, sid, names)
+    module = T.TesseractModule()
+    why, _ = beacon_game.stored_moves(module, record["session"], [])
+    assert "the signed log has none from" in why
+    assert beacon_game.stored_moves(module, record["session"], None) is None
+    record["log"] = []
+    out = verify_game(**record)
+    assert out["verdict"] == "fail" and out["stored_moves"]["status"] == "fail" and out["result_checked"] is False
+
+
+def test_draws_recomputed_from_stored_moves_count_as_a_checked_result_only_when_tied_to_the_log(w, monkeypatch):  # noqa: F811
+    """Master plan, A9: `result_checked` counted a rand ok computed from data the log does not tie. A game whose
+    record keeps its moves apart from the log, and no hook ties them, has its result unchecked."""
+    from emporia import beacon
+    from emporia.verify import verify_game
+    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == E.fake_beacon_sig(rnd))
+    sid, names, _ = finished(w, 3)
+    record = _record(w, sid, names)
+    tied = verify_game(**record)
+    assert tied["verdict"] == "ok" and tied["result_checked"] is True
+    monkeypatch.delattr(T.TesseractModule, "stored_moves_problem")
+    untied = verify_game(**record)
+    assert next(f for f in untied["findings"] if f["check"] == "rand")["status"] == "ok"
+    assert untied["stored_moves"]["status"] == "not_assessed" and untied["result_checked"] is False
 
 
 def test_the_declared_result_is_asked_for_by_session_and_falls_back_to_the_sessions_outcome():
