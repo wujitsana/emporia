@@ -15,6 +15,9 @@ from emporia.agent_wallet import AgentWalletError
 ALLOWANCE = "EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY"
 TEMPO_NET = "eip155:42431"
 AMOUNT = 100_000
+#: What a signer on testnets answers for `/v1/wallet`: `mainnet: False` (one that does not say counts as unlocked).
+WALLET = {"agent_id": "payer_one", "families": ["evm"], "address": "0x" + "cd" * 20, "pay_networks": [TEMPO_NET],
+          "max_payment_cents": 1000, "max_daily_cents": 2500, "spent_today_atomic": 0, "mainnet": False}
 
 
 def _offer():
@@ -43,9 +46,15 @@ def rounds_turn(monkeypatch, tmp_path):
 
 
 def _signer_answers(monkeypatch, handler):
-    """Every signer call of this test is answered by `handler(request)` (it returns a response or raises)."""
+    """The signer's paying call (`/v1/tempo`) is answered by `handler(request)` (it returns a response or raises).
+    Its wallet read (`/v1/wallet`, asked before a payment: is real money unlocked?) answers as a testnet signer
+    does, so the case under test is the payment's own answer and nothing before it."""
+    def answer(request):
+        if request.url.path == "/v1/wallet":
+            return httpx.Response(200, json=WALLET)
+        return handler(request)
     monkeypatch.setattr(signer_client.Client, "_http",
-                        lambda self: httpx.Client(transport=httpx.MockTransport(handler), base_url="http://signer"))
+                        lambda self: httpx.Client(transport=httpx.MockTransport(answer), base_url="http://signer"))
 
 
 def _answer(status, detail):
@@ -123,7 +132,7 @@ def test_the_allowance_is_not_spent_twice_by_failing_after_paying(rounds_turn, m
         with pytest.raises(AgentWalletError) as caught:
             agent_wallet.pay_tempo("payer_one", offer)
         refusals.append(getattr(caught.value, "maybe_sent", False))
-    assert len(handed) == 5 and refusals == [True] * 5 + [False]
+    assert handed == ["/v1/tempo"] * 5 and refusals == [True] * 5 + [False]
     assert autonomy.spent_today_atomic() == 5_000_000
 
 
