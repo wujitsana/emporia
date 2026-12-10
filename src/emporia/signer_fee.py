@@ -16,19 +16,23 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
+import re
 import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from emporia import signer, wire
+from emporia import identity, signer, wire
 from emporia.agent_wallet import AgentWalletError
 
 CARD_TIMEOUT_S = 5            # per connect / read step
 CARD_DEADLINE_S = 10.0        # for the whole read
 CARD_MAX_BYTES = 64 * 1024
+LEARN_BUDGET_S = 20.0         # for reading every relay's card in one check
 READ_MEMORY_S = 60            # a relay read (or failed) a moment ago is not read again
 _FIELD = {"evm": "fee_address", "svm": "fee_address_svm"}
+_log = logging.getLogger(__name__)
 _READ_AT: dict[tuple[str, str], float] = {}
 ACCEPT_HOW = "emporia signer policy NAME fee-address URL"
 ALERT = ("a fee to an address this signer does not hold for this agent's relays was refused; "
@@ -111,28 +115,58 @@ def _may_pin(relay: str, accepted: bool) -> str:
     return "" if accepted else "a relay over plain http is pinned by its person, not on first use"
 
 
-def read_card(relay: str) -> dict:
-    """The relay's card, read by the signer from a relay its person named: no redirects, at most 64 KiB, 10 seconds
-    in all. It must be signed by the key it names, and that key must be the relay's id's own. Raises AgentWalletError."""
-    import httpx
+_EVM = re.compile(r"0x[0-9a-fA-F]{40}")
+_SVM = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
+_RELAY_ID = re.compile(r"[a-z2-7]{16}")
+_KEY = re.compile(r"[0-9a-f]{64}")
 
-    from emporia.identity import verify_relay_card
+
+def _card_shapes(card: dict) -> None:
+    """Raise unless the card's fee addresses, relay id and key have the shapes they must (before anything is pinned or
+    shown to a person)."""
+    for field, rx in (("fee_address", _EVM), ("fee_address_svm", _SVM), ("relay_id", _RELAY_ID),
+                      ("relay_public_key", _KEY)):
+        v = card.get(field)
+        if v is None or v == "":
+            continue
+        if not isinstance(v, str) or not rx.fullmatch(v):
+            raise ValueError(f"{field} has the wrong shape")
+
+
+def id_from_key(card: dict) -> bool:
+    """Whether the card's relay id is the one derived from its key (a relay with EMPORIA_RELAY_ID set has another)."""
+    try:
+        return card.get("relay_id") == identity.relay_id_from_key(str(card.get("relay_public_key")))
+    except ValueError:
+        return False
+
+
+def read_card(relay: str) -> dict:
+    """The relay's card, read by the signer from a relay its person named: no redirects, no content encoding, at most
+    64 KiB of raw bytes, 10 seconds in all. It must be signed by the key it names, and its addresses, id and key must
+    have their shapes. Raises AgentWalletError."""
+    import httpx
     try:
         deadline = time.monotonic() + CARD_DEADLINE_S
         data = b""
-        with _client() as client, client.stream("GET", f"{relay}/relay/card") as r:
+        with _client() as client, client.stream("GET", f"{relay}/relay/card",
+                                                headers={"Accept-Encoding": "identity"}) as r:
             r.raise_for_status()
-            for chunk in r.iter_bytes():
+            if r.headers.get("content-encoding", "identity").strip().lower() not in ("", "identity"):
+                raise ValueError("encoded")
+            for chunk in r.iter_raw():
                 data += chunk
                 if len(data) > CARD_MAX_BYTES:
                     raise ValueError("too large")
                 if time.monotonic() > deadline:
                     raise TimeoutError("too slow")
         card = json.loads(data)
+        if not isinstance(card, dict):
+            raise ValueError("not a card")
+        _card_shapes(card)
     except (httpx.HTTPError, OSError, ValueError, TimeoutError) as e:
         raise AgentWalletError(f"the card of {relay} could not be read ({type(e).__name__})") from None
-    check = verify_relay_card(card) if isinstance(card, dict) else {}
-    if not check.get("id_from_key"):
+    if not identity.verify_relay_card(card)["ok"]:
         raise AgentWalletError(f"the card of {relay} is not signed by the key it names")
     return card
 
@@ -178,14 +212,19 @@ def _matches(agent_id: str, listed: dict[str, str], field: str, pay_to: str) -> 
                for o, e in pins(agent_id, strict=True).items() if o in listed)
 
 
-def _learn(agent_id: str, listed: dict[str, str], field: str) -> list[str]:
-    """Read the card of each listed relay that has no `field` pinned (each at most once a minute) and pin what it
-    publishes. The reasons some could not be (they are the signer's own words and the person's own URLs)."""
+def _learn(agent_id: str, listed: dict[str, str], field: str, pay_to: str) -> list[str]:
+    """Read the card of each listed relay that has no `field` pinned (each at most once a minute per agent, 20 seconds
+    for all) and pin what it publishes, stopping at the first relay whose pinned address is `pay_to`. The reasons some
+    could not be read (the signer's own words and the person's own URLs)."""
     notes: list[str] = []
+    stop = time.monotonic() + LEARN_BUDGET_S
     for origin, relay in listed.items():
         entry = pins(agent_id, strict=True).get(origin) or {}
         if entry.get(field):
             continue
+        if time.monotonic() > stop:
+            notes.append("out of time reading the other relays")
+            break
         if time.time() - _READ_AT.get((agent_id, origin), 0) < READ_MEMORY_S:
             notes.append(f"{relay}: read a moment ago, not again for a minute")
             continue
@@ -197,6 +236,12 @@ def _learn(agent_id: str, listed: dict[str, str], field: str) -> list[str]:
             _merge(agent_id, origin, read_card(relay))
         except AgentWalletError as e:
             notes.append(str(e))
+        except Exception as e:  # noqa: BLE001 - one relay's odd failure never stops the others
+            _log.warning("fee address: reading %s failed (%s)", relay, type(e).__name__)
+            notes.append(f"{relay}: could not be read ({type(e).__name__})")
+        else:
+            if _matches(agent_id, listed, field, pay_to):
+                break
     return notes
 
 
@@ -225,7 +270,7 @@ def _check(agent_id: str, env: dict, challenge: Any) -> None:
         pay_to = str(offer.get("payTo") or "")
         if _matches(agent_id, listed, field, pay_to):
             continue
-        notes = _learn(agent_id, listed, field)
+        notes = _learn(agent_id, listed, field, pay_to)
         if _matches(agent_id, listed, field, pay_to):
             continue
         raise AgentWalletError(

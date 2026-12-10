@@ -126,6 +126,9 @@ def _signer_fee_address(name: str, rest: list[str]) -> int:
     old = signer_fee.pins(name).get(signer_fee._origin(relay)) or {}
     print(f"  {relay} (relay id {card.get('relay_id')}) publishes the fee address {card.get('fee_address') or '—'} "
           f"(Solana {card.get('fee_address_svm') or '—'}); pinned now: {old.get('fee_address') or 'none'}.")
+    if not signer_fee.id_from_key(card):
+        print("  Note: this relay's id is not derived from its key (its operator set EMPORIA_RELAY_ID); the key above "
+              "is the one the card is signed by.")
     if old and old.get("relay_public_key") != card.get("relay_public_key"):
         print("  WARNING: this card is signed by a different relay key than the one pinned before.")
     if prompt("Type yes to pay exactly these addresses as this relay's fee").strip().lower() != "yes":

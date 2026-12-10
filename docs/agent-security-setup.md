@@ -337,14 +337,14 @@ to what it learned itself from the cards of the relays you named for that agent 
 fee only to an address pinned for one of those relays (the agent cannot name an address, a relay or a card).
 This is trust on first use: when a fee names an address no pin holds, the signer reads `GET <relay>/relay/card` of each
 named relay that has no pin for that network family (each at most once a minute, 64 KiB, 10 seconds, no redirects; the
-card must be signed by the key it names, whose id is the relay's), and pins what it finds in its folder
+card must be signed by the key it names, and its addresses must have an address's shape), and pins what it finds in its folder
 (`agents/<agent>/fee_addresses.json`, 0600, with the relay's key and id). A relay reached over plain http is not pinned
 on first use: you pin it with the command below, and only a loopback relay can be. If a relay cannot be reached, that
 fee is not signed (the relay needs both legs) and nothing is pinned. A closed relay answers its card only on its own
 machine, so a signer elsewhere cannot learn its address. A fee to any other address is refused and alerted
 (`emporia signer alerts`). If a relay really changed its fee address, accept the new one in your own terminal:
 `emporia signer policy NAME fee-address URL` (it shows the card it read and pins exactly that; without a URL it lists
-what the signer holds). `signer policy NAME set` for `EMPORIA_RELAY_URL`, `EMPORIA_HOME`, `EMPORIA_BACKUP_RELAYS` and
+what the signer holds). It needs a terminal: in a signer container run it with `docker exec -it`. `signer policy NAME set` for `EMPORIA_RELAY_URL`, `EMPORIA_HOME`, `EMPORIA_BACKUP_RELAYS` and
 `EMPORIA_VISIT_RELAYS` also needs your terminal, since those lists decide who can be paid.
 
 **As a system service:**

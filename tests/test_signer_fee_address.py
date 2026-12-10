@@ -33,7 +33,7 @@ VISIT = "https://visit.example"
 GOOD = Account.create().address
 OTHER = Account.create().address
 SVM_GOOD = "SvmFeeAddress" + "1" * 20
-SVM_OTHER = "SvmOtherAddress" + "2" * 20
+SVM_OTHER = "SvmAnotherAddr" + "2" * 22
 
 
 @pytest.fixture(autouse=True)
@@ -334,16 +334,11 @@ def test_read_card_refuses_a_redirect_a_bad_signature_a_wrong_id_an_oversize_and
     _serve(monkeypatch, lambda request: httpx.Response(200, content=json.dumps(forged)))
     with pytest.raises(AgentWalletError, match="not signed"):
         signer_fee.read_card(RELAY)
-    wrong_id = signed_card(GOOD)
-    wrong_id["relay_id"] = "a" * 16
-    _serve(monkeypatch, lambda request: httpx.Response(200, content=json.dumps(wrong_id)))
-    with pytest.raises(AgentWalletError, match="not signed"):
-        signer_fee.read_card(RELAY)
     _serve(monkeypatch, lambda request: httpx.Response(200, content=b'{"x": "' + b"a" * 70_000 + b'"}'))
     with pytest.raises(AgentWalletError, match="could not be read"):
         signer_fee.read_card(RELAY)
     _serve(monkeypatch, lambda request: httpx.Response(200, content=b"[]"))
-    with pytest.raises(AgentWalletError, match="not signed"):
+    with pytest.raises(AgentWalletError, match="could not be read"):
         signer_fee.read_card(RELAY)
     _serve(monkeypatch, lambda request: httpx.Response(200, content=json.dumps(signed_card(GOOD))))
     monkeypatch.setattr(signer_fee, "CARD_DEADLINE_S", -1.0)             # the whole read is over before the first chunk
@@ -380,3 +375,85 @@ def test_a_2_1_2_client_pays_a_relay_built_fee_leg_through_this_signer(held, tmp
     assert set(old.sign_entry(AGENT, _entry(GOOD))) == {"PAYMENT-SIGNATURE", "PAYMENT-SIGNATURE-FEE"}
     with pytest.raises(Exception, match="fee"):
         old.sign_entry(AGENT, _entry(OTHER))
+
+
+# ---- N1: a relay id that is not derived from its key --------------------------------------------------------
+
+def _signed_with(key, **fields):
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+    card = {"relay_public_key": pub, "relay_key_history": [], "fee_address": GOOD, **fields}
+    card["signature"] = key.sign(identity.relay_card_bytes(card)).hex()
+    return card
+
+
+def test_a_relay_with_its_own_id_setting_is_read_and_flagged(monkeypatch):
+    import json
+    card = _signed_with(ed25519.Ed25519PrivateKey.generate(), relay_id="abcdefghijklmnop"[:16].replace("i", "a"))
+    _serve(monkeypatch, lambda request: httpx.Response(200, content=json.dumps(card)))
+    got = signer_fee.read_card(RELAY)
+    assert got["fee_address"] == GOOD and not signer_fee.id_from_key(got)
+    assert signer_fee.id_from_key(signed_card(GOOD))
+
+
+# ---- N3: shapes, and no encoded answer -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("fields", [{"fee_address": "0x" + "z" * 40}, {"fee_address": "not an address\x1b[2K"},
+                                    {"fee_address_svm": "0" * 40}, {"fee_address": ["0x" + "1" * 40]},
+                                    {"relay_id": "TOO-SHORT"}, {"relay_public_key": "ab"}])
+def test_a_card_with_a_bad_shape_is_refused_before_anything_is_pinned(monkeypatch, fields):
+    import json
+    card = _signed_with(ed25519.Ed25519PrivateKey.generate(), **{"relay_id": "a" * 16, **fields})
+    _serve(monkeypatch, lambda request: httpx.Response(200, content=json.dumps(card)))
+    with pytest.raises(AgentWalletError, match="could not be read"):
+        signer_fee.read_card(RELAY)
+
+
+def test_an_encoded_answer_is_refused_and_the_request_asks_for_none(monkeypatch):
+    import gzip
+    import json
+    seen = {}
+
+    def handler(request):
+        seen["ae"] = request.headers.get("accept-encoding")
+        return httpx.Response(200, content=gzip.compress(json.dumps(signed_card(GOOD)).encode()),
+                              headers={"content-encoding": "gzip"})
+    _serve(monkeypatch, handler)
+    with pytest.raises(AgentWalletError, match="could not be read"):
+        signer_fee.read_card(RELAY)
+    assert seen["ae"] == "identity"
+
+
+# ---- N2: one bad relay does not stop the others; the first match stops the reading ---------------------------
+
+def test_a_raising_or_slow_relay_before_a_good_one_is_skipped_and_the_first_match_stops_the_loop(held):  # noqa: F811
+    set_relays(EMPORIA_RELAY_URL=RELAY, EMPORIA_BACKUP_RELAYS="https://b.example",
+               EMPORIA_VISIT_RELAYS="https://c.example,https://d.example")
+    read = []
+
+    def fake(relay):
+        read.append(relay)
+        if relay == RELAY:
+            raise RuntimeError("odd")                      # not an AgentWalletError
+        if relay == "https://b.example":
+            raise AgentWalletError("slow")
+        return signed_card(GOOD)
+    with patch.object(signer_fee, "read_card", fake):
+        signer_fee.check(AGENT, dict(signer.policy(AGENT)["env"]), fee_challenge(GOOD))
+    assert read == [RELAY, "https://b.example", "https://c.example"]       # d.example is never read
+
+
+def test_the_whole_learning_has_one_budget(held, monkeypatch):  # noqa: F811
+    set_relays(EMPORIA_RELAY_URL=RELAY, EMPORIA_VISIT_RELAYS="https://c.example")
+    monkeypatch.setattr(signer_fee, "LEARN_BUDGET_S", -1.0)
+    with patch.object(signer_fee, "read_card", side_effect=AssertionError("no time left")):
+        with pytest.raises(AgentWalletError, match="out of time"):
+            signer_fee.check(AGENT, dict(signer.policy(AGENT)["env"]), fee_challenge(GOOD))
+
+
+def test_the_read_memory_is_per_agent(held):  # noqa: F811
+    set_relays(EMPORIA_RELAY_URL=RELAY)
+    with patch.object(signer_fee, "read_card", side_effect=AgentWalletError("down")) as read:
+        for agent in (AGENT, "another_agent"):
+            signer_fee._learn(agent, {signer_fee._origin(RELAY): RELAY}, "fee_address", GOOD)
+        signer_fee._learn(AGENT, {signer_fee._origin(RELAY): RELAY}, "fee_address", GOOD)
+    assert read.call_count == 2                              # one read for each agent, none for the repeat
