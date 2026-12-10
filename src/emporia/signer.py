@@ -1016,6 +1016,9 @@ def _x402(body: dict):
         creator, used = 0, None
         if fee_leg:
             creator, used = _creator_leg_for_fee(aid, body.get("network", ""))
+            # The fee address is the signer's own record of the relay's card, never the caller's word.
+            from emporia import signer_fee
+            signer_fee.check(aid, dict(policy(aid).get("env", {})), (body.get("body") or {}).get("x402"))
         header = agent_wallet.sign_exact(aid, body["body"], body.get("network", ""), fee_leg=fee_leg,
                                          creator_amount=creator)
         if fee_leg:

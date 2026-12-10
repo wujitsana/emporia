@@ -330,6 +330,17 @@ to the trash folder it names. Approvals are answered on the signer's side only: 
 the agent's chat could have come from the agent. Every signer command but `emporia signer status` is a
 person's — Emporia's plugin blocks them, the signer's folder and its token from the agent's tools.
 
+**The relay's fee address is the signer's own record.** A paid entry is two payments: the creator's share and
+the relay's fee. The signer binds the fee's size (at most 3%) to the creator payment it signed, and its address to
+the relay's own signed card, which the signer reads itself the first time it is asked to sign a fee for a relay (`GET
+<relay>/relay/card`). It reads only relays you named for that agent (`EMPORIA_RELAY_URL`, `EMPORIA_BACKUP_RELAYS`,
+`EMPORIA_VISIT_RELAYS`), keeps the address in its folder (`agents/<agent>/fee_addresses.json`, 0600), and signs a fee
+to no other address. An agent that is taken over cannot name one or skip the check. If the signer cannot reach the
+relay on first use, that fee is not signed (the creator's share alone is no paid entry: the relay needs both) and
+nothing is pinned. A fee to any other address than the pinned one is refused and alerted (`emporia signer alerts`). If
+the relay really changed its fee address, accept the new one in your own terminal: `emporia signer policy NAME
+fee-address URL` (without a URL it lists what the signer holds).
+
 **As a system service:**
 
 ```ini

@@ -103,6 +103,41 @@ def _mainnet_not_apart(name: str) -> bool:
     return False
 
 
+def _signer_fee_address(name: str, rest: list[str]) -> int:
+    """`emporia signer policy NAME fee-address [URL]`: the relay fee addresses the signer holds for this agent; with a
+    URL (a relay its person named), read that relay's signed card now and pin its fee address, replacing the old one."""
+    from emporia import signer, signer_fee
+    from emporia.agent_wallet import AgentWalletError
+    if not rest:
+        for relay, p in signer_fee.pins(name).items():
+            print(f"  {relay}  {p.get('fee_address') or '—'}  {p.get('fee_address_svm') or '—'}")
+        print(f"Accept a relay's new fee address: emporia signer policy {name} fee-address URL")
+        return 0
+    if not _persons_terminal():
+        print("signer policy fee-address: only a person accepts a relay's fee address, in their own terminal.")
+        return 1
+    relay = rest[0].rstrip("/")
+    try:
+        card = signer_fee.read_card(relay)
+    except AgentWalletError as e:
+        print(f"signer policy fee-address: {e}")
+        return 1
+    old = signer_fee.pins(name).get(relay) or {}
+    print(f"  {relay} publishes the fee address {card.get('fee_address') or '—'} "
+          f"(Solana {card.get('fee_address_svm') or '—'}); pinned now: {old.get('fee_address') or 'none'}.")
+    if prompt("Type yes to pay that address as this relay's fee").strip().lower() != "yes":
+        print("Not changed.")
+        return 1
+    try:
+        signer_fee.accept(name, relay)
+    except AgentWalletError as e:
+        print(f"signer policy fee-address: {e}")
+        return 1
+    signer.audit({"agent": name, "op": "fee-address", "result": "accepted", "relay": relay})
+    print(f"  {name}: {relay}'s fee address pinned (applies to its next payment).")
+    return 0
+
+
 def _signer_policy(args: argparse.Namespace) -> int:
 
     from emporia import relay_config, signer
@@ -147,6 +182,8 @@ def _signer_policy(args: argparse.Namespace) -> int:
         signer.save_policy(name, env)
         print(f"{name}: mainnet unlocked in the signer — {env['EMPORIA_X402_PAY_NETWORKS']}.")
         return 0
+    if rest[0] == "fee-address":
+        return _signer_fee_address(name, rest[1:])
     if rest[0] != "set" or len(rest) != 3 or rest[1] not in signer.POLICY_NAMES or rest[1] == "EMPORIA_X402_MAINNET":
         print(f"signer policy: set NAME VALUE, NAME one of {', '.join(n for n in signer.POLICY_NAMES if n != 'EMPORIA_X402_MAINNET')}"
               f"; mainnet with `emporia signer policy {name} mainnet`")

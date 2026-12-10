@@ -17,6 +17,7 @@ from eth_account import Account
 from emporia import agent_wallet, autonomy, identity, networks, signer, signer_alerts as sa, tempo
 from emporia.agent_wallet import AgentWalletError
 from tests.test_signer import AGENT, _challenge_for, held  # noqa: F401
+from tests.test_signer_fee_address import pin_fee_address
 
 BASE = "eip155:84532"
 TEMPO_NET = "eip155:42431"
@@ -245,6 +246,7 @@ def test_s6_a_fee_leg_through_the_signer_needs_the_creator_leg_it_signed(held): 
     _, app = held
     signer._CREATOR_LEGS.clear()
     fee = _challenge_for(10)["x402"]
+    pin_fee_address(fee["accepts"][0]["payTo"])
     r = _post(app, "/v1/x402", {"body": {"x402": fee}, "network": BASE, "fee_leg": True,
                                 "creator_amount": 10**12})
     assert r.status_code == 403 and "creator" in json.dumps(r.json()), r.text
@@ -261,6 +263,7 @@ def test_s6_a_paid_entry_still_pays_both_legs_through_the_signer(held):  # noqa:
     fee = {"x402Version": 2, "resource": {"url": "http://relay/r"}, "accepts": [dict(
         body["x402"]["accepts"][0], amount=str(2 * 10_000), payTo=fee_to)]}
     body["x402_fee"] = fee
+    pin_fee_address(fee_to)
     headers = agent_wallet.sign_entry(AGENT, body)
     assert set(headers) == {"PAYMENT-SIGNATURE", "PAYMENT-SIGNATURE-FEE"}
 
