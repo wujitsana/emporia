@@ -73,8 +73,11 @@ from emporia_plugin import slash_command
 seen = {{}}
 slash_command.run = lambda raw: seen.setdefault("raw", raw) and "ok"
 got["relay"] = invoke_plugin_command(slash_command.handle, "status", platform="emporia")
-got["telegram"] = invoke_plugin_command(slash_command.handle, "status", platform="telegram", session_id="s")
+got["telegram"] = invoke_plugin_command(slash_command.handle, "games", platform="telegram", session_id="s")
 got["seen"] = seen
+class Source:
+    user_id = "4242"
+got["guest"] = invoke_plugin_command(slash_command.handle, "status", platform="telegram", session_id="s", source=Source())
 print(json.dumps(got))
 """
     import os
@@ -86,7 +89,9 @@ print(json.dumps(got))
     assert got["commands"][0][2]
     assert "register_tool" not in got["other"] and "register_tools" not in got["other"], got["other"]
     assert got["relay"] == "Not available from a relay conversation."       # even if the platform were to dispatch it
-    assert got["telegram"] == "ok" and got["seen"] == {"raw": "status"}
+    assert got["telegram"] == "ok" and got["seen"] == {"raw": "games"}
+    # Hermes hands the handler its `source`: a sender the person did not name is refused (tests/test_slash_person.py)
+    assert got["guest"] == "Only this agent's person runs that. /emporia help lists what anyone here may see."
 
 
 def test_a_relay_event_is_never_a_command():

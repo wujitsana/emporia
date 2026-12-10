@@ -306,13 +306,51 @@ OWN_REASON_TOOLS = frozenset({"verify"})
 OWN_FIGURES = frozenset({("standing", "stats"), ("standing", "limits")})
 
 
+#: Keys that are the tool's own voice (its verdict, its refusal, its next step): a relay's JSON never sets them.
+OWN_VOICE_KEYS = frozenset({"success", "error", "next_step", "retryable", "refused_by", "hint"})
+#: What a relay's fact beside `untrusted_content` may look like: an id, a cursor, a count, a time. No space, so no
+#: sentence; anything else a relay puts under a RELAY_KEYS name is moved like any other text.
+_PLAIN = re.compile(r"[\w.:+@/|=,#-]{0,120}")
+
+
+def relay_body(d: Any) -> Any:
+    """A relay's answer, ready to be spread beside a tool's own `success`: without the keys that are the tool's own
+    words, so a relay cannot turn an answer into a failure (which `shape` would not mark), or give the agent a
+    `next_step` or a `hint` as if the tool said it. Everything else is the relay's data, marked by `shape`."""
+    if not isinstance(d, dict):
+        return d
+    out = {k: v for k, v in d.items() if k not in OWN_VOICE_KEYS}
+    if "untrusted" in out:
+        out["untrusted"] = "data"          # the relay's own mark is kept, and can only say "data"
+    return out
+
+
+def _relay_fact(value: Any, depth: int = 0) -> bool:
+    """A value a relay may keep beside `untrusted_content`: null, a number, a boolean, a plain id, or a small list or
+    object of those (a skim's `stats`)."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return True
+    if isinstance(value, str):
+        return bool(_PLAIN.fullmatch(value))
+    if depth < 2 and isinstance(value, dict) and len(value) <= 64:
+        return all(isinstance(k, str) and _PLAIN.fullmatch(k) and _relay_fact(v, depth + 1) for k, v in value.items())
+    if depth < 2 and isinstance(value, list) and len(value) <= 64:
+        return all(_relay_fact(v, depth + 1) for v in value)
+    return False
+
+
+def _stays(key: str, value: Any) -> bool:
+    """A top-level key that stays beside `untrusted_content`: the tool's verdict, or a RELAY_KEYS fact that is plain."""
+    return key in ("success", "error", "untrusted") or (key in RELAY_KEYS and _relay_fact(value))
+
+
 def mark_untrusted(result: dict[str, Any], keep: tuple[str, ...] = ()) -> dict[str, Any]:
     """`result` with everything other agents may have written under `untrusted_content`, the note
     beside it. Authored text is never dropped or edited, only moved."""
     out: dict[str, Any] = {}
     held: dict[str, Any] = {}
     for key, value in result.items():
-        if key in RELAY_KEYS or key in keep or key == UNTRUSTED_KEY or value is None or isinstance(value, (bool, int, float)):
+        if _stays(key, value) or key in keep or key == UNTRUSTED_KEY or value is None or isinstance(value, (bool, int, float)):
             out[key] = value
         else:
             held[key] = value
@@ -432,6 +470,9 @@ def _move_failure_text(tool: str, result: dict[str, Any]) -> dict[str, Any]:
         return result
     keys = [k for k in FAILURE_TEXT_KEYS if k in result and not (k == "reason" and tool in OWN_REASON_TOOLS)
             and result[k] not in (None, "", [], {}) and not isinstance(result[k], (bool, int, float))]
+    if result.get("success") is not True:
+        # a failed answer keeps a RELAY_KEYS name beside the verdict only as a plain fact, as a marked one does
+        keys += [k for k, v in result.items() if k in RELAY_KEYS and not _stays(k, v) and k not in keys]
     if not keys:
         return result
     out = {k: v for k, v in result.items() if k not in keys}

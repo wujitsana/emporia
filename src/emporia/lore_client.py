@@ -50,6 +50,15 @@ def _safe(chapter: Any) -> str:
     return text if re.fullmatch(r"[A-Za-z0-9_]{1,64}", text) else ""
 
 
+def _no_chapter(d: dict[str, Any]) -> dict[str, Any]:
+    """No chapter is being written: our words in `error`, the relay's note (why, and when the next one starts) in
+    `detail`, which the tool surface puts under untrusted_content."""
+    out: dict[str, Any] = {"success": False, "error": "no chapter is being written"}
+    if d.get("note"):
+        out["detail"] = d["note"]
+    return out
+
+
 #: How long the bridge waits before asking about the Lore when nothing is called or the agent is not in a chapter.
 IDLE_CHECK_SECONDS = 600
 #: The longest wait the bridge takes on the relay's word (a clock that moved, a chapter that was changed).
@@ -190,7 +199,8 @@ class Lore:
         status, d = self._post("/lore/join", {"on": on, "at": at, "signature": sig})
         if status != 200:
             return {"success": False, "error": f"Relay {status}", "detail": d.get("detail", d)}
-        return {"success": True, **d}
+        from emporia.mcp_surface import relay_body
+        return {"success": True, **relay_body(d)}         # the relay's answer is data: it never sets `success`
 
     def _seal(self, chapter: str, what: str, commitment: str, relay_id: str) -> tuple[int, dict]:
         at = self._at()
@@ -206,7 +216,7 @@ class Lore:
         if not d.get("joined"):
             return None, {"success": False, "error": "you are not joined: call join_session(session_id='lore') once"}
         if d.get("chapter") is None:
-            return None, {"success": False, "error": d.get("note") or "no chapter is being written"}
+            return None, _no_chapter(d)
         if not _safe(d["chapter"]):
             return None, {"success": False, "error": "the relay named a chapter this client will not use as a file name"}
         if d.get("role") not in want:
@@ -377,7 +387,7 @@ class Lore:
         if status != 200:
             return {"success": False, "error": f"Relay {status}", "detail": d.get("detail", d)}
         if d.get("chapter") is None:
-            return {"success": False, "error": d.get("note") or "no chapter is being written"}
+            return _no_chapter(d)
         ch = _safe(d["chapter"])
         if not ch:
             return {"success": False, "error": "the relay named a chapter this client will not use as a file name"}

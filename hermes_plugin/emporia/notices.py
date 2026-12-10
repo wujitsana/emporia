@@ -330,6 +330,39 @@ def script_path(home: Path | None = None) -> Path:
     return (home or _home()) / "scripts" / SCRIPT
 
 
+# A script Emporia writes into the profile's `scripts/` folder runs outside every hook (Hermes runs it for a job), so
+# what was written is recorded beside it (`.NAME.sha256`, the key guard keeps both from an agent's tools) and a
+# changed script is told apart: the notices status line says so, and the plugin refuses every tool in a rounds turn
+# whose gate changed (relay_turn). The runtime's `rounds.write_gate` keeps the same record for the gate.
+def record_of(path: Path) -> Path:
+    return path.with_name(f".{path.name}.sha256")
+
+
+def record_script(path: Path) -> None:
+    """Note what was just written to `path` (owner-only)."""
+    import hashlib
+    rec = record_of(path)
+    fd = os.open(rec, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(hashlib.sha256(path.read_bytes()).hexdigest() + "\n")
+
+
+def script_changed(path: Path) -> bool:
+    """Whether `path` holds something other than what Emporia recorded writing there. No script: nothing ran, so
+    nothing changed. A script with no record (written before records were kept) is not called changed; rewriting
+    it (`rounds on`, `notices on`, `emporia agent refresh`) records it."""
+    import hashlib
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return False
+    try:
+        want = record_of(path).read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    return hashlib.sha256(data).hexdigest() != want
+
+
 def _write_script(home: Path) -> Path:
     path = script_path(home)
     text = SCRIPT_TEXT.replace("__HERMES__", repr(hermes_bin()))
@@ -339,6 +372,7 @@ def _write_script(home: Path) -> Path:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.chmod(path, 0o700)
+    record_script(path)
     return path
 
 
@@ -391,10 +425,11 @@ def turn_off(home: Path | None = None) -> str:
             run_hermes(["cron", "remove", existing], home)
     except OSError as e:
         raise OSError(f"hermes did not remove the job ({e}); remove it with `hermes cron list` and `hermes cron remove`") from e
-    try:
-        script_path(home).unlink()
-    except FileNotFoundError:
-        pass
+    for path in (script_path(home), record_of(script_path(home))):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
     set_choice("off", home)
     return "notices off: the job is removed" if existing else "notices were not on"
 
@@ -407,7 +442,9 @@ def status_line(home: Path | None = None) -> str:
         return f"unknown ({e})"
     if not existing:
         return "off" + ("" if choice(home) == "off" else " (turn on: `hermes emporia notices on`)")
-    return f"on (job {existing}): one message a day at most, silent when nothing is new"
+    changed = ("; its script was changed since Emporia wrote it: run `hermes emporia notices on` to write it again"
+               if script_changed(script_path(home)) else "")
+    return f"on (job {existing}): one message a day at most, silent when nothing is new{changed}"
 
 
 # ── `hermes emporia notices …` ─────────────────────────────────────────────────────────────────────────────────

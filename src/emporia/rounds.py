@@ -20,6 +20,7 @@ Person-only: the key guard holds `emporia rounds on|off|pause|resume` from an ag
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -91,13 +92,42 @@ def write_gate(profile_dir: Path) -> Path:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.chmod(path, 0o700)
+    fd = os.open(gate_record(profile_dir), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(hashlib.sha256(text.encode("utf-8")).hexdigest() + "\n")
     return path
 
 
-def remove_gate(profile_dir: Path | None) -> bool:
-    """Delete the gate script; True when there was one."""
+def gate_record(profile_dir: Path) -> Path:
+    """What `write_gate` wrote, as a sha256 beside the gate (`.emporia_rounds_gate.py.sha256`). The gate runs outside
+    every hook, so the plugin compares the two at the start of each rounds turn and refuses every tool in a round whose
+    gate changed (the key guard keeps both files from the agent's tools). The plugin's `notices.record_of` is the same
+    record for its own script."""
+    path = gate_path(profile_dir)
+    return path.with_name(f".{path.name}.sha256")
+
+
+def gate_changed(profile_dir: Path | None) -> bool:
+    """Whether the gate holds something other than what `write_gate` recorded. No gate, or no record (a gate written
+    before records were kept): not called changed; `rounds on` or `emporia agent refresh` writes it again."""
     if profile_dir is None:
         return False
+    try:
+        data = gate_path(profile_dir).read_bytes()
+        want = gate_record(profile_dir).read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    return hashlib.sha256(data).hexdigest() != want
+
+
+def remove_gate(profile_dir: Path | None) -> bool:
+    """Delete the gate script (and its record); True when there was one."""
+    if profile_dir is None:
+        return False
+    try:
+        gate_record(profile_dir).unlink()
+    except FileNotFoundError:
+        pass
     try:
         gate_path(profile_dir).unlink()
         return True
@@ -292,6 +322,8 @@ def refresh_prompt(profile: str, profile_dir: Path, *, dry_run: bool = False) ->
     if not found:
         return ""
     job = found[0]
+    if has_gate(profile_dir) and not dry_run:
+        write_gate(profile_dir)        # the gate as this runtime writes it, and its record (an older gate had none)
     if rounds_stale.check(profile_dir, job.id)[0] == "current":
         return f"rounds prompt already current (job {job.id})"
     m = _EVERY_SCHEDULE.match(job.schedule.strip())
@@ -353,6 +385,9 @@ def status_line(profile: str, profile_dir: Path | None = None) -> str:
         return "off"
     j = found[0]
     gate = "; skips quiet rounds" if profile_dir is not None and gate_path(profile_dir).exists() else ""
+    if gate_changed(profile_dir):
+        gate += ("; its gate script was changed since Emporia wrote it, so a round runs no tool: run `emporia rounds "
+                 "on` to write it again")
     return f"{j.state}, {j.schedule or '?'} (job {j.id}){gate}; a round has the agent's own tools, delivers nowhere"
 
 

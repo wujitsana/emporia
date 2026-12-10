@@ -516,6 +516,42 @@ def _spellings(texts):
                 yield written
 
 
+#: Paths may hold a brace list anywhere (`~/.hermes/{k,}eys`): written out where a path to the keys or a home's
+#: secrets could be in it.
+_PATH_BRACES = re.compile(r"\.h|key|\.e|auth", re.I)
+
+
+def _path_spellings(texts) -> list[str]:
+    """Each text as written, as `_spellings` reads it (and with a brace list written out where a path may hold one),
+    and with every quote and backslash undone (`key_guard_hermes.unquoted`: `~/.he"rm"es/\\keys`): what a path to the
+    keys, a secrets file or a home is matched in."""
+    seen: list[str] = []
+    for text in _spellings(texts):
+        for t in (text, _hermes.unquoted(text)):
+            for each in (t, _brace_lists(t) if "{" in t and _PATH_BRACES.search(t) else t):
+                if each not in seen:
+                    seen.append(each)
+    return seen
+
+
+# The runtime's key loaders, called from the agent's own code or shell: they open the keys folder and hand back the
+# private key (`generate_or_load_keypair('me')[0].private_bytes_raw()`). Emporia's own tools use them; an agent's code
+# does not. The modules: identity (identity and encryption keys), agent_wallet (wallet keys, a phrase, a linked
+# source), key_source (a linked key's bytes), key_rotation and key_recovery (a key in a rotation or a recovery).
+_KEY_MODULES = r"(?:identity|agent_wallet|key_source|key_rotation|key_recovery)"
+_KEY_LOADERS = re.compile(
+    rf"\bimport\s+emporia\.{_KEY_MODULES}\b"
+    rf"|\bfrom\s+emporia\.{_KEY_MODULES}\s+import\b"
+    rf"|\bfrom\s+emporia\s+import\s+(?:\([^)]*?\b{_KEY_MODULES}\b|[\w \t,]*?\b{_KEY_MODULES}\b)"
+    rf"|-m\s+emporia\.{_KEY_MODULES}\b"
+    rf"|\b(?:import_module|__import__)\s*\(\s*['\"]emporia\.{_KEY_MODULES}\b"
+    r"|\b(?:generate_or_load_keypair|generate_or_load_encryption_keypair|encryption_private_keys"
+    r"|retired_encryption_key_hexes|_load_or_generate_at|linked_key|load_agent_key|_load_solana_seed|secret_from_source"
+    r"|derive_from_phrase|recover_identity_key|make_recovery_key|evm_signer|solana_signer)\s*\("
+    # and the keys folder by its setting: `cat $EMPORIA_KEYS_DIR/*`, `os.environ["EMPORIA_KEYS_DIR"]`
+    r"|\$\{?EMPORIA_KEYS_DIR\b|\b(?:environ|getenv)\W{1,12}EMPORIA_KEYS_DIR\b")
+
+
 def _calls_internals(args: dict) -> bool:
     """Code or a command that calls the functions behind the person's acts (`python -c` into the job marks or the lessons)."""
     return any(_names.INTERNALS.search(t) for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key)))
@@ -640,9 +676,13 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
     workdir = next((w for k in ("workdir", "cwd") for w in _strings(args.get(k))), "")
     for key in _READ_ARGS:
         for raw in _strings(args.get(key)):
-            for text in _variants(raw, workdir):
-                if _KEY_PATHS.search(text) or _KEY_NAMES.search(text) or _ENV_READS.search(text):
-                    return {"action": "block", "message": BLOCKED}
+            for spelled in _path_spellings([raw]):        # as the shell reads it: `ke''ys`, `.he"rm"es`, `$'\x6b'eys`
+                for text in _variants(spelled, workdir):
+                    if _KEY_PATHS.search(text) or _KEY_NAMES.search(text) or _ENV_READS.search(text):
+                        return {"action": "block", "message": BLOCKED}
+            if key in ("command", "cmd", "code", "script") and any(
+                    _KEY_LOADERS.search(t) for t in _path_spellings([raw])):
+                return {"action": "block", "message": BLOCKED}
     if any(_RELAY_SETTING.search(text) for text in _strings(args)) or any(
             _RELAY_FOLDER.search(text) for key in _READ_ARGS for raw in _strings(args.get(key))
             for text in _variants(raw, workdir)):
@@ -679,7 +719,7 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
                 if cli or _PERSON_SETTINGS_WRITE.search(text):   # a doc that only shows it: the person is asked
                     return _doc_ask.verdict(args, workdir, text, _person_only_cli if cli else _PERSON_SETTINGS_WRITE,
                                             PERSON_ONLY if cli else PERSON_SETTING)
-    blocked = _hermes.check(tool_name, args, workdir, FILE_WRITE_TOOLS, _split_statements)
+    blocked = _hermes.check(tool_name, args, workdir, FILE_WRITE_TOOLS, _split_statements, _path_spellings)
     if blocked:
         return blocked
     if _writes_setting(args, _LIMITS_WRITE):
