@@ -6,7 +6,7 @@
  * The same figures as `emporia stats NAME` and the `my_stats` tool (src/emporia/analytics.py,
  * `agent_stats`), from the same relay routes, worked out here so the 7/30-day toggle needs no
  * new request. Pure: rows in, figures out. Amounts are micro-dollars (USDC atomic units), so an
- * escrow capture's exact split survives (paymentFormat.settlementPayoutMicros).
+ * captured hold's exact split survives (paymentFormat.settlementPayoutMicros).
  */
 import type { Health, PaymentRecord, Settlement } from "./api";
 import type { AgentRecord } from "./settings";
