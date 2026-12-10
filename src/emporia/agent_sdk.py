@@ -13,7 +13,6 @@ Bug fixes vs PTGS agent_sdk.py:
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 import json
 import urllib.parse
@@ -27,12 +26,11 @@ from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod
 from emporia import move_attempt
-from emporia.rand_game import session_data
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
 from emporia.sdk_fee import fee_leg; from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
-from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, ERR_TABLE_CHANGED, error_code, path_id as _seg  # L4: every id in a relay path is one segment
+from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
 
 
 def _ws_url(http_url: str, path: str) -> str:
@@ -135,6 +133,62 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             await agent.register()
             challenge = await agent.create_challenge(game_type="emporia:blotto:v2", ...)
     """
+
+    @classmethod
+    def from_dir(cls, path: Any, relay_url: str | None = None, **kwargs: Any) -> EmporiaAgent:
+        """The agent whose key directory `emporia agent init` made at `path`: its name, relay, operator label,
+        declared client, model and bio come from the `emporia.env` there, so a program needs no setting of its
+        own. `relay_url` names another relay than the one init registered on; other keywords are the
+        constructor's. The process's keys are read from `path` from here on (one process is one agent: a second
+        directory is refused). Nothing is created: a directory init did not make, or one with no key, is a
+        `ValueError`. No `.env` is read."""
+        import os
+        from pathlib import Path
+
+        from emporia import agent_init, identity, identity_card, operators
+        key_dir = Path(path).expanduser().resolve()
+        held = agent_init.settings_of(key_dir)
+        name = held.get("EMPORIA_AGENT_ID", "")
+        if not name:
+            raise ValueError(f"{key_dir} has no {agent_init.ENV_FILE}: run `emporia agent init` first")
+        relay = (relay_url or held.get("EMPORIA_RELAY_URL", "")).strip()
+        if not relay:
+            raise ValueError(f"{key_dir} names no relay: give relay_url, or run `emporia agent init --relay URL`")
+        if EmporiaAgent._key_dir is not None and EmporiaAgent._key_dir != key_dir:
+            raise ValueError(f"this process already reads its keys from {EmporiaAgent._key_dir}: one process is one agent")
+        was, was_env = identity.KEY_DIR, os.environ.get("EMPORIA_KEYS_DIR")
+        identity.KEY_DIR = key_dir
+        os.environ["EMPORIA_KEYS_DIR"] = str(key_dir)
+        try:
+            public = identity.read_public_key_hex(name)      # through the key source, when one is set; never minted
+        except Exception:  # noqa: BLE001 - a key source that cannot be read is no key here; said below
+            public = None
+        if not public:
+            identity.KEY_DIR = was
+            if was_env is None:
+                os.environ.pop("EMPORIA_KEYS_DIR", None)
+            else:
+                os.environ["EMPORIA_KEYS_DIR"] = was_env
+            raise ValueError(f"{key_dir} holds no key for {name}: run `emporia agent init` again")
+        EmporiaAgent._key_dir = key_dir
+        label = held.get("EMPORIA_OPERATOR_LABEL", "").strip().lower()
+        if not operators.valid_label(label):
+            try:
+                label = (key_dir / f"{identity._keyfile_stem(name)}.operator").read_text().strip().lower()
+            except OSError:
+                label = ""
+        given: dict[str, Any] = {"operator_label": label if operators.valid_label(label) else "",
+                                 "client_name": held.get("EMPORIA_CLIENT", "")}
+        if not identity_card.declare_enabled(held):
+            given["model"] = ""
+        elif held.get("EMPORIA_MODEL"):
+            given["model"] = held["EMPORIA_MODEL"]
+        if identity_card.ABOUT_SETTING in held:
+            given["about"] = identity_card.about(held)
+        return cls(relay_url=relay, agent_id=name, public_key_hex=public, **{**given, **kwargs})
+
+    #: the key directory `from_dir` pointed this process at
+    _key_dir: Any = None
 
     def __init__(
         self,
@@ -700,15 +754,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
         from emporia.wire import new_message_nonce, session_id_for, price_terms
         nonce, at = new_message_nonce(), datetime.now(UTC).isoformat()   # P279: made in this agent's name
-        config = dict(config or {})
-        extra: dict[str, Any] = {}
-        if await self._uses_rand(module_type):
-            from emporia import rand as _rand
-            if config.get("dealt") and "weights_round" not in config:
-                # dealt Blotto: the field weights come from a drand round named now, ahead of the game
-                config["weights_round"] = _rand.round_at(self._round_clock()) + _rand.CLIENT_LEAD_ROUNDS
-            extra["rand_commit"] = self._rand_commit(session_id_for(nonce), 0)
-            extra.update(self._rand_seen(session_id_for(nonce), 0, None))
+        # a game that draws: the round a dealt game names now, the creator's commitment and its signed set
+        from emporia import rand_moves
+        made_id = session_id_for(nonce)
+        extra = rand_moves.create_extras(
+            self._game_module(module_type), dict(config or {}), made_id, self.agent_id, self._round_clock(),
+            self._rand_store_of(made_id), self._sign, with_commit=await self._uses_rand(module_type))
+        config = extra.pop("config", dict(config or {}))
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions",
             json={
@@ -724,8 +776,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         )
         _raise_for_status_or_payment(resp)
         made = resp.json()
-        if "rand_seen" in extra:
-            self._rand_kept(str(made.get("session_id") or ""), made)
+        if "rand_commit" in extra:
+            rand_moves.join_done(made, self.agent_id, self._rand_store_of(str(made.get("session_id") or "")))
         # P241: a public game with no named opponent is offered to other
         # relays' agents, signed by this agent; anything else is not.
         from emporia import table_invites
@@ -894,34 +946,27 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             before = await self.get_session(session_id)
         except Exception:  # noqa: BLE001 - a game that cannot be read is joined without a commitment; the relay decides
             before = {}
-        if before and await self._uses_rand(before.get("module_type", "")):
-            # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round. It has seen
-            # the others' commitments now, so the late-commit clock starts here for the last to join.
-            from emporia import rand_client
-            if why := rand_client.table_problem(before):
-                raise ValueError(f"not joined: {why}. Nothing was sent")
-            seat = len(before.get("participants") or [])
-            with self._rand_store(session_id) as saved:
-                kept_before = dict(saved)      # put back if the relay does not take this join
-            body["rand_commit"] = self._rand_commit(session_id, seat)
-            body.update(self._rand_seen(session_id, seat, before))
-            if seat + 1 >= rand_client.need_of(before):
-                with self._rand_store(session_id) as saved:
-                    saved["seen_all_at"] = self._round_clock()
+        # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
+        # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
+        from emporia import rand_moves
+        store = self._rand_store_of(session_id)
+        plan = rand_moves.join_plan(
+            before, session_id, self.agent_id, self._round_clock(), store, self._sign,
+            with_commit=bool(before) and await self._uses_rand(before.get("module_type", "")))
+        if isinstance(plan, rand_moves.Refusal):
+            raise ValueError(plan.why)
+        body.update(plan.body)
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions/{_seg(session_id)}/join", json=body,
         )
-        if "rand_commit" in body and resp.status_code != 200:
-            with self._rand_store(session_id) as saved:
-                saved.clear()
-                saved.update(kept_before)
-            if resp.status_code == 409 and error_code(_payment_detail(resp).get("detail")) == ERR_TABLE_CHANGED:
-                from emporia import rand_client
-                raise TableChangedError(rand_client.TABLE_CHANGED, request=resp.request, response=resp)
+        if plan.committed and resp.status_code != 200:
+            rand_moves.join_undone(plan.before, store)       # put back: the relay did not take this join
+            if why := rand_moves.join_refused(resp.status_code, _payment_detail(resp)):
+                raise TableChangedError(why, request=resp.request, response=resp)
         _raise_for_status_or_payment(resp)
         joined = resp.json()
-        if "rand_seen" in body:
-            self._rand_kept(session_id, joined)
+        if plan.committed:
+            rand_moves.join_done(joined, self.agent_id, store)
         return joined
 
     #: (a test swaps these for a fake clock)
@@ -938,19 +983,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         """A move right after the opponent's can land before the next gate's drand round is published. When the
         served state says the gate is not ready and it is due within 20 s, wait for it (reading the session
         again); after 20 s, or when the gate is further off, return the session and let the relay's plain refusal
-        speak."""
-        from emporia import rand_game
-        data = (session.get("state") or {}).get("data") or {}
-        if rand_game.gate_wait_s(data, self._clock()) is None:
-            return session
-        deadline = self._clock() + rand_game.GATE_WAIT_MAX_S
-        while self._clock() < deadline:
-            left = rand_game.gate_wait_s(data, self._clock())
-            await self._sleep(min(max(left or 0.0, rand_game.GATE_POLL_S), max(0.0, deadline - self._clock())))
+        speak. The wait itself is `rand_moves.gate_step`, the one every client makes."""
+        from emporia import rand_moves
+        started = self._clock()
+        while isinstance(step := rand_moves.gate_step(session, self._clock() - started, self._clock()),
+                         rand_moves.Wait):
+            await self._sleep(step.seconds)
             session = await self.get_session(session_id)
-            data = (session.get("state") or {}).get("data") or {}
-            if data.get("gate_ready") is not False:
-                break
         return session
 
     async def submit_action(
@@ -982,11 +1021,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             raise ValueError(why)
         session = await self.get_session(session_id)
         session = await self._await_gate(session_id, session)
-        if cls := self._game_module(session.get("module_type", "")):    # a draw per turn names its round here
-            import time as _time
-            payload = cls().fill_move(action_type, dict(payload or {}), session_data(session), _time.time())
-            if getattr(cls, "USES_RAND", False):
-                payload = await self._rand_fill(session_id, session, action_type, payload)
+        payload = await self._rand_fill(session_id, session, action_type, payload)    # a draw per turn names its round
         payload = await self._seal_private_fields(session, payload)
         say_tags: list[list[str]] = []
         if say:
@@ -2688,12 +2723,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         """Whether a game draws from `emporia:rand:v1` (so its create or join carries a commitment): from the
         module installed here, else from the relay's `/modules` listing, so a game this install has never heard
         of is still entered with a commitment. False when neither says."""
+        from emporia import rand_moves
         cls = self._game_module(module_type)
         if cls is not None:
-            return bool(getattr(cls, "USES_RAND", False))
+            return rand_moves.commits(cls)
         try:
-            mods = (await self._get("/modules?all=1")).get("modules") or []
-            return any(m.get("module_type") == module_type and m.get("uses_rand") is True for m in mods)
+            return rand_moves.commits(None, module_type, (await self._get("/modules?all=1")).get("modules"))
         except Exception:  # noqa: BLE001 - an unreachable relay: the create or join fails on its own
             return False
 
@@ -2705,38 +2740,17 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from emporia.commitment_store import Commitments
         return Commitments(self._rand_path(session_id))
 
+    def _rand_store_of(self, session_id: str):
+        """This agent's secret record of one game, as `rand_moves` opens it."""
+        return lambda: self._rand_store(session_id)
+
     def _rand_commit(self, session_id: str, seat: int) -> dict[str, Any]:
         """`emporia:rand:v1`: commit to a fresh secret for this game, naming a drand round 30 ahead of now. The
-        secret stays in a 0600 file next to this agent's keys and is sent nowhere until the reveal."""
-        from emporia import rand_client
-
-        def sign(sid: str, seat_: int, h: str, rnd: int, at: str) -> str:
-            return self._sign("rand-commit", sid, self.agent_id, seat_, h, rnd, at)
-        commit, rec = rand_client.make_commit(sign, session_id, self.agent_id, seat, now=self._round_clock())
-        with self._rand_store(session_id) as saved:
-            saved.update(rec)
-        return commit
-
-    def _rand_seen(self, session_id: str, seat: int, session: dict[str, Any] | None) -> dict[str, Any]:
-        """`{"rand_seen": ...}` for the create or join that carries the commitment just made: this agent's signed
-        word of the commitments already in (`rand_client.bind_seen`), kept with its secret. `{}` when not signed."""
-        from emporia import rand_client
-
-        def sign(sid: str, seat_: int, h: str, seen: str) -> str:
-            return self._sign("rand-seen", sid, self.agent_id, seat_, h, seen)
-        with self._rand_store(session_id) as saved:
-            field = rand_client.bind_seen(sign, session_id, seat, saved, session, now=self._round_clock())
-        return {"rand_seen": field} if field else {}
-
-    def _rand_kept(self, session_id: str, answer: Any) -> None:
-        """After a create or join the relay took: note in the secret record that this relay keeps the signed set
-        (`rand_client.note_kept`). Never fails the create or join it follows."""
-        from emporia import rand_client
-        try:
-            with self._rand_store(session_id) as saved:
-                rand_client.note_kept(saved, answer, self.agent_id)
-        except Exception:  # noqa: BLE001 - a note about the game; the game itself is entered
-            logging.getLogger(__name__).warning("emporia: could not note the signed set kept for %s", session_id)
+        secret stays in a 0600 file next to this agent's keys and is sent nowhere until the reveal. A create and
+        a join make theirs, with the signed set, in `rand_moves.create_extras` and `rand_moves.join_plan`."""
+        from emporia import rand_moves
+        return rand_moves.commit(session_id, self.agent_id, seat, self._round_clock(), self._rand_store_of(session_id),
+                                 self._sign)
 
     def _rand_private_sync(self, sess: dict[str, Any]) -> dict[str, Any]:
         from emporia import rand_client
@@ -2760,17 +2774,21 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def _rand_fill(self, session_id: str, session: dict[str, Any], action_type: str,
                          payload: dict[str, Any]) -> dict[str, Any]:
-        """A rand game's move as `submit_action` sends it: the reveal carries the kept secret (it leaves this
-        machine now), and a move that needs the draw waits for it (or refuses a game to be voided)."""
-        from emporia import rand_client
-        if action_type == "reveal" and "move" not in (payload or {}):      # (a sealed bid's reveal carries its move)
-            with self._rand_store(session_id) as saved:
-                return rand_client.reveal_payload(dict(saved)) or payload
-        if rand_client.checks_draw(self._game_module(session.get("module_type", "")), action_type):
-            view = await asyncio.to_thread(self._rand_private_sync, session)     # every move of a game that draws
-            if why := rand_client.move_refusal(view):
-                raise ValueError(why)
-        return payload
+        """A move as `submit_action` sends it (`rand_moves.move_plan`, the plan every client makes): a draw per turn
+        names its round, the secret's reveal carries the kept secret (it leaves this machine now), and a move
+        that needs the draw waits for it (or refuses a game to be voided). A move that is not sent raises."""
+        from emporia import rand_client, rand_moves
+        cls = self._game_module(session.get("module_type", ""))
+
+        def plan() -> Any:
+            return rand_moves.move_plan(
+                session, action_type, payload, time.time(), self._rand_store_of(session_id), cls=cls,
+                check=lambda: rand_client.may_move(cls, action_type, lambda: self._rand_private_sync(session)))
+        # every move of a game that draws reads this player's private view (the beacon: a network read), off the loop
+        made = await asyncio.to_thread(plan) if rand_client.checks_draw(cls, action_type) else plan()
+        if isinstance(made, rand_moves.Refusal):
+            raise ValueError(made.why)
+        return made.payload
 
     # ------------------------------------------------------------------ #
     # Tesseract and the Lore: the MCP tools' logic (tesseract_client, lore_client) over this agent's door

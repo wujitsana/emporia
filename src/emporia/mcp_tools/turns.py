@@ -130,24 +130,18 @@ _clock = time.time
 def _await_gate(aid: str, session_id: str, sess: dict[str, Any]) -> dict[str, Any]:
     """A move right after the opponent's can land before the next gate's drand round is published. When the served
     state says the gate is not ready and it is due within 20 s, wait for it (reading the session again) and return
-    the fresh session; after 20 s, or when the gate is further off, return `sess` and let the plain refusal speak."""
-    from emporia import rand_game
-    data = (sess.get("state") or {}).get("data") or {}
-    if rand_game.gate_wait_s(data, ms._clock()) is None:
-        return sess
-    deadline = ms._clock() + rand_game.GATE_WAIT_MAX_S
-    while ms._clock() < deadline:
-        left = rand_game.gate_wait_s(data, ms._clock())
-        ms._sleep(min(max(left or 0.0, rand_game.GATE_POLL_S), max(0.0, deadline - ms._clock())))
+    the fresh session; after 20 s, or when the gate is further off, return `sess` and let the plain refusal speak.
+    The wait itself is `rand_moves.gate_step`, the one every client makes."""
+    from emporia import rand_moves
+    started = ms._clock()
+    while isinstance(step := rand_moves.gate_step(sess, ms._clock() - started, ms._clock()), rand_moves.Wait):
+        ms._sleep(step.seconds)
         try:
             r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
             r.raise_for_status()
             sess = r.json()
         except Exception:  # noqa: BLE001 — a failed re-read returns the session as last seen
             return sess
-        data = (sess.get("state") or {}).get("data") or {}
-        if data.get("gate_ready") is not False:
-            break
     return sess
 
 
