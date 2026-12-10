@@ -36,9 +36,15 @@ describe("settlementHealth", () => {
 
 describe("labels", () => {
   it("names the rail", () => {
-    expect(railLabel("x402", "escrow_captured")).toBe("x402 escrow");
+    expect(railLabel("x402", "escrow_captured")).toBe("x402 (held, then paid)");
     expect(railLabel("x402", "direct")).toBe("x402");
     expect(railLabel(undefined)).toBe("—");
+  });
+  it("no label a person reads holds the word escrow", () => {
+    const rails = ["x402", "tempo", "stripe", "other", undefined];
+    const states = ["escrow_captured", "direct", "pending", "capture_failed", "refunded", undefined];
+    for (const r of rails)
+      for (const t of states) expect(railLabel(r as string | undefined, t as string | undefined)).not.toMatch(/escrow/i);
   });
   it("links Base transactions only", () => {
     expect(explorerTxUrl("eip155:84532", "0xab")).toBe("https://sepolia.basescan.org/tx/0xab");
@@ -56,7 +62,7 @@ describe("labels", () => {
 
 describe("settlement split (P129)", () => {
   const cents = { platform_fee_cents: 2, winner_payout_cents: 98 };
-  it("an escrow capture reads the contract's exact split, not the rounded cents", () => {
+  it("a captured hold reads the contract's exact split, not the rounded cents", () => {
     const s = { ...cents, platform_fee_atomic: "25000", winner_payout_atomic: "975000" };
     expect(formatMicros(settlementFeeMicros(s))).toBe("$0.025");
     expect(formatMicros(settlementPayoutMicros(s))).toBe("$0.975");

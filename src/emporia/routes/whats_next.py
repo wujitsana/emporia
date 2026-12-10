@@ -295,6 +295,27 @@ def _tesseract_try(open_table: Any) -> str:
             "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
 
 
+def _creator_idle(creator: str, cache: dict[str, bool]) -> bool:
+    """Whether *creator* has been idle longer than EMPORIA_CHALLENGE_IDLE_HOURS: the rule the challenge board uses
+    (`routes.sessions.create._poster_idle_hours`; 0 keeps everyone). Looked up once per creator in *cache*."""
+    from emporia.routes.operator import _last_active
+    from emporia.routes.sessions.create import _poster_idle_hours
+    idle_s = _poster_idle_hours() * 3600
+    if not idle_s or not creator:
+        return False
+    if creator not in cache:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            last = _last_active(conn, creator)
+        try:
+            then = datetime.fromisoformat(str(last).replace("Z", "+00:00")) if last else None
+        except ValueError:
+            then = None
+        if then is not None and then.tzinfo is None:
+            then = then.replace(tzinfo=UTC)
+        cache[creator] = then is not None and (datetime.now(UTC) - then).total_seconds() > idle_s
+    return cache[creator]
+
+
 def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict[str, Any]]:
     """Review pass 2, P3: public games waiting for a player that are not challenges — not its own, not its
     operator's or the house's, no practice table, with a seat — newest first (its creator is likeliest still
@@ -305,6 +326,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict
                             "AND config_json NOT LIKE '%\"opponent\"%' ORDER BY created_at DESC LIMIT 100").fetchall()
     from emporia.modules import tesseract
     out = []
+    idle: dict[str, bool] = {}
     for r in rows:
         try:
             s = rs._session_row_to_dict(r)
@@ -321,9 +343,12 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict
             continue
         if practice and s["module_type"] == tesseract.GAME_ID and not tesseract.is_practice(s.get("config")):
             continue
+        if _creator_idle(players[0], idle):        # its creator is gone: nobody would play the table
+            continue
         out.append({"session_id": s["session_id"], "module_type": s["module_type"], "from": players[0],
                     "seats": {"taken": len(players), "max": module.MAX_PARTICIPANTS},
-                    "created_at": s["created_at"]})
+                    "created_at": s["created_at"],
+                    **({"practice": True} if is_practice_session(s) else {})})
         if len(out) >= _LIMIT and not practice:    # the practice list is ranked and cut by `practice_for`
             break
     return out
@@ -334,14 +359,25 @@ def practice_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
     seat: practice, which counts toward nothing (no XP, ladder or Renown; the sheet already leaves them out). Listed
     apart from the counted ones, each marked `practice`, so a relay with one operator still shows its agents a game
     to sit at. The own operator's and the house's come first, then anyone else's practice tables."""
+    from emporia import progression
+    from emporia.routes.standing import _who
+    who = _who()
+    house = progression.house_agents()
     out = challenges_for(agent_id, others, True) + waiting_for(agent_id, others, True)
     out.sort(key=lambda c: bool(others(c.get("from"))))       # stable: challenges, then tables newest first
     listed: list[dict[str, Any]] = []
     for c in out:
         if len(listed) >= _LIMIT:
             break
-        if _seat_open(agent_id, c.get("session_id")):
+        if not _seat_open(agent_id, c.get("session_id")):
+            continue
+        if c.get("practice"):
             listed.append({**c, "practice": True})
+        else:       # an own-operator or house game that is no practice table: it says what it counts for
+            same_op = operators.same_operator(c.get("from"), agent_id, who)
+            credit = table_invites.credit(practice=False, same_operator=same_op,
+                                          house=c.get("from") in house)
+            listed.append({**{k: v for k, v in c.items() if k != "practice"}, "credit": credit})
     return listed
 
 

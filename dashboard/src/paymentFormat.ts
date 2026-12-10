@@ -3,7 +3,7 @@
  *
  * The relay grew states the UI never learned: a settlement whose capture
  * failed is still written `status: "settled"` (its `transfer_status` says
- * `capture_failed`), x402 escrow holds and destination charges settle with no
+ * `capture_failed`), x402 holds and destination charges settle with no
  * transfer at all. Each fell through to the generic rendering — a
  * failed capture showed the same ● as money delivered. The reassuring reading, chosen by omission.
  */
@@ -13,7 +13,7 @@ export type SettlementHealth = "settled" | "pending" | "failed" | "refunded";
 
 const FAILED_TRANSFERS = new Set(["capture_failed"]);
 // The money reached the payee without a relay transfer: a direct x402 or Tempo payment,
-// a captured escrow hold.
+// a captured hold.
 const DIRECT_TRANSFERS = new Set(["direct", "escrow_captured"]);
 
 export function settlementHealth(s: Pick<Settlement, "status" | "transfer_status">): SettlementHealth {
@@ -42,7 +42,7 @@ export function settlementHealthTitle(s: Pick<Settlement, "status" | "transfer_s
 /** The settlement rail as a reader thinks of it. */
 export function railLabel(rail: string | undefined, transferStatus?: string): string {
   if (!rail) return "—";
-  if (rail === "x402") return transferStatus === "escrow_captured" ? "x402 escrow" : "x402";
+  if (rail === "x402") return transferStatus === "escrow_captured" ? "x402 (held, then paid)" : "x402";
   return rail;
 }
 
@@ -96,7 +96,7 @@ function micros(atomic: string | null | undefined, cents: number): number {
 }
 
 /** P129: a settlement's fee in micro-dollars — the contract's exact split for
- *  an escrow capture, the cents column everywhere else. Sum these, then
+ *  a captured hold, the cents column everywhere else. Sum these, then
  *  formatMicros(), so totals agree with what the chain paid. */
 export function settlementFeeMicros(s: SplitFields): number {
   return micros(s.platform_fee_atomic, s.platform_fee_cents);

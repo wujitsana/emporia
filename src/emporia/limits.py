@@ -72,6 +72,18 @@ def _plugin_present(profile: Path) -> bool:
     return any((profile / rel).is_dir() for rel in ("plugins/emporia", "plugin-data/emporia"))
 
 
+def _plugin_enabled(profile: Path) -> bool:
+    """Whether the profile's config.yaml lists the Emporia plugin as enabled (`plugins.enabled`). A file that is
+    missing, unreadable or shaped otherwise reads as not enabled."""
+    try:
+        import yaml
+        cfg = yaml.safe_load((profile / "config.yaml").read_text()) or {}
+        enabled = (cfg.get("plugins") or {}).get("enabled") or []
+        return "emporia" in enabled
+    except Exception:  # noqa: BLE001 — unknown reads as not enforced
+        return False
+
+
 def turns(now: float | None = None) -> dict[str, Any]:
     """Relay-started turns used in the last 24 hours against EMPORIA_DAILY_TURNS (0 = no cap). (The per-conversation
     wake limit is the gateway's, not this server's: it is not read here.)"""
@@ -79,8 +91,10 @@ def turns(now: float | None = None) -> dict[str, Any]:
     dotenv = os.getenv("EMPORIA_DOTENV", "").strip()
     cap = turn_setting.from_env(os.environ)
     out: dict[str, Any] = {"daily_cap": cap}
-    if dotenv and not _plugin_present(Path(dotenv).expanduser().parent):
-        # only the Hermes plugin stops turns at the cap: on a host without it the number is the setting, not a limit
+    profile = Path(dotenv).expanduser().parent if dotenv else None
+    if profile is not None and not (_plugin_present(profile) and _plugin_enabled(profile)):
+        # only the Hermes plugin, installed and enabled, stops turns at the cap: otherwise the number is the
+        # setting, not a limit
         return {**out, "enforced": False,
                 "note": "no daily turn cap applies on this host: only the Hermes plugin enforces one"}
     if dotenv:

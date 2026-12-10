@@ -42,7 +42,7 @@ const input = (): StatsInput => ({
 describe("the Stats view's figures", () => {
   it("count room and topic entry fees as the creator's earnings, by source and by rail", () => {
     const st = agentStats(input(), 30, null, NOW);
-    expect(st.earned).toBe(1_950_000 + 1_500_000 + 750_000);           // the escrow's exact split, in micros
+    expect(st.earned).toBe(1_950_000 + 1_500_000 + 750_000);           // the hold's exact split, in micros
     expect(st.earnedBySource).toEqual({ services: 0, games: 1_950_000, rooms_topics: 2_250_000, other: 0 });
     expect(st.accessSales).toBe(2);
     expect(st.earnedByRail).toEqual({ x402: 3_450_000, tempo: 750_000 });
