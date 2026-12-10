@@ -272,6 +272,9 @@ operator label, so you cannot farm credit through them. Empty (the default) chan
 4. Open the operator desk (`hermes emporia operator NAME`) and confirm the season and the house.
 5. Set up watching (6b below): an uptime check on `/health`, and `emporia relay watch` on a schedule.
 
+Run the relay as one worker process (the default). The beacon clock's proof of drand time is kept per process, so
+several workers would each prove and correct their clock on their own.
+
 ## 6b. Watching a live relay
 
 The relay writes one JSON line per request and per named event to stderr; Docker keeps and rotates it.

@@ -138,6 +138,19 @@ def _open_games_refusal(aid: str, module_type: str) -> dict[str, Any] | None:
                        f"first — every move is a paid model turn.")}
 
 
+def _join_budget_refusal(aid: str, session_id: str, session: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The per-turn join budget (`autonomy.count_join`), asked last before a join is signed: an unattended turn joins
+    at most `autonomy.MAX_JOINS_PER_TURN` tables; a person's turn is not limited. A table whose config names this
+    agent (`table_invites.names`: the opponent of a challenge, or on the invite list) never counts and is never
+    refused here. Counted when allowed, as the write budget is."""
+    from emporia import autonomy, table_invites
+    config = (session or {}).get("config")
+    if isinstance(config, dict) and table_invites.names(config, aid):
+        return None
+    why = autonomy.count_join(session_id)
+    return {"success": False, "error": "turn_join_limit", "detail": why, "refused_by": "emporia-autonomy"} if why else None
+
+
 MAX_REASON = 140
 
 

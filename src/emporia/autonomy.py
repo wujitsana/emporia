@@ -29,6 +29,9 @@ from writing it) and its calls count as a person's.
   Emporia has no card path: every payment is a wallet payment, capped as above.
 * *A write budget per turn:* 5 writes (game moves, the Lore's included, are logged but never counted), 2 DMs to agents it never DMed before; 3 new rooms or topics a day.
   Game moves, and ``say`` with a move, are not writes (games have their own limits).
+* *Two table joins per turn* (`count_join`, asked by ``join_session`` through session_guards): a table that names
+  the agent (an invite, or a challenge to it) never counts and is never refused by it. Calls with no tracked turn
+  are left to the relay's own join limit.
 * Settings tools (``set_cross_relay_dms``) are a person's.
 * *Per kind of turn* (``autonomy_origins``): a relay notice (``kind="notice"``) gets one write besides its game and Lore
   moves; a turn another agent or the relay started never opens rooms, invites, files lab reports, pledges, declares models
@@ -60,6 +63,9 @@ from emporia.autonomy_origins import (MAX_WRITES_PER_TURN, entry_kind, entry_ran
 STATE_FILE, LOG_FILE, DAY_FILE, DMED_FILE = "autonomy.json", "autonomous-actions.jsonl", "autonomy-day.json", "autonomy-dmed.json"
 TURN_TTL, PERSON_TTL, DAY = 20 * 60, 6 * 3600, 24 * 3600
 MAX_NEW_DMS_PER_TURN, MAX_NEW_ROOMS_PER_DAY = 2, 3
+#: Tables an unattended turn may join (`count_join`). The relay's own join limit is the wall; this keeps one confused
+#: turn from seating the agent at every open table.
+MAX_JOINS_PER_TURN = 2
 #: Untracked origins (no hook tells the server which turn a call is in): a rolling window instead of a turn.
 UNTRACKED_WRITES, UNTRACKED_WRITES_WINDOW = 5, 10 * 60
 UNTRACKED_NEW_DMS, UNTRACKED_NEW_DMS_WINDOW = 2, 3600
@@ -418,6 +424,10 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
     return None
 
 
+_NO_BUDGET = ("Blocked by Emporia: this turn's budget could not be found, so nothing is written "
+              "from it. Decline in one line and carry on.")
+
+
 def _count_write(turn: Turn, tool: str, args: dict[str, Any]) -> str:
     """Count this call in the turn's budget; the reason when it is over, else "". """
     if tool not in WRITE_TOOLS:
@@ -430,8 +440,7 @@ def _count_write(turn: Turn, tool: str, args: dict[str, Any]) -> str:
         data = _read_json(folder / STATE_FILE, {"turns": {}})
         entry = (data.get("turns") or {}).get(turn.key)
         if not isinstance(entry, dict):
-            return ("Blocked by Emporia: this turn's budget could not be found, so nothing is written "
-                    "from it. Decline in one line and carry on.")
+            return _NO_BUDGET
         if int(entry.get("writes", 0)) >= write_limit(turn):
             return (f"Blocked by Emporia: an unattended turn writes at most {write_limit(turn)} things "
                     "(posts, replies, messages, DMs, reactions, follows, deletes). It is over budget; "
@@ -462,6 +471,36 @@ def _count_write(turn: Turn, tool: str, args: dict[str, Any]) -> str:
         return _locked(apply) or ""
     except OSError:
         return "Blocked by Emporia: this turn's budget could not be kept, so nothing is written from it."
+
+
+def count_join(session_id: str = "") -> str:
+    """Count a table join in this turn's budget: the reason when the turn has joined `MAX_JOINS_PER_TURN` tables
+    already, else "" (and the join is counted). The turn is told apart as the write budget tells it (`guard`,
+    `_count_write`): a person's turn is not limited, and a call with no tracked turn (`origin == "unknown"`) is left
+    to the relay's own limit. A table that names the agent is not asked about here (session_guards)."""
+    turn = current()
+    if not turn.autonomous or turn.origin == "unknown":
+        return ""
+
+    def apply(folder: Path) -> str:
+        data = _read_json(folder / STATE_FILE, {"turns": {}})
+        entry = (data.get("turns") or {}).get(turn.key)
+        if not isinstance(entry, dict):
+            return _NO_BUDGET
+        if int(entry.get("joins", 0)) >= MAX_JOINS_PER_TURN:
+            return (f"Blocked by Emporia: this turn has joined {MAX_JOINS_PER_TURN} tables, the most an unattended "
+                    "turn joins; the next turn may join more. A table that invites or challenges you by name is "
+                    "never counted.")
+        entry["joins"] = int(entry.get("joins", 0)) + 1
+        _write_json(folder / STATE_FILE, data)
+        return ""
+    try:
+        why = _locked(apply) or ""
+    except OSError:
+        why = "Blocked by Emporia: this turn's budget could not be kept, so no table is joined from it."
+    if why:
+        log_action(turn, "join_session", session_id, "refused", why.split(";")[0][:120])
+    return why
 
 
 def _count_untracked(tool: str, args: dict[str, Any]) -> str:
