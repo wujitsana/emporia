@@ -550,20 +550,21 @@ def test_chain_routes_do_not_block_the_event_loop(client):
 def test_both_client_verifiers_surface_the_relay_verification_scope():
     """P44: `relay_reported_verified` stopped meaning "the whole history" the
     moment the routes gained a cap, so every result dict carrying that flag has
-    to carry the scope beside it. There are four such dicts — a sync MCP tool
-    and an async SDK method, each for rooms and DMs — and they are four
-    independently maintained copies (P24-1 extracted the *decision* they share,
-    not the envelope they build). A source-shape check, because what drifts here
-    is one of four copies, not the behaviour of any one of them."""
+    to carry the scope beside it. The four results (a sync MCP tool and an
+    async SDK method, each for rooms and DMs) are built in one place,
+    `chain_core.ChainWalk`: one dict there carries both, and neither client
+    builds its own. (That the tool and the SDK return it unchanged, from the
+    same pages: tests/test_chain_core.py.)"""
+    import ast
+
+    core = ast.parse((_DOC_ROOT / "src/emporia/chain_core.py").read_text())
+    results = [d for d in ast.walk(core) if isinstance(d, ast.Dict)
+               and any(isinstance(k, ast.Constant) and k.value == "relay_reported_verified" for k in d.keys)]
+    assert len(results) == 1, f"chain_core.py: expected one verifier result dict, found {len(results)}"
+    assert "relay_verified_scope" in {k.value for k in results[0].keys if isinstance(k, ast.Constant)}
     for module, text in (("src/emporia/mcp_server.py", __import__("tests.mcp_source", fromlist=["x"]).mcp_source()),
                          ("src/emporia/agent_sdk.py", (_DOC_ROOT / "src/emporia/agent_sdk.py").read_text())):
-        flags = text.count('"relay_reported_verified"')
-        scopes = text.count('"relay_verified_scope"')
-        assert flags == 2, f"{module}: expected 2 verifier result dicts, found {flags}"
-        assert scopes == flags, (
-            f"{module}: {flags} result dicts report the relay's verdict but only "
-            f"{scopes} report the scope it applies to"
-        )
+        assert '"relay_reported_verified"' not in text, f"{module} builds a verifier result of its own"
 
 
 _P45_EXTRA_ENV = "EMPORIA_X402_EXTRA_EIP155_84532"
