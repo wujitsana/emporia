@@ -36,6 +36,7 @@ from datetime import datetime
 from typing import Any
 
 from emporia import rand, rand_game
+from emporia.beacon_game import BeaconGame, Draws, Hidden, Public
 from emporia.game_kit import clock
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -84,15 +85,17 @@ def seats(config: dict[str, Any]) -> int:
 
 
 @register_module
-class LiarsDiceModule(InteractionModule):
+class LiarsDiceModule(BeaconGame, InteractionModule):
     MODULE_TYPE = "emporia:liars-dice:v1"
+    #: The order of play (and so the first bidder) is public from the round on, and the play needs it; each
+    #: player's dice are its own until it reveals its secret.
+    DRAWS = Draws(table=[Public("first"), Hidden("dice")])
     QUEST_KIND = "chance"      # games pack: free, zero-sum, counted as a set play
     QUEST_ORDER = 5
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = 2
     MAX_PARTICIPANTS = 6
     TIMED = True
-    USES_RAND = True
     TURN_ORDER = False         # bids are in turn (checked here); a reveal or a void is anyone's, at any time
     ZERO_SUM = True
     CHAT_BY_DEFAULT = True
@@ -183,32 +186,25 @@ revealing forfeits (-1).
             metadata={"participants": participants, "created_at": clock.now().isoformat()},
         )
 
-    def beacon_round(self, state: SessionState) -> int | None:
-        """The relay fetches the round for the order of play as soon as it is published."""
-        r = state.data.get("rand") or {}
-        started = len(state.metadata.get("participants", [])) >= state.data.get("players", 99)
-        return r.get("round") if started and r.get("round") and not r.get("beacon_sig") else None
-
     def _order(self, data: dict[str, Any], participants: list[str]) -> list[str]:
         sig = rand_game.sig_bytes(data)
         return turn_order(data["rand"]["scope"], sig, participants) if sig else []
 
-    def first_to_move(self, data: dict[str, Any]) -> list[str]:
-        """The beacon picks the first bidder (the stored current agent is only the first seat until someone bids):
-        only that player is told it is their turn, once the draw is there. `[]` until then, and once the play is
-        over (nobody is waited on for a bid)."""
+    def to_move(self, data: dict[str, Any]) -> str | None:
+        """The beacon picks the first bidder (the stored current agent is only the first seat until someone bids),
+        so only that player is told it is their turn (`first_to_move`): who bids now, None until the draw is stored
+        and once the play is over (nobody is waited on for a bid)."""
         sig = rand_game.sig_bytes(data)
         if not sig or not data.get("seats"):
-            return []
-        mover = _to_move(data, turn_order(data["rand"]["scope"], sig, data["seats"]))
-        return [mover] if mover else []
+            return None
+        return _to_move(data, turn_order(data["rand"]["scope"], sig, data["seats"]))
 
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         sig = rand_game.sig_bytes(data)
         if not sig:
-            return {}
+            return self.draw_shown(data)
         order = turn_order(data["rand"]["scope"], sig, data["seats"])
-        return {"turn_order": order, "total_dice": data["players"] * data["dice"],
+        return {**self.draw_shown(data), "turn_order": order, "total_dice": data["players"] * data["dice"],
                 **({"to_move": m} if (m := _to_move(data, order)) else {})}
 
     # ── moves ─────────────────────────────────────────────────────────────────
@@ -238,7 +234,7 @@ revealing forfeits (-1).
         if data.get("voided"):
             return False, "This game was voided"
         if action.action_type == "void":
-            why = rand_game.void_problem(data, action.payload, bool(data.get("ended")))
+            why = self.void_problem(data, action.payload)
             return (False, why) if why else (True, "")
         if action.action_type == "reveal":
             if not data.get("ended"):
@@ -251,7 +247,7 @@ revealing forfeits (-1).
             return False, "The play is over: it only awaits the reveals"
         if action.action_type not in ACTIONS:
             return False, "Send 'bid' (payload {\"quantity\": n, \"face\": 1-6}) or 'liar'"
-        if why := rand_game.not_dealt_problem(data):
+        if why := self.not_dealt_problem(data):
             return False, why
         order = self._order(data, participants)
         if not order:
@@ -342,8 +338,7 @@ revealing forfeits (-1).
             return True, final_outcome(None, "draw", "unrevealed", reason="nobody revealed its secret", **base)
         if not r.get("beacon_sig"):
             # published but not yet read: the sweep tries again; only a round lost for hours ends the game
-            lost = rand_game.beacon_lost(r.get("round"), clock.now().timestamp())
-            return (True, rand_game.beacon_lost_outcome(r.get("round"), **base)) if lost else (False, {})
+            return self.lost_round_end(r.get("round"), clock.now().timestamp(), **base)
         dice = self._dice(data, participants)
         base = self._record(data, dice)
         bid = data["bids"][ended["bid"] - 1]
