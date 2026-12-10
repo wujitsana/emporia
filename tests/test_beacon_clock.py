@@ -2,47 +2,58 @@
 proves. A relay whose clock is slow took a void after the deal could be read (3 s slow), a turn's round that was
 already public (9 s) and a commitment naming a published round (30 s); with the corrected clock it refuses them.
 
-The suite runs with the correction off (`rand_testmode`: made-up rounds prove nothing); each test here turns it on.
-A slow relay is played by the real clock, with a checked round from 12 s ahead noted: the beacon then proves the
-true time is 12 s later than this machine says."""
+Every test here runs under the real round rules (`real_beacon`: the correction is on). The clock's own tests hand it
+clocks of their own. The relay's checks run on the test beacon (`tests/beacon_chain.py`): this machine's clock is
+set 12 s slow (`lag`, the chain keeps the true time), and drand's newest round, read and checked, proves the true time
+is 12 s later than this machine says."""
 import asyncio
 import time
 import uuid
 
 import pytest
-from conftest import make_test_commit, signed_session_body
+from conftest import make_test_commit
 from fastapi.testclient import TestClient
 
-from emporia import beacon, beacon_clock, rand, rand_game, wire
+from emporia import beacon, beacon_clock, rand, rand_game
 from emporia import relay_server as rs
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_rand import R1000
 
-REAL_SIGNATURE = beacon_route.signature     # captured before the suite's autouse fake replaces it
 SPILLWAY = "emporia:spillway:v1"
 LIARS = "emporia:liars-dice:v1"
 BARGAIN = "emporia:bargain:v2"
 WHY = "Reading the board and the gate before I drop"
 BEHIND_S = 12
 
+pytestmark = pytest.mark.real_beacon
+
 
 @pytest.fixture
-def anchored(monkeypatch):
+def anchored():
+    assert beacon_clock.ANCHOR is True, "the real rules: the correction is on"
     beacon_clock.reset()
-    monkeypatch.setattr(beacon_clock, "ANCHOR", True)
     yield
     beacon_clock.reset()
 
 
-def _relay_clock_is_behind(monkeypatch, seconds=BEHIND_S):
-    """From here on this machine's clock is `seconds` slow, and the beacon has shown it: a round that true time has
-    already published was checked."""
-    beacon_clock.reset()
-    monkeypatch.setattr(beacon_clock, "ANCHOR", True)
-    beacon_clock.note(rand.round_at(time.time() + seconds))
+def _slow(chain, seconds=BEHIND_S):
+    """From here on this machine's clock runs `seconds` behind the true time the chain keeps. Nothing proves it
+    yet, unless a round was checked before."""
+    chain.lag = float(seconds)
+
+
+def _proven(seconds=BEHIND_S):
+    """The beacon shows the lag: drand's newest round, read and checked (`beacon_clock.refresh`)."""
+    assert beacon_clock.refresh() is not None
     assert seconds - rand.PERIOD_S < beacon_clock.behind_s() <= seconds
+
+
+def _relay_clock_is_behind(chain, seconds=BEHIND_S):
+    """From here on this machine's clock is `seconds` slow, and the beacon has shown it."""
+    _slow(chain, seconds)
+    _proven(seconds)
 
 
 def _hdr(agent):
@@ -98,9 +109,10 @@ def test_the_corrected_time_is_never_lower_than_the_local_clock(clocks):
         assert beacon_clock.behind_s() == 0.0 and beacon_clock.now() == local == beacon_clock.now(local)
 
 
-def test_the_correction_is_off_where_rounds_are_made_up():
-    """The suite's default (`rand_testmode`): a round from the far future, noted, moves nothing."""
-    assert beacon_clock.ANCHOR is False
+def test_the_correction_is_off_where_rounds_are_made_up(monkeypatch):
+    """The switch the suite's legacy mode turns (`rand_testmode`, `ANCHOR = False`): a round from the far future,
+    noted, moves nothing."""
+    monkeypatch.setattr(beacon_clock, "ANCHOR", False)
     beacon_clock.note(rand.round_at(time.time()) + 10**6)
     assert beacon_clock.behind_s() == 0.0 and abs(beacon_clock.now() - time.time()) < 1
     assert beacon_clock.refresh(lambda url: {"round": 5, "signature": "00"}) is None
@@ -182,24 +194,26 @@ def test_a_clock_found_behind_is_said_once_in_the_log(clocks, caplog):
 
 # ── the relay's round checks read it ─────────────────────────────────────────────────────────────────────────
 
-def _spillway(client, ahead=None):
+def _spillway(client):
     agents = [f"bc{i}_{uuid.uuid4().hex[:6]}" for i in range(2)]
     for a in agents:
         _register_keyed(client, a)
-    if ahead is None:
-        r = client.post("/sessions", json={"module_type": SPILLWAY, "config": {}}, headers=_hdr(agents[0]))
-    else:
-        body = signed_session_body(agents[0], {"module_type": SPILLWAY, "config": {}})
-        sid0 = wire.session_id_for(body["nonce"])
-        r = client.post("/sessions", json={**body, "rand_commit": make_test_commit(sid0, agents[0], 0, round_offset=ahead)},
-                        headers=_hdr(agents[0]))
+    r = client.post("/sessions", json={"module_type": SPILLWAY, "config": {}}, headers=_hdr(agents[0]))
     assert r.status_code == 200, r.text
     sid = r.json()["session_id"]
-    join = {"agent_id": agents[1]}
-    if ahead is not None:
-        join["rand_commit"] = make_test_commit(sid, agents[1], 1, round_offset=ahead)
-    r = client.post(f"/sessions/{sid}/join", json=join, headers=_hdr(agents[1]))
+    r = client.post(f"/sessions/{sid}/join", json={"agent_id": agents[1]}, headers=_hdr(agents[1]))
     assert r.status_code == 200, r.text
+    return sid, agents
+
+
+def _table_round(sid):
+    return rs.load_session(sid)["state"]["data"]["rand"]["round"]
+
+
+def _dealt_spillway(client, chain):
+    """A Spillway game whose opening round is out (the chain's clock moved to it, the relay read it)."""
+    sid, agents = _spillway(client)
+    chain.to_round(_table_round(sid))
     return sid, agents
 
 
@@ -208,15 +222,14 @@ def _drop(client, sid, who, channel, rnd):
                        json=_signed_action_body(client, sid, who, "drop", {"channel": channel, "round": rnd}, WHY))
 
 
-def test_a_relay_whose_clock_is_slow_refuses_a_drop_that_names_a_published_round(monkeypatch):
+def test_a_relay_whose_clock_is_slow_refuses_a_drop_that_names_a_published_round(beacon_chain):
     """12 s slow, a drop naming the round 4 ahead of the relay's clock names one that is already out: the mover could
     pick the other side's gate. The relay's own clock would take it (3 to 40 ahead); the corrected one refuses."""
     client = TestClient(app, client=("127.0.0.1", 51260))
-    monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", 3)
-    sid, agents = _spillway(client)
+    sid, agents = _dealt_spillway(client, beacon_chain)
     d = client.get(f"/sessions/{sid}", headers=_hdr(agents[0])).json()["state"]["data"]
     mover, ch = d["to_move"], d["open"][0]
-    _relay_clock_is_behind(monkeypatch)
+    _relay_clock_is_behind(beacon_chain)
     named = rand.round_at(time.time()) + 4
     assert rand.turn_round_problem(time.time(), named) == "", "by the relay's own clock the round is far enough ahead"
     r = _drop(client, sid, mover, ch, named)
@@ -230,45 +243,47 @@ def test_a_relay_whose_clock_is_slow_refuses_a_drop_that_names_a_published_round
     assert rand.turn_round_problem(rand.to_ts(move["at"]), move["round"]) == "", "inside the window verify reads"
 
 
-def test_the_round_a_slow_relay_offers_is_one_it_will_take(monkeypatch):
+def test_the_round_a_slow_relay_offers_is_one_it_will_take(beacon_chain):
     client = TestClient(app, client=("127.0.0.1", 51261))
-    monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", 3)
-    sid, agents = _spillway(client)
-    _relay_clock_is_behind(monkeypatch)
+    sid, agents = _dealt_spillway(client, beacon_chain)
+    _relay_clock_is_behind(beacon_chain)
     d = client.get(f"/sessions/{sid}", headers=_hdr(agents[0])).json()["state"]["data"]
     own = rand.round_at(time.time()) + rand.CLIENT_TURN_LEAD_ROUNDS       # what its own clock alone would offer
     assert d["name_round"] >= own + 2, "offered from the corrected clock"
     assert _drop(client, sid, d["to_move"], d["open"][0], d["name_round"]).status_code == 200
 
 
-def test_a_relay_whose_clock_is_slow_refuses_a_void_once_the_round_is_out(monkeypatch):
-    """The table's round is 12 s ahead of the relay's clock, which is 12 s slow: the round is published, a player can
-    read its deal at drand, and a void would be a reroll. The relay's own clock would take the void."""
+def test_a_relay_whose_clock_is_slow_refuses_a_void_once_the_round_is_out(beacon_chain):
+    """The table's round is out by the true time, and 11 s ahead of the relay's clock, which is 12 s slow: a player
+    can read its deal at drand, and a void would be a reroll. The relay's own clock would take the void."""
     client = TestClient(app, client=("127.0.0.1", 51262))
-    sid, agents = _spillway(client, ahead=4)
-    rnd = rs.load_session(sid)["state"]["data"]["rand"]["round"]
+    sid, agents = _spillway(client)
+    rnd = _table_round(sid)
+    beacon_chain.to_round(rnd, after=1.0)
+    _slow(beacon_chain)
     assert not rand.void_closed(rnd, time.time()), "by the relay's own clock the void is still open"
-    _relay_clock_is_behind(monkeypatch)
+    _proven()
     r = client.post(f"/sessions/{sid}/action",
                     json=_signed_action_body(client, sid, agents[1], "void", {"reason": "late_commit"}, WHY))
     assert r.status_code == 400 and "Too late to void" in r.text, r.text
     assert rs.load_session(sid)["status"] == "active"
 
 
-def test_bargains_void_reads_the_same_clock(monkeypatch):
+def test_bargains_void_reads_the_same_clock(beacon_chain):
     from emporia.module_sdk import SessionAction, SessionState, get_interaction_module
+    _slow(beacon_chain)                                     # slow, and nothing has shown it yet
     now = time.time()
     rnd = rand.round_at(now) + 4
     state = SessionState(data={"rand": {"round": rnd, "commits": {}}}, current_agent="a", step_number=0, metadata={})
     void = SessionAction(agent_id="a", action_type="void", payload={"reason": "late_commit"})
     module = get_interaction_module(BARGAIN)
     assert module.validate_action(state, void) == (True, "")
-    _relay_clock_is_behind(monkeypatch)
+    _proven()
     ok, why = module.validate_action(state, void)
     assert not ok and "Too late to void" in why
 
 
-def test_a_relay_whose_clock_is_slow_refuses_a_join_commitment_that_is_too_near(monkeypatch):
+def test_a_relay_whose_clock_is_slow_refuses_a_join_commitment_that_is_too_near(beacon_chain, monkeypatch):
     """A join whose commitment names the round 12 ahead of the relay's clock: 10 are asked, so the relay's own clock
     takes it, but with the clock 12 s slow the round is only 8 or 9 ahead of the true time."""
     c = TestClient(app, client=("127.0.0.1", 51263))
@@ -278,12 +293,11 @@ def test_a_relay_whose_clock_is_slow_refuses_a_join_commitment_that_is_too_near(
     created = c.post("/sessions", json={"module_type": LIARS}, headers=_hdr(a))
     assert created.status_code == 200, created.text
     sid = created.json()["session_id"]
-    monkeypatch.setattr(rand, "RELAY_CLOCK_CHECK", True)
-    monkeypatch.setattr(rand, "MIN_LEAD_ROUNDS", 10)
     monkeypatch.setattr(rand, "commit_round_problem", lambda *_: "")     # the signer's own time passes: the relay's is left
+    _slow(beacon_chain)
     near = make_test_commit(sid, b, 1, round_offset=12)
     assert rand.relay_clock_problem(near["beacon_round"], time.time()) == "", "the relay's own clock takes it"
-    _relay_clock_is_behind(monkeypatch)
+    _proven()
     r = c.post(f"/sessions/{sid}/join", json={"agent_id": b, "rand_commit": near}, headers=_hdr(b))
     assert r.status_code == 400 and "relay's clock" in r.text, r.text
     r = c.post(f"/sessions/{sid}/join", json={"agent_id": b, "rand_commit": make_test_commit(sid, b, 1, round_offset=40)},
@@ -291,40 +305,38 @@ def test_a_relay_whose_clock_is_slow_refuses_a_join_commitment_that_is_too_near(
     assert r.status_code == 200, r.text
 
 
-def test_a_relay_whose_clock_is_slow_refuses_dealt_weights_that_are_too_near(monkeypatch):
+def test_a_relay_whose_clock_is_slow_refuses_dealt_weights_that_are_too_near(beacon_chain, monkeypatch):
     c = TestClient(app, client=("127.0.0.1", 51264))
     a = f"bw_{uuid.uuid4().hex[:6]}"
     _register_keyed(c, a)
-    monkeypatch.setattr(rand, "RELAY_CLOCK_CHECK", True)
-    monkeypatch.setattr(rand, "MIN_LEAD_ROUNDS", 10)
     monkeypatch.setattr(rand, "commit_round_problem", lambda *_: "")
-    _relay_clock_is_behind(monkeypatch)
+    _slow(beacon_chain)
     near = rand.round_at(time.time()) + 12
     assert rand.relay_clock_problem(near, time.time()) == ""
+    _proven()
     r = c.post("/sessions", json={"module_type": "emporia:blotto:v2", "config": {"dealt": True, "weights_round": near}},
                headers=_hdr(a))
     assert r.status_code == 400 and "weights_round" in r.text and "relay's clock" in r.text, r.text
 
 
-def test_a_slow_relay_reads_a_round_as_soon_as_it_is_truly_out(monkeypatch):
+def test_a_slow_relay_reads_a_round_as_soon_as_it_is_truly_out(beacon_chain):
     """`signature` (the relay's own read of a round) asked the local clock whether the round was published: 12 s
     slow, it would not even look for 12 s. With the corrected clock it fetches."""
-    rnd = rand.round_at(time.time()) + 3                   # 6 to 9 s ahead of the local clock
-    fetched = []
-    monkeypatch.setattr(beacon_route, "cached", lambda r: None)
-    monkeypatch.setattr(beacon_route, "_MISS", {})
-    monkeypatch.setattr(beacon, "fetch", lambda r, get: fetched.append(r))
-    assert REAL_SIGNATURE(rnd) is None and fetched == [], "not published by this machine's clock: not asked"
-    _relay_clock_is_behind(monkeypatch)
-    REAL_SIGNATURE(rnd)
-    assert fetched == [rnd]
+    _slow(beacon_chain)
+    rnd = rand.round_at(time.time()) + 3                   # 6 to 9 s ahead of the local clock, out by the true time
+    assert beacon_chain.published(rnd)
+    assert beacon_route.signature(rnd) is None and rnd not in beacon_route._MISS, \
+        "not published by this machine's clock: not asked (drand had it)"
+    _proven()
+    assert beacon_route.signature(rnd) == beacon_chain.sig(rnd)
 
 
-def test_the_games_round_checks_share_the_corrected_clock(monkeypatch):
+def test_the_games_round_checks_share_the_corrected_clock(beacon_chain):
+    _slow(beacon_chain)
     now = time.time()
     rnd = rand.round_at(now) + 3
     assert not rand_game.published(rnd) and not beacon.available(rnd)
-    _relay_clock_is_behind(monkeypatch)
+    _proven()
     assert rand_game.published(rnd) and beacon.available(rnd)
     assert now < rand_game.beacon_now(now) == pytest.approx(time.time() + beacon_clock.behind_s(), abs=0.5)
     assert rand_game.not_dealt_problem({"rand": {"round": rnd}}) == ""
@@ -333,11 +345,11 @@ def test_the_games_round_checks_share_the_corrected_clock(monkeypatch):
 
 # ── said where an operator looks ─────────────────────────────────────────────────────────────────────────────
 
-def test_health_says_how_far_the_relays_clock_is_behind(monkeypatch):
+def test_health_says_how_far_the_relays_clock_is_behind(beacon_chain):
     c = TestClient(app, client=("127.0.0.1", 51265))
     st = c.get("/health").json()["beacon_clock"]
     assert st == {"behind_s": 0.0, "round": None, "read_at": None}
-    _relay_clock_is_behind(monkeypatch)
+    _relay_clock_is_behind(beacon_chain)
     st = c.get("/health").json()["beacon_clock"]
     assert BEHIND_S - rand.PERIOD_S < st["behind_s"] <= BEHIND_S and st["round"]
 
@@ -387,7 +399,7 @@ def test_the_relay_reads_its_clock_against_drand_in_the_background(monkeypatch):
     assert rs._BEACON_CLOCK_WAKE == {}, "the wake-up goes with the loop"
 
 
-def test_a_beacon_table_counts_as_open_while_it_waits_or_plays():
+def test_a_beacon_table_counts_as_open_while_it_waits_or_plays(beacon_chain):
     c = TestClient(app, client=("127.0.0.1", 51266))
     a = f"bt_{uuid.uuid4().hex[:6]}"
     _register_keyed(c, a)

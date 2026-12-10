@@ -76,6 +76,13 @@ BEACON_MODULES = ("rand.py", "round_gate.py", "beacon_clock.py", "beacon.py", "r
 MONOTONIC_SEAMS = ("beacon_clock.py", "routes/beacon.py")
 
 
+def active() -> BeaconChain:
+    """The installed chain (the `beacon_chain` fixture's), for a helper that has no fixture to ask."""
+    if _ACTIVE is None:
+        raise RuntimeError("no beacon chain is installed: ask for the `beacon_chain` fixture")
+    return _ACTIVE
+
+
 def available() -> bool:
     """Whether this machine can make and check the chain's signatures (`py_ecc`)."""
     try:

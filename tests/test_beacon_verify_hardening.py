@@ -1,14 +1,25 @@
 """Release 2.1.2 beacon audit (findings 3, 4, 6, 7, 8): what a verifier recomputes without the relay's `clock_end`,
-what a client pins, a miss for a fresh round, the void cutoff, and the Lore snapshot's `late` mark."""
+what a client pins, a miss for a fresh round, the void cutoff, and the Lore snapshot's `late` mark.
+
+Played under the real round rules on the test beacon (`tests/beacon_chain.py`): a round a client reads is the chain's
+true signature of it."""
 from typing import Any
 
-from conftest import fake_beacon_sig
+import pytest
 
 from emporia import lore_ledger, rand, rand_client
 from emporia import relay_server  # noqa: F401  (first: routes.beacon imports it, so importing the route alone is a cycle)
 from emporia.modules import lore as C
 from emporia.routes import beacon as beacon_route
 from emporia.verify import FAIL, UNCHECKED, clock_end_finding, rules_outcome
+
+pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
+
+
+@pytest.fixture
+def fetch(beacon_chain):
+    """What a client reads for a round: the test beacon's true signature of it."""
+    return lambda rnd, base=None: beacon_chain.sig(rnd)
 
 
 class _Rules:
@@ -85,24 +96,20 @@ def _commit(h: str, rnd: int, seat: int = 0) -> dict[str, Any]:
     return {"hash": h, "beacon_round": rnd, "seat": seat, "at": "x", "signature": "y"}
 
 
-def _fetch(rnd, base=None):
-    return fake_beacon_sig(rnd)
-
-
-def test_the_client_pins_the_others_commitments_and_stops_on_a_change():
+def test_the_client_pins_the_others_commitments_and_stops_on_a_change(fetch):
     rnd = rand.round_at(1_900_000_000)
     mine = {"s": "11" * 32, "nonce": "22" * 32, "seat": 1, "hash": "h-me"}
     commits = {"a": _commit("h-a", rnd), "me": _commit("h-me", rnd, 1)}
     t = rand.round_time(rnd) + 5
     rec = dict(mine, seen_all_at=t - 100)
-    first = rand_client.private_view(_sess(commits), "me", rec, now=t, fetch=_fetch)
+    first = rand_client.private_view(_sess(commits), "me", rec, now=t, fetch=fetch)
     assert "unsafe_draw" not in first and rec["pinned"] == {"a": ["h-a", rnd]}
     swapped = {**commits, "a": _commit("h-other", rnd)}
-    view = rand_client.private_view(_sess(swapped), "me", rec, now=t + 1, fetch=_fetch)
+    view = rand_client.private_view(_sess(swapped), "me", rec, now=t + 1, fetch=fetch)
     assert "STOP" in view["error"] and "a" in view["unsafe_draw"]
 
 
-def test_a_commitment_seen_in_the_last_seconds_and_not_voided_is_not_played_on():
+def test_a_commitment_seen_in_the_last_seconds_and_not_voided_is_not_played_on(fetch):
     rnd = rand.round_at(1_900_000_000)
     commits = {"a": _commit("h-a", rnd), "me": _commit("h-me", rnd, 1)}
     t = rand.round_time(rnd)
@@ -112,23 +119,23 @@ def test_a_commitment_seen_in_the_last_seconds_and_not_voided_is_not_played_on()
     for now in (t - rand.VOID_CUTOFF_S, t - 2, t - 0.5):
         closing = rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 5), now=now)
         assert "void" not in closing and "do" not in closing and "STOP" in closing["error"], (now, closing)
-    view = rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 2), now=t + 1, fetch=_fetch)
+    view = rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 2), now=t + 1, fetch=fetch)
     assert view["unsafe_draw"] and "values" not in view and "dice" not in view
-    ok = rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 40), now=t + 1, fetch=_fetch)
+    ok = rand_client.private_view(_sess(commits), "me", dict(mine, seen_all_at=t - 40), now=t + 1, fetch=fetch)
     assert "unsafe_draw" not in ok
 
 
-def test_a_set_first_seen_after_the_round_is_marked_unverified_recorded_and_not_claimed_prevented(caplog):
+def test_a_set_first_seen_after_the_round_is_marked_unverified_recorded_and_not_claimed_prevented(caplog, fetch):
     rnd = rand.round_at(1_900_000_000)
     commits = {"a": _commit("h-a", rnd), "me": _commit("h-me", rnd, 1)}
     t = rand.round_time(rnd)
     rec = {"s": "11" * 32, "nonce": "22" * 32, "seat": 1, "hash": "h-me", "seen_all_at": t + 30}
     with caplog.at_level("WARNING"):
-        view = rand_client.private_view(_sess(commits), "me", rec, now=t + 31, fetch=_fetch)
+        view = rand_client.private_view(_sess(commits), "me", rec, now=t + 31, fetch=fetch)
     assert "unverified_draw" in view and "error" not in view and "STOP" not in str(view)
     assert rec["unverified_draw"] == view["unverified_draw"] and "unverified draw" in caplog.text
     inside = {k: v for k, v in rec.items() if k != "unverified_draw"} | {"seen_all_at": t - 40}
-    assert "unverified_draw" not in rand_client.private_view(_sess(commits), "me", inside, now=t + 31, fetch=_fetch)
+    assert "unverified_draw" not in rand_client.private_view(_sess(commits), "me", inside, now=t + 31, fetch=fetch)
 
 
 def test_the_client_voids_well_before_the_relays_cutoff():

@@ -591,13 +591,23 @@ def _uses_rand(module_type) -> bool:
     return bool(getattr(MODULE_REGISTRY.get(str(module_type or "")), "USES_RAND", False))
 
 
-def make_test_commit(session_id: str, agent_id: str, seat: int, *, round_offset: int = -5) -> dict:
-    """A signed `rand_commit` for `agent_id`, naming the round `round_offset` rounds from now (default: one
-    already published, which the autouse `rand_testmode` fixture allows), keeping its secret in RAND_SECRETS."""
+def real_rules() -> bool:
+    """Whether the test beacon is installed (`beacon_chain`, tests/beacon_chain.py): the round rules are in force."""
+    chain = sys.modules.get("tests.beacon_chain")
+    return chain is not None and getattr(chain, "_ACTIVE", None) is not None
+
+
+def make_test_commit(session_id: str, agent_id: str, seat: int, *, round_offset: int | None = None) -> dict:
+    """A signed `rand_commit` for `agent_id`, naming the round `round_offset` rounds from now, keeping its secret in
+    RAND_SECRETS. Default: in the legacy mode one already published (five rounds back, which the autouse
+    `rand_testmode` fixture allows); under the real rules (`real_rules()`) `rand.CLIENT_LEAD_ROUNDS` ahead, the
+    round an honest client names, so the shim's commitments are ones a relay takes."""
     import time
     from datetime import UTC, datetime
 
     from emporia import identity, rand, wire
+    if round_offset is None:
+        round_offset = rand.CLIENT_LEAD_ROUNDS if real_rules() else -5
     s, nonce = rand.new_secret()
     h = rand.commit_hash(bytes.fromhex(s), bytes.fromhex(nonce))
     now = time.time()

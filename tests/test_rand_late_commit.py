@@ -15,16 +15,21 @@ other player) and vouches for nothing: the players' clients and `verify` check w
 * a player who signs no set, or a relay that drops the field: as before, nothing refused that was played before.
 
 The client half drives `rand_client` over a table kept here as the relay keeps one (no network); the relay half
-drives the real routes and `verify_game`. 2.1.1's own code reading such a game is in tests/test_n1_matrix.py."""
+drives the real routes and `verify_game`. 2.1.1's own code reading such a game is in tests/test_n1_matrix.py.
+
+Both halves play under the real round rules on the test beacon (`tests/beacon_chain.py`): a round a client reads is
+the chain's true signature, a commitment names a round a relay takes (`rand.CLIENT_LEAD_ROUNDS` ahead), and a game is
+played once the chain's clock has reached its round."""
 import copy
 import time
 import uuid
 
 import pytest
-from conftest import _stable_of, fake_beacon_sig, make_test_commit, make_test_seen, signed_session_body
+from conftest import _stable_of, make_test_commit, make_test_seen, signed_session_body
 from fastapi.testclient import TestClient
 
 from emporia import beacon, identity, rand, rand_client, signing, wire
+from tests import beacon_chain as BC
 from emporia import relay_server as rs
 from emporia.routes.sessions import rand_commits
 from emporia.module_sdk import get_interaction_module
@@ -42,6 +47,13 @@ STORED_BEFORE = {"seat", "stable_id", "hash", "beacon_round", "at", "signature"}
 #: The advice as it was worded before a client signed anything: what a table that cannot be checked still gets.
 ADVICE = ("this machine first saw every commitment only after the round was published, so it cannot show that "
           "the draw was fixed before the last commitment was in")
+
+pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
+
+
+def _read(rnd, base=None):
+    """What a client reads for a round: the installed test beacon's true signature of it."""
+    return BC.active().sig(rnd)
 
 
 class Table:
@@ -82,7 +94,7 @@ class Table:
 
     def view(self, name: str, at: float, commits=None) -> dict:
         return rand_client.private_view(self.sess(commits), name, self.recs[name], now=at,
-                                        fetch=lambda rnd, base=None: fake_beacon_sig(rnd),
+                                        fetch=_read,
                                         clock_ahead=lambda: self.ahead)
 
     @property
@@ -306,7 +318,7 @@ def test_the_clock_is_compared_with_drands_latest_round_once_per_process(monkeyp
     assert "waiting" in t.view("a", ready + 2)
     t.join("x", T0 + 2)
     view = rand_client.private_view(t.sess(), "a", t.recs["a"], now=ready + 5,
-                                    fetch=lambda rnd, base=None: fake_beacon_sig(rnd))
+                                    fetch=_read)
     assert "error" not in view and "25 s ahead" in view["unverified_draw"], view
 
 
@@ -459,9 +471,8 @@ def test_the_tools_join_no_disagreeing_table_say_when_it_changed_and_note_the_ke
 # ── the relay keeps a signed set that is its table's and refuses any other; verify checks it ────────────────────
 
 @pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == fake_beacon_sig(rnd))
-    monkeypatch.setattr(beacon, "bls_available", lambda: True)
+def client(beacon_chain):
+    """The relay; the test beacon answers its round lookups, and its signatures are checked for real."""
     return TestClient(app, client=("127.0.0.1", 51263))
 
 
@@ -518,7 +529,10 @@ def _table(client, signs=(True, True, True), shown=None):
 
 
 def _finish(client, sid, agents):
-    order = GP._order(sid)
+    chain, s = BC.active(), rs.load_session(sid)
+    r = s["state"]["data"]["rand"]
+    chain.to_round(r["round"])                                                  # the deal's round is out
+    order = LD.turn_order(r["scope"], bytes.fromhex(chain.sig(r["round"])), s["participants"])
     assert GP._act(client, sid, order[0], "bid", {"quantity": 1, "face": 2}).status_code == 200
     assert GP._act(client, sid, order[1], "liar").status_code == 200
     for p in agents:

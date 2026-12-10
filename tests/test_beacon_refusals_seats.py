@@ -1,10 +1,12 @@
-"""Beacon audit 2.1.1, findings 1, 2 and 5: refused reveals, seats after a leave, a Tesseract round with a silent sealer."""
+"""Beacon audit 2.1.1, findings 1, 2 and 5: refused reveals, seats after a leave, a Tesseract round with a silent sealer.
+
+Under the real round rules on the test beacon (`tests/beacon_chain.py`): a settled game holds the chain's true
+signature of its round, and the shim's commitments name a round a relay takes."""
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import fake_beacon_sig
 from fastapi.testclient import TestClient
 
 from emporia import rand, rand_game, wire
@@ -15,9 +17,17 @@ from emporia.modules import tesseract as T
 from emporia.quest_engine import _payable
 from emporia.relay_server import app
 from tests.emporia_helpers import _register_keyed
+from tests import beacon_chain as BC
 from tests.test_leaving import _signed
 
 PAST = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+
+pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
+
+
+def _sig(rnd):
+    """The test beacon's true signature of `rnd`."""
+    return BC.active().sig(rnd)
 
 
 @pytest.fixture
@@ -38,7 +48,7 @@ def _reveals(refusers):
 
 def _dice_settled(refusers, challenger="a", bidder="b"):
     """Three seats; `bidder` bid, `challenger` called; everyone but `refusers` revealed."""
-    data = {"rand": {"scope": "s", "beacon_sig": fake_beacon_sig(7), "reveals": _reveals(refusers)},
+    data = {"rand": {"scope": "s", "beacon_sig": _sig(7), "reveals": _reveals(refusers)},
             "players": 3, "dice": 2, "ones_wild": False, "reveal_by": PAST,
             "bids": [{"n": 1, "by": bidder, "quantity": 2, "face": 3}],
             "ended": {"how": "liar", "by": challenger, "bid": 1, "bidder": bidder}}
@@ -71,7 +81,7 @@ def test_the_players_who_revealed_are_paid_play_xp_and_the_refuser_is_not():
 # ── 1c: the auction ──────────────────────────────────────────────────────────────────────────────────────────
 
 def _auction_settled(refusers):
-    data = {"rand": {"scope": "s", "beacon_sig": fake_beacon_sig(9), "reveals": _reveals(refusers)},
+    data = {"rand": {"scope": "s", "beacon_sig": _sig(9), "reveals": _reveals(refusers)},
             "spread": 10, "revealed": {"a": 10, "b": 200, "c": 5}, "reveal_by": PAST}
     over, out = CV.CommonValueAuctionModule()._settle(data, list("abc"))
     assert over
@@ -96,7 +106,7 @@ def test_the_rules_an_agent_reads_name_the_numbers_a_scored_refusal_gives():
     low = _auction_settled(["a"])                    # the top bid is 200
     assert low["points"]["a"] == -200 and "every refuser scores minus the top bid (at least -1)" in auction
     zero = CV.CommonValueAuctionModule()._settle(
-        {"rand": {"scope": "s", "beacon_sig": fake_beacon_sig(9), "reveals": _reveals(["a"])}, "spread": 10,
+        {"rand": {"scope": "s", "beacon_sig": _sig(9), "reveals": _reveals(["a"])}, "spread": 10,
          "revealed": {"a": 0, "b": 0, "c": 0}, "reveal_by": PAST}, list("abc"))[1]
     assert zero["points"]["a"] == -1, "at least -1 when the top bid is 0"
     for text in (dice, auction):
@@ -178,8 +188,7 @@ def _flagged(data):
     return rand_game.ruled(data, {"seal_round": rand_game.SEAL_ROUND_DEADLINE})
 
 
-def test_a_flagged_table_with_a_silent_sealer_takes_the_deadline_round(monkeypatch):
-    monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", 3)       # the real lead: the suite's test mode sets it far negative
+def test_a_flagged_table_with_a_silent_sealer_takes_the_deadline_round():
     start = datetime(2026, 12, 20, tzinfo=UTC)
     data, named = _silent_table(start)
     ep = T.flow(_flagged(data), float("inf"))["epochs"][0]
@@ -189,8 +198,7 @@ def test_a_flagged_table_with_a_silent_sealer_takes_the_deadline_round(monkeypat
     assert rand.round_time(ep["round"]) > ep["seal_close"], "no draw is public before the last moment anyone could seal"
 
 
-def test_an_unflagged_table_keeps_the_named_round_and_so_does_a_full_one(monkeypatch):
-    monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", 3)
+def test_an_unflagged_table_keeps_the_named_round_and_so_does_a_full_one():
     start = datetime(2026, 12, 20, tzinfo=UTC)
     data, named = _silent_table(start)
     assert T.flow(data, float("inf"))["epochs"][0]["round"] == named, "no statement: the round the seals name"
