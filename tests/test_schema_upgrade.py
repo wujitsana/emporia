@@ -1,7 +1,7 @@
 """`emporia relay upgrade`: a live database (the schema-52 relay) carried to this schema, additively, backup first.
 
 The fixture `tests/fixtures/schema_52.sql` is the live relay's SCHEMA_SQL (commit 82ffb5ef), verbatim;
-`schema_66.sql` is 2.1.0's and `schema_68.sql` 2.1.1's (the N-1 release; tags v2.1.0, v2.1.1;
+`schema_66.sql` is 2.1.0's and `schema_68.sql` 2.1.2's (the N-1 release; 2.1.1 had the same schema; tags v2.1.0, v2.1.2;
 `tests/fixtures/make_schema_fixture.py` makes them)."""
 from __future__ import annotations
 
@@ -358,7 +358,7 @@ def test_the_schema_66_fixture_is_what_2_1_0_made_and_needs_only_the_later_addit
     assert "tesseract_results" not in text and "idx_agent_setups_stable" not in text      # 2.1.0 already had these
 
 
-def test_the_schema_68_fixture_is_what_2_1_1_made_and_this_release_carries_it_forward(tmp_path):
+def test_the_schema_68_fixture_is_what_2_1_2_made_and_this_release_carries_it_forward(tmp_path):
     """N-1's database: refused by nothing, upgraded with its rows if this release changed the schema, left alone if not."""
     path = tmp_path / "relay" / "emporia.sqlite3"
     path.parent.mkdir()

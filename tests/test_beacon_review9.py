@@ -33,6 +33,7 @@ from emporia.relay_server import app
 from tests import test_beacon_clock as BC
 from tests import test_beacon_served_values as SV
 from tests import test_turn_sight as SIGHT
+from tests.previous_release import PREVIOUS_TAG
 
 T, CUR = SIGHT.T, SIGHT.CUR                 # T is the publication time of round CUR, to the second
 STOPS = {"error", "unsafe_draw", "void"}
@@ -454,7 +455,7 @@ def test_the_rounds_a_relay_is_still_waiting_to_keep_are_cancelled_at_shutdown()
 
 def _recorded(name: str) -> dict:
     fx = json.loads((FIXTURES / f"{name}.json").read_text())
-    assert fx["recorded_from"] == "v2.1.1", "these states come from the previous release's code, not this tree's"
+    assert fx["recorded_from"] == PREVIOUS_TAG, "these states come from the previous release's code, not this tree's"
     return fx
 
 
