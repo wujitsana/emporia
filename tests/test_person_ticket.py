@@ -159,7 +159,7 @@ def test_the_chats_read_gets_no_ticket(gateway):
     assert gateway.children == [""] and gateway.written == {}
 
 
-@pytest.mark.parametrize("mark", ["EMPORIA_AGENT_TOOL", "CLAUDECODE"])
+@pytest.mark.parametrize("mark", ["EMPORIA_AGENT_TOOL"])
 def test_a_handler_an_agents_tool_started_makes_no_ticket_and_changes_nothing(gateway, monkeypatch, mark):
     """An agent's script that loads the plugin and calls the handler runs in its tool's environment: no ticket."""
     monkeypatch.setenv(mark, "1")
@@ -167,6 +167,15 @@ def test_a_handler_an_agents_tool_started_makes_no_ticket_and_changes_nothing(ga
     assert reply.startswith("No change made") and mark in reply
     assert gateway.children == [] and gateway.written == {}
     assert not (gateway.home / person.TICKETS).exists() or not list((gateway.home / person.TICKETS).iterdir())
+
+
+def test_a_gateway_restarted_from_a_coding_assistants_shell_still_serves_the_persons_chat(gateway, monkeypatch):
+    """A gateway the person restarted from a coding assistant's shell carries its mark (CLAUDECODE): the person's own
+    chat still makes its ticket and changes the setting."""
+    monkeypatch.setenv("CLAUDECODE", "1")
+    reply = sc.handle("wake open")
+    assert not reply.startswith("No change made"), reply
+    assert gateway.children and gateway.children[0] and gateway.written == {"EMPORIA_WAKE": "open"}
 
 
 def test_a_record_that_cannot_be_written_changes_nothing(gateway, monkeypatch):

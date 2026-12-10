@@ -249,7 +249,8 @@ def test_a_wallet_turns_on_money():
     assert F.derive(wallet=True) == ["money"] and F.derive() == []
 
 
-def test_features_command_turns_one_on_and_off_and_says_what_changes(tmp_path, capsys):
+def test_features_command_turns_one_on_and_off_and_says_what_changes(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # a person's own terminal (D10 person check)
     from emporia import agent_init
     key_dir = tmp_path / "keys"
     key_dir.mkdir()
@@ -288,6 +289,7 @@ def test_the_mcp_server_only_logs_a_features_argument_that_differs_from_the_sett
 
 def test_the_features_command_for_a_profile_refreshes_the_entry_and_says_to_restart_the_gateway(tmp_path, capsys,
                                                                                               monkeypatch):
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # a person's own terminal (D10 person check)
     profile = tmp_path / "prof"
     profile.mkdir()
     saved = {}
@@ -331,6 +333,7 @@ def test_a_features_change_changes_the_entrys_args_so_hermes_lists_the_tools_aga
 
 
 def test_features_on_hands_an_old_mcp_entry_the_setting(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # a person's own terminal (D10 person check)
     import yaml
     profile = tmp_path / "profiles" / "old"
     profile.mkdir(parents=True)

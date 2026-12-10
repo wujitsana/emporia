@@ -155,7 +155,8 @@ def test_no_rounds_job_means_nothing_is_scheduled_and_it_says_how(shop, monkeypa
     assert "Rounds: off" in out and "emporia rounds on --every 12h" in out and "digest needs them" in out
 
 
-def test_spectator_and_back_to_player_turns_writes_off_then_on(shop, hermes, capsys):
+def test_spectator_and_back_to_player_turns_writes_off_then_on(shop, hermes, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # a person's own terminal (D10 person check)
     (shop / ".env").write_text(f"{F.SETTING}=archive,money\n")
     out = _switch("spectator", capsys)
     raw = cli.installer().harvest_env(shop)[F.SETTING]

@@ -236,6 +236,7 @@ def test_the_wake_cli_writes_the_setting_and_shows_it(tmp_path, monkeypatch, cap
     import argparse
 
     from emporia import cli
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # a person's own terminal (D10 person check)
     shop = tmp_path / "profiles" / "shop"
     shop.mkdir(parents=True)
     (shop / "config.yaml").write_text("{}")

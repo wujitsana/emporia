@@ -161,7 +161,9 @@ def _cli(*args: str) -> tuple[int, str]:
     env = setup_cli._child_env(runtime=True)
     record = None
     if _changes(args):
-        mark = next((k for k in ("CLAUDECODE", setup_cli.AGENT_MARK) if os.environ.get(k)), "")
+        # Hermes's own mark of an agent's tool, which a gateway never carries. Not a coding assistant's shell mark:
+        # a gateway the person restarts from such a shell carries it, and would refuse the person's own chat.
+        mark = setup_cli.AGENT_MARK if os.environ.get(setup_cli.AGENT_MARK) else ""
         if mark:
             return 1, (f"No change made: this process carries {mark}, the mark of an agent's tool, and an agent's "
                        "run changes no wake, rounds or features setting. A gateway started from an agent's terminal "
