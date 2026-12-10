@@ -630,19 +630,41 @@ def fake_beacon_sig(rnd: int) -> str:
 
 
 @pytest.fixture(autouse=True)
-def rand_testmode(monkeypatch):
+def rand_testmode(request, monkeypatch):
     """Games that draw from `emporia:rand:v1` are played at once in tests: any round may be named, and a round is
-    'published' with a fake signature. Tests of the real rules put these back."""
+    'published' with a fake signature (the legacy mode; `tests/fixtures/beacon_rules_off.txt` lists the files that
+    play a beacon game this way). A test marked `@pytest.mark.real_beacon`, or one that asks for the `beacon_chain`
+    fixture, keeps the real rules: `MIN_LEAD_ROUNDS`, `MIN_TURN_LEAD_ROUNDS`, `RELAY_CLOCK_CHECK` and `ANCHOR` stay as
+    they are, and the relay looks rounds up for real."""
     from emporia import beacon_clock, rand, rand_client
     from emporia.routes import beacon as beacon_route
     beacon_clock.reset()
     rand_client._UNKEPT.clear()                             # signatures a test checked are not another test's
+    if request.node.get_closest_marker("real_beacon") or "beacon_chain" in request.fixturenames:
+        yield
+        beacon_clock.reset()                                # what a true signature proved is not the next test's
+        return
     monkeypatch.setattr(beacon_clock, "ANCHOR", False)      # made-up rounds prove nothing about the time
     monkeypatch.setattr(rand, "MIN_LEAD_ROUNDS", -10**6)
     monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", -10**6)
     monkeypatch.setattr(rand, "RELAY_CLOCK_CHECK", False)
     monkeypatch.setattr(beacon_route, "signature", fake_beacon_sig)
     yield
+
+
+@pytest.fixture
+def beacon_chain(monkeypatch):
+    """The test beacon (`tests/beacon_chain.py`): real signatures under a test key and one clock the test moves, with
+    the real round rules in force (`rand_testmode` stands aside). Skipped where `py_ecc` is not installed."""
+    from tests import beacon_chain as chains
+    if not chains.available():
+        pytest.skip("py_ecc is not installed, so the test beacon cannot sign or check a round")
+    monkeypatch.setenv("EMPORIA_TESSERACT", "1")            # the relay takes a Tesseract table (as `e2e_tesseract`)
+    chain = chains.BeaconChain().install()
+    try:
+        yield chain
+    finally:
+        chain.uninstall()
 
 
 def signed_session_body(creator: str, body: dict) -> dict:

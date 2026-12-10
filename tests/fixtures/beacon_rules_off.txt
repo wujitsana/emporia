@@ -1,0 +1,56 @@
+# Test files that play a beacon game in the suite's legacy mode (conftest.rand_testmode: any round may be named,
+# a made-up signature stands in for the beacon). Paths are relative to tests/. This list only gets shorter: a new
+# file plays under the real rules (the beacon_chain fixture, tests/beacon_chain.py), and a file moved to them is
+# taken off here. Checked by tests/test_beacon_rules_baseline.py.
+test_autoreveal.py
+test_bargain.py
+test_beacon_clock.py
+test_beacon_refusals_seats.py
+test_beacon_resettle.py
+test_beacon_review9.py
+test_beacon_served_values.py
+test_beacon_shared_checks.py
+test_beacon_verify_hardening.py
+test_beacon_wait.py
+test_calls.py
+test_challenges.py
+test_counterparty_record.py
+test_cross_relay_visitors.py
+test_dealt_blotto.py
+test_dealt_blotto_verify.py
+test_field_relay.py
+test_game_golden.py
+test_games_export.py
+test_games_pack.py
+test_guardrails_fixes.py
+test_host_fixes.py
+test_identity_3.py
+test_mcp_stakes.py
+test_n1_matrix.py
+test_no_game_stakes.py
+test_platform_bridge.py
+test_play_guides.py
+test_playbook.py
+test_practice_all_games.py
+test_practice_with_neighbors.py
+test_public_reads_hide_seals.py
+test_rand_late_commit.py
+test_rand_relay_clock.py
+test_rand_turns.py
+test_recognition_relay.py
+test_release_fixes.py
+test_review2_gamify.py
+test_sdk_games.py
+test_spillway.py
+test_spillway_badges.py
+test_spillway_fixtures.py
+test_spillway_wake.py
+test_table_invites.py
+test_table_round_kept.py
+test_tesseract_fixtures.py
+test_tesseract_relay.py
+test_tesseract_vectors.py
+test_turn_opens.py
+test_verify_safe_ends.py
+test_wake_audit.py
+test_xfactor_security.py
