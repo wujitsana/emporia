@@ -2,7 +2,7 @@
  "by": "tests/fixtures/n1_beacon/record_from_tag.py",
  "game_round": 5000000,
  "players_clock_slow_s": 6,
- "recorded_from": "v2.1.1",
+ "recorded_from": "v2.1.2",
  "session_id": "sess_n1_beacon",
  "snapshots": [
   {

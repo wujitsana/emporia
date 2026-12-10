@@ -2,7 +2,7 @@
  "by": "tests/fixtures/n1_beacon/record_from_tag.py",
  "game_round": 5000000,
  "players_clock_slow_s": 6,
- "recorded_from": "v2.1.1",
+ "recorded_from": "v2.1.2",
  "session_id": "sess_n1_beacon",
  "snapshots": [
   {
@@ -47,6 +47,12 @@
        ".BA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:49:24+00:00",
+       "round": 5000000,
+       "stored": true
+      },
       "drops": 10,
       "drops_left": {
        "a": 10,
@@ -203,6 +209,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:49:33+00:00",
+       "round": 5000003,
+       "stored": false
+      },
       "drops": 10,
       "drops_left": {
        "a": 9,
@@ -364,6 +376,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:49:33+00:00",
+       "round": 5000003,
+       "stored": true
+      },
       "drops": 10,
       "drops_left": {
        "a": 9,
@@ -529,6 +547,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:49:33+00:00",
+       "round": 5000003,
+       "stored": true
+      },
       "drops": 10,
       "drops_left": {
        "a": 9,
@@ -695,6 +719,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:49:42+00:00",
+       "round": 5000006,
+       "stored": false
+      },
       "drops": 10,
       "drops_left": {
        "a": 9,
@@ -866,6 +896,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:49:42+00:00",
+       "round": 5000006,
+       "stored": true
+      },
       "drops": 10,
       "drops_left": {
        "a": 9,
@@ -1041,6 +1077,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:49:42+00:00",
+       "round": 5000006,
+       "stored": true
+      },
       "drops": 10,
       "drops_left": {
        "a": 9,
@@ -1217,6 +1259,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:49:51+00:00",
+       "round": 5000009,
+       "stored": false
+      },
       "drops": 10,
       "drops_left": {
        "a": 8,
@@ -1398,6 +1446,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:49:51+00:00",
+       "round": 5000009,
+       "stored": true
+      },
       "drops": 10,
       "drops_left": {
        "a": 8,
@@ -1583,6 +1637,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:49:51+00:00",
+       "round": 5000009,
+       "stored": true
+      },
       "drops": 10,
       "drops_left": {
        "a": 8,
@@ -1769,6 +1829,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:50:00+00:00",
+       "round": 5000012,
+       "stored": false
+      },
       "drops": 10,
       "drops_left": {
        "a": 8,
@@ -1960,6 +2026,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:50:00+00:00",
+       "round": 5000012,
+       "stored": true
+      },
       "drops": 10,
       "drops_left": {
        "a": 8,
@@ -2155,6 +2227,12 @@
        "ABA.A#"
       ],
       "cols": 6,
+      "draw": {
+       "beacon": "drand quicknet",
+       "due_at": "2024-02-13T05:50:00+00:00",
+       "round": 5000012,
+       "stored": true
+      },
       "drops": 10,
       "drops_left": {
        "a": 8,

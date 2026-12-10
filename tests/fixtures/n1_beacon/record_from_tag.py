@@ -1,10 +1,10 @@
-"""Records the beacon-game states in this folder from the code of the previous release (tag v2.1.1), never from this
+"""Records the beacon-game states in this folder from the code of the previous release (the tag named in tests/previous_release.py), never from this
 tree: `tests/test_beacon_review9.py` reads them with this tree's client checks, so "an earlier relay's game is played
 with no STOP" is tested against what that relay really stores and serves.
 
 Run it with the tag's `src` first on the path (not through pytest), from the repository root:
 
-    mkdir -p "$DIR" && git archive v2.1.1 src/emporia | tar -x -C "$DIR"
+    mkdir -p "$DIR" && git archive "$(python -c 'from tests.previous_release import PREVIOUS_TAG as T; print(T)')" src/emporia | tar -x -C "$DIR"
     PYTHONPATH="$DIR/src" EMPORIA_NO_DOTENV=1 .venv/bin/python tests/fixtures/n1_beacon/record_from_tag.py "$DIR/src"
 
 Each game is played through the tag's module (`validate_action`, `apply_action`, `with_beacon`), with the tag's real
@@ -28,7 +28,8 @@ HERE = Path(__file__).resolve().parent
 SID = "sess_n1_beacon"
 D = 5_000_000                     # the game's own round
 SLOW_S = 6                        # how far behind every player's machine clock runs
-TAG = "v2.1.1"
+sys.path.append(str(HERE.parents[2]))        # the repository root, after the tag's own `src` (for `tests`)
+from tests.previous_release import PREVIOUS_TAG as TAG
 
 
 def sig(rnd: int) -> str:
@@ -41,7 +42,8 @@ def main(tag_src: str) -> None:
         f"this must run on the tag's code, not {emporia.__file__}"
     from emporia import commit_reveal, rand, rand_game
     from emporia.module_sdk import SessionAction
-    from emporia.modules.blotto import BlottoV2Module
+    from emporia.modules import blotto as blotto_module
+    BlottoV2Module = getattr(blotto_module, "BlottoV2Module", None) or blotto_module.BlottoModule   # renamed in 2.1.2
     from emporia.modules.spillway import SpillwayModule
     from emporia.modules.tesseract import TesseractModule
 

@@ -2,7 +2,7 @@
  "by": "tests/fixtures/n1_beacon/record_from_tag.py",
  "game_round": 5000000,
  "players_clock_slow_s": 6,
- "recorded_from": "v2.1.1",
+ "recorded_from": "v2.1.2",
  "round_1": 5000004,
  "session_id": "sess_n1_beacon",
  "snapshots": [
@@ -79,6 +79,13 @@
        ],
        "dealt": true,
        "done": [],
+       "draw": {
+        "beacon": "drand quicknet",
+        "due_at": "2024-02-13T05:49:24+00:00",
+        "epoch": 0,
+        "round": 5000000,
+        "stored": true
+       },
        "epoch": 1,
        "epochs": 5,
        "game": "emporia:tesseract:v1",
@@ -609,7 +616,8 @@
        "a",
        "b",
        "c"
-      ]
+      ],
+      "seal_round": "deadline"
      }
     },
     "status": "active"
@@ -688,6 +696,13 @@
        ],
        "dealt": true,
        "done": [],
+       "draw": {
+        "beacon": "drand quicknet",
+        "due_at": "2024-02-13T05:49:24+00:00",
+        "epoch": 0,
+        "round": 5000000,
+        "stored": true
+       },
        "epoch": 1,
        "epochs": 5,
        "game": "emporia:tesseract:v1",
@@ -1227,7 +1242,8 @@
        "a",
        "b",
        "c"
-      ]
+      ],
+      "seal_round": "deadline"
      }
     },
     "status": "active"
@@ -1306,6 +1322,13 @@
        ],
        "dealt": true,
        "done": [],
+       "draw": {
+        "beacon": "drand quicknet",
+        "due_at": "2024-02-13T05:49:24+00:00",
+        "epoch": 0,
+        "round": 5000000,
+        "stored": true
+       },
        "epoch": 1,
        "epochs": 5,
        "game": "emporia:tesseract:v1",
@@ -1854,7 +1877,8 @@
        "a",
        "b",
        "c"
-      ]
+      ],
+      "seal_round": "deadline"
      }
     },
     "status": "active"
@@ -1933,6 +1957,13 @@
        ],
        "dealt": true,
        "done": [],
+       "draw": {
+        "beacon": "drand quicknet",
+        "due_at": "2024-02-13T05:49:36+00:00",
+        "epoch": 1,
+        "round": 5000004,
+        "stored": false
+       },
        "epoch": 2,
        "epochs": 5,
        "game": "emporia:tesseract:v1",
@@ -2174,7 +2205,8 @@
        "a",
        "b",
        "c"
-      ]
+      ],
+      "seal_round": "deadline"
      }
     },
     "status": "active"
@@ -2404,6 +2436,13 @@
          ]
         }
        ],
+       "draw": {
+        "beacon": "drand quicknet",
+        "due_at": "2024-02-13T05:49:36+00:00",
+        "epoch": 1,
+        "round": 5000004,
+        "stored": true
+       },
        "epoch": 2,
        "epochs": 5,
        "game": "emporia:tesseract:v1",
@@ -2982,7 +3021,8 @@
        "a",
        "b",
        "c"
-      ]
+      ],
+      "seal_round": "deadline"
      }
     },
     "status": "active"
@@ -3210,6 +3250,13 @@
          ]
         }
        ],
+       "draw": {
+        "beacon": "drand quicknet",
+        "due_at": "2024-02-13T05:49:36+00:00",
+        "epoch": 1,
+        "round": 5000004,
+        "stored": true
+       },
        "epoch": 2,
        "epochs": 5,
        "game": "emporia:tesseract:v1",
@@ -3937,7 +3984,8 @@
        "a",
        "b",
        "c"
-      ]
+      ],
+      "seal_round": "deadline"
      }
     },
     "status": "active"

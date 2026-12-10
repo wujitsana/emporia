@@ -1,4 +1,4 @@
--- schema_sql.SCHEMA_SQL of tag v2.1.1 (schema version 68), verbatim. Made by tests/fixtures/make_schema_fixture.py.
+-- schema_sql.SCHEMA_SQL of tag v2.1.2 (schema version 68), verbatim. Made by tests/fixtures/make_schema_fixture.py.
 
 CREATE TABLE IF NOT EXISTS authorized_agents (
                 agent_id TEXT PRIMARY KEY,

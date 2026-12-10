@@ -1,17 +1,19 @@
 """R11: additive protocol. Nothing the previous release (N-1) states is removed or changed, except as listed.
 
-`tests/fixtures/api_v2.1.1/` holds the route table, the OpenAPI facts and the MCP tool manifest of the v2.1.1
-tag: dumped from the tag's own source (`git archive v2.1.1 src` into a temp dir, then
-`python tests/api_dump.py --src <it>`), and equal to what rel-2.1.1 serves. Each line is one fact (`tests/api_dump.py`
-says which). Lines may be added; a line that is gone, or that a change turned into another, fails here.
+`tests/fixtures/api_<PREVIOUS_TAG>/` (the tag is named once, in `tests/previous_release.py`) holds the route table,
+the OpenAPI facts and the MCP tool manifest of the previous release's tag: dumped from the tag's own source by
+`tests/make_api_fixture.py` (which runs `tests/api_dump.py --src <the tag's src>`), and equal to what the tag serves.
+Each line is one fact (`tests/api_dump.py` says which). Lines may be added; a line that is gone, or that a change
+turned into another, fails here. (An older `api_v*` folder may stay while another test still reads it.)
 
-The exceptions are `tests/fixtures/api_removals_2.1.2.json`, a list of {name, kind, reason, shell} (and `test`, for
-a shell). 2.1.2 may remove non-security routes and tools, never silently:
+The exceptions are `tests/fixtures/api_removals_since_<PREVIOUS_TAG>.json`, a list of {name, kind, reason, shell} (and
+`test`, for a shell); it starts empty at each tag. The release being built may remove non-security routes and tools,
+never silently:
 * `name` is a route line (`GET /fund`), a tool name, or the front of a fact line (`tool lore param join`); it
   excuses every fact line equal to it or starting with it and a space.
 * `kind` is `route`, `tool` or `field`; `reason` says why, in a sentence.
 * a removed route stays a shell for one release (`shell: true`): it must still be in the route table and answer in
-  plain words (a list route an empty list, `/fund` its 409 and a clear message), so a 2.1.1 client never takes it for
+  plain words (a list route an empty list, `/fund` its 409 and a clear message), so a client of the previous release never takes it for
   an older relay (`older_relay.py`). `test` names the test that proves the answer.
 * a removed tool is listed with its reason (`shell: false`).
 Anything removed and not listed still fails. A break for security (narrow and explained) edits the fixture in the
@@ -26,9 +28,10 @@ from pathlib import Path
 import pytest
 
 from tests import api_dump
+from tests.previous_release import PREVIOUS_TAG
 
-FIXTURES = Path(__file__).with_name("fixtures") / "api_v2.1.1"
-REMOVALS = Path(__file__).with_name("fixtures") / "api_removals_2.1.2.json"
+FIXTURES = Path(__file__).with_name("fixtures") / f"api_{PREVIOUS_TAG}"
+REMOVALS = Path(__file__).with_name("fixtures") / f"api_removals_since_{PREVIOUS_TAG}.json"
 KINDS = ("route", "tool", "field")
 
 DUMPS = {"routes": api_dump.routes, "openapi": api_dump.openapi, "mcp_tools": api_dump.mcp_tools}
@@ -73,9 +76,9 @@ def test_the_removal_list_is_well_formed():
 
 
 @pytest.mark.parametrize("name", sorted(DUMPS))
-def test_nothing_v2_1_1_stated_is_removed_or_changed_except_as_listed(name):
+def test_nothing_the_previous_release_stated_is_removed_or_changed_except_as_listed(name):
     gone = _gone(_recorded(name), set(DUMPS[name]()), _removals())
-    assert not gone, f"{len(gone)} lines of v2.1.1's {name} are gone or changed, e.g.:\n" + "\n".join(gone[:10])
+    assert not gone, f"{len(gone)} lines of {PREVIOUS_TAG}'s {name} are gone or changed, e.g.:\n" + "\n".join(gone[:10])
 
 
 # ── the mechanism, on made-up facts ──────────────────────────────────────────────────────────────────────────────
