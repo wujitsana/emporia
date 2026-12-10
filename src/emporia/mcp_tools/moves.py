@@ -57,20 +57,23 @@ def _post_move(aid: str, url: str, body: dict[str, Any]):
         return ms._bearer_request("post", url, agent_id=aid, json=body, timeout=move_attempt.REPLAY_TIMEOUT_S)
 
 
-def _declared_move(cls: Any, sess: dict[str, Any], action_type: str, payload: Any) -> tuple[Any, str]:
-    """For a game this install has no class for: its declared `act` row fills the round a drawn move names and checks
-    the payload's shape. (payload, "") or (payload, why it is refused, before anything is signed)."""
+def _declared_row(cls: Any, sess: dict[str, Any], action_type: str) -> dict[str, Any] | None:
+    """For a game this install has no class for: the `act` row its module declares for `action_type`, or None.
+    `rand_moves.move_plan` fills the round a drawn move names from it; `_shape_refusal` checks the payload."""
     from emporia.game_kit import actions
-    row = None if cls is not None else actions.row_of(declared_actions(sess.get("module_type", "")), "act", action_type)
+    return None if cls is not None else actions.row_of(declared_actions(sess.get("module_type", "")), "act", action_type)
+
+
+def _shape_refusal(row: dict[str, Any] | None, sess: dict[str, Any], action_type: str, payload: Any) -> str:
+    """Why a payload is not the shape the game's declared row asks for (before anything is signed), or ""."""
+    from emporia.game_kit import actions
     if row is None:
-        return payload, ""
+        return ""
     data = session_data(sess)
-    if row.get("draw"):
-        payload = actions.fill_draw(dict(payload or {}), data, time.time())
     if row.get("checked") and row.get("shape") and (why := actions.shape_problem(row["shape"], payload, data, "payload")):
-        return payload, (f"not a legal {action_type}: {why}. This game's {action_type} is "
-                         f"{actions.example(row['shape'], data)} ({actions.MARK}). {_NOTHING_SENT}")
-    return payload, ""
+        return (f"not a legal {action_type}: {why}. This game's {action_type} is "
+                f"{actions.example(row['shape'], data)} ({actions.MARK}). {_NOTHING_SENT}")
+    return ""
 
 
 @_relay_aware
@@ -134,20 +137,19 @@ def submit_action(
     if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
         sess = _await_gate(aid, session_id, sess)
         step_number = sess["step_number"]
-    if cls is not None:       # a draw per turn: the move names its next round here, the agent types only its choice
-        payload = cls().fill_move(action_type, dict(payload or {}),
-                                  session_data(sess), time.time())
-    payload, why = _declared_move(cls, sess, action_type, payload)      # a game added here: its declared action
-    if why:
+    # A draw per turn: the move names its next round, the agent types only its choice (a game added here: from its
+    # declared action). The secret's reveal carries the kept secret, which never leaves this machine until now.
+    # Every other move of a game that draws is asked about once: void it, STOP, or nothing is dealt yet.
+    from emporia import rand_client, rand_moves
+    row = _declared_row(cls, sess, action_type)
+    plan = rand_moves.move_plan(
+        sess, action_type, payload, time.time(), lambda: _commitments(ms._rand_file(aid, session_id)), cls=cls, row=row,
+        check=lambda: rand_client.may_move(cls, action_type, lambda: ms._rand_private(aid, sess)))
+    if isinstance(plan, rand_moves.Refusal):
+        return fail(plan.why)
+    payload = plan.payload
+    if why := _shape_refusal(row, sess, action_type, payload):
         return fail(why)
-    if getattr(cls, "USES_RAND", False):
-        from emporia import rand_client
-        if action_type == "reveal" and "move" not in (payload or {}):   # (a sealed bid's reveal carries its move)
-            # the secret never leaves this machine until now
-            with _commitments(ms._rand_file(aid, session_id)) as saved:
-                payload = rand_client.reveal_payload(dict(saved)) or payload
-        elif why := rand_client.may_move(cls, action_type, lambda: ms._rand_private(aid, sess)):
-            return fail(why)      # every move of a game that draws: void it, STOP, or nothing is dealt yet
     if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
         data = (sess.get("state") or {}).get("data") or {}
         if why := _move_problem(sess.get("module_type", ""), data, dict(payload or {}), aid):

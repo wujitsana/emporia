@@ -3,7 +3,9 @@ the hand. Nothing here is the relay's: it never receives a secret, a hand or a w
 
 A player's tools call `make_commit` once (with the create or join), keep the returned record in a
 0600 file next to the agent's keys, and call `private_view` whenever they read the game. The relay
-only ever sees the hash.
+only ever sees the hash. The order of those steps (what a create and a join carry, the signed set, the kept
+note, the round a move names, the wait for a gate, when a move is refused) is written once, in
+`emporia.rand_moves`: the tools and the SDK call `make_commit`, `bind_seen` and `note_kept` only through it.
 
 **A commitment added late.** A relay could hold one player's commitment back until the round that decides
 the draw is public, then add it: that player would have chosen its secret knowing the draw. What a client
@@ -51,7 +53,7 @@ def make_commit(sign: Callable[[str, int, str, int, str], str], session_id: str,
     now = beacon_clock.now() if now is None else now
     s, nonce = rand.new_secret()
     h = rand.commit_hash(bytes.fromhex(s), bytes.fromhex(nonce))
-    rnd = rand.round_at(now) + rand.CLIENT_LEAD_ROUNDS
+    rnd = round_gate.name("commit", now)
     at = datetime.fromtimestamp(now, UTC).isoformat()
     commit = {"hash": h, "beacon_round": rnd, "at": at, "signature": sign(session_id, seat, h, rnd, at)}
     return commit, {"s": s, "nonce": nonce, "seat": seat, "hash": h, "beacon_round": rnd}

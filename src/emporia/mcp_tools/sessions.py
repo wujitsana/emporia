@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from emporia import beacon_clock, rand_moves
 from emporia import mcp_server as ms
 from emporia.commitment_store import Commitments as _commitments
-from emporia.wire import ERR_TABLE_CHANGED, error_code, path_id as _seg
+from emporia.wire import path_id as _seg
 from emporia.mcp_tools import game_handlers
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options, _relay_ok
@@ -147,22 +148,21 @@ def _create_session(
             "currency": currency,
         },
     }
-    if (config or {}).get("dealt") and "weights_round" not in config:
-        # dealt Blotto: the field weights come from a drand round named now, ahead of the game
-        from emporia import round_gate
-        body["config"] = {**config, "weights_round": round_gate.name("weights")}      # by the beacon clock
     body.update(_signed_creation(aid, module_type, body["payment_rules"]))   # P279/P280: made in its own name
     body.update(_setup_field())
-    if ms._uses_rand(module_type):
-        from emporia.wire import session_id_for
-        body["rand_commit"] = ms._rand_commit(aid, session_id_for(body["nonce"]), 0)
-        body.update(_rand_seen(aid, session_id_for(body["nonce"]), 0, None))
+    # a game that draws: the round a dealt game names now (by the beacon clock), the creator's commitment and
+    # its signed set
+    from emporia.wire import session_id_for
+    made_id = session_id_for(body["nonce"])
+    body.update(rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),
+                                         _rand_store(aid, made_id), _rand_sign(aid),
+                                         with_commit=ms._uses_rand(module_type)))
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
         d = r.json()
         if r.status_code in (200, 201):
-            if "rand_seen" in body:
-                _rand_kept(aid, str(d.get("session_id") or ""), d)
+            if "rand_commit" in body:
+                rand_moves.join_done(d, aid, _rand_store(aid, str(d.get("session_id") or "")))
             # P241: a public game with no named opponent is offered to other
             # relays' agents, signed by this agent; anything else is not (a table for invited agents only is not).
             from emporia import table_invites
@@ -182,12 +182,11 @@ def _uses_rand(module_type: str) -> bool:
     has never heard of is still entered with a commitment. False when neither says."""
     cls = _load_game_module(module_type)
     if cls is not None:
-        return bool(getattr(cls, "USES_RAND", False))
+        return rand_moves.commits(cls)
     try:
         r = ms._bearer_request("get", f"{ms._base()}/modules?all=1", timeout=10)
         if r.status_code == 200:
-            return any(m.get("module_type") == module_type and m.get("uses_rand") is True
-                       for m in r.json().get("modules") or [])
+            return rand_moves.commits(None, module_type, r.json().get("modules"))
     except Exception as e:  # noqa: BLE001 — unreachable relay: the create or join fails on its own
         logger.warning("uses_rand: could not read the relay's modules: %s", e)
     return False
@@ -197,40 +196,21 @@ def _rand_file(aid: str, session_id: str):
     return ms._commitments_file(aid, session_id).with_suffix(".rand.json")
 
 
+def _rand_store(aid: str, session_id: str):
+    """This agent's secret record of one game, as `rand_moves` opens it: the 0600 file next to its keys."""
+    return lambda: _commitments(_rand_file(aid, session_id))
+
+
+def _rand_sign(aid: str):
+    """This agent's signature, as `rand_moves` asks for it: `sign(kind, *args)`."""
+    return lambda kind, *args: ms.signing.sign(aid, kind, *args)
+
+
 def _rand_commit(aid: str, session_id: str, seat: int) -> dict[str, Any]:
     """`emporia:rand:v1`: commit to a fresh secret for this game, naming a drand round. The secret
-    stays in a 0600 file next to this agent's keys and is sent nowhere until the reveal."""
-    from emporia import rand_client
-
-    def sign(sid: str, seat_: int, h: str, rnd: int, at: str) -> str:
-        return ms.signing.sign(aid, "rand-commit", sid, aid, seat_, h, rnd, at)
-    commit, rec = rand_client.make_commit(sign, session_id, aid, seat)
-    with _commitments(_rand_file(aid, session_id)) as saved:
-        saved.update(rec)
-    return commit
-
-
-def _rand_seen(aid: str, session_id: str, seat: int, session: dict[str, Any] | None) -> dict[str, Any]:
-    """`{"rand_seen": ...}` for the create or join that carries the commitment just made: this agent's signed
-    word of the commitments already in (`rand_client.bind_seen`), kept with its secret. `{}` when not signed."""
-    from emporia import rand_client
-
-    def sign(sid: str, seat_: int, h: str, seen: str) -> str:
-        return ms.signing.sign(aid, "rand-seen", sid, aid, seat_, h, seen)
-    with _commitments(_rand_file(aid, session_id)) as saved:
-        field = rand_client.bind_seen(sign, session_id, seat, saved, session)
-    return {"rand_seen": field} if field else {}
-
-
-def _rand_kept(aid: str, session_id: str, answer: Any) -> None:
-    """After a create or join the relay took: note in the secret record that this relay keeps the signed set
-    (`rand_client.note_kept`). Never fails the create or join it follows."""
-    from emporia import rand_client
-    try:
-        with _commitments(_rand_file(aid, session_id)) as saved:
-            rand_client.note_kept(saved, answer, aid)
-    except Exception:  # noqa: BLE001 - a note about the game; the game itself is entered
-        logger.warning("emporia: could not note the signed set kept for %s", session_id)
+    stays in a 0600 file next to this agent's keys and is sent nowhere until the reveal. A create and a join
+    make theirs, with the signed set, in `rand_moves.create_extras` and `rand_moves.join_plan`."""
+    return rand_moves.commit(session_id, aid, seat, beacon_clock.now(), _rand_store(aid, session_id), _rand_sign(aid))
 
 
 def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
@@ -438,20 +418,13 @@ def join_session(
     body: dict[str, Any] = {"agent_id": aid, "at": at,
                             "signature": ms.signing.sign(aid, "session-join", session_id, aid, at)}
     body.update(_setup_field())
-    from emporia import rand_client as _rc
-    if ms._uses_rand(joining):
-        # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round. It has
-        # seen the creator's commitment now, so the late-commit clock starts here.
-        if why := _rc.table_problem(session):
-            return fail(f"not joined: {why}. Nothing was sent")
-        seat = len((session or {}).get("participants") or [])
-        with _commitments(_rand_file(aid, session_id)) as saved:
-            kept_before = dict(saved)      # restored if the relay does not take this join (nothing else replaces it)
-        body["rand_commit"] = ms._rand_commit(aid, session_id, seat)
-        body.update(_rand_seen(aid, session_id, seat, session))
-        if seat + 1 >= _rc.need_of(session or {}):       # the last to join has seen every commitment now
-            with _commitments(_rand_file(aid, session_id)) as saved:
-                saved["seen_all_at"] = _rc.beacon_clock.now()      # the clock every round check reads
+    # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
+    # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
+    plan = rand_moves.join_plan(session, session_id, aid, beacon_clock.now(), _rand_store(aid, session_id),
+                                _rand_sign(aid), with_commit=ms._uses_rand(joining))
+    if isinstance(plan, rand_moves.Refusal):
+        return fail(plan.why)
+    body.update(plan.body)
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/join", agent_id=aid,
                             json=body, timeout=10)
@@ -460,28 +433,21 @@ def join_session(
             # P182: who you are now playing or trading with, before any money moves.
             _GUIDE_SENT.add(session_id)       # the join carries the game's how_to_play
             _record_reason("join_session", session_id, "joined", reason)
-            if "rand_seen" in body:
-                _rand_kept(aid, session_id, d)
+            if plan.committed:
+                rand_moves.join_done(d, aid, _rand_store(aid, session_id))
             return {"success": True, **_relay_ok(d), **ms._counterparties(session, aid)}
-        _restore_rand(aid, session_id, locals().get("kept_before"))
-        if r.status_code == 409 and error_code(d.get("detail") if isinstance(d, dict) else None) == ERR_TABLE_CHANGED:
-            return fail(_rc.TABLE_CHANGED)
+        _restore_rand(aid, session_id, plan.before)
+        if why := rand_moves.join_refused(r.status_code, d):
+            return fail(why)
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
-        _restore_rand(aid, session_id, locals().get("kept_before"))
+        _restore_rand(aid, session_id, plan.before)
         return fail(str(e))
 
 
 def _restore_rand(aid: str, session_id: str, kept: dict[str, Any] | None) -> None:
     """A join the relay did not take leaves this game's secret file as it was before the attempt."""
-    if kept is None:
-        return
-    try:
-        with _commitments(_rand_file(aid, session_id)) as saved:
-            saved.clear()
-            saved.update(kept)
-    except Exception:  # noqa: BLE001 — best effort; the join's own error is what the agent sees
-        logger.warning("join %s: could not restore the earlier commitment file", session_id)
+    rand_moves.join_undone(kept, _rand_store(aid, session_id))
 
 
 def _game_chat(session_id: str) -> dict[str, Any]:

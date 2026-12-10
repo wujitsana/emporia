@@ -1,0 +1,263 @@
+"""What every client of a game that draws from the beacon decides, once.
+
+The agent's tools (`mcp_tools/sessions.py`, `moves.py`, `turns.py`, synchronous), the SDK (`agent_sdk.py`, async)
+and Tesseract's client (`tesseract_client.py`) each do their own HTTP; the decisions between the requests are
+here, in the shape "plan, then conclude". Each function returns plain data, the caller does the request and
+calls the next step:
+
+* a create: `create_extras` (the creation round a dealt game names, the creator's commitment and its signed set),
+  then `join_done` on the relay's answer;
+* a join: `join_plan` (a table that is not joined, or the commitment, the signed set and the first sight of the
+  full table), then `join_done`, or `join_undone` and `join_refused` when the relay did not take it;
+* a move: `gate_step` while a draw the move stands on is not stored yet (wait, go, or give up), then `move_plan`
+  (the round a drawn move names, the kept secret a reveal carries, or why the move is not sent).
+
+Nothing here does a request, reads a clock or names a host: the time (`now`, the beacon clock's for a create or a
+join), the secret record (`store`, which opens the 0600 file next to the agent's keys) and the signature (`sign`)
+are arguments. The checks themselves live in `emporia.rand_client`; the rounds are named by `emporia.round_gate`.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from typing import Any
+
+from emporia import rand_client, rand_game, round_gate
+from emporia.wire import ERR_TABLE_CHANGED, error_code
+
+log = logging.getLogger(__name__)
+
+#: Opens this agent's secret record of one game (a dict, written back on leaving): `commitment_store.Commitments`
+#: over the game's `.rand.json` file. Opened only when a step reads or writes it.
+Store = Callable[[], AbstractContextManager[dict[str, Any]]]
+#: `sign(kind, *args)`: this agent's signature of `kind` ("rand-commit", "rand-seen") over the arguments its wire
+#: builder takes (`wire.signed_rand_commit_payload`, `wire.signed_rand_seen_payload`, without the stable id's
+#: lookup: the agent's own name stands for it, as in `signing.sign`).
+Sign = Callable[..., str]
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Nothing is sent, and `why` is what the agent is told (a tool answers with it, the SDK raises it)."""
+    why: str
+
+
+@dataclass(frozen=True)
+class Join:
+    """What a join carries: `body` (the fields to add to the request: `rand_commit`, and `rand_seen` when the set
+    was signed; empty for a game without commitments) and `before` (the secret record as it was, for
+    `join_undone`; None when nothing was written)."""
+    body: dict[str, Any]
+    before: dict[str, Any] | None = None
+
+    @property
+    def committed(self) -> bool:
+        return "rand_commit" in self.body
+
+
+@dataclass(frozen=True)
+class Move:
+    """A move to sign and send: `payload` as the game takes it."""
+    payload: Any
+
+
+@dataclass(frozen=True)
+class Wait:
+    """Sleep `seconds`, read the session again, ask `gate_step` again."""
+    seconds: float
+
+
+#: `gate_step`: nothing to wait for (or the draw is too far off to wait for: the plain refusal speaks).
+GO = "go"
+#: `gate_step`: waited `rand_game.GATE_WAIT_MAX_S` and the draw is still not stored.
+GIVE_UP = "give_up"
+
+
+# ── which games enter with a commitment, and which name a round at their creation ────────────────────────────
+
+def commits(cls: Any, module_type: str = "", listed: Any = None) -> bool:
+    """Whether a create or join of the game carries a commitment (`emporia:rand:v1`): from the module installed
+    here (`cls`), else from the relay's `/modules` rows (`listed`, each with `uses_rand`), so a game this install
+    has never heard of is still entered with one. False when neither says."""
+    if cls is not None:
+        return bool(getattr(cls, "USES_RAND", False))
+    return any(isinstance(m, dict) and m.get("module_type") == module_type and m.get("uses_rand") is True
+               for m in listed or [])
+
+
+def creation_round(cls: Any, config: dict[str, Any] | None, now: float) -> int | None:
+    """The round a create names for a public draw made at the game's creation (a dealt game's field weights), or
+    None: the settings ask for no such draw, or already name the round. Named by `round_gate.name("weights")` at
+    `now`, the one place it is named. Whether the game takes the draw is its module's own word (`creation_round`,
+    asked of the settings with the round in), never whether it also keeps commitments. A game this install has no
+    module for is taken at its settings' word, and the relay decides."""
+    config = config or {}
+    if not config.get("dealt") or "weights_round" in config:
+        return None
+    rnd = round_gate.name("weights", now)
+    if cls is None:
+        return rnd
+    try:
+        return rnd if cls().creation_round({**config, "weights_round": rnd}) == rnd else None
+    except Exception:  # noqa: BLE001 - a module that cannot read bare settings names no round here
+        return None
+
+
+# ── a create and a join ──────────────────────────────────────────────────────────────────────────────────────
+
+def _commit(saved: dict[str, Any], session_id: str, me: str, seat: int, now: float, sign: Sign) -> dict[str, Any]:
+    """A fresh commitment for `seat`, its secret kept in the open record `saved`. The commitment to send."""
+    commit, rec = rand_client.make_commit(
+        lambda sid, seat_, h, rnd, at: sign("rand-commit", sid, me, seat_, h, rnd, at), session_id, me, seat, now)
+    saved.update(rec)
+    return commit
+
+
+def commit(session_id: str, me: str, seat: int, now: float, store: Store, sign: Sign) -> dict[str, Any]:
+    """`emporia:rand:v1`: commit to a fresh secret for this game, naming a drand round ahead of `now`. The secret
+    stays in the record and is sent nowhere until the reveal. A create and a join make theirs through
+    `create_extras` and `join_plan`, which also sign the set."""
+    with store() as saved:
+        return _commit(saved, session_id, me, seat, now, sign)
+
+
+def _enter(saved: dict[str, Any], session: dict[str, Any] | None, session_id: str, me: str, seat: int, now: float,
+           sign: Sign) -> dict[str, Any]:
+    """The fields a create or join carries for `seat`: the commitment, and this agent's signed word of the
+    commitments already in (`rand_client.bind_seen`; left out when it could not be signed)."""
+    body: dict[str, Any] = {"rand_commit": _commit(saved, session_id, me, seat, now, sign)}
+    seen = rand_client.bind_seen(lambda sid, seat_, h, s: sign("rand-seen", sid, me, seat_, h, s),
+                                 session_id, seat, saved, session, now)
+    if seen:
+        body["rand_seen"] = seen
+    return body
+
+
+def create_extras(cls: Any, config: dict[str, Any] | None, session_id: str, me: str, now: float, store: Store,
+                  sign: Sign, *, with_commit: bool) -> dict[str, Any]:
+    """The fields a create adds to its body, for the game whose module here is `cls` (None: not installed):
+    `config` with the creation round named (`creation_round`; only when one is named), and for a game with
+    commitments (`with_commit`, the caller's answer to `commits`) the creator's `rand_commit` and `rand_seen`,
+    seat 0. `{}` for a plain game."""
+    out: dict[str, Any] = {}
+    if (rnd := creation_round(cls, config, now)) is not None:
+        out["config"] = {**(config or {}), "weights_round": rnd}
+    if with_commit:
+        with store() as saved:
+            out.update(_enter(saved, None, session_id, me, 0, now, sign))
+    return out
+
+
+def join_plan(session: dict[str, Any] | None, session_id: str, me: str, now: float, store: Store, sign: Sign, *,
+              with_commit: bool) -> Join | Refusal:
+    """What a join of `session` (the table as just read) carries. A table that already shows a signed set that is
+    not its own is not joined: nothing is committed, signed or sent (`rand_client.table_problem`). Otherwise the
+    seat is the next one, the commitment and the signed set are made and kept, and the last to join has now seen
+    every commitment (`seen_all_at`: the late-commit clock starts here). A game without commitments
+    (`with_commit` false) carries nothing."""
+    if not with_commit:
+        return Join({})
+    session = session or {}
+    if why := rand_client.table_problem(session):
+        return Refusal(f"not joined: {why}. Nothing was sent")
+    seat = len(session.get("participants") or [])
+    with store() as saved:
+        before = dict(saved)          # put back if the relay does not take this join (nothing else replaces it)
+        body = _enter(saved, session, session_id, me, seat, now, sign)
+        if seat + 1 >= rand_client.need_of(session):
+            saved["seen_all_at"] = now
+    return Join(body, before)
+
+
+def join_done(answer: Any, me: str, store: Store) -> None:
+    """After a create or join the relay took (a create is the join of seat 0): when its answer shows the set this
+    agent signed, remember that this relay keeps it (`rand_client.note_kept`). Never fails the create or join it
+    follows."""
+    try:
+        with store() as saved:
+            rand_client.note_kept(saved, answer, me)
+    except Exception:  # noqa: BLE001 - a note about the game; the game itself is entered
+        log.warning("emporia: could not note the signed set kept for a game of %s", me)
+
+
+def join_undone(before: dict[str, Any] | None, store: Store) -> None:
+    """A join the relay did not take leaves this game's secret record as it was before the attempt (`before`,
+    `Join.before`; None: nothing was written). Best effort: the join's own error is what the agent sees."""
+    if before is None:
+        return
+    try:
+        with store() as saved:
+            saved.clear()
+            saved.update(before)
+    except Exception:  # noqa: BLE001
+        log.warning("emporia: could not put the earlier secret record of a game back")
+
+
+def join_refused(status_code: int, answer: Any) -> str:
+    """What a join the relay refused says when the refusal is 409 `table_changed` (the signed set was not the
+    table's: join again), else "" and the relay's own answer speaks."""
+    detail = answer.get("detail") if isinstance(answer, dict) else None
+    return rand_client.TABLE_CHANGED if status_code == 409 and error_code(detail) == ERR_TABLE_CHANGED else ""
+
+
+# ── a move ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+def gate_step(session: dict[str, Any], waited_s: float, now: float, ready: bool | None = None) -> Wait | str:
+    """A move right after another's can land before the drand round its turn stands on is stored. One step of the
+    wait every client makes: `GO`, `GIVE_UP`, or `Wait(seconds)` (sleep, read the session again, ask again with
+    the time waited so far).
+
+    `ready` is the caller's own reading of the served state (Tesseract's board); None reads the gate the state
+    serves (`gate_ready`, `gate_at`: `rand_game.gate_wait_s`), where a gate further off than the whole wait is
+    not waited for (`GO`: the plain refusal speaks). The wait ends after `rand_game.GATE_WAIT_MAX_S` in all."""
+    left = 0.0
+    if ready is None:
+        due = rand_game.gate_wait_s((session.get("state") or {}).get("data") or {}, now)
+        ready, left = due is None, due or 0.0
+    if ready:
+        return GO
+    budget = rand_game.GATE_WAIT_MAX_S - waited_s
+    if budget <= 0:
+        return GIVE_UP
+    return Wait(min(max(left, rand_game.GATE_POLL_S), budget))
+
+
+def turn_round(payload: Any, data: dict[str, Any], now: float) -> Any:
+    """The round a drawn move names, for a game known only by its declared actions: five rounds ahead of `now`,
+    later than the round the last move (or the game) named, and no earlier than a `name_round` the relay serves
+    (`rand_game.fill_turn_round`, the one fill every game with a draw per turn uses). A payload that already
+    names one, or is not a dict, is left alone."""
+    if not isinstance(payload, dict):
+        return payload
+    moves = data.get("moves") or []
+    last = moves[-1]["round"] if moves and isinstance(moves[-1], dict) and "round" in moves[-1] \
+        else (data.get("rand") or {}).get("round") or 0
+    return rand_game.fill_turn_round(payload, now, after=last, served=data.get("name_round"))
+
+
+def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, store: Store, *, cls: Any,
+              check: Callable[[], str], row: dict[str, Any] | None = None) -> Move | Refusal:
+    """The move as it is signed and sent, or why it is not, for `action` of the game whose module here is `cls`
+    (None: not installed; `row` is then its declared `act` row, if the relay declares one).
+
+    * The round a drawn move names is filled in (the module's `fill_move`, or `turn_round` for a declared row
+      marked `draw`): the agent types only its choice.
+    * In a game with commitments, a `reveal` that carries no move of its own is the secret's: the kept secret
+      goes into the payload (it leaves this machine now) and nothing else is asked.
+    * Every other move is sent only when `check()` answers "": the caller's `rand_client.may_move` over this
+      player's private view (void it, a STOP, or nothing is dealt yet). It is called at most once, after the
+      fill."""
+    data = rand_game.session_data(session)
+    if cls is not None:
+        payload = cls().fill_move(action, dict(payload or {}), data, now)
+    elif row is not None and row.get("draw"):
+        payload = turn_round(dict(payload or {}), data, now)
+    if getattr(cls, "USES_RAND", False) and action == "reveal" and "move" not in (payload or {}):
+        with store() as saved:        # (a sealed bid's reveal carries its move, and is checked like any other)
+            return Move(rand_client.reveal_payload(dict(saved)) or payload)
+    if why := check():
+        return Refusal(why)
+    return Move(payload)
