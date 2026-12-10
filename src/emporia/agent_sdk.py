@@ -1091,7 +1091,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp = await self._bearer_request("get", f"{self.relay_url}/sessions/{_seg(session_id)}")
         resp.raise_for_status()
         from emporia import seal_memory
-        return seal_memory.held(self.agent_id, self.relay_url, resp.json())     # seen sealed: stays sealed here
+        return seal_memory.held(self.profile_id, self.relay_url, resp.json())   # seen sealed: stays sealed here
 
     async def confirm_delivery(self, session_id: str, rationale: str = "") -> dict[str, Any]:
         """Confirm a service delivery (emporia:service:v1). Buyer calls this to accept

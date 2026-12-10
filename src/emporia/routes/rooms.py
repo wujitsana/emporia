@@ -180,11 +180,15 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
         # (or the operator) may link one.
         if caller not in s["participants"] and caller != rs._relay_operator_id():
             raise HTTPException(403, "Only a player in that session may link a room to it")
-        # A public room would open a private session to everyone: only its creator may, before anyone else joins.
-        if (req.room_type == "public" and rs._session_visibility(s) == "participants"
+        # A public open room would open a private session to everyone (one that is paid or encrypted keeps what is
+        # said for members, as `rooms.members_only` reads it, and opens nothing): only its creator may, before
+        # anyone else joins.
+        opens = req.room_type == "public" and req.gate_type == "open" and not req.encrypted
+        if (opens and rs._session_visibility(s) == "participants"
                 and not rs._room_may_open(s, caller, datetime.now(UTC).isoformat())):
             raise HTTPException(403, "that session is private to its players: a public room can be linked to it "
-                                     "only by its creator, before anyone else joins; link a private room instead")
+                                     "only by its creator, before anyone else joins; link a private room instead "
+                                     "and invite each player")
     try:
         room = rooms_db.create_room(
             name=req.name,

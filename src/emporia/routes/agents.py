@@ -120,7 +120,10 @@ def _check_home(agent_id: str, home: dict[str, str], public_key_hex: str, stable
         previous = json.loads((row["home_check_json"] if row else "") or "{}")
     except ValueError:
         previous = {}
-    result = visitors.settle(previous, visitors.confirm(home, public_key_hex, stable_id))
+    answer = visitors.confirm(home, public_key_hex, stable_id)
+    if visitors.is_busy(answer):        # not asked now: nothing written; the agent's next act asks again
+        return
+    result = visitors.settle(previous, answer)
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET home_check_json = ? WHERE agent_id = ?",
                      (json.dumps(result, sort_keys=True), agent_id))

@@ -208,7 +208,7 @@ def pull_listing(url: str) -> dict[str, Any]:
             return hit[1]
     with _Slot(url) as slot:
         if not slot.taken:
-            return {"error": _UNANSWERED}
+            return {"error": BUSY}             # not asked: never a try, never cached (`settle`, `is_busy`)
         result = _pull(url)
     with _lock:
         _cache[url] = (time.monotonic(), result)
@@ -216,6 +216,15 @@ def pull_listing(url: str) -> dict[str, Any]:
 
 
 _UNANSWERED = "it did not answer as a relay"      # all a stranger is told of a failed check, whatever went wrong
+#: The check was not made: this relay was already asking CHECKS_AT_ONCE homes, or that host. Not an answer and not a
+#: try: `settle` keeps the stored check as it was, nothing is written, and the check is due again in a few seconds.
+BUSY = "this relay is checking other homes now; it asks again shortly"
+_BUSY_AGAIN_S = 10
+
+
+def is_busy(result: dict[str, Any]) -> bool:
+    """Whether a check's result (`confirm`'s or `pull_listing`'s) is BUSY: a check not made."""
+    return BUSY in (result.get("reason"), result.get("error"))
 #: The check never ran: this relay will not call that address (not https, or not a public address, and the operator
 #: did not list it in EMPORIA_TRUSTED_LOCAL_HOSTS). One text for every such case, so it tells nothing about the address.
 CANNOT_CHECK = "this relay cannot check that home address"
@@ -304,6 +313,8 @@ def settle(previous: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     """The check to keep after a new answer. No answer is not a "no": a confirmed home that does not answer stays
     confirmed (until MISSING_S); a first check that gets no answer is "unchecked" (pending, retryable) for its first
     two tries and only the third turns it into "unconfirmed". A real "no" is kept as it is."""
+    if is_busy(result):
+        return previous                 # a check not made is no try: nothing moves
     if result.get("reason") != _UNANSWERED:
         return result
     status = previous.get("status")
@@ -367,6 +378,9 @@ def refresh_if_stale(agent_id: str) -> None:
         with _lock:
             _cache.pop(home.get("url", ""), None)           # a fresh answer, not the cached one
         result = confirm(home, row["public_key_hex"] or "", row["stable_id"] or "")
+        if is_busy(result):             # not asked: nothing written, due again in a few seconds
+            _looked[agent_id] = time.monotonic() - 60 + _BUSY_AGAIN_S
+            return
         result = settle(check, result)      # no answer is not a "no": kept or pending, tried again later
         with rs.DB_LOCK, rs.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET home_check_json = ? WHERE agent_id = ?",

@@ -366,11 +366,14 @@ def _issue_challenge(now: float) -> tuple[str, str]:
 
 def _open_challenge(challenge_id: str) -> tuple[str, float] | None:
     """(nonce, expires_at) of a challenge this relay process issued, or None for anything else."""
-    parts = str(challenge_id or "").split(".")
+    text = str(challenge_id or "")
+    if not text.isascii():           # an id this relay made is ASCII; compare_digest refuses other text with an error
+        return None
+    parts = text.split(".")
     if len(parts) != 3 or not parts[1].isdigit():
         return None
     body = f"{parts[0]}.{parts[1]}"
-    if not _hmac.compare_digest(_challenge_mac("id", body)[:32], parts[2]):
+    if not _hmac.compare_digest(_challenge_mac("id", body)[:32].encode(), parts[2].encode()):
         return None
     return _challenge_mac("nonce", challenge_id), float(parts[1])
 
@@ -3313,8 +3316,8 @@ class GuardedCORSMiddleware(CORSMiddleware):
 # the relay ran out of them. Counted after uvicorn's forwarded-address handling,
 # so behind the hosted relay's proxy it is each client, not the proxy.
 #
-# Three caps, each a relay setting: per address, per signed-in agent (a token in the
-# handshake, as `_ws_agent_id` reads it) and for the whole relay. The settings were
+# Three caps, each a relay setting: per address and per signed-in agent (a token in the
+# handshake, as `_ws_agent_id` reads it), both for every socket but a wake channel, and for the whole relay. The settings were
 # read with a doubled prefix until now, so the documented one never applied.
 _WS_PER_ADDRESS = _int_or(os.getenv("EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS"), 64)
 _WS_PER_AGENT = _int_or(os.getenv("EMPORIA_MAX_WEBSOCKETS_PER_AGENT"), 16)
@@ -3322,13 +3325,39 @@ _WS_TOTAL = _int_or(os.getenv("EMPORIA_MAX_WEBSOCKETS"), 256)
 _WS_OPEN: dict[str, int] = defaultdict(int)      # by `operators.limit_key` (an IPv6 caller by its /64)
 _WS_OPEN_AGENT: dict[str, int] = defaultdict(int)
 _WS_OPEN_TOTAL = [0]
-# Sockets with no signed-in agent (/ws/events, a public session's /ws/{id}) share at most half the relay's total, so
-# strangers holding idle sockets can never take the share signed-in agents' wake channels (/ws/agent/{id}) need.
-_WS_OPEN_ANONYMOUS = [0]
+# An agent's wake channel (/ws/agent/{id}, opened with that agent's own token) is what live wakes need, so it has the
+# relay to itself: every other socket, signed in or not (/ws/events, a session's /ws/{id}, an operator watching another
+# agent's channel), shares at most half the total. Neither strangers nor agents registered to hold sockets can then
+# take the wake channels' half (audit 12-10). An agent keeps at most _WS_WAKE_PER_AGENT wake channels (a bridge and
+# a reconnect overlapping); those count toward no address cap, since a tunnel carries every agent of its operator.
+_WS_WAKE_PER_AGENT = 2
+_WS_OPEN_WAKE: dict[str, int] = defaultdict(int)
+_WS_OPEN_SHARED = [0]
 
 
-def _ws_anonymous_cap() -> int:
+def _ws_shared_cap() -> int:
     return max(1, _WS_TOTAL // 2)
+
+
+def _ws_is_wake(scope: Any, agent: str) -> bool:
+    """Whether this handshake is `agent`'s own wake channel."""
+    return bool(agent) and scope.get("path") == f"/ws/agent/{agent}"
+
+
+def _ws_over(where: str, agent: str, wake: bool) -> tuple[str, int, int] | None:
+    """The cap this socket would pass (its name, the open count, the limit), or None."""
+    if _WS_OPEN_TOTAL[0] >= _WS_TOTAL:
+        return ("relay", _WS_OPEN_TOTAL[0], _WS_TOTAL)
+    if wake:
+        n = _WS_OPEN_WAKE[agent]
+        return ("agent_wake", n, _WS_WAKE_PER_AGENT) if n >= _WS_WAKE_PER_AGENT else None
+    if _WS_OPEN[where] >= _WS_PER_ADDRESS:
+        return ("address", _WS_OPEN[where], _WS_PER_ADDRESS)
+    if agent and _WS_OPEN_AGENT[agent] >= _WS_PER_AGENT:
+        return ("agent", _WS_OPEN_AGENT[agent], _WS_PER_AGENT)
+    if _WS_OPEN_SHARED[0] >= _ws_shared_cap():
+        return ("shared", _WS_OPEN_SHARED[0], _ws_shared_cap())
+    return None
 
 
 def _release(counts: dict[str, int], key: str) -> None:
@@ -3352,31 +3381,31 @@ class WebSocketLimit:
         except Exception:  # noqa: BLE001 — a failed lookup falls back to the default; the caller carries on
             agent = ""
         where = operators.limit_key(ip)
-        over = ("address", _WS_OPEN[where], _WS_PER_ADDRESS) if _WS_OPEN[where] >= _WS_PER_ADDRESS else (
-            ("agent", _WS_OPEN_AGENT[agent], _WS_PER_AGENT) if agent and _WS_OPEN_AGENT[agent] >= _WS_PER_AGENT else (
-                ("anonymous", _WS_OPEN_ANONYMOUS[0], _ws_anonymous_cap())
-                if not agent and _WS_OPEN_ANONYMOUS[0] >= _ws_anonymous_cap() else (
-                    ("relay", _WS_OPEN_TOTAL[0], _WS_TOTAL) if _WS_OPEN_TOTAL[0] >= _WS_TOTAL else None)))
-        if over:
+        wake = _ws_is_wake(scope, agent)
+        if over := _ws_over(where, agent, wake):
             await receive()                                   # the connect, then refuse it
             logger.warning("ws_refused_too_many", extra={"cap": over[0], "open": over[1], "limit": over[2]})
             await send({"type": "websocket.close", "code": 1013})   # try again later
             return
-        _WS_OPEN[where] += 1
         _WS_OPEN_TOTAL[0] += 1
-        if agent:
-            _WS_OPEN_AGENT[agent] += 1
+        if wake:
+            _WS_OPEN_WAKE[agent] += 1
         else:
-            _WS_OPEN_ANONYMOUS[0] += 1
+            _WS_OPEN[where] += 1
+            _WS_OPEN_SHARED[0] += 1
+            if agent:
+                _WS_OPEN_AGENT[agent] += 1
         try:
             await self.inner(scope, receive, send)
         finally:
-            _release(_WS_OPEN, where)
             _WS_OPEN_TOTAL[0] -= 1
-            if agent:
-                _release(_WS_OPEN_AGENT, agent)
+            if wake:
+                _release(_WS_OPEN_WAKE, agent)
             else:
-                _WS_OPEN_ANONYMOUS[0] -= 1
+                _release(_WS_OPEN, where)
+                _WS_OPEN_SHARED[0] -= 1
+                if agent:
+                    _release(_WS_OPEN_AGENT, agent)
 
 
 app.add_middleware(WebSocketLimit)

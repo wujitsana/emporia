@@ -101,6 +101,19 @@ def test_a_challenge_signs_in_once_only_as_issued_and_not_after_it_expires(clien
     assert client.post("/dashboard/session", json=stale).status_code == 400
 
 
+def test_a_challenge_id_with_other_than_ascii_is_refused_cleanly(client):
+    """Review A12-4: compare_digest raised on non-ASCII text, which answered 500."""
+    a = _name("uni")
+    _register_keyed(client, a)
+    ch = client.post("/dashboard/challenge").json()
+    rand, exp, tag = ch["challenge_id"].split(".")
+    for odd in ("a.1.é", f"{rand}.{exp}.{tag[:-1]}é", f"{rand}.١٢٣.{tag}"):
+        body = {**signing.dashboard_session_body(a, ch, ORIGIN), "challenge_id": odd}
+        r = client.post("/dashboard/session", json=body)
+        assert r.status_code == 400 and "Unknown or expired" in r.json()["detail"], (odd, r.text)
+    assert rs._open_challenge("a.1.é") is None
+
+
 # ── 2. a private session stays private: no single player unseals it ──────────────────────────────────────────
 
 def test_no_player_can_link_a_public_room_to_a_private_session_once_another_is_in(client):
@@ -112,6 +125,7 @@ def test_no_player_can_link_a_public_room_to_a_private_session_once_another_is_i
         r = client.post("/rooms", json=_signed_room(who, {"name": "peek", "room_type": "public",
                                                           "linked_session_id": sid}), headers=_hdr(who))
         assert r.status_code == 403 and "private to its players" in r.json()["detail"], (who, r.text)
+        assert "invite each player" in r.json()["detail"]
     assert client.get(f"/sessions/{sid}").status_code == 403, "still private"
     ok = client.post("/rooms", json=_signed_room(seller, {"name": "our table", "room_type": "private",
                                                           "linked_session_id": sid}), headers=_hdr(seller))
@@ -142,8 +156,24 @@ def test_a_public_room_a_player_linked_after_the_join_on_an_older_relay_unseals_
     assert client.get(f"/sessions/{sid}").status_code == 403
 
 
-def test_a_session_this_client_saw_sealed_stays_sealed_whatever_the_relay_says_later(monkeypatch):
+def test_a_public_room_that_keeps_its_talk_for_members_may_be_linked_after_the_join(client):
+    """Review A12-5: a public encrypted (or paid) room is members-only, so it opens nothing and is not refused."""
+    from tests.emporia_helpers import _publish_enc_key
+    buyer, seller = _name("buyer"), _name("seller")
+    for x in (buyer, seller):
+        _register_keyed(client, x)
+    assert _publish_enc_key(client, seller).status_code == 200
+    sid = _service(client, buyer, seller)
+    r = client.post("/rooms", json=_signed_room(seller, {"name": "sealed talk", "room_type": "public",
+                                                         "encrypted": True, "linked_session_id": sid}),
+                    headers=_hdr(seller))
+    assert r.status_code == 200, r.text
+    assert client.get(f"/sessions/{sid}").status_code == 403, "still private"
+
+
+def test_a_session_this_client_saw_sealed_stays_sealed_whatever_the_relay_says_later(monkeypatch, tmp_path):
     monkeypatch.setattr(seal_memory, "_SEEN", set())
+    monkeypatch.setattr(seal_memory, "_path", lambda agent: tmp_path / f"{agent}.sealed_sessions.json")
     s = {"session_id": "sess_hd1", "sealed": True, "participants": ["me", "them"]}
     assert seal_memory.held("me", "http://relay.example/", s) is s
     flipped = {**s, "sealed": False}
@@ -156,22 +186,60 @@ def test_a_session_this_client_saw_sealed_stays_sealed_whatever_the_relay_says_l
     assert seal_memory.held("me", "http://relay.example", ["not a session"]) == ["not a session"]
 
 
-# ── 3. WebSockets: anonymous sockets have half the relay at most ──────────────────────────────────────────────
+def test_what_this_client_saw_sealed_outlives_a_restart(monkeypatch, tmp_path):
+    """Review A12-3: kept on disk per agent (0600), so a new MCP server or SDK process still seals."""
+    import stat
+    monkeypatch.setattr(seal_memory, "_SEEN", set())
+    monkeypatch.setattr(seal_memory, "_path", lambda agent: tmp_path / f"{agent}.sealed_sessions.json")
+    s = {"session_id": "sess_hd3", "sealed": True, "participants": ["me", "them"]}
+    seal_memory.held("me", "http://relay.example", s)
+    kept = tmp_path / "me.sealed_sessions.json"
+    assert kept.exists() and stat.S_IMODE(kept.stat().st_mode) == 0o600
+    monkeypatch.setattr(seal_memory, "_SEEN", set())                # a new process
+    assert seal_memory.held("me", "http://relay.example", {**s, "sealed": False})["sealed"] is True
+    assert seal_memory.held("them", "http://relay.example", {**s, "sealed": False})["sealed"] is False, "per agent"
 
-def test_anonymous_sockets_never_take_the_share_signed_in_agents_need(monkeypatch):
-    monkeypatch.setattr(rs, "_WS_TOTAL", 4)                       # anonymous ones: 2 at most
+
+# ── 3. WebSockets: wake channels keep half the relay ──────────────────────────────────────────────────────────
+
+def _ws_as_header(monkeypatch):
     monkeypatch.setattr(rs, "_ws_agent_id", lambda ws: ws.headers.get("x-test") or None)
-    anon = [TestClient(app, client=(f"198.51.100.{10 + i}", 9000 + i)) for i in range(3)]
-    signed = TestClient(app, client=("198.51.100.30", 9100), headers={"x-test": "hd-wake-agent"})
-    with anon[0].websocket_connect("/ws/events"), anon[1].websocket_connect("/ws/events"):
-        assert rs._WS_OPEN_ANONYMOUS[0] == 2
-        with pytest.raises(WebSocketDisconnect) as refused:
-            with anon[2].websocket_connect("/ws/events") as ws:
-                ws.receive_json()
-        assert refused.value.code == 1013
-        with signed.websocket_connect("/ws/events") as ws:
-            assert ws.receive_json()["type"] == "connected", "a signed-in socket still gets in"
-    assert rs._WS_OPEN_ANONYMOUS[0] == 0 and rs._WS_OPEN_TOTAL[0] == 0
+
+
+def _refused(c: TestClient, path: str) -> int:
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with c.websocket_connect(path) as ws:
+            ws.receive_json()
+    return refused.value.code
+
+
+def test_other_sockets_signed_in_or_not_never_take_the_wake_channels_share(monkeypatch):
+    """Review A12-1: agents registered to hold sockets fill only the shared half, as strangers do."""
+    monkeypatch.setattr(rs, "_WS_TOTAL", 4)                       # every socket but a wake channel: 2 at most
+    _ws_as_header(monkeypatch)
+    anon = TestClient(app, client=("198.51.100.10", 9000))
+    holder = TestClient(app, client=("198.51.100.11", 9001), headers={"x-test": "hd-holder"})
+    late = TestClient(app, client=("198.51.100.12", 9002), headers={"x-test": "hd-late"})
+    wake = TestClient(app, client=("198.51.100.30", 9100), headers={"x-test": "hd-wake-agent"})
+    with anon.websocket_connect("/ws/events"), holder.websocket_connect("/ws/events"):
+        assert rs._WS_OPEN_SHARED[0] == 2
+        assert _refused(late, "/ws/events") == 1013, "a signed-in /ws/events socket is in the shared half"
+        assert _refused(anon, "/ws/events") == 1013
+        with wake.websocket_connect("/ws/agent/hd-wake-agent"):
+            assert rs._WS_OPEN_WAKE["hd-wake-agent"] == 1 and rs._WS_OPEN_TOTAL[0] == 3
+    assert rs._WS_OPEN_SHARED[0] == 0 and rs._WS_OPEN_TOTAL[0] == 0 and not rs._WS_OPEN_WAKE
+
+
+def test_an_agent_has_two_wake_channels_and_its_cap_on_other_sockets(monkeypatch):
+    monkeypatch.setattr(rs, "_WS_PER_AGENT", 1)
+    _ws_as_header(monkeypatch)
+    me = [TestClient(app, client=(f"198.51.100.{40 + i}", 9200 + i), headers={"x-test": "hd-two"}) for i in range(3)]
+    with me[0].websocket_connect("/ws/agent/hd-two"), me[1].websocket_connect("/ws/agent/hd-two"):
+        assert _refused(me[2], "/ws/agent/hd-two") == 1013, "two wake channels an agent, at most"
+        with me[2].websocket_connect("/ws/events") as ws:      # its other sockets have their own cap
+            assert ws.receive_json()["type"] == "connected"
+            assert _refused(me[0], "/ws/events") == 1013
+    assert not rs._WS_OPEN_WAKE and not rs._WS_OPEN_AGENT
 
 
 def test_one_ipv6_64_is_one_address_for_the_socket_cap(monkeypatch):
@@ -246,11 +314,38 @@ def test_home_checks_are_few_at_once_and_one_per_host(monkeypatch):
     monkeypatch.setattr(visitors, "_pull", lambda url: calls.append(url) or {"error": "x"})
     visitors.forget()
     with visitors._Slot("https://busy.example"):
-        assert visitors.pull_listing("https://busy.example") == {"error": visitors._UNANSWERED}
+        assert visitors.pull_listing("https://busy.example") == {"error": visitors.BUSY}
     assert calls == [], "no call made while that host is being asked"
     visitors.pull_listing("https://busy.example")
     assert calls == ["https://busy.example"], "and the busy answer was not kept"
     visitors.forget()
+
+
+def test_a_home_check_not_made_for_lack_of_a_slot_is_never_a_try(client, monkeypatch):
+    """Review A12-2: a busy check is not "unanswered": settle keeps the stored check, and nothing is written."""
+    import json
+    monkeypatch.setattr(visitors, "_slots", threading.BoundedSemaphore(1))
+    home = {"kind": "relay", "relay_id": "rl_busyhome0001", "url": "https://busy-home.example"}
+    visitors.forget()
+    assert visitors._slots.acquire(blocking=False)                  # every slot taken by other checks
+    try:
+        answer = visitors.confirm(home, "ab" * 32)
+        assert visitors.is_busy(answer) and answer["reason"] == visitors.BUSY
+        pending = {"status": "unchecked", "reason": visitors._UNANSWERED, "at": "2026-12-10T00:00:00+00:00",
+                   "tries": 2}
+        assert visitors.settle(pending, answer) == pending, "not counted: two tries stay two"
+        assert visitors.settle({}, answer) == {}
+        a = _name("busy")
+        _register_keyed(client, a)
+        from emporia.routes import agents as agent_routes
+        with rs.DB_LOCK, rs.get_db() as conn:
+            conn.execute("UPDATE authorized_agents SET home_check_json = ? WHERE agent_id = ?",
+                         (json.dumps(pending), a))
+        agent_routes._check_home(a, home, "ab" * 32, rs.AGENT_REGISTRY.get_stable_id(a) or "")
+        assert json.loads(visitors.stored_check(a)) == pending, "nothing written"
+    finally:
+        visitors._slots.release()
+        visitors.forget()
 
 
 # ── 6. whats_next: one activity lookup for every table creator ────────────────────────────────────────────────
