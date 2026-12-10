@@ -11,17 +11,21 @@ relay that is ahead is on the safe side of every round check (it only refuses mo
 thing in doubt: it is stepped (time sync, a person, a VM resumed), and a lag of 40 s measured before a step would
 be added for ever to a clock that is now right, so honest rounds would read as named late (a STOP on a client, a
 refusal on a relay). So each proof is stored as `round_time(R) - time.monotonic()`, a lower bound of (true time
-less monotonic time), and only the best one is kept: `floor() = time.monotonic() + best` is then the earliest the
-true time can be now, and `behind_s() = max(0, floor() - time.time())` is worked out on every call. A wall clock
-stepped forward to the right time reads 0 behind at once; one stepped back reads its new lag at once; no new
-reading is needed for either. Every proof only adds (`note`, `refresh`): nothing lowers a valid one, and a reading
-of drand's newest round that is a few seconds old cannot undo what a fresher signature proved.
+less monotonic time), carried forward as `time.monotonic() + bound`, less what the monotonic clock may have gained
+since (below): `floor()`, the earliest the true time can be now. `behind_s() = max(0, floor() - time.time())` is
+worked out on every call. A wall clock stepped forward to the right time reads 0 behind at once; one stepped back
+reads its new lag at once; no new reading is needed for either. Two proofs are kept, the one that proves the most
+(`best`) and the newest (`fresh`), and `floor()` reads the higher of the two. A later proof never lowers what the
+best one proves while it lasts, so a reading of drand's newest round that is a few seconds old cannot undo what a
+fresher signature proved; and when the best one ages out the newest is there, so a relay that reads drand every
+minute is never left with nothing.
 
 Why monotonic keeps it a lower bound: `time.monotonic()` never goes back and is not stepped with the wall clock,
 and where it stands still (on Linux it does not count time the machine is suspended) the floor only falls further
-below the true time, which is the safe side: a proof never claims more time has passed than has. The one
-assumption is that it does not run faster than true time: time sync disciplines its rate, and a machine with no
-sync at all gains seconds a day at the worst.
+below the true time, which is the safe side. What it can do is run fast, so each second of a proof's age is
+discounted by `DRIFT` (past its first `DRIFT_GRACE_S`), and a proof older than `PROOF_MAX_AGE_S` is dropped, not
+kept with a discount that keeps growing: a relay reads drand again well before then (`refresh`), and a client
+proves again with the next signature it checks.
 
 Why it matters: a relay whose clock is slow takes a void after the deal can be read (3 s), a turn's round that is
 already public (9 s) and a commitment that names a published round (30 s). Every one of those checks
@@ -49,10 +53,29 @@ log = logging.getLogger(__name__)
 #: stand-in signatures turns it off (tests/conftest.py `rand_testmode`), and the tests of the rule put it back.
 ANCHOR = True
 
-#: What the beacon has proven: `best`, the highest proven lower bound of (true time - `time.monotonic()`), None
-#: before any proof; the newest checked `round`; when this clock was last compared with drand's newest round
-#: (`read_at`, local unix time; None before the first `refresh`); and the lag last said in the log (`said`).
-_STATE: dict[str, Any] = {"best": None, "round": 0, "read_at": None, "said": 0.0}
+#: What the beacon has proven: `best`, the proof that proves the most, and `fresh`, the newest one, each None before
+#: any proof, else a pair (a lower bound of (true time - `time.monotonic()`), the monotonic time it was taken); the
+#: newest checked `round`; when this clock was last compared with drand's newest round (`read_at`, local unix time;
+#: None before the first `refresh`); and the lag last said in the log (`said`).
+_STATE: dict[str, Any] = {"best": None, "fresh": None, "round": 0, "read_at": None, "said": 0.0}
+
+#: How fast this machine's monotonic clock may run ahead of true time, as a fraction: 500 ppm (0.05 %). A proof is
+#: carried forward by the monotonic clock, so a fast one would raise "now" past the truth: each second of a proof's
+#: age is discounted by this much. Why 500 ppm: the quartz behind a computer's clock is made to within about 20 to
+#: 100 ppm; `time.monotonic()` (CLOCK_MONOTONIC on Linux) has its rate corrected by time sync along with the wall
+#: clock, which leaves a synced machine well under 1 ppm off; and 500 ppm is the largest rate error NTP corrects at
+#: all, so a clock further off is broken, not drifting. Five times the worst quartz and hundreds of times a synced
+#: machine; at most 0.57 s over a proof's whole life (`PROOF_MAX_AGE_S`), against round checks of 3 s and more.
+DRIFT = 500e-6
+#: A proof is trusted whole for its first minute, the time a relay with a beacon game open waits between two
+#: readings of drand: at `DRIFT` that is at most 0.03 s, a hundredth of the narrowest round check (the 3 s void
+#: cutoff). Each second past it is discounted, so the floor is never more than those 0.03 s above what `DRIFT`
+#: alone allows.
+DRIFT_GRACE_S = 60.0
+#: A proof older than this is dropped. Twice the longest a relay waits between readings of drand (ten minutes, with
+#: no beacon game open; a table created or started wakes it at once), so one reading that fails leaves no gap; a
+#: client proves again with each signature it checks.
+PROOF_MAX_AGE_S = 1200.0
 
 #: A lag above this is said aloud (the relay's log, `/health`, `emporia doctor`): one round.
 BEHIND_NOTE_S = float(rand.PERIOD_S)
@@ -75,20 +98,41 @@ def _mono() -> float:
 
 def reset() -> None:
     """Forget what was proven (tests, and nothing else)."""
-    _STATE.update(best=None, round=0, read_at=None, said=0.0)
+    _STATE.update(best=None, fresh=None, round=0, read_at=None, said=0.0)
     _AHEAD.clear()
+
+
+def _carried(proof: tuple[float, float] | None, at: float) -> float | None:
+    """What `proof` (bound, taken) proves of the true time at monotonic time `at`: its bound carried forward, less
+    `DRIFT` for each second of its age past `DRIFT_GRACE_S`. None for no proof, or one older than
+    `PROOF_MAX_AGE_S`."""
+    if proof is None:
+        return None
+    bound, taken = proof
+    age = at - taken
+    if age > PROOF_MAX_AGE_S:
+        return None
+    return at + bound - DRIFT * max(0.0, age - DRIFT_GRACE_S)
 
 
 def note(round_no: int, mono: float | None = None) -> None:
     """A signature of `round_no` was just checked against the chain's key (at monotonic time `mono`; now when
-    None): the true time was at least its publication time then. Kept when it proves more than the best proof so
-    far; a proof is never lowered."""
+    None): the true time was at least its publication time then. Kept as the newest proof, and as the best one
+    when it proves more now than the best one does."""
     if not ANCHOR:
         return
     _STATE["round"] = max(int(_STATE["round"]), int(round_no))
-    bound = rand.round_time(round_no) - (_mono() if mono is None else mono)
-    if _STATE["best"] is None or bound > _STATE["best"]:
-        _STATE["best"] = bound
+    at = _mono()
+    taken = at if mono is None else float(mono)
+    proof = (rand.round_time(round_no) - taken, taken)
+    proves = _carried(proof, at)
+    if proves is None:
+        return
+    fresh = _STATE["fresh"]
+    if _carried(fresh, at) is None or taken >= fresh[1]:
+        _STATE["fresh"] = proof
+    if (held := _carried(_STATE["best"], at)) is None or proves > held:
+        _STATE["best"] = proof
         _say_if_behind(behind_s())
 
 
@@ -104,10 +148,14 @@ def _say_if_behind(lag: float) -> None:
 
 
 def floor() -> float | None:
-    """The earliest the true time can be now, by what the beacon proved (None: nothing proven, or the correction
-    is off): the best proof, carried forward by the monotonic clock."""
-    best = _STATE["best"] if ANCHOR else None
-    return None if best is None else _mono() + float(best)
+    """The earliest the true time can be now, by what the beacon proved (None: nothing proven, every proof too old,
+    or the correction is off): the best and the newest proof, each carried forward by the monotonic clock less what
+    it may have gained (`_carried`), whichever proves more."""
+    if not ANCHOR:
+        return None
+    at = _mono()
+    held = [p for p in (_carried(_STATE["best"], at), _carried(_STATE["fresh"], at)) if p is not None]
+    return max(held) if held else None
 
 
 def behind_s() -> float:
