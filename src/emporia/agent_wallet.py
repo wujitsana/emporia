@@ -895,8 +895,24 @@ def _require_recordable(header: str, anchor: Any = None) -> None:
     paid_inflight.x402_authorization({"PAYMENT-SIGNATURE": header})
 
 
+def _check_fee_leg(requirement: dict, creator_amount: int, card: Any, max_cents: Any) -> None:
+    """Money audit M1: the fee leg about to be signed is checked here, against the relay's own signed card (its fee
+    address and bps) and the price its creator signed (`max_cents`, when known): the entry signed is the entry
+    checked, whatever else the relay listed. Runs in `sign_exact`, so a signer runs it too, on the card its caller
+    hands it (a card that does not verify is no card). Raises AgentWalletError."""
+    from emporia import payee
+    from emporia.identity import verify_relay_card
+    try:
+        signed = card if isinstance(card, dict) and verify_relay_card(card)["ok"] else None
+    except Exception:  # noqa: BLE001 - a card that cannot be checked is no card: the fee leg is refused
+        signed = None
+    cents = max_cents if isinstance(max_cents, int) and not isinstance(max_cents, bool) and max_cents >= 0 else None
+    if why := payee.fee_leg_problem(requirement, int(creator_amount or 0), signed, cents):
+        raise AgentWalletError(f"not paid: {why}")
+
+
 def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = False,
-               creator_amount: int = 0) -> str:
+               creator_amount: int = 0, card: Any = None, max_cents: int | None = None) -> str:
     """A relay's x402 402 body in, the PAYMENT-SIGNATURE value out — after the
     network allowlist and the per-payment cap.
 
@@ -908,7 +924,9 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
     `fee_leg`: the second payment of a paid entry, to the relay's published fee address (fees.py): `body`
     holds the fee requirement and `creator_amount` (atomic) the creator's share it goes with. It is paid
     only on the network the creator's share was, never above `PAYER_FEE_CAP_BPS` of the whole price, and
-    under the same per-payment and daily caps and approval as any payment."""
+    under the same per-payment and daily caps and approval as any payment. `card`: the relay's signed card,
+    and `max_cents`: the price the creator signed (if known): the fee leg is checked against both
+    (`_check_fee_leg`), and a fee leg with no card that checks out is not signed."""
     no_desktop_control("an x402 payment")
     from emporia import x402_payer
     challenge, requirement = _choose_requirement(agent_id, body, network)
@@ -916,6 +934,8 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
         # The requirement is chosen here, by the same rule as for a local wallet, shown to the operator as it is,
         # and handed to the signer alone (network pinned): what was approved is what gets signed.
         amount = positive_atomic(requirement.get("amount"), "amount the relay asks for")      # S-1: counted here
+        if fee_leg:
+            _check_fee_leg(requirement, creator_amount, card, max_cents)     # here first; the signer checks again
         pinned = dict(body)
         if isinstance(body.get("x402"), dict):
             pinned["x402"] = {**body["x402"], "accepts": [requirement]}
@@ -928,7 +948,8 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
              "pay_to": str(requirement.get("payTo") or "").lower(), "amount": str(amount)})
         with _remote_gate(amount):
             answer = r.call("x402", {"body": pinned, "network": requirement.get("network") or network,
-                                     "fee_leg": fee_leg, "creator_amount": creator_amount})
+                                     "fee_leg": fee_leg, "creator_amount": creator_amount,
+                                     **({"card": card, "max_cents": max_cents} if fee_leg else {})})
             header = answer["header"]
         _regate_actual(header, amount)
         if _is_svm(requirement):
@@ -953,6 +974,7 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
             raise AgentWalletError(
                 f"not paid: the relay's fee of {amount / 1e6:.4f} USDC is more than {PAYER_FEE_CAP_BPS / 100:g}% "
                 f"of the price ({(amount + creator_amount) / 1e6:.4f} USDC)")
+        _check_fee_leg(requirement, creator_amount, card, max_cents)
         payee = "the relay (its published fee address)"
     else:
         # P262: the address is the payee's own, signed by it — not just the relay's word.
@@ -984,10 +1006,12 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
         x402_payer.build_payment_payload(requirement, key, resource=challenge.get("resource"))))
 
 
-def sign_entry(agent_id: str, body: dict, network: str = "") -> dict[str, str]:
+def sign_entry(agent_id: str, body: dict, network: str = "", *, card: Any = None,
+               max_cents: int | None = None) -> dict[str, str]:
     """A relay's 402 body in, the payment headers out: PAYMENT-SIGNATURE, and for a paid entry that carries
     the relay's fee (`x402_fee`, fees.py) also PAYMENT-SIGNATURE-FEE, signed on the same network. Both are
-    signed or neither is: a refused fee leg gives the creator's daily charge back."""
+    signed or neither is: a refused fee leg gives the creator's daily charge back. `card` (the relay's signed
+    card) and `max_cents` (the price its creator signed) are what the fee leg is checked against."""
     from emporia.payments import extract_x402_payload
     header = sign_exact(agent_id, body, network)
     headers = {"PAYMENT-SIGNATURE": header}
@@ -999,7 +1023,7 @@ def sign_entry(agent_id: str, body: dict, network: str = "") -> dict[str, str]:
     try:
         headers["PAYMENT-SIGNATURE-FEE"] = sign_exact(
             agent_id, {"x402": fee}, accepted.get("network") or "", fee_leg=True,
-            creator_amount=int(accepted.get("amount") or 0))
+            creator_amount=int(accepted.get("amount") or 0), card=card, max_cents=max_cents)
     except BaseException:
         refund_daily(agent_id, int(accepted.get("amount") or 0))
         raise

@@ -470,9 +470,13 @@ def test_a_lost_answer_holds_the_id_and_only_that_id_is_ever_paid_to_that_agent(
     assert paid_inflight.pending(giver.profile_id) == [], "the record is gone once the relay says it landed"
 
 
-def test_a_held_blessing_whose_hold_has_run_out_is_retried_with_its_own_id_only(relay, chain):
-    """The first payment never settled (the relay refused it after a timeout); the hold has run out. The held id may be
-    paid again, and no other id may be paid until it is answered."""
+def test_a_held_blessing_whose_hold_has_run_out_is_retried_with_its_own_id_only(relay, chain, monkeypatch):
+    """The first payment never settled (the relay refused it after a timeout); the hold has run out and the chain shows
+    its authorization unused (money audit M3: the chain says so, not the clock). The held id may be paid again, and no
+    other id may be paid until it is answered."""
+    import time
+    monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a: (False, int(time.time()) + 10_000))
+
     async def scenario():
         giver, owner = await _pair(relay, chain)
         real = giver._bearer_request

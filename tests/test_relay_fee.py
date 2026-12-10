@@ -237,14 +237,16 @@ def wallet_env(tmp_path):
         yield tmp_path
 
 
-def test_the_wallet_signs_both_legs_of_an_entry_on_the_same_network(wallet_env):
+def test_the_wallet_signs_both_legs_of_an_entry_on_the_same_network(wallet_env, monkeypatch):
     pytest.importorskip("eth_account")
     import base64
     import json
 
-    from emporia import agent_wallet
+    from emporia import agent_wallet, identity
+    monkeypatch.setattr(identity, "verify_relay_card", lambda c: {"ok": True})
     agent_wallet.generate("fee_payer_one")
-    headers = agent_wallet.sign_entry("fee_payer_one", _entry_body(990_000, 10_000))
+    headers = agent_wallet.sign_entry("fee_payer_one", _entry_body(990_000, 10_000),
+                                      card={"fee_bps": 100, "fee_address": FEE_ADDRESS}, max_cents=100)
     assert set(headers) == {"PAYMENT-SIGNATURE", "PAYMENT-SIGNATURE-FEE"}
 
     def decode(h: str) -> dict:

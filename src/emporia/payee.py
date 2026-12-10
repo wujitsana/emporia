@@ -30,14 +30,22 @@ What it cannot do: on first contact a hostile relay can name its own agent as
 the payee of an offer it serves — trust on first use, as for every key here.
 A game offer's own signature (P241) names the seller's stable id; callers buying
 from one pass it as `expected_stable_id`. A paid Agora topic is checked
-the same way against its creator's signed settings since P278 (`topic_terms`);
-a paid room or topic the relay shows the payer only once it has joined (not
-advertised, no invite), or one made before it was signed, is paid on the
-payee's pin alone.
+the same way against its creator's signed settings since P278 (`topic_terms`).
+
+Money audit M2: a paid room or topic whose terms the relay will not show is not paid (`entry_terms`): the client
+cannot tell a room hidden from it from a relay that withholds the terms to lift the payee and price binding. Terms
+this client read and checked once are kept beside the pins, so a renewal whose card the relay shows no more is held
+to them.
+
+Money audit M8: the newest payout wallet a payee signed is the one paid (`check_pinned`). Per relay, the client keeps
+the newest signed wallet it has seen for each payee and network family, and refuses an older statement for another
+address (a wallet the payee has since replaced) when a relay serves one.
 """
 
 from __future__ import annotations
 
+import json
+import threading
 from collections.abc import Collection
 from typing import Any
 
@@ -92,7 +100,8 @@ def check_pinned(payee: Any, family: str, address: str, relay_url: str, *,
     """`check()`, then the payer's pin of the payee's handle on this relay: the
     first agent seen under a handle is pinned, and a later offer naming a
     different one under it is refused unless its own signed key log explains
-    the change (`identity.pinned_signing_key`)."""
+    the change (`identity.pinned_signing_key`). Last, the wallet must be the newest
+    one the payee signed that this client has seen on this relay (`_newest_wallet`)."""
     from emporia import identity
 
     label = check(payee, family, address, expected_stable_id=expected_stable_id, expected_agents=expected_agents)
@@ -103,22 +112,78 @@ def check_pinned(payee: Any, family: str, address: str, relay_url: str, *,
     if changed:
         raise PayeeError(f"{agent_id} on this relay is not the agent first seen under that name — "
                          f"refusing to pay; check its fingerprint with its operator")
+    _newest_wallet(payee, family, relay_url)
     return label
+
+
+# ── What this client keeps about payees and paid entries: one 0600 file beside the key pins ────────────────────
+_PINS_FILE_NAME = "payee_pins.json"
+_PINS_LOCK = threading.Lock()
+
+
+def _relay_host(relay_url: str) -> str:
+    from emporia import addresses
+    return addresses.canonical_host(addresses.host_of(relay_url))
+
+
+def _pins(section: str) -> dict[str, Any]:
+    from emporia import identity
+    try:
+        data = json.loads((identity.KEY_DIR / _PINS_FILE_NAME).read_text())
+    except (OSError, ValueError):
+        return {}
+    got = data.get(section) if isinstance(data, dict) else None
+    return got if isinstance(got, dict) else {}
+
+
+def _keep_pin(section: str, key: str, value: dict[str, Any]) -> None:
+    from emporia import identity
+    path = identity.KEY_DIR / _PINS_FILE_NAME
+    with _PINS_LOCK:
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        if not isinstance(data.get(section), dict):
+            data[section] = {}
+        data[section][key] = value
+        identity.KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        identity._write_secret_atomically(path, json.dumps(data, sort_keys=True, indent=1).encode())
+
+
+def _newest_wallet(payee: dict, family: str, relay_url: str) -> None:
+    """Money audit M8: a relay serves one signed wallet per family, and could serve one the payee signed before it
+    replaced it (a wallet it lost, or one that leaked). The newest signed `at` seen for (relay, payee, family) is
+    kept; a statement for another address that is not newer is refused. The same address signed again is fine."""
+    from emporia import wire
+    wallet = (payee.get("wallets") or {}).get(family) or {}
+    address, at = _norm(family, str(wallet.get("address") or "")), str(wallet.get("at") or "")
+    key = f"{_relay_host(relay_url)}|{payee.get('stable_id') or ''}|{family}"
+    held = _pins("wallets").get(key)
+    served, seen = wire.when_of(at), wire.when_of(str((held or {}).get("at") or "")) if isinstance(held, dict) else None
+    newer = bool(served and seen and served > seen)
+    if isinstance(held, dict) and held.get("address"):
+        if held["address"] != address and not newer:
+            raise PayeeError(f"the offer pays a {family} wallet {payee.get('agent_id') or 'the payee'} signed at "
+                             f"{at or 'an unknown time'}, but a newer one it signed (at {held.get('at')}) was shown "
+                             f"on this relay before: refusing to pay a wallet the payee has replaced")
+        if not newer:
+            return
+    if served:
+        _keep_pin("wallets", key, {"address": address, "at": at})
 
 
 def room_terms(room: Any, creator_key: str, key_changed: bool = False) -> tuple[set[str], int | None]:
     """P275: who a room's fee may pay — its creator — and the fee it signed. A
     room with no signed creation (made before P243, or stripped by the relay)
-    is refused: its fee would be the relay's word. `room` is `GET /rooms/{id}`, or None when the
-    relay would not show it (a private room neither advertised nor inviting the
-    payer): then nothing is expected. `creator_key` is the creator's pinned
-    key. Raises PayeeError when the relay shows terms the creator did not
-    sign. MCP and SDK both call this."""
+    is refused: its fee would be the relay's word. `room` is `GET /rooms/{id}`; None (the relay would not
+    show it) is refused too (money audit M2; `entry_terms` holds a renewal to terms read before).
+    `creator_key` is the creator's pinned key. Raises PayeeError when the relay shows terms the creator did not
+    sign. MCP and SDK both call this, through `entry_terms`."""
     from emporia.identity import verify_room_acts
     if not isinstance(room, dict):
-        # A private room neither advertised nor inviting this payer is hidden from it (P249): paid on the
-        # payee's own pin, as before.
-        return set(), None
+        raise PayeeError(_unshown("room", ""))
     creator = str(room.get("creator_id") or "")
     settings = verify_room_acts(room, creator_key)["settings"]
     if settings is False:
@@ -134,12 +199,11 @@ def room_terms(room: Any, creator_key: str, key_changed: bool = False) -> tuple[
 
 def topic_terms(topic: Any, creator_key: str, key_changed: bool = False) -> tuple[set[str], int | None]:
     """P278: `room_terms` for an Agora topic — its creator, and the fee it
-    signed (an unsigned topic is refused); nothing expected
-    when the relay would not show it. Raises PayeeError for terms the creator
-    did not sign."""
+    signed (an unsigned topic is refused, and so is one the relay would not
+    show). Raises PayeeError for terms the creator did not sign."""
     from emporia.identity import verify_topic_acts
     if not isinstance(topic, dict):
-        return set(), None
+        raise PayeeError(_unshown("topic", ""))
     creator = str(topic.get("creator_id") or "")
     settings = verify_topic_acts(topic, creator_key)["settings"]
     if settings is False:
@@ -149,6 +213,35 @@ def topic_terms(topic: Any, creator_key: str, key_changed: bool = False) -> tupl
         raise PayeeError(f"topic {topic.get('slug')} carries no creation signed by {creator or 'its creator'} "
                          f"(or {creator or 'its creator'}'s key could not be fetched) — refusing to pay its fee")
     return {creator}, int(topic.get("entry_fee_cents") or 0)
+
+
+def _unshown(kind: str, ident: str) -> str:
+    what = f"{kind} {ident}" if ident else f"this {kind}"
+    return (f"the relay would not show {what}'s terms (who its fee pays, and the fee its creator signed), so they "
+            f"cannot be checked, and nothing was paid. If you were never shown this {kind}, ask its creator for an "
+            f"invite; otherwise try again later")
+
+
+def entry_terms(kind: str, ident: str, relay_url: str, shown: Any, creator_key: str = "",
+                key_changed: bool = False) -> tuple[set[str], int]:
+    """Money audit M2: who a paid room's or topic's fee may pay and the fee its creator signed, for `kind`
+    "room" or "topic". `shown` is what the relay served for it (`GET /rooms/{id}`, `GET /agoras/topics/{slug}`), or
+    None when it would not show it. Terms shown are checked (`room_terms`, `topic_terms`) and kept for this relay;
+    terms not shown are the ones this client checked before (a renewal whose card the relay does not serve to the
+    payer), else the entry is refused (PayeeError): a relay that withholds them would otherwise lift the payee and
+    price binding. MCP and SDK both call this."""
+    key = f"{_relay_host(relay_url)}|{kind}:{ident}"
+    if isinstance(shown, dict):
+        payees, fee = (room_terms if kind == "room" else topic_terms)(shown, creator_key, key_changed)
+        _keep_pin("terms", key, {"payees": sorted(payees), "fee_cents": fee})
+        return payees, fee
+    held = _pins("terms").get(key)
+    if isinstance(held, dict) and isinstance(held.get("payees"), list) and held["payees"]:
+        try:
+            return {str(p) for p in held["payees"]}, int(held.get("fee_cents") or 0)
+        except (TypeError, ValueError):
+            pass
+    raise PayeeError(_unshown(kind, ident))
 
 
 def within_signed_fee(amount_atomic: int, max_cents: int | None) -> str:

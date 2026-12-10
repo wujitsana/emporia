@@ -43,7 +43,8 @@ def test_a_room_fee_pays_its_creator_at_most_the_fee_it_signed(client):
         payee.room_terms({**room, "entry_fee_cents": 900}, key)          # the relay raised the fee
     with pytest.raises(payee.PayeeError, match="did not sign"):
         payee.room_terms(room, identity.get_public_key_hex("someone_else_pb"))
-    assert payee.room_terms(None, "") == (set(), None)                   # not shown to this payer: as before
+    with pytest.raises(payee.PayeeError, match="would not show"):        # money audit M2: not shown, not paid
+        payee.room_terms(None, "")
     # A paid room's card, shown before joining, leaves out the game it is tied to — still its creator's.
     card = {k: v for k, v in room.items() if k != "linked_session_id"} | {"card_only": True}
     assert payee.room_terms(card, key) == ({"pb_owner"}, 150)

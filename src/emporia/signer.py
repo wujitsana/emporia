@@ -1010,6 +1010,9 @@ def _creator_leg_for_fee(agent_id: str, network: str) -> tuple[int, tuple]:
 
 
 def _x402(body: dict):
+    """A fee leg is also checked here against the relay's signed card the caller hands over (`card`) and the price
+    its creator signed (`max_cents`), as the agent's side checked it (`agent_wallet._check_fee_leg`, money audit M1):
+    a fee leg without a card that checks out, or to an address off the card, is refused."""
     fee_leg = bool(body.get("fee_leg"))
 
     def go(aid: str) -> str:
@@ -1017,7 +1020,8 @@ def _x402(body: dict):
         if fee_leg:
             creator, used = _creator_leg_for_fee(aid, body.get("network", ""))
         header = agent_wallet.sign_exact(aid, body["body"], body.get("network", ""), fee_leg=fee_leg,
-                                         creator_amount=creator)
+                                         creator_amount=creator, card=body.get("card"),
+                                         max_cents=body.get("max_cents"))
         if fee_leg:
             with _LOCK:
                 if used in _CREATOR_LEGS.get(aid, []):

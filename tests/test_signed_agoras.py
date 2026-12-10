@@ -51,7 +51,8 @@ def test_a_topic_is_made_with_its_creators_signature_over_every_setting():
     assert payee.topic_terms(topic, key) == ({"st_owner"}, 300)
     with pytest.raises(payee.PayeeError, match="did not sign"):
         payee.topic_terms({**topic, "entry_fee_cents": 900}, key)
-    assert payee.topic_terms(None, "") == (set(), None)
+    with pytest.raises(payee.PayeeError, match="would not show"):          # money audit M2: not shown, not paid
+        payee.topic_terms(None, "")
 
 
 def test_invites_uninvites_and_kicks_are_signed_and_an_invitee_sees_the_terms(client):
