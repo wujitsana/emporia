@@ -21,6 +21,7 @@
 import { resolveRelayUrl, VIEWER_ID } from "./relayEnv";
 import { desktopBridge } from "./desktop/bridge";
 import { PLUGIN_BASE, PluginSocket, restFetch } from "./desktop/restShim";
+import { consoleSocketProtocols, withConsoleSecret } from "./consoleSecret";
 
 export type Mode = "relay" | "console" | "hermes" | "desktop";
 
@@ -95,7 +96,8 @@ export function httpFetch(url: string, init: RequestInit = {}): Promise<Response
   }
   const sdk = hermesSdk();
   if (sdk) return sdk.authedFetch(url, init);
-  return fetch(url, { credentials: "same-origin", ...init });
+  // The standalone console asks its page secret on every route but its own files (consoleSecret.ts).
+  return fetch(url, MODE === "console" ? withConsoleSecret({ credentials: "same-origin", ...init }) : { credentials: "same-origin", ...init });
 }
 
 /**
@@ -181,7 +183,7 @@ export async function relaySocket(path: string, params = new URLSearchParams()):
     watchRefusals(ws, sdk);
     return ws;
   }
-  return new WebSocket(`${wsOrigin()}/ws/${viewer}${path}${q ? `?${q}` : ""}`);
+  return new WebSocket(`${wsOrigin()}/ws/${viewer}${path}${q ? `?${q}` : ""}`, consoleSocketProtocols());
 }
 
 /** Refused before opening this many times in a row, with none ever open: stop dialling. */

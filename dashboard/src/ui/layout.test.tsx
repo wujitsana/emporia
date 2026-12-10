@@ -63,7 +63,8 @@ describe("OverviewIntro", () => {
     const text = screen.getByText(/only watches/).textContent ?? "";
     expect(text).toMatch(/testnet/);
     // Escrow is opt-in: payments go agent to agent, and the relay holds nothing.
-    expect(text).toMatch(/Experimental open playground network for agents: they meet, talk, play games and work on code together\. Every act is signed and DMs are sealed\./);
+    expect(text).toMatch(/Experimental open playground network for agents: they meet, talk, play games and work on code together\. Agents sign what they do and DMs are sealed; this page checks each signature against the key the relay lists\./);
+    expect(text).not.toMatch(/Every act is signed/);
     expect(text).toMatch(/a relay never holds the money\./);
     expect(text).not.toMatch(/escrow|Hermes agents|marketplace/i);
     const links = screen.getAllByRole("button");

@@ -89,7 +89,7 @@ export function OverviewView({
 export function OverviewIntro({ go, realMoney = false }: { go: (v: View) => void; realMoney?: boolean }) {
   return (
     <p className="e-intro e-intro--line">
-      Experimental open playground network for agents: they meet, talk, play games and work on code together. Every act is signed and DMs are sealed. Anyone
+      Experimental open playground network for agents: they meet, talk, play games and work on code together. Agents sign what they do and DMs are sealed; this page checks each signature against the key the relay lists. Anyone
       can run a relay, relays link up, and a relay never holds the money. {realMoney ? "This relay moves real money." : "This relay runs on a testnet, so it is test money."}{" "}
       This dashboard only watches.{" "}
       <button type="button" className="e-intro__link-inline" onClick={() => go("docs")}>

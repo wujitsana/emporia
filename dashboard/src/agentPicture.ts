@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "./encoding";
 import { VIEWER_ID } from "./relayEnv";
-import { consoleUrl, httpFetch, IN_HERMES, VIA_CONSOLE } from "./transport";
+import { consoleUrl, httpFetch, VIA_CONSOLE } from "./transport";
 
 const STABLE = /^(?:0x)?[0-9a-f]{64}$/i;
 
@@ -48,16 +48,33 @@ const NO_PICTURE_RETRY_MS = 60_000;
 
 function notify(): void { listeners.forEach((f) => f()); }
 
+/** The image types a picture may be, by the console's own reading of its bytes (console/chain.py `sniff_image`). */
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"]);
+
+function base64Of(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/**
+ * An outsider's image (an on-chain picture) as a `data:` address for an `<img>`, or null when it is not one of the
+ * image types above. Never a `blob:` address: a blob has this page's origin, so an SVG opened from it in a new tab
+ * ("Open image in new tab", a drag to the tab bar) would run as a page of the Hermes dashboard. A `data:` document
+ * has no origin of anyone's, and browsers do not open one as a top-level page from a link.
+ */
+export async function imageDataUrl(b: Blob): Promise<string | null> {
+  const type = b.type.split(";")[0].trim().toLowerCase();
+  if (!IMAGE_TYPES.has(type)) return null;
+  return `data:${type};base64,${base64Of(new Uint8Array(await b.arrayBuffer()))}`;
+}
+
 async function fetchPicture(stable: string): Promise<string | null> {
   try {
-    const path = consoleUrl(`/chain-picture/${encodeURIComponent(VIEWER_ID ?? "")}?stable=${stable}`);
-    const r = await httpFetch(path);
+    const r = await httpFetch(consoleUrl(`/chain-picture/${encodeURIComponent(VIEWER_ID ?? "")}?stable=${stable}`));
     if (r.status !== 200) return null;
-    const b = await r.blob();
-    if (!b.type.startsWith("image/")) return null;
-    // Inside a host the bytes came through its authed fetch and are shown from a blob; on the console's own page the
-    // same-origin route is the image's address (the page's policy allows images from this origin only, not blob:).
-    return IN_HERMES ? URL.createObjectURL(b) : path;
+    // Fetched with the page's credentials (the host's sign-in, or the console's page secret) and shown as data:.
+    return await imageDataUrl(await r.blob());
   } catch {
     return null;
   }
@@ -71,9 +88,7 @@ function ensure(stable: string): void {
   const entry: Entry = e ?? { url: null, at: 0, stale: false, pending: null };
   entries.set(stable, entry);
   entry.pending = fetchPicture(stable).then((url) => {
-    const old = entry.url;
     Object.assign(entry, { url, at: Date.now(), stale: false, pending: null });
-    if (old && old !== url && old.startsWith("blob:")) URL.revokeObjectURL(old);
     notify();
   });
 }
@@ -85,7 +100,7 @@ export function refreshChainPictures(): void {
   notify();
 }
 
-/** The address (a local object URL of the console's image) of this agent's proven on-chain picture, or null. */
+/** The address (a `data:` URL of the console's image) of this agent's proven on-chain picture, or null. */
 export function useChainPicture(stable: string): string | null {
   const live = VIA_CONSOLE && !!VIEWER_ID && !!stable;
   const [, tick] = useState(0);
@@ -101,7 +116,6 @@ export function useChainPicture(stable: string): string | null {
 
 /** For tests. */
 export function resetPicturesForTests(): void {
-  entries.forEach((e) => { if (e.url?.startsWith("blob:")) URL.revokeObjectURL(e.url); });
   entries.clear();
   known.clear();
 }

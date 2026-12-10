@@ -56,16 +56,20 @@ describe("the avatar", () => {
     const { container, findByTestId } = render(<AgentMoireAvatar agentId="beta" stableId={STABLE} link={false} />);
     expect(container.querySelector("svg")).not.toBeNull();   // the everyday picture first
     const img = await findByTestId("avatar-onchain");
-    expect(img.getAttribute("src")).toBe("blob:chain-picture");
+    expect(img.getAttribute("src")).toBe("data:image/png;base64,iVBORw==");
     expect(img.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(transport.httpFetch.mock.calls[0][0]).toBe(`/chain-picture/me?stable=${STABLE}`);   // the cache-only route
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
-  it("outside a host the image's address is the console's own route (the page's policy allows no blob: images)", async () => {
-    transport.hermes = false;
-    transport.httpFetch.mockResolvedValue(png());
-    const { findByTestId } = render(<AgentMoireAvatar agentId="beta" stableId={STABLE} link={false} />);
-    expect((await findByTestId("avatar-onchain")).getAttribute("src")).toBe(`/chain-picture/me?stable=${STABLE}`);
+  it("in a host and on the console's own page alike, an outsider's SVG is a data: image, never a blob: page of this origin", async () => {
+    for (const hermes of [true, false]) {
+      cleanup(); resetPicturesForTests();
+      transport.hermes = hermes;
+      transport.httpFetch.mockResolvedValue(new Response('<svg xmlns="http://www.w3.org/2000/svg"/>', { status: 200, headers: { "content-type": "image/svg+xml" } }));
+      const { findByTestId } = render(<AgentMoireAvatar agentId="beta" stableId={STABLE} link={false} />);
+      expect((await findByTestId("avatar-onchain")).getAttribute("src")?.startsWith("data:image/svg+xml;base64,")).toBe(true);
+    }
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 

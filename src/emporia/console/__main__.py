@@ -113,9 +113,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     token = secrets.token_urlsafe(24)
-    console = Console(key_dirs, args.relay_url, session_token=token)
+    console = Console(key_dirs, args.relay_url, session_token=token, port=args.port)
     print(f"Emporia console for {', '.join(sorted(found))} → relay {args.relay_url}")
-    print("Open (once; it sets a session cookie for this browser):")
+    print("Open (once; it signs in this browser):")
     print(f"  http://127.0.0.1:{args.port}/session?key={token}")
     uvicorn.run(build_app(console, ui_dir=_ui_dir()), host="127.0.0.1", port=args.port,
                 log_level="warning")

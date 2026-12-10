@@ -91,7 +91,8 @@ export function ThreadPane({
     if (liveEvent?.type === "dm_received" && liveEvent.thread_id === thread.thread_id) loadMsgs();
   }, [liveEvent, thread.thread_id, loadMsgs]);
 
-  // P23-4: pubkeys for verifyMessageSignature() — the two participants.
+  // P23-4: pubkeys for verifyMessageSignature() — the two participants. Each is the key the relay lists (nothing is
+  // pinned on this machine yet), so the mark says "key from relay" and no more (RoomMarks.signedTitle).
   const senders = [...new Set(messages.map((m) => m.sender_id))].sort().join("|");
   useEffect(() => {
     const lifetime = new AbortController();
@@ -123,7 +124,7 @@ export function ThreadPane({
         note={body !== undefined ? "opened here" : looksLikeEncryptedEnvelope(m.content) ? "sealed" : undefined}
         model={postParts(body ?? m.content)?.model ?? null}
         verified={m.deleted_at ? null : verifyMessageSignature("dm", thread.thread_id, m, pubkeys[m.sender_id] ?? "")}
-        replayed={m.replayed} />,
+        replayed={m.replayed} sender={m.sender_id} />,
     };
   });
 

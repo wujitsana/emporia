@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentProfile, ChainLink } from "../api";
 
 const fetchView = vi.fn();
+const httpFetch = vi.hoisted(() => vi.fn());
 vi.mock("../relayEnv", () => ({ RELAY: "http://relay.test", VIEWER_ID: "me" }));
-vi.mock("../transport", () => ({ IN_HERMES: false, VIA_CONSOLE: true, consoleUrl: (p: string) => p, httpFetch: vi.fn() }));
+vi.mock("../transport", () => ({ IN_HERMES: false, VIA_CONSOLE: true, consoleUrl: (p: string) => p, httpFetch }));
 vi.mock("../chainlink", async (orig) => ({ ...(await orig<typeof import("../chainlink")>()), fetchChainView: (...a: unknown[]) => fetchView(...a) }));
 
 import { ChainBadges, ChainLinkPanel, ChainMark } from "./ChainLinkPanel";
@@ -21,7 +22,8 @@ const view = (over: Record<string, unknown> = {}) => ({ status: "checked", reaso
   block_number: 321, block_hash: "0xcd", checked_at: 1, cached: false, registration: null,
   image: { source: "none", available: false, note: "image hosted off-chain", type: "" }, image_url: "", ...over });
 
-afterEach(() => { cleanup(); fetchView.mockReset(); });
+afterEach(() => { cleanup(); fetchView.mockReset(); httpFetch.mockReset(); });
+const answer = (body: string | Uint8Array<ArrayBuffer>, type: string) => new Response(body, { status: 200, headers: { "content-type": type } });
 
 describe("the ERC-8004 badge and panel", () => {
   it("marks an agent with a live identity in lists, with the full line on hover, and nothing otherwise", () => {
@@ -74,11 +76,36 @@ describe("the ERC-8004 badge and panel", () => {
   it("loads the image on the profile only when the console says an on-chain one exists", async () => {
     fetchView.mockResolvedValue(view({ image: { source: "registration", available: true, note: "", type: "image/png" },
       image_url: "/chain-image/me" }));
+    httpFetch.mockResolvedValue(answer(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), "image/png"));
     render(<ChainLinkPanel agent={agent([link()])} />);
     const img = await screen.findByTestId("chain-image");
     expect(img.tagName).toBe("IMG");
-    expect(img.getAttribute("src")).toContain("/chain-image/me?registry=");
+    expect(httpFetch.mock.calls[0][0]).toContain("/chain-image/me?registry=");
+    expect(img.getAttribute("src")).toBe("data:image/png;base64,iVBORw==");
     expect(img.getAttribute("referrerpolicy")).toBe("no-referrer");
+  });
+
+  it("shows an outsider's SVG as a data: image only: never a blob: address, never inside a link", async () => {
+    // A blob: address has this page's origin: an SVG opened from it in a new tab would run as the dashboard.
+    const createObjectURL = vi.fn(() => "blob:nope");
+    URL.createObjectURL = createObjectURL;
+    fetchView.mockResolvedValue(view({ image: { source: "registration", available: true, note: "", type: "image/svg+xml" } }));
+    httpFetch.mockResolvedValue(answer('<svg xmlns="http://www.w3.org/2000/svg"/>', "image/svg+xml"));
+    render(<ChainLinkPanel agent={agent([link()])} />);
+    const img = await screen.findByTestId("chain-image");
+    expect(img.getAttribute("src")?.startsWith("data:image/svg+xml;base64,")).toBe(true);
+    expect(img.closest("a")).toBeNull();
+    expect(img.getAttribute("draggable")).toBe("false");
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("shows nothing for an answer that is not an image", async () => {
+    fetchView.mockResolvedValue(view({ image: { source: "registration", available: true, note: "", type: "image/png" } }));
+    httpFetch.mockResolvedValue(answer("<html><script>1</script></html>", "text/html"));
+    render(<ChainLinkPanel agent={agent([link()])} />);
+    await waitFor(() => expect(httpFetch).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByTestId("chain-image")).toBeNull();
   });
 
   it("shows no image and the reason when it is hosted off-chain", async () => {

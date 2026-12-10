@@ -15,14 +15,17 @@ import httpx
 
 from emporia.console.agents import LocalAgent, dashboard_sign_in
 
-# Hop-by-hop and identity headers never forwarded in either direction.
-_DROP = {"host", "connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade",
-         "proxy-authorization", "authorization", "x-emporia-authorization",
-         "x-emporia-agent-id", "cookie", "set-cookie", "content-length", "content-encoding",
-         # The caller's own encodings (the Hermes host's client offers br) are not ours to accept: this
-         # client decodes what it asks for itself (httpx's default), and a body it cannot decode would be
-         # passed on as bytes the tab reads as broken JSON. Behind a CDN that compresses, it did.
-         "accept-encoding"}
+#: The only request headers passed on to the relay (possibly someone else's): what the read needs, nothing that
+#: names the person's browser (User-Agent, Accept-Language, Referer, Origin, sec-ch-*), nothing of this machine's
+#: (the console's per-start secret, cookies) and no identity (the console signs in itself). Not Accept-Encoding
+#: either: this client decodes what it asks for (httpx's default); a body it cannot decode reached the tab as broken
+#: JSON once, behind a CDN that compresses.
+_FORWARD = {"accept", "content-type", "if-none-match", "if-modified-since"}
+
+
+def forwarded_headers(headers: dict[str, str]) -> dict[str, str]:
+    """The browser's request headers the relay gets: the allowlist above, nothing else."""
+    return {k: v for k, v in headers.items() if k.lower() in _FORWARD}
 
 
 def session_refused(r: httpx.Response) -> bool:
@@ -77,7 +80,7 @@ class RelayClient:
                       headers: dict[str, str], body: bytes) -> httpx.Response:
         """One request to the relay as `agent`, re-signing once if refused."""
         url = f"{self.relay_url}/{path.lstrip('/')}" + (f"?{query}" if query else "")
-        sent = {k: v for k, v in headers.items() if k.lower() not in _DROP}
+        sent = forwarded_headers(headers)
         for attempt in (0, 1):
             sent["Authorization"] = f"Bearer {await self.token(agent, fresh=attempt == 1)}"
             try:
