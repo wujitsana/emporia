@@ -41,6 +41,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from emporia import rand, rand_game
+from emporia.beacon_game import BeaconGame, Draws, Public, Turn
 from emporia.game_kit import clock
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -312,23 +313,6 @@ def _view(data: dict[str, Any]) -> dict[str, Any] | None:
             "drops_left": {p: data["drops"] - sum(1 for m in moves if m["by"] == p) for p in seats}}
 
 
-def _draw(data: dict[str, Any], view: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The beacon round the game waits on now, and whether it is stored: the opening's before the opening is drawn,
-    then the gate's. `due_at` is when the round is expected (the beacon's own cadence), an expectation and never a
-    deadline; the relay that serves the view adds `seen_at`, when it read the round (an observation). None when
-    nothing is waited on (over, or a turn with one channel open)."""
-    if data.get("ended") or data.get("voided"):
-        return None
-    if view is None:
-        rnd = (data.get("rand") or {}).get("round")
-        stored = bool(_sig(data, rnd))
-    else:
-        rnd, stored = view["gate_round"], view["gate_ready"]
-    if not rnd or (view is not None and not view["needs_gate"]):
-        return None
-    return rand_game.draw_view(rnd, stored)
-
-
 def badge_facts(data: dict[str, Any]) -> dict[str, Any]:
     """What the quests read from a finished game, replayed from the stored opening and moves alone (nothing
     self-reported): `ending` ("four", "threes", "level" or "coin"), `second_mover` (the winner moved second) and
@@ -355,15 +339,18 @@ def badge_facts(data: dict[str, Any]) -> dict[str, Any]:
 
 
 @register_module
-class SpillwayModule(InteractionModule):
+class SpillwayModule(BeaconGame, InteractionModule):
     MODULE_TYPE = "emporia:spillway:v1"
+    #: The opening and the first mover come from the table's round; each drop names the round the next gate is
+    #: drawn from. Nothing is hidden.
+    DRAWS = Draws(table=[Public("opening"), Public("first")], turn=Turn("drop", log="moves"),
+                  words={"last_round": "the round the last gate was drawn from"})
     QUEST_KIND = "chance"      # games pack: free, zero-sum, counted as a set play
     QUEST_ORDER = 7
     QUEST_FACTS = {"second_mover": False, "shut_block": False}
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = MAX_PARTICIPANTS = 2
     TIMED = True
-    USES_RAND = True
     REPLAY_WITH_RAND = True
     TURN_ORDER = False         # a void is either player's; drops are checked in turn here, as liar's dice does
     ZERO_SUM = True
@@ -459,39 +446,15 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
 
     # ── the beacons ───────────────────────────────────────────────────────────
 
-    def beacon_round(self, state: SessionState) -> int | None:
-        """The round the relay must store now: the game's own, then the one the last move named (when a gate is
-        to be drawn from it)."""
-        d = state.data
-        r = d.get("rand") or {}
-        if len(state.metadata.get("participants", [])) < 2 or d.get("ended") or d.get("voided") or not r.get("round"):
-            return None
-        if not r.get("beacon_sig"):
-            return r["round"]
-        moves = d.get("moves") or []
-        if not moves:
-            return None
-        need = moves[-1]["round"]
-        view = _view(d)
-        if view is None or not view["needs_gate"]:
-            return None
-        return need if not _sig(d, need) else None
-
-    def with_beacon(self, state: SessionState, round_no: int, sig: str) -> SessionState:
-        r = rand_game.with_beacon(state.data["rand"], round_no, sig)
-        return SessionState(data={**state.data, "rand": r}, current_agent=state.current_agent,
-                            step_number=state.step_number, metadata=state.metadata)
-
-    def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
-                  now_ts: float) -> dict[str, Any]:
-        """A drop names the round the next gate is drawn from: five rounds ahead of now, later than the round the
-        last move (or the game) named, and no earlier than the relay's `name_round` when `data` is the state as
-        served (`rand_game.fill_turn_round`). The agent types only the channel."""
-        if action_type != "drop":
-            return payload
-        moves = data.get("moves") or []
-        last = moves[-1]["round"] if moves else (data.get("rand") or {}).get("round") or 0
-        return rand_game.fill_turn_round(payload, now_ts, after=last, served=data.get("name_round"))
+    def draw_rounds(self, data: dict[str, Any]) -> list[int | None]:
+        """The round the game waits on now: its own until the opening is dealt, then the one the last move named,
+        when a gate is to be drawn from it (none with one channel open, and none once the game is over)."""
+        if data.get("ended") or data.get("voided"):
+            return []
+        view = _view(data)
+        if view is None:
+            return [(data.get("rand") or {}).get("round")]
+        return [view["gate_round"]] if view["needs_gate"] else []
 
     def turn_watch(self, data: dict[str, Any], me: str, now_ts: float) -> dict[str, Any] | None:
         """The other player's moves and the round each named for the next gate; `open` while the other player is to
@@ -506,28 +469,28 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
         waits = view["to_move"]
         return {"open": f"move {view['n']}" if waits and waits != me else None, "named": named}
 
-    def first_to_move(self, data: dict[str, Any]) -> list[str]:
-        """The beacon picks the first mover: only that player is told it is their turn, once the draw is stored."""
+    def to_move(self, data: dict[str, Any]) -> str | None:
+        """The beacon picks the first mover, so only that player is told it is their turn (`first_to_move`): who
+        moves now, None until the draw is stored and once the game is over."""
         view = _view(data)
-        return [view["to_move"]] if view and view["to_move"] else []
+        return view["to_move"] if view else None
 
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
+        """The board as it stands, and `draw`: the beacon round the game waits on now and whether it is stored (the
+        opening's before the opening is drawn, then the gate's; none once it is over or with one channel open)."""
         view = _view(data)
-        draw = _draw(data, view)
+        draw = self.draw_shown(data)
         if view is None:
-            return {"draw": draw} if draw else {}
+            return draw
         gate_round = view["gate_round"]
-        last = view["last_round"] or 0
-        out: dict[str, Any] = {
+        return {
             "opening": view["opening"], "board": board_rows(view["grid"]), "to_move": view["to_move"],
             "gate": view["gate"], "gate_ready": view["gate_ready"], "open": view["open"],
             "drops_left": view["drops_left"], "gate_round": gate_round,
             "gate_at": clock.iso(rand.round_time(gate_round)) if gate_round else None,
-            "name_round": max(rand.client_turn_round(rand_game.beacon_now()), int(last) + 1),
+            "name_round": rand_game.name_round(view["last_round"]),
+            **draw,
         }
-        if draw:
-            out["draw"] = draw
-        return out
 
     # ── moves ─────────────────────────────────────────────────────────────────
 
@@ -556,14 +519,8 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             if view["gate"] == ch:
                 return f"channel {ch} is shut this turn (the gate): drop in one of {view['open']}"
         if "round" in move:
-            local_ts = clock.now().timestamp()
-            now_ts = rand_game.beacon_now(local_ts)       # too early by the corrected clock, too far by the recorded one
-            if why := rand.turn_round_problem(now_ts, move["round"], local_ts):
-                return why
             last = view["last_round"] if view is not None else None
-            if last and move["round"] <= last:
-                return (f"round {move['round']} must be later than the round the last gate was drawn from "
-                        f"({last}). Send round {max(rand.client_turn_round(now_ts), last + 1)}")
+            return rand_game.turn_round_problem(move["round"], last, words=self.DRAWS.words)
         return ""
 
     def validate_action(self, state: SessionState, action: SessionAction) -> tuple[bool, str]:
@@ -571,13 +528,13 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
         if data.get("voided"):
             return False, "This game was voided"
         if action.action_type == "void":
-            why = rand_game.void_problem(data, action.payload, bool(data.get("ended")))
+            why = self.void_problem(data, action.payload)
             return (False, why) if why else (True, "")
         if data.get("ended"):
             return False, "The game is over"
         if action.action_type != "drop":
             return False, 'Send "drop" (payload {"channel": 1-6}) or, before the round is published, "void"'
-        if why := rand_game.not_dealt_problem(data):
+        if why := self.not_dealt_problem(data):
             return False, why
         view = _view(data)
         if view is None:
@@ -734,8 +691,7 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
         n = len(data.get("moves") or [])
         if view is None or not view["gate_ready"]:     # the relay has not read the round: it waits (nobody is timed out), and ends it only if it is lost
             rnd = view["gate_round"] if view else (data.get("rand") or {}).get("round")
-            lost = rand_game.beacon_lost(rnd, clock.now().timestamp())
-            return (True, rand_game.beacon_lost_outcome(rnd, moves=n)) if lost else (False, {})
+            return self.lost_round_end(rnd, clock.now().timestamp(), moves=n)
         if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0: return False, {}
         late, winner = view["to_move"], next(p for p in participants if p != view["to_move"])
         return True, final_outcome(winner, "won", "timeout", reason=f"{late} did not move in time", points={winner: 1, late: -1}, moves=n)
