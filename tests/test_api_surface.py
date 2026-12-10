@@ -125,6 +125,7 @@ def test_the_fixture_is_not_empty_and_sorted(name):
 def test_the_surface_names_what_the_plan_counts_on():
     routes = set(_recorded("routes"))
     assert {"GET /health", "GET /modules", "POST /sessions", "POST /sessions/{session_id}/action",
-            "WS /ws/agent/{agent_id}"} <= routes
+            "WS /ws/agent/{agent_id}", "GET /games", "GET /games/{name}", "POST /games/{name}/act",
+            "POST /games/{name}/join", "GET /lore", "POST /lore/join"} <= routes      # the relay-wide games
     tools = {line.split()[1] for line in _recorded("mcp_tools")}
-    assert {"submit_action", "get_session", "commit_move", "reveal_move", "lore"} <= tools
+    assert {"submit_action", "get_session", "commit_move", "reveal_move"} <= tools

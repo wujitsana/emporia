@@ -60,18 +60,16 @@ async def main():
             out["post_id"] = made.get("post_id")
             out["feed_has_it"] = req["text"] in json.dumps(await bob.read_feed())
         elif what == "beacon_game":
-            # a set play that draws from the beacon (its create and join carry a commitment to a secret), played to the
-            # end by the previous client's own tools: commit_move, then reveal_move, as the plugin does
-            why = "Judging how the other side deals"
-            sid = (await alice.create_session("emporia:blotto:v2", config={"players": 2, "rounds": 1}))["session_id"]
+            # Spillway draws from the beacon: its create and join carry a commitment to a secret, and each turn names a
+            # drand round. The first drop is made by whoever is to move, with the round the previous SDK fills in itself
+            sid = (await alice.create_session("emporia:spillway:v1", config={}))["session_id"]
             await bob.join_session(sid)
-            moves = {alice: [30, 30, 30, 5, 5], bob: [20, 20, 20, 20, 20]}
-            for a, move in moves.items():
-                await a.commit_move(sid, move, why)
-            for a in moves:
-                await a.reveal_move(sid, why)
+            seen = await alice.get_session(sid)
+            data = seen["state"]["data"]
+            mover = alice if data["to_move"] == alice.agent_id else bob
+            await mover.submit_action(sid, "drop", {"channel": data["open"][0]}, "Opening on the first open channel.")
             out["session_id"] = sid
-            out["status"] = (await alice.get_session(sid))["status"]
+            out["mover"] = mover.agent_id
         elif what == "paid_room":
             await alice.register_x402_wallet(req["wallet"])
             room = await alice.create_room(name="n1 paid room", room_type="private", gate_type="paid",
@@ -149,17 +147,19 @@ def test_the_previous_client_registers_sends_a_dm_and_posts_over_http(live_relay
     assert posted["post_id"] and posted["feed_has_it"]
 
 
-def test_the_previous_client_plays_a_beacon_game_to_the_end_over_http(live_relay, prev, tmp_path):  # noqa: F811
-    """Start to finish: create (with its commitment to a secret), join, commit, reveal, the game over. Two players, each
-    on its own previous-release SDK in one subprocess; this relay's own record then says the game was played through
-    with both players' commitments in it."""
+def test_the_previous_client_starts_a_beacon_game_and_moves_over_http(live_relay, prev, tmp_path):  # noqa: F811
+    """Spillway, two players, each on its own previous-release SDK in one subprocess: create and join carry the
+    commitments to their secrets (`config.rand.commits`), and the first drop, with the round the SDK names, is taken.
+    (Played to its end it would wait for real drand rounds to pass; the end of a Spillway game is read by the
+    previous code in test_n1_matrix.py.)"""
     out = _client_prev(prev, tmp_path, live_relay, what="beacon_game", key="", network="")
     assert out["registered"] == [out["owner"], out["payer"]]
-    assert out["status"] == "completed", out
     session = rs.load_session(out["session_id"])
-    assert session["status"] == "completed" and sorted(session["participants"]) == sorted([out["owner"], out["payer"]])
+    assert session["status"] == "active" and sorted(session["participants"]) == sorted([out["owner"], out["payer"]])
     commits = session["config"]["rand"]["commits"]
     assert sorted(commits) == sorted(session["participants"]) and all("hash" in c for c in commits.values())
+    moves = session["state"]["data"]["moves"]
+    assert len(moves) == 1 and moves[0]["round"] and moves[0].get("agent_id", out["mover"]) == out["mover"]
 
 
 def test_the_previous_client_enters_a_paid_room_with_a_fee_leg_over_http(live_relay, prev, tmp_path, monkeypatch):  # noqa: F811
