@@ -388,12 +388,14 @@ revealing forfeits (-1).
         if data.get("ended"):
             return self._settle(data, participants)
         order = self._order(data, participants)
-        if not order:
+        if not order and (rnd := (data.get("rand") or {}).get("round")):
             # the round is not read: nobody can be on the clock for a turn nobody can see (the relay holds the clock
             # meanwhile), and only a round lost for good ends the game, with no result
-            return self.lost_round_end(data["rand"].get("round"), clock.now().timestamp(), **self._record(data, {}))
+            return self.lost_round_end(rnd, clock.now().timestamp(), **self._record(data, {}))
         if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0:
             return False, {}
+        if not order:          # no round at all: nothing can deal the table, so its move clock ends it
+            return True, final_outcome(None, "draw", "timeout", reason="the game never started: the beacon round was not read", **self._record(data, {}))
         i = len(data["bids"]) % len(order)
         late, winner = order[i], order[i - 1]
         return True, final_outcome(winner, "won", "timeout", reason=f"{late} did not move in time", points={p: (-1 if p == late else 1 if p == winner else 0) for p in participants}, **self._record(data, {}))

@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from starlette.concurrency import run_in_threadpool
 
-from emporia import beacon, rand_game
+from emporia import beacon, rand, rand_game
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia.beacon_game import needed_round
@@ -34,20 +35,45 @@ async def _round_out(module, state: SessionState) -> int | None:
 def _hold_for_beacon(module, s: dict, state: SessionState, rnd: int, now_ts: float) -> SessionState:
     """A round the game cannot go on without (`rnd`) is published but the relay cannot read it (drand or the network
     is down): note the wait in the stored game and start the players' move clock no earlier, so nobody is timed out
-    for the relay's wait. The sweep asks again next time; the game ends only if the round stays lost
-    (`rand_game.BEACON_GIVE_UP_S`). The mark goes in `metadata` for a game whose verification replays its signed log
-    (`REPLAY_WITH_RAND`, and a game with no commitments: dealt Blotto), so its `data` takes no new key; a game with
-    commitments that is not replayed keeps it in `data`, where Tesseract's clock reads it (`rand_game.wait_mark`)."""
+    for the relay's wait. The sweep asks again next time; the game ends only if the round stays lost and the table
+    stays still (`_still_for`). Relay facts go in `metadata`: the wait mark (`rand_game.note_wait`) and the hold
+    (`_hold_record`). Only a game whose own clock reads the mark keeps it in `data` (Tesseract's phases,
+    `rand_game.wait_mark`)."""
     key = None if module.HAS_CLOCK_PHASE else next((k for k in ("turn_started_at", "phase_started_at") if state.data.get(k)), None)
-    in_meta = bool(getattr(module, "REPLAY_WITH_RAND", False)) or not getattr(module, "USES_RAND", False)
-    data, meta = rand_game.note_wait(s["state"]["data"], s["state"].get("metadata") or {}, rnd, now_ts, key, in_meta)
+    in_meta = not module.HAS_CLOCK_PHASE
+
+    def noted(data: dict, meta: dict) -> tuple[dict, dict]:
+        data, meta = rand_game.note_wait(data, meta, rnd, now_ts, key, in_meta)
+        return data, {**meta, HOLD_KEY: _hold_record(meta.get(HOLD_KEY), rnd, state.step_number, now_ts)}
+    data, meta = noted(s["state"]["data"], s["state"].get("metadata") or {})
     stored = {**s["state"], "data": data, "metadata": meta}
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
                      (json.dumps(attempt_store.carried(conn, s["session_id"], stored)), s["session_id"],
                       s["step_number"]))
-    data, meta = rand_game.note_wait(state.data, state.metadata, rnd, now_ts, key, in_meta)
+    data, meta = noted(state.data, state.metadata)
     return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number, metadata=meta)
+
+
+#: Where the hold on an unread round is kept (`metadata`): `{"round", "step", "since"}`.
+HOLD_KEY = "beacon_hold"
+
+
+def _hold_record(prev: Any, rnd: int, step: int, now_ts: float) -> dict[str, Any]:
+    """The hold on `rnd` at the table's `step`: since when the table has stood still while the round is out of reach.
+    A new hold counts from the round's publication; a move landed since the last look (`step` moved) starts it again
+    now, so a table that is still being played is never voided for a round the relay needs only to settle."""
+    if isinstance(prev, dict) and prev.get("round") == rnd:
+        if prev.get("step") == step and isinstance(prev.get("since"), int | float):
+            return prev
+        return {"round": rnd, "step": step, "since": now_ts}
+    return {"round": rnd, "step": step, "since": rand.round_time(rnd)}
+
+
+def _still_for(state: SessionState, now_ts: float) -> float:
+    """How long the table has stood still with its round out of reach (`_hold_record`), in seconds; 0 when not held."""
+    hold = state.metadata.get(HOLD_KEY)
+    return now_ts - float(hold["since"]) if isinstance(hold, dict) and hold.get("since") is not None else 0.0
 
 
 #: What `_end_on_time` did with one table.
@@ -59,8 +85,9 @@ async def _end_on_time(module, s: dict) -> str:
     round it cannot go on without is published and out of the relay's reach (`_hold_for_beacon`, for every game that
     declares its draws); then its end, when its rules say it is over, or when that round stays lost for good (the
     stated void, `rand_game.beacon_lost_outcome`, whatever the game's own rules would wait for). `ENDED`, `GOES_ON`
-    or `SKIPPED` (a session it could not read). A table waiting on a late round runs this the moment the round lands
-    (`clocks._end_when_read`); the sweep is that timer's lazy twin, since a restart loses timers."""
+    or `SKIPPED` (a session it could not read). A Tesseract table waiting on a late round runs this the moment the
+    round lands (`clocks._end_when_read`, started with its clock timer); for every game the sweep is the lazy twin,
+    and the only look for a game with no clock timer."""
     try:
         state = SessionState.from_dict(s["state"])
         state = await _with_beacon(module, s["session_id"], state)   # a result on time needs the round
@@ -70,7 +97,10 @@ async def _end_on_time(module, s: dict) -> str:
         if held:
             state = _hold_for_beacon(module, s, state, rnd, now_ts)    # unread: wait, the clocks stand still
         is_over, outcome = module.is_terminal(state)
-        lost = held and not is_over and rand_game.beacon_lost(rnd, now_ts)
+        # the stated void only for a round lost for good at a table nobody has moved at since the hold began: a
+        # game still being played goes on (its round is needed only to settle, and every player can read it)
+        lost = held and not is_over and rand_game.beacon_lost(rnd, now_ts) \
+            and _still_for(state, now_ts) >= rand_game.BEACON_GIVE_UP_S
         if lost:
             is_over, outcome = True, rand_game.beacon_lost_outcome(rnd)
     except Exception as e:  # noqa: BLE001 — one unreadable session must not stop the sweep

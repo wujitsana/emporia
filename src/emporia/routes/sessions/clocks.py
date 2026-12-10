@@ -103,12 +103,14 @@ def _watch_round(session_id: str) -> None:
 
 
 async def _end_when_read(session_id: str) -> None:
-    """A table whose last move came before the round its end needs could be read (every Tesseract seat reveals its
+    """A Tesseract table whose last move came before the round its end needs could be read (every seat reveals its
     secret within seconds of the last round's time, before the relay could read it) stayed active until the deadline
     sweep's next run, minutes later. This waits for the round the table cannot go on without, from its time on (asked
     at a growing pace, `_late_draw`), and once it is read looks at the table as the sweep does (`sweeps._end_on_time`):
-    the game ends when its round lands. A move made meanwhile hands the wait to its own (`_watch_clock`); the sweep is
-    the lazy twin, since a restart loses this timer. Nothing to wait for (every round read, none named): it returns."""
+    the game ends when its round lands. It starts with the clock timer (`_watch_clock`), so only for a game with clock
+    phases (Tesseract); every other game ends at the deadline sweep's next look. A move made meanwhile hands the wait
+    to its own; the sweep is the lazy twin, since a restart loses this timer. Nothing to wait for (every round read,
+    none named): it returns."""
     s = rs.load_session(session_id)
     if not s or s.get("status") != "active":
         return
@@ -150,11 +152,24 @@ async def _clock_tick(session_id: str) -> None:
 
 async def _round_unread(module, session_id: str, sess: dict[str, Any]) -> int | None:
     """The round the table `sess` cannot go on without while this relay cannot read it (`sweeps._round_out`, on the
-    game with every round it can read filled in), else None. A session it cannot read waits on nothing."""
+    game with every round it can read filled in), else None. A session it cannot read waits on nothing, and the
+    failure is logged once per session (`_UNREAD_FAILED`): a broken module would otherwise lose its wakes unseen."""
     try:
         return await _round_out(module, await _with_beacon(module, session_id, SessionState.from_dict(sess["state"])))
-    except Exception:  # noqa: BLE001 — a view only: the notice goes out as before
+    except Exception as e:  # noqa: BLE001 — a view only: the notice goes out as before
+        if session_id not in _UNREAD_FAILED:
+            if len(_UNREAD_FAILED) >= _UNREAD_FAILED_MAX:
+                _UNREAD_FAILED.clear()
+            _UNREAD_FAILED.add(session_id)
+            rs.logger.warning("beacon_round_unreadable_session",
+                              extra={"session_id": session_id, "module_type": sess.get("module_type"),
+                                     "error": type(e).__name__})
         return None
+
+
+#: Sessions whose round could not be looked at (`_round_unread`): logged once each, for this process.
+_UNREAD_FAILED: set[str] = set()
+_UNREAD_FAILED_MAX = 1024
 
 
 async def _tell_when_open(session_id: str, opens_at: datetime) -> None:
