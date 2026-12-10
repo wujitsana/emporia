@@ -348,6 +348,7 @@ class BeaconChain:
 
         from emporia import beacon, beacon_clock, rand, rand_client, rand_game
         from emporia import mcp_server as ms
+        from emporia import relay_server  # noqa: F401  (first: `routes.beacon` cannot be the one that loads it)
         from emporia.routes import beacon as beacon_route
         if _ACTIVE is not None:
             raise RuntimeError("a beacon chain is already installed")

@@ -78,7 +78,36 @@ CANNOT: dict[tuple[int, str], dict[str, str]] = {
 
 #: (item, case, game) -> a gap found on a release and reported: the case is expected to fail until it is closed
 #: (strict: a case that starts passing fails here, so the row is taken out). Empty when nothing is open.
-KNOWN_GAPS: dict[tuple[int, str, str], str] = {}
+KNOWN_GAPS: dict[tuple[int, str, str], str] = {
+    # Before the board is dealt, and while the table waits for a seat, the Tesseract client answers from the served
+    # state alone and never runs the player's own check of the commitments (`rand_client.private_view`).
+    (3, "", TESSERACT): "src/emporia/tesseract_client.py:105-110,123-125: `view` returns before `_private` while nothing is "
+                        "dealt (and `push` at :244-246, before its check at :255), so a changed set is not seen before "
+                        "the round and the void is never advised",
+    (4, "table", TESSERACT): "src/emporia/tesseract_client.py:100-103: `view` of a waiting table returns before "
+                             "`_private`, so the table is never noted as seen open (`open_at`) and a seat filled "
+                             "after the round is not stopped",
+    # Only a round the relay itself waits on holds a clock (`sweeps._hold_for_beacon` asks `module.beacon_round`).
+    (6, "late", BARGAIN): "src/emporia/modules/bargain.py:244-246: `beacon_round` names the game's round only once "
+                          "the play has ended, so routes/sessions/sweeps.py:59-60 holds no clock while the deal's "
+                          "round is unread and the first mover is timed out",
+    (6, "lost", BARGAIN): "src/emporia/modules/bargain.py:244-246 (as the late case): the game ends on the first "
+                          "mover's clock, never with the stated void",
+    (6, "late", AUCTION): "src/emporia/modules/cv_auction.py:167-169: `beacon_round` names the round only once the "
+                          "bidding has ended, so no clock is held while the signals' round is unread",
+    (6, "lost", AUCTION): "src/emporia/modules/cv_auction.py:167-169 (as the late case): the game ends on the commit "
+                          "clock, never with the stated void",
+    (6, "late", BLOTTO): "src/emporia/routes/sessions/sweeps.py:59: the hold is for `USES_RAND` games only, so a dealt "
+                         "Blotto whose weights round is unread (commits are refused: modules/blotto.py:232) is timed out",
+    (6, "lost", BLOTTO): "src/emporia/routes/sessions/sweeps.py:59 (as the late case): the game ends on the move "
+                         "clock; modules/blotto.py has no lost-round end",
+    (6, "lost", DICE): "src/emporia/modules/liars_dice.py:380-384: no lost-round end before the play is over (Spillway "
+                       "has one: modules/spillway.py:735-738), and every sweep restarts `turn_started_at` "
+                       "(routes/sessions/sweeps.py:26-28), so the table stays active for good",
+    (6, "late", TESSERACT): "src/emporia/routes/sessions/clocks.py:131-137: `_tell_when_open` tells the seats at the "
+                            "opening time whether or not the round is read (it waits for the draw only where the "
+                            "first mover is drawn), and nothing tells them when the round lands",
+}
 
 
 def _beacon_games() -> list[str]:
@@ -289,7 +318,7 @@ def _bump(value: Any) -> bool:
     """Change the first whole number found inside `value` (a list or a dict), in place. False: none found."""
     items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
     for key, v in list(items):
-        if isinstance(v, int) and not isinstance(v, bool):
+        if isinstance(v, int | float) and not isinstance(v, bool):
             value[key] = v + 1
             return True
         if isinstance(v, dict | list) and _bump(v):
@@ -471,7 +500,9 @@ def test_4_a_table_or_a_turn_seen_open_at_its_round_is_a_stop(request, relay, mo
         relay.wire.lie(None)
     sent = relay.wire.moves
     assert BC.says_stop(t.view(watcher)), f"{case}: seen open when the round could be read, then filled"
-    assert BC.says_stop(game.verb(t, watcher))
+    held = game.verb(t, watcher)
+    # (a Tesseract seal answers from the phase first: every seat has sealed, so no seal is due at all)
+    assert held.get("success") is not True and (BC.says_stop(held) or "not the time to seal" in json.dumps(held)), held
     assert relay.wire.moves == sent, "a move was sent after the STOP"
 
 
@@ -560,14 +591,15 @@ def test_6_a_late_round_holds_the_clocks_and_wakes_the_seats_waited_on_a_lost_on
 
 # ── 7. verify, and the export check ─────────────────────────────────────────────────────────────────────────
 
-#: Where the finished game shows what was drawn: in the relay's verdict (`values`) or in the stored state.
-_STORED_DRAW = {SPILLWAY: "opening", TESSERACT: "published", BLOTTO: "history"}
+#: The games whose draws are hands: nothing drawn is stored, the result publishes them (`values`).
+_HANDS = (BARGAIN, DICE, AUCTION)
 
 
-def _forge(case: str, t: BC.Table, sid: str, config: dict[str, Any], data: dict[str, Any], result: dict[str, Any] | None):
-    """Change one finished record in place: the settings, the final state's data and the published result."""
+def _forge(case: str, t: BC.Table, sid: str, commits: dict[str, Any], config: dict[str, Any], data: dict[str, Any],
+           result: dict[str, Any]) -> None:
+    """Change one finished record in place: `commits` (where this record's check reads them), the settings, the
+    final state's data and the published result."""
     game, r = t.game, data.get("rand") or {}
-    commits = (config.get("rand") or {}).get("commits") or {}
     round_no = int(r.get("round") or data.get("weights_round") or 0)
     if case == "signature":
         r["beacon_sig"] = t.chain.sig(round_no + 1)
@@ -594,14 +626,20 @@ def _forge(case: str, t: BC.Table, sid: str, config: dict[str, Any], data: dict[
         for h in data.get("history") or []:
             if isinstance(h, dict) and "weights" in h:
                 h["weights"] = weights
-    elif where := _STORED_DRAW.get(game.module_type):
-        stored = data.get(where)
-        if game.module_type == BLOTTO:
-            stored = next((h["weights"] for h in stored or [] if isinstance(h, dict) and h.get("weights")), None)
-        assert stored is not None and _bump(stored), f"{game.module_type} stores no {where} to change"
-    else:
-        assert isinstance(result, dict) and result.get("values"), f"{game.module_type}: the result publishes no values"
+    elif game.module_type in _HANDS:
+        assert result.get("values"), f"{game.module_type}: the result publishes no values"
         assert _bump(result["values"]), "nothing drawn found in the published values"
+    elif game.module_type == SPILLWAY:
+        assert _bump(data.get("opening")), "the stored opening holds nothing to change"
+    elif game.module_type == TESSERACT:
+        # a value `rand_problem` compares (a round's `epoch` and `round` numbers are not: the pulses are)
+        rounds = [v for k, v in sorted((data.get("published") or {}).items()) if k != "opening" and isinstance(v, dict)]
+        assert rounds and _bump(rounds[0].get("pulses")), "the first published round holds no pulses to change"
+    elif game.module_type == BLOTTO:
+        stored = next((h["weights"] for h in data.get("history") or [] if isinstance(h, dict) and h.get("weights")), None)
+        assert _bump(stored), "the stored history holds no weights to change"
+    else:
+        raise AssertionError(f"{game.module_type}: say here where its finished record shows a draw")
 
 
 @each_game
@@ -622,15 +660,25 @@ def test_7_the_game_verifies_and_each_forgery_fails_verify_and_the_export_check(
         checked = verify_line(line, relay_key)
         assert checked["verdict"] == "ok", [f for f in checked["findings"] if f["status"] == "fail"]
         return
+    # The record as `verify_session` fetches it: the commitments are the settings'. Its verdict is the relay's
+    # `/results` row, which carries no hands; a relay that publishes one is given the result's (`values`).
     session = record["session"]
-    _forge(case, t, t.sid, session["config"], session["state"]["data"], record["relay_verdict"])
+    if case == "draw" and module_type in _HANDS:
+        record["relay_verdict"] = {**record["relay_verdict"],
+                                   "values": copy.deepcopy((line.get("result") or {}).get("values"))}
+    _forge(case, t, t.sid, (session["config"].get("rand") or {}).get("commits") or {}, session["config"],
+           session["state"]["data"], record["relay_verdict"])
     report = verify_game(**record)
     failed = [f for f in report["findings"] if f["status"] == "fail"]
     assert report["verdict"] == "fail" and failed, f"verify passes a record with a forged {case}"
     if case == "window":
         assert any("too early" in str(f.get("detail")) for f in failed), failed
-    _forge(case, t, t.sid, line["config"], line["final_state"]["data"], line.get("result"))
-    line["rand"] = copy.deepcopy(line["final_state"]["data"].get("rand"))
+    # The exported line: its commitments are the ones in its `rand` block, which is the final state's
+    # (`game_export.verify_line` reads them there); a game with no commitments exports no `rand` block.
+    data = line["final_state"]["data"]
+    _forge(case, t, t.sid, (data.get("rand") or {}).get("commits") or {}, line["config"], data, line["result"])
+    if line.get("rand") is not None:
+        line["rand"] = copy.deepcopy(data.get("rand"))
     assert verify_line(line, relay_key)["verdict"] == "fail", f"the export check passes a line with a forged {case}"
 
 
