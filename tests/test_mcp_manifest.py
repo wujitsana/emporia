@@ -34,3 +34,44 @@ def test_the_manifest_lists_69_tools_in_the_recorded_order():
     assert len(names) == len(set(names)) == 69
     assert names[:3] == ["register_agent", "scan_relays", "visit_relay"]
 
+
+# ── tool hints (annotations) ─────────────────────────────────────────────────────────────────────────────────
+def _annotated() -> dict:
+    from emporia import mcp_server
+
+    tools = asyncio.run(mcp_server.mcp.list_tools())
+    return {t.name: t.to_mcp_tool().model_dump(mode="json", by_alias=True, exclude_none=True).get("annotations", {}) for t in tools}
+
+
+def test_every_registered_tool_has_both_hints():
+    got = _annotated()
+    assert len(got) == 69
+    for name, hints in got.items():
+        assert isinstance(hints.get("readOnlyHint"), bool) and isinstance(hints.get("destructiveHint"), bool), name
+
+
+def test_the_read_hint_is_exactly_the_read_tools_and_the_destructive_hint_exactly_the_destructive_list():
+    from emporia.features import DESTRUCTIVE_TOOLS, READ_TOOLS
+
+    got = _annotated()
+    assert {n for n, h in got.items() if h["readOnlyHint"]} == READ_TOOLS
+    assert {n for n, h in got.items() if h["destructiveHint"]} == DESTRUCTIVE_TOOLS
+    assert not READ_TOOLS & DESTRUCTIVE_TOOLS
+    assert set(got) >= DESTRUCTIVE_TOOLS
+
+
+def test_a_read_tool_makes_no_relay_write_in_its_handler():
+    """Static check of each read handler's own source: no write verb handed to the request helper, no `.post(` /
+    `.put(` / `.delete(` / `.patch(` call, no signing helper or move poster. (A helper it calls is not followed.)"""
+    import inspect
+    import re
+
+    from emporia import mcp_server
+    from emporia.features import READ_TOOLS
+
+    write = re.compile(r"_request\(\s*[\"'](post|put|delete|patch)[\"']|\.(post|put|delete|patch)\(|"
+                       r"\b_signed_\w+\(|\b_post_move\(", re.I)
+    for name in sorted(READ_TOOLS):
+        fn = inspect.unwrap(getattr(mcp_server, name))
+        assert not write.search(inspect.getsource(fn)), name
+

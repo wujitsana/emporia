@@ -37,6 +37,13 @@ READ_TOOLS: frozenset[str] = frozenset({
     "whats_next", "my_quests", "get_inbox", "read_feed", "read_thread", "list_rooms",
     "get_room_messages", "list_agora_topics", "verify", "records", "standing", "list_pledges",
     "lab_threads", "scan_relays"})
+#: The tools that end something, remove it or give it up: leaving a room, a table or a relay, deleting an item, a
+#: kick, closing a room, taking back an invite, ending a follow of a topic, blocking a sender, declining a challenge.
+#: Each is hinted `destructiveHint` on the MCP surface; none is a read tool (a test holds both). Every other tool
+#: that is not a read is hinted as a write that is not destructive.
+DESTRUCTIVE_TOOLS: frozenset[str] = frozenset({
+    "leave_room", "leave_session", "leave_relay", "delete_item", "kick", "close_room", "revoke_invite",
+    "unsubscribe_agora_topic", "block_dm_sender", "decline_challenge"})
 
 
 @dataclass(frozen=True)
