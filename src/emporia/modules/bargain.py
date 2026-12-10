@@ -29,6 +29,7 @@ from functools import lru_cache
 from typing import Any
 
 from emporia import rand, rand_game
+from emporia.beacon_game import BeaconGame, Draws, Hidden
 from emporia.game_kit import clock
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -124,13 +125,15 @@ def fair_split(pool: dict[str, Any], values: dict[str, dict[str, Any]], allocati
 
 
 @register_module
-class BargainModule(InteractionModule):
+class BargainModule(BeaconGame, InteractionModule):
     MODULE_TYPE = "emporia:bargain:v2"
+    #: Each player's hand and walk-away are its own until it reveals its secret: the relay reads the round to settle.
+    #: The served `draw` (the round, and whether it is stored) is the mixin's default view.
+    DRAWS = Draws(table=[Hidden("hand"), Hidden("walk")], words=WORDS)
     DECLARES_WINNER = True     # the higher own score; Craft rates the score itself (rating_scores)
     MIN_PARTICIPANTS = 2
     MAX_PARTICIPANTS = 2
     TIMED = True
-    USES_RAND = True
     TURN_ORDER = False         # offers are in turn (checked here); a reveal or a void is anyone's, at any time
     QUEST_KIND = "set_play"    # takes no call, so it is no commit-reveal set play
     QUEST_ORDER = 4
@@ -241,10 +244,6 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             metadata={"participants": participants, "created_at": clock.now().isoformat()},
         )
 
-    def beacon_round(self, state: SessionState) -> int | None:
-        r = state.data.get("rand") or {}
-        return r.get("round") if state.data.get("ended") and not r.get("beacon_sig") else None
-
     # ── moves ─────────────────────────────────────────────────────────────────
 
     def move_problem(self, data: dict[str, Any], move: Any) -> str:
@@ -274,7 +273,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
         if data.get("voided"):
             return False, "This bargain was voided"
         if action.action_type == "void":      # by the round either side can compute its hand: a void would be a reroll
-            why = rand_game.void_problem(data, action.payload, bool(data.get("ended")), WORDS)
+            why = self.void_problem(data, action.payload)
             return (False, why) if why else (True, "")
         if action.action_type == "reveal":
             if not data.get("ended"):
@@ -289,7 +288,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             return False, f"Not your turn: waiting for {state.current_agent}"
         if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
             return False, "Your time for this move ran out — the game is lost on time"
-        if why := rand_game.not_dealt_problem(data, WORDS):
+        if why := self.not_dealt_problem(data):
             return False, why
         if action.action_type not in ACTIONS:
             return False, "Send 'offer' (payload {\"keep\": {...}}), 'accept', or 'decline' to the last offer"
@@ -385,8 +384,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             return True, final_outcome(None, "draw", "unrevealed", reason="neither player revealed its secret", **base)
         if not r.get("beacon_sig"):
             # published but not yet read: the sweep tries again; only a round lost for hours ends the game
-            lost = rand_game.beacon_lost(r.get("round"), clock.now().timestamp())
-            return (True, rand_game.beacon_lost_outcome(r.get("round"), **base)) if lost else (False, {})
+            return self.lost_round_end(r.get("round"), clock.now().timestamp(), **base)
         hands = self._hands(data, participants)
         base = self._record(data, participants, hands)
         offer = next(o for o in data["offers"] if o["n"] == ended["offer"])

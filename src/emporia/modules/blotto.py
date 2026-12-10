@@ -20,10 +20,10 @@ player's probability of winning the game (`emporia.calls`).
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
 from emporia import calls, commit_reveal, rand
+from emporia.beacon_game import BeaconGame, Draws, Public
 from emporia.game_kit import clock, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -66,9 +66,12 @@ def weights_from(scope: str, battlefields: int, beacon_sig: bytes) -> list[int]:
 
 
 @register_module
-class BlottoModule(InteractionModule):
+class BlottoModule(BeaconGame, InteractionModule):
     """`emporia:blotto:v2`: blotto whose commitment may seal a call (gamify calls)."""
     MODULE_TYPE = "emporia:blotto:v2"
+    #: A dealt game's field weights: a public draw from the round its creator names (`weights_round`), no commitments.
+    DRAWS = Draws(creation=[Public("weights", round_key="weights_round", when="dealt")],
+                  words={"creation_wait": "The field weights are not dealt yet: they come from"})
     QUEST_KIND = "set_play"
     QUEST_ORDER = 1
     CALLS = True
@@ -125,15 +128,6 @@ nobody has moved, it is a draw.
         elif "weights_round" in config:
             return False, "weights_round is for a dealt game"
         return True, ""
-
-    def beacon_round(self, state: SessionState) -> int | None:
-        d = state.data
-        return d.get("weights_round") if d.get("dealt") and not (d.get("rand") or {}).get("beacon_sig") else None
-
-    def creation_round(self, data: dict[str, Any]) -> int | None:
-        """A dealt game's weights round: named by its creator at creation, its signature kept in `rand.beacon_sig`."""
-        rnd = data.get("weights_round") if data.get("dealt") else None
-        return rnd if isinstance(rnd, int) and not isinstance(rnd, bool) and rnd >= 1 else None
 
     def draw_check(self, data: dict[str, Any], sig_of: Any, now_ts: float) -> tuple[dict[str, Any], str]:
         """A player's client: a dealt game's field weights, drawn here from the weights round's signature as the
@@ -229,10 +223,8 @@ nobody has moved, it is a draw.
         if action.action_type != data["phase"]:
             return False, f"This is the {data['phase']} phase: send '{data['phase']}'"
         if action.action_type == "commit":
-            if data.get("dealt") and not self._weights(data):
-                return False, (f"The field weights are not dealt yet: they come from drand round "
-                               f"{data['weights_round']}, published at "
-                               f"{datetime.fromtimestamp(rand.round_time(data['weights_round']), UTC).isoformat()}")
+            if not self._weights(data) and (why := self.not_dealt_problem(data)):
+                return False, why
             if why := sealed.commitment_problem(action.payload.get("commitment")):
                 return False, why
             if self.CALLS and (why := calls.commit_problem(action.payload, first_move=data["round"] == 1)):

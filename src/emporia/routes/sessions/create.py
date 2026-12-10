@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from emporia import agreed
 from emporia import beacon_clock
+from emporia.beacon_game import creation_key
 from emporia import notices
 from emporia import relay_server as rs
 from emporia import rand as rand_module
@@ -380,13 +381,13 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
                                                    req.config, caller, invited)):
         raise HTTPException(400, bad)
     now = datetime.now(UTC).isoformat()
-    if getattr(module, "CALLS", False) and (req.config or {}).get("dealt"):     # dealt Blotto: the weights' round is named now, ahead of the game
-        why = rand_module.commit_round_problem(req.at, (req.config or {}).get("weights_round"))
+    if (round_key := creation_key(module, req.config or {})):     # a draw the module declares at creation (dealt Blotto's weights): its round is named now, ahead of the game
+        why = rand_module.commit_round_problem(req.at, (req.config or {}).get(round_key))
         if why:
-            raise HTTPException(400, "weights_round: " + why)
-        why = rand_module.relay_clock_problem((req.config or {})["weights_round"], beacon_clock.now())
+            raise HTTPException(400, f"{round_key}: " + why)
+        why = rand_module.relay_clock_problem((req.config or {})[round_key], beacon_clock.now())
         if why:
-            raise HTTPException(400, "weights_round: " + why)
+            raise HTTPException(400, f"{round_key}: " + why)
         req.config = {**req.config, "rand": {"scope": session_id}}
     if module.USES_RAND:     # emporia:rand:v1: the creator's signed commitment, seat 0
         req.config = {**(req.config or {}), "rand": {"scope": session_id, "commits": {

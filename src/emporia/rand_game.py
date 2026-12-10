@@ -73,7 +73,8 @@ def reveal_problem(commit: dict[str, Any], payload: Any) -> str:
 #: The few words of the shared refusals that name a game's own things. A game whose players know them by other
 #: words passes its own (Bargain: "the bargain", "a hand").
 WORDS = {"over": "The game is over", "missing": "not every player's commitment is in yet", "seen": "a draw",
-         "not_dealt": "Nothing is dealt yet"}
+         "not_dealt": "Nothing is dealt yet", "last_round": "the round named before it",
+         "creation_wait": "Nothing is dealt yet: the draw comes from"}
 
 
 def void_problem(data: dict[str, Any], payload: Any, over: bool, words: dict[str, str] = WORDS) -> str:
@@ -128,6 +129,35 @@ def stored_sig(data: dict[str, Any], round_no: Any) -> bytes:
     if not sig and round_no is not None and (data.get("rand") or {}).get("round") == round_no:
         sig = sig_bytes(data)
     return sig
+
+
+def has_sig(data: dict[str, Any], round_no: Any) -> bool:
+    """Whether the state stores a signature for `round_no` (where `stored_sig` reads it), without parsing it."""
+    r = data.get("rand") or {}
+    if round_no is None:
+        return False
+    return bool((r.get("beacons") or {}).get(str(round_no)) or (r.get("round") == round_no and r.get("beacon_sig")))
+
+
+def turn_round_problem(round_no: Any, last: Any, local_ts: float | None = None, words: dict[str, str] = WORDS) -> str:
+    """Why a move taken now (`local_ts`, the game clock) may not name `round_no` for its next draw, or "": the relay's
+    window (too early by the beacon-corrected clock, too far by the recorded one: `rand.turn_round_problem`), then
+    later than `last`, the round named before it (not compared when there is none). For every game with a draw per
+    turn, so that a game compares no round itself."""
+    local_ts = now().timestamp() if local_ts is None else local_ts
+    now_ts = beacon_now(local_ts)
+    if why := rand.turn_round_problem(now_ts, round_no, local_ts):
+        return why
+    if last and round_no <= last:
+        return (f"round {round_no} must be later than {words['last_round']} ({last}). Send round "
+                f"{max(rand.client_turn_round(now_ts), last + 1)}")
+    return ""
+
+
+def name_round(last: Any, now_ts: float | None = None) -> int:
+    """The round a served state offers a move to name for its next draw (`name_round`): the client lead ahead of the
+    relay's beacon-corrected clock, and later than `last`, the round named before it. A view: never stored."""
+    return max(rand.client_turn_round(beacon_now(now_ts)), int(last or 0) + 1)
 
 
 def with_beacon(r: dict[str, Any], round_no: int, sig: str) -> dict[str, Any]:
