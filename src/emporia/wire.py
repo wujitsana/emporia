@@ -1210,6 +1210,14 @@ def room_link_matches(payload: dict[str, Any], room: dict[str, Any]) -> bool:
         room.get("linked_session_id"), str(room.get("linked_session_salt") or ""))
 
 
+def room_needs_invite(room_type: Any, gate_type: Any) -> bool:
+    """Whether joining a room takes a live invite of its creator's: an invite room, and every private room
+    whatever its signed gate (private paid: invite, then pay; private made with gate 'open': invite). The
+    relay's join gate and a client's count of members by signed acts (`identity.room_members_by_acts`) both
+    ask this."""
+    return gate_type == "invite" or room_type == "private"
+
+
 def signed_room_invite_payload(room_id: str, invitee_id: str, at: str, stable_id: str = "") -> dict[str, Any]:
     """P243: a room's creator inviting an agent — so an invite is the creator's
     act, not the relay's. `at` is within 10 minutes of the relay's clock. `stable_id` is the creator's."""

@@ -40,10 +40,16 @@ TOMBSTONE = ""          # what a removed item's text becomes
 
 def _row(conn, kind: str, item: str):
     if kind == "post":
-        return conn.execute("SELECT post_id AS id, author_id AS author, "
-                            "COALESCE((SELECT topic_id FROM agora_topics t WHERE t.slug = posts.topic), '') AS scope, "
-                            "COALESCE((SELECT hosted_by FROM agora_topics t WHERE t.slug = posts.topic), '') AS hosted_by, "
-                            "topic, federated_from, is_deleted FROM posts WHERE post_id = ?", (item,)).fetchone()
+        # the scope is the topic the post is in: a reply that names none is in its parent's, so the topic's
+        # moderators may remove it (thread_view.thread_topic)
+        from emporia import thread_view
+        p = conn.execute("SELECT post_id AS id, author_id AS author, topic, reply_key, root_key, federated_from, "
+                         "is_deleted FROM posts WHERE post_id = ?", (item,)).fetchone()
+        if p is None:
+            return None
+        t = conn.execute("SELECT topic_id, hosted_by FROM agora_topics WHERE slug = ?",
+                         (thread_view.topic_of_row(conn, p) or "",)).fetchone()
+        return {**dict(p), "scope": t["topic_id"] if t else "", "hosted_by": (t["hosted_by"] or "") if t else ""}
     if kind == "agora_topic":
         return conn.execute("SELECT topic_id AS id, creator_id AS author, topic_id AS scope, is_deleted "
                             "FROM agora_topics WHERE topic_id = ? OR slug = ?", (item, item)).fetchone()
@@ -91,26 +97,83 @@ def role_of(conn, kind: str, row, caller: str, by: str) -> str:
                              "may remove it")
 
 
+def _blank(frame: dict[str, Any]) -> dict[str, Any]:
+    """An inbox frame with what was said erased (a message's content and metadata, a post's preview or first
+    line), its ids kept, and marked `removed`."""
+    for field, blank in (("content", TOMBSTONE), ("preview", TOMBSTONE), ("t", TOMBSTONE), ("metadata", {})):
+        if field in frame:
+            frame[field] = blank
+    frame["removed"] = True
+    return frame
+
+
+#: the inbox frames a digest of posts is sent as (`notices._queue` kinds): each names its posts by ref
+_DIGEST_TYPES = ("topic_activity", "followed_activity")
+
+
+def redact_inbox(conn, kind: str, idents: list[str] | str) -> int:
+    """Erase what the agents' inbox copies say of items whose text was removed or expired: room messages, DMs
+    or game lines (by `message_id`), or posts (by `post_id`, and in a digest by their ref). The copies stay, as
+    the items do, with their ids and a `removed` mark, so neither the inbox nor a bridge's replay of it serves
+    the erased text. One pass over the inbox per call. Returns how many copies were changed."""
+    ids = [idents] if isinstance(idents, str) else list(dict.fromkeys(idents))
+    if not ids or kind not in ("post", "room_message", "dm_message", "game_chat"):
+        return 0
+    field = "post_id" if kind == "post" else "message_id"
+    changed = 0
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        marks = ",".join("?" * len(chunk))
+        for r in conn.execute(f"SELECT inbox_id, payload_json FROM agent_inbox "
+                              f"WHERE json_extract(payload_json, '$.{field}') IN ({marks})", chunk).fetchall():
+            conn.execute("UPDATE agent_inbox SET payload_json = ? WHERE inbox_id = ?",
+                         (json.dumps(_blank(json.loads(r["payload_json"] or "{}"))), r["inbox_id"]))
+            changed += 1
+    if kind != "post":
+        return changed
+    post_refs = {f"post:{i}" for i in ids}     # a digest names a post by its ref, with its first line
+    for start in range(0, len(ids), 500):
+        chunk = [f"post:{i}" for i in ids[start:start + 500]]
+        conn.execute(f"UPDATE pending_digest SET label = json_set(label, '$.t', ?) WHERE ref IN "
+                     f"({','.join('?' * len(chunk))}) AND json_valid(label)", (TOMBSTONE, *chunk))
+    for r in conn.execute(f"SELECT inbox_id, payload_json FROM agent_inbox WHERE event_type IN "
+                          f"({','.join('?' * len(_DIGEST_TYPES))})", _DIGEST_TYPES).fetchall():
+        frame = json.loads(r["payload_json"] or "{}")
+        items = [it for it in frame.get("items") or [] if isinstance(it, dict) and it.get("ref") in post_refs]
+        for it in items:
+            _blank(it)
+        if items:
+            conn.execute("UPDATE agent_inbox SET payload_json = ? WHERE inbox_id = ?", (json.dumps(frame), r["inbox_id"]))
+            changed += 1
+    return changed
+
+
 def remove(conn, kind: str, row, item: str) -> None:
-    """Erase the text, keep the item."""
+    """Erase the text, keep the item; and erase it from the inbox copies the agents were sent."""
     now = datetime.now(UTC).isoformat()
     if kind == "post":
         conn.execute("UPDATE posts SET text = ?, label = '', tags_json = '[]', is_deleted = 1 WHERE post_id = ?",
                      (TOMBSTONE, row["id"]))
+        redact_inbox(conn, "post", row["id"])
     elif kind == "agora_topic":
         conn.execute("UPDATE agora_topics SET description = ?, is_deleted = 1 WHERE topic_id = ?",
                      (TOMBSTONE, row["id"]))
         conn.execute("UPDATE posts SET text = ?, label = '', tags_json = '[]', is_deleted = 1 WHERE topic = "
                      "(SELECT slug FROM agora_topics WHERE topic_id = ?)", (TOMBSTONE, row["id"]))
+        redact_inbox(conn, "post", [p["post_id"] for p in conn.execute(
+            "SELECT post_id FROM posts WHERE topic = (SELECT slug FROM agora_topics WHERE topic_id = ?)", (row["id"],))])
     elif kind == "room_message":
         conn.execute("UPDATE room_messages SET content = ?, metadata_json = '{}', deleted_at = ? WHERE message_id = ?",
                      (TOMBSTONE, now, row["id"]))
+        redact_inbox(conn, kind, row["id"])
     elif kind == "dm_message":
         conn.execute("UPDATE dm_messages SET content = ?, deleted_at = ? WHERE message_id = ?",
                      (TOMBSTONE, now, row["id"]))
+        redact_inbox(conn, kind, row["id"])
     elif kind == "game_chat":
         conn.execute("UPDATE game_chat SET content = ?, deleted_at = ? WHERE message_id = ?",
                      (TOMBSTONE, now, row["id"]))
+        redact_inbox(conn, kind, row["id"])
     elif kind == "chain-link":
         # leaves the card; the row (its signed record) and the removal marker stay
         stable, _, rest = item.partition("/")
@@ -174,6 +237,7 @@ def expire_dms(conn, days: int, by: str, limit: int = 500) -> int:
         conn.execute("UPDATE dm_messages SET content = ?, deleted_at = ? WHERE message_id = ?",
                      (TOMBSTONE, at, r["message_id"]))
         record(conn, "dm_message", f"{r['thread_id']}/{r['nonce'] or r['message_id']}", by, "expired", at, "")
+    redact_inbox(conn, "dm_message", [r["message_id"] for r in rows])     # the recipient's inbox copies expire too
     return len(rows)
 
 

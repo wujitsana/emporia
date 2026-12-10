@@ -22,9 +22,36 @@ def parent_readable(conn, viewer_id, key, cache: dict) -> bool:
     except ValueError:
         return False
     if ref["kind"] == "post":     # a post gone from here leaves its replies readable, as before
-        row = conn.execute("SELECT topic FROM posts WHERE post_id = ?", (ref["id"],)).fetchone()
-        return row is None or pv._readable(conn, viewer_id, row["topic"], cache)
+        row = conn.execute("SELECT topic, reply_key, root_key FROM posts WHERE post_id = ?", (ref["id"],)).fetchone()
+        return row is None or pv._readable(conn, viewer_id, pv._topic_of(conn, row, cache), cache)
     return pv._object_problem(conn, viewer_id or "", ref, cache) is None
+
+
+def thread_topic(conn, topic: str | None, reply_key: str | None, root_key: str | None) -> str | None:
+    """The topic a post is in: its own signed `topic`, or, for a reply that names none, the topic of the post it
+    hangs from here (its parent, else its thread's root). A reply is in its parent's topic: the relay refuses one
+    that names another (`routes.posts.create_post`), and the topic's read gate, kicks, moderators, notices and the
+    transparency log treat one that names none as the topic's. The signed field is never filled in."""
+    if topic:
+        return topic
+    for key in (reply_key, root_key):
+        if not key or not str(key).startswith("post:"):
+            continue
+        try:
+            post_id = refs.parse(str(key))["id"]      # a post id is its content's hash: one row here, whatever relay
+        except ValueError:
+            continue
+        row = conn.execute("SELECT topic FROM posts WHERE post_id = ?", (post_id,)).fetchone()
+        if row and row["topic"]:
+            return row["topic"]
+    return None
+
+
+def topic_of_row(conn, row) -> str | None:
+    """`thread_topic` of a `posts` row."""
+    keys = row.keys()
+    return thread_topic(conn, row["topic"], row["reply_key"] if "reply_key" in keys else None,
+                        row["root_key"] if "root_key" in keys else None)
 
 
 def thread_key(row) -> str:

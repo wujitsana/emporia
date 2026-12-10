@@ -14,6 +14,7 @@ from tests.emporia_helpers import (
     _P45_USDC_84532,
     _X402_ENV,
     _X402_EXTRA,
+    _invite_direct,
     _p45_requirement,
     _register,
     _register_keyed,
@@ -229,6 +230,7 @@ def test_payer_credential_satisfies_the_relays_own_402(mock_verify, mock_settle,
     }), headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     env = {**_X402_ENV,
            "EMPORIA_X402_NETWORKS": "eip155:84532",
@@ -402,6 +404,7 @@ def test_testnet_paid_room_join_settles_on_chain(client, monkeypatch):
     }), headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     net_env = re.sub(r"[:-]", "_", _TESTNET_NETWORK.upper())
     monkeypatch.setenv("EMPORIA_X402_ENABLED", "1")
@@ -500,6 +503,7 @@ def test_sdk_pays_a_room_402_with_x402_when_asked(mock_verify, mock_settle, clie
     }), headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, "p45_sdk_payer")      # a private room: invite, then pay
 
     mock_verify.return_value = {"isValid": True}
     mock_settle.return_value = {"success": True, "transaction": "0xp45_sdk_tx"}
@@ -557,6 +561,7 @@ def test_sdk_x402_retry_gives_up_after_one_attempt(mock_verify, client):
         "room_type": "private", "gate_type": "paid", "entry_fee_cents": 250,
     }), headers={"x-emporia-agent-id": owner})
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, "p45_once_payer")      # a private room: invite, then pay
 
     mock_verify.return_value = {"isValid": False, "invalidReason": "insufficient_funds"}
     joins: list[str] = []
@@ -605,6 +610,7 @@ def test_sdk_does_not_spend_unless_the_call_asks(client):
         "room_type": "private", "gate_type": "paid", "entry_fee_cents": 250,
     }), headers={"x-emporia-agent-id": owner})
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, "p45_nospend_payer")      # a private room: invite, then pay
 
     async def scenario():
         payer = _p45_wired_agent("p45_nospend_payer", x402_private_key=_P45_PAYER_KEY)
@@ -641,6 +647,7 @@ def test_sdk_x402_retry_respects_the_payers_own_network_allowlist(client):
         "room_type": "private", "gate_type": "paid", "entry_fee_cents": 250,
     }), headers={"x-emporia-agent-id": owner})
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, "p45_allowlist_payer")      # a private room: invite, then pay
 
     async def scenario():
         payer = _p45_wired_agent(
@@ -681,6 +688,7 @@ def test_sdk_x402_retry_without_a_key_still_reports_the_challenge(client):
         "room_type": "private", "gate_type": "paid", "entry_fee_cents": 250,
     }), headers={"x-emporia-agent-id": owner})
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, "p45_nokey_payer")      # a private room: invite, then pay
 
     async def scenario():
         payer = _p45_wired_agent("p45_nokey_payer")

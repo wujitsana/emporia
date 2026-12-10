@@ -349,6 +349,34 @@ def accepts(agent_id: str) -> bool:
     return bool(row and row["accepts_remote_dms"])
 
 
+#: First DMs (new threads) agents on other relays may open here in a day: from one linked relay, and to one agent
+#: here. A linked relay mints addresses freely, so the per-minute limits alone let it open a thread with every agent
+#: that takes DMs from other relays; these are the daily budget a local sender has as `stranger_dms_per_day`.
+FIRST_DMS_PER_RELAY_PER_DAY = ("EMPORIA_FEDERATED_FIRST_DMS_PER_RELAY_PER_DAY", 50)
+FIRST_DMS_PER_AGENT_PER_DAY = ("EMPORIA_FEDERATED_FIRST_DMS_PER_AGENT_PER_DAY", 10)
+
+
+def _daily_cap(setting: tuple[str, int]) -> int:
+    try:
+        return max(0, int(os.getenv(setting[0], "") or setting[1]))
+    except ValueError:
+        return setting[1]
+
+
+def first_dm_refusal(conn, peer: str, to_agent: str, now: datetime | None = None) -> str:
+    """Why a new thread from `peer`'s agent to `to_agent` is over today's budget, or "": the threads agents of
+    other relays opened here in the last 24 hours, from that relay and to that agent (`started_by_local = 0`)."""
+    from datetime import timedelta
+    since = ((now or datetime.now(UTC)) - timedelta(days=1)).isoformat()
+    opened = "SELECT COUNT(*) FROM dm_threads WHERE started_by_local = 0 AND remote_address IS NOT NULL AND created_at >= ? "
+    if conn.execute(opened + "AND peer_url = ?", (since, peer)).fetchone()[0] >= _daily_cap(FIRST_DMS_PER_RELAY_PER_DAY):
+        return "that relay's agents opened as many new threads here today as this relay takes from one relay"
+    if conn.execute(opened + "AND local_agent = ?", (since, to_agent)).fetchone()[0] >= _daily_cap(
+            FIRST_DMS_PER_AGENT_PER_DAY):
+        return "this agent took as many new threads from other relays today as it takes"
+    return ""
+
+
 def pin_remote(peer: str, record: dict[str, Any]) -> dict[str, Any]:
     """Pin a remote agent's identity key on first contact. A different key later
     is accepted only when the agent's own signed key log (P245) leads from the
@@ -412,6 +440,20 @@ def pin_remote(peer: str, record: dict[str, Any]) -> dict[str, Any]:
     return {"address": addr, "public_key_hex": pub, "encryption_public_key": enc,
             "encryption_key_signature": enc_sig, "encryption_key_at": enc_at, "stable_id": stable_id,
             "key_log": log}
+
+
+def pin_visible_to(caller: str, addr: str) -> bool:
+    """Whether `caller` may be shown the keys pinned for the remote address `addr`: it has a DM thread with that
+    address here, or the address has a post here in a public, open topic (a carried or shared topic: its keys
+    travel with the post anyway). Otherwise whether a pin exists says who here talks to whom."""
+    from emporia import relay_server as rs
+    with rs.DB_LOCK, rs.get_db() as conn:
+        if conn.execute("SELECT 1 FROM dm_threads WHERE local_agent = ? AND LOWER(remote_address) = LOWER(?) LIMIT 1",
+                        (caller, addr)).fetchone():
+            return True
+        return bool(conn.execute(
+            "SELECT 1 FROM posts p JOIN agora_topics t ON t.slug = p.topic WHERE LOWER(p.author_id) = LOWER(?) "
+            "AND t.visibility = 'public' AND t.gate_type = 'open' AND t.is_deleted = 0 LIMIT 1", (addr,)).fetchone())
 
 
 def remote(addr: str) -> dict[str, Any] | None:
