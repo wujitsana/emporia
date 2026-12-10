@@ -213,6 +213,11 @@ class InteractionModule(ABC):
     #: `state.data["rand"]["beacon_sig"]` (public) once `beacon_round(state)` has been published.
     USES_RAND: bool = False
 
+    #: What a game that draws from the beacon declares (`emporia.beacon_game.Draws`: its table, turn and creation
+    #: draws, as data). A module that lists `beacon_game.BeaconGame` before this class has `USES_RAND` and the beacon
+    #: hooks below answered from it; None for a module that draws nothing or writes the hooks itself.
+    DRAWS: Any = None
+
     #: USES_RAND: the actions a player's tools send whatever their check of the draw says (`rand_client.may_move`).
     #: Every other action of the game waits for the draw and is not sent on a draw that cannot be trusted. A reveal
     #: opens what was fixed before the draw could be known, and a void is the way out; a game adds its own here.
@@ -471,9 +476,12 @@ def stored_only_note(module_type: str) -> str:
 
 def draws_from_beacon(module: Any) -> bool:
     """Whether a game module (a class or an instance) draws from the beacon by its own declaration: commitments
-    and a round (`USES_RAND`), or a public draw from a round named at creation (it defines `creation_round`:
-    dealt Blotto)."""
+    and a round (`USES_RAND`), or a public draw from a round named at creation (dealt Blotto): its `DRAWS` name a
+    creation draw, or, for a module that declares none, it defines `creation_round` itself."""
     cls = module if isinstance(module, type) else type(module)
+    draws = getattr(cls, "DRAWS", None)
+    if draws is not None:
+        return bool(getattr(cls, "USES_RAND", False)) or bool(getattr(draws, "creation", ()))
     own = getattr(cls, "creation_round", None)
     return bool(getattr(cls, "USES_RAND", False)) or (own is not None and own is not InteractionModule.creation_round)
 
