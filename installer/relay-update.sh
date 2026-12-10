@@ -11,7 +11,8 @@
 # Run it in the folder of the compose file the relay runs from (add -f FILE once per extra compose file).
 # Steps: the commit is checked -> same-data check -> pin + build (the old relay keeps serving) -> database upgrade dry run
 # with the new code -> stop -> full backup -> upgrade (y/N, only when the schema changes) -> start -> same-relay check.
-# Stops at the first problem and deletes nothing. Settings are not rewritten, except one existing EMPORIA_BUILD_COMMIT line.
+# Stops at the first problem and deletes nothing; only after an update that ended well are data backups older than the
+# newest 5 removed (--keep-backups N; 0 keeps them all). Settings are not rewritten, except one existing EMPORIA_BUILD_COMMIT line.
 set -eu
 
 REPO="${EMPORIA_UPDATE_REPO:-wujitsana/emporia}"
@@ -22,6 +23,7 @@ DIR="$HOME/.emporia"
 SERVICE="emporia-relay"
 CONTAINER="emporia-relay"
 BACKUPS="$HOME/emporia-backups"
+KEEP="${EMPORIA_UPDATE_KEEP_BACKUPS:-5}"
 PORT=8088
 BACKUP_IMAGE="alpine:3.20"
 CHECK=0
@@ -41,8 +43,9 @@ usage: sh relay-update.sh [options] <full 40-character commit sha>
   --dir FOLDER       the relay's install folder (default \$HOME/.emporia): compose.snippet.yaml and .env
   --service NAME     the compose service (default emporia-relay)
   --container NAME   the running container (default emporia-relay)
-  --backup-dir DIR   where the data backup goes (default \$HOME/emporia-backups)
-  -f FILE            a compose file to pass to docker compose (repeat for several)
+  --backup-dir DIR   where the data backup goes (default \$HOME/emporia-backups; owner only, it holds the relay's key)
+  --keep-backups N   after an update that ended well, keep the newest N data backups there (default 5; 0 keeps all)
+  -f FILE           a compose file to pass to docker compose (repeat for several)
 USAGE
 }
 
@@ -58,6 +61,7 @@ while [ $# -gt 0 ]; do
     --service) [ $# -ge 2 ] || die "--service needs a name"; SERVICE="$2"; shift ;;
     --container) [ $# -ge 2 ] || die "--container needs a name"; CONTAINER="$2"; shift ;;
     --backup-dir) [ $# -ge 2 ] || die "--backup-dir needs a folder"; BACKUPS="$2"; shift ;;
+    --keep-backups) [ $# -ge 2 ] || die "--keep-backups needs a number"; KEEP="$2"; shift ;;
     -f) [ $# -ge 2 ] || die "-f needs a file"; FILES="$FILES -f $2"; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) usage >&2; die "unknown option $1" ;;
@@ -75,6 +79,8 @@ if ! printf '%s' "$NEW" | grep -Eq '^[0-9a-f]{40}$'; then
   die "a full 40-character commit sha is needed (Docker cannot build from a short one); got '$NEW'"
 fi
 [ "$(id -u)" != 0 ] || [ -n "$SUDO" ] || echo "note: running as root"
+case "$KEEP" in ''|*[!0-9]*) die "--keep-backups needs a whole number (0 keeps every backup); got '$KEEP'" ;; esac
+KEEP="${KEEP#"${KEEP%%[!0]*}"}"; KEEP="${KEEP:-0}"   # 007 is 7, 00 is 0
 
 case "$BACKUPS" in /*) ;; *) BACKUPS="$(pwd)/$BACKUPS" ;; esac   # a relative path would name a Docker volume
 SNIPPET="$DIR/compose.snippet.yaml"
@@ -102,9 +108,16 @@ fetch() {  # fetch URL [Accept header]
   fi
 }
 
+prune_backups() {  # after an update that ended well: this update's backup and the newest $KEEP-1 others stay
+  if [ "$KEEP" = 0 ]; then echo "   older backups: all kept (--keep-backups 0)"; return 0; fi
+  for f in "$BACKUPS"/emporia-data-*.tgz; do [ ! -e "$f" ] || printf '%s\n' "${f##*/}"; done \
+    | grep -E '^emporia-data-[0-9]{8}T[0-9]{6}Z\.tgz$' | grep -vx "emporia-data-$STAMP.tgz" | sort -r | tail -n +"$KEEP" \
+    | while read -r name; do $SUDO rm -f "$BACKUPS/$name" && echo "   removed an older backup: $name (keeping the newest $KEEP)"; done
+}
+
 rollback() {
   echo
-  echo "Rollback, if you need it (nothing was deleted):"
+  echo "Rollback, if you need it (this update's backup is kept):"
   echo "  1. $COMPOSE stop $SERVICE"
   if [ -n "${OLD:-}" ] && [ -f "$SNIPPET.bak-$STAMP" ]; then
     echo "  2. $SUDO cp -a $SNIPPET.bak-$STAMP $SNIPPET     (the old pin, $OLD)"
@@ -267,6 +280,7 @@ do_run $COMPOSE up -d --force-recreate "$SERVICE"
 step "9. same relay?"
 if [ "$CHECK" = 1 ]; then
   echo "   would check: /health shows the same relay_id and relay_public_key as before, and build $(printf '%s' "$NEW" | cut -c1-8)"
+  echo "   then, only if it is: keep the newest $KEEP data backups in $BACKUPS (--keep-backups; 0 keeps all)"
   rollback
   echo
   echo "--check: nothing was changed."
@@ -286,6 +300,7 @@ echo "   after:  $AFTER"
 echo "   build:  $BUILD (wanted $WANT)"
 if [ "$BEFORE" = "$AFTER" ] && [ "$BUILD" = "$WANT" ]; then
   echo "SAME RELAY, NEW BUILD - DONE. Backup: $BACKUPS/emporia-data-$STAMP.tgz"
+  prune_backups
   rollback
   exit 0
 fi

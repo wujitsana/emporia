@@ -38,12 +38,15 @@ def _one_move_at_a_time(fn):
     A simultaneous-move game (bargain, liars_dice, cv_auction, tesseract) can suspend between load and save
     while a beacon round is fetched; two moves for the same step then both passed and the second save wiped
     the first. The second now waits, loads the new step and fails the step-bound signature as a late mover does.
+
+    The notices a move sends to agents are stored in one transaction when it is done (`inbox_batch`), and every frame
+    goes out through its socket's own queue (`ws_hub`): no socket, however slow, holds the lock.
     """
     @functools.wraps(fn)
     async def run(session_id: str, *args, **kwargs):
         lock = _MOVE_LOCKS.setdefault(session_id, asyncio.Lock())
         try:
-            async with lock:
+            async with lock, rs.inbox_batch():
                 return await fn(session_id, *args, **kwargs)
         finally:
             if not lock.locked() and not getattr(lock, "_waiters", None):

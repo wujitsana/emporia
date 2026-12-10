@@ -156,17 +156,107 @@ async def _connection_token(agent: Any, clock: Callable[[], float]) -> tuple[str
     return token, renew_delay(agent._bearer_exp, clock())
 
 
-async def _hand_over(agent: Any, relay_url: str, agent_id: str, on_frame: Callable[[dict[str, Any]], Awaitable[Any]],
+#: Read marks wait this many seconds, so the frames of one busy moment are marked read with one request.
+MARK_READ_DELAY = 2.0
+#: The most inbox ids one mark-read names (the relay takes 500); the newest are kept when more wait.
+MARK_READ_MAX = 500
+#: How many handed-over inbox ids each tunnel remembers.
+DELIVERED_MEMORY = 4096
+
+
+class ReadMarks:
+    """The inbox ids one tunnel handed over (P232: a frame handed over is read). They are marked read together, one
+    POST for all that came in `MARK_READ_DELAY` seconds (the route has always taken a list), and remembered: a frame
+    whose mark the relay refused (a 429, a dropped line) stays unread there, and when the inbox replays it after a
+    reconnect it is not handed to the agent a second time; its mark is tried again instead."""
+
+    def __init__(self, relay_url: str, agent_id: str, *, delay: float = MARK_READ_DELAY):
+        self.url = f"{relay_url.rstrip('/')}/agents/{agent_id}/inbox/mark-read"
+        self.delay = delay
+        self.pending: list[str] = []
+        self.seen: dict[str, None] = {}          # insertion-ordered: the oldest is forgotten first
+        self._task: asyncio.Task | None = None
+
+    def remember(self, inbox_id: str) -> None:
+        self.seen.pop(inbox_id, None)
+        self.seen[inbox_id] = None
+        while len(self.seen) > DELIVERED_MEMORY:
+            self.seen.pop(next(iter(self.seen)))
+
+    def delivered(self, inbox_id: str) -> bool:
+        return inbox_id in self.seen
+
+    def add(self, agent: Any, inbox_id: str) -> None:
+        """`inbox_id` was handed over: remember it and mark it read with the next batch."""
+        self.remember(inbox_id)
+        if inbox_id not in self.pending:
+            self.pending.append(inbox_id)
+            del self.pending[:-MARK_READ_MAX]
+        self.kick(agent)
+
+    def kick(self, agent: Any) -> None:
+        """Send what waits after the delay, unless a send is already on its way."""
+        if self.pending and (self._task is None or self._task.done()):
+            self._task = asyncio.create_task(self._flush_later(agent))
+
+    async def _flush_later(self, agent: Any) -> None:
+        await asyncio.sleep(self.delay)
+        await self.flush(agent)
+
+    async def flush(self, agent: Any) -> bool:
+        """One mark-read for what waits; True when the relay took it. On a refusal the ids wait for the next
+        frame, or the next connection, and are tried again then."""
+        ids = list(self.pending[:MARK_READ_MAX])
+        if not ids:
+            return True
+        try:
+            r = await agent._bearer_request("post", self.url, json=ids, timeout=10)
+            ok = 200 <= int(getattr(r, "status_code", 0)) < 300
+        except Exception:  # noqa: BLE001 - unread is the safe state: whats_next still shows it
+            ok = False
+        if ok:
+            sent = set(ids)
+            self.pending = [i for i in self.pending if i not in sent]
+        else:
+            logger.debug("mark-read of %d frame(s) not taken; tried again with the next", len(ids))
+        return ok
+
+    async def close(self, agent: Any, timeout: float = 3.0) -> None:
+        """The tunnel stops: no timer is left behind, and what waits is sent once, within `timeout`."""
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+        self._task = None
+        if self.pending:
+            with contextlib.suppress(BaseException):
+                await asyncio.wait_for(self.flush(agent), timeout)
+
+
+_READ_MARKS: dict[tuple[str, str], ReadMarks] = {}
+
+
+def read_marks(relay_url: str, agent_id: str) -> ReadMarks:
+    """The one `ReadMarks` of this process for (relay, agent): the tunnel's, and the bridge's for a frame it hands
+    over later (a held reply after its cool-down)."""
+    key = (relay_url.rstrip("/"), agent_id)
+    if key not in _READ_MARKS:
+        _READ_MARKS[key] = ReadMarks(relay_url, agent_id)
+    return _READ_MARKS[key]
+
+
+async def _hand_over(agent: Any, marks: ReadMarks, on_frame: Callable[[dict[str, Any]], Awaitable[Any]],
                      frame: dict[str, Any]) -> None:
     """Give one frame to the agent's side; P232: a frame handed over is read (the agent has it), one it was not
-    shown stays unread for get_inbox."""
-    if await on_frame(frame) and frame.get("inbox_id"):
-        with contextlib.suppress(Exception):
-            await agent._bearer_request("post", f"{relay_url.rstrip('/')}/agents/{agent_id}/inbox/mark-read",
-                                        json=[str(frame["inbox_id"])], timeout=10)
+    shown stays unread for get_inbox. A frame this tunnel already handed over (a replay of one whose mark was
+    refused) is not handed over again: only its mark is tried again."""
+    inbox_id = str(frame.get("inbox_id") or "")
+    if inbox_id and marks.delivered(inbox_id):
+        marks.add(agent, inbox_id)
+        return
+    if await on_frame(frame) and inbox_id:
+        marks.add(agent, inbox_id)
 
 
-async def _serve(ws: Any, agent: Any, relay_url: str, agent_id: str,
+async def _serve(ws: Any, agent: Any, marks: ReadMarks,
                  on_frame: Callable[[dict[str, Any]], Awaitable[Any]], deadline: float,
                  clock: Callable[[], float]) -> bool:
     """Hand over each frame the socket brings until it closes (False) or `clock` reaches `deadline` (True: renew
@@ -183,7 +273,7 @@ async def _serve(ws: Any, agent: Any, relay_url: str, agent_id: str,
             frame = json.loads(raw)
         except json.JSONDecodeError:
             frame = {"type": "raw", "data": raw}
-        await _hand_over(agent, relay_url, agent_id, on_frame, frame)
+        await _hand_over(agent, marks, on_frame, frame)
 
 
 async def maintain_relay_tunnel(
@@ -230,6 +320,7 @@ async def maintain_relay_tunnel(
     attempt = 0              # consecutive failures; wait = backoff.full_jitter(attempt) (see emporia.backoff)
     started = _now()
     told_wait = told_run = False     # the two "not registered" lines, each logged once
+    marks = read_marks(relay_url, agent_id)
     async with EmporiaAgent(
         relay_url=relay_url,
         agent_id=agent_id,
@@ -248,16 +339,18 @@ async def maintain_relay_tunnel(
                 from emporia.agent_sdk import ws_subprotocols
                 async with websockets.connect(url, subprotocols=ws_subprotocols(token)) as ws:
                     attempt = 0
+                    marks.kick(agent)           # read marks a refusal or a dropped line left waiting
                     # A turn notice (or a Lore notice whose window is still open) sent while this bridge was away
                     # (a relay restart, a dropped line) is in the inbox but was never handed over live: hand the
                     # newest per game (per chapter and window) over now, once.
                     for frame in await _missed_turns(agent, relay_url, agent_id):
-                        await _hand_over(agent, relay_url, agent_id, on_frame, frame)
-                    renewing = await _serve(ws, agent, relay_url, agent_id, on_frame, clock() + renew_in, clock)
+                        await _hand_over(agent, marks, on_frame, frame)
+                    renewing = await _serve(ws, agent, marks, on_frame, clock() + renew_in, clock)
                 if renewing:        # the token is nearly out: sign in again now, then connect with the new one
                     logger.info("renewing the relay sign-in for %s before it expires", agent_id)
                     await agent._invalidate_bearer_and_remint()
             except asyncio.CancelledError:
+                await marks.close(agent)        # what waits is sent before the tunnel goes (best effort)
                 return
             except (ConnectionClosedError, OSError, InvalidHandshake) as e:
                 # A rejected *handshake* means the credential was refused, so

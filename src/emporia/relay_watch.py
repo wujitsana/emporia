@@ -8,7 +8,10 @@ clients appear as the short tag `logging_config.ip_tag` makes of `client_ip`.
 
 What it counts is named by the relay, not guessed from text:
 `request` (status_code, path, expected), `unhandled_error` (a 500), `rate_limited`, `agent_registered`,
-`signin_failed`, `payment_settled` / `payment_failed`, `ws_rejected`.
+`signin_failed`, `payment_settled` / `payment_failed`, `ws_rejected`; and of the relay as a service (`_Ops`):
+`ws_refused_too_many`, `ws_send_stalled`, sign-in challenges refused, background loop failures,
+`integrity_degraded`, `db_backup_made` / `db_backup_degraded`. Counted from the log, so `/health` stays as small as
+it is for the public.
 """
 
 from __future__ import annotations
@@ -89,6 +92,7 @@ def summarize(lines: Iterable[str], *, since: timedelta, now: datetime | None = 
     ws: Counter = Counter()
     disk: Counter = Counter()
     clients: Counter = Counter()
+    ops = _Ops()
     for line in lines:
         rec = _json_of(line)
         if rec is None:
@@ -99,6 +103,7 @@ def summarize(lines: Iterable[str], *, since: timedelta, now: datetime | None = 
         first = first or t
         last = t
         msg = rec.get("msg")
+        ops.see(rec, msg, t)
         if msg == "request" and isinstance(rec.get("status_code"), int):
             requests += 1
             code = rec["status_code"]
@@ -166,7 +171,61 @@ def summarize(lines: Iterable[str], *, since: timedelta, now: datetime | None = 
         "ws_rejected": dict(ws),
         "disk_events": dict(disk),
         "busiest_clients": [{"client": c, "count": n} for c, n in clients.most_common(3)],
+        **ops.summary(),
     }
+
+
+#: Named events of the relay as a service (not of one request) that `relay watch` counts.
+_SIGNIN_CHALLENGE = "/dashboard/challenge"
+
+
+class _Ops:
+    """What the relay's operator needs to see that no request line says: WebSockets refused at a cap
+    (`ws_refused_too_many`) and readers dropped as stalled (`ws_send_stalled`), sign-in challenges refused (429 on
+    `/dashboard/challenge`; those with no `rate_limited` line beside them hit the relay's ceiling of open challenges,
+    which refuses every agent's sign-in), a background loop that failed (an ERROR with a traceback outside any
+    request: the Lore, the sweeps, the log state, the integrity check, the backup, the beacon clock), the integrity
+    check degraded, and the database backups made or degraded."""
+
+    def __init__(self) -> None:
+        self.ws_refused: Counter = Counter()
+        self.ws_stalled = 0
+        self.challenge_429 = 0
+        self.challenge_limited = 0
+        self.background: Counter = Counter()
+        self.integrity_degraded = 0
+        self.backups = {"made": 0, "degraded": 0, "last": None}
+
+    def see(self, rec: dict, msg: Any, t: datetime) -> None:
+        if msg == "request":
+            if rec.get("status_code") == 429 and rec.get("path") == _SIGNIN_CHALLENGE:
+                self.challenge_429 += 1
+        elif msg in ("rate_limited", "rate_limit_exceeded"):
+            self.challenge_limited += rec.get("path") == _SIGNIN_CHALLENGE
+        elif msg == "ws_refused_too_many":
+            self.ws_refused[str(rec.get("cap") or "?")] += 1
+        elif msg == "ws_send_stalled":
+            self.ws_stalled += 1
+        elif msg == "integrity_degraded":
+            self.integrity_degraded += 1
+        elif msg in ("db_backup_made", "db_backup_degraded"):
+            self.backups["made"] += 1
+            self.backups["degraded"] += msg == "db_backup_degraded"
+            self.backups["last"] = t.isoformat(timespec="seconds")
+        elif rec.get("level") in ("ERROR", "CRITICAL") and rec.get("exc_info") and msg != "unhandled_error" \
+                and rec.get("request_id") in (None, "-"):
+            self.background[str(msg)[:80]] += 1
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "ws_refused_at_cap": dict(self.ws_refused),
+            "ws_stalled_dropped": self.ws_stalled,
+            "signin_challenges_refused": {"total": self.challenge_429,
+                                          "at_ceiling": max(0, self.challenge_429 - self.challenge_limited)},
+            "background_failures": dict(self.background),
+            "integrity_degraded_events": self.integrity_degraded,
+            "backups": dict(self.backups),
+        }
 
 
 def verdict(summary: dict[str, Any], health: dict[str, Any] | None) -> tuple[str, bool]:
@@ -182,6 +241,7 @@ def verdict(summary: dict[str, Any], health: dict[str, Any] | None) -> tuple[str
         why.append(f"{f} payment{'s' if f != 1 else ''} failed")
     if d := summary.get("disk_events"):
         why.append("disk and write volume: " + ", ".join(f"{k} x{v}" for k, v in sorted(d.items())))
+    why += _ops_attention(summary, health)
     integ = (health or {}).get("integrity") or {}
     if integ.get("status") == "degraded":
         bits = [f"{integ.get('rooms_broken', 0)} room chain(s) broken", f"{integ.get('dms_broken', 0)} DM chain(s)"]
@@ -193,6 +253,24 @@ def verdict(summary: dict[str, Any], health: dict[str, Any] | None) -> tuple[str
     if why:
         return "attention: " + "; ".join(why), True
     return "all normal", False
+
+
+def _ops_attention(summary: dict[str, Any], health: dict[str, Any] | None) -> list[str]:
+    """The service events that need a person: agents refused live sockets at the relay-wide cap, every sign-in
+    refused at the ceiling of open challenges, a background loop failing, a degraded backup, and a degraded
+    integrity check the log saw when /health was not read."""
+    why = []
+    if n := (summary.get("ws_refused_at_cap") or {}).get("relay"):
+        why.append(f"{n} WebSocket{'s' if n != 1 else ''} refused at the relay-wide cap (EMPORIA_MAX_WEBSOCKETS)")
+    if n := (summary.get("signin_challenges_refused") or {}).get("at_ceiling"):
+        why.append(f"{n} sign-in challenge{'s' if n != 1 else ''} refused at the ceiling of open challenges")
+    if bg := summary.get("background_failures"):
+        why.append(f"{sum(bg.values())} background loop failure{'s' if sum(bg.values()) != 1 else ''}")
+    if n := (summary.get("backups") or {}).get("degraded"):
+        why.append(f"{n} database backup{'s' if n != 1 else ''} degraded")
+    if summary.get("integrity_degraded_events") and not (health or {}).get("integrity"):
+        why.append("the integrity check logged a degraded result")
+    return why
 
 
 def _span(summary: dict[str, Any]) -> str:
@@ -233,7 +311,18 @@ def render(summary: dict[str, Any], health: dict[str, Any] | None, line: str) ->
     p = summary["payments"]
     out.append(f"payments:  {p['settled']} settled ({p['cents_settled']} cents), {p['failed']} failed")
     ws = summary["ws_rejected"]
-    out.append(f"websocket: {sum(ws.values())} rejected" + (f" ({_top(ws)})" if ws else ""))
+    capped = summary.get("ws_refused_at_cap") or {}
+    out.append(f"websocket: {sum(ws.values())} rejected" + (f" ({_top(ws)})" if ws else "")
+               + f"; {sum(capped.values())} refused at a cap" + (f" ({_top(capped)})" if capped else "")
+               + f"; {summary.get('ws_stalled_dropped', 0)} stalled readers dropped")
+    ch = summary.get("signin_challenges_refused") or {}
+    out.append(f"sign-in:   {ch.get('total', 0)} challenges refused"
+               + (f" ({ch['at_ceiling']} at the ceiling of open challenges)" if ch.get("at_ceiling") else ""))
+    bg = summary.get("background_failures") or {}
+    out.append(f"loops:     {sum(bg.values())} background failures" + (f" ({_top(bg)})" if bg else ""))
+    b = summary.get("backups") or {}
+    out.append(f"backups:   {b.get('made', 0)} made" + (f", last {b['last']}" if b.get("last") else "")
+               + (f", {b['degraded']} degraded" if b.get("degraded") else ""))
     if summary.get("disk_events"):
         out.append("disk:      " + _top(summary["disk_events"]))
     if summary["busiest_clients"]:

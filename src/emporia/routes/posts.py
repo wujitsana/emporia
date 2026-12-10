@@ -441,6 +441,8 @@ async def create_post(req: PostIn, request: Request):
         return await _create_carried_post(req, caller, key, stable_id)
     post_id = wire.post_id_for(signed)
     now = datetime.now(UTC).isoformat()
+    from emporia.routes import standing as ST
+    ST.allowance_of(caller)     # the tier read (and kept) before the lock: `_allowance_limit` below finds it kept
     with rs.DB_LOCK, rs.get_db() as conn:
         if req.topic:
             t = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (req.topic,)).fetchone()
