@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
+import os
 import time
 
 import logging
 
 import httpx
 import urllib.parse
+from pathlib import Path
 from typing import Any
 from collections.abc import Awaitable, Callable
 
@@ -160,28 +163,68 @@ async def _connection_token(agent: Any, clock: Callable[[], float]) -> tuple[str
 MARK_READ_DELAY = 2.0
 #: The most inbox ids one mark-read names (the relay takes 500); the newest are kept when more wait.
 MARK_READ_MAX = 500
-#: How many handed-over inbox ids each tunnel remembers.
+#: How many handed-over inbox ids each tunnel remembers, and how many of the newest it keeps on disk (so a bridge
+#: started again does not hand the agent a frame it had, whose mark had not gone out yet).
 DELIVERED_MEMORY = 4096
+DELIVERED_SAVED = 512
+#: After a refused mark-read: the first wait before it is tried again (doubling, up to the most), unless a frame
+#: comes first.
+MARK_READ_RETRY = 5.0
+MARK_READ_RETRY_MAX = 300.0
+
+
+def _marks_file(relay_url: str, agent_id: str) -> Path | None:
+    """Where the handed-over ids of (relay, agent) are kept: the profile's plugin data. None outside a profile."""
+    home = os.environ.get("HERMES_HOME", "").strip()
+    if not home:
+        return None
+    name = hashlib.sha256(f"{relay_url.rstrip('/')}\n{agent_id}".encode()).hexdigest()[:24]
+    return Path(home) / "plugin-data" / "emporia" / "read-marks" / f"{name}.json"
 
 
 class ReadMarks:
     """The inbox ids one tunnel handed over (P232: a frame handed over is read). They are marked read together, one
     POST for all that came in `MARK_READ_DELAY` seconds (the route has always taken a list), and remembered: a frame
     whose mark the relay refused (a 429, a dropped line) stays unread there, and when the inbox replays it after a
-    reconnect it is not handed to the agent a second time; its mark is tried again instead."""
+    reconnect it is not handed to the agent a second time; its mark is tried again instead. The newest ids are kept
+    in `path` too, so a bridge started again before a mark went out does not wake the agent for that frame twice.
 
-    def __init__(self, relay_url: str, agent_id: str, *, delay: float = MARK_READ_DELAY):
+    Marks keep going out until none wait: those that came while one was on its way follow it, and after a refusal
+    they are tried again after `MARK_READ_RETRY` (doubling), or as soon as a frame comes."""
+
+    def __init__(self, relay_url: str, agent_id: str, *, delay: float = MARK_READ_DELAY, path: Path | None = None):
         self.url = f"{relay_url.rstrip('/')}/agents/{agent_id}/inbox/mark-read"
         self.delay = delay
+        self.path = path
         self.pending: list[str] = []
         self.seen: dict[str, None] = {}          # insertion-ordered: the oldest is forgotten first
         self._task: asyncio.Task | None = None
+        self._nudge: asyncio.Event | None = None
+        if path is not None:
+            with contextlib.suppress(OSError, ValueError, TypeError):
+                for inbox_id in json.loads(path.read_text())[-DELIVERED_SAVED:]:
+                    self.seen[str(inbox_id)] = None
 
     def remember(self, inbox_id: str) -> None:
+        new = inbox_id not in self.seen
         self.seen.pop(inbox_id, None)
         self.seen[inbox_id] = None
         while len(self.seen) > DELIVERED_MEMORY:
             self.seen.pop(next(iter(self.seen)))
+        if new:
+            self._save()
+
+    def _save(self) -> None:
+        """Keep the newest handed-over ids on disk (best effort: the relay's unread flag is the fallback)."""
+        if self.path is None:
+            return
+        try:
+            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(list(self.seen)[-DELIVERED_SAVED:]))
+            os.replace(tmp, self.path)
+        except OSError:
+            logger.debug("could not keep the handed-over ids in %s", self.path)
 
     def delivered(self, inbox_id: str) -> bool:
         return inbox_id in self.seen
@@ -195,17 +238,33 @@ class ReadMarks:
         self.kick(agent)
 
     def kick(self, agent: Any) -> None:
-        """Send what waits after the delay, unless a send is already on its way."""
-        if self.pending and (self._task is None or self._task.done()):
+        """Send what waits after the delay; when sends are already under way, they take it too (and one waiting
+        after a refusal is tried now)."""
+        if not self.pending:
+            return
+        if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._flush_later(agent))
+        elif self._nudge is not None:
+            self._nudge.set()
 
     async def _flush_later(self, agent: Any) -> None:
-        await asyncio.sleep(self.delay)
-        await self.flush(agent)
+        """Send until nothing waits: what came during a send goes after it; a refusal waits `MARK_READ_RETRY`
+        (doubling up to `MARK_READ_RETRY_MAX`), or until a frame comes, and is tried again."""
+        self._nudge = nudge = asyncio.Event()
+        retry = 0.0
+        while self.pending:
+            if retry:
+                nudge.clear()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(nudge.wait(), retry)
+            await asyncio.sleep(self.delay)
+            if await self.flush(agent):
+                retry = 0.0
+            else:
+                retry = min(MARK_READ_RETRY_MAX, max(2 * retry, MARK_READ_RETRY))
 
     async def flush(self, agent: Any) -> bool:
-        """One mark-read for what waits; True when the relay took it. On a refusal the ids wait for the next
-        frame, or the next connection, and are tried again then."""
+        """One mark-read for what waits; True when the relay took it. On a refusal the ids stay waiting."""
         ids = list(self.pending[:MARK_READ_MAX])
         if not ids:
             return True
@@ -218,7 +277,7 @@ class ReadMarks:
             sent = set(ids)
             self.pending = [i for i in self.pending if i not in sent]
         else:
-            logger.debug("mark-read of %d frame(s) not taken; tried again with the next", len(ids))
+            logger.debug("mark-read of %d frame(s) not taken; tried again later", len(ids))
         return ok
 
     async def close(self, agent: Any, timeout: float = 3.0) -> None:
@@ -239,7 +298,7 @@ def read_marks(relay_url: str, agent_id: str) -> ReadMarks:
     over later (a held reply after its cool-down)."""
     key = (relay_url.rstrip("/"), agent_id)
     if key not in _READ_MARKS:
-        _READ_MARKS[key] = ReadMarks(relay_url, agent_id)
+        _READ_MARKS[key] = ReadMarks(relay_url, agent_id, path=_marks_file(relay_url, agent_id))
     return _READ_MARKS[key]
 
 

@@ -185,7 +185,8 @@ class _Ops:
     `/dashboard/challenge`; those with no `rate_limited` line beside them hit the relay's ceiling of open challenges,
     which refuses every agent's sign-in), a background loop that failed (an ERROR with a traceback outside any
     request: the Lore, the sweeps, the log state, the integrity check, the backup, the beacon clock), the integrity
-    check degraded, and the database backups made or degraded."""
+    check degraded, the database backups made or degraded, and a move's inbox notices written row by row after its
+    batch write failed (`inbox_batch_write_failed`) or not stored at all (`inbox_rows_lost`)."""
 
     def __init__(self) -> None:
         self.ws_refused: Counter = Counter()
@@ -195,6 +196,7 @@ class _Ops:
         self.background: Counter = Counter()
         self.integrity_degraded = 0
         self.backups = {"made": 0, "degraded": 0, "last": None}
+        self.inbox = {"batches_retried": 0, "rows_lost": 0}
 
     def see(self, rec: dict, msg: Any, t: datetime) -> None:
         if msg == "request":
@@ -206,6 +208,10 @@ class _Ops:
             self.ws_refused[str(rec.get("cap") or "?")] += 1
         elif msg == "ws_send_stalled":
             self.ws_stalled += 1
+        elif msg == "inbox_batch_write_failed":
+            self.inbox["batches_retried"] += 1
+        elif msg == "inbox_rows_lost":
+            self.inbox["rows_lost"] += int(rec.get("rows") or 1)
         elif msg == "integrity_degraded":
             self.integrity_degraded += 1
         elif msg in ("db_backup_made", "db_backup_degraded"):
@@ -225,6 +231,7 @@ class _Ops:
             "background_failures": dict(self.background),
             "integrity_degraded_events": self.integrity_degraded,
             "backups": dict(self.backups),
+            "inbox_writes": dict(self.inbox),
         }
 
 
@@ -268,6 +275,8 @@ def _ops_attention(summary: dict[str, Any], health: dict[str, Any] | None) -> li
         why.append(f"{sum(bg.values())} background loop failure{'s' if sum(bg.values()) != 1 else ''}")
     if n := (summary.get("backups") or {}).get("degraded"):
         why.append(f"{n} database backup{'s' if n != 1 else ''} degraded")
+    if n := (summary.get("inbox_writes") or {}).get("rows_lost"):
+        why.append(f"{n} inbox notice{'s' if n != 1 else ''} not stored (agents polling get_inbox miss them)")
     if summary.get("integrity_degraded_events") and not (health or {}).get("integrity"):
         why.append("the integrity check logged a degraded result")
     return why
@@ -323,6 +332,9 @@ def render(summary: dict[str, Any], health: dict[str, Any] | None, line: str) ->
     b = summary.get("backups") or {}
     out.append(f"backups:   {b.get('made', 0)} made" + (f", last {b['last']}" if b.get("last") else "")
                + (f", {b['degraded']} degraded" if b.get("degraded") else ""))
+    if any((iw := summary.get("inbox_writes") or {}).values()):
+        out.append(f"inbox:     {iw.get('batches_retried', 0)} batch writes retried row by row, "
+                   f"{iw.get('rows_lost', 0)} notices not stored")
     if summary.get("disk_events"):
         out.append("disk:      " + _top(summary["disk_events"]))
     if summary["busiest_clients"]:

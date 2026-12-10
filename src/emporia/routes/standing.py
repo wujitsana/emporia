@@ -133,19 +133,20 @@ def _craft_games() -> list[dict]:
     Kept between calls (`_GAMES`): the list of finished sessions comes from an index (rowid, updated_at, status), and
     only a record that is new, changed, ended within `_SETTLE_S`, or whose linked room changed is read and parsed
     again. What decides whether a record counts but is in no record (the games Craft rates, the house agents, the
-    relay operator) is the cache's basis: when it moves, everything is read again. Same list, same order
-    (`updated_at`), as reading every finished session each time."""
+    relay operator) is the cache's basis: when it moves, everything is read again, and once every `_REFRESH_S` in
+    any case. Same list as reading every finished session each time, in the order `updated_at`, then rowid (games that
+    ended in the same instant keep one order)."""
     from emporia.module_sdk import MODULE_REGISTRY
     games = set(craft_modules())
     basis = (frozenset(games), tuple((t, id(MODULE_REGISTRY.get(t))) for t in sorted(games)),
-             progression.house_agents(), rs._relay_operator_id())
+             progression.house_agents(), rs._relay_operator_id(), int(time.time() // _REFRESH_S))
     settle = datetime.fromtimestamp(time.time() - _SETTLE_S, UTC).isoformat()
     kept_basis, kept_rows = _GAMES["state"]
     kept = kept_rows if kept_basis == basis else {}
     with rs.DB_LOCK, rs.get_db() as conn:
         rooms = _linked_rooms(conn)
         listing = conn.execute(f"SELECT rowid, updated_at, status FROM sessions WHERE status IN {_FINISHED} "
-                               "ORDER BY updated_at").fetchall()
+                               "ORDER BY updated_at, rowid").fetchall()
         stale = [rid for rid, at, status in listing
                  if (hit := kept.get(rid)) is None or hit[:2] != (at, status) or str(at) >= settle
                  or rooms.get(hit[2]) != hit[3]]
@@ -170,10 +171,19 @@ def _craft_games() -> list[dict]:
 #: `_craft_games`' cache: (basis, {rowid: (updated_at, status, session_id, its linked room as `_linked_rooms` gives it,
 #: entry or None)}).
 _GAMES: dict[str, Any] = {"state": (None, {})}
-#: A finished game's record can still change for a moment after its status does (who abandoned it, the clock's end):
-#: one that ended within this many seconds is read again on every rebuild, so nothing written just after the end is
-#: missed.
+#: A finished game's record can still change for a moment after its status does: one that ended within this many
+#: seconds is read again on every rebuild, so nothing written just after the end is missed. The writes that change a
+#: session without moving its `updated_at` (so a kept entry does not see them) are these, all at the end of a game or
+#: before it ends; a new one is added to the list in tests/test_relay_at_scale.py, which fails until it is:
+#:   routes/sessions/finish.py:46 (`abandoned_by`, at the abandon) and :74 (`_store_clock_end`, at the clock's end);
+#:   routes/sessions/rand_commits.py:214 (`_persist_beacon`, the beacon round of a finished game, once it is out);
+#:   attempt_store.py:95 (a move's receipt, in the attempt records `_craft_entry` never reads);
+#:   relay_server.py:2583 (`agreed_json`, at creation); create.py:634, invites.py:101 (waiting games);
+#:   sweeps.py:31 (active games only).
+#: A writer that lands later than `_SETTLE_S` is still read within `_REFRESH_S`.
 _SETTLE_S = 900.0
+#: Everything is read again at least this often (the basis moves), whatever the keys say.
+_REFRESH_S = 3600.0
 _FINISHED = "('completed', 'abandoned')"
 
 

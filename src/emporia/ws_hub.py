@@ -77,14 +77,12 @@ def _ws_still_authorised(ws: WebSocket, session: dict[str, Any] | None = None) -
 
 
 async def _ws_drop(key: str, ws: WebSocket) -> None:
-    rs.ws_connections[key].discard(ws)
-    rs._ws_auth.pop(ws, None)
-    _forget_outbox(ws)
-    try:
-        async with asyncio.timeout(WS_SEND_TIMEOUT_S):      # a socket that stopped reading cannot hold this up
-            await ws.close(code=1008)
-    except Exception:  # noqa: BLE001 - already gone, or too slow to say goodbye to
-        pass
+    """A socket whose authority lapsed: out of its set now, closed 1008 by a task of its own (a socket that stopped
+    reading holds up no broadcast, nor the move lock a broadcast may run under). The close starts before this
+    returns."""
+    _forget_socket(key, ws)
+    _close_later(ws, 1008, WS_SEND_TIMEOUT_S)
+    await asyncio.sleep(0)
 
 
 # ── the fan-out: each socket has its own queue, sent by its own task ──────────────────────────────────────────────
@@ -161,12 +159,16 @@ def _stalled(key: str, ws: Any, why: str) -> None:
     """A socket that stopped reading: dropped from its set, its queue emptied, and closed in the background."""
     _forget_socket(key, ws)
     rs.logger.warning("ws_send_stalled", extra={"why": why, "channel": key.split(":", 1)[0] if ":" in key else "session"})
+    _close_later(ws, 1013, 1.0)
 
+
+def _close_later(ws: Any, code: int, timeout: float) -> None:
+    """Close `ws` with `code` in a task of its own, given at most `timeout` seconds."""
     async def close() -> None:
         try:
-            async with asyncio.timeout(1.0):
-                await ws.close(code=1013)
-        except Exception:  # noqa: BLE001 - it is going either way
+            async with asyncio.timeout(timeout):
+                await ws.close(code=code)
+        except Exception:  # noqa: BLE001 - already gone, or too slow to say goodbye to: it is going either way
             pass
     _CLOSING.add(task := asyncio.get_running_loop().create_task(close()))
     task.add_done_callback(_CLOSING.discard)
@@ -215,10 +217,7 @@ async def inbox_batch():
         _INBOX_BATCH.reset(token)
         for key, ws, frame in batch.sends:
             _post(key, ws, frame)
-        try:
-            _write_inbox(batch.rows)
-        except Exception:  # noqa: BLE001 — the frames still go; the rows are the poll-only copy
-            rs.logger.exception("inbox_batch_write_failed", extra={"rows": len(batch.rows)})
+        _store_batch(batch.rows)
         if batch.sends:
             await _sent()
 
@@ -227,6 +226,25 @@ def _write_inbox(rows: list[tuple]) -> None:
     if rows:
         with rs.get_db() as conn:
             conn.executemany(_INBOX_SQL, rows)
+
+
+def _store_batch(rows: list[tuple]) -> None:
+    """A batch's rows in one transaction; when that fails (logged `inbox_batch_write_failed`), each row on its own,
+    so one bad moment or one bad row loses no other notice of the move. A row that still fails is logged
+    (`inbox_rows_lost`, which `relay watch` counts); the live frame still goes."""
+    try:
+        _write_inbox(rows)
+        return
+    except Exception:  # noqa: BLE001 — the move is saved already; its notices are written one by one below
+        rs.logger.warning("inbox_batch_write_failed", extra={"rows": len(rows)}, exc_info=True)
+    lost = 0
+    for row in rows:
+        try:
+            _write_inbox([row])
+        except Exception:  # noqa: BLE001 — counted and logged below; the other rows still go in
+            lost += 1
+    if lost:
+        rs.logger.error("inbox_rows_lost", extra={"rows": lost, "of": len(rows)})
 
 
 async def close_room_sockets_of(room_id: str, agent_id: str) -> None:

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 import types
 import uuid
@@ -78,7 +79,7 @@ def _full_read() -> list[dict]:
     marks = ",".join("?" * len(games)) or "NULL"
     with rs.DB_LOCK, rs.get_db() as conn:
         rows = conn.execute(f"SELECT * FROM sessions WHERE status IN ('completed', 'abandoned') "
-                            f"AND module_type IN ({marks}) ORDER BY updated_at", sorted(games)).fetchall()
+                            f"AND module_type IN ({marks}) ORDER BY updated_at, rowid", sorted(games)).fetchall()
     return [e for r in rows if (e := ST._craft_entry(rs._session_row_to_dict(r), games)) is not None]
 
 
@@ -105,6 +106,7 @@ def test_a_move_in_a_running_game_rebuilds_neither_the_craft_table_nor_the_evide
 
 def test_a_rebuild_reads_only_the_new_finished_game_and_gives_what_a_full_read_gives(client, monkeypatch):
     monkeypatch.setattr(ST, "_SETTLE_S", 0.0)                 # nothing counts as just ended: every kept row is kept
+    monkeypatch.setattr(ST, "_REFRESH_S", 1e12)               # and the hourly full read does not fall in between
     first, _, _ = _game(client)
     _set(first, status="completed", updated_at=_now())
     ST._craft_games()                                         # the cache holds every finished game now
@@ -121,9 +123,63 @@ def test_a_rebuild_reads_only_the_new_finished_game_and_gives_what_a_full_read_g
     assert second in parsed and set(parsed) <= {second} | future, parsed
     assert first not in parsed, "a finished game already read is not read again"
     monkeypatch.setattr(rs, "_session_row_to_dict", real)
-    assert _key(games) == _key(_full_read())
-    ended = [g["ended_at"] for g in games]
-    assert ended == sorted(ended), "the list keeps the order of the full read (updated_at)"
+    full = _full_read()
+    assert _key(games) == _key(full)
+    assert [g["session_id"] for g in games] == [g["session_id"] for g in full], \
+        "the order of the full read: updated_at, then rowid (games that ended in the same instant keep one order)"
+
+
+def test_a_tie_in_updated_at_keeps_the_order_of_the_rows(client, monkeypatch):
+    monkeypatch.setattr(ST, "_SETTLE_S", 0.0)
+    at = _now()
+    first, _, _ = _walked(client)
+    second, _, _ = _walked(client)
+    _set(second, updated_at=at)
+    _set(first, updated_at=at)
+    order = [g["session_id"] for g in ST._craft_games() if g["session_id"] in (first, second)]
+    assert order == [first, second], "the same instant: the older row first, on every read"
+    assert order == [g["session_id"] for g in ST._craft_games() if g["session_id"] in (first, second)]
+
+
+def test_everything_is_read_again_once_an_hour_whatever_the_keys_say(client, monkeypatch):
+    """A writer that changes a finished game's record without moving its `updated_at`, later than `_SETTLE_S`
+    after the end, is still seen within `_REFRESH_S`."""
+    monkeypatch.setattr(ST, "_SETTLE_S", 0.0)
+    sid, a, b = _walked(client)
+    now = [time.time() + 1]                                   # standing's clock, a moment after the game ended
+    clock = types.SimpleNamespace(**{n: getattr(time, n) for n in dir(time) if not n.startswith("_")})
+    clock.time = lambda: now[0]
+    monkeypatch.setattr(ST, "time", clock)
+    assert [g["abandoned_by"] for g in ST._craft_games() if g["session_id"] == sid] == [b]
+    with rs.DB_LOCK, rs.get_db() as conn:
+        state = json.loads(conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()[0])
+    state.setdefault("metadata", {})["abandoned_by"] = a
+    _set(sid, state_json=json.dumps(state))                  # late, and updated_at as it was
+    assert [g["abandoned_by"] for g in ST._craft_games() if g["session_id"] == sid] == [b], "kept, as designed"
+    now[0] += ST._REFRESH_S                                   # an hour on
+    assert [g["abandoned_by"] for g in ST._craft_games() if g["session_id"] == sid] == [a]
+
+
+#: The writes that change a session without moving its `updated_at`, by file: listed (with why each is safe) at
+#: `routes/standing.py` `_SETTLE_S`. A new one must be added there, and here, after checking it lands before a game
+#: ends or within `_SETTLE_S` of its end (or that `_craft_entry` never reads what it writes).
+STATE_ONLY_WRITERS = {"attempt_store.py": 1, "relay_server.py": 1, "routes/sessions/create.py": 1,
+                      "routes/sessions/finish.py": 2, "routes/sessions/invites.py": 1,
+                      "routes/sessions/rand_commits.py": 1, "routes/sessions/sweeps.py": 1}
+
+
+def test_every_write_that_leaves_updated_at_is_one_the_standing_cache_knows():
+    import re
+    src = Path(__file__).resolve().parents[1] / "src" / "emporia"
+    found: dict[str, int] = {}
+    for p in sorted(src.rglob("*.py")):
+        for m in re.finditer(r"UPDATE\s+sessions\s+SET\b(.*?)\bWHERE\b", p.read_text(), re.S | re.I):
+            if "updated_at" not in m.group(1):
+                name = str(p.relative_to(src))
+                found[name] = found.get(name, 0) + 1
+    assert found == STATE_ONLY_WRITERS, (
+        "a session write that leaves updated_at as it was changed: the standing cache (routes/standing.py, "
+        "`_SETTLE_S`) keeps a finished game's entry until updated_at moves; list the writer there and here")
 
 
 def test_a_record_written_just_after_the_end_is_read_again(client):
@@ -276,6 +332,79 @@ def test_a_frame_the_agent_was_not_shown_is_neither_marked_nor_remembered():
     assert agent.posts == [] and not marks.delivered("ibx_h")
 
 
+def test_a_mark_that_comes_while_one_is_on_its_way_follows_it_without_another_frame():
+    async def go():
+        marks = tunnel.ReadMarks("http://relay.example", "rm_d", delay=0.0)
+        gate, posts = asyncio.Event(), []
+
+        class Slow:
+            async def _bearer_request(self, method, url, **kw):
+                posts.append(list(kw["json"]))
+                if len(posts) == 1:
+                    await gate.wait()                         # the first mark-read is on its way
+                return types.SimpleNamespace(status_code=200)
+        agent = Slow()
+        marks.add(agent, "ibx_1")
+        await asyncio.sleep(0.01)
+        marks.add(agent, "ibx_2")                             # comes during the POST; no frame after it
+        gate.set()
+        await asyncio.sleep(0.05)
+        return posts, marks
+    posts, marks = asyncio.run(go())
+    assert posts == [["ibx_1"], ["ibx_2"]] and marks.pending == []
+
+
+def test_a_refused_mark_of_a_quiet_agent_is_tried_again_on_its_own(monkeypatch):
+    monkeypatch.setattr(tunnel, "MARK_READ_RETRY", 0.02)
+
+    async def go():
+        marks = tunnel.ReadMarks("http://relay.example", "rm_e", delay=0.0)
+        agent = _Agent([429, 503, 200])
+        marks.add(agent, "ibx_q")
+        await asyncio.sleep(0.3)                              # no frame comes
+        return agent, marks
+    agent, marks = asyncio.run(go())
+    assert [p[2] for p in agent.posts] == [["ibx_q"]] * 3 and marks.pending == []
+
+
+def test_a_bridge_started_again_does_not_hand_over_a_frame_it_had(tmp_path):
+    """The mark waits `MARK_READ_DELAY`; a gateway restart inside it leaves the frame unread, and the reconnect
+    replays it. The handed-over ids are kept in the profile, so the new process only marks it."""
+    path = tmp_path / "plugin-data" / "emporia" / "read-marks" / "x.json"
+
+    async def before():
+        marks = tunnel.ReadMarks("http://relay.example", "rm_f", delay=60.0, path=path)
+
+        async def on_frame(frame):
+            return True
+        await tunnel._hand_over(_Agent([]), marks, on_frame, {"type": "your_turn", "inbox_id": "ibx_k"})
+        marks._task.cancel()                                  # the process ends before the mark goes out
+
+    async def after():
+        marks = tunnel.ReadMarks("http://relay.example", "rm_f", delay=0.0, path=path)
+        agent, woke = _Agent([200]), []
+
+        async def on_frame(frame):
+            woke.append(frame["inbox_id"])
+            return True
+        await tunnel._hand_over(agent, marks, on_frame, {"type": "your_turn", "inbox_id": "ibx_k"})
+        await asyncio.sleep(0.02)
+        return agent, woke
+    asyncio.run(before())
+    assert json.loads(path.read_text()) == ["ibx_k"] and (path.parent.stat().st_mode & 0o777) == 0o700
+    agent, woke = asyncio.run(after())
+    assert woke == [] and [p[2] for p in agent.posts] == [["ibx_k"]]
+
+
+def test_the_handed_over_ids_live_in_the_profile(monkeypatch, tmp_path):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    where = tunnel._marks_file("http://relay.example/", "rm_g")
+    assert where == tunnel._marks_file("http://relay.example", "rm_g")
+    assert where.parent == tmp_path / "plugin-data" / "emporia" / "read-marks"
+    monkeypatch.setenv("HERMES_HOME", "")
+    assert tunnel._marks_file("http://relay.example", "rm_g") is None
+
+
 def test_the_bridge_remembers_a_held_frame_it_delivers_later():
     src = (Path(__file__).resolve().parents[1] / "src/emporia/plugins/platforms/emporia/bridge.py").read_text()
     assert "read_marks(item[\"url\"], agent_id).remember(" in src
@@ -356,6 +485,75 @@ def test_a_fan_out_writes_its_inbox_rows_in_one_transaction_before_any_frame(mon
             assert row is not None and row[0] == a
 
 
+class _Seen(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record):
+        self.records.append(record)
+
+
+def test_a_failed_batch_write_falls_back_to_one_row_at_a_time(monkeypatch):
+    agents = [f"sc_fb_{i}_{uuid.uuid4().hex[:6]}" for i in range(3)]
+    calls: list[int] = []
+    real = ws_hub._write_inbox
+
+    def flaky(rows):
+        calls.append(len(rows))
+        if len(rows) > 1:
+            raise RuntimeError("database is locked")          # the one transaction fails
+        if rows[0][1] == agents[1]:
+            raise RuntimeError("this row cannot be written")   # and one row on its own
+        real(rows)
+    monkeypatch.setattr(ws_hub, "_write_inbox", flaky)
+
+    async def go():
+        async with rs.inbox_batch():
+            for a in agents:
+                await rs.broadcast_to_agent(a, {"type": "your_turn"})
+    seen = _Seen()
+    rs.logger.addHandler(seen)
+    try:
+        asyncio.run(go())
+    finally:
+        rs.logger.removeHandler(seen)
+    assert calls == [3, 1, 1, 1]
+    with rs.get_db() as conn:
+        stored = {r[0] for r in conn.execute(f"SELECT agent_id FROM agent_inbox WHERE agent_id IN ({','.join('?' * 3)})",
+                                             agents)}
+    assert stored == {agents[0], agents[2]}, "the rows that can be written are, each on its own"
+    names = [r.getMessage() for r in seen.records]
+    assert "inbox_batch_write_failed" in names and "inbox_rows_lost" in names
+    lost = next(r for r in seen.records if r.getMessage() == "inbox_rows_lost")
+    assert lost.rows == 1 and lost.of == 3
+
+
+def test_a_socket_that_lost_its_authority_and_stopped_reading_holds_up_no_broadcast(monkeypatch):
+    """The close of a dropped socket runs in a task of its own: a broadcast (and the move lock it may run under) does
+    not wait up to `WS_SEND_TIMEOUT_S` for it."""
+    key = f"sess_{uuid.uuid4().hex[:8]}"
+
+    class Deaf(_Socket):
+        async def close(self, code=1000):
+            self.closed = code
+            await asyncio.Event().wait()                      # never finishes saying goodbye
+    gone, stays = Deaf(), _Socket()
+    monkeypatch.setitem(rs.ws_connections, key, {gone, stays})
+    monkeypatch.setitem(rs._ws_auth, gone, {"token": "", "agent": "sc_gone", "session_id": key})
+    monkeypatch.setattr(rs, "load_session", lambda sid: {"session_id": sid, "participants": [], "config": {}})
+    monkeypatch.setattr(rs, "_session_viewer_allowed", lambda s, who: False)
+
+    async def go():
+        t0 = time.monotonic()
+        await rs.broadcast_to_session(key, {"type": "action_result"})
+        return time.monotonic() - t0
+    took = asyncio.run(go())
+    assert took < 0.5, f"the broadcast waited on a socket's close ({took:.3f}s)"
+    assert gone.closed == 1008 and gone not in rs.ws_connections[key] and gone not in rs._ws_auth
+    assert stays.got == [{"type": "action_result"}]
+
+
 def test_a_task_that_outlives_its_batch_stores_its_own_row(monkeypatch):
     agent = f"sc_late_{uuid.uuid4().hex[:6]}"
     sock = _Socket()
@@ -433,20 +631,23 @@ def test_relay_watch_shows_what_the_operator_could_not_see():
         _line(4, "db_backup_made", file="a"),
         _line(3, "db_backup_degraded", "ERROR", file="b"),
         _line(5, "integrity_degraded", "ERROR"),
+        _line(2, "inbox_batch_write_failed", "WARNING", rows=3, exc_info="Traceback"),
+        _line(2, "inbox_rows_lost", "ERROR", rows=1, of=3),
     ]
     s = relay_watch.summarize(lines, since=timedelta(hours=1), now=NOW)
     assert s["ws_refused_at_cap"] == {"relay": 1} and s["ws_stalled_dropped"] == 1
     assert s["signin_challenges_refused"] == {"total": 2, "at_ceiling": 1}
     assert s["background_failures"] == {"The Lore's tick (rosters, freezing) failed — will retry": 1}
     assert s["backups"]["made"] == 2 and s["backups"]["degraded"] == 1 and s["integrity_degraded_events"] == 1
+    assert s["inbox_writes"] == {"batches_retried": 1, "rows_lost": 1}
     text, attention = relay_watch.verdict(s, None)
     assert attention
     for needle in ("relay-wide cap", "ceiling of open challenges", "background loop failure", "backup",
-                   "integrity check"):
+                   "integrity check", "1 inbox notice not stored"):
         assert needle in text, text
     out = relay_watch.render(s, None, text)
     for needle in ("refused at a cap (relay 1)", "1 stalled readers dropped", "2 challenges refused",
-                   "1 background failures", "2 made"):
+                   "1 background failures", "2 made", "1 batch writes retried row by row, 1 notices not stored"):
         assert needle in out, out
     quiet = relay_watch.summarize([_line(1, "request", status_code=200, path="/x", method="GET",
                                          client_ip="1.1.1.1", request_id="q")], since=timedelta(hours=1), now=NOW)
