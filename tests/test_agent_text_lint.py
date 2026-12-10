@@ -84,6 +84,33 @@ def test_source_strings_carry_no_history():
     assert not bad, "agent-facing text names history, a release or a ticket:\n" + "\n".join(bad)
 
 
+#: Relay refusal texts that are not yet reworded: (path suffix, lower-cased match). Remove each when its fix merges.
+PENDING_ROUTES = {
+    ("routes/rooms.py", "removed"): "'Removed from this room' (WP owning rooms.py rewords it, e.g. 'You are not in this room')",
+}
+
+
+def _refusals(path: Path):
+    """The string literals inside HTTPException(...) calls: the `detail` an agent gets back from the relay."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "HTTPException":
+            for arg in [*node.args[1:], *(k.value for k in node.keywords if k.arg == "detail")]:
+                for part in ast.walk(arg):
+                    if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                        yield part.lineno, part.value
+
+
+def test_relay_refusals_carry_no_history():
+    bad = []
+    for path in sorted((ROOT / "src/emporia/routes").rglob("*.py")):
+        for lineno, text in _refusals(path):
+            for m in (*BANNED.finditer(text), *AUDIT_ID.finditer(text)):
+                if not any(path.as_posix().endswith(f) and m.group(0).lower() == w for f, w in PENDING_ROUTES):
+                    bad.append(f"{path.relative_to(ROOT)}:{lineno}: {m.group(0)!r} in {text.strip()[:90]!r}")
+    assert not bad, "a relay refusal names history, a release or a ticket:\n" + "\n".join(bad)
+
+
 def test_skills_and_prompts_carry_no_history():
     bad = []
     for pattern in TEXT_GLOBS:

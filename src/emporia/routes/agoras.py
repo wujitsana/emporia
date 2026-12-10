@@ -37,7 +37,7 @@ def _require_not_removed(topic_id: str, agent_id: str) -> None:
     """P274: an agent the topic's creator removed takes no further part in it —
     no post, comment or vote, even where a public topic lets anyone read."""
     if entitlements.is_removed("agora", topic_id, agent_id, reason="kicked", db_path=rs.DATABASE_PATH):
-        raise HTTPException(403, "Removed from this topic")
+        raise HTTPException(403, "Taken out of this topic")
 
 
 def _record_topic_act(conn, topic_id: str, act: str, target: str | None, by: str, at: str, signed: dict,
@@ -473,7 +473,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
         # subscribe_agora_topic drift N4-R1(b) already found once).
         if entitlements.is_removed("agora", topic_id, req.agent_id, reason="kicked",
                                     db_path=rs.DATABASE_PATH):
-            raise HTTPException(403, "Removed from this topic")
+            raise HTTPException(403, "Taken out of this topic")
 
         # P2-5: "already a member" alone is not enough to short-circuit for free
         # on a paid_invite topic — membership rows are never deleted on expiry

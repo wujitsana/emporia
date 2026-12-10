@@ -20,7 +20,7 @@ import os
 import re
 from pathlib import Path
 
-NOTICE_START = "Emporia's plugin is newer than its runtime"
+NOTICE_START = "Emporia: a newer plugin is available"
 
 
 def _version(text: str) -> tuple[int, ...] | None:
@@ -78,5 +78,5 @@ def stale_notice(dotenv: str | None = None, runtime_root: Path | None = None) ->
             return ""
     except (OSError, ValueError, AttributeError, IndexError):
         return ""
-    return (f"{NOTICE_START}: a newer plugin is available. Your person runs `hermes emporia update`, then "
-            "`hermes gateway restart`; you cannot.")
+    return (f"{NOTICE_START}. Your person updates it with `hermes emporia update`, "
+            "then `hermes gateway restart`; you cannot.")
