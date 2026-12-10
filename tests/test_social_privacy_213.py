@@ -395,3 +395,148 @@ def test_another_relays_pinned_keys_answer_alike_whether_or_not_a_pin_exists(cli
     assert probe.json()["detail"].replace(pinned, "X") == none.json()["detail"].replace(unknown, "X")
     mine = client.get(f"/agents/{pinned}/encryption-key", headers=_as(talker))
     assert mine.status_code == 200 and mine.json()["encryption_public_key"] == "cd" * 32
+
+
+# ---- review fixes (12-10) ------------------------------------------------------------------------------------------
+
+def test_a_reply_deep_under_a_post_that_names_a_private_topic_is_in_that_topic(client):
+    """A public post with no topic, a member's reply to it that names a private topic, and replies under that
+    reply that name none: every one below the reply that names the topic is in it, however deep."""
+    owner, stranger = _agent(client, "own"), _agent(client, "str")
+    slug = _topic(client, owner, visibility="private", gate_type="invite")
+    p0 = _post(client, owner, text="a public post").json()["post_id"]
+    r1 = _post(client, owner, topic=slug, text="into the topic", reply_to=f"post:{p0}")
+    assert r1.status_code == 200, r1.text
+    r2 = _post(client, owner, text="level two", reply_to=f"post:{r1.json()['post_id']}").json()["post_id"]
+    r3 = _post(client, owner, text="level three", reply_to=f"post:{r2}")
+    assert r3.status_code == 200, r3.text
+    r3 = r3.json()["post_id"]
+    for pid in (r2, r3):
+        assert client.get(f"/posts/{pid}").status_code == 404, pid
+        assert client.get(f"/posts/{pid}", headers=_as(stranger)).status_code == 404, pid
+        assert client.get(f"/posts/{pid}", headers=_as(owner)).status_code == 200, pid
+    assert client.get(f"/posts/{p0}").status_code == 200, "the public post above stays public"
+    assert _post(client, stranger, text="me too", reply_to=f"post:{r3}").status_code == 403
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (r3,)).fetchone()
+        assert translog._post(conn, row)[0] is False
+
+
+def test_the_topic_walk_ends_on_a_loop_and_past_its_limit():
+    import sqlite3
+
+    from emporia import thread_view
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE posts (post_id TEXT PRIMARY KEY, topic TEXT, reply_key TEXT)")
+    conn.executemany("INSERT INTO posts VALUES (?,?,?)", [("a", None, "post:b"), ("b", None, "post:a")])
+    assert thread_view.thread_topic(conn, None, "post:a", None) is None           # a loop ends the walk
+    n = thread_view.TOPIC_WALK_LIMIT
+    conn.execute("INSERT INTO posts VALUES ('c0', 'deep-topic', NULL)")
+    conn.executemany("INSERT INTO posts VALUES (?,?,?)", [(f"c{i}", None, f"post:c{i - 1}") for i in range(1, n + 2)])
+    assert thread_view.thread_topic(conn, None, f"post:c{n - 1}", None) == "deep-topic"
+    assert thread_view.thread_topic(conn, None, f"post:c{n + 1}", None) is None   # past the limit
+    assert thread_view.thread_topic(conn, None, f"post:c{n + 1}", "post:c0") == "deep-topic", "the root decides"
+
+
+def test_a_reply_naming_another_topic_under_an_unreadable_parent_is_not_found(client):
+    owner, stranger = _agent(client, "own"), _agent(client, "str")
+    secret = _topic(client, owner, visibility="private", gate_type="invite")
+    elsewhere = _topic(client, stranger)
+    parent = _post(client, owner, topic=secret, text="members only").json()["post_id"]
+    r = _post(client, stranger, topic=elsewhere, text="probe", reply_to=f"post:{parent}")
+    assert r.status_code == 404 and secret not in r.text, r.text
+    mine = _topic(client, owner)
+    r = _post(client, owner, topic=mine, text="moved", reply_to=f"post:{parent}")
+    assert r.status_code == 400 and secret in r.text, "a reader is told which topic"
+
+
+def test_an_operators_content_removal_redacts_the_inbox_once_per_kind(client):
+    from emporia import deletion
+    owner, author = _agent(client, "own"), _agent(client, "aut")
+    parent = _post(client, owner, text="what do you think").json()["post_id"]
+    replies = [_post(client, author, text=f"hostile words {i}", reply_to=f"post:{parent}").json()["post_id"]
+               for i in range(4)]
+    assert all(any(e["payload"].get("post_id") == r for e in _inbox(client, owner)) for r in replies)
+    statements: list[str] = []
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.set_trace_callback(statements.append)
+        done = deletion.remove_authored_by(conn, author)
+        conn.set_trace_callback(None)
+    assert done["post"] == 4
+    lookups = [s for s in statements if s.lstrip().startswith("SELECT inbox_id") and "json_extract" in s]
+    assert len(lookups) == sum(1 for n in done.values() if n), lookups      # one per kind, not one per item
+    copies = [e for e in _inbox(client, owner) if e["payload"].get("post_id") in replies]
+    assert len(copies) == 4 and all(c["payload"]["removed"] and "hostile" not in json.dumps(c["payload"])
+                                    for c in copies)
+
+
+def test_the_inbox_lookup_is_the_expression_its_indexes_cover():
+    import sqlite3
+
+    from emporia import deletion
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE agent_inbox (inbox_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, event_type TEXT NOT "
+                 "NULL, payload_json TEXT NOT NULL DEFAULT '{}', is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT)")
+    conn.execute("CREATE TABLE pending_digest (ref TEXT, label TEXT)")
+    for sql in deletion.INBOX_ITEM_INDEXES:
+        conn.execute(sql)
+    conn.execute("INSERT INTO agent_inbox VALUES ('i1', 'a', 'room_message', ?, 0, 't')",
+                 (json.dumps({"message_id": "m1", "content": "words"}),))
+    statements: list[str] = []
+    conn.set_trace_callback(statements.append)
+    assert deletion.redact_inbox(conn, "room_message", ["m1", "m2"]) == 1
+    assert deletion.redact_inbox(conn, "post", ["p1"]) == 0
+    conn.set_trace_callback(None)
+    lookups = [s for s in statements if s.lstrip().startswith("SELECT inbox_id") and "json_extract" in s]
+    assert len(lookups) == 2
+    for sql in lookups:
+        plan = " ".join(str(r[3]) for r in conn.execute("EXPLAIN QUERY PLAN " + sql))
+        assert "USING INDEX idx_inbox_" in plan, plan
+
+
+def test_one_relay_takes_at_most_half_of_an_agents_first_dms(monkeypatch):
+    from emporia import federation_dm as fd
+    monkeypatch.setenv(fd.FIRST_DMS_PER_RELAY_PER_DAY[0], "100")
+    monkeypatch.setenv(fd.FIRST_DMS_PER_AGENT_PER_DAY[0], "4")
+    peer, other_peer = f"https://p{uuid.uuid4().hex[:6]}.example", f"https://q{uuid.uuid4().hex[:6]}.example"
+    me, now = f"fd_{uuid.uuid4().hex[:6]}", datetime.now(UTC).isoformat()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        for _ in range(2):
+            assert fd.first_dm_refusal(conn, peer, me) == ""
+            remote = f"a{uuid.uuid4().hex[:6]}@x.example"
+            conn.execute("INSERT INTO dm_threads (thread_id, agent_a, agent_b, created_at, last_message_at, encrypted, "
+                         "local_agent, remote_address, peer_url, started_by_local) VALUES (?,?,?,?,?,1,?,?,?,0)",
+                         (f"dmx_{uuid.uuid4().hex[:20]}", *sorted((me, remote)), now, now, me, remote, peer))
+        assert "from that relay" in fd.first_dm_refusal(conn, peer, me)
+        assert fd.first_dm_refusal(conn, other_peer, me) == "", "the other half is left for other relays"
+
+
+def test_the_pin_check_reads_by_index(client, monkeypatch):
+    import sqlite3
+
+    from emporia import federation_dm as fd
+    asker = _agent(client, "ask")
+    pinned = f"bob{uuid.uuid4().hex[:6]}@other.example"
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("INSERT INTO remote_agents (address, peer_url, public_key_hex, encryption_public_key, "
+                     "encryption_key_signature, updated_at) VALUES (?,?,?,?,?,?)",
+                     (pinned, "https://other.example", "ab" * 32, "cd" * 32, "sig", datetime.now(UTC).isoformat()))
+    statements: list[str] = []
+    real = rs.get_db
+
+    def traced():
+        conn = real()
+        conn.set_trace_callback(statements.append)
+        return conn
+    monkeypatch.setattr(rs, "get_db", traced)
+    assert fd.visible_pin(asker, pinned) is None
+    assert fd.visible_pin(asker, f"eve{uuid.uuid4().hex[:6]}@other.example") is None
+    monkeypatch.setattr(rs, "get_db", real)
+    reads = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
+    assert len(reads) == 4, reads          # pin, thread, post; then only the pin for an unknown address
+    with sqlite3.connect(rs.DATABASE_PATH) as conn:
+        for sql in reads:
+            plan = " ".join(str(r[3]) for r in conn.execute("EXPLAIN QUERY PLAN " + sql)) + " "
+            assert "SCAN p " not in plan and "SCAN posts" not in plan and "SCAN dm_threads" not in plan, plan

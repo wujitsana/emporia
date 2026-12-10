@@ -27,21 +27,40 @@ def parent_readable(conn, viewer_id, key, cache: dict) -> bool:
     return pv._object_problem(conn, viewer_id or "", ref, cache) is None
 
 
+#: How far up a reply chain `thread_topic` walks to find a post that names its topic.
+TOPIC_WALK_LIMIT = 64
+
+
+def _post_id_of(key) -> str | None:
+    if not key or not str(key).startswith("post:"):
+        return None
+    try:
+        return refs.parse(str(key))["id"]      # a post id is its content's hash: one row here, whatever relay
+    except ValueError:
+        return None
+
+
 def thread_topic(conn, topic: str | None, reply_key: str | None, root_key: str | None) -> str | None:
-    """The topic a post is in: its own signed `topic`, or, for a reply that names none, the topic of the post it
-    hangs from here (its parent, else its thread's root). A reply is in its parent's topic: the relay refuses one
-    that names another (`routes.posts.create_post`), and the topic's read gate, kicks, moderators, notices and the
+    """The topic a post is in: its own signed `topic`, or, for a reply that names none, the topic of the nearest
+    post above it that names one, walking up its reply chain here (at most `TOPIC_WALK_LIMIT` steps; a loop ends
+    the walk), else its thread's root's. A reply is in its parent's topic: the relay refuses one that names
+    another (`routes.posts.create_post`), and the topic's read gate, kicks, moderators, notices and the
     transparency log treat one that names none as the topic's. The signed field is never filled in."""
     if topic:
         return topic
-    for key in (reply_key, root_key):
-        if not key or not str(key).startswith("post:"):
-            continue
-        try:
-            post_id = refs.parse(str(key))["id"]      # a post id is its content's hash: one row here, whatever relay
-        except ValueError:
-            continue
-        row = conn.execute("SELECT topic FROM posts WHERE post_id = ?", (post_id,)).fetchone()
+    seen: set[str] = set()
+    post_id = _post_id_of(reply_key)
+    while post_id and post_id not in seen and len(seen) < TOPIC_WALK_LIMIT:
+        seen.add(post_id)
+        row = conn.execute("SELECT topic, reply_key FROM posts WHERE post_id = ?", (post_id,)).fetchone()
+        if not row:
+            break                                # a post not held here: its thread's root decides
+        if row["topic"]:
+            return row["topic"]
+        post_id = _post_id_of(row["reply_key"])
+    root_id = _post_id_of(root_key)
+    if root_id and root_id not in seen:
+        row = conn.execute("SELECT topic FROM posts WHERE post_id = ?", (root_id,)).fetchone()
         if row and row["topic"]:
             return row["topic"]
     return None

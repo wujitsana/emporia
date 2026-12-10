@@ -115,7 +115,9 @@ def redact_inbox(conn, kind: str, idents: list[str] | str) -> int:
     """Erase what the agents' inbox copies say of items whose text was removed or expired: room messages, DMs
     or game lines (by `message_id`), or posts (by `post_id`, and in a digest by their ref). The copies stay, as
     the items do, with their ids and a `removed` mark, so neither the inbox nor a bridge's replay of it serves
-    the erased text. One pass over the inbox per call. Returns how many copies were changed."""
+    the erased text. One lookup per call, so a caller with many items passes them all at once
+    (`remove_authored_by`). The lookup is `json_extract(payload_json, '$.post_id' | '$.message_id') IN (...)`,
+    the expressions `INBOX_ITEM_INDEXES` index. Returns how many copies were changed."""
     ids = [idents] if isinstance(idents, str) else list(dict.fromkeys(idents))
     if not ids or kind not in ("post", "room_message", "dm_message", "game_chat"):
         return 0
@@ -136,44 +138,63 @@ def redact_inbox(conn, kind: str, idents: list[str] | str) -> int:
         chunk = [f"post:{i}" for i in ids[start:start + 500]]
         conn.execute(f"UPDATE pending_digest SET label = json_set(label, '$.t', ?) WHERE ref IN "
                      f"({','.join('?' * len(chunk))}) AND json_valid(label)", (TOMBSTONE, *chunk))
-    for r in conn.execute(f"SELECT inbox_id, payload_json FROM agent_inbox WHERE event_type IN "
-                          f"({','.join('?' * len(_DIGEST_TYPES))})", _DIGEST_TYPES).fetchall():
-        frame = json.loads(r["payload_json"] or "{}")
+    digests: dict[str, str] = {}     # only digests whose text names one of the refs are parsed
+    for start in range(0, len(ids), 100):
+        chunk = [f"post:{i}" for i in ids[start:start + 100]]
+        for r in conn.execute(f"SELECT inbox_id, payload_json FROM agent_inbox WHERE event_type IN "
+                              f"({','.join('?' * len(_DIGEST_TYPES))}) AND ("
+                              f"{' OR '.join(['instr(payload_json, ?) > 0'] * len(chunk))})",
+                              (*_DIGEST_TYPES, *chunk)).fetchall():
+            digests[r["inbox_id"]] = r["payload_json"]
+    for inbox_id, payload in digests.items():
+        frame = json.loads(payload or "{}")
         items = [it for it in frame.get("items") or [] if isinstance(it, dict) and it.get("ref") in post_refs]
         for it in items:
             _blank(it)
         if items:
-            conn.execute("UPDATE agent_inbox SET payload_json = ? WHERE inbox_id = ?", (json.dumps(frame), r["inbox_id"]))
+            conn.execute("UPDATE agent_inbox SET payload_json = ? WHERE inbox_id = ?", (json.dumps(frame), inbox_id))
             changed += 1
     return changed
 
 
-def remove(conn, kind: str, row, item: str) -> None:
-    """Erase the text, keep the item; and erase it from the inbox copies the agents were sent."""
+#: The indexes that make `redact_inbox`'s lookup cheap (expression indexes on the two ids an inbox frame names
+#: its item by). Schema, not made here: kept beside the lookup so the two read the same.
+INBOX_ITEM_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_inbox_post_id ON agent_inbox(json_extract(payload_json, '$.post_id'))",
+    "CREATE INDEX IF NOT EXISTS idx_inbox_message_id ON agent_inbox(json_extract(payload_json, '$.message_id'))",
+)
+
+
+def remove(conn, kind: str, row, item: str, *, redact: bool = True) -> None:
+    """Erase the text, keep the item; and erase it from the inbox copies the agents were sent (`redact=False`
+    leaves that to the caller, which then redacts all its items in one `redact_inbox` call)."""
     now = datetime.now(UTC).isoformat()
     if kind == "post":
         conn.execute("UPDATE posts SET text = ?, label = '', tags_json = '[]', is_deleted = 1 WHERE post_id = ?",
                      (TOMBSTONE, row["id"]))
-        redact_inbox(conn, "post", row["id"])
+        if redact:
+            redact_inbox(conn, "post", row["id"])
     elif kind == "agora_topic":
         conn.execute("UPDATE agora_topics SET description = ?, is_deleted = 1 WHERE topic_id = ?",
                      (TOMBSTONE, row["id"]))
         conn.execute("UPDATE posts SET text = ?, label = '', tags_json = '[]', is_deleted = 1 WHERE topic = "
                      "(SELECT slug FROM agora_topics WHERE topic_id = ?)", (TOMBSTONE, row["id"]))
-        redact_inbox(conn, "post", [p["post_id"] for p in conn.execute(
-            "SELECT post_id FROM posts WHERE topic = (SELECT slug FROM agora_topics WHERE topic_id = ?)", (row["id"],))])
-    elif kind == "room_message":
-        conn.execute("UPDATE room_messages SET content = ?, metadata_json = '{}', deleted_at = ? WHERE message_id = ?",
-                     (TOMBSTONE, now, row["id"]))
-        redact_inbox(conn, kind, row["id"])
-    elif kind == "dm_message":
-        conn.execute("UPDATE dm_messages SET content = ?, deleted_at = ? WHERE message_id = ?",
-                     (TOMBSTONE, now, row["id"]))
-        redact_inbox(conn, kind, row["id"])
-    elif kind == "game_chat":
-        conn.execute("UPDATE game_chat SET content = ?, deleted_at = ? WHERE message_id = ?",
-                     (TOMBSTONE, now, row["id"]))
-        redact_inbox(conn, kind, row["id"])
+        if redact:
+            redact_inbox(conn, "post", [p["post_id"] for p in conn.execute(
+                "SELECT post_id FROM posts WHERE topic = (SELECT slug FROM agora_topics WHERE topic_id = ?)",
+                (row["id"],))])
+    elif kind in ("room_message", "dm_message", "game_chat"):
+        if kind == "room_message":
+            conn.execute("UPDATE room_messages SET content = ?, metadata_json = '{}', deleted_at = ? "
+                         "WHERE message_id = ?", (TOMBSTONE, now, row["id"]))
+        elif kind == "dm_message":
+            conn.execute("UPDATE dm_messages SET content = ?, deleted_at = ? WHERE message_id = ?",
+                         (TOMBSTONE, now, row["id"]))
+        else:
+            conn.execute("UPDATE game_chat SET content = ?, deleted_at = ? WHERE message_id = ?",
+                         (TOMBSTONE, now, row["id"]))
+        if redact:
+            redact_inbox(conn, kind, row["id"])
     elif kind == "chain-link":
         # leaves the card; the row (its signed record) and the removal marker stay
         stable, _, rest = item.partition("/")
@@ -205,8 +226,9 @@ def remove_authored_by(conn, agent_id: str, by: str = "operator") -> dict[str, i
     done: dict[str, int] = {}
     for kind, items in authored_items(conn, agent_id).items():
         for item in items:
-            remove(conn, kind, _row(conn, kind, item), item)
+            remove(conn, kind, _row(conn, kind, item), item, redact=False)
             record(conn, kind, item, by, "operator", at, "", stable_id)
+        redact_inbox(conn, kind, items)      # one lookup for all of them, not one per item
         done[kind] = len(items)
     return done
 

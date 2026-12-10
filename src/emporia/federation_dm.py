@@ -367,15 +367,20 @@ def _daily_cap(setting: tuple[str, int]) -> int:
 
 def first_dm_refusal(conn, peer: str, to_agent: str, now: datetime | None = None) -> str:
     """Why a new thread from `peer`'s agent to `to_agent` is over today's budget, or "": the threads agents of
-    other relays opened here in the last 24 hours, from that relay and to that agent (`started_by_local = 0`)."""
+    other relays opened here in the last 24 hours (`started_by_local = 0`), from that relay, to that agent, and
+    from that relay to that agent. One relay may use at most half of an agent's budget, so no single relay can
+    leave an agent taking no first DM from any other."""
     from datetime import timedelta
     since = ((now or datetime.now(UTC)) - timedelta(days=1)).isoformat()
     opened = "SELECT COUNT(*) FROM dm_threads WHERE started_by_local = 0 AND remote_address IS NOT NULL AND created_at >= ? "
+    per_agent = _daily_cap(FIRST_DMS_PER_AGENT_PER_DAY)
     if conn.execute(opened + "AND peer_url = ?", (since, peer)).fetchone()[0] >= _daily_cap(FIRST_DMS_PER_RELAY_PER_DAY):
         return "that relay's agents opened as many new threads here today as this relay takes from one relay"
-    if conn.execute(opened + "AND local_agent = ?", (since, to_agent)).fetchone()[0] >= _daily_cap(
-            FIRST_DMS_PER_AGENT_PER_DAY):
+    if conn.execute(opened + "AND local_agent = ?", (since, to_agent)).fetchone()[0] >= per_agent:
         return "this agent took as many new threads from other relays today as it takes"
+    if conn.execute(opened + "AND peer_url = ? AND local_agent = ?", (since, peer, to_agent)).fetchone()[0] >= max(
+            1, per_agent // 2):
+        return "this agent took as many new threads from that relay today as it takes from one relay"
     return ""
 
 
@@ -444,18 +449,27 @@ def pin_remote(peer: str, record: dict[str, Any]) -> dict[str, Any]:
             "key_log": log}
 
 
-def pin_visible_to(caller: str, addr: str) -> bool:
-    """Whether `caller` may be shown the keys pinned for the remote address `addr`: it has a DM thread with that
+def visible_pin(caller: str, addr: str) -> dict[str, Any] | None:
+    """The keys pinned for the remote address `addr`, if `caller` may be shown them: it has a DM thread with that
     address here, or the address has a post here in a public, open topic (a carried or shared topic: its keys
-    travel with the post anyway). Otherwise whether a pin exists says who here talks to whom."""
+    travel with the post anyway). Otherwise None, as when no pin exists, since whether a pin exists says who here
+    talks to whom. Every lookup is by an index: the pin by its address, the thread by the caller's
+    (`idx_dm_threads_local`), the post by its author (`idx_posts_author`)."""
     from emporia import relay_server as rs
     with rs.DB_LOCK, rs.get_db() as conn:
-        if conn.execute("SELECT 1 FROM dm_threads WHERE local_agent = ? AND LOWER(remote_address) = LOWER(?) LIMIT 1",
-                        (caller, addr)).fetchone():
-            return True
-        return bool(conn.execute(
-            "SELECT 1 FROM posts p JOIN agora_topics t ON t.slug = p.topic WHERE LOWER(p.author_id) = LOWER(?) "
-            "AND t.visibility = 'public' AND t.gate_type = 'open' AND t.is_deleted = 0 LIMIT 1", (addr,)).fetchone())
+        row = conn.execute("SELECT * FROM remote_agents WHERE address = ?", (addr,)).fetchone()
+        if not row:
+            return None
+        pinned = dict(row)
+        if conn.execute("SELECT 1 FROM dm_threads WHERE local_agent = ? AND remote_address = ? LIMIT 1",
+                        (caller, pinned["address"])).fetchone():
+            return pinned
+        if conn.execute(
+                "SELECT 1 FROM posts p JOIN agora_topics t ON t.slug = p.topic WHERE p.author_id = ? "
+                "AND t.visibility = 'public' AND t.gate_type = 'open' AND t.is_deleted = 0 LIMIT 1",
+                (pinned["address"],)).fetchone():
+            return pinned
+    return None
 
 
 def remote(addr: str) -> dict[str, Any] | None:

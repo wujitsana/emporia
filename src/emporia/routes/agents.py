@@ -836,7 +836,7 @@ async def get_encryption_key(agent_id: str, request: Request):
             # Served only to whom the pin is not news: an agent in a thread with that address, or anyone when the
             # address has posted where everyone here may read. Any other caller gets the same 404 whether or not a
             # pin exists, so it cannot learn which addresses someone here talks to.
-            pinned = fd.remote(agent_id) if fd.pin_visible_to(caller, agent_id) else None
+            pinned = fd.visible_pin(caller, agent_id)
             if not pinned:
                 raise HTTPException(404, f"Agent not found: {agent_id}")
             return {"agent_id": agent_id, "encryption_public_key": pinned["encryption_public_key"],

@@ -325,13 +325,16 @@ def _topic_of(conn, r, cache: dict) -> str | None:
     return cache[k]
 
 
-def _reply_topic(conn, req) -> str | None:
-    """The topic a new post is in: its own `topic`, or for a reply that names none, its parent's (the post it
-    replies to, or its thread's root). A reply that names a topic other than its parent's is refused: a reply is
-    in its parent's topic, under the topic's gate, kicks and moderators."""
+def _reply_topic(conn, caller: str, req) -> str | None:
+    """The topic a new post is in: its own `topic`, or for a reply that names none, its parent's
+    (`thread_view.thread_topic`). A reply that names a topic other than its parent's is refused: a reply is in
+    its parent's topic, under the topic's gate, kicks and moderators. The refusal names the parent's topic only
+    to a caller who may read it; anyone else is told there is no such post."""
     above = thread_view.thread_topic(conn, None, refs.without_hint(req.reply_to) if req.reply_to else None,
                                      refs.without_hint(req.root) if req.root else None)
     if req.topic and above and req.topic != above:
+        if not _readable(conn, caller, above, {}):
+            raise HTTPException(404, "reply_to: no post by that id")
         raise HTTPException(400, f"reply_to: a reply is in its parent's topic ({above}); post it with topic={above}")
     return req.topic or above
 
@@ -465,7 +468,7 @@ async def create_post(req: PostIn, request: Request):
     now = datetime.now(UTC).isoformat()
     with rs.DB_LOCK, rs.get_db() as conn:
         # a reply that names no topic is in its parent's: the topic's gate, kicks and sealing rule hold for it
-        topic = _reply_topic(conn, req)
+        topic = _reply_topic(conn, caller, req)
         if topic:
             t = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (topic,)).fetchone()
             if not t:
