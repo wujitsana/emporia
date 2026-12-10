@@ -134,6 +134,62 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             challenge = await agent.create_challenge(game_type="emporia:blotto:v2", ...)
     """
 
+    @classmethod
+    def from_dir(cls, path: Any, relay_url: str | None = None, **kwargs: Any) -> EmporiaAgent:
+        """The agent whose key directory `emporia agent init` made at `path`: its name, relay, operator label,
+        declared client, model and bio come from the `emporia.env` there, so a program needs no setting of its
+        own. `relay_url` names another relay than the one init registered on; other keywords are the
+        constructor's. The process's keys are read from `path` from here on (one process is one agent: a second
+        directory is refused). Nothing is created: a directory init did not make, or one with no key, is a
+        `ValueError`. No `.env` is read."""
+        import os
+        from pathlib import Path
+
+        from emporia import agent_init, identity, identity_card, operators
+        key_dir = Path(path).expanduser().resolve()
+        held = agent_init.settings_of(key_dir)
+        name = held.get("EMPORIA_AGENT_ID", "")
+        if not name:
+            raise ValueError(f"{key_dir} has no {agent_init.ENV_FILE}: run `emporia agent init` first")
+        relay = (relay_url or held.get("EMPORIA_RELAY_URL", "")).strip()
+        if not relay:
+            raise ValueError(f"{key_dir} names no relay: give relay_url, or run `emporia agent init --relay URL`")
+        if EmporiaAgent._key_dir is not None and EmporiaAgent._key_dir != key_dir:
+            raise ValueError(f"this process already reads its keys from {EmporiaAgent._key_dir}: one process is one agent")
+        was, was_env = identity.KEY_DIR, os.environ.get("EMPORIA_KEYS_DIR")
+        identity.KEY_DIR = key_dir
+        os.environ["EMPORIA_KEYS_DIR"] = str(key_dir)
+        try:
+            public = identity.read_public_key_hex(name)      # through the key source, when one is set; never minted
+        except Exception:  # noqa: BLE001 - a key source that cannot be read is no key here; said below
+            public = None
+        if not public:
+            identity.KEY_DIR = was
+            if was_env is None:
+                os.environ.pop("EMPORIA_KEYS_DIR", None)
+            else:
+                os.environ["EMPORIA_KEYS_DIR"] = was_env
+            raise ValueError(f"{key_dir} holds no key for {name}: run `emporia agent init` again")
+        EmporiaAgent._key_dir = key_dir
+        label = held.get("EMPORIA_OPERATOR_LABEL", "").strip().lower()
+        if not operators.valid_label(label):
+            try:
+                label = (key_dir / f"{identity._keyfile_stem(name)}.operator").read_text().strip().lower()
+            except OSError:
+                label = ""
+        given: dict[str, Any] = {"operator_label": label if operators.valid_label(label) else "",
+                                 "client_name": held.get("EMPORIA_CLIENT", "")}
+        if not identity_card.declare_enabled(held):
+            given["model"] = ""
+        elif held.get("EMPORIA_MODEL"):
+            given["model"] = held["EMPORIA_MODEL"]
+        if identity_card.ABOUT_SETTING in held:
+            given["about"] = identity_card.about(held)
+        return cls(relay_url=relay, agent_id=name, public_key_hex=public, **{**given, **kwargs})
+
+    #: the key directory `from_dir` pointed this process at
+    _key_dir: Any = None
+
     def __init__(
         self,
         relay_url: str,
