@@ -29,11 +29,12 @@ totals draw (`tied`). Table talk (`say`) may be untrue. One seat per operator.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import datetime
 from typing import Any
 
 from emporia import commit_reveal, rand, rand_game
+from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, Turn
 from emporia.game_kit import clock, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -275,7 +276,7 @@ def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]
                            "pending": list(fl["pending"]), "by": clock.iso(fl["deadline"]), "opens_at": clock.iso(fl["opens_at"]),
                            "limits": LIMITS, "channels": list(core.channel_ids()), "out": sorted(fl["out"]),
                            "dealt": pl["dealt"], "rules": PARAGRAPH,
-                           "name_round": max(rand.client_turn_round(rand_game.beacon_now(now_ts)), int(fl["last_round"]) + 1)}
+                           "name_round": rand_game.name_round(fl["last_round"], now_ts)}
     if end:
         del out["name_round"]
         out["ended"] = end
@@ -300,13 +301,18 @@ def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]
 
 
 @register_module
-class TesseractModule(InteractionModule):
+class TesseractModule(BeaconGame, InteractionModule):
     MODULE_TYPE = GAME_ID
+    #: The opening comes from the table's round and each player's target is its own until it reveals its secret;
+    #: the seals of a round of play name the round its pulses come from. The seals are sets, not one list of moves,
+    #: so the game says itself which rounds it reads (`draw_rounds`), what a seal names (`fill_move`) and what a
+    #: client watches (`turn_watch`); its `draw` is bound to the round of play, on the board (`_draw`).
+    DRAWS = Draws(table=[Public("opening"), Hidden("target")], turn=Turn("seal", log="seals"),
+                  words={"last_round": "the round before"})
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = 3
     MAX_PARTICIPANTS = 6
     TIMED = True
-    USES_RAND = True
     TURN_ORDER = False
     HAS_CLOCK_PHASE = True
     QUEST_FACTS = {"finished": False, "seats": 0}
@@ -426,18 +432,12 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         return {"phase": fl["phase"], "epoch": fl["epoch"], "pending": list(fl["pending"]),
                 "opens_at": fl["opens_at"], "deadline": fl["deadline"]}
 
-    def beacon_round(self, state: SessionState) -> int | None:
-        """The round the relay must store now: the game's own, then each finished round's, in order."""
-        d = state.data
-        r = d.get("rand") or {}
-        if len(state.metadata.get("participants", [])) < d.get("players", 99) or d.get("voided") or not r.get("round"):
-            return None
-        if not _sig(d, r["round"]):
-            return r["round"]
-        for ep in flow(rand_game.ruled(d, state.metadata), clock.now().timestamp())["epochs"]:
-            if not _sig(d, ep["round"]):
-                return ep["round"]
-        return None
+    def draw_rounds(self, data: dict[str, Any]) -> Iterator[int]:
+        """The rounds the relay must store, in order: the game's own, then each finished round's (read one by one:
+        the rounds of play are not asked for while the game's own is not stored)."""
+        yield data["rand"]["round"]
+        for ep in flow(data, clock.now().timestamp())["epochs"]:
+            yield ep["round"]
 
     def with_beacon(self, state: SessionState, round_no: int, sig: str) -> SessionState:
         r = rand_game.with_beacon(state.data["rand"], round_no, sig)
@@ -521,12 +521,12 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         if data.get("voided"):
             return False, "This game was voided"
         if action.action_type == "void":
-            why = rand_game.void_problem(data, payload, bool(data.get("ended")))
+            why = self.void_problem(data, payload)
             return (False, why) if why else (True, "")
         if me not in data["seats"]:
             return False, "You are not seated at this table"
         now_ts = clock.now().timestamp()
-        if why := rand_game.not_dealt_problem(data):
+        if why := self.not_dealt_problem(data):
             return False, why
         if not _sig(data, r.get("round")):
             return False, "The game's drand round is published but the relay has not read it yet: try again in a moment"
@@ -564,13 +564,8 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         if ph == "seal":
             if why := sealed.commitment_problem(payload["commitment"], "your client's seal"):
                 return False, why
-            rnd = payload["round"]
-            round_now = rand_game.beacon_now(now_ts)      # too early by the corrected clock, too far by the recorded one
-            if why := rand.turn_round_problem(round_now, rnd, now_ts):
+            if why := rand_game.turn_round_problem(payload["round"], fl["last_round"], now_ts, self.DRAWS.words):
                 return False, why
-            if rnd <= fl["last_round"]:
-                return False, (f"round {rnd} must be later than the round before ({fl['last_round']}). Send round "
-                               f"{max(rand.client_turn_round(round_now), fl['last_round'] + 1)}")
             return True, ""
         committed = ((data.get("seals") or {}).get(str(e)) or {}).get(me, {}).get("commitment")
         if not commit_reveal.matches(committed or "", payload["move"], payload["nonce"]):
@@ -801,8 +796,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         pl = play(rand_game.ruled(data, state.metadata), now_ts)
         fl = pl["flow"]
         if not pl.get("dealt") or pl["need"] is not None:     # a round the relay has not read: wait (the clock stands still), end only if it is lost
-            lost = rand_game.beacon_lost(pl["need"], now_ts)
-            return (True, rand_game.beacon_lost_outcome(pl["need"])) if lost else (False, {})
+            return self.lost_round_end(pl["need"], now_ts)
         if fl["phase"] != "secrets":
             return False, {}
         if fl["pending"] and now_ts < fl["deadline"]:
