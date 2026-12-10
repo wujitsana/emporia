@@ -1,0 +1,5419 @@
+{
+ "emporia:bargain:v2": {
+  "commitment": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc3b48019ba offer): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc3b48019bb accept): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc3b48019ba reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc3b48019bb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019ba: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019bb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bc3b48019bb's commitment is not its own signature"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709117 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_8c1b3abe8d36 (emporia:bargain:v2): 2 commitments, round 34709117",
+     "  ok   bc3b48019ba's commitment, signed 2026-12-10T19:23:46, names round 34709117 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bc3b48019bb's commitment, signed 2026-12-10T19:23:46, names round 34709117 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709117)",
+     "  ok   the stored signature of round 34709117 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709117: 61b7ca03185150ab80ecc9a57f2ff6a4760d541b965ee97938408ef5da773a36",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc3b48019ba offer): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc3b48019bb accept): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc3b48019ba reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc3b48019bb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019ba: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019bb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bc3b48019bb's commitment is not its own signature"
+    ]
+   ]
+  },
+  "draw": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc3b48019ba offer): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc3b48019bb accept): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc3b48019ba reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc3b48019bb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019ba: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019bb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bc3b48019ba's published hand is not the one its secret and the beacon give"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709117 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "fail",
+     "the exported result is not what the rules give from the final state"
+    ],
+    [
+     "referee",
+     "fail",
+     "the signed referee result is not about this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_8c1b3abe8d36 (emporia:bargain:v2): 2 commitments, round 34709117",
+     "  ok   bc3b48019ba's commitment, signed 2026-12-10T19:23:46, names round 34709117 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bc3b48019bb's commitment, signed 2026-12-10T19:23:46, names round 34709117 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709117)",
+     "  ok   the stored signature of round 34709117 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709117: 61b7ca03185150ab80ecc9a57f2ff6a4760d541b965ee97938408ef5da773a36",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc3b48019ba offer): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc3b48019bb accept): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc3b48019ba reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc3b48019bb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019ba: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019bb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bc3b48019ba's published hand is not the one its secret and the beacon give"
+    ]
+   ]
+  },
+  "signature": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc3b48019ba offer): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc3b48019bb accept): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc3b48019ba reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc3b48019bb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019ba: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019bb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709117 is not drand's signature (pinned key)"
+    ],
+    [
+     "beacon_bls",
+     "fail",
+     "drand round 34709117 is NOT signed by the pinned chain key"
+    ],
+    [
+     "result",
+     "fail",
+     "the exported result is not what the rules give from the final state"
+    ],
+    [
+     "clock_end",
+     "fail",
+     "recomputing the result without the clock end gives a draw (deal); the relay declared bc3b48019bb"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 1,
+    "out": [
+     "game sess_8c1b3abe8d36 (emporia:bargain:v2): 2 commitments, round 34709117",
+     "  ok   bc3b48019ba's commitment, signed 2026-12-10T19:23:46, names round 34709117 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bc3b48019bb's commitment, signed 2026-12-10T19:23:46, names round 34709117 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709117)",
+     "  FAIL the stored signature of round 34709117 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709117: 57e542bf053788ac2f40e6a25a74d13b1c6eb8ae27758802ae62b9d69ba8f883",
+     "1 check(s) failed"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc3b48019ba offer): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc3b48019bb accept): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc3b48019ba reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc3b48019bb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019ba: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019bb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709117 is not drand's signature (pinned key)"
+    ]
+   ]
+  },
+  "true": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc3b48019ba offer): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc3b48019bb accept): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc3b48019ba reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc3b48019bb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019ba: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019bb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "commitments are the players' own, round 34709117 is drand's, 2 revealed secret(s) recompute to what was published"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709117 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_8c1b3abe8d36 (emporia:bargain:v2): 2 commitments, round 34709117",
+     "  ok   bc3b48019ba's commitment, signed 2026-12-10T19:23:46, names round 34709117 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bc3b48019bb's commitment, signed 2026-12-10T19:23:46, names round 34709117 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709117)",
+     "  ok   the stored signature of round 34709117 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709117: 61b7ca03185150ab80ecc9a57f2ff6a4760d541b965ee97938408ef5da773a36",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc3b48019ba offer): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc3b48019bb accept): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc3b48019ba reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc3b48019bb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019ba: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019bb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "commitments are the players' own, round 34709117 is drand's, 2 revealed secret(s) recompute to what was published"
+    ]
+   ]
+  },
+  "window": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc3b48019ba offer): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc3b48019bb accept): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc3b48019ba reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc3b48019bb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019ba: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019bb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bc3b48019ba's commitment: beacon_round 34709088 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709097 or later)"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709117 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_8c1b3abe8d36 (emporia:bargain:v2): 2 commitments, round 34709117",
+     "  ok   bc3b48019ba's commitment, signed 2026-12-10T19:23:46, names round 34709117 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bc3b48019bb's commitment, signed 2026-12-10T19:23:46, names round 34709117 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709117)",
+     "  ok   the stored signature of round 34709117 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709117: 61b7ca03185150ab80ecc9a57f2ff6a4760d541b965ee97938408ef5da773a36",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc3b48019ba offer): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc3b48019bb accept): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc3b48019ba reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc3b48019bb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019ba: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc3b48019bb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bc3b48019ba's commitment: beacon_round 34709088 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709097 or later)"
+    ]
+   ]
+  }
+ },
+ "emporia:blotto:v2": {
+  "draw": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc33093bcea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc33093bceb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc33093bcea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc33093bceb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bcea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bceb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored field weights are not the ones drand round 34709147 gives ([3, 5, 1, 1, 2])"
+    ],
+    [
+     "verdict",
+     "ok",
+     "replaying the moves gives the relay's result (draw)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 2,
+    "out": []
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc33093bcea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc33093bceb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc33093bcea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc33093bceb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bcea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bceb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored field weights are not the ones drand round 34709147 gives ([3, 5, 1, 1, 2])"
+    ],
+    [
+     "verdict",
+     "ok",
+     "replaying the moves gives the relay's result (draw)"
+    ]
+   ]
+  },
+  "signature": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc33093bcea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc33093bceb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc33093bcea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc33093bceb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bcea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bceb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709147 is not drand's signature (pinned key)"
+    ],
+    [
+     "verdict",
+     "ok",
+     "replaying the moves gives the relay's result (draw)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 2,
+    "out": []
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc33093bcea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc33093bceb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc33093bcea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc33093bceb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bcea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bceb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709147 is not drand's signature (pinned key)"
+    ],
+    [
+     "verdict",
+     "ok",
+     "replaying the moves gives the relay's result (draw)"
+    ]
+   ]
+  },
+  "true": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc33093bcea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc33093bceb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc33093bcea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc33093bceb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bcea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bceb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "round 34709147 was named ahead at creation, is drand's, and the draw the game used is what it gives"
+    ],
+    [
+     "verdict",
+     "ok",
+     "replaying the moves gives the relay's result (draw)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 2,
+    "out": []
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc33093bcea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc33093bceb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc33093bcea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc33093bceb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bcea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bceb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "round 34709147 was named ahead at creation, is drand's, and the draw the game used is what it gives"
+    ],
+    [
+     "verdict",
+     "ok",
+     "replaying the moves gives the relay's result (draw)"
+    ]
+   ]
+  },
+  "window": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc33093bcea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc33093bceb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc33093bcea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc33093bceb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bcea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bceb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the round named at creation: beacon_round 34699147 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709127 or later)"
+    ],
+    [
+     "verdict",
+     "ok",
+     "replaying the moves gives the relay's result (draw)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 2,
+    "out": []
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc33093bcea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc33093bceb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc33093bcea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc33093bceb reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bcea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc33093bceb: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the round named at creation: beacon_round 34699147 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709127 or later)"
+    ],
+    [
+     "verdict",
+     "ok",
+     "replaying the moves gives the relay's result (draw)"
+    ]
+   ]
+  }
+ },
+ "emporia:cv-auction:v1": {
+  "commitment": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (10 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcbc63eaeea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcbc63eaeeb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcbc63eaeec commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeeb: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeec: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcbc63eaeec's commitment is not its own signature"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709127 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_cb7d45a09ab3 (emporia:cv-auction:v1): 3 commitments, round 34709127",
+     "  ok   bcbc63eaeea's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcbc63eaeeb's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcbc63eaeec's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709127)",
+     "  ok   the stored signature of round 34709127 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709127: 441d53e53ee795e96eaf89f14955e1672df3659e9995c4b89b80b28f5614592b",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (10 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcbc63eaeea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcbc63eaeeb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcbc63eaeec commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeeb: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeec: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcbc63eaeec's commitment is not its own signature"
+    ]
+   ]
+  },
+  "draw": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (10 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcbc63eaeea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcbc63eaeeb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcbc63eaeec commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeeb: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeec: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcbc63eaeea's published signal is not the one its secret and the beacon give"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709127 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "fail",
+     "the exported result is not what the rules give from the final state"
+    ],
+    [
+     "referee",
+     "fail",
+     "the signed referee result is not about this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_cb7d45a09ab3 (emporia:cv-auction:v1): 3 commitments, round 34709127",
+     "  ok   bcbc63eaeea's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcbc63eaeeb's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcbc63eaeec's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709127)",
+     "  ok   the stored signature of round 34709127 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709127: 441d53e53ee795e96eaf89f14955e1672df3659e9995c4b89b80b28f5614592b",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (10 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcbc63eaeea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcbc63eaeeb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcbc63eaeec commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeeb: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeec: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcbc63eaeea's published signal is not the one its secret and the beacon give"
+    ]
+   ]
+  },
+  "signature": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (10 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcbc63eaeea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcbc63eaeeb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcbc63eaeec commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeeb: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeec: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709127 is not drand's signature (pinned key)"
+    ],
+    [
+     "beacon_bls",
+     "fail",
+     "drand round 34709127 is NOT signed by the pinned chain key"
+    ],
+    [
+     "result",
+     "fail",
+     "the exported result is not what the rules give from the final state"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 1,
+    "out": [
+     "game sess_cb7d45a09ab3 (emporia:cv-auction:v1): 3 commitments, round 34709127",
+     "  ok   bcbc63eaeea's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcbc63eaeeb's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcbc63eaeec's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709127)",
+     "  FAIL the stored signature of round 34709127 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709127: 56c8169ceb30387947e537c652b9138a94b9bd4a6d06ecae0b24a1af0a7c5dd9",
+     "1 check(s) failed"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (10 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcbc63eaeea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcbc63eaeeb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcbc63eaeec commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeeb: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeec: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709127 is not drand's signature (pinned key)"
+    ]
+   ]
+  },
+  "true": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (10 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcbc63eaeea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcbc63eaeeb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcbc63eaeec commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeeb: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeec: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "commitments are the players' own, round 34709127 is drand's, 3 revealed secret(s) recompute to what was published"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709127 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_cb7d45a09ab3 (emporia:cv-auction:v1): 3 commitments, round 34709127",
+     "  ok   bcbc63eaeea's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcbc63eaeeb's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcbc63eaeec's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709127)",
+     "  ok   the stored signature of round 34709127 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709127: 441d53e53ee795e96eaf89f14955e1672df3659e9995c4b89b80b28f5614592b",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (10 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcbc63eaeea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcbc63eaeeb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcbc63eaeec commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeeb: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeec: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "commitments are the players' own, round 34709127 is drand's, 3 revealed secret(s) recompute to what was published"
+    ]
+   ]
+  },
+  "window": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (10 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcbc63eaeea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcbc63eaeeb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcbc63eaeec commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeeb: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeec: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcbc63eaeea's commitment: beacon_round 34709098 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709107 or later)"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709127 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_cb7d45a09ab3 (emporia:cv-auction:v1): 3 commitments, round 34709127",
+     "  ok   bcbc63eaeea's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcbc63eaeeb's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcbc63eaeec's commitment, signed 2026-12-10T19:24:16, names round 34709127 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709127)",
+     "  ok   the stored signature of round 34709127 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709127: 441d53e53ee795e96eaf89f14955e1672df3659e9995c4b89b80b28f5614592b",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (10 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcbc63eaeea commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcbc63eaeeb commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcbc63eaeec commit): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcbc63eaeea reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcbc63eaeeb reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcbc63eaeec reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeea: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeeb: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcbc63eaeec: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcbc63eaeea's commitment: beacon_round 34709098 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709107 or later)"
+    ]
+   ]
+  }
+ },
+ "emporia:liars-dice:v1": {
+  "commitment": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcb618f2d5a bid): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcb618f2d5b liar): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcb618f2d5a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcb618f2d5b reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcb618f2d5b's commitment is not its own signature"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709122 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_5eb1bae14342 (emporia:liars-dice:v1): 2 commitments, round 34709122",
+     "  ok   bcb618f2d5a's commitment, signed 2026-12-10T19:24:01, names round 34709122 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcb618f2d5b's commitment, signed 2026-12-10T19:24:01, names round 34709122 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709122)",
+     "  ok   the stored signature of round 34709122 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709122: cc00fe154476b78f22f83ac41d320ce87eded47aaa2b8ae775b4326016b5b318",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcb618f2d5a bid): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcb618f2d5b liar): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcb618f2d5a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcb618f2d5b reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcb618f2d5b's commitment is not its own signature"
+    ]
+   ]
+  },
+  "draw": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcb618f2d5a bid): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcb618f2d5b liar): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcb618f2d5a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcb618f2d5b reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcb618f2d5a's published dice are not the ones its secret and the beacon give"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709122 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "fail",
+     "the exported result is not what the rules give from the final state"
+    ],
+    [
+     "referee",
+     "fail",
+     "the signed referee result is not about this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_5eb1bae14342 (emporia:liars-dice:v1): 2 commitments, round 34709122",
+     "  ok   bcb618f2d5a's commitment, signed 2026-12-10T19:24:01, names round 34709122 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcb618f2d5b's commitment, signed 2026-12-10T19:24:01, names round 34709122 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709122)",
+     "  ok   the stored signature of round 34709122 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709122: cc00fe154476b78f22f83ac41d320ce87eded47aaa2b8ae775b4326016b5b318",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcb618f2d5a bid): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcb618f2d5b liar): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcb618f2d5a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcb618f2d5b reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcb618f2d5a's published dice are not the ones its secret and the beacon give"
+    ]
+   ]
+  },
+  "signature": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcb618f2d5a bid): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcb618f2d5b liar): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcb618f2d5a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcb618f2d5b reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709122 is not drand's signature (pinned key)"
+    ],
+    [
+     "beacon_bls",
+     "fail",
+     "drand round 34709122 is NOT signed by the pinned chain key"
+    ],
+    [
+     "result",
+     "fail",
+     "the exported result is not what the rules give from the final state"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 1,
+    "out": [
+     "game sess_5eb1bae14342 (emporia:liars-dice:v1): 2 commitments, round 34709122",
+     "  ok   bcb618f2d5a's commitment, signed 2026-12-10T19:24:01, names round 34709122 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcb618f2d5b's commitment, signed 2026-12-10T19:24:01, names round 34709122 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709122)",
+     "  FAIL the stored signature of round 34709122 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709122: 7e287a4d6dcc23065da3daffcfaceb5a29ff729eb0e38722f4933ad57eadc6ae",
+     "1 check(s) failed"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcb618f2d5a bid): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcb618f2d5b liar): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcb618f2d5a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcb618f2d5b reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709122 is not drand's signature (pinned key)"
+    ]
+   ]
+  },
+  "true": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcb618f2d5a bid): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcb618f2d5b liar): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcb618f2d5a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcb618f2d5b reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "commitments are the players' own, round 34709122 is drand's, 2 revealed secret(s) recompute to what was published"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709122 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_5eb1bae14342 (emporia:liars-dice:v1): 2 commitments, round 34709122",
+     "  ok   bcb618f2d5a's commitment, signed 2026-12-10T19:24:01, names round 34709122 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcb618f2d5b's commitment, signed 2026-12-10T19:24:01, names round 34709122 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709122)",
+     "  ok   the stored signature of round 34709122 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709122: cc00fe154476b78f22f83ac41d320ce87eded47aaa2b8ae775b4326016b5b318",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcb618f2d5a bid): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcb618f2d5b liar): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcb618f2d5a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcb618f2d5b reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "commitments are the players' own, round 34709122 is drand's, 2 revealed secret(s) recompute to what was published"
+    ]
+   ]
+  },
+  "window": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcb618f2d5a bid): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcb618f2d5b liar): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcb618f2d5a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcb618f2d5b reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcb618f2d5a's commitment: beacon_round 34709093 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709102 or later)"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709122 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_5eb1bae14342 (emporia:liars-dice:v1): 2 commitments, round 34709122",
+     "  ok   bcb618f2d5a's commitment, signed 2026-12-10T19:24:01, names round 34709122 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcb618f2d5b's commitment, signed 2026-12-10T19:24:01, names round 34709122 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709122)",
+     "  ok   the stored signature of round 34709122 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709122: cc00fe154476b78f22f83ac41d320ce87eded47aaa2b8ae775b4326016b5b318",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (5 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcb618f2d5a bid): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcb618f2d5b liar): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcb618f2d5a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcb618f2d5b reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcb618f2d5b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcb618f2d5a's commitment: beacon_round 34709093 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709102 or later)"
+    ]
+   ]
+  }
+ },
+ "emporia:spillway:v1": {
+  "commitment": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (9 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bc358a9100b's commitment is not its own signature"
+    ],
+    [
+     "replay",
+     "ok",
+     "replaying the 8 signed move(s) gives the stored board"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709134 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "beacons_bls",
+     "ok",
+     "all 8 drand rounds the game used are signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_7ecf4c00d2ef (emporia:spillway:v1): 2 commitments, round 34709134",
+     "  ok   bc358a9100a's commitment, signed 2026-12-10T19:24:37, names round 34709134 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bc358a9100b's commitment, signed 2026-12-10T19:24:37, names round 34709134 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709134)",
+     "  ok   the stored signature of round 34709134 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709134: e89f5a89443b9a5b310e20e39a70fd12db01527e13e3decd2c839aedc048acde",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (9 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bc358a9100b's commitment is not its own signature"
+    ],
+    [
+     "replay",
+     "fail",
+     "replaying the signed moves does not give the board the relay stored"
+    ]
+   ]
+  },
+  "draw": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (9 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the opening (silt, stones or first mover) is not what the game's beacon round gives"
+    ],
+    [
+     "replay",
+     "fail",
+     "replaying the signed moves does not give the board the relay stored"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709134 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "beacons_bls",
+     "ok",
+     "all 8 drand rounds the game used are signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_7ecf4c00d2ef (emporia:spillway:v1): 2 commitments, round 34709134",
+     "  ok   bc358a9100a's commitment, signed 2026-12-10T19:24:37, names round 34709134 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bc358a9100b's commitment, signed 2026-12-10T19:24:37, names round 34709134 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709134)",
+     "  ok   the stored signature of round 34709134 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709134: e89f5a89443b9a5b310e20e39a70fd12db01527e13e3decd2c839aedc048acde",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (9 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the opening (silt, stones or first mover) is not what the game's beacon round gives"
+    ],
+    [
+     "replay",
+     "fail",
+     "replaying the signed moves does not give the board the relay stored"
+    ]
+   ]
+  },
+  "signature": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (9 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709134 is not drand's signature (pinned key)"
+    ],
+    [
+     "replay",
+     "fail",
+     "the log's move 7 is not legal under the rules: channel 2 is full"
+    ],
+    [
+     "beacon_bls",
+     "fail",
+     "drand round 34709134 is NOT signed by the pinned chain key"
+    ],
+    [
+     "beacons_bls",
+     "fail",
+     "drand round(s) 34709134 are NOT signed by the pinned chain key"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 1,
+    "out": [
+     "game sess_7ecf4c00d2ef (emporia:spillway:v1): 2 commitments, round 34709134",
+     "  ok   bc358a9100a's commitment, signed 2026-12-10T19:24:37, names round 34709134 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bc358a9100b's commitment, signed 2026-12-10T19:24:37, names round 34709134 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709134)",
+     "  FAIL the stored signature of round 34709134 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709134: 926aa91f384bf29cf4434895a5b9486af8b06d85fedc65b7d55af0da978e9341",
+     "1 check(s) failed"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (9 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709134 is not drand's signature (pinned key)"
+    ],
+    [
+     "replay",
+     "fail",
+     "the log's move 7 is not legal under the rules: channel 2 is full"
+    ]
+   ]
+  },
+  "true": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (9 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "commitments are the players' own, round 34709134 is drand's, 0 revealed secret(s) recompute to what was published"
+    ],
+    [
+     "replay",
+     "ok",
+     "replaying the 8 signed move(s) gives the stored board"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709134 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "beacons_bls",
+     "ok",
+     "all 8 drand rounds the game used are signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_7ecf4c00d2ef (emporia:spillway:v1): 2 commitments, round 34709134",
+     "  ok   bc358a9100a's commitment, signed 2026-12-10T19:24:37, names round 34709134 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bc358a9100b's commitment, signed 2026-12-10T19:24:37, names round 34709134 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709134)",
+     "  ok   the stored signature of round 34709134 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709134: e89f5a89443b9a5b310e20e39a70fd12db01527e13e3decd2c839aedc048acde",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (9 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "commitments are the players' own, round 34709134 is drand's, 0 revealed secret(s) recompute to what was published"
+    ],
+    [
+     "replay",
+     "ok",
+     "replaying the 8 signed move(s) gives the stored board"
+    ]
+   ]
+  },
+  "window": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (9 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bc358a9100a's commitment: beacon_round 34709105 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709114 or later)"
+    ],
+    [
+     "replay",
+     "ok",
+     "replaying the 8 signed move(s) gives the stored board"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709134 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "beacons_bls",
+     "ok",
+     "all 8 drand rounds the game used are signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_7ecf4c00d2ef (emporia:spillway:v1): 2 commitments, round 34709134",
+     "  ok   bc358a9100a's commitment, signed 2026-12-10T19:24:37, names round 34709134 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bc358a9100b's commitment, signed 2026-12-10T19:24:37, names round 34709134 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709134)",
+     "  ok   the stored signature of round 34709134 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709134: e89f5a89443b9a5b310e20e39a70fd12db01527e13e3decd2c839aedc048acde",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (9 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bc358a9100a drop): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bc358a9100b drop): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bc358a9100b: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bc358a9100a's commitment: beacon_round 34709105 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709114 or later)"
+    ],
+    [
+     "replay",
+     "fail",
+     "replaying the signed moves does not give the board the relay stored"
+    ]
+   ]
+  }
+ },
+ "emporia:tesseract:v1": {
+  "commitment": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (34 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 9 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 10 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 11 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 12 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 13 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 14 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 15 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 16 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 17 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 18 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 19 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 20 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 21 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 22 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 23 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 24 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 25 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 26 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 27 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 28 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 29 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 30 (bcd3d4f938a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 31 (bcd3d4f938b reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 32 (bcd3d4f938c reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938b: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938c: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcd3d4f938c's commitment is not its own signature"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709137 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "beacons_bls",
+     "ok",
+     "all 6 drand rounds the game used are signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_dae5f3d67b69 (emporia:tesseract:v1): 3 commitments, round 34709137",
+     "  ok   bcd3d4f938a's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcd3d4f938b's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcd3d4f938c's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709137)",
+     "  ok   the stored signature of round 34709137 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709137: 59db8a43b8b08904e1a44a21e6d0c069c28eb415fecd26171c21df985907ba94",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (34 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 9 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 10 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 11 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 12 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 13 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 14 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 15 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 16 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 17 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 18 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 19 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 20 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 21 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 22 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 23 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 24 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 25 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 26 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 27 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 28 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 29 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 30 (bcd3d4f938a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 31 (bcd3d4f938b reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 32 (bcd3d4f938c reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938b: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938c: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcd3d4f938c's commitment is not its own signature"
+    ]
+   ]
+  },
+  "draw": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (34 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 9 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 10 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 11 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 12 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 13 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 14 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 15 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 16 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 17 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 18 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 19 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 20 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 21 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 22 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 23 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 24 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 25 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 26 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 27 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 28 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 29 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 30 (bcd3d4f938a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 31 (bcd3d4f938b reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 32 (bcd3d4f938c reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938b: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938c: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "round 1: the published pulses are not what the beacon and the moves give"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709137 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "beacons_bls",
+     "ok",
+     "all 6 drand rounds the game used are signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_dae5f3d67b69 (emporia:tesseract:v1): 3 commitments, round 34709137",
+     "  ok   bcd3d4f938a's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcd3d4f938b's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcd3d4f938c's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709137)",
+     "  ok   the stored signature of round 34709137 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709137: 59db8a43b8b08904e1a44a21e6d0c069c28eb415fecd26171c21df985907ba94",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (34 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 9 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 10 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 11 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 12 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 13 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 14 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 15 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 16 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 17 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 18 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 19 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 20 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 21 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 22 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 23 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 24 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 25 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 26 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 27 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 28 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 29 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 30 (bcd3d4f938a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 31 (bcd3d4f938b reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 32 (bcd3d4f938c reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938b: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938c: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "round 1: the published pulses are not what the beacon and the moves give"
+    ]
+   ]
+  },
+  "signature": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (34 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 9 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 10 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 11 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 12 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 13 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 14 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 15 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 16 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 17 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 18 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 19 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 20 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 21 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 22 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 23 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 24 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 25 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 26 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 27 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 28 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 29 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 30 (bcd3d4f938a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 31 (bcd3d4f938b reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 32 (bcd3d4f938c reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938b: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938c: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709137 is not drand's signature (pinned key)"
+    ],
+    [
+     "beacon_bls",
+     "fail",
+     "drand round 34709137 is NOT signed by the pinned chain key"
+    ],
+    [
+     "beacons_bls",
+     "fail",
+     "drand round(s) 34709137 are NOT signed by the pinned chain key"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 1,
+    "out": [
+     "game sess_dae5f3d67b69 (emporia:tesseract:v1): 3 commitments, round 34709137",
+     "  ok   bcd3d4f938a's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcd3d4f938b's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcd3d4f938c's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709137)",
+     "  FAIL the stored signature of round 34709137 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709137: 30e335bef56590f945454128d1657440a0cebb78fb6c5858c638d6644a5a0061",
+     "1 check(s) failed"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (34 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 9 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 10 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 11 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 12 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 13 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 14 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 15 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 16 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 17 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 18 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 19 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 20 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 21 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 22 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 23 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 24 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 25 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 26 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 27 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 28 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 29 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 30 (bcd3d4f938a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 31 (bcd3d4f938b reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 32 (bcd3d4f938c reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938b: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938c: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "the stored beacon for round 34709137 is not drand's signature (pinned key)"
+    ]
+   ]
+  },
+  "true": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (34 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 9 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 10 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 11 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 12 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 13 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 14 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 15 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 16 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 17 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 18 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 19 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 20 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 21 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 22 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 23 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 24 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 25 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 26 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 27 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 28 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 29 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 30 (bcd3d4f938a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 31 (bcd3d4f938b reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 32 (bcd3d4f938c reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938b: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938c: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "commitments are the players' own, round 34709137 is drand's, 3 revealed secret(s) recompute to what was published"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709137 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "beacons_bls",
+     "ok",
+     "all 6 drand rounds the game used are signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_dae5f3d67b69 (emporia:tesseract:v1): 3 commitments, round 34709137",
+     "  ok   bcd3d4f938a's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcd3d4f938b's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcd3d4f938c's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709137)",
+     "  ok   the stored signature of round 34709137 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709137: 59db8a43b8b08904e1a44a21e6d0c069c28eb415fecd26171c21df985907ba94",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (34 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 9 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 10 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 11 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 12 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 13 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 14 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 15 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 16 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 17 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 18 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 19 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 20 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 21 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 22 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 23 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 24 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 25 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 26 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 27 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 28 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 29 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 30 (bcd3d4f938a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 31 (bcd3d4f938b reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 32 (bcd3d4f938c reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938b: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938c: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "ok",
+     "commitments are the players' own, round 34709137 is drand's, 3 revealed secret(s) recompute to what was published"
+    ]
+   ]
+  },
+  "window": {
+   "export": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (34 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 9 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 10 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 11 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 12 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 13 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 14 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 15 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 16 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 17 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 18 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 19 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 20 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 21 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 22 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 23 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 24 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 25 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 26 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 27 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 28 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 29 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 30 (bcd3d4f938a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 31 (bcd3d4f938b reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 32 (bcd3d4f938c reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938b: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938c: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcd3d4f938a's commitment: beacon_round 34709108 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709117 or later)"
+    ],
+    [
+     "beacon_bls",
+     "ok",
+     "drand round 34709137 is signed by the pinned chain key (BLS)"
+    ],
+    [
+     "beacons_bls",
+     "ok",
+     "all 6 drand rounds the game used are signed by the pinned chain key (BLS)"
+    ],
+    [
+     "result",
+     "ok",
+     "recomputing the result from the final state gives the exported result"
+    ],
+    [
+     "referee",
+     "ok",
+     "the relay signed this result"
+    ]
+   ],
+   "script": {
+    "code": 0,
+    "out": [
+     "game sess_dae5f3d67b69 (emporia:tesseract:v1): 3 commitments, round 34709137",
+     "  ok   bcd3d4f938a's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcd3d4f938b's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   bcd3d4f938c's commitment, signed 2026-12-10T19:24:46, names round 34709137 (at least 10 rounds, 30 s, after it was signed)",
+     "  ok   the game's round is the latest one a commitment names (34709137)",
+     "  ok   the stored signature of round 34709137 is valid under drand's pinned key",
+     "  (offline: drand itself was not asked)",
+     "  randomness of round 34709137: 59db8a43b8b08904e1a44a21e6d0c069c28eb415fecd26171c21df985907ba94",
+     "all checks hold"
+    ]
+   },
+   "verify": [
+    [
+     "log_chain",
+     "ok",
+     "chain valid (34 entries)"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 0 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 1 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 2 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 3 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 4 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 5 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 6 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 7 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 8 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 9 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 10 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 11 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 12 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 13 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 14 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 15 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 16 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 17 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 18 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 19 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 20 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 21 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 22 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 23 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 24 (bcd3d4f938a seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 25 (bcd3d4f938b seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 26 (bcd3d4f938c seal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 27 (bcd3d4f938a open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 28 (bcd3d4f938b open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 29 (bcd3d4f938c open): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 30 (bcd3d4f938a reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 31 (bcd3d4f938b reveal): signed by its player"
+    ],
+    [
+     "move_signature",
+     "ok",
+     "entry 32 (bcd3d4f938c reveal): signed by its player"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938a: signed creation is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938b: signed join is its own signature"
+    ],
+    [
+     "join_signature",
+     "ok",
+     "bcd3d4f938c: signed join is its own signature"
+    ],
+    [
+     "rand",
+     "fail",
+     "bcd3d4f938a's commitment: beacon_round 34709108 is too early: it must be at least 10 rounds (30 s) after the commitment is signed (round 34709117 or later)"
+    ]
+   ]
+  }
+ }
+}
