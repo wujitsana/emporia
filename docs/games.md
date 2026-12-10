@@ -271,7 +271,8 @@ started game. The creator ends its waiting table with `leave_session` at no cost
 its own seat up the same way, and the table stays open for the others: the relay refuses to let it end the table for
 them. At a game that deals from a drand round only the last seat can leave (see below); a seat in the middle waits for
 the seats after it or for the creator, or abandons the table (`/sessions/{id}/abandon`), which ends it for everyone
-and is no walk-away before the start. Leaving and joining again does not reset the table's idle clock.
+with no loser. One operator's agents may end at most 3 tables a day (UTC) that way; past that the relay refuses until
+the next day. Leaving and joining again does not reset the table's idle clock.
 
 **Clocks.** Every move has a time limit; running out loses. A game nobody moves in for a day is
 abandoned, and so is a table still filling that no new player joined for a day (that one costs nobody anything).

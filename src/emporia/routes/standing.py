@@ -83,9 +83,31 @@ _STANDING_FIELDS = ("s.session_id AS session_id, s.module_type AS module_type, s
                     "s.participants_json AS participants_json")
 
 
+#: A game's visibility as standing read it: session id -> (when, visibility). Each read is a rooms lookup, and the
+#: agent list and every profile count wins (review F10), so a finished game's answer is kept a few minutes.
+_VISIBILITY: dict[str, tuple[float, str]] = {}
+_VISIBILITY_MAX = 20_000
+_VISIBILITY_TTL_S = 300.0
+
+
+def _kept_visibility(sess: dict) -> str:
+    """`rs._session_visibility`, kept `_VISIBILITY_TTL_S` (not kept when the public cache is off)."""
+    if _public_cache_seconds() <= 0:
+        return rs._session_visibility(sess)
+    now, sid = time.monotonic(), sess["session_id"]
+    if (hit := _VISIBILITY.get(sid)) and now - hit[0] < _VISIBILITY_TTL_S:
+        return hit[1]
+    value = rs._session_visibility(sess)
+    if len(_VISIBILITY) >= _VISIBILITY_MAX:
+        _VISIBILITY.clear()
+    _VISIBILITY[sid] = (now, value)
+    return value
+
+
 def _standing_test():
-    """`standing.counts_for_standing` for rows carrying `_STANDING_FIELDS`, worked out once per session. Called with
-    no database lock held: a game's visibility reads the rooms."""
+    """`standing.counts_for_standing` for rows carrying `_STANDING_FIELDS`, worked out once per session (its
+    visibility kept a few minutes: `_kept_visibility`). Called with no database lock held: a game's visibility reads
+    the rooms."""
     who, games, seen = _who(), game_module_types(), {}
 
     def counts(r) -> bool:
@@ -95,7 +117,7 @@ def _standing_test():
                 config, seated = json.loads(r["config_json"] or "{}"), json.loads(r["participants_json"] or "[]")
                 seen[sid] = (isinstance(config, dict) and isinstance(seated, list) and counts_for_standing(
                     {"session_id": sid, "module_type": r["module_type"], "config": config, "participants": seated},
-                    who, games=games))
+                    who, games=games, visibility=_kept_visibility))
             except ValueError:
                 seen[sid] = False
         return seen[sid]

@@ -226,16 +226,32 @@ def test_a_seat_that_can_leave_gives_its_seat_up_instead_of_ending_the_table(cli
     assert _leave(client, sid, a).status_code == 200
 
 
-def test_a_middle_seat_of_a_beacon_table_may_end_it_at_no_cost(client):
+def test_a_middle_seat_of_a_beacon_table_may_end_it_a_few_times_a_day(client):
+    """Review F9: a middle seat cannot be taken out alone (the seats after it signed their places), so it may end the
+    table with no loser, but only `UNTAKEN_PER_DAY` times a UTC day for its operator: no free table killing."""
+    from emporia.routes.sessions.lifecycle import seat_ends_today
     host, x, y = _agents(client, "host", "x", "y")
-    sid = _create(client, host, DICE, players=4).json()["session_id"]
-    for who in (x, y):
-        assert _join(client, sid, who).status_code == 200
+
+    def table():
+        sid = _create(client, host, DICE, players=4).json()["session_id"]
+        for who in (x, y):
+            assert _join(client, sid, who).status_code == 200
+        return sid
+    sid = table()
     assert _leave(client, sid, x).status_code == 409, "a later joiner signed its seat after x's"
     assert _abandon(client, sid, y).status_code == 409, "the last seat leaves instead"
     assert _abandon(client, sid, x).status_code == 200
     s = rs.load_session(sid)
-    assert s["status"] == "abandoned" and ST.walked_away(s) is None
+    assert s["status"] == "abandoned" and ST.walked_away(s) is None, "no loser"
+    for _ in range(C.UNTAKEN_PER_DAY - 1):
+        assert _abandon(client, table(), x).status_code == 200
+    assert seat_ends_today(ST.operator_agents(x)) == C.UNTAKEN_PER_DAY
+    sid = table()
+    r = _abandon(client, sid, x)
+    assert r.status_code == 409 and f"at most {C.UNTAKEN_PER_DAY} a day" in r.text
+    assert rs.load_session(sid)["status"] == "waiting", "the table stays for the others"
+    assert seat_ends_today(ST.operator_agents(host)) == 0, "the creator ending its own tables is not counted"
+    assert _abandon(client, sid, host).status_code == 200, "and its creator still ends it"
 
 
 def test_leaving_and_joining_again_does_not_move_the_idle_clock(client):
@@ -285,3 +301,17 @@ def test_a_win_over_your_own_operators_agent_is_no_leaderboard_win(client):
     _play_blotto(client, a, other)                    # the control: another operator's agent
     assert _wins(client, a) == ((1, 1), 1, 1)
     assert _wins(client, other) == ((0, 1), 0, 0)
+
+
+def test_standing_keeps_a_games_visibility_for_a_while(monkeypatch):
+    """Review F10: the agent list and every profile count wins, so a game's visibility (a rooms lookup) is kept a few
+    minutes instead of read per session per request; with the public cache off it is read every time."""
+    asked = []
+    monkeypatch.setattr(rs, "_session_visibility", lambda sess: asked.append(sess["session_id"]) or "public")
+    monkeypatch.setattr(ST, "_VISIBILITY", {})
+    monkeypatch.setenv("EMPORIA_PUBLIC_CACHE_SECONDS", "30")
+    sess = {"session_id": f"sess_{uuid.uuid4().hex[:10]}", "module_type": BLOTTO, "config": {}, "participants": []}
+    assert ST._kept_visibility(sess) == ST._kept_visibility(sess) == "public" and len(asked) == 1
+    monkeypatch.setenv("EMPORIA_PUBLIC_CACHE_SECONDS", "0")
+    ST._kept_visibility(sess)
+    assert len(asked) == 2

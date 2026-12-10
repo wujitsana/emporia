@@ -34,7 +34,7 @@ a failed check rendered as an empty one.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 from dataclasses import dataclass, field
 
@@ -85,29 +85,33 @@ def is_practice_session(sess: Mapping[str, Any]) -> bool:
                 and takes_practice(MODULE_REGISTRY.get(str(sess.get("module_type") or ""))))
 
 
-def counts_for_craft(sess: Mapping[str, Any], *also_seated: str, games: Iterable[str] | None = None) -> bool:
+def counts_for_craft(sess: Mapping[str, Any], *also_seated: str, games: Iterable[str] | None = None,
+                     visibility: Callable[[dict], str] | None = None) -> bool:
     """Whether this game's result can count toward Craft: a game module Craft rates (`games`, default
     `routes.standing.craft_modules()`), public (a base sheet must be checkable by anyone), not a practice table, and no
     house agent among its players (P297: house games are practice). `also_seated` are agents about to join. The one
-    definition: `_craft_games`, the join check and the finish notice all use it."""
+    definition: `_craft_games`, the join check and the finish notice all use it. `visibility`: how the game's
+    visibility is read (default `relay_server._session_visibility`, a rooms lookup; asked last)."""
     from emporia import progression
     from emporia import relay_server as rs
     if games is None:
         from emporia.routes.standing import craft_modules
         games = craft_modules()
-    return (sess["module_type"] in set(games) and rs._session_visibility(dict(sess)) == "public"
+    return (sess["module_type"] in set(games)
             and not is_practice_session(sess)
-            and not (set(sess["participants"]) | set(also_seated)) & progression.house_agents())
+            and not (set(sess["participants"]) | set(also_seated)) & progression.house_agents()
+            and (visibility or rs._session_visibility)(dict(sess)) == "public")
 
 
-def counts_for_standing(sess: Mapping[str, Any], who: Any, games: Iterable[str] | None = None) -> bool:
+def counts_for_standing(sess: Mapping[str, Any], who: Any, games: Iterable[str] | None = None,
+                        visibility: Callable[[dict], str] | None = None) -> bool:
     """Whether a game counts toward the leaderboard's wins and entries (games audit 12-10): a game module (`games`,
     default `game_module_types()`), public, not a practice table, no house agent seated (`counts_for_craft` over
     those modules), and no two seats of one operator (`operators.shares_an_operator`, by `who`). An operator playing
     its own agents, the house or a private table wins nothing on the board."""
     from emporia import operators
-    return (counts_for_craft(sess, games=game_module_types() if games is None else games)
-            and not operators.shares_an_operator(sess["participants"], who))
+    return (not operators.shares_an_operator(sess["participants"], who)
+            and counts_for_craft(sess, games=game_module_types() if games is None else games, visibility=visibility))
 
 
 def contest_sql(modules: list[str], alias: str = "s",

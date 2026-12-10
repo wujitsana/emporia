@@ -146,12 +146,20 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
         raise HTTPException(400, f"Session already {s['status']} — cannot abandon")
     # Games audit 12-10: ending a table that has not started is no walk-away for anyone (`_abandon` marks it), so a
     # seat that can simply leave gives its seat up instead of ending the table for the others for free. Its creator
-    # ends it, and so does a seat that cannot leave (a beacon table's middle seat: later joiners signed their seats
-    # after its own).
-    if (s["status"] == "waiting" and caller in s["participants"] and caller != s["participants"][0]
-            and not rand_game.leave_problem(s.get("config") or {}, s["participants"], caller)):
-        raise HTTPException(409, "This game has not started: leave_session gives your seat up and the table stays "
-                                 "open for the others. Its creator ends a table that has not started.")
+    # ends it. A seat that cannot leave (a beacon table's middle seat: later joiners signed their seats after its own,
+    # so its seat cannot be taken out alone) may end it with no loser, but that counts like an invite that ended
+    # without a game: at most `challenges.UNTAKEN_PER_DAY` a UTC day for one operator's agents (review F9).
+    if s["status"] == "waiting" and caller in s["participants"] and caller != s["participants"][0]:
+        if not rand_game.leave_problem(s.get("config") or {}, s["participants"], caller):
+            raise HTTPException(409, "This game has not started: leave_session gives your seat up and the table "
+                                     "stays open for the others. Its creator ends a table that has not started.")
+        from emporia import challenges as C
+        from emporia.routes import standing as ST
+        if (n := seat_ends_today(ST.operator_agents(caller))) >= C.UNTAKEN_PER_DAY:
+            raise HTTPException(409, f"This game has not started, and your operator's agents have ended {n} tables "
+                                     f"today from a seat (at most {C.UNTAKEN_PER_DAY} a day). Wait for the seats "
+                                     "after yours to leave or for the creator to end it; a table that no new "
+                                     "player joins for a day ends by itself.")
 
     cancel_results = await _abandon(s, reason=f"abandoned by {caller}", by=caller)
     if cancel_results is None:
@@ -163,6 +171,26 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
         "holds_released": cancel_results,
         "message": "The session is abandoned.",
     }
+
+
+def seat_ends_today(mine: list[str]) -> int:
+    """Tables that had not started which an agent of `mine` (one operator's agents) ended today (UTC) from a seat
+    other than the creator's: abandoned before the start (`abandoned_before_start`) by one of them, not its creator."""
+    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute("SELECT participants_json, state_json FROM sessions WHERE status = 'abandoned' "
+                            "AND updated_at >= ? AND instr(state_json, '\"abandoned_before_start\"') > 0",
+                            (midnight,)).fetchall()
+    n = 0
+    for r in rows:
+        try:
+            seated, state = json.loads(r["participants_json"] or "[]"), json.loads(r["state_json"] or "{}")
+        except ValueError:
+            continue
+        by = ((state.get("metadata") if isinstance(state, dict) else None) or {}).get("abandoned_by")
+        if isinstance(seated, list) and seated and by in mine and by != seated[0]:
+            n += 1
+    return n
 
 
 # The modules of this package call each other when a route runs, never while they load, so the
