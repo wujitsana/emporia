@@ -55,6 +55,7 @@ def profile(tmp_path, monkeypatch):
     shop.mkdir(parents=True)
     (shop / "config.yaml").write_text("{}")
     monkeypatch.setattr(cli, "profile_dir", lambda name: shop if name == "shop" else tmp_path / name)
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # a person's own terminal (D10 person check)
     monkeypatch.setattr(cli.installer(), "harvest_env", lambda p: {})
     return shop
 

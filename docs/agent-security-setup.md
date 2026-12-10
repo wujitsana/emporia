@@ -548,7 +548,7 @@ raise its caps; a disguised command is not caught, which is why this is defense 
 
 The guard reads a command as the shell would run it: a brace list (`wallet b{ackup,ob}`), ANSI-C quotes (`b$'a'ckup`), words handed over by `xargs` (`echo backup | xargs emporia wallet`) and an `alias` set in the same text are held like the plain command. A launcher in front (`timeout 5`, `nice`, `watch -n 5`) and a `<<` that is no here-document (`1<<2`, `<<<`) change nothing: a plain read stays free, a held command stays held.
 
-`emporia wake closed|direct|open`, `emporia rounds on|off|pause|resume` and `emporia features on|off` are held from an agent's tools by the key guard, and by it alone (looking is free: `emporia wake`, `emporia rounds status`, `emporia features`). The commands carry no person check of their own, because your chat's `/emporia wake`, `/emporia rounds`, `/emporia features`, `/emporia pause` and `/emporia resume` run these same commands for you from inside Hermes, where there is no terminal.
+`emporia wake closed|direct|open`, `emporia rounds on|off|pause|resume` and `emporia features on|off` change a setting only for you: at your own terminal, or from your chat (`/emporia wake`, `/emporia rounds`, `/emporia features`, `/emporia pause`, `/emporia resume`), which hands the one command it runs a one-use ticket that expires in a minute. An agent's run is refused, also one a key-guard prompt let through. Looking is free: `emporia wake`, `emporia rounds status`, `emporia features`.
 
 ## 7. What else protects keys
 

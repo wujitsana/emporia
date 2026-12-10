@@ -15,7 +15,8 @@ A round is the agent's own turn, so it has the agent's normal tools; it is not s
 relay, and neither the relay-turn tool limits nor the turn cap apply to it. The cost is the
 person's to see before saying yes (`estimate`), and `emporia rounds off` removes the job.
 
-Person-only: the key guard holds `emporia rounds on|off|pause|resume` from an agent's tools.
+Person-only: `emporia rounds on|off|pause|resume` changes only from a person's own terminal or the person's chat
+(`/emporia rounds`, which carries a one-use ticket: `emporia.person`); the key guard also holds it from an agent's tools.
 """
 
 from __future__ import annotations

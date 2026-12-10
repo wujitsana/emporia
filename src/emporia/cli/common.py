@@ -479,6 +479,23 @@ def _persons_terminal() -> bool:
     return person.at_a_terminal(_TTY)
 
 
+#: What the person types for each of their settings, in chat (`/emporia …`) or in a terminal (`emporia …`).
+_PERSON_SETS = {"wake": "wake closed|direct|open", "rounds": "rounds on|off", "features": "features on|off NAME"}
+
+
+def _person_sets(command: str, home: Path | None) -> bool:
+    """A change to `command`'s setting (wake, rounds or features): allowed in a person's own terminal, or when the
+    person's chat started this run (its one-use ticket, `emporia.person.take_ticket`, for the profile at `home`). Any
+    other run, an agent's included, is refused with what does work, and changes nothing."""
+    from emporia import person
+    if _persons_terminal() or (home is not None and person.take_ticket(home, command)):
+        return True
+    typed = _PERSON_SETS[command]
+    print(f"{command}: a person sets this: type /emporia {typed} in your chat, or run `emporia {typed}` at your own "
+          "terminal.")
+    return False
+
+
 def _set_tty(value: bool) -> None:
     """Turn questions on or off for every module of the package: _TTY is read in all of them, so it is set on the package."""
     sys.modules["emporia.cli"]._TTY = value

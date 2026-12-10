@@ -346,6 +346,7 @@ def _features_args(**kw):
 
 def test_features_on_money_is_refused_with_desktop_control_and_off_still_works(tmp_path, monkeypatch, capsys):
     from emporia import cli
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # a person's own terminal (D10 person check)
 
     folder = _on(tmp_path, monkeypatch)
 
@@ -362,6 +363,7 @@ def test_features_on_money_is_refused_with_desktop_control_and_off_still_works(t
 
 def test_a_clean_profile_may_turn_money_on(tmp_path, monkeypatch):
     from emporia import cli
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # a person's own terminal (D10 person check)
 
     folder = _profile(tmp_path, CONFIGS["none"], "clean")
     monkeypatch.setattr(dc, "profile_home", lambda profile=None: Path(profile) if profile else folder)
@@ -578,6 +580,7 @@ def test_money_is_not_turned_on_by_a_template(tmp_path, monkeypatch):
 
 def test_features_on_money_for_a_key_dir_agent_follows_its_own_declared_tools(tmp_path, monkeypatch, capsys):
     from emporia import agent_init, cli
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # a person's own terminal (D10 person check)
 
     monkeypatch.setattr(agent_init, "settings_of", lambda kd: {"EMPORIA_AGENT_ID": "a", "EMPORIA_FEATURES": "core",
                                                                 "EMPORIA_DESKTOP_TOOLS": "mcp__mydriver__"})
