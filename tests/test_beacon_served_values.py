@@ -6,37 +6,62 @@ scope every draw is bound to, and the seat.
 `verify` checks the stored record after the game. A value served to one player during it shows nowhere else, so each
 case here is a state that would verify and a view that is false. Pure: the games' own modules stand in for the
 relay (a served session is the stored state with the module's `derived` view laid over it, as the read route does);
-no network. The suite's test beacon is used except where a test says it uses real drand rounds and the real BLS
-check."""
+no network. Every test plays under the real round rules on the test beacon (`tests/beacon_chain.py`): its rounds
+are the chain's, ahead of its clock, a signature is the chain's true one and the BLS check is the real one, and a
+game's clock is the chain's, moved forward."""
 
 from __future__ import annotations
 
 import contextlib
 import copy
 import json
-from datetime import UTC, datetime
 
 import pytest
-from conftest import fake_beacon_sig
 
-from emporia import beacon, commit_reveal, rand, rand_client, rand_game, tesseract_client
+from emporia import beacon, commit_reveal, rand, rand_client, tesseract_client
+from emporia import rand_game
 from emporia.module_sdk import SessionAction
 from emporia.modules import blotto as BL
 from emporia.modules import spillway as SP
 from emporia.modules import tesseract as T
+from tests import beacon_chain as BC
 
 SID = "sess_served"
-D = 5_000_000               # the game's own round
 PLAYERS2, PLAYERS3 = ["a", "b"], ["a", "b", "c"]
+#: Set for each test from the chain's clock (`_rounds`): the game's own round `D`, a hundred rounds ahead (a `Game`
+#: moves the clock to it), the dealt weights' round `W`, already out (the relay stores and serves it), and the weights
+#: the beacon gives for `W`.
+D = W = 0
+TRUE_WEIGHTS: list[int] = []
+
+pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
+
+
+def set_rounds(chain) -> None:
+    """Set `D`, `W` and `TRUE_WEIGHTS` from `chain`'s clock (a test elsewhere that uses these helpers calls it)."""
+    global D, W, TRUE_WEIGHTS
+    D = chain.round() + 100
+    W = chain.round() - 5
+    TRUE_WEIGHTS = BL.weights_from(SID, 5, bytes.fromhex(chain.sig(W)))
+
+
+@pytest.fixture(autouse=True)
+def _rounds(beacon_chain):
+    set_rounds(beacon_chain)
+
+
+def _sig(rnd):
+    """The test beacon's true signature of `rnd`."""
+    return BC.active().sig(rnd)
 
 
 def _fetch(rnd, base=None):
-    return fake_beacon_sig(rnd)
+    return _sig(rnd)
 
 
 def _only(*rounds):
     """A client that can read these rounds and no other."""
-    return lambda rnd, base=None: fake_beacon_sig(rnd) if rnd in rounds else None
+    return lambda rnd, base=None: _sig(rnd) if rnd in rounds else None
 
 
 def _commit(rnd: int, seat: int) -> dict:
@@ -44,15 +69,25 @@ def _commit(rnd: int, seat: int) -> dict:
 
 
 class Game:
-    """A game as a relay holds and serves it, played through its module."""
+    """A game as a relay holds and serves it, played through its module. Its clock (`now`) is the chain's: setting
+    it moves the chain's clock forward, which every module reads."""
 
-    def __init__(self, module, players, monkeypatch, config=None, own=fake_beacon_sig, rnd=D):
+    def __init__(self, module, players, config=None, own=None, rnd=None):
+        self.chain = BC.active()
+        rnd = D if rnd is None else rnd
         self.mod, self.players, self.rnd = module, players, rnd
         self.now = rand.round_time(rnd) + 1
-        monkeypatch.setattr(rand_game, "now", lambda: datetime.fromtimestamp(self.now, UTC))
         self.commits = {p: _commit(rnd - i, i) for i, p in enumerate(players)}
         self.config = {**(config or {}), "rand": {"scope": SID, "commits": self.commits}}
-        self.state = module.with_beacon(module.initial_state(players, self.config), rnd, own(rnd))
+        self.state = module.with_beacon(module.initial_state(players, self.config), rnd, (own or _sig)(rnd))
+
+    @property
+    def now(self) -> float:
+        return self.chain.true()
+
+    @now.setter
+    def now(self, ts: float) -> None:
+        self.chain.advance(ts - self.chain.true())
 
     def act(self, who: str, kind: str, payload: dict) -> None:
         self.state = self.mod.apply_action(
@@ -88,8 +123,8 @@ FLAGS = {"error", "unsafe_draw", "unverified_draw", "void"}
 
 
 @pytest.fixture
-def spill(monkeypatch):
-    return Game(SP.SpillwayModule(), PLAYERS2, monkeypatch)
+def spill():
+    return Game(SP.SpillwayModule(), PLAYERS2)
 
 
 def test_an_honest_spillway_view_is_the_served_one_and_carries_no_flag(spill):
@@ -99,7 +134,7 @@ def test_an_honest_spillway_view_is_the_served_one_and_carries_no_flag(spill):
     data = sess["state"]["data"]
     assert checked == {k: data[k] for k in ("opening", "board", "to_move", "gate", "gate_ready", "open")}
     assert (view["gate"], view["open"], view["to_move"]) == (data["gate"], data["open"], data["to_move"])
-    assert rec["checked"] == {str(D): fake_beacon_sig(D)}, "the checked round is remembered in the secret record"
+    assert rec["checked"] == {str(D): _sig(D)}, "the checked round is remembered in the secret record"
 
 
 def test_a_false_served_gate_is_a_stop_and_the_tools_check_a_drop_against_the_true_one(spill):
@@ -138,23 +173,23 @@ def test_a_false_opening_or_first_mover_is_a_stop(spill):
 def test_a_false_signature_among_the_stored_beacons_is_a_stop(spill):
     """F3: the relay stores a false signature for a gate round; clients played on it until a later `verify`."""
     sess = spill.served()
-    sess["state"]["data"]["rand"]["beacons"][str(D + 9)] = fake_beacon_sig(D + 10)
+    sess["state"]["data"]["rand"]["beacons"][str(D + 9)] = _sig(D + 10)
     view, _, rec = spill.view(sess, "a")
     assert view["unsafe_draw"] == (f"the signature this relay keeps for drand round {D + 9} is not the beacon's "
                                    "(checked against the pinned chain)")
     assert str(D + 9) not in rec["checked"]
     junk = spill.served()
-    junk["state"]["data"]["rand"]["beacons"]["soon"] = fake_beacon_sig(D)
+    junk["state"]["data"]["rand"]["beacons"]["soon"] = _sig(D)
     assert "is not the beacon's" in spill.view(junk, "a")[0]["unsafe_draw"]
 
 
 def test_a_stored_copy_of_the_games_round_that_is_not_the_clients_is_a_stop(spill):
     sess = spill.served()
     r = sess["state"]["data"]["rand"]
-    r["beacon_sig"] = r["beacons"][str(D)] = fake_beacon_sig(D + 1)
+    r["beacon_sig"] = r["beacons"][str(D)] = _sig(D + 1)
     assert "is not the beacon's" in spill.view(sess, "a")[0]["unsafe_draw"]
     two = spill.served()
-    two["state"]["data"]["rand"]["beacon_sig"] = fake_beacon_sig(D + 1)       # two copies that disagree
+    two["state"]["data"]["rand"]["beacon_sig"] = _sig(D + 1)       # two copies that disagree
     assert spill.view(two, "a")[0]["unsafe_draw"] == f"this relay keeps two signatures for drand round {D}"
     other = spill.served()
     other["state"]["data"]["rand"]["round"] = D + 2
@@ -174,12 +209,13 @@ def test_a_gate_shown_before_its_round_is_stored_is_drawn_from_the_round_as_the_
     The client reads the round itself (relay cache, then drand) and draws the same gate; it plays on no gate it
     cannot draw."""
     mover, gate_round = _one_drop(spill)
-    sess = spill.served(read={gate_round: fake_beacon_sig(gate_round)})
+    spill.now = rand.round_time(gate_round) + 1          # the round is out, and the relay read it for this answer
+    sess = spill.served(read={gate_round: _sig(gate_round)})
     data = sess["state"]["data"]
     assert data["gate_ready"] and str(gate_round) not in data["rand"]["beacons"]
     view, checked, rec = spill.view(sess, mover)
     assert not FLAGS & set(view) and (view["gate"], view["open"]) == (data["gate"], data["open"])
-    assert rec["checked"][str(gate_round)] == fake_beacon_sig(gate_round)
+    assert rec["checked"][str(gate_round)] == _sig(gate_round)
     # a client that cannot read the round has no gate, and its tools say to wait instead of checking against the served one
     view, checked, _ = spill.view(sess, mover, fetch=_only(D))
     assert not FLAGS & set(view) and view["gate_ready"] is False and view["open"] == []
@@ -193,24 +229,24 @@ def test_no_round_is_read_for_a_gate_the_relay_does_not_show_as_drawn(spill):
 
     def fetch(rnd, base=None):
         asked.append(rnd)
-        return fake_beacon_sig(rnd)
+        return _sig(rnd)
     sess = spill.served()
     assert sess["state"]["data"]["gate_ready"] is False
     view, _, _ = spill.view(sess, mover, fetch=fetch)
     assert view["gate_ready"] is False and gate_round not in asked
 
 
-def test_real_rounds_are_checked_by_bls_and_a_real_signature_of_another_round_is_refused(monkeypatch):
-    """The real rule, with real drand rounds and the real BLS check: a stored signature is taken because it verifies
-    against the pinned chain, with nothing read from anywhere, and a signature that is not that round's is a STOP
-    even when the client can read nothing to compare it with."""
-    from test_rand import R1000, R_LATE
-    own, turn = R1000["round"], R_LATE["round"]
-    real = {own: R1000["signature"], turn: R_LATE["signature"]}
-    assert beacon.verify(own, real[own]) and not beacon.verify(turn, real[own]), "the BLS check is the real one here"
-    game = Game(SP.SpillwayModule(), PLAYERS2, monkeypatch, own=real.get, rnd=own)
+def test_real_rounds_are_checked_by_bls_and_a_real_signature_of_another_round_is_refused():
+    """The real rule, with the test beacon's true signatures and the real BLS check (the chain's key is the pinned
+    one): a stored signature is taken because it verifies against the pinned chain, with nothing read from anywhere,
+    and a signature that is not that round's is a STOP even when the client can read nothing to compare it with."""
+    own, turn = D, D + 7
+    real = {own: _sig(own), turn: _sig(turn)}
+    game = Game(SP.SpillwayModule(), PLAYERS2, own=real.get, rnd=own)
     first = game.served()["state"]["data"]
     game.act(first["to_move"], "drop", {"channel": first["open"][0], "round": turn})
+    game.now = rand.round_time(turn) + 1                 # the turn's round is out, and the relay stored it
+    assert beacon.verify(own, real[own]) and not beacon.verify(turn, real[own]), "the BLS check is the real one here"
     game.state = game.mod.with_beacon(game.state, turn, real[turn])
     mover = next(p for p in PLAYERS2 if p != first["to_move"])
     asked: list[int] = []
@@ -237,9 +273,9 @@ def test_real_rounds_are_checked_by_bls_and_a_real_signature_of_another_round_is
 
 
 @pytest.fixture
-def tess(monkeypatch):
+def tess():
     """A table of three after its first round: everyone sealed and opened, and the round's draw is published."""
-    game = Game(T.TesseractModule(), PLAYERS3, monkeypatch, config={"players": 3})
+    game = Game(T.TesseractModule(), PLAYERS3, config={"players": 3})
     game.r1 = rand.round_at(game.now) + 5
     moves = {p: {"push": {"XY>X": 2 + i}} for i, p in enumerate(PLAYERS3)}
     for p in PLAYERS3:
@@ -248,7 +284,7 @@ def tess(monkeypatch):
         game.act(p, "open", {"move": moves[p], "nonce": "ab" * 16, "epoch": 1})
     game.now = rand.round_time(game.r1) + 1
     game.unread = copy.deepcopy(game.state)          # the state before the relay stored round 1's draw
-    game.state = game.mod.with_beacon(game.state, game.r1, fake_beacon_sig(game.r1))
+    game.state = game.mod.with_beacon(game.state, game.r1, _sig(game.r1))
     return game
 
 
@@ -294,7 +330,7 @@ def test_a_false_pull_table_is_replaced_by_the_one_computed_here(tess):
 
 def test_a_round_shown_as_resolved_before_it_is_stored_is_read_by_the_client(tess):
     stored, tess.state = tess.state, tess.unread
-    sess = tess.served(read={tess.r1: fake_beacon_sig(tess.r1)})
+    sess = tess.served(read={tess.r1: _sig(tess.r1)})
     board = sess["state"]["data"]["board"]
     assert len(board["done"]) == 1 and str(tess.r1) not in sess["state"]["data"]["rand"]["beacons"]
     view, checked, rec = tess.view(sess, "b")
@@ -340,7 +376,7 @@ def test_tesseracts_client_seals_on_an_honest_board_and_not_on_a_round_it_could_
     acted: list = []
     assert _table(tess, tess.served(), "b", acted).push(SID, {"XY>X": 1})["success"] and acted[0][1] == "seal"
     stored, tess.state = tess.state, tess.unread
-    sess = tess.served(read={tess.r1: fake_beacon_sig(tess.r1)})
+    sess = tess.served(read={tess.r1: _sig(tess.r1)})
     tess.state = stored
     acted = []
     out = _table(tess, sess, "b", acted, fetch=_only(D)).push(SID, {"XY>X": 1})
@@ -350,20 +386,15 @@ def test_tesseracts_client_seals_on_an_honest_board_and_not_on_a_round_it_could_
 
 # ── dealt Blotto: the field weights ──────────────────────────────────────────────────────────────────────────
 
-W = 6_000_000
-
 
 def _dealt(stored: bool = True, **over) -> dict:
     mod = BL.BlottoModule()
     config = {"dealt": True, "weights_round": W, "rand": {"scope": SID}}
-    drawn = mod.with_beacon(mod.initial_state(PLAYERS2, config), W, fake_beacon_sig(W))
+    drawn = mod.with_beacon(mod.initial_state(PLAYERS2, config), W, _sig(W))
     state = drawn if stored else mod.initial_state(PLAYERS2, config)       # a read stores nothing: weights shown, no signature
     data = json.loads(json.dumps({**state.data, **mod.derived(drawn.data), **over}))
     return {"session_id": SID, "module_type": mod.MODULE_TYPE, "participants": PLAYERS2, "status": "active",
             "config": config, "state": {"data": data, "metadata": {}}}
-
-
-TRUE_WEIGHTS = BL.weights_from(SID, 5, bytes.fromhex(fake_beacon_sig(W)))
 
 
 def test_dealt_weights_the_beacon_gives_are_committed_on_stored_or_not():
@@ -389,7 +420,7 @@ def test_changed_dealt_weights_are_refused_before_the_commit():
 
 def test_a_false_weights_signature_a_false_scope_and_unreadable_weights_are_refused():
     sess = _dealt()
-    sess["state"]["data"]["rand"]["beacon_sig"] = fake_beacon_sig(W + 1)
+    sess["state"]["data"]["rand"]["beacon_sig"] = _sig(W + 1)
     assert "is not the beacon's" in rand_client.served_draw_problem(sess, fetch=_fetch)
     sess = _dealt()
     sess["state"]["data"]["rand"]["scope"] = "another_game"
@@ -449,7 +480,7 @@ def test_a_served_seat_that_is_not_the_signed_one_is_a_stop():
     # a record with no signed set (an older join, or a signer with no such kind) takes the relay's seat, as before
     from emporia.modules import bargain as BG
     view = rand_client.private_view(sess, "me", dict(rec), now=now, fetch=_fetch)
-    hand, walk = BG.draw(SID, 0, bytes.fromhex(fake_beacon_sig(D)), bytes.fromhex(rec["s"]))
+    hand, walk = BG.draw(SID, 0, bytes.fromhex(_sig(D)), bytes.fromhex(rec["s"]))
     assert view["values"] == BG._as_dict(hand) and view["walk_away"] == walk
 
 
@@ -458,7 +489,7 @@ def test_the_seat_of_a_signed_record_is_the_one_a_hand_is_drawn_for():
     sess, rec, now = _bargain()
     signed = {**rec, "seen": "set", "kept": False}
     view = rand_client.private_view(sess, "me", signed, now=now, fetch=_fetch)
-    hand, walk = BG.draw(SID, 1, bytes.fromhex(fake_beacon_sig(D)), bytes.fromhex(rec["s"]))
+    hand, walk = BG.draw(SID, 1, bytes.fromhex(_sig(D)), bytes.fromhex(rec["s"]))
     assert view["values"] == BG._as_dict(hand) and view["walk_away"] == walk and not FLAGS & set(view)
 
 

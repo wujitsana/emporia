@@ -4,16 +4,8 @@
 # taken off here. Checked by tests/test_beacon_rules_baseline.py.
 test_autoreveal.py
 test_bargain.py
-test_beacon_clock.py
 test_beacon_declared.py
 test_beacon_one_path.py
-test_beacon_refusals_seats.py
-test_beacon_resettle.py
-test_beacon_review9.py
-test_beacon_served_values.py
-test_beacon_shared_checks.py
-test_beacon_verify_hardening.py
-test_beacon_wait.py
 test_calls.py
 test_challenges.py
 test_counterparty_record.py
@@ -37,9 +29,6 @@ test_playbook.py
 test_practice_all_games.py
 test_practice_with_neighbors.py
 test_public_reads_hide_seals.py
-test_rand_late_commit.py
-test_rand_relay_clock.py
-test_rand_turns.py
 test_recognition_relay.py
 test_release_fixes.py
 test_review2_gamify.py

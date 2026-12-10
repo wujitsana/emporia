@@ -1,7 +1,8 @@
 """A draw per move (`emporia:rand:v1`, WP G1): a module names more than one drand round, each pinned by a
 signed move payload; the relay stores every round's signature under `rand.beacons`; verify checks them all
-and replays the signed log. A test-only module (`test:turns:v1`) stands in for a real game; drand is a
-fixture throughout (conftest `rand_testmode`, and the two recorded real rounds of test_rand.py for BLS)."""
+and replays the signed log. A test-only module (`test:turns:v1`) stands in for a real game. drand is the test
+beacon throughout (`tests/beacon_chain.py`): the real round rules, true signatures checked by the real BLS check,
+and one clock a test moves to the round the next gate comes from (`_out`)."""
 import asyncio
 import copy
 import json
@@ -10,10 +11,9 @@ import uuid
 from typing import Any
 
 import pytest
-from conftest import fake_beacon_sig
 from fastapi.testclient import TestClient
 
-from emporia import beacon, game_export, rand, rand_game
+from emporia import game_export, rand, rand_game
 from emporia import relay_server as rs
 from emporia.module_sdk import (
     MODULE_REGISTRY,
@@ -27,8 +27,10 @@ from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions import _with_beacon
 from emporia.verify import verify_game
+from tests import beacon_chain as BC
 from tests.emporia_helpers import _register_keyed, _signed_action_body
-from tests.test_rand import R1000, R_LATE
+
+pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
 TURNS = "test:turns:v1"
 WHY = "Reading the gate and the board"
@@ -156,11 +158,24 @@ def _game(client):
     return sid, agents
 
 
+def _sig(rnd):
+    """The test beacon's true signature of `rnd`."""
+    return BC.active().sig(rnd)
+
+
+def _need(data):
+    return data["moves"][-1]["round"] if data["moves"] else data["rand"]["round"]
+
+
+def _out(sid):
+    """Move the chain's clock to the round the next gate comes from (the game's own, or the last move's)."""
+    BC.active().to_round(_need(rs.load_session(sid)["state"]["data"]))
+
+
 def _gate_now(sid):
     s = rs.load_session(sid)
     data = s["state"]["data"]
-    need = data["moves"][-1]["round"] if data["moves"] else data["rand"]["round"]
-    sig = bytes.fromhex(fake_beacon_sig(need))        # what the relay will fetch for it
+    sig = bytes.fromhex(_sig(_need(data)))        # what the relay will fetch for it
     return rand_game.pick(data["rand"]["scope"], f"gate:{len(data['moves']) + 1}", sig, 3) + 1
 
 
@@ -180,14 +195,14 @@ def _step(client, sid, who, pick=None, rnd="fill"):
 
 def _play(client, sid, agents):
     for i in range(MOVES):
+        _out(sid)
         r = _step(client, sid, agents[i % 2])
         assert r.status_code == 200, r.text
 
 
 # ── the round rule ───────────────────────────────────────────────────────────
 
-def test_a_turn_round_is_three_to_forty_rounds_ahead_and_the_error_says_what_to_send(monkeypatch):
-    monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", 3)
+def test_a_turn_round_is_three_to_forty_rounds_ahead_and_the_error_says_what_to_send():
     assert (rand.MIN_TURN_LEAD_ROUNDS, rand.CLIENT_TURN_LEAD_ROUNDS, rand.MAX_TURN_LEAD_ROUNDS) == (3, 5, 40)
     now = rand.GENESIS + 3000 * rand.PERIOD_S + 1
     cur = rand.round_at(now)
@@ -202,10 +217,10 @@ def test_a_turn_round_is_three_to_forty_rounds_ahead_and_the_error_says_what_to_
 
 
 def test_a_stored_beacon_is_read_back_and_a_draw_is_deterministic():
-    data = {"rand": {"scope": "s", "beacons": {"7": fake_beacon_sig(7)}}}
-    assert rand_game.beacon_of(data, 7) == bytes.fromhex(fake_beacon_sig(7))
+    data = {"rand": {"scope": "s", "beacons": {"7": _sig(7)}}}
+    assert rand_game.beacon_of(data, 7) == bytes.fromhex(_sig(7))
     assert rand_game.beacon_of(data, 8) == b"" and rand_game.beacon_of({}, 7) == b""
-    sig = bytes.fromhex(fake_beacon_sig(7))
+    sig = bytes.fromhex(_sig(7))
     v = rand_game.pick("s", "gate:1", sig, 6)
     assert v == rand.uint(rand.rand("s", "gate:1", sig)) % 6 == rand_game.pick("s", "gate:1", sig, 6)
     assert {rand_game.pick("s", f"p:{i}", sig, 4) for i in range(60)} == {0, 1, 2, 3}
@@ -268,6 +283,7 @@ def test_the_mcp_tools_read_uses_rand_from_the_relay_when_the_module_is_not_inst
 def test_submit_action_fills_the_round_in_before_signing(client, monkeypatch):
     from emporia import mcp_server as m
     sid, agents = _game(client)
+    _out(sid)
     seen: list[dict] = []
 
     class R:
@@ -301,9 +317,9 @@ def test_submit_action_fills_the_round_in_before_signing(client, monkeypatch):
 
 # ── the relay ────────────────────────────────────────────────────────────────
 
-def test_a_round_too_early_or_too_late_is_refused_with_what_to_send(client, monkeypatch):
-    monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", 3)
+def test_a_round_too_early_or_too_late_is_refused_with_what_to_send(client):
     sid, agents = _game(client)
+    _out(sid)
     cur = rand.round_at(time.time())
     for rnd, word in ((cur, "too early"), (cur + 1, "too early"), (cur + 60, "too far ahead"), ("soon", "whole number")):
         r = _step(client, sid, agents[0], rnd=rnd)
@@ -315,35 +331,39 @@ def test_a_round_too_early_or_too_late_is_refused_with_what_to_send(client, monk
 
 def test_the_gate_round_is_fetched_and_stored_under_beacons(client):
     sid, agents = _game(client)
+    _out(sid)
     assert _step(client, sid, agents[0]).status_code == 200
     d = rs.load_session(sid)["state"]["data"]
     r0, r2 = d["rand"]["round"], d["moves"][0]["round"]
-    assert list(d["rand"]["beacons"]) == [str(r0)] and d["rand"]["beacon_sig"] == fake_beacon_sig(r0)
+    assert list(d["rand"]["beacons"]) == [str(r0)] and d["rand"]["beacon_sig"] == _sig(r0)
+    _out(sid)
     assert _step(client, sid, agents[1]).status_code == 200
     d = rs.load_session(sid)["state"]["data"]
-    assert d["rand"]["beacons"] == {str(r0): fake_beacon_sig(r0), str(r2): fake_beacon_sig(r2)}
+    assert d["rand"]["beacons"] == {str(r0): _sig(r0), str(r2): _sig(r2)}
     assert d["moves"][1]["gate"] == _gate_now_for(d, 2)
 
 
 def _gate_now_for(data, n):
     need = data["rand"]["round"] if n == 1 else data["moves"][n - 2]["round"]
-    return rand_game.pick(data["rand"]["scope"], f"gate:{n}", bytes.fromhex(fake_beacon_sig(need)), 3) + 1
+    return rand_game.pick(data["rand"]["scope"], f"gate:{n}", bytes.fromhex(_sig(need)), 3) + 1
 
 
-def test_a_round_not_yet_published_is_not_stored_and_the_move_waits(client, monkeypatch):
+def test_a_round_not_yet_published_is_not_stored_and_the_move_waits(client):
     sid, agents = _game(client)
+    _out(sid)
     assert _step(client, sid, agents[0]).status_code == 200
     named = rs.load_session(sid)["state"]["data"]["moves"][0]["round"]
-    monkeypatch.setattr(beacon_route, "signature", lambda rnd: None if rnd == named else fake_beacon_sig(rnd))
+    assert rand.round_time(named) > time.time(), "the round the move named is not out yet"
     r = _step(client, sid, agents[1], pick=1)
     assert r.status_code == 400 and "not published" in r.text, r.text
     assert str(named) not in rs.load_session(sid)["state"]["data"]["rand"]["beacons"]
-    monkeypatch.setattr(beacon_route, "signature", fake_beacon_sig)
+    _out(sid)                                                   # the round is published
     assert _step(client, sid, agents[1]).status_code == 200
 
 
 def test_a_shut_channel_is_refused(client):
     sid, agents = _game(client)
+    _out(sid)
     r = _step(client, sid, agents[0], pick=_gate_now(sid))
     assert r.status_code == 400 and "shut" in r.text
 
@@ -364,7 +384,7 @@ def test_with_beacon_loops_while_a_new_round_is_named_but_at_most_three_times(mo
         initial_state = validate_action = apply_action = is_terminal = lambda *a, **k: None
 
     asked = []
-    monkeypatch.setattr(beacon_route, "signature", lambda rnd: asked.append(rnd) or fake_beacon_sig(rnd))
+    monkeypatch.setattr(beacon_route, "signature", lambda rnd: asked.append(rnd) or _sig(rnd))
     st = SessionState(data={"rand": {}}, current_agent=None, step_number=0, metadata={})
     out = asyncio.run(_with_beacon(Chain(), "s", st))
     assert asked == [1, 2, 3] and sorted(out.data["rand"]["beacons"]) == ["1", "2", "3"]
@@ -384,15 +404,6 @@ def test_with_beacon_loops_while_a_new_round_is_named_but_at_most_three_times(mo
 
 # ── verify ───────────────────────────────────────────────────────────────────
 
-def _fake_or_real(rnd, sig):
-    """The test beacons are fake; the recorded real rounds get the real BLS check."""
-    real = {R1000["round"]: R1000["signature"], R_LATE["round"]: R_LATE["signature"]}
-    return beacon_real(rnd, sig) if rnd in real else sig == fake_beacon_sig(rnd)
-
-
-beacon_real = beacon.verify
-
-
 def _record(client, sid, a, b):
     return {
         "session": client.get(f"/sessions/{sid}", headers=_hdr(a)).json(),
@@ -405,8 +416,7 @@ def _record(client, sid, a, b):
 
 
 @pytest.fixture
-def finished(client, monkeypatch):
-    monkeypatch.setattr(beacon, "verify", _fake_or_real)
+def finished(client):
     sid, agents = _game(client)
     _play(client, sid, agents)
     assert rs.load_session(sid)["status"] == "completed"
@@ -426,27 +436,28 @@ def test_an_honest_game_checks_every_round_and_the_replay(finished):
     assert "4 signed move" in _finding(record, "replay")["detail"]
 
 
-def test_a_tampered_beacons_entry_fails_verify_with_the_recorded_real_rounds(finished):
+def test_a_tampered_beacons_entry_fails_verify_with_the_true_signatures(finished):
     _, _, _, record = finished
     d = record["session"]["state"]["data"]["rand"]
-    d["beacons"][str(R1000["round"])] = R1000["signature"]            # a real round the game did not need: honest
+    extra = min(int(r) for r in d["beacons"]) - 50                     # a round the game did not need
+    d["beacons"][str(extra)] = _sig(extra)                             # its true signature: honest
     assert _finding(record, "rand")["status"] == "ok"
-    flipped = R1000["signature"][:-2] + ("00" if R1000["signature"][-2:] != "00" else "01")
-    for label, sig in (("a flipped signature", flipped), ("another round's signature", R_LATE["signature"]),
+    flipped = _sig(extra)[:-2] + ("00" if _sig(extra)[-2:] != "00" else "01")
+    for label, sig in (("a flipped signature", flipped), ("another round's signature", _sig(extra + 1)),
                        ("junk", "zz" * 48)):
         forged = copy.deepcopy(record)
-        forged["session"]["state"]["data"]["rand"]["beacons"][str(R1000["round"])] = sig
+        forged["session"]["state"]["data"]["rand"]["beacons"][str(extra)] = sig
         f = _finding(forged, "rand")
         assert f["status"] == "fail" and "not drand's signature" in f["detail"], label
     forged = copy.deepcopy(record)
-    a_round = next(r for r in forged["session"]["state"]["data"]["rand"]["beacons"] if int(r) != R1000["round"])
+    a_round = next(r for r in forged["session"]["state"]["data"]["rand"]["beacons"] if int(r) != extra)
     forged["session"]["state"]["data"]["rand"]["beacons"][a_round] = "22" * 48    # a gate round re-signed
     assert _finding(forged, "rand")["status"] == "fail"
 
 
 def test_a_beacons_entry_that_is_not_a_round_fails(finished):
     _, _, _, record = finished
-    record["session"]["state"]["data"]["rand"]["beacons"]["soon"] = fake_beacon_sig(1)
+    record["session"]["state"]["data"]["rand"]["beacons"]["soon"] = _sig(1)
     assert _finding(record, "rand")["status"] == "fail"
 
 
@@ -474,7 +485,6 @@ def test_a_board_that_is_not_what_the_moves_give_fails_the_replay(finished):
 
 
 def test_a_module_that_does_not_replay_gets_no_replay_finding(client, monkeypatch):
-    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == fake_beacon_sig(rnd))
     monkeypatch.setattr(TurnsGame, "REPLAY_WITH_RAND", False)
     sid, agents = _game(client)
     _play(client, sid, agents)

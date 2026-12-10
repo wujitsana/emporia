@@ -1,23 +1,23 @@
 """The one-time settle of games that finished before 2.1.1 (`beacon_resettle`): a table whose rounds are all stored gets
-its real result stored (and its ledger rows), a game the move clock voided says so, and everything else is left alone."""
+its real result stored (and its ledger rows), a game the move clock voided says so, and everything else is left alone.
+
+Played under the real round rules on the test beacon (`tests/beacon_chain.py`): the games are played and left on the
+chain's clock, and a round is in the relay's cache only when the relay read it."""
 import json
-import sys
-import time
 import uuid
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import e2e_tesseract as E
-
 from emporia import beacon_resettle, rand
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module
-from tests.test_beacon_wait import _edit
-from tests.test_spillway import _drop, _game, _gated
+from emporia.routes import beacon as beacon_route
+from tests import beacon_chain as BC
+from tests.test_beacon_contract import Relay
+from tests.test_beacon_wait import _after_one_drop, _edit
+
+pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
 
 @pytest.fixture
@@ -34,54 +34,53 @@ def _end(sid):
     return rs.load_session(sid)["state"]["metadata"].get("clock_end")
 
 
-def _data(sid):
-    return rs.load_session(sid)["state"]["data"]
-
-
 def _tesseract_rows(sid):
     with rs.DB_LOCK, rs.get_db() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM tesseract_results WHERE session_id = ?", (sid,))]
 
 
-def test_a_finished_table_with_all_its_rounds_gets_its_win_and_ledger_rows_once():
-    w = E.World(TestClient(rs.app, client=("127.0.0.1", 51781)))
-    try:
-        tag = uuid.uuid4().hex[:6]
-        names = [w.register(f"rs{tag}_{i}") for i in range(3)]
-        sid = w.table(names)
-        sess = E.play(w, sid, names, {n: "lite" for n in names}, seed=3, say=True)
-        assert sess["status"] == "completed"
-        # as a table finished by the old code was left: no stored end, and no ledger rows (its void was recorded)
-        assert not _end(sid)
-        win = get_interaction_module(rs.load_session(sid)["module_type"]).is_terminal(SessionState.from_dict(rs.load_session(sid)["state"]))[1]
-        with rs.DB_LOCK, rs.get_db() as conn:
-            conn.execute("DELETE FROM tesseract_results WHERE session_id = ?", (sid,))
-        assert _tesseract_rows(sid) == []
-        counts = beacon_resettle.settle()
-        # it stores an end for every finished game without one; `differs` counts only those that read otherwise before
-        assert counts["stored"] >= 1 and 0 <= counts["differs"] <= counts["stored"]
-        stored = _end(sid)
-        assert stored["termination"] == "table" and stored["winner"]
-        assert stored["winner"] == win["winner"]
-        rows = _tesseract_rows(sid)
-        assert len(rows) == 3 and sum(r["won"] for r in rows) == 1
-        again = beacon_resettle.settle()
-        assert again["stored"] == 0
-        assert _end(sid) == stored and len(_tesseract_rows(sid)) == 3
-    finally:
-        w.close()
+def _rules_outcome(sid):
+    s = rs.load_session(sid)
+    return get_interaction_module(s["module_type"]).is_terminal(SessionState.from_dict(s["state"]))[1]
 
 
-def test_a_game_the_move_clock_voided_reads_as_that_and_not_as_a_lost_beacon(client):
-    sid, agents = _game(client)
-    _, mover, d = _gated(client, sid, agents[0])
-    assert _drop(client, sid, mover, d["open"][0]).status_code == 200
-    named = rand.round_at(time.time()) - 8000       # published long ago, never read: over six hours overdue
+def _won_table(chain):
+    """A Tesseract table played to its end through the agents' tools, one with a single winner (a tie is played
+    again: the secrets are random)."""
+    relay = Relay(chain)
+    for _ in range(3):
+        table = relay.table(BC.GAMES["emporia:tesseract:v1"]).open().deal()
+        assert table.play()["status"] == "completed"
+        if _rules_outcome(table.sid)["winner"]:
+            return table.sid
+    raise AssertionError("three tables in a row ended in a tie")
 
-    def stale(data):
-        data["moves"][0]["round"] = named
-        data["turn_started_at"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
-    _edit(sid, stale)
+
+def test_a_finished_table_with_all_its_rounds_gets_its_win_and_ledger_rows_once(beacon_chain):
+    sid = _won_table(beacon_chain)
+    # as a table finished by the old code was left: no stored end, and no ledger rows (its void was recorded)
+    assert not _end(sid)
+    win = _rules_outcome(sid)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("DELETE FROM tesseract_results WHERE session_id = ?", (sid,))
+    assert _tesseract_rows(sid) == []
+    counts = beacon_resettle.settle()
+    # it stores an end for every finished game without one; `differs` counts only those that read otherwise before
+    assert counts["stored"] >= 1 and 0 <= counts["differs"] <= counts["stored"]
+    stored = _end(sid)
+    assert stored["termination"] == "table" and stored["winner"]
+    assert stored["winner"] == win["winner"]
+    rows = _tesseract_rows(sid)
+    assert len(rows) == 3 and sum(r["won"] for r in rows) == 1
+    again = beacon_resettle.settle()
+    assert again["stored"] == 0
+    assert _end(sid) == stored and len(_tesseract_rows(sid)) == 3
+
+
+def test_a_game_the_move_clock_voided_reads_as_that_and_not_as_a_lost_beacon(client, beacon_chain):
+    sid, agents, mover, named = _after_one_drop(client, beacon_chain)
+    beacon_chain.withhold(named)                        # never read
+    beacon_chain.advance(8000 * rand.PERIOD_S)          # published long ago: over six hours overdue, the mover as idle
     _complete(sid)
     beacon_resettle.settle()
     end = _end(sid)
@@ -94,10 +93,8 @@ def test_a_game_the_move_clock_voided_reads_as_that_and_not_as_a_lost_beacon(cli
     assert beacon_resettle.settle()["stored"] == 0
 
 
-def test_a_game_with_a_stored_end_and_a_game_without_the_beacon_are_untouched(client):
-    sid, agents = _game(client)
-    _, mover, d = _gated(client, sid, agents[0])
-    assert _drop(client, sid, mover, d["open"][0]).status_code == 200
+def test_a_game_with_a_stored_end_and_a_game_without_the_beacon_are_untouched(client, beacon_chain):
+    sid, agents, mover, named = _after_one_drop(client, beacon_chain)
     kept = {"winner": None, "outcome_type": "draw", "termination": "void", "reason": "kept"}
     _edit(sid, lambda data: data.update(clock_end=kept))
     _complete(sid)
@@ -112,21 +109,11 @@ def test_a_game_with_a_stored_end_and_a_game_without_the_beacon_are_untouched(cl
     assert (rs.load_session(sid)["state"], rs.load_session(other)["state"]) == before
 
 
-def test_a_voided_game_whose_round_was_read_later_is_not_turned_into_a_loss_on_time(client, monkeypatch):
-    from conftest import fake_beacon_sig
-
-    from emporia.routes import beacon as beacon_route
-    sid, agents = _game(client)
-    _, mover, d = _gated(client, sid, agents[0])
-    assert _drop(client, sid, mover, d["open"][0]).status_code == 200
-    named = rand.round_at(time.time()) - 20        # published minutes ago and in the cache now (a replay read it)
-
-    def stale(data):
-        data["moves"][0]["round"] = named
-        data["turn_started_at"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
-    _edit(sid, stale)
+def test_a_voided_game_whose_round_was_read_later_is_not_turned_into_a_loss_on_time(client, beacon_chain):
+    sid, agents, mover, named = _after_one_drop(client, beacon_chain)
+    beacon_chain.advance(86_400)                        # the mover idle for a day
+    assert beacon_route.signature(named)                # read later (a replay read it): in the relay's cache now
     _complete(sid)
-    monkeypatch.setattr(beacon_route, "cached", fake_beacon_sig)
     beacon_resettle.settle()
     end = _end(sid)
     assert end["termination"] == "void" and end["winner"] is None
