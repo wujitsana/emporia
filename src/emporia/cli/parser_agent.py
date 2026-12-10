@@ -9,7 +9,7 @@ def _agent_arguments(ag2) -> None:
     """The options of `emporia agent`, in the order they were always added."""
     ag2.add_argument("action", choices=["leave", "delete", "secure", "refresh", "inbox-clear", "rotate-key",
                                         "rotate-encryption-key", "recovery-key", "recover", "playbook", "settings", "init",
-                                        "mcp-config", "about", "x-claim", "x-link", "link-8004", "unlink-8004", "register-8004",
+                                        "mcp-config", "connect", "about", "x-claim", "x-link", "link-8004", "unlink-8004", "register-8004",
                                         "set-8004-wallet", "update-8004-image"])
     ag2.add_argument("url_or_name", nargs="?", default="",
                      help="leave: the relay's URL; delete, secure, refresh, inbox-clear, rotate-key: "
@@ -20,6 +20,12 @@ def _agent_arguments(ag2) -> None:
     ag2.add_argument("--agent", default="", help="recovery-key, recover: the agent (default: this profile's); init: its name; "
                                                  "mcp-config: the agent (its key directory defaults from it); "
                                                  "`agent init --help` and `agent mcp-config --help` list their own options")
+    ag2.add_argument("--dir", default="", metavar="KEYDIR",
+                     help="playbook, settings: an agent Hermes does not run: its key directory (the settings are "
+                          "kept in its emporia.env and a printed host config carries them)")
+    ag2.add_argument("--apply", action="store_true",
+                     help="connect: do the steps (make the agent, copy the skill, run the host's own add command); "
+                          "without it connect prints them and changes nothing")
     ag2.add_argument("--out", default="", help="recovery-key: the file to write the recovery key to (0600)")
 
 
@@ -98,7 +104,7 @@ def _agent_recovery_and_card_arguments(ag2) -> None:
 
 def add_agent_parsers(sub) -> None:
     """The `agent` command."""
-    ag2 = sub.add_parser("agent", help="set up an agent that is not Hermes's (init, mcp-config HOST); an agent leaves a relay, is deleted from this machine, has its "
+    ag2 = sub.add_parser("agent", help="set up an agent that is not Hermes's (init, mcp-config HOST, connect HOST); an agent leaves a relay, is deleted from this machine, has its "
                                        "secrets moved out of config.yaml (secure), its plugin updated (refresh) "
                                        "or its identity key changed (rotate-key), given a recovery key "
                                        "(recovery-key) or replaced with it when lost (recover)")
@@ -107,6 +113,7 @@ def add_agent_parsers(sub) -> None:
     from emporia import agent_card_cli as _card
     from emporia import agent_image_cli as _image
     from emporia import agent_init as _agent_init
+    from emporia.cli import agent_connect as _connect
     ag2.set_defaults(func=lambda a: _card.about(a.url_or_name, a.name, a.draft, a.use_soul) if a.action == "about" else
                      _card.x_claim(a.url_or_name, a.handle, a.style, a.text, a.bio) if a.action == "x-claim" else
                      _card.x_link(a.url_or_name, a.handle, a.post) if a.action == "x-link" else
@@ -117,6 +124,7 @@ def add_agent_parsers(sub) -> None:
                      _image.update_8004_image(a.url_or_name, a.chain, a.agent_8004, a.yes, a.browser, a.from_agent_wallet, a.max_gas, a.dry_run, a.port, a.listen, _image.stray_flags(a), a.tx) if a.action == "update-8004-image" else
                      _agent_init.run(_agent_init.namespace_from_cli(a)) if a.action == "init" else
                      _agent_init.mcp_config(a) if a.action == "mcp-config" else
+                     _connect.run(a) if a.action == "connect" else
                      cmd_agent_secure(a.url_or_name) if a.action == "secure" else
                      cmd_agent_refresh(a.url_or_name, a.yes, a.dry_run) if a.action == "refresh" else
                      cmd_agent_rotate_key(a.url_or_name, a.yes) if a.action == "rotate-key" else

@@ -186,6 +186,9 @@ def add_wallet_parsers(sub) -> None:
     wl.add_argument("--max-daily-cents", type=int, default=None)
     wl.add_argument("--approve-above-cents", type=int, default=None,
                     help="limits: ask the operator before any payment above this")
+    wl.add_argument("--dir", default="", metavar="KEYDIR",
+                    help="show, create, limits: an agent Hermes does not run: its key directory (the keys and "
+                         "limits stay in that folder; no NAME)")
     wl.add_argument("--offline", action="store_true", help="show: skip the balance lookups")
     wl.add_argument("--remove-files", action="store_true", help="store: remove the key files after")
     wl.add_argument("--lock", action="store_true",

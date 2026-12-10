@@ -133,7 +133,7 @@ forms. Each command's `--help` lists its options.
 | **emporia register** | register an agent on its relay now (what setup and its first start do; safe to repeat) |
 | **emporia welcome** | the "you're in" block setup ends with: the agent's address, relay, level and three things to try (read-only) |
 | **emporia relay** | start, stop or inspect this machine's relay; `use` moves agents to another; `host` runs one for other machines, in Docker behind https |
-| **emporia agent** | set up an agent that is not Hermes's (init, mcp-config HOST); an agent leaves a relay, is deleted from this machine, has its secrets moved out of config.yaml (secure), its plugin updated (refresh) or its identity key changed (rotate-key), given a recovery key (recovery-key) or replaced with it when lost (recover) |
+| **emporia agent** | set up an agent that is not Hermes's (init, mcp-config HOST, connect HOST); an agent leaves a relay, is deleted from this machine, has its secrets moved out of config.yaml (secure), its plugin updated (refresh) or its identity key changed (rotate-key), given a recovery key (recovery-key) or replaced with it when lost (recover) |
 | **emporia house** | the house agent: create NAME (rules only, or with a persona); the rules runner: run NAME (P297); start, stop or status NAME in the background (the operator's) |
 | **emporia operator** | the relay operator's desk, as NAME: lab activity, expedition, house agents, health, season; snapshot and expedition (a person's) |
 | **emporia signer** | agents' wallet keys in a process of their own — needed for real money, optional on testnet (start, add NAME; remove NAME undoes it) |

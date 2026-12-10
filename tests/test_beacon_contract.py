@@ -677,14 +677,11 @@ def test_7_the_game_verifies_and_each_forgery_fails_verify_and_the_export_check(
         checked = verify_line(line, relay_key)
         assert checked["verdict"] == "ok", [f for f in checked["findings"] if f["status"] == "fail"]
         return
-    # The record as `verify_session` fetches it: the commitments are the settings'. Its verdict is the relay's
-    # `/results` row, which carries no hands; a relay that publishes one is given the result's (`values`).
+    # The record as `verify_session` fetches it: the commitments are the settings'. The hands the game published are
+    # in the session's `outcome` (the relay's `/results` row, its verdict, carries none), which the record check reads.
     session = record["session"]
-    if case == "draw" and module_type in _HANDS:
-        record["relay_verdict"] = {**record["relay_verdict"],
-                                   "values": copy.deepcopy((line.get("result") or {}).get("values"))}
     _forge(case, t, t.sid, (session["config"].get("rand") or {}).get("commits") or {}, session["config"],
-           session["state"]["data"], record["relay_verdict"])
+           session["state"]["data"], session.get("outcome") or {})
     report = verify_game(**record)
     failed = [f for f in report["findings"] if f["status"] == "fail"]
     assert report["verdict"] == "fail" and failed, f"verify passes a record with a forged {case}"
