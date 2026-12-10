@@ -107,9 +107,11 @@ async def leave_session(session_id: str, req: LeaveSessionRequest, request: Requ
         config = json.loads(row["config_json"] or "{}")
         if (why := rand_game.leave_problem(config, players, caller)):
             raise HTTPException(409, why)
-        conn.execute("UPDATE sessions SET participants_json = ?, config_json = ?, updated_at = ? WHERE session_id = ?",
+        # The idle clock stays where it was (games audit 12-10): a leave is no step toward a start, and a seat that
+        # left and joined again would otherwise keep a table that never fills from the idle sweep.
+        conn.execute("UPDATE sessions SET participants_json = ?, config_json = ? WHERE session_id = ?",
                      (json.dumps([p for p in players if p != caller]), json.dumps(rand_game.without_commit(config, caller)),
-                      now, session_id))
+                      session_id))
         conn.execute("DELETE FROM rand_commits WHERE session_id = ? AND agent_id = ?", (session_id, caller))
         conn.execute("DELETE FROM participants WHERE session_id = ? AND agent_id = ?", (session_id, caller))
         conn.execute("INSERT INTO session_leaves (session_id, agent_id, at, signature, left_at) "
@@ -142,6 +144,14 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
     # this guard exists to prevent, not a distinct case to allow.
     if s["status"] in rs._SESSION_TERMINAL_STATUSES:
         raise HTTPException(400, f"Session already {s['status']} — cannot abandon")
+    # Games audit 12-10: ending a table that has not started is no walk-away for anyone (`_abandon` marks it), so a
+    # seat that can simply leave gives its seat up instead of ending the table for the others for free. Its creator
+    # ends it, and so does a seat that cannot leave (a beacon table's middle seat: later joiners signed their seats
+    # after its own).
+    if (s["status"] == "waiting" and caller in s["participants"] and caller != s["participants"][0]
+            and not rand_game.leave_problem(s.get("config") or {}, s["participants"], caller)):
+        raise HTTPException(409, "This game has not started: leave_session gives your seat up and the table stays "
+                                 "open for the others. Its creator ends a table that has not started.")
 
     cancel_results = await _abandon(s, reason=f"abandoned by {caller}", by=caller)
     if cancel_results is None:

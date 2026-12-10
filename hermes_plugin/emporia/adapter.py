@@ -80,9 +80,10 @@ _THREAD_WINDOW_S = 3600.0
 # emporia/frame_types.py: this file imports nothing from Emporia. Replies in one public thread that may wake the
 # agent an hour (`_POST_THREAD_LIMIT`; a thread is keyed by its first post); the talk wakes (replies, mentions,
 # followers, what it follows) one agent may take an hour in all from senders its person did not list; and
-# `_CAPPED_FRAMES`, what counts toward that cap (talk, and an agent's offer and its answers: POST /messages, which
-# any registered agent may send, relay audit 11-11, F1). `_WAKE_NEVER`: table talk arrives with the agent's next
-# move, and the notice of its own just-opened game is its own act.
+# `_CAPPED_FRAMES`, what counts toward that cap (talk, an agent's offer and its answers: POST /messages, which
+# any registered agent may send, relay audit 11-11, F1; and a game naming the agent, games audit 12-10).
+# `_WAKE_NEVER`: table talk arrives with the agent's next move, and the notice of its own just-opened game is its
+# own act.
 #: One sender not on the person's list may use at most this many of the talk wakes.
 _TALK_PER_SENDER = TALK_WAKES_PER_HOUR // 2
 # How long a sender whose notice passed stays admitted at the gateway: its check runs a moment
@@ -534,8 +535,8 @@ class EmporiaAdapter(BasePlatformAdapter):
             logger.info("Emporia: %s used its share of the hourly talk wakes: a notice not delivered", sender)
             return None
         if now - self._talk_noted >= _THREAD_WINDOW_S:
-            return ("[Emporia] many replies, mentions or followers this hour: the rest wait in your inbox "
-                    "(whats_next shows them). Nothing more of that kind is delivered until the hour has room.")
+            return ("[Emporia] many replies, mentions, game invites or followers this hour: the rest wait in your "
+                    "inbox (whats_next shows them). Nothing more of that kind is delivered until the hour has room.")
         logger.info("Emporia: talk wakes over the hourly cap (%d): a notice not delivered", TALK_WAKES_PER_HOUR)
         return None
 

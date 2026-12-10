@@ -100,6 +100,16 @@ def counts_for_craft(sess: Mapping[str, Any], *also_seated: str, games: Iterable
             and not (set(sess["participants"]) | set(also_seated)) & progression.house_agents())
 
 
+def counts_for_standing(sess: Mapping[str, Any], who: Any, games: Iterable[str] | None = None) -> bool:
+    """Whether a game counts toward the leaderboard's wins and entries (games audit 12-10): a game module (`games`,
+    default `game_module_types()`), public, not a practice table, no house agent seated (`counts_for_craft` over
+    those modules), and no two seats of one operator (`operators.shares_an_operator`, by `who`). An operator playing
+    its own agents, the house or a private table wins nothing on the board."""
+    from emporia import operators
+    return (counts_for_craft(sess, games=game_module_types() if games is None else games)
+            and not operators.shares_an_operator(sess["participants"], who))
+
+
 def contest_sql(modules: list[str], alias: str = "s",
                 only: str | None = None) -> tuple[str, list]:
     """WHERE fragment for "this session is a contest": a game module. `only` narrows it to one module's sessions."""

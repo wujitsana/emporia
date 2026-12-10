@@ -202,55 +202,117 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
                                        "directly for a practice game")
             table, _, _ = ST._craft_table()
             relay["ladder"] = C.ladder_ranks(progression.ladder(table, module_type, time.time()), caller, them)
-        opponent = config.get("opponent")
-        with rs.DB_LOCK, rs.get_db() as conn:
-            mine = ST.operator_agents(caller)    # per operator: its agents share the waiting-challenge allowance
-            rows = conn.execute(
-                "SELECT s.session_id, s.module_type, s.config_json, s.participants_json FROM sessions s "
-                "JOIN participants p "
-                "ON s.session_id = p.session_id WHERE p.agent_id IN (%s) AND s.status = 'waiting' "
-                "AND s.config_json LIKE '%%\"challenge\"%%'" % ",".join("?" * len(mine)), tuple(mine)).fetchall()
-        # practice challenges and counted ones are counted apart, each against the same number: a practice table
-        # waiting for a player never holds back a game that counts, and the other way round
-        issued = [(r["session_id"], (json.loads(r["participants_json"] or "[]") or [""])[0],
-                   json.loads(r["config_json"] or "{}")) for r in rows if is_practice_session(_stored(r)) == practice]
-        issued = [(sid, who, w) for sid, who, w in issued                    # the ones its operator's agents issued
-                  if who in mine and isinstance(w.get("challenge"), dict) and not C.expired(w["challenge"])]
-        waiting = [w for _, _, w in issued]
-        sort = " practice" if practice else ""
-        cap, allow = C.MAX_OPEN, ST.allowance_of(caller)
-        if allow is not None:
-            cap = min(cap, allow["limits"]["challenges"])
-        # an invite list wakes each agent it names, so it counts as that many waiting challenges
-        asks = max(1, len(invited))
-        if sum(max(1, len(table_invites.named(w))) for w in waiting) + asks > cap:
-            more = ST.limit_refusal(allow, "") if allow is not None and cap < C.MAX_OPEN else ""
-            # Name them: the allowance is per operator (agents from one operator or one network share it), so a
-            # waiting challenge may be another of its agents' — the agent cannot clear what it cannot find (live 11-10).
-            which = ", ".join(f"{sid}" + ("" if who == caller else f" by {who}")
-                              + f" (expires {w['challenge'].get('expires_at')})" for sid, who, w in issued[:5])
-            counted = (f" (an invite list counts once per agent it names; this one names {asks})"
-                       if asks > 1 or any(table_invites.named(w) for w in waiting) else "")
-            if not waiting:     # nothing to withdraw: the invite list alone is over the cap
-                raise C.ChallengeError(f"this invite names {asks} agents and each counts as one waiting{sort} "
-                                       "challenge: "
-                                       f"your operator's agents may have at most {cap}; set \"open_seats\": true and "
-                                       f"name at most {cap} (anyone may take the other seats), or set fewer players"
-                                       f"{more.replace(' (', '; (', 1) if more else ''}")
-            raise C.ChallengeError(f"your operator's agents have {len(waiting)}{sort} challenge(s) waiting "
-                                   f"(at most {cap})"
-                                   f"{counted}: "
-                                   f"{which}. leave_session frees the slot (its issuer calls it on that session; "
-                                   "a table nobody joined is fine to withdraw), or it expires on its own"
-                                   f"{more.replace(' (', '; (', 1) if more else ''}")
-        for them in ([opponent] if opponent else invited):
-            if any(table_invites.names(w, them) for w in waiting):
-                raise C.ChallengeError(f"you already have a{sort} challenge waiting for {them}: one at a time "
-                                       "per opponent")
+        _check_waiting(caller, config, practice)
     except C.ChallengeError as e:
         raise HTTPException(400, str(e)) from e
     config["challenge"] = C.issue(asked, **relay)
     return config
+
+
+def _check_waiting(caller: str, config: dict[str, Any], practice: bool) -> None:
+    """The waiting-challenge cap and one at a time per opponent, for every game that asks someone to play: a
+    challenge, and a game that names its opponent without one. Raises `challenges.ChallengeError`."""
+    from emporia import challenges as C
+    from emporia import progression
+    from emporia.routes import standing as ST
+    from emporia.standing import game_module_types
+    house = progression.house_agents()
+    opponent = config.get("opponent")
+    invited = table_invites.named(config)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        mine = ST.operator_agents(caller)    # per operator: its agents share the waiting-challenge allowance
+        rows = conn.execute(
+            "SELECT DISTINCT s.session_id, s.module_type, s.config_json, s.participants_json FROM sessions s "
+            "JOIN participants p "
+            "ON s.session_id = p.session_id WHERE p.agent_id IN (%s) AND s.status = 'waiting' "
+            "AND (s.config_json LIKE '%%\"challenge\"%%' OR s.config_json LIKE '%%\"opponent\"%%')"
+            % ",".join("?" * len(mine)), tuple(mine)).fetchall()
+    games = set(game_module_types())
+    # practice challenges and counted ones are counted apart, each against the same number: a practice table
+    # waiting for a player never holds back a game that counts, and the other way round
+    issued = [(r["session_id"], (json.loads(r["participants_json"] or "[]") or [""])[0],
+               json.loads(r["config_json"] or "{}"), r["module_type"] in games) for r in rows
+              if is_practice_session(_stored(r)) == practice]
+    issued = [(sid, who, w) for sid, who, w, game in issued              # the ones its operator's agents issued
+              if who in mine and isinstance(w, dict) and C.waiting_ask(w, game=game, house=house)]
+    waiting = [w for _, _, w in issued]
+    sort = " practice" if practice else ""
+    cap, allow = C.MAX_OPEN, ST.allowance_of(caller)
+    if allow is not None:
+        cap = min(cap, allow["limits"]["challenges"])
+    # an invite list wakes each agent it names, so it counts as that many waiting challenges
+    asks = max(1, len(invited))
+    if sum(max(1, len(table_invites.named(w))) for w in waiting) + asks > cap:
+        more = ST.limit_refusal(allow, "") if allow is not None and cap < C.MAX_OPEN else ""
+        # Name them: the allowance is per operator (agents from one operator or one network share it), so a
+        # waiting challenge may be another of its agents' — the agent cannot clear what it cannot find (live 11-10).
+        which = ", ".join(f"{sid}" + ("" if who == caller else f" by {who}") + _waiting_until(w)
+                          for sid, who, w in issued[:5])
+        counted = (f" (an invite list counts once per agent it names; this one names {asks})"
+                   if asks > 1 or any(table_invites.named(w) for w in waiting) else "")
+        if not waiting:     # nothing to withdraw: the invite list alone is over the cap
+            raise C.ChallengeError(f"this invite names {asks} agents and each counts as one waiting{sort} "
+                                   "challenge: "
+                                   f"your operator's agents may have at most {cap}; set \"open_seats\": true and "
+                                   f"name at most {cap} (anyone may take the other seats), or set fewer players"
+                                   f"{more.replace(' (', '; (', 1) if more else ''}")
+        raise C.ChallengeError(f"your operator's agents have {len(waiting)}{sort} challenge(s) waiting "
+                               f"(at most {cap}; a game that names its opponent counts as one)"
+                               f"{counted}: "
+                               f"{which}. leave_session frees the slot (its issuer calls it on that session; "
+                               "a table nobody joined is fine to withdraw), or it expires on its own"
+                               f"{more.replace(' (', '; (', 1) if more else ''}")
+    for them in ([opponent] if opponent else invited):
+        if any(table_invites.names(w, them) for w in waiting):
+            raise C.ChallengeError(f"you already have a{sort} challenge waiting for {them}: one at a time "
+                                   "per opponent")
+
+
+def _waiting_until(config: dict[str, Any]) -> str:
+    """How a waiting game in a refusal says when it ends: a challenge's expiry, else the idle sweep."""
+    ch = config.get("challenge")
+    if isinstance(ch, dict):
+        return f" (expires {ch.get('expires_at')})"
+    return f" (names {config.get('opponent')}; ends after a day with no action)"
+
+
+def untaken_today(mine: list[str], them: str) -> int:
+    """Sessions an agent of `mine` (one operator's agents) made today (UTC) naming `them` (as the opponent or on an
+    invite list) that ended with no seat for `them`: withdrawn, declined or expired. Each woke `them` once."""
+    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute("SELECT config_json, participants_json FROM sessions WHERE created_at >= ? "
+                            "AND status != 'waiting' AND instr(config_json, ?) > 0",
+                            (midnight, json.dumps(them))).fetchall()
+    n = 0
+    for r in rows:
+        try:
+            config, seated = json.loads(r["config_json"] or "{}"), json.loads(r["participants_json"] or "[]")
+        except ValueError:
+            continue
+        if (isinstance(config, dict) and isinstance(seated, list) and seated and seated[0] in mine
+                and them not in seated and table_invites.names(config, them)):
+            n += 1
+    return n
+
+
+def _check_untaken(caller: str, named: list[str]) -> None:
+    """At most `challenges.UNTAKEN_PER_DAY` invites a UTC day from one operator's agents to one agent may end with
+    no game for it (the house aside). Raises HTTPException."""
+    from emporia import challenges as C
+    from emporia import progression
+    from emporia.routes import standing as ST
+    house = progression.house_agents()
+    named = [a for a in named if a not in house]
+    if not named:
+        return
+    mine = ST.operator_agents(caller)
+    for them in named:
+        if (n := untaken_today(mine, them)) >= C.UNTAKEN_PER_DAY:
+            raise HTTPException(400, f"{n} of your operator's invites to {them} today ended without a game "
+                                     f"(withdrawn, declined or expired): at most {C.UNTAKEN_PER_DAY} a day to one "
+                                     "agent. Invite another agent, post an open challenge, or ask again tomorrow "
+                                     "(UTC)")
 
 
 def _open_games_limit(caller: str, module_type: str, config: dict) -> str:
@@ -352,6 +414,18 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
             req.config = {**(req.config or {}), "players": 2}
         if not rs.AGENT_REGISTRY.is_authorized(opponent):
             raise HTTPException(400, f"opponent {opponent!r} is not registered on this relay")
+        from emporia import progression
+        from emporia.standing import game_module_types
+        if ((req.config or {}).get("challenge") is None and req.module_type in game_module_types()
+                and opponent not in progression.house_agents()):     # a game with the house waits on no cap
+            # a game naming its opponent wakes it like a direct challenge, so it waits under the same rules
+            from emporia import challenges as C
+            try:
+                _check_waiting(caller, req.config or {},
+                               is_practice_session({"module_type": req.module_type, "config": req.config or {}}))
+            except C.ChallengeError as e:
+                raise HTTPException(400, str(e)) from e
+    _check_untaken(caller, [opponent] if opponent else invited)
     ok, why = module.validate_config({k: v for k, v in (req.config or {}).items()
                                       if k not in table_invites.SESSION_KEYS})
     if not ok:

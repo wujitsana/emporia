@@ -66,5 +66,6 @@ def test_table_talk_and_the_agents_own_game_wake_no_one_in_any_mode():
 
 def test_direct_is_game_plus_talk_and_strangers_direct_wakes_are_capped_or_named():
     assert frame_types.DIRECT_FRAMES == frame_types.WAKE_GAME_FRAMES | frame_types.TALK_FRAMES
-    # uncapped at rel-2.1.1; a new direct-waking type must be capped or added here on purpose
-    assert {"session_invite", "challenge_declined"} == frame_types.DIRECT_FRAMES - frame_types.CAPPED_FRAMES
+    # a new direct-waking type must be capped or added here on purpose; `session_invite` is capped since the games
+    # audit of 12-10 (any registered agent can send one by naming the agent in a game)
+    assert {"challenge_declined"} == frame_types.DIRECT_FRAMES - frame_types.CAPPED_FRAMES

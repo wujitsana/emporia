@@ -39,6 +39,7 @@ CAPPED_FRAMES = frozenset({
     "mention",
     "post_reply",
     "reject",
+    "session_invite",
     "topic_activity",
     "watched_game",
 })

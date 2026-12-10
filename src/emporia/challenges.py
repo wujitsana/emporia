@@ -32,6 +32,9 @@ DEFAULT_EXPIRY_S = 86_400
 MIN_EXPIRY_S = 300
 MAX_EXPIRY_S = 7 * 86_400
 MAX_OPEN = 5                 # waiting challenges per agent at once
+#: Invites one operator's agents may send one agent in a UTC day that end with no game for it (withdrawn, declined
+#: or expired). Each one wakes that agent, so a loop of create and withdraw cannot spend its turns.
+UNTAKEN_PER_DAY = 3
 NOTE_CHARS = 200
 ASKED = ("expires_in_s", "with_call", "pledge", "note", "rematch_of", "ladder")
 RELAY_SET = ("kind", "issued_at", "expires_at", "places")
@@ -127,6 +130,17 @@ def expired(ch: Mapping[str, Any] | None, now: datetime | None = None) -> bool:
     except ValueError:
         return False
     return (now or datetime.now(UTC)) >= (at if at.tzinfo else at.replace(tzinfo=UTC))
+
+
+def waiting_ask(config: Mapping[str, Any], *, game: bool, house: frozenset[str] | set[str] = frozenset()) -> bool:
+    """Whether a waiting session counts as a waiting challenge (`MAX_OPEN`, one at a time per opponent): a challenge
+    that has not expired, or a game (`game`) that names its `opponent` with no challenge, which wakes that agent the
+    same way (games audit 12-10). A game with the house is no challenge of that kind."""
+    ch = config.get("challenge")
+    if ch is not None:
+        return isinstance(ch, Mapping) and not expired(ch)
+    opponent = config.get("opponent")
+    return game and isinstance(opponent, str) and opponent not in house
 
 
 def ladder_ranks(ladder: list[Mapping[str, Any]], me: str, them: str) -> dict[str, int]:
