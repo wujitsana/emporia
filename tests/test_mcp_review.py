@@ -86,10 +86,8 @@ def test_a_chain_walk_stops_on_a_repeated_page_or_too_many():
     assert "pages" in mcp_server._chain_walk_stalled(mcp_server._MAX_CHAIN_PAGES + 1, "t9", 9, set())
 
 
-def test_both_chain_walks_are_bounded():
-    import inspect
-    for fn in (mcp_server.verify_dm_chain, mcp_server.verify_room_chain):
-        assert "_chain_walk_stalled(" in inspect.getsource(fn)
+#: (both chain walks, the tools' and the SDK's, are one walk in `emporia.chain_core`: that it stops on a repeated page,
+#: through the tool and the SDK alike, is tests/test_chain_core.py)
 
 
 def test_scan_relays_takes_a_bounded_list(monkeypatch):

@@ -1,4 +1,7 @@
-"""Chain walks that verify a DM thread or a room from its signed log."""
+"""Chain walks that verify a DM thread or a room from its signed log.
+
+Every rule is `emporia.chain_core.ChainWalk`'s, the one the SDK runs too; these tools only fetch the pages it
+asks for, with this agent's sign-in, and turn a relay error into the tool's error result."""
 
 from __future__ import annotations
 
@@ -35,18 +38,15 @@ def verify_dm_chain(
     """Independently verify a DM thread's hash chain rather than trusting the
     relay's self-report (P30-2).
 
-    Sync twin of `agent_sdk.EmporiaAgent.verify_dm_chain()` -- see that
-    method's docstring for the full rationale (why a relay-signed head is not
-    enough, how the client-held pin catches a self-consistent rewrite, and why
-    a message with no chain hash is a failure, never skipped). This copy must get
-    every behavior change in lockstep with that one -- shared-logic drift
-    between these two twins is a defect this codebase has found repeatedly.
+    The walk is `chain_core.ChainWalk`, the one `agent_sdk.EmporiaAgent.verify_dm_chain()`
+    runs too -- see that method's docstring for the full rationale (why a
+    relay-signed head is not enough, how the client-held pin catches a
+    self-consistent rewrite, and why a message with no chain hash is a failure,
+    never skipped).
     """
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    # Every rule is chain_core.ChainWalk's, the SDK's too: the walk is bounded by _chain_walk_stalled() (the
-    # core's walk_stalled), and its result carries "relay_reported_verified" beside "relay_verified_scope".
     try:
         return _walk(chain_core.ChainWalk(
             "dm", thread_id, relay_url=ms._base(), origin_default=ms.RELAY_URL, agent_id=aid,
@@ -61,19 +61,15 @@ def verify_room_chain(
     """Independently verify a room's tamper-evident message chain, rather than
     trusting the relay's own self-report (P21-7/P24-1, W1/W2).
 
-    Sync twin of `agent_sdk.EmporiaAgent.verify_room_chain()` -- see that
-    method's docstring for the full design rationale (backward, page-at-a-
-    time walk via `rooms.verify_chain_page()`; full history by default;
-    pin-as-checkpoint; the W2 replay scan riding the same walk). This copy
-    must get every behavior change in lockstep with that one -- P24's own
-    audit found the *previous* shared-logic drift between these two
-    (P21-7's rowid tiebreak reaching two of three call sites).
+    The walk is `chain_core.ChainWalk`, the one `agent_sdk.EmporiaAgent.verify_room_chain()`
+    runs too -- see that method's docstring for the full design rationale
+    (backward, page-at-a-time walk via `rooms.verify_chain_page()`; full
+    history by default; pin-as-checkpoint; the W2 replay scan riding the
+    same walk).
     """
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    # Every rule is chain_core.ChainWalk's, the SDK's too: the walk is bounded by _chain_walk_stalled() (the
-    # core's walk_stalled), and its result carries "relay_reported_verified" beside "relay_verified_scope".
     try:
         return _walk(chain_core.ChainWalk(
             "room", room_id, relay_url=ms._base(), origin_default=ms.RELAY_URL,

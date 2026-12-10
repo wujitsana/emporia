@@ -1559,9 +1559,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         now serves.
 
         The walk is `chain_core.ChainWalk`, the one the MCP tool and the room
-        verifier run too; this method only fetches what it asks for. The result
-        carries the relay's own `"relay_reported_verified"` beside the window it
-        covers (`"relay_verified_scope"`), then this client's finding.
+        verifier run too; this method only fetches what it asks for.
 
         **The DM-specific rule.** Every DM row is chained, so a message with no
         `chain_hash` fails the verification (it is never skipped), and
@@ -1644,8 +1642,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
         The walk is `chain_core.ChainWalk`, the one the MCP tool runs too: it
         stops after a bounded number of pages, or when the relay serves the
-        same page twice. The result carries the relay's own
-        `"relay_reported_verified"` beside `"relay_verified_scope"`.
+        same page twice.
         """
         from emporia.chain_core import ChainWalk
         return await self._walk_chain(ChainWalk(

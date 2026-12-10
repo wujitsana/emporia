@@ -43,8 +43,10 @@ class FakeRelay:
     """One relay for every client: a signed chain answer, and pages newest-first through the total cursor."""
 
     def __init__(self, kind: str, sid: str, msgs: list[dict[str, Any]], *, count: int | None = None,
-                 verified: bool = True, bad_signature: bool = False, head: str | None = None, fail_pages: int = 0):
+                 verified: bool = True, bad_signature: bool = False, head: str | None = None, fail_pages: int = 0,
+                 script: list[list[dict[str, Any]]] | None = None):
         self.kind, self.sid, self.msgs = kind, sid, msgs
+        self.script, self.served = script, 0      # `script`: the pages served in turn, whatever the cursor
         self.count = len(msgs) if count is None else count
         self.verified, self.bad_signature, self.fail_pages = verified, bad_signature, fail_pages
         self.head = head if head is not None else (msgs[-1]["chain_hash"] if msgs else None)
@@ -73,6 +75,9 @@ class FakeRelay:
         if url == base + "/messages":
             if self.fail_pages:
                 return Resp({"detail": "down"}, 500)
+            if self.script:
+                self.served += 1
+                return Resp({"messages": self.script[min(self.served, len(self.script)) - 1]})
             return Resp(self.page(params or {}))
         return Resp({"detail": "not found"}, 404)
 
@@ -195,23 +200,32 @@ def test_a_bad_signature_or_a_failed_recompute_stops_before_any_page(kind):
     assert pins.saves == 0
 
 
-@pytest.mark.parametrize("kind", KINDS)
-def test_a_stalled_cursor_stops_the_walk(kind):
-    """Two full pages that chain onto each other but end on the same cursor: every hash passes, the walk
-    does not move back, and it stops rather than read that page forever (both clients: the walk is one)."""
+def _stalling_rows() -> list[dict[str, Any]]:
+    """Two full pages that chain onto each other but end on the same cursor: every hash passes, yet the
+    second page does not move the walk back."""
     rows = chain(400, content=lambda i: f"forged {i}")
     rows[0]["created_at"], rows[0]["seq"] = rows[200]["created_at"], rows[200]["seq"]
     prev = None
     for m in rows:                                # re-chained, so the forged history is self-consistent
         m["chain_hash"] = rooms.compute_chain_hash(prev, m["sender_id"], m["content"], m["created_at"])
         prev = m["chain_hash"]
+    return rows
+
+
+STALLED = "the relay served the same page twice — it is not walking back through its history"
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_stalled_cursor_stops_the_walk(kind):
+    """The walk stops rather than read that page forever."""
+    rows = _stalling_rows()
     relay = FakeRelay(kind, "s1", rows, count=1000)
     w = ChainWalk(kind, "s1", relay_url=RELAY, agent_id="me", load_pins=Pins().load, save_pins=Pins().save)
     assert isinstance(w.start(relay.chain_answer()), Fetch)
     assert isinstance(w.feed({"messages": rows[200:]}), Fetch)
     out = w.feed({"messages": rows[:200]})
     assert out["verified"] is False
-    assert out["reason"] == "the relay served the same page twice — it is not walking back through its history"
+    assert out["reason"] == STALLED
 
 
 def test_the_page_cap_stops_a_walk_through_an_endless_chain(monkeypatch):
@@ -333,6 +347,7 @@ def _tool_and_sdk(monkeypatch, relay: FakeRelay, initial: dict, **kw: Any) -> di
                         lambda method, url, *, agent_id="", **k: relay.answer(url, k.get("params")))
     out: dict[str, Any] = {}
     relay.requests.clear()
+    relay.served = 0
     tool_fn = mcp_server.verify_dm_chain if relay.kind == "dm" else mcp_server.verify_room_chain
     out["tool"] = tool_fn(relay.sid, "me", **kw)
     out["tool_requests"], out["tool_pins"] = list(relay.requests), pins.data
@@ -344,6 +359,7 @@ def _tool_and_sdk(monkeypatch, relay: FakeRelay, initial: dict, **kw: Any) -> di
         return relay.answer(url, k.get("params"))
     agent._bearer_request = bearer
     relay.requests.clear()
+    relay.served = 0
     sdk_fn = agent.verify_dm_chain if relay.kind == "dm" else agent.verify_room_chain
     try:
         out["sdk"] = asyncio.run(sdk_fn(relay.sid, **kw))
@@ -397,6 +413,21 @@ def test_a_relay_error_is_the_tools_error_result_and_raises_in_the_sdk(monkeypat
     got = _tool_and_sdk(monkeypatch, FakeRelay(kind, "s1", chain(3), fail_pages=1), {})
     assert got["tool"] == {"error": "Relay 500", "detail": json.dumps({"detail": "down"}), "success": False}
     assert isinstance(got["sdk"], RuntimeError)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_tool_and_the_sdk_both_stop_on_a_relay_serving_the_same_page_again(monkeypatch, kind):
+    """The bound, through each client: a relay that keeps the walk on one cursor gets the stall finding from
+    the tool and the SDK alike, after the same two page requests, and nothing is pinned."""
+    rows = _stalling_rows()
+    script = [rows[200:], rows[:200]]
+    tool_relay = FakeRelay(kind, "s1", rows, count=1000, script=script)
+    got = _tool_and_sdk(monkeypatch, tool_relay, {})
+    assert got["tool"]["verified"] is False and got["tool"]["reason"] == STALLED, got["tool"]
+    assert got["sdk"]["verified"] is False and got["sdk"]["reason"] == STALLED, got["sdk"]
+    pages = [u for u, _ in got["tool_requests"] if u.endswith("/messages")]
+    assert len(pages) == 2 and got["tool_requests"] == got["sdk_requests"]
+    assert got["tool_pins"] == got["sdk_pins"] == {}
 
 
 # ── the rules live in the core ──
