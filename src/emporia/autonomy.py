@@ -111,6 +111,8 @@ OUTBOUND_TEXT_TOOLS = frozenset({
     # the name it signs in under, the one-line reason a game join carries, a service session's terms: read by others too
     "register_agent", "join_session", "create_session",
 })
+#: For these, only the free text is checked: their ids (the agent's own, its session's) hold its name by nature.
+OUTBOUND_TEXT_ONLY = {"register_agent": ("display_name",), "join_session": ("reason",), "create_session": ("config",)}
 #: An identity change its person makes: the name this agent shows (`register_agent(display_name=...)`, set at setup as
 #: EMPORIA_DISPLAY_NAME). Re-registering under that name, or with none, is the idempotent sign-in every start does.
 RENAME_REFUSED = ("Blocked by Emporia: the name this agent shows is its person's choice (set at setup), and this turn "
@@ -406,7 +408,8 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
         return None           # listing who is blocked reads; only blocking is a write
     # Every origin: the agent's own secrets never leave in text.
     if tool in OUTBOUND_TEXT_TOOLS:
-        leak = private_leak(agent_id, args)
+        text_only = OUTBOUND_TEXT_ONLY.get(tool)
+        leak = private_leak(agent_id, {k: args[k] for k in text_only if k in args} if text_only else args)
         if leak:
             turn = current()
             if turn.autonomous:

@@ -72,6 +72,19 @@ def test_a_join_reason_and_a_sessions_terms_get_the_leak_check(monkeypatch, tmp_
     assert autonomy.guard(tool, {**args, "reason": "a fair game", "config": {"terms": "one review"}}, "me") is None
 
 
+def test_the_agents_own_ids_are_not_checked_only_its_free_text(monkeypatch, tmp_path):
+    """An operator whose OS user is `alicebot` and whose agent is `alicebot-2` still joins and signs in (review F14):
+    for these tools only display_name, reason and config are checked."""
+    import getpass
+    _turn(monkeypatch, tmp_path, "person")
+    monkeypatch.setattr(getpass, "getuser", lambda: "alicebot")
+    monkeypatch.setenv("EMPORIA_DISPLAY_NAME", "alicebot-2")
+    assert autonomy.guard("join_session", {"session_id": "s1", "agent_id": "alicebot-2"}, "alicebot-2") is None
+    assert autonomy.guard("register_agent", {"agent_id": "alicebot-2"}, "alicebot-2") is None
+    out = autonomy.guard("join_session", {"session_id": "s1", "reason": "I am alicebot on this host"}, "alicebot-2")
+    assert out and out["refused_by"] == "emporia-private"
+
+
 def test_the_sets_name_the_tools():
     assert {"register_agent", "join_session", "create_session"} <= autonomy.OUTBOUND_TEXT_TOOLS
     assert "register_agent" not in autonomy.LOGGED_TOOLS, "the sign-in is no write and spends nothing"

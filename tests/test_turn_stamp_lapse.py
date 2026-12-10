@@ -66,6 +66,7 @@ def plugin(monkeypatch):
     rt._kind.clear()
     rt._stamped.clear()
     rt._halted.clear()
+    rt._ended.clear()
     monkeypatch.setattr(rt, "_setting", lambda name: "")
     monkeypatch.setenv("EMPORIA_UNTRACKED_TURNS", "")
     return rt
@@ -106,7 +107,20 @@ def test_a_dropped_entry_is_made_again_with_its_budget_spent(plugin):
     rt._stamped.clear()
     rt.pre_tool_call(tool_name="mcp__emporia__get_inbox", args={}, session_id="s3", task_id="s3")
     entry = _state()["s3"]
-    assert entry["origin"] == "relay" and entry["writes"] == rt.SPENT
+    assert entry["origin"] == "relay" and entry["writes"] == rt.SPENT and entry["joins"] == rt.SPENT
+
+
+def test_a_late_tool_call_after_the_turn_ended_makes_no_entry(plugin):
+    """A sub-agent's call that arrives after its turn ended must not hold a spent class over the person's next turns
+    (review F14); the session's next turn stamps again."""
+    rt.pre_llm_call(platform="emporia", session_id="s5", task_id="s5", user_message="hi", sender_id="mallory")
+    rt.post_llm_call(session_id="s5", task_id="s5")
+    rt.pre_tool_call(tool_name="mcp__emporia__get_inbox", args={}, session_id="s5", task_id="s5")
+    assert "s5" not in _state()
+    rt.pre_llm_call(platform="emporia", session_id="s5", task_id="s5", user_message="again", sender_id="mallory")
+    _rewrite(lambda turns: turns.pop("s5"))
+    rt.pre_tool_call(tool_name="mcp__emporia__get_inbox", args={}, session_id="s5", task_id="s5")
+    assert _state()["s5"]["writes"] == rt.SPENT
 
 
 def test_a_persons_turn_is_never_stamped_as_unattended(plugin):

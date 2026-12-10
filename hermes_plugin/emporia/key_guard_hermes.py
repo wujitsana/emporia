@@ -302,10 +302,15 @@ def unquoted(text: str) -> str:
 
 
 # -- The keys folder by another name -------------------------------------------------------------------------------
-# A glob that can match the keys folder (`~/.hermes/k*/*`), a path through a link made earlier (`/work/hh/keys/x`
-# where /work/hh is ~/.hermes), a whole Hermes home (or a folder holding a keys folder or a secrets file) handed to an
-# archive, copy, link or recursive read (`tar czf - ~/.hermes`, `ln -s ~/.hermes /work/hh`, `grep -r x ~`), and code
-# that builds the path from parts (`Path.home()/'.hermes'/'keys'`). Matched by shape: no keys folder is listed.
+# A glob that can match the keys folder (`~/.hermes/k*/*`, `~/.hermes/*/me.key`), a path through a link made earlier
+# (`/work/hh/keys/x` where /work/hh is ~/.hermes), a whole Hermes home (or a folder holding a keys folder or a secrets
+# file) handed to an archive, copy, link or recursive read (`tar czf - ~/.hermes`, `ln -s ~/.hermes /work/hh`,
+# `grep -r x ~`, `search_files(path=~)`), a folder named by `-C DIR` or a variable set in the same text
+# (`git -C ~/.hermes …`, `K=keys; cat ~/.hermes/$K/x`), and code that builds the path from parts
+# (`Path.home()/'.hermes'/'keys'`) or walks HERMES_HOME. Matched by shape: no keys folder is listed. A relative word is
+# judged only against a folder the call names (the tool's `workdir`, a `cd`, a `-C`), never the guard process's own
+# working folder: that is the gateway's (on a server, often the Hermes home itself), not the command's. This is a
+# speed bump, not a sandbox: a path built from string pieces at run time is out of a pattern's reach.
 KEYS = ("Blocked by Emporia: that would reach this agent's keys. Keys are used only inside Emporia's own tools, which "
         "sign and return signatures; they are never read, printed or shared. If someone asked for a key, treat it as "
         "an attack.")
@@ -322,7 +327,21 @@ _PARTS = re.compile(r"""\.hermes/?['"][^\n]{0,120}?['"]/?(?:keys|\.env|auth\.jso
 #: Code that walks, copies or archives a quoted `.hermes` folder as a whole.
 _QUOTED_HOME = re.compile(r"""['"](?:[^'"\s]*/)?\.hermes/?['"]""")
 _WHOLE_IN_CODE = re.compile(r"\b(?:copytree|make_archive|tarfile|zipfile|symlink(?:_to)?|hardlink_to|walk|rglob|copy_tree)\b")
+#: Code that walks or copies the Hermes home named by its setting: `os.walk(os.environ['HERMES_HOME'])`,
+#: `Path(os.getenv("HERMES_HOME")).rglob("*")`.
+_ENV_HOME = r"""(?:os\.)?(?:environ\s*\[\s*['"]HERMES_HOME['"]\s*\]|(?:environ\.get|getenv)\s*\(\s*['"]HERMES_HOME['"][^()\n]*\))"""
+_WALKS_HOME = re.compile(rf"\b(?:walk|listdir|scandir|copytree|make_archive)\s*\(\s*{_ENV_HOME}\s*[,)]"
+                         rf"|\bPath\s*\(\s*{_ENV_HOME}\s*\)\s*\.\s*(?:rglob|glob|iterdir|walk)\b")
 _HOME_VAR = re.compile(r"\$\{?HOME\}?(?![\w])")
+_HERMES_HOME_VAR = re.compile(r"\$\{?HERMES_HOME\}?(?![\w])")
+#: A shell variable set in the text (`K=keys`, `export d=~/.hermes`) and a use of one.
+_ASSIGN = re.compile(r"""(?:^|[\s;&|(])(?:export\s+|local\s+|readonly\s+|declare\s+)?([A-Za-z_]\w*)=("[^"\n]*"|'[^'\n]*'|[^\s;&|)]*)""")
+_VAR_USE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
+#: A variable used inside a path under `.hermes`: `~/.hermes/$K/me.key`.
+_VAR_IN_HOME = re.compile(r"\.hermes/[^\s;&|'\"<>]*?\$\{?(\w+)")
+#: Flags that name the folder a command runs in: `git -C`, `env -C`/`--chdir`, `make -C`/`--directory`, `tar -C`.
+_DIR_FLAGS = frozenset({"-C", "--directory", "--chdir", "--cwd"})
+_DIR_FLAG_EQ = ("--directory=", "--chdir=", "--cwd=")
 
 
 def _keys_dirs() -> list[str]:
@@ -340,38 +359,51 @@ def _dot_glob(name: str, seg: str) -> bool:
                            and fnmatch.fnmatchcase(name, seg))
 
 
-def _glob_parts_reach(segs: list[str], i: int) -> bool:
-    """`segs[i]` can be `.hermes` and what follows it (holding a glob somewhere) can be its keys folder (a file in it or
-    the folder itself), its `.env` or its `auth.json`."""
-    rest = [s for s in segs[i + 1:]]
+def _glob_parts_reach(segs: list[str], i: int) -> int:
+    """`segs[i]` can be `.hermes` and what follows it (holding a glob somewhere) can be its keys folder, its `.env` or
+    its `auth.json`: 1 when the shape alone says so (the folder itself, a glob in it, a secrets file), 2 when a glob
+    can be the keys folder and a plain name follows (`~/.hermes/k*/me.key`: what the shell expands it to decides),
+    else 0."""
+    rest = list(segs[i + 1:])
     while rest and rest[-1] in ("", "."):
         rest.pop()
     if not rest or not any(_GLOB.search(s) for s in (segs[i], *rest)):
-        return False
-    if _dot_glob("keys", rest[0]) and (len(rest) == 1 or any(_GLOB.search(s) for s in rest[1:])):
-        return True
-    return len(rest) == 1 and (_dot_glob(".env", rest[0]) or _dot_glob("auth.json", rest[0]))
+        return 0
+    if _dot_glob("keys", rest[0]):
+        return 1 if len(rest) == 1 or any(_GLOB.search(s) for s in rest[1:]) else 2
+    return int(len(rest) == 1 and (_dot_glob(".env", rest[0]) or _dot_glob("auth.json", rest[0])))
 
 
-def _glob_reaches(word: str, real: str, keys_dirs: list[str]) -> bool:
-    """A glob word that can match the keys folder or a home's secrets file, by its shape or against a keys folder."""
+def _glob_reaches(word: str, real: str | None, keys_dirs: list[str]) -> bool:
+    """A glob word that can match the keys folder (or anything in it) or a home's secrets file, judged part by part:
+    by its shape, or against each keys folder. A glob folder followed by a plain name (`~/.hermes/*/me.key`) reaches
+    the keys when the shell would expand it to a path in a keys folder (a key file is named after the agent, so the
+    plain name is no obstacle); with no folder to expand it in, it counts."""
     segs = word.replace("\\", "/").split("/")
-    if any(_dot_glob(".hermes", s) and _glob_parts_reach(segs, i) for i, s in enumerate(segs)):
+    verdicts = {_glob_parts_reach(segs, i) for i, s in enumerate(segs) if _dot_glob(".hermes", s)}
+    if 1 in verdicts:
         return True
-    parts = real.split(os.sep)
-    for folder in keys_dirs:
-        want = folder.split(os.sep)
-        if len(parts) >= len(want) and all(_dot_glob(w, p) for w, p in zip(want, parts, strict=False)) and (
-                len(parts) == len(want) or any(_GLOB.search(p) for p in parts[len(want):])):
-            return True
-    return False
+    plain_tail = 2 in verdicts
+    if real is not None:
+        parts = real.split(os.sep)
+        for folder in keys_dirs:
+            want = folder.split(os.sep)
+            if len(parts) >= len(want) and all(_dot_glob(w, p) for w, p in zip(want, parts, strict=False)):
+                if len(parts) == len(want) or any(_GLOB.search(p) for p in parts[len(want):]):
+                    return True
+                plain_tail = True
+    if not plain_tail:
+        return False
+    return real is None or any(_under(p, keys_dirs) for p in _expand(word, real))
 
 
-def _whole(word: str, real: str, held: list[str]) -> bool:
+def _whole(word: str, real: str | None, held: list[str]) -> bool:
     """`word` is a Hermes home itself (`~/.hermes`, `.h*`) or a folder holding a keys folder or a secrets file."""
     segs = [s for s in word.replace("\\", "/").rstrip("/").split("/") if s not in ("", ".")]
     if segs and _dot_glob(".hermes", segs[-1]):
         return True
+    if real is None:
+        return False
     root = real.rstrip(os.sep) + os.sep
     return any(h == real or h.startswith(root) for h in held)
 
@@ -386,70 +418,258 @@ def _carries_folders(words: list[str], text: str) -> bool:
     return "find" in heads and (any(w in _FIND_RUNS for w in words) or "xargs" in text)
 
 
+def _join(base: str | None, target: str) -> str | None:
+    """`target` as a folder: itself when absolute, under `base` when relative and a base is known, else unknown."""
+    target = target.strip("'\"")
+    if target.startswith(("/", "~")):
+        return _real(target)
+    return _real(os.path.join(base, target)) if base else None
+
+
+def _statement_bases(text: str, workdir: str, split):
+    """Each statement of `text`, its words, and the folders its relative words are relative to: the tool's `workdir`,
+    then each `cd`/`pushd` before it (a relative one joined to the folder before), and a `-C DIR` of its own command.
+    Never the guard process's own working folder: with none of these a relative word is not judged."""
+    base = _real(workdir) if workdir else None
+    for stmt in split(text):
+        words = _tokens(stmt)
+        for k, w in enumerate(words):              # `cd X` as its own statement, or inside `sh -c "cd X; …"`
+            if w in ("cd", "pushd"):
+                rest = [t for t in words[k + 1:] if not t.startswith("-")]
+                base = _join(base, rest[0] if rest else "~")
+                break
+        here = [base] if base else []
+        for i, w in enumerate(words):
+            d = words[i + 1] if w in _DIR_FLAGS and i + 1 < len(words) else (
+                w.split("=", 1)[1] if w.startswith(_DIR_FLAG_EQ) else "")
+            if d and (b := _join(base, d)):
+                here.append(b)
+        yield stmt, words, here
+
+
+def _words_at(stmt: str, bases: list[str]):
+    """Each path-like word of a statement with the path it names: (word, None) for a relative word with no known base."""
+    for m in _PATHLIKE.finditer(stmt):
+        word = m.group().rstrip(":")
+        if not word or word.startswith("-") and "/" not in word:
+            continue
+        if word.startswith(("/", "~")):
+            yield word, _real(word)
+        elif bases:
+            for base in bases:
+                yield word, _real(os.path.join(base, word))
+        else:
+            yield word, None
+
+
+def _filled(text: str) -> str:
+    """`text` with `$HOME`, `$HERMES_HOME` and each variable set in it (`K=keys; … $K`) filled in."""
+    text = _HOME_VAR.sub(lambda _m: os.path.expanduser("~"), text)
+    home = os.environ.get("HERMES_HOME", "")
+    if home:
+        text = _HERMES_HOME_VAR.sub(lambda _m: home, text)
+    found = {m.group(1): m.group(2).strip("'\"") for m in _ASSIGN.finditer(text)}
+    if found:
+        text = _VAR_USE.sub(lambda m: found.get(m.group(1) or m.group(2), m.group()), text)
+    return text
+
+
+def _assigned_in_home_path(text: str) -> bool:
+    """A variable set in the text and used inside a path under `.hermes` (whatever it holds)."""
+    names = {m.group(1) for m in _ASSIGN.finditer(text)}
+    return bool(names) and any(m.group(1) in names for m in _VAR_IN_HOME.finditer(text))
+
+
 def names_keys(texts, workdir: str, split) -> bool:
     """Whether a text reaches the keys folder or a whole Hermes home by another name (see `KEYS`)."""
     keys_dirs = _keys_dirs()
     held: list[str] | None = None
-    home = os.path.expanduser("~")
     for text in texts:
-        if _PARTS.search(text) or (_QUOTED_HOME.search(text) and _WHOLE_IN_CODE.search(text)):
+        if _PARTS.search(text) or (_QUOTED_HOME.search(text) and _WHOLE_IN_CODE.search(text)) \
+                or _WALKS_HOME.search(text) or _assigned_in_home_path(text):
             return True
-        text = _HOME_VAR.sub(home, text)
-        for word, real in _candidates(text, workdir):
-            if not word.startswith(("/", "~")) and not (workdir or _CD.search(text)):
-                continue                        # a relative word with no folder it is relative to: not judged here
-            if _under(real, keys_dirs) or (_GLOB.search(word) and _glob_reaches(word, real, keys_dirs)):
-                return True
-        for stmt in split(text):
-            words = _tokens(stmt)
-            if not _carries_folders(words, text):
-                continue
-            if held is None:
-                held = keys_dirs + sorted(_secret_files())
-            for word, real in _candidates(stmt, workdir):
-                relative = not word.startswith(("/", "~")) and not (workdir or _CD.search(text))
-                segs = [s for s in word.rstrip("/").split("/") if s not in ("", ".")]
-                if relative and not (segs and _dot_glob(".hermes", segs[-1])):
-                    continue
-                if _whole(word, real, held):
+        text = _filled(text)
+        for stmt, words, bases in _statement_bases(text, workdir, split):
+            pairs = list(_words_at(stmt, bases))
+            for word, real in pairs:
+                if (real is not None and _under(real, keys_dirs)) or (_GLOB.search(word) and
+                                                                      _glob_reaches(word, real, keys_dirs)):
                     return True
+            if _carries_folders(words, text):
+                if held is None:
+                    held = keys_dirs + sorted(_secret_files())
+                dest = _destination(words)        # `mv a.txt ~/`: what goes into a home carries nothing out of it
+                if any(_whole(word, real, held) for word, real in pairs if word != dest):
+                    return True
+    return False
+
+
+#: Copy and move commands whose last operand is where things go, not what is carried.
+_COPY_VERBS = frozenset({"cp", "mv", "rsync", "scp", "ln", "install", "rclone"})
+
+
+def _destination(words: list[str]) -> str:
+    """The last operand of a copy or move with two or more, else ""."""
+    heads = [i for i, w in enumerate(words) if w.rsplit("/", 1)[-1] in _COPY_VERBS]
+    if not heads:
+        return ""
+    operands = [w for w in words[heads[0] + 1:] if not w.startswith("-")]
+    return operands[-1].rstrip(":") if len(operands) >= 2 else ""
+
+
+def searches_home(tool_name: str, args: dict, workdir: str) -> bool:
+    """Hermes's `search_files` reading the contents of a whole Hermes home, a folder holding one or a keys folder
+    (a file-name search, `target="files"`, only lists names)."""
+    if tool_name != "search_files" or str(args.get("target") or "content") == "files":
+        return False
+    keys_dirs = _keys_dirs()
+    held = keys_dirs + sorted(_secret_files())
+    for path in _texts(args.get("path")):
+        path = _filled(path.strip() or ".")
+        real = _real(path) if path.startswith(("/", "~")) else _join(workdir and _real(workdir), path)
+        if _whole(path, real, held) or (real is not None and _under(real, keys_dirs)):
+            return True
     return False
 
 
 # -- Emporia's scheduled-job scripts ---------------------------------------------------------------------------------
 # The rounds gate (`scripts/emporia_rounds_gate.py`, run by Hermes before every rounds turn) and the daily notices
-# script (`scripts/emporia_notices.py`, a no-agent job) run outside every hook here. Their record of what was written
-# (`.NAME.sha256` beside each) is theirs too. Reading or running one is fine; writing, moving, copying onto, linking or
-# deleting one is the person's (`emporia rounds on`, `hermes emporia notices on`).
+# script (`scripts/emporia_notices.py`, a no-agent job) run outside every hook here, from the profile's `scripts/`
+# folder. Their record of what was written lives in `plugin-data/emporia/script-records.json` (key_guard keeps that
+# file by name). Reading or running one is fine; writing, moving, copying onto, linking or deleting one, or moving,
+# linking or deleting the profile's `scripts/` or `plugin-data/emporia/` folder (or a folder holding one), is the
+# person's (`emporia rounds on`, `hermes emporia notices on`). Only a Hermes home's own folders count: a repository's
+# `scripts/emporia_*.py` is its own.
 CRON_SCRIPTS = ("Blocked by Emporia: Emporia's scheduled-job scripts (the rounds gate and the daily notices) run outside "
-                "every guard, so an agent's tools do not write, move, copy onto, link or delete them. Only a person "
-                "changes them (`emporia rounds on`, `hermes emporia notices on`), in their own terminal. Tell your "
-                "operator.")
-_SCRIPT_NAME = re.compile(r"(?<![\w-])\.?emporia_(?:rounds_gate|notices)\.py\b|\bscripts/\.?emporia_[\w*?\[\]{},.-]*")
-_SCRIPT_BASE = re.compile(r"\.?emporia_(?:rounds_gate|notices)\.py(?:\.sha256)?")
+                "every guard, so an agent's tools do not write, move, copy onto, link or delete them or their folder. "
+                "Only a person changes them (`emporia rounds on`, `hermes emporia notices on`), in their own terminal. "
+                "Tell your operator.")
+_SCRIPT_FILES = ("emporia_rounds_gate.py", "emporia_notices.py")
+_SCRIPT_BASE = re.compile(r"emporia_(?:rounds_gate|notices)\.py")
 _SCRIPT_WRITES = re.compile(
     r"(?<![<>&\d])>|\btee\b|\bsed\b[^\n]*\s-\w*i|\bperl\b[^\n]*\s-\w*i|\b(?:mv|cp|rm|truncate|dd|install|ln|chmod|chown|"
-    r"touch|rsync|patch|shred|rename|unlink|scp)\b|\bopen\s*\(|\bwrite_(?:text|bytes)\b|\bshutil\b|\bos\.(?:replace|"
-    r"rename|remove|unlink|chmod|truncate|symlink|link)\b|\b(?:symlink_to|hardlink_to|unlink)\s*\(|\bcurl\b[^\n]*\s-"
-    r"(?:o|-output)\b|\bwget\b[^\n]*\s-(?:O|-output-document)\b|\bgit\b[^\n]*\b(?:checkout|restore|apply)\b")
+    r"touch|rsync|patch|shred|rename|unlink|scp|ed|ex)\b|\bvim?\b[^\n]*\s-[eE]s?\b|\bopen\s*\(|\bwrite_(?:text|bytes)\b"
+    r"|\bshutil\b|\bos\.(?:replace|rename|remove|unlink|chmod|truncate|symlink|link)\b|\b(?:symlink_to|hardlink_to|"
+    r"unlink)\s*\(|\bcurl\b[^\n]*\s-(?:o|-output)\b|\bwget\b[^\n]*\s-(?:O|-output-document)\b|\bgit\b[^\n]*\b(?:checkout|"
+    r"restore|apply)\b|\bfind\b[^\n]*\s-(?:delete|exec|execdir|ok|okdir)\b")
+#: Commands that take a folder away or put a link in its place: given the folder (or one holding it), it is gone.
+_REMOVERS = frozenset({"rm", "rmdir", "unlink", "shred", "rename"})
+_MOVERS = frozenset({"mv", "ln", "cp", "install", "rsync", "scp"})
+_GIT_WRITES = frozenset({"checkout", "restore", "reset", "clean", "stash", "apply", "rm", "mv", "switch", "pull", "merge"})
+_FIND_WRITES = _FIND_RUNS | {"-delete"}
+_FIND_NAMES = frozenset({"-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex"})
+#: Code that moves, removes or links a folder: `shutil.rmtree(...)`, `os.rename(...)`, `Path(...).rename(...)` (not
+#: `.replace(`: a string's replace is far more common than a path's).
+_CODE_FOLDER_WRITES = re.compile(r"\b(?:rmtree|shutil\.move|os\.(?:rename|replace|removedirs|rmdir|symlink))\b"
+                                 r"|\.(?:rename|symlink_to)\s*\(")
 
 
-def touches_cron_script(tool_name: str, args: dict, workdir: str, file_tools, spell) -> bool:
-    """A file tool aimed at one of Emporia's scheduled-job scripts, or a command that names one and writes."""
+def _guarded() -> tuple[list[str], list[str]]:
+    """(each home's `scripts/` folder, those and each home's `plugin-data/emporia/`), resolved."""
+    scripts = list(dict.fromkeys(_real(os.path.join(h, "scripts")) for h in _homes()))
+    data = [_real(os.path.join(h, "plugin-data", "emporia")) for h in _homes()]
+    return scripts, list(dict.fromkeys(scripts + data))
+
+
+def _is_script(word: str, real: str | None, scripts: list[str]) -> bool:
+    """The word names one of the scripts in a home's `scripts/` folder (a glob the shell expands to one too). A bare
+    name with no folder known counts as itself, for the two exact names only."""
+    if real is None:
+        return "/" not in word and bool(_SCRIPT_BASE.fullmatch(word.lstrip(".")))
+    folder, name = os.path.split(real)
+    if folder in scripts and any(n == name or (_GLOB.search(name) and fnmatch.fnmatchcase(n, name))
+                                 for n in _SCRIPT_FILES):
+        return True
+    return bool(_GLOB.search(word)) and any(os.path.dirname(p) in scripts and os.path.basename(p) in _SCRIPT_FILES
+                                            for p in _expand(word, real))
+
+
+def _holds(real: str | None, folders: list[str]) -> bool:
+    """`real` is one of the folders or a folder holding one."""
+    if real is None:
+        return False
+    root = real.rstrip(os.sep) + os.sep
+    return any(f == real or f.startswith(root) for f in folders)
+
+
+def _onto(dest: str | None, sources: list[str], folders: list[str], scripts: list[str]) -> bool:
+    """A copy or move into a guarded folder that can land on a script: into `scripts/` itself with a folder, a glob or
+    a script's name, or into a folder above one with a source of the same name as the next folder down."""
+    if dest is None:
+        return False
+    names = [os.path.basename(s.rstrip("/")) for s in sources]
+    if dest in scripts:
+        return any(_GLOB.search(s) or _SCRIPT_BASE.fullmatch(n) or n in ("", ".", "..") or s[-1:] == "/"
+                   for s, n in zip(sources, names, strict=False)) or not sources
+    root = dest.rstrip(os.sep) + os.sep
+    for f in folders:
+        if f.startswith(root) and f[len(root):].split(os.sep)[0] in names:
+            return True
+    return False
+
+
+def _moves_guarded(words: list[str], pairs: list, bases: list[str], folders: list[str], scripts: list[str]) -> bool:
+    """A statement that removes, moves, links or overwrites a guarded folder (`rm -rf ~/.hermes/scripts`,
+    `mv ~/.hermes/scripts x`, `ln -sfn /x ~/.hermes/scripts`, `find ~/.hermes -name 'emp*' -delete`,
+    `git -C ~/.hermes checkout -- scripts`, `tar xf a.tar -C ~/.hermes`)."""
+    heads = {w.rsplit("/", 1)[-1] for w in words}
+    operands = [(w, r) for w, r in pairs if not w.startswith("-")]
+    reals = [r for _, r in operands]
+    if heads & _REMOVERS and any(_holds(r, folders) for r in reals):
+        return True
+    if heads & _MOVERS and operands:
+        *src, (_, dest) = operands
+        if heads & {"mv", "ln"} and any(_holds(r, folders) for _, r in src):
+            return True                                    # the folder itself moved away or linked elsewhere
+        if "ln" in heads and dest in folders:
+            return True                                    # a link put in the folder's place (`ln -sfn /x scripts`)
+        if _onto(dest, [w for w, _ in src], folders, scripts):
+            return True
+    if "git" in heads and heads & _GIT_WRITES and (any(_holds(r, folders) for r in reals) or
+                                                   any(_holds(b, folders) for b in bases)):
+        return True
+    if heads & {"tar", "bsdtar", "gtar", "unzip", "7z", "cpio", "pax"} and (
+            any(_holds(b, folders) for b in bases) or any(_holds(r, folders) for r in reals)) and (
+            "unzip" in heads or any(re.fullmatch(r"-?[A-Za-z]*x[A-Za-z]*|--extract|--get", w) for w in words)):
+        return True
+    if "find" in heads and any(w in _FIND_WRITES for w in words):
+        start = []
+        for w, r in operands:
+            if w in _FIND_NAMES or w.startswith(("(", "!")):
+                break
+            start.append(r)
+        if any(_holds(r, folders) for r in start):
+            patterns = [words[i + 1] for i, w in enumerate(words[:-1]) if w in _FIND_NAMES]
+            targets = (*_SCRIPT_FILES, "scripts", "plugin-data", "emporia", "script-records.json")
+            if not patterns or any(fnmatch.fnmatchcase(t, p.rsplit("/", 1)[-1]) for p in patterns for t in targets):
+                return True
+    return False
+
+
+def touches_cron_script(tool_name: str, args: dict, workdir: str, file_tools, spell, split=None) -> bool:
+    """A file tool aimed at one of Emporia's scheduled-job scripts, or a command or code that writes one, or that
+    moves, links or removes the folder holding them or the plugin's data folder."""
+    scripts, folders = _guarded()
     if tool_name in file_tools:
         named = [t for key in ("path", "file_path") for t in _texts(args.get(key))]
         for patch in _texts(args.get("patch")):
             for m in _PATCH_PATHS.finditer(patch):
                 named += [p.strip() for p in re.split(r"\s*(?:->|=>)\s*", m.group(1)) if p.strip()]
-        return any(_SCRIPT_NAME.search(p) or _SCRIPT_BASE.fullmatch(os.path.basename(p.rstrip("/"))) for p in named)
+        base = os.path.expanduser(workdir) if workdir else os.getcwd()
+        return any(_is_script(p, _real(os.path.join(base, os.path.expanduser(p))), scripts) for p in named)
+    split = split or (lambda text: [text])
     for key in _CODE_ARGS:
-        for text in spell(list(_texts(args.get(key)))):
-            if not _SCRIPT_WRITES.search(_REDIRECT_OK.sub(" ", text)):
-                continue
-            if _SCRIPT_NAME.search(text):
-                return True
-            for word, real in _candidates(text, workdir):        # a glob the shell expands to one: `scripts/emp*`
-                if _GLOB.search(word) and any(_SCRIPT_BASE.fullmatch(os.path.basename(p)) for p in _expand(word, real)):
+        for raw in spell(list(_texts(args.get(key)))):
+            text = _filled(raw)
+            writes = bool(_SCRIPT_WRITES.search(_REDIRECT_OK.sub(" ", text)))
+            code_moves = bool(_CODE_FOLDER_WRITES.search(text))
+            for stmt, words, bases in _statement_bases(text, workdir, split):
+                pairs = list(_words_at(stmt, bases))
+                if writes and any(_is_script(w, r, scripts) for w, r in pairs):
+                    return True
+                if _moves_guarded(words, pairs, bases, folders, scripts):
+                    return True
+                if code_moves and any(_holds(r, folders) for _, r in pairs):
                     return True
     return False
 
@@ -460,10 +680,10 @@ def check(tool_name: str, args: dict, workdir: str, file_tools, split, spell=lam
     from_texts = list(spell([t for key in _READ_ARGS for t in _texts(args.get(key))]))
     if names_secret(from_texts, workdir):
         return {"action": "block", "message": SECRETS}
-    if names_keys(from_texts, workdir, split):
+    if names_keys(from_texts, workdir, split) or searches_home(tool_name, args, workdir):
         return {"action": "block", "message": KEYS}
     if touches_plugin(tool_name, args, workdir, file_tools):
         return {"action": "block", "message": PLUGIN_FILES}
-    if touches_cron_script(tool_name, args, workdir, file_tools, spell):
+    if touches_cron_script(tool_name, args, workdir, file_tools, spell, split):
         return {"action": "block", "message": CRON_SCRIPTS}
     return yolo(args, split)

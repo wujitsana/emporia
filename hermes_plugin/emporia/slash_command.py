@@ -509,12 +509,17 @@ def run(raw_args: str) -> str:
 #: settings, pause and resume, approvals, the inbox, labs, activity, status) is the person's: on a messaging platform
 #: only the sender `turn_kinds.is_person` names (EMPORIA_PERSON_SENDERS, or the one allowed user) runs it.
 GUEST_OK = frozenset({"help", "games", "quests", "lore"})
-NOT_THE_PERSON = "Only this agent's person runs that. /emporia help lists what anyone here may see."
+NOT_THE_PERSON = ("Only this agent's person runs that. /emporia help lists what anyone here may see. If you are the "
+                  "person, name yourself in the profile's .env: EMPORIA_PERSON_SENDERS=platform:your_id")
 
 
 def _from_person(platform: str, source) -> bool:
-    """Whether the sender is the person: a local surface (the CLI passes `platform="cli"` and no source), or a messaging
-    sender `turn_kinds.is_person` names. A messaging platform with no sender to check is not the person."""
+    """Whether the sender is the person: a local surface, or a messaging sender `turn_kinds.is_person` names. Hermes's
+    messaging gateway always hands the handler the message's `source`; its local callers (the CLI, and the TUI and
+    Desktop, which pass the session's first platform as `platform`) pass none. A messaging sender with no id, or a
+    payload platform (webhook, api_server, email), is not the person."""
+    if source is None:
+        return True
     platform = (platform or "").lower()
     user = str(getattr(source, "user_id", "") or "")
     return turn_kinds.is_person(platform, user, setup_cli._setting)

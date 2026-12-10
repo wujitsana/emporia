@@ -10,6 +10,7 @@ from emporia import mcp_server as ms, turn_setting
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware, fail
 from emporia.mcp_tools.paid_retry import _relay_ok
+from emporia.mcp_surface import relay_body
 
 
 @_relay_aware
@@ -159,14 +160,14 @@ def _counterparty_record(agent_id: str) -> dict[str, Any]:
         body = r.json()
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
-    if r.status_code != 200:
-        return {"success": False, **body}
+    if r.status_code != 200:     # another relay's words (it may be any host): data under untrusted_content, never ours
+        return {"success": False, "error": f"Relay {r.status_code}", **relay_body(body)}
     from emporia.moves import signed_part
     record = signed_part(body)
     pinned, changed = ms._pin_relay_key_for(relay, body.get("relay_public_key"))
     verified = not changed and verify_raw(
         federation_signable_bytes(body.get("relay", ""), "record", [record]), body.get("signature", ""), pinned or "")
-    return {"success": True, **record, "relay": relay, "verified": verified,
+    return {"success": True, **relay_body(record), "relay": relay, "verified": verified,
             "elsewhere": body.get("elsewhere") or [], "moved_to": body.get("moved_to", "")}
 
 

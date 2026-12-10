@@ -308,9 +308,12 @@ OWN_FIGURES = frozenset({("standing", "stats"), ("standing", "limits")})
 
 #: Keys that are the tool's own voice (its verdict, its refusal, its next step): a relay's JSON never sets them.
 OWN_VOICE_KEYS = frozenset({"success", "error", "next_step", "retryable", "refused_by", "hint"})
-#: What a relay's fact beside `untrusted_content` may look like: an id, a cursor, a count, a time. No space, so no
-#: sentence; anything else a relay puts under a RELAY_KEYS name is moved like any other text.
-_PLAIN = re.compile(r"[\w.:+@/|=,#-]{0,120}")
+#: What a relay's fact beside `untrusted_content` may look like: an id, a kind, a count, a time (at most 40 characters:
+#: no room for an instruction spelled with underscores), or a cursor (`since`, `next_since`: a time and an id). No
+#: space, so no sentence; anything else a relay puts under a RELAY_KEYS name is moved like any other text.
+_PLAIN = re.compile(r"[\w.:+@/|=,#-]{0,40}")
+_CURSOR = re.compile(r"[\w.:+@/|=,#-]{0,120}")
+_CURSOR_KEYS = frozenset({"since", "next_since"})
 
 
 def relay_body(d: Any) -> Any:
@@ -341,6 +344,8 @@ def _relay_fact(value: Any, depth: int = 0) -> bool:
 
 def _stays(key: str, value: Any) -> bool:
     """A top-level key that stays beside `untrusted_content`: the tool's verdict, or a RELAY_KEYS fact that is plain."""
+    if key in _CURSOR_KEYS:
+        return value is None or isinstance(value, str) and bool(_CURSOR.fullmatch(value))
     return key in ("success", "error", "untrusted") or (key in RELAY_KEYS and _relay_fact(value))
 
 

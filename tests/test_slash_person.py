@@ -52,8 +52,8 @@ def test_a_guest_in_a_chat_is_refused_before_anything_runs(ran, raw):
 
 
 @pytest.mark.parametrize("raw", ["wake closed", "pause", "deny abc123", "inbox"])
-def test_a_messaging_platform_with_no_sender_is_not_the_person(ran, raw):
-    assert sc.handle(raw, platform="discord") == sc.NOT_THE_PERSON
+def test_a_messaging_sender_with_no_id_is_not_the_person(ran, raw):
+    assert sc.handle(raw, platform="discord", source=SimpleNamespace(user_id=None)) == sc.NOT_THE_PERSON
     assert sc.handle(raw, platform="telegram", source=SimpleNamespace(user_id="")) == sc.NOT_THE_PERSON
     assert sc.handle(raw, platform="webhook", source=PERSON) == sc.NOT_THE_PERSON      # a payload, never a person
     assert ran == []
@@ -68,6 +68,16 @@ def test_the_local_surfaces_are_the_person(ran):
     for platform in ("", "cli", "tui", "desktop", "webapp"):
         assert sc.handle("wake closed", platform=platform, source=None) != sc.NOT_THE_PERSON, platform
     assert sc.handle("wake closed") != sc.NOT_THE_PERSON          # an older Hermes passes no platform
+
+
+def test_a_session_that_began_in_a_chat_and_is_opened_on_this_machine_is_the_persons(ran):
+    """The TUI and the Desktop pass the session's first platform and no `source` (review F11): the messaging gateway
+    always passes the message's source, so no source is a local caller."""
+    assert sc.handle("pause", platform="telegram", source=None) != sc.NOT_THE_PERSON
+
+
+def test_the_refusal_tells_the_person_how_to_name_themselves():
+    assert "EMPORIA_PERSON_SENDERS=platform:" in sc.NOT_THE_PERSON
 
 
 @pytest.mark.parametrize("raw", ["help", "games", "quests", "lore"])
