@@ -302,21 +302,34 @@ def _guard_svm(aid: str, key: str, entry: dict[str, Any], check: str) -> None:
 
 
 _EVM_HEX = {"from": 40, "asset": 40, "nonce": 64}
+#: The whole chain read for one record (every leg, on every RPC): past it the record is held, "unresolved".
+_READ_DEADLINE_S = 20.0
+#: One RPC request's own limit, inside the whole read's, and the most of an answer read.
+_RPC_TIMEOUT_S, _RPC_MAX_BYTES = 8.0, 64 * 1024
 
 
-def _evm_rpc(url: str, method: str, params: list) -> Any:
-    import httpx
-    got = httpx.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=8).json()
+def _evm_rpc(url: str, method: str, params: list, until: float) -> Any:
+    """One JSON-RPC request through the bounded reader's transport (`chain_read`: a deadline on the whole answer, not
+    per read, and a size cap), never past `until` (time.monotonic())."""
+    from emporia.chain_read import USER_AGENT, _httpx_post
+    left = min(_RPC_TIMEOUT_S, until - time.monotonic())
+    if left <= 0:
+        raise ValueError("the chain read took too long")
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    status, data = _httpx_post(url, body, {"Content-Type": "application/json", "User-Agent": USER_AGENT}, left,
+                               _RPC_MAX_BYTES)
+    got = json.loads(data) if status == 200 else None
     if not isinstance(got, dict) or got.get("error") or not isinstance(got.get("result"), (str, dict)):
         raise ValueError(f"the RPC gave no answer to {method}")
     return got["result"]
 
 
-def _evm_read(network: str, asset: str, authorizer: str, nonce: str) -> tuple[bool, int]:
+def _evm_read(network: str, asset: str, authorizer: str, nonce: str, until: float | None = None) -> tuple[bool, int]:
     """(whether the chain shows this EIP-3009 nonce used, the chain's time), read at the latest block of the network's
     RPC (`networks.rpc_for`: the person's own, else the public one; with two, either showing it used is used, and the
     earlier time counts). `authorizationState` is the read the relay makes too (`payments.x402_authorization_used`).
-    Raises on anything unclear: the caller holds the record."""
+    Every request ends by `until` (time.monotonic(); by default `_READ_DEADLINE_S` from now). Raises on anything
+    unclear, a slow or missing RPC included: the caller holds the record."""
     from emporia.networks import rpc_for
     from emporia.payments import EIP3009_AUTHORIZATION_STATE_SELECTOR, _bytes32, _pad32_address
     urls = rpc_for(network)
@@ -324,32 +337,34 @@ def _evm_read(network: str, asset: str, authorizer: str, nonce: str) -> tuple[bo
         raise ValueError("no RPC is known for this network")
     chain_id = int(network.split(":", 1)[1])
     data = EIP3009_AUTHORIZATION_STATE_SELECTOR + _pad32_address(authorizer) + _bytes32(nonce)
+    until = time.monotonic() + _READ_DEADLINE_S if until is None else until
     seen: list[tuple[bool, int]] = []
     for url in urls:
-        if int(_evm_rpc(url, "eth_chainId", []), 16) != chain_id:
+        if int(_evm_rpc(url, "eth_chainId", [], until), 16) != chain_id:
             raise ValueError("the RPC answers for another chain")
-        block = _evm_rpc(url, "eth_getBlockByNumber", ["latest", False])
-        state = _evm_rpc(url, "eth_call", [{"to": asset, "data": data}, block["number"]])
+        block = _evm_rpc(url, "eth_getBlockByNumber", ["latest", False], until)
+        state = _evm_rpc(url, "eth_call", [{"to": asset, "data": data}, block["number"]], until)
         seen.append((int(state, 16) != 0, int(block["timestamp"], 16)))
     return any(used for used, _ in seen), min(at for _, at in seen)
 
 
 def _evm_verdict(entry: dict[str, Any]) -> str:
     """An EVM x402 record, from the chain: "used" (a leg's nonce is spent: the money moved), "unused" (no leg's nonce
-    is spent, and the chain's own time is past the authorization's `validBefore` and a margin, so none can be:
+    is spent, and the chain's own time is past every leg's `validBefore` and a margin, so none can be:
     `transferWithAuthorization` refuses a late one), "open" (it could still be used) or "unknown" (the chain, or the
     record, could not be read): held, never dropped."""
     if entry.get("landed"):
         return "used"
     try:
         evm = entry["evm"]
-        times = []
+        times, until = [], time.monotonic() + _READ_DEADLINE_S          # one deadline for every leg's read
         for leg in evm["legs"]:
-            used, at = _evm_read(evm["network"], leg["asset"], leg["from"], leg["nonce"])
+            used, at = _evm_read(evm["network"], leg["asset"], leg["from"], leg["nonce"], until)
             if used:
                 return "used"
             times.append(at)
-        return "unused" if times and min(times) > int(evm["valid_before"]) + _GRACE_S else "open"
+        latest = max([int(evm["valid_before"]), *(int(leg.get("valid_before") or 0) for leg in evm["legs"])])
+        return "unused" if times and min(times) > latest + _GRACE_S else "open"
     except Exception:  # noqa: BLE001 - whatever is unclear about the chain or the record: held, never dropped
         return "unknown"
 
@@ -491,7 +506,7 @@ def begin(aid: str, key: str, *, payee: str, amount: int | str, ref: str = "", v
     entry fee_account, fee_memo}: what it is looked up by, and the chain's clock it is judged on. `tag`: what the
     payment is for, when the route asks for a new thing each time (a blessing's id): a held record with a tag is kept
     past its authorization and is replaced only by a payment with the same tag. `evm`: a signed EVM entry's
-    {network, valid_before, legs: [{asset, from, nonce}], headers}: what the chain is asked about it, and what is
+    {network, valid_before (the latest leg's), legs: [{asset, from, nonce, valid_before}], headers}: what the chain is asked about it, and what is
     handed to the relay again on a repeat (`held_x402`); such a record ends only on a 200 or the chain's word."""
     from emporia.agent_wallet import plain_text
     now = time.time() if now is None else now
@@ -536,18 +551,23 @@ def x402_authorization(headers: dict[str, str]) -> dict[str, Any]:
         found.update(_svm_identity(headers, payload, accepted))
     elif family == "evm" and (evm := _evm_identity(headers, payload, valid_before)):
         found["evm"] = evm
+        found["valid_before"] = evm["valid_before"]      # the latest leg's: the record lasts as long as any leg can
     return found
 
 
 def _evm_leg(payload: dict[str, Any]) -> dict[str, str] | None:
-    """{asset, from, nonce} of one signed EVM authorization, or None when any of it is not the shape the chain is
-    asked about with."""
+    """{asset, from, nonce, valid_before} of one signed EVM authorization, or None when any of it is not the shape
+    the chain is asked about with. Each leg keeps its own deadline: the relay sets each leg's window."""
     import re
     auth = (payload.get("payload") or {}).get("authorization") or {}
     leg = {"asset": str((payload.get("accepted") or {}).get("asset") or ""), "from": str(auth.get("from") or ""),
            "nonce": str(auth.get("nonce") or "")}
-    if all(re.fullmatch(f"0x[0-9a-fA-F]{{{n}}}", leg[k]) for k, n in _EVM_HEX.items()):
-        return leg
+    try:
+        until = int(auth.get("validBefore") or 0)
+    except (TypeError, ValueError):
+        return None
+    if until > 0 and all(re.fullmatch(f"0x[0-9a-fA-F]{{{n}}}", leg[k]) for k, n in _EVM_HEX.items()):
+        return {**leg, "valid_before": until}
     return None
 
 
@@ -560,7 +580,8 @@ def _evm_identity(headers: dict[str, str], payload: dict[str, Any], valid_before
         legs.append(_evm_leg(extract_x402_payload(headers.get("PAYMENT-SIGNATURE-FEE")) or {}))
     if not valid_before or not all(legs):
         return None
-    return {"network": str((payload.get("accepted") or {}).get("network") or ""), "valid_before": int(valid_before),
+    latest = max([int(valid_before), *(leg["valid_before"] for leg in legs)])
+    return {"network": str((payload.get("accepted") or {}).get("network") or ""), "valid_before": latest,
             "legs": legs, "headers": {k: str(v) for k, v in headers.items()
                                       if k in ("PAYMENT-SIGNATURE", "PAYMENT-SIGNATURE-FEE") and v}}
 

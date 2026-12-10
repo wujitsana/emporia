@@ -1010,9 +1010,13 @@ def _creator_leg_for_fee(agent_id: str, network: str) -> tuple[int, tuple]:
 
 
 def _x402(body: dict):
-    """A fee leg is also checked here against the relay's signed card the caller hands over (`card`) and the price
-    its creator signed (`max_cents`), as the agent's side checked it (`agent_wallet._check_fee_leg`, money audit M1):
-    a fee leg without a card that checks out, or to an address off the card, is refused."""
+    """A fee leg is always bound to the creator leg this signer signed and held to the 3% cap. When the caller hands
+    over the relay's signed card (`card`) and the price its creator signed (`max_cents`), the fee leg is also checked
+    against them as the agent's side checked them (`agent_wallet._check_fee_leg`, money audit M1): that check is the
+    agent's own (it catches a decoy entry from the relay); it binds nothing against a caller the signer distrusts,
+    which can sign a card of its own. A caller that hands no card (an older client) gets the older checks only. A
+    real binding needs the signer's own notion of the relay's fee address (a pin per relay host, or the person's
+    setting), not the caller's card."""
     fee_leg = bool(body.get("fee_leg"))
 
     def go(aid: str) -> str:

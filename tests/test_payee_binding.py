@@ -167,6 +167,7 @@ def test_mcp_pays_a_topic_fee_only_to_its_creator_within_the_signed_fee(wallet_e
     assert "PAYMENT-SIGNATURE" in ok.calls[-1]["headers"]
     for relay, why in ((relay_for("pt_owner2", 100, 2_500_000), "more than the 1.00"),
                        (relay_for("pt_owner3", 100, 1_000_000, payee_name="pt_relays_agent"), "not pt_owner3")):
+        (identity.KEY_DIR / "payee_pins.json").unlink(missing_ok=True)   # each a first visit: a topic keeps its creator
         out = subscribe(relay, f"pt_payer_{why[:4].strip()}")
         assert why in str(out), out
         assert not any("PAYMENT-SIGNATURE" in c["headers"] for c in relay.calls)

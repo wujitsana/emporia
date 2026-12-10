@@ -898,8 +898,10 @@ def _require_recordable(header: str, anchor: Any = None) -> None:
 def _check_fee_leg(requirement: dict, creator_amount: int, card: Any, max_cents: Any) -> None:
     """Money audit M1: the fee leg about to be signed is checked here, against the relay's own signed card (its fee
     address and bps) and the price its creator signed (`max_cents`, when known): the entry signed is the entry
-    checked, whatever else the relay listed. Runs in `sign_exact`, so a signer runs it too, on the card its caller
-    hands it (a card that does not verify is no card). Raises AgentWalletError."""
+    checked, whatever else the relay listed. Runs in `sign_exact` when a card is handed over (this release's
+    client always hands one), so a signer runs it too on the card its caller hands it (a card that does not verify is
+    no card). With no card at all (an older client), the fee leg keeps the older checks: the 3% cap, bound by a
+    signer to the creator leg it signed. Raises AgentWalletError."""
     from emporia import payee
     from emporia.identity import verify_relay_card
     try:
@@ -925,8 +927,8 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
     holds the fee requirement and `creator_amount` (atomic) the creator's share it goes with. It is paid
     only on the network the creator's share was, never above `PAYER_FEE_CAP_BPS` of the whole price, and
     under the same per-payment and daily caps and approval as any payment. `card`: the relay's signed card,
-    and `max_cents`: the price the creator signed (if known): the fee leg is checked against both
-    (`_check_fee_leg`), and a fee leg with no card that checks out is not signed."""
+    and `max_cents`: the price the creator signed (if known): when a card is handed over, the fee leg is checked
+    against both (`_check_fee_leg`) and is not signed unless the card checks out."""
     no_desktop_control("an x402 payment")
     from emporia import x402_payer
     challenge, requirement = _choose_requirement(agent_id, body, network)
@@ -934,7 +936,7 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
         # The requirement is chosen here, by the same rule as for a local wallet, shown to the operator as it is,
         # and handed to the signer alone (network pinned): what was approved is what gets signed.
         amount = positive_atomic(requirement.get("amount"), "amount the relay asks for")      # S-1: counted here
-        if fee_leg:
+        if fee_leg and card is not None:
             _check_fee_leg(requirement, creator_amount, card, max_cents)     # here first; the signer checks again
         pinned = dict(body)
         if isinstance(body.get("x402"), dict):
@@ -949,7 +951,7 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
         with _remote_gate(amount):
             answer = r.call("x402", {"body": pinned, "network": requirement.get("network") or network,
                                      "fee_leg": fee_leg, "creator_amount": creator_amount,
-                                     **({"card": card, "max_cents": max_cents} if fee_leg else {})})
+                                     **({"card": card, "max_cents": max_cents} if fee_leg and card is not None else {})})
             header = answer["header"]
         _regate_actual(header, amount)
         if _is_svm(requirement):
@@ -974,7 +976,8 @@ def sign_exact(agent_id: str, body: dict, network: str = "", *, fee_leg: bool = 
             raise AgentWalletError(
                 f"not paid: the relay's fee of {amount / 1e6:.4f} USDC is more than {PAYER_FEE_CAP_BPS / 100:g}% "
                 f"of the price ({(amount + creator_amount) / 1e6:.4f} USDC)")
-        _check_fee_leg(requirement, creator_amount, card, max_cents)
+        if card is not None:            # A15-1: an older client hands no card; the 3% cap above holds for it
+            _check_fee_leg(requirement, creator_amount, card, max_cents)
         payee = "the relay (its published fee address)"
     else:
         # P262: the address is the payee's own, signed by it — not just the relay's word.

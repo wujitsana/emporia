@@ -35,7 +35,8 @@ the same way against its creator's signed settings since P278 (`topic_terms`).
 Money audit M2: a paid room or topic whose terms the relay will not show is not paid (`entry_terms`): the client
 cannot tell a room hidden from it from a relay that withholds the terms to lift the payee and price binding. Terms
 this client read and checked once are kept beside the pins, so a renewal whose card the relay shows no more is held
-to them.
+to them, and a creator shown later is held to the one checked first on that relay: a room or topic does not change
+creator.
 
 Money audit M8: the newest payout wallet a payee signed is the one paid (`check_pinned`). Per relay, the client keeps
 the newest signed wallet it has seen for each payee and network family, and refuses an older statement for another
@@ -44,9 +45,10 @@ address (a wallet the payee has since replaced) when a relay serves one.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from typing import Any
 
 
@@ -136,10 +138,32 @@ def _pins(section: str) -> dict[str, Any]:
     return got if isinstance(got, dict) else {}
 
 
-def _keep_pin(section: str, key: str, value: dict[str, Any]) -> None:
+@contextlib.contextmanager
+def _pins_held():
+    """`payee_pins.json` held for a read-modify-write against this process's threads and every other process using
+    the same keys folder (the MCP server, an SDK program, a signer): a flock on a lock file beside it, as the DM
+    peers file has. Not on the folder itself: a process holding the folder's lock for its spend log or in-flight
+    records would wait on itself. No flock here (Windows): this process only."""
+    from emporia import identity
+    with _PINS_LOCK:
+        lock = None
+        try:
+            lock = identity._locked(identity.KEY_DIR / f".{_PINS_FILE_NAME}.lock").__enter__()
+        except (ImportError, OSError):
+            lock = None
+        try:
+            yield
+        finally:
+            if lock is not None:
+                lock.__exit__(None, None, None)
+
+
+def _keep_pin(section: str, key: str, decide: Callable[[Any], dict[str, Any] | None]) -> None:
+    """Under the pins' lock: `decide` is handed what is held for `key` (or None) and answers what to keep there
+    (None: leave it as it is); it raises PayeeError to refuse."""
     from emporia import identity
     path = identity.KEY_DIR / _PINS_FILE_NAME
-    with _PINS_LOCK:
+    with _pins_held():
         try:
             data = json.loads(path.read_text())
         except (OSError, ValueError):
@@ -147,6 +171,9 @@ def _keep_pin(section: str, key: str, value: dict[str, Any]) -> None:
         data = data if isinstance(data, dict) else {}
         if not isinstance(data.get(section), dict):
             data[section] = {}
+        value = decide(data[section].get(key))
+        if value is None:
+            return
         data[section][key] = value
         identity.KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         identity._write_secret_atomically(path, json.dumps(data, sort_keys=True, indent=1).encode())
@@ -159,19 +186,20 @@ def _newest_wallet(payee: dict, family: str, relay_url: str) -> None:
     from emporia import wire
     wallet = (payee.get("wallets") or {}).get(family) or {}
     address, at = _norm(family, str(wallet.get("address") or "")), str(wallet.get("at") or "")
-    key = f"{_relay_host(relay_url)}|{payee.get('stable_id') or ''}|{family}"
-    held = _pins("wallets").get(key)
-    served, seen = wire.when_of(at), wire.when_of(str((held or {}).get("at") or "")) if isinstance(held, dict) else None
-    newer = bool(served and seen and served > seen)
-    if isinstance(held, dict) and held.get("address"):
-        if held["address"] != address and not newer:
-            raise PayeeError(f"the offer pays a {family} wallet {payee.get('agent_id') or 'the payee'} signed at "
-                             f"{at or 'an unknown time'}, but a newer one it signed (at {held.get('at')}) was shown "
-                             f"on this relay before: refusing to pay a wallet the payee has replaced")
-        if not newer:
-            return
-    if served:
-        _keep_pin("wallets", key, {"address": address, "at": at})
+    served = wire.when_of(at)
+
+    def decide(held: Any) -> dict[str, Any] | None:
+        seen = wire.when_of(str(held.get("at") or "")) if isinstance(held, dict) else None
+        newer = bool(served and seen and served > seen)
+        if isinstance(held, dict) and held.get("address"):
+            if held["address"] != address and not newer:
+                raise PayeeError(f"the offer pays a {family} wallet {payee.get('agent_id') or 'the payee'} signed at "
+                                 f"{at or 'an unknown time'}, but a newer one it signed (at {held.get('at')}) was "
+                                 f"shown on this relay before: refusing to pay a wallet the payee has replaced")
+            if not newer:
+                return None
+        return {"address": address, "at": at} if served else None
+    _keep_pin("wallets", f"{_relay_host(relay_url)}|{payee.get('stable_id') or ''}|{family}", decide)
 
 
 def room_terms(room: Any, creator_key: str, key_changed: bool = False) -> tuple[set[str], int | None]:
@@ -226,14 +254,24 @@ def entry_terms(kind: str, ident: str, relay_url: str, shown: Any, creator_key: 
                 key_changed: bool = False) -> tuple[set[str], int]:
     """Money audit M2: who a paid room's or topic's fee may pay and the fee its creator signed, for `kind`
     "room" or "topic". `shown` is what the relay served for it (`GET /rooms/{id}`, `GET /agoras/topics/{slug}`), or
-    None when it would not show it. Terms shown are checked (`room_terms`, `topic_terms`) and kept for this relay;
+    None when it would not show it. Terms shown are checked (`room_terms`, `topic_terms`), held to the creator
+    checked first on this relay (review A15-3: refused if the relay names another), and kept for this relay;
     terms not shown are the ones this client checked before (a renewal whose card the relay does not serve to the
     payer), else the entry is refused (PayeeError): a relay that withholds them would otherwise lift the payee and
     price binding. MCP and SDK both call this."""
     key = f"{_relay_host(relay_url)}|{kind}:{ident}"
     if isinstance(shown, dict):
         payees, fee = (room_terms if kind == "room" else topic_terms)(shown, creator_key, key_changed)
-        _keep_pin("terms", key, {"payees": sorted(payees), "fee_cents": fee})
+
+        def decide(held: Any) -> dict[str, Any]:
+            first = held.get("payees") if isinstance(held, dict) else None
+            if isinstance(first, list) and first and {str(p) for p in first} != payees:
+                raise PayeeError(
+                    f"the relay names {' or '.join(sorted(payees)) or 'nobody'} as the creator of {kind} {ident}, "
+                    f"but this agent checked it on this relay before with {' or '.join(sorted(map(str, first)))} "
+                    f"as its creator, and a {kind} does not change creator: nothing was paid")
+            return {"payees": sorted(payees), "fee_cents": fee}     # a changed fee is the creator's to set
+        _keep_pin("terms", key, decide)
         return payees, fee
     held = _pins("terms").get(key)
     if isinstance(held, dict) and isinstance(held.get("payees"), list) and held["payees"]:
