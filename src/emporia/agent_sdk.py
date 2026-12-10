@@ -1558,217 +1558,20 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         forward, so the old pinned head stops appearing anywhere in the chain it
         now serves.
 
-        Shares `rooms.verify_chain_page()` with the room verifier rather than
-        restating the walk's decision logic — that function was extracted in
-        P24-1 for exactly this, and keeps its own ~10-line fetch loop per caller.
+        The walk is `chain_core.ChainWalk`, the one the MCP tool and the room
+        verifier run too; this method only fetches what it asks for. The result
+        carries the relay's own `"relay_reported_verified"` beside the window it
+        covers (`"relay_verified_scope"`), then this client's finding.
 
         **The DM-specific rule.** Every DM row is chained, so a message with no
         `chain_hash` fails the verification (it is never skipped), and
         `chain_verified_scope` is `"genesis"` when the walk reaches the thread's
         first message.
         """
-        from emporia import identity, rooms
-
-        resp = await self._bearer_request("get", f"{self.relay_url}/dm/{_seg(thread_id)}/chain")
-        resp.raise_for_status()
-        data = resp.json()
-
-        chained_count = data.get("message_count", 0)
-        result: dict[str, Any] = {
-            "thread_id": thread_id,
-            "relay_reported_verified": data.get("verified"),
-            # P44: the relay caps its own recompute, so its flag means "true
-            # over the window it read". Passed through rather than dropped —
-            # a bare `relay_reported_verified: true` would read as a claim
-            # about the whole history, which is exactly what it is not. The
-            # `chain_verified_scope` below is this client's own finding and
-            # is the one that carries weight.
-            "relay_verified_scope": data.get("chain_verified_scope"),
-            "signed_chain_head": data.get("chain_head"),
-            "message_count": chained_count,
-            "verified": False,
-            "reason": "",
-            "chain_verified_scope": None,
-            "replay_scan_scope": None,
-            "replayed_nonce_count": 0,
-            "replayed_nonce_sample": [],
-        }
-
-        pubkey_hex = data.get("origin_public_key_hex", "")
-        try:
-            signable = identity.federation_signable_bytes(
-                data.get("origin_relay", self.relay_url), "dm_chain",
-                [{"thread_id": thread_id, "chain_head": data.get("chain_head") or "",
-                  "message_count": chained_count}],
-            )
-            signature_valid = identity.verify_raw(
-                signable, data.get("signature", ""), pubkey_hex,
-            )
-        except Exception:  # noqa: BLE001 — a signature that cannot be checked counts as not valid
-            signature_valid = False
-        if not signature_valid:
-            result["reason"] = "relay signature over the chain head did not verify"
-            return result
-        if not data.get("verified"):
-            result["reason"] = f"relay's own recomputation failed: {data.get('message')}"
-            return result
-
-        if chained_count == 0:
-            result["verified"] = True
-            result["reason"] = "no chained messages — nothing to verify"
-            result["chain_verified_scope"] = "genesis"
-            result["replay_scan_scope"] = "full_history"
-            return result
-
-        pins = identity.load_room_chain_heads()
-        # Namespaced rather than a second pin file: one store means a relay-key
-        # swap and a head rewrite stay one detectable event per subject, not two
-        # files to keep in sync. `dm|` keeps DM and room subjects distinct even
-        # if their id formats ever converge.
-        pin_key = f"{self.relay_url}|dm|{thread_id}"
-        pinned = pins.get(pin_key)
-
-        # P25-1's corrupt-pin guard, same three failure shapes as the room path.
-        if pinned is not None and not (
-            isinstance(pinned, dict) and isinstance(pinned.get("chain_head"), str)
-        ):
-            result["reason"] = (
-                "stored pin entry for this thread is malformed — "
-                "refusing to trust it as a verification checkpoint"
-            )
-            return result
-
-        if not ignore_pin and pinned and pinned.get("chain_head") == data.get("chain_head"):
-            if pinned.get("origin_public_key_hex") and pinned["origin_public_key_hex"] != pubkey_hex:
-                result["reason"] = "relay's signing key changed since it was last pinned for this thread"
-                return result
-            result["verified"] = True
-            result["reason"] = "chain head unchanged since the last pinned verification — nothing new to check"
-            result["chain_verified_scope"] = "pinned_checkpoint"
-            result["replay_scan_scope"] = "no_new_messages"
-            return result
-
-        seen_nonces: set[str] = set()
-        replay_sample: list[str] = []
-        replay_count = 0
-
-        expected: str | dict[str, Any] = data.get("chain_head") or ""
-        before: str | None = None
-        before_seq: int | None = None
-        chained_seen = 0
-        reached_chain_start = False
-        reached_pin = False
-
-        while True:
-            if max_messages is not None and chained_seen >= max_messages:
-                result["reason"] = (
-                    f"could not fetch full history for independent verification — "
-                    f"{chained_seen}/{chained_count} chained messages within the "
-                    f"{max_messages}-message cap"
-                )
-                return result
-            page = await self._bearer_request(
-                "get", f"{self.relay_url}/dm/{_seg(thread_id)}/messages",
-                params={
-                    "agent_id": self.agent_id, "limit": 200,
-                    # P31-2: `before` alone can skip a message that shares a
-                    # timestamp with the page boundary, turning an untampered
-                    # thread into a false "history was rewritten". `before_seq`
-                    # makes the cursor total.
-                    **({"before": before, "before_seq": before_seq} if before else {}),
-                },
-            )
-            page.raise_for_status()
-            batch = page.json().get("messages", [])
-            if not batch:
-                result["reason"] = (
-                    "relay served fewer messages than its own reported message_count claims exist"
-                )
-                return result
-
-            for m in batch:
-                nonce = m.get("nonce")
-                if not nonce:
-                    continue
-                if nonce in seen_nonces:
-                    replay_count += 1
-                    if len(replay_sample) < 20:
-                        replay_sample.append(nonce)
-                seen_nonces.add(nonce)
-
-            # Every DM row is chained: a row with no hash is a broken chain.
-            if not all(m.get("chain_hash") for m in batch):
-                result["reason"] = "relay served a message with no chain hash"
-                return result
-            chained_batch = batch
-
-            pin_index = None
-            if pinned and not ignore_pin:
-                for i, m in enumerate(chained_batch):
-                    if m["chain_hash"] == pinned.get("chain_head"):
-                        pin_index = i
-                        break
-
-            verify_batch = chained_batch[pin_index:] if pin_index is not None else chained_batch
-            at_chain_start = chained_seen + len(chained_batch) >= chained_count
-            verify_at_genesis = at_chain_start and pin_index is None
-
-            if verify_batch:
-                ok, new_expected, reason = rooms.verify_chain_page(
-                    verify_batch, expected, verify_at_genesis,
-                )
-                if not ok:
-                    result["reason"] = reason
-                    return result
-                expected = new_expected
-
-            chained_seen += len(chained_batch)
-
-            if pin_index is not None:
-                if pinned.get("origin_public_key_hex") and pinned["origin_public_key_hex"] != pubkey_hex:
-                    result["reason"] = "relay's signing key changed since it was last pinned for this thread"
-                    return result
-                reached_pin = True
-                break
-            if at_chain_start:
-                reached_chain_start = True
-                break
-
-            before = batch[0]["created_at"]
-            before_seq = batch[0].get("seq")
-
-        if reached_chain_start and pinned and not reached_pin and not ignore_pin:
-            result["reason"] = (
-                "previously pinned chain head is not an ancestor of the current chain — "
-                "history was rewritten (reordered or deleted messages)"
-            )
-            return result
-
-        result["verified"] = True
-        result["replayed_nonce_count"] = replay_count
-        result["replayed_nonce_sample"] = replay_sample
-        if reached_chain_start:
-            result["chain_verified_scope"] = "genesis"
-            result["replay_scan_scope"] = "full_history"
-            result["reason"] = (
-                f"chain valid, verified from the start of the chain this call "
-                f"({chained_seen} messages)"
-            )
-        else:
-            assert reached_pin
-            result["chain_verified_scope"] = "pinned_checkpoint"
-            result["replay_scan_scope"] = "since_pinned_head"
-            result["reason"] = (
-                f"chain valid back to the previously pinned head ({chained_seen} new messages "
-                "checked this call)"
-            )
-
-        pins[pin_key] = {
-            "chain_head": data.get("chain_head") or "",
-            "origin_public_key_hex": pubkey_hex,
-        }
-        identity.save_room_chain_heads(pins)
-        return result
+        from emporia.chain_core import ChainWalk
+        return await self._walk_chain(ChainWalk(
+            "dm", thread_id, relay_url=self.relay_url, agent_id=self.agent_id,
+            max_messages=max_messages, ignore_pin=ignore_pin))
 
     async def check_relay_log(self, compare_with: list[str] | None = None) -> dict[str, Any]:
         """P281: the MCP tool `check_relay_log` — this relay's log only grew since
@@ -1838,212 +1641,28 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         fetching anything at all) plus a bounded sample of offending nonces
         — never hidden behind a bare boolean that would silently overclaim
         coverage the way the per-page-only check always has.
+
+        The walk is `chain_core.ChainWalk`, the one the MCP tool runs too: it
+        stops after a bounded number of pages, or when the relay serves the
+        same page twice. The result carries the relay's own
+        `"relay_reported_verified"` beside `"relay_verified_scope"`.
         """
-        from emporia import identity, rooms
+        from emporia.chain_core import ChainWalk
+        return await self._walk_chain(ChainWalk(
+            "room", room_id, relay_url=self.relay_url, max_messages=max_messages, ignore_pin=ignore_pin))
 
-        resp = await self._bearer_request("get", f"{self.relay_url}/rooms/{_seg(room_id)}/chain")
+    async def _walk_chain(self, walk: Any) -> dict[str, Any]:
+        """Drive a `chain_core.ChainWalk` over this relay: the chain answer, then each page it asks for.
+        An error answer from the relay raises (`raise_for_status`), as every SDK read does."""
+        from emporia.chain_core import Fetch
+        resp = await self._bearer_request("get", f"{self.relay_url}{walk.chain_path}")
         resp.raise_for_status()
-        data = resp.json()
-
-        result: dict[str, Any] = {
-            "room_id": room_id,
-            "relay_reported_verified": data.get("verified"),
-            # P44: the relay caps its own recompute, so its flag means "true
-            # over the window it read". Passed through rather than dropped —
-            # a bare `relay_reported_verified: true` would read as a claim
-            # about the whole history, which is exactly what it is not. The
-            # `chain_verified_scope` below is this client's own finding and
-            # is the one that carries weight.
-            "relay_verified_scope": data.get("chain_verified_scope"),
-            "signed_chain_head": data.get("chain_head"),
-            "message_count": data.get("message_count", 0),
-            "verified": False,
-            "reason": "",
-            "chain_verified_scope": None,
-            "replay_scan_scope": None,
-            "replayed_nonce_count": 0,
-            "replayed_nonce_sample": [],
-        }
-
-        pubkey_hex = data.get("origin_public_key_hex", "")
-        signature_hex = data.get("signature", "")
-        try:
-            signable = identity.federation_signable_bytes(
-                data.get("origin_relay", self.relay_url), "room_chain",
-                [{"room_id": room_id, "chain_head": data.get("chain_head") or "",
-                  "message_count": data.get("message_count", 0)}],
-            )
-            signature_valid = identity.verify_raw(signable, signature_hex, pubkey_hex)
-        except Exception:  # noqa: BLE001 — a signature that cannot be checked counts as not valid
-            signature_valid = False
-        if not signature_valid:
-            result["reason"] = "relay signature over the chain head did not verify"
-            return result
-        if not data.get("verified"):
-            result["reason"] = f"relay's own recomputation failed: {data.get('message')}"
-            return result
-
-        if result["message_count"] == 0:
-            result["verified"] = True
-            result["reason"] = "empty room — nothing to verify"
-            result["chain_verified_scope"] = "genesis"
-            result["replay_scan_scope"] = "full_history"
-            return result
-
-        pins = identity.load_room_chain_heads()
-        pin_key = f"{self.relay_url}|{room_id}"
-        pinned = pins.get(pin_key)
-
-        # P25-1: load_room_chain_heads() only guards *whole-file* JSON
-        # corruption -- a single malformed entry inside an otherwise-valid
-        # file (a bare string, a dict with a non-string chain_head, an
-        # empty list) reaches every `pinned.get(...)` below unguarded,
-        # producing three different wrong outcomes (a crash, a misleading
-        # "history was rewritten", or a silent trust-reset) depending on
-        # the exact shape. Catch all three here with one check, matching
-        # integrityCheck.ts's getPinnedRoomChainHead() corrupt-pin guard.
-        if pinned is not None and not (
-            isinstance(pinned, dict) and isinstance(pinned.get("chain_head"), str)
-        ):
-            result["reason"] = (
-                "stored pin entry for this room is malformed — "
-                "refusing to trust it as a verification checkpoint"
-            )
-            return result
-
-        # Fast path: the room hasn't changed since the last fully-verified
-        # pin -- that hash is already a commitment to everything before it,
-        # so there's nothing new to fetch at all.
-        if not ignore_pin and pinned and pinned.get("chain_head") == data.get("chain_head"):
-            if pinned.get("origin_public_key_hex") and pinned["origin_public_key_hex"] != pubkey_hex:
-                result["reason"] = "relay's signing key changed since it was last pinned for this room"
-                return result
-            result["verified"] = True
-            result["reason"] = "chain head unchanged since the last pinned verification — nothing new to check"
-            result["chain_verified_scope"] = "pinned_checkpoint"
-            result["replay_scan_scope"] = "no_new_messages"
-            return result
-
-        seen_nonces: set[str] = set()
-        replay_sample: list[str] = []
-        replay_count = 0
-
-        expected: str | dict[str, Any] = data.get("chain_head") or ""
-        before: str | None = None
-        before_seq: int | None = None
-        fetched = 0
-        reached_genesis = False
-        reached_pin = False
-        pin_matched = False
-
-        while True:
-            if max_messages is not None and fetched >= max_messages:
-                result["reason"] = (
-                    f"could not fetch full history for independent verification — "
-                    f"{fetched}/{result['message_count']} messages within the "
-                    f"{max_messages}-message cap"
-                )
-                return result
-            page_limit = min(200, result["message_count"] - fetched)
-            if max_messages is not None:
-                page_limit = min(page_limit, max_messages - fetched)
-            page = await self._bearer_request(
-                "get", f"{self.relay_url}/rooms/{_seg(room_id)}/messages",
-                params={
-                    "limit": page_limit,
-                    # P31-3: total cursor — `before` alone can skip a message
-                    # sharing a timestamp with the page boundary, turning an
-                    # untampered room into a false chain break.
-                    **({"before": before, "before_seq": before_seq} if before else {}),
-                },
-            )
+        step = walk.start(resp.json())
+        while isinstance(step, Fetch):
+            page = await self._bearer_request("get", f"{self.relay_url}{step.path}", params=step.params)
             page.raise_for_status()
-            batch = page.json().get("messages", [])
-            if len(batch) < page_limit:
-                result["reason"] = "relay served fewer messages than its own reported message_count claims exist"
-                return result
-
-            for m in batch:
-                nonce = m.get("nonce")
-                if not nonce:
-                    continue
-                if nonce in seen_nonces:
-                    replay_count += 1
-                    if len(replay_sample) < 20:
-                        replay_sample.append(nonce)
-                seen_nonces.add(nonce)
-
-            fetched += len(batch)
-            at_genesis = fetched >= result["message_count"]
-
-            # P24-1/2: the pin can land *anywhere* in a fetched page, not
-            # just at its oldest boundary -- a page boundary just happens to
-            # be where a plain forward walk would stop looking. Scanning the
-            # whole page catches a mid-page pin too (both a correctness
-            # requirement -- otherwise a genesis-reaching walk can find the
-            # pin nowhere at its own boundaries and wrongly report "history
-            # was rewritten" even though the pin's hash truly is present,
-            # just mid-page -- and the efficiency this checkpoint exists
-            # for: without it, a room with only a few new messages since the
-            # pin still pays for a full walk back to genesis).
-            pin_index = None
-            if pinned and not ignore_pin:
-                for i, m in enumerate(batch):
-                    if m["chain_hash"] == pinned.get("chain_head"):
-                        pin_index = i
-                        break
-
-            verify_batch = batch[pin_index:] if pin_index is not None else batch
-            verify_at_genesis = at_genesis and pin_index is None
-
-            ok, new_expected, reason = rooms.verify_chain_page(verify_batch, expected, verify_at_genesis)
-            if not ok:
-                result["reason"] = reason
-                return result
-
-            if pin_index is not None:
-                pin_matched = True
-                if pinned.get("origin_public_key_hex") and pinned["origin_public_key_hex"] != pubkey_hex:
-                    result["reason"] = "relay's signing key changed since it was last pinned for this room"
-                    return result
-                reached_pin = True
-                break
-
-            if at_genesis:
-                reached_genesis = True
-                break
-
-            oldest = batch[0]
-            expected = new_expected
-            before = oldest["created_at"]
-            before_seq = oldest.get("seq")
-
-        if reached_genesis and pinned and not pin_matched and not ignore_pin:
-            result["reason"] = (
-                "previously pinned chain head is not an ancestor of the current chain — "
-                "history was rewritten (reordered or deleted messages)"
-            )
-            return result
-
-        result["verified"] = True
-        result["replayed_nonce_count"] = replay_count
-        result["replayed_nonce_sample"] = replay_sample
-        if reached_genesis:
-            result["chain_verified_scope"] = "genesis"
-            result["replay_scan_scope"] = "full_history"
-            result["reason"] = f"chain valid, verified from true genesis this call ({fetched} messages)"
-        else:
-            assert reached_pin
-            result["chain_verified_scope"] = "pinned_checkpoint"
-            result["replay_scan_scope"] = "since_pinned_head"
-            result["reason"] = (
-                f"chain valid back to the previously pinned head ({fetched} new messages checked "
-                f"this call; earlier history was verified from genesis when that head was first pinned)"
-            )
-
-        pins[pin_key] = {"chain_head": data.get("chain_head") or "", "origin_public_key_hex": pubkey_hex}
-        identity.save_room_chain_heads(pins)
-        return result
+            step = walk.feed(page.json())
+        return step
 
     async def send_room_message(
         self,
