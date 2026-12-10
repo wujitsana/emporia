@@ -30,7 +30,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO / "src") not in sys.path:
     sys.path.insert(0, str(REPO / "src"))
 
-from emporia import commit_reveal, rand
+from emporia import beacon_game, commit_reveal, rand
 from emporia.modules import tesseract_core as core
 
 #: the rules the game runs (the T0 report's recommended set), written out here and not imported from the module
@@ -51,10 +51,8 @@ def _beacons(d: dict[str, Any], bls: bool) -> tuple[dict[str, bytes], list[str]]
     if r.get("beacon_sig") and r.get("round"):
         sigs.setdefault(str(r["round"]), r["beacon_sig"])
     for rnd, sig in sigs.items():
-        if bls:
-            from emporia import beacon
-            if not beacon.verify(int(rnd), sig):
-                problems.append(f"the stored signature of drand round {rnd} is not drand's")
+        if bls and not beacon_game.drand_signed(rnd, sig):          # the record check's own signature check
+            problems.append(f"the stored signature of drand round {rnd} is not drand's")
         out[str(rnd)] = bytes.fromhex(sig)
     return out, problems
 

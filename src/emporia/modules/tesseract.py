@@ -704,10 +704,11 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         return out
 
     def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
-        """verify_session: every seal's round is in its window, every open matches its seal and is legal, and the
-        opening, each round's pulses, dark channels, widths and mix, every revealed target and every total are what
-        the beacons, the moves and the secrets give: the stored `published` records and the relay's verdict are
-        compared with a replay from the stored actions alone."""
+        """verify_session: every seal's round is later than the round before it, every open matches its seal and is
+        legal, and the opening, each round's pulses, dark channels, widths and mix, every revealed target and every
+        total are what the beacons, the moves and the secrets give: the stored `published` records and the relay's
+        verdict are compared with a replay from the stored actions alone. The caller (`beacon_game.check_record`)
+        checks that each seal's round is inside the window of its recorded time (the declared `Turn`)."""
         try:
             return self._rand_problem(data, players, relay_verdict)
         except (KeyError, ValueError, TypeError, IndexError) as exc:
@@ -741,10 +742,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
                 rnd = int(sl["round"])
                 if rnd <= prev:
                     return f"round {ep['epoch']}: {p}'s seal names round {rnd}, not later than round {prev}"
-                at = _ts(sl["at"])
-                if rand.turn_round_problem(at, rnd) and rand.turn_round_problem(at - rand.PERIOD_S, rnd):
-                    return (f"round {ep['epoch']}: {p}'s seal round {rnd} is outside the window of its time: "
-                            f"{rand.turn_round_problem(at, rnd)}")
+                _ts(sl["at"])          # a readable time (the round's window of it: `beacon_game.turn_window_problem`)
             prev = ep["round"]
         pub = data.get("published") or {}
         if "opening" in pub and pub["opening"] != pl["opening"]:
