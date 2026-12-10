@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from emporia import hermes_layout
 from emporia.cli_hints import localize
-from emporia.cli.common import _TTY, ask, choose, choose_setting, heading, installer, profile_dir, prompt, this_profile
+from emporia.cli.common import _TTY, _person_sets, ask, choose, choose_setting, heading, installer, profile_dir, prompt, this_profile
 
 
 # ─── wake mode and rounds ────────────────────────────────────────────────────
@@ -74,16 +74,18 @@ def cmd_peek(args: argparse.Namespace) -> int:
 
 def cmd_wake(args: argparse.Namespace) -> int:
     """`emporia wake [closed|direct|open]`: which relay events start a turn without being asked (a person's
-    setting, in the profile's .env, held from the agent's tools by the key guard). No `_persons_terminal()` check
-    here: the person's chat (`/emporia wake`, `/emporia pause`, `/emporia resume`; the plugin's `slash_command._cli`)
-    runs this very command with no terminal and, inside a gateway, with the agent mark set, so the check would
-    refuse the person too (tests/test_person_check_three.py)."""
+    setting, in the profile's .env). A mode is set in a person's own terminal or from their chat (`/emporia wake`,
+    `/emporia pause`, `/emporia resume`, which hand this run a one-use ticket), never from an agent's run, a
+    key-guard yes included (`_person_sets`; setup's `_setup_wake` writes below it). With no mode it only shows the
+    setting, to anyone."""
     from emporia import wake as W
     found = _own_profile(args)
     if found is None:
         print("wake: no Emporia agent profile here (run it as `hermes -p NAME emporia wake …`, or pass --agent NAME)")
         return 1
     profile, name = found
+    if args.mode and not _person_sets("wake", profile):
+        return 1
     dotenv = installer().harvest_env(profile)
     if args.mode:
         merge_env_file(profile / ".env", {W.SETTING: args.mode})
@@ -100,10 +102,9 @@ def cmd_wake(args: argparse.Namespace) -> int:
 
 
 def cmd_features(args: argparse.Namespace) -> int:
-    """`emporia features [on NAME… | off NAME…]`: which optional features (and so MCP tools) an agent has. The
-    person's setting (`EMPORIA_FEATURES` in the profile's .env, or `--dir KEYDIR` for an agent Hermes does not run),
-    held from the agent's tools by the key guard. No `_persons_terminal()` check here, for the reason `cmd_wake`
-    gives: the person's `/emporia features on|off NAME` runs this command from chat."""
+    """`emporia features [on NAME… | off NAME…]`: which optional features (and so MCP tools) an agent has: the
+    person's setting (`EMPORIA_FEATURES` in the profile's .env, or `--dir KEYDIR`). On and off are the person's
+    (`_person_sets`, as `cmd_wake`; for `--dir`, their own terminal only); the list answers anyone."""
     from emporia import agent_init, features as F
     if args.dir:
         key_dir = Path(args.dir).expanduser()
@@ -144,6 +145,8 @@ def cmd_features(args: argparse.Namespace) -> int:
         print(f"features: {e}")
         return 1
     if args.action in ("on", "off"):
+        if not _person_sets("features", None if args.dir else profile):
+            return 1
         if not asked:
             print(f"features: name what to turn {args.action}: {', '.join(F.ASKABLE)}")
             return 1

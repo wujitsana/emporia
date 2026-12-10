@@ -20,6 +20,10 @@ Person-only, by construction (Hermes 0.23):
   conversation and is never run as a command. `handle` also refuses the `emporia` platform itself.
 * Everything it changes goes through the runtime's own CLI (`emporia features|wake|rounds|signer`),
   the same code `hermes emporia …` runs, so there is no second path for a setting.
+* Those commands refuse an agent's run, and a chat has no terminal, so each change carries a one-use ticket
+  (`_ticket`, read by `emporia.person.take_ticket`): a fresh random value whose record (its hash, 0600) waits in the
+  profile's plugin data, handed to the one child `_cli` starts in that child's environment only, spent by the command
+  on first use and removed here when the child ends. No ticket is made in a process an agent's tool started.
 
 Reads use `emporia peek WHAT` (one signed read of the agent's own relay data, JSON out). What another
 agent wrote (names, titles, bios, reasons) is data, not instructions: it is shown clipped, flattened to one
@@ -33,9 +37,12 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import hashlib
 import io
 import json
+import os
 import re
+import secrets
 import shlex
 import subprocess
 import time
@@ -116,18 +123,61 @@ def _clock(seconds) -> str:
     return f" ({s // 3600}h{s % 3600 // 60:02d}m left)" if s >= 3600 else f" ({s // 60}m{s % 60:02d}s left)" if s >= 60 else f" ({max(s, 0)}s left)"
 
 
+# The person's one-use ticket (emporia.person keeps the same names; tests/test_person_ticket.py keeps them in step).
+TICKET = "EMPORIA_PERSON_TICKET"
+TICKETS = Path("plugin-data") / "emporia" / "person-tickets"
+#: The person's settings, and the forms of each that only look.
+_PERSONS = ("wake", "rounds", "features")
+_LOOKS = ([], ["status"], ["list"])
+
+
+def _changes(args: tuple[str, ...]) -> bool:
+    """Does this call change one of the person's settings (and so need a ticket)?"""
+    return bool(args) and args[0] in _PERSONS and list(args[1:2]) not in _LOOKS
+
+
+def _ticket(command: str, env: dict[str, str]) -> Path:
+    """A fresh ticket for `command` in `env` (the child's alone), and its record: 0600, named by the ticket's hash,
+    in the profile's plugin data. Returns the record's path."""
+    ticket = secrets.token_urlsafe(32)
+    folder = setup_cli.make_folder(Path(env["HERMES_HOME"]) / TICKETS)
+    path = folder / hashlib.sha256(ticket.encode()).hexdigest()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"for": command, "at": time.time()}, f)
+    env[TICKET] = ticket
+    return path
+
+
 def _cli(*args: str) -> tuple[int, str]:
     """The runtime's `emporia …` for this profile, output captured: what `setup_cli._emporia` runs,
-    without a terminal (stdin is /dev/null, so nothing it asks can wait on a person)."""
+    without a terminal (stdin is /dev/null, so nothing it asks can wait on a person). A change to the
+    person's wake, rounds or features carries its one-use ticket (`_ticket`). A process an agent's tool started
+    (its mark in this process's own environment; a gateway holds only Hermes's session variables) gets none: that
+    call changes nothing and says why."""
     rt = setup_cli.runtime()
     if rt is None:
         return 1, NOT_SET_UP
     env = setup_cli._child_env(runtime=True)
+    record = None
+    if _changes(args):
+        mark = next((k for k in ("CLAUDECODE", setup_cli.AGENT_MARK) if os.environ.get(k)), "")
+        if mark:
+            return 1, (f"No change made: this process carries {mark}, the mark of an agent's tool, and an agent's "
+                       "run changes no wake, rounds or features setting. A gateway started from an agent's terminal "
+                       "is started again from your own.")
+        try:
+            record = _ticket(args[0], env)
+        except OSError as e:
+            return 1, f"Could not prepare the change ({type(e).__name__}). Try `hermes emporia doctor`."
     try:
         done = subprocess.run([str(setup_cli.python_of(rt)), "-m", "emporia.cli", *args], env=env, text=True,
                               stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     except (OSError, subprocess.SubprocessError) as e:
         return 1, f"Could not run Emporia ({type(e).__name__}). Try `hermes emporia doctor`."
+    finally:
+        if record is not None:
+            record.unlink(missing_ok=True)      # spent already, or never used: either way it is gone
     return done.returncode, (done.stdout or "") + (done.stderr if done.returncode else "")
 
 

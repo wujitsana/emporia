@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 from emporia.cli_hints import localize
-from emporia.cli.common import _TTY, _persons_terminal, ask, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile
+from emporia.cli.common import _TTY, _person_sets, _persons_terminal, ask, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile
 
 
 def cmd_keys(args: argparse.Namespace) -> int:
@@ -58,16 +58,18 @@ def _current_template(profile: Path) -> str:
 
 def cmd_rounds(args: argparse.Namespace) -> int:
     """`emporia rounds on [--every 4h] | off | status | pause | resume`: the one Hermes cron job
-    (`Emporia — rounds`) that lets the agent act on its own. A person's setting: the key guard holds it from an
-    agent's tools. No `_persons_terminal()` check here: the person's chat (`/emporia rounds`, `/emporia pause`,
-    `/emporia resume`; the plugin's `slash_command._cli`) runs this very command with no terminal and, inside a
-    gateway, with the agent mark set, so the check would refuse the person too (tests/test_person_check_three.py)."""
+    (`Emporia — rounds`) that lets the agent act on its own. A person's setting: on, off, pause and resume work in a
+    person's own terminal or from their chat (`/emporia rounds`, `/emporia pause`, `/emporia resume`, which hand
+    this run a one-use ticket), never from an agent's run, a key-guard yes included (`_person_sets`; setup and
+    `agent refresh` call `emporia.rounds` below it). `status` changes nothing and answers anyone."""
     from emporia import rounds as R
     found = _own_profile(args)
     if found is None:
         print("rounds: no Emporia agent profile here (run it as `hermes -p NAME emporia rounds …`, or pass --agent NAME)")
         return 1
     profile, name = found
+    if args.action in ("on", "off", "pause", "resume") and not _person_sets("rounds", profile):
+        return 1
     pname = this_profile_name(profile)
     try:
         if args.action == "on":
