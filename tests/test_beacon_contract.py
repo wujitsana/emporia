@@ -36,6 +36,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -714,9 +715,22 @@ def test_8_the_previous_release_plays_and_verifies_the_same_game(request, beacon
     env = {k: v for k, v in os.environ.items() if not k.startswith(("EMPORIA_", "HERMES_"))}
     env.update(EMPORIA_NO_DOTENV="1", EMPORIA_KEYS_DIR=str(home / "keys"), EMPORIA_LOG_DIR=str(home / "logs"),
                HOME=str(home), PYTHONPATH=str(previous / "src"), EMPORIA_RELAY_URL=live_relay, EMPORIA_TESSERACT="1")
-    done = subprocess.run([sys.executable, str(ROOT / "tests" / "beacon_chain.py")],
-                          input=json.dumps({"url": live_relay, "clock": str(clock), "module_type": module_type}),
-                          capture_output=True, text=True, env=env, cwd=str(home), timeout=900)
+    # The relay's deadline sweep runs here, as a relay runs its own on a timer: the other process has no way to
+    # call it. Without it a table whose last round was not readable at the last move waits for the timer.
+    stop = threading.Event()
+
+    def sweeper() -> None:
+        while not stop.wait(0.2):
+            asyncio.run(sessions.sweep_service_deadlines())
+    swept = threading.Thread(target=sweeper, daemon=True)
+    swept.start()
+    try:
+        done = subprocess.run([sys.executable, str(ROOT / "tests" / "beacon_chain.py")],
+                              input=json.dumps({"url": live_relay, "clock": str(clock), "module_type": module_type}),
+                              capture_output=True, text=True, env=env, cwd=str(home), timeout=900)
+    finally:
+        stop.set()
+        swept.join(timeout=30)
     assert done.returncode == 0, f"the {PREVIOUS} client crashed:\n{done.stderr[-4000:]}"
     out = json.loads(done.stdout.strip().splitlines()[-1])
     assert out["emporia_file"].startswith(str(previous)), f"{PREVIOUS} was not what ran: {out['emporia_file']}"

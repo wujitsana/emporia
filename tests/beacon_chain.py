@@ -678,7 +678,8 @@ def play_as_client(req: dict[str, Any]) -> dict[str, Any]:
         def post(path: str, body: dict[str, Any]) -> tuple[int, Any]:
             r = httpx.post(req["url"] + path, json=body, timeout=30)
             return r.status_code, r.json()
-        table = Table(chain, GAMES[req["module_type"]], post).seat().open().deal()
+        # The relay's sweep is its own (the test process runs it while this one plays): a wait gives it a moment.
+        table = Table(chain, GAMES[req["module_type"]], post, sweep=lambda: time.sleep(0.5)).seat().open().deal()
         end = table.play()
         verdict = table.tool(table.agents[-1], "verify_session", table.sid)
         return {"emporia_file": emporia.__file__, "session_id": table.sid, "agents": table.agents,
