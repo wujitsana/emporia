@@ -6,10 +6,13 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
+from emporia import rand
 from emporia import relay_server as rs
+from emporia.beacon_game import needed_round
 from emporia.rand_game import ruled, session_data
 from emporia.routes.session_notify import turn_notice
 from emporia.module_sdk import (
+    SessionState,
     get_interaction_module,
 )
 
@@ -58,26 +61,69 @@ async def _announce_clock_phase(session_id: str, wait: bool = False) -> bool:
     return True
 
 
+#: One wait per table for a round it cannot go on without that this relay cannot read yet (`_end_when_read`).
+_ROUND_WATCH: dict[str, asyncio.Task] = {}
+
+
 def _forget_clock(session_id: str) -> None:
-    """A table that ended keeps no clock state: its announced phase and its timer go."""
+    """A table that ended keeps no clock state: its announced phase and its timers go."""
     _CLOCK_TOLD.pop(session_id, None)
-    task = _CLOCK_WATCH.pop(session_id, None)
-    if task is not None and not task.done() and task is not asyncio.current_task():
-        task.cancel()
+    for watch in (_CLOCK_WATCH, _ROUND_WATCH):
+        task = watch.pop(session_id, None)
+        if task is not None and not task.done() and task is not asyncio.current_task():
+            task.cancel()
+
+
+def _restart(watch: dict[str, asyncio.Task], session_id: str, coro) -> None:
+    """(Re)start one of a table's timers (`_CLOCK_WATCH`, `_ROUND_WATCH`): the one it had is stopped, unless it is
+    the one asking."""
+    old = watch.pop(session_id, None)
+    if old is not None and not old.done() and old is not asyncio.current_task():
+        old.cancel()
+    try:
+        task = _schedule(coro)
+    except RuntimeError:          # no running loop (a synchronous caller): the sweep is the backstop
+        coro.close()
+        return
+    watch[session_id] = task
+    task.add_done_callback(lambda t, k=session_id: watch.pop(k, None) if watch.get(k) is t else None)
 
 
 def _watch_clock(session_id: str) -> None:
     """(Re)start the table's clock timer: at the current phase's deadline it announces whatever phase the clock
-    opened, then waits for the next deadline. One per table; a game without `clock_phase` has none."""
-    old = _CLOCK_WATCH.pop(session_id, None)
-    if old is not None and not old.done() and old is not asyncio.current_task():
-        old.cancel()
-    try:
-        task = _schedule(_clock_tick(session_id))
-    except RuntimeError:          # no running loop (a synchronous caller): the sweep is the backstop
+    opened, then waits for the next deadline. One per table; a game without `clock_phase` has none. The wait for a
+    round the table cannot go on without starts with it (`_watch_round`)."""
+    _restart(_CLOCK_WATCH, session_id, _clock_tick(session_id))
+    _watch_round(session_id)
+
+
+def _watch_round(session_id: str) -> None:
+    """(Re)start the table's wait for the round it cannot go on without (`_end_when_read`). One per table."""
+    _restart(_ROUND_WATCH, session_id, _end_when_read(session_id))
+
+
+async def _end_when_read(session_id: str) -> None:
+    """A table whose last move came before the round its end needs could be read (every Tesseract seat reveals its
+    secret within seconds of the last round's time, before the relay could read it) stayed active until the deadline
+    sweep's next run, minutes later. This waits for the round the table cannot go on without, from its time on (asked
+    at a growing pace, `_late_draw`), and once it is read looks at the table as the sweep does (`sweeps._end_on_time`):
+    the game ends when its round lands. A move made meanwhile hands the wait to its own (`_watch_clock`); the sweep is
+    the lazy twin, since a restart loses this timer. Nothing to wait for (every round read, none named): it returns."""
+    s = rs.load_session(session_id)
+    if not s or s.get("status") != "active":
         return
-    _CLOCK_WATCH[session_id] = task
-    task.add_done_callback(lambda t, k=session_id: _CLOCK_WATCH.pop(k, None) if _CLOCK_WATCH.get(k) is t else None)
+    module = get_interaction_module(s["module_type"])
+    rnd = await _round_unread(module, session_id, s)
+    if rnd is None:
+        return
+    await asyncio.sleep(max(0.0, rand.round_time(rnd) - datetime.now(UTC).timestamp()))
+    step = int(s.get("step_number") or 0)
+
+    async def read(sess: dict[str, Any]) -> bool:
+        return await _round_unread(module, session_id, sess) != rnd
+
+    if (s := await _late_draw(session_id, lambda now: int(now.get("step_number") or 0) == step, read)) is not None:
+        await _end_on_time(module, s)
 
 
 async def _clock_tick(session_id: str) -> None:
@@ -102,8 +148,18 @@ async def _clock_tick(session_id: str) -> None:
     _watch_clock(session_id)
 
 
+async def _round_unread(module, session_id: str, sess: dict[str, Any]) -> int | None:
+    """The round the table `sess` cannot go on without while this relay cannot read it (`sweeps._round_out`, on the
+    game with every round it can read filled in), else None. A session it cannot read waits on nothing."""
+    try:
+        return await _round_out(module, await _with_beacon(module, session_id, SessionState.from_dict(sess["state"])))
+    except Exception:  # noqa: BLE001 — a view only: the notice goes out as before
+        return None
+
+
 async def _tell_when_open(session_id: str, opens_at: datetime) -> None:
-    """At `opens_at`, tell whoever the game waits on that it is their turn, if nobody has moved yet."""
+    """At `opens_at`, tell whoever the game waits on that it is their turn, if nobody has moved yet; and when the round
+    the opening stands on comes late, tell them again when it is in."""
     await asyncio.sleep(max(0.0, (opens_at - datetime.now(UTC)).total_seconds()) + 1.0)
     s = rs.load_session(session_id)
     if not s or s.get("status") != "active" or int(s.get("step_number") or 0) != 0:
@@ -115,19 +171,23 @@ async def _tell_when_open(session_id: str, opens_at: datetime) -> None:
     # the first seat (found live 12-08, sess_fef88f14756f: the creator was told, the drawn first bidder never was).
     module = get_interaction_module(s["module_type"])
 
-    async def drawn_now(sess: dict[str, Any]) -> tuple[dict[str, Any], list[str] | None]:
-        return await _first_mover_now(module, session_id, sess)
+    async def drawn_now(sess: dict[str, Any]) -> tuple[dict[str, Any], list[str] | None, int | None]:
+        """The game's data, its drawn first mover (`_first_mover_now`: `[]` while the draw is out), and for a game
+        whose first mover is not drawn (a deal, the auction's signals, Tesseract's opening, dealt Blotto's weights) the
+        round its opening stands on while this relay cannot read it (`_round_unread`)."""
+        found, drawn = await _first_mover_now(module, session_id, sess)
+        return found, drawn, (await _round_unread(module, session_id, sess) if drawn is None else None)
 
-    data, drawn = await drawn_now(s)
+    data, drawn, unread = await drawn_now(s)
     for _ in range(FIRST_MOVER_TRIES):
-        if drawn != []:
+        if drawn != [] and unread is None:
             break
         # the draw is not published yet: ask again shortly
         await asyncio.sleep(FIRST_MOVER_WAIT_S)
         s = rs.load_session(session_id)
         if not s or s.get("status") != "active" or int(s.get("step_number") or 0) != 0:
             return
-        data, drawn = await drawn_now(s)
+        data, drawn, unread = await drawn_now(s)
     if drawn is not None:
         waiting = drawn           # a drawn first mover: only that player is told (`[]` after the tries: nobody)
     else:
@@ -143,20 +203,33 @@ async def _tell_when_open(session_id: str, opens_at: datetime) -> None:
     _remind_later(session_id, list(s.get("participants") or []) if late else list(waiting), 0, data)
     if module.HAS_CLOCK_PHASE:
         _watch_clock(session_id)            # a first round nobody seals in still tells the next
-    if drawn != []:
+    if drawn != [] and unread is None:
         return
-    # The draw came after the tries (a late beacon): the drawn player is told then, with its own reminder. Until
-    # then nobody was named, so this is its first notice; a Spillway table had no reminder set at all.
+    # The draw came after the tries (a late beacon): whoever the game waits on then is told, with its own reminder. A
+    # drawn first mover was named by nobody until then, so this is its first notice (a Spillway table had no reminder
+    # set at all). The seats of any other game were told at the opening with nothing to read yet, and nothing told
+    # them when the round came (found by the beacon contract): they are told again now that there is.
     found: dict[str, Any] = {}
 
     async def named(sess: dict[str, Any]) -> bool:
-        found["data"], found["drawn"] = await drawn_now(sess)
-        return bool(found["drawn"])
+        found["data"], found["drawn"], out = await drawn_now(sess)
+        return found["drawn"] != [] and out is None
 
     if (s := await _late_draw(session_id, lambda now: int(now.get("step_number") or 0) == 0, named)) is not None:
-        for agent in found["drawn"]:
+        told = found["drawn"] if found["drawn"] is not None else _waiting_now(s, found["data"])
+        for agent in told:
             await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=0, reason="drawn"))
-        _remind_later(session_id, list(found["drawn"]), 0, found["data"])
+        _remind_later(session_id, list(told), 0, found["data"])
+
+
+def _draw_opens_at(module, state: SessionState) -> datetime | None:
+    """When the round a new table cannot go on without is published, if that is later than now, for a game whose move
+    clock starts with the table (dealt Blotto: its field weights come from a round named at creation, and no
+    commitment is taken before them). Its first turn opens then all the same, and is told then."""
+    rnd = needed_round(module, state)
+    if not rnd:
+        return None
+    return _first_turn_opens_at({"turn_started_at": datetime.fromtimestamp(rand.round_time(int(rnd)), UTC).isoformat()})
 
 
 async def _start(session_id: str, s: dict[str, Any], participants: list[str],
@@ -180,7 +253,7 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
     keep_table_round(module, state)      # the round its draws come from is in the relay's cache once published
     if module.USES_RAND or module.creation_round(state.data) is not None:
         rs.wake_beacon_clock()           # play begins on a reading of the relay's clock at most a minute old
-    opens_at = _first_turn_opens_at(state.data)
+    opens_at = _first_turn_opens_at(state.data) or _draw_opens_at(module, state)
     for p in participants:
         await rs.broadcast_to_agent(p, {
             "type": "session_started",
@@ -213,7 +286,7 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
 
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.routes.sessions.rand_commits import keep_table_round
+from emporia.routes.sessions.rand_commits import _with_beacon, keep_table_round
 from emporia.routes.sessions.reminders import (
     FIRST_MOVER_TRIES,
     FIRST_MOVER_WAIT_S,
@@ -223,5 +296,7 @@ from emporia.routes.sessions.reminders import (
     _remind_later,
     _schedule,
     _tell_when_drawn,
+    _waiting_now,
     _waiting_on,
 )
+from emporia.routes.sessions.sweeps import _end_on_time, _round_out

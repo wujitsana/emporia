@@ -207,6 +207,21 @@ revealing forfeits (-1).
         return {**self.draw_shown(data), "turn_order": order, "total_dice": data["players"] * data["dice"],
                 **({"to_move": m} if (m := _to_move(data, order)) else {})}
 
+    def draw_check(self, data: dict[str, Any], sig_of: Any, now_ts: float) -> tuple[dict[str, Any], str]:
+        """A player's client: the order of play and who bids now, drawn here from the game's round as the client
+        checked it (`rand_client.checked_beacons`), never read from what the relay serves. A served order or bidder
+        the beacon does not give is a STOP; nothing is shown before the client can read the round."""
+        rnd = (data.get("rand") or {}).get("round")
+        if not data.get("seats") or not rnd or not (sig := sig_of(rnd, read=bool(data.get("turn_order")))):
+            return {}, ""
+        order = turn_order(data["rand"].get("scope", ""), sig, data["seats"])
+        mover = _to_move(data, order)
+        overlay: dict[str, Any] = {"turn_order": order, **({"to_move": mover} if mover else {})}
+        if data.get("turn_order") not in (None, order) or data.get("to_move") not in (None, mover):
+            return overlay, (f"this relay shows the order of play {data.get('turn_order')} (to bid: "
+                             f"{data.get('to_move')}), and drand round {rnd} gives {order} (to bid: {mover})")
+        return overlay, ""
+
     # ── moves ─────────────────────────────────────────────────────────────────
 
     def move_problem(self, data: dict[str, Any], move: Any) -> str:
@@ -372,11 +387,13 @@ revealing forfeits (-1).
             return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", **self._record(data, {}))
         if data.get("ended"):
             return self._settle(data, participants)
-        if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0:
-            return False, {}
         order = self._order(data, participants)
         if not order:
-            return True, final_outcome(None, "draw", "timeout", reason="the game never started: the beacon round was not read", **self._record(data, {}))
+            # the round is not read: nobody can be on the clock for a turn nobody can see (the relay holds the clock
+            # meanwhile), and only a round lost for good ends the game, with no result
+            return self.lost_round_end(data["rand"].get("round"), clock.now().timestamp(), **self._record(data, {}))
+        if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0:
+            return False, {}
         i = len(data["bids"]) % len(order)
         late, winner = order[i], order[i - 1]
         return True, final_outcome(winner, "won", "timeout", reason=f"{late} did not move in time", points={p: (-1 if p == late else 1 if p == winner else 0) for p in participants}, **self._record(data, {}))

@@ -97,13 +97,14 @@ class Table:
         if sess.get("status") == "waiting":
             out["waiting"] = (f"{len(sess.get('participants') or [])} of "
                               f"{(sess.get('config') or {}).get('players', T.DEFAULTS['players'])} seated")
-            return out
+            return self._advised(sess, out)          # (read as every client reads it: the table is noted as seen open)
         board = data.get("board")
         if sess.get("status") != "active" or not board:
             if sess.get("status") in ("completed", "abandoned"):
                 out["result"] = self._result(data, sess)
             elif not (data.get("rand") or {}).get("beacon_sig"):
                 out["waiting"] = "the opening is dealt when the game's drand round is published"
+                return self._advised(sess, out)
             return out
         done = board.get("done") or []
         e = int(board["epoch"])
@@ -119,7 +120,7 @@ class Table:
             out["draw"] = board["draw"]
         if not board.get("dealt") or "widths" not in board:
             out["waiting"] = "the opening is dealt when the game's drand round is published"
-            return out
+            return self._advised(sess, out)
         # this player's own view first: it lays the board this machine checked against the beacon over the served
         # one (`rand_client.lay_checked`), so everything read below is drawn from signatures checked here
         you = self._you(sess)
@@ -146,6 +147,15 @@ class Table:
                               if board.get("need_round") else f"round {e} opens at {board.get('opens_at')}")
         out["you"] = you
         out["rules"] = board["rules"] if e <= 1 else "read the rules once with the first round (see HOW_TO_PLAY)"
+        return out
+
+    def _advised(self, sess: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+        """`out` for a table with nothing dealt yet, read as every client reads it (`rand_client.private_view`, through
+        `_private`): the table seen open and the set of commitments seen are noted, and the advice is shown when there
+        is one (`rand_client.move_refusal`: void the game before the round, a STOP after)."""
+        you = self._you(sess)
+        if rand_client.move_refusal(you, wait=False):
+            out["you"] = you
         return out
 
     def _you(self, sess: dict[str, Any]) -> dict[str, Any]:
@@ -214,7 +224,7 @@ class Table:
     def _ready(self, session_id: str) -> tuple[dict[str, Any] | None, str]:
         """The session, once the phase may be acted in: waits (briefly) for a draw it needs, by the wait every
         client makes (`rand_moves.gate_step`: a few seconds in play, then it says when to come back)."""
-        started = self._now()
+        started, asked = self._now(), False
         while True:
             sess, why = self._session(session_id)
             if sess is None:
@@ -223,6 +233,12 @@ class Table:
                 return None, f"the table is {sess.get('status')}"
             board = ((sess.get("state") or {}).get("data") or {}).get("board") or {}
             ready = bool(board.get("dealt") and board.get("ready", False) or board.get("phase") in ("open", "secrets"))
+            if not ready and not asked:
+                # before any wait for the deal, the question every tool asks before a move (`may_move`): a set of
+                # commitments that is not the one this machine saw is voided before the round, and stopped after
+                asked = True
+                if refused := rand_client.may_move(T.TesseractModule, "seal", lambda s=sess: self._private(s), wait=False):
+                    return None, refused
             step = rand_moves.gate_step(sess, self._now() - started, self._now(), ready=ready)
             if step == rand_moves.GO:
                 return sess, ""

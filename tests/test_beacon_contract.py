@@ -65,6 +65,8 @@ _NO_TURN = "no draw per turn: no move of this game names a round"
 _NO_COMMITS = "a public draw named at creation (dealt Blotto): no player commits, so there is no set and no void"
 _OWN_HAND = ("before the end the relay serves nothing drawn that a player plays on: each hand is computed on the "
              "player's own machine from its secret")
+_END_READ = ("the game's end needs no round its play had not read already: the move that ends the play ends it on "
+             "rounds in, or on the table's round the play itself waited on")
 
 #: (item, case) -> {game: why the game cannot reach it}. Read by `_case`; a game not named must pass.
 CANNOT: dict[tuple[int, str], dict[str, str]] = {
@@ -73,42 +75,14 @@ CANNOT: dict[tuple[int, str], dict[str, str]] = {
     (3, ""): {BLOTTO: _NO_COMMITS},
     (4, "table"): {BLOTTO: _NO_COMMITS},
     (4, "turn"): dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO), _NO_TURN),
-    (5, "draw"): dict.fromkeys((BARGAIN, DICE, AUCTION), _OWN_HAND),
+    (5, "draw"): dict.fromkeys((BARGAIN, AUCTION), _OWN_HAND),
+    (6, "late-end"): dict.fromkeys((BARGAIN, DICE, AUCTION, SPILLWAY, BLOTTO), _END_READ),
     (7, "commitment"): {BLOTTO: _NO_COMMITS},
 }
 
 #: (item, case, game) -> a gap found on a release and reported: the case is expected to fail until it is closed
 #: (strict: a case that starts passing fails here, so the row is taken out). Empty when nothing is open.
-KNOWN_GAPS: dict[tuple[int, str, str], str] = {
-    # Before the board is dealt, and while the table waits for a seat, the Tesseract client answers from the served
-    # state alone and never runs the player's own check of the commitments (`rand_client.private_view`).
-    (3, "", TESSERACT): "src/emporia/tesseract_client.py:105-110,123-125: `view` returns before `_private` while nothing is "
-                        "dealt (and `push` at :244-246, before its check at :255), so a changed set is not seen before "
-                        "the round and the void is never advised",
-    (4, "table", TESSERACT): "src/emporia/tesseract_client.py:100-103: `view` of a waiting table returns before "
-                             "`_private`, so the table is never noted as seen open (`open_at`) and a seat filled "
-                             "after the round is not stopped",
-    # Only a round the relay itself waits on holds a clock (`sweeps._hold_for_beacon` asks `module.beacon_round`).
-    (6, "late", BARGAIN): "src/emporia/modules/bargain.py:244-246: `beacon_round` names the game's round only once "
-                          "the play has ended, so routes/sessions/sweeps.py:59-60 holds no clock while the deal's "
-                          "round is unread and the first mover is timed out",
-    (6, "lost", BARGAIN): "src/emporia/modules/bargain.py:244-246 (as the late case): the game ends on the first "
-                          "mover's clock, never with the stated void",
-    (6, "late", AUCTION): "src/emporia/modules/cv_auction.py:167-169: `beacon_round` names the round only once the "
-                          "bidding has ended, so no clock is held while the signals' round is unread",
-    (6, "lost", AUCTION): "src/emporia/modules/cv_auction.py:167-169 (as the late case): the game ends on the commit "
-                          "clock, never with the stated void",
-    (6, "late", BLOTTO): "src/emporia/routes/sessions/sweeps.py:59: the hold is for `USES_RAND` games only, so a dealt "
-                         "Blotto whose weights round is unread (commits are refused: modules/blotto.py:232) is timed out",
-    (6, "lost", BLOTTO): "src/emporia/routes/sessions/sweeps.py:59 (as the late case): the game ends on the move "
-                         "clock; modules/blotto.py has no lost-round end",
-    (6, "lost", DICE): "src/emporia/modules/liars_dice.py:380-384: no lost-round end before the play is over (Spillway "
-                       "has one: modules/spillway.py:735-738), and every sweep restarts `turn_started_at` "
-                       "(routes/sessions/sweeps.py:26-28), so the table stays active for good",
-    (6, "late", TESSERACT): "src/emporia/routes/sessions/clocks.py:131-137: `_tell_when_open` tells the seats at the "
-                            "opening time whether or not the round is read (it waits for the draw only where the "
-                            "first mover is drawn), and nothing tells them when the round lands",
-}
+KNOWN_GAPS: dict[tuple[int, str, str], str] = {}
 
 
 def _beacon_games() -> list[str]:
@@ -185,7 +159,7 @@ class Wakes:
     """The notices the relay sends and the wakes it schedules, kept in place of sent and run: `run(session)` runs
     that game's wakes to their end, each sleep moving the chain's clock."""
 
-    NAMES = ("_tell_when_open", "_tell_when_drawn", "_tell_drawn_late")
+    NAMES = ("_tell_when_open", "_tell_when_drawn", "_tell_drawn_late", "_end_when_read")
 
     def __init__(self, chain: BC.BeaconChain, monkeypatch) -> None:
         self.chain = chain
@@ -227,6 +201,7 @@ class Wakes:
     def close(self) -> None:
         for c in self.waiting:
             c.close()
+        self.waiting = []
         self.waiting = []
 
     def turns(self, session_id: str, since: float = 0.0) -> list[str]:
@@ -324,6 +299,14 @@ def _bump(value: Any) -> bool:
             return True
         if isinstance(v, dict | list) and _bump(v):
             return True
+    return False
+
+
+def _backward(value: Any) -> bool:
+    """Reverse a list of two or more names (an order of seats), in place. False: not one."""
+    if isinstance(value, list) and len(value) > 1 and all(isinstance(v, str) for v in value) and value != value[::-1]:
+        value.reverse()
+        return True
     return False
 
 
@@ -512,7 +495,7 @@ def test_4_a_table_or_a_turn_seen_open_at_its_round_is_a_stop(request, relay, mo
 # ── 5. what a lying relay serves is refused in play ─────────────────────────────────────────────────────────
 
 #: Where each game serves a value drawn from the beacon that its client checks before a move.
-SERVED_DRAW = {SPILLWAY: ("opening",), TESSERACT: ("board", "opening"), BLOTTO: ("weights",)}
+SERVED_DRAW = {SPILLWAY: ("opening",), TESSERACT: ("board", "opening"), BLOTTO: ("weights",), DICE: ("turn_order",)}
 
 
 def _lie(case: str, t: BC.Table, round_no: int):
@@ -534,7 +517,8 @@ def _lie(case: str, t: BC.Table, round_no: int):
                 assert isinstance(holder, dict) and holder.get(key) is not None, \
                     f"{t.game.module_type} serves no {'.'.join(SERVED_DRAW[t.game.module_type])} to change"
                 holder = holder[key]
-            assert _bump(holder), "nothing drawn found to change"
+            # numbers are bumped; an order of seats (Liar's dice) is served backward
+            assert _bump(holder) or _backward(holder), "nothing drawn found to change"
         return sess
     return change
 
@@ -557,11 +541,14 @@ def test_5_a_false_signature_draw_or_scope_is_refused_by_the_client_in_play(requ
 # ── 6. a late round, and a lost one ─────────────────────────────────────────────────────────────────────────
 
 @each_game
-@pytest.mark.parametrize("case", ["late", "lost"])
+@pytest.mark.parametrize("case", ["late", "lost", "late-end"])
 def test_6_a_late_round_holds_the_clocks_and_wakes_the_seats_waited_on_a_lost_one_voids(request, relay, wakes,
                                                                                        module_type, case):
     game, chain = _case(request, 6, case, module_type), relay.chain
     t = relay.table(game).open()
+    if case == "late-end":
+        _ends_when_the_last_round_lands(t, relay, wakes)
+        return
     start = relay.raw(t.sid, t.agents[0])
     round_no = _table_round(start)
     limit = int(BC.data_of(start).get("move_time_limit_s") or 600)
@@ -590,6 +577,33 @@ def test_6_a_late_round_holds_the_clocks_and_wakes_the_seats_waited_on_a_lost_on
     assert wakes.turns(t.sid, since=lands) == sorted(t.waited_on()), \
         f"told when the round landed: {wakes.turns(t.sid, since=lands)}; told before: {wakes.turns(t.sid)}"
     assert t.step() is True, f"the seat waited on moves now: {t.last}"
+
+
+def _ends_when_the_last_round_lands(t: BC.Table, relay: Relay, wakes: Wakes) -> None:
+    """The last move came before the round the end needs could be read (every Tesseract seat reveals its secret
+    before the last round's pulses are in): the game ends when the round lands, by the relay's own wake, with no
+    deadline sweep (it runs minutes apart)."""
+    from emporia.modules import tesseract as T
+    chain = relay.chain
+    t.deal()
+
+    def last_sealed(t: BC.Table) -> bool:
+        seals = (BC.data_of(t.state()).get("seals") or {}).get(str(T.EPOCHS)) or {}
+        return len(seals) == len(t.agents)
+    t.play(until=last_sealed)
+    seals = BC.data_of(t.state())["seals"][str(T.EPOCHS)]
+    need = max(int(v["round"]) for v in seals.values())
+    assert not chain.published(need), "the last round's seals name a round still to come"
+    chain.withhold(need, until=rand.round_time(need) + 20.0)
+    wakes.close()                                          # (the wakes of the play so far: not this case's)
+
+    def all_revealed(t: BC.Table) -> bool:
+        return set(t.agents) <= set((BC.data_of(t.state()).get("rand") or {}).get("reveals") or {})
+    t.play(until=all_revealed)
+    assert relay.raw(t.sid, t.agents[0])["status"] == "active", "every secret is in, and the last round is not"
+    wakes.run(t.sid)                                       # the relay's own wake, and no sweep
+    assert chain.published(need)
+    assert relay.raw(t.sid, t.agents[0])["status"] == "completed", "the game ended when its last round landed"
 
 
 # ── 7. verify, and the export check ─────────────────────────────────────────────────────────────────────────

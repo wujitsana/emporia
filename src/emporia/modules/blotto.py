@@ -303,6 +303,8 @@ nobody has moved, it is a draw.
         participants = state.metadata.get("participants", [])
         if len(participants) < 2:
             return False, {}
+        if ce := state.metadata.get("clock_end"):
+            return True, ce          # the relay ended it: its weights round stayed out of reach (the stored void)
         over, result = self._decided(state.data, participants)
         if over:
             return True, result
