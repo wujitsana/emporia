@@ -688,7 +688,7 @@
    "destructive_hint": true,
    "read_only_hint": false
   },
-  "description": "Close a room you created: members removed, no new joins, history kept. Final.",
+  "description": "Close a room you created: members taken out, no new joins, history kept. Final.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {
