@@ -37,6 +37,14 @@ _READ_AT: dict[tuple[str, str], float] = {}
 ACCEPT_HOW = "emporia signer policy NAME fee-address URL"
 ALERT = ("a fee to an address this signer does not hold for this agent's relays was refused; "
          "if you did not expect a relay to change its fee address, do nothing")
+ALERT_NOT_LEARNED = ("a relay fee was not signed: this signer holds no fee address yet for one of this agent's "
+                     "relays, or could not read its own record; signer alerts are sent only by the signer, see its "
+                     "docs (the relay's fee address)")
+
+
+class NotLearned(AgentWalletError):
+    """The fee was not signed because the signer has no fee address for the agent's relays (yet), not because an offer
+    named another address: its alert is `ALERT_NOT_LEARNED`."""
 
 
 def pins_path(agent_id: str) -> Path:
@@ -55,8 +63,8 @@ def pins(agent_id: str, *, strict: bool = False) -> dict[str, dict]:
             raise ValueError("not an object")
     except (OSError, ValueError):
         if strict:
-            raise AgentWalletError("not paid: this signer's record of relay fee addresses is damaged; "
-                                   "its person restores or removes fee_addresses.json") from None
+            raise NotLearned("not paid: this signer's record of relay fee addresses is damaged; "
+                             "its person restores or removes fee_addresses.json") from None
         return {}
     return found
 
@@ -106,18 +114,19 @@ def _loopback(url: str) -> bool:
 
 
 def _may_pin(relay: str, accepted: bool) -> str:
-    """"" when a fee address may be pinned from `relay`'s card, else why not. https: from its first read. Plain http:
-    only a loopback relay, and only when its person accepted it with the command."""
+    """"" when a fee address may be pinned from `relay`'s card on its own (a fee leg that names no pinned address),
+    else why not. https: from its first read. Plain http: only a loopback relay, and only when its person pinned it.
+    Plain http anywhere else is pinned only at the person's own steps (`pin_listed`, `fee-address`)."""
     if relay.lower().startswith("https://"):
         return ""
     if not _loopback(relay):
-        return "it is not reached over https"
+        return "plain http off this machine is pinned only when its person adds the agent or the relay"
     return "" if accepted else "a relay over plain http is pinned by its person, not on first use"
 
 
 _EVM = re.compile(r"0x[0-9a-fA-F]{40}")
 _SVM = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
-_RELAY_ID = re.compile(r"[a-z2-7]{16}")
+_RELAY_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")      # EMPORIA_RELAY_ID is free text
 _KEY = re.compile(r"[0-9a-f]{64}")
 
 
@@ -199,8 +208,6 @@ def accept(agent_id: str, relay: str, card: dict) -> tuple[dict | None, dict]:
     """The person's yes to `card` (the one they were shown): pin exactly it, replacing any pin. The relay must be one
     named for the agent. (the pin it replaced, the new one)"""
     relay = listed_url(agent_id, relay)
-    if why := _may_pin(relay, True):
-        raise AgentWalletError(f"{relay}: {why}")
     old = pins(agent_id).get(_origin(relay))
     return old, _merge(agent_id, _origin(relay), card, replace=True, accepted=True)
 
@@ -251,7 +258,7 @@ def check(agent_id: str, env: dict, challenge: Any) -> None:
     try:
         _check(agent_id, env, challenge)
     except AgentWalletError as e:
-        signer._alert(agent_id, "refused", ALERT)
+        signer._alert(agent_id, "refused", ALERT_NOT_LEARNED if isinstance(e, NotLearned) else ALERT)
         raise e from None
 
 
@@ -262,7 +269,7 @@ def _check(agent_id: str, env: dict, challenge: Any) -> None:
         raise AgentWalletError("not paid: the fee leg names no usable offer")
     listed = listed_relays(env)
     if not listed:
-        raise AgentWalletError("not paid: no relay is named for this agent, so no fee address is known")
+        raise NotLearned("not paid: no relay is named for this agent, so no fee address is known")
     for offer in offers:
         field = _FIELD.get(x402_network_family(offer.get("network") or "") or "")
         if field is None:
@@ -273,7 +280,34 @@ def _check(agent_id: str, env: dict, challenge: Any) -> None:
         notes = _learn(agent_id, listed, field, pay_to)
         if _matches(agent_id, listed, field, pay_to):
             continue
-        raise AgentWalletError(
+        held = any(e.get(field) for o, e in pins(agent_id, strict=True).items() if o in listed)
+        raise (AgentWalletError if held else NotLearned)(
             "not paid: the fee goes to an address that is not the fee address this signer holds for any of this "
-            f"agent's relays ({'; '.join(notes)[:300] or 'each was read'}). If a relay changed its fee address, "
-            f"its person accepts the new one in a terminal: {ACCEPT_HOW}")
+            f"agent's relays ({'; '.join(notes)[:300] or 'each relay already has another address pinned'}). "
+            f"If a relay changed its fee address, its person accepts the new one in a terminal: {ACCEPT_HOW}")
+
+
+def pin_listed(agent_id: str, env: dict | None = None, name: str = "") -> list[str]:
+    """At the person's own step (`emporia signer add`, or setting a relay list): read the card of each relay named for
+    the agent that has no pin yet, wherever it is (plain http included: the person is present), and pin what each
+    publishes. The lines to print, one per relay; a relay that cannot be read is listed as not pinned yet and nothing
+    fails."""
+    name = name or agent_id
+    env = dict(signer.policy(agent_id).get("env", {})) if env is None else env
+    lines: list[str] = []
+    for origin, relay in listed_relays(env).items():
+        if origin in pins(agent_id):
+            lines.append(f"{relay}: already pinned")
+            continue
+        try:
+            entry = _merge(agent_id, origin, read_card(relay), accepted=True)
+        except Exception as e:  # noqa: BLE001 - a setup step never fails for one relay
+            why = str(e) if isinstance(e, AgentWalletError) else f"could not be read ({type(e).__name__})"
+            lines.append(f"{relay}: not pinned yet ({why}). The signer read it from where the signer runs, which may "
+                         f"not be where the agent reaches it (127.0.0.1 differs in a container). Pin it later: "
+                         f"{ACCEPT_HOW.replace('NAME', name).replace('URL', relay)}")
+            continue
+        found = ", ".join(f"{label} {entry[f]}" for label, f in (("EVM", "fee_address"), ("Solana", "fee_address_svm"))
+                          if entry.get(f)) or "no fee address"
+        lines.append(f"{relay}: fee address pinned, {found}; relay key {str(entry.get('relay_public_key'))[:16]}")
+    return lines

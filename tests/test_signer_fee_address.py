@@ -179,10 +179,11 @@ def test_a_plain_http_relay_is_not_pinned_on_first_use_but_by_its_persons_comman
     with patch.object(signer_fee, "read_card", return_value=signed_card(GOOD)):
         assert signer_add._signer_fee_address(AGENT, [local]) == 0
     assert _post_raw(app, {"x402": fee_challenge(GOOD)}).status_code == 200
-    # a plain http relay on another host is never pinned, not even by the command
+    # a plain http relay on another host: the person's command pins it, nothing else does (below)
     set_relays(EMPORIA_VISIT_RELAYS="http://far.example")
-    with patch.object(signer_fee, "read_card", return_value=signed_card(GOOD)):
-        assert signer_add._signer_fee_address(AGENT, ["http://far.example"]) == 1
+    with patch.object(signer_fee, "read_card", return_value=signed_card(OTHER)):
+        assert signer_add._signer_fee_address(AGENT, ["http://far.example"]) == 0
+    assert signer_fee.pins(AGENT)["http://far.example"]["fee_address"] == OTHER
 
 
 # ---- body-shape attacks: what is checked is what is signed -----------------------------------------
@@ -457,3 +458,62 @@ def test_the_read_memory_is_per_agent(held):  # noqa: F811
             signer_fee._learn(agent, {signer_fee._origin(RELAY): RELAY}, "fee_address", GOOD)
         signer_fee._learn(AGENT, {signer_fee._origin(RELAY): RELAY}, "fee_address", GOOD)
     assert read.call_count == 2                              # one read for each agent, none for the repeat
+
+
+# ---- pinned at the person's own steps ------------------------------------------------------------------------
+
+PRIVATE = "http://10.0.0.5:8088"
+
+
+def test_the_fee_address_of_a_plain_http_private_relay_is_pinned_at_signer_add_not_on_first_use(held, capsys):  # noqa: F811
+    from emporia.cli import signer_add
+    _, app = held
+    set_relays(EMPORIA_RELAY_URL=PRIVATE)
+    with patch.object(signer_fee, "read_card", side_effect=AssertionError("never read on a fee leg")):
+        r = _post_raw(app, {"x402": fee_challenge(GOOD)})
+    assert r.status_code == 403 and "adds the agent" in _error(r)
+    card = signed_card(GOOD)
+    with patch.object(signer_fee, "read_card", return_value=card):
+        signer_add._pin_relays(AGENT)                       # what `signer add` runs, with no extra yes
+    out = capsys.readouterr().out
+    assert PRIVATE in out and GOOD in out and card["relay_public_key"][:16] in out
+    assert _post_raw(app, {"x402": fee_challenge(GOOD)}).status_code == 200
+
+
+def test_setting_a_relay_list_pins_the_relays_it_names(held, monkeypatch, capsys):  # noqa: F811
+    from emporia.cli import signer_add
+    monkeypatch.setattr(signer_add, "_persons_terminal", lambda: True)
+    with patch.object(signer_fee, "read_card", return_value=signed_card(GOOD)):
+        args = argparse.Namespace(name=AGENT, rest=["set", "EMPORIA_VISIT_RELAYS", "https://visit.example"], lock=False)
+        assert signer_add._signer_policy(args) == 0
+    assert signer_fee.pins(AGENT)[VISIT]["fee_address"] == GOOD
+    assert "fee address pinned" in capsys.readouterr().out
+
+
+def test_an_unreachable_relay_at_signer_add_is_listed_as_not_pinned_and_nothing_fails(held, capsys):  # noqa: F811
+    from emporia.cli import signer_add
+    set_relays(EMPORIA_RELAY_URL="http://127.0.0.1:8088")
+    with patch.object(signer_fee, "read_card", side_effect=AgentWalletError("the card could not be read")):
+        signer_add._pin_relays(AGENT)
+    out = capsys.readouterr().out
+    assert "not pinned yet" in out and "fee-address http://127.0.0.1:8088" in out and "127.0.0.1 differs" in out
+    assert not signer_fee.pins(AGENT)
+
+
+def test_a_relay_with_a_free_text_id_is_read(monkeypatch):
+    import json
+    card = _signed_with(ed25519.Ed25519PrivateKey.generate(), relay_id="quickstart")
+    _serve(monkeypatch, lambda request: httpx.Response(200, content=json.dumps(card)))
+    assert signer_fee.read_card(RELAY)["relay_id"] == "quickstart"
+
+
+def test_the_alert_for_a_fee_not_yet_learned_is_not_the_one_for_a_changed_address(held, monkeypatch):  # noqa: F811
+    _, app = held
+    alerts = []
+    monkeypatch.setattr(signer_alerts, "notify", lambda *a: alerts.append(a[2]))
+    set_relays(EMPORIA_RELAY_URL=PRIVATE)
+    assert _post_raw(app, {"x402": fee_challenge(GOOD)}).status_code == 403
+    assert alerts == [signer_fee.ALERT_NOT_LEARNED]
+    signer_fee._merge(AGENT, signer_fee._origin(PRIVATE), {"fee_address": GOOD, "relay_id": "r", "relay_public_key": "k" * 64})
+    assert "already has another address pinned" in _error(_post_raw(app, {"x402": fee_challenge(OTHER)}))
+    assert alerts[-1] == signer_fee.ALERT

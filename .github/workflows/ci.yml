@@ -41,6 +41,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The N-1 tests read the previous release's code from its tag (tests/previous_release.py): a shallow clone has
+      # no tag, and those tests would skip.
+      - name: Fetch the previous release's tag
+        run: git fetch --depth=1 origin tag "$(python3 -c 'import sys; sys.path.insert(0, "tests"); import previous_release as p; print(p.PREVIOUS_TAG)')"
+
       - name: Set up uv (with its cache, keyed on uv.lock)
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

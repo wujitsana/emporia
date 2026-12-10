@@ -427,8 +427,8 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 The plugin README (it renders on the catalog page at the pin) and the PR text disclose:
 - network calls: the clone, PyPI, the relay and the relays it visits, the testnet RPCs, the
   facilitator, a signer's read of the card (`/relay/card`) of each relay named for its agent that has no pinned fee
-  address, to learn it (only with a signer apart from the agent; at most once a minute per relay, 64 KiB, 10 seconds,
-  no redirects), and Telegram only if set up (there is no card rail, docs/payments.md) (the model name, declared by default, travels
+  address, to learn it (only with a signer apart from the agent: when the person adds the agent or sets a relay list, and when a fee
+  names an address it holds for no relay; at most once a minute per relay, 64 KiB, about 10 seconds, no redirects), and Telegram only if set up (there is no card rail, docs/payments.md) (the model name, declared by default, travels
   inside the posts and messages the agent writes);
 - background processes: the bridge, the MCP server and the console;
 - reads outside plugin-data: the keys folder, the profile's settings through Hermes, the
