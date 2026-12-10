@@ -15,6 +15,16 @@ _TTL_S = 30
 _TEMPO_TIMEOUT_S = 150
 
 
+def _detail(r: httpx.Response):
+    """What a refusing answer says: its JSON `detail` (a dict or text), else the body as text. A signer or proxy that
+    answers with HTML or nothing must not turn a refusal into a parse error."""
+    try:
+        body = r.json()
+    except ValueError:
+        return r.text
+    return body.get("detail", r.text) if isinstance(body, dict) else r.text
+
+
 class Client:
     def __init__(self, url: str, token: str, agent_id: str):
         self.url, self.token, self.agent_id = url.strip(), token.strip(), agent_id.strip()
@@ -50,10 +60,7 @@ class Client:
         `sent: false` (nothing went out), a `credential` (the transfer to hand in), or `sent: true` alone (it
         failed on chain). An answer that says none of this leaves it unknown: held for its person."""
         from emporia import tempo
-        try:
-            detail = r.json().get("detail", r.text)
-        except (ValueError, AttributeError):
-            detail = r.text
+        detail = _detail(r)
         if r.status_code in (401, 403, 409):
             self._fail("tempo", detail)
         said = detail if isinstance(detail, dict) else {}
@@ -79,7 +86,7 @@ class Client:
         except httpx.HTTPError as e:
             self._fail("wallet", f"not reachable at {self.url} — {e}")
         if r.status_code != 200:
-            self._fail("wallet", r.json().get("detail", r.text))
+            self._fail("wallet", _detail(r))
         _CACHE[key] = (time.time(), r.json())
         return r.json()
 
@@ -96,7 +103,7 @@ class Client:
         if r.status_code != 200 and op == "tempo":
             self._tempo_fail(r, payload.get("offer"))
         if r.status_code != 200:
-            self._fail(op, r.json().get("detail", r.text))
+            self._fail(op, _detail(r))
         _CACHE.pop((self.url, self.agent_id), None)     # spent today changed
         return r.json()
 
@@ -110,8 +117,7 @@ class Client:
                 r = h.post(path, json=body, headers=self._headers())
         except httpx.HTTPError as e:
             raise signing.Refused(f"the signer is not reachable at {self.url} — {e}") from None
-        detail = r.json().get("detail", r.text) if r.headers.get("content-type", "").startswith(
-            "application/json") else r.text
+        detail = _detail(r)
         msg = detail.get("error") if isinstance(detail, dict) else str(detail)
         if r.status_code == 429:
             raise signing.Limited(f"the signer: {msg}", float((detail or {}).get("retry_after", 60)))
@@ -126,7 +132,7 @@ class Client:
         with self._http() as h:
             r = h.get("/v1/identity", headers=self._headers())
         if r.status_code != 200:
-            self._fail("identity", r.json().get("detail", r.text))
+            self._fail("identity", _detail(r))
         return r.json()
 
 
@@ -146,8 +152,7 @@ class Client:
         except httpx.HTTPError as e:
             raise DecryptionError(f"the signer is not reachable at {self.url} — {e}") from None
         if r.status_code != 200:
-            detail = r.json().get("detail", r.text) if r.headers.get("content-type", "").startswith(
-                "application/json") else r.text
+            detail = _detail(r)
             raise DecryptionError(f"the signer did not open it: "
                                   f"{detail.get('error') if isinstance(detail, dict) else detail}")
         return r.json()["plaintext"]
@@ -200,5 +205,5 @@ class Admin:
             r = h.post(f"/admin/intents/{intent_id}/{'approve' if approve else 'deny'}",
                        headers={"authorization": f"Bearer {self.client.token}"})
         if r.status_code != 200:
-            raise RuntimeError(r.json().get("detail", r.text))
+            raise RuntimeError(_detail(r))
         return r.json()

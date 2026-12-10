@@ -22,8 +22,8 @@ MAINNET_SETTING = ("EMPORIA_X402_MAINNET", "EMPORIA_ALLOW_HOT_AGENT_WALLET")   #
 LIMIT_SETTINGS = ("EMPORIA_X402_PAY_NETWORKS", "EMPORIA_X402_MAX_PAYMENT_CENTS", "EMPORIA_X402_MAX_DAILY_CENTS",
                   "EMPORIA_PAYMENT_APPROVAL_CENTS", "EMPORIA_SIGN_LIMITS", "EMPORIA_PAYOUT_ADDRESSES",
                   "EMPORIA_PLAYBOOK", r"EMPORIA_PLAYBOOK_(?!AUTONOMOUS)\w+",
-                  # which token contract / escrow contract / Tempo chain and RPC this agent trusts for a payment
-                  r"EMPORIA_X402_ASSET_\w+", r"EMPORIA_ESCROW_\w+", r"EMPORIA_TEMPO_\w+")
+                  # which token contract and which Tempo chain and RPC this agent trusts for a payment
+                  r"EMPORIA_X402_ASSET_\w+", r"EMPORIA_TEMPO_\w+")
 #: Named person's settings (also what a file's text may not assign, see `key_guard`): wake modes and rounds, the
 #: unattended allowances, the operator label, the model and client declaration, the bio, X linking, features, how
 #: turns are told apart, the turn caps, whether the bridge opens and reveals moves, the log check.

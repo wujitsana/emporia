@@ -787,18 +787,24 @@ def _charge_daily(agent_id: str, amount_atomic: int) -> None:
 
 
 @contextlib.contextmanager
-def _remote_gate(amount_atomic: int):
+def _remote_gate(amount_atomic: int, sends: bool = False):
     """S-1: before a paying call is handed to a signer, count it against this agent's unattended-turn
     allowance in this process, where the turn is known (a person's turn is never limited here). Given back
-    when the signer refuses or fails; the signer's own caps are the second wall."""
+    when the signer refuses or fails; the signer's own caps are the second wall.
+
+    `sends`: the signer sends the payment itself (Tempo), so a failure can follow a broadcast. Then the amount is
+    given back only when the signer says nothing went out (its error, without `maybe_sent`); a payment that may
+    have been sent, and any other failure, stays counted, as the local path counts it (`pay_tempo`)."""
     from emporia import autonomy
     amount_atomic = positive_atomic(amount_atomic)
     if why := autonomy.gate_spend(amount_atomic):
         raise AgentWalletError(why)
     try:
         yield
-    except BaseException:
-        autonomy.refund_spend(amount_atomic)
+    except BaseException as e:
+        unsent = isinstance(e, AgentWalletError) and not getattr(e, "maybe_sent", False)
+        if unsent or not sends:
+            autonomy.refund_spend(amount_atomic)
         raise
 
 
@@ -1033,7 +1039,7 @@ def pay_tempo(agent_id: str, offer: dict) -> str:
             agent_id, amount, f"in stablecoin {req.get('currency')} on {_net(offer.get('network') or '')} to "
             f"{plain_text(req.get('recipient') or '?', 80)}",
             {"rail": "tempo", "network": offer.get("network"), "recipient": req.get("recipient")})
-        with _remote_gate(amount):
+        with _remote_gate(amount, sends=True):
             return r.call("tempo", {"offer": offer})["header"]
     from emporia import tempo
 
