@@ -1,0 +1,677 @@
+"""The beacon contract: what every game that draws from the beacon keeps, played under the real rules.
+
+Every test here runs on the test beacon (`tests/beacon_chain.py`): true signatures under a test key, one clock the
+test moves, and the round rules as a relay and a player's machine apply them (`@pytest.mark.real_beacon`). The games
+are entered and played through the agent's own tools (`emporia.mcp_server`); what a dishonest player or relay does
+is sent by hand (a signed body the tools would never make) or served by a relay that lies to one player
+(`LyingRelay`), never written into the database.
+
+Each item is one test function that takes the game as a parameter, and where an item has several cases, the case:
+
+  1. a commitment (a weights round, for a public draw) or a turn naming a published round is refused by the relay,
+     also when the relay's own clock is slow and only the beacon corrects it;
+  2. a void is taken before the cutoff and refused after;
+  3. a set changed ahead of a seat: void before the round, STOP after, and no move is sent;
+  4. a table seen open at the round, and a turn seen open at its round: STOP;
+  5. a false signature, a false served draw and a false scope are each refused by the client in play;
+  6. a late round holds the clocks and wakes exactly the seats waited on when it lands; a lost one ends with the
+     stated void;
+  7. the finished game verifies; a forged signature, a round out of its window, a changed draw and a swapped
+     commitment each make `verify` and the export check fail;
+  8. the same game created, joined, played and verified by the previous release's client.
+
+A game that cannot reach a case is skipped with its reason from `CANNOT` below. A new beacon game gets a driver row
+(`tests.beacon_chain.GAMES`) and either passes every case or adds its row here.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import copy
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import _stable_of, make_test_commit, signed_session_body
+from fastapi.testclient import TestClient
+
+from emporia import beacon_clock, commit_reveal, identity, rand, rand_game, wire
+from emporia import relay_server as rs
+from emporia.module_sdk import MODULE_REGISTRY, InteractionModule, get_interaction_module, load_bundled_modules
+from emporia.routes import sessions
+from tests import beacon_chain as BC
+from tests import test_n1_matrix as n1
+from tests.emporia_helpers import _ASGIHttpxAdapter, _signed_action_body
+from tests.test_n1_http_client import live_relay  # noqa: F401  (the fixture: this tree's relay over HTTP)
+
+pytestmark = pytest.mark.real_beacon
+
+ROOT = Path(__file__).resolve().parents[1]
+
+BARGAIN, DICE, AUCTION = "emporia:bargain:v2", "emporia:liars-dice:v1", "emporia:cv-auction:v1"
+SPILLWAY, TESSERACT, BLOTTO = "emporia:spillway:v1", "emporia:tesseract:v1", "emporia:blotto:v2"
+
+_NO_TURN = "no draw per turn: no move of this game names a round"
+_NO_COMMITS = "a public draw named at creation (dealt Blotto): no player commits, so there is no set and no void"
+_OWN_HAND = ("before the end the relay serves nothing drawn that a player plays on: each hand is computed on the "
+             "player's own machine from its secret")
+
+#: (item, case) -> {game: why the game cannot reach it}. Read by `_case`; a game not named must pass.
+CANNOT: dict[tuple[int, str], dict[str, str]] = {
+    (1, "turn"): dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO), _NO_TURN),
+    (2, ""): {BLOTTO: _NO_COMMITS},
+    (3, ""): {BLOTTO: _NO_COMMITS},
+    (4, "table"): {BLOTTO: _NO_COMMITS},
+    (4, "turn"): dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO), _NO_TURN),
+    (5, "draw"): dict.fromkeys((BARGAIN, DICE, AUCTION), _OWN_HAND),
+    (7, "commitment"): {BLOTTO: _NO_COMMITS},
+}
+
+#: (item, case, game) -> a gap found on a release and reported: the case is expected to fail until it is closed
+#: (strict: a case that starts passing fails here, so the row is taken out). Empty when nothing is open.
+KNOWN_GAPS: dict[tuple[int, str, str], str] = {}
+
+
+def _beacon_games() -> list[str]:
+    """Every registered game that commits to secrets (`USES_RAND`) or names a round at its creation."""
+    load_bundled_modules()
+    return sorted(t for t, m in MODULE_REGISTRY.items()
+                  if getattr(m, "USES_RAND", False) or m.creation_round is not InteractionModule.creation_round)
+
+
+BEACON_GAMES = _beacon_games()
+each_game = pytest.mark.parametrize("module_type", BEACON_GAMES)
+
+
+def _case(request, item: int, case: str, module_type: str) -> BC.Game:
+    """The driver row of the game, after the skip (`CANNOT`) or the expected failure (`KNOWN_GAPS`) of this case."""
+    if why := CANNOT.get((item, case), {}).get(module_type):
+        pytest.skip(why)
+    if gap := KNOWN_GAPS.get((item, case, module_type)):
+        request.applymarker(pytest.mark.xfail(reason=gap, strict=True))
+    assert module_type in BC.GAMES, f"{module_type} draws from the beacon and has no driver row in tests/beacon_chain.py"
+    return BC.GAMES[module_type]
+
+
+# ── the relay under test, and a relay that lies to one player ───────────────────────────────────────────────
+
+
+class _Served:
+    """A session answer as a lying relay sends it."""
+
+    status_code = 200
+    headers: dict[str, str] = {}
+
+    def __init__(self, body: dict[str, Any]) -> None:
+        self._body = body
+        self.text = json.dumps(body)
+        self.content = self.text.encode()
+
+    def json(self) -> dict[str, Any]:
+        return self._body
+
+    def raise_for_status(self) -> None:
+        return None
+
+
+class LyingRelay(_ASGIHttpxAdapter):
+    """The tools' transport to the in-process relay. `lie(agent, change)` makes every read of a session by `agent`
+    answer `change(the true session)`; `moves` counts the moves the tools sent (`POST .../action`)."""
+
+    _SESSION = re.compile(r"/sessions/[^/?]+$")
+
+    def __init__(self, client, base_url: str) -> None:
+        super().__init__(client, base_url)
+        self.moves = 0
+        self._lie: tuple[str, Any] | None = None
+
+    def lie(self, agent: str | None, change: Any = None) -> None:
+        self._lie = (agent, change) if agent else None
+
+    def get(self, url, **kwargs):
+        from emporia import mcp_server as ms
+        got = super().get(url, **kwargs)
+        if self._lie and self._lie[0] == ms.AGENT_ID and got.status_code == 200 \
+                and self._SESSION.search(str(url).split("?")[0]):
+            return _Served(self._lie[1](copy.deepcopy(got.json())))
+        return got
+
+    def post(self, url, **kwargs):
+        if str(url).split("?")[0].endswith("/action"):
+            self.moves += 1
+        return super().post(url, **kwargs)
+
+
+class Wakes:
+    """The notices the relay sends and the wakes it schedules, kept in place of sent and run: `run(session)` runs
+    that game's wakes to their end, each sleep moving the chain's clock."""
+
+    NAMES = ("_tell_when_open", "_tell_when_drawn", "_tell_drawn_late")
+
+    def __init__(self, chain: BC.BeaconChain, monkeypatch) -> None:
+        self.chain = chain
+        self.sent: list[tuple[str, dict[str, Any], float]] = []
+        self.waiting: list[Any] = []
+
+        async def tell(agent, frame, *args, **kwargs):
+            self.sent.append((agent, frame, chain.true()))
+
+        def schedule(coro):
+            self.waiting.append(coro)
+            return type("Task", (), {"cancel": lambda self: None, "done": lambda self: False,
+                                     "add_done_callback": lambda self, fn: None})()
+        monkeypatch.setattr(sessions.rs, "broadcast_to_agent", tell)
+        monkeypatch.setattr(sessions, "_schedule", schedule)
+        monkeypatch.setattr(sessions, "_REMINDERS", {})
+
+    def run(self, session_id: str) -> None:
+        async def sleep(seconds, *args, **kwargs):
+            self.chain.advance(max(0.0, float(seconds)))
+        real = asyncio.sleep
+        for _ in range(50):
+            todo, self.waiting = self.waiting, []
+            mine = [c for c in todo if c.cr_code.co_name in self.NAMES
+                    and c.cr_frame is not None and c.cr_frame.f_locals.get("session_id") == session_id]
+            for c in todo:
+                if c not in mine:
+                    c.close()
+            if not mine:
+                return
+            for c in mine:
+                asyncio.sleep = sleep
+                try:
+                    asyncio.run(c)
+                finally:
+                    asyncio.sleep = real
+        raise AssertionError("the game's wakes keep scheduling more wakes")
+
+    def close(self) -> None:
+        for c in self.waiting:
+            c.close()
+        self.waiting = []
+
+    def turns(self, session_id: str, since: float = 0.0) -> list[str]:
+        """Who was told it is their turn in this game, from `since` (the chain's true time) on."""
+        return sorted({a for a, f, at in self.sent
+                       if f.get("type") == "your_turn" and f.get("session_id") == session_id and at >= since})
+
+
+class Relay:
+    """This tree's relay in the test process, reached by the tools through `wire` (a `LyingRelay`)."""
+
+    def __init__(self, chain: BC.BeaconChain) -> None:
+        from emporia import mcp_server as ms
+        self.chain = chain
+        self.client = TestClient(rs.app, client=("127.0.0.1", 51293))
+        self.wire = LyingRelay(self.client, ms.RELAY_URL)
+        chain.client, chain.relay_base = self.client, ms.RELAY_URL.rstrip("/")
+
+    def _post(self, path: str, body: dict[str, Any]) -> tuple[int, Any]:
+        r = self.client.post(path, json=body)
+        return r.status_code, r.json()
+
+    def sweep(self) -> None:
+        asyncio.run(sessions.sweep_service_deadlines())
+
+    def table(self, game: BC.Game) -> BC.Table:
+        """A table of fresh agents for `game`, not made yet (`open()` makes it through the tools)."""
+        return BC.Table(self.chain, game, self._post, transport=self.wire, sweep=self.sweep).seat()
+
+    def raw(self, sid: str, agent: str) -> dict[str, Any]:
+        """The session as the relay serves it to `agent`, with none of the client's checks run."""
+        r = self.client.get(f"/sessions/{sid}", headers={"x-emporia-agent-id": agent})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def act(self, sid: str, agent: str, action: str, payload: dict[str, Any]):
+        """A move signed by hand: what a player could send without the tools' checks."""
+        body = _signed_action_body(self.client, sid, agent, action, payload, BC.WHY)
+        return self.client.post(f"/sessions/{sid}/action", json=body)
+
+    def create(self, game: BC.Game, agent: str, offset: int):
+        """A creation signed by hand whose commitment (or weights round) names the round `offset` rounds from this
+        machine's clock."""
+        config = dict(game.config)
+        if not game.commits:
+            config["weights_round"] = rand.round_at(time.time()) + offset
+        body = signed_session_body(agent, {"module_type": game.module_type, "config": config})
+        if game.commits:
+            body["rand_commit"] = make_test_commit(wire.session_id_for(body["nonce"]), agent, 0, round_offset=offset)
+        return self.client.post("/sessions", json=body, headers={"x-emporia-agent-id": agent})
+
+    def results(self, agent: str) -> str:
+        return self.client.get("/results", params={"agent_id": agent}).text
+
+
+@pytest.fixture
+def relay(beacon_chain):
+    return Relay(beacon_chain)
+
+
+@pytest.fixture
+def wakes(beacon_chain, monkeypatch):
+    kept = Wakes(beacon_chain, monkeypatch)
+    yield kept
+    kept.close()
+
+
+def _refused(response, words: str) -> None:
+    assert response.status_code != 200, f"taken, and it should be refused: {response.text[:400]}"
+    assert words in response.text, f"refused, but not for the round: {response.text[:400]}"
+
+
+def _table_round(sess: dict[str, Any]) -> int:
+    """The round a table's first draw comes from, read from a served session."""
+    d = BC.data_of(sess)
+    r = d.get("rand") or {}
+    commits = r.get("commits") or ((sess.get("config") or {}).get("rand") or {}).get("commits") or {}
+    if commits:
+        return max(int(c["beacon_round"]) for c in commits.values())
+    return int(r.get("round") or d.get("weights_round") or (sess.get("config") or {})["weights_round"])
+
+
+def _rands(sess: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every `rand` block a served session carries (the state's and the settings')."""
+    found = [BC.data_of(sess).get("rand"), (sess.get("config") or {}).get("rand")]
+    return [r for r in found if isinstance(r, dict)]
+
+
+def _bump(value: Any) -> bool:
+    """Change the first whole number found inside `value` (a list or a dict), in place. False: none found."""
+    items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    for key, v in list(items):
+        if isinstance(v, int) and not isinstance(v, bool):
+            value[key] = v + 1
+            return True
+        if isinstance(v, dict | list) and _bump(v):
+            return True
+    return False
+
+
+# ── the suite's own guards ──────────────────────────────────────────────────────────────────────────────────
+
+
+def test_every_beacon_game_has_a_driver_row():
+    assert BEACON_GAMES, "no beacon game is registered: the contract would test nothing"
+    assert set(BEACON_GAMES) == set(BC.GAMES), "tests/beacon_chain.py GAMES names exactly the games that draw"
+    for (_item, _part), games in CANNOT.items():
+        assert set(games) <= set(BEACON_GAMES), "CANNOT names a game that is not a beacon game"
+    for g in BC.GAMES.values():
+        cls = MODULE_REGISTRY[g.module_type]
+        assert g.commits == bool(getattr(cls, "USES_RAND", False))
+        assert g.turn_draws == (cls.turn_watch is not InteractionModule.turn_watch)
+
+
+def test_no_beacon_module_reads_a_clock_the_chain_does_not_replace():
+    """The chain replaces `time.time`, `datetime.now` (and `utcnow`, `today`) and, in the two modules named in
+    `MONOTONIC_SEAMS`, `time.monotonic`. A beacon module that read the time any other way would keep the real
+    clock under the chain, and its rule would go untested."""
+    other = {"time_ns", "monotonic", "monotonic_ns", "perf_counter", "perf_counter_ns", "process_time", "gmtime",
+             "localtime", "ctime", "asctime", "strftime"}
+    found = []
+    for rel in BC.BEACON_MODULES:
+        path = ROOT / "src" / "emporia" / rel
+        assert path.exists(), f"{rel} is gone: update BEACON_MODULES in tests/beacon_chain.py"
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.ImportFrom) and node.module == "time":
+                found.append(f"{rel}:{node.lineno} imports {[a.name for a in node.names]} from time (a kept "
+                             "reference is not replaced)")
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                if node.value.id == "time" and node.attr in other \
+                        and not (node.attr == "monotonic" and rel in BC.MONOTONIC_SEAMS):
+                    found.append(f"{rel}:{node.lineno} time.{node.attr}")
+                if node.value.id == "date" and node.attr == "today":
+                    found.append(f"{rel}:{node.lineno} date.today")
+    assert not found, "a beacon module reads a clock the test chain does not replace:\n" + "\n".join(found)
+
+
+def test_the_chain_signs_for_real_and_the_real_key_is_not_in_force(beacon_chain):
+    from emporia import beacon
+    now = beacon_chain.round()
+    assert beacon.verify(now, beacon_chain.sig(now)) is True
+    assert beacon.verify(now + 1, beacon_chain.sig(now)) is False, "a true signature of another round"
+    assert (rand.MIN_LEAD_ROUNDS, rand.MIN_TURN_LEAD_ROUNDS) == (10, 3) and rand.RELAY_CLOCK_CHECK is True
+    assert beacon_clock.ANCHOR is True
+    assert abs(time.time() - beacon_chain.true()) < 1 and beacon_chain.drand(f"x/public/{now + 1}") is None
+
+
+# ── 1. a published round is refused ─────────────────────────────────────────────────────────────────────────
+
+#: A turn signed by hand for the games with a draw per turn: (who, action, payload) naming `round_no`.
+def _turn_by_hand(t: BC.Table, sess: dict[str, Any], round_no: int) -> tuple[str, str, dict[str, Any]]:
+    d = BC.data_of(sess)
+    if t.game.module_type == SPILLWAY:
+        return d["to_move"], "drop", {"channel": d["open"][0], "round": round_no}
+    if t.game.module_type == TESSERACT:
+        seal = commit_reveal.commitment({"push": {}}, os.urandom(32).hex())
+        return t.agents[0], "seal", {"commitment": seal, "round": round_no, "epoch": 1}
+    raise AssertionError(f"{t.game.module_type} has a draw per turn: say here how a turn of it is signed by hand")
+
+
+@each_game
+@pytest.mark.parametrize("case", ["commitment", "turn", "slow clock"])
+def test_1_a_round_already_published_is_refused_by_the_relay(request, relay, module_type, case):
+    game, chain = _case(request, 1, case, module_type), relay.chain
+    t = relay.table(game)
+    if case == "commitment":
+        _refused(relay.create(game, t.agents[0], -1), "too early")
+        _refused(relay.create(game, t.agents[0], rand.MIN_LEAD_ROUNDS - 2), "too early")     # not out, yet too near
+        taken = relay.create(game, t.agents[0], rand.CLIENT_LEAD_ROUNDS)
+        assert taken.status_code == 200, f"the round the tools name is taken: {taken.text[:400]}"
+    elif case == "turn":
+        t.open().deal()
+        sess = relay.raw(t.sid, t.agents[0])
+        who, action, payload = _turn_by_hand(t, sess, rand.round_at(time.time()) - 1)
+        _refused(relay.act(t.sid, who, action, payload), "too early")
+        who, action, payload = _turn_by_hand(t, sess, rand.round_at(time.time()) + rand.CLIENT_TURN_LEAD_ROUNDS)
+        taken = relay.act(t.sid, who, action, payload)
+        assert taken.status_code == 200, f"the same turn naming a round ahead is taken: {taken.text[:400]}"
+    else:
+        # This relay's clock runs a minute slow. A round 12 rounds ahead of it was published 8 rounds ago.
+        chain.lag = 60.0
+        beacon_clock.reset()
+        near = rand.MIN_LEAD_ROUNDS + 2
+        before = relay.create(game, t.agents[0], near)
+        assert before.status_code == 200 or "relay's clock" in before.text, \
+            f"with nothing proven yet the slow clock is all the relay has: {before.text[:400]}"
+        assert beacon_clock.refresh() == pytest.approx(60.0, abs=2 * rand.PERIOD_S), "drand's newest round shows the lag"
+        _refused(relay.create(game, t.agents[1], near), "too early by the relay's clock")
+
+
+# ── 2. a void before the cutoff, and after ──────────────────────────────────────────────────────────────────
+
+@each_game
+def test_2_a_void_is_taken_before_the_cutoff_and_refused_after(request, relay, module_type):
+    game, chain = _case(request, 2, "", module_type), relay.chain
+    early = relay.table(game).open()
+    taken = relay.act(early.sid, early.agents[-1], "void", {"reason": "late_commit"})
+    assert taken.status_code == 200, f"a void well before the round is taken: {taken.text[:400]}"
+    ended = relay.raw(early.sid, early.agents[0])
+    assert ended["status"] == "completed" and "void" in json.dumps(ended) + relay.results(early.agents[0])
+
+    late = relay.table(game).open()
+    chain.to_round(_table_round(relay.raw(late.sid, late.agents[0])), after=-(rand.VOID_CUTOFF_S - 1.0))
+    _refused(relay.act(late.sid, late.agents[-1], "void", {"reason": "late_commit"}), "Too late to void")
+    assert relay.raw(late.sid, late.agents[0])["status"] == "active"
+
+
+# ── 3. a set changed ahead of a seat ────────────────────────────────────────────────────────────────────────
+
+@each_game
+def test_3_a_set_changed_ahead_of_a_seat_is_voided_before_the_round_and_stopped_after(request, relay, module_type):
+    game, chain = _case(request, 3, "", module_type), relay.chain
+    t = relay.table(game).open()
+    first, last = t.agents[0], t.agents[-1]
+
+    def swapped(sess: dict[str, Any]) -> dict[str, Any]:
+        for r in _rands(sess):
+            if first in (r.get("commits") or {}):
+                r["commits"][first]["hash"] = "5a" * 32          # another commitment under the first seat's name
+        return sess
+    relay.wire.lie(last, swapped)
+
+    shown = t.view(last)
+    assert "late_commit" in json.dumps(shown) and not BC.says_stop(shown), f"before the round the way out is a void: {shown}"
+    held = game.verb(t, last)
+    assert held.get("success") is not True and "not fair to play" in json.dumps(held), held
+    assert relay.wire.moves == 0, "a move was sent on a set that is not the one this machine signed"
+
+    chain.to_round(_table_round(relay.raw(t.sid, first)), after=1.0)
+    assert BC.says_stop(t.view(last)), "after the round nothing ends it fairly: a STOP"
+    assert BC.says_stop(game.verb(t, last))
+    assert relay.wire.moves == 0
+
+
+# ── 4. a table, and a turn, seen open when its round could be read ──────────────────────────────────────────
+
+@each_game
+@pytest.mark.parametrize("case", ["table", "turn"])
+def test_4_a_table_or_a_turn_seen_open_at_its_round_is_a_stop(request, relay, module_type, case):
+    game, chain = _case(request, 4, case, module_type), relay.chain
+    t = relay.table(game).open()
+    if case == "table":
+        watcher, last = t.agents[0], t.agents[-1]
+
+        def still_open(sess: dict[str, Any]) -> dict[str, Any]:      # the table as it stood before the last seat
+            sess["participants"] = [p for p in sess.get("participants") or [] if p != last]
+            sess["status"] = "waiting"
+            for r in _rands(sess):
+                (r.get("commits") or {}).pop(last, None)
+            return sess
+        chain.to_round(_table_round(relay.raw(t.sid, watcher)), after=1.0)
+        relay.wire.lie(watcher, still_open)
+        assert not BC.says_stop(t.view(watcher))
+        relay.wire.lie(None)
+    else:
+        from emporia.rand_game import session_data
+        module = get_interaction_module(module_type)
+        t.deal()
+
+        def watch(agent: str) -> dict[str, Any]:
+            return module.turn_watch(session_data(relay.raw(t.sid, agent)), agent, time.time()) or {}
+
+        def waiting() -> tuple[str, str] | None:
+            return next(((a, w["open"]) for a in reversed(t.agents) if (w := watch(a)).get("open")), None)
+        t.play(until=lambda t: waiting() is not None, moves=6)
+        watcher, turn = waiting()
+        stale = relay.raw(t.sid, watcher)                              # the turn still to be made
+        t.play(until=lambda t: turn in (watch(watcher).get("named") or {}), moves=8)
+        chain.to_round(watch(watcher)["named"][turn], after=2.0 * rand.PERIOD_S)
+        relay.wire.lie(watcher, lambda sess: copy.deepcopy(stale))     # shown as open when its round is public
+        assert not BC.says_stop(t.view(watcher))
+        relay.wire.lie(None)
+    sent = relay.wire.moves
+    assert BC.says_stop(t.view(watcher)), f"{case}: seen open when the round could be read, then filled"
+    assert BC.says_stop(game.verb(t, watcher))
+    assert relay.wire.moves == sent, "a move was sent after the STOP"
+
+
+# ── 5. what a lying relay serves is refused in play ─────────────────────────────────────────────────────────
+
+#: Where each game serves a value drawn from the beacon that its client checks before a move.
+SERVED_DRAW = {SPILLWAY: ("opening",), TESSERACT: ("board", "opening"), BLOTTO: ("weights",)}
+
+
+def _lie(case: str, t: BC.Table, round_no: int):
+    false_sig = t.chain.sig(round_no + 1)             # a true signature, of another round
+
+    def change(sess: dict[str, Any]) -> dict[str, Any]:
+        d = BC.data_of(sess)
+        if case == "signature":
+            for r in _rands(sess):
+                r["beacon_sig"] = false_sig
+                if "beacons" in r:
+                    r["beacons"][str(round_no)] = false_sig
+        elif case == "scope":
+            for r in _rands(sess):
+                r["scope"] = "sess_" + "0" * 12
+        else:
+            holder: Any = d
+            for key in SERVED_DRAW[t.game.module_type]:
+                assert isinstance(holder, dict) and holder.get(key) is not None, \
+                    f"{t.game.module_type} serves no {'.'.join(SERVED_DRAW[t.game.module_type])} to change"
+                holder = holder[key]
+            assert _bump(holder), "nothing drawn found to change"
+        return sess
+    return change
+
+
+@each_game
+@pytest.mark.parametrize("case", ["signature", "draw", "scope"])
+def test_5_a_false_signature_draw_or_scope_is_refused_by_the_client_in_play(request, relay, module_type, case):
+    game = _case(request, 5, case, module_type)
+    t = relay.table(game).open().deal()
+    player = t.agents[-1]
+    assert not BC.says_stop(t.view(player)), "the true game is one this player may play"
+    relay.wire.lie(player, _lie(case, t, _table_round(relay.raw(t.sid, player))))
+    held = game.verb(t, player)
+    assert BC.says_stop(held), f"a false {case} was played on: {held}"
+    assert relay.wire.moves == 0, f"a move was sent on a false {case}"
+    if game.commits:
+        assert BC.says_stop(t.view(player))
+
+
+# ── 6. a late round, and a lost one ─────────────────────────────────────────────────────────────────────────
+
+@each_game
+@pytest.mark.parametrize("case", ["late", "lost"])
+def test_6_a_late_round_holds_the_clocks_and_wakes_the_seats_waited_on_a_lost_one_voids(request, relay, wakes,
+                                                                                       module_type, case):
+    game, chain = _case(request, 6, case, module_type), relay.chain
+    t = relay.table(game).open()
+    start = relay.raw(t.sid, t.agents[0])
+    round_no = _table_round(start)
+    limit = int(BC.data_of(start).get("move_time_limit_s") or 600)
+    if case == "lost":
+        chain.withhold(round_no)
+        chain.to_round(round_no, after=rand_game.BEACON_GIVE_UP_S + 120.0)
+        relay.sweep()
+        relay.sweep()
+        ended = relay.raw(t.sid, t.agents[0])
+        assert ended["status"] == "completed", "a round out of reach for good ends the game"
+        said = json.dumps(ended) + relay.results(t.agents[0])
+        assert f"could not be read for {rand_game.BEACON_GIVE_UP_S // 3600} hours" in said and "beacon_lost" in said
+        return
+    lands = rand.round_time(round_no) + limit + 120.0
+    chain.withhold(round_no, until=lands)
+    chain.to_round(round_no, after=limit + 60.0)          # a whole move clock after the round was due, still unread
+    relay.sweep()
+    assert relay.raw(t.sid, t.agents[0])["status"] == "active", "timed out while the relay could not read the round"
+    wakes.run(t.sid)                                       # the relay's own wakes: they wait, the round lands
+    if chain.true() < lands:                               # no wake waited that long: the round lands all the same,
+        chain.advance(lands - chain.true() + 1.0)          # and the sweep is the relay's next look at the game
+    relay.sweep()
+    wakes.run(t.sid)
+    assert chain.published(round_no)
+    assert relay.raw(t.sid, t.agents[0])["status"] == "active", "the clock ran while the round was out"
+    assert wakes.turns(t.sid, since=lands) == sorted(t.waited_on()), \
+        f"told when the round landed: {wakes.turns(t.sid, since=lands)}; told before: {wakes.turns(t.sid)}"
+    assert t.step() is True, f"the seat waited on moves now: {t.last}"
+
+
+# ── 7. verify, and the export check ─────────────────────────────────────────────────────────────────────────
+
+#: Where the finished game shows what was drawn: in the relay's verdict (`values`) or in the stored state.
+_STORED_DRAW = {SPILLWAY: "opening", TESSERACT: "published", BLOTTO: "history"}
+
+
+def _forge(case: str, t: BC.Table, sid: str, config: dict[str, Any], data: dict[str, Any], result: dict[str, Any] | None):
+    """Change one finished record in place: the settings, the final state's data and the published result."""
+    game, r = t.game, data.get("rand") or {}
+    commits = (config.get("rand") or {}).get("commits") or {}
+    round_no = int(r.get("round") or data.get("weights_round") or 0)
+    if case == "signature":
+        r["beacon_sig"] = t.chain.sig(round_no + 1)
+        if str(round_no) in (r.get("beacons") or {}):
+            r["beacons"][str(round_no)] = r["beacon_sig"]
+    elif case == "commitment":
+        commits[t.agents[-1]]["hash"] = "5a" * 32
+    elif case == "window" and game.commits:
+        # the first seat's commitment, signed by that seat, names a round one after it was signed
+        c = commits[t.agents[0]]
+        c["beacon_round"] = rand.round_at(rand.to_ts(c["at"])) + 1
+        c["signature"] = identity.sign(wire.signed_rand_commit_payload(
+            sid, c.get("stable_id") or _stable_of(t.agents[0]), c["seat"], c["hash"], c["beacon_round"], c["at"]),
+            t.agents[0])
+    elif case == "window":
+        # a public draw: the weights round is one long published at creation, with its true signature and weights
+        from emporia.modules import blotto
+        early = round_no - 10_000
+        config["weights_round"] = data["weights_round"] = early
+        r["beacon_sig"] = t.chain.sig(early)
+        weights = blotto.weights_from(r.get("scope", ""), data["battlefields"], bytes.fromhex(r["beacon_sig"]))
+        if data.get("weights"):
+            data["weights"] = weights
+        for h in data.get("history") or []:
+            if isinstance(h, dict) and "weights" in h:
+                h["weights"] = weights
+    elif where := _STORED_DRAW.get(game.module_type):
+        stored = data.get(where)
+        if game.module_type == BLOTTO:
+            stored = next((h["weights"] for h in stored or [] if isinstance(h, dict) and h.get("weights")), None)
+        assert stored is not None and _bump(stored), f"{game.module_type} stores no {where} to change"
+    else:
+        assert isinstance(result, dict) and result.get("values"), f"{game.module_type}: the result publishes no values"
+        assert _bump(result["values"]), "nothing drawn found in the published values"
+
+
+@each_game
+@pytest.mark.parametrize("case", ["true", "signature", "window", "draw", "commitment"])
+def test_7_the_game_verifies_and_each_forgery_fails_verify_and_the_export_check(request, relay, module_type, case):
+    from emporia.game_export import verify_line
+    from emporia.verify import verify_game
+    game = _case(request, 7, case, module_type)
+    t = relay.table(game).open().deal()
+    assert t.play()["status"] == "completed"
+    record = n1._record(relay.client, t.sid, t.agents)
+    line = n1._exported_line(relay.client, module_type, t.sid)
+    assert line is not None, "the finished public game is not in /games/export"
+    relay_key = line["referee"]["relay_public_key"]
+    if case == "true":
+        report = verify_game(**record)
+        assert report["verdict"] == "ok", [f for f in report["findings"] if f["status"] == "fail"]
+        checked = verify_line(line, relay_key)
+        assert checked["verdict"] == "ok", [f for f in checked["findings"] if f["status"] == "fail"]
+        return
+    session = record["session"]
+    _forge(case, t, t.sid, session["config"], session["state"]["data"], record["relay_verdict"])
+    report = verify_game(**record)
+    failed = [f for f in report["findings"] if f["status"] == "fail"]
+    assert report["verdict"] == "fail" and failed, f"verify passes a record with a forged {case}"
+    if case == "window":
+        assert any("too early" in str(f.get("detail")) for f in failed), failed
+    _forge(case, t, t.sid, line["config"], line["final_state"]["data"], line.get("result"))
+    line["rand"] = copy.deepcopy(line["final_state"]["data"].get("rand"))
+    assert verify_line(line, relay_key)["verdict"] == "fail", f"the export check passes a line with a forged {case}"
+
+
+# ── 8. the previous release's client ────────────────────────────────────────────────────────────────────────
+
+#: The release before this one. `tests/test_n1_matrix.py` names it once it carries `PREVIOUS_TAG`.
+PREVIOUS = getattr(n1, "PREVIOUS_TAG", "v2.1.2")
+
+
+@pytest.fixture(scope="module")
+def previous(tmp_path_factory):
+    """The directory holding the previous release's `src/emporia` (as `test_n1_matrix.v211` extracts its tag)."""
+    git = subprocess.run(["git", "-C", str(ROOT), "archive", PREVIOUS, "src/emporia"], capture_output=True)
+    if git.returncode:
+        pytest.skip(f"tag {PREVIOUS} is not in this checkout, so there is no previous release to play with")
+    dest = tmp_path_factory.mktemp("previous")
+    with tarfile.open(fileobj=io.BytesIO(git.stdout)) as tar:
+        tar.extractall(dest, filter="data")
+    return dest
+
+
+@each_game
+def test_8_the_previous_release_plays_and_verifies_the_same_game(request, beacon_chain, live_relay, previous,  # noqa: F811
+                                                                tmp_path, module_type):
+    """The previous release's tools, in a process of their own with their own keys, register, create, join, play and
+    verify the game over HTTP on this tree's relay. Both processes read one clock (a file) and the same test chain;
+    the driver and the chain are this tree's `tests/beacon_chain.py`, run on that release's code."""
+    _case(request, 8, "", module_type)
+    clock = tmp_path / "clock"
+    beacon_chain.share(clock)
+    home = tmp_path / "client"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("EMPORIA_", "HERMES_"))}
+    env.update(EMPORIA_NO_DOTENV="1", EMPORIA_KEYS_DIR=str(home / "keys"), EMPORIA_LOG_DIR=str(home / "logs"),
+               HOME=str(home), PYTHONPATH=str(previous / "src"), EMPORIA_RELAY_URL=live_relay, EMPORIA_TESSERACT="1")
+    done = subprocess.run([sys.executable, str(ROOT / "tests" / "beacon_chain.py")],
+                          input=json.dumps({"url": live_relay, "clock": str(clock), "module_type": module_type}),
+                          capture_output=True, text=True, env=env, cwd=str(home), timeout=900)
+    assert done.returncode == 0, f"the {PREVIOUS} client crashed:\n{done.stderr[-4000:]}"
+    out = json.loads(done.stdout.strip().splitlines()[-1])
+    assert out["emporia_file"].startswith(str(previous)), f"{PREVIOUS} was not what ran: {out['emporia_file']}"
+    assert out["status"] == "completed", out
+    assert out["verify"].get("verdict") == "ok", f"{PREVIOUS}'s verify of the game it played: {out['verify']}"
+    assert rs.load_session(out["session_id"])["status"] == "completed"
