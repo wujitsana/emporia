@@ -55,6 +55,7 @@ def test_a_same_operator_plain_table_says_its_credit_and_a_practice_one_is_marke
     plain = _table(client, a, {"rounds": 1})
     practice = _table(client, a, {"rounds": 1, "practice": True})
     monkeypatch.setattr(W.operators, "same_operator", lambda x, y, who: True)
+    monkeypatch.setattr(W, "_LIMIT", 1000)        # other tests' open tables share this relay: see them all
     listed = {i["session_id"]: i for i in W.practice_for(viewer, lambda agent: False)}
     assert listed[plain]["credit"] == "none_same_operator" and "practice" not in listed[plain]
     assert listed[practice]["practice"] is True and "credit" not in listed[practice]
