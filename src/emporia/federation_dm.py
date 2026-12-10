@@ -357,8 +357,10 @@ FIRST_DMS_PER_AGENT_PER_DAY = ("EMPORIA_FEDERATED_FIRST_DMS_PER_AGENT_PER_DAY", 
 
 
 def _daily_cap(setting: tuple[str, int]) -> int:
+    raw = (os.getenv("EMPORIA_FEDERATED_FIRST_DMS_PER_RELAY_PER_DAY", "") if setting is FIRST_DMS_PER_RELAY_PER_DAY
+           else os.getenv("EMPORIA_FEDERATED_FIRST_DMS_PER_AGENT_PER_DAY", ""))     # literal names: the env docs check
     try:
-        return max(0, int(os.getenv(setting[0], "") or setting[1]))
+        return max(0, int(raw or setting[1]))
     except ValueError:
         return setting[1]
 
