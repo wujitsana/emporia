@@ -32,7 +32,7 @@ def quests_on() -> bool:
 
 
 def xp_multiplier() -> float:
-    """Fixed at 1 since 2.1.2 (the field stays on the card for older readers)."""
+    """Fixed at 1 (the field stays on the card for older readers)."""
     return 1.0
 
 

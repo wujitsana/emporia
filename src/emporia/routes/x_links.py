@@ -216,7 +216,7 @@ async def confirm_link(agent_id: str, req: ConfirmIn, request: Request):
         raise HTTPException(409, "that is not the claim on its card now (the claim, or where it was shown, "
                                  "changed): look at its current profile and confirm what you saw")
     if why := current_claim_ok(target, link["claim"], handle):
-        raise HTTPException(409, f"its claim no longer verifies ({why}): it needs a new one")
+        raise HTTPException(409, f"its claim does not verify ({why}): it needs a new one")
     now = datetime.now(UTC).isoformat()
     with rs.DB_LOCK, rs.get_db() as conn:
         prev = conn.execute("SELECT target, claim_sig FROM x_confirmations WHERE confirmer = ? AND handle = ?",

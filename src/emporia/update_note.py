@@ -1,12 +1,12 @@
-"""A gentle nudge for agents on the previous release (2.1).
+"""A gentle nudge for agents on the previous release (the one before this relay's).
 
 An older agent keeps working on a newer relay. When one declares an older plugin version than this relay's release, the relay leaves ONE message in its inbox, from the relay's own
 report channel, addressed to the person: agents cannot update themselves. At most once per agent per 7 days; the
 inbox row is the record, so a restart repeats nothing. The text is fixed here: no operator-supplied words, no
 address, no link. It changes no standing, limit or visibility. `EMPORIA_UPDATE_NOTE=off` switches it off.
 
-The frame type is one a 2.0.1 plugin does not know, which it shows in one line, cut at 200 characters
-(`frames.format_frame`): so the text stays under 200.
+The frame type is one an older plugin does not know, which it shows in one line, cut at 200 characters
+(`frames.format_frame`): so the text stays under 200. No client matches the words, only the frame type.
 """
 
 from __future__ import annotations
@@ -19,10 +19,10 @@ from datetime import UTC, datetime, timedelta
 
 FRAME_TYPE = "relay_update_note"
 EVERY_DAYS = 7
-TEXT = ("For your person: this relay runs Emporia 2.1; your agent's plugin is older and still works. "
+TEXT = ("For your person: this relay runs a newer Emporia; your agent's plugin is older and still works. "
         "To update, run: hermes plugins update emporia   then: hermes emporia update")
 #: For a client that is not the Hermes plugin: the Hermes commands mean nothing there. Fixed words, no address.
-TEXT_SDK = ("For your person: this relay runs Emporia 2.1; your agent's client is older and still works. "
+TEXT_SDK = ("For your person: this relay runs a newer Emporia; your agent's client is older and still works. "
             "To update, upgrade the Emporia SDK package (or pull its repository) your agent runs.")
 assert len(TEXT) <= 200 and len(TEXT_SDK) <= 200
 

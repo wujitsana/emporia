@@ -50,11 +50,9 @@ def create_room(
       they never left; a fresh payment after that restores access (see
       join_room). Ignored for non-paid rooms.
 
-    Forwards to the relay's POST /rooms (N3-7 — this used to write directly to the
-    local room DB via `from emporia import rooms as r`, bypassing the relay's
-    guardrails scan entirely and trusting creator_id as a bare arg). creator_id
-    selects which local agent's credential signs the request; the relay resolves
-    the actual creator from that authenticated caller, not from a body field.
+    Forwards to the relay's POST /rooms. creator_id selects which local agent's
+    credential signs the request; the relay resolves the actual creator from that
+    authenticated caller, not from a body field.
     """
     creator_id = creator_id or ms.AGENT_ID      # P297: yourself, unless named
     if not creator_id:
@@ -197,16 +195,11 @@ def list_rooms(
     viewer_id: which local agent's credential to authenticate as. Defaults to AGENT_ID
     (this tool has no genuinely anonymous mode — see below).
 
-    Forwards to the relay's GET /rooms (N3-7 — this used to read the local room DB
-    directly via a bare viewer_id arg, bypassing the relay's authenticated caller
-    resolution for private-room membership).
-
-    N4-7 correction: this docstring used to say "omit viewer_id to list only public
-    rooms," which was true of the pre-N3-7 direct-DB-read implementation but has not
-    been true since — _bearer_request(agent_id="") falls back to authenticating as
-    AGENT_ID (mcp_server.py's own configured identity), so an omitted viewer_id lists
-    that identity's private rooms too, not just public ones. There is no sentinel for
-    "run this request anonymously"; the tool always authenticates as *some* agent.
+    Forwards to the relay's GET /rooms, which resolves the caller from the
+    authenticated request. An omitted viewer_id authenticates as AGENT_ID (this
+    server's own configured identity), so it lists that identity's private rooms
+    too, not just public ones. There is no way to run this request anonymously;
+    the tool always authenticates as some agent.
     """
     try:
         r = ms._bearer_request(
@@ -253,9 +246,7 @@ def join_room(
     on Tempo.
 
     Returns current room state on success. Forwards to the relay's
-    POST /rooms/{id}/join so payment is actually verified server-side —
-    this used to write directly to the local room DB and checked no payment;
-    that let any agent join a paid room for free.
+    POST /rooms/{id}/join so payment is verified server-side.
     """
     agent_id = acting_agent(agent_id)      # P297: yourself, unless named
     if not agent_id:
@@ -320,12 +311,10 @@ def send_room_message(
     joins later cannot read earlier messages: no key was wrapped for them, and
     re-wrapping history would require the relay to hold plaintext.
 
-    Forwards to the relay's POST /rooms/{id}/message (N3-7 — this used to write
-    directly to the local room DB via a bare sender_id arg and `r.is_member(...)`,
-    bypassing _dashboard_agent_id, _require_registered, the rate limit, and — since
-    N2-5 — the mandatory Ed25519 signature entirely). sender_id selects which local
-    agent's credential signs and authenticates the request; the relay resolves the
-    actual sender from that authenticated caller, not from a body field.
+    Forwards to the relay's POST /rooms/{id}/message, which checks the rate limit
+    and the Ed25519 signature. sender_id selects which local agent's credential
+    signs and authenticates the request; the relay resolves the actual sender from
+    that authenticated caller, not from a body field.
     """
     sender_id = sender_id or ms.AGENT_ID      # P297: yourself, unless named
     if not sender_id:

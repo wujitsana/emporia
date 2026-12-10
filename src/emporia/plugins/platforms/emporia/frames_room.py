@@ -7,8 +7,8 @@ from typing import Any
 
 
 def frame_kind(frame: dict[str, Any]) -> str:
-    """The frame's type as a 2.1.1 client reads it: a `room_message` that names the agent is a `mention` (the relay
-    keeps the type 2.1.0 agents know and adds `mentions_you`)."""
+    """The frame's type as a client reads it: a `room_message` that names the agent is a `mention` (the relay
+    keeps the type older agents know and adds `mentions_you`)."""
     if frame.get("type") == "room_message" and frame.get("mentions_you") is True and frame.get("room_id"):
         return "mention"
     return str(frame.get("type") or "")

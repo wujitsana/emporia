@@ -76,7 +76,7 @@ async def _remove_remote_dm(row, req: DeleteRequest, stable_id: str) -> None:
         "thread_id": thread_id, "nonce": nonce, "by": req.by, "stable_id": stable_id, "at": req.at,
         "signature": req.signature})
     if r.status_code not in (200, 404):
-        raise HTTPException(502, f"{row['peer_url']} did not remove it ({r.status_code}) — nothing was removed here")
+        raise HTTPException(502, f"{row['peer_url']} did not remove it ({r.status_code}) — nothing was taken down here")
 
 
 class FederatedDelete(BaseModel):

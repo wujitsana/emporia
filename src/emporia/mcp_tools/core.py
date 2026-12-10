@@ -92,7 +92,7 @@ def _relay_aware(fn):
         # The operator may have narrowed where it goes since the visit began.
         from emporia import visits
         if url in visits.denied() or (visits.policy() == "listed" and url not in visits.allowed()):
-            raise PermissionError(f"{url} is no longer allowed for this agent (EMPORIA_VISIT_POLICY / _DENY)")
+            raise PermissionError(f"{url} is not allowed for this agent (EMPORIA_VISIT_POLICY / _DENY)")
         return ms._RELAY_CTX.set(url)
 
     def refused(e: Exception) -> dict[str, Any]:
@@ -234,8 +234,8 @@ def not_registered_message(agent_id: str = "") -> str:
 def _dashboard_bearer_headers(relay_url: str = "", agent_id: str = "") -> dict[str, str]:
     """{"Authorization": "Bearer <jwt>"} for `agent_id` (default AGENT_ID), cached until
     near expiry. Returns {} — not raises — on any failure (no local key, relay
-    unreachable, agent not registered yet), so callers degrade to the pre-N1-3 behavior
-    of an unauthenticated request rather than breaking calls to relays where auth isn't
+    unreachable, agent not registered yet), so callers degrade to an unauthenticated request
+    rather than breaking calls to relays where auth isn't
     required (header-trusted local dev loop, or a public session)."""
     target = relay_url or ms._base()
     aid = acting_agent(agent_id)

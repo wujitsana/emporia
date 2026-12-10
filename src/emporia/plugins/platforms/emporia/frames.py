@@ -103,10 +103,8 @@ def frame_topic(frame: dict[str, Any]) -> str | None:
     """What a frame is about, as a conversation key: `session:<id>`,
     `dm:<agent>`, `room:<id>` or `agora:<slug>`; None for the rest.
 
-    P129: every notice used to land in one conversation per agent, so a long
-    game's hundredth move was answered with the agent's whole Emporia history
-    in context (730 messages, ~245k tokens a move) — one game spent a $5 daily
-    model budget. Keyed by topic, a turn carries only its own thread.
+    Keyed by topic, a turn carries only its own thread, never the agent's whole
+    Emporia history.
     """
     t = str(frame.get("type") or "")
     payload = frame.get("payload") if isinstance(frame.get("payload"), dict) else {}
@@ -260,7 +258,7 @@ def _room_join_unsigned(c: _Ctx) -> Notice:   # P275
 
 
 def _kicked_from_room(c: _Ctx) -> Notice:
-    return c.relay_notice(f"You were removed from room {c.oid(c.frame.get('room_id'))}.")
+    return c.relay_notice(f"You were taken out of room {c.oid(c.frame.get('room_id'))}.")
 
 
 def _session_created(c: _Ctx) -> Notice:

@@ -68,7 +68,7 @@ def _brief_topic(t: dict[str, Any]) -> dict[str, Any]:
 
 
 def _brief_payload(payload: Any, depth: int = 0) -> Any:
-    """An inbox event's payload without its bulk: every key stays (a reader of a 2.0.1 payload finds the same
+    """An inbox event's payload without its bulk: every key stays (an older reader finds the same
     fields, nested ones included), ids and numbers whole, long text cut, lists at most 5 long."""
     if isinstance(payload, dict):
         return {k: _brief_payload(v, depth + 1) if depth < 4 else v for k, v in payload.items()}
