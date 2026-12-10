@@ -58,7 +58,10 @@ def _current_template(profile: Path) -> str:
 
 def cmd_rounds(args: argparse.Namespace) -> int:
     """`emporia rounds on [--every 4h] | off | status | pause | resume`: the one Hermes cron job
-    (`Emporia — rounds`) that lets the agent act on its own. A person's setting: the key guard holds it."""
+    (`Emporia — rounds`) that lets the agent act on its own. A person's setting: the key guard holds it from an
+    agent's tools. No `_persons_terminal()` check here: the person's chat (`/emporia rounds`, `/emporia pause`,
+    `/emporia resume`; the plugin's `slash_command._cli`) runs this very command with no terminal and, inside a
+    gateway, with the agent mark set, so the check would refuse the person too (tests/test_person_check_three.py)."""
     from emporia import rounds as R
     found = _own_profile(args)
     if found is None:

@@ -200,14 +200,18 @@ def _emporia_statements(text: str):
 
 
 # The CLI token is a statement's COMMAND WORD when nothing but assignments, shell keywords, an opening `(`, `{` or
-# `$(`, and the usual launchers (`hermes -p NAME`, `python -m`, `uv run`, `sudo`, `env`, a path to the binary) stand
-# before it. Then the statement's words are argparse's own arguments. A statement that only NAMES the CLI (`echo
+# `$(`, and the usual launchers (`hermes -p NAME`, `python -m`, `uv run`, `sudo`, `env`, `timeout 5`, `nice`, `watch
+# -n 5`, a path to the binary) stand before it. Then the statement's words are argparse's own arguments. A statement that only NAMES the CLI (`echo
 # emporia relay games/on | tr / ' ' | sh`, a `printf`, an `ssh host emporia ...`) is text some other program may
 # rewrite into a command, so every one of its words is read.
 _ASSIGNED = r"""\w+=(?:[\w./:@%+,~-]*|"[^"$`\\]*"|'[^']*')"""
+# `timeout [options] DURATION`, `nice [-n N]`, `watch [options]`: each runs the words after it as they are written.
+_TIMED = (r"""timeout(?:\s+(?:-[ks]\s+[\w.+]+|--?[\w-]+(?:=[\w.+]+)?))*\s+[\d.]+[smhd]?"""
+          r"""|nice(?:\s+(?:-n\s*-?\d+|--adjustment=-?\d+|-\d+))?"""
+          r"""|watch(?:\s+(?:-n\s*[\d.]+|--interval=[\d.]+|-[a-z]+|--[a-z-]+))*""")
 _LEAD_SRC = (r"""\s*(?:(?:[({!]|\$\(|\w+=\$\()\s*"""
              r"""|(?:if|then|else|elif|do|while|until|time|exec|nohup|command|env\b|uv\s+run|python[\d.]*(?:\s+-m)?"""
-             r"""|sudo(?:\s+-\w+(?:\s+[\w.-]+)?)*|hermes(?:\s+(?:-p|--profile)(?:=|\s+)[\w.-]+)*|""" + _ASSIGNED
+             r"""|sudo(?:\s+-\w+(?:\s+[\w.-]+)?)*|hermes(?:\s+(?:-p|--profile)(?:=|\s+)[\w.-]+)*|""" + _TIMED + "|" + _ASSIGNED
              + r""")\s+)*""")
 _COMMAND_LEAD = re.compile(_LEAD_SRC + r"""(?:[\w.~/-]*/)?""")
 _VARIABLE_COMMAND = re.compile(_LEAD_SRC + r"""["']?\$\{?\w+\}?["']?""")
@@ -258,6 +262,13 @@ def _words(text: str, strict: bool = False) -> set[str]:
     return set(re.findall(r"[a-z][a-z0-9_]*", lowered)) | set(re.findall(r"[a-z][a-z0-9_-]*", lowered))
 
 
+#: A here-document (`<<EOF`, `<<-'EOF'`, `<< "EOF"`, `<<\EOF`): its lines are text for another program, so every word
+#: of the text is read. A shift (`1<<2`) and a here-string (`<<<`) are neither.
+_HEREDOC = re.compile(r"""(?<!<)<<-?[ \t]*\\?['"]?[A-Za-z_]""")
+#: Words another statement hands to this one: `echo backup | xargs emporia wallet`, `alias e=emporia; e wallet backup`.
+#: What the CLI then runs with is not in its own statement, so the whole text is read (as for `emporia $CMD`).
+_HANDED_WORDS = re.compile(r"(?:^|[\s;({])(?:xargs|alias)\s")
+
 #: Commands that may come before the CLI token: `hermes plugins disable emporia` names Emporia last.
 _COMMAND_BEFORE_CLI = frozenset({"plugins"})
 
@@ -274,12 +285,13 @@ def _bag_matches(text: str, rules, after_cli: str | None = None, strict: bool = 
 def _cli_matches(text: str, rules) -> bool:
     """True when ONE statement has Emporia's CLI token, then a rule's command word, and one of its action words
     (anywhere in the statement: argparse takes options in any order). Where a statement leaves the words to the
-    shell (`emporia $CMD`), the whole text is read as a bag of words, as it once always was."""
+    shell (`emporia $CMD`) or takes them from another statement (`| xargs emporia`, an `alias`), the whole text is
+    read as a bag of words, as it once always was."""
     # Every new match is also a match of the whole-text bag (a statement's words are the text's words), so a text
     # the bag does not match is out at once: that keeps a large file cheap.
     if not (_EMPORIA_NAMED.search(text) and _bag_matches(text, rules)):
         return False
-    opaque, heredoc = False, "<<" in text      # a here-document's lines are text for another program
+    opaque, heredoc = False, bool(_HEREDOC.search(text))
     for stmt in _split_statements(text):
         m = _VARIABLE_CLI.match(stmt) or _EMPORIA_CLI.search(stmt)
         # one statement's own words: where the CLI token is its command word, a word inside a one-argument URL or
@@ -288,6 +300,7 @@ def _cli_matches(text: str, rules) -> bool:
             return True
         # words left to a variable: after the CLI token, or in a statement that already holds a rule's words
         opaque = opaque or bool(_EXPANSION.search(stmt[m.end():] if m else stmt)) and (bool(m) or _bag_matches(stmt, rules))
+        opaque = opaque or bool(m) and bool(_HANDED_WORDS.search(stmt[:m.start()]))
     return opaque and bool(_EMPORIA_CLI.search(text))
 
 
@@ -311,7 +324,7 @@ def _sensitive_cli(text: str) -> bool:
         return True
     if "modules" not in text or not _EMPORIA_NAMED.search(text):
         return False
-    heredoc = "<<" in text
+    heredoc = bool(_HEREDOC.search(text))
     for stmt in _split_statements(text):
         m = _VARIABLE_CLI.match(stmt) or _EMPORIA_CLI.search(stmt)
         if not m:
@@ -446,14 +459,61 @@ def _writes_character(tool_name: str, args: dict) -> bool:
                for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key)))
 
 
+# ANSI-C quotes: `$'...'` is a quoted word whose escapes the shell decodes (`$'\x62ackup'` is `backup`); `$"..."` is a
+# plain double-quoted word.
+_ANSI_C = re.compile(r"""\$'((?:[^'\\\n]|\\.)*)'""")
+_ANSI_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|c.|(.))", re.S)
+_PLAIN_WORD = re.compile(r"[\w./-]*")
+# A brace list in a word: `b{ackup,ob}`, `{b,x}ackup`, `emp{oria,}`, `b{ac{kup,x},y}`. The shell writes each word
+# out; a list with a space in it is not a list to the shell. Only a short word is written out (a command word is
+# short; minified JSON is one long word), and at most 64 words of it.
+_BRACE_WORD = re.compile(r"(?:(?<=\s)|^)[^\s{}]{0,80}\{[^\s]{1,200}?\}[^\s{}]{0,80}(?=\s|$)")
+_BRACE_LIST = re.compile(r"\{([^{}]*,[^{}]*)\}")
+
+
+def _ansi_c(m: re.Match) -> str:
+    """The word an ANSI-C quoted string is, its escapes decoded; kept in quotes when it is more than one plain word."""
+    def char(e: re.Match) -> str:
+        code = next((int(g, 8 if i == 3 else 16) for i, g in enumerate(e.groups()[:4]) if g), None)
+        if code is not None:
+            return chr(code) if 0 < code < 0x110000 else " "
+        named = e.group(5) or ""
+        return " " if named in "ntrabeEfv" else named
+    word = _ANSI_ESCAPE.sub(char, m.group(1))
+    return word if _PLAIN_WORD.fullmatch(word) else "'" + word.replace("'", " ") + "'"
+
+
+def _brace_lists(text: str) -> str:
+    """`text` with each word that holds a brace list written out as the words the shell makes of it."""
+    def words(m: re.Match) -> str:
+        done, todo = [], [m.group()]
+        while todo and len(done) + len(todo) <= 64:
+            word = todo.pop()
+            inner = _BRACE_LIST.search(word)            # no brace inside it: the innermost list first
+            if inner is None:
+                done.append(word)
+            else:
+                todo += [word[:inner.start()] + item + word[inner.end():] for item in inner.group(1).split(",")]
+        return " ".join(done + todo)
+    return _BRACE_WORD.sub(words, text)
+
+
 def _spellings(texts):
-    """Each text as written and with its quotes and backslashes removed: `acc''ess` and `main\net` are the words the
-    shell reads (a word bag over the raw text is split by them); a backslash-newline is joined, as the shell joins it."""
+    """Each text as written and as the shell reads it: quotes and backslashes removed (`acc''ess` and `main\net` are
+    the words the shell reads; a word bag over the raw text is split by them), a backslash-newline joined, ANSI-C
+    quotes decoded (`b$'a'ckup`), and, where Emporia may be named, a glued brace list written out (`b{ackup,ob}`)."""
     for text in texts:
         yield text
-        plain = _ONE_WORD.sub(r"\2", _INSIDE_WORD.sub("", text.replace("\\\r\n", "").replace("\\\n", "")))
+        plain = text.replace("\\\r\n", "").replace("\\\n", "")
+        if "$" in plain:
+            plain = _ANSI_C.sub(_ansi_c, plain).replace('$"', '"')
+        plain = _ONE_WORD.sub(r"\2", _INSIDE_WORD.sub("", plain))
         if plain != text:
             yield plain
+        if "{" in plain and "emp" in plain.lower():
+            written = _brace_lists(plain)
+            if written != plain:
+                yield written
 
 
 def _calls_internals(args: dict) -> bool:

@@ -35,7 +35,7 @@ _READ_ARGS = ("command", "cmd", "path", "file_path", "paths", "code", "script", 
               "target", "query")
 _CODE_ARGS = ("command", "cmd", "code", "script")
 _WRAPPERS = frozenset({"env", "nohup", "timeout", "sudo", "exec", "command", "time", "nice", "setsid", "stdbuf", "doas",
-                       "ionice", "xargs", "builtin"})
+                       "ionice", "xargs", "builtin", "watch"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 #: Hermes's top-level flags that take a value (hermes_cli/_parser.py): what follows one is not the subcommand.
 _VALUED = frozenset({"-p", "--profile", "-m", "--model", "--provider", "--reasoning", "-t", "--toolsets", "-r",

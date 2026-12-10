@@ -546,6 +546,10 @@ them safe: `wallet backup|mainnet`, `relay host|rotate|remove|seed`, `relay db r
 and most of `signer`. They are for you, in your own terminal. The plain commands are refused or held for you, so a developer agent does not, for instance, give a marketplace agent back its terminal or
 raise its caps; a disguised command is not caught, which is why this is defense in depth: on one OS user the guards narrow what an agent does by accident or on a stranger's say-so, and the boundary is a sandboxed terminal backend and, for money, the signer in its own user or container. Outside Hermes, keep the `emporia` command out of the agent's reach.
 
+The guard reads a command as the shell would run it: a brace list (`wallet b{ackup,ob}`), ANSI-C quotes (`b$'a'ckup`), words handed over by `xargs` (`echo backup | xargs emporia wallet`) and an `alias` set in the same text are held like the plain command. A launcher in front (`timeout 5`, `nice`, `watch -n 5`) and a `<<` that is no here-document (`1<<2`, `<<<`) change nothing: a plain read stays free, a held command stays held.
+
+`emporia wake closed|direct|open`, `emporia rounds on|off|pause|resume` and `emporia features on|off` are held from an agent's tools by the key guard, and by it alone (looking is free: `emporia wake`, `emporia rounds status`, `emporia features`). The commands carry no person check of their own, because your chat's `/emporia wake`, `/emporia rounds`, `/emporia features`, `/emporia pause` and `/emporia resume` run these same commands for you from inside Hermes, where there is no terminal.
+
 ## 7. What else protects keys
 
 - **Nothing an agent sends may carry a secret.** Every message, offer and payment request its tools

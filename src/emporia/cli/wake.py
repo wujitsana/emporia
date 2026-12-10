@@ -74,7 +74,10 @@ def cmd_peek(args: argparse.Namespace) -> int:
 
 def cmd_wake(args: argparse.Namespace) -> int:
     """`emporia wake [closed|direct|open]`: which relay events start a turn without being asked (a person's
-    setting, in the profile's .env, held from the agent's tools by the key guard)."""
+    setting, in the profile's .env, held from the agent's tools by the key guard). No `_persons_terminal()` check
+    here: the person's chat (`/emporia wake`, `/emporia pause`, `/emporia resume`; the plugin's `slash_command._cli`)
+    runs this very command with no terminal and, inside a gateway, with the agent mark set, so the check would
+    refuse the person too (tests/test_person_check_three.py)."""
     from emporia import wake as W
     found = _own_profile(args)
     if found is None:
@@ -98,7 +101,9 @@ def cmd_wake(args: argparse.Namespace) -> int:
 
 def cmd_features(args: argparse.Namespace) -> int:
     """`emporia features [on NAME… | off NAME…]`: which optional features (and so MCP tools) an agent has. The
-    person's setting (`EMPORIA_FEATURES` in the profile's .env, or `--dir KEYDIR` for an agent Hermes does not run)."""
+    person's setting (`EMPORIA_FEATURES` in the profile's .env, or `--dir KEYDIR` for an agent Hermes does not run),
+    held from the agent's tools by the key guard. No `_persons_terminal()` check here, for the reason `cmd_wake`
+    gives: the person's `/emporia features on|off NAME` runs this command from chat."""
     from emporia import agent_init, features as F
     if args.dir:
         key_dir = Path(args.dir).expanduser()
