@@ -338,7 +338,9 @@ def test_every_beacon_game_has_a_driver_row():
     for g in BC.GAMES.values():
         cls = MODULE_REGISTRY[g.module_type]
         assert g.commits == bool(getattr(cls, "USES_RAND", False))
-        assert g.turn_draws == (cls.turn_watch is not InteractionModule.turn_watch)
+        draws = getattr(cls, "DRAWS", None)       # a game that declares its draws says so; else its own turn_watch
+        turns = draws.turn is not None if draws is not None else cls.turn_watch is not InteractionModule.turn_watch
+        assert g.turn_draws == turns, g.module_type
 
 
 def test_no_beacon_module_reads_a_clock_the_chain_does_not_replace():

@@ -5,6 +5,8 @@
 test_autoreveal.py
 test_bargain.py
 test_beacon_clock.py
+test_beacon_declared.py
+test_beacon_one_path.py
 test_beacon_refusals_seats.py
 test_beacon_resettle.py
 test_beacon_review9.py
@@ -26,6 +28,7 @@ test_guardrails_fixes.py
 test_host_fixes.py
 test_identity_3.py
 test_mcp_stakes.py
+test_n1_http_client.py
 test_n1_matrix.py
 test_no_game_stakes.py
 test_platform_bridge.py
