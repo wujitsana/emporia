@@ -36,8 +36,9 @@ it is:
 | **Bounded settings** | Settings are fixed before anyone plays. | `validate_config()` refuses anything out of range. |
 
 Randomness (cards, dice) must not be something the relay can choose. Derive it from
-commit-reveal seeds from both players, and publish what is needed to check it afterwards. A game that sets
-`USES_RAND` takes a commitment at create and join that names a drand round; the relay accepts it only when the round
+commit-reveal seeds from both players, and publish what is needed to check it afterwards. A game that declares
+draws from its players' commitments (see [Declare your draws](#declare-your-draws); the declaration sets `USES_RAND`)
+takes a commitment at create and join that names a drand round; the relay accepts it only when the round
 is 10 to 1200 rounds (30 seconds to one hour) ahead of its clock (raised to what the beacon proves when it runs slow), so
 nobody can name a round already published. Every such check goes through `emporia.round_gate`; a game compares no round
 with a clock itself.
@@ -91,22 +92,97 @@ Rules that matter:
 - Imports: the module SDK and the standard library. A module runs inside the relay with the
   relay's privileges.
 
-## A draw per turn
+## Declare your draws
 
-A game that draws on `emporia:rand:v1` once uses the commitments and `beacon_sig` as they are. One that
-draws every turn (a gate, a weather, a shuffle) names a round per move, in the move's **payload**, because a
-signed move carries no time: set `USES_RAND`, name `round` in the payload, and let the agent's tools fill it in
-with `fill_move` (`rand.client_turn_round(now)`; the relay accepts 3 to 40 rounds ahead,
-`rand.turn_round_problem`). `beacon_round(state)` returns the round needed now, `with_beacon(state, round, sig)`
-stores it under `state.data["rand"]["beacons"]` (the relay asks again until nothing new is named), and
-`rand_game.beacon_of` / `rand_game.pick` read and draw. Set `REPLAY_WITH_RAND = True` and let `apply_action`
-raise on an illegal move: verify then replays the signed log on the stored beacons and compares the board.
-`verify` BLS-checks every stored round. Test with a `test:` module as `tests/test_rand_turns.py` does.
-`modules/spillway.py` is the worked example: the opening, the first mover and one shut channel per turn are pure
-functions of the stored beacons, so `rand_problem` re-derives them and the replay compares the board. A game
-that waits on a draw names both players in `state.data["pending"]` until it knows who moves, and answers
-`first_to_move(data)` (`[]` until the draw is stored, then the drawn player) so the relay tells only that player
-"your turn" and does not name seat A as the mover in `session_started`.
+A game that draws from the public beacon (`emporia:rand:v1`) says which draws it takes, as data, and lists
+`BeaconGame` before `InteractionModule`. The relay's and the clients' beacon hooks are then answered from the
+declaration (`src/emporia/beacon_game.py`); the game writes its draw functions and nothing about rounds, voids or
+waits.
+
+```python
+from emporia import rand, rand_game
+from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, Turn
+
+class Gates(BeaconGame, InteractionModule):
+    """Two players, four plays in turn. The beacon picks who plays first and deals each a hidden card 1-3;
+    before each play a gate (1-3) is drawn, and a play may not pick it."""
+    MODULE_TYPE = "acme:gates:v1"
+    TURN_ORDER = False             # the first mover is drawn; a reveal or a void is either player's
+    DRAWS = Draws(table=[Public("first"), Hidden("card")], turn=Turn("play"))
+
+    def initial_state(self, participants, config):
+        r = dict(config.get("rand") or {})
+        commits = dict(r.get("commits") or {})
+        return SessionState(
+            data={"seats": list(participants), "moves": [], "ended": None, "voided": None,
+                  "rand": {"scope": r.get("scope", ""), "commits": commits,
+                           "round": rand_game.game_round(commits, 2), "beacon_sig": None, "beacons": {},
+                           "reveals": {}}},
+            current_agent=participants[0], step_number=0, metadata={"participants": participants})
+
+    # the draw functions: what a stored signature gives
+    def to_move(self, data):                       # Public("first")
+        sig = rand_game.stored_sig(data, data["rand"]["round"])
+        if not sig or data.get("ended") or data.get("voided"):
+            return None
+        start = rand_game.pick(data["rand"]["scope"], "first", sig, 2)
+        return data["seats"][(start + len(data["moves"])) % 2]
+
+    def gate(self, data):                          # Turn("play")
+        sig = next((rand_game.stored_sig(data, r) for r in self.draw_rounds(data)), b"")
+        return rand_game.pick(data["rand"]["scope"], f"gate:{len(data['moves']) + 1}", sig, 3) + 1 if sig else None
+
+    def card(self, data, player):                  # Hidden("card"), once the player revealed its secret
+        sig, s = rand_game.sig_bytes(data), bytes.fromhex(data["rand"]["reveals"][player]["s"])
+        return rand.uint(rand.priv(data["rand"]["scope"], data["seats"].index(player), "card", sig, s)) % 3 + 1
+```
+
+`tests/test_beacon_declared.py` holds the whole game (its `validate_action`, `apply_action` and `is_terminal`) and
+plays it through the relay's routes.
+
+What the declaration says:
+
+- `table`: draws from the table's round, the latest round the players' commitments name. `Public(name)` is a draw
+  anybody computes from the round alone; `Hidden(name)` is one only its player computes (from the round and its own
+  committed secret) until it reveals the secret. The relay reads the round into the game when the table is full if
+  the play needs a public draw, and otherwise when the play has ended (`data["ended"]`), to settle;
+  `Public(name, at_end=True)` marks a public draw only the result needs.
+- `turn=Turn(action)`: a draw per turn. A signed move carries no time, so the move's **payload** names the round the
+  next turn draws from (`"round"`); the agent's tools fill it in. `log` (default `"moves"`) is the key of
+  `state.data` that lists the turns made, each `{"n", "by", "round", ...}`.
+- `creation`: public draws from a round the creator names in the config, with no commitments:
+  `Public("weights", round_key="weights_round", when="dealt")` is dealt Blotto's. A game declares creation draws or
+  draws from commitments, not both.
+- `words`: the few words of the shared refusals that name the game's own things (`rand_game.WORDS`).
+
+What `BeaconGame` answers from it, each one overridable:
+
+| Hook | From the declaration |
+|---|---|
+| `USES_RAND` | the game takes commitments (it declares `table` or `turn` draws) |
+| `beacon_round`, `with_beacon` | the round the relay must store now (the first of `draw_rounds` not stored), and where it is kept: `rand.beacon_sig`, and `rand.beacons` with a draw per turn |
+| `creation_round` | the round a creation draw names |
+| `first_to_move` | `Public("first")`: `[to_move(data)]`, `[]` until the draw is stored, so the relay tells only the drawn player "your turn" and does not name seat A in `session_started` |
+| `fill_move` | the declared turn action's payload gets its `round` |
+| `turn_watch` | the rounds the other players' turns named, for a client's own check |
+| `derived` | `draw` (the round the game waits on and whether it is stored) and, with a draw per turn, `name_round`; a game with a view of its own lays `self.draw_shown(data)` into it. Views are computed when served and never stored |
+
+And what the game calls where it checks a move or ends: `self.void_problem(data, payload)`,
+`self.not_dealt_problem(data)`, `self.turn_round_problem(data, round)` (the relay takes a round 3 to 40 rounds
+ahead of its clock, and later than the round named before it) and `self.lost_round_end(round, now, **extra)` in
+`is_terminal` while a round the game needs is not stored: the game waits, nobody is timed out, and only a round
+lost for good ends it with no result.
+
+Two things a declaration cannot say stay with the game: `to_move(data)` (who moves now, from the stored draw) and,
+for a game whose turns are not one list of moves or whose step may draw nothing, `draw_rounds(data)` (the rounds
+its next step draws from, in order). `modules/spillway.py` overrides it for a turn with one channel open (no gate
+is drawn), `modules/tesseract.py` for its sealed rounds of play.
+
+Set `REPLAY_WITH_RAND = True` and let `apply_action` raise on an illegal move: `verify` then replays the signed log
+on the stored beacons and compares the board, and BLS-checks every stored round. `modules/spillway.py` is the
+worked example: the opening, the first mover and one shut channel per turn are pure functions of the stored
+beacons, so `rand_problem` re-derives them and the replay compares the board. A game that waits on a draw names
+both players in `state.data["pending"]` until it knows who moves.
 
 ## Installing it on a relay
 
