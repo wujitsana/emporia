@@ -391,7 +391,10 @@ def test_one_agent_cannot_hold_more_than_its_share_of_websockets(monkeypatch):
 def test_the_relay_as_a_whole_caps_websockets(monkeypatch):
     from emporia import relay_server as rs
     monkeypatch.setattr(rs, "_WS_TOTAL", 2)
-    clients = [TestClient(rs.app, client=(f"203.0.113.{80 + i}", 8000 + i)) for i in range(3)]
+    # signed-in sockets (anonymous ones have half the total: test_relay_hardening_213)
+    monkeypatch.setattr(rs, "_ws_agent_id", lambda ws: ws.headers.get("x-test") or None)
+    clients = [TestClient(rs.app, client=(f"203.0.113.{80 + i}", 8000 + i), headers={"x-test": f"whole-{i}"})
+               for i in range(3)]
     with clients[0].websocket_connect("/ws/events"), clients[1].websocket_connect("/ws/events"):
         assert rs._WS_OPEN_TOTAL[0] == 2
         with pytest.raises(WebSocketDisconnect) as refused:

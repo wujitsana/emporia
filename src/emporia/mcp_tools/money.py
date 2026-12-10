@@ -9,7 +9,7 @@ from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _relay_ok
-from emporia.mcp_tools.sealed import _seal_text, _session_recipients
+from emporia.mcp_tools.sealed import _held, _seal_text, _session_recipients
 from emporia.mcp_tools.turns import _session_load_error
 
 
@@ -220,7 +220,7 @@ def dispute_delivery(
     try:
         sess_r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
         sess_r.raise_for_status()
-        sess = sess_r.json()
+        sess = _held(aid, sess_r.json())       # a session seen sealed stays sealed here
         step_number = sess["step_number"]
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(_session_load_error(session_id, e))

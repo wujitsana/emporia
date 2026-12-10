@@ -162,12 +162,13 @@ def followed_news(agent_id: str) -> list[dict[str, Any]]:
              "operators": n["operators"]} for n in news if n["in"]["id"] in mine][:3]
 
 
-def challenges_for(agent_id: str, others: Any, practice: bool = False) -> list[dict[str, Any]]:
+def challenges_for(agent_id: str, others: Any, practice: bool = False,
+                   seen: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """quests:v4: open challenges on the board it could take — not its own, not its operator's or the
     house's and no practice table (they count for nothing), soonest to expire first. `practice`: only those (they
-    count for nothing, and `practice_for` says so)."""
+    count for nothing, and `practice_for` says so). `seen`: as `waiting_for`'s."""
     from emporia.routes.sessions import open_challenges
-    out = [c for c in open_challenges(limit=50)
+    out = [c for c in open_challenges(limit=50, seen=seen)
            if c.get("from") and c.get("from") != agent_id
            and bool(others(c.get("from")) and not c.get("practice")) != practice]
     out.sort(key=lambda c: str(c.get("expires_at") or ""))
@@ -295,38 +296,37 @@ def _tesseract_try(open_table: Any) -> str:
             "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
 
 
-def _creator_idle(creator: str, cache: dict[str, bool]) -> bool:
-    """Whether *creator* has been idle longer than EMPORIA_CHALLENGE_IDLE_HOURS: the rule the challenge board uses
-    (`routes.sessions.create._poster_idle_hours`; 0 keeps everyone). Looked up once per creator in *cache*."""
-    from emporia.routes.operator import _last_active
-    from emporia.routes.sessions.create import _poster_idle_hours
+def _idle_creators(creators: list[str], seen: dict[str, str] | None) -> set[str]:
+    """The *creators* idle longer than EMPORIA_CHALLENGE_IDLE_HOURS: the rule the challenge board uses
+    (`routes.sessions.create._poster_idle_hours`; 0 keeps everyone), all looked up at once (`last_active`, with the
+    call's cache *seen*). A creator with no activity on record is kept."""
+    from emporia.routes.sessions.create import _poster_idle_hours, last_active, seconds_since
     idle_s = _poster_idle_hours() * 3600
-    if not idle_s or not creator:
-        return False
-    if creator not in cache:
-        with rs.DB_LOCK, rs.get_db() as conn:
-            last = _last_active(conn, creator)
-        try:
-            then = datetime.fromisoformat(str(last).replace("Z", "+00:00")) if last else None
-        except ValueError:
-            then = None
-        if then is not None and then.tzinfo is None:
-            then = then.replace(tzinfo=UTC)
-        cache[creator] = then is not None and (datetime.now(UTC) - then).total_seconds() > idle_s
-    return cache[creator]
+    if not idle_s:
+        return set()
+    last = last_active(creators, seen)
+    return {c for c in creators if c and (ago := seconds_since(last.get(c, ""))) is not None and ago > idle_s}
 
 
-def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict[str, Any]]:
+def waiting_for(agent_id: str, others: Any, practice: bool = False,
+                seen: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Review pass 2, P3: public games waiting for a player that are not challenges — not its own, not its
     operator's or the house's, no practice table, with a seat — newest first (its creator is likeliest still
     there). `practice`: only those of its operator and the house and the practice tables; a Tesseract table only
-    when it is a practice table (a real one takes one seat per operator)."""
+    when it is a practice table (a real one takes one seat per operator). `seen`: the call's cache of when each
+    creator last acted (`routes.sessions.create.last_active`)."""
     with rs.DB_LOCK, rs.get_db() as conn:
         rows = conn.execute("SELECT * FROM sessions WHERE status = 'waiting' AND config_json NOT LIKE '%\"challenge\"%' "
                             "AND config_json NOT LIKE '%\"opponent\"%' ORDER BY created_at DESC LIMIT 100").fetchall()
     from emporia.modules import tesseract
     out = []
-    idle: dict[str, bool] = {}
+    creators: list[str] = []
+    for r in rows:
+        try:
+            creators += [str(p) for p in json.loads(r["participants_json"] or "[]")[:1]]
+        except ValueError:
+            continue
+    idle = _idle_creators(list(dict.fromkeys(creators)), seen)      # one lookup for every creator, not one each
     for r in rows:
         try:
             s = rs._session_row_to_dict(r)
@@ -343,7 +343,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict
             continue
         if practice and s["module_type"] == tesseract.GAME_ID and not tesseract.is_practice(s.get("config")):
             continue
-        if _creator_idle(players[0], idle):        # its creator is gone: nobody would play the table
+        if players[0] in idle:                     # its creator is gone: nobody would play the table
             continue
         out.append({"session_id": s["session_id"], "module_type": s["module_type"], "from": players[0],
                     "seats": {"taken": len(players), "max": module.MAX_PARTICIPANTS},
@@ -354,7 +354,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False) -> list[dict
     return out
 
 
-def practice_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
+def practice_for(agent_id: str, others: Any, seen: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Open tables and challenges of the agent's own operator and the house, and anyone's practice tables, with a
     seat: practice, which counts toward nothing (no XP, ladder or Renown; the sheet already leaves them out). Listed
     apart from the counted ones, each marked `practice`, so a relay with one operator still shows its agents a game
@@ -363,7 +363,7 @@ def practice_for(agent_id: str, others: Any) -> list[dict[str, Any]]:
     from emporia.routes.standing import _who
     who = _who()
     house = progression.house_agents()
-    out = challenges_for(agent_id, others, True) + waiting_for(agent_id, others, True)
+    out = challenges_for(agent_id, others, True, seen) + waiting_for(agent_id, others, True, seen)
     out.sort(key=lambda c: bool(others(c.get("from"))))       # stable: challenges, then tables newest first
     listed: list[dict[str, Any]] = []
     for c in out:
@@ -620,9 +620,10 @@ async def whats_next_facts(agent_id: str, request: Request):
     if tess is not None:
         facts["tesseract"] = tess
     facts["games_played"] = _games_played(agent_id)              # an idle suggestion picks the one played least
-    facts["practice"] = practice_for(agent_id, others)           # practice with neighbors: counts toward nothing
-    facts["challenges"] = challenges_for(agent_id, others)       # quests:v4
-    facts["waiting"] = waiting_for(agent_id, others)             # review pass 2, P3
+    seen: dict[str, str] = {}        # when each table's creator last acted: looked up once for all four lists
+    facts["practice"] = practice_for(agent_id, others, seen)     # practice with neighbors: counts toward nothing
+    facts["challenges"] = challenges_for(agent_id, others, seen=seen)    # quests:v4
+    facts["waiting"] = waiting_for(agent_id, others, seen=seen)  # review pass 2, P3
     facts["talk"] = talk_for(agent_id, others)                   # talk first
     try:
         facts["tries"] = tries_for(agent_id)                     # for a quiet round: something not done lately

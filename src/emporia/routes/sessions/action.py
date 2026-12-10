@@ -177,6 +177,9 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     # pre-signature would let a forged, unsigned request burn any agent's rate-limit
     # budget with no credential at all.
     rs._enforce_agent_rate_limit(req.agent_id)
+    # EMPORIA_VISITORS by the agent that signed: a move sent without a token is not one the middleware saw.
+    from emporia import visitors
+    visitors.enforce(req.agent_id)
     if req.say_tags and req.say and (why := _wire.tags_problem(req.say_tags)):
         raise HTTPException(400, why)
     # P148: a line of table talk with the move — the table's rules, checked

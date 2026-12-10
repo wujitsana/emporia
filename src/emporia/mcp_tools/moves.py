@@ -16,7 +16,7 @@ from emporia.wire import path_id as _seg
 from emporia.mcp_tools import game_handlers
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _relay_ok
-from emporia.mcp_tools.sealed import _seal_text, _session_recipients
+from emporia.mcp_tools.sealed import _held, _seal_text, _session_recipients
 from emporia.mcp_tools.session_guards import _runner_only_refusal
 from emporia.mcp_tools.turns import (
     _await_gate,
@@ -154,6 +154,7 @@ def submit_action(
         data = (sess.get("state") or {}).get("data") or {}
         if why := _move_problem(sess.get("module_type", ""), data, dict(payload or {}), aid):
             return fail(f"not a legal {action_type} in the game as it stands now: {why}. {_NOTHING_SENT}")
+    sess = _held(aid, sess)          # a session seen sealed stays sealed here, whatever the relay says now
     try:
         action_payload = dict(payload or {})
         # P149: a private session's free text, sealed to its players here,

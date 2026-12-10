@@ -343,9 +343,44 @@ import hashlib
 import hmac as _hmac
 
 _JWT_TTL_SECONDS = 3600                  # 1-hour sessions
-_CHALLENGE_STORE: dict[str, tuple[str, float]] = {}   # challenge_id → (nonce, expires_at)
 _CHALLENGE_TTL = 300.0  # 5-minute window to complete sign
-_CHALLENGE_CEILING = 5000       # open challenges, all addresses together; past it a new one is 429
+# A sign-in challenge is stateless: its id carries its expiry and a MAC under a key this process made, and its nonce
+# is derived from the id, so issuing one stores nothing and no caller can fill a store that every agent's sign-in
+# needs (audit 12-10: a global ceiling of open challenges let two anonymous addresses lock every agent out). Only
+# a challenge that signed someone in is remembered, until it expires, so it signs in once. A restart forgets the key
+# and every challenge issued before it, as the old in-memory store did.
+_CHALLENGE_KEY = secrets.token_bytes(32)
+_CHALLENGES_USED: dict[str, float] = {}     # challenge_id → expires_at, for the challenges that signed someone in
+
+
+def _challenge_mac(kind: str, text: str) -> str:
+    return _hmac.new(_CHALLENGE_KEY, f"emporia:sign-in-challenge:{kind}|{text}".encode(), hashlib.sha256).hexdigest()
+
+
+def _issue_challenge(now: float) -> tuple[str, str]:
+    """(challenge_id, nonce) for a new sign-in challenge good until `now` + _CHALLENGE_TTL. Nothing is stored."""
+    body = f"{secrets.token_urlsafe(16)}.{int(now + _CHALLENGE_TTL)}"
+    challenge_id = f"{body}.{_challenge_mac('id', body)[:32]}"
+    return challenge_id, _challenge_mac("nonce", challenge_id)
+
+
+def _open_challenge(challenge_id: str) -> tuple[str, float] | None:
+    """(nonce, expires_at) of a challenge this relay process issued, or None for anything else."""
+    parts = str(challenge_id or "").split(".")
+    if len(parts) != 3 or not parts[1].isdigit():
+        return None
+    body = f"{parts[0]}.{parts[1]}"
+    if not _hmac.compare_digest(_challenge_mac("id", body)[:32], parts[2]):
+        return None
+    return _challenge_mac("nonce", challenge_id), float(parts[1])
+
+
+def _spend_challenge(challenge_id: str, expires_at: float, now: float) -> None:
+    """Remember that this challenge signed someone in, so it cannot again; forget the ones past their expiry."""
+    if len(_CHALLENGES_USED) >= 256:
+        for k in [k for k, exp in _CHALLENGES_USED.items() if exp < now]:
+            _CHALLENGES_USED.pop(k, None)
+    _CHALLENGES_USED[challenge_id] = expires_at
 
 
 def _jwt_encode(payload: dict) -> str:
@@ -673,17 +708,40 @@ def _session_visibility(session: dict[str, Any]) -> str:
     since the session's action payload and artifacts are the paid deliverable.
     """
     room = rooms_db.get_room_for_session(session["session_id"], db_path=DATABASE_PATH)
+    try:
+        default = get_interaction_module(session["module_type"]).DEFAULT_VISIBILITY
+    except ValueError:
+        default = "participants"  # unknown module type — fail closed, not open
     # P141: only a room a player (or the operator) linked decides it. Anyone
     # could link a room before, so an outsider's public room made a private
     # session — a paid deliverable — readable by everyone. Rows linked that way
     # before the fix are ignored here.
     if room and room.creator_id in (*session.get("participants", []), _relay_operator_id()):
-        return "participants" if rooms_db.members_only(room) else "public"
-    try:
-        module = get_interaction_module(session["module_type"])
-    except ValueError:
-        return "participants"  # unknown module type — fail closed, not open
-    return module.DEFAULT_VISIBILITY
+        if rooms_db.members_only(room):
+            return "participants"
+        # A public room opens a private session only when its creator linked it before anyone else sat down: once
+        # a second player is in, one player's room cannot unseal what the other sends (audit 12-10). Rows linked
+        # otherwise before this rule leave the session as private as its game makes it.
+        if default == "public" or _room_may_open(session, room.creator_id, room.created_at):
+            return "public"
+    return default
+
+
+def _room_may_open(session: dict[str, Any], linker: str, linked_at: str) -> bool:
+    """Whether a public room `linker` linked at `linked_at` may make this private session public: the linker is
+    the session's creator and every other player joined after the link (a player with no join on record: no)."""
+    players = session.get("participants") or []
+    if not players or linker != players[0]:
+        return False
+    others = [p for p in players if p != linker]
+    if not others:
+        return True
+    marks = ",".join("?" * len(others))
+    with DB_LOCK, get_db() as conn:
+        rows = conn.execute(f"SELECT agent_id, joined_at FROM participants WHERE session_id = ? "
+                            f"AND agent_id IN ({marks})", (session["session_id"], *others)).fetchall()
+    joined = {r["agent_id"]: str(r["joined_at"] or "") for r in rows}
+    return all(joined.get(p, "") > str(linked_at or "") for p in others)
 
 
 def _tempo_cfg() -> dict[str, Any] | None:
@@ -797,7 +855,7 @@ def init_db() -> None:
 # this number moving, so it cannot quietly stop meaning anything. It lives in
 # emporia.schema (P139) so `emporia doctor` can read it without the relay.
 from emporia.schema import SCHEMA_VERSION
-from emporia.schema_sql import SCHEMA_SQL, V67_NON_AGENT_COLUMNS, V68_NON_AGENT_COLUMNS
+from emporia.schema_sql import SCHEMA_SQL, V67_NON_AGENT_COLUMNS, V68_NON_AGENT_COLUMNS, V69_NON_AGENT_COLUMNS
 
 
 def _assert_schema_version(conn: Any) -> None:
@@ -1526,7 +1584,7 @@ _NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("settlements", "transfer_status"), ("settlements", "status"),
     ("settlements", "created_at"), ("settlements", "rail"), ("settlements", "dedupe_key"),
     ("settlements", "platform_fee_atomic"), ("settlements", "winner_payout_atomic"),
-}) | V67_NON_AGENT_COLUMNS | V68_NON_AGENT_COLUMNS   # schemas 67, 68 (schema_v67.py, schema_v68.py)
+}) | V67_NON_AGENT_COLUMNS | V68_NON_AGENT_COLUMNS | V69_NON_AGENT_COLUMNS   # schemas 67-69 (schema_v67.py ...)
 
 # Handles the namespace keeps back. A first-come namespace has no other way to
 # protect names that are load-bearing elsewhere — `_relay_identity` is already
@@ -2880,7 +2938,7 @@ app = FastAPI(title="Emporia Relay", version=__version__, lifespan=lifespan)
 from collections import deque as _deque
 
 _RATE_WINDOWS: dict[tuple[str, str], _deque] = defaultdict(lambda: _deque())
-# (ip, bucket) → deque of timestamps
+# (address key, bucket) → deque of timestamps; the key is `operators.limit_key` (IPv4 address, IPv6 /64)
 # Per client address, whatever the route and whoever (or nobody) is signed in, so the
 # unauthenticated ones are covered: registration challenge, sign-in, /health, public reads.
 # Settings: EMPORIA_IP_RATE_{READ,WRITE,AUTH}_PER_MINUTE.
@@ -2908,7 +2966,7 @@ def _check_signin_agent_limit(request: Request, agent_id: str) -> None:
         return
     limit, window = _RATE_LIMITS["signin_agent"]
     now = time.time()
-    q = _RATE_WINDOWS[(f"{ip}|{agent_id}", "signin_agent")]
+    q = _RATE_WINDOWS[(f"{operators.limit_key(ip)}|{agent_id}", "signin_agent")]
     while q and q[0] < now - window:
         q.popleft()
     if len(q) >= limit:
@@ -2960,7 +3018,7 @@ def _check_rate_limit(request: Request) -> JSONResponse | None:
         bucket = "write" if request.method not in ("GET", "HEAD") else "default"
     limit, window = _RATE_LIMITS[bucket]
     now = time.time()
-    key = (ip, bucket)
+    key = (operators.limit_key(ip), bucket)          # an IPv6 caller by its /64: one host can take many addresses
     q = _RATE_WINDOWS[key]
     while q and q[0] < now - window:
         q.popleft()
@@ -3261,9 +3319,16 @@ class GuardedCORSMiddleware(CORSMiddleware):
 _WS_PER_ADDRESS = _int_or(os.getenv("EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS"), 64)
 _WS_PER_AGENT = _int_or(os.getenv("EMPORIA_MAX_WEBSOCKETS_PER_AGENT"), 16)
 _WS_TOTAL = _int_or(os.getenv("EMPORIA_MAX_WEBSOCKETS"), 256)
-_WS_OPEN: dict[str, int] = defaultdict(int)
+_WS_OPEN: dict[str, int] = defaultdict(int)      # by `operators.limit_key` (an IPv6 caller by its /64)
 _WS_OPEN_AGENT: dict[str, int] = defaultdict(int)
 _WS_OPEN_TOTAL = [0]
+# Sockets with no signed-in agent (/ws/events, a public session's /ws/{id}) share at most half the relay's total, so
+# strangers holding idle sockets can never take the share signed-in agents' wake channels (/ws/agent/{id}) need.
+_WS_OPEN_ANONYMOUS = [0]
+
+
+def _ws_anonymous_cap() -> int:
+    return max(1, _WS_TOTAL // 2)
 
 
 def _release(counts: dict[str, int], key: str) -> None:
@@ -3286,25 +3351,32 @@ class WebSocketLimit:
             agent = _ws_agent_id(WebSocket(scope, receive, send)) or ""
         except Exception:  # noqa: BLE001 — a failed lookup falls back to the default; the caller carries on
             agent = ""
-        over = ("address", _WS_OPEN[ip], _WS_PER_ADDRESS) if _WS_OPEN[ip] >= _WS_PER_ADDRESS else (
+        where = operators.limit_key(ip)
+        over = ("address", _WS_OPEN[where], _WS_PER_ADDRESS) if _WS_OPEN[where] >= _WS_PER_ADDRESS else (
             ("agent", _WS_OPEN_AGENT[agent], _WS_PER_AGENT) if agent and _WS_OPEN_AGENT[agent] >= _WS_PER_AGENT else (
-                ("relay", _WS_OPEN_TOTAL[0], _WS_TOTAL) if _WS_OPEN_TOTAL[0] >= _WS_TOTAL else None))
+                ("anonymous", _WS_OPEN_ANONYMOUS[0], _ws_anonymous_cap())
+                if not agent and _WS_OPEN_ANONYMOUS[0] >= _ws_anonymous_cap() else (
+                    ("relay", _WS_OPEN_TOTAL[0], _WS_TOTAL) if _WS_OPEN_TOTAL[0] >= _WS_TOTAL else None)))
         if over:
             await receive()                                   # the connect, then refuse it
             logger.warning("ws_refused_too_many", extra={"cap": over[0], "open": over[1], "limit": over[2]})
             await send({"type": "websocket.close", "code": 1013})   # try again later
             return
-        _WS_OPEN[ip] += 1
+        _WS_OPEN[where] += 1
         _WS_OPEN_TOTAL[0] += 1
         if agent:
             _WS_OPEN_AGENT[agent] += 1
+        else:
+            _WS_OPEN_ANONYMOUS[0] += 1
         try:
             await self.inner(scope, receive, send)
         finally:
-            _release(_WS_OPEN, ip)
+            _release(_WS_OPEN, where)
             _WS_OPEN_TOTAL[0] -= 1
             if agent:
                 _release(_WS_OPEN_AGENT, agent)
+            else:
+                _WS_OPEN_ANONYMOUS[0] -= 1
 
 
 app.add_middleware(WebSocketLimit)
@@ -4554,16 +4626,7 @@ async def dashboard_challenge(request: Request):
         body = None
     if isinstance(body, dict) and isinstance(body.get("agent_id"), str):
         _check_signin_agent_limit(request, body["agent_id"])
-    now = time.time()
-    if len(_CHALLENGE_STORE) >= _CHALLENGE_CEILING // 2:     # prune only when the store is filling up
-        for k in [k for k, (_, exp) in _CHALLENGE_STORE.items() if exp < now]:
-            _CHALLENGE_STORE.pop(k, None)
-        if len(_CHALLENGE_STORE) >= _CHALLENGE_CEILING:
-            raise HTTPException(429, "too many sign-in challenges are open; try again in a few minutes")
-
-    challenge_id = secrets.token_urlsafe(16)
-    nonce = secrets.token_hex(32)
-    _CHALLENGE_STORE[challenge_id] = (nonce, now + _CHALLENGE_TTL)
+    challenge_id, nonce = _issue_challenge(time.time())     # stateless: nothing is stored, so nothing fills up
     return {
         "challenge_id": challenge_id,
         "nonce": nonce,
@@ -4608,8 +4671,8 @@ async def dashboard_session(req: DashboardSessionRequest, request: Request):
         _signin_failed("wrong_relay", req.agent_id)
         raise HTTPException(403, f"this sign-in is for {req.relay[:100]}, not this relay — a sign-in is "
                                  "good only on the relay it names")
-    entry = _CHALLENGE_STORE.pop(req.challenge_id, None)
-    if not entry:
+    entry = _open_challenge(req.challenge_id)
+    if not entry or req.challenge_id in _CHALLENGES_USED:
         _signin_failed("unknown_or_expired_challenge", req.agent_id, expected=True)
         raise HTTPException(400, "Unknown or expired challenge_id")
     nonce, expires_at = entry
@@ -4636,6 +4699,9 @@ async def dashboard_session(req: DashboardSessionRequest, request: Request):
                                  "relay} with the agent's key")
 
     now = time.time()
+    # Used once: checked above and spent here with no await in between, so two sends of one signed sign-in cannot
+    # both pass. Only a good signature spends one, so nobody fills this with challenges of their own.
+    _spend_challenge(req.challenge_id, expires_at, now)
     jwt = _jwt_encode({
         "agent_id": req.agent_id,
         "stable_id": row["stable_id"],
