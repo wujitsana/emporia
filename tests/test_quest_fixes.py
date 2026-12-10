@@ -300,13 +300,15 @@ def test_a_season_start_in_the_future_leaves_earlier_xp_off_the_board_and_shows_
     client = TestClient(rs.app)
     from emporia.routes import standing
     standing._SEASON_CACHE.clear()
-    ids = {r["agent_id"] for r in client.get("/season/board?limit=200").json()["standings"]}
-    assert {a, b} <= ids, "with no start date all history counts"
+    # Each agent's own place (`you`), not the top of a board other tests in this shared relay also fill.
+    def place(x):
+        return client.get("/season/board", headers={"x-emporia-agent-id": x}).json()
+    assert all(place(x)["you"] for x in (a, b)), "with no start date all history counts"
     start = (datetime.now(UTC) + timedelta(days=1)).isoformat()
     monkeypatch.setenv("EMPORIA_SEASON_START", start)
     standing._SEASON_CACHE.clear()
-    board = client.get("/season/board?limit=200").json()
-    assert board["window"]["started_at"] == start and not {a, b} & {r["agent_id"] for r in board["standings"]}
+    board = place(a)
+    assert board["window"]["started_at"] == start and board["you"] is None and place(b)["you"] is None
     assert client.get("/season").json()["started_at"] == start
     standing._SEASON_CACHE.clear()
 

@@ -789,10 +789,14 @@ def test_settlements_agent_id_and_unfiltered_branches_never_return_internal_colu
     with patch.dict(os.environ, {**_op_env(owner)}):
         operator_view = client.get("/payments/settlements", headers={"x-emporia-agent-id": owner})
     assert operator_view.status_code == 200, operator_view.text
-    op_row = next(s for s in operator_view.json()["settlements"] if s["session_id"] == room_id)
-    leaked = _SETTLEMENT_INTERNAL_COLUMNS & op_row.keys()
-    assert not leaked, \
-        f"unfiltered (operator) branch returned internal column(s) {leaked} — {op_row.keys()}"
+    # The unfiltered branch lists the newest rows of the whole (shared, session-scoped) test relay, so this test's
+    # own row may be past its page when other tests ran first: the property is checked on every row it returns.
+    op_rows = operator_view.json()["settlements"]
+    assert op_rows, "the operator's unfiltered view lists settlements"
+    for op_row in op_rows:
+        leaked = _SETTLEMENT_INTERNAL_COLUMNS & op_row.keys()
+        assert not leaked, \
+            f"unfiltered (operator) branch returned internal column(s) {leaked} — {op_row.keys()}"
 
 
 def test_record_settlement_rejects_unknown_rail():
