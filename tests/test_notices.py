@@ -3,6 +3,7 @@ list, the daily message and the opt-in job. Nothing here starts Hermes, a gatewa
 import importlib.util
 import json
 import os
+import re
 import sys
 import types
 from datetime import datetime
@@ -143,8 +144,8 @@ def test_whats_next_gets_a_notice_when_the_pin_moved_and_the_runtime_did_not(tmp
     from emporia import plugin_notice
     prof, root = _moved_world(tmp_path, head="b" * 40, pinned="a" * 40)
     line = plugin_notice.stale_notice(str(prof / ".env"), root)
-    from emporia import __version__
-    assert line.startswith(f"Emporia's plugin moved to {__version__} (aaaaaaaaaaaa): run `hermes emporia update`")
+    assert line.startswith(plugin_notice.NOTICE_START) and "`hermes emporia update`" in line
+    assert "aaaaaaaaaaaa" not in line and not re.search(r"\d\.\d", line)      # no release, no commit for the agent
     assert "\n" not in line and "http" not in line
 
 

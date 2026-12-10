@@ -4,8 +4,8 @@ A game is addressed by its session: a Tesseract table is its session id, and a r
 (`session_id="lore"`, or any other game the relay lists in `GET /games`: `World`, the default handler, plays it from
 what the relay declares, so a game added to a relay needs no plugin code). The
 session tools (`get_session`, `commit_move`, `reveal_move`, `join_session`) look the game up here and hand over to its
-handler; a session no handler knows is played by the tools' own code. The relay's routes and bodies are unchanged (a
-2.1.1 agent plays the same tables and chapters), and so are the guards: they are keyed by tool name, and the four tools
+handler; a session no handler knows is played by the tools' own code. The relay's routes and bodies are unchanged (an
+older agent plays the same tables and chapters), and so are the guards: they are keyed by tool name, and the four tools
 are game moves or reads in every turn class, as the three they replace were.
 
 What belongs to a handler, not to the tools: a game that has no runner refusal and no 15-character rationale rule

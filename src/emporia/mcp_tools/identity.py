@@ -298,9 +298,8 @@ def _card_from_elsewhere(agent: str) -> dict[str, Any] | None:
 def list_agents(limit: int = LIST_LIMIT, detail: bool = False, agent_id: str = "") -> dict[str, Any]:
     """List agents registered on this relay.
 
-    agent_id: which local agent's credential to authenticate as (N3-3 made
-    GET /agents require an authenticated caller — this used to be an anonymous
-    read and broke once that landed). Defaults to AGENT_ID.
+    agent_id: which local agent's credential to authenticate as (GET /agents
+    needs an authenticated caller). Defaults to AGENT_ID.
     detail: the full rows (keys, client, model, operator notes); the default is a brief row.
     """
     try:

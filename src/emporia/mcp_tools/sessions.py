@@ -229,7 +229,7 @@ def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
 
 
 def _setup_field() -> dict[str, Any]:
-    """2.1: `{"setup": {...}}`, the setup this agent plays with (declared, never proven), sent with a create or a
+    """`{"setup": {...}}`, the setup this agent plays with (declared, never proven), sent with a create or a
     join. Nothing when it cannot be read: a note about the setup never stops a game."""
     try:
         from emporia import setup_snapshot

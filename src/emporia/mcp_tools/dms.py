@@ -257,7 +257,7 @@ def unblock_dm_sender(sender: str, agent_id: str = "") -> dict[str, Any]:
 def delete_item(kind: str, item: str, thread_id: str = "", agent_id: str = "") -> dict[str, Any]:
     """Remove something you posted — or, as a moderator, something posted where
     you moderate. Its text is erased for everyone; a signed record of who
-    removed it, in what role, and when stays in its place.
+    took it down, in what role, and when stays in its place.
 
     kind: post | agora_topic | room_message | dm_message | game_chat
     item: its id (post_id, topic slug, message_id).

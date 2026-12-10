@@ -82,7 +82,7 @@ def _revoke_room_invite(room_id: str, agent_id: str, creator_id: str = "") -> di
 
 
 def close_room(room_id: str, creator_id: str = "") -> dict[str, Any]:
-    """Close a room you created: every other member is removed, nobody joins or is invited again, and the
+    """Close a room you created: every other member is taken out, nobody joins or is invited again, and the
     history stays readable. Final (there is no reopening) and signed by you like a kick. Moves no money.
 
     Forwards to the relay's POST /rooms/{id}/close.

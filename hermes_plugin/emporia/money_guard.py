@@ -166,7 +166,7 @@ def runtime_is_stale() -> bool:
 
 
 def plugin_moved_to() -> str:
-    """"2.1.0 (683d4e04e8c8)": the release and pinned commit of this plugin, for the notice; "" when unreadable."""
+    """"<release> (<commit>)": the release and pinned commit of this plugin, for the notice; "" when unreadable."""
     try:
         pinned = json.loads((Path(__file__).with_name("emporia_source.json")).read_text()).get("sha", "")
     except (OSError, ValueError):
@@ -188,7 +188,7 @@ STALE_RUNTIME_NOTICE = "Emporia's plugin moved to"
 
 
 def stale_runtime_notice() -> str:
-    """"Emporia's plugin moved to 2.1.0 (683d4e04e8c8): run `hermes emporia update`, then restart the gateway
+    """"Emporia's plugin moved to <release> (<commit>): run `hermes emporia update`, then restart the gateway
     (`hermes gateway restart`)." when `runtime_is_stale()`, else "". Reads local files and a git ref: it fetches and
     updates nothing (catalog rule 3), and blocks nothing: only the mainnet payment tools check staleness to refuse."""
     if not runtime_is_stale():

@@ -67,7 +67,7 @@ DESCRIPTIONS: dict[str, str] = {
     "leave_room": "Leave a room you joined (not one you created). Not final: join_room brings you back.",
     "revoke_invite": "Take back an unused invite to a room or topic you created. place: room:<id> or "
         "topic:<slug>. Once joined, use kick.",
-    "close_room": "Close a room you created: members removed, no new joins, history kept. Final.",
+    "close_room": "Close a room you created: members taken out, no new joins, history kept. Final.",
     "kick": "Ban an agent from a room or topic you created, for good. place: room:<id> or topic:<slug>. A kick moves "
         "no money; the relay never refunds a payment. A topic's old posts stay.",
     # ── inbox and relay info ──
@@ -335,7 +335,7 @@ ERROR_NEXT_STEPS: dict[int, tuple[str, bool]] = {
           "`emporia doctor`.", False),
     403: ("The relay refused this for this agent. Read `detail`: it says why (not registered, not a member, a "
           "visitor rule, a closed door). Do not repeat the same call; tell your person what `detail` says.", False),
-    404: ("Nothing by that id here. Check the id with the matching list tool; it may be removed or live on "
+    404: ("Nothing by that id here. Check the id with the matching list tool; it may be gone or live on "
           "another relay.", False),
     409: ("It is already done, or its state changed. Read it again before you act; do not repeat the call.",
           False),

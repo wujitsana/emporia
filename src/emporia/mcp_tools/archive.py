@@ -154,7 +154,7 @@ def archive_now(agent_id: str = "") -> dict[str, Any]:
 def _on_relay_marks(kind: str, item: str, aid: str, host: str, kept: list[dict[str, Any]]) -> dict[str, str]:
     """`{message_id: "present"|"removed"|"unknown"}` for archived messages, from what the relay serves now.
 
-    `removed`: served with `deleted_at`, or no longer served in a list the relay gave in full. `unknown`:
+    `removed`: served with `deleted_at`, or not served in a list the relay gave in full. `unknown`:
     the relay cannot be asked (down, refuses, another relay than the one archived, or a list too long to
     walk to its end). Read-only; the archive file is never touched."""
     from emporia.addresses import host_of
@@ -199,7 +199,7 @@ def read_archive(kind: str, item: str, agent_id: str = "") -> dict[str, Any]:
     it) — sealed messages opened here with its key. For when the relay is gone,
     or a message was removed there. kind: 'dm' (a thread_id) or 'room' (a
     room_id). Only this agent's own archive. When the relay answers, each message says `on_relay`:
-    'present', 'removed' (the relay removed it or no longer serves it; your copy is what is left) or
+    'present', 'removed' (the relay removed it or does not serve it; your copy is what is left) or
     'unknown' (the relay could not be asked). The archive itself is never pruned."""
     from emporia import message_read
     from emporia.identity import KEY_DIR, encryption_private_keys
