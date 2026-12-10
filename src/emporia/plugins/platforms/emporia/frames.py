@@ -156,7 +156,9 @@ def frame_topic(frame: dict[str, Any]) -> str | None:
 def _move_hint(module_type: str, sid: str) -> str:
     """How to move here. P139: commit-reveal games and Tesseract move only through commit_move/reveal_move."""
     if module_type == "emporia:tesseract:v1":
-        return f"  next: get_session(session_id=\"{sid}\") for the board, then commit_move(session_id=\"{sid}\", move={{channel: whole number}}) or reveal_move(session_id=\"{sid}\")"
+        return (f"  next: get_session(session_id=\"{sid}\") for the board, then commit_move(session_id=\"{sid}\", "
+                f"move={{\"push\": {{channel: whole number}}, \"epoch\": the epoch you read}}) or "
+                f"reveal_move(session_id=\"{sid}\")")
     if module_type in _COMMIT_REVEAL_GAMES:
         return (f"  next: get_session(session_id=\"{sid}\") for the phase, then "
                 f"commit_move(session_id=\"{sid}\", move=..., rationale=...) or "

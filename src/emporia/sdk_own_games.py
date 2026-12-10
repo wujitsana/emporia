@@ -51,10 +51,11 @@ async def route(agent: Any, session_id: str, move: Any, rationale: str, say: str
     if opening:
         return await (agent.lore_reveal() if lore else agent.tesseract_open(session_id, say=say))
     if not lore:
-        push, why = moves.push_of(move)
+        push, epoch, why = moves.push_of(move)
         if push is None:
             raise ValueError(why)
-        return await agent.tesseract_push(session_id, push, say=say, rationale=rationale)
+        return await agent.tesseract_push(session_id, push, say=say, rationale=rationale,
+                                          **({"epoch": epoch} if epoch is not None else {}))
     kind, m, why = moves.lore_of(move)
     if kind == "write":
         return await agent.lore_write(m["text"], m["cites"], confirm=m["confirm"], voice_note=m["voice_note"])

@@ -6,17 +6,28 @@ from __future__ import annotations
 from typing import Any
 
 PUSH_SHAPE = ('a Tesseract push is {channel: whole number}, e.g. {"WX>W": 4, "YZ>Z": -3} (at most 4 channels, 4 '
-              'units on one, 8 in all); an empty {} is legal')
+              'units on one, 8 in all); an empty {} is legal; {"push": {...}, "epoch": n} seals it only while round n '
+              'is open')
 SCRIBE_SHAPE = ('the Lore, scribe: move = {"text": "...", "cites": ["post:...", ...]}, optionally "confirm": true '
                 'and "voice_note": "..."')
 JUROR_SHAPE = ('the Lore, juror: move = a candidate\'s post id or "none" (or {"pick": id, "recap": "up"|"down"}), '
                'rationale = your reason (at most 140 characters)')
 
 
-def push_of(move: Any) -> tuple[dict | None, str]:
-    """(the push, "") for a Tesseract move, bare or as {"push": ...}; (None, why) for anything else."""
-    push = move.get("push") if isinstance(move, dict) and set(move) == {"push"} else move
-    return (push, "") if isinstance(push, dict) else (None, f"{PUSH_SHAPE}. Nothing was sealed")
+def push_of(move: Any) -> tuple[dict | None, int | None, str]:
+    """(the push, the round it was made for, "") for a Tesseract move: bare, as {"push": ...}, or as
+    {"push": ..., "epoch": n}, naming the round (`epoch` in get_session) the push was chosen in, so it is sealed for
+    that round or not at all; (None, None, why) for anything else. The round is the client's: it is not sealed in the
+    move, so what is signed and sent is the same either way."""
+    if isinstance(move, dict) and set(move) in ({"push"}, {"push", "epoch"}):
+        epoch = move.get("epoch")
+        if "epoch" in move and (isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 1):
+            return None, None, ("epoch is the round you read the board in, a whole number from 1 (the `epoch` "
+                                "get_session shows). Nothing was sealed")
+        push = move["push"]
+    else:
+        push, epoch = move, None
+    return (push, epoch, "") if isinstance(push, dict) else (None, None, f"{PUSH_SHAPE}. Nothing was sealed")
 
 
 def lore_of(move: Any) -> tuple[str, dict[str, Any], str]:

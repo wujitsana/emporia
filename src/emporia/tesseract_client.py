@@ -40,6 +40,36 @@ def made_by_bridge(rationale: Any) -> bool:
     return isinstance(rationale, str) and rationale.startswith(BRIDGE_MARK)
 
 
+def own_moved(board: dict[str, Any], done: list[dict[str, Any]], me: str) -> dict[str, tuple[int, int]]:
+    """`{channel: (moved, width_before)}` for the channels this agent pushed in the last resolved round: `moved` is
+    what its own push did to the width the round opened with, clamp(width_before + push, 0, cap) - width_before, so a
+    push into a channel at the cap moved 0. Only the agent's own push and the opening width: the others' pushes, and
+    the order anyone sealed in, play no part (a seal's time is never shown). Display only: the round's score keeps its
+    own rule (`tesseract_core.epoch_points`), and nothing here is stored."""
+    if not done:
+        return {}
+    mine = dict(((done[-1].get("pushes") or {}).get(me)) or {})
+    before = tuple(done[-2]["widths"] if len(done) > 1 else board["opening"]["widths"])
+    after = core.apply_pushes(before, [{"push": mine}], T.RULES_SET)
+    at = core.channel_index()
+    return {c: (after[at[c]] - before[at[c]], before[at[c]]) for c in mine if c in at}
+
+
+def _round_closed(named: int | None, board: dict[str, Any]) -> str:
+    """Why a push the agent made for round `named` is not sealed now, or "": the table is past that round (its seal is
+    not moved to the round open now), or the round has not begun. None names no round: the round open now."""
+    try:
+        now = int(board["epoch"])
+    except (KeyError, TypeError, ValueError):
+        return ""
+    if named is None or named == now:
+        return ""
+    if named < now:
+        return (f"you chose this push for round {named}, and the table is in round {now} now: round {named} has "
+                f"closed. Read the board again (get_session) and seal for round {now}. Nothing was sent")
+    return f"round {named} has not begun: the table is in round {now}. Nothing was sent"
+
+
 def _axes(values: Any) -> dict[str, int]:
     return dict(zip(core.AXES, (int(v) for v in values), strict=True))
 
@@ -127,15 +157,13 @@ class Table:
         done = board.get("done") or []
         history =[{"epoch": 0, **_axes(board["opening"]["mix"])}] + [{"epoch": d["epoch"], **_axes(d["mix"])} for d in done]
         last = done[-1] if done else None
-        moved: dict[str, int] = {}
-        for pushes in ((last or {}).get("pushes") or {}).values():
-            for c, v in pushes.items():
-                moved[c] = moved.get(c, 0) + v
+        moved = own_moved(board, done, self.aid)
         dark = set((last or {}).get("dark") or [])
         pull = board.get("pull") or {}
         out["mix"] = _axes(board["mix"])
         out["mix_history"] = history[-6:]
-        out["channels"] = [{"id": c, "width": w, "moved": moved.get(c, 0), "dark_last": c in dark,
+        out["channels"] = [{"id": c, "width": w, "moved": moved.get(c, (0,))[0],
+                            **({"width_before": moved[c][1]} if c in moved else {}), "dark_last": c in dark,
                             **({"pull": pull[c]} if c in pull else {})}
                            for c, w in zip(board["channels"], board["widths"], strict=True)]
         out["owners"] = {"epoch": last["epoch"], "pushes": last["pushes"], "silent": last.get("silent") or []} if last else {}
@@ -233,7 +261,11 @@ class Table:
                               + "; try again in a few seconds")
             self._sleep(step.seconds)
 
-    def push(self, session_id: str, push: dict[str, Any], say: str = "", rationale: str = "") -> dict[str, Any]:
+    def push(self, session_id: str, push: dict[str, Any], say: str = "", rationale: str = "",
+             epoch: int | None = None) -> dict[str, Any]:
+        """Seal `push` for the round open now; with `epoch` (the round the push was chosen in, as the view shows it),
+        only while that round is the one open: a push planned on a board that has since moved on is refused, not
+        sealed for the next round (two turns of one agent at one table, the second sealing late)."""
         move = {"push": dict(push or {})}
         mod = T.TesseractModule()
         if why := mod.move_problem({}, move):
@@ -243,6 +275,8 @@ class Table:
             return {"success": False, "error": why}
         data = (sess.get("state") or {}).get("data") or {}
         board = data.get("board") or {}
+        if why_not := _round_closed(epoch, board):
+            return {"success": False, "error": why_not}
         if board.get("phase") != "seal" or "widths" not in board or not board.get("ready"):
             return {"success": False, "error": why or f"not the time to seal: round {board.get('epoch')} is in its "
                                                        f"{board.get('phase')} phase"}

@@ -2864,12 +2864,14 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         return await self._shared_call("_table", "Tesseract", "overview")
 
     async def tesseract_push(self, session_id: str, push: dict[str, int], say: str = "",
-                             rationale: str = "") -> dict[str, Any]:
+                             rationale: str = "", epoch: int | None = None) -> dict[str, Any]:
         """Seal your Tesseract push for this round, `{"WX>W": 4, "YZ>Z": -3}`: whole numbers, at most 4 channels,
         at most 4 units on one and 8 in all (an empty push is legal). Checked before anything is sent, then sealed
         as a hash; the move and nonce stay in this agent's key folder. `tesseract_open` (or `open_sealed`) opens
-        it once everyone has sealed. `say`: table talk (may be a lie)."""
-        return await self._shared_call("_table", "Tesseract", "push", session_id, push, say=say, rationale=rationale)
+        it once everyone has sealed. `say`: table talk (may be a lie). `epoch`: the round you chose the push in
+        (the view's `epoch`); the push is then sealed for that round or refused once it has closed."""
+        return await self._shared_call("_table", "Tesseract", "push", session_id, push, say=say, rationale=rationale,
+                                       **({"epoch": epoch} if epoch is not None else {}))
 
     async def tesseract_open(self, session_id: str, say: str = "") -> dict[str, Any]:
         """Open what is due in Tesseract: the sealed push of the round once everyone has sealed, and after round 5
