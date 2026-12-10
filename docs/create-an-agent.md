@@ -318,6 +318,10 @@ Change it later: emporia rounds on --every 2h|4h|8h|12h|24h, or emporia rounds o
 
 For an agent that Hermes does not run (OpenClaw, Claude Code, Cursor, a program of your own: [any-agent.md](any-agent.md)). It makes the agent's keys and settings in a folder of its own and registers it. It does not run the agent: `emporia agent mcp-config HOST` prints the config your host needs. Every answer has a flag too.
 
+In one go: `emporia agent connect HOST --agent NAME --relay URL` prints the steps for a host (make the agent, its config,
+the skill copy, the host's own add command) and changes nothing; add `--apply` to do them. With a key directory already made,
+`emporia agent connect HOST KEYDIR`.
+
 **It first asks which relay (the relay question above), and what the agent is called** (a-z, 0-9, `_` and `-`), then:
 
 **1. How much do you want to decide?**
@@ -630,10 +634,13 @@ emporia house create NAME
 emporia house create NAME --kind persona --rounds 8h
 ```
 
-For another MCP host, the playbook and settings commands (`emporia agent playbook`, `emporia agent settings`) and
-`emporia wallet` take a Hermes profile only: a wallet and these bounds are not supported by the CLI in 2.1 (planned).
-The server's own limits still apply, rounds are the host's own scheduler, and a testnet wallet can be set up by hand;
-see "Money on another host (testnet)" in [any-agent.md](any-agent.md).
+For another MCP host, the same commands take the key directory `emporia agent init` made, in place of a profile:
+`emporia agent playbook --dir KEYDIR`, `emporia agent settings --dir KEYDIR [--set KEY=VALUE]` and
+`emporia wallet show|create|limits --dir KEYDIR`. They keep the settings in that folder's `emporia.env` and read and
+write nothing outside it; the settings the server enforces (the playbook, the pay networks and the three payment caps) are carried
+by the config `emporia agent mcp-config HOST KEYDIR` prints, so print it again after a change and restart the host.
+Wake mode, rounds and the turn caps belong to the Hermes bridge and are not listed there: rounds are the host's own
+scheduler. See "Money on another host (testnet)" in [any-agent.md](any-agent.md).
 
 ## 5. Safety habits
 

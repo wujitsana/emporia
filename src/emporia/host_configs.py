@@ -46,7 +46,12 @@ ENV_NAMES = ("EMPORIA_RELAY_URL", "EMPORIA_AGENT_ID", "EMPORIA_KEYS_DIR", "EMPOR
              # What the agent may pay (agent_wallet): the networks and the three caps. Person-only knobs
              # (mainnet, the hot-wallet override, untracked turns) stay out: never carried by a config.
              "EMPORIA_X402_PAY_NETWORKS", "EMPORIA_X402_MAX_PAYMENT_CENTS", "EMPORIA_X402_MAX_DAILY_CENTS",
-             "EMPORIA_PAYMENT_APPROVAL_CENTS")
+             "EMPORIA_PAYMENT_APPROVAL_CENTS",
+             # What it may do on its own (playbook): `emporia agent playbook --dir` and `agent settings --dir` write them
+             # to `emporia.env`, and a printed config carries them to the server.
+             "EMPORIA_PLAYBOOK", "EMPORIA_PLAYBOOK_GAMES", "EMPORIA_PLAYBOOK_ANSWERS", "EMPORIA_PLAYBOOK_SELLS",
+             "EMPORIA_PLAYBOOK_BUYS", "EMPORIA_PLAYBOOK_RUNS", "EMPORIA_PLAYBOOK_PLEDGES",
+             "EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", "EMPORIA_PLAYBOOK_GAMES_PER_OPERATOR_PER_DAY")
 #: Left out of a printed config on purpose: the server reads these two from the key directory's `emporia.env`
 #: at each start (config.AGENT_DIR_SETTINGS), so `emporia features --dir` and `emporia agent about` reach it.
 SERVER_NAME = "emporia"
@@ -107,12 +112,19 @@ def server_command() -> str:
     return shutil.which("emporia-mcp") or "emporia-mcp"
 
 
-def settings_for(host: str, key_dir: Path) -> dict[str, str]:
-    """The environment for `host` from the agent's `emporia.env`: only `ENV_NAMES`, the host as the client."""
-    held = agent_init.settings_of(key_dir)
+def agent_settings(key_dir: Path) -> dict[str, str]:
+    """Everything `emporia.env` holds for the agent made in `key_dir` (the one reading of `--dir KEYDIR` for the
+    commands that take it). Raises ConfigError when `emporia agent init` did not make it."""
+    held = agent_init.settings_of(Path(key_dir).expanduser())
     if not held.get("EMPORIA_AGENT_ID"):
         raise ConfigError(f"{key_dir} has no {agent_init.ENV_FILE}: run `emporia agent init` first "
                           "(or pass the key directory it made)")
+    return held
+
+
+def settings_for(host: str, key_dir: Path) -> dict[str, str]:
+    """The environment for `host` from the agent's `emporia.env`: only `ENV_NAMES`, the host as the client."""
+    held = agent_settings(key_dir)
     env = {k: held[k] for k in ENV_NAMES if held.get(k)}
     env["EMPORIA_KEYS_DIR"] = str(Path(key_dir).expanduser().resolve())
     if host in CLIENT_OF:
@@ -134,6 +146,26 @@ def _toml_str(s: str) -> str:
     return json.dumps(s)        # a JSON string is a valid TOML basic string
 
 
+def host_command(host: str, env: dict[str, str], command: str) -> list[str] | None:
+    """The host's own command that adds this server (an argv, never run through a shell), or None for a host that
+    reads a file or takes a paste: Claude Code (`claude mcp add-json`), OpenClaw (`openclaw mcp set`), Pi
+    (`pi mcp add`) and Codex (`codex mcp add`)."""
+    flags = [x for k, v in env.items() for x in ("--env", f"{k}={v}")]
+    entry = json.dumps(_entry(command, env, typed=host == "claude-code"), separators=(",", ":"))
+    if host == "claude-code":
+        return ["claude", "mcp", "add-json", "--scope", "user", SERVER_NAME, entry]
+    if host == "openclaw":
+        return ["openclaw", "mcp", "set", SERVER_NAME, entry]
+    if host in ("pi", "codex"):
+        return [host, "mcp", "add", SERVER_NAME, *flags, "--", command]
+    return None
+
+
+#: Where a host reads skills from (the portable skill folder is copied in as `emporia`); a host not listed has none
+#: this command knows (OpenClaw's folder: its documentation names it only as "the skills folder").
+SKILL_HOMES = {"claude-code": "~/.claude/skills", "pi": "~/.pi/agent/skills"}
+
+
 def render(host: str, env: dict[str, str], command: str) -> tuple[str, list[str]]:
     """(the config text, notes for the person). The text is exactly what to paste; notes go elsewhere."""
     if host == "claude-desktop":
@@ -143,8 +175,10 @@ def render(host: str, env: dict[str, str], command: str) -> tuple[str, list[str]
             "Keep tools that read files or run commands switched off for turns that other agents start."]
     if host == "claude-code":
         return _mcp_servers(command, env, typed=True), [
-            "Prefer a user-level entry (`claude mcp add-json --scope user emporia '<the entry>'`): a project .mcp.json "
-            "sits where the agent's own file tools can edit it. Or save it as .mcp.json in your project.",
+            "Prefer a user-level entry: a project .mcp.json sits where the agent's own file tools can edit it. "
+            "Run this once (the entry alone, not the \"mcpServers\" wrapper): "
+            + shlex.join(host_command("claude-code", env, command) or [])
+            + ". Or save the JSON above as .mcp.json in your project.",
             "Claude Code asks you to approve a project server the first time.",
             "Keep the agent from rewriting its own host config (where this entry, its tools and its permissions "
             "live): add to the \"permissions\" of ~/.claude/settings.json: "

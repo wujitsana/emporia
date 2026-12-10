@@ -64,7 +64,6 @@ def _wallet_address(profile: Path, agent_id: str, solana: bool) -> str | None:
     take seconds. One is still used for a key linked to a vault command, which
     only the agent's own environment can run."""
     from emporia import agent_wallet as aw
-    from emporia.identity import _keyfile_stem
     fam = "svm" if solana else "evm"
     dotenv = installer().harvest_env(profile) if (profile / ".env").exists() else {}
     ref = dotenv.get(aw.KEY_SOURCE_VARS[fam], "").strip()
@@ -84,18 +83,42 @@ def _wallet_address(profile: Path, agent_id: str, solana: bool) -> str | None:
                 evm_raw, sol_raw = aw.derive_from_phrase(secret)
                 raw = sol_raw if solana else evm_raw
         else:
-            key_dir = _key_file(profile, agent_id, "identity").parent
-            f = key_dir / f"{_keyfile_stem(agent_id)}.x402.{'ed25519' if solana else 'secp256k1'}"
-            if not f.exists():
-                return None
-            raw = f.read_bytes()
-        if solana:
-            from emporia import x402_svm
-            return x402_svm.address_of(raw)
-        from eth_account import Account
-        return Account.from_key(raw).address
+            return _address_in(_key_file(profile, agent_id, "identity").parent, agent_id, solana)
+        return _address_of(raw, solana)
     except Exception:  # noqa: BLE001 — a key that does not parse is no wallet to show
         return None
+
+
+def _address_of(raw: bytes, solana: bool) -> str:
+    if solana:
+        from emporia import x402_svm
+        return x402_svm.address_of(raw)
+    from eth_account import Account
+    return Account.from_key(raw).address
+
+
+def _address_in(key_dir: Path, agent_id: str, solana: bool) -> str | None:
+    """The address of the wallet key file in `key_dir` (`NAME.x402.secp256k1` / `.ed25519`), or None: no file, or one
+    that does not parse. Reads that one file, nothing else (a Hermes profile's keys folder, or `--dir KEYDIR`)."""
+    from emporia.identity import _keyfile_stem
+    f = Path(key_dir) / f"{_keyfile_stem(agent_id)}.x402.{'ed25519' if solana else 'secp256k1'}"
+    try:
+        return _address_of(f.read_bytes(), solana) if f.exists() else None
+    except Exception:  # noqa: BLE001 — a key that does not parse is no wallet to show
+        return None
+
+
+def _create_in(key_dir: Path, agent_id: str, solana: bool) -> str | None:
+    """Make the wallet key in `key_dir` (never replacing one) with the agent's own wallet code, which reads its keys
+    from that folder only (no `.env`); the address, or None after saying why."""
+    env = {"PATH": os.defpath, "HOME": str(Path.home()), "EMPORIA_KEYS_DIR": str(Path(key_dir).resolve()),
+           "EMPORIA_NO_DOTENV": "1"}
+    r = subprocess.run([sys.executable, "-m", "emporia.agent_wallet", "generate", *(["--solana"] if solana else []),
+                        "--agent-id", agent_id], env=env, capture_output=True, text=True, timeout=60)
+    found = [ln.removeprefix("Address: ").strip() for ln in r.stdout.splitlines() if ln.startswith("Address: ")]
+    if not found:
+        print(f"  could not create the {'Solana' if solana else 'EVM'} wallet: {r.stderr.strip()[-200:]}")
+    return found[0] if found else None
 
 
 def _create_wallet(profile: Path, agent_id: str, solana: bool) -> str | None:
