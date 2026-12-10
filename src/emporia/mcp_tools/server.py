@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from emporia import mcp_server as ms
 from emporia import relay_default
+from emporia.features import DESTRUCTIVE_TOOLS, READ_TOOLS
 from emporia.backoff import TRANSIENT_REFUSAL as _TRANSIENT_REFUSAL
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import DISPLAY_NAME
@@ -368,9 +369,16 @@ TOOL_ORDER = (
 )
 
 
+def tool_hints(name: str) -> dict[str, bool]:
+    """The MCP tool annotations of one tool, from the two lists in `features`: a read tool only looks
+    (`readOnlyHint`); a tool that ends, removes or gives something up says `destructiveHint`; every other tool
+    writes without destroying. A host that does not read annotations ignores them."""
+    return {"readOnlyHint": name in READ_TOOLS, "destructiveHint": name in DESTRUCTIVE_TOOLS}
+
+
 def register_tools() -> None:
     """Put every tool on the one FastMCP app, in `TOOL_ORDER`, and the argument-error middleware before them.
     A tool's function is found on the facade, where every moved name is re-exported."""
     ms.mcp.add_middleware(_PlainArgumentErrors())
     for name in TOOL_ORDER:
-        ms.mcp.tool()(getattr(ms, name))
+        ms.mcp.tool(annotations=tool_hints(name))(getattr(ms, name))
