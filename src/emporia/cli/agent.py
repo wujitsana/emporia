@@ -278,12 +278,19 @@ def cmd_agent_playbook(name: str, args: argparse.Namespace) -> int:
     tools; the bridge and its MCP tools enforce it. Never its style (SOUL.md)."""
     from emporia import agent_settings as S
     from emporia import playbook as P
-    name = name or (this_profile().name if this_profile() else "")
-    profile, _aid, env = _agent(name)
-    if not env:
-        print(f"agent playbook: {name or '(none)'} is not an Emporia agent profile")
-        return 1
-    dotenv = installer().harvest_env(profile)
+    if getattr(args, "dir", ""):
+        loaded = _dir_agent(args.dir, "agent playbook")
+        if loaded is None:
+            return 1
+        key_dir, dotenv = loaded
+        name = f"--dir {key_dir}"          # what follows `emporia agent playbook` in the hints below
+    else:
+        name = name or (this_profile().name if this_profile() else "")
+        profile, _aid, env = _agent(name)
+        if not env:
+            print(f"agent playbook: {name or '(none)'} is not an Emporia agent profile")
+            return 1
+        dotenv = installer().harvest_env(profile)
     updates: dict[str, str] = {}
     preset = args.preset
     if not preset and _TTY and not any(getattr(args, a, None) is not None for a in
@@ -312,11 +319,80 @@ def cmd_agent_playbook(name: str, args: argparse.Namespace) -> int:
     except P.PlaybookError as e:
         print(f"agent playbook: {e}")
         return 1
-    if updates:
+    if updates and getattr(args, "dir", ""):
+        _save_dir(key_dir, dotenv, updates)
+    elif updates:
         merge_env_file(profile / ".env", updates)
         print(f"  Saved. {S.APPLIES_NOTE}:")
         print("      hermes gateway restart")
     _show_playbook(name, pb)
+    return 0
+
+
+def _dir_agent(path: str, command: str) -> tuple[Path, dict[str, str]] | None:
+    """`--dir KEYDIR`: the folder `emporia agent init` made and what its `emporia.env` holds (the reading `features`
+    and `wake` use: host_configs.agent_settings), or None after saying what is wrong."""
+    from emporia import host_configs
+    try:
+        key_dir = Path(path).expanduser()
+        return key_dir, host_configs.agent_settings(key_dir)
+    except host_configs.ConfigError as e:
+        print(f"{command}: {e}")
+        return None
+
+
+def _save_dir(key_dir: Path, held: dict[str, str], updates: dict[str, str]) -> None:
+    """Write `updates` into the key directory's `emporia.env` (an empty value puts a setting back to its default).
+    Nothing else is touched; the host's config carries the settings, so `emporia agent mcp-config HOST` prints them."""
+    from emporia import agent_init
+    agent_init.write_env(key_dir, {**held, **updates})
+    print(f"  Saved in {key_dir / agent_init.ENV_FILE}. Print the host's config again "
+          f"(`emporia agent mcp-config HOST {key_dir}`), put it in the host, and restart the host: "
+          "it carries these settings.")
+
+
+def _settings_dir(args: argparse.Namespace) -> int:
+    """`emporia agent settings --dir KEYDIR [--set KEY=VALUE ...] [--json]` for an agent Hermes does not run: the
+    settings its MCP server enforces (the playbook, the payment networks and caps), kept in the key directory's
+    `emporia.env` and carried by the host config `agent mcp-config` prints. The ones a Hermes agent's bridge owns
+    (wake, rounds, turn caps) are not listed. Nothing is read or written outside that folder."""
+    from emporia import agent_settings as S, host_configs
+    loaded = _dir_agent(args.dir, "agent settings")
+    if loaded is None:
+        return 1
+    key_dir, held = loaded
+    name = held["EMPORIA_AGENT_ID"]
+    mine = tuple(k for k in S.EDITABLE if S.BY_KEY[k].env in host_configs.ENV_NAMES)
+
+    def table(env: dict[str, str]) -> list[dict]:
+        shown = [r for r in S.rows(env, name, "off") if r["env"] in host_configs.ENV_NAMES or r["key"] == "playbook_detail"]
+        return [{**r, "number": i} for i, r in enumerate(shown, 1)]
+
+    before, pending = table(held), {}
+    for item in getattr(args, "settings_set", None) or []:
+        key, eq, value = item.partition("=")
+        key = key.strip().lower().replace("-", "_")
+        if not eq or key not in mine:
+            print(f"agent settings: --set takes KEY=VALUE (keys here: {', '.join(mine)})")
+            return 1
+        try:
+            pending.update(S.plan(key, value, {**held, **pending}, name))
+        except S.SettingError as e:
+            print(f"agent settings: {e}")
+            return 1
+    if pending:
+        _save_dir(key_dir, held, pending)
+        after = table({**held, **pending})
+        was = {r["key"]: (r["value"], r["default"]) for r in before}
+        for r in after:
+            if was[r["key"]] != (r["value"], r["default"]):
+                print(f"  {r['label']}: {was[r['key']][0]} -> {r['value']}{' (default)' if r['default'] else ''}")
+        return 0
+    if getattr(args, "json", False):
+        print(json.dumps({"agent": name, "key_dir": str(key_dir), "settings": before}, indent=2))
+        return 0
+    print(S.render(before, name))
+    print(f"\nChange one: emporia agent settings --dir {key_dir} --set KEY=VALUE (keys: {', '.join(mine)})")
     return 0
 
 
@@ -350,6 +426,8 @@ def cmd_agent_settings(name: str, args: argparse.Namespace) -> int:
     changes nothing. Values are checked by the code the runtime reads them with and written by the same
     writer as `agent playbook` (merge_env_file). A person's settings: the key guard holds this command."""
     from emporia import agent_settings as S, rounds as R
+    if getattr(args, "dir", ""):
+        return _settings_dir(args)
     if not name:
         found = _own_profile(argparse.Namespace(agent=""))
         name = found[1] if found else ""

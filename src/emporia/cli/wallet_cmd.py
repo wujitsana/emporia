@@ -12,6 +12,8 @@ from emporia.cli.common import _TTY, _persons_terminal, ask, choose, health, ins
 def cmd_wallet(args: argparse.Namespace) -> int:
     from emporia.networks import NETWORKS, family, label, mainnet_unlocked, resolve_list, stablecoin_balance
 
+    if getattr(args, "dir", ""):
+        return _wallet_dir(args)
     if not args.name:
         args.name = _pick_agent() if _TTY else ""
     if not args.name:
@@ -128,34 +130,9 @@ def cmd_wallet(args: argparse.Namespace) -> int:
             "Ask you before any single payment above (0 = always ask)",
             spend_limits.approval_or_suggested(dotenv))
     if args.action == "limits":
-        updates: dict[str, str] = {}
-        if args.networks:
-            nets = resolve_list(args.networks)
-            unknown = [n for n in nets if family(n) is None]
-            if unknown:
-                print(f"wallet: unknown network(s) {', '.join(unknown)} — use a CAIP-2 id or one of "
-                      f"base-sepolia, base, solana-devnet, solana, tempo-moderato, tempo")
-                return 1
-            read_only = [n for n in nets if n in NETWORKS and not NETWORKS[n].payments]
-            if read_only:
-                print(f"wallet: {', '.join(label(n) for n in read_only)} is read-only: Emporia does not pay on it")
-                return 1
-            if _locked_out(nets, mainnet_unlocked(dotenv), args.name):
-                return 1
-            for n in nets:
-                if not _wallet_address(profile, agent_id, family(n) == "svm"):
-                    print(f"  ! no {'Solana' if family(n) == 'svm' else 'EVM'} wallet yet for {label(n)} "
-                          f"— emporia wallet create {args.name}{' --solana' if family(n) == 'svm' else ''}")
-            updates["EMPORIA_X402_PAY_NETWORKS"] = ",".join(nets)
-        if args.max_payment_cents is not None:
-            updates[spend_limits.MAX_PAYMENT_SETTING] = str(args.max_payment_cents)
-        if args.max_daily_cents is not None:
-            updates[spend_limits.MAX_DAILY_SETTING] = str(args.max_daily_cents)
-        if args.approve_above_cents is not None:
-            updates[spend_limits.APPROVAL_SETTING] = str(args.approve_above_cents)
-        if not updates:
-            print("wallet limits: give --networks, --max-payment-cents, --max-daily-cents and/or "
-                  "--approve-above-cents")
+        updates = _limit_updates(args, dotenv, args.name,
+                                 lambda solana: bool(_wallet_address(profile, agent_id, solana)))
+        if updates is None:
             return 1
         changed = merge_env_file(profile / ".env", updates)
         for k in updates:
@@ -192,6 +169,108 @@ def cmd_wallet(args: argparse.Namespace) -> int:
         offered = [label(n) for n in h.get("x402_networks") or []]
         print(f"  relay   takes USDC on {', '.join(offered) or 'no network'}"
               + (f"; Tempo on {label(h['tempo_network'])}" if h.get("tempo_network") else ""))
+    return 0
+
+
+def _limit_updates(args: argparse.Namespace, dotenv: dict[str, str], name: str, has_wallet) -> dict[str, str] | None:
+    """The settings `wallet limits` changes, checked; None (after saying why) when nothing can be saved. One
+    reading of the flags for a Hermes profile and for `--dir KEYDIR`. `has_wallet(solana)`: a wallet of that family
+    exists (only to say a network has none yet). `name`: what follows `emporia wallet create` in a hint."""
+    from emporia.networks import NETWORKS, family, label, mainnet_unlocked, resolve_list
+    updates: dict[str, str] = {}
+    if args.networks:
+        nets = resolve_list(args.networks)
+        unknown = [n for n in nets if family(n) is None]
+        if unknown:
+            print(f"wallet: unknown network(s) {', '.join(unknown)} — use a CAIP-2 id or one of "
+                  f"base-sepolia, base, solana-devnet, solana, tempo-moderato, tempo")
+            return None
+        read_only = [n for n in nets if n in NETWORKS and not NETWORKS[n].payments]
+        if read_only:
+            print(f"wallet: {', '.join(label(n) for n in read_only)} is read-only: Emporia does not pay on it")
+            return None
+        if _locked_out(nets, mainnet_unlocked(dotenv), name):
+            return None
+        for n in nets:
+            if not has_wallet(family(n) == "svm"):
+                print(f"  ! no {'Solana' if family(n) == 'svm' else 'EVM'} wallet yet for {label(n)} "
+                      f"— emporia wallet create {name}{' --solana' if family(n) == 'svm' else ''}")
+        updates["EMPORIA_X402_PAY_NETWORKS"] = ",".join(nets)
+    if args.max_payment_cents is not None:
+        updates[spend_limits.MAX_PAYMENT_SETTING] = str(args.max_payment_cents)
+    if args.max_daily_cents is not None:
+        updates[spend_limits.MAX_DAILY_SETTING] = str(args.max_daily_cents)
+    if args.approve_above_cents is not None:
+        updates[spend_limits.APPROVAL_SETTING] = str(args.approve_above_cents)
+    if not updates:
+        print("wallet limits: give --networks, --max-payment-cents, --max-daily-cents and/or "
+              "--approve-above-cents")
+        return None
+    return updates
+
+
+def _wallet_dir(args: argparse.Namespace) -> int:
+    """`emporia wallet show|create|limits --dir KEYDIR`: the wallet of an agent Hermes does not run. The keys are
+    the `*.x402.*` files in that folder, the limits are lines of its `emporia.env`; a host config printed after
+    (`emporia agent mcp-config HOST KEYDIR`) carries the networks and caps. Nothing outside the folder is read or
+    written. A recovery phrase, an import, mainnet and the signer are a Hermes agent's profile commands."""
+    from emporia import agent_init, host_configs
+    from emporia.networks import NETWORKS, family, label, mainnet_unlocked, resolve_list, stablecoin_balance
+    if args.action not in ("", "show", "create", "limits"):
+        print(f"wallet: --dir KEYDIR takes show, create and limits; `{args.action}` is for a Hermes agent's profile")
+        return 1
+    try:
+        key_dir = Path(args.dir).expanduser()
+        held = host_configs.agent_settings(key_dir)
+    except host_configs.ConfigError as e:
+        print(f"wallet: {e}")
+        return 1
+    agent_id = held["EMPORIA_AGENT_ID"]
+
+    def address(solana: bool) -> str | None:
+        return _address_in(key_dir, agent_id, solana)
+
+    if args.action == "create":
+        if not (args.wallet or args.evm or args.solana):
+            args.evm = True
+        for solana in (False, True):
+            if not (args.solana if solana else (args.evm or args.wallet)):
+                continue
+            was = address(solana)
+            now = was or _create_in(key_dir, agent_id, solana)
+            if not now:
+                continue
+            print(f"{'Solana' if solana else 'EVM'} wallet {'(already there)' if was else 'created'}: {now}")
+            for n in ([] if was else NETWORKS.values()):
+                if n.family == ("svm" if solana else "evm") and n.testnet and n.faucet:
+                    print(f"  fund on {label(n.caip2)}: {n.faucet}")
+        print(f"Next: `emporia wallet limits --dir {key_dir} --networks ...` to choose where it may pay.")
+        return 0
+    if args.action == "limits":
+        updates = _limit_updates(args, held, f"--dir {key_dir}", lambda solana: bool(address(solana)))
+        if updates is None:
+            return 1
+        agent_init.write_env(key_dir, {**held, **updates})
+        for k, v in updates.items():
+            print(f"  {k}={v}")
+        print(f"  Saved in {key_dir / agent_init.ENV_FILE}. Print the host's config again "
+              f"(`emporia agent mcp-config HOST {key_dir}`), put it in the host and restart the host: it carries these.")
+        return 0
+    print(f"Wallets for {agent_id}  ({key_dir})")
+    allowed = resolve_list(held.get("EMPORIA_X402_PAY_NETWORKS", ""))
+    for kind, solana, wname in (("evm", False, "EVM"), ("svm", True, "Solana")):
+        addr = address(solana)
+        if not addr:
+            print(f"  {wname:7} none — emporia wallet create --dir {key_dir}{' --solana' if solana else ''}")
+            continue
+        print(f"  {wname:7} {addr}")
+        for n in [n for n in allowed if family(n) == kind]:
+            bal = stablecoin_balance(n, addr) if not args.offline else None
+            print(f"          pays on {label(n)}" + (f": {bal:,.2f} USDC" if bal is not None else ""))
+    if not allowed:
+        print(f"  pays on no network — emporia wallet limits --dir {key_dir} --networks base-sepolia")
+    print(f"  mainnet {'UNLOCKED' if mainnet_unlocked(held) else 'locked — testnets only'}")
+    print(f"  limits  ${spend_limits.max_payment(held) / 100:.2f} a payment, ${spend_limits.max_daily(held) / 100:.2f} a day")
     return 0
 
 
@@ -271,5 +350,5 @@ from emporia.cli.setup_relay import merge_env_file
 from emporia.cli.signer import _signer_args, _signer_up, _signer_url
 from emporia.cli.signer_add import _signer_add, _signer_policy
 from emporia.cli.signer_manage import _signer_daemon
-from emporia.cli.wallet import WALLET_MODES, _agent, _backup_phrase, _make_wallets, _phrase_state, _wallet_address, _wallet_mode
+from emporia.cli.wallet import WALLET_MODES, _address_in, _agent, _create_in, _backup_phrase, _make_wallets, _phrase_state, _wallet_address, _wallet_mode
 from emporia.cli.wallet_import import _choose_networks, _import_wallet, _locked_out, _pick_agent, _register_addresses, _register_wallets, _wallet_pending
