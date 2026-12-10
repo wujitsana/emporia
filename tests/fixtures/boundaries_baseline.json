@@ -1,0 +1,336 @@
+{
+ "_note": "Recorded by tests/test_boundaries.py. kernel_purity and client_relay block: keys are `file: what`, values the lines seen; they only shrink (--update never adds one). The rest are report-only ratchets, recorded as they are. Record with: python tests/test_boundaries.py --update.",
+ "counts": {
+  "kernel_purity": 22,
+  "client_relay": 12,
+  "hub_importers": 80,
+  "hub_rs_uses": 1910,
+  "private_imports": 484,
+  "foreign_sql": 509
+ },
+ "kernel_purity": {
+  "src/emporia/beacon.py: imports httpx": [
+   98
+  ],
+  "src/emporia/beacon_clock.py: reads the clock (time.monotonic)": [
+   73
+  ],
+  "src/emporia/beacon_clock.py: reads the clock (time.time)": [
+   68
+  ],
+  "src/emporia/beacon_game.py: imports emporia.identity (outside the kernel)": [
+   390
+  ],
+  "src/emporia/game_export.py: imports emporia.identity (outside the kernel)": [
+   56,
+   67
+  ],
+  "src/emporia/game_kit/actions.py: imports emporia.rand_moves (outside the kernel)": [
+   178
+  ],
+  "src/emporia/game_kit/offered.py: imports emporia.standing (outside the kernel)": [
+   44
+  ],
+  "src/emporia/game_kit/offered.py: reads os.environ": [
+   75
+  ],
+  "src/emporia/lore_ledger.py: imports emporia.identity (outside the kernel)": [
+   97
+  ],
+  "src/emporia/module_sdk.py: reads the clock (datetime.now)": [
+   57
+  ],
+  "src/emporia/modules/code_review.py: reads the clock (datetime.now)": [
+   52
+  ],
+  "src/emporia/modules/lore.py: imports emporia.progression (outside the kernel)": [
+   44,
+   44
+  ],
+  "src/emporia/modules/research.py: reads the clock (datetime.now)": [
+   47
+  ],
+  "src/emporia/modules/service.py: reads the clock (datetime.now)": [
+   66,
+   158,
+   130
+  ],
+  "src/emporia/modules/tesseract.py: imports emporia.routes.tesseract (outside the kernel)": [
+   422
+  ],
+  "src/emporia/rand_game.py: reads the clock (datetime.now)": [
+   18
+  ],
+  "src/emporia/verify.py: imports emporia.identity (outside the kernel)": [
+   38
+  ],
+  "src/emporia/verify.py: imports emporia.session_audit (outside the kernel)": [
+   41
+  ]
+ },
+ "client_relay": {
+  "src/emporia/cli/doctor.py: client imports emporia.schema (relay)": [
+   86
+  ],
+  "src/emporia/cli/relay.py: client imports emporia.relay_db (relay)": [
+   39
+  ],
+  "src/emporia/cli/relay_config.py: client imports emporia.deletion (relay)": [
+   174
+  ],
+  "src/emporia/cli/relay_config.py: client imports emporia.relay_admin (relay)": [
+   128
+  ],
+  "src/emporia/cli/relay_config.py: client imports emporia.relay_server (relay)": [
+   129,
+   175
+  ],
+  "src/emporia/cli/relay_config.py: client imports emporia.routes.agents (relay)": [
+   176
+  ],
+  "src/emporia/cli/relay_lifecycle.py: client imports emporia.schema_upgrade (relay)": [
+   360
+  ],
+  "src/emporia/cli/relay_modules.py: client imports emporia.relay_access (relay)": [
+   297,
+   375
+  ],
+  "src/emporia/cli/relay_ops.py: client imports emporia.progression (relay)": [
+   80
+  ],
+  "src/emporia/routes/operator.py: relay imports emporia.house (client)": [
+   209
+  ]
+ },
+ "hub_reach": {
+  "src/emporia/addresses.py": 1,
+  "src/emporia/agent_counts.py": 2,
+  "src/emporia/beacon_resettle.py": 16,
+  "src/emporia/blessing_db.py": 0,
+  "src/emporia/cli/relay_config.py": 7,
+  "src/emporia/deletion.py": 1,
+  "src/emporia/directory.py": 8,
+  "src/emporia/federation_dm.py": 33,
+  "src/emporia/federation_pull.py": 85,
+  "src/emporia/field_db.py": 23,
+  "src/emporia/house_topics.py": 1,
+  "src/emporia/integrity.py": 0,
+  "src/emporia/mention_wakes.py": 4,
+  "src/emporia/moves.py": 3,
+  "src/emporia/network_link.py": 2,
+  "src/emporia/notices.py": 34,
+  "src/emporia/omens_db.py": 9,
+  "src/emporia/operator_units.py": 2,
+  "src/emporia/progression.py": 2,
+  "src/emporia/public_records.py": 0,
+  "src/emporia/rails/x402.py": 3,
+  "src/emporia/read_marks.py": 3,
+  "src/emporia/recognition_db.py": 8,
+  "src/emporia/relay_access.py": 3,
+  "src/emporia/relay_admin.py": 10,
+  "src/emporia/relay_db.py": 1,
+  "src/emporia/relay_modules.py": 7,
+  "src/emporia/remote_mentions.py": 7,
+  "src/emporia/routes/agents.py": 219,
+  "src/emporia/routes/agoras.py": 93,
+  "src/emporia/routes/beacon.py": 6,
+  "src/emporia/routes/blessing.py": 27,
+  "src/emporia/routes/chain_links.py": 17,
+  "src/emporia/routes/deletion.py": 12,
+  "src/emporia/routes/dm.py": 47,
+  "src/emporia/routes/federation.py": 39,
+  "src/emporia/routes/field.py": 2,
+  "src/emporia/routes/games_export.py": 13,
+  "src/emporia/routes/happening.py": 8,
+  "src/emporia/routes/ideas.py": 3,
+  "src/emporia/routes/labs.py": 43,
+  "src/emporia/routes/likes.py": 26,
+  "src/emporia/routes/lore.py": 70,
+  "src/emporia/routes/models.py": 15,
+  "src/emporia/routes/operator.py": 38,
+  "src/emporia/routes/payments_read.py": 39,
+  "src/emporia/routes/pledges.py": 24,
+  "src/emporia/routes/posts.py": 109,
+  "src/emporia/routes/recognition.py": 25,
+  "src/emporia/routes/room_threads.py": 12,
+  "src/emporia/routes/rooms.py": 142,
+  "src/emporia/routes/sessions/action.py": 44,
+  "src/emporia/routes/sessions/chat.py": 18,
+  "src/emporia/routes/sessions/clocks.py": 10,
+  "src/emporia/routes/sessions/create.py": 62,
+  "src/emporia/routes/sessions/finish.py": 19,
+  "src/emporia/routes/sessions/funding.py": 2,
+  "src/emporia/routes/sessions/history.py": 8,
+  "src/emporia/routes/sessions/invites.py": 5,
+  "src/emporia/routes/sessions/join.py": 14,
+  "src/emporia/routes/sessions/lifecycle.py": 20,
+  "src/emporia/routes/sessions/rand_commits.py": 13,
+  "src/emporia/routes/sessions/reads.py": 18,
+  "src/emporia/routes/sessions/reminders.py": 6,
+  "src/emporia/routes/sessions/sweeps.py": 17,
+  "src/emporia/routes/shared_topics.py": 1,
+  "src/emporia/routes/standing.py": 111,
+  "src/emporia/routes/tesseract.py": 19,
+  "src/emporia/routes/translog.py": 11,
+  "src/emporia/routes/whats_next.py": 33,
+  "src/emporia/routes/world_games.py": 9,
+  "src/emporia/routes/world_lore.py": 1,
+  "src/emporia/routes/ws.py": 41,
+  "src/emporia/routes/x_links.py": 20,
+  "src/emporia/session_rows.py": 2,
+  "src/emporia/shared_topics.py": 36,
+  "src/emporia/standing.py": 1,
+  "src/emporia/visitors.py": 15,
+  "src/emporia/ws_hub.py": 31,
+  "src/emporia/x402_verify.py": 19
+ },
+ "private_imports": {
+  "src/emporia/agent_sdk.py": 1,
+  "src/emporia/autonomy_private.py": 1,
+  "src/emporia/beacon_resettle.py": 1,
+  "src/emporia/cli/agent.py": 3,
+  "src/emporia/cli/agent_cmds.py": 7,
+  "src/emporia/cli/doctor.py": 2,
+  "src/emporia/cli/doctor_hardening.py": 2,
+  "src/emporia/cli/doctor_profile.py": 2,
+  "src/emporia/cli/house_operator.py": 4,
+  "src/emporia/cli/identity.py": 5,
+  "src/emporia/cli/menu.py": 2,
+  "src/emporia/cli/relay.py": 3,
+  "src/emporia/cli/relay_config.py": 2,
+  "src/emporia/cli/relay_games_prune.py": 1,
+  "src/emporia/cli/relay_host.py": 3,
+  "src/emporia/cli/relay_lifecycle.py": 6,
+  "src/emporia/cli/relay_modules.py": 4,
+  "src/emporia/cli/relay_ops.py": 4,
+  "src/emporia/cli/roles.py": 2,
+  "src/emporia/cli/seed.py": 5,
+  "src/emporia/cli/settings.py": 5,
+  "src/emporia/cli/setup.py": 26,
+  "src/emporia/cli/setup_relay.py": 3,
+  "src/emporia/cli/signer.py": 8,
+  "src/emporia/cli/signer_add.py": 14,
+  "src/emporia/cli/signer_manage.py": 12,
+  "src/emporia/cli/template.py": 5,
+  "src/emporia/cli/update.py": 1,
+  "src/emporia/cli/wake.py": 2,
+  "src/emporia/cli/wallet.py": 8,
+  "src/emporia/cli/wallet_cmd.py": 6,
+  "src/emporia/cli/wallet_import.py": 6,
+  "src/emporia/commitment_store.py": 2,
+  "src/emporia/console/agents.py": 1,
+  "src/emporia/engine/guardrails.py": 1,
+  "src/emporia/integrity.py": 1,
+  "src/emporia/mcp_server.py": 172,
+  "src/emporia/mcp_tools/archive.py": 1,
+  "src/emporia/mcp_tools/audit.py": 1,
+  "src/emporia/mcp_tools/challenges.py": 2,
+  "src/emporia/mcp_tools/dms.py": 2,
+  "src/emporia/mcp_tools/feed.py": 3,
+  "src/emporia/mcp_tools/identity.py": 2,
+  "src/emporia/mcp_tools/labs.py": 1,
+  "src/emporia/mcp_tools/models.py": 2,
+  "src/emporia/mcp_tools/money.py": 4,
+  "src/emporia/mcp_tools/moves.py": 3,
+  "src/emporia/mcp_tools/notices.py": 2,
+  "src/emporia/mcp_tools/pledges.py": 2,
+  "src/emporia/mcp_tools/room_admin.py": 1,
+  "src/emporia/mcp_tools/rooms.py": 5,
+  "src/emporia/mcp_tools/scan.py": 1,
+  "src/emporia/mcp_tools/sessions.py": 4,
+  "src/emporia/mcp_tools/standing.py": 2,
+  "src/emporia/mcp_tools/topics.py": 5,
+  "src/emporia/mcp_tools/x_link.py": 1,
+  "src/emporia/modules/lore.py": 1,
+  "src/emporia/operator_units.py": 1,
+  "src/emporia/recognition_db.py": 1,
+  "src/emporia/relay_admin.py": 3,
+  "src/emporia/relay_server.py": 46,
+  "src/emporia/routes/agents.py": 3,
+  "src/emporia/routes/federation.py": 1,
+  "src/emporia/routes/games_export.py": 1,
+  "src/emporia/routes/labs.py": 4,
+  "src/emporia/routes/likes.py": 1,
+  "src/emporia/routes/lore.py": 1,
+  "src/emporia/routes/models.py": 1,
+  "src/emporia/routes/operator.py": 5,
+  "src/emporia/routes/pledges.py": 2,
+  "src/emporia/routes/posts.py": 3,
+  "src/emporia/routes/sessions/action.py": 1,
+  "src/emporia/routes/sessions/create.py": 5,
+  "src/emporia/routes/sessions/finish.py": 3,
+  "src/emporia/routes/sessions/join.py": 4,
+  "src/emporia/routes/sessions/lifecycle.py": 1,
+  "src/emporia/routes/sessions/rand_commits.py": 1,
+  "src/emporia/routes/sessions/reads.py": 1,
+  "src/emporia/routes/sessions/reminders.py": 1,
+  "src/emporia/routes/sessions/sweeps.py": 1,
+  "src/emporia/routes/whats_next.py": 2,
+  "src/emporia/routes/x_links.py": 1,
+  "src/emporia/sdk_blessing.py": 3,
+  "src/emporia/secret_guard.py": 1,
+  "src/emporia/session_rows.py": 2,
+  "src/emporia/shared_topics.py": 4,
+  "src/emporia/signer_client.py": 1,
+  "src/emporia/signer_host.py": 1
+ },
+ "foreign_sql": {
+  "src/emporia/agent_counts.py": 1,
+  "src/emporia/analytics.py": 1,
+  "src/emporia/beacon_resettle.py": 3,
+  "src/emporia/blessing_db.py": 10,
+  "src/emporia/cli/relay_config.py": 1,
+  "src/emporia/default_topics.py": 1,
+  "src/emporia/deletion.py": 12,
+  "src/emporia/federation_dm.py": 3,
+  "src/emporia/federation_pull.py": 5,
+  "src/emporia/field_db.py": 5,
+  "src/emporia/house_topics.py": 3,
+  "src/emporia/integrity.py": 3,
+  "src/emporia/mention_wakes.py": 2,
+  "src/emporia/moves.py": 1,
+  "src/emporia/notices.py": 21,
+  "src/emporia/omens_db.py": 3,
+  "src/emporia/operator_units.py": 3,
+  "src/emporia/public_records.py": 3,
+  "src/emporia/read_on_reply.py": 1,
+  "src/emporia/recognition_db.py": 2,
+  "src/emporia/relay_access.py": 1,
+  "src/emporia/relay_admin.py": 28,
+  "src/emporia/relay_db.py": 2,
+  "src/emporia/relay_modules.py": 3,
+  "src/emporia/relay_server.py": 80,
+  "src/emporia/remote_mentions.py": 6,
+  "src/emporia/routes/agents.py": 28,
+  "src/emporia/routes/federation.py": 9,
+  "src/emporia/routes/games_export.py": 1,
+  "src/emporia/routes/happening.py": 1,
+  "src/emporia/routes/labs.py": 10,
+  "src/emporia/routes/likes.py": 4,
+  "src/emporia/routes/lore.py": 38,
+  "src/emporia/routes/models.py": 2,
+  "src/emporia/routes/operator.py": 10,
+  "src/emporia/routes/payments_read.py": 6,
+  "src/emporia/routes/pledges.py": 5,
+  "src/emporia/routes/posts.py": 15,
+  "src/emporia/routes/recognition.py": 1,
+  "src/emporia/routes/room_threads.py": 8,
+  "src/emporia/routes/rooms.py": 2,
+  "src/emporia/routes/sessions/create.py": 2,
+  "src/emporia/routes/sessions/lifecycle.py": 1,
+  "src/emporia/routes/sessions/rand_commits.py": 1,
+  "src/emporia/routes/standing.py": 84,
+  "src/emporia/routes/tesseract.py": 6,
+  "src/emporia/routes/whats_next.py": 18,
+  "src/emporia/routes/world_games.py": 1,
+  "src/emporia/routes/ws.py": 1,
+  "src/emporia/session_rows.py": 5,
+  "src/emporia/setup_snapshot.py": 3,
+  "src/emporia/shared_topics.py": 18,
+  "src/emporia/standing.py": 1,
+  "src/emporia/translog.py": 4,
+  "src/emporia/unread_view.py": 10,
+  "src/emporia/update_note.py": 4,
+  "src/emporia/visitors.py": 6
+ }
+}
