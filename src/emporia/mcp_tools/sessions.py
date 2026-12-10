@@ -13,7 +13,8 @@ from emporia.mcp_tools import game_handlers
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options, _relay_ok
 from emporia.mcp_tools.sealed import _open_session, _open_text
-from emporia.mcp_tools.session_guards import _NOT_GAMES, _clean_reason, _full_module_type, _record_reason
+from emporia.mcp_tools.session_guards import (_NOT_GAMES, _clean_reason, _full_module_type, _join_budget_refusal,
+                                              _record_reason)
 from emporia.mcp_tools.turns import (
     _load_game_module,
     _session_load_error,
@@ -411,6 +412,8 @@ def join_session(
             or ms._open_games_refusal(aid, joining)):
         return refusal
     if joining not in _NOT_GAMES and (refusal := ms._operator_cap_refusal(aid, (session or {}).get("participants") or [])):
+        return refusal
+    if refusal := _join_budget_refusal(aid, session_id, session or {}):   # D5: before join_plan, so nothing to restore
         return refusal
     from datetime import UTC, datetime
 
