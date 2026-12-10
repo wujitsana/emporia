@@ -34,6 +34,7 @@ from datetime import datetime
 from typing import Any
 
 from emporia import commit_reveal, rand, rand_game
+from emporia.beacon_game import BeaconGame, Draws, Hidden, Public
 from emporia.game_kit import clock, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -69,8 +70,12 @@ def seats(config: dict[str, Any]) -> int:
 
 
 @register_module
-class CommonValueAuctionModule(InteractionModule):
+class CommonValueAuctionModule(BeaconGame, InteractionModule):
     MODULE_TYPE = "emporia:cv-auction:v1"
+    #: The base value and the tie-break are public from the round on, and the relay uses them only to settle; each
+    #: player's part of the value is its own until it reveals its secret.
+    DRAWS = Draws(table=[Public("base", at_end=True), Public("tiebreak", at_end=True), Hidden("part")],
+                  words={"not_dealt": "No signal is dealt yet, so no bid"})
     QUEST_KIND = "chance"      # games pack: free, zero-sum, counted as a set play
     QUEST_ORDER = 6
     OFFERED_BY_DEFAULT = False       # opt-in: `emporia relay games on cv-auction`
@@ -79,7 +84,6 @@ class CommonValueAuctionModule(InteractionModule):
     MIN_PARTICIPANTS = 3
     MAX_PARTICIPANTS = 8
     TIMED = True
-    USES_RAND = True
     TURN_ORDER = False
     ZERO_SUM = True
     CHAT_BY_DEFAULT = True
@@ -164,13 +168,9 @@ default 600). Every refuser scores minus the top bid, at least -1.
             metadata={"participants": participants, "created_at": clock.now().isoformat()},
         )
 
-    def beacon_round(self, state: SessionState) -> int | None:
-        r = state.data.get("rand") or {}
-        return r.get("round") if state.data.get("ended") and not r.get("beacon_sig") else None
-
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         sig = rand_game.sig_bytes(data)
-        return {"base_value": base_value(data["rand"]["scope"], sig)} if sig else {}
+        return {**self.draw_shown(data), **({"base_value": base_value(data["rand"]["scope"], sig)} if sig else {})}
 
     # ── moves ─────────────────────────────────────────────────────────────────
 
@@ -187,7 +187,7 @@ default 600). Every refuser scores minus the top bid, at least -1.
         if data.get("voided"):
             return False, "This auction was voided"
         if action.action_type == "void":
-            why = rand_game.void_problem(data, payload, bool(data.get("ended")))
+            why = self.void_problem(data, payload)
             return (False, why) if why else (True, "")
         if action.action_type == "reveal" and "s" in payload:        # the secret, once the bids are in
             if not data.get("ended"):
@@ -202,8 +202,8 @@ default 600). Every refuser scores minus the top bid, at least -1.
             return False, why
         if clock.time_left(data, "move_time_limit_s", "phase_started_at") < 0:
             return False, f"The {data['phase']} phase is over"
-        if why := rand_game.not_dealt_problem(data):
-            return False, why.replace("Nothing is dealt yet", "No signal is dealt yet, so no bid")
+        if why := self.not_dealt_problem(data):
+            return False, why
         if action.action_type != ("commit" if data["phase"] == "commit" else "reveal"):
             return False, f"This is the {data['phase']} phase: send '{'commit' if data['phase'] == 'commit' else 'reveal'}'"
         if data["phase"] == "commit":
@@ -305,8 +305,7 @@ default 600). Every refuser scores minus the top bid, at least -1.
             return True, final_outcome(None, "draw", "unrevealed", reason="nobody revealed its secret", **base)
         if not r.get("beacon_sig"):
             # published but not yet read: the sweep tries again; only a round lost for hours ends the game
-            lost = rand_game.beacon_lost(r.get("round"), clock.now().timestamp())
-            return (True, rand_game.beacon_lost_outcome(r.get("round"), **base)) if lost else (False, {})
+            return self.lost_round_end(r.get("round"), clock.now().timestamp(), **base)
         top = self._top_bidder(data, participants)
         if len(revealed) < len(participants):      # V cannot be known: a refused reveal forfeits
             refusers = [p for p in participants if p not in revealed]
