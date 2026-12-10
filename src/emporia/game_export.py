@@ -18,7 +18,8 @@ A line is `emporia:game-export:v1`:
     referee      {body, relay_public_key, signature}: the relay's signature over the result's hash
 
 Pure: no network, no relay state. Every check reuses what `emporia.verify` already does for a live
-game, so an export and `verify_session` can never disagree.
+game (the draws: `beacon_game.check_record`, against the line's `result`), so an export and
+`verify_session` can never disagree.
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
     `relay_key` pins the relay's signing key for the referee check; without it the key the line carries
     is used and the finding says so (a relay can sign anything under a key of its own)."""
     from emporia import beacon, identity
+    from emporia.beacon_game import drand_signed
     from emporia.verify import FAIL, OK, UNCHECKED, verify_game
 
     findings: list[dict[str, Any]] = []
@@ -98,13 +100,12 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
     if (rand_part and (rand_part.get("beacon_sig") or rand_part.get("beacons"))) and not beacon.bls_available():
         note("beacon_bls", UNCHECKED, beacon.BLS_MISSING)      # not a forged signature: the check cannot run
     elif rand_part and rand_part.get("beacon_sig"):
-        ok = beacon.verify(int(rand_part["round"]), rand_part["beacon_sig"])
+        ok = drand_signed(rand_part["round"], rand_part["beacon_sig"])
         note("beacon_bls", OK if ok else FAIL,
              f"drand round {rand_part['round']} " + ("is signed by the pinned chain key (BLS)" if ok
                                                      else "is NOT signed by the pinned chain key"))
     if rand_part and rand_part.get("beacons") and beacon.bls_available():        # a draw per turn: every round the game used
-        bad = [r for r, sig in rand_part["beacons"].items()
-               if not (str(r).isdigit() and beacon.verify(int(r), sig))]
+        bad = [r for r, sig in rand_part["beacons"].items() if not drand_signed(r, sig)]
         note("beacons_bls", FAIL if bad else OK,
              (f"drand round(s) {', '.join(map(str, bad))} are NOT signed by the pinned chain key" if bad else
               f"all {len(rand_part['beacons'])} drand rounds the game used are signed by the pinned chain key (BLS)"))

@@ -606,8 +606,9 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
 
     def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: the opening, the first mover, every gate and the stored board are what the beacons and
-        the moves give; every named round is inside the lead window of its move's recorded time and later than the
-        one before; no move follows the end. The beacons' own BLS signatures are checked by the caller."""
+        the moves give; every named round is later than the one before and every move has a valid time; no move
+        follows the end. The caller (`beacon_game.check_record`) checks the beacons' own BLS signatures and that
+        each named round is inside the window of its move's recorded time (the declared `Turn`)."""
         try:
             return self._rand_problem(data, players, relay_verdict)
         except (KeyError, ValueError, TypeError, IndexError) as exc:
@@ -654,11 +655,9 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             if isinstance(rnd, bool) or not isinstance(rnd, int) or rnd <= int(last or 0):
                 return f"move {n} names round {rnd!r}, which is not later than round {last}"
             try:
-                at = rand.to_ts(m["at"])
+                rand.to_ts(m["at"])         # the round's window of this time: `beacon_game.turn_window_problem`
             except (KeyError, ValueError, TypeError):
                 return f"move {n} has no valid time"
-            if rand.turn_round_problem(at, rnd) and rand.turn_round_problem(at - rand.PERIOD_S, rnd):
-                return f"move {n}'s round {rnd} is outside the window of its time: {rand.turn_round_problem(at, rnd)}"
             last = rnd
             partial = {**data, "moves": moves[:n]}
             if verdict(partial) and n < len(moves):
