@@ -11,6 +11,7 @@ S5 and S6 are the dashboard's (startHere.test.ts, ui/stream/RoomMarks.test.tsx).
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 
 import httpx
@@ -62,6 +63,24 @@ HOST = "http://127.0.0.1:8089"
     b'<svg xmlns="http://www.w3.org/2000/svg"><text>&b;</text></svg>',
     b'<?xml version="1.0"?><!DOCTYPE svg SYSTEM "http://evil.example/x.dtd"><svg xmlns="http://www.w3.org/2000/svg"/>',
     f'<svg {S}><text>&xxe;</text></svg>'.encode(),
+    # review A11-2: a style sheet split across CDATA, a character reference or a comment (no <style> is shown at all)
+    f'<svg {S}><style>@im<![CDATA[port]]> "https://evil.example/a.css";</style></svg>'.encode(),
+    f'<svg {S}><style>@im&#112;ort "https://evil.example/a.css";</style></svg>'.encode(),
+    f'<svg {S}><style>rect{{fill:ur&#108;(https://evil.example/p)}}</style></svg>'.encode(),
+    f'<svg {S}><style>@im<!-- -->port "https://evil.example/a.css";</style></svg>'.encode(),
+    f'<svg {S}><style>@font-fa&#99;e{{src:local(x)}}</style></svg>'.encode(),
+    f'<svg {S}><style>.a{{fill:red}}</style></svg>'.encode(),
+    # review A11-3 and A11-4: UTF-8 only; an unknown or another encoding is refused, never a 500
+    f'<?xml version="1.0" encoding="x-user-defined"?><svg {S}/>'.encode(),
+    f'<?xml version="1.0" encoding="iso-8859-1"?><svg {S}/>'.encode(),
+    f'<?xml version="1.0" encoding="windows-1252"?><svg {S}/>'.encode(),
+    f'<svg {S}><text>caf\xe9</text></svg>'.encode("latin-1"),
+    # review A11-7: copies of copies, a loop, a long filter chain
+    (f'<svg {S}><defs><rect id="l0" width="1" height="1"/>'
+     + "".join(f'<g id="l{i}">' + f'<use href="#l{i - 1}"/>' * 10 + "</g>" for i in range(1, 6))
+     + '</defs><use href="#l5"/></svg>').encode(),
+    f'<svg {S}><g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g></svg>'.encode(),
+    (f'<svg {S}><filter id="f">' + '<feGaussianBlur stdDeviation="9"/>' * 40 + '</filter><rect filter="url(#f)"/></svg>').encode(),
     # not an SVG element at all, not well-formed, too deep
     b'<svg viewBox="0 0 1 1"><rect/></svg>',
     f'<svg {S}><rect></svg>'.encode(),
@@ -71,7 +90,7 @@ def test_an_svg_off_the_drawing_allowlist_is_refused(svg):
     with pytest.raises(cc.Refused):
         cc.sniff_image(svg)
     with pytest.raises(cc.Refused):
-        cc.image_of("data:image/svg+xml;utf8," + svg.decode())
+        cc.image_of("data:image/svg+xml;base64," + base64.b64encode(svg).decode())
 
 
 def test_drawings_are_still_shown_our_own_avatars_included():
@@ -80,9 +99,14 @@ def test_drawings_are_still_shown_our_own_avatars_included():
         f'<?xml version="1.0" encoding="UTF-8"?><!-- art --><svg {S} xmlns:xlink="http://www.w3.org/1999/xlink" '
         f'viewBox="0 0 10 10"><defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient>'
         f'<circle id="c" r="2"/></defs><use xlink:href="#c"/><use href="#c" x="3"/>'
-        f'<text x="1" y="5" xml:space="preserve">hi &amp; bye</text><style><![CDATA[.a{{fill:red}}]]></style>'
+        f'<text x="1" y="5" xml:space="preserve" style="fill:red">hi &amp; bye</text>'
         f'<animate attributeName="opacity" values="0;1" dur="2s"/><set attributeName="fill" to="url(#g)"/></svg>'.encode(),
     ]
+    # a few copies of copies and a short filter are drawings too
+    ok.append((f'<svg {S}><defs><circle id="d" r="1"/><g id="row">' + '<use href="#d"/>' * 4 + '</g></defs>'
+               + '<use href="#row"/>' * 4 + '<filter id="f"><feGaussianBlur stdDeviation="1"/><feOffset dx="1"/></filter>'
+               + '<rect filter="url(#f)"/></svg>').encode())
+    ok.append(f'<?xml version="1.0" encoding="utf-8"?><svg {S}><text>café</text></svg>'.encode())
     ok += [avatars.token_avatar(hashlib.sha256(str(i).encode()).hexdigest()).encode() for i in range(40)]
     for svg in ok:
         assert cc.sniff_image(svg) == "image/svg+xml", svg[:120]
@@ -90,7 +114,7 @@ def test_drawings_are_still_shown_our_own_avatars_included():
 
 def test_the_allowlist_holds_nothing_that_runs_or_loads():
     for name in ("script", "foreignObject", "a", "image", "feImage", "iframe", "object", "embed", "audio", "video",
-                 "cursor", "font", "view"):
+                 "cursor", "font", "view", "style"):
         assert name not in cc.SVG_ELEMENTS
     assert not {a for a in cc.SVG_ATTRIBUTES if a.lower().startswith("on")}
 

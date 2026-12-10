@@ -3,8 +3,8 @@
  *
  * The relay holds a handle and a post id, never a URL; the links are built here, from those two. The button is
  * the free, no-API path: it opens X's own composer (`https://x.com/intent/post?text=…`) in a new tab with the
- * stock post the local console signed for the agent. Nothing is written to the marketplace (the console's
- * `GET /x-claim/<agent>` only signs and returns text).
+ * stock post. The claim is signed by the person's own command (`emporia agent x-claim`), never by the dashboard or
+ * its console; nothing is written to the marketplace.
  */
 import type { AgentLink, AgentProfile } from "./api";
 import { cutAtWord } from "./cutAtWord";
@@ -12,7 +12,7 @@ import { cutAtWord } from "./cutAtWord";
 export const X_STYLES = ["plain", "arena", "lab"] as const;
 export type XStyle = (typeof X_STYLES)[number];
 
-/** What the console's `GET /x-claim/<agent>` answers. */
+/** A signed claim and its stock post, as `emporia agent x-claim` makes them (the console signs none). */
 export interface XClaim {
   handle: string;
   claim_line: string;

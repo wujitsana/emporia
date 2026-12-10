@@ -61,7 +61,8 @@ function base64Of(bytes: Uint8Array): string {
  * An outsider's image (an on-chain picture) as a `data:` address for an `<img>`, or null when it is not one of the
  * image types above. Never a `blob:` address: a blob has this page's origin, so an SVG opened from it in a new tab
  * ("Open image in new tab", a drag to the tab bar) would run as a page of the Hermes dashboard. A `data:` document
- * has no origin of anyone's, and browsers do not open one as a top-level page from a link.
+ * has an opaque origin: where a browser does open one (some do, from the image's menu), it runs as no one's page,
+ * with no reach into the dashboard's cookies, storage or API.
  */
 export async function imageDataUrl(b: Blob): Promise<string | null> {
   const type = b.type.split(";")[0].trim().toLowerCase();

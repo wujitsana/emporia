@@ -3,40 +3,64 @@
  *
  * The console's one-time link sets a cookie and redirects to `/#console=<secret>`. Cookies are not port-scoped, so
  * any other service on 127.0.0.1 may see the cookie; this second secret never leaves this page's origin. The page
- * moves it from the address bar to its own origin's storage at once (storage is per scheme, host and port, so a page
- * on another port cannot read it) and sends it with every request to the console: as a header, and on a socket as
- * a subprotocol (a browser's socket cannot carry a header).
+ * takes it out of the address bar at once, tries it against the console, and only then keeps it in its own origin's
+ * storage (per scheme, host and port: a page on another port cannot read it). A page elsewhere can open this one
+ * with a fragment of its own making; the console refuses that one, so the secret in use stays. It rides every request
+ * to the console as a header, and a socket as a subprotocol (a browser's socket cannot carry a header).
  *
- * Imports nothing: main.tsx asks for the agent list before the app's modules load (viewerBootstrap.ts).
+ * Imports nothing: main.tsx settles it before the app's modules load (viewerBootstrap.ts).
  */
 export const CONSOLE_SECRET_HEADER = "x-emporia-console-secret";
 export const CONSOLE_SECRET_PROTOCOL = "emporia.console.";
 
 const KEY = "emporia_console_secret";
 const FROM_LINK = /^#console=([A-Za-z0-9_-]{32,128})$/;
+/** A route that needs the page secret and changes nothing: the console answers 200 only to its own secret. */
+const PROBE = "/agents";
 
 let held: string | null = null;
 
-/** The secret from the link's redirect (taken out of the address bar), else the one this origin kept, else null. */
+function stored(): string | null {
+  try {
+    return window.localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Run once at start, before the router reads the hash: a secret in the address bar is taken out of it, and kept only
+ * when the console accepts it (`GET /agents` with it answers 200). A refused or unreachable one leaves the secret in
+ * use as it was.
+ */
+export async function adoptConsoleSecret(probe: typeof fetch = fetch): Promise<void> {
+  if (typeof window === "undefined") return;
+  const m = FROM_LINK.exec(window.location.hash);
+  if (!m) return;
+  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+  const candidate = m[1];
+  if (candidate === stored()) return;
+  let ok = false;
+  try {
+    const r = await probe(PROBE, { credentials: "same-origin", headers: { [CONSOLE_SECRET_HEADER]: candidate } });
+    ok = r.ok;
+  } catch {
+    ok = false;
+  }
+  if (!ok) return;
+  held = candidate;
+  try {
+    window.localStorage.setItem(KEY, candidate);
+  } catch {
+    /* no storage: this tab only */
+  }
+}
+
+/** The secret in use: the one this page adopted, else the one this origin kept, else null. */
 export function consoleSecret(): string | null {
   if (held) return held;
   if (typeof window === "undefined") return null;
-  const m = FROM_LINK.exec(window.location.hash);
-  if (m) {
-    held = m[1];
-    try {
-      window.localStorage.setItem(KEY, held);
-    } catch {
-      /* no storage: this tab only */
-    }
-    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-    return held;
-  }
-  try {
-    held = window.localStorage.getItem(KEY);
-  } catch {
-    held = null;
-  }
+  held = stored();
   return held;
 }
 

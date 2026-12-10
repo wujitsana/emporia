@@ -130,8 +130,9 @@ export async function fetchChainView(viewer: string | null, l: ChainLink, stable
   }
 }
 
-/** The image's address on the console (same origin). Used as an `<img src>` where the page carries a cookie; inside a
- *  host it is fetched as bytes (`fetchChainImage`) because an `<img>` cannot send the host's sign-in. */
+/** The image's route on the console. Never an `<img src>`: it is fetched as bytes (`fetchChainImage`) with the
+ *  page's credentials (an `<img>` can send neither the host's sign-in nor the console's page secret) and shown as a
+ *  `data:` image (agentPicture.ts `imageDataUrl`). */
 export function chainImagePath(viewer: string, l: ChainLink, stable?: string): string {
   return consoleUrl(`/chain-image/${encodeURIComponent(viewer)}?${query(l, stable)}`);
 }
