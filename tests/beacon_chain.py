@@ -414,6 +414,9 @@ BeaconChain.wall._real = _REAL_TIME      # a module loaded while a chain is inst
 # ── the driver: players that use the agent's own tools ──────────────────────────────────────────────────────
 
 WHY = "the next move of the scripted game the beacon contract plays"
+#: The tools that make a move, and the keys of their answers that say it landed (a Tesseract seal, open or reveal).
+MOVE_TOOLS = ("submit_action", "commit_move", "reveal_move")
+LANDED = ("sealed", "opened", "revealed")
 STOP = "STOP, do not play this game"
 
 
@@ -423,6 +426,11 @@ def data_of(sess: dict[str, Any]) -> dict[str, Any]:
 
 def over(sess: dict[str, Any]) -> bool:
     return sess.get("status") in ("completed", "abandoned")
+
+
+def landed(answer: Any) -> bool:
+    """Whether a move tool's answer says the move was taken by the relay."""
+    return isinstance(answer, dict) and (answer.get("success") is True or any(k in answer for k in LANDED))
 
 
 def says_stop(answer: Any) -> bool:
@@ -594,9 +602,28 @@ class Table:
         if self.transport is not None:
             ms.httpx = self.transport
         try:
-            return getattr(ms, name)(*args, **kwargs)
+            got = getattr(ms, name)(*args, **kwargs)
         finally:
             ms.AGENT_ID, ms.httpx = old_id, old_httpx
+        if name in MOVE_TOOLS and landed(got):
+            self.notice(agent)
+        return got
+
+    def notice(self, mover: str) -> None:
+        """What the relay's `move_landed` notice does at the other seats of a game whose acts carry a witness: each seat
+        reads the table when told, which notes the new head's first sight (`turn_witness.note`) before the round any later
+        move names. A game that draws nothing (and a release before 2.1.3's client) is told nothing."""
+        try:
+            from emporia import turn_witness
+            from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+        except ImportError:
+            return
+        load_bundled_modules()
+        if not turn_witness.wants(MODULE_REGISTRY.get(self.game.module_type)):
+            return
+        for a in self.agents:
+            if a != mover:
+                self.view(a)
 
     def move(self, agent: str, name: str, *args: Any) -> bool | None:
         """A move through a tool: True when the relay took it, None (and the answer kept in `last`) when not."""
@@ -660,11 +687,6 @@ class Table:
     def step(self) -> bool | None:
         """One move of the game: True when one was made, False when the game is over, None when nothing could be
         done now (a round not published yet: the caller moves the clock)."""
-        from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
-        load_bundled_modules()
-        if getattr(getattr(MODULE_REGISTRY.get(self.game.module_type), "DRAWS", None), "turn", None) is not None:
-            for a in self.agents[1:]:      # a seat waiting for the others looks while it waits: its first sight of
-                self.view(a)               # each log head (B-TURN-4's witness) is before the round that move names
         s = self.state()
         if over(s):
             return False

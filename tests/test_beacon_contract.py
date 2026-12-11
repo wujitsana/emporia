@@ -18,7 +18,10 @@ Each item is one test function that takes the game as a parameter, and where an 
      stated void;
   7. the finished game verifies; a forged signature, a round out of its window, a changed draw and a swapped
      commitment each make `verify` and the export check fail;
-  8. the same game created, joined, played and verified by the previous release's client.
+  8. the same game created, joined, played and verified by the previous release's client;
+  9. an act with no witness (an older client's) is refused by a relay in a game that takes none (Tesseract v2: 400) and
+     taken in every other, and a client names a witness only to a relay whose /health says `witness`;
+ 10. what the previous release's module does with the one extra payload key a witness is (refuses it or ignores it).
 
 A game that cannot reach a case is skipped with its reason from `CANNOT` below. A new beacon game gets a driver row
 (`tests.beacon_chain.GAMES`) and either passes every case or adds its row here.
@@ -45,7 +48,7 @@ import pytest
 from conftest import _stable_of, make_test_commit, signed_session_body
 from fastapi.testclient import TestClient
 
-from emporia import beacon_clock, commit_reveal, identity, rand, rand_game, wire
+from emporia import beacon_clock, commit_reveal, identity, rand, rand_game, turn_witness, wire
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, InteractionModule, get_interaction_module, load_bundled_modules
 from emporia.routes import sessions
@@ -62,6 +65,7 @@ BARGAIN, DICE, AUCTION = "emporia:bargain:v2", "emporia:liars-dice:v1", "emporia
 SPILLWAY, TESSERACT, BLOTTO = "emporia:spillway:v1", "emporia:tesseract:v1", "emporia:blotto:v2"
 SPILLWAY2 = "emporia:spillway:v2"
 SPILLWAYS = (SPILLWAY, SPILLWAY2)
+TESSERACT2 = "emporia:tesseract:v2"
 
 _NO_TURN = "no draw per turn: no move of this game names a round"
 _NO_COMMITS = "a public draw named at creation (dealt Blotto): no player commits, so there is no set and no void"
@@ -765,3 +769,94 @@ def test_8_the_previous_release_plays_and_verifies_the_same_game(request, beacon
     assert out["status"] == "completed", out
     assert out["verify"].get("verdict") == "ok", f"{PREVIOUS}'s verify of the game it played: {out['verify']}"
     assert rs.load_session(out["session_id"])["status"] == "completed"
+
+
+# ── 9. an act with no witness ──────────────────────────────────────────────────────────────────────────────────
+
+#: How each game's acts are witnessed (B-WITNESS-1, B-WITNESS-7): every act of a game that draws carries a witness from a
+#: 2.1.3 client; "required": a relay refuses the act without one (no 2.1.2 client plays the game), "optional": it takes the
+#: act from an older client, and its record then reads "unverified". Every game is optional but Tesseract v2.
+WITNESSED: dict[str, str] = {TESSERACT2: "required"}
+
+
+def _witnessed(module_type: str) -> str:
+    return WITNESSED.get(module_type, "optional")
+
+
+def _played_unwitnessed(relay: Relay, game: BC.Game) -> list[dict[str, Any]]:
+    """The signed log of a whole game played through the tools, a client that signs no closed-table confirmation."""
+    t = relay.table(game)
+    t.confirms = False
+    t.open().deal()
+    assert t.play()["status"] == "completed", t.last
+    return n1._record(relay.client, t.sid, t.agents)["log"]
+
+
+@each_game
+def test_9_an_act_with_no_witness_is_refused_where_the_game_takes_none_and_taken_elsewhere(request, relay, monkeypatch,
+                                                                                         module_type):
+    """B-WITNESS-1, B-WITNESS-7: each game declares how its acts are witnessed (`WITNESSED` here, `WITNESS_REQUIRED` in the
+    module, `turn_witness.wants` for the game that carries one). In Tesseract v2 the relay refuses a seal that carries no
+    witness (400, whoever signs it); in every other game a client that cannot name a head plays the whole game, every act
+    taken and none carrying a witness (an older client's game, which a verifier reads as unverified)."""
+    game = _case(request, 9, "", module_type)
+    cls = MODULE_REGISTRY[module_type]
+    assert turn_witness.wants(cls), f"{module_type} draws from the beacon and says nothing about witnessing its acts"
+    assert bool(getattr(cls, "WITNESS_REQUIRED", False)) is (_witnessed(module_type) == "required")
+    if _witnessed(module_type) == "required":
+        t = relay.table(game)
+        t.confirms = False
+        t.open().deal()
+        seal = commit_reveal.commitment({"push": {}}, os.urandom(32).hex())
+        got = relay.act(t.sid, t.agents[0], "seal", {"commitment": seal, "epoch": 1})
+        assert got.status_code == 400 and "witness" in got.text, got.text[:400]
+        return
+    monkeypatch.setattr(turn_witness, "witness_for", lambda *args, **kwargs: None)
+    log = _played_unwitnessed(relay, game)
+    assert log and not any(turn_witness.of(e) for e in log), "an act of a client with no head to name carries a witness"
+
+
+@each_game
+def test_9_a_client_names_a_witness_only_to_a_relay_that_says_it_takes_one(request, relay, monkeypatch, module_type):
+    """B-WITNESS-6, B-N1-1: a 2.1.2 relay refuses a payload key its game does not know, so the tools put a witness on an
+    act only when /health says `witness` (`turn_witness.takes`). With a relay that does not say it, the whole game is
+    played and no act carries one. Tesseract v2 is not played against such a relay: it takes no act without a witness."""
+    if _witnessed(module_type) == "required":
+        pytest.skip("a game that takes only witnessed acts is not played against a relay that does not take a witness")
+    game = _case(request, 9, "takes", module_type)
+    monkeypatch.setattr(turn_witness, "takes", lambda get: False)
+    log = _played_unwitnessed(relay, game)
+    assert log and not any(turn_witness.of(e) for e in log), "a witness was sent to a relay that does not say it takes one"
+
+
+# ── 10. the previous release's modules and the one extra key ────────────────────────────────────────────────────
+
+#: game -> (the 2.1.2 module's file, what it does with a payload key beyond the ones it names, a line of its source that
+#: shows it). Read from the release tag's own source: refuse = the move is refused (the relay answers 400), ignore = the
+#: key is never read. Spillway v2 and Tesseract v2 are new in 2.1.3 and have no 2.1.2 module. The client sends a witness
+#: only to a relay that says `witness` (test 9), so a 2.1.2 relay never sees the key either way; what is recorded here is
+#: why that gate is needed (a refusing module) and why a bare act is still taken (an ignoring one needs none).
+OLD_MODULE_KEY: dict[str, tuple[str, str, str]] = {
+    BARGAIN: ("modules/bargain.py", "refuse", 'set(move) - {"keep", "claim"}'),        # an offer; accept/decline read no payload
+    DICE: ("modules/liars_dice.py", "refuse", 'set(move) != {"quantity", "face"}'),     # a bid; `liar` reads no payload
+    SPILLWAY: ("modules/spillway.py", "refuse", 'not set(move) <= {"channel", "round"}'),
+    TESSERACT: ("modules/tesseract.py", "refuse", "set(payload) != PAYLOAD_KEYS[ph]"),  # a seal and an open
+    AUCTION: ("modules/cv_auction.py", "ignore", 'payload.get("commitment")'),           # read by key, never as a whole
+    BLOTTO: ("modules/blotto.py", "ignore", 'action.payload.get("commitment")'),
+}
+
+
+@pytest.mark.parametrize("module_type", sorted(OLD_MODULE_KEY))
+def test_10_the_previous_releases_module_refuses_or_ignores_one_extra_payload_key(previous, module_type):
+    """B-WITNESS-6, B-N1-1: the answer for each game, in `OLD_MODULE_KEY`, read from the 2.1.2 module's own source (the
+    `previous` extract): Bargain, Liar's dice, Spillway and Tesseract refuse a move payload with a key beyond the ones they
+    name (an offer, a bid, a drop, a seal or an open), so a client must not send a witness to a relay that does not say it
+    takes one; the auction and dealt Blotto read their payloads by key and ignore it. Every secret reveal (`{s, nonce}`)
+    is refused in all of them: `rand_game.reveal_problem` compares the key set to the two. Tesseract v2 and Spillway
+    v2 did not exist in 2.1.2."""
+    path, answer, line = OLD_MODULE_KEY[module_type]
+    source = (previous / "src" / "emporia" / path).read_text()
+    assert line in source, f"{PREVIOUS}'s {path} no longer holds the line that gives its answer ({answer}): {line}"
+    reveal = (previous / "src" / "emporia" / "rand_game.py").read_text()
+    assert 'set(payload) != {"s", "nonce"}' in reveal, "a secret reveal of 2.1.2 takes no key beyond s and nonce"
+    assert answer in ("refuse", "ignore")
