@@ -603,7 +603,16 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
         found = _record_status(module, session, keys, published, log)
     except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
         return FAIL, f"the record is malformed and cannot be checked ({type(exc).__name__}: {exc})"
-    if found is None or found[0] != OK:
+    if found is None:
+        return found
+    if found[0] != FAIL:      # the settings the record is checked under are signed by its players (game_settings)
+        try:
+            settled = _settings_finding(module, session, keys)
+        except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
+            return FAIL, f"the signed settings cannot be read ({type(exc).__name__}: {exc})"
+        if settled is not None and (settled[0] == FAIL or found[0] == OK):
+            return settled      # a failure always; "unchecked" where everything else held (B-VERIFY-11, B-ROUND-4)
+    if found[0] != OK:
         return found
     if lost_round_end_declared(session, published):
         return UNCHECKED, ("the relay ended this game as a void because it could not read a drand round: that end is "
@@ -612,6 +621,11 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     if hook is not None and (why := hook(_data(session), (session.get("state") or {}).get("metadata") or {})):
         return UNCHECKED, why
     return found
+
+
+def _settings_finding(module: Any, session: dict[str, Any], keys: dict[str, str] | None) -> tuple[str, str] | None:
+    from emporia import game_settings
+    return game_settings.finding(module, session, keys)
 
 
 def lost_round_end_declared(session: dict[str, Any], published: dict[str, Any] | None = None) -> bool:

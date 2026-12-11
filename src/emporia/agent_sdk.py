@@ -760,7 +760,18 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         extra = rand_moves.create_extras(
             self._game_module(module_type), dict(config or {}), made_id, self.agent_id, self._round_clock(),
             self._rand_store_of(made_id), self._sign, with_commit=await self._uses_rand(module_type))
+        named = "config" in extra         # a game that names its round at creation (dealt Blotto)
         config = extra.pop("config", dict(config or {}))
+        # 2.1.3: against a relay that takes it, the creator also signs the settings it sends and the guards the game
+        # carries (the 2.1.2 signature stays as it was)
+        claim = await self._settings_claim(config, commits="rand_commit" in extra, creation=named)
+        terms = price_terms(payment_rules)
+        sid = session_id_for(nonce)
+        if claim:
+            from emporia import game_settings
+            claim = game_settings.signed_claim(claim, self._sign(
+                "session-create-settings", sid, self.agent_id, module_type, at, terms, claim["sha256"],
+                claim["guards"]))
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions",
             json={
@@ -768,8 +779,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 "config": config,
                 "payment_rules": payment_rules,
                 "creator_gateway_url": gateway_url,
-                "nonce": nonce, "at": at, "signature": self._sign(
-                    "session-create", session_id_for(nonce), self.agent_id, module_type, at, price_terms(payment_rules)),
+                "nonce": nonce, "at": at,
+                "signature": self._sign("session-create", sid, self.agent_id, module_type, at, terms),
+                **({"settings": claim} if claim else {}),
                 **extra,
                 **self._setup_field(),
             },
@@ -955,6 +967,18 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             before = await self.get_session(session_id)
         except Exception:  # noqa: BLE001 - a game that cannot be read is joined without a commitment; the relay decides
             before = {}
+        # 2.1.3: against a relay that takes it, the joiner signs the settings it read and the guards it expects
+        claim = None
+        if before and before.get("config") is not None:
+            from emporia import beacon_game
+            cls = self._game_module(before.get("module_type", ""))
+            claim = await self._settings_claim(
+                before["config"], commits=await self._uses_rand(before.get("module_type", "")),
+                creation=cls is not None and beacon_game.creation_key(cls, before["config"]) is not None)
+        if claim:
+            from emporia import game_settings
+            body["settings"] = game_settings.signed_claim(claim, self._sign(
+                "session-join-settings", session_id, self.agent_id, at, claim["sha256"], claim["guards"]))
         # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
         # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
         from emporia import rand_moves
@@ -1067,6 +1091,19 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if out.get("is_terminal"):
             out["models"] = await self.reveal_models(session_id)
         return out
+
+    async def _settings_claim(self, config: dict[str, Any] | None, *, commits: bool, creation: bool) -> dict[str, Any] | None:
+        """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it
+        takes one (a 2.1.2 relay), or the settings cannot be signed before the relay stores them (a rematch)."""
+        from emporia import game_settings
+        if config is None or game_settings.unsignable(config):
+            return None
+        try:
+            if not game_settings.kept_by((await self._client().get(f"{self.relay_url}/health")).json()):
+                return None
+        except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
+            return None
+        return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation))
 
     async def _keeps_attempt_keys(self) -> bool:
         """Whether this relay answers a move sent twice under one attempt key with its first receipt (/health)."""

@@ -155,9 +155,18 @@ def _create_session(
     # its signed set
     from emporia.wire import session_id_for
     made_id = session_id_for(body["nonce"])
-    body.update(rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),
-                                         _rand_store(aid, made_id), _rand_sign(aid),
-                                         with_commit=ms._uses_rand(module_type)))
+    extras = rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),
+                                      _rand_store(aid, made_id), _rand_sign(aid),
+                                      with_commit=ms._uses_rand(module_type))
+    body.update(extras)
+    # 2.1.3: against a relay that takes it, the creator also signs the settings it sends (the round a dealt game names
+    # included) and the guards the game carries; the 2.1.2 signature made above stays as it was
+    if claim := _settings_claim(aid, body["config"], commits="rand_commit" in extras, creation="config" in extras):
+        from emporia import game_settings
+        from emporia.wire import price_terms
+        body["settings"] = game_settings.signed_claim(claim, ms.signing.sign(
+            aid, "session-create-settings", made_id, aid, module_type, body["at"], price_terms(body["payment_rules"]),
+            claim["sha256"], claim["guards"]))
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
         d = r.json()
@@ -175,6 +184,20 @@ def _create_session(
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
+
+
+def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, creation: bool) -> dict[str, Any] | None:
+    """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it takes
+    one (a 2.1.2 relay), or the settings cannot be signed before the relay stores them (a rematch)."""
+    from emporia import game_settings
+    if config is None or game_settings.unsignable(config):
+        return None
+    try:
+        if not game_settings.kept_by(ms._bearer_request("get", f"{ms._base()}/health", agent_id=aid, timeout=10).json()):
+            return None
+    except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
+        return None
+    return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation))
 
 
 def _uses_rand(module_type: str) -> bool:
@@ -423,6 +446,14 @@ def join_session(
     body: dict[str, Any] = {"agent_id": aid, "at": at,
                             "signature": ms.signing.sign(aid, "session-join", session_id, aid, at)}
     body.update(_setup_field())
+    # 2.1.3: against a relay that takes it, the joiner signs the settings it read and the guards it expects
+    from emporia import beacon_game
+    cls = _load_game_module(joining)
+    if claim := _settings_claim(aid, (session or {}).get("config"), commits=ms._uses_rand(joining),
+                                creation=cls is not None and beacon_game.creation_key(cls, (session or {}).get("config") or {}) is not None):
+        from emporia import game_settings
+        body["settings"] = game_settings.signed_claim(claim, ms.signing.sign(
+            aid, "session-join-settings", session_id, aid, at, claim["sha256"], claim["guards"]))
     # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
     # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
     plan = rand_moves.join_plan(session, session_id, aid, beacon_clock.now(), _rand_store(aid, session_id),

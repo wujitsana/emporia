@@ -314,6 +314,29 @@ def signed_session_join_payload(session_id: str, stable_id: str, at: str) -> dic
     return {"type": "emporia:session-join:v1", "session_id": session_id, "stable_id": stable_id, "at": at}
 
 
+def signed_session_join_settings_payload(session_id: str, stable_id: str, at: str, settings: str,
+                                         guards: list[str]) -> dict[str, Any]:
+    """`emporia:session-join:v2` (2.1.3): the join of `signed_session_join_payload`, and with it the settings the
+    joiner plays under and the guards the game carries. `settings` is `game_settings.settings_sha256` of the game's
+    `config` as the joiner read it (the rules every check runs under, and dealt Blotto's `weights_round`); `guards`
+    is the sorted list of what the joiner holds the game to (`game_settings.GUARDS`). A relay that states other
+    rules afterwards, or drops a guard, no longer matches what the player signed. A 2.1.2 client signs the v1 join."""
+    return {"type": "emporia:session-join:v2", "session_id": session_id, "stable_id": stable_id, "at": at,
+            "settings": settings, "guards": list(guards)}
+
+
+def signed_session_create_settings_payload(session_id: str, stable_id: str, module_type: str, at: str,
+                                           terms: dict[str, Any] | None, settings: str,
+                                           guards: list[str]) -> dict[str, Any]:
+    """`emporia:session-create:v3` (2.1.3): the creation of `signed_session_create_payload` (the v2 payload), and
+    with it the settings hash and the guards, as `signed_session_join_settings_payload`. The creator signs
+    `settings` over the config it sends, `weights_round` included, so dealt Blotto's round is fixed by what the
+    creator signed with its time (B-ROUND-4)."""
+    return {"type": "emporia:session-create:v3", "session_id": session_id, "stable_id": stable_id,
+            "module_type": module_type, "at": at, "terms": terms or price_terms(None),
+            "settings": settings, "guards": list(guards)}
+
+
 def signed_rand_commit_payload(session_id: str, stable_id: str, seat: int, commit_hash: str, beacon_round: int,
                                at: str) -> dict[str, Any]:
     """`emporia:rand:v1`: a player's commitment `sha256(s || nonce)` to a secret it keeps, for one game

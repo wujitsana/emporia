@@ -151,6 +151,9 @@ def test_taking_a_field_out_of_an_unverified_record_never_makes_it_ok(relay, mod
         for c in commits.values():
             c.pop("seen", None)
             c.pop("seen_signature", None)
+    assert F.read_game(record).verdict == F.FAIL, "its players signed `seen` as a guard: dropping it fails (B-VERIFY-11)"
+    for j in record["session"]["creation"]["joins"].values():       # a 2.1.2 client's game signs no settings
+        j.pop("settings", None)
     assert F.read_game(record).verdict == F.UNVERIFIED, F.read_game(record).why
     lie = F.diff_paths(played.record, record)
     got = _walk(record, F.read_game, F.sample(list(F.walk(record)), N_UNVERIFIED, SEED + 2), skip=lie)

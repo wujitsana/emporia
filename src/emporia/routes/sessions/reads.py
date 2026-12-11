@@ -94,9 +94,12 @@ def _signed_creation(s: dict[str, Any]) -> dict[str, Any]:
         rows = conn.execute("SELECT agent_id, join_at, join_signature FROM participants WHERE session_id = ?",
                             (s["session_id"],)).fetchall()
     signed = {r["agent_id"]: r for r in rows if r["join_signature"]}
+    claims = (s.get("payment_rules") or {}).get("signed_settings") or {}
     return {"creator": creator,
+            # `settings` (2.1.3): the settings and guards the player signed with its entry, when it signed any
             "joins": {p: {"at": signed[p]["join_at"], "signature": signed[p]["join_signature"],
-                          "stable_id": rs.AGENT_REGISTRY.get_stable_id(p) or ""}
+                          "stable_id": rs.AGENT_REGISTRY.get_stable_id(p) or "",
+                          **({"settings": claims[p]} if claims.get(p) else {})}
                       for p in s["participants"] if p in signed},
             "unsigned": [p for p in s["participants"] if p not in signed]}
 
@@ -131,6 +134,7 @@ async def get_session_encryption_keys(session_id: str, request: Request):
         leaves = conn.execute("SELECT agent_id, at, signature FROM session_leaves WHERE session_id = ?",
                               (session_id,)).fetchall()
     rules = s["payment_rules"] or {}
+    claims = rules.get("signed_settings") or {}
     return {"session_id": session_id, "sealed": rs.session_sealed(s), "module_type": s["module_type"],
             # P280: the terms its creator signed, and the ones the relay keeps, for a player to compare.
             "terms": rules.get("signed_terms"),
@@ -138,7 +142,8 @@ async def get_session_encryption_keys(session_id: str, request: Request):
             "keys": rs._room_member_encryption_keys(SimpleNamespace(members=list(s["participants"]))),
             "creator": s["participants"][0] if s["participants"] else "",
             "joins": {r["agent_id"]: {"at": r["join_at"], "signature": r["join_signature"],
-                                      "stable_id": rs.AGENT_REGISTRY.get_stable_id(r["agent_id"]) or ""}
+                                      "stable_id": rs.AGENT_REGISTRY.get_stable_id(r["agent_id"]) or "",
+                                      **({"settings": claims[r["agent_id"]]} if claims.get(r["agent_id"]) else {})}
                       for r in joins if r["join_signature"]},
             "leaves": [{"agent_id": r["agent_id"], "at": r["at"], "signature": r["signature"],
                         "stable_id": rs.AGENT_REGISTRY.get_stable_id(r["agent_id"]) or ""} for r in leaves]}
