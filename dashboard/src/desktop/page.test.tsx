@@ -194,11 +194,11 @@ describe("the status chip", () => {
     const opened: string[] = [];
     const news: string[] = [];
     render(<AttentionChip profile="alpha" open={(h) => opened.push(h)} onNewTurn={(s) => news.push(s.session_id)} pollMs={40} />);
-    const chip = await screen.findByRole("button", { name: "Emporia: your turn" });
+    const chip = await screen.findByRole("button", { name: "Emporia: alpha's turn" });
     chip.click();
     expect(opened).toEqual(["#/arena/games/g1"]);
     sessions = [game("g1"), game("g2")];
-    await screen.findByRole("button", { name: "Emporia: your turn ×2" });
+    await screen.findByRole("button", { name: "Emporia: alpha's turn ×2" });
     expect(news).toEqual(["g2"]);
     sessions = [];
     const idle = await screen.findByRole("button", { name: "Emporia: 1 unread" });

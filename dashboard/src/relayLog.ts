@@ -91,6 +91,9 @@ export function relayLogView(
   return { on: relay.on, facts, check: check ? checkLine(check.kept, relay.on, now) : null };
 }
 
+/** Whether the agent's own last check of the relay's log caught the relay out (what Home's "Waiting on you" says). */
+export const logCheckFound = (kept: KeptCheck | null | undefined): boolean => !!kept && (PROBLEM.has(kept.status) || kept.failures > 0);
+
 function checkLine(kept: KeptCheck | null, on: boolean, now: number): RelayLogView["check"] {
   if (!kept) return on ? { tone: "none", text: "The agent has not checked it yet" } : null;
   const when = ago(kept.checked_at, now);

@@ -140,7 +140,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
     const kind = kindLabel(s.module_type);
     const where = isSetPlay(s.module_type) ? phaseLine(setPlayView(s)) : s.status === "waiting" ? "waiting for players" : s.status;
     return {
-      key: s.session_id, meta: turn ? kind.toLowerCase() : "", chip: turn ? "YOUR MOVE" : "LIVE", head: turn ? "Your turn" : kind,
+      key: s.session_id, meta: turn ? kind.toLowerCase() : "", chip: turn ? `${bareAgentName(viewer ?? "").toUpperCase()} TO MOVE` : "LIVE", head: turn ? `${bareAgentName(viewer ?? "")}'s turn` : kind,
       detail: others.length ? `against ${others.join(", ")}` : undefined, caption: where, foot: name || "live table",
       game: s.module_type, hero: !!viewer, onOpen: () => openGame(s),
       merge: turn ? "turn" : `live-${s.module_type}`, sid: s.session_id, label: `${kind}${others.length ? ` vs ${others.join(", ")}` : ""}`,
@@ -227,7 +227,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   const taken = new Set<string>(liveGames.map((g) => g.session_id));
   const take = (sid: string): boolean => (taken.has(sid) ? false : (taken.add(sid), true));
   for (const l of sinceLines(events ?? [], viewer ?? "", since, 12)) {
-    if (l.go.kind !== "session" || (turnShown && l.head === "Your turn") || !take(l.go.sessionId)) continue;
+    if (l.go.kind !== "session" || (turnShown && l.head === `${bareAgentName(viewer ?? "")}'s turn`) || !take(l.go.sessionId)) continue;
     games.push({
       key: `since-${l.id}`, meta: "since you looked", at: l.at, chip: "NEW", head: l.head ?? "News",
       caption: clip(l.label ?? l.text, 60), game: l.module, agent: l.module ? undefined : l.other, foot: name,

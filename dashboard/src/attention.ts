@@ -3,6 +3,7 @@
  * its unread inbox. Shared, so the Desktop status chip and any later badge read
  * the same rule. The dashboard only shows it; the agent makes the move.
  */
+import { bareAgentName } from "./agentName";
 import type { Session } from "./api";
 import { isSetPlay, SET_PLAY_NAMES, setPlayView } from "./setPlay";
 
@@ -25,8 +26,10 @@ export function gamesToMove(sessions: Session[] | null | undefined, agent: strin
 }
 
 /** The chip's words: the turn first, then unread messages, else quiet. */
-export function attentionLabel(turns: number, unread: number): { text: string; urgent: boolean } {
-  if (turns > 0) return { text: turns === 1 ? "your turn" : `your turn ×${turns}`, urgent: true };
+export function attentionLabel(turns: number, unread: number, agent = ""): { text: string; urgent: boolean } {
+  // The agent is named: the turn is its, not the person's (what waits on the person is "Waiting on you").
+  const turn = agent ? `${bareAgentName(agent)}'s turn` : "agent's turn";
+  if (turns > 0) return { text: turns === 1 ? turn : `${turn} ×${turns}`, urgent: true };
   if (unread > 0) return { text: `${unread > 99 ? "99+" : unread} unread`, urgent: false };
   return { text: "quiet", urgent: false };
 }

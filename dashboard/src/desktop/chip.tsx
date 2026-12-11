@@ -1,5 +1,5 @@
 /**
- * The Desktop status-bar chip: "✶ your turn" when one of the agent's games is
+ * The Desktop status-bar chip: "✶ alpha's turn" when one of the agent's games is
  * waiting on its move, else its unread inbox. Polled, because a status-bar
  * item lives for the whole window and a plugin socket may not exist; the poll
  * runs only while the chip is mounted, and stops with the plugin. Mount it with
@@ -61,7 +61,7 @@ export function AttentionChip({ profile, open, onNewTurn, onNewNotice, pollMs = 
   }, [profile, pollMs]);
 
   if (!state) return null;
-  const { text, urgent } = attentionLabel(state.turns.length, state.unread);
+  const { text, urgent } = attentionLabel(state.turns.length, state.unread, profile);
   const target = state.turns[0] ? `#/arena/games/${encodeURIComponent(state.turns[0].session_id)}`
     : state.unread > 0 ? "#/agent/messages" : "#/home";
   return (

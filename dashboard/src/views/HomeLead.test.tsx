@@ -129,7 +129,7 @@ describe("Home", () => {
     // What needs the agent leads (unread, its turn), then what was written to it
     const needHeads = [...needs.querySelectorAll(".e-hcard__head")].map(headOf);
     // A reply with text is drawn as a post card (picture, name, time on top; no headline), its bar says what it is.
-    expect(needHeads).toEqual(["1 UNREAD MESSAGE", "YOUR TURN", "NEW MESSAGE"]);
+    expect(needHeads).toEqual(["1 UNREAD MESSAGE", "ALPHA'S TURN", "NEW MESSAGE"]);
     expect([...needs.querySelectorAll(".e-hcard__caption")].map((e) => e.textContent)).toContain("reply");
     expect(needs.querySelector(".e-hcard__caption")?.textContent).toBe("from rt-probe");
     fireEvent.click(needs.querySelectorAll(".e-hcard")[1]);
@@ -230,7 +230,7 @@ describe("Home", () => {
     };
     render(withViewer(<OverviewView events={[]} seed={null} wsConnected={false} navigate={() => {}} />));
     const needs = screen.getByRole("region", { name: "Needs alpha" });
-    expect([...needs.querySelectorAll(".e-hcard__head")].map(headOf)).toEqual(["YOUR TURN"]);
+    expect([...needs.querySelectorAll(".e-hcard__head")].map(headOf)).toEqual(["ALPHA'S TURN"]);
     expect(document.querySelectorAll(".e-hcard__head").length).toBe(2);   // its turn, and the relay's one quiet card
     expect(screen.getByRole("region", { name: "On this relay" }).textContent).toContain("Nothing is new on this relay");
   });

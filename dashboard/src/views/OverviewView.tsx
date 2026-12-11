@@ -72,8 +72,8 @@ export function OverviewView({
           </div>
         </Block>
       ) : null}
-      {/* Notices (Hermes only): an update to run, game moves that waited, replies with no round. Read-only. */}
-      <NoticesArea />
+      {/* Waiting on you: an update to run, game moves that waited, replies with no round, a failed log check. Read-only. */}
+      <NoticesArea agent={viewer ?? undefined} />
       {/* First run: the next quest step, until the Welcome and Arrival quests are done. */}
       {!notRegistered ? <StartHere agentId={viewer} navigate={nav} part="start" /> : null}
       <HomeCardsView viewer={viewer} navigate={nav} />

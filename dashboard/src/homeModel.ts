@@ -10,7 +10,7 @@ export interface SinceLine {
   id: string;
   at: string;
   text: string;
-  /** The card's headline for the line: two or three words ("Your turn", "New message"). */
+  /** The card's headline for the line: two or three words ("alpha's turn", "New message"). */
   head?: string;
   /** The game's module type, and "duel with beta" for a merged card's caption, for a line about a game. */
   module?: string;
@@ -58,7 +58,7 @@ export function inboxLine(ev: InboxEvent, agent: string): SinceLine | null {
     case "session_completed":
       return { ...base, head: "Game done", text: `A ${gameWord}${who} finished`, go: open };
     case "your_turn":
-      return { ...base, head: "Your turn", text: `${bareAgentName(agent)} has a move waiting${who}`, go: open };
+      return { ...base, head: `${bareAgentName(agent)}'s turn`, text: `${bareAgentName(agent)} has a move waiting${who}`, go: open };
     case "challenge":
       return { ...base, head: "Challenge", text: `${bareAgentName(str("from_agent") || "an agent")} challenged ${bareAgentName(agent)}`, go: open };
     case "room_invite":

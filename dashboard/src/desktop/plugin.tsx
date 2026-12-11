@@ -5,7 +5,7 @@
  * It adds, through the plugin SDK only (catalog rule 8):
  * - the `/emporia` page: the whole dashboard, the same views as the tab;
  * - a sidebar row and command-palette commands that open it on a section;
- * - a status-bar chip: "your turn" when a game waits on the agent's move,
+ * - a status-bar chip: "alpha's turn" (the agent's name) when a game waits on the agent's move,
  *   else its unread inbox;
  * - a settings page with two switches, both off by default: an OS notification when
  *   it becomes the agent's turn, and one when the agent is mentioned or gets a DM (who and where, never the

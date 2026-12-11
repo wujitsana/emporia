@@ -3,6 +3,7 @@ import { host, Switch, useValue, type PluginContext } from "@hermes/plugin-sdk";
 import { useState } from "react";
 import App from "../App";
 import type { InboxEvent, Session } from "../api";
+import { bareAgentName } from "../agentName";
 import { gameName } from "../attention";
 import { EMPORIA_VERSION } from "../buildInfo";
 import { goToHash, hashForView } from "../dashboardRoute";
@@ -28,7 +29,7 @@ export function StatusChip({ ctx, pollMs }: { ctx: PluginContext; pollMs?: numbe
     const others = s.participants.filter((p) => p !== profile).join(", ") || "—";
     const hash = hashForView("games", s.session_id);   // `#/play/games/<id>`, the v2 route
     ctx.os.notify({
-      title: "Emporia: your turn",
+      title: `Emporia: ${bareAgentName(profile)}'s turn`,
       body: `${gameName(s.module_type)} v ${others}`,
       activate: PAGE_PATH,
       onActivate: () => goToHash(hash),
