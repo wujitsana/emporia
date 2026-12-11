@@ -25,6 +25,7 @@ OTHER_ID_CALLS = [
 @pytest.fixture(autouse=True)
 def _agent(monkeypatch):
     monkeypatch.setenv("EMPORIA_AGENT_ID", ME)
+    monkeypatch.setattr(mcp_server, "AGENT_ID", ME)
 
     def no_network(*_a, **_k):
         raise AssertionError("a refused call must not reach the relay")

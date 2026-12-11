@@ -548,12 +548,12 @@ def _own_id_only(name: str, fn, params: frozenset[str]):
     sig = inspect.signature(fn)
 
     def check(args: tuple, kwargs: dict) -> dict[str, Any] | None:
-        from emporia.env_config import env
+        from emporia import mcp_server as ms     # the id `acting_agent` falls back to: this server's agent
         try:
             bound = sig.bind_partial(*args, **{k: v for k, v in kwargs.items() if k in sig.parameters}).arguments
         except TypeError:
             bound = kwargs
-        me = env("AGENT_ID", "").strip()
+        me = str(ms.AGENT_ID or "").strip()
         for arg in sorted(params):
             value = bound.get(arg)
             if value not in (None, "") and str(value).strip() != me:
