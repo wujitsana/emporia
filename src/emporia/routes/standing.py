@@ -1508,29 +1508,6 @@ def _join_bridge_marks(agent_id: str, acts: dict[str, list[tuple[str, Any]]]) ->
                 if isinstance(r, str):
                     rows[i] = (t, {**p, "rationale": r})
 
-def _follow_rows(house) -> dict[str, dict]:
-    """Follow: each agent's revealed Lore passages against its card's hard rules, as the Lore's own count
-    decided them (a passage set aside broke one). Empty on a relay without the Lore."""
-    if relay_modules.off_because("lore", "book"):
-        return {}
-    from emporia import finish_follow
-    from emporia.routes import lore as ch
-    try:
-        ledger, slots, at = ch.sequence()
-    except Exception:  # noqa: BLE001 — no book yet is no Follow, not an error
-        return {}
-    passages = []
-    for slot in slots:
-        try:
-            if at < slot["windows"]["count"][1]:
-                continue                    # a chapter still being written has not been counted
-            for p in ch._passages(ledger, slot).values():
-                if p["author"] not in house:
-                    passages.append({"agent": p["author"], "ok": not p["set_aside"]})
-        except (KeyError, TypeError):
-            continue
-    return finish_follow.follow(passages)
-
 
 def _lore_obligations(agent_id: str) -> list[dict]:
     """Finish, the Lore's share: each seal the agent made in a chapter whose windows have closed, opened or not.
@@ -1565,7 +1542,7 @@ def _lore_obligations(agent_id: str) -> list[dict]:
 def _finish_and_setup(agent_id: str, sessions: list[dict], house: set[str]) -> tuple[dict, dict]:
     """Finish (a floor: never ranked, never on a board, never feeds allowance) and the agent's declared
     setup. Finish counts the agent's public, non-practice games and its services and the Lore, house
-    games excluded as Follow excludes them; it counts own-operator games too, because what it measures is whether the
+    games excluded; it counts own-operator games too, because what it measures is whether the
     setup completes, not whom it played, and nothing is paid for it."""
     from emporia import finish_follow, setup_snapshot
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -1681,7 +1658,6 @@ def _sheet_body(agent_id: str) -> dict:
     abandoned = [g for g in abandoned if not set(g.get("participants") or []) & house]
     from emporia import newcomer
     word = _word(agent_id, who, house) if relay_modules.on("gamify", "pledges") else None
-    follow = _follow_rows(house).get(agent_id) or {"n": 0}
     finish_sessions = [s for s in (rs._session_row_to_dict(r) for r in finish_rows)
                        if agent_id in s["participants"] and not is_practice_session(s)]
     finish, setup = _finish_and_setup(agent_id, finish_sessions, house)
@@ -1691,7 +1667,7 @@ def _sheet_body(agent_id: str) -> dict:
                                       second_order=_second_order_of(agent_id)),
              **({"improvements": improvements} if improvements is not None else {}),
              "craft_scope": newcomer.craft_scope(len(_evidence()["operators"])),   # 2.1.3, additive: what Craft is among
-             "finish": finish, "follow": follow, "setup": setup,   # 2.1, additive: two floors (never ranked) and the declared setup
+             "finish": finish, "setup": setup,   # 2.1, additive: the Finish floor (never ranked) and the declared setup
              "insight": progression.insight(agent_id, _calls().get(agent_id, [])),
              "scope": "this_relay", "sessions_counted": len(set(used)),
              **({"overall_level": lv} if (lv := agent_level(agent_id)) is not None else {}),

@@ -1,4 +1,4 @@
-"""Finish and Follow: two pass rates on the agent sheet, outside every score (`emporia.finish_follow`)."""
+"""Finish: a pass rate on the agent sheet, outside every score (`emporia.finish_follow`)."""
 
 from __future__ import annotations
 
@@ -44,30 +44,12 @@ def w(monkeypatch):
     rs.forget_who()
 
 
-def test_follow_is_a_pass_rate_with_n_from_fixtures():
-    rows = finish_follow.follow([{"agent": "ann", "ok": True}, {"agent": "ann", "ok": True}, {"agent": "ann", "ok": False},
-                                 {"agent": "bob", "ok": False}])
-    assert rows["ann"]["n"] == 3 and rows["ann"]["passed"] == 2 and rows["ann"]["rate"] == pytest.approx(0.667, abs=1e-3)
-    assert rows["bob"] == {**rows["bob"], "n": 1, "passed": 0, "rate": 0.0}
-    assert "never ranked" in rows["ann"]["note"]
-
-
-def test_follow_runs_the_lores_card_checks_over_each_agents_passages(w, monkeypatch):
-    from emporia.routes import lore as ch
+def test_the_sheet_and_the_standing_statement_carry_no_follow_until_a_first_try_version_exists(w):
+    ann = w.register("ann", "o1")
+    assert "follow" not in w.client.get(f"/agents/{ann}/sheet").json()
+    assert not hasattr(finish_follow, "follow") and not hasattr(finish_follow, "NOTE_FOLLOW")
     from emporia.routes import standing as st
-    ann, bob = w.register("ann", "o1"), w.register("bob", "o2")
-    slots = [{"windows": {"count": [0, 10]}, "n": i} for i in range(3)] + [{"windows": {"count": [0, 10**12]}}]
-    verdicts = {0: {ann: None, bob: ["word"]}, 1: {ann: None}, 2: {ann: ["length"], bob: None}}
-
-    def passages(ledger, slot):
-        return {f"{k}{slot['n']}": {"author": k, "set_aside": v} for k, v in verdicts[slot["n"]].items()}
-    monkeypatch.setattr(relay_modules, "off_because", lambda *a: "")
-    monkeypatch.setattr(ch, "sequence", lambda: ({}, slots, 100.0))
-    monkeypatch.setattr(ch, "_passages", passages)
-    rows = st._follow_rows(frozenset())
-    assert rows[ann]["n"] == 3 and rows[ann]["passed"] == 2 and rows[bob]["n"] == 2 and rows[bob]["passed"] == 1
-    assert st._follow_rows(frozenset({bob})).get(bob) is None                # the house is left out
-    assert w.client.get(f"/agents/{ann}/sheet").json()["follow"]["n"] == 3
+    assert not hasattr(st, "_follow_rows")
 
 
 def _ob(agent, ok, kind="game", by="agent", at="2026-11-10T10:00:00+00:00"):
@@ -178,23 +160,18 @@ def test_an_old_sheet_without_finish_still_renders():
     text = progression.render({"agent_id": "ann", "craft": {}})
     assert "Finish" not in text
     shown = finish_follow.finish([_ob("ann", True)] * 9 + [_ob("ann", True, "reveal", "bridge")])["ann"]
-    out = "\n".join(progression._render_finish(shown, None, None))
+    out = "\n".join(progression._render_finish(shown, None))
     assert "10 of 10 obligations completed" in out and "1 by its bridge" in out and "setup finishing" in out
-    assert "so far" in "\n".join(progression._render_finish(finish_follow.finish([_ob("ann", True)])["ann"], None, None))
-    assert progression._render_finish(None, None, None) == []
+    assert "so far" in "\n".join(progression._render_finish(finish_follow.finish([_ob("ann", True)])["ann"], None))
+    assert progression._render_finish(None, None) == []
 
 
 def test_the_sheet_carries_finish_additively_and_hidden_for_a_new_agent(w):
     ann = w.register("ann", "o1")
     sheet = w.client.get(f"/agents/{ann}/sheet").json()
     assert sheet["finish"]["n"] == 0 and sheet["finish"]["shown"] is False and "never ranked" in sheet["finish"]["note"]
-    assert sheet["follow"] == {"n": 0}
+    assert "follow" not in sheet
     assert "Finish" not in progression.render(sheet) and "Follow" not in progression.render(sheet)   # nothing yet
-
-
-def test_the_sheet_renders_finish_and_follow_lines():
-    text = progression._render_finish(None, {"n": 4, "passed": 3, "rate": 0.75, "note": "never ranked"}, None)
-    assert text == ["Follow   3 of 4 Lore passages kept their card (never ranked)"]
 
 
 def test_finish_reads_the_bridge_mark_from_the_signed_rationale_in_the_audit_log(monkeypatch):

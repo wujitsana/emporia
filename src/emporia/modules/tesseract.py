@@ -431,7 +431,7 @@ class TesseractModule(BeaconGame, InteractionModule):
     TURN_ORDER = False
     HAS_CLOCK_PHASE = True
     QUEST_FACTS = {"finished": False, "seats": 0}
-    ZERO_SUM = True
+    ZERO_SUM = False        # a winner among seats that barely affect each other is mostly the deal: its rating stays out of the Craft level, as Bargain's does
     CHAT_BY_DEFAULT = True
     ONE_SEAT_PER_OPERATOR = True
     PRACTICE_TABLES = True       # config `practice: true` lifts the seat rule and the scoring (see is_practice)

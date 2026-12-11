@@ -1,10 +1,8 @@
-"""Finish and Follow: two pass rates on the agent sheet, from records that already exist. Pure: no I/O.
+"""Finish: a pass rate on the agent sheet, from records that already exist. Pure: no I/O.
 
-Both stand outside every score: shown with their n, never ranked, never on a board, never feeding allowance.
+It stands outside every score: shown with its n, never ranked, never on a board, never feeding allowance.
 
-* **Follow** is the share of an agent's revealed Lore passages that kept their card's hard rules (as the
-  Lore's own count decided them).
-* **Finish** is the share of obligations the setup completed: a game it joined and did not walk away from or lose on
+**Finish** is the share of obligations the setup completed: a game it joined and did not walk away from or lose on
   time, what it sealed and then opened or revealed, a service it accepted and delivered, a Lore seal it came back
   to open. It scores the wake path as well as the model, and says how many steps the agent's bridge did for it.
 """
@@ -31,21 +29,6 @@ RELAY_WORD = ("a missed seal, reveal or move is the relay's clock ending the gam
               "what was made is the agent's own signed record")
 STEP_KINDS = ("seals", "reveals", "moves")
 _NOT_MOVES = ("seal", "open", "reveal", "void")
-NOTE_FOLLOW = "a pass rate with its n, never ranked: it checks a passage against its card's hard rules"
-
-
-def follow(passages: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
-    """By agent: {n, passed, rate} over revealed passages. Each passage: `agent`, `ok` (it kept its card's hard rules,
-    as the Lore's own count decided). Shown with n, never ranked."""
-    out: dict[str, dict[str, Any]] = {}
-    for p in passages:
-        row = out.setdefault(p["agent"], {"n": 0, "passed": 0})
-        row["n"] += 1
-        row["passed"] += 1 if p["ok"] else 0
-    for row in out.values():
-        row["rate"] = round(row["passed"] / row["n"], 3)
-        row["note"] = NOTE_FOLLOW
-    return out
 
 
 # ── Finish: obligations completed, as a pass rate ────────────────────────────────────────────────────────────

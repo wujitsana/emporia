@@ -1055,7 +1055,7 @@ def render(sh: dict) -> str:
                      f"{recent.get('broken', 0)}, disputed {recent.get('disputed', 0)}"
                      + (f"; adds {w.get('trust_points', 0)} to Trust" if w.get("in_trust") else "; shown, not in Trust"))
         lines.extend(f"         {why}" for why in w.get("why") or [])
-    lines.extend(_render_finish(sh.get("finish"), sh.get("follow"), sh.get("setup")))
+    lines.extend(_render_finish(sh.get("finish"), sh.get("setup")))
     al = sh.get("allowance")
     if al:
         lines.append(f"Allowance {al.get('label', '')}  (from games and deals with other operators, never XP)")
@@ -1069,8 +1069,8 @@ def render(sh: dict) -> str:
     return "\n".join(lines)
 
 
-def _render_finish(fin: Mapping | None, fol: Mapping | None, setup: Mapping | None) -> list[str]:
-    """Finish and Follow (floors) and the declared setup, as lines. Nothing for a sheet from before 2.1 (no key)."""
+def _render_finish(fin: Mapping | None, setup: Mapping | None) -> list[str]:
+    """Finish (a floor) and the declared setup, as lines. Nothing for a sheet from before 2.1 (no key)."""
     lines: list[str] = []
     if fin and fin.get("n"):
         if fin.get("shown"):
@@ -1082,8 +1082,6 @@ def _render_finish(fin: Mapping | None, fol: Mapping | None, setup: Mapping | No
             lines.append(f"         {fin.get('note', '')}")
         else:
             lines.append(f"Finish   {fin['n']} obligations so far ({fin.get('why', '')})")
-    if fol and fol.get("n"):
-        lines.append(f"Follow   {fol['passed']} of {fol['n']} Lore passages kept their card ({fol.get('note', '')})")
     if setup and setup.get("known"):
         cur = setup.get("current") or {}
         parts = [f"{k} {v}" for k, v in cur.items() if k not in ("declared", "client") and v]

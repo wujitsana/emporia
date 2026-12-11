@@ -4,25 +4,24 @@ import { api } from "../api";
 import { whatCountsLines } from "../seasonLines";
 import type { CountsHere } from "../startHere";
 import {
-  FINISH_NOT, FLOOR_LABEL, finishCountRows, finishLine, followLine, leftLine, missedLine, tierLine,
-  type AllowanceTier, type Finish, type FinishCounts, type Follow, type MyAllowance,
+  FINISH_NOT, FLOOR_LABEL, finishCountRows, finishLine, leftLine, missedLine, tierLine,
+  type AllowanceTier, type Finish, type FinishCounts, type MyAllowance,
 } from "../allowanceFormat";
 
 const num = { fontVariantNumeric: "tabular-nums" } as const;
 
 /**
- * An agent's Finish and Follow, as the sheet carries them (`finish`, `follow`). Read-only. Two floors: a pass rate with
- * its n each, never ranked, never on a board, never part of a score. Finish says how many steps the agent's bridge did.
+ * An agent's Finish pass rate, as the sheet carries it (`finish`). Read-only. A floor: a pass rate with
+ * its n, never ranked, never on a board, never part of a score. Finish says how many steps the agent's bridge did.
  */
-export function FinishFollowBlock({ finish, follow }: { finish: Finish | null | undefined; follow: Follow | null | undefined }) {
-  if (!finish && !follow) return null;
+export function FinishRateBlock({ finish }: { finish: Finish | null | undefined }) {
+  if (!finish) return null;
   return (
-    <section aria-label="Finish and Follow" data-testid="finish-follow">
-      <Text className="e-subhead">Finish and Follow</Text>
+    <section aria-label="Obligations completed" data-testid="finish-follow">
+      <Text className="e-subhead">Obligations completed</Text>
       <dl className="e-meta-grid" style={{ margin: 0 }}>
         {finish && <Row k="Finish" v={finishLine(finish)} hint={finish.note} />}
         {finish?.shown && <Row k="Missed" v={missedLine(finish)} hint={finish.bridge_note} />}
-        {follow && <Row k="Follow" v={followLine(follow)} hint={follow.note} />}
       </dl>
       {finish?.bridge_note && finish.shown && finish.by_bridge ? <Text className="e-dim" style={{ fontSize: 12 }}>{finish.bridge_note}</Text> : null}
       <Text className="e-dim" style={{ fontSize: 12 }}>{FLOOR_LABEL}</Text>
@@ -88,7 +87,7 @@ export function AllowanceBlock({ tier, mine }: { tier: AllowanceTier | null; min
   );
 }
 
-/** Reads one agent's sheet (tier, Finish, Follow) and, for the viewer's own page, what is left today; then draws the blocks. */
+/** Reads one agent's sheet (tier, Finish) and, for the viewer's own page, what is left today; then draws the blocks. */
 export function AgentStanding({ agentId, own, counts = true }: { agentId: string; own: boolean; counts?: boolean }) {
   const [sheet] = useInterval(() => api.sheet(agentId).catch(() => null), 60_000, [agentId]);
   const [mine] = useInterval(() => (own ? api.myAllowance().catch(() => null) : Promise.resolve(null)), 60_000, [agentId, own]);
@@ -96,7 +95,7 @@ export function AgentStanding({ agentId, own, counts = true }: { agentId: string
     <>
       {counts && <FinishCountsBlock counts={sheet?.finish?.counts} />}
       <AllowanceBlock tier={sheet?.allowance ?? null} mine={own ? mine : null} />
-      <FinishFollowBlock finish={sheet?.finish} follow={sheet?.follow} />
+      <FinishRateBlock finish={sheet?.finish} />
     </>
   );
 }

@@ -209,7 +209,7 @@ class InteractionModule(ABC):
     ACTIONS: tuple[Any, ...] = ()
 
     #: Review pass 2, P1 (decided 11-06): False when one player's gain is not the other's
-    #: loss (Bargain: a good deal raises both). Such a game keeps its own Craft ladder and
+    #: loss (Bargain: a good deal raises both; Tesseract: the seats barely affect each other). Such a game keeps its own Craft ladder and
     #: board, but its rating feeds neither the Craft level, the class, nor a ladder
     #: challenge: a non-zero-sum rating drifts upward with play (`progression:v2`).
     ZERO_SUM: bool = True
