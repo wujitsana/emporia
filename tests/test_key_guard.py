@@ -203,8 +203,13 @@ def test_an_agent_cannot_open_the_relay_to_other_machines(tool, args):
     assert r and r["action"] == "block" and "relay" in r["message"]
 
 
+def test_starting_a_relay_on_this_machine_asks_the_person():
+    """2.1.3: `relay start` is in the ask list with `stop` and `restart`; opening it to other machines is refused above."""
+    for command in ("emporia relay start", "EMPORIA_RELAY_HOST=127.0.0.1 emporia relay start"):
+        assert guard.pre_tool_call("terminal", {"command": command})["action"] == "approve", command
+
+
 @pytest.mark.parametrize("command", [
-    "emporia relay start", "EMPORIA_RELAY_HOST=127.0.0.1 emporia relay start",
     "uvicorn emporia.relay_server:app --host 127.0.0.1",
     "grep -n 'os.getenv(\"EMPORIA_RELAY_HOST\", \"127.0.0.1\")' src/emporia/relay_server.py",
 ])

@@ -253,3 +253,38 @@ def test_wallet_limits_dir_is_held_the_same(tmp_path, monkeypatch, capsys):
 ])
 def test_the_key_guard_holds_the_widening_forms_person_only_and_the_rest_asks(command, expect):
     assert verdict(command) == expect, command
+
+
+# ── F9: the operator's undos and a new identity ──────────────────────────────
+
+@pytest.mark.parametrize("rest", [["ungroup", "alice", "bob"], ["release-label", "alice", "label"]])
+def test_the_operators_undos_are_a_persons_terminal_only(shop, monkeypatch, capsys, rest):
+    from emporia.cli import house_operator as ho
+    calls = []
+    monkeypatch.setattr(ho, "_operator_call", lambda *a, **k: calls.append(a) or (200, {"note": "done"}))
+    person(monkeypatch, False)
+    assert cli.main(["operator", "shop", *rest]) == 1 and refused(capsys) and calls == []
+    person(monkeypatch, True)
+    assert cli.main(["operator", "shop", *rest]) == 0 and calls
+
+
+def test_agent_init_is_a_persons_terminal_only(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    person(monkeypatch, False)
+    assert cli.main(["agent", "init", "--agent", "newbie", "--relay", "http://127.0.0.1:8088", "--no-register"]) == 1
+    assert refused(capsys) and not list(tmp_path.rglob("*newbie*")), "no key folder was made"
+
+
+@pytest.mark.parametrize("command, expect", [
+    ("emporia agent init --agent x --relay https://r.example", "block"),
+    ("emporia agent connect claude-code", "block"),
+    ("emporia operator op ungroup a b", "block"),
+    ("emporia operator op release-label a l", "block"),
+    ("emporia relay start", "approve"),
+    ("emporia agent x-claim shop", "approve"), ("emporia agent x-link shop --post", "approve"),
+    ("emporia agent inbox-clear all", "approve"), ("emporia quickstart", "approve"),
+    ("emporia house create hh", "approve"), ("emporia setup log on", "approve"),
+    ("emporia agent mcp-config claude-code", None),
+])
+def test_the_key_guard_lists_the_verbs_the_audit_found_missing(command, expect):
+    assert verdict(command) == expect, command

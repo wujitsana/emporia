@@ -272,6 +272,15 @@ def _setup_playbook(profile: Path, name: str, chosen: str, existing: bool) -> No
     merge_env_file(profile / ".env", {"EMPORIA_PLAYBOOK": chosen, **{var: "" for var in P.SETTINGS}})
 
 
+def cmd_agent_init(args: argparse.Namespace) -> int:
+    """`emporia agent init`: a new agent identity outside Hermes (keys, an agent id, a registration). A person makes
+    one, in their own terminal; an agent's run is refused before anything is written."""
+    from emporia import agent_init
+    if not _person_sets("agent init", typed="agent init --agent NAME --relay URL"):
+        return 1
+    return agent_init.run(agent_init.namespace_from_cli(args))
+
+
 def cmd_agent_playbook(name: str, args: argparse.Namespace) -> int:
     """P297: what an agent may do on its own — which games, whether it
     answers, sells or buys. Its person's setting, in its .env, outside the agent's

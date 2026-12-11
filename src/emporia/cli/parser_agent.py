@@ -122,7 +122,7 @@ def add_agent_parsers(sub) -> None:
                      _card.register_8004(a.url_or_name, a.chain, a.tx, a.signer, a.yes, a.browser, a.wait, a.from_agent_wallet, a.max_gas, a.no_image, a.port, a.listen) if a.action == "register-8004" else
                      _card.set_8004_wallet(a.url_or_name, a.chain, a.agent_8004, a.tx, a.yes, a.browser, a.wait, a.from_agent_wallet, a.max_gas, a.port, a.listen) if a.action == "set-8004-wallet" else
                      _image.update_8004_image(a.url_or_name, a.chain, a.agent_8004, a.yes, a.browser, a.from_agent_wallet, a.max_gas, a.dry_run, a.port, a.listen, _image.stray_flags(a), a.tx) if a.action == "update-8004-image" else
-                     _agent_init.run(_agent_init.namespace_from_cli(a)) if a.action == "init" else
+                     cmd_agent_init(a) if a.action == "init" else
                      _agent_init.mcp_config(a) if a.action == "mcp-config" else
                      _connect.run(a) if a.action == "connect" else
                      cmd_agent_secure(a.url_or_name) if a.action == "secure" else
@@ -228,7 +228,7 @@ def add_agent_routine_parsers(sub) -> None:
 
 # Siblings are imported at the bottom: the modules call each other when a command runs, not while
 # they load (see the package docstring).
-from emporia.cli.agent import cmd_agent_inbox_clear, cmd_agent_playbook, cmd_agent_refresh, cmd_agent_rotate_key, cmd_agent_secure, cmd_agent_settings
+from emporia.cli.agent import cmd_agent_init, cmd_agent_inbox_clear, cmd_agent_playbook, cmd_agent_refresh, cmd_agent_rotate_key, cmd_agent_secure, cmd_agent_settings
 from emporia.cli.agent_cmds import cmd_agent, cmd_agent_recover, cmd_agent_recovery_key, cmd_dms, cmd_home, cmd_keys, cmd_rounds, cmd_visits
 from emporia.cli.relay_lifecycle import cmd_agent_rotate_encryption_key
 from emporia.cli.template import cmd_quickstart, cmd_template
