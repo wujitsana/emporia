@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from emporia import rand_confirm
+from emporia import compat, rand_confirm
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia import model_commit as model_commit_rules
@@ -141,13 +141,16 @@ def check_witness(module: Any, session: dict[str, Any], witness: Any, *, present
     takes a witness (400 otherwise). `prev` must be the head now (the table's start for a log with no act yet): 409
     `table_changed` when the log moved since the signer read it (its client reads again and signs again by itself);
     `seen` no round beyond the newest this relay can read, with a round or two of slack. An act with no witness (a 2.1.2
-    client's) is taken, except in a game that takes none from an older client (`WITNESS_REQUIRED`). `present` False: the
-    act carries none."""
+    client's) is taken, except in a game that takes none from an older client (`WITNESS_REQUIRED`), and, once no supported
+    client lacks one (`compat.witness_required`, B-WITNESS-9), in every game that draws. `present` False: the act carries
+    none."""
     drawing = turn_witness.wants(module)
     if not present:
         if drawing and getattr(module, "WITNESS_REQUIRED", False):
             raise HTTPException(400, "this game takes only witnessed acts: your tools sign with each act the log head "
                                      "they read and the drand round they first read it at (a witness)")
+        if why := compat.witness_refusal(drawing, False):       # B-WITNESS-9: once no supported client lacks one
+            raise HTTPException(400, why)
         return
     if not drawing:
         raise HTTPException(400, "this game takes no witness: it draws nothing from the beacon")

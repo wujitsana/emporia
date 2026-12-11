@@ -20,7 +20,7 @@ from emporia.beacon_game import creation_key
 from emporia import notices
 from emporia import relay_server as rs
 from emporia import rand as rand_module
-from emporia import table_invites
+from emporia import table_invites, turn_witness
 from emporia import wire as _wire
 from emporia.deal_price import is_priced, price_cents
 from emporia.module_sdk import (
@@ -450,6 +450,8 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
     _require_signed_by(caller, signed_session_create_payload(session_id, stable, req.module_type, req.at, terms),
                        req.at, req.signature, "the creating agent's")
+    if why := compat.claim_refusal(turn_witness.wants(type(module)), req.settings is not None):   # B-WITNESS-9
+        raise HTTPException(400, why)
     if req.settings is not None:       # 2.1.3: the settings it plays under and the guards it carries, signed apart
         if why := game_settings.claim_problem(req.settings):
             raise HTTPException(400, why)

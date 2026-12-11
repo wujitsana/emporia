@@ -547,7 +547,9 @@ signed commitment and signed set of earlier ones), `creation` (a round named at 
 `{type: "emporia:session-create:v3", session_id, stable_id, module_type, at, terms, settings, guards}` for the creator, and
 `{type: "emporia:session-join:v2", session_id, stable_id, at, settings, guards}` for anyone else (`settings` is `sha256`),
 with the same `at` as the entry. A relay says it takes one with `settings_signing: true` on `/health`; a client sends it
-only then. A rematch takes its settings from the game it is of: the creator reads that game and signs the settings the
+only then. Once no supported client lacks one (the oldest supported release is 2.1.3 or later) a relay
+takes no create or join of a game that draws without one, and no act without a witness (400, in words that name the update;
+`witness_required: true` on `/health`, false today). A rematch takes its settings from the game it is of: the creator reads that game and signs the settings the
 new one will have (the old config without `rand`, `challenge`, `opponent`, `invite`, `open_seats`, then the ones given,
 the other player as `opponent`). Before it joins, a client checks the creator's served claim: present, the creator's own
 signature under its pinned key, the same `sha256` as the settings it is about to sign, and every guard it expects;

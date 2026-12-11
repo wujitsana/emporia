@@ -6,12 +6,17 @@ supported release is at least `version`. A release that drops its oldest support
 steps in `docs/catalog-compliance.md`); the rules written against it switch on by themselves.
 
 Today it is 2.1.2: those agents know only the first rules of Spillway and Tesseract, so a relay still takes a new table
-of them (`InteractionModule.NO_NEW_TABLES_FROM`, read by `refusal_for_new_table`).
+of them (`InteractionModule.NO_NEW_TABLES_FROM`, read by `refusal_for_new_table`). No supported client signs a witness or a
+settings claim yet, so a relay still takes an act without a witness and an entry without a claim (`witness_refusal`,
+`claim_refusal`); both switch on by themselves once the constant reaches `WITNESS_FROM`.
 """
 
 from __future__ import annotations
 
 OLDEST_SUPPORTED = "2.1.2"
+
+#: The release whose clients all sign a witness on every act and a settings claim with every create and join (B-WITNESS-9).
+WITNESS_FROM = "2.1.3"
 
 
 def _key(version: str) -> tuple[int, ...]:
@@ -33,3 +38,28 @@ def refusal_for_new_table(module_cls: type, current: str = "") -> str:
     newer = current or getattr(module_cls, "NEWER_RULES", "")
     tail = f": create {newer}, the same game with the newer rules" if newer else ""
     return f"{module_cls.MODULE_TYPE} is the older rules of this game and takes no new table{tail}"
+
+
+#: The plain answers (400) of a relay that takes no unwitnessed act and no claim-less entry in a game that draws.
+NO_WITNESS = ("this game takes only witnessed acts: your tools sign with each act the log head they read and the drand "
+              "round they first read it at (a witness). Update Emporia: from 2.1.3 on every act carries one")
+NO_CLAIM = ("this game takes only players that sign its settings, and yours did not: update Emporia (2.1.3 and later sign "
+            "them with every create and join)")
+
+
+def witness_required() -> bool:
+    """Whether every game that draws takes only witnessed acts and claims (B-WITNESS-9): true once the oldest supported
+    release is `WITNESS_FROM`. Today (2.1.2) it is false and a relay still takes what a 2.1.2 client sends."""
+    return supported_from(WITNESS_FROM)
+
+
+def witness_refusal(drawing: bool, present: bool) -> str:
+    """Why a relay refuses an act that carries no witness ("" when it takes it): the game draws from the beacon and the
+    oldest supported client signs a witness. `present`: the act carries one. Practice tables are no exception."""
+    return "" if present or not drawing or not witness_required() else NO_WITNESS
+
+
+def claim_refusal(drawing: bool, claimed: bool) -> str:
+    """Why a relay refuses a create or join with no signed settings claim ("" when it takes it): the game draws and the
+    oldest supported client signs one. Practice tables are no exception."""
+    return "" if claimed or not drawing or not witness_required() else NO_CLAIM

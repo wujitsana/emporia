@@ -1060,7 +1060,8 @@ change a verdict, never a draw or a result.
 
 ### B-WITNESS-7
 - **Rule:** An act with no witness (a 2.1.2 client's) reads "unverified"; in a game no 2.1.2 client plays (Tesseract v2) it
-  is a FAIL, and the relay refuses it. `rand_confirm.unconfirmed` (the relay's note that a seat did not confirm the
+  is a FAIL, and the relay refuses it (and, once 2.1.3 is the oldest supported release, in every game that draws:
+  B-WITNESS-9). `rand_confirm.unconfirmed` (the relay's note that a seat did not confirm the
   closed table) is a FAIL for a game that was played. A seat that signed the `witness` guard is held to a witness on every act (B-WITNESS-8).
 - **Enforced by:** relay, verifier.
 - **Code:** `turn_witness.py` (`read`), `beacon_game.py` (`WITNESS_REQUIRED`), `rand_confirm.py` (`record_problem`).
@@ -1084,6 +1085,23 @@ change a verdict, never a draw or a result.
   `beacon_game.py` (`witness_finding`), `mcp_tools/sessions.py` and `agent_sdk.py` (`_settings_claim`, `_leave_witness`,
   `_leave_step`), `turn_witness.py` (`owed`, `note_claim`, `fill`), `mcp_tools/moves.py`, `rand_moves.py`, `signed_end.py`.
 - **Status:** holds
+
+### B-WITNESS-9
+- **Rule:** A relay takes no act without a witness, and no create or join without a signed settings claim, in ANY game that
+  draws from the beacon (practice tables included), once no supported client lacks them: when `compat.OLDEST_SUPPORTED` is
+  2.1.3 or later (`compat.witness_required`, one switch). The refusal is a 400 in plain words that name the update
+  (`compat.NO_WITNESS`, `compat.NO_CLAIM`); it covers every route that takes a signed act (`check_witness`: a move, a reveal,
+  a void, a leave, a confirmation, a round proof) and the create and the join. `/health` says `witness_required` (true once
+  the floor is up). A game that draws nothing is not asked for either. Until then (OLDEST_SUPPORTED 2.1.2) nothing changes:
+  the relay takes a 2.1.2 client's bare act and claim-less entry, and a record that holds one reads "unverified"
+  (B-WITNESS-7, B-N1-4), never fail. The refusal binds only what a relay will TAKE from now on; no record already made is
+  read differently, so a 2.1.2 checker never fails an honest 2.1.3 game for it, and 2.1.3 clients, which sign both with
+  everything they send, play on.
+- **Enforced by:** relay.
+- **Code:** `compat.py` (`WITNESS_FROM`, `witness_required`, `witness_refusal`, `claim_refusal`),
+  `routes/sessions/action.py` (`check_witness`), `routes/sessions/create.py`, `routes/sessions/join.py`, `relay_server.py`
+  (`/health`).
+- **Status:** holds (gated: off while 2.1.2 is the oldest supported release, `tests/test_witness_required.py`)
 
 ## Coverage
 
@@ -1210,3 +1228,4 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-WITNESS-6 | `tests/test_turn_witness.py::test_the_one_health_flag_replaces_three` | the forged and the older records: `tests/test_beacon_contract.py::test_9_a_client_names_a_witness_only_to_a_relay_that_says_it_takes_one`; `tests/test_beacon_contract.py::test_10_the_previous_releases_module_refuses_or_ignores_one_extra_payload_key` |
 | B-WITNESS-7 | `tests/test_turn_witness.py::test_a_2_1_2_style_record_reads_unverified_and_never_ok_or_fail` | `tests/test_turn_witness.py::test_a_game_no_2_1_2_client_plays_fails_without_a_witness`; the forged and the older records: `tests/test_beacon_metamorphic.py::test_taking_every_witness_out_turns_ok_into_unverified_and_never_into_a_failure`; `tests/test_beacon_contract.py::test_9_an_act_with_no_witness_is_refused_where_the_game_takes_none_and_taken_elsewhere`; `tests/test_beacon_forger.py::test_a_played_game_the_relay_marks_unconfirmed_fails_with_the_reason_the_spec_gives`; `tests/test_beacon_forger.py::test_a_relay_working_with_one_player_cannot_make_any_reader_say_ok_of_a_log_it_arranged` |
 | B-WITNESS-8 | `tests/test_witness_guard.py::test_acts_stripped_of_their_witness_under_the_signed_guard_fail_in_every_reader` | the guard signed: `tests/test_witness_guard.py::test_a_client_signs_the_witness_guard_only_where_it_will_sign_a_witness`; the honest game: `tests/test_witness_guard.py::test_an_honest_game_of_2_1_3_clients_signs_the_guard_and_reads_ok`; each seat: `tests/test_witness_guard.py::test_a_witness_less_act_of_a_seat_that_signed_the_guard_is_a_failure_and_for_any_other_seat_unverified`; the 2.1.2 relay: `tests/test_n1_matrix.py::test_a_client_signs_no_settings_claim_and_so_no_witness_guard_for_the_previous_relay` |
+| B-WITNESS-9 | `tests/test_witness_required.py::test_once_2_1_3_is_the_oldest_supported_a_game_that_draws_takes_no_unwitnessed_act_and_says_why` | `tests/test_witness_required.py::test_an_honest_game_of_2_1_3_clients_plays_and_reads_ok_under_the_floor` |

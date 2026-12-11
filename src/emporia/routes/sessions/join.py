@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException, Request
 
 from emporia import relay_server as rs
-from emporia import game_settings, table_invites
+from emporia import compat, game_settings, table_invites, turn_witness
 from emporia.module_sdk import (
     how_to_play_for,
     SessionState,
@@ -70,6 +70,9 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     if not rs.AGENT_REGISTRY.verify_signature(req.agent_id, wire.signed_session_join_payload(
             session_id, stable, req.at), req.signature):
         raise HTTPException(403, "the join's signature does not verify against this agent's key")
+    if why := compat.claim_refusal(turn_witness.wants(type(get_interaction_module(s["module_type"]))),
+                                   req.settings is not None):          # B-WITNESS-9
+        raise HTTPException(400, why)
     if req.settings is not None:     # 2.1.3: the settings it joins under and the guards it expects, signed apart
         if why := game_settings.claim_problem(req.settings):
             raise HTTPException(400, why)
