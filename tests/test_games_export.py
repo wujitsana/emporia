@@ -56,8 +56,11 @@ def good_export() -> dict:
         s, nonce = rand.new_secret()
         h = rand.commit_hash(bytes.fromhex(s), bytes.fromhex(nonce))
         secrets[a] = (s, nonce)
+        seen = rand.seen_hash(commits.values(), seat)          # what a real client signs: the set already in
         commits[a] = {"seat": seat, "stable_id": _stable(a), "hash": h, "beacon_round": 1000, "at": at,
-                      "signature": identity.sign(wire.signed_rand_commit_payload(sid, _stable(a), seat, h, 1000, at), a)}
+                      "signature": identity.sign(wire.signed_rand_commit_payload(sid, _stable(a), seat, h, 1000, at), a),
+                      "seen": seen,
+                      "seen_signature": identity.sign(wire.signed_rand_seen_payload(sid, _stable(a), seat, h, seen), a)}
     mod = LD.LiarsDiceModule()
     state = mod.initial_state(agents, {"players": 3, "dice": 2, "rand": {"scope": sid, "commits": commits}})
     data = {**state.data, "rand": {**state.data["rand"], "beacon_sig": R1000}}
@@ -284,5 +287,5 @@ def test_the_export_shows_who_entered_the_game_and_a_forged_join_fails():
     older = copy.deepcopy(line)
     del older["creation"], older["signed_terms"]                        # a line from before 2.1
     rep = game_export.verify_line(older, relay_key=older["referee"]["relay_public_key"])
-    assert rep["verdict"] == "ok" and _status(rep, "join_signature") == ["unchecked"]
+    assert rep["verdict"] == "unverified" and _status(rep, "join_signature") == ["unchecked"]   # nothing fails; joins unsigned
     assert rep["joins_coverage"] == "not_assessed" and good_export()["creation"]["joins"]   # stripped: not assessed, not "complete"

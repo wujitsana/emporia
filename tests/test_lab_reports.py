@@ -307,7 +307,8 @@ def test_a_commitment_from_someone_who_did_not_play_fails_the_record_check(w, mo
     sid, names, _ = finished(w, 3)
     record = _record(w, sid, names)
     commits = record["session"]["config"]["rand"]["commits"]
-    ghost = dict(commits[names[0]], seat=len(names), beacon_round=max(c["beacon_round"] for c in commits.values()) + 9)
+    ghost = dict(commits[names[0]], seat=len(names), stable_id="1" * 64,
+                 beacon_round=max(c["beacon_round"] for c in commits.values()) + 9)
     commits["lr_ghost"] = ghost
     report = verify_game(**record)
     rand_finding = next(f for f in report["findings"] if f["check"] == "rand")

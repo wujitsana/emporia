@@ -682,6 +682,11 @@ def test_7_the_game_verifies_and_each_forgery_fails_verify_and_the_export_check(
     session = record["session"]
     _forge(case, t, t.sid, (session["config"].get("rand") or {}).get("commits") or {}, session["config"],
            session["state"]["data"], session.get("outcome") or {})
+    state_rand = session["state"]["data"].get("rand")
+    if isinstance(state_rand, dict) and state_rand.get("commits"):
+        # the forger changes the state's copy to match (B-COMMIT-4 fails a state that differs), so the check this case
+        # is about is the one reached
+        state_rand["commits"] = copy.deepcopy((session["config"].get("rand") or {}).get("commits") or {})
     report = verify_game(**record)
     failed = [f for f in report["findings"] if f["status"] == "fail"]
     assert report["verdict"] == "fail" and failed, f"verify passes a record with a forged {case}"
