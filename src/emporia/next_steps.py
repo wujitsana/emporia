@@ -369,7 +369,7 @@ def _lore(ch: Mapping[str, Any]) -> list[dict]:
     tool = {"write": "commit_move", "reveal passage": "reveal_move", "pick": "commit_move",
             "reveal pick": "reveal_move"}[due]
     kind = "reveal" if due.startswith("reveal") else "move"
-    why = f"{where}: you are a {ch.get('role')}; {due} is due" + ("; a thin jury of two" if ch.get("thin_jury") else "")
+    why = f"{where}: you are {'an' if ch.get('role') == 'alternate' else 'a'} {ch.get('role')}; {due} is due" + ("; a thin jury of two" if ch.get("thin_jury") else "")
     if tool == "reveal_move":
         return [_item(kind, why, tool, left, session_id="lore")]
     # a write or a pick starts with the view, which holds the card, the record and the passages to read

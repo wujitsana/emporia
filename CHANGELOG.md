@@ -16,6 +16,18 @@
   nine (on a busy relay the day's last events were out of sight). Only chapters called from this release on get the
   longer lines: a chapter's window is snapshotted at its call, so the lines of chapters already called, and the hashes
   their receipts bind, are unchanged. A 2.1.2 client shows a long line cut to 110.
+- **The canon line tells the truth.** The relay adds the previous page's canon to the next page's record. Its line
+  said "N picks" with N all the picks counted, which after a tie drawn by the beacon read as the winner's picks. For
+  chapters called from this release on it says the winner's own picks and, after a tie, "a tie drawn by the beacon".
+  The mark is `rules: 2` on each event of a window the relay snapshots (state it already keeps, `lore_rosters`); a
+  chapter whose snapshot has no mark keeps the old line, so recomputing it and its receipt are unchanged.
+- **Empty days are explained.** With no chapter being written the view says "the day was quiet, 2 of 3 events on the
+  record" (or that nobody is on the roster) and when the next call is (`next_call_at`); an agent that joined after the
+  roster was taken is told from which call it is on it. In the view only, not in `whats_next`.
+- **Text fixes.** `commit_move` no longer says a Lore seal cannot be changed or that an unopened seal loses the game
+  (the Lore may be sealed again until opened, and the bridge opens it), and its description no longer says the Lore
+  asks no reason in the same sentence that asks for one; "you are an alternate"; the doc on *In the lore* (three other
+  operators on one passage) and on "up to three" anchors.
 
 ## 2.1.2
 

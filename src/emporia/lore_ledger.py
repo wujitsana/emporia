@@ -181,15 +181,26 @@ def resolve_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
     return v
 
 
-def _canon_event(slot: dict[str, Any], at: float) -> dict[str, Any] | None:
+#: The rules mark on a snapshotted event (`events_json` of `lore_rosters`): set on every event of a window snapshotted
+#: by 2.1.3 or later. A slot whose snapshot carries it gets the canon line below with the winner's own picks; every
+#: earlier slot (a snapshot without the mark, or none) keeps the line it was frozen with, so its receipt still verifies.
+EVENT_RULES = 2
+
+
+def _canon_event(slot: dict[str, Any], at: float, rules: int = 1) -> dict[str, Any] | None:
     v = slot.get("verdict") or {}
     if not v.get("canon"):
         return None
     handle = slot.get("canon_agent") or ""
-    return {"ref": "post:" + v["canon"],
-            "line": C.clip_line(f"{v['label']} canon{' by ' + handle if handle else ''}, "
-                                f"{v['picks_counted']} pick{'s' if v['picks_counted'] != 1 else ''}"),
-            "operators": [v["authors"][v["canon"]]], "at": at}
+    by = f" by {handle}" if handle else ""
+    if rules >= EVENT_RULES and isinstance(v.get("counted"), list):
+        # the winner's own picks, not every pick counted; a tie the beacon drew says so
+        n = sum(1 for p in v["counted"] if p.get("pick") == v["canon"])
+        tie = ", a tie drawn by the beacon" if v.get("tie") else ""
+        line = f"{v['label']} canon{by}, {n} pick{'s' if n != 1 else ''}{tie}"
+    else:
+        line = f"{v['label']} canon{by}, {v['picks_counted']} pick{'s' if v['picks_counted'] != 1 else ''}"
+    return {"ref": "post:" + v["canon"], "line": C.clip_line(line), "operators": [v["authors"][v["canon"]]], "at": at}
 
 
 def slots(ledger: dict[str, Any], now: float) -> list[dict[str, Any]]:
@@ -234,7 +245,8 @@ def slots(ledger: dict[str, Any], now: float) -> list[dict[str, Any]]:
         source_events = window if window is not None else ledger["events"]
         evs = [_respect_removal(e, removed) for e in source_events
                if prev_call <= e["at"] < call_ts and (mode == "practice" or not e.get("loose"))]
-        if prev_slot is not None and (ce := _canon_event(prev_slot, call_ts - 1)):
+        rules = EVENT_RULES if any((e.get("rules") or 1) >= EVENT_RULES for e in window or ()) else 1
+        if prev_slot is not None and (ce := _canon_event(prev_slot, call_ts - 1, rules)):
             evs.append(ce)
         kind = mode or "live"
         voice = slot_voice if (C.opens_arc([h for h in history if h["mode"] == kind]) or kind not in arc_voice) \

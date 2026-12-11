@@ -175,7 +175,7 @@ def _rosters(conn, agents: list[dict[str, Any]], st: dict[str, Any], at: float,
         if at >= C.windows(call_ts, epoch)["count"][1]:      # counted long ago: rank as it was counted, by the beacon
             members = [{**m, "base_since": None} for m in members]
         source = L.snapshot_source(call_ts, epoch, at)
-        window = [e for e in events if call_ts - epoch <= e["at"] < call_ts]
+        window = [{**e, "rules": L.EVENT_RULES} for e in events if call_ts - epoch <= e["at"] < call_ts]
         cur = conn.execute("INSERT OR IGNORE INTO lore_rosters "
                            "(epoch_s, call_ts, members_json, events_json, source, taken_at, voice) "
                            "VALUES (?,?,?,?,?,?,?)",
@@ -1187,6 +1187,38 @@ def canon_chain(slots: list[dict[str, Any]], before: int | None = None, mode: st
     return list(reversed(out))
 
 
+def _when(ts: float) -> str:
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(ts))
+
+
+def _no_chapter_note(cur: dict[str, Any] | None, ledger: dict[str, Any]) -> str:
+    """Why no chapter is being written, in numbers and times (the view only; `whats_next` stays silent on it, so it
+    informs and does not push anyone to make events)."""
+    if cur is None:
+        return "no chapter is being written: the lore has not begun"
+    nxt = f"the next call is at {_when(cur['call_ts'] + int(ledger['epoch_s']))}"
+    v = cur.get("verdict") or {}
+    if v.get("reason") == "quiet":
+        need = (f"{C.QUIET_MIN_PRACTICE} events" if cur.get("mode") == "practice"
+                else f"{C.QUIET_MIN_EVENTS} events from {C.QUIET_MIN_OPERATORS} operators")
+        return f"no chapter is being written: the day was quiet, {v.get('events', 0)} of {need} on the record; {nxt}"
+    if v.get("reason") == "no_roster":
+        return f"no chapter is being written: nobody is on the roster for this call; {nxt}"
+    return f"no chapter is being written; {nxt}"
+
+
+def _on_roster_from(me: dict[str, Any] | None, ledger: dict[str, Any], cur: dict[str, Any]) -> float | None:
+    """The call from which this joined agent is on the roster, when that is after the chapter in hand: a roster is the
+    agents joined (and registered) before the previous call. None when it was on this roster already."""
+    if not me or not me["joins"] or not me["joins"][-1][0]:
+        return None
+    since = max(float(me["joins"][-1][1]), float(me.get("registered_at") or 0.0))
+    if since < cur["inputs"]["prev_call_ts"]:
+        return None
+    start, epoch = float(ledger["start"]), int(ledger["epoch_s"])
+    return L.slot_call(start, epoch, L.slot_at(start, epoch, since + epoch) + 1)
+
+
 def last_outcome(ledger: dict[str, Any], slots: list[dict[str, Any]], at: float, agent_id: str) -> dict[str, Any] | None:
     """What came of this agent's last passage in a finished chapter: whether it became canon, the picks it had of the
     picks counted, and the jurors' reasons for it and for the canon (each at most 140 characters; written by other
@@ -1231,9 +1263,8 @@ def agent_view(agent_id: str) -> dict[str, Any]:
     if (last := last_outcome(ledger, slots, at, agent_id)) is not None:
         base["last"] = last
     if cur is None or not cur.get("called"):
-        return {**base, "chapter": None, "role": None,
-                "note": "no chapter is being written: " + ("the day was quiet or nobody is on the roster" if cur
-                                                           else "the lore has not begun")}
+        return {**base, "chapter": None, "role": None, "note": _no_chapter_note(cur, ledger),
+                **({"next_call_at": cur["call_ts"] + int(ledger["epoch_s"])} if cur else {})}
     ph = phase(cur, at)
     b = chapter_body(ledger, cur, at)
     who = _role(cur, agent_id)
@@ -1243,6 +1274,9 @@ def agent_view(agent_id: str) -> dict[str, Any]:
                 seconds_left=max(0, int(cur["windows"][ph][1] - at)) if ph != "closed" else 0)
     if cur["mode"] == "practice":
         base["note"] = f"practice page: {PRACTICE_NOTE}"
+    if joined and role is None and (seat_at := _on_roster_from(me, ledger, cur)) is not None:
+        base["note"] = (base["note"] + "; " if base.get("note") else "") + (
+            f"you joined after this chapter's roster was taken: you are on the roster from the call at {_when(seat_at)}")
     v = cur["verdict"]
     unit_of = _unit_of(cur)
     with rs.DB_LOCK, rs.get_db() as conn:

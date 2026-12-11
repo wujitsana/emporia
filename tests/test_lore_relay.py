@@ -1895,3 +1895,38 @@ def test_the_lines_of_a_chapter_called_before_are_served_exactly_as_frozen(mk):
     by_ref = {e["ref"]: e for e in served["events"]}
     assert mine and all(by_ref[e["ref"]]["line"] == e["line"] for e in mine)
     assert L.roster_hash(served["members"], [by_ref[e["ref"]] for e in mine]) == L.roster_hash(served["members"], mine)
+
+
+def test_a_tie_line_names_the_winners_picks_and_a_chapter_snapshotted_before_keeps_its_line(mk):
+    w, names = mk(4)
+    w.activity(w.start + 0.8 * w.epoch, names)
+    turn = itertools.count()
+    E.play_chapter(w, names, 1, picker=lambda a, i, cands: cands[next(turn) % 2])
+    day(w, names, 2)
+    v1 = chapter(w, "1")["verdict"]
+    assert v1["tie"] and v1["picks_counted"] == 2
+
+    def canon_line() -> str:
+        evs = chapter(w, "2", include="inputs")["inputs"]["events"]
+        return next(e["line"] for e in evs if e["ref"] == "post:" + v1["canon"])
+    new = canon_line()
+    assert new.endswith(", 1 pick, a tie drawn by the beacon"), new
+    verified(w)
+    with rs.DB_LOCK, rs.get_db() as conn:          # the same slots as a 2.1.2 relay snapshotted them: no rules mark
+        for r in conn.execute("SELECT call_ts, events_json FROM lore_rosters").fetchall():
+            evs = [{k: x for k, x in e.items() if k != "rules"} for e in json.loads(r["events_json"])]
+            conn.execute("UPDATE lore_rosters SET events_json = ? WHERE call_ts = ?",
+                         (json.dumps(evs, sort_keys=True), r["call_ts"]))
+        conn.commit()
+    w.route._SEQ.update(key=None, value=None)
+    assert canon_line() == new.replace(", 1 pick, a tie drawn by the beacon", ", 2 picks")
+
+
+def test_a_quiet_day_says_how_short_it_was_and_when_the_next_call_is(mk):
+    w, names = mk(6)
+    day(w, names, 1)
+    _to(w, 2, 0.01)
+    d = _view(w, names[0])
+    if d.get("chapter") is None:
+        assert "next call is at" in d["note"] and d["next_call_at"] == w.start + 3 * w.epoch
+        assert "events from 3 operators" in d["note"] or "nobody is on the roster" in d["note"]

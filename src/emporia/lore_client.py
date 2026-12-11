@@ -147,7 +147,7 @@ class Lore:
             return {"success": False, "error": f"Relay {status}", "detail": d.get("detail", d)}
         out.update({k: d[k] for k in ("joined", "chapter", "label", "mode", "practice", "phase", "role", "due",
                                       "seconds_left", "thin_jury", "rank", "sealed", "opened", "note", "post_form",
-                                      "windows", "last") if k in d})
+                                      "windows", "last", "next_call_at") if k in d})
         if not d.get("joined"):
             out["next"] = "join_session(session_id='lore') to take part: the beacon then seats you as scribe or juror"
         parts = d.get("parts")

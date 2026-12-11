@@ -1058,3 +1058,30 @@ def test_a_scribe_sees_the_newest_nine_record_lines_and_a_posts_line_holds_160_c
     assert cut.endswith("…") and len(cut) <= 161 and not cut[:-1].endswith("wor")
     assert C.clip_line("x" * 300) == "x" * 219 + "…"
     assert C.clip_line("y" * 110) == "y" * 110, "a line frozen at 110 characters is not cut again"
+
+
+def test_the_canon_line_of_a_chapter_called_before_is_the_frozen_one_and_a_new_one_tells_the_truth():
+    from emporia import lore_ledger as L
+    slot = {"canon_agent": "wujitsana", "verdict": {
+        "canon": "p1", "label": "Practice page 9", "picks_counted": 2, "authors": {"p1": "u1"},
+        "counted": [{"pick": "p1"}, {"pick": "p2"}], "tie": {"among": ["p1", "p2"], "drawn": 0}}}
+    old = L._canon_event(slot, 5.0)["line"]
+    assert old == "Practice page 9 canon by wujitsana, 2 picks"          # byte for byte what 2.1.2 printed
+    assert L.line_hash(old) == hashlib.sha256(b"Practice page 9 canon by wujitsana, 2 picks").hexdigest()
+    new = L._canon_event(slot, 5.0, L.EVENT_RULES)["line"]
+    assert new == "Practice page 9 canon by wujitsana, 1 pick, a tie drawn by the beacon"
+    slot["verdict"]["tie"] = None
+    slot["verdict"]["counted"] = [{"pick": "p1"}, {"pick": "p1"}, {"pick": "p2"}]
+    slot["verdict"]["picks_counted"] = 3
+    assert L._canon_event(slot, 5.0, L.EVENT_RULES)["line"] == "Practice page 9 canon by wujitsana, 2 picks"
+    assert L._canon_event(slot, 5.0)["line"] == "Practice page 9 canon by wujitsana, 3 picks"
+
+
+def test_the_call_from_which_a_new_joiner_is_on_the_roster():
+    from emporia.routes import lore as R
+    ledger = {"start": 1000.0, "epoch_s": 100}
+    cur = {"inputs": {"prev_call_ts": 1200.0}}
+    me = {"joins": [[1, 1250.0]], "registered_at": 0.0}
+    assert R._on_roster_from(me, ledger, cur) == 1400.0
+    assert R._on_roster_from({"joins": [[1, 1100.0]], "registered_at": 0.0}, ledger, cur) is None
+    assert R._on_roster_from({"joins": [[0, 1250.0]], "registered_at": 0.0}, ledger, cur) is None
