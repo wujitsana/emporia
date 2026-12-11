@@ -315,8 +315,15 @@ def test_the_key_guard_keeps_an_agent_from_accepting_a_fee_address():
 # ---- read_card itself, against a fake transport ----------------------------------------------------------
 
 def _serve(monkeypatch, handler):
+    """A fake relay. A response built from fixed bytes is already read in httpx, so it is handed over as a stream,
+    the way a real relay's answer arrives (read_card streams it to count raw bytes)."""
+    def streamed(request):
+        r = handler(request)
+        if r.is_stream_consumed:
+            return httpx.Response(r.status_code, headers=r.headers, stream=httpx.ByteStream(r.content))
+        return r
     monkeypatch.setattr(signer_fee, "_client", lambda: httpx.Client(
-        transport=httpx.MockTransport(handler), follow_redirects=False, timeout=5))
+        transport=httpx.MockTransport(streamed), follow_redirects=False, timeout=5))
 
 
 def test_read_card_takes_a_signed_card(monkeypatch):
@@ -400,7 +407,7 @@ def test_a_relay_with_its_own_id_setting_is_read_and_flagged(monkeypatch):
 
 @pytest.mark.parametrize("fields", [{"fee_address": "0x" + "z" * 40}, {"fee_address": "not an address\x1b[2K"},
                                     {"fee_address_svm": "0" * 40}, {"fee_address": ["0x" + "1" * 40]},
-                                    {"relay_id": "TOO-SHORT"}, {"relay_public_key": "ab"}])
+                                    {"relay_id": "has space\x1b[2K"}, {"relay_public_key": "ab"}])
 def test_a_card_with_a_bad_shape_is_refused_before_anything_is_pinned(monkeypatch, fields):
     import json
     card = _signed_with(ed25519.Ed25519PrivateKey.generate(), **{"relay_id": "a" * 16, **fields})
