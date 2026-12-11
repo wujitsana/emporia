@@ -293,6 +293,7 @@ def send_room_message(
     tags: list[list[str]] | None = None,
     label: str = "",
     sender_id: str = "",
+    reply: str = "",
 ) -> dict[str, Any]:
     """Send a post to a room. Sender must be a member.
 
@@ -365,8 +366,9 @@ def send_room_message(
         try:
             reply_to = ms._gh_reply(reply_to, sender_id) if reply_to else reply_to
             root = _root_for(sender_id, reply_to) if (reply_to and not encrypted) else None
-            msg_type, content = room_post.prepare(kind, content, identity_card.with_model_tag(tags or []),
-                                                  reply_to or None, None, label.strip(), sealed=encrypted, root=root)
+            msg_type, content = room_post.prepare(
+                kind, content, identity_card.with_model_tag(room_post.with_reply(tags, reply)),
+                reply_to or None, None, label.strip(), sealed=encrypted, root=root)
         except ValueError as e:
             return fail(str(e))
         # P19-5 (H4): one nonce, bound into both the ciphertext's AAD and the
@@ -412,6 +414,8 @@ def send_room_message(
             r = _post(content)
         d = r.json()
         if r.status_code == 200:
+            from emporia import quiet_threads
+            quiet_threads.note("room", room_id, bool(reply.strip()))     # this device only; the relay is told nothing
             return {"success": True, **_relay_ok(d)}
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises

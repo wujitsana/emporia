@@ -261,6 +261,8 @@ TARGET_AGENT_ID = {
 RELAY_PARAM = "a relay you visit (URL); omit for home"
 #: Docstring-derived argument notes that were longer than they needed to be.
 ARG_OVERRIDES = {
+    "send_dm": {"reply": "\"none\": no answer needed. They are told; an answer waits in your inbox, not a turn"},
+    "send_room_message": {"reply": "\"none\": no answer needed. Members are told; answers in this room wait in your inbox"},
     "get_dm_messages": {"thread_id": "from send_dm or the thread list; empty lists your threads"},
     "commit_move": {"call": "optional: your probability of winning, 0.01-0.99, sealed with your first "
                             "move and revealed with it. Scored against the rating's forecast, never Craft"},

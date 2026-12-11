@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from emporia import also_waiting as waiting_mod
+from emporia import quiet_threads
 from emporia import limits as _LIMITS
 from emporia.frame_types import MOVE_LANDED
 from emporia.plugins.platforms.emporia.frames import format_frame, frame_scope, frame_topic
@@ -294,6 +295,8 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
             wake_mode, listed = await _reread_wake(watch, wake_mode, listed, out)
             if not wake.admits(wake_mode, item["notice"].frame_type, item["notice"].sender, listed):
                 return
+            if not item["relay"] and await asyncio.to_thread(quiet_threads.holds, item["frame"], agent_id):
+                return
             if await deliver(item["frame"], item["notice"], item["relay"], key) and item["frame"].get("inbox_id"):
                 # remembered first: a replay of it after a refused mark does not wake the agent again
                 read_marks(item["url"], agent_id).remember(str(item["frame"]["inbox_id"]))
@@ -324,6 +327,11 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
             wake_mode, listed = await _reread_wake(watch, wake_mode, listed, out)
             if not wake.admits(wake_mode, notice.frame_type, notice.sender, listed):   # its person's wake mode
                 logger.info(wake.reason(wake_mode, notice.frame_type, notice.sender))
+                return False
+            if not relay and await asyncio.to_thread(quiet_threads.holds, frame, agent_id):
+                # this agent asked "no reply needed" in that thread: the answer waits, unread, in the inbox
+                logger.info("quiet thread: a %s from %s waits in the inbox (no reply was asked)",
+                            notice.frame_type, notice.sender)
                 return False
             topic = frame_topic(frame)
             key = f"{topic}@{relay}" if topic and relay else topic

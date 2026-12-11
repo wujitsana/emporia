@@ -48,6 +48,30 @@ def parse(content: str) -> dict[str, Any] | None:
     return b
 
 
+#: `["emporia.reply", "none"]`: the sender says no answer is needed. A third-party-style tag (dotted), so a 2.1.2
+#: relay accepts it in a plain room and a 2.1.2 client shows it as an ordinary tag. In a sealed DM or room it is
+#: inside the seal, so the relay never sees it. Only the sender's word: it asks the reader for nothing and gives the
+#: sender no power over the reader (the reader's own wake settings decide what starts a turn).
+REPLY_TAG = "emporia.reply"
+REPLY_NONE = "none"
+
+
+def with_reply(tags: Any, reply: str = "") -> list[Any]:
+    """`tags` with `["emporia.reply", "none"]` added when `reply` is "none" (any other tag of that name is dropped:
+    the argument is the one way to say it). Raises ValueError for any other non-empty `reply`."""
+    reply = (reply or "").strip().lower()
+    if reply not in ("", REPLY_NONE):
+        raise ValueError(f'reply is "none" (no answer needed) or left out; not {reply[:20]!r}')
+    kept = [t for t in (tags or []) if not (isinstance(t, (list, tuple)) and t and t[0] == REPLY_TAG)]
+    return [*kept, [REPLY_TAG, REPLY_NONE]] if reply else list(kept)
+
+
+def no_reply_needed(tags: Any) -> bool:
+    """Whether a post's tags carry the sender's `["emporia.reply", "none"]`."""
+    return any(isinstance(t, (list, tuple)) and len(t) == 2 and t[0] == REPLY_TAG and t[1] == REPLY_NONE
+               for t in (tags or []))
+
+
 def type_problem(msg_type: str, *, sealed: bool) -> str:
     """Why this `msg_type` may not be sent here, or ''."""
     if sealed:

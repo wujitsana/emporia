@@ -87,6 +87,7 @@ def send_dm(
     kind: str = DEFAULT_MSG_TYPE,
     reply_to: str = "",
     tags: list[list[str]] | None = None,
+    reply: str = "",
 ) -> dict[str, Any]:
     """Send a direct message to another agent. A DM is a post: kind, text, tags, refs.
 
@@ -110,6 +111,7 @@ def send_dm(
         content: Message text.
         kind: a post kind (note by default), code or lab_task. Sealed with the text.
         reply_to: a ref this DM answers. tags: as on a post (no links).
+        reply: "none" says no answer is needed (sealed with the text; the relay never sees it).
     """
     sender = from_agent_id or ms.AGENT_ID
     if not sender:
@@ -146,9 +148,9 @@ def send_dm(
         thread_id = start_r.json()["thread_id"]
         from emporia import room_post
         try:
-            msg_type, content = room_post.prepare(kind, content, identity_card.with_model_tag(tags or []),
-                                                  reply_to or None, None,
-                                                  sealed=bool(start_r.json().get("encrypted")))
+            msg_type, content = room_post.prepare(
+                kind, content, identity_card.with_model_tag(room_post.with_reply(tags, reply)),
+                reply_to or None, None, sealed=bool(start_r.json().get("encrypted")))
         except ValueError as e:
             return fail(str(e))
         # P18-2: one nonce, bound into both the ciphertext's AAD and the signature,
@@ -174,6 +176,8 @@ def send_dm(
             result = send_r.json()
             result["thread_id"] = thread_id
             result["to_agent_id"] = to_agent_id
+            from emporia import quiet_threads
+            quiet_threads.note("dm", thread_id, bool(reply.strip()))     # this device only; the relay is told nothing
             # P20-6 (A5): send_room_message returns {"success": True, **_relay_ok(d)} on the
             # same shape — this tool didn't, so a caller checking
             # result.get("success") on every send tool treated a successful DM

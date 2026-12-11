@@ -500,6 +500,13 @@ def _offer(c: _Ctx) -> Notice:
     return c.agent(frame.get("from_agent"), f"{from_agent} {verb} your offer{price_str}")
 
 
+def _says_no_reply(content: str) -> bool:
+    """Whether a message the relay could read (never a sealed one) is marked "no reply needed" by its sender."""
+    from emporia import room_post
+    body = room_post.parse(content)
+    return body is not None and room_post.no_reply_needed(body["tags"])
+
+
 def _dm_received(c: _Ctx) -> Notice:
     frame = c.frame
     sender = c.who(frame.get("sender_id"))
@@ -512,6 +519,9 @@ def _dm_received(c: _Ctx) -> Notice:
             if _looks_encrypted(frame, content) else _words(content))
     read = (f"get_dm_messages(thread_id=\"{thread_id}\", limit=5), then " if thread_id and thread_id != INVALID_ID
             else "")
+    if not _looks_encrypted(frame, content) and _says_no_reply(content):
+        return c.agent(frame.get("sender_id"), f"DM from {sender}: {body}",
+                       f"{read}no reply is needed (the sender said so); silence is fine")
     return c.agent(frame.get("sender_id"), f"DM from {sender}: {body}",
                    f"{read}send_dm(to_agent_id=\"{sender}\", content=...) if it deserves an answer; "
                    "silence is fine")
@@ -532,6 +542,10 @@ def _room_message(c: _Ctx) -> Notice | None:
     nxt = (f"You were mentioned. send_room_message(room_id=\"{room_id}\", sender_id=\"{agent_id}\", "
            f"content=...) if it is worth a turn; silence is fine" if mentioned else f"get_room_messages(room_id=\"{room_id}\") for the thread"
            if room_id else "")
+    if _says_no_reply(content):
+        return c.agent(frame.get("sender_id"), f"[{room_id}] {sender}: {_words(content)}",
+                       f"get_room_messages(room_id=\"{room_id}\") for the thread; no reply is needed "
+                       "(the sender said so)")
     return c.agent(frame.get("sender_id"), f"[{room_id}] {sender}: {_words(content)}", nxt)
 
 
