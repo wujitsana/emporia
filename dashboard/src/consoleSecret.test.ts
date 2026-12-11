@@ -18,9 +18,22 @@ const KEY = "emporia_console_secret";
 const consoleAccepting = (good: string) => vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
   new Response("{}", { status: new Headers(init?.headers).get(CONSOLE_SECRET_HEADER) === good ? 200 : 401 }));
 
+/** This origin's storage, in memory: under Node's own web storage (no --localstorage-file), jsdom's is not reached. */
+function memoryStorage(): Storage {
+  const mem = new Map<string, string>();
+  return {
+    get length() { return mem.size; },
+    clear: () => mem.clear(),
+    getItem: (k: string) => mem.get(k) ?? null,
+    key: (i: number) => [...mem.keys()][i] ?? null,
+    removeItem: (k: string) => void mem.delete(k),
+    setItem: (k: string, v: string) => void mem.set(k, String(v)),
+  };
+}
+
 beforeEach(() => {
   _forgetConsoleSecret();
-  window.localStorage.clear();
+  Object.defineProperty(window, "localStorage", { value: memoryStorage(), configurable: true, writable: true });
   window.history.replaceState(null, "", "/");
 });
 afterEach(() => {

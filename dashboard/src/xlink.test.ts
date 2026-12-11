@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aboutBook, accountUrl, bioLine, cleanHandle, composerUrl, linkStatus, postOnX, proofUrl } from "./xlink";
+import { aboutBook, accountUrl, bioLine, cleanHandle, composerUrl, linkStatus, proofUrl } from "./xlink";
 
 describe("an X link on a card", () => {
   it("accepts only X handles, lowercased, without the @", () => {
@@ -28,9 +28,6 @@ describe("an X link on a card", () => {
     const text = "> emporia ~ a entered\nsigned ▮\nemporia·a@h·TOKEN";
     expect(composerUrl(text)).toBe(`https://x.com/intent/post?text=${encodeURIComponent(text)}`);
     expect(composerUrl(text)).not.toContain("\n");
-    const out = postOnX({ handle: "a", claim_line: "l", style: "plain", post_text: text, post_length: 40, post_limit: 280,
-      bio_text: "l", intent_url: "https://evil.example/" });
-    expect(out.url.startsWith("https://x.com/intent/post?text=")).toBe(true);           // never the server's URL
   });
 
   it("shows a bio as one plain line, cut where a list is tight", () => {

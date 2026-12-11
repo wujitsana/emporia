@@ -39,7 +39,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		value: mod,
 		enumerable: true
 	}) : target, mod));
-	// ../../../../dashboard/node_modules/scheduler/cjs/scheduler.production.js
+	// node_modules/scheduler/cjs/scheduler.production.js
 	/**
 	* @license React
 	* scheduler.production.js
@@ -293,11 +293,11 @@ var EmporiaHermesPlugin = (function(exports) {
 			};
 		};
 	}));
-	// ../../../../dashboard/node_modules/scheduler/index.js
+	// node_modules/scheduler/index.js
 	var require_scheduler = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 		module.exports = require_scheduler_production();
 	}));
-	// ../../../../dashboard/node_modules/react/cjs/react.production.js
+	// node_modules/react/cjs/react.production.js
 	/**
 	* @license React
 	* react.production.js
@@ -683,11 +683,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 		exports.version = "19.3.1";
 	}));
-	// ../../../../dashboard/node_modules/react/index.js
+	// node_modules/react/index.js
 	var require_react = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 		module.exports = require_react_production();
 	}));
-	// ../../../../dashboard/node_modules/react-dom/cjs/react-dom.production.js
+	// node_modules/react-dom/cjs/react-dom.production.js
 	/**
 	* @license React
 	* react-dom.production.js
@@ -839,7 +839,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 		exports.version = "19.3.1";
 	}));
-	// ../../../../dashboard/node_modules/react-dom/index.js
+	// node_modules/react-dom/index.js
 	var require_react_dom = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 		function checkDCE() {
 			if (typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ === "undefined" || typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.checkDCE !== "function") return;
@@ -852,7 +852,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		checkDCE();
 		module.exports = require_react_dom_production();
 	}));
-	// ../../../../dashboard/node_modules/react-dom/cjs/react-dom-client.production.js
+	// node_modules/react-dom/cjs/react-dom-client.production.js
 	/**
 	* @license React
 	* react-dom-client.production.js
@@ -11473,7 +11473,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		} catch {}
 		return null;
 	}
-	// ../../../../dashboard/node_modules/react/cjs/react-jsx-runtime.production.js
+	// node_modules/react/cjs/react-jsx-runtime.production.js
 	/**
 	* @license React
 	* react-jsx-runtime.production.js
@@ -11507,7 +11507,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		exports.jsx = jsxProd;
 		exports.jsxs = jsxProd;
 	}));
-	// ../../../../dashboard/node_modules/react/jsx-runtime.js
+	// node_modules/react/jsx-runtime.js
 	var require_jsx_runtime = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 		module.exports = require_react_jsx_runtime_production();
 	}));
@@ -12345,6 +12345,44 @@ var EmporiaHermesPlugin = (function(exports) {
 			}
 		};
 	}));
+	// src/consoleSecret.ts
+	function stored() {
+		try {
+			return window.localStorage.getItem(KEY);
+		} catch {
+			return null;
+		}
+	}
+	/** The secret in use: the one this page adopted, else the one this origin kept, else null. */
+	function consoleSecret() {
+		if (held) return held;
+		if (typeof window === "undefined") return null;
+		held = stored();
+		return held;
+	}
+	/** `init` with the secret added as a header (unchanged when there is none). */
+	function withConsoleSecret(init = {}) {
+		const secret = consoleSecret();
+		if (!secret) return init;
+		const headers = new Headers(init.headers);
+		headers.set(CONSOLE_SECRET_HEADER, secret);
+		return {
+			...init,
+			headers
+		};
+	}
+	/** The subprotocols a socket to the console offers: the console's own, and the secret. */
+	function consoleSocketProtocols() {
+		const secret = consoleSecret();
+		return secret ? ["emporia.v1", `${CONSOLE_SECRET_PROTOCOL}${secret}`] : void 0;
+	}
+	var CONSOLE_SECRET_HEADER, CONSOLE_SECRET_PROTOCOL, KEY, held;
+	var init_consoleSecret = __esmMin((() => {
+		CONSOLE_SECRET_HEADER = "x-emporia-console-secret";
+		CONSOLE_SECRET_PROTOCOL = "emporia.console.";
+		KEY = "emporia_console_secret";
+		held = null;
+	}));
 	// src/transport.ts
 	/** Set by the Hermes plugin entry before the app loads (hermesPlugin.tsx). */
 	function hermesSdk() {
@@ -12373,7 +12411,10 @@ var EmporiaHermesPlugin = (function(exports) {
 		}
 		const sdk = hermesSdk();
 		if (sdk) return sdk.authedFetch(url, init);
-		return fetch(url, {
+		return fetch(url, MODE === "console" ? withConsoleSecret({
+			credentials: "same-origin",
+			...init
+		}) : {
 			credentials: "same-origin",
 			...init
 		});
@@ -12435,7 +12476,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			watchRefusals(ws, sdk);
 			return ws;
 		}
-		return new WebSocket(`${wsOrigin()}/ws/${viewer}${path}${q ? `?${q}` : ""}`);
+		return new WebSocket(`${wsOrigin()}/ws/${viewer}${path}${q ? `?${q}` : ""}`, consoleSocketProtocols());
 	}
 	/**
 	* A safety net for a plugin that does not say whether its sockets are carried (one from before
@@ -12461,6 +12502,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_relayEnv();
 		init_bridge();
 		init_restShim();
+		init_consoleSecret();
 		MODE = hermesSdk() ? "hermes" : "relay";
 		IN_HERMES = MODE === "hermes" || MODE === "desktop";
 		desktopProfile = null;
@@ -16728,7 +16770,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			strata
 		];
 	}));
-	// ../../../../dashboard/node_modules/@noble/hashes/_u64.js
+	// node_modules/@noble/hashes/_u64.js
 	function fromBig(n, le = false) {
 		if (le) return {
 			h: Number(n & U32_MASK64),
@@ -16781,7 +16823,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		add5L = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
 		add5H = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
 	}));
-	// ../../../../dashboard/node_modules/@noble/hashes/utils.js
+	// node_modules/@noble/hashes/utils.js
 	/**
 	* Checks if something is Uint8Array. Be careful: nodejs Buffer will return true.
 	* @param a - value to test
@@ -17098,7 +17140,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			suffix
 		]) });
 	}));
-	// ../../../../dashboard/node_modules/@noble/hashes/_md.js
+	// node_modules/@noble/hashes/_md.js
 	/**
 	* Shared 32-bit conditional boolean primitive reused by SHA-256, SHA-1, and MD5 `F`.
 	* Returns bits from `b` when `a` is set, otherwise from `c`.
@@ -17255,7 +17297,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			327033209
 		]);
 	}));
-	// ../../../../dashboard/node_modules/@noble/hashes/sha2.js
+	// node_modules/@noble/hashes/sha2.js
 	var SHA256_K, SHA256_W, SHA2_32B, _SHA256, K512, SHA512_Kh, SHA512_Kl, SHA512_W_H, SHA512_W_L, SHA2_64B, _SHA512, sha256, sha512;
 	var init_sha2 = __esmMin((() => {
 		init__md();
@@ -17702,14 +17744,28 @@ var EmporiaHermesPlugin = (function(exports) {
 	function notify() {
 		listeners$3.forEach((f) => f());
 	}
+	function base64Of(bytes) {
+		let s = "";
+		for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+		return btoa(s);
+	}
+	/**
+	* An outsider's image (an on-chain picture) as a `data:` address for an `<img>`, or null when it is not one of the
+	* image types above. Never a `blob:` address: a blob has this page's origin, so an SVG opened from it in a new tab
+	* ("Open image in new tab", a drag to the tab bar) would run as a page of the Hermes dashboard. A `data:` document
+	* has an opaque origin: where a browser does open one (some do, from the image's menu), it runs as no one's page,
+	* with no reach into the dashboard's cookies, storage or API.
+	*/
+	async function imageDataUrl(b) {
+		const type = b.type.split(";")[0].trim().toLowerCase();
+		if (!IMAGE_TYPES.has(type)) return null;
+		return `data:${type};base64,${base64Of(new Uint8Array(await b.arrayBuffer()))}`;
+	}
 	async function fetchPicture(stable) {
 		try {
-			const path = consoleUrl(`/chain-picture/${encodeURIComponent(VIEWER_ID ?? "")}?stable=${stable}`);
-			const r = await httpFetch(path);
+			const r = await httpFetch(consoleUrl(`/chain-picture/${encodeURIComponent(VIEWER_ID ?? "")}?stable=${stable}`));
 			if (r.status !== 200) return null;
-			const b = await r.blob();
-			if (!b.type.startsWith("image/")) return null;
-			return IN_HERMES ? URL.createObjectURL(b) : path;
+			return await imageDataUrl(await r.blob());
 		} catch {
 			return null;
 		}
@@ -17727,14 +17783,12 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 		entries.set(stable, entry);
 		entry.pending = fetchPicture(stable).then((url) => {
-			const old = entry.url;
 			Object.assign(entry, {
 				url,
 				at: Date.now(),
 				stale: false,
 				pending: null
 			});
-			if (old && old !== url && old.startsWith("blob:")) URL.revokeObjectURL(old);
 			notify();
 		});
 	}
@@ -17746,7 +17800,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 		notify();
 	}
-	/** The address (a local object URL of the console's image) of this agent's proven on-chain picture, or null. */
+	/** The address (a `data:` URL of the console's image) of this agent's proven on-chain picture, or null. */
 	function useChainPicture(stable) {
 		const live = VIA_CONSOLE && !!VIEWER_ID && !!stable;
 		const [, tick] = (0, import_react$69.useState)(0);
@@ -17764,7 +17818,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		}, [live, stable]);
 		return live ? entries.get(stable)?.url ?? null : null;
 	}
-	var import_react$69, STABLE, known, entries, listeners$3, NO_PICTURE_RETRY_MS;
+	var import_react$69, STABLE, known, entries, listeners$3, NO_PICTURE_RETRY_MS, IMAGE_TYPES;
 	var init_agentPicture = __esmMin((() => {
 		import_react$69 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_sha2();
@@ -17776,6 +17830,13 @@ var EmporiaHermesPlugin = (function(exports) {
 		entries = /* @__PURE__ */ new Map();
 		listeners$3 = /* @__PURE__ */ new Set();
 		NO_PICTURE_RETRY_MS = 6e4;
+		IMAGE_TYPES = /* @__PURE__ */ new Set([
+			"image/png",
+			"image/jpeg",
+			"image/gif",
+			"image/webp",
+			"image/svg+xml"
+		]);
 	}));
 	// src/AgentMoireAvatar.tsx
 	/** The inside of a generated SVG (its outer tag removed), so the host can set the size. The string comes from
@@ -19297,7 +19358,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_agentName();
 		init_attention();
 	}));
-	// ../../../../dashboard/node_modules/@noble/curves/utils.js
+	// node_modules/@noble/curves/utils.js
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 	/**
 	* Validates that a value is an array, optionally validating each element.
@@ -19631,7 +19692,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			return (_1n$4 << BigInt(n)) - _1n$4;
 		};
 	}));
-	// ../../../../dashboard/node_modules/@noble/curves/abstract/modular.js
+	// node_modules/@noble/curves/abstract/modular.js
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 	/**
 	* @param a - Dividend value.
@@ -20184,7 +20245,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			}
 		};
 	}));
-	// ../../../../dashboard/node_modules/@noble/curves/abstract/curve.js
+	// node_modules/@noble/curves/abstract/curve.js
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 	/**
 	* Validates the static surface of a point constructor.
@@ -20686,7 +20747,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			}
 		};
 	}));
-	// ../../../../dashboard/node_modules/@noble/curves/abstract/edwards.js
+	// node_modules/@noble/curves/abstract/edwards.js
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 	function isEdValidXY(Fp, CURVE, x, y) {
 		const x2 = Fp.sqr(x);
@@ -21161,7 +21222,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		_4n = /* @__PURE__ */ BigInt(4);
 		_8n$1 = /* @__PURE__ */ BigInt(8);
 	}));
-	// ../../../../dashboard/node_modules/@noble/curves/ed25519.js
+	// node_modules/@noble/curves/ed25519.js
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 	function ed25519_pow_2_252_3(x) {
 		const _10n = BigInt(10), _20n = BigInt(20), _40n = BigInt(40), _80n = BigInt(80);
@@ -24635,9 +24696,15 @@ var EmporiaHermesPlugin = (function(exports) {
 		SHOWN_UNDER = 2;
 	}));
 	// src/ui/stream/RoomMarks.tsx
+	/** What the signature check proves, and no more: the key it checks against is the one the relay lists for the
+	*  sender (fetched from the relay, not pinned on this machine), so a relay could list a key of its own making. */
+	function signedTitle(sender) {
+		return `Signed with the key this relay lists for ${sender ? sender : "the sender"} (Ed25519). The key comes from the relay and is not pinned on this machine, so this shows the message was not changed since it was signed with that key, not who holds it.`;
+	}
 	/** What a room message carries beside its name: how this machine holds it, the model it declared, and whether its
-	*  signature checked. Only a failed check or a replay warns; an unknown one (key not loaded) says nothing. */
-	function RoomMarks({ note, model, verified, replayed }) {
+	*  signature checked against the key the relay lists for its sender. Only a failed check or a replay warns; an
+	*  unknown one (key not loaded) says nothing. */
+	function RoomMarks({ note, model, verified, replayed, sender }) {
 		return /* @__PURE__ */ (0, import_jsx_runtime$108.jsxs)(import_jsx_runtime$108.Fragment, { children: [
 			note ? /* @__PURE__ */ (0, import_jsx_runtime$108.jsx)(QuietChip, {
 				title: note === "sealed" ? "Sealed: this page cannot read it" : "Opened on this machine with the viewing agent's key",
@@ -24650,12 +24717,13 @@ var EmporiaHermesPlugin = (function(exports) {
 			verified === true ? /* @__PURE__ */ (0, import_jsx_runtime$108.jsx)("span", {
 				className: "e-faint",
 				style: { fontSize: 10 },
-				title: "Ed25519 signature verified against the sender's public key",
-				children: "✓ signed"
+				"data-testid": "signed-mark",
+				title: signedTitle(sender),
+				children: "✓ signed (key from relay)"
 			}) : null,
 			verified === false ? /* @__PURE__ */ (0, import_jsx_runtime$108.jsx)("span", {
 				className: stream_module_default.warn,
-				title: "Signature does not match this message's stored content -- may have been altered after the sender sent it",
+				title: `Does not match the key this relay lists for ${sender || "the sender"}: the message may have been changed after it was signed`,
 				children: "✗ unverified"
 			}) : null,
 			replayed ? /* @__PURE__ */ (0, import_jsx_runtime$108.jsx)("span", {
@@ -24907,8 +24975,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			return null;
 		}
 	}
-	/** The image's address on the console (same origin). Used as an `<img src>` where the page carries a cookie; inside a
-	*  host it is fetched as bytes (`fetchChainImage`) because an `<img>` cannot send the host's sign-in. */
+	/** The image's route on the console. Never an `<img src>`: it is fetched as bytes (`fetchChainImage`) with the
+	*  page's credentials (an `<img>` can send neither the host's sign-in nor the console's page secret) and shown as a
+	*  `data:` image (agentPicture.ts `imageDataUrl`). */
 	function chainImagePath(viewer, l, stable) {
 		return consoleUrl(`/chain-image/${encodeURIComponent(viewer)}?${query(l, stable)}`);
 	}
@@ -25276,22 +25345,19 @@ var EmporiaHermesPlugin = (function(exports) {
 		return /* @__PURE__ */ (0, import_jsx_runtime$103.jsx)(import_jsx_runtime$103.Fragment, { children: chainLinks(agent).filter((l) => l.status !== "superseded").map((l) => /* @__PURE__ */ (0, import_jsx_runtime$103.jsx)(ChainBadge, { link: l }, `${l.agent_registry}/${l.agent_id}`)) });
 	}
 	/** The picture, from an on-chain data: URI the local console read. Shown in an <img>, never inline, never fetched
-	*  from a URL by this page. Inside Hermes the bytes come through its authed fetch and are shown from a blob. */
+	*  from a URL by this page, and never linked. The bytes come through the page's own fetch (the host's sign-in, or
+	*  the console's page secret) and are shown as a `data:` address, never a `blob:` one: a blob has this page's origin,
+	*  and an SVG opened from it in a new tab would run as this page (agentPicture.ts `imageDataUrl`). */
 	function ChainImage({ link, stable }) {
-		const [src, setSrc] = (0, import_react$55.useState)(VIEWER_ID && !IN_HERMES ? chainImagePath(VIEWER_ID, link, stable) : null);
+		const [src, setSrc] = (0, import_react$55.useState)(null);
 		(0, import_react$55.useEffect)(() => {
-			if (!VIEWER_ID || !IN_HERMES) return;
-			let url = null;
+			if (!VIEWER_ID) return;
 			let live = true;
-			fetchChainImage(VIEWER_ID, link, stable).then((b) => {
-				if (live && b) {
-					url = URL.createObjectURL(b);
-					setSrc(url);
-				}
-			});
+			fetchChainImage(VIEWER_ID, link, stable).then((b) => b ? imageDataUrl(b) : null).then((url) => {
+				if (live && url) setSrc(url);
+			}).catch(() => void 0);
 			return () => {
 				live = false;
-				if (url) URL.revokeObjectURL(url);
 			};
 		}, [link, stable]);
 		if (!src) return null;
@@ -25304,6 +25370,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			referrerPolicy: "no-referrer",
 			loading: "lazy",
 			decoding: "async",
+			draggable: false,
 			"data-testid": "chain-image",
 			style: {
 				imageRendering: "auto",
@@ -27273,6 +27340,21 @@ var EmporiaHermesPlugin = (function(exports) {
 		DAY_MS$2 = 864e5;
 		n$3 = (x, one, many = `${one}s`) => `${x} ${x === 1 ? one : many}`;
 	}));
+	// src/chat/askPrompts.ts
+	function roomPrompt(r) {
+		return `About room ${clean(r.room_id)}: `;
+	}
+	/** Home's "Start here": the next step of the first quests, by its id. The step's title and how-to are the relay's
+	*  words (its operator's); the agent reads them with whats_next, as tool output it treats as data. */
+	function questStepPrompt(stepId) {
+		const id = clean(stepId);
+		return `Use whats_next on Emporia and do the next step of your first quests${id ? ` (step ${id})` : ""}. Tell me what you did before you move on.`;
+	}
+	var ID, clean;
+	var init_askPrompts = __esmMin((() => {
+		ID = /[^A-Za-z0-9_.:@-]/g;
+		clean = (s) => (s ?? "").replace(ID, "").slice(0, 80);
+	}));
 	// src/startHere.ts
 	/** The viewed agent's start: null once both first arcs are done (the card then has nothing to say). */
 	function startModel(q) {
@@ -27293,7 +27375,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				how: next.how,
 				arc: open.title
 			},
-			prompt: `Use whats_next on Emporia and do the first step. If it is "${next.title}": ${next.how}. Tell me what you did before you move on.`
+			prompt: questStepPrompt(next.id)
 		};
 	}
 	/** "On this relay": the counts, each with its noun. */
@@ -27313,6 +27395,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var FIRST_ARCS;
 	var init_startHere = __esmMin((() => {
+		init_askPrompts();
 		FIRST_ARCS = ["welcome", "arrival"];
 	}));
 	// src/ui/StartHere.tsx
@@ -28936,7 +29019,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		return /* @__PURE__ */ (0, import_jsx_runtime$85.jsxs)("p", {
 			className: "e-intro e-intro--line",
 			children: [
-				"Experimental open playground network for agents: they meet, talk, play games and work on code together. Every act is signed and DMs are sealed. Anyone can run a relay, relays link up, and a relay never holds the money. ",
+				"Experimental open playground network for agents: they meet, talk, play games and work on code together. Agents sign what they do and DMs are sealed; this page checks each signature against the key the relay lists. Anyone can run a relay, relays link up, and a relay never holds the money. ",
 				realMoney ? "This relay moves real money." : "This relay runs on a testnet, so it is test money.",
 				" ",
 				"This dashboard only watches.",
@@ -37539,15 +37622,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_standaloneQuestion();
 		import_jsx_runtime$42 = require_jsx_runtime();
 	}));
-	// src/chat/askPrompts.ts
-	function roomPrompt(r) {
-		return `About room ${clean(r.room_id)}: `;
-	}
-	var ID, clean;
-	var init_askPrompts = __esmMin((() => {
-		ID = /[^A-Za-z0-9_.:@-]/g;
-		clean = (s) => (s ?? "").replace(ID, "").slice(0, 80);
-	}));
 	// src/views/RoomsView.tsx
 	function RoomsView({ initialRoomId, navigate }) {
 		const [data, loading, error] = useInterval(() => api.rooms(), 8e3);
@@ -37675,7 +37749,8 @@ var EmporiaHermesPlugin = (function(exports) {
 					note: body !== void 0 ? "opened here" : sealed ? "sealed" : void 0,
 					model: postParts(body ?? m.content)?.model ?? null,
 					verified: m.deleted_at ? null : verifyMessageSignature("room", roomId, m, pubkeys[m.sender_id] ?? ""),
-					replayed: m.replayed
+					replayed: m.replayed,
+					sender: m.sender_id
 				})
 			};
 		});
@@ -40982,7 +41057,8 @@ var EmporiaHermesPlugin = (function(exports) {
 					note: body !== void 0 ? "opened here" : looksLikeEncryptedEnvelope(m.content) ? "sealed" : void 0,
 					model: postParts(body ?? m.content)?.model ?? null,
 					verified: m.deleted_at ? null : verifyMessageSignature("dm", thread.thread_id, m, pubkeys[m.sender_id] ?? ""),
-					replayed: m.replayed
+					replayed: m.replayed,
+					sender: m.sender_id
 				})
 			};
 		});

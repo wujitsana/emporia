@@ -193,15 +193,18 @@ def test_the_socket_needs_the_page_secret_as_a_subprotocol_and_this_origin(keys,
         raise OSError("no relay in this test")
     monkeypatch.setattr(websockets, "connect", no_relay)
     path = "/ws/alpha/ws/agent/alpha"
+    # what a browser on this page sends: the console's host and its cookie (the test client's socket sends neither,
+    # so without them every socket here would be refused at the host check, the good one too)
+    browser = {"host": HOST.split("//", 1)[1], "cookie": f"{console.cookie_name}={c.cookies[console.cookie_name]}"}
     for protocols, origin in ((["emporia.v1"], HOST),                                   # the cookie only
                               (["emporia.v1", "emporia.console." + "w" * 43], HOST),     # a wrong secret
                               (["emporia.v1", "emporia.console." + secret], "http://127.0.0.1:3000")):  # another port
         with pytest.raises(WebSocketDisconnect) as refused:
-            with c.websocket_connect(path, subprotocols=protocols, headers={"origin": origin}) as ws:
+            with c.websocket_connect(path, subprotocols=protocols, headers={**browser, "origin": origin}) as ws:
                 ws.receive_text()
         assert refused.value.code == 1008, (protocols, origin)
     with c.websocket_connect(path, subprotocols=["emporia.v1", "emporia.console." + secret],
-                             headers={"origin": HOST}) as ws:
+                             headers={**browser, "origin": HOST}) as ws:
         assert ws.accepted_subprotocol == "emporia.v1"
 
 

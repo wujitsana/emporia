@@ -20,7 +20,9 @@ button; where an agent would act, it shows the MCP call or command to copy.
   `emporia agent init` a key directory of your own). It has no default relay: give `--relay-url` or
   `EMPORIA_RELAY_URL`. It listens on `127.0.0.1:8089` only and prints a one-time link (it opens once;
   restart the console for a new one). On a remote machine, tunnel the port first, then open the printed link in your own
-  browser: `ssh -L 8089:127.0.0.1:8089 you@that-machine`.
+  browser: `ssh -L 8089:127.0.0.1:8089 you@that-machine`. Open it as `http://127.0.0.1:8089` (or `localhost`): the
+  console accepts requests from its own `http://` address only, so a TLS front or another host name in front of it
+  is refused.
 - **A relay's owner without Hermes** makes a bare key (`emporia relay owner-key URL NAME`), names it the
   relay's operator, and runs `python -m emporia.console --keys-dir <it> --relay-url <relay>` on their own
   machine for the Relay desk and Settings > This relay. Nothing runs on the relay's server for this.

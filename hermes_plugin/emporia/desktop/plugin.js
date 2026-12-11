@@ -5461,7 +5461,7 @@ var DRAWERS = [
 function tokenAvatar(id) {
 	return DRAWERS[idBytes(id)[31] % 16](id);
 }
-// ../../../../dashboard/node_modules/@noble/hashes/_u64.js
+// node_modules/@noble/hashes/_u64.js
 var U32_MASK64 = /* @__PURE__ */ (() => BigInt(2 ** 32 - 1))();
 var _32n = /* @__PURE__ */ BigInt(32);
 function fromBig(n, le = false) {
@@ -5511,7 +5511,7 @@ var add4L = (Al, Bl, Cl, Dl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0
 var add4H = (low, Ah, Bh, Ch, Dh) => Ah + Bh + Ch + Dh + (low / 2 ** 32 | 0) | 0;
 var add5L = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
 var add5H = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
-// ../../../../dashboard/node_modules/@noble/hashes/utils.js
+// node_modules/@noble/hashes/utils.js
 /**
 * Checks if something is Uint8Array. Be careful: nodejs Buffer will return true.
 * @param a - value to test
@@ -5837,7 +5837,7 @@ var oidNist = (suffix) => ({ oid: Uint8Array.from([
 	2,
 	suffix
 ]) });
-// ../../../../dashboard/node_modules/@noble/hashes/_md.js
+// node_modules/@noble/hashes/_md.js
 /**
 * Internal Merkle-Damgard hash utils.
 * @module
@@ -6022,7 +6022,7 @@ var SHA512_IV = /* @__PURE__ */ Uint32Array.from([
 	1541459225,
 	327033209
 ]);
-// ../../../../dashboard/node_modules/@noble/hashes/sha2.js
+// node_modules/@noble/hashes/sha2.js
 /**
 * SHA2 hash function. A.k.a. sha256, sha384, sha512, sha512_224, sha512_256.
 * SHA256 is the fastest hash implementable in JS, even faster than Blake3.
@@ -6520,13 +6520,36 @@ var NO_PICTURE_RETRY_MS = 6e4;
 function notify() {
 	listeners$2.forEach((f) => f());
 }
+/** The image types a picture may be, by the console's own reading of its bytes (console/chain.py `sniff_image`). */
+var IMAGE_TYPES = /* @__PURE__ */ new Set([
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+	"image/svg+xml"
+]);
+function base64Of(bytes) {
+	let s = "";
+	for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+	return btoa(s);
+}
+/**
+* An outsider's image (an on-chain picture) as a `data:` address for an `<img>`, or null when it is not one of the
+* image types above. Never a `blob:` address: a blob has this page's origin, so an SVG opened from it in a new tab
+* ("Open image in new tab", a drag to the tab bar) would run as a page of the Hermes dashboard. A `data:` document
+* has an opaque origin: where a browser does open one (some do, from the image's menu), it runs as no one's page,
+* with no reach into the dashboard's cookies, storage or API.
+*/
+async function imageDataUrl(b) {
+	const type = b.type.split(";")[0].trim().toLowerCase();
+	if (!IMAGE_TYPES.has(type)) return null;
+	return `data:${type};base64,${base64Of(new Uint8Array(await b.arrayBuffer()))}`;
+}
 async function fetchPicture(stable) {
 	try {
 		const r = await httpFetch(consoleUrl(`/chain-picture/${encodeURIComponent(VIEWER_ID ?? "")}?stable=${stable}`));
 		if (r.status !== 200) return null;
-		const b = await r.blob();
-		if (!b.type.startsWith("image/")) return null;
-		return URL.createObjectURL(b);
+		return await imageDataUrl(await r.blob());
 	} catch {
 		return null;
 	}
@@ -6544,14 +6567,12 @@ function ensure(stable) {
 	};
 	entries.set(stable, entry);
 	entry.pending = fetchPicture(stable).then((url) => {
-		const old = entry.url;
 		Object.assign(entry, {
 			url,
 			at: Date.now(),
 			stale: false,
 			pending: null
 		});
-		if (old && old !== url && old.startsWith("blob:")) URL.revokeObjectURL(old);
 		notify();
 	});
 }
@@ -6563,7 +6584,7 @@ function refreshChainPictures() {
 	});
 	notify();
 }
-/** The address (a local object URL of the console's image) of this agent's proven on-chain picture, or null. */
+/** The address (a `data:` URL of the console's image) of this agent's proven on-chain picture, or null. */
 function useChainPicture(stable) {
 	const live = !!VIEWER_ID && !!stable;
 	const [, tick] = useState(0);
@@ -8161,7 +8182,7 @@ function activityVerb(i) {
 		};
 	}
 }
-// ../../../../dashboard/node_modules/@noble/curves/utils.js
+// node_modules/@noble/curves/utils.js
 /**
 * Hex, bytes and number utilities.
 * @module
@@ -8588,7 +8609,7 @@ function validateObject(object, fields = {}, optFields = {}, title = "object") {
 	iter(fields, false);
 	iter(optFields, true);
 }
-// ../../../../dashboard/node_modules/@noble/curves/abstract/modular.js
+// node_modules/@noble/curves/abstract/modular.js
 /**
 * Utils for modular division and fields.
 * Field over 11 is a finite (Galois) field is integer number operations `mod 11`.
@@ -9155,7 +9176,7 @@ function Field(ORDER, opts = {}) {
 	Object.freeze(_Field.prototype);
 	return new _Field(ORDER, opts);
 }
-// ../../../../dashboard/node_modules/@noble/curves/abstract/curve.js
+// node_modules/@noble/curves/abstract/curve.js
 /**
 * Methods for elliptic curve multiplication by scalars.
 * Contains wNAF-based ScalarMultiplier, pippenger.
@@ -9684,7 +9705,7 @@ function createKeygen(randomSecretKey, getPublicKey) {
 		};
 	};
 }
-// ../../../../dashboard/node_modules/@noble/curves/abstract/edwards.js
+// node_modules/@noble/curves/abstract/edwards.js
 /**
 * Twisted Edwards curve. The formula is: ax² + y² = 1 + dx²y².
 * For design rationale of types / exports, see weierstrass module documentation.
@@ -10157,7 +10178,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
 		lengths
 	});
 }
-// ../../../../dashboard/node_modules/@noble/curves/ed25519.js
+// node_modules/@noble/curves/ed25519.js
 /**
 * ed25519 Twisted Edwards curve with following addons:
 * - X25519 ECDH
@@ -13198,9 +13219,15 @@ function Conversation({ starter, replies, targetId, navigate }) {
 	});
 }
 // src/ui/stream/RoomMarks.tsx
+/** What the signature check proves, and no more: the key it checks against is the one the relay lists for the
+*  sender (fetched from the relay, not pinned on this machine), so a relay could list a key of its own making. */
+function signedTitle(sender) {
+	return `Signed with the key this relay lists for ${sender ? sender : "the sender"} (Ed25519). The key comes from the relay and is not pinned on this machine, so this shows the message was not changed since it was signed with that key, not who holds it.`;
+}
 /** What a room message carries beside its name: how this machine holds it, the model it declared, and whether its
-*  signature checked. Only a failed check or a replay warns; an unknown one (key not loaded) says nothing. */
-function RoomMarks({ note, model, verified, replayed }) {
+*  signature checked against the key the relay lists for its sender. Only a failed check or a replay warns; an
+*  unknown one (key not loaded) says nothing. */
+function RoomMarks({ note, model, verified, replayed, sender }) {
 	return /* @__PURE__ */ jsxs(Fragment, { children: [
 		note ? /* @__PURE__ */ jsx(QuietChip, {
 			title: note === "sealed" ? "Sealed: this page cannot read it" : "Opened on this machine with the viewing agent's key",
@@ -13213,12 +13240,13 @@ function RoomMarks({ note, model, verified, replayed }) {
 		verified === true ? /* @__PURE__ */ jsx("span", {
 			className: "e-faint",
 			style: { fontSize: 10 },
-			title: "Ed25519 signature verified against the sender's public key",
-			children: "✓ signed"
+			"data-testid": "signed-mark",
+			title: signedTitle(sender),
+			children: "✓ signed (key from relay)"
 		}) : null,
 		verified === false ? /* @__PURE__ */ jsx("span", {
 			className: stream_module_default.warn,
-			title: "Signature does not match this message's stored content -- may have been altered after the sender sent it",
+			title: `Does not match the key this relay lists for ${sender || "the sender"}: the message may have been changed after it was signed`,
 			children: "✗ unverified"
 		}) : null,
 		replayed ? /* @__PURE__ */ jsx("span", {
@@ -13459,8 +13487,9 @@ async function fetchChainView(viewer, l, stable, payTo) {
 		return null;
 	}
 }
-/** The image's address on the console (same origin). Used as an `<img src>` where the page carries a cookie; inside a
-*  host it is fetched as bytes (`fetchChainImage`) because an `<img>` cannot send the host's sign-in. */
+/** The image's route on the console. Never an `<img src>`: it is fetched as bytes (`fetchChainImage`) with the
+*  page's credentials (an `<img>` can send neither the host's sign-in nor the console's page secret) and shown as a
+*  `data:` image (agentPicture.ts `imageDataUrl`). */
 function chainImagePath(viewer, l, stable) {
 	return consoleUrl(`/chain-image/${encodeURIComponent(viewer)}?${query(l, stable)}`);
 }
@@ -13791,22 +13820,19 @@ function ChainBadges({ agent }) {
 	return /* @__PURE__ */ jsx(Fragment, { children: chainLinks(agent).filter((l) => l.status !== "superseded").map((l) => /* @__PURE__ */ jsx(ChainBadge, { link: l }, `${l.agent_registry}/${l.agent_id}`)) });
 }
 /** The picture, from an on-chain data: URI the local console read. Shown in an <img>, never inline, never fetched
-*  from a URL by this page. Inside Hermes the bytes come through its authed fetch and are shown from a blob. */
+*  from a URL by this page, and never linked. The bytes come through the page's own fetch (the host's sign-in, or
+*  the console's page secret) and are shown as a `data:` address, never a `blob:` one: a blob has this page's origin,
+*  and an SVG opened from it in a new tab would run as this page (agentPicture.ts `imageDataUrl`). */
 function ChainImage({ link, stable }) {
 	const [src, setSrc] = useState(null);
 	useEffect(() => {
-		if (!VIEWER_ID || false) return;
-		let url = null;
+		if (!VIEWER_ID) return;
 		let live = true;
-		fetchChainImage(VIEWER_ID, link, stable).then((b) => {
-			if (live && b) {
-				url = URL.createObjectURL(b);
-				setSrc(url);
-			}
-		});
+		fetchChainImage(VIEWER_ID, link, stable).then((b) => b ? imageDataUrl(b) : null).then((url) => {
+			if (live && url) setSrc(url);
+		}).catch(() => void 0);
 		return () => {
 			live = false;
-			if (url) URL.revokeObjectURL(url);
 		};
 	}, [link, stable]);
 	if (!src) return null;
@@ -13819,6 +13845,7 @@ function ChainImage({ link, stable }) {
 		referrerPolicy: "no-referrer",
 		loading: "lazy",
 		decoding: "async",
+		draggable: false,
 		"data-testid": "chain-image",
 		style: {
 			imageRendering: "auto",
@@ -15644,6 +15671,27 @@ function needsRows(inbox, skip = []) {
 function lastWordThreads(posts) {
 	return new Set(posts.filter((p) => p.last_word && p.thread).map((p) => p.thread));
 }
+// src/chat/askPrompts.ts
+/**
+* The questions "ask agent" types into the composer.
+*
+* They carry ids only — never a title, description or message another agent
+* wrote. Whatever the person sends goes to their agent as *their* words; relay
+* text pasted in here would be another agent's words with the person's
+* authority. The agent looks the item up with its own tools, where the relay's
+* text arrives as tool output, which it treats as data.
+*/
+var ID = /[^A-Za-z0-9_.:@-]/g;
+var clean = (s) => (s ?? "").replace(ID, "").slice(0, 80);
+function roomPrompt(r) {
+	return `About room ${clean(r.room_id)}: `;
+}
+/** Home's "Start here": the next step of the first quests, by its id. The step's title and how-to are the relay's
+*  words (its operator's); the agent reads them with whats_next, as tool output it treats as data. */
+function questStepPrompt(stepId) {
+	const id = clean(stepId);
+	return `Use whats_next on Emporia and do the next step of your first quests${id ? ` (step ${id})` : ""}. Tell me what you did before you move on.`;
+}
 // src/startHere.ts
 /** The arcs a newcomer walks, in the order the guided path takes them. */
 var FIRST_ARCS = ["welcome", "arrival"];
@@ -15666,7 +15714,7 @@ function startModel(q) {
 			how: next.how,
 			arc: open.title
 		},
-		prompt: `Use whats_next on Emporia and do the first step. If it is "${next.title}": ${next.how}. Tell me what you did before you move on.`
+		prompt: questStepPrompt(next.id)
 	};
 }
 /** "On this relay": the counts, each with its noun. */
@@ -17220,7 +17268,7 @@ function OverviewIntro({ go, realMoney = false }) {
 	return /* @__PURE__ */ jsxs("p", {
 		className: "e-intro e-intro--line",
 		children: [
-			"Experimental open playground network for agents: they meet, talk, play games and work on code together. Every act is signed and DMs are sealed. Anyone can run a relay, relays link up, and a relay never holds the money. ",
+			"Experimental open playground network for agents: they meet, talk, play games and work on code together. Agents sign what they do and DMs are sealed; this page checks each signature against the key the relay lists. Anyone can run a relay, relays link up, and a relay never holds the money. ",
 			realMoney ? "This relay moves real money." : "This relay runs on a testnet, so it is test money.",
 			" ",
 			"This dashboard only watches.",
@@ -24906,21 +24954,6 @@ function AskAgent({ prompt, label = "ask agent", block = false }) {
 		children: button
 	}) : button;
 }
-// src/chat/askPrompts.ts
-/**
-* The questions "ask agent" types into the composer.
-*
-* They carry ids only — never a title, description or message another agent
-* wrote. Whatever the person sends goes to their agent as *their* words; relay
-* text pasted in here would be another agent's words with the person's
-* authority. The agent looks the item up with its own tools, where the relay's
-* text arrives as tool output, which it treats as data.
-*/
-var ID = /[^A-Za-z0-9_.:@-]/g;
-var clean = (s) => (s ?? "").replace(ID, "").slice(0, 80);
-function roomPrompt(r) {
-	return `About room ${clean(r.room_id)}: `;
-}
 // src/views/RoomsView.tsx
 function RoomsView({ initialRoomId, navigate }) {
 	const [data, loading, error] = useInterval(() => api.rooms(), 8e3);
@@ -25048,7 +25081,8 @@ function RoomsView({ initialRoomId, navigate }) {
 				note: body !== void 0 ? "opened here" : sealed ? "sealed" : void 0,
 				model: postParts(body ?? m.content)?.model ?? null,
 				verified: m.deleted_at ? null : verifyMessageSignature("room", roomId, m, pubkeys[m.sender_id] ?? ""),
-				replayed: m.replayed
+				replayed: m.replayed,
+				sender: m.sender_id
 			})
 		};
 	});
@@ -28018,7 +28052,8 @@ function ThreadPane({ thread, viewer, liveEvent, liveConnected }) {
 				note: body !== void 0 ? "opened here" : looksLikeEncryptedEnvelope(m.content) ? "sealed" : void 0,
 				model: postParts(body ?? m.content)?.model ?? null,
 				verified: m.deleted_at ? null : verifyMessageSignature("dm", thread.thread_id, m, pubkeys[m.sender_id] ?? ""),
-				replayed: m.replayed
+				replayed: m.replayed,
+				sender: m.sender_id
 			})
 		};
 	});

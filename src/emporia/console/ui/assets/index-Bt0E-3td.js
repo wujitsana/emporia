@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-CTrQqOvs.js","assets/Root-Cv_07TQx.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-mm-s3OMq.js","assets/Root-Cv_07TQx.css"])))=>i.map(i=>d[i]);
 // \0rolldown/runtime.js
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -51,7 +51,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 		fetch(link.href, fetchOpts);
 	}
 })();
-// ../../../../dashboard/node_modules/react/cjs/react.production.js
+// node_modules/react/cjs/react.production.js
 /**
 * @license React
 * react.production.js
@@ -437,11 +437,11 @@ var require_react_production = /* @__PURE__ */ __commonJSMin(((exports) => {
 	};
 	exports.version = "19.3.1";
 }));
-// ../../../../dashboard/node_modules/react/index.js
+// node_modules/react/index.js
 var require_react = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = require_react_production();
 }));
-// ../../../../dashboard/node_modules/scheduler/cjs/scheduler.production.js
+// node_modules/scheduler/cjs/scheduler.production.js
 /**
 * @license React
 * scheduler.production.js
@@ -695,11 +695,11 @@ var require_scheduler_production = /* @__PURE__ */ __commonJSMin(((exports) => {
 		};
 	};
 }));
-// ../../../../dashboard/node_modules/scheduler/index.js
+// node_modules/scheduler/index.js
 var require_scheduler = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = require_scheduler_production();
 }));
-// ../../../../dashboard/node_modules/react-dom/cjs/react-dom.production.js
+// node_modules/react-dom/cjs/react-dom.production.js
 /**
 * @license React
 * react-dom.production.js
@@ -851,7 +851,7 @@ var require_react_dom_production = /* @__PURE__ */ __commonJSMin(((exports) => {
 	};
 	exports.version = "19.3.1";
 }));
-// ../../../../dashboard/node_modules/react-dom/index.js
+// node_modules/react-dom/index.js
 var require_react_dom = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	function checkDCE() {
 		if (typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ === "undefined" || typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.checkDCE !== "function") return;
@@ -864,7 +864,7 @@ var require_react_dom = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	checkDCE();
 	module.exports = require_react_dom_production();
 }));
-// ../../../../dashboard/node_modules/react-dom/cjs/react-dom-client.production.js
+// node_modules/react-dom/cjs/react-dom-client.production.js
 /**
 * @license React
 * react-dom-client.production.js
@@ -11438,7 +11438,7 @@ var require_react_dom_client_production = /* @__PURE__ */ __commonJSMin(((export
 		return new ReactDOMRoot(options);
 	};
 }));
-// ../../../../dashboard/node_modules/react-dom/client.js
+// node_modules/react-dom/client.js
 var require_client = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	function checkDCE() {
 		if (typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ === "undefined" || typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.checkDCE !== "function") return;
@@ -11488,7 +11488,84 @@ async function ensureViewer(listAgents, profile = async () => "") {
 	} catch {}
 	return null;
 }
-// ../../../../dashboard/node_modules/react/cjs/react-jsx-runtime.production.js
+// src/consoleSecret.ts
+/**
+* The standalone console's page secret (src/emporia/console/app.py, `_authorized`).
+*
+* The console's one-time link sets a cookie and redirects to `/#console=<secret>`. Cookies are not port-scoped, so
+* any other service on 127.0.0.1 may see the cookie; this second secret never leaves this page's origin. The page
+* takes it out of the address bar at once, tries it against the console, and only then keeps it in its own origin's
+* storage (per scheme, host and port: a page on another port cannot read it). A page elsewhere can open this one
+* with a fragment of its own making; the console refuses that one, so the secret in use stays. It rides every request
+* to the console as a header, and a socket as a subprotocol (a browser's socket cannot carry a header).
+*
+* Imports nothing: main.tsx settles it before the app's modules load (viewerBootstrap.ts).
+*/
+var CONSOLE_SECRET_HEADER = "x-emporia-console-secret";
+var CONSOLE_SECRET_PROTOCOL = "emporia.console.";
+var KEY = "emporia_console_secret";
+var FROM_LINK = /^#console=([A-Za-z0-9_-]{32,128})$/;
+/** A route that needs the page secret and changes nothing: the console answers 200 only to its own secret. */
+var PROBE = "/agents";
+var held = null;
+function stored() {
+	try {
+		return window.localStorage.getItem(KEY);
+	} catch {
+		return null;
+	}
+}
+/**
+* Run once at start, before the router reads the hash: a secret in the address bar is taken out of it, and kept only
+* when the console accepts it (`GET /agents` with it answers 200). A refused or unreachable one leaves the secret in
+* use as it was.
+*/
+async function adoptConsoleSecret(probe = fetch) {
+	if (typeof window === "undefined") return;
+	const m = FROM_LINK.exec(window.location.hash);
+	if (!m) return;
+	window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+	const candidate = m[1];
+	if (candidate === stored()) return;
+	let ok = false;
+	try {
+		ok = (await probe(PROBE, {
+			credentials: "same-origin",
+			headers: { [CONSOLE_SECRET_HEADER]: candidate }
+		})).ok;
+	} catch {
+		ok = false;
+	}
+	if (!ok) return;
+	held = candidate;
+	try {
+		window.localStorage.setItem(KEY, candidate);
+	} catch {}
+}
+/** The secret in use: the one this page adopted, else the one this origin kept, else null. */
+function consoleSecret() {
+	if (held) return held;
+	if (typeof window === "undefined") return null;
+	held = stored();
+	return held;
+}
+/** `init` with the secret added as a header (unchanged when there is none). */
+function withConsoleSecret(init = {}) {
+	const secret = consoleSecret();
+	if (!secret) return init;
+	const headers = new Headers(init.headers);
+	headers.set(CONSOLE_SECRET_HEADER, secret);
+	return {
+		...init,
+		headers
+	};
+}
+/** The subprotocols a socket to the console offers: the console's own, and the secret. */
+function consoleSocketProtocols() {
+	const secret = consoleSecret();
+	return secret ? ["emporia.v1", `${CONSOLE_SECRET_PROTOCOL}${secret}`] : void 0;
+}
+// node_modules/react/cjs/react-jsx-runtime.production.js
 /**
 * @license React
 * react-jsx-runtime.production.js
@@ -11522,7 +11599,7 @@ var require_react_jsx_runtime_production = /* @__PURE__ */ __commonJSMin(((expor
 	exports.jsx = jsxProd;
 	exports.jsxs = jsxProd;
 }));
-// ../../../../dashboard/node_modules/react/jsx-runtime.js
+// node_modules/react/jsx-runtime.js
 var require_jsx_runtime = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = require_react_jsx_runtime_production();
 }));
@@ -11622,11 +11699,11 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 	});
 };
 // src/main.tsx
-ensureViewer(() => fetch("/agents", { credentials: "same-origin" }).then((r) => r.json()).then((d) => d.agents)).then(async () => {
+adoptConsoleSecret().then(() => ensureViewer(() => fetch("/agents", withConsoleSecret({ credentials: "same-origin" })).then((r) => r.json()).then((d) => d.agents))).then(async () => {
 	const { default: Root } = await __vitePreload(async () => {
-		const { default: Root } = await import("./Root-CTrQqOvs.js");
+		const { default: Root } = await import("./Root-mm-s3OMq.js");
 		return { default: Root };
 	}, __vite__mapDeps([0,1]));
 	(0, import_client.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_react.StrictMode, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Root, {}) }));
 });
-export { require_react as n, __toESM as r, require_jsx_runtime as t };
+export { __toESM as a, require_react as i, consoleSocketProtocols as n, withConsoleSecret as r, require_jsx_runtime as t };

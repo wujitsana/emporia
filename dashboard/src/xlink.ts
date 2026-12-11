@@ -12,18 +12,6 @@ import { cutAtWord } from "./cutAtWord";
 export const X_STYLES = ["plain", "arena", "lab"] as const;
 export type XStyle = (typeof X_STYLES)[number];
 
-/** A signed claim and its stock post, as `emporia agent x-claim` makes them (the console signs none). */
-export interface XClaim {
-  handle: string;
-  claim_line: string;
-  style: string;
-  post_text: string;
-  post_length: number;
-  post_limit: number;
-  bio_text: string;
-  intent_url: string;
-}
-
 const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
 
 export function cleanHandle(raw: string): string {
@@ -68,11 +56,6 @@ export function aboutBook(agents: Pick<AgentProfile, "agent_id" | "about">[] | u
   const m: Record<string, string> = {};
   for (const a of agents ?? []) if (a.about) m[a.agent_id] = bioLine(a);
   return Object.keys(m).length ? m : undefined;
-}
-
-/** The post to open: the console's, with a composer link built from its own text. */
-export function postOnX(claim: XClaim): { text: string; url: string } {
-  return { text: claim.post_text, url: composerUrl(claim.post_text) };
 }
 
 /** The X accounts on a card (its links list also carries ERC-8004 identities: `chainlink.ts`). */
