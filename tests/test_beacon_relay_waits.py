@@ -244,22 +244,43 @@ def test_a_void_while_a_players_signed_act_carried_a_newer_round_fails(relay):
     assert beacon_game.check_record(module, s, None, None, log)[0] == beacon_game.FAIL
 
 
-def test_the_verify_script_asks_drand_for_a_round_the_relay_called_lost_and_says_when_it_serves_it(
+def test_the_verify_script_reads_a_lost_round_void_unverified_though_drand_serves_the_round_now(
         relay, monkeypatch, capsys):
-    """B-LOST-3: `scripts/verify_beacon.py` fetches the claimed-lost round: a round drand serves is a FAIL that names
-    its publication time; one drand does not serve either leaves the void the relay's word (unverified)."""
+    """B-LOST-3, B-VERIFY-4: `scripts/verify_beacon.py` fetches the claimed-lost round and says when drand published it,
+    but that drand serves it now shows nothing about the relay's outage then (an honest relay with a real outage must
+    not FAIL): UNVERIFIED, as `verify_game` reads it, whether or not drand serves the round."""
     t, rnd, s = _voided_dice(relay)
     script = F.script_module()
     module = get_interaction_module(DICE)
     monkeypatch.setattr(script, "read_log", lambda *a, **k: None)
     monkeypatch.setattr(beacon, "fetch", lambda r, get, *a, **k: relay.chain.sig(r))
     capsys.readouterr()
-    assert script.lost_round_verdict(s, module, None, "http://relay.invalid", False, 0, 0) == 1
+    assert script.lost_round_verdict(s, module, None, "http://relay.invalid", False, 0, 0) == 3
     out = capsys.readouterr().out
-    assert f"FAIL drand serves round {rnd}" in out and "published" in out and "UTC" in out, out
+    assert "FAIL" not in out and f"UNVERIFIED drand published round {rnd} at" in out and "UTC" in out, out
     monkeypatch.setattr(beacon, "fetch", lambda r, get, *a, **k: None)
     assert script.lost_round_verdict(s, module, None, "http://relay.invalid", False, 0, 0) == 3
     assert "UNVERIFIED" in capsys.readouterr().out
+
+
+def test_the_verify_script_fails_a_lost_round_void_only_where_the_record_or_its_log_holds_the_round(
+        relay, monkeypatch, capsys):
+    """B-LOST-3, B-VERIFY-4: the script calls `beacon_game.lost_round_disproof`, the function `verify` uses: a record
+    carrying the round's true signature, or a round proof in the signed log, FAILs in the script as in `check_record`."""
+    t, rnd, s = _voided_dice(relay)
+    script = F.script_module()
+    module = get_interaction_module(DICE)
+    monkeypatch.setattr(beacon, "fetch", lambda r, get, *a, **k: None)
+    carried = copy.deepcopy(s)
+    carried["state"]["data"].setdefault("rand", {})["beacon_sig"] = relay.chain.sig(rnd)
+    monkeypatch.setattr(script, "read_log", lambda *a, **k: None)
+    assert script.lost_round_verdict(carried, module, None, "http://relay.invalid", False, 0, 0) == 1
+    assert "FAIL" in capsys.readouterr().out
+    entry = {"sender": leavers.LEAVE_SENDER, "action": leavers.ROUND_PROOF, "payload": {
+        "agent_id": t.agents[0], "round": rnd, "beacon_signature": relay.chain.sig(rnd)}}
+    monkeypatch.setattr(script, "read_log", lambda *a, **k: [entry])
+    assert script.lost_round_verdict(s, module, None, "http://relay.invalid", False, 0, 0) == 1
+    assert f"FAIL the relay ended this game as a void because it could not read drand round {rnd}" in capsys.readouterr().out
 
 
 def test_a_round_proof_is_not_a_move_and_its_signature_is_checked_like_a_leaves(relay):

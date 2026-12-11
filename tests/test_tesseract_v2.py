@@ -32,7 +32,7 @@ R0 = rand.round_at(datetime(2026, 1, 1, tzinfo=UTC).timestamp())
 T_R0 = rand.round_time(R0)
 LIMIT = 600
 K = LIMIT // rand.PERIOD_S                 # a phase, in drand rounds
-D_SEAL, D_OPEN, DRAW = R0 + K, R0 + 2 * K, R0 + 2 * K + rand.MIN_TURN_LEAD_ROUNDS
+D_SEAL, D_OPEN, DRAW = R0 + K, R0 + 2 * K, R0 + 2 * K + T.V2_DRAW_LEAD_ROUNDS
 
 
 def _at(seconds: float) -> str:
@@ -68,7 +68,7 @@ def _first(data: dict[str, Any]) -> dict[str, Any]:
 
 def test_a_v2_rounds_deadlines_and_draw_come_from_the_round_before_and_the_limit_alone():
     assert T.round_deadlines(R0, LIMIT) == (D_SEAL, D_OPEN, DRAW)
-    assert T.round_deadlines(R0, 601) == (R0 + 201, R0 + 402, R0 + 405), "a phase is whole rounds, rounded up"
+    assert T.round_deadlines(R0, 601) == (R0 + 201, R0 + 402, R0 + 402 + T.V2_DRAW_LEAD_ROUNDS), "a phase is whole rounds, rounded up"
     ep = _first(_table())
     assert (ep["seal_round"], ep["open_round"], ep["round"]) == (D_SEAL, D_OPEN, DRAW)
     nxt = T.flow({**_table(), "seals": {"1": _table()["seals"]["1"], "2": {}}}, T.INF)
@@ -108,7 +108,7 @@ def test_a_v2_phase_ends_at_its_deadline_round_and_a_phase_in_progress_names_it(
 
 
 def test_v1_is_as_2_1_2_reads_it():
-    """The seals only, and a silent round from the relay's deadline: the reason a v1 record with a silent seat reads
+    """B-TURN-5, B-TURN-6: the seals only, and a silent round from the relay's deadline: the reason a v1 record with a silent seat reads
     "unverified" (`relay_word_problem`)."""
     full = {p: _seal(V1) for p in SEATS}
     assert _first(_data(V1, full, {p: _open() for p in SEATS}))["round"] == R0 + 10
@@ -116,7 +116,17 @@ def test_v1_is_as_2_1_2_reads_it():
     data = rand_game.ruled(_data(V1, seals, {p: _open() for p in seals}), {"seal_round": "deadline"})
     assert _first(data)["round"] != _first({**data, "phase_started_at": _at(7200)})["round"]
     assert "sealed nothing" in T.TesseractModule().relay_word_problem(data, {})
-    assert T.TesseractModuleV2().relay_word_problem({**data, "game": V2}, {}) == ""
+    why = T.TesseractModuleV2().relay_word_problem({**data, "game": V2}, {})
+    assert "sealed nothing" in why and "c in round 1" in why, "v2 says which seat and round (B-TURN-6)"
+    assert T.TesseractModuleV2().relay_word_problem(_table(V2), {}) == "", "every seat acted: nothing to say"
+    late = T.TesseractModuleV2().relay_word_problem(_table(V2, opened=("a", "b")), {})
+    assert "sealed and did not open" in late and "c in round 1" in late, late
+
+
+def test_the_v2_draw_is_ten_rounds_after_the_open_deadline():
+    """B-TURN-5: the draw lead is one named constant, long enough for another seat to sign that the opens were closed."""
+    assert T.V2_DRAW_LEAD_ROUNDS == 10 and DRAW - D_OPEN == 10
+    assert f"round B + {T.V2_DRAW_LEAD_ROUNDS} " in T.TesseractModuleV2.RULES and "B + 3" not in T.TesseractModuleV2.RULES
 
 
 def test_a_wait_mark_is_read_from_the_metadata_never_from_the_data():
@@ -257,8 +267,9 @@ def test_an_honest_v2_table_reads_ok_and_the_relays_clock_moved_changes_nothing_
     monkeypatch.setenv("EMPORIA_GAMES", "default")
     played = _play_v2(relay, silent)
     got = F.read_all(played.record, played.line, played, monkeypatch, capsys)
-    assert got["game"].verdict == F.OK, got["game"].why
-    assert got["line"].verdict == F.OK, got["line"].why
+    want = F.UNVERIFIED if silent else F.OK     # a seat that sealed nothing is the relay's word (B-TURN-6)
+    assert got["game"].verdict == want, got["game"].why
+    assert got["line"].verdict == want, got["line"].why
     assert got["script"].verdict != F.FAIL, got["script"].why
     data = played.record["session"]["state"]["data"]
     assert data["game"] == V2 and "beacon_wait" not in data
@@ -266,4 +277,4 @@ def test_an_honest_v2_table_reads_ok_and_the_relays_clock_moved_changes_nothing_
     moved = F.forge(played, relay.chain, F.Field("relay_clock", _clock_of_the_table))
     assert F.changed(played, moved)
     again = F.read_all(moved.rec, moved.line, played, monkeypatch, capsys)
-    assert again["game"].verdict == F.OK and again["line"].verdict == F.OK, (again["game"].why, again["line"].why)
+    assert again["game"].verdict == want and again["line"].verdict == want, (again["game"].why, again["line"].why)

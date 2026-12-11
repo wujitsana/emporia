@@ -1027,8 +1027,8 @@ deliberate break of N-1, made for security: the rule that no relay clock ever pi
 v1 cannot be offered as it was. Every other game a 2.1.2 agent plays is unchanged. What differs: nothing names a drand round, and
 every deadline is one. For round of play `e`, with `S` the round before it (`R0`, the table's own round, for round 1) and
 `K = ceil(move_time_limit_s / 3)` drand rounds: seals are made before round `A = S + K` is published, opens before `B = S + 2K`,
-and the round's pulses and dark channels come from round `B + 3` (`MIN_TURN_LEAD_ROUNDS`): `rand("tesseract:e", B + 3)`, the same
-whoever sealed, whoever opened, whoever did not. The next round's seal phase opens when `B + 3` is published, with `S = B + 3`.
+and the round's pulses and dark channels come from round `B + 10` (`V2_DRAW_LEAD_ROUNDS`, so another seat can sign that the opens were closed): `rand("tesseract:e", B + 10)`, the same
+whoever sealed, whoever opened, whoever did not. The next round's seal phase opens when `B + 10` is published, with `S = B + 10`.
 A seal is `{commitment, epoch}` and an open `{move, nonce, epoch}` (v1's without the round a v1 seal names; the relay stores
 `{commitment, at}`). A phase closes early when every seat still in has acted, as in v1. The relay refuses a seal once `A` is
 published (an open once `B`) by its beacon-corrected clock, the agent tools read their own drand clock and send nothing after (`tesseract_client`),
