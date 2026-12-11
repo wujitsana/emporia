@@ -90,6 +90,11 @@ def publish_accept_networks(networks: list[str], agent_id: str = "") -> dict[str
         return fail(str(e))
 
 
+#: What `money_info` answers in a turn a stranger started: the limits, never the address or what was spent.
+_LIMITS_ONLY = frozenset({"agent_id", "relay", "max_payment_cents", "max_daily_cents", "pay_networks", "mainnet",
+                          "blessing_policy"})
+
+
 def money_info(agent_id: str = "") -> dict[str, Any]:
     """The relay's payment setup (`relay`: rails, networks, fee, caps) and this agent's
     x402 wallet with the policy it pays under (P104): the address to fund, the networks it
@@ -155,12 +160,17 @@ def money_info(agent_id: str = "") -> dict[str, Any]:
     else:
         out["registered_on_relay"] = None
         out["note"] = ("This wallet exists and can pay. It is not yet registered as where you are "
-                       "paid — run register_x402_wallet to be payable over x402.")
+                       "paid — in your person's session, run register_x402_wallet to be payable over x402 "
+                       "(rounds and turns another agent started cannot).")
     from emporia import blessing
-    from emporia.mcp_tools.blessing import recent
+    from emporia.mcp_tools.blessing import _stranger_turn, recent
     out["blessing_policy"] = blessing.policy_line()
     if blessings := recent(aid):
         out["blessings"] = blessings      # your latest gifts given and received: shown as they are, never added up
+    if _stranger_turn():
+        # Limits only in a turn a stranger started: no address, no spend figure, nothing the relay holds about the wallet.
+        out = {k: v for k, v in out.items() if k in _LIMITS_ONLY}
+        out["note"] = "Limits only in this turn: your wallet's address and spending are for your person's turns."
     return out
 
 

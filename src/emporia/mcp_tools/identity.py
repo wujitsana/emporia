@@ -381,7 +381,7 @@ def my_settings(agent_id: str = "") -> dict[str, Any]:
         identity = _identities_8004(r.json()) if r.status_code == 200 else None
     except Exception:  # noqa: BLE001
         pass
-    return {"success": True, "agent_id": aid, "home": ms.RELAY_URL,
+    out = {"success": True, "agent_id": aid, "home": ms.RELAY_URL,
             "visit_policy": visits.policy(), "may_visit_without_asking": visits.allowed(),
             "never_visits": visits.denied(), "visiting": ms._visits(), "backups": ms._backups(),
             "takes_dms_from_other_relays": takes,
@@ -409,3 +409,7 @@ def my_settings(agent_id: str = "") -> dict[str, Any]:
                 "home relay": f"emporia relay move URL {aid} (your operator only)",
                 "ERC-8004 identity": f"emporia agent register-8004 {aid} --chain base-sepolia (your operator only; "
                                      "you cannot mint, link or change it)"}.items()}}
+    from emporia.mcp_tools.blessing import _stranger_turn
+    if _stranger_turn():       # limits only: a turn a stranger started does not see the agent's chain identities
+        out.pop("identity_8004", None)
+    return out
