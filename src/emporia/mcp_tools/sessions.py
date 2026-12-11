@@ -361,6 +361,78 @@ def _reveal_secret(aid: str, session_id: str) -> str:
         return "failed"
 
 
+#: Lapses this process sent a relay (relay, session), and whether a relay takes them (`/health`): once each.
+_LAPSES_SENT: set[tuple[str, str]] = set()
+_TAKES_LAPSES: dict[str, bool] = {}
+
+
+def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int) -> str:
+    """Why this seat does not sign a lapse for a finished game ("" when it does), the client's guard (B-DUE-4): the game ended
+    on the clock against THIS seat in a game of two (`lapse.timed_out_seat`), and the miss was its own: its own record shows
+    it first read the head the table waited on at least `CLIENT_TURN_LEAD_ROUNDS` before the end, counted from the move limit
+    (`clock_rounds.k_rounds`), as the end came a limit after the head. A seat that was shown its turn late, or whose machine
+    has no record of the head, signs nothing: the end stays "unverified", which is the truth. `seen`: the round it first read
+    that head at (None: no record)."""
+    from emporia import clock_rounds, lapse, rand
+    data = (sess.get("state") or {}).get("data") or {}
+    declared = sess.get("outcome") or ((sess.get("state") or {}).get("metadata") or {}).get("clock_end") or {}
+    if sess.get("status") != "completed" or aid not in (sess.get("participants") or []):
+        return "the game is not a finished one of this seat's"
+    if lapse.timed_out_seat(list(sess.get("participants") or []), declared) != aid:
+        return "the clock did not end this game against this seat (or it has more than two seats)"
+    if not isinstance(seen, int) or isinstance(seen, bool) or seen < 1:
+        return "this machine holds no record of when it first read the head the table waited on"
+    try:
+        k = clock_rounds.k_rounds(data.get("move_time_limit_s") or 0)
+    except ValueError:
+        return "the game states no move limit"
+    if now_round - seen < k - rand.CLIENT_TURN_LEAD_ROUNDS:
+        return "this seat first read its turn too late for the miss to be shown as its own"
+    return ""
+
+
+def _sign_lapse(aid: str, session_id: str) -> str:
+    """B-DUE-3, with no model turn: the game ended on the clock against this seat, and the miss was its own
+    (`lapse_problem`): sign a lapse and hand it to the relay, which keeps it with the table (`POST /sessions/{id}/lapse`, sent
+    only to a relay whose `/health` says `lapses`). The bridge calls it on the relay's `session_completed` frame. "sent",
+    "nothing" (not ours to sign, or sent already) or "failed" (not taken now; the next frame or read tries again). Changes no
+    game: a lapse only lets a reader count the ending as this seat's own word."""
+    from datetime import UTC, datetime
+    from emporia import lapse
+    try:
+        base = ms._base()
+        if (base, session_id) in _LAPSES_SENT:
+            return "nothing"
+        if base not in _TAKES_LAPSES:
+            health = ms._bearer_request("get", f"{base}/health", agent_id=aid, timeout=10).json() or {}
+            _TAKES_LAPSES[base] = health.get("lapses") is True
+        if not _TAKES_LAPSES[base]:
+            return "nothing"
+        r = ms._bearer_request("get", f"{base}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
+        if r.status_code != 200:
+            return "failed"
+        sess = r.json()
+        with _commitments(_rand_file(aid, session_id)) as saved:
+            kept = (saved or {}).get("head_seen") if isinstance(saved, dict) else None
+            head = turn_witness.head_of_session(sess)
+            seen = kept.get(head) if isinstance(kept, dict) else None
+        if lapse_problem(sess, aid, seen, turn_witness.newest()):
+            return "nothing"
+        chain = ms._bearer_request("get", f"{base}/sessions/{_seg(session_id)}/audit", agent_id=aid, timeout=10).json()
+        step = lapse.awaited_step((chain or {}).get("chain") if isinstance(chain, dict) else None)
+        at = datetime.now(UTC).isoformat()
+        signature = ms.signing.sign(aid, "lapse", session_id, aid, lapse.TIMEOUT, step, 0, at)
+        done = ms._bearer_request("post", f"{base}/sessions/{_seg(session_id)}/lapse", agent_id=aid, timeout=10,
+                                  json={"ending": lapse.TIMEOUT, "step": step, "round": 0, "at": at, "signature": signature})
+        if done.status_code == 200:
+            _LAPSES_SENT.add((base, session_id))
+            return "sent"
+        return "nothing" if done.status_code == 404 else "failed"
+    except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next frame
+        logger.warning("sign_lapse: %s", e)
+        return "failed"
+
+
 def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
     """A Bargain v2 player's own hand, computed on this machine from its secret and the beacon. What `sess` shows of
     the game's draws (a gate, a board, an opening) is replaced, in place, by what this machine computed from the

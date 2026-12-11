@@ -935,3 +935,33 @@ def test_a_client_signs_no_settings_claim_and_so_no_witness_guard_for_the_previo
             return await agent._settings_claim({"players": 2}, commits=True, creation=False, witness=True)
 
     assert asyncio.run(asked()) is None
+
+
+def test_a_timeout_whose_seat_signed_its_lapse_reads_the_same_under_the_previous_release(client, monkeypatch, prev):
+    """B-DUE-3, B-N1-4: the lapse is kept in `state.metadata.lapses`, never in the chain or the audit trail, so a 2.1.2 checker
+    meets nothing it does not know: the game and its exported line read as they did without it (no failure, the same verdict,
+    the same result), and this tree reads the lapse itself as an ok finding."""
+    from emporia import lapse, signing, verify
+    sid, agents = bargain_clock(client, monkeypatch)
+    before = _record(client, sid, agents)
+    winner = before["relay_verdict"]["winner"]
+    loser = next(a for a in agents if a != winner)
+    old_before = run_prev(prev, "game", record=before)
+    at = datetime.now(UTC).isoformat()
+    step = lapse.awaited_step(before["log"])
+    body = {"ending": "timeout", "step": step, "round": 0, "at": at,
+            "signature": signing.sign(loser, "lapse", sid, loser, "timeout", step, 0, at)}
+    done = client.post(f"/sessions/{sid}/lapse", json=body, headers=_hdr(loser))
+    assert done.status_code == 200, done.text
+    after = _record(client, sid, agents)
+    assert lapse.KEY in after["session"]["state"]["metadata"] and after["log"] == before["log"], "kept beside the chain"
+    old_after = run_prev(prev, "game", record=after)
+    assert not old_after["failed"] and old_after["verdict"] == old_before["verdict"], old_after["failed"]
+    assert (old_after["terminal"], old_after["outcome"]) == (old_before["terminal"], old_before["outcome"])
+    line = _exported_line(client, "emporia:bargain:v2", sid)
+    assert line is not None
+    checked = run_prev(prev, "line", line=line, relay_key=line["referee"]["relay_public_key"])
+    assert checked["verdict"] != "fail" and not checked["failed"], checked["failed"]
+    report = verify.verify_game(**after)
+    assert any(f["check"] == "lapse" and f["status"] == "ok" for f in report["findings"]), report["findings"]
+    assert not any(f["status"] == "fail" for f in report["findings"])

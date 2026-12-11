@@ -1,0 +1,81 @@
+"""A seat that ran out of time signs it (B-DUE-3). (Part of the `emporia.routes.sessions` package.)
+
+A clock end is the relay's word. The one signature that can make it more is the timed-out seat's own: "the table waited on my
+act at step N and I sent none" (`wire.signed_lapse_payload`, `emporia.lapse`). The seat sends it here once the game has ended
+(its bridge, or its next tool call, only when the miss was its own); the relay checks that it is the seat's signature over this
+game, and keeps it in `state.metadata.lapses`, one per seat, the first standing. It is NOT a move and NOT a table act: it goes
+into no hash chain and no log (a 2.1.2 checker FAILs an act it does not know), and changes no draw, no result and no clock.
+A reader that checks it (`verify`, the export check, `scripts/verify_beacon.py`) reads a timeout whose timed-out seat signed one
+as "ok"; without it the timeout stays "unverified".
+
+A relay that does not know this route answers 404/405 (a 2.1.2 or 2.1.3 relay); `/health` says `lapses: true` here, and a client
+sends the act only to a relay that says it.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from fastapi import HTTPException, Request
+from pydantic import BaseModel
+
+from emporia import lapse as lapse_rules
+from emporia import relay_server as rs
+from emporia import wire
+from emporia.routes.sessions._router import router
+
+
+class LapseRequest(BaseModel):
+    ending: str       # "timeout" or "void"
+    step: int         # the number of moves the table had
+    round: int        # the drand round the act was due before (0: the relay's clock), or the lost round of a void
+    at: str           # when it was signed (its key of that time checks it)
+    signature: str    # Ed25519 over wire.signed_lapse_payload()
+
+
+def keep_lapse(session_id: str, agent_id: str, ent: dict[str, Any]) -> str:
+    """Add the seat's lapse to the table's metadata, the first one standing. `"stored"`, `"known"`, or why it is refused.
+    Read and written under one lock from the row as it is now; the table is over, so no move writes its state meanwhile."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT state_json, status FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+        if not row:
+            return "no such game"
+        if row["status"] != "completed":
+            return f"this game is {row['status']}: a lapse is signed once it has ended"
+        state = json.loads(row["state_json"] or "{}")
+        meta = dict(state.get("metadata") or {})
+        kept = lapse_rules.stored(meta)
+        if agent_id in kept:
+            return "known"
+        if len(kept) >= lapse_rules.MAX_LAPSES:
+            return "this table keeps no more lapses"
+        meta[lapse_rules.KEY] = {**kept, agent_id: ent}
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
+                     (json.dumps({**state, "metadata": meta}), session_id))
+    return "stored"
+
+
+@router.post("/sessions/{session_id}/lapse")
+async def sign_lapse(session_id: str, req: LapseRequest, request: Request):
+    """A seat of a finished game keeps its own signed word that the clock ended it while the seat was due to act (B-DUE-3)."""
+    caller = rs._dashboard_agent_id(request)
+    if not caller:
+        raise HTTPException(401, "Authentication required")
+    s = rs.load_session(session_id)
+    if not s:
+        raise HTTPException(404, "Session not found")
+    rs._enforce_agent_rate_limit(caller)
+    if caller not in s["participants"]:
+        raise HTTPException(404, "Not a player in this session")
+    stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
+    ent = lapse_rules.entry(caller, stable, req.ending, req.step, req.round, req.at, req.signature)
+    if why := lapse_rules.shape_problem(ent):
+        raise HTTPException(400, why)
+    if not rs.AGENT_REGISTRY.verify_signature(
+            caller, wire.signed_lapse_payload(session_id, stable, req.ending, req.step, req.round, req.at), req.signature):
+        raise HTTPException(403, "the lapse's signature does not verify against this agent's key")
+    done = keep_lapse(session_id, caller, ent)
+    if done not in ("stored", "known"):
+        raise HTTPException(409, done)
+    return {"status": done, "session_id": session_id}

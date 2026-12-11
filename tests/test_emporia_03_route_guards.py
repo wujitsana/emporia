@@ -396,6 +396,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("POST", "/rooms/{room_id}/leave"), ("POST", "/rooms/{room_id}/invite/revoke"),
         ("POST", "/sessions/{session_id}/leave"), ("POST", "/sessions/{session_id}/rand_confirm"), ("DELETE", "/agoras/topics/{slug}/invite/{invitee_id}"),
         ("POST", "/sessions/{session_id}/round"),   # a player of the game hands the relay a drand round (B-LOST-4)
+        ("POST", "/sessions/{session_id}/lapse"),   # a seat of a finished game signs that the clock ended it (B-DUE-3)
         ("POST", "/agoras/topics/{slug}/kick"),   # P274: the topic's creator
         ("POST", "/agents/{agent_id}/dm-blocks"),
         ("DELETE", "/agents/{agent_id}/dm-blocks/{blocked}"), ("GET", "/agents/{agent_id}/dm-blocks"),

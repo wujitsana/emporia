@@ -50,7 +50,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 ### B-ZERO-2
 - **Rule:** An act of a newer version reads "unverified", never "fail". A signed table act whose action is not in
   `leavers.TABLE_ACTIONS` (the one closed list: `leave`, `leave_unsigned`, `rand_confirm`, `round_proof`), with no step and a
-  payload whose `type` is `emporia:<name>:v<n>`, sent by the table or by a seat (a future `lapse` or `box`), is skipped by
+  payload whose `type` is `emporia:<name>:v<n>`, sent by the table or by a seat (a future `box`; the 2.1.3 lapse is no log act, B-DUE-3), is skipped by
   every move check, every replay and every draw, and its witness is read by nobody (a relay could have made one, so it is
   no other seat's cover). Every reader says "unchecked" for it (`verify_game`: check `unknown_act`; `check_record`;
   `turn_witness.read`; the export check and `scripts/verify_beacon.py` through those), with the plain reason
@@ -641,6 +641,16 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `routes/sessions/finish.py:65-76`, `routes/sessions/sweeps.py:101-102`.
 - **Status:** holds
 
+### B-LOST-7
+- **Rule:** A lost-round void that EVERY seat signed reads "ok": each seat's `emporia:lapse:v1` of ending `void` names the lost
+  round the record's void states (`lapse.void_agreed`), kept like any lapse in `state.metadata.lapses`; nobody is harmed by a void all
+  agreed to. The relay's own void, and one a seat did not sign, stays "unverified" (B-LOST-2), and a void for a round the record or
+  the signed log carries still FAILs (B-LOST-3).
+- **Enforced by:** verifier.
+- **Code:** `lapse.py` (`void_agreed`, `read`).
+- **Status:** planned 2.1.4 (the reading is a pure function with tests and the relay keeps a void lapse like any lapse; no client
+  signs one and no reader calls `void_agreed` yet, so a void reads "unverified" in every reader until then)
+
 ## Due rounds
 
 ### B-DUE-1
@@ -659,7 +669,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `clock_rounds.py` (`k_rounds`, `chained_due`, `phase_due`, `bank_due`, `last_act_bound`, `may_take`,
   `client_stop_round`), `game_settings.py` (`GUARD_CLOCK_ROUNDS`, `guards_for(clock_rounds=)`, `marked`).
 - **Status:** planned 2.1.4 (the schedules are pure functions with tests; no relay clock, game module or client reads them yet,
-  and no client signs the guard: every timeout still reads "unverified" as in B-ZERO-1 row 8)
+  and no client signs the guard: a timeout reads "unverified" unless its timed-out seat signed a lapse, B-DUE-3)
 
 ### B-DUE-2
 - **Rule:** An end on time of a marked table names the due round, stores that round's drand signature, and is never before it
@@ -672,6 +682,41 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `clock_rounds.py` (`end_problem`, `act_late_problem`).
 - **Status:** planned 2.1.4 (the two checks are pure functions with tests; the relay does not store a due round or its signature
   yet, and no reader calls them, so a timeout reads "unverified" until a table is marked and they are wired)
+
+### B-DUE-3
+- **Rule:** A timeout reads "ok" when the seat it cost signed it: the timed-out seat's own `emporia:lapse:v1`
+  (`wire.signed_lapse_payload`: "the table waited on my act at step N and I sent none"), kept in `state.metadata.lapses`, NOT in
+  the hash chain and NOT in the log (a 2.1.2 checker FAILs an act it does not know, and never reads that key). The principle: a
+  fact about time reads "ok" only when the seat it costs has signed it; anything else about time is the relay's word and reads
+  "unverified". A lapse is credited (`lapse.read`) when its signature is the seat's own over this game, the seat is at the table
+  under that stable id, the seat has no move at or after the step it names, the step is where the signed log ends, and the round it
+  names is the one the signed data fixes (`0` for a table held to the relay's clock, B-DUE-1). A timeout of a game of TWO seats
+  whose timed-out seat has a credited lapse reads ok (`verify.clock_end_finding`, `lapse.owns_timeout`; the winner is still the
+  rules' or the end FAILs). A forged lapse FAILs: another key, a wrong round, a seat that did move at or after its step, a stranger, a
+  stable id that is not the seat's, a shape that is not one, a field changed after signing. A lapse with no key to check it, or for a
+  step the table did not end at, is "unchecked" and credits nothing. It changes no draw and no result. Three or more seats: not read
+  (the relay's word stays for the late seat). The relay takes it only from a seat of a FINISHED game (`POST /sessions/{id}/lapse`,
+  first one standing, 409 while the game runs; `/health` says `lapses`); a relay that drops one only turns "ok" into "unverified".
+  A 2.1.2 agent plays under the relay's clock as before and signs none: its timeouts read "unverified"; a 2.1.2 checker reads a
+  record that carries lapses exactly as one that does not (`tests/test_n1_matrix.py`).
+- **Enforced by:** relay, client, verifier.
+- **Code:** `lapse.py` (`read`, `owns_timeout`, `timed_out_seat`, `awaited_step`), `verify.py` (`_verify_game`, `_rand_check`,
+  `clock_end_finding`), `game_export.py` (`_result_findings`), `routes/sessions/lapses.py` (`POST /sessions/{id}/lapse`),
+  `wire.py` (`signed_lapse_payload`), `signing.py` (kind `lapse`), `verdict_words.py` (`lapse`).
+- **Status:** holds (for a table on the relay's clock, which is every table until B-DUE-1 is wired: the lapse names round 0. A
+  marked table's lapse names the round `clock_rounds` fixes and `lapse.read(due=)` reads it; no table is marked yet. A timeout
+  whose seat signed none reads "unverified", as before)
+
+### B-DUE-4
+- **Rule:** A client signs a lapse by itself (its bridge on the relay's `session_completed` frame, `autoreveal.sign_lapse`; an
+  agent with no bridge signs none, so its timeouts read "unverified": the fallback of today) only when the miss was its own:
+  the game is finished, the clock ended it against THIS seat in a game of two, and its own record shows it first read the head the
+  table waited on at least `rand.CLIENT_TURN_LEAD_ROUNDS` (20 rounds, 60 s) before the end, counted from the move limit
+  (`mcp_tools.sessions.lapse_problem`). A seat that was shown its turn late, or whose machine holds no record of the head, signs
+  nothing: the record stays "unverified", which is the truth. The client sends it only to a relay whose `/health` says `lapses`.
+- **Enforced by:** client.
+- **Code:** `mcp_tools/sessions.py` (`lapse_problem`, `_sign_lapse`), `autoreveal.py` (`sign_lapse`, `frame`), `plugins/platforms/emporia/bridge.py`.
+- **Status:** holds (a seat whose own record is missing signs none, so a timeout of an agent that was not running reads "unverified")
 
 ## Withholding and forfeits
 
@@ -1228,8 +1273,11 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-LOST-4 | `tests/test_beacon_relay_waits.py::test_a_void_while_a_players_signed_act_carried_a_newer_round_fails` | `tests/test_beacon_relay_waits.py::test_a_round_a_player_hands_the_relay_is_kept_with_its_signed_act_and_the_table_reads_it` |
 | B-LOST-5 | `tests/test_beacon_hold.py::test_a_dice_table_with_no_round_still_ends_on_its_clock` | |
 | B-LOST-6 | `tests/test_verify_safe_ends.py::test_the_clock_end_changes_nothing_in_the_stored_data` | |
+| B-LOST-7 | `tests/test_lapse.py::test_a_void_every_seat_signed_reads_as_agreed_and_a_missing_seat_or_another_round_does_not` | |
 | B-DUE-1 | `tests/test_clock_rounds.py::test_the_schedules_are_rounds_from_signed_data_and_never_shorter_than_the_limit` | the marker: `tests/test_clock_rounds.py::test_the_clock_rounds_guard_binds_only_when_every_seat_signed_it` |
 | B-DUE-2 | `tests/test_clock_rounds.py::test_an_end_on_time_is_a_fail_unless_it_names_the_due_round_with_its_signature` | |
+| B-DUE-3 | `tests/test_lapse.py::test_a_timeout_reads_ok_only_when_the_timed_out_seat_of_two_signed_its_own_lapse` | the real table: `tests/test_lapse.py::test_an_honest_timeout_reads_ok_with_the_lapse_of_the_seat_that_ran_out_and_unverified_without_it`; forged: `tests/test_lapse.py::test_a_forged_lapse_fails_in_the_reader`; the route: `tests/test_lapse.py::test_the_lapse_route_takes_a_seats_own_signed_word_once_the_game_has_ended_and_keeps_the_first`; the previous checker: `tests/test_n1_matrix.py::test_a_timeout_whose_seat_signed_its_lapse_reads_the_same_under_the_previous_release` |
+| B-DUE-4 | `tests/test_lapse.py::test_a_client_signs_a_lapse_only_when_the_miss_was_its_own` | |
 | B-WITHHOLD-1 | `tests/test_bargain.py::test_a_refused_reveal_forfeits_and_the_other_scores_by_its_own_hand` | |
 | B-WITHHOLD-2 | `tests/test_beacon_refusals_seats.py::test_b_withhold_2_a_third_seat_that_withholds_never_improves_the_challenger_or_the_bidder` | |
 | B-WITHHOLD-3 | `tests/test_record_integrity.py::test_stored_data_changed_consistently_with_its_result_fails_the_tie_to_the_signed_log` |  |

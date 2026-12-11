@@ -34,7 +34,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from emporia import beacon_game, identity, turn_witness
+from emporia import beacon_game, identity, lapse, turn_witness
 from emporia.beacon_game import FAIL, OK, UNCHECKED
 from emporia.game_kit import leavers
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, stored_only_note
@@ -160,6 +160,12 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
         note(*found)
     for found in leavers.check_round_proofs(session, log, public_keys, seats):
         note(*found)
+    # a seat's own signed lapse (B-DUE-3): checked apart, kept in the state's metadata (never in the log); what it credits
+    # is read by the end-on-time finding below. Nothing is found for a table that keeps none.
+    lapse_found, lapsed = lapse.read(session, log, public_keys, seats, lost_rounds=beacon_game.lost_rounds_declared(
+        session, relay_verdict))
+    for found in lapse_found:
+        note(*found)
 
     for check, status, detail, evidence in beacon_game.receipt_findings(sid, entries, receipts, relay_key):
         note(check, status, detail, **evidence)       # the one reading of a receipt (B-REPLAY-4), shared by every reader
@@ -173,7 +179,7 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
     else:
         module = cls()
         replayer = leavers.replaying.of(module, session, log)     # the module itself when nobody left
-        if drawn := _rand_check(module, session, public_keys, relay_verdict, log):
+        if drawn := _rand_check(module, session, public_keys, relay_verdict, log, lapsed):
             note(*drawn)
         tied = beacon_game.stored_moves(module, session, log)
         if tied and tied[0] and not any(f["detail"] == tied[0] for f in findings):
@@ -292,11 +298,12 @@ def _check_joins(session: dict[str, Any], public_keys: dict[str, Any], note: Any
 
 def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str] | None,
                 relay_verdict: dict[str, Any] | None,
-                log: list[dict[str, Any]] | None = None) -> tuple[str, str, str] | None:
+                log: list[dict[str, Any]] | None = None,
+                lapsed: dict[str, dict[str, Any]] | None = None) -> tuple[str, str, str] | None:
     """The finding about a game's draws, or None for a game that draws from no round: the record check
     (`beacon_game.check_record`: commitments, rounds, signatures, reveals, the stored moves against the signed log,
     or a round named at creation), then, for a game that commits, a declared clock end the rules contradict
-    (`clock_end_finding`)."""
+    (`clock_end_finding`), which a signed lapse of the timed-out seat (`lapsed`, from `lapse.read`) lets read "ok"."""
     drawn = beacon_game.check_record(module, session, public_keys, relay_verdict, log)
     if drawn is None:
         return None
@@ -305,7 +312,7 @@ def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str] | N
     if status == OK and module.USES_RAND and \
             (found := clock_end_finding(module, beacon_game.renamed(session.get("state") or {}, moved),
                                         beacon_game.renamed(relay_verdict, moved),
-                                        list(session.get("participants") or []))):
+                                        list(session.get("participants") or []), lapsed)):
         status, why = found
     return "rand", status, why
 
@@ -369,13 +376,15 @@ relay_word_void = beacon_game.relay_word_void
 
 
 def clock_end_finding(module, state: dict[str, Any], declared: dict[str, Any] | None,
-                      participants: list[str] | None = None) -> tuple[str, str] | None:
+                      participants: list[str] | None = None,
+                      lapsed: dict[str, dict[str, Any]] | None = None) -> tuple[str, str] | None:
     """None only when the rules decide the stored state (without its `clock_end`) and agree with the declared result.
     Anything else is a finding, never a silent pass: UNCHECKED when no result is declared, when the rules cannot be
     run on the state or do not decide it, when the end is the clock's (a timeout, an unrevealed secret, a forfeit, a
     round lost for hours: only the relay's clock says it, though the winner and the seats named as refusing are
     compared) or a relay's own void; FAIL when the declared winner (or the seats named as refusing) is not what the
-    rules give. Honest timeouts therefore read "unverified"."""
+    rules give. Honest timeouts therefore read "unverified", except a timeout of a two-seat game whose timed-out seat signed
+    its own lapse (`lapsed`, what `lapse.read` credited): that seat's word, with the rules' winner, is "ok" (B-DUE-3)."""
     if not declared:
         return UNCHECKED, "the relay declared no result for this game, so there is nothing to compare with the rules"
     outcome = rules_outcome(module, state, participants)
@@ -395,6 +404,8 @@ def clock_end_finding(module, state: dict[str, Any], declared: dict[str, Any] | 
             set(outcome["refused_by"] or []) != set(declared["refused_by"] or []):
         return FAIL, (f"the rules name {', '.join(map(str, outcome['refused_by'] or [])) or 'nobody'} as the seat(s) "
                       "that did not reveal; the relay declared others")
+    if not lost and outcome.get("termination") == "timeout" and lapse.owns_timeout(participants, declared, lapsed):
+        return None          # the seat it cost signed it (B-DUE-3): the rules give the winner, and the loser says it ran out
     if lost or outcome.get("termination") in CLOCK_TERMINATIONS:
         return UNCHECKED, (f"the game ended on the clock ({outcome.get('termination')}): the rules give the same "
                            "winner, but when a seat ran out of time is the relay's clock, not anything a player signed")

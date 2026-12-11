@@ -170,13 +170,15 @@ class AutoReveal:
                  scope: Callable[[str], Any] | None = None, clock: Callable[[], float] = time.time,
                  confirm: Callable[[str], str] | None = None,
                  landed: Callable[[str], str] | None = None,
-                 reveal: Callable[[str], str] | None = None):
+                 reveal: Callable[[str], str] | None = None,
+                 lapse: Callable[[str], str] | None = None):
         self.agent_id = agent_id
         self._table, self._lore, self._local = table, lore, local
         self._relays, self._local_for, self._scope = relays, local_for, scope
         self._confirm = confirm        # `confirm(session_id)`: the agent's own tool, `mcp_tools.sessions._confirm_table`
         self._landed = landed          # `landed(session_id)`: the agent's own tool, `mcp_tools.sessions._note_head`
         self._reveal = reveal          # `reveal(session_id)`: the agent's own tool, `mcp_tools.sessions._reveal_secret`
+        self._lapse = lapse            # `lapse(session_id)`: the agent's own tool, `mcp_tools.sessions._sign_lapse`
         self._on, self._sleep, self._log = is_on, sleep, log
         self._clock = clock
         self._lore_rest: dict[str, float] = {}      # per relay: no Lore look before this time (the relay's own windows)
@@ -365,6 +367,32 @@ class AutoReveal:
                 return "done"
             return "failed" if done == "failed" else "nothing"
 
+    def sign_lapse(self, frame: dict[str, Any], relay: str = "") -> str:
+        """B-DUE-3: a game ended on the clock against this agent (the relay's `session_completed`, `clock_loss.lost_on_time`):
+        the agent's own tool signs its lapse when the miss was its own and hands it to the relay, with no model turn. "sent",
+        "nothing" or "failed". Never wakes or silences the model: the frame goes on as it always did. Done once per game."""
+        from emporia import clock_loss
+        if not self._on() or self._lapse is None:
+            return "nothing"
+        lost = clock_loss.lost_on_time(frame, self.agent_id)
+        if lost is None:
+            return "nothing"
+        sid = lost["session_id"]
+        tag = f"{relay}#{sid}" if relay else sid
+        with self._lock(tag), self._in(relay):
+            if (tag, "lapse", 0) in self._done:
+                return "nothing"
+            try:
+                done = self._lapse(sid)
+            except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the lapse is only a word
+                self._log("auto-lapse: table %s could not be signed (%s)", sid, type(e).__name__)
+                return "failed"
+            if done == "sent":
+                with self._guard:
+                    self._done.add((tag, "lapse", 0))
+                self._log("auto-lapse: table %s lapse signed and kept", sid)
+            return done
+
     @staticmethod
     def _sends_reveal(module_type: Any) -> bool:
         """Whether the game of this type has its end reveal sent by the bridge (`AUTO_REVEAL` on its module)."""
@@ -380,6 +408,9 @@ class AutoReveal:
         if isinstance(frame, dict) and frame.get("type") == "move_landed":
             self.landed(str(frame.get("session_id") or ""), relay)      # a read for the witness; never a model turn
             return True
+        if isinstance(frame, dict) and frame.get("type") == "session_completed":
+            self.sign_lapse(frame, relay)       # a word kept with the table when the clock ended it against this agent; the frame goes on
+            return False
         if isinstance(frame, dict) and frame.get("type") == "session_started":
             self.confirm_table(str(frame.get("session_id") or ""), relay)      # a step done for the agent; the frame still goes on
             return False

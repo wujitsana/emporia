@@ -32,6 +32,7 @@ REASONS: dict[str, str] = {
     "leave_unsigned": "a player using an older client (2.1.2) left a running table without a signed leave; the relay's word that they left",
     "unknown_act": "the record holds an act from a newer version that this checker cannot read, so it is left unchecked",
     "round_proof": "a round proof could not be checked against its player's key",
+    "lapse": "a player's own signed word about how its game ended could not be checked here, so that ending rests on the relay",
     # refined causes
     "lost_round": "the relay ended the game because it could not read a random-number round; only the relay saw that",
     "no_witness": "a player using an older client (2.1.2) acted without a witness; the relay's word for when",

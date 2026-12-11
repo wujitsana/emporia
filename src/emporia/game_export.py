@@ -138,7 +138,10 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None,
         note("beacons_bls", FAIL if bad else OK,
              (f"drand round(s) {', '.join(map(str, bad))} are NOT signed by the pinned chain key" if bad else
               f"all {len(rand_part['beacons'])} drand rounds the game used are signed by the pinned chain key (BLS)"))
-    _result_findings(str(line.get("module")), state, result, note, players)
+    from emporia import beacon_game, lapse
+    _, lapsed = lapse.read(session, line.get("moves") or [], keys, beacon_game.seats_by_stable_id(session),
+                           lost_rounds=beacon_game.lost_rounds_declared(session, result))      # its findings are verify_game's
+    _result_findings(str(line.get("module")), state, result, note, players, lapsed)
     ref = line.get("referee") or {}
     body, sig, key = ref.get("body") or {}, ref.get("signature") or "", str(ref.get("relay_public_key") or "")
     if not (body and sig and key):
@@ -157,7 +160,7 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None,
 
 
 def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any], note,
-                     players: list[str] | None = None) -> None:
+                     players: list[str] | None = None, lapsed: dict[str, dict[str, Any]] | None = None) -> None:
     """The exported result against what the module's rules give from the final state, and a stored clock end
     against a recompute without it (a clock end is the relay's word)."""
     from emporia.module_sdk import MODULE_REGISTRY, SessionState, load_bundled_modules, stored_only_note
@@ -179,7 +182,7 @@ def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any],
         note("result", UNCHECKED, EARLIER_BEACON_VOID)
     else:
         note("result", FAIL, "the exported result is not what the rules give from the final state")
-    found = clock_end_finding(cls(), state, result, players)
+    found = clock_end_finding(cls(), state, result, players, lapsed)
     # a game that draws is compared with its rules here (nothing declared, undecided or a clock's end reads
     # unchecked); a game that does not has its result checked by the replay, and only a contradiction is added
     if found and (found[0] == FAIL or cls.USES_RAND):
