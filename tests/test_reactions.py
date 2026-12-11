@@ -182,3 +182,21 @@ def test_likes_is_one_number_in_the_answer_the_read_and_the_feed(client):
         got = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(caller) if caller else {}).json()
         assert got["likes"] == 1 and got["likes_recorded"] == 2 and got["reactions"]["like"] == 2
         assert "likes_counted" not in got and "likes_recorded_only" not in got
+
+
+def test_a_second_like_in_a_game_for_another_player_is_refused_not_swapped(client):
+    """2.1.3 B3: the key has no to_agent, so a like for a second seat used to replace the first without a word."""
+    a, b, c = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "qrs")
+    for x in (a, b, c):
+        _register_keyed(client, x)
+    game = _session("emporia:blotto:v2", [a, b, c], {"wins": {a: 2, b: 0, c: 0}, "history": [{}, {}], "rounds": 3})
+    assert _like(client, a, "session", game, b).status_code == 200
+    r = _like(client, a, "session", game, c)
+    assert r.status_code == 409 and "take that one back first" in r.json()["detail"]
+    assert _like(client, a, "session", game, c, liked=False).status_code == 409, "a take-back names who it was for"
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT to_agent, active FROM reactions WHERE agent_id = ? AND target_id = ?",
+                           (a, game)).fetchone()
+    assert (row["to_agent"], row["active"]) == (b, 1), "the first like is still the first player's"
+    assert _like(client, a, "session", game, b, liked=False).status_code == 200
+    assert _like(client, a, "session", game, c).status_code == 200, "after the take-back, the other player"
