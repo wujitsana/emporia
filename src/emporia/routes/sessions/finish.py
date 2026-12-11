@@ -110,6 +110,16 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
     mark = leavers.stamped(mark, rand_game.now().timestamp())      # (a phase this leave opened: when, by this clock)
     marked = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                           metadata=leavers.with_left(state.metadata, leaver, mark))
+    stable = rs.AGENT_REGISTRY.get_stable_id(leaver) or ""
+    act = (leavers.leave_payload(leaver, stable, at or "", step) if witness is None else
+           leavers.logged_act(wire.signed_session_leave_v2_payload(session_id, stable, witness), leaver))
+    if leavers.replayed_by_previous(module):
+        # the seat's signed leave is kept beside the hash chain, in the same write as the mark (a 2.1.2 verifier replays
+        # every chain entry of this game through its rules and would fail the game at a leave: `leavers.with_side_acts`)
+        from emporia import session_audit
+        marked = SessionState(data=marked.data, current_agent=marked.current_agent, step_number=marked.step_number,
+                              metadata=leavers.with_side_act(marked.metadata, leavers.side_entry(
+                                  leavers.LEAVE, act, signature, session_audit.head_of(session_id))))
     over, outcome, result = False, {}, "out"
     if plays_on:
         try:     # the rules may end the game at once without this seat (its pick was the only one owed)
@@ -127,11 +137,8 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
             return None
     # the seat's own signed leave joins the game's public log, in the hash chain after every entry before it: what a
     # `verify` reads to know the relay did not put the seat out on its own say (`leavers.check_leaves`)
-    stable = rs.AGENT_REGISTRY.get_stable_id(leaver) or ""
-    log_public_receipt(session_id, leavers.LEAVE_SENDER, leavers.LEAVE,
-                       leavers.leave_payload(leaver, stable, at or "", step) if witness is None else
-                       leavers.logged_act(wire.signed_session_leave_v2_payload(session_id, stable, witness), leaver),
-                       signature)
+    if not leavers.replayed_by_previous(module):
+        log_public_receipt(session_id, leavers.LEAVE_SENDER, leavers.LEAVE, act, signature)
     event = {"type": "participant_left", "session_id": session_id, "agent_id": leaver, "running": True,
              "table": "ended" if over else "goes_on", "result": result}
     if over and not rs.claim_session_status(session_id, "active", "completed"):

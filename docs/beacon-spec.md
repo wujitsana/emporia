@@ -870,7 +870,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Enforced by:** verifier.
 - **Code:** `beacon_game.py:446,485-489`, `rand_game.py:279-286`, `game_settings.py` (`finding`).
 - **Status:** holds (a 2.1.2 client's entry carries no signed settings, no signed set of earlier commitments, and a silent
-  seal round has no stated rule: each reads "unverified"; the 2.1.2 signature stays as it was and the relay takes it)
+  seal round has no stated rule: each reads "unverified"; the 2.1.2 signature stays as it was and the relay takes it; a seat's signed leave or round proof in a game 2.1.2 replays move by move is kept in `state.metadata.table_acts`, not the hash chain, so 2.1.2 reads the record ok: `leavers.with_side_acts`)
 
 ## Signed bindings (2.1.3)
 
@@ -1100,7 +1100,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-N1-1 | `tests/test_turn_witness.py::test_a_client_sends_no_witness_to_a_relay_that_does_not_take_one` | `tests/test_beacon_contract.py::test_8_the_previous_release_plays_and_verifies_the_same_game`; the 2.1.2 verifier on 2.1.3 records: `tests/test_n1_matrix.py::test_a_spillway_game_whose_drops_carry_a_witness_verifies_under_the_previous_release` |
 | B-N1-2 | `tests/test_beacon_review9.py::test_a_game_recorded_from_the_previous_release_is_read_with_no_stop` | |
 | B-N1-3 | `tests/test_n1_matrix.py::test_a_flagged_silent_seal_table_under_the_previous_release_is_recorded_and_does_not_crash` | |
-| B-N1-4 | `tests/test_game_settings.py::test_a_game_of_2_1_2_clients_reads_unverified_never_ok_and_never_fail` | `tests/test_record_integrity.py::test_leaving_the_signed_set_out_reads_unverified_and_never_turns_a_failure_into_ok`; `tests/test_game_settings.py::test_a_2_1_2_client_creates_and_joins_with_the_old_signature_and_its_entry_carries_no_claim`; the 2.1.2 client over HTTP: `tests/test_n1_http_client.py::test_the_previous_client_starts_a_beacon_game_over_http` |
+| B-N1-4 | `tests/test_game_settings.py::test_a_game_of_2_1_2_clients_reads_unverified_never_ok_and_never_fail` | `tests/test_record_integrity.py::test_leaving_the_signed_set_out_reads_unverified_and_never_turns_a_failure_into_ok`; `tests/test_game_settings.py::test_a_2_1_2_client_creates_and_joins_with_the_old_signature_and_its_entry_carries_no_claim`; the 2.1.2 client over HTTP: `tests/test_n1_http_client.py::test_the_previous_client_starts_a_beacon_game_over_http`; the leave beside the chain: `tests/test_leave_running_table.py::test_a_relay_that_drops_the_leave_kept_beside_the_chain_leaves_the_end_its_own_word`; `tests/test_n1_matrix.py::test_a_two_seat_forfeit_by_leave_of_a_pick_game_verifies_under_the_previous_release` |
 | B-BIND-1 | `tests/test_signed_bindings.py::test_an_accept_moved_to_another_offer_by_a_swapped_step_fails` | `tests/test_signed_bindings.py::test_a_liar_moved_to_another_bid_fails` |
 | B-BIND-2 | `tests/test_signed_bindings.py::test_an_old_waiting_table_leave_replayed_as_a_forfeit_fails` | |
 | B-BIND-3 | `tests/test_signed_bindings.py::test_a_v2_leave_logged_at_another_place_than_the_head_it_read_fails` | |

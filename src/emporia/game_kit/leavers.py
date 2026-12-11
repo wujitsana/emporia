@@ -137,6 +137,97 @@ def round_proof_entries(log: list[dict[str, Any]] | None) -> list[dict[str, Any]
     return [e for e in log or [] if is_round_proof(e)]
 
 
+# ── table acts kept beside the chain, for the games a 2.1.2 verifier replays move by move ────────────────────────
+
+#: `state.metadata["table_acts"]`: the player-signed table acts (a leave, a round proof) of a game that 2.1.2's verifier
+#: replays entry by entry, kept as they would be logged (sender `LEAVE_SENDER`, the player's own signature) but NOT in
+#: the hash chain. A 2.1.2 verifier applies every chain entry through the game's rules and fails the game at one it does
+#: not know (2.1.2 `verify.py` `_replay`); in 2.1.3 these acts are served in the record's state and read through ONE
+#: function, `with_side_acts`, which places each after the chain block its witness's `prev` names. The place is signed
+#: (the witness is in the signed payload), so a relay cannot move one; dropping one leaves the game's end the relay's word
+#: (a timeout), which reads "unverified", and it cannot forge one (the player's signature).
+SIDE_KEY = "table_acts"
+MAX_SIDE_ACTS = 64
+
+
+def replayed_by_previous(module: Any) -> bool:
+    """THE predicate: whether a 2.1.2 verifier replays this game's whole log through its rules. It does for a game that
+    does not draw from commitments (2.1.2 `verify.py:121-125` sends a `USES_RAND` game to the rand check, whose replay
+    skips any action the game does not list, and every other game to `_replay`)."""
+    return not getattr(module, "USES_RAND", False)
+
+
+def side_acts(metadata: dict[str, Any] | None) -> list[dict[str, Any]]:
+    raw = (metadata or {}).get(SIDE_KEY)
+    return [e for e in raw if isinstance(e, dict)] if isinstance(raw, list) else []
+
+
+def side_entry(action: str, payload: dict[str, Any], signature: str, after: str) -> dict[str, Any]:
+    """A table act as it is kept beside the chain: the shape of a logged entry without a block. `after`: the chain head
+    when the relay took it (its own note; the place of an act with no witness, a 2.1.2 client's v1 leave)."""
+    import time
+    return {"timestamp": int(time.time()), "sender": LEAVE_SENDER, "action": action, "payload": payload,
+            "signature": signature, "side": True, "after": after}
+
+
+def with_side_act(metadata: dict[str, Any] | None, entry: dict[str, Any]) -> dict[str, Any]:
+    """`metadata` with `entry` kept beside the chain (at most `MAX_SIDE_ACTS`: the oldest stay)."""
+    kept = side_acts(metadata)
+    return {**(metadata or {}), SIDE_KEY: [*kept, entry][:MAX_SIDE_ACTS]}
+
+
+def is_side(entry: Any) -> bool:
+    return isinstance(entry, dict) and entry.get("side") is True
+
+
+def with_side_acts(session: dict[str, Any], log: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """`log` with the session's side acts placed: each after the chain block its witness's `prev` names (the table's
+    start: after the genesis entry), several at one block in the order kept; an act whose `prev` names no block of the
+    log is placed after the genesis entry, where the witness reading fails it. An act with no witness (a v1 leave) goes
+    after the block the relay noted. Idempotent. The ONE place a reader gets the log of such a game; the hash chain's own
+    check is of `chain_of(log)`."""
+    if log is None or any(is_side(e) for e in log):
+        return log
+    side = side_acts((session.get("state") or {}).get("metadata"))
+    if not side:
+        return log
+    start = turn_witness.start_of(session)
+    block_at = {e["block_hash"]: i for i, e in enumerate(log) if isinstance(e, dict) and isinstance(e.get("block_hash"), str)}
+    first = 0 if log and isinstance(log[0], dict) and log[0].get("genesis") else -1      # after the genesis entry
+    placed: dict[int, list[dict[str, Any]]] = {}
+    for act in side:
+        w = turn_witness.of(act)
+        if isinstance(w, dict):
+            prev = w.get("prev")
+            at = first if prev == start or prev == turn_witness.GENESIS else block_at.get(prev, first)
+        else:
+            after = act.get("after")
+            at = first if after in (start, turn_witness.GENESIS, None) else block_at.get(after, len(log) - 1)
+        placed.setdefault(at, []).append(act)
+    out: list[dict[str, Any]] = list(placed.get(-1, []))
+    for i, e in enumerate(log):
+        out.append(e)
+        out.extend(placed.get(i, []))
+    return out
+
+
+def chain_of(log: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """`log` without the acts kept beside the chain: what the hash chain's own check is given."""
+    return [e for e in log or [] if not is_side(e)]
+
+
+def keep_or_log(module: Any, session_id: str, metadata: dict[str, Any] | None, action: str, payload: dict[str, Any],
+                signature: str) -> dict[str, Any] | None:
+    """Where a player's signed table act goes. A game a 2.1.2 verifier replays move by move keeps it beside the chain:
+    returns `metadata` with the act in it (the caller stores it). Any other game logs it in the hash chain now: returns
+    None."""
+    from emporia import session_audit
+    if replayed_by_previous(module):
+        return with_side_act(metadata, side_entry(action, payload, signature, session_audit.head_of(session_id)))
+    session_audit.log_public_receipt(session_id, LEAVE_SENDER, action, payload, signature)
+    return None
+
+
 def logged_act(signed: dict[str, Any], agent_id: str) -> dict[str, Any]:
     """The payload a table act (v2 leave, round proof) is logged with: what its player signed, and the seat's name."""
     return {**signed, "agent_id": agent_id}

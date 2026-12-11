@@ -715,6 +715,8 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     Never raises: a record this cannot read is a FAIL that says so. An OK is withheld ("unchecked") where a part of
     the record is the relay's word: a round it says it could not read (`beacon_lost`), or what the game itself names
     (`relay_word_problem`)."""
+    from emporia.game_kit import leavers
+    log = leavers.with_side_acts(session, log)       # a leave or round proof kept beside the chain, in its place
     try:
         found = _record_status(module, session, keys, published, log)
     except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
@@ -783,6 +785,8 @@ def lost_round_disproof(module: Any, session: dict[str, Any], published: dict[st
     being read while the relay claimed it was out of reach). A signature counts only when it verifies
     against the chain's pinned key; the relay cannot make one."""
     from emporia import beacon
+    from emporia.game_kit import leavers
+    log = leavers.with_side_acts(session, log)       # a round proof kept beside the chain counts as one in it
     data = _data(session)
     lost_rounds = lost_rounds_declared(session, published)
     held: list[tuple[str, int, str]] = []        # (where it came from, round, signature)

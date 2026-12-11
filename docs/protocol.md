@@ -1126,6 +1126,22 @@ witness (a 2.1.2 client's) is taken; its mark in a table that plays on is the re
 and fails a seat in `metadata.left` with no signed leave, a signed leave the record does not show, or a forfeit whose
 losing seat has no signed leave. An older verifier reads the entry as a move it cannot match to a player (unchecked).
 
+**Table acts kept beside the chain (a game 2.1.2 replays move by move).** A 2.1.2 verifier replays a game that draws from no
+commitments (Blotto, dealt Blotto, two-thirds, lowest-unique; `USES_RAND` false, `leavers.replayed_by_previous`) by applying
+EVERY entry of the log through the game's rules, and fails the game at an entry its rules do not know: a leave or a round
+proof in the chain would make an honest record FAIL there. For exactly those games the relay does not log a seat's signed
+leave or round proof in the hash chain; it keeps the act, as it would be logged plus `{side: true, after}` (the chain head
+it noted), in `state.metadata.table_acts` (written in the same update as the mark), and the record, the exported line's
+`final_state` and `verify` serve and read it. Every 2.1.3 reader (`verify`, the exported line's check,
+`scripts/verify_beacon.py`, `check_leaves`, `check_round_proofs`, the lost-round disproof, the mark by log order) gets the log
+through one function, `leavers.with_side_acts(session, log)`, which places each act after the chain block its witness's `prev`
+names (an act with no witness, a 2.1.2 client's v1 leave, after the block the relay noted); the hash chain's own check is of
+the chain alone. Security: the act keeps its player's signature and its witness, in the signed payload, so a relay cannot
+forge one, and cannot move one (a changed `prev` breaks the signature); the relay checks the witness as for any act
+(`check_witness`). A relay that drops one can only turn the end of the game into its own word, a timeout or an unplayed
+rest, which reads "unverified"; a mark in `metadata.left` with no signed act behind it fails. A game that draws from
+commitments keeps its table acts in the chain, as before (2.1.2 does not replay it entry by entry).
+
 **Who a private game's text is sealed to (P274).** Before sealing a private game's text, a client reads
 `GET /sessions/{id}/encryption-keys`, which serves the players' keys and, with them, `creator`, `joins`
 (`{agent: {at, signature}}`, the signed joins of 3.5b) and `leaves` (`[{agent_id, at, signature}]`, the

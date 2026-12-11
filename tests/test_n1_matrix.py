@@ -825,37 +825,36 @@ _TABLE_ACTS = {
 }
 #: B-N1-4 (12-11 review section 5a, answered): 2.1.2's `_replay` of a game with no commitments applies EVERY entry of the
 #: log through the module's rules, a table act ("table" sender) included, and Blotto's `apply_action` reads a payload
-#: with no `move` as a reveal and raises KeyError: "the log's move 0 is not legal". So an honest 2.1.3 record of such a game
-#: that holds a leave, a round proof or a confirmation reads FAIL under 2.1.2. Strict: the case that starts passing (a
-#: fix on the 2.1.3 side, to be chosen by the owner: it changes what the log holds or serves) fails the list.
-_REPLAY_BREAK = "2.1.2's _replay applies a table act as a move (f82fe0d1 verify.py:378-385); the fix is the owner's choice"
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_REPLAY_BREAK)
+#: with no `move` as a reveal and raises KeyError: "the log's move 0 is not legal". So a table act IN THE HASH CHAIN of such
+#: a game reads FAIL under 2.1.2. 2.1.3 keeps them beside the chain for exactly those games (`leavers.replayed_by_previous`,
+#: `metadata.table_acts`), so an honest record never has one in its chain.
 @pytest.mark.parametrize("act", sorted(_TABLE_ACTS))
-def test_a_table_act_in_the_log_of_a_game_with_no_commitments_is_not_a_failed_move_under_the_previous_release(
+def test_a_table_act_in_the_chain_of_a_game_with_no_commitments_is_what_the_previous_release_fails(
         client, monkeypatch, prev, act):
-    """B-N1-4: Blotto's finished table with one table act appended to its log (the replay reads the entries; the chain
-    check is not what this asks): 2.1.2's replay must not say the log's move is illegal."""
+    """B-N1-4: why the acts are kept beside the chain: appended to a Blotto log, 2.1.2's replay calls the log's move
+    illegal."""
     sid, agents = DRIVERS["emporia:blotto:v2"]["moves"](client, monkeypatch)
     record = _record(client, sid, agents)
     entry = {"sender": leavers.LEAVE_SENDER, "action": act, "payload": _TABLE_ACTS[act](agents[0]), "signature": "00"}
     got = run_prev(prev, "replay", session=record["session"], entries=[*record["log"], entry],
                    relay_verdict=record["relay_verdict"])["replay"]
-    assert got[1] != "fail", got
+    assert got[1] == "fail" and "not legal" in got[2], got
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_REPLAY_BREAK)
 def test_a_two_seat_forfeit_by_leave_of_a_pick_game_verifies_under_the_previous_release(client, monkeypatch, prev):
-    """B-N1-4: Blotto at two seats, one leaves the running table (the relay logs the signed leave in the hash chain):
-    2.1.2's `verify_game` must read it ok, "unchecked" or at least not fail."""
+    """B-N1-4: Blotto at two seats, one leaves the running table: the relay keeps the signed leave beside the hash
+    chain (`metadata.table_acts`), the chain holds none, and 2.1.2's `verify_game` and its export check read the game ok."""
     sid, agents = _pick_table(client, "emporia:blotto:v2", 2, {"rounds": 1})
     assert _quit(client, sid, agents[0]).status_code == 200
     assert rs.load_session(sid)["status"] == "completed"
     record = _record(client, sid, agents)
-    assert any(e.get("action") == leavers.LEAVE for e in record["log"]), "the leave is in the public log"
+    assert not any(e.get("action") == leavers.LEAVE for e in record["log"]), "no table act in the hash chain"
+    assert [e["action"] for e in leavers.side_acts(record["session"]["state"]["metadata"])] == [leavers.LEAVE]
     old = run_prev(prev, "game", record=record)
     assert old["verdict"] == "ok" and not old["failed"], old["failed"]
+    line = _exported_line(client, "emporia:blotto:v2", sid)
+    checked = run_prev(prev, "line", line=line, relay_key=line["referee"]["relay_public_key"])
+    assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
 
 
 def _spillway_witnessed(client):

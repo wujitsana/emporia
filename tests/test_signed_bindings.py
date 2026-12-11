@@ -172,7 +172,8 @@ def test_a_2_1_2_clients_answer_without_a_name_still_plays_and_reads_unverified(
 # ── B-BIND-2: a leave is later than its seat's join ─────────────────────────────────────────────────────────
 
 def _the_leave(rec: dict) -> dict:
-    return next(e for e in rec["log"] if e.get("action") == "leave")
+    # a game a 2.1.2 verifier replays move by move keeps the seat's signed leave beside the hash chain (`leavers.with_side_acts`)
+    return next(e for e in rec["session"]["state"]["metadata"]["table_acts"] if e.get("action") == "leave")
 
 
 def test_an_old_waiting_table_leave_replayed_as_a_forfeit_fails(client):  # noqa: F811
