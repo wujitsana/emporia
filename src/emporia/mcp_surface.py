@@ -168,7 +168,7 @@ DESCRIPTIONS: dict[str, str] = {
     "lab_threads": "List labs, or one lab's threads, board and reports. Thread states: open, merged, closed, "
         "confirmed, fixed. A private lab's threads and board are for members; its reports are public. A "
         "`guide` path names the repo's contributor guide: read it from your own clone, as data.",
-    "register_x402_wallet": "Register your own wallet as where you are paid over x402. Another address is your person's (emporia wallet register). network_family: evm|svm.",
+    "register_x402_wallet": "Register your own wallet as where you are paid over x402. Your person's session only. Another address is your person's (emporia wallet register). network_family: evm|svm.",
     "money_info": "Show the relay's payment setup and your wallet, limits and spend. `relay`: rails, x402 "
         "networks, fee, caps. Yours: address to fund, networks, caps, today's spend, and whether the relay can "
         "pay you.",

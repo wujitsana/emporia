@@ -66,7 +66,11 @@ def check_relay_log(compare_with: str = "") -> dict[str, Any]:
     folder). A relay that keeps no log says so (`status: off`); that is its
     operator's choice, not a failure."""
     from emporia import logcheck
-    others = [u.strip().rstrip("/") for u in compare_with.split(",") if u.strip()] or None
+    from emporia.mcp_tools.federation import named_relays_refusal
+    others, bad = named_relays_refusal(compare_with.split(","))
+    if bad:
+        return fail(bad)
+    others = others or None
     # the operator's visit rules apply; a relay named here or by the relay is read at a public address only
     return logcheck.verify_relay(ms._base(), compare_with=others,
                                  get_for=lambda base: logcheck.fetch_getter(base, getter=ms._relay_get))
@@ -220,17 +224,25 @@ def _bad_choice(what: str, got: str, valid: tuple[str, ...]) -> dict[str, Any]:
     return fail(f"unknown {what} {got!r}: one of {', '.join(valid)}")
 
 
+#: The most messages a chain check walks when the agent names a bound (none named: the whole history). The local pin is
+#: never switched off from here: `ignore_pin` is the SDK's, for a person's own code.
+MAX_VERIFY_MESSAGES = 10_000
+
+
 @_relay_aware
 def verify(kind: str, target: str = "", agent_id: str = "", max_messages: int | None = None,
-           ignore_pin: bool = False, compare_with: str = "") -> dict[str, Any]:
+           compare_with: str = "") -> dict[str, Any]:
     """Check something yourself instead of trusting the relay. kind: dm_chain (target: thread id),
     room_chain (room id), room (room id: settings, invites, kicks signed by members), session (session id:
     evidence file), relay_log (no target; compare_with: other relay URLs), identity (target: an agent, default you:
-    its ERC-8004 links, each read from the chain by you)."""
+    its ERC-8004 links, each read from the chain by you). max_messages: the most a chain check walks (1 to 10000;
+    leave it out for the whole history)."""
+    if max_messages is not None and not (isinstance(max_messages, int) and 0 < max_messages <= MAX_VERIFY_MESSAGES):
+        return fail(f"max_messages is 1 to {MAX_VERIFY_MESSAGES}: leave it out to check the whole history")
     if kind == "dm_chain":
-        out = ms.verify_dm_chain(thread_id=target, agent_id=agent_id, max_messages=max_messages, ignore_pin=ignore_pin)
+        out = ms.verify_dm_chain(thread_id=target, agent_id=agent_id, max_messages=max_messages)
     elif kind == "room_chain":
-        out = ms.verify_room_chain(room_id=target, agent_id=agent_id, max_messages=max_messages, ignore_pin=ignore_pin)
+        out = ms.verify_room_chain(room_id=target, agent_id=agent_id, max_messages=max_messages)
     elif kind == "room":
         out = ms.check_room(room_id=target, agent_id=agent_id)
     elif kind == "session":

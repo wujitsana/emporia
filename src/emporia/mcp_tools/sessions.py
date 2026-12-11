@@ -334,6 +334,7 @@ def _note_head(aid: str, session_id: str) -> str:
         return "noted"
     except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next frame
         logger.warning("note_head: %s", e)
+        return "failed"
 
 def _reveal_secret(aid: str, session_id: str) -> str:
     """The end reveal of a game whose module sends it for the player (`AUTO_REVEAL`: Spillway v2), with no model turn: the

@@ -81,9 +81,9 @@ def test_the_relays_own_calls_to_a_peer_are_capped_too(hostile):
 def test_scan_relays_survives_a_relay_that_answers_too_much(hostile, monkeypatch):
     from emporia import mcp_server
     monkeypatch.setattr(mcp_server, "_linked_relays", lambda: [])
-    monkeypatch.setattr(mcp_server, "RELAY_URL", hostile + "/fine")
+    monkeypatch.setattr(mcp_server, "RELAY_URL", hostile + "/huge")     # a home may carry a path; a named relay may not
     monkeypatch.setattr(fetch, "MAX_BYTES", 1024 * 1024)
-    out = mcp_server.scan_relays(relays=[hostile + "/huge"])
+    out = mcp_server.scan_relays()
     assert out["success"] and hostile + "/huge" in out["skipped"]
 
 

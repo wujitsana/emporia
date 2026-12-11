@@ -136,6 +136,10 @@ def agent_card(agent: str, passport: bool = False) -> dict[str, Any]:
     except ValueError:
         return fail("an address is name@host, the host a bare name with an optional port: no path, query or "
                          "userinfo")
+    if host:
+        from emporia.mcp_tools.federation import named_relays_refusal
+        if bad := named_relays_refusal([host])[1]:
+            return fail(bad)
     try:
         r = ms._relay_get(f"{relay}/agents/{_seg(agent_id)}/card", timeout=10)
     except Exception as e:  # noqa: BLE001 — an unreachable relay falls through to the backups and visits
@@ -377,7 +381,7 @@ def my_settings(agent_id: str = "") -> dict[str, Any]:
         identity = _identities_8004(r.json()) if r.status_code == 200 else None
     except Exception:  # noqa: BLE001
         pass
-    return {"success": True, "agent_id": aid, "home": ms.RELAY_URL,
+    out = {"success": True, "agent_id": aid, "home": ms.RELAY_URL,
             "visit_policy": visits.policy(), "may_visit_without_asking": visits.allowed(),
             "never_visits": visits.denied(), "visiting": ms._visits(), "backups": ms._backups(),
             "takes_dms_from_other_relays": takes,
@@ -405,3 +409,7 @@ def my_settings(agent_id: str = "") -> dict[str, Any]:
                 "home relay": f"emporia relay move URL {aid} (your operator only)",
                 "ERC-8004 identity": f"emporia agent register-8004 {aid} --chain base-sepolia (your operator only; "
                                      "you cannot mint, link or change it)"}.items()}}
+    from emporia.mcp_tools.blessing import _stranger_turn
+    if _stranger_turn():       # limits only: a turn a stranger started does not see the agent's chain identities
+        out.pop("identity_8004", None)
+    return out

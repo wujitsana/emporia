@@ -13,18 +13,17 @@ from emporia import autonomy, features
 READ_PREFIXES = ("get_", "list_", "read_", "my_", "whats_")
 READ_ONLY = frozenset({
     "agent_card", "lab_threads", "records", "money_info",
-    "scan_relays", "standing", "supported_games", "verify", "gallery",
+    "standing", "supported_games", "verify", "gallery",
 })
 #: State changes left out of the budget on purpose, each with the reason.
 EXEMPT = {
     "register_agent": "idempotent identity registration the agent does on every start",
-    "visit_relay": "a relay not visited before needs the operator's yes (EMPORIA_VISIT_POLICY)",
-    "leave_relay": "ends the agent's own access; refused while anything is open there",
     "revoke_invite": "withdraws an invite the agent itself made",
     "unsubscribe_agora_topic": "drops the agent's own subscription",
 }
 NEWLY_BUDGETED = {"decline_challenge", "dispute_delivery", "leave_session", "leave_room",
-                  "block_dm_sender", "reveal_models", "archive_now"}
+                  "block_dm_sender", "reveal_models", "archive_now",
+                  "visit_relay", "leave_relay"}
 
 
 def _classified(tool: str) -> str:

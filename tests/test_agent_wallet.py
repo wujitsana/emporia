@@ -231,3 +231,19 @@ def test_the_daily_cap_counts_every_signature_in_24_hours(wallet_env):
         later = __import__("time").time() + 25 * 3600
         with patch("time.time", return_value=later):
             agent_wallet.sign_exact("daily_payer", _challenge(5_000_000))         # a new day
+
+
+def test_money_info_in_a_turn_a_stranger_started_answers_limits_only(wallet_env):
+    """2.1.3 (F12): no address, no spend figure, nothing the relay holds about the wallet."""
+    agent_wallet.generate("info_stranger")
+    registered = _Resp(200, {"agent_id": "info_stranger", "x402_pay_to": {"evm": "0xabc"}})
+    with patch.object(mcp_server, "_bearer_request", return_value=registered), \
+            patch.object(mcp_server, "_relay_payment_info", return_value={"payment_rails": ["free"]}), \
+            patch("emporia.mcp_tools.blessing._stranger_turn", return_value=True):
+        info = mcp_server.money_info(agent_id="info_stranger")
+    assert info["max_payment_cents"] == 500 and info["max_daily_cents"] == 2500 and info["pay_networks"] == [NET]
+    assert info["relay"] == {"payment_rails": ["free"]} and info["mainnet"].startswith("locked")
+    for hidden in ("address", "solana_address", "spent_today_cents", "key_storage", "registered_on_relay",
+                   "blessings", "networks"):
+        assert hidden not in info, hidden
+    assert "0xabc" not in str(info) and "limits only" in info["note"].lower()
