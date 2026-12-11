@@ -40,7 +40,7 @@ import pytest
 from conftest import fake_beacon_sig
 from fastapi.testclient import TestClient
 
-from emporia import beacon, calls, commit_reveal, frame_types, operators, session_audit, turn_witness
+from emporia import beacon, calls, commit_reveal, frame_types, operators, turn_witness
 from emporia.game_kit import leavers
 from emporia import relay_server as rs
 from emporia.relay_server import app
@@ -333,6 +333,10 @@ DRIVERS = {
     "emporia:tesseract:v1": {"moves": tesseract_moves},
 }
 NO_DRIVER = {
+    "emporia:tesseract:v2": "new in 2.1.3: 2.1.2 has no such module, so it plays and replays none (a documented break of "
+                            "N-1, test_the_default_offered_set_meets_the_previous_code); v1 is driven above",
+    "emporia:spillway:v2": "new in 2.1.3: 2.1.2 has no such module, so it plays and replays none (a documented break of "
+                           "N-1, test_the_default_offered_set_meets_the_previous_code); v1 is driven above",
 }
 #: Only Spillway holds a game for a beacon round it can name before the clock ends (the state's `beacon_round`).
 NO_BEACON = "the beacon wait is driven here for Spillway only (its gate round is the one the existing tests make unreadable)"
@@ -505,6 +509,8 @@ BUILT = {
 #: Frame table entries no relay site sends an agent in this release (agents' own offers travel as messages).
 NEVER_SENT = {t: "no relay code sends it to an agent's channel: it is an agent-sent offer or a legacy name"
               for t in ("challenge", "counter_offer", "accept", "reject", "agora_post_created")}
+#: sent live only to a socket that declared it (`LIVE_CAPS`), never stored in the inbox: a 2.1.2 client declares none
+NEVER_SENT["move_landed"] = "sent only to a socket that declared it (LIVE_CAPS); a 2.1.2 client declares none"
 
 
 def _real_frames(client):
@@ -812,8 +818,7 @@ def test_the_default_offered_set_meets_the_previous_code(client, monkeypatch, pr
 def _quit(client, sid, who):
     """A seat leaves a started table with its own signed leave (what a 2.1.3 client sends)."""
     from tests.emporia_helpers import _leave_body_v2
-    step = client.get(f"/sessions/{sid}", headers=_hdr(who)).json()["step_number"]
-    return client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(sid, who, step), headers=_hdr(who))
+    return client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(client, sid, who), headers=_hdr(who))
 
 
 _TABLE_ACTS = {
@@ -894,7 +899,7 @@ def _spillway_witnessed(client):
             break
         d = served["state"]["data"]
         payload = M().fill_move("drop", {"channel": d["open"][0]}, d, time.time())
-        payload["witness"] = {"prev": session_audit.head_of(sid), "seen": 1}
+        payload["witness"] = {"prev": turn_witness.head_of_session(served), "seen": 1}     # the head as a client names it
         r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, d["to_move"], "drop", payload, WHY))
         assert r.status_code == 200, r.text
     return sid, agents

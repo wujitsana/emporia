@@ -165,9 +165,9 @@ class World:
             return self._rand_client.private_view(sess, agent, rec, relay_base=None, now=self.clock.t,
                                                   fetch=lambda rnd, base: fake_beacon_sig(rnd))
 
-        def secret(sid: str):
+        def secret(sid: str):           # one record per seat and table, kept as the tools' file keeps it (the watch too)
             s, nonce = RAND_SECRETS[(sid, agent)]
-            return contextlib.nullcontext({"s": s, "nonce": nonce})
+            return contextlib.nullcontext(self.secrets.setdefault((sid, agent), {"s": s, "nonce": nonce}))
 
         def sealed(sid: str):
             return contextlib.nullcontext(self.sealed.setdefault((sid, agent), {}))
@@ -214,6 +214,24 @@ def wild(view: dict, rng: random.Random) -> dict[str, int]:
 STRATEGIES = {"lite": lite, "idle": idle, "random": wild}
 
 
+def _to_draw(w: World, sid: str, step: float = 20, tries: int = 200) -> None:
+    """Move the clock, a few seconds at a time, until the drand round the table waits on is published (a seal names
+    its round a witness lead ahead, so the wait is longer than one step; the relay stores it when the table is read)."""
+    from emporia import rand, rand_game
+    for _ in range(tries):
+        w.clock.advance(step)
+        w.sweep()
+        st = w.state(sid)
+        if st.get("status") != "active":
+            return
+        data = (st.get("state") or {}).get("data") or {}
+        pl = T.play(rand_game.ruled(data, (st.get("state") or {}).get("metadata") or {}),
+                    T._ref(data, w.clock.t))
+        if pl.get("need") is None or rand.round_time(int(pl["need"])) + rand.PERIOD_S <= w.clock.t:
+            return
+    raise AssertionError(f"the table still waits on a drand round after {tries * step:.0f} s")
+
+
 def play(w: World, sid: str, names: list[str], strategies: dict[str, str] | None = None, *, seed: int = 1,
          sit_out: set[tuple[str, int]] = frozenset(), no_open: set[tuple[str, int]] = frozenset(),
          no_reveal: set[str] = frozenset(), say: bool = False, finish: bool = True) -> dict[str, Any]:
@@ -224,12 +242,13 @@ def play(w: World, sid: str, names: list[str], strategies: dict[str, str] | None
     limit = int(w.state(sid)["state"]["data"]["move_time_limit_s"])
     out: set[str] = set()
     for e in range(1, T.EPOCHS + 1):
-        w.clock.advance(20)                 # the drand round the last round named is published
+        _to_draw(w, sid)                    # the drand round the last round named is published
         sealed = []
         for n in names:
             if n in out:
                 continue
-            if (n, e) in sit_out:
+            if (n, e) in sit_out:           # it reads the table and seals nothing (its client sees the phase run out)
+                w.tools(n).view(sid)
                 continue
             tools = w.tools(n)
             v = tools.view(sid)
@@ -249,7 +268,7 @@ def play(w: World, sid: str, names: list[str], strategies: dict[str, str] | None
             w.clock.advance(limit + 1)
             out |= {n for n in sealed if (n, e) in no_open}
         w.sweep()
-    w.clock.advance(20)
+    _to_draw(w, sid)
     if finish:
         for n in names:
             if n in out or n in no_reveal:

@@ -795,7 +795,11 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
             return FAIL, f"the signed settings cannot be read ({type(exc).__name__}: {exc})"
         if settled is not None and (settled[0] == FAIL or found[0] == OK):
             return settled      # a failure always; "unchecked" where everything else held (B-VERIFY-11, B-ROUND-4)
+    hook = getattr(module, "relay_word_problem", None)
     if found[0] != OK:
+        if found[0] == UNCHECKED and hook is not None and \
+                (why := hook(_data(session), (session.get("state") or {}).get("metadata") or {})):
+            return UNCHECKED, f"{found[1]}; {why}"      # every reason the record rests on the relay, not only the first
         return found
     if unsigned is not None:
         return unsigned
@@ -804,7 +808,6 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     if lost_round_end_declared(session, published):
         return UNCHECKED, ("the relay ended this game as a void because it could not read a drand round: that end is "
                            "the relay's word, and nothing here shows the round was out of its reach")
-    hook = getattr(module, "relay_word_problem", None)
     if hook is not None and (why := hook(_data(session), (session.get("state") or {}).get("metadata") or {})):
         return UNCHECKED, why
     return found

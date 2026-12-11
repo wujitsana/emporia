@@ -513,7 +513,28 @@ def _step_tesseract(t: Table, s: dict[str, Any]) -> bool | None:
         if "opened" in got or "revealed" in got:
             return True
         t.last = got
-    return None
+    return _tesseract_awaits_draw(t, s)
+
+
+def _tesseract_awaits_draw(t: Table, s: dict[str, Any]) -> bool | None:
+    """Every secret is in and a v2 table waits on its last round's draw (a drand round about two phases after the
+    opens' deadline, longer than the driver's short waits): move the clock past it and let the relay read it, as its
+    sweep does once the round is published. None when the table waits on anything else."""
+    from emporia import rand_game
+    from emporia.game_kit import clock
+    from emporia.modules import tesseract as T
+    s = t.state()
+    d = data_of(s)
+    if over(s) or not d.get("ended"):
+        return None
+    pl = T.play(rand_game.ruled(d, (s.get("state") or {}).get("metadata") or {}),
+                T._ref(d, clock.now().timestamp()))
+    if pl["flow"]["phase"] != "secrets" or pl["flow"]["pending"] or pl.get("need") is None:
+        return None
+    t.chain.to_round(int(pl["need"]), after=t.chain.rand.PERIOD_S + 1.0)
+    if t.sweep:
+        t.sweep()
+    return True
 
 
 def _step_blotto(t: Table, s: dict[str, Any]) -> bool | None:
@@ -610,10 +631,12 @@ class Table:
         return got
 
     def notice(self, mover: str) -> None:
-        """What the relay's `move_landed` notice does at the other seats of a game whose acts carry a witness: each seat
-        reads the table when told, which notes the new head's first sight (`turn_witness.note`) before the round any later
-        move names. A game that draws nothing (and a release before 2.1.3's client) is told nothing."""
+        """What the relay's `move_landed` notice does at the other seats of a game whose acts carry a witness: each
+        seat's bridge notes the new head's first sight (`mcp_tools.sessions._note_head`, the step `autoreveal` runs on the
+        frame) before the round any later move names, and the seat reads the table. A game that draws nothing (and a
+        release before 2.1.3's client) is told nothing."""
         try:
+            from emporia import mcp_server as ms
             from emporia import turn_witness
             from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
         except ImportError:
@@ -621,8 +644,18 @@ class Table:
         load_bundled_modules()
         if not turn_witness.wants(MODULE_REGISTRY.get(self.game.module_type)):
             return
+        note = getattr(ms, "_note_head", None)
         for a in self.agents:
             if a != mover:
+                if note is not None:
+                    old_id, old_httpx = ms.AGENT_ID, ms.httpx
+                    ms.AGENT_ID = a
+                    if self.transport is not None:
+                        ms.httpx = self.transport
+                    try:
+                        note(a, self.sid)
+                    finally:
+                        ms.AGENT_ID, ms.httpx = old_id, old_httpx
                 self.view(a)
 
     def move(self, agent: str, name: str, *args: Any) -> bool | None:
@@ -635,8 +668,12 @@ class Table:
 
     def open(self) -> Table:
         """The first agent makes the table (an open challenge), the others join it."""
-        from emporia import rand_moves
-        was, rand_moves.DECLARE_CONFIRMATION = rand_moves.DECLARE_CONFIRMATION, self.confirms   # a 2.1.3 client declares
+        try:
+            from emporia import rand_moves
+        except ImportError:             # a release before 2.1.3's client (the N-1 rig's 2.1.2): it declares nothing
+            rand_moves = None
+        if rand_moves is not None:
+            was, rand_moves.DECLARE_CONFIRMATION = rand_moves.DECLARE_CONFIRMATION, self.confirms   # a 2.1.3 client declares
         try:
             made = self.tool(self.agents[0], "challenge", self.game.module_type, config=dict(self.game.config))
             assert made.get("success") is True, f"{self.game.module_type}: the table was not made: {made}"
@@ -648,7 +685,8 @@ class Table:
                 for a in self.agents:       # the table is full: each seat reads it once, before its round, and confirms
                     self.view(a)
         finally:
-            rand_moves.DECLARE_CONFIRMATION = was
+            if rand_moves is not None:
+                rand_moves.DECLARE_CONFIRMATION = was
         return self
 
     def state(self, agent: str | None = None) -> dict[str, Any]:

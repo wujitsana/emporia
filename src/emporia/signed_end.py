@@ -16,7 +16,31 @@ operator. A 2.1.2 relay serves the same log and the same agent records, so an ho
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
+
+#: `(agent_id, session_id)` pairs whose end a game's own client has just checked in full, for the one reveal it sends
+#: now (Tesseract: `tesseract_client.Table.secrets_problem`, which reads every round's signed seals, opens and leaves
+#: and the phases it watched run out). The shared move path asks `end_problem` again; for these pairs it is not asked
+#: twice. A plain set, not a context variable: the SDK runs the client in a thread and sends the act from its loop.
+_CLIENT_CHECKED: set[tuple[str, str]] = set()
+_LOCK = threading.Lock()
+
+
+@contextmanager
+def checked_by_client(agent_id: str, session_id: str) -> Iterator[None]:
+    """Around the one reveal a game's own client sends after its own full end check: `end_problem` answers "" for
+    this agent and this table until the block ends."""
+    key = (str(agent_id), str(session_id))
+    with _LOCK:
+        _CLIENT_CHECKED.add(key)
+    try:
+        yield
+    finally:
+        with _LOCK:
+            _CLIENT_CHECKED.discard(key)
 
 
 def wants_commits(cls: Any, action: str, payload: Any) -> bool:
@@ -209,6 +233,8 @@ def end_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agen
     hook = getattr(cls() if cls is not None else None, hook_name, None)
     if hook is None:
         return ""
+    if hook_name == "signed_end_problem" and (str(agent_id), str(sess.get("session_id"))) in _CLIENT_CHECKED:
+        return ""                           # the game's own client checked this end in full just now
     rec = rec or {}
     entries, seats, why = signed_moves(sess, rec, agent_id, log, agents)
     if why:

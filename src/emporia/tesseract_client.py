@@ -106,7 +106,7 @@ class Table:
         if status != 200 or not isinstance(d, dict):
             return None, {404: f"no session {session_id} on this relay", 403: "this relay does not show you that table"
                           }.get(status, f"could not read the table: the relay answered {status}")
-        if d.get("module_type") != GAME:
+        if d.get("module_type") not in T.GAME_IDS:            # v1 and v2: one client reads both rules
             return None, f"{session_id} is not a Tesseract table"
         if self.aid not in (d.get("participants") or []):
             return None, "you are not seated at this table (join_session first)"
@@ -202,7 +202,8 @@ class Table:
         if sess is None:
             return {"success": False, "error": why}
         data = (sess.get("state") or {}).get("data") or {}
-        out: dict[str, Any] = {"success": True, "game": GAME, "session_id": session_id, "status": sess.get("status"),
+        out: dict[str, Any] = {"success": True, "game": sess.get("module_type") or GAME, "session_id": session_id,
+                               "status": sess.get("status"),
                                "players": sess.get("participants"), "untrusted": UNTRUSTED}
         out.update(_practice_mark(sess))
         if sess.get("status") == "waiting":
@@ -462,9 +463,9 @@ class Table:
             return {"success": False, "error": "no secret for this table on this machine: it was made by another install"}
         if why := self.secrets_problem(session_id, sess, data, fl):
             return {"success": False, "error": why}
-        res = self._act(session_id, "reveal", {"s": rec["s"], "nonce": rec["nonce"]},
-                        f"{by_mark}revealing my secret so every "
-                        "target and score can be checked", say)
+        with signed_end.checked_by_client(self.aid, session_id):     # checked above: the move path does not ask again
+            res = self._act(session_id, "reveal", {"s": rec["s"], "nonce": rec["nonce"]},
+                            f"{by_mark}revealing my secret so every target and score can be checked", say)
         if not res.get("success"):
             return {"success": False, "error": res.get("error") or "the relay refused the reveal",
                     "detail": res.get("detail")}

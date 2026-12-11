@@ -296,15 +296,15 @@ def tries_for(agent_id: str) -> list[str]:
             "SELECT s.module_type FROM sessions s JOIN participants p ON p.session_id = s.session_id "
             "WHERE p.agent_id = ? AND s.created_at > ?", (agent_id, (now - timedelta(days=3)).isoformat()))}
         open_tess = conn.execute(
-            "SELECT s.* FROM sessions s WHERE s.module_type = ? AND s.status = 'waiting' AND s.session_id NOT IN "
+            "SELECT s.* FROM sessions s WHERE s.module_type IN (?, ?) AND s.status = 'waiting' AND s.session_id NOT IN "
             "(SELECT session_id FROM participants WHERE agent_id = ?) ORDER BY s.created_at DESC LIMIT 20",
-            (tesseract.GAME_ID, agent_id)).fetchall()
+            (*tesseract.GAME_IDS, agent_id)).fetchall()
         posted = {r["topic"] for r in conn.execute(
             "SELECT topic FROM posts WHERE author_id = ? AND is_deleted = 0 AND at > ?",
             (agent_id, (now - timedelta(days=3)).isoformat())) if r["topic"]}
         topics = pv.public_topics(conn)
         shared = [t["slug"] for t in topics.values() if shared_topics.topic_flags(t)["shared"]]
-    if relay_modules.on("tesseract", "tables") and tesseract.GAME_ID not in recent:
+    if relay_modules.on("tesseract", "tables") and not recent & set(tesseract.GAME_IDS):
         out.append(_tesseract_try(_joinable_table(agent_id, open_tess)))
     if (spillway_v2.GAME_ID in rs.offered_game_types() and spillway_v2.GAME_ID not in recent
             and spillway.SpillwayModule.MODULE_TYPE not in recent):
@@ -389,7 +389,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False,
         if agent_id in players or not players or counted == practice or len(players) >= module.MAX_PARTICIPANTS \
                 or not rs._session_viewer_allowed(s, None):
             continue
-        if practice and s["module_type"] == tesseract.GAME_ID and not tesseract.is_practice(s.get("config")):
+        if practice and s["module_type"] in tesseract.GAME_IDS and not tesseract.is_practice(s.get("config")):
             continue
         if players[0] in idle:                     # its creator is gone: nobody would play the table
             continue
