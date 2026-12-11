@@ -327,6 +327,11 @@ def test_the_recorded_results_are_the_ones_the_base_gave(module_type, case, monk
         want = {**want, "verify": [g if (w[:2] == ["replay", "fail"] and g[:2] == replay_ok) else w
                                    for w, g in zip(want["verify"], got["verify"], strict=False)] + want["verify"][len(got["verify"]):]}
     assert got["verify"] == want["verify"]
+    # the forger changes the line's rand block, not the copy in its settings: the line's check of the two (the twin of
+    # B-COMMIT-4) adds its FAIL; nothing else may differ, and the forged line still fails what it failed at the base
+    twin = ["rand_block", "fail", "the commitments in the line's settings are not the ones in its rand block"]
+    if case in ("window", "commitment"):
+        got = {**got, "export": [f for f in got["export"] if f != twin]}
     assert got["export"] == want["export"]
     _script_keeps(got["script"], want["script"])
 
