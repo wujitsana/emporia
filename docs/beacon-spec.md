@@ -28,7 +28,7 @@ COMMIT (K), VOID, DRAW (D), GAME (G), TURN (T), HOLD (H), LOST (L), WITHHOLD, CL
   signature, or a drand round number fixed by signed data, and a relay timestamp never picks a round.
 - **Enforced by:** verifier (it must fail, or read "unverified", on any record where a relay-written field decided).
 - **Code:** `beacon_game.py:404` (`check_record`), `verify.py:49` (`verify_game`).
-- **Status:** gap until the 12-11 design review items land (P3 is closed: the players sign the settings, B-VERIFY-11. H1 and F1 are closed: a Tesseract v2
+- **Status:** gap (open until the 12-11 design review items land; P3 is closed: the players sign the settings, B-VERIFY-11. H1 and F1 are closed: a Tesseract v2
   draw reads no relay time, a mark or a flag, and a v1 record with a silent seat reads "unverified". M2 is closed by
   B-LOST-3 and B-LOST-4)
 
