@@ -1,17 +1,18 @@
-"""Tesseract v2 (`emporia:tesseract:v2`): no relay time picks a draw (B-TURN-5, B-TURN-6, B-HOLD-2).
+"""Tesseract v2 (`emporia:tesseract:v2`): no relay time picks a draw, and nobody acts after any draw is public
+(B-TURN-5, B-TURN-6, B-HOLD-2).
 
 Two parts. The first reads the round rules on stored actions alone (`flow`, the gates, the record check's own
-refusals): the drand round of a round of play is the latest round any seal or open names, plus a pad fixed by the
-table's move limit when a seat did not seal or did not open, whatever times the relay wrote down. The second plays real
-tables on the test beacon (`tests/beacon_chain.py`): an honest v2 table (a silent seat too) reads ok in every reader,
-and the red team's H1 forgery (the relay's times moved, everything rederived) changes nothing a draw rests on, while a
-changed open round fails.
+refusals): every phase ends at a drand round the rules fix from the round before it and the table's move limit
+(`round_deadlines`), a round's draw is the round after the opens' deadline, the same whoever acted, and no time the
+relay wrote down is read. The second plays real tables on the test beacon (`tests/beacon_chain.py`): the v2 table is
+one of the suite's games (`BC.GAMES`), so the forger, metamorphic and property suites run on it; here an honest v2 table
+(a silent seat too) reads ok in every reader, and the red team's H1 forgery (the relay's times moved) changes nothing.
 """
 
 from __future__ import annotations
 
 import random
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -27,79 +28,93 @@ from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
 
 V1, V2 = T.GAME_ID, T.GAME_ID_V2
 SEATS = ["a", "b", "c"]
-T0 = datetime(2026, 1, 1, tzinfo=UTC)
+R0 = rand.round_at(datetime(2026, 1, 1, tzinfo=UTC).timestamp())
+T_R0 = rand.round_time(R0)
+LIMIT = 600
+K = LIMIT // rand.PERIOD_S                 # a phase, in drand rounds
+D_SEAL, D_OPEN, DRAW = R0 + K, R0 + 2 * K, R0 + 2 * K + rand.MIN_TURN_LEAD_ROUNDS
 
 
 def _at(seconds: float) -> str:
-    return (T0 + timedelta(seconds=seconds)).isoformat()
+    return datetime.fromtimestamp(T_R0 + seconds, UTC).isoformat()
 
 
 def _data(game: str, seals: dict, opens: dict, **extra: Any) -> dict[str, Any]:
-    return {"game": game, "seats": list(SEATS), "move_time_limit_s": 600, "reveal_window_s": 600,
-            "phase_started_at": _at(0), "rand": {"round": 100, "reveals": {}}, "seals": {"1": seals}, "opens": {"1": opens},
+    return {"game": game, "seats": list(SEATS), "move_time_limit_s": LIMIT, "reveal_window_s": 600,
+            "phase_started_at": _at(0), "rand": {"round": R0, "reveals": {}}, "seals": {"1": seals}, "opens": {"1": opens},
             **extra}
 
 
-def _seal(rnd: int, at: float = 10) -> dict[str, Any]:
-    return {"commitment": "x", "round": rnd, "at": _at(at)}
+def _seal(game: str, at: float = 10) -> dict[str, Any]:
+    return {"commitment": "x", "at": _at(at), **({} if game == V2 else {"round": R0 + 10})}
 
 
-def _open(rnd: int | None, at: float = 20) -> dict[str, Any]:
-    return {"move": {"push": {}}, "nonce": "n", "at": _at(at), **({} if rnd is None else {"round": rnd})}
+def _open(at: float = 20) -> dict[str, Any]:
+    return {"move": {"push": {}}, "nonce": "n", "at": _at(at)}
 
 
-def _full(game: str = V2, **kw: Any) -> dict[str, Any]:
-    seals = {p: _seal(110 + i) for i, p in enumerate(SEATS)}
-    opens = {p: _open(None if game == V1 else 120 + 10 * i) for i, p in enumerate(SEATS)}
-    return _data(game, seals, opens, **kw)
+def _table(game: str = V2, who: tuple[str, ...] = tuple(SEATS), opened: tuple[str, ...] = tuple(SEATS), shift: float = 0,
+           **extra: Any) -> dict[str, Any]:
+    return _data(game, {p: _seal(game, 10 + shift) for p in who}, {p: _open(20 + shift) for p in opened if p in who},
+                 **extra)
 
 
-def _round_of(data: dict[str, Any]) -> int:
-    return T.flow(data, T.INF)["epochs"][0]["round"]
+def _first(data: dict[str, Any]) -> dict[str, Any]:
+    return T.flow(data, T.INF)["epochs"][0]
 
 
 # ── the round rules ─────────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_a_v2_round_draws_from_the_latest_round_any_seal_or_open_names():
-    """B-TURN-6: the round's draw is the latest round any seal or open names, so no open can follow it honestly."""
-    assert _round_of(_full()) == 140, "the last open's round, after every seal and every other open"
-    seals = {p: _seal(150 + i) for i, p in enumerate(SEATS)}
-    assert _round_of(_data(V2, seals, {p: _open(125) for p in SEATS})) == 152, "a seal later than every open"
+def test_a_v2_rounds_deadlines_and_draw_come_from_the_round_before_and_the_limit_alone():
+    assert T.round_deadlines(R0, LIMIT) == (D_SEAL, D_OPEN, DRAW)
+    assert T.round_deadlines(R0, 601) == (R0 + 201, R0 + 402, R0 + 405), "a phase is whole rounds, rounded up"
+    ep = _first(_table())
+    assert (ep["seal_round"], ep["open_round"], ep["round"]) == (D_SEAL, D_OPEN, DRAW)
+    nxt = T.flow({**_table(), "seals": {"1": _table()["seals"]["1"], "2": {}}}, T.INF)
+    assert nxt["epochs"][1]["prev_round"] == DRAW and nxt["epochs"][1]["seal_round"] == DRAW + K
 
 
-def test_a_v1_round_reads_the_seals_only_as_2_1_2_does():
-    assert _round_of(_full(V1)) == 112
+@pytest.mark.parametrize("who,opened", [(tuple(SEATS), tuple(SEATS)), (tuple(SEATS[:2]), tuple(SEATS[:2])),
+                                        (tuple(SEATS), tuple(SEATS[:1])), ((), ())])
+def test_the_round_of_a_v2_draw_is_the_same_whoever_acted(who, opened):
+    """B-TURN-5: a seat that did not seal, a seat that sealed and did not open, nobody at all: the same draw round, so no
+    seat's choice to be silent moves it."""
+    assert _first(_table(who=who, opened=opened))["round"] == DRAW
 
 
-def test_a_v2_round_with_a_seat_that_did_not_act_adds_a_pad_fixed_by_the_limit_and_nothing_else():
-    seals = {p: _seal(110 + i) for i, p in enumerate(SEATS)}
-    pad = T.pad_rounds(600)
-    assert pad == 2 * 600 // rand.PERIOD_S + rand.MIN_TURN_LEAD_ROUNDS
-    opened = {p: _open(125) for p in SEATS[:2]}
-    assert _round_of(_data(V2, seals, opened)) == 125 + pad, "sealed and did not open"
-    assert _round_of(_data(V2, {p: s for p, s in seals.items() if p != "c"}, {})) == 111 + pad, "never sealed"
-    assert _round_of(_data(V2, {}, {})) == 100 + pad, "nobody sealed: the round before it"
-    assert T.pad_rounds(300) < pad, "the pad follows the table's own limit"
+@pytest.mark.parametrize("who", [tuple(SEATS), tuple(SEATS[:2])])
+def test_the_relays_times_never_move_a_v2_draw(who):
+    """B-TURN-5 (H1): every time the relay wrote (a phase start, a seal's or an open's `at`, a wait mark in `data` or
+    in the metadata's read copy) is changed by hours either way; the round of the draw is the same."""
+    rounds = set()
+    for shift in (0, 3600, -3600, 86400):
+        data = _table(who=who, opened=who, shift=shift, phase_started_at=_at(shift), beacon_wait={str(R0): 1e9 + shift})
+        data = rand_game.ruled(data, {"beacon_wait": {str(R0): 1e9 + shift, str(DRAW): 1e9}})
+        rounds.add(_first(data)["round"])
+    assert rounds == {DRAW}, rounds
 
 
-@pytest.mark.parametrize("silent", [False, True])
-def test_the_relays_times_never_move_a_v2_draw(silent):
-    """B-TURN-5 (H1): every time the relay wrote (a phase start, a seal's or an open's `at`, a wait mark in `data`) is
-    changed by hours either way; the round of the draw is the same."""
-    def table(shift: float) -> dict[str, Any]:
-        seals = {p: _seal(110 + i, 10 + shift) for i, p in enumerate(SEATS) if not (silent and p == "c")}
-        opens = {p: _open(125 + i, 20 + shift) for i, p in enumerate(SEATS) if p in seals}
-        return _data(V2, seals, opens, phase_started_at=_at(shift), beacon_wait={"100": 1e9 + shift, "125": 1e9})
-    rounds = {_round_of(table(s)) for s in (0, 3600, -3600, 86400)}
-    assert len(rounds) == 1, rounds
+def test_a_v2_phase_ends_at_its_deadline_round_and_a_phase_in_progress_names_it():
+    seal = T.flow(_data(V2, {}, {}), T_R0 + 30)
+    assert seal["phase"] == "seal" and seal["deadline_round"] == D_SEAL and seal["deadline"] == rand.round_time(D_SEAL)
+    sealed = _table(opened=())
+    open_ = T.flow(sealed, T_R0 + 30)
+    assert open_["phase"] == "open" and open_["deadline_round"] == D_OPEN and open_["pending"] == SEATS
+    after = T.flow(sealed, rand.round_time(D_OPEN))
+    assert after["epochs"][0]["late"] == SEATS, "the open deadline round is published: late"
+    silent = T.flow(_table(who=("a",), opened=("a",)), rand.round_time(D_SEAL))
+    assert silent["epochs"][0]["silent"] == ["b", "c"] and silent["phase"] in ("seal", "open")
 
 
-def test_v1_still_takes_a_silent_rounds_draw_from_the_deadline_and_says_it_is_the_relays_word():
-    seals = {p: _seal(110 + i) for i, p in enumerate(SEATS[:2])}
-    data = rand_game.ruled(_data(V1, seals, {p: _open(None) for p in seals}), {"seal_round": "deadline"})
-    early, late = _round_of(data), _round_of({**data, "phase_started_at": _at(7200)})
-    assert early != late, "v1: the relay's phase start moved the draw (the reason its record reads unverified)"
+def test_v1_is_as_2_1_2_reads_it():
+    """The seals only, and a silent round from the relay's deadline: the reason a v1 record with a silent seat reads
+    "unverified" (`relay_word_problem`)."""
+    full = {p: _seal(V1) for p in SEATS}
+    assert _first(_data(V1, full, {p: _open() for p in SEATS}))["round"] == R0 + 10
+    seals = {p: _seal(V1) for p in SEATS[:2]}
+    data = rand_game.ruled(_data(V1, seals, {p: _open() for p in seals}), {"seal_round": "deadline"})
+    assert _first(data)["round"] != _first({**data, "phase_started_at": _at(7200)})["round"]
     assert "sealed nothing" in T.TesseractModule().relay_word_problem(data, {})
     assert T.TesseractModuleV2().relay_word_problem({**data, "game": V2}, {}) == ""
 
@@ -117,45 +132,67 @@ def test_a_wait_mark_is_read_from_the_metadata_never_from_the_data():
 # ── the gates ───────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def _state(game: str, now: datetime) -> SessionState:
-    data = _data(game, {p: {"commitment": "x" * 64, "round": 110, "at": _at(5)} for p in SEATS}, {}, phase="open", epoch=1)
-    data["rand"] = {"round": 100, "scope": "s", "beacon_sig": "00", "beacons": {}, "reveals": {}, "commits": {}}
+def _state(game: str, sealed: bool) -> SessionState:
+    data = _table(game, opened=()) if sealed else _data(game, {}, {})
+    data["seals"] = {"1": {p: {**s, "commitment": "a" * 64} for p, s in data["seals"]["1"].items()}} if sealed else {}
+    data["rand"] = {"round": R0, "scope": "s", "beacon_sig": "00", "beacons": {}, "reveals": {}, "commits": {}}
     return SessionState(data=data, current_agent="a", step_number=3, metadata={"participants": SEATS})
 
 
-def test_an_open_of_a_v2_table_names_a_round_inside_the_relays_window(monkeypatch):
+def _ask(monkeypatch, game: str, action: str, payload: dict[str, Any], at: float, sealed: bool):
     load_bundled_modules()
-    mod = MODULE_REGISTRY[V2]()
-    now = T0 + timedelta(seconds=40)
+    now = datetime.fromtimestamp(T_R0 + at, UTC)
     monkeypatch.setattr(T.clock, "now", lambda: now)
     monkeypatch.setattr(rand_game, "now", lambda: now)
     monkeypatch.setattr(T, "_sig", lambda data, rnd: b"\x01")
     monkeypatch.setattr(T.commit_reveal, "matches", lambda *a: True)
-    state = _state(V2, now)
-    ts = now.timestamp()
-    ahead = rand.round_at(ts) + rand.CLIENT_TURN_LEAD_ROUNDS
-
-    def ask(payload: dict[str, Any]):
-        return mod.validate_action(state, SessionAction(agent_id="a", action_type="open", payload=payload))
-    base = {"move": {"push": {}}, "nonce": "n", "epoch": 1}
-    assert ask(base)[0] is False, "a v2 open without a round is refused"
-    ok, why = ask({**base, "round": rand.round_at(ts) - 1})
-    assert not ok and "round" in why, "a round already public cannot be named by an open"
-    ok, why = ask({**base, "round": ahead + rand.MAX_TURN_LEAD_ROUNDS})
-    assert not ok, "nor one too far ahead"
-    assert ask({**base, "round": ahead}) == (True, ""), "five rounds ahead is what the tools name"
-    v1 = MODULE_REGISTRY[V1]()
-    assert v1.validate_action(_state(V1, now), SessionAction(agent_id="a", action_type="open",
-                                                               payload={**base, "round": ahead}))[0] is False
+    mod = MODULE_REGISTRY[game]()
+    return mod.validate_action(_state(game, sealed), SessionAction(agent_id="a", action_type=action, payload=payload))
 
 
-def test_the_record_check_refuses_a_table_that_states_the_other_rules():
+def test_a_v2_seal_and_open_are_taken_only_before_their_deadline_round_is_published(monkeypatch):
+    """B-TURN-6: a move is refused once its phase's deadline round is published, and the draw is a round after the last
+    open's deadline: a seat that acts in time cannot know it."""
+    seal = {"commitment": "a" * 64, "epoch": 1}
+    assert _ask(monkeypatch, V2, "seal", seal, 60, False) == (True, "")
+    assert not _ask(monkeypatch, V2, "seal", seal, rand.round_time(D_SEAL) - T_R0 + 1, False)[0]
+    move = {"move": {"push": {}}, "nonce": "n", "epoch": 1}
+    assert _ask(monkeypatch, V2, "open", move, 60, True) == (True, "")
+    ok, why = _ask(monkeypatch, V2, "open", move, rand.round_time(D_OPEN) - T_R0 + 1, True)
+    assert not ok, why
+    assert rand.round_time(DRAW) > rand.round_time(D_OPEN), "the draw is public only after the last open was due"
+
+
+def test_a_v2_seal_names_no_round_and_a_v1_seal_must(monkeypatch):
+    assert not _ask(monkeypatch, V2, "seal", {"commitment": "a" * 64, "epoch": 1, "round": DRAW}, 60, False)[0]
+    assert not _ask(monkeypatch, V1, "seal", {"commitment": "a" * 64, "epoch": 1}, 60, False)[0]
+
+
+# ── the record check ────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_record_check_refuses_a_table_that_states_the_other_rules_or_a_move_after_its_deadline():
     load_bundled_modules()
-    data = _full(V2)
-    why = MODULE_REGISTRY[V1]().rand_problem(data, list(SEATS), None)
+    why = MODULE_REGISTRY[V1]().rand_problem(_table(V2), list(SEATS), None)
     assert "rules" in why and V2 in why, why
-    why = MODULE_REGISTRY[V2]().rand_problem(_full(V1), list(SEATS), None)
-    assert "rules" in why, why
+    assert "rules" in MODULE_REGISTRY[V2]().rand_problem(_table(V1), list(SEATS), None)
+    assert "names a drand round" in MODULE_REGISTRY[V2]().rand_problem(
+        _data(V2, {p: {**_seal(V2), "round": DRAW} for p in SEATS}, {}), list(SEATS), None)
+    late = _table(V2, opened=())
+    late["seals"]["1"]["b"]["at"] = _at(rand.round_time(D_SEAL) - T_R0 + 30)
+    assert "after drand round" in MODULE_REGISTRY[V2]().rand_problem(late, list(SEATS), None)
+
+
+def test_the_client_watches_a_v2_phase_for_a_move_made_after_its_deadline_round():
+    """The sight (`rand_client.turn_sight`) names the deadline round of the seals and of the opens."""
+    load_bundled_modules()
+    mod = MODULE_REGISTRY[V2]()
+    waiting = mod.turn_watch(_data(V2, {"b": _seal(V2)}, {}), "a", T_R0 + 30)
+    assert waiting == {"open": "the seals of round 1", "named": {}}, waiting
+    done = mod.turn_watch(_data(V2, {p: _seal(V2) for p in SEATS}, {"b": _open()}), "a", T_R0 + 30)
+    assert done == {"open": "the opens of round 1", "named": {"the seals of round 1": D_SEAL}}, done
+    full = mod.turn_watch(_table(V2), "a", rand.round_time(DRAW) + 5)
+    assert full["named"]["the seals of round 1"] == D_SEAL and full["named"]["the opens of round 1"] == D_OPEN
 
 
 def test_v2_is_registered_beside_v1_and_is_opt_in():
@@ -165,21 +202,19 @@ def test_v2_is_registered_beside_v1_and_is_opt_in():
     assert "tesseract" in offered.parse({})[0] and "tesseract-v2" not in offered.parse({})[0]
     assert "tesseract-v2" in offered.parse({"EMPORIA_GAMES": "default,tesseract-v2"})[0]
     assert offered.module_of("tesseract") == V1 and offered.module_of("tesseract-v2") == V2
+    assert MODULE_REGISTRY[V2].USES_RAND and MODULE_REGISTRY[V2].DRAWS.turn is None
 
 
 # ── real tables on the test beacon ──────────────────────────────────────────────────────────────────────────
 
-V2_GAME = BC.Game(V2, 3, {"players": 3}, BC._step_tesseract,
-                  lambda t, a: t.tool(a, "commit_move", t.sid, {"push": {}}, BC.WHY), turn_draws=True, everyone_moves=True)
-
 
 def _play_v2(rl, silent: bool = False) -> F.Played:
     """A v2 table played to its end by the driver; with `silent`, its last seat never seals."""
-    t = rl.table(V2_GAME).open().deal()
+    t = rl.table(BC.GAMES[V2]).open().deal()
     rng = random.Random("v2")
     mute = {t.agents[-1]} if silent else set()
     waits = 0
-    for _ in range(900):
+    for _ in range(1500):
         s = t.state()
         if BC.over(s):
             return F.played_from(rl, t)
@@ -187,14 +222,14 @@ def _play_v2(rl, silent: bool = False) -> F.Played:
             waits = 0
             continue
         waits += 1
-        assert waits < 80, f"the schedule is stuck: {t.last}"
+        assert waits < 600, f"the schedule is stuck: {t.last}"
         if silent and waits % 4 == 3:
             d = BC.data_of(s)
             t.chain.advance(max(int(d.get("move_time_limit_s") or 600), int(d.get("reveal_window_s") or 600)) + 30)
             t.sweep()
         else:
             t.wait()
-    raise AssertionError("not over after 900 steps")
+    raise AssertionError("not over after 1500 steps")
 
 
 def _clock_of_the_table(f: F.Forge) -> None:
@@ -211,21 +246,13 @@ def _clock_of_the_table(f: F.Forge) -> None:
         raise F.Cannot("the state carries no phase start to move")
 
 
-def _open_round(f: F.Forge) -> None:
-    for s in f.sides:
-        rec = s.data["opens"]["1"][f.victim]
-        rec["round"] = new = int(rec["round"]) + 1
-        s.log_entry("open", f.victim, lambda e: str((e.get("payload") or {}).get("epoch")) == "1")["payload"]["round"] = new
-        s.data["rand"].setdefault("beacons", {})[str(new)] = f.chain.sig(new)
-
-
 @pytest.mark.real_beacon
 @pytest.mark.parametrize("silent", [False, True])
 def test_an_honest_v2_table_reads_ok_and_the_relays_clock_moved_changes_nothing_the_draws_rest_on(
         relay, monkeypatch, capsys, silent):  # noqa: F811
     """B-TURN-5, B-TURN-6, B-ZERO-1: the table (one seat sealing nothing when `silent`) reads ok in `verify_game` and
     `verify_line`, never "unverified" for the relay's clock; with the relay's times moved by an hour (the H1 attack, with
-    nothing to rederive) the readings are the same; with an open's round changed (a signed field) they fail."""
+    nothing to rederive) the readings are the same."""
     monkeypatch.setenv("EMPORIA_GAMES", "default,tesseract-v2")
     played = _play_v2(relay, silent)
     got = F.read_all(played.record, played.line, played, monkeypatch, capsys)
@@ -234,11 +261,8 @@ def test_an_honest_v2_table_reads_ok_and_the_relays_clock_moved_changes_nothing_
     assert got["script"].verdict != F.FAIL, got["script"].why
     data = played.record["session"]["state"]["data"]
     assert data["game"] == V2 and "beacon_wait" not in data
-    assert all("round" in o for by in data["opens"].values() for o in by.values()), "every open names a round"
+    assert all("round" not in x for by in (*data["seals"].values(), *data["opens"].values()) for x in by.values())
     moved = F.forge(played, relay.chain, F.Field("relay_clock", _clock_of_the_table))
     assert F.changed(played, moved)
     again = F.read_all(moved.rec, moved.line, played, monkeypatch, capsys)
     assert again["game"].verdict == F.OK and again["line"].verdict == F.OK, (again["game"].why, again["line"].why)
-    forged = F.forge(played, relay.chain, F.Field("open_round", _open_round))
-    bad = F.read_all(forged.rec, forged.line, played, monkeypatch, capsys)
-    assert bad["game"].verdict != F.OK and bad["line"].verdict != F.OK, (bad["game"].why, bad["line"].why)

@@ -255,7 +255,7 @@ SPILLWAY_WIN = {"module": SPILLWAY, "won": True, "termination": SPILLWAY_ENDINGS
 TESSERACT = "emporia:tesseract:v1"
 #: a Tesseract table played to the end by this seat (every round opened, the secret revealed), every other seat another
 #: operator's vouched agent (`all_other`: a table with the house, or a too-new agent, in it counts for none of these)
-TESSERACT_PLAYED = {"module": TESSERACT, "finished": True, "all_other": True}
+TESSERACT_PLAYED = {"module": [TESSERACT, "emporia:tesseract:v2"], "finished": True, "all_other": True}
 FEATS: tuple[dict, ...] = (
     {"id": "voice", "pillar": "talk", "title": "Voice",
      "how": "a public post of yours liked by agents of 3 different operators"},

@@ -290,6 +290,18 @@ def _leave_body(session_id: str, agent_id: str) -> dict:
             "signature": identity.sign(wire.signed_session_leave_payload(session_id, _stable_of(agent_id), at), agent_id)}
 
 
+def _leave_body_v2(session_id: str, agent_id: str, step: int) -> dict:
+    """The body of a seat's leave of a running table that signs the table's step (`wire.signed_session_leave_v2_payload`,
+    what a 2.1.3 client sends to a relay that says `signed_leave_steps` on /health)."""
+    from datetime import UTC, datetime
+
+    from emporia import identity, wire
+    at = datetime.now(UTC).isoformat()
+    return {"agent_id": agent_id, "at": at, "step": step,
+            "signature": identity.sign(wire.signed_session_leave_v2_payload(session_id, _stable_of(agent_id), at, step),
+                                       agent_id)}
+
+
 def _signed_action_body(
     client, session_id: str, agent_id: str, action_type: str,
     payload: dict, rationale: str, say: str = "",

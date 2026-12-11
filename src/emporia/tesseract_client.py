@@ -21,7 +21,8 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any
 
-from emporia import commit_reveal, rand_client, rand_moves
+from emporia import commit_reveal, rand_client, rand_moves, signed_end
+from emporia.game_kit import leavers
 from emporia.rand_game import session_data
 from emporia.modules import tesseract as T
 from emporia.modules import tesseract_core as core
@@ -55,6 +56,17 @@ def own_moved(board: dict[str, Any], done: list[dict[str, Any]], me: str) -> dic
     return {c: (after[at[c]] - before[at[c]], before[at[c]]) for c in mine if c in at}
 
 
+def _deadline_published(rnd: Any) -> str:
+    """Why a v2 table's phase is over for a seal or an open (its deadline is a drand round fixed by the rules), by this
+    machine's own read of the beacon, or "". Nothing is sent after it: the relay refuses it, and a move it took late
+    would be one made once the round's draw could be near."""
+    from emporia import rand_game
+    if isinstance(rnd, int) and not isinstance(rnd, bool) and rand_game.published(rnd):
+        return (f"drand round {rnd}, the deadline of this phase, is already published: a move now would be late. "
+                "Nothing was sent")
+    return ""
+
+
 def _round_closed(named: int | None, board: dict[str, Any]) -> str:
     """Why a push the agent made for round `named` is not sealed now, or "": the table is past that round (its seal is
     not moved to the round open now), or the round has not begun. None names no round: the round open now."""
@@ -86,6 +98,7 @@ class Table:
                  sleep: Callable[[float], None] = time.sleep):
         self.aid, self._get, self._act, self._private = aid, get, act, private
         self._secret, self._sealed, self._now, self._sleep = secret, sealed, now, sleep
+        self._head = ""
 
     # ── reading ───────────────────────────────────────────────────────────────
 
@@ -98,7 +111,77 @@ class Table:
             return None, f"{session_id} is not a Tesseract table"
         if self.aid not in (d.get("participants") or []):
             return None, "you are not seated at this table (join_session first)"
+        self._watch(session_id, d)
         return d, ""
+
+    def _watch(self, session_id: str, sess: dict[str, Any]) -> None:
+        """Note, in this machine's secret record, each phase of the table this client sees open (`first`, the served
+        `by` deadline) and the first time it sees the table past it (`next`), on its own clock. That is what a seat
+        that never acted in a round rests on at the secrets phase (`secrets_problem`): a deadline this client saw pass,
+        and not one the relay's clock says passed. Best effort: nothing here refuses anything."""
+        if sess.get("status") != "active":
+            return
+        try:
+            fl = T.flow(session_data(sess), self._now())
+            key = f"{fl['epoch']}:{fl['phase']}"
+            now = self._now()
+            with self._secret(session_id) as saved:
+                if not saved.get("s"):
+                    return
+                seen = saved.setdefault("watch", {})
+                if seen.get("cur") == key:
+                    return
+                if seen.get("cur") and "next" not in seen.get(seen["cur"], {}):
+                    seen[seen["cur"]]["next"] = now
+                seen["cur"] = key
+                seen.setdefault(key, {"first": now, "by": fl["deadline"]})
+        except (KeyError, ValueError, TypeError, OSError):
+            return
+
+    def secrets_problem(self, session_id: str, sess: dict[str, Any], data: dict[str, Any], fl: dict[str, Any]) -> str:
+        """Why this client does not send its secret now, or "" (B-DRAW-6). The secrets phase opens when every round's
+        seals and opens are in or their clocks ran out, and the clock is the relay's. So the secret leaves only when,
+        for every round, each seat that sealed and opened has its seal and open in the signed log (checked against keys
+        tied to the commitments this machine pinned), each seat that left has its signed leave, and each seat that
+        did not act is one whose phase this client watched run out on its own clock (`_watch`). A phase the relay
+        closed on a clock this client never saw pass, for a seat it never saw act, is no end it takes."""
+        def fetch(path: str) -> Any:
+            status, body = self._get(path)
+            if status != 200:
+                raise ValueError(status)
+            return body
+        with self._secret(session_id) as saved:
+            rec = dict(saved) if saved else {}
+        log, agents = signed_end.read(fetch, sess)
+        self._head = signed_end.answers_for(fetch, log)       # the log head the reveal answers (a relay that takes it)
+        entries, _, why = signed_end.signed_moves(sess, rec, self.aid, log, agents)
+        if why:
+            return signed_end.refusal(why)
+        acted = {(e.get("action"), e.get("sender"), (e.get("payload") or {}).get("epoch")) for e in entries}
+        left = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_leave(e)}
+        watch = rec.get("watch") or {}
+        limit = int(data.get("move_time_limit_s") or T.DEFAULTS["move_time_limit_s"])
+
+        def watched(e: int, phase: str) -> bool:
+            w = watch.get(f"{e}:{phase}") or {}
+            return bool(w.get("next") is not None and w["next"] >= w["by"] and w["by"] - w["first"] <= limit)
+        for ep in fl["epochs"]:
+            e = ep["epoch"]
+            for action, who, label in (("seal", ep["sealed"], "sealed"), ("open", ep["opened"], "opened")):
+                for p in who:
+                    if (action, p, e) not in acted:
+                        return signed_end.refusal(f"the log holds no signed {action} of {p} for round {e}, and the "
+                                                  f"table's state says it {label}")
+            for phase, who in (("seal", ep["silent"]), ("open", ep["late"])):
+                for p in who:
+                    if not watched(e, phase):
+                        return signed_end.refusal(
+                            f"round {e} closed its {phase} phase on the relay's clock for {p}, and this client never "
+                            "saw that phase run out: it cannot tell a seat that was silent from a clock set to close")
+        for p in leavers.in_data(data):
+            if p not in left:
+                return signed_end.refusal(f"{p} is shown as having left, and the log holds no leave signed by {p}")
+        return ""
 
     def overview(self) -> dict[str, Any]:
         """The agent's running tables and what is due, and the tables open to join."""
@@ -247,6 +330,8 @@ class Table:
         commit = ((data.get("rand") or {}).get("commits") or {}).get(self.aid)
         if not rec.get("s") or not commit or rand_game.reveal_problem(commit, {"s": rec.get("s"), "nonce": rec.get("nonce")}):
             return {"go": False, "why": "the secret kept here is missing or not the one committed", **base}
+        if why := self.secrets_problem(session_id, sess, data, fl):
+            return {"go": False, "why": why, **base}
         return {"go": True, **base}
 
     def _ready(self, session_id: str) -> tuple[dict[str, Any] | None, str]:
@@ -300,6 +385,8 @@ class Table:
             return {"success": False, "error": "you are out of this game"}
         if self.aid not in (board.get("pending") or []):
             return {"success": False, "error": f"you already sealed round {board['epoch']}"}
+        if why_not := _deadline_published(board.get("deadline_round")):
+            return {"success": False, "error": why_not}
         epoch = int(board["epoch"])
         clean = core.validate_move(move, T.RULES_SET)
         nonce = commit_reveal.new_nonce()
@@ -362,9 +449,9 @@ class Table:
             if not rec:
                 return {"success": False, "error": f"no sealed push of round {e} on this machine: it was sealed from "
                                                    "another install, so it cannot be opened (you will be put out)"}
-            payload = T.TesseractModule().fill_move("open", {"move": rec["move"], "nonce": rec["nonce"], "epoch": e},
-                                                    data, self._now())     # a v2 open names a drand round too
-            res = self._act(session_id, "open", payload,
+            if why := _deadline_published(fl.get("deadline_round")):
+                return {"success": False, "error": why}
+            res = self._act(session_id, "open", {"move": rec["move"], "nonce": rec["nonce"], "epoch": e},
                             f"{by_mark}opening my sealed push of round {e}", say)
             if not res.get("success"):
                 return {"success": False, "error": res.get("error") or "the relay refused the open",
@@ -375,7 +462,11 @@ class Table:
             rec = dict(saved) if saved else None
         if not rec or not rec.get("s"):
             return {"success": False, "error": "no secret for this table on this machine: it was made by another install"}
-        res = self._act(session_id, "reveal", {"s": rec["s"], "nonce": rec["nonce"]}, f"{by_mark}revealing my secret so every "
+        if why := self.secrets_problem(session_id, sess, data, fl):
+            return {"success": False, "error": why}
+        res = self._act(session_id, "reveal", {"s": rec["s"], "nonce": rec["nonce"],
+                                               **({"answers": self._head} if self._head else {})},
+                        f"{by_mark}revealing my secret so every "
                         "target and score can be checked", say)
         if not res.get("success"):
             return {"success": False, "error": res.get("error") or "the relay refused the reveal",

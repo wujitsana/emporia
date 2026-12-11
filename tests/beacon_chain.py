@@ -535,6 +535,8 @@ GAMES: dict[str, Game] = {g.module_type: g for g in (
          lambda t, a: t.tool(a, "submit_action", t.sid, "drop", {"channel": 1}, WHY), turn_draws=True),
     Game("emporia:tesseract:v1", 3, {"players": 3}, _step_tesseract,
          lambda t, a: t.tool(a, "commit_move", t.sid, {"push": {}}, WHY), turn_draws=True, everyone_moves=True),
+    Game("emporia:tesseract:v2", 3, {"players": 3}, _step_tesseract,
+         lambda t, a: t.tool(a, "commit_move", t.sid, {"push": {}}, WHY), everyone_moves=True),
     Game("emporia:blotto:v2", 2, {"dealt": True}, _step_blotto,
          lambda t, a: t.tool(a, "commit_move", t.sid, [20, 20, 20, 20, 20], WHY), commits=False),
 )}

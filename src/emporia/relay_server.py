@@ -4369,6 +4369,11 @@ async def health(request: Request):
         "schema_version": SCHEMA_VERSION,
         # a move sent with an `attempt_key` is made once here: the same key again reads its receipt (move_attempt)
         "attempt_keys": True,
+        # B-DRAW-6: a secret reveal may carry `answers`, the block hash of the log head its client read before sending it
+        "reveal_answers": True,
+        # 2.1.3: a leave of a running table may sign the table's step (`wire.signed_session_leave_v2_payload`); a 2.1.2
+        # relay verifies only the v1 leave, so a client sends the v2 one only where this is true
+        "signed_leave_steps": True,
         # P291: what it runs beyond the core, the same field as on its card
         "relay_modules": _relay_modules(),
         # P276: DM content older than this many days is erased here (0: kept) — archive before then.

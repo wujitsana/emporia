@@ -217,6 +217,11 @@ def _own_hand_problem(sess: dict[str, Any], rec: dict[str, Any], agent_id: str) 
     return "" if own == published else "the hand the result publishes for you is not the one your own secret and the beacon give"
 
 
+def seat_of(commit: Any) -> int:
+    """The seat a stored commitment names, -1 when it names none."""
+    return _seat(commit)
+
+
 def _seat(commit: Any) -> int:
     """The seat a stored commitment names, -1 when it names none."""
     seat = commit.get("seat") if isinstance(commit, dict) else None
@@ -643,7 +648,41 @@ def pin_problem(rec: dict[str, Any], commits: dict[str, Any], agent_id: str) -> 
     others = {p: [c.get("hash"), c.get("beacon_round")] for p, c in commits.items() if p != agent_id}
     pinned = rec.setdefault("pinned", others)
     changed = [p for p, fp in others.items() if pinned.get(p) != fp] + [p for p in pinned if p not in others]
-    return f"the commitment of {', '.join(changed)} is not the one this machine saw when all were in" if changed else ""
+    if changed:
+        return f"the commitment of {', '.join(changed)} is not the one this machine saw when all were in"
+    seats = rec.setdefault("pinned_seats", {p: _seat(c) for p, c in commits.items()})      # (a record from 2.1.2 pins them now)
+    moved = sorted(p for p, c in commits.items() if seats.get(p) != _seat(c))
+    return f"the seat of {', '.join(moved)} is not the one this machine saw when all were in" if moved else ""
+
+
+def signed_seats(rec: dict[str, Any], agent_id: str) -> list[str] | None:
+    """The table's seats in order, from the commitments this machine pinned (each commitment's signed `seat`), with
+    this player's own seat as it signed it: `[name of seat 0, name of seat 1, ...]`, or None when the pinned seats are
+    not exactly 0..n-1 (or nothing was pinned). The one list every turn order and opening is drawn over; the state's
+    own `seats` is the relay's word and is only compared with it (`seats_problem`)."""
+    seats = dict(rec.get("pinned_seats") or {})
+    if rec.get("seen") and isinstance(rec.get("seat"), int) and not isinstance(rec.get("seat"), bool):
+        seats[agent_id] = rec["seat"]
+    if not seats or sorted(seats.values()) != list(range(len(seats))):
+        return None
+    return sorted(seats, key=lambda p: seats[p])
+
+
+def seats_problem(rec: dict[str, Any], data: dict[str, Any], agent_id: str) -> str:
+    """Why the seat list the relay serves in the game's state (`data["seats"]`, which Liar's dice draws its turn order
+    over and Spillway its opening and first mover) is not the one the players signed, or "". A list that is not the
+    pinned commitments' seats (`signed_seats`) in order is a STOP: a permuted list gives the relay any order or first
+    mover while every signature stays true. A state with no list has nothing to compare."""
+    served = data.get("seats")
+    if not isinstance(served, list):
+        return ""
+    signed = signed_seats(rec, agent_id)
+    if signed is None:
+        return "the commitments this machine pinned do not name the seats 0 to n-1 once each"
+    if [str(p) for p in served] != signed:
+        return (f"this relay lists the seats as {served}, and the commitments the players signed seat them as "
+                f"{signed}, so the order of play or the first mover it shows is not the one the beacon gives")
+    return ""
 
 
 def _void_or_stop(why: str, commits: dict[str, Any], now: float) -> dict[str, Any]:
@@ -695,6 +734,8 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     if why := bound_problem(rec, commits, agent_id):
         return _void_or_stop(why, commits, now)
     data = (sess.get("state") or {}).get("data") or {}
+    if why := seats_problem(rec, data, agent_id):      # the seats a draw is taken over are the signed ones
+        return stop_message(why)
     rnd = max(int(c["beacon_round"]) for c in commits.values())
     ready_at = rand.round_time(rnd)
     base = {"round": rnd, "ready_at": datetime.fromtimestamp(ready_at, UTC).isoformat()}

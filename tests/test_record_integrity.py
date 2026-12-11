@@ -420,7 +420,7 @@ def test_a_join_the_relay_did_not_take_keeps_the_secret_it_signed_and_the_table_
     assert kept.rec.get("s") is None and kept.rec[rand_client.SPARE][mine["hash"]]["s"] == mine["s"], "not deleted"
     listed = {"hash": mine["hash"], "seat": mine["seat"], "beacon_round": mine["beacon_round"]}
     revealed = rand_moves.move_plan({**served(DICE), "config": {"rand": {"commits": {"me": listed}}}}, "reveal", {}, T,
-                                    kept, cls=_module(DICE).__class__, check=never)
+                                    kept, cls=_module(DICE).__class__, check=never, ended=lambda rec: "")
     assert revealed == rand_moves.Move({"s": mine["s"], "nonce": mine["nonce"]})
     assert kept.rec["hash"] == mine["hash"] and kept.rec["s"] == mine["s"]
     # a table that lists no such commitment leaves the record as it is

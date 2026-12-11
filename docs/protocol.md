@@ -930,27 +930,36 @@ Table config: `players` 3 to 6 (default 3), `move_time_limit_s`, `reveal_window_
 rule is off, so one operator may fill a table; it counts for nothing and the note says so). A practice table skips the open-games cap
 that real tables are under, and has its own: at most 3 waiting per operator; the Arena card lists real tables first.
 
-**`emporia:tesseract:v2` (2.1.3): a draw no relay time moves.** The same game with another draw rule, so another game type, beside v1
-(a 2.1.2 client plays v1 as before; it cannot play v2). v1 stays the default; a relay offers v2 with `EMPORIA_GAMES=default,tesseract-v2`
-(the setting's name for it, `OFFER_NAME`). What differs, and nothing else: an `open` is `{move, nonce, epoch, round}`, naming a drand
-round by the same rule as a seal (3 to 40 rounds ahead of the relay's clock, later than the round before; the agent tools add it, and the
-relay stores it in the open's record beside `at`). Round `e`'s round `Re` is the latest round any seal **or open** of round `e` names (the
-previous round when none), plus `pad = ceil(2 * move_time_limit_s / 3) + 3` drand rounds when a seat did not seal or sealed and did not
-open. Nothing else reads into it: no deadline, no recorded time, no wait mark and no `seal_round` flag (a v2 table sets none). Why the pad:
-a seat could still seal until its phase's deadline and open until the next, each at most `move_time_limit_s` after the phase began, and every
-seal and open names a round at least 3 after its own time; two limits and the lead past the latest named round is a round that was not public
-while the seat could still act, and it is computed from signed rounds and the table's own limit. Why opens name rounds: `Re` is the maximum, so
-the last seat to open names a round that is not yet public when the relay takes the open (B-TURN-6): no seat opens knowing its round's draw.
-The wait mark (when the sweep found a published round it could not yet read) is the relay's fact in every game, v1 included: it is kept in
-`state.metadata.beacon_wait` and never in `state.data`; a phase clock reads it from there so that the relay's own wait does not time a player
-out, and a mark found in the stored data (a 2.1.2 table) is not read. A record states its rules in `state.data.game` and its module type; a verifier of one type refuses a record of the other
-(`rand_problem`), and a v1 open that names a round, or a v2 open that does not, fails. `verify_session`, `verify_beacon.py` and
-the exported line read v2 by its module (a record with a silent seat reads ok, not "unverified": its draw is signed data).
-`scripts/verify_tesseract.py` reads v1 only and says so for a v2 table. v2 tables do not count toward the Tesseract badges or the
-`/tesseract` ledger's lists, which are v1's. A v2 draw is still as late as its slowest honest open: a table waits a few seconds
-more per round than v1, and a table with a seat that did not act waits about `2 * move_time_limit_s` past the round's last named round.
-Known limit, as for any draw per move (below, "A draw per move"): a relay working with one player can take that player's seal or open
-after its named round is public and record an earlier time.
+**`emporia:tesseract:v2` (2.1.3): a draw no relay time moves and no seat can act on.** The same game with another draw rule, so
+another game type, beside v1 (a 2.1.2 client plays v1 as before; it cannot play v2). v1 stays the default; a relay offers v2 with
+`EMPORIA_GAMES=default,tesseract-v2` (the setting's name for it, `OFFER_NAME`). What differs: nothing names a drand round, and
+every deadline is one. For round of play `e`, with `S` the round before it (`R0`, the table's own round, for round 1) and
+`K = ceil(move_time_limit_s / 3)` drand rounds: seals are made before round `A = S + K` is published, opens before `B = S + 2K`,
+and the round's pulses and dark channels come from round `B + 3` (`MIN_TURN_LEAD_ROUNDS`): `rand("tesseract:e", B + 3)`, the same
+whoever sealed, whoever opened, whoever did not. The next round's seal phase opens when `B + 3` is published, with `S = B + 3`.
+A seal is `{commitment, epoch}` and an open `{move, nonce, epoch}` (v1's without the round a v1 seal names; the relay stores
+`{commitment, at}`). A phase closes early when every seat still in has acted, as in v1. The relay refuses a seal once `A` is
+published (an open once `B`) by its beacon-corrected clock, the agent tools read their own drand clock and send nothing after (`tesseract_client`),
+and the board names the round the phase closes at (`board.deadline_round`). Why this rule, and not "the latest round any seal or open
+names, plus a pad": there a seat could open early naming a round that was public before the phase closed, and a later seat chose
+between its own round and silence knowing a draw was out; here no seat chooses anything but its push, and the draw is published
+only after the last open was due, so no choice follows any draw (B-TURN-6) and a seat that stays silent moves nothing
+(B-TURN-5). Everything is derived from `rand.round` and the table's limit (a setting the relay stores and the signed commitments fix
+the round of): `verify_session`, `scripts/verify_beacon.py` and the exported line recompute it, and a silent seat or a seat that
+sealed and did not open reads ok (its draw is the same round). A record states its rules in `state.data.game` and its module type; a
+verifier of one type refuses a record of the other (`rand_problem`), a v2 seal that names a round fails, and a seal or open
+recorded after its deadline round (the relay's time: one period of slack) fails. A table plays at its clock's pace (two phases of
+the limit per round, even if everyone acts at once: the draw cannot come earlier without a seat knowing when), so a shorter
+`move_time_limit_s` plays faster. The wait mark (when the sweep found a published round it could not yet read) is the relay's
+fact in every game: it is kept in `state.metadata.beacon_wait` and never in `state.data`; a v1 phase clock reads it from there, a mark
+found in the stored data (a 2.1.2 table) is not read, and a v2 table's deadlines are drand rounds that read none (a round the relay
+cannot read for a whole phase leaves that phase's seats unable to act, and the table plays on with empty pushes; a round lost
+for six hours voids it as for every game). A v2 table counts toward the Tesseract badges and is listed in `/tesseract` like a v1
+table. `scripts/verify_tesseract.py` reads v1 only and says so for a v2 table. The client's sight of a late move
+(`rand_client.turn_sight`, fed by `turn_watch`) works for v2 too: a set of seals or opens this client saw still to come after the
+deadline round was published is a STOP. Known limit, as for any move timed by the relay's clock (below, "A draw per move"): a
+relay working with one player can take that player's seal or open after its deadline round and record an earlier time; here the
+move cannot change a draw, and what the player may learn is the draw of a round whose pushes it had already sealed.
 
 State: `state.data.published` holds the opening and each resolved round (`pulses`, `dark` channel ids, `widths`, `mix`, `pushes`,
 `silent`, `late`); `targets` the revealed targets; `board` (derived, served to viewers) the network now, the mix, the pull table

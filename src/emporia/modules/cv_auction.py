@@ -112,7 +112,9 @@ joined later (the last seat first).
 Talk: table chat is on; say what you like about your signal, true or not. Clock: `move_time_limit_s` (default
 600) per phase. A seat that does not commit in time stops the table and counts as a walk-away. Leaving a started
 table: you are out, your bid and your part of the pot leave with you, and the others play on (with two seats
-still in, a forfeit: the other side wins); a walk-away either way. Points only; chance carries nothing of value.
+still in, a forfeit: the other side wins); a walk-away either way. Leaving once your bid is sealed and owed (the
+bid-reveal phase and after) is settled as not revealing: before the bids are shown it is the forfeit of a bid not
+revealed in time, after, a refused secret, your bid staying and costing you what refusing costs. Points only; chance carries nothing of value.
 """
 
     HOW_TO_PLAY = """
@@ -180,8 +182,23 @@ default 600). Every refuser scores minus the top bid, at least -1.
     def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
         """A seat that leaves is out. When it was the only one the commit phase still waited on, the reveal phase opens
         at that moment (`sealed.reveal_mark`)."""
-        return sealed.reveal_mark(state.data, {*leavers.out_of(state.metadata), leaver}, now_ts)
+        mark = sealed.reveal_mark(state.data, {*leavers.out_of(state.metadata), leaver}, now_ts)
+        if state.data.get("phase") in ("reveal", "secrets") and leaver in (state.data.get("commitments") or {}):
+            mark["owed"] = True      # its bid is sealed and owed (or shown): settled as a seat that did not reveal
+        return mark
 
+    @staticmethod
+    def _bids_owed(data: dict[str, Any], metadata: dict[str, Any] | None) -> list[str]:
+        """The seats that left with a sealed bid they had not shown: in the bid-reveal phase each is a seat that did
+        not reveal its bid, and the table is settled as soon as the others have (B-WITHHOLD-6)."""
+        return [p for p, m in leavers.left_of(metadata).items() if m.get("owed") and p not in (data.get("revealed") or {})]
+
+    @staticmethod
+    def _bid_forfeit(data: dict[str, Any], metadata: dict[str, Any] | None, out: list[str]) -> dict[str, Any]:
+        """The result of a bid-reveal phase that ended with `out` not having shown their bids."""
+        seats = (metadata or {}).get("participants", [])
+        everyone = [p for p in seats if p in leavers.active(seats, metadata) or p in out]
+        return final_outcome(None, "draw", "forfeit", out=out, reason=f"{', '.join(out)} did not reveal its bid in time", rating_scores={p: 0.0 if p in out else 0.5 for p in everyone}, points={p: -1 if p in out else 0 for p in everyone}, bids=dict(data["revealed"]))
     def in_play(self, state: SessionState) -> SessionState:
         """The auction without the seats that left (`metadata["left"]`): nobody waits on them, their commitment, bid
         and secret are not counted (the pot is the base value and the parts of the seats still in the game), a phase
@@ -192,15 +209,17 @@ default 600). Every refuser scores minus the top bid, at least -1.
             return state
         d = state.data
         r = d.get("rand") or {}
+        # a seat that left with its bid shown (`owed`) keeps that bid, its commitment and its secret in the count
+        drop = {p for p, m in gone.items() if not m.get("owed")}
         data = {**d, "pending": [p for p in d["pending"] if p not in gone],
-                "commitments": {p: c for p, c in d["commitments"].items() if p not in gone},
-                "revealed": {p: b for p, b in d["revealed"].items() if p not in gone},
-                "rand": {**r, "reveals": {p: v for p, v in (r.get("reveals") or {}).items() if p not in gone}}}
+                "commitments": {p: c for p, c in d["commitments"].items() if p not in drop},
+                "revealed": {p: b for p, b in d["revealed"].items() if p not in drop},
+                "rand": {**r, "reveals": {p: v for p, v in (r.get("reveals") or {}).items() if p not in drop}}}
         active = leavers.active(state.metadata.get("participants", []), state.metadata)
         if data["phase"] == "commit" and not data["pending"]:
             opened = next((m["reveal_opened_at"] for m in gone.values() if m.get("reveal_opened_at")), d["phase_started_at"])
             sealed.open_phase(data, "reveal", active, "phase_started_at", opened)
-        elif data["phase"] == "reveal" and not data["pending"]:
+        elif data["phase"] == "reveal" and not data["pending"] and not self._bids_owed(data, state.metadata):
             data.update(phase="secrets", pending=[p for p in active if p not in data["rand"]["reveals"]],
                         ended={"how": "bids_in"}, reveal_by=rand_game.reveal_deadline(r.get("round"), d["reveal_window_s"]))
         return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
@@ -274,7 +293,7 @@ default 600). Every refuser scores minus the top bid, at least -1.
                     sealed.open_phase(data, "reveal", participants, "phase_started_at", clock.now().isoformat())
             else:
                 data["revealed"][me] = payload["move"]
-                if not data["pending"]:
+                if not data["pending"] and not self._bids_owed(data, state.metadata):
                     data.update(phase="secrets", pending=list(participants), ended={"how": "bids_in"},
                                 reveal_by=rand_game.reveal_deadline(data["rand"].get("round"), data["reveal_window_s"]))
         new_state = SessionState(data=data, current_agent=(data["pending"] or participants)[0],
@@ -319,6 +338,29 @@ default 600). Every refuser scores minus the top bid, at least -1.
     def own_published(self, data: dict[str, Any], scope: str, seat: int, sig: bytes, s: bytes) -> Any:
         """What the result publishes as this player's value (`values[me]`), computed from its own secret: its signal."""
         return base_value(scope, sig) + part(scope, seat, sig, s, data["spread"])
+
+    def signed_end_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before its secret leaves (B-DRAW-6): why the bidding is not shown to have ended, or "".
+        `entries` are the log's moves whose signatures this client checked (a seat's signed leave among them). The
+        secrets are owed once every seat still in the game has a signed commit and a signed reveal of its bid: a
+        phase that closed on the relay's clock for a seat that never acted is not an end this client takes."""
+        gone = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_leave(e)}
+        committed = {e["sender"] for e in entries if e.get("action") == "commit"}
+        opened = {e["sender"] for e in entries
+                  if e.get("action") == "reveal" and isinstance(e.get("payload"), dict) and "s" not in e["payload"]}
+        missing = [p for p in seats if p not in gone and not (p in committed and p in opened)]
+        return (f"the signed log holds no commit and revealed bid of {', '.join(missing)}: nothing shows the bidding "
+                "ended by the players' own moves") if missing else ""
+
+    def signed_commits_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before it opens its sealed bid (B-DRAW-6): why the reveal phase is not shown to have
+        opened by the players' own moves, or "". Every seat that has not left has a signed commit in the log: a relay
+        that serves the reveal phase before a partner has committed would otherwise learn the bid first."""
+        gone = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_leave(e)}
+        committed = {e["sender"] for e in entries if e.get("action") == "commit"}
+        missing = [p for p in seats if p not in gone and p not in committed]
+        return (f"the signed log holds no commit of {', '.join(missing)}: the reveal phase is not shown to have "
+                "opened") if missing else ""
 
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
         """`(why, n)`: the sealed bids (each player's commitment and, once opened, its bid), the secrets' reveals and
@@ -369,11 +411,15 @@ default 600). Every refuser scores minus the top bid, at least -1.
     def _settle(self, data: dict[str, Any], participants: list[str],
                 metadata: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
         r = data["rand"]
-        gone = leavers.left_of(metadata)               # a seat that left: no bid, no secret, no part of the pot
-        everyone, participants = participants, leavers.active(participants, metadata)
+        marks = leavers.left_of(metadata)
+        # a seat that left: no bid, no secret, no part of the pot. One that left with its bid shown (`owed`) stays in
+        # the count as a seat that has not revealed its secret: leaving is never better than refusing (B-WITHHOLD-6)
+        owed = {p for p, m in marks.items() if m.get("owed")}
+        gone = {p: m for p, m in marks.items() if p not in owed}
+        everyone, participants = participants, [p for p in participants if p not in gone]
         revealed = [p for p in participants if p in (r.get("reveals") or {})]
         late = clock.now() > datetime.fromisoformat(data["reveal_by"])
-        if len(revealed) < len(participants) and not late:
+        if [p for p in participants if p not in revealed and p not in owed] and not late:
             return False, {}
         bids = {p: b for p, b in data["revealed"].items() if p not in gone}
         base: dict[str, Any] = {"bids": bids}
@@ -420,10 +466,11 @@ default 600). Every refuser scores minus the top bid, at least -1.
             return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", bids={})
         if data.get("ended"):
             return self._settle(data, participants, state.metadata)
+        owed = self._bids_owed(data, state.metadata) if data.get("phase") == "reveal" else []
+        if owed and not data["pending"]:      # the seats that left with a sealed bid are the only ones not to show it
+            return True, self._bid_forfeit(data, state.metadata, owed)
         if clock.time_left(data, "move_time_limit_s", "phase_started_at") >= 0:
             return False, {}
         if data["phase"] == "commit":
             return True, final_outcome(None, "draw", "timeout", reason=f"{', '.join(data['pending'])} did not commit in time: no auction", bids={})
-        out = list(data["pending"])
-        active = leavers.active(participants, state.metadata)
-        return True, final_outcome(None, "draw", "forfeit", out=out, reason=f"{', '.join(out)} did not reveal its bid in time", rating_scores={p: 0.0 if p in out else 0.5 for p in active}, points={p: -1 if p in out else 0 for p in active}, bids=dict(data["revealed"]))
+        return True, self._bid_forfeit(data, state.metadata, [*data["pending"], *owed])

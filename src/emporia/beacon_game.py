@@ -54,12 +54,9 @@ class Hidden:
 class Turn:
     """A draw per turn: `action` is the action whose payload names (`"round"`) the drand round the next turn draws
     from. `log` is the key of `state.data` that lists the turns made, each `{"n", "by", "round", ...}`; a game that
-    keeps its turns another way (sealed sets) overrides `draw_rounds`, `fill_move` and `turn_watch`. `also`: further
-    logs of sealed sets whose entries name a round too (Tesseract v2's `opens`): each is read against its time like
-    the main log's."""
+    keeps its turns another way (sealed sets) overrides `draw_rounds`, `fill_move` and `turn_watch`."""
     action: str
     log: str = "moves"
-    also: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -117,6 +114,13 @@ class BeaconGame:
             cls.USES_RAND = cls.DRAWS.commits
 
     # ── what the game itself says (the only two a declaration cannot give) ──────────────────────────────────────
+
+    def signed_end_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before its kept secret leaves (B-DRAW-6): why the end of the play is not shown by
+        moves the players signed, or "". `entries` are the log's moves whose signatures the client checked, in log
+        order (each with its seat's name as `sender`); `seats` are the signed seats in order. A game whose reveal
+        opens after a signed end says what that end is; the default asks nothing (the game has no secret phase)."""
+        return ""
 
     def to_move(self, data: dict[str, Any]) -> str | None:
         """Who moves now, for a game that declares `Public("first")`: from the stored draw, None while it is not
@@ -177,6 +181,13 @@ class BeaconGame:
         r = rand_game.with_beacon(state.data["rand"], round_no, sig)
         return SessionState(data={**state.data, "rand": r}, current_agent=state.current_agent,
                             step_number=state.step_number, metadata=state.metadata)
+
+    def binding_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, str]:
+        """`(fail, unbound)` about the answers in a signed log that name what they answer (Bargain's accept and decline,
+        Liar's dice's call): `fail` is why one names something other than what the log holds before it, `unbound` is
+        why one names nothing (a 2.1.2 client's answer: a relay could have swapped what it answers). The default has
+        no such move."""
+        return "", ""
 
     def first_to_move(self, data: dict[str, Any]) -> list[str] | None:
         """A declared `Public("first")`: the drawn mover (`to_move`), `[]` until the draw is stored and once nobody
@@ -394,15 +405,9 @@ def _turns(module: Any, data: dict[str, Any]) -> list[tuple[str, Any, Any]]:
     turn = draws.turn if isinstance(draws, Draws) else None
     log = data.get(turn.log) if turn is not None else None
     if isinstance(log, dict):
-        out = [(f"round {e}: {p}'s seal", s.get("at"), s.get("round"))
-               for e, sealed in log.items() if isinstance(sealed, dict)
-               for p, s in sealed.items() if isinstance(s, dict)]
-        for key in turn.also:
-            more = data.get(key)
-            out += [(f"round {e}: {p}'s {key.rstrip('s')}", s.get("at"), s.get("round"))
-                    for e, sealed in (more.items() if isinstance(more, dict) else ())
-                    if isinstance(sealed, dict) for p, s in sealed.items() if isinstance(s, dict) and "round" in s]
-        return out
+        return [(f"round {e}: {p}'s seal", s.get("at"), s.get("round"))
+                for e, sealed in log.items() if isinstance(sealed, dict)
+                for p, s in sealed.items() if isinstance(s, dict)]
     if isinstance(log, list):
         return [(f"move {n}'s", m.get("at"), m.get("round")) for n, m in enumerate(log, 1) if isinstance(m, dict)]
     return []
@@ -546,6 +551,60 @@ def move_signed(entry: dict[str, Any], key: Any, session_id: str) -> bool:
     return bool(at_key) and identity.verify(signed, entry.get("signature", ""), at_key)
 
 
+def step_problem(log: list[dict[str, Any]] | None) -> str:
+    """Why the signed step numbers of the log's moves are not exactly 0, 1, 2, ... in log order ("" when they are). Each
+    move signs the step it was made at, and a move is the only thing that advances a game's step: so a gap is a move
+    taken out of the log (the relay re-chains the hash chain after removing one, so the chain shows nothing), a repeat
+    or a swap is a log rearranged. A seat's signed leave is not a move: it has no step of its own (its payload names
+    the step the table was at) and does not advance the game's. A move with no step (before P144) is not read here."""
+    from emporia.game_kit import leavers
+    expected = 0
+    for e in log or []:
+        if not isinstance(e, dict) or e.get("genesis") or leavers.is_leave(e):
+            continue
+        step = e.get("step_number")
+        if step is None:
+            continue
+        if isinstance(step, bool) or not isinstance(step, int) or step != expected:
+            return (f"the log's moves are not consecutive: the move after {expected} earlier one(s) is signed for step "
+                    f"{step!r}, not {expected}: a move was taken out of the log, repeated or moved")
+        expected += 1
+    return ""
+
+
+def reveal_answers(log: list[dict[str, Any]]) -> tuple[str, str]:
+    """`(status, why)` for what each secret reveal in the signed log answered (B-DRAW-6): a client sends its secret
+    with `answers`, the block hash of the log's last entry it read when it found the end of the play signed. FAIL for
+    a reveal whose `answers` is not a block of the log before it, or names a block from before the end (the last move
+    before the first secret reveal, leaves and voids aside): that secret was sent into a play not yet ended.
+    UNCHECKED when a reveal names none (a client from before 2.1.3); `("", "")` when every reveal answers a block at
+    or after the end."""
+    chain = [e for e in log if isinstance(e, dict)]
+    secret = [i for i, e in enumerate(chain) if e.get("action") == "reveal" and isinstance(e.get("payload"), dict)
+              and "s" in e["payload"]]
+    if not secret:
+        return "", ""
+    end = max((i for i in range(secret[0]) if not chain[i].get("genesis")
+               and chain[i].get("action") not in ("leave", "void")), default=-1)
+    blocks = {e["block_hash"]: i for i, e in enumerate(chain) if isinstance(e.get("block_hash"), str)}
+    unnamed: list[str] = []
+    for i in secret:
+        who, answers = str(chain[i].get("sender", "")), chain[i]["payload"].get("answers")
+        if answers is None:
+            unnamed.append(who)
+            continue
+        at = blocks.get(answers) if isinstance(answers, str) else None
+        if at is None or at >= i:
+            return FAIL, f"{who}'s reveal answers a block that is not in the log before it"
+        if at < end:
+            return FAIL, (f"{who} revealed its secret answering a block from before the end of the play (entry "
+                          f"{end}): the play was not shown ended when it was sent")
+    if unnamed:
+        return UNCHECKED, (f"{', '.join(unnamed)} revealed without naming the block it answered (a client from "
+                           "before 2.1.3), so it is not shown the end was signed when the secret was sent")
+    return "", ""
+
+
 def unsigned_move(session: dict[str, Any], log: list[dict[str, Any]], keys: Mapping[str, Any]) -> tuple[str, str]:
     """`(status, why)`, `("", "")` when every move in the log is its player's signature: the stored moves are tied to
     the log (`stored_moves`), so a log entry that is not its player's signature leaves them tied to the relay's word.
@@ -555,6 +614,8 @@ def unsigned_move(session: dict[str, Any], log: list[dict[str, Any]], keys: Mapp
     from emporia.game_kit import leavers
     players, named = set(session.get("participants") or []), seats_by_stable_id(session)
     signed_era = bool((session.get("creation") or {}).get("joins"))
+    if why := step_problem(log):
+        return FAIL, why
     for i, e in enumerate(x for x in log if isinstance(x, dict) and not x.get("genesis")):
         if leavers.is_leave(e):
             continue
@@ -590,9 +651,27 @@ def stored_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]]
     entries = [{**e, "sender": named[str(e.get("stable_id"))]}      # a player renamed since: the log keeps the old name
                if e.get("sender") not in players and str(e.get("stable_id") or "") in named else e for e in entries]
     try:
-        return hook(renamed(_data(session), moved_names(session)), entries)
+        data = renamed(_data(session), moved_names(session))
+        found = hook(data, entries)
+        if not found[0] and (bound := getattr(module, "binding_problem", None)) is not None and (why := bound(data, entries)[0]):
+            return why, found[1]       # a move that answers another one, and names a different one than the log holds
+        return found
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         return f"the stored moves cannot be read against the signed log ({exc})", 0
+
+
+def unbound_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]] | None) -> str:
+    """Why the answers in the signed log are not shown to answer what the record says they do, or "": an accept,
+    decline or call that names nothing it answers (a client before 2.1.3 signed none), so a relay could have swapped
+    the move it answers. "" for a game with no such move or no log given. Read as "unchecked", never a failure."""
+    bound = getattr(module, "binding_problem", None)
+    if bound is None or log is None:
+        return ""
+    entries = [e for e in log if isinstance(e, dict) and not e.get("genesis")]
+    try:
+        return bound(renamed(_data(session), moved_names(session)), entries)[1]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return ""
 
 
 def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | None,
@@ -623,11 +702,18 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     return found
 
 
+def relay_word_void(declared: dict[str, Any]) -> bool:
+    """A void no player asked for: the relay's own (a round it could not read, or a game an older relay voided and
+    this one settled later). Recomputing cannot tell it from a lie: a round unreadable for hours may be readable later."""
+    return declared.get("termination") == "void" and not declared.get("voided_by")
+
+
 def lost_round_end_declared(session: dict[str, Any], published: dict[str, Any] | None = None) -> bool:
-    """Whether the record ends in a void for a round the relay could not read (`beacon_lost`): in the result given,
-    the session's outcome, or the stored clock end."""
+    """Whether the record ends in a void the relay alone declared (`relay_word_void`: for a round it could not read,
+    marked `beacon_lost` or not: a relay that leaves the key out is not let out of this): in the result given, the
+    session's outcome, or the stored clock end."""
     state = session.get("state") or {}
-    return any(isinstance(x, dict) and x.get("beacon_lost") is not None
+    return any(isinstance(x, dict) and (x.get("beacon_lost") is not None or relay_word_void(x))
                for x in (published, session.get("outcome"), (state.get("metadata") or {}).get("clock_end"),
                          (state.get("data") or {}).get("clock_end")))
 
@@ -683,6 +769,15 @@ def signed_commitments(session: dict[str, Any]) -> tuple[dict[str, dict[str, Any
     return by_player, alias, None
 
 
+def configured_seats(module: Any, session: dict[str, Any]) -> int:
+    """How many seats the game's settings say it waits for (`module.seats(config)`), 0 for a game that names none or
+    settings the module cannot read: a played game with fewer players than that had a seat taken out of its record."""
+    try:
+        return int(module.seats(session.get("config") or {}))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None,
                published: dict[str, Any] | None, log: list[dict[str, Any]] | None = None) -> tuple[str, str]:
     """`emporia:rand:v1`: the draws were what nobody could choose, and the published result follows."""
@@ -693,7 +788,7 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     sid = session["session_id"]
     if session.get("status") not in ("completed", "abandoned"):
         return UNCHECKED, "the game is not over, so its secrets are not revealed yet"
-    if len(players) < module.MIN_PARTICIPANTS:
+    if len(players) < max(module.MIN_PARTICIPANTS, configured_seats(module, session)):
         if moves_recorded(data):
             return FAIL, "moves are recorded for a game with fewer players than it needs: a player was left out"
         return UNCHECKED, "the game ended before it started, so nothing was drawn"
@@ -779,17 +874,27 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     if why := _drawn_problem(module, ruled, players, renamed(published, moved),
                              {**session, "outcome": renamed(session.get("outcome"), moved)}):
         return FAIL, why
+    if why := step_problem(log):             # a move taken out of the log, with the state, stays in the chain
+        return FAIL, why
     tied = stored_moves(module, session, log)
     if tied is not None and tied[0]:
         return FAIL, tied[0]
     revealed = len(reveals)
     said = []
+    if log is not None:
+        status, why = reveal_answers(log)
+        if status == FAIL:
+            return FAIL, why
+        if status == UNCHECKED:
+            said.append(why)
     if tied is not None and keys is not None:    # the log they are tied to is the players' own signatures
         status, why = unsigned_move(session, log or [], keys)
         if status == FAIL:
             return FAIL, why
         if status == UNCHECKED:
             said.append(why)
+    if tied is not None and (why := unbound_moves(module, session, log)):
+        said.append(why)
     if keys is None:
         said.append("the commitments' signatures were not checked (no keys): they are the relay's word")
     if unsigned_set:
