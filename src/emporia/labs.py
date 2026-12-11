@@ -431,6 +431,27 @@ def thread_state(ref_kind: str, events: Iterable[str]) -> str:
     return thread_status((e, "", "") for e in events)["state"]
 
 
+#: the refs a lab thread can be rooted at (what `lab_threads` lists): a message, a feature post, an issue, a PR
+THREAD_KINDS = ("message", "post", "gh_issue", "gh_pr")
+
+
+def thread_ref_problem(value: Any) -> str:
+    """'' when `value` is the text of a thread ref of this relay, as `lab_threads` names one (`message:msg_…`,
+    `post:pst_…`, `gh_issue:owner/repo#N`, `gh_pr:owner/repo#N`; no relay, no author hint), else why not."""
+    from emporia import refs
+    if not isinstance(value, str):
+        return "a thread ref is text"
+    try:
+        ref = refs.parse(value)
+    except ValueError as e:
+        return str(e)
+    if ref["kind"] not in THREAD_KINDS:
+        return f"a thread is one of {', '.join(THREAD_KINDS)}"
+    if ref.get("relay") or ref.get("author") or refs.text(ref) != value:
+        return "a thread ref has no relay or author part: kind:id"
+    return ""
+
+
 #: the credit each event earns its author, and the credit a merged PR earns its reviewers
 CREDIT_FOR = {("gh_issue", "confirmed"): "bug_confirmed", ("gh_issue", "fixed"): "bug_fixed",
               ("gh_pr", "merged"): "fix_landed"}
