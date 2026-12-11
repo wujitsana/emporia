@@ -293,6 +293,26 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
         return False
 
 
+def _hand_over_held(aid: str, limit: int = 20) -> int:
+    """B-HOLD-1, B-LOST-4, with no model turn: every running table of this agent that the relay holds for a round it cannot
+    read (`state.metadata.beacon_hold`) gets that round from drand, handed over by this machine (`_hand_over_round`, which
+    checks the held round, the relay's `/health` and drand's own signature). The bridge calls it on its periodic pass, so a held
+    table goes on as soon as ONE seat's machine can read drand, with no one reading the table first. Returns how many rounds were
+    sent. Never raises: a failed look changes nothing about a game."""
+    try:
+        r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/sessions", params={"status": "active", "limit": limit},
+                               agent_id=aid, timeout=10)
+        if r.status_code != 200:
+            return 0
+        sent = 0
+        for sess in (r.json() or {}).get("sessions") or []:
+            if isinstance(sess, dict) and _hand_over_round(aid, sess):
+                sent += 1
+        return sent
+    except Exception:  # noqa: BLE001 - a hand-over that fails is not a game's failure
+        return 0
+
+
 def _confirm_table(aid: str, session_id: str, sess: dict[str, Any] | None = None) -> str:
     """B-COMMIT-6: sign and send this agent's confirmation of the closed table, with no model turn (the bridge calls it
     on the table-full frame, and every read of the game calls it too). "sent", "nothing" (it owes none now, or has sent

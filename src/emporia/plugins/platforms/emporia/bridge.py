@@ -184,7 +184,8 @@ def build_autoreveal(relay_url: str, agent_id: str):
                                  confirm=lambda sid: server()._confirm_table(agent_id, sid),
                                  landed=lambda sid: server()._note_head(agent_id, sid),
                                  reveal=lambda sid: server()._reveal_secret(agent_id, sid),
-                                 lapse=lambda sid: server()._sign_lapse(agent_id, sid))
+                                 lapse=lambda sid: server()._sign_lapse(agent_id, sid),
+                                 held=lambda: server()._hand_over_held(agent_id))
 
 
 def build_witness(relay_url: str, hermes_home: str | None = None):

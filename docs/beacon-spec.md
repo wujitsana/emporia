@@ -547,7 +547,10 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   clocks stand still: nobody is timed out for the relay's wait.
 - **Enforced by:** relay.
 - **Code:** `beacon_game.py:268-292`, `routes/sessions/sweeps.py:23-50,66-71`, `rand_game.py:322-334`.
-- **Status:** holds
+- **Status:** holds. With the 72-hour give-up (B-LOST-1) a held table may now stand still for up to three days instead of six
+  hours, and its clocks stand still all that time; what keeps that from being a long freeze is B-LOST-4: the bridge of ANY seat
+  that can read drand hands the round over within `HELD_LOOK_EVERY_S` (2 minutes), and the hold ends. A seat with no bridge hands
+  it over on its next read of the table, as before. The hold is still the relay's fact (B-HOLD-2) and still never decides a draw.
 
 ### B-HOLD-2
 - **Rule:** The mark of a wait is the relay's fact: it is kept in `state.metadata`, never in `state.data`, and no
@@ -602,10 +605,13 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   game ends as a void with no loser that names the round.
 - **Enforced by:** relay.
 - **Code:** `rand_game.py:297-314`, `round_gate.py:84-86`, `beacon_game.py:257-262`, `routes/sessions/sweeps.py:73-75`.
-- **Status:** holds
+- **Status:** holds (re-read against the 72 hours: a void now needs a table standing still for three days with no seat's machine able to
+  read the round, which B-LOST-4's bridge hand-over makes nearly only a drand outage the whole network shares; every seat's
+  signed agreement to such a void reads ok, B-LOST-7)
 
 ### B-LOST-2
-- **Rule:** A lost-round void is the relay's word: every record that ends in one reads "unverified", never "ok".
+- **Rule:** A lost-round void is the relay's word: every record that ends in one reads "unverified", never "ok" (except a void
+  every seat signed, B-LOST-7).
 - **Enforced by:** verifier.
 - **Code:** `verify.py:229-263`, `beacon_game.py:470-471,512-515`.
 - **Status:** holds (a lost-round void, dealt Blotto's included, reads "unverified" in `check_record` whatever else holds, and any void no player asked for, with or without the `beacon_lost` key; B-LOST-3 fails one whose round the record or a signed entry carries)
@@ -625,8 +631,8 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Enforced by:** relay, client, verifier.
 - **Code:** `wire.py` (`signed_round_proof_payload`), `signing.py` (kind `round-proof`),
   `routes/sessions/round_proofs.py` (`POST /sessions/{id}/round`; `/health` says `round_proofs`), `beacon_game.py`
-  (`lost_round_disproof`).
-- **Status:** holds (the relay keeps a verified signature a player hands it, reads the round from it and logs the signed act in the hash-chained public log, where a relay cannot drop it; `verify` checks each such entry's signature and drand's signature, and the record check FAILs a void for a round at or below one a player held; a client hands a held round over by itself, from its read of the table, to a relay whose `/health` says `round_proofs`). Not done: the relay's own record of a newer round it read itself, and the bridge's AutoReveal does not look for held tables (the read path does).
+  (`lost_round_disproof`), `autoreveal.py` (`hand_over_held`), `mcp_tools/sessions.py` (`_hand_over_held`, `_hand_over_round`).
+- **Status:** holds (the relay keeps a verified signature a player hands it, reads the round from it and logs the signed act in the hash-chained public log, where a relay cannot drop it; `verify` checks each such entry's signature and drand's signature, and the record check FAILs a void for a round at or below one a player held; a client hands a held round over by itself, from its read of the table, to a relay whose `/health` says `round_proofs`). The bridge hands a held table its round by itself (`autoreveal.AutoReveal.hand_over_held`, `mcp_tools.sessions._hand_over_held`: one listing of the agent's own running tables every two minutes at most, each held one given to the same `_hand_over_round` the read path calls, so the same checks and the same drand-only signature apply), with no model turn and nothing to read first. Not done: the relay's own record of a newer round it read itself.
 
 ### B-LOST-5
 - **Rule:** An active table that has drawn nothing always names the round it waits on, so it can always end.
