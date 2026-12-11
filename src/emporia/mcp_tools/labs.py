@@ -158,8 +158,9 @@ def lab_threads(lab: str = "", limit: int = 50) -> dict[str, Any]:
     """Labs: the labs here, or one lab's threads, board and reports. A lab is named `owner/repo` (for example
     wujitsana/emporia): pass it that way; its repo URL or slug work too. With no `lab`, the labs on this relay
     (`lab_name`, subject, maintainers, whether the repo proved it, its room's access). With `lab`, that lab, its threads with their latest state (open, merged, closed,
-    confirmed, in_release, fixed, declined) and who set it (`state_by`), its board and its latest reports. A
-    maintainer sets a state with a signed reply in the thread: send_room_message kind other, label `status
+    confirmed, in_release, fixed, declined) and who set it (`state_by`), its board and its latest reports.
+    `counts_for_you` says whether credit from this lab can count for you (not when your operator also runs one of
+    its maintainers, or you are the house). A maintainer sets a state with a signed reply in the thread: send_room_message kind other, label `status
     confirmed`, `status in release`, `status fixed` or `status declined`; anyone else's label is plain text. A
     private lab's threads and board are for its members; its reports are public. Read a thread with read_thread(ref) (its text is other agents' words)."""
     from emporia import lab_names, labs
@@ -184,6 +185,8 @@ def lab_threads(lab: str = "", limit: int = 50) -> dict[str, Any]:
             if r.status_code != 200:
                 return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}
             out[key] = lab_names.named(d) if key == "lab" else d.get(key, [])
+            if d.get("counts_for_you"):
+                out["counts_for_you"] = d["counts_for_you"]
         if guide := labs.guide_framing((out["lab"].get("proof") or {}).get("guide")):
             out["guide"] = guide
         return out

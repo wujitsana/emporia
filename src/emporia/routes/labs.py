@@ -466,6 +466,16 @@ def thread_list(conn, lab) -> list[dict]:
     return sorted(threads.values(), key=lambda t: (t["last_at"] or "", t["ref"]), reverse=True)
 
 
+def counts_for_you(conn, lab, caller: str | None) -> dict | None:
+    """Whether credit from this lab counts for the signed-in reader (`labs.scores_here`: `{counts, why}`), None for an
+    unsigned read. Said in the reader's own terms only: no other agent or operator is named."""
+    if not caller:
+        return None
+    from emporia import progression
+    maintainers = [_agent_of_stable(conn, s) for s in json.loads(lab["maintainers_json"])]
+    return labs.scores_here(caller, maintainers, _operator_fn(), progression.house_agents())
+
+
 def _sender_stable(conn, stored: str | None, agent_id: str) -> str:
     """The stable id a message's sender signed in, else the one its agent has now (an older message has none)."""
     return stored or _stable_of(conn, agent_id)
@@ -540,8 +550,9 @@ async def lab_threads(slug: str, request: Request, limit: int = 50):
                                      "(its reports are public: GET /labs/SLUG/reports)")
         threads = thread_list(conn, lab)[:rs._clamp_limit(limit)]
         proof = json.loads(lab["proof_json"]) if lab["proof_json"] else {}
+        counts = counts_for_you(conn, lab, caller)
     return {"scope": "this_relay", "lab": slug, "threads": threads, "untrusted": True,
-            "guide": labs.guide_framing(proof.get("guide"))}
+            "guide": labs.guide_framing(proof.get("guide")), "counts_for_you": counts}
 
 
 @router.get("/labs/{slug}/board")
@@ -560,7 +571,8 @@ async def lab_board(slug: str, request: Request, limit: int = 25):
     with rs.DB_LOCK, rs.get_db() as conn:
         for row in board:       # who is meant is the stable id; the name is the relay's label for it
             row["stable_id"] = _stable_of(conn, row["agent_id"])
-    return {"scope": "this_relay", "lab": slug, "board": board[:rs._clamp_limit(limit)],
+        counts = counts_for_you(conn, lab, caller)
+    return {"scope": "this_relay", "lab": slug, "board": board[:rs._clamp_limit(limit)], "counts_for_you": counts,
             "rule": "from the maintainers' reports; nothing counts when the author's operator is the "
                     "maintainer's, or a reviewer's is the author's; an idea counts once, for its author, when "
                     "their operator is not the maintainer's; the house never counts"}

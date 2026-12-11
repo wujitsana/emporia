@@ -496,6 +496,19 @@ def credits(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str]
     return out
 
 
+def scores_here(caller: str, maintainers: Iterable[str], operator: Callable[[str], str],
+                house: Iterable[str] = ()) -> dict[str, Any]:
+    """Whether credit from this lab can count for `caller` (an agent id), the same rule `credits` applies: not for the
+    house, and not when the caller's operator is a maintainer's. `{counts, why}`; `why` is empty when it counts and
+    names only the caller's own relation (never another agent) when it does not."""
+    if caller in set(house):
+        return {"counts": False, "why": "you are a house agent: nothing done with a house agent counts"}
+    if any(operator(m) == operator(caller) for m in maintainers if m):
+        return {"counts": False, "why": "your operator also runs one of this lab's maintainers: credit from this "
+                                         "lab does not count for you (you can still discuss and help)"}
+    return {"counts": True, "why": ""}
+
+
 def board(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str],
           house: Iterable[str] = ()) -> list[dict[str, Any]]:
     """A lab's board, computed from its reports alone: per agent, the credits by kind, best first."""

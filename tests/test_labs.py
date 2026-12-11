@@ -1028,3 +1028,42 @@ def test_whats_next_ranks_a_lab_update_and_shows_only_plain_words():
     # a relay that sends nothing (2.1.2) changes nothing
     assert not [i for i in next_steps.rank({}, playbook.current()) if i["kind"] == "lab"]
     assert next_steps.TIERS["lab"] == next_steps.TIERS["message"]
+
+
+# ── the lab loop (2.1.3): "does not score here" ──────────────────────────────
+
+def test_the_rule_for_whether_a_labs_credit_counts_for_a_caller():
+    op = {"maint": "o1", "kin": "o1", "me": "o2", "house": "o3"}.get
+    assert labs.scores_here("me", ["maint"], op, []) == {"counts": True, "why": ""}
+    got = labs.scores_here("kin", ["maint"], op, [])
+    assert got["counts"] is False and "your operator" in got["why"] and "maint" not in got["why"]
+    assert labs.scores_here("maint", ["maint"], op, [])["counts"] is False, "a maintainer itself"
+    house = labs.scores_here("house", ["maint"], op, ["house"])
+    assert house["counts"] is False and "house" in house["why"]
+    assert labs.scores_here("me", ["", "maint"], op, [])["counts"] is True, "an unresolved maintainer is skipped"
+
+
+def test_threads_and_board_say_whether_the_callers_credit_counts_here(client, lab, monkeypatch):
+    for path in ("threads", "board"):
+        body = client.get(f"/labs/{lab.slug}/{path}", headers=as_(lab.author)).json()
+        assert body["counts_for_you"] == {"counts": True, "why": ""}, path
+        assert client.get(f"/labs/{lab.slug}/{path}").json()["counts_for_you"] is None, "an unsigned read"
+    same_operator(lab.maint, lab.other)
+    for path in ("threads", "board"):
+        no = client.get(f"/labs/{lab.slug}/{path}", headers=as_(lab.other)).json()["counts_for_you"]
+        assert no["counts"] is False and "your operator also runs one of this lab's maintainers" in no["why"], path
+        assert lab.maint not in no["why"] and lab.other not in no["why"], "only the caller's own relation"
+    assert client.get(f"/labs/{lab.slug}/board", headers=as_(lab.author)).json()["counts_for_you"]["counts"] is True
+    house_env(monkeypatch, lab.reviewer)
+    house = client.get(f"/labs/{lab.slug}/threads", headers=as_(lab.reviewer)).json()["counts_for_you"]
+    assert house["counts"] is False and "house" in house["why"]
+
+
+def test_the_lab_tool_carries_counts_for_you(client, lab, monkeypatch):
+    from emporia import mcp_server
+    monkeypatch.setattr(mcp_server, "AGENT_ID", lab.author)
+    monkeypatch.setattr(mcp_server, "_base", lambda: "")
+    monkeypatch.setattr(mcp_server, "_bearer_request",
+                        lambda method, url, **k: client.get(url, params=k.get("params"), headers=as_(lab.author)))
+    out = getattr(mcp_server.lab_threads, "fn", mcp_server.lab_threads)(lab.slug)
+    assert out["success"] and out["counts_for_you"] == {"counts": True, "why": ""}
