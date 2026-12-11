@@ -160,6 +160,24 @@ def test_a_seat_that_signed_the_guard_does_not_ask_health_and_sends_nothing_it_c
         turn_witness.fill(_cls(), "drop", payload, {}, store, down, lambda: 96)       # no head shown: not sent
 
 
+def test_a_seat_with_no_local_flag_but_its_claim_served_with_the_guard_sends_nothing_it_cannot_witness():
+    """B-WITNESS-8: a record that was lost (a restore, another machine) forgets the flag; the session as served carrying this
+    seat's own claim with the guard adds the obligation, so no bare act is sent. A served guard only adds: nobody else's
+    claim, and a claim without the guard, add nothing."""
+    head = block(7)
+    claim = {"sha256": "ab" * 32, "guards": ["commit", "seen", "witness"], "signature": "s" * 128}
+    sess = {"log_head": head, "creation": {"joins": {"me": {"settings": claim}, "you": {"settings": claim}}}}
+    lost = _Store(head_seen={head: 90})                      # no `witness_owed` in the record
+    payload = {"channel": 2, "round": 120}
+    got = turn_witness.fill(_cls(), "drop", payload, sess, lost, lambda: False, lambda: 96, me="me")
+    assert got["witness"]["prev"] == head                    # /health said no, the served claim says yes
+    with pytest.raises(turn_witness.Unwitnessed, match="Nothing was sent"):
+        turn_witness.fill(_cls(), "drop", payload, {**sess, "log_head": ""}, lost, lambda: False, lambda: 96, me="me")
+    assert turn_witness.owes(lost, sess, "me") and not turn_witness.owes(lost, sess, "them")
+    bare = {**sess, "creation": {"joins": {"me": {"settings": {**claim, "guards": ["commit", "seen"]}}}}}
+    assert not turn_witness.owes(lost, bare, "me") and not turn_witness.owes(lost)
+
+
 def test_a_seat_that_did_not_sign_the_guard_behaves_as_before():
     """B-WITNESS-8, B-N1-4: no guard in the record: a relay that takes no witness gets none, no head means a bare act, a
     relay that takes one gets one."""

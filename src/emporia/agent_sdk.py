@@ -2327,9 +2327,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from emporia import turn_witness
         owes = await asyncio.to_thread(turn_witness.owes, self._rand_store_of(session_id))   # signed the guard: B-WITNESS-8
         witness = None
-        for _attempt in range(2 if owes else 1):         # a seat that owes a witness reads the head once more
+        for _attempt in range(2):         # a seat that owes a witness reads the head once more
+            if _attempt and not owes:
+                break
             try:
                 sess = await self.get_session(session_id)
+                owes = owes or turn_witness.served(sess, self.agent_id)      # the served claim only adds (B-WITNESS-8)
                 status, health = await self._status_get("/health") if not owes else (200, None)
             except Exception:  # noqa: BLE001 - a table or relay that cannot be read is left as it always was
                 if owes:
@@ -2604,14 +2607,15 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if not turn_witness.wants(cls, action_type):
             return payload
         takes = False
-        if not await asyncio.to_thread(turn_witness.owes, self._rand_store_of(session_id)):     # a seat that signed the guard
+        if not await asyncio.to_thread(turn_witness.owes, self._rand_store_of(session_id), session, self.agent_id):
             try:                                                                                 # does not ask /health
                 status, body = await self._status_get("/health")
                 takes = status == 200 and turn_witness.takes(lambda _path: body)
             except Exception:  # noqa: BLE001 - a relay that cannot say so is not sent the key
                 takes = False
         return await asyncio.to_thread(
-            turn_witness.fill, cls, action_type, payload, session, self._rand_store_of(session_id), lambda: takes)
+            turn_witness.fill, cls, action_type, payload, session, self._rand_store_of(session_id), lambda: takes,
+            None, "", self.agent_id)
 
     async def _rand_fill(self, session_id: str, session: dict[str, Any], action_type: str,
                          payload: dict[str, Any]) -> dict[str, Any]:
@@ -2637,7 +2641,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                     raise ValueError(path)
                 return read[path]
             log, agents = signed_end.read(fetch, session)
-            answers = signed_end.witness_head(fetch, log, turn_witness.owes(keeps_store))
+            answers = signed_end.witness_head(fetch, log, turn_witness.owes(keeps_store, session, self.agent_id))
 
             def ended(rec: dict[str, Any]) -> str:
                 return signed_end.end_problem(cls, session, rec, self.agent_id, log, agents)
@@ -2647,7 +2651,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return rand_moves.move_plan(
                 session, action_type, payload, time.time(), self._rand_store_of(session_id), cls=cls,
                 check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers,
-                view_of=view)
+                view_of=view, me=self.agent_id)
         # every move of a game that draws reads this player's private view (the beacon: a network read), off the loop
         made = await asyncio.to_thread(plan) if rand_client.checks_draw(cls, action_type) else plan()
         if isinstance(made, rand_moves.Refusal):

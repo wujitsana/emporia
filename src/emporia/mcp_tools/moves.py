@@ -153,14 +153,14 @@ def submit_action(
         def relay_get(path: str) -> Any:
             return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
         log, agents = signed_end.read(relay_get, sess)
-        answers = signed_end.witness_head(relay_get, log, turn_witness.owes(lambda: _commitments(ms._rand_file(aid, session_id))))
+        answers = signed_end.witness_head(relay_get, log, turn_witness.owes(lambda: _commitments(ms._rand_file(aid, session_id)), sess, aid))
 
         def ended(rec: dict[str, Any]) -> str:
             return signed_end.end_problem(cls, sess, rec, aid, log, agents)
     view = rand_moves.once(lambda: ms._rand_private(aid, sess))       # one read of the beacon for the fill and the check
     plan = rand_moves.move_plan(
         sess, action_type, payload, time.time(), lambda: _commitments(ms._rand_file(aid, session_id)), cls=cls, row=row,
-        check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers, view_of=view)
+        check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers, view_of=view, me=aid)
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     payload = plan.payload
@@ -207,7 +207,7 @@ def submit_action(
             try:
                 action_payload = turn_witness.fill(
                     cls, action_type, action_payload if turn_witness.KEY in action_payload and tries == 0 else bare, sess,
-                    keeps, takes)
+                    keeps, takes, me=aid)
             except turn_witness.Unwitnessed as e:      # a seat that signed the guard sends no act without a witness
                 if tries >= _WITNESS_RETRIES:
                     return fail(str(e))

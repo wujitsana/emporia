@@ -297,7 +297,7 @@ def once(read: Callable[[], Any]) -> Callable[[], Any]:
 
 def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, store: Store, *, cls: Any,
               check: Callable[[], str], row: dict[str, Any] | None = None,
-              ended: Callable[[dict[str, Any]], str] | None = None, head: str = "",
+              ended: Callable[[dict[str, Any]], str] | None = None, head: str = "", me: str = "",
               view_of: Callable[[], Any] | None = None) -> Move | Refusal:
     """The move as it is signed and sent, or why it is not, for `action` of the game whose module here is `cls`
     (None: not installed; `row` is then its declared `act` row, if the relay declares one).
@@ -333,7 +333,7 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
                     return Refusal("not revealed: nothing checked that the game's end is signed. Your secret was not sent")
                 if why := ended(dict(saved)):
                     return Refusal(why)
-            if kept and turn_witness.owed(saved) and not (head and turn_witness.witness_for(saved, session, head=head)):
+            if kept and turn_witness.owed(saved, session, me) and not (head and turn_witness.witness_for(saved, session, head=head)):
                 return Refusal(turn_witness.NOT_MADE.format(why="the head of the log you checked for the end could not be named"))
             if kept and head:
                 w = turn_witness.witness_for(saved, session, head=head)

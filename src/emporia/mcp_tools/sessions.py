@@ -671,7 +671,7 @@ def _leave_witness(aid: str, s: dict[str, Any]) -> dict[str, Any] | None:
     that draws nothing, a relay that does not say `witness` in /health)."""
     from emporia import turn_witness
     store = _rand_store(aid, str(s.get("session_id") or ""))
-    owes = turn_witness.owes(store)      # this seat signed the `witness` guard (B-WITNESS-8): no leave without a witness
+    owes = turn_witness.owes(store, s, aid)      # this seat signed the `witness` guard (B-WITNESS-8): no leave without a witness
     try:
         if not turn_witness.wants(_load_game_module(s.get("module_type", ""))):
             return None

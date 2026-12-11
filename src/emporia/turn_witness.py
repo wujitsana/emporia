@@ -271,9 +271,21 @@ def owe(saved: dict[str, Any] | None, on: bool = True) -> None:
         saved.pop(OWED, None)
 
 
-def owed(rec: Any) -> bool:
-    """Whether this game's record says this client owes a witness on every act: THE one question every act path asks."""
-    return isinstance(rec, dict) and rec.get(OWED) is True
+def served(sess: Any, me: str) -> bool:
+    """Whether the session as served carries `me`'s own settings claim with the `witness` guard. It can only ADD the
+    obligation (the safe direction: a relay that serves a guard that is not there only makes this client insist on
+    witnesses, and it cannot take away one the record holds), so no signature is checked here. It is what a client whose
+    record was lost (a restore, another machine, a secret file never written) still knows of what it signed."""
+    claim = ((((sess or {}).get("creation") or {}).get("joins") or {}).get(me) or {}).get("settings") \
+        if isinstance(sess, dict) and me else None
+    return isinstance(claim, dict) and isinstance(claim.get("guards"), list) and "witness" in claim["guards"]
+
+
+def owed(rec: Any, sess: Any = None, me: str = "") -> bool:
+    """Whether this client owes a witness on every act of this game: its own record of the claim it signed says so
+    (`OWED`), or the session as served carries its own claim with the guard (`served`, which only adds). THE one question
+    every act path asks; `sess` and `me` (this seat's name) are given wherever the session is at hand."""
+    return (isinstance(rec, dict) and rec.get(OWED) is True) or served(sess, me)
 
 
 def note_claim(store: Callable[[], Any], claim: Any, on: bool = True) -> None:
@@ -285,13 +297,14 @@ def note_claim(store: Callable[[], Any], claim: Any, on: bool = True) -> None:
             owe(saved, on)
 
 
-def owes(store: Callable[[], Any]) -> bool:
-    """`owed` of the record `store()` opens (as `fill` takes it); a record that cannot be opened owes nothing known."""
+def owes(store: Callable[[], Any], sess: Any = None, me: str = "") -> bool:
+    """`owed` of the record `store()` opens (as `fill` takes it); a record that cannot be opened owes what the served
+    session says."""
     try:
         with store() as saved:
-            return owed(saved)
-    except Exception:  # noqa: BLE001 - an unreadable record is the plain client's: nothing was recorded as owed
-        return False
+            return owed(saved, sess, me)
+    except Exception:  # noqa: BLE001 - an unreadable record owes nothing of its own
+        return served(sess, me)
 
 
 def wants(cls: Any, action: str = "") -> bool:
@@ -302,20 +315,22 @@ def wants(cls: Any, action: str = "") -> bool:
 
 
 def fill(cls: Any, action: str, payload: Any, sess: dict[str, Any], store: Callable[[], Any],
-         relay_takes: Callable[[], bool], now_round: Callable[[], int] | None = None, head: str = "") -> Any:
+         relay_takes: Callable[[], bool], now_round: Callable[[], int] | None = None, head: str = "",
+         me: str = "") -> Any:
     """`payload` with the witness added, for the act `action` of the game whose module is `cls`: the one place a
     client puts it on a move. Left as it is when the game draws nothing or the payload names a witness already. A seat
-    that signed the guard (`owed`, from its own record) is always given one: `relay_takes()` is not asked, and when none
+    that signed the guard (`owed`, from its own record or the served claim of `me`) is always given one: `relay_takes()` is not asked, and when none
     can be made (no head shown) this raises `Unwitnessed` and nothing is sent. Any other seat gets one only where
     `relay_takes()` (`takes` over /health) says so. `store` opens this player's record of the game (the kept secret's
     file). Call it last, on the payload that is signed: the game's own checks of a move do not know the key."""
     if not wants(cls, action) or not isinstance(payload, dict) or KEY in payload:
         return payload
     with store() as saved:
-        if not owed(saved) and not relay_takes():
+        owing = owed(saved, sess, me)
+        if not owing and not relay_takes():
             return payload
         w = witness_for(saved, sess, now_round, head)
-        if w is None and owed(saved):
+        if w is None and owing:
             raise Unwitnessed("the log head of the table could not be read")
     return {**payload, KEY: w} if w else payload
 
