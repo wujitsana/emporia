@@ -65,13 +65,13 @@ _LEAD_STEPS = {name: [(re.compile(src), then) for src, then in steps] for name, 
         (r"""(?:[({!]|\$\(|\w+=\$\()\s*+""", _WORD),
         (r"""(?:if|then|else|elif|do|while|until|time|exec|nohup|command|env\b|uv\s+run|python[\d.]*+(?:\s+-m(?=\s))?+)\s++""", _WORD),
         (ASSIGNED + r"""\s++""", _WORD),
-        (r"""sudo(?=\s)""", "sudo"), (r"""hermes(?=\s)""", "hermes"), (r"""timeout(?=\s)""", "timeout"),
+        (r"""(?:sudo)(?=\s)""", "as user"), (r"""hermes(?=\s)""", "hermes"), (r"""timeout(?=\s)""", "timeout"),
         (r"""nice(?=\s)""", "nice"), (r"""watch(?=\s)""", "watch"),
     ],
     # `sudo`, or an option's argument: the next word of the lead, or an option
-    "sudo": [(r"""\s++""", _WORD), (r"""\s+-\w++(?=\s)""", "sudo option")],
+    "as user": [(r"""\s++""", _WORD), (r"""\s+-\w++(?=\s)""", "as-user option")],
     # a `sudo` option: the same, or its argument
-    "sudo option": [(r"""\s++""", _WORD), (r"""\s+-\w++(?=\s)""", "sudo option"), (r"""\s+""" + _ARG, "sudo")],
+    "as-user option": [(r"""\s++""", _WORD), (r"""\s+-\w++(?=\s)""", "as-user option"), (r"""\s+""" + _ARG, "as user")],
     "hermes": [(r"""\s++""", _WORD), (r"""\s+(?:-p|--profile)(?:=|\s+)""" + _ARG, "hermes")],
     # `timeout`: options (`-k` and `-s` with or without an argument), then its duration, which it must have
     "timeout": [(r"""\s+-[ks]\s+[\w.+]++(?=\s)""", "timeout"), (r"""\s+--?[\w-]++(?:=[\w.+]++)?+(?=\s)""", "timeout"),
