@@ -40,7 +40,6 @@ from emporia.beacon_game import FAIL, OK, UNCHECKED
 from emporia.game_kit import leavers
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, stored_only_note
 from emporia.session_audit import verify_chain_entries
-from emporia.wire import signed_action_payload
 
 
 def _payload_sha(payload: Any) -> str:
@@ -50,6 +49,23 @@ def _payload_sha(payload: Any) -> str:
 def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_keys: dict[str, str],
                 receipts: list[dict[str, Any]], relay_key: str | list[str] | None,
                 relay_verdict: dict[str, Any] | None) -> dict[str, Any]:
+    """Every check of one finished game's record. A record whose shape the checks cannot read (a field missing or of
+    another type) is an answer, FAIL, never a crash of the checker (B-VERIFY-5), as `beacon_game.check_record`'s."""
+    try:
+        return _verify_game(session=session, log=log, public_keys=public_keys, receipts=receipts, relay_key=relay_key,
+                            relay_verdict=relay_verdict)
+    except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
+        why = f"the record is malformed and cannot be checked ({type(exc).__name__}: {exc})"
+        sid = session.get("session_id", "") if isinstance(session, dict) else ""
+        return {"session_id": sid, "verdict": FAIL, "failures": 1, "result_checked": False, "unchecked": 0,
+                "findings": [{"check": "record", "status": FAIL, "detail": why}],
+                "joins_checked": [], "joins_missing": [], "joins_coverage": "not_assessed", **_move_coverage([], None),
+                "not_checked": []}
+
+
+def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_keys: dict[str, str],
+                 receipts: list[dict[str, Any]], relay_key: str | list[str] | None,
+                 relay_verdict: dict[str, Any] | None) -> dict[str, Any]:
     findings: list[dict[str, Any]] = []
 
     def note(check: str, status: str, detail: str, **evidence: Any) -> None:
@@ -80,7 +96,7 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
         if leavers.is_leave(e):       # a seat's signed leave (MP-D4): checked apart (`leavers.check_leaves`), replayed in place
             played.append(e)
             continue
-        sender, sig = e.get("sender", ""), e.get("signature", "")
+        sender = e.get("sender", "")
         if sender not in seated:
             who = seats.get(str(e.get("stable_id") or ""))
             if who:                     # a player renamed since: the log keeps the name it moved under
@@ -113,13 +129,7 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
             note("move_signature", UNCHECKED, f"entry {i}: no public key for {sender}", block_hash=e.get("block_hash"))
             move(e, UNCHECKED, sender)
             continue
-        signed = signed_action_payload(e.get("stable_id", ""), e.get("action", ""), e.get("payload", {}),
-                                       e.get("rationale", ""), sid, e["step_number"],
-                                       say=e.get("say", ""), model_commit=e.get("model_commit", ""),
-                                       say_tags=e.get("say_tags"))
-        # P245: the key the player had when the relay logged the move.
-        at_key = identity.signing_key_for(key, e.get("timestamp"))
-        good = bool(at_key) and identity.verify(signed, sig, at_key)
+        good = beacon_game.move_signed(e, key, sid)     # P245: under the key the player had when it was logged
         note("move_signature", OK if good else FAIL,
              f"entry {i} ({sender} {e.get('action')}): " + ("signed by its player" if good else
                                                              "signature does not match what was logged"),

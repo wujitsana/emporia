@@ -90,6 +90,11 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
         # the exported rand block is what the state holds: a tampered copy of one fails here
         if canonical(rand_part) != canonical(state["data"]["rand"]):
             note("rand_block", FAIL, "the rand block is not the one in the final state")
+        # the settings' copy of the commitments is the rand block's (as B-COMMIT-4 holds the state's): a line that shows
+        # one set and checks the other fails
+        stated = ((line.get("config") or {}).get("rand") or {}).get("commits")
+        if stated is not None and canonical(stated) != canonical(rand_part.get("commits") or {}):
+            note("rand_block", FAIL, "the commitments in the line's settings are not the ones in its rand block")
         # the commitments are also the config's, as the relay stored them (verify_session reads them there)
         session["config"] = {**session["config"], "rand": {"scope": rand_part.get("scope"),
                                                            "commits": rand_part.get("commits") or {}}}

@@ -523,6 +523,50 @@ def say_move(key: tuple[Any, ...]) -> str:
     return f"{key[0]} {key[1]}" if isinstance(key[1], int) else f"{key[0]} of {key[1]}"
 
 
+def move_signed(entry: dict[str, Any], key: Any, session_id: str) -> bool:
+    """Whether one logged move is its player's signature over what the relay logged (its stable id, action, payload,
+    rationale, step and table talk), under the key the player had when it was logged (P245). The one check of a
+    move's signature: `verify`'s per-move findings and `unsigned_move` read it."""
+    from emporia import identity
+    from emporia.wire import signed_action_payload
+    signed = signed_action_payload(entry.get("stable_id", ""), entry.get("action", ""), entry.get("payload", {}),
+                                   entry.get("rationale", ""), session_id, entry["step_number"],
+                                   say=entry.get("say", ""), model_commit=entry.get("model_commit", ""),
+                                   say_tags=entry.get("say_tags"))
+    at_key = identity.signing_key_for(key, entry.get("timestamp"))
+    return bool(at_key) and identity.verify(signed, entry.get("signature", ""), at_key)
+
+
+def unsigned_move(session: dict[str, Any], log: list[dict[str, Any]], keys: Mapping[str, Any]) -> tuple[str, str]:
+    """`(status, why)`, `("", "")` when every move in the log is its player's signature: the stored moves are tied to
+    the log (`stored_moves`), so a log entry that is not its player's signature leaves them tied to the relay's word.
+    FAIL for a move whose signature does not hold (or one logged without the step and rationale it covers, in a game
+    whose entries are signed); UNCHECKED for a move with no key to check it or from before signed entries. A seat's
+    signed leave is `verify`'s own check (`leavers.check_leaves`)."""
+    from emporia.game_kit import leavers
+    players, named = set(session.get("participants") or []), seats_by_stable_id(session)
+    signed_era = bool((session.get("creation") or {}).get("joins"))
+    for i, e in enumerate(x for x in log if isinstance(x, dict) and not x.get("genesis")):
+        if leavers.is_leave(e):
+            continue
+        sender = e.get("sender", "")
+        if sender not in players:
+            sender = named.get(str(e.get("stable_id") or ""), "")
+            if not sender:
+                return FAIL, f"entry {i}: {e.get('sender') or 'an unnamed sender'} is not a player of this game"
+        what = f"entry {i} ({sender} {e.get('action')})"
+        if "step_number" not in e or "rationale" not in e:
+            if signed_era:
+                return FAIL, f"{what} was logged without the step and rationale its signature covers"
+            return UNCHECKED, f"{what} was logged before moves were signed, so the stored moves rest on the relay's log"
+        if not (key := keys.get(sender)):
+            return UNCHECKED, f"{what}: no key for {sender} to check the move the stored moves are tied to"
+        if not move_signed(e, key, session["session_id"]):
+            return FAIL, (f"{what}: the move the log holds is not its player's signature, so the record's stored "
+                          "moves are tied to a log that was changed")
+    return "", ""
+
+
 def stored_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]] | None) -> tuple[str, int] | None:
     """`(why, n)`: the moves the record stores against the signed log (its public audit chain): `why` "" when every
     stored move is one its player signed and every signed move is stored, `n` the stored moves tied to a signed one.
@@ -680,6 +724,11 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
                           f"was not the table's, or a commitment was put in, taken out or changed ahead of seat "
                           f"{seat} after {p} joined. The record does not say which, so this draw cannot be shown to "
                           "be one nobody chose")
+    # a game that keeps a seat order (Liar's dice draws its turn order from it) keeps the signed seats, in order: a seat
+    # moved, added or taken out there changes whose turn it was, and no stored move would show it
+    if "seats" in data and [alias.get(str(p), str(p)) for p in data["seats"] or []] != players:
+        return FAIL, ("the seat order the game's state holds is not the players' signed seats: the turn order is "
+                      "drawn from it, so whose turn it was is not the one the players signed")
     rnd = max(int(commits[p]["beacon_round"]) for p in players)
     if r.get("round") != rnd or r.get("scope") != sid:
         return FAIL, "the game's round or scope is not the one its commitments name"
@@ -726,6 +775,12 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
         return FAIL, tied[0]
     revealed = len(reveals)
     said = []
+    if tied is not None and keys is not None:    # the log they are tied to is the players' own signatures
+        status, why = unsigned_move(session, log or [], keys)
+        if status == FAIL:
+            return FAIL, why
+        if status == UNCHECKED:
+            said.append(why)
     if keys is None:
         said.append("the commitments' signatures were not checked (no keys): they are the relay's word")
     if unsigned_set:

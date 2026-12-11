@@ -153,7 +153,7 @@ def test_verify_lists_every_move_with_whose_signature_it_is_and_ties_the_stored_
 def test_a_stored_push_its_player_did_not_sign_fails_verify_by_name(beacon_relay):
     from emporia.verify import verify_game
     played = _tesseract(beacon_relay)
-    record = played.record
+    record = played.fresh().record          # each case changes its own copy
     data = record["session"]["state"]["data"]
     who = sorted(data["opens"]["1"])[0]
     data["opens"]["1"][who]["move"] = {"push": {"WX>W": 4}} if data["opens"]["1"][who]["move"] != {

@@ -789,6 +789,10 @@ def is_guard(path: tuple) -> bool:
     root, last = path[0], path[-1]
     if root in ("relay_verdict", "receipts", "relay_key", "public_keys"):
         return False          # the relay's own row and the keys: nothing in them is a guard of the draws
+    if root == "agreed" or (root == "session" and len(path) > 1 and path[1] in ("agreed", "current_keys")):
+        return False          # what the creator submitted (served, not checked offline) and the encryption keys
+    if path[:4] == ("session", "state", "metadata", "participants"):
+        return False          # the relay's copy of the seats: every check reads the session's own `participants`
     if last in ("seen", "seen_signature", "beacon_sig", "signature") or "joins" in path:
         return True
     if root in ("log", "moves") and last in ("step_number", "rationale"):
