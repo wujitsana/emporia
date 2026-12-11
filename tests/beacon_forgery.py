@@ -37,6 +37,7 @@ from typing import Any
 import pytest
 
 from emporia import game_export, identity, rand
+from emporia.game_kit import leavers
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, SessionState, load_bundled_modules
 from emporia.verify import _without_times, verify_game
 from tests import beacon_chain as BC
@@ -691,6 +692,61 @@ _ALL = (
     Field("weights_round", _weights_round, _weights_needed),
 )
 FIELDS: dict[str, Field] = {f.name: f for f in _ALL}
+
+# ── the 2.1.3 verifier review (beacon-review-76062b91, findings 1 and 2): forgeries of the log and of a clock end ──────
+
+
+def _undecidable(f: Forge, s: Side) -> None:
+    """The stored state made one the rules cannot decide without the relay's `clock_end` (review finding 1b): a reveal
+    deadline that cannot be read (Liar's dice, Bargain, the auction), a table size nobody reached (Tesseract)."""
+    if f.module_type in HANDS:
+        s.data["reveal_by"] = "not-a-time"
+    elif f.module_type == TESSERACT:
+        s.data["players"] = 99
+    else:
+        raise Cannot("the game's result is read from a replay of the log: a clock end changes nothing it decides")
+
+
+def _clock_end_winner_needed(f: Forge) -> str:
+    return "" if f.module_type in (*HANDS, TESSERACT) else "the game's result is read from a replay of the log"
+
+
+def _clock_end_winner(f: Forge) -> None:
+    """Finding 1: the relay stores a clock end that names another winner, and serves it as the result. No signed byte is
+    touched; the state is made one the rules do not decide, so nothing the rules give is left to contradict it."""
+    for s in f.sides:
+        _undecidable(f, s)
+        forged = {"winner": None, "outcome_type": "won", "termination": "timeout", "reason": "forged"}
+        _flip(forged, s.players())
+        s.state.setdefault("metadata", {})["clock_end"] = forged
+        for target, full in s.results:
+            target.update({k: v for k, v in forged.items() if full or k in target})
+
+
+def _log_step_dropped(f: Forge) -> None:
+    """Finding 2: one signed move taken out of the log (the hash chain is made again), and out of the record where the
+    record keeps it by name (a Tesseract open)."""
+    for s in f.sides:
+        moves = [e for e in s.log if not e.get("genesis") and not leavers.is_leave(e)]
+        if f.module_type == TESSERACT:
+            gone = s.log_entry("open")
+            epoch, who = str(gone["payload"]["epoch"]), gone["sender"]
+            s.data["opens"][epoch].pop(who)
+        elif len(moves) >= 3:
+            gone = moves[1]
+        else:
+            raise Cannot("the log holds fewer than three moves")
+        s.log.remove(gone)
+
+
+#: Forgeries the 2.1.3 verifier review lists, kept apart from `FIELDS`: the matrix of `test_beacon_forger.py` asks
+#: every reader for `fail`; these are asked in `tests/test_beacon_review_verifier.py` for the answer each deserves
+#: (a clock end the rules cannot decide reads unverified, a log with a gap fails).
+REVIEW_FIELDS: dict[str, Field] = {fl.name: fl for fl in (
+    Field("clock_end_winner", _clock_end_winner, _clock_end_winner_needed, readers=("game", "line"),
+          derive=False, results=False),
+    Field("log_step_dropped", _log_step_dropped),
+)}
 
 #: (game, field) -> why `scripts/verify_beacon.py` cannot be asked to fail it: the script reads the draws and ties the
 #: stored moves to the signed log (the games that name a hook for it); it does not replay a log.

@@ -60,6 +60,17 @@ def _pinned(seat: dict[str, Any]) -> _Key:
     return key
 
 
+def _seats_readable(seats: Any) -> bool:
+    """Whether `seats` can be read as seats: a list of mappings, each with a whole-number `seat` and a text `agent_id`,
+    no two on one seat or one name. A crafted line is a FAIL answer, never a raise."""
+    if not isinstance(seats, list) or not all(isinstance(s, dict) for s in seats):
+        return False
+    if not all(isinstance(s.get("seat"), int) and not isinstance(s.get("seat"), bool)
+               and isinstance(s.get("agent_id"), str) and s["agent_id"] for s in seats):
+        return False
+    return len({s["seat"] for s in seats}) == len(seats) == len({s["agent_id"] for s in seats})
+
+
 def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str, Any]:
     """Re-check one exported game: {session_id, verdict ("ok"|"unverified"|"fail"), failures, unchecked, findings, joins_coverage}.
     `relay_key` pins the relay's signing key for the referee check; without it the key the line carries
@@ -78,6 +89,9 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
         note("format", FAIL, f"not an {FORMAT} line")
         return _report(sid, findings)
     seats = line.get("seats") or []
+    if not _seats_readable(seats):
+        note("seats", FAIL, "the line's seats are not a list of seats, each with a whole-number seat and an agent id")
+        return _report(sid, findings)
     players = [s["agent_id"] for s in sorted(seats, key=lambda s: s["seat"])]
     result = line.get("result") or {}
     rand_part = line.get("rand")
@@ -98,7 +112,11 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
         # the commitments are also the config's, as the relay stored them (verify_session reads them there)
         session["config"] = {**session["config"], "rand": {"scope": rand_part.get("scope"),
                                                            "commits": rand_part.get("commits") or {}}}
-    keys = {s["agent_id"]: _pinned(s) for s in seats}
+    try:
+        keys = {s["agent_id"]: _pinned(s) for s in seats}
+    except (TypeError, ValueError, AttributeError, KeyError):
+        note("seats", FAIL, "a seat's key log cannot be read: the line's seats are not ones this check can pin")
+        return _report(sid, findings)
     report = verify_game(session=session, log=line.get("moves") or [], public_keys=keys, receipts=[],
                          relay_key=None, relay_verdict=result)
     findings.extend(report["findings"])
@@ -114,7 +132,7 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
         note("beacons_bls", FAIL if bad else OK,
              (f"drand round(s) {', '.join(map(str, bad))} are NOT signed by the pinned chain key" if bad else
               f"all {len(rand_part['beacons'])} drand rounds the game used are signed by the pinned chain key (BLS)"))
-    _result_findings(str(line.get("module")), state, result, note)
+    _result_findings(str(line.get("module")), state, result, note, players)
     ref = line.get("referee") or {}
     body, sig, key = ref.get("body") or {}, ref.get("signature") or "", str(ref.get("relay_public_key") or "")
     if not (body and sig and key):
@@ -132,7 +150,8 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
     return _report(sid, findings, report.get("joins_coverage", "not_assessed"), checked)
 
 
-def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any], note) -> None:
+def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any], note,
+                     players: list[str] | None = None) -> None:
     """The exported result against what the module's rules give from the final state, and a stored clock end
     against a recompute without it (a clock end is the relay's word)."""
     from emporia.module_sdk import MODULE_REGISTRY, SessionState, load_bundled_modules, stored_only_note
@@ -154,7 +173,10 @@ def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any],
         note("result", UNCHECKED, EARLIER_BEACON_VOID)
     else:
         note("result", FAIL, "the exported result is not what the rules give from the final state")
-    if found := clock_end_finding(cls(), state, result):
+    found = clock_end_finding(cls(), state, result, players)
+    # a game that draws is compared with its rules here (nothing declared, undecided or a clock's end reads
+    # unchecked); a game that does not has its result checked by the replay, and only a contradiction is added
+    if found and (found[0] == FAIL or cls.USES_RAND):
         note("clock_end", *found)
 
 

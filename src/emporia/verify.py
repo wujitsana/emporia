@@ -136,6 +136,8 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
              block_hash=e.get("block_hash"))
         move(e, OK if good else FAIL, sender)
 
+    if why := beacon_game.step_problem(log):
+        note("move_steps", FAIL, why)
     coverage, joins_checked, joins_missing = _check_joins(session, public_keys, note)
     for found in leavers.check_leaves(session, log, public_keys, seats, relay_verdict):
         note(*found)
@@ -305,7 +307,8 @@ def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str] | N
     moved = beacon_game.moved_names(session)            # a player renamed since: the state keeps the name it had
     if status == OK and module.USES_RAND and \
             (found := clock_end_finding(module, beacon_game.renamed(session.get("state") or {}, moved),
-                                        beacon_game.renamed(relay_verdict, moved))):
+                                        beacon_game.renamed(relay_verdict, moved),
+                                        list(session.get("participants") or []))):
         status, why = found
     return "rand", status, why
 
@@ -345,45 +348,58 @@ def _replay_rand(module, session: dict[str, Any], entries: list[dict[str, Any]])
 CLOCK_TERMINATIONS = frozenset({"timeout", "unrevealed", "no_reveals", "forfeit"})
 
 
-def rules_outcome(module, state: dict[str, Any]) -> dict[str, Any] | None:
+def rules_outcome(module, state: dict[str, Any], participants: list[str] | None = None) -> dict[str, Any] | None:
     """The result the rules give from a stored state with any `clock_end` taken away (the relay's word, not a rule),
-    or None when the state does not decide the game. A clock-caused end (timeout, unrevealed, forfeit, a void for a
-    round lost for hours) is returned as None too: only the clock says it."""
+    or None when the state does not decide the game or the rules cannot be run on it. A clock-caused end (timeout,
+    unrevealed, forfeit, a void for a round lost for hours) is returned as it is: the caller says it is the clock's.
+    `participants`: the session's signed players, which replace the unsigned `metadata.participants` the state
+    carries (a relay-written list) when given."""
     from emporia.module_sdk import SessionState
     meta = {k: v for k, v in (state.get("metadata") or {}).items() if k != "clock_end"}
+    if participants is not None:
+        meta["participants"] = list(participants)
     data = {k: v for k, v in (state.get("data") or {}).items() if k != "clock_end"}
     try:
         over, outcome = module.is_terminal(SessionState.from_dict({**state, "metadata": meta, "data": data}))
     except Exception:  # noqa: BLE001
         return None
-    if not (over and outcome) or outcome.get("termination") in CLOCK_TERMINATIONS \
-            or outcome.get("beacon_lost") is not None:
-        return None
-    return outcome
+    return outcome if over and isinstance(outcome, dict) and outcome else None
 
 
-def relay_word_void(declared: dict[str, Any]) -> bool:
-    """A void no player asked for: the relay's own (a round it could not read, or a game an older relay voided and
-    this one settled later). Recomputing cannot tell it from a lie: a round unreadable for hours may be readable later."""
-    return declared.get("termination") == "void" and not declared.get("voided_by")
+relay_word_void = beacon_game.relay_word_void
 
 
-def clock_end_finding(module, state: dict[str, Any], declared: dict[str, Any] | None) -> tuple[str, str] | None:
-    """`(status, why)` when a declared end disagrees with what the rules give from the stored state without its
-    `clock_end`, else None. Only a game the rules decide can be contradicted: a clock end of a game they do not decide
-    (timeout, unrevealed, forfeit) is the relay's word and there is nothing to compare. A relay's own void of a game
-    the rules do decide is UNCHECKED (the round may have been unreadable for hours); another winner is a FAIL."""
-    outcome = rules_outcome(module, state)
-    if outcome is None or not declared:
-        return None
+def clock_end_finding(module, state: dict[str, Any], declared: dict[str, Any] | None,
+                      participants: list[str] | None = None) -> tuple[str, str] | None:
+    """None only when the rules decide the stored state (without its `clock_end`) and agree with the declared result.
+    Anything else is a finding, never a silent pass: UNCHECKED when no result is declared, when the rules cannot be
+    run on the state or do not decide it, when the end is the clock's (a timeout, an unrevealed secret, a forfeit, a
+    round lost for hours: only the relay's clock says it, though the winner and the seats named as refusing are
+    compared) or a relay's own void; FAIL when the declared winner (or the seats named as refusing) is not what the
+    rules give. Honest timeouts therefore read "unverified"."""
+    if not declared:
+        return UNCHECKED, "the relay declared no result for this game, so there is nothing to compare with the rules"
+    outcome = rules_outcome(module, state, participants)
+    if outcome is None:
+        return UNCHECKED, ("the rules do not decide this game from its stored state (or cannot be run on it), so the "
+                           "end the relay declared is its word")
     if relay_word_void(declared):
         return UNCHECKED, ("the relay ended this game as a void because it could not read a beacon round, yet the "
                            f"game's own state decides it ({outcome.get('winner') or 'a draw'}): the end is the "
                            "relay's word")
-    if (outcome.get("winner"), outcome.get("outcome_type")) == (declared.get("winner"), declared.get("outcome_type")):
-        return None
-    return FAIL, (f"recomputing the result without the clock end gives {outcome.get('winner') or 'a draw'} "
-                  f"({outcome.get('termination')}); the relay declared {declared.get('winner') or 'a draw'}")
+    lost = outcome.get("beacon_lost") is not None
+    if not lost and (outcome.get("winner"), outcome.get("outcome_type")) != \
+            (declared.get("winner"), declared.get("outcome_type")):
+        return FAIL, (f"recomputing the result without the clock end gives {outcome.get('winner') or 'a draw'} "
+                      f"({outcome.get('termination')}); the relay declared {declared.get('winner') or 'a draw'}")
+    if not lost and "refused_by" in outcome and "refused_by" in declared and \
+            set(outcome["refused_by"] or []) != set(declared["refused_by"] or []):
+        return FAIL, (f"the rules name {', '.join(map(str, outcome['refused_by'] or [])) or 'nobody'} as the seat(s) "
+                      "that did not reveal; the relay declared others")
+    if lost or outcome.get("termination") in CLOCK_TERMINATIONS:
+        return UNCHECKED, (f"the game ended on the clock ({outcome.get('termination')}): the rules give the same "
+                           "winner, but when a seat ran out of time is the relay's clock, not anything a player signed")
+    return None
 
 
 def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],

@@ -152,6 +152,9 @@ def main(argv: list[str] | None = None) -> int:
             unsure(why)
         else:
             print(f"  ok   {why}")
+    else:
+        unsure(f"the record check was not run: this install has no module for {session.get('module_type')!r}, so the "
+               "commitments' signatures, the reveals, the stored moves and the draws were not checked (B-VERIFY-1)")
     print(f"  randomness of round {rnd}: {beacon.randomness(sig)}")
     if failed:
         print(f"{failed} check(s) failed" + (f", {unverified} unverified" if unverified else ""))
