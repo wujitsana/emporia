@@ -209,6 +209,7 @@ from emporia.mcp_tools.sessions import (  # noqa: F401 - re-exports
     _offer_session,
     _rand_commit,
     _rand_file,
+    _confirm_table,
     _rand_private,
     _restore_rand,
     _setup_field,

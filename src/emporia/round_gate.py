@@ -81,6 +81,18 @@ def void_closed(round_no: int, now: float | None = None) -> bool:
     return _now(now) >= rand.round_time(round_no) - rand.VOID_CUTOFF_S
 
 
+def confirm_by(round_no: int) -> float:
+    """The unix time a seat's confirmation of the closed table must be in by (B-COMMIT-6): when a `void` of the
+    table's round `round_no` closes (`void_closed`). A relay takes none from then on, and an owed seat with none ends
+    the table with no loser (`rand_confirm.missing`). The one place the confirmation window is read."""
+    return rand.round_time(round_no) - rand.VOID_CUTOFF_S
+
+
+def confirm_in_time(signed_ts: float, round_no: int) -> bool:
+    """True when a confirmation signed at `signed_ts` (the signer's own time) was signed by `confirm_by`."""
+    return signed_ts <= confirm_by(round_no)
+
+
 def lost(round_no: int, now: float, give_up_s: float) -> bool:
     """True when `round_no` is still unread `give_up_s` after it was published."""
     return now > rand.round_time(int(round_no)) + give_up_s

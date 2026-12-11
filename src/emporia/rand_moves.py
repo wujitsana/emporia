@@ -25,7 +25,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
-from emporia import rand_client, rand_game, round_gate
+from emporia import rand_client, rand_confirm, rand_game, round_gate
 from emporia.wire import ERR_TABLE_CHANGED, error_code
 
 log = logging.getLogger(__name__)
@@ -124,20 +124,37 @@ def commit(session_id: str, me: str, seat: int, now: float, store: Store, sign: 
         return _commit(saved, session_id, me, seat, now, sign)
 
 
+#: Whether this client declares, with a create or join, that it signs the closed-table confirmation by itself
+#: (B-COMMIT-6). On where the agent's bridge or loop can do it with no model turn (`declares`); a test switches it.
+DECLARE_CONFIRMATION = True
+
+
+def declares() -> bool:
+    """Whether a create or join of this client carries `rand_confirm`: the confirmation is made on the table-full
+    frame by the bridge (`emporia.autoreveal`) or on any read of the game, so the person's own setting for the bridge's
+    automatic steps (`EMPORIA_AUTO_REVEAL`) decides. A relay before 2.1.3 ignores the field."""
+    from emporia import autoreveal
+    return DECLARE_CONFIRMATION and autoreveal.enabled()
+
+
 def _enter(saved: dict[str, Any], session: dict[str, Any] | None, session_id: str, me: str, seat: int, now: float,
-           sign: Sign) -> dict[str, Any]:
+           sign: Sign, confirm: bool = False) -> dict[str, Any]:
     """The fields a create or join carries for `seat`: the commitment, and this agent's signed word of the
-    commitments already in (`rand_client.bind_seen`; left out when it could not be signed)."""
+    commitments already in (`rand_client.bind_seen`; left out when it could not be signed), and with `confirm` the
+    declaration that this seat signs the closed-table confirmation (kept in the secret record: `declared_confirm`)."""
     body: dict[str, Any] = {"rand_commit": _commit(saved, session_id, me, seat, now, sign)}
     seen = rand_client.bind_seen(lambda sid, seat_, h, s: sign("rand-seen", sid, me, seat_, h, s),
                                  session_id, seat, saved, session, now)
     if seen:
         body["rand_seen"] = seen
+    if confirm:
+        body["rand_confirm"] = True
+        saved["declared_confirm"] = True
     return body
 
 
 def create_extras(cls: Any, config: dict[str, Any] | None, session_id: str, me: str, now: float, store: Store,
-                  sign: Sign, *, with_commit: bool) -> dict[str, Any]:
+                  sign: Sign, *, with_commit: bool, confirm: bool = False) -> dict[str, Any]:
     """The fields a create adds to its body, for the game whose module here is `cls` (None: not installed):
     `config` with the creation round named (`creation_round`; only when one is named), and for a game with
     commitments (`with_commit`, the caller's answer to `commits`) the creator's `rand_commit` and `rand_seen`,
@@ -147,12 +164,12 @@ def create_extras(cls: Any, config: dict[str, Any] | None, session_id: str, me: 
         out["config"] = {**(config or {}), "weights_round": rnd}
     if with_commit:
         with store() as saved:
-            out.update(_enter(saved, None, session_id, me, 0, now, sign))
+            out.update(_enter(saved, None, session_id, me, 0, now, sign, confirm))
     return out
 
 
 def join_plan(session: dict[str, Any] | None, session_id: str, me: str, now: float, store: Store, sign: Sign, *,
-              with_commit: bool) -> Join | Refusal:
+              with_commit: bool, confirm: bool = False) -> Join | Refusal:
     """What a join of `session` (the table as just read) carries. A table that already shows a signed set that is
     not its own is not joined: nothing is committed, signed or sent (`rand_client.table_problem`). Otherwise the
     seat is the next one, the commitment and the signed set are made and kept, and the last to join has now seen
@@ -166,10 +183,35 @@ def join_plan(session: dict[str, Any] | None, session_id: str, me: str, now: flo
     seat = len(session.get("participants") or [])
     with store() as saved:
         before = dict(saved)          # put back if the relay does not take this join (nothing else replaces it)
-        body = _enter(saved, session, session_id, me, seat, now, sign)
+        body = _enter(saved, session, session_id, me, seat, now, sign, confirm)
         if seat + 1 >= rand_client.need_of(session):
             saved["seen_all_at"] = now
     return Join(body, before)
+
+
+def confirm_step(session: dict[str, Any] | None, session_id: str, me: str, now: float, store: Store, sign: Sign,
+                 latest: Callable[[float], int] | None = None) -> dict[str, Any] | None:
+    """The confirmation of the closed table this agent owes `session` (the table as just read), signed and kept in its
+    secret record, or None: it owes none, the table is not as it signed, or its reading of drand leaves less than
+    `rand.CONFIRM_MARGIN_ROUNDS` before the table's round (the relay then ends the table with no loser). The caller
+    posts the body to `POST /sessions/{id}/rand_confirm` and calls `confirm_taken` on a 200; a 404 (a relay before
+    2.1.3) is left alone. `latest(now)` reads drand's newest round (`rand_client.latest_round`)."""
+    if not session or not rand_confirm.rule_of((session.get("state") or {}).get("metadata")):
+        return None
+    with store() as saved:
+        if not saved or not saved.get("declared_confirm"):
+            return None
+        return rand_client.confirm_plan({**session, "session_id": session_id}, saved, me, now,
+                                        (latest or rand_client.latest_round)(now), sign)
+
+
+def confirm_taken(store: Store) -> None:
+    """The relay took this agent's confirmation: it is not sent again."""
+    try:
+        with store() as saved:
+            rand_client.confirm_sent(saved)
+    except Exception:  # noqa: BLE001 - a note about a step already done
+        log.warning("emporia: could not note a confirmation of the closed table as sent")
 
 
 def join_done(answer: Any, me: str, store: Store) -> None:

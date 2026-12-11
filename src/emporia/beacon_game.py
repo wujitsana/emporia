@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import rand, rand_game
+from emporia import rand, rand_confirm, rand_game
 from emporia.module_sdk import SessionState
 
 
@@ -732,6 +732,10 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     rnd = max(int(commits[p]["beacon_round"]) for p in players)
     if r.get("round") != rnd or r.get("scope") != sid:
         return FAIL, "the game's round or scope is not the one its commitments name"
+    # B-COMMIT-6: each seat's own word that it saw this closed set before the round could be known
+    confirmed = rand_confirm.record_problem(session, players, commits, alias, keys)
+    if confirmed and confirmed[0] == FAIL:
+        return confirmed
     reveals = {}
     for p, rev in (r.get("reveals") or {}).items():
         if alias.get(p, p) not in commits:
@@ -783,6 +787,8 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
             said.append(why)
     if keys is None:
         said.append("the commitments' signatures were not checked (no keys): they are the relay's word")
+    if confirmed:
+        said.append(confirmed[1])
     if unsigned_set:
         said.append(f"{', '.join(unsigned_set)} signed no set of earlier commitments (a client that sent none, or "
                     "the field was left out), so the closed set is not shown")

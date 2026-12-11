@@ -101,8 +101,8 @@ def test_the_rules_an_agent_reads_name_the_numbers_a_scored_refusal_gives():
     dice, auction = (" ".join(m.RULES.split()) for m in (LD.LiarsDiceModule, CV.CommonValueAuctionModule))
     pair, third = _dice_settled(["a"]), _dice_settled(["c"])
     assert pair["points"] == {"a": -1, "b": 1, "c": 0} and "each refuser scores -1" in dice
-    assert third["points"] == {"a": 0, "b": 0, "c": -1} and third["no_win"] is True
-    assert "if only a third seat refused, nobody gets a point and nobody wins" in dice
+    assert third["points"] == {"a": -1, "b": -1, "c": -1} and third["no_win"] is True      # B-WITHHOLD-2
+    assert "if only a third seat refused, a bid the revealed dice already make true stands" in dice
     low = _auction_settled(["a"])                    # the top bid is 200
     assert low["points"]["a"] == -200 and "every refuser scores minus the top bid (at least -1)" in auction
     zero = CV.CommonValueAuctionModule()._settle(
@@ -221,3 +221,32 @@ def test_a_third_seats_refusal_is_no_win_in_the_relays_records_and_a_forced_loss
     forced = _dice_settled(["a"])
     assert forced["no_win"] is False and counted_winner(forced) == "b"
     assert counted_winner({"winner": "x"}) == "x" and counted_winner(None) is None
+
+
+# ── B-WITHHOLD-2: a seat that withholds its reveal cannot improve another seat's result ──────────────────────
+
+def _dice_with(refusers, quantity, face, challenger="a", bidder="b"):
+    data = {"rand": {"scope": "s", "beacon_sig": _sig(7), "reveals": _reveals(refusers)},
+            "players": 3, "dice": 2, "ones_wild": False, "reveal_by": PAST,
+            "bids": [{"n": 1, "by": bidder, "quantity": quantity, "face": face}],
+            "ended": {"how": "liar", "by": challenger, "bid": 1, "bidder": bidder}}
+    over, out = LD.LiarsDiceModule()._settle(data, list("abc"))
+    assert over
+    return out
+
+
+def test_b_withhold_2_a_third_seat_that_withholds_never_improves_the_challenger_or_the_bidder():
+    """B-WITHHOLD-2: the third seat (c) holds back after seeing its dice. Whatever c held, neither the bidder nor the
+    challenger scores better than it would have had c revealed: a bid the shown dice cannot make good is a loss for
+    both (c's dice might have made it good, or not), and one they already make good is the bidder's win."""
+    from emporia.game_kit.outcome import counted_winner
+    hopeless = _dice_with(["c"], quantity=6, face=3)       # six threes among two seats' four dice: unprovable
+    assert hopeless["points"]["a"] == -1 and hopeless["points"]["b"] == -1 and hopeless["points"]["c"] == -1
+    assert hopeless["rating_scores"]["a"] == 0.0 and hopeless["rating_scores"]["b"] == 0.0
+    assert hopeless["no_win"] is True and counted_winner(hopeless) is None
+    sure = _dice_with(["c"], quantity=0, face=3)           # a bid of nothing is made good by the dice shown
+    assert sure["winner"] == "b" and sure["no_win"] is False and counted_winner(sure) == "b"
+    assert sure["points"]["a"] == -1 and sure["points"]["c"] == -1 and sure["points"]["b"] == 1
+    assert sure["rating_scores"]["b"] == 1.0 and sure["rating_scores"]["a"] == 0.0
+    # the refuser's own cost is unchanged, and a refusal by the challenger or the bidder is scored as before
+    assert _dice_settled(["a"])["points"] == {"a": -1, "b": 1, "c": 0}

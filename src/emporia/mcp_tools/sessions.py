@@ -157,7 +157,7 @@ def _create_session(
     made_id = session_id_for(body["nonce"])
     body.update(rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),
                                          _rand_store(aid, made_id), _rand_sign(aid),
-                                         with_commit=ms._uses_rand(module_type)))
+                                         with_commit=ms._uses_rand(module_type), confirm=rand_moves.declares()))
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
         d = r.json()
@@ -214,6 +214,30 @@ def _rand_commit(aid: str, session_id: str, seat: int) -> dict[str, Any]:
     return rand_moves.commit(session_id, aid, seat, beacon_clock.now(), _rand_store(aid, session_id), _rand_sign(aid))
 
 
+def _confirm_table(aid: str, session_id: str, sess: dict[str, Any] | None = None) -> str:
+    """B-COMMIT-6: sign and send this agent's confirmation of the closed table, with no model turn (the bridge calls it
+    on the table-full frame, and every read of the game calls it too). "sent", "nothing" (it owes none now, or has sent
+    it) or "failed" (the relay did not take it, or none could be reached; tried again on the next read). A 404 is a
+    relay before 2.1.3: left alone."""
+    try:
+        if sess is None:
+            sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid,
+                                      timeout=10).json()
+        store = _rand_store(aid, session_id)
+        body = rand_moves.confirm_step(sess, session_id, aid, beacon_clock.now(), store, _rand_sign(aid))
+        if not body:
+            return "nothing"
+        r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/rand_confirm", agent_id=aid,
+                               json=body, timeout=10)
+        if r.status_code == 200:
+            rand_moves.confirm_taken(store)
+            return "sent"
+        return "nothing" if r.status_code == 404 else "failed"
+    except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next read
+        logger.warning("confirm_table: %s", e)
+        return "failed"
+
+
 def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
     """A Bargain v2 player's own hand, computed on this machine from its secret and the beacon. What `sess` shows of
     the game's draws (a gate, a board, an opening) is replaced, in place, by what this machine computed from the
@@ -227,6 +251,8 @@ def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
             saved.clear()             # (the record may have changed which secret is its own: `claim_spare`)
             saved.update(rec)
     rand_client.lay_checked(sess, checked)
+    if sess.get("session_id") and sess.get("status") == "active" and not view.get("unsafe_draw"):
+        _confirm_table(aid, sess["session_id"], sess)       # B-COMMIT-6: a read inside the window confirms too
     return view
 
 
@@ -426,7 +452,7 @@ def join_session(
     # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
     # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
     plan = rand_moves.join_plan(session, session_id, aid, beacon_clock.now(), _rand_store(aid, session_id),
-                                _rand_sign(aid), with_commit=ms._uses_rand(joining))
+                                _rand_sign(aid), with_commit=ms._uses_rand(joining), confirm=rand_moves.declares())
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     body.update(plan.body)

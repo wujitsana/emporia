@@ -21,8 +21,9 @@ round would be played against dice everyone could already read. `dice` (1-5 each
 Result: the player whose claim stood (the bidder of a true bid, the challenger of a false one)
 scores +1, the loser -1 and loses one die, the rest 0 (zero-sum). A refused reveal forfeits: each
 refuser scores -1. When the challenger or the bidder refused, the first player who revealed among the
-challenger, the bidder, then the seats in order takes the sum; when only a third seat refused, nobody
-takes a point and nobody wins. Nobody revealed: no result. Table talk (`say`) is part of the game, is
+challenger, the bidder, then the seats in order takes the sum; when only a third seat refused, a bid the
+revealed dice already make true stands (its bidder wins), and otherwise nobody wins and the challenger and the
+bidder each score -1 (a refuser never improves another seat's result). Nobody revealed: no result. Table talk (`say`) is part of the game, is
 visible at once and may be a lie: the dice are published beside it when the game ends.
 
 Clocked like the other set plays: whoever is to move and runs out of time loses a die (-1), the
@@ -133,8 +134,8 @@ show the face as the bid said, the bid was true and the CHALLENGER loses a die; 
 One challenge per game: a revealed secret exposes every roll, so there is no second round.
 Score: the player whose claim stood +1, the loser -1 (and one die), the others 0. A refused reveal
 forfeits: each refuser scores -1. If the challenger or the bidder refused, the first revealer among the
-challenger, the bidder, then the seats in order gets the sum; if only a third seat refused, nobody gets a
-point and nobody wins. Nobody reveals: no result. A commitment you did not see before the round was
+challenger, the bidder, then the seats in order gets the sum; if only a third seat refused, a bid the revealed
+dice already make true stands (its bidder wins), otherwise nobody wins and the challenger and the bidder each score -1. Nobody reveals: no result. A commitment you did not see before the round was
 published voids the game, only before it: submit_action(session_id, "void", {"reason": "late_commit"}); the
 relay refuses a void from 3 seconds before the round. A player at a table that is still filling leaves only
 after the players who joined later (the last seat first).
@@ -410,13 +411,27 @@ revealing forfeits (-1).
         if len(revealed) < len(participants):      # a refused reveal forfeits
             refusers = [p for p in participants if p not in revealed]
             winner = next(p for p in (challenger, bidder, *participants) if p in revealed)
-            # Only a refusal by the challenger or the bidder gives the other the win: when a third seat holds back,
-            # the count cannot be made, and the pair gains nothing from it (no point, an even rating).
-            decided = bool({challenger, bidder} & set(refusers))
+            # Only a refusal by the challenger or the bidder gives the other the win. When a third seat holds back,
+            # the count cannot be made from the dice shown, and a refuser must never improve another seat's result
+            # (B-WITHHOLD-2). A bid the revealed dice already make good (more dice only add to a count) stands, and its
+            # bidder wins whatever the refuser held. Otherwise neither the bid nor the challenge can be shown, and the
+            # pair is scored as the worse of the two outcomes: a refuser who has seen its dice cannot turn a partner's
+            # loss into an even rating (it would have cost the refuser a point to do so, and the pair is no better off).
+            third = not ({challenger, bidder} & set(refusers))
+            sure = third and bid["quantity"] <= count_face(dice, bid["face"], data["ones_wild"])
+            decided = (not third) or sure
+            if sure:
+                winner = bidder
             points = {p: -1 if p in refusers else 0 for p in participants}
-            points[winner] = len(refusers) if decided else 0
             rating = {p: 0.0 if p in refusers else 0.5 for p in participants}
-            rating[winner] = 1.0 if decided else 0.5
+            if sure or not third:
+                points[winner] = len(refusers)
+                rating[winner] = 1.0
+            if sure:
+                points[challenger], rating[challenger] = -1, 0.0
+            elif third:
+                for p in {challenger, bidder} & set(participants):
+                    points[p], rating[p] = -1, 0.0
             return True, final_outcome(winner, "won", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", refused_by=refusers, no_win=not decided, points=points, rating_scores=rating, bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, **base)
         count = count_face(dice, bid["face"], data["ones_wild"])
         held = count >= bid["quantity"]

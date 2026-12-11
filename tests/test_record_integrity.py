@@ -447,7 +447,7 @@ def _table_of(me: str = "me") -> dict[str, Any]:
 
 
 def test_verify_compares_the_record_with_the_commitments_seat_and_hash_this_machine_kept():
-    """M5's quick win: the set pinned when the table was complete, the signed seat and the hash of this
+    """B-CLIENT-6 (M5's quick win): the set pinned when the table was complete, the signed seat and the hash of this
     player's commitment are what the record must show; a record that differs is the relay's, not this machine's."""
     sess = _table_of()
     rec = {"hash": "h2", "seat": 1, "pinned": {"a": ["h1", 5]}}
@@ -468,7 +468,8 @@ def test_verify_compares_the_record_with_the_commitments_seat_and_hash_this_mach
 
 
 def test_the_hand_this_machine_computes_is_compared_with_the_one_the_result_publishes():
-    """M5's quick win: the player's own dice, from its secret and the beacon, against `values[me]` in the result."""
+    """B-CLIENT-6 (M5's quick win): the player's own dice, from its secret and the beacon, against `values[me]` in the
+    result."""
     from emporia.modules import liars_dice
     sig, secret = bytes([1]) * 48, bytes([2]) * 32
     sess = _table_of()
@@ -492,6 +493,38 @@ def test_a_commitment_from_someone_who_did_not_play_fails(relay):
     status, why = beacon_game.check_record(_module(DICE), record["session"], _keys(record), record["relay_verdict"],
                                            record["log"])
     assert status == beacon_game.FAIL and "did not play" in why, (status, why)
+
+
+def test_the_tables_round_is_the_latest_a_seated_commitment_names_and_an_unseated_one_changes_nothing(relay):
+    """B-ROUND-1 (P1): the round is the latest any seated player's commitment names. A commitment kept under a name
+    that did not play, naming a later round, is a FAIL (never the round), and the honest record's round is the
+    latest of the seated commitments."""
+    t, record = _played(relay, DICE)
+    rows = record["session"]["config"]["rand"]["commits"]
+    assert record["session"]["state"]["data"]["rand"]["round"] == max(c["beacon_round"] for c in rows.values())
+    later = {**rows[t.agents[0]], "stable_id": "2" * 64, "beacon_round": max(c["beacon_round"] for c in rows.values()) + 50}
+    for commits in (rows, record["session"]["state"]["data"]["rand"]["commits"]):
+        commits["late_one"] = dict(later)
+    status, why = beacon_game.check_record(_module(DICE), record["session"], _keys(record), record["relay_verdict"],
+                                           record["log"])
+    assert status == beacon_game.FAIL and "did not play" in why, (status, why)
+
+
+def test_a_logged_move_from_a_seat_that_is_not_a_player_or_without_its_step_fails_not_unchecked(relay):
+    """B-REPLAY-2 (P2): only a move whose signature was checked is replayed. An entry from someone who is not seated,
+    and an entry with no step or rationale in a game with a signed creation, are FAIL, never "unchecked"."""
+    t, record = _played(relay, DICE)
+    session, log, keys = record["session"], copy.deepcopy(record["log"]), _keys(record)
+    moves = [e for e in log if not e.get("genesis")]
+    assert beacon_game.unsigned_move(session, log, keys) == ("", "")
+    ghost = {**moves[0], "sender": "not_a_player", "stable_id": "3" * 64}
+    status, why = beacon_game.unsigned_move(session, [*log, ghost], keys)
+    assert status == beacon_game.FAIL and "is not a player of this game" in why, (status, why)
+    bare = {k: v for k, v in moves[0].items() if k != "step_number"}
+    status, why = beacon_game.unsigned_move(session, [bare], keys)
+    assert status == beacon_game.FAIL and "without the step and rationale" in why, (status, why)
+    bare = {k: v for k, v in moves[0].items() if k != "rationale"}
+    assert beacon_game.unsigned_move(session, [bare], keys)[0] == beacon_game.FAIL
 
 
 def test_without_the_bls_library_a_recorded_game_reads_unverified_not_ok_and_not_forged(relay, monkeypatch):

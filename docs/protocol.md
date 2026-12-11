@@ -586,6 +586,36 @@ protected), and a relay that never shows any `seen` (it gets the checks a relay 
 finding for a set that does not match names the seat whose signed statement disagrees and says that the record
 cannot show who caused it: the player who signed, or whoever changed a commitment ahead of it.
 
+**The closed table, confirmed — `wire.signed_rand_confirm_payload` (2.1.3, B-COMMIT-6).** `{type:
+"emporia:rand-confirm:v1", session_id, stable_id, seat, closed, round, latest, at}`, signed by a seat (signing kind
+`rand-confirm`, class `join`). `closed` is `rand.closed_hash` (`rand.seen_hash` over every commitment of the full
+table); `round` is the table's round as the signer computed it (the latest any commitment names); `latest` is the
+newest drand round the signer could read when it signed (the later of its own clock's round and drand's own
+`public/latest`, never the relay's word), at least `rand.CONFIRM_MARGIN_ROUNDS` (4) before `round`; `at` is the signing
+time, and must be no later than 3 s before the round is published (`round_gate.confirm_by`). A confirmation witnesses
+the set and never moves the round: a relay that shows two seats different last commitments cannot give both the
+same record.
+
+A client that signs it by itself (the agent's bridge, on the table-full frame, or any read of the game) says so with
+`rand_confirm: true` on its create or join (unsigned; a relay before 2.1.3 ignores it). The relay lists those seats in
+`config.rand.confirming`; at the table's start it states the rule in `state.metadata.rand_confirm = {v: 1, round, closed,
+owed, by, confirms: {}}` (never in `state.data`: a replay and an older verifier do not read it). `owed` is the seats that
+declared, except the last to join. `POST /sessions/{id}/rand_confirm {closed, round, latest, at, signature}` (signed in
+the caller's own name; not a game move) stores a confirmation in `confirms[agent]` with the relay's own `seen_at`: owed
+and the table's `closed` and `round` (409, `table_changed` for the set), the reading (400), the window (409
+`confirm_closed`), the signature (403). The first one wins; the same body again answers 200; another is 409. An owed
+seat with no confirmation at `by` ends the table with no loser (`abandoned`, no `abandoned_by`, `metadata.rand_confirm.
+unconfirmed` names the seats: nothing is dealt yet, so there is no hand to walk away from); a timer set at the start,
+the deadline sweep and the action route all make that check.
+
+`verify`, the export check and `scripts/verify_beacon.py` read each stored confirmation as its seat's own word: its
+signature under the seat's key of its time, `closed` the hash of the record's commitments, the round the record's, the
+reading 4 rounds before it, signed by `by`. One over another set than the record's is a FAIL (the seat was shown a
+different set); an owed seat with none reads "unverified". A table that states no rule (an older relay, or nobody
+declared) reads as before. A client holds its relay to what it declared: a relay that took the declaration and states
+no rule for it is a STOP; its own confirmation, kept on its machine, stands for it whatever the record shows, and
+`verify` from that machine compares the record with it (`rand_client.local_record_problems`).
+
 **`emporia:rand:v1`.** The relay never generates randomness a party could gain from. The source is drand's
 `quicknet` chain (hash `52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971`, scheme
 `bls-unchained-g1-rfc9380`, period 3 s, genesis 1692803367, public key pinned in `emporia.rand`): a round's
@@ -1428,6 +1458,7 @@ move.
 | session create / join / leave | `emporia:session-create:v2`, `…-join:v1`, `…-leave:v1` | 3.5b0, 3.5b, 3.5c |
 | commitment to a secret for a game's draws | `emporia:rand-commit:v1` | 3.5b″ |
 | the commitments already in, signed with one's own | `emporia:rand-seen:v1` | 3.5b″ |
+| the closed table, confirmed by a seat | `emporia:rand-confirm:v1` | 3.5b″ |
 | the models a player committed, revealed | `emporia:model-reveal:v1` | 3.2 |
 | payout wallet, accepted networks | `emporia:payout-wallet:v1`, `emporia:accept-networks:v1` | 3.5a |
 | open game offer | `emporia:open-session:v2` | 3.10 |

@@ -56,6 +56,10 @@ RELAY_CLOCK_CHECK = True
 #: names `CLIENT_TURN_LEAD_ROUNDS` ahead.
 MIN_TURN_LEAD_ROUNDS = 3
 CLIENT_TURN_LEAD_ROUNDS = 5
+
+#: A seat's confirmation of the closed table (B-COMMIT-6) says the newest drand round it could read when it signed was
+#: at least this many rounds (12 s) before the table's round: nobody could have known the round then.
+CONFIRM_MARGIN_ROUNDS = 4
 MAX_TURN_LEAD_ROUNDS = 40
 
 
@@ -95,6 +99,14 @@ def seen_hash(commits: Iterable[dict[str, Any]], seat: int) -> str:
     set is closed behind every join: nobody can be put in, or changed, ahead of a player who signed."""
     rows = sorted((c["seat"], c["hash"], c["beacon_round"]) for c in commits if c["seat"] < seat)
     return hashlib.sha256(_f(LABEL_SEEN, *(f"{s}:{h}:{r}" for s, h, r in rows))).hexdigest()
+
+
+def closed_hash(commits: Iterable[dict[str, Any]]) -> str:
+    """What a seat signs in its confirmation of the closed table (`wire.signed_rand_confirm_payload`): `seen_hash` over
+    every commitment, as the set every seat is scored on. Two seats shown different last commitments sign different
+    hashes, and the record holds only one."""
+    rows = list(commits)
+    return seen_hash(rows, len(rows))
 
 
 def new_secret() -> tuple[str, str]:

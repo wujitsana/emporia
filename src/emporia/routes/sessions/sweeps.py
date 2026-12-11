@@ -158,6 +158,7 @@ async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
             elif done == ENDED:
                 counts[key] += 1
     counts["challenges_expired"] = await _sweep_expired_challenges(limit)
+    counts["unconfirmed_ended"] = await sweep_unconfirmed(limit)     # B-COMMIT-6: the lazy twin of a table's timer
     return counts
 
 
@@ -260,4 +261,4 @@ async def _end_unoffered_games(limit: int) -> int:
 from emporia.routes.sessions.clocks import _CLOCK_WATCH, _announce_clock_phase, _watch_clock
 from emporia.routes.sessions.constants import SERVICE_MODULE
 from emporia.routes.sessions.finish import _abandon, _finish_session, _store_clock_end
-from emporia.routes.sessions.rand_commits import _with_beacon
+from emporia.routes.sessions.rand_commits import _with_beacon, sweep_unconfirmed

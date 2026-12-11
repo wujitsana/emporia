@@ -1,0 +1,185 @@
+"""The closed-table confirmation of `emporia:rand:v1` (B-COMMIT-6). Pure: no request, no clock of its own.
+
+A table's round is the latest any commitment names, and a relay could show each seat a different last commitment,
+or add one after the round is known, with nothing in the record to show it. Each seat that declared it (its create or
+join carried `rand_confirm`) and is not the last to join therefore signs, once the table is full and before its round
+can be known, "I saw this closed set, and the newest drand round I could read was `latest`, at least
+`rand.CONFIRM_MARGIN_ROUNDS` before the table's round" (`wire.signed_rand_confirm_payload`). A confirmation witnesses
+the set: it never moves the round, so nobody who supplies one last can choose the draw.
+
+* The relay states the rule at the table's start in `state.metadata["rand_confirm"]` (never in `state.data`, which a
+  replay and an older verifier read): `rule`. It takes a confirmation on its route (`payload_problem`, its own checks
+  before the signature), keeps it in the same block, and ends the table with no loser when an owed seat has none by
+  `round_gate.confirm_by` (`missing`). Only seats that declared are owed, so a seat of an older client never causes
+  an end.
+* A reader of the record (`record_problem`: `verify`, the export check, the scripts, through
+  `beacon_game._committed`) takes every stored confirmation as its seat's own word: its signature under the seat's key
+  of its time, `closed` the hash of the record's commitments, the round the record's, the reading far enough before
+  it, and signed by the cutoff. A confirmation over a different set FAILs: that is a relay that showed that seat a
+  set the record does not hold. An owed seat with none reads "unverified".
+* What the relay states of its rule is the relay's word. A record whose table states none (an older relay, or
+  nobody declared) reads as before: the missing statement is advice while the older release is supported.
+
+Imports `emporia.rand`, `emporia.round_gate`; `identity` and `wire` when a signature is checked.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from emporia import rand, round_gate
+
+#: Where a table keeps its rule and the confirmations: `state.metadata[RULE_KEY]`.
+RULE_KEY = "rand_confirm"
+FAIL_, UNCHECKED_ = "fail", "unchecked"      # the verdicts of `beacon_game` (named here to import nothing from it)
+
+
+def table_round(commits: dict[str, Any]) -> int:
+    """The round the table draws from: the latest any commitment names."""
+    return max(int(c["beacon_round"]) for c in commits.values())
+
+
+def owed_of(confirming: Any, players: list[str]) -> list[str]:
+    """The seats that owe a confirmation: those that declared one, except the last to join (it has seen every
+    commitment when it signs its own)."""
+    declared = set(confirming) if isinstance(confirming, (list, tuple, set)) else set()
+    return [p for p in players[:-1] if p in declared]
+
+
+def rule(commits: dict[str, Any], players: list[str], confirming: Any) -> dict[str, Any] | None:
+    """The rule a relay states at the table's start, or None when no seat is owed. `commits` are the table's, by
+    player, `players` the seats in order. `round` and `closed` are a convenience: a client and `verify` compute them
+    from the commitments and refuse a difference."""
+    owed = owed_of(confirming, players)
+    if not owed or any(p not in commits for p in players):
+        return None
+    rnd = table_round({p: commits[p] for p in players})
+    return {"v": 1, "round": rnd, "closed": rand.closed_hash(commits[p] for p in players), "owed": owed,
+            "by": datetime.fromtimestamp(round_gate.confirm_by(rnd), UTC).isoformat(), "confirms": {}}
+
+
+def rule_of(metadata: Any) -> dict[str, Any] | None:
+    """The table's stated rule, or None (an older relay, or nobody declared)."""
+    r = (metadata or {}).get(RULE_KEY) if isinstance(metadata, dict) else None
+    return r if isinstance(r, dict) else None
+
+
+def with_confirm(metadata: dict[str, Any], agent_id: str, confirm: dict[str, Any]) -> dict[str, Any]:
+    """`metadata` with `agent_id`'s confirmation stored under the rule."""
+    r = rule_of(metadata) or {}
+    return {**metadata, RULE_KEY: {**r, "confirms": {**(r.get("confirms") or {}), agent_id: confirm}}}
+
+
+def with_unconfirmed(metadata: dict[str, Any], names: list[str]) -> dict[str, Any]:
+    """`metadata` with the seats that did not confirm named (the table ended before its round: no loser)."""
+    return {**metadata, RULE_KEY: {**(rule_of(metadata) or {}), "unconfirmed": list(names)}}
+
+
+def missing(r: dict[str, Any] | None, now_ts: float) -> list[str]:
+    """The owed seats with no confirmation, once `round_gate.confirm_by` has passed at `now_ts`; [] before, and for a
+    table with no rule or that ended unconfirmed already."""
+    if not r or r.get("unconfirmed") or round_gate.confirm_in_time(now_ts, int(r.get("round") or 0)):
+        return []
+    done = r.get("confirms") or {}
+    return [p for p in r.get("owed") or [] if p not in done]
+
+
+def payload_problem(r: dict[str, Any] | None, agent_id: str, body: Any, now_ts: float) -> tuple[int, str]:
+    """`(http status, why)` when the relay does not take `body` ({closed, round, latest, at, signature}) from
+    `agent_id` for a table with rule `r`, else `(0, "")`. Before the signature is checked: the plain answers first."""
+    if r is None:
+        return 409, "this table states no confirmation rule: nobody declared one, or the table is not full"
+    if agent_id not in (r.get("owed") or []):
+        return 409, "you owe no confirmation at this table (you did not declare one, or you joined last)"
+    if not isinstance(body, dict) or set(body) != {"closed", "round", "latest", "at", "signature"}:
+        return 400, "a confirmation is {closed, round, latest, at, signature}"
+    if body["closed"] != r.get("closed") or body["round"] != r.get("round"):
+        return 409, "table_changed: that is not the closed set or the round this table holds"
+    if isinstance(body["latest"], bool) or not isinstance(body["latest"], int) \
+            or body["latest"] + rand.CONFIRM_MARGIN_ROUNDS > r["round"]:
+        return 400, (f"too late by your own reading: the newest drand round you read ({body['latest']}) must be at "
+                     f"least {rand.CONFIRM_MARGIN_ROUNDS} rounds before the table's round ({r['round']})")
+    if not isinstance(body["at"], str) or not isinstance(body["signature"], str):
+        return 400, "a confirmation is {closed, round, latest, at, signature}"
+    if not round_gate.confirm_in_time(now_ts, r["round"]):
+        return 409, "confirm_closed: the table's round is too near, and this relay takes no confirmation now"
+    return 0, ""
+
+
+def stored(body: dict[str, Any], seat: int, stable_id: str, seen_at: str) -> dict[str, Any]:
+    """What a table keeps of a confirmation: the signed body, its seat and stable id, and the relay's own
+    observation of when it came (`seen_at`, never signed)."""
+    return {"seat": seat, "stable_id": stable_id, "closed": body["closed"], "round": body["round"],
+            "latest": body["latest"], "at": body["at"], "signature": body["signature"], "seen_at": seen_at}
+
+
+def _ts(at: Any) -> float | None:
+    try:
+        return rand.to_ts(at)
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def record_problem(session: dict[str, Any], players: list[str], commits: dict[str, dict[str, Any]],
+                   alias: dict[str, str], keys: dict[str, str] | None) -> tuple[str, str] | None:
+    """`(status, why)` for the confirmations a record holds, or None when it holds none to say and nothing owed.
+    `commits`: the signed commitments by player (`beacon_game.signed_commitments`), `alias`: the name a commitment
+    sits under -> its player, `keys`: the players' signing keys (None checks no signature: "unchecked").
+
+    FAIL: a rule or a confirmation that is not about the record's set or round, a seat that is not at the table, a
+    reading less than `rand.CONFIRM_MARGIN_ROUNDS` before the round, a confirmation signed after
+    `round_gate.confirm_by`, a signature that is not the seat's. UNCHECKED: an owed seat with no confirmation, or
+    no key to check one (and the table did not end unconfirmed). None for a table that states no rule."""
+    from emporia import identity, wire
+    meta = (session.get("state") or {}).get("metadata") or {}
+    r = rule_of(meta)
+    if r is None:
+        return None
+    sid = session["session_id"]
+    rows = [commits[p] for p in players]
+    rnd, closed = table_round(commits), rand.closed_hash(rows)
+    if r.get("closed") != closed or r.get("round") != rnd:
+        return FAIL_, ("the table states its closed-table rule over a set or a round that is not the one the record's "
+                       "commitments give")
+    done = r.get("confirms") if isinstance(r.get("confirms"), dict) else {}
+    seat_of = {p: commits[p].get("seat") for p in players}
+    said: list[str] = []
+    for name, c in done.items():
+        who = alias.get(name, name)
+        if who not in players or not isinstance(c, dict):
+            return FAIL_, f"the record holds a confirmation from {name}, who is not a seat of this table"
+        if c.get("closed") != closed:
+            return FAIL_, (f"{who} confirmed a closed set that is not the one this record holds: it was shown a "
+                           "different set of commitments than the record's. Its confirmation is its own word, under "
+                           "its key")
+        if c.get("round") != rnd or c.get("seat") != seat_of[who]:
+            return FAIL_, f"{who}'s confirmation names a round or a seat that is not this table's"
+        latest = c.get("latest")
+        if isinstance(latest, bool) or not isinstance(latest, int) or latest + rand.CONFIRM_MARGIN_ROUNDS > rnd:
+            return FAIL_, (f"{who}'s confirmation reads drand round {latest}, which is not "
+                           f"{rand.CONFIRM_MARGIN_ROUNDS} rounds before the table's round {rnd}")
+        at = _ts(c.get("at"))
+        if at is None or not round_gate.confirm_in_time(at, rnd):
+            return FAIL_, f"{who}'s confirmation was signed too late to say the round could not be known"
+        if keys is None:
+            said.append("the confirmations' signatures were not checked (no keys)")
+            continue
+        key = keys.get(who)
+        if not key:
+            said.append(f"no public key for {who} to check its confirmation")
+            continue
+        at_key = identity.signing_key_for(key, c.get("at"))
+        signed = wire.signed_rand_confirm_payload(sid, str(commits[who].get("stable_id", "")), seat_of[who], closed,
+                                                  rnd, latest, c["at"])
+        if not (at_key and identity.verify(signed, str(c.get("signature", "")), at_key)):
+            return FAIL_, f"{who}'s confirmation is not its own signature"
+    declared = ((session.get("config") or {}).get("rand") or {}).get("confirming")
+    owed = set(r.get("owed") or []) | set(owed_of(declared, players))
+    # a table that ended before its round for want of a confirmation (`unconfirmed`) names the seats itself
+    lacking = [] if r.get("unconfirmed") else sorted(
+        p for p in owed if alias.get(p, p) not in {alias.get(n, n) for n in done})
+    if lacking:
+        said.append(f"{', '.join(lacking)} owed a confirmation of the closed table and the record holds none, so it "
+                    "is not shown that every seat saw the same last commitment")
+    return (UNCHECKED_, "; ".join(dict.fromkeys(said))) if said else None

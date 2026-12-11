@@ -465,7 +465,8 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         req.config = {**req.config, "rand": {"scope": session_id}}
     if module.USES_RAND:     # emporia:rand:v1: the creator's signed commitment, seat 0
         req.config = {**(req.config or {}), "rand": {"scope": session_id, "commits": {
-            caller: _take_rand_commit(session_id, caller, 0, req.rand_commit, req.rand_seen, {})}}}
+            caller: _take_rand_commit(session_id, caller, 0, req.rand_commit, req.rand_seen, {})},
+            **declared_confirming([], caller, req.rand_confirm)}}
     state = module.initial_state([caller], req.config)
 
     _refuse_stakes(module, req, payment_rules)
@@ -737,4 +738,4 @@ async def decline_challenge(session_id: str, req: DeclineRequest, request: Reque
 from emporia.routes.sessions.constants import SERVICE_MODULE
 from emporia.routes.sessions.finish import _abandon
 from emporia.routes.sessions.invites import _decline_invite, _invite_seat_problem, _seats, _tell_invited
-from emporia.routes.sessions.rand_commits import _record_rand_commits, _take_rand_commit
+from emporia.routes.sessions.rand_commits import _record_rand_commits, _take_rand_commit, declared_confirming

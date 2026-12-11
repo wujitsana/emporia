@@ -646,9 +646,12 @@ def rand_testmode(request, monkeypatch):
     play a beacon game this way). A test marked `@pytest.mark.real_beacon`, or one that asks for the `beacon_chain`
     fixture, keeps the real rules: `MIN_LEAD_ROUNDS`, `MIN_TURN_LEAD_ROUNDS`, `RELAY_CLOCK_CHECK` and `ANCHOR` stay as
     they are, and the relay looks rounds up for real."""
-    from emporia import beacon_clock, rand, rand_client
+    from emporia import beacon_clock, rand, rand_client, rand_moves
     from emporia.routes import beacon as beacon_route
     beacon_clock.reset()
+    # B-COMMIT-6: a client does not declare the closed-table confirmation unless a test of it asks (the tables of the
+    # rest of the suite state no rule, so nothing in them waits on a confirmation)
+    monkeypatch.setattr(rand_moves, "DECLARE_CONFIRMATION", False)
     rand_client._UNKEPT.clear()                             # signatures a test checked are not another test's
     if request.node.get_closest_marker("real_beacon") or "beacon_chain" in request.fixturenames:
         yield

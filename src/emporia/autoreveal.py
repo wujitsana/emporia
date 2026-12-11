@@ -167,10 +167,12 @@ class AutoReveal:
                  sleep: Callable[[float], None] = time.sleep, log: Callable[..., None] = logger.info,
                  relays: Callable[[], list[str]] | None = None,
                  local_for: Callable[[str], tuple[list[str], bool]] | None = None,
-                 scope: Callable[[str], Any] | None = None, clock: Callable[[], float] = time.time):
+                 scope: Callable[[str], Any] | None = None, clock: Callable[[], float] = time.time,
+                 confirm: Callable[[str], str] | None = None):
         self.agent_id = agent_id
         self._table, self._lore, self._local = table, lore, local
         self._relays, self._local_for, self._scope = relays, local_for, scope
+        self._confirm = confirm        # `confirm(session_id)`: the agent's own tool, `mcp_tools.sessions._confirm_table`
         self._on, self._sleep, self._log = is_on, sleep, log
         self._clock = clock
         self._lore_rest: dict[str, float] = {}      # per relay: no Lore look before this time (the relay's own windows)
@@ -303,10 +305,34 @@ class AutoReveal:
                 return "failed"
 
     # ── the bridge's two entry points ─────────────────────────────────────────────────────────────
+    def confirm_table(self, session_id: str, relay: str = "") -> str:
+        """B-COMMIT-6: sign and send this agent's confirmation of a table that just filled, with no model turn: the
+        agent's own tool (`confirm`) does it, after the checks it makes of the closed set. "sent", "nothing" (it owes
+        none, or the game is not one that confirms) or "failed". Done once per table; the model is woken as usual."""
+        if not self._on() or self._confirm is None or not _ID.fullmatch(session_id or ""):
+            return "nothing"
+        tag = f"{relay}#{session_id}" if relay else session_id
+        with self._lock(tag), self._in(relay):
+            if (tag, "confirm", 0) in self._done:
+                return "nothing"
+            try:
+                done = self._confirm(session_id)
+            except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the next read confirms
+                self._log("auto-confirm: table %s could not be confirmed (%s)", session_id, type(e).__name__)
+                return "failed"
+            if done == "sent":
+                with self._guard:
+                    self._done.add((tag, "confirm", 0))
+                self._log("auto-confirm: table %s confirmed", session_id)
+            return done
+
     def frame(self, frame: dict[str, Any], relay: str = "") -> bool:
         """True when the relay's frame needs no model turn because the step it names was done here. Only a `your_turn`
         for a Tesseract table is looked at, and only its session id is used: the relay's state decides. `relay`: the
         visited relay the frame came from (empty: the home relay)."""
+        if isinstance(frame, dict) and frame.get("type") == "session_started":
+            self.confirm_table(str(frame.get("session_id") or ""), relay)      # a step done for the agent; the frame still goes on
+            return False
         if not isinstance(frame, dict) or frame.get("type") != "your_turn" or frame.get("module_type") != TESSERACT:
             return False
         return self.tesseract(str(frame.get("session_id") or ""), relay) == "done"

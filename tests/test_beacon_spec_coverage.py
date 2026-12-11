@@ -42,13 +42,13 @@ STATUSES = ("holds", "gap (", "planned 2.1.4 (")
 
 #: Rules no test covers as written. Shrink-only: cover the rule, name the test in the table, take the id off.
 MISSING = frozenset({
-    "B-ROUND-1", "B-ROUND-4", "B-COMMIT-6", "B-DRAW-2",
+    "B-ROUND-4", "B-DRAW-2",
     "B-GAME-6", "B-GAME-9", "B-TURN-4", "B-TURN-5", "B-TURN-6", "B-HOLD-2", "B-HOLD-3", "B-HOLD-5",
-    "B-HOLD-7", "B-LOST-3", "B-LOST-4", "B-LOST-5", "B-WITHHOLD-2",
-    "B-CLIENT-6", "B-VERIFY-9",
-    "B-VERIFY-11", "B-REPLAY-2",
+    "B-HOLD-7", "B-LOST-3", "B-LOST-4", "B-LOST-5",
+    "B-VERIFY-9",
+    "B-VERIFY-11",
 })
-MISSING_AT_MOST = 21
+MISSING_AT_MOST = 16
 
 #: Rules whose test (the table names it) does not carry the id yet. Shrink-only: mark the test, take the id off.
 UNMARKED = frozenset({
