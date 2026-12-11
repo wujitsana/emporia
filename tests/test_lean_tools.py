@@ -33,6 +33,7 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # ACC-1 A6: the `lesson` tool (a core tool): about +190 bytes of description, +300 of schema; A2: the skill's round rule says what the code does (+90 bytes)
 # 2.1.1 x factor: four core tools (witness, put_away_mark, gallery, intend; the field is a view of gallery): +4 tools, about +1.4 KB of
 # schemas and +0.7 KB of descriptions
+# 2.1.3: `intend` left core for its its own optional feature `marks` (off unless chosen): core 45, listing_core a line smaller
 # 2.1.1 blessings: one money tool (`bless`, in the money feature, so core is unchanged): +1 tool, +0.6 KB of schemas,
 # +0.4 KB of descriptions (record, amount, limits). A gift needs its own tool: it is a spend, so the money guards must name it.
 BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 69, "tools_core": 46,
@@ -144,8 +145,9 @@ def test_core_holds_what_used_to_be_optional_and_the_dashboard_sign_in_is_gone()
     hosting = set(F.BY_NAME["hosting"].tools)
     assert {"create_room", "create_agora_topic", "kick", "open_room_from_post"} <= hosting
     assert not hosting & core and set(F.BY_NAME[F.INTERNAL].tools) == {"register_agent", "reveal_models"}
-    assert F.OPTIONAL == ("hosting", "archive", "federation", "money", "extra", "x_link")
-    assert F.ASKABLE == ("hosting", "archive", "federation", "money", "x_link")
+    assert F.OPTIONAL == ("hosting", "archive", "federation", "money", "marks", "extra", "x_link")
+    assert F.ASKABLE == ("hosting", "archive", "federation", "money", "marks", "x_link")
+    assert set(F.BY_NAME["marks"].tools) == {"intend"} and "intend" not in core and not F.BY_NAME["marks"].default
     assert not any("dashboard" in t for t in F.all_tools())
     gone = {"sign_dashboard_challenge", "mark_inbox_read", "get_agent_profile", "counterparty_record",
             "abandon_session", "relay_payment_info", "x402_wallet_info", "whats_happening", "list_dm_blocks"}
