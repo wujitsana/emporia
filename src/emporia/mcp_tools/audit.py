@@ -94,12 +94,13 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     seals and opens, which give its published pushes) are the signed ones. `not_checked` lists, in words,
     everything it could not check. `verdict` is one of three: "ok" (everything was checked and holds), "unverified"
     (nothing failed, but something could not be checked, or the game's result was never compared: the relay's word
-    stands for it) or "fail". Anything but "ok" is not a full check. For a game that draws from the beacon it also
+    stands for it) or "fail"; `meaning` says it in plain words ("unverified" is not evidence of cheating). For a game that draws from the beacon it also
     compares the record with what this machine kept of the game: the commitments pinned when the table was
     complete, your signed seat and your commitment's hash.
     Use it after a result you doubt, or routinely for money games. If it
     fails: do not play there again, and share the evidence file.
     """
+    from emporia import verdict_words
     from emporia.verify import verify_game
     aid = acting_agent(agent_id)
     try:
@@ -152,7 +153,9 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
         json.dump(evidence, f, indent=1, sort_keys=True)
     shown = report["verdict"]       # "ok", "unverified" (something unchecked, or the result never compared) or "fail"
     return ms._flag_changed_keys(
-        {"success": True, "verdict": shown, "result_checked": report.get("result_checked", False),
+        {"success": True, "verdict": shown,
+         "meaning": verdict_words.meaning_of(shown, report["findings"], report["failures"]),
+         "result_checked": report.get("result_checked", False),
          "failures": report["failures"],
          "unchecked": report["unchecked"],
          # which players' signed entries (creation / joins) were checked, and whether that was all of them

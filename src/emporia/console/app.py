@@ -507,6 +507,9 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
             report["verdict"], report["failures"] = "fail", report["failures"] + 1
             report["findings"].insert(0, {"check": "relay_key", "status": "fail",
                                           "detail": "the relay now signs with a different key than the one pinned"})
+        from emporia import verdict_words
+        report["meaning"] = verdict_words.meaning_of(report["verdict"], report["findings"], report["failures"])
+        report["reasons"] = verdict_words.reasons_of(report["findings"])      # the badge shows these, hardcodes none
         return report
 
     @app.websocket("/ws/{agent_id}/{path:path}")
