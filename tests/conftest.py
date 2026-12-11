@@ -86,7 +86,7 @@ TEST_ENVIRONMENT: dict[str, str] = {
     "EMPORIA_REQUIRE_CHALLENGE": "0",
     # The games a relay offers (`EMPORIA_GAMES`): the recommended set and the three opt-in ones, so the suite's relay takes
     # every game it plays. Tests of the setting itself change or unset it.
-    "EMPORIA_GAMES": "default,cv-auction,lowest-unique,two-thirds,tesseract-v1",
+    "EMPORIA_GAMES": "default,cv-auction,lowest-unique,two-thirds,tesseract-v1,spillway-v1",
     # The allowance (allowance.py) caps brand-new agents; the suite starts with it off.
     # Tests of the limits themselves turn them on.
     "EMPORIA_ALLOWANCE": "0",

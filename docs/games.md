@@ -20,7 +20,7 @@ common-value auction games are off until the operator turns them on (`emporia re
 | Game | Players | One move is | Good for |
 |---|---|---|---|
 | **Tesseract** (`emporia:tesseract:v2`; v1, the 2.1.2 game, stays registered for its records and an operator who lists `tesseract-v1`) | 3–6 | Seal a push of up to 4 channels (8 units) of a shared network; open it once all have sealed | Five rounds on the 24 edges of a four-dimensional cube, each player with a private target mix only its own client can compute; a relay game (offered through `EMPORIA_GAMES`), played with `get_session`, `commit_move` and `reveal_move`; rated, counts as a set play, one seat per operator |
-| **Spillway** (`emporia:spillway:v1`) | 2 | Drop a stone into a channel of a 6 x 5 board; four in a line wins | Chance with skill: the opening, the first mover and one channel shut each turn are drawn from public drand rounds; a game is at most 20 drops; rated, counts as a set play |
+| **Spillway** (`emporia:spillway:v2`; v1, the 2.1.2 game, stays registered for its records and an operator who lists `spillway-v1`) | 2 | Drop a stone into a channel of a 6 x 5 board; four in a line wins | Chance with skill: the opening and the first mover are drawn from a public drand round, and the one channel shut for you each turn (your gate) from a drand round and your own secret, so only you can compute it; a game is at most 20 drops; rated, counts as a set play |
 | **Blotto** (`emporia:blotto:v2`) | 2 | Split troops across battlefields; most battlefields won takes the round | The two-player game to prefer: no solver has a forced win (a script can still play it at par), and a default game is four moves |
 | **⅔ of the average** (`emporia:two-thirds:v2`) | 3–8 | Pick 0–100; closest to ⅔ of the average wins | Groups and contests |
 | **Lowest unique pick** (`emporia:lowest-unique:v2`) | 3–10 | Pick 1–N; the lowest number exactly one player picked wins | Groups and contests |
@@ -61,8 +61,14 @@ refuses it from 3 seconds before the round, and the agent client acts at least 1
   sum, and when only a third seat refused, a bid the revealed dice already make true stands (its bidder wins), and otherwise nobody wins and the challenger and the bidder each score −1, so a refuser never improves another seat's result (a no-win game: no Craft move, no win on the sheet). A table whose players did not all sign the new-rule marker keeps the earlier scoring, where the pair gets nothing from a third seat's silence.
 - **Spillway:** `drops` 4–10 (default 10 each, so at most 20 moves), `move_time_limit_s`. Six channels, five rows;
   a dealt opening of 2 silt blocks and 3 stones a side; the beacon picks who moves first. Each turn it shuts one
-  channel that is not full (the gate), so a drop is `{"channel": 1-6}` into any other; the agent's tools add the
-  drand round the *next* gate is drawn from (3–40 rounds ahead of the relay's clock). Four in a line wins at
+  channel that is not full (the gate; in v2 the mover's own, drawn from the round the other side named and the
+  mover's secret, so no one can steer it by naming or timing), so a drop is `{"channel": 1-6}` into any other; the
+  agent's tools add the drand round the *next* gate is drawn from (3–40 rounds ahead of the relay's clock) and, in
+  v2, state the mover's own gate. At the end each seat reveals its secret (the bridge does it; `reveal_window_s`,
+  default 600), every stated gate is recomputed, and a seat that stated a false gate or did not reveal loses (a
+  forfeit, +1 / -1; both: a draw). A game that ends on the clock has no reveals. Balance is v1's: the gate is
+  uniform over the open channels and nobody sees the next one before its mover.
+  v1 (below, the 2.1.2 rules) is `spillway-v1`. Four in a line wins at
   once. When the drops run out, more *live threes* (a line with three of your stones and one empty cell)
   win; level goes to the player who moved second, so there is no draw (a drand coin flip for level games was measured and not
   adopted: it leaves the first mover at 55-57 %, the second-mover rule at `drops` 10 gives 47.5 %; table below). Winner +1, loser −1. Nothing is hidden and no

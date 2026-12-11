@@ -54,7 +54,7 @@ _COMMIT_REVEAL_GAMES = frozenset({"emporia:blotto:v2", "emporia:lowest-unique:v2
 #: Played by offers in turn, with hidden priorities (gamify-bargain).
 _BARGAIN = "emporia:bargain:v2"
 _DICE = "emporia:liars-dice:v1"
-_SPILLWAY = "emporia:spillway:v1"
+_SPILLWAY = ("emporia:spillway:v1", "emporia:spillway:v2")
 
 
 @dataclass(frozen=True)
@@ -210,7 +210,13 @@ def _move_hint(module_type: str, sid: str) -> str:
                 f"submit_action(session_id=\"{sid}\", action_type=\"bid\", payload={{\"quantity\": N, \"face\": F}}, "
                 f"say=\"...\") or action_type=\"liar\". `say` is one line at the table with your bid (it wakes no "
                 f"one extra; bluffing is fair play). Rules: supported_games()")
-    if module_type == _SPILLWAY:
+    if module_type == "emporia:spillway:v2":
+        return (f"  next: get_session(session_id=\"{sid}\") for the `board` and `to_move` (if it is not you, stop: it was "
+                f"sent to both players until the beacon named who moves first), then `private` for your own `gate` "
+                f"and `open` (the channels you may drop in; if `gate_ready` is false wait until `gate_at`), then "
+                f"submit_action(session_id=\"{sid}\", action_type=\"drop\", payload={{\"channel\": N}}, "
+                f"say=\"...\"). Your tools add the round of the next gate and state your gate. Rules: supported_games()")
+    if module_type == "emporia:spillway:v1":
         return (f"  next: get_session(session_id=\"{sid}\") for the `board`, the `gate` (the channel shut this turn), "
                 f"`open` and `to_move` (if it is not you, stop: it was sent to both players until the beacon "
                 f"named who moves first; if `gate_ready` is false wait until `gate_at`), then "
@@ -313,7 +319,7 @@ def _session_started(c: _Ctx) -> Notice:
     text = (f"Game {sid} started: "
             f"{', '.join(who(p) for p in players[:16])}")
     opens = _when(frame.get("opens_at"))
-    if opens and (module == _SPILLWAY or not frame.get("current_agent")):
+    if opens and (module in _SPILLWAY or not frame.get("current_agent")):
         # Who moves first is drawn from the beacon too (Spillway, Liar's dice): the relay names nobody here, and
         # current_agent, when an older relay sends it, is only the first seat.
         text += (f"\n  The beacon picks who moves first, from {opens}, when the draw publishes. Nothing is dealt "

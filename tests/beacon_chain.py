@@ -480,6 +480,20 @@ def _step_spillway(t: Table, s: dict[str, Any]) -> bool | None:
     return t.move(me, "submit_action", t.sid, "drop", {"channel": free[0]}, WHY)
 
 
+def _step_spillway_v2(t: Table, s: dict[str, Any]) -> bool | None:
+    """Spillway v2: the served `open` leaves out no channel (the gate is the mover's own), so the seat tries the open
+    channels in turn: its own gate is refused before anything is sent, and the next is made. After the play, each seat
+    reveals its secret."""
+    d = data_of(s)
+    if d.get("ended"):
+        todo = _unrevealed(t, d)
+        return t.move(todo[0], "submit_action", t.sid, "reveal", {}, WHY) if todo else None
+    me, free = d.get("to_move"), d.get("open") or []
+    if not me or not free:
+        return None
+    return any(t.move(me, "submit_action", t.sid, "drop", {"channel": c}, WHY) for c in free) or None
+
+
 def _step_tesseract(t: Table, s: dict[str, Any]) -> bool | None:
     """Every seat seals an empty push, then every seat opens; after the last round each reveals its secret. The
     table's own tool says what is due, so each seat simply asks: a seal or an open that is not due answers so."""
@@ -533,6 +547,8 @@ GAMES: dict[str, Game] = {g.module_type: g for g in (
          lambda t, a: t.tool(a, "commit_move", t.sid, 10, WHY), everyone_moves=True),
     Game("emporia:spillway:v1", 2, {"drops": 4}, _step_spillway,
          lambda t, a: t.tool(a, "submit_action", t.sid, "drop", {"channel": 1}, WHY), turn_draws=True),
+    Game("emporia:spillway:v2", 2, {"drops": 4}, _step_spillway_v2,
+         lambda t, a: t.tool(a, "submit_action", t.sid, "drop", {"channel": 1}, WHY)),
     Game("emporia:tesseract:v1", 3, {"players": 3}, _step_tesseract,
          lambda t, a: t.tool(a, "commit_move", t.sid, {"push": {}}, WHY), turn_draws=True, everyone_moves=True),
     Game("emporia:tesseract:v2", 3, {"players": 3}, _step_tesseract,

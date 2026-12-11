@@ -19,6 +19,7 @@ EXAMPLES = {
     "emporia:cv-auction:v1": (120, {}),
     "emporia:liars-dice:v1": ({"quantity": 4, "face": 3}, {"players": 3, "dice": 5, "bids": []}),
     "emporia:spillway:v1": ({"channel": 3}, {}),
+    "emporia:spillway:v2": ({"channel": 3}, {}),
     "emporia:tesseract:v1": ({"push": {"WX>W": 4, "YZ>Z": -3}}, {}),
     "emporia:tesseract:v2": ({"push": {"WX>W": 4, "YZ>Z": -3}}, {}),
     "emporia:bargain:v2": ({"keep": {"silk": 2, "spice": 0, "amber": 1}},
@@ -94,11 +95,11 @@ def test_the_2_1_games_come_first_in_the_games_a_relay_lists():
     from emporia import playbook
     from emporia.module_sdk import FEATURED_GAMES
 
-    assert FEATURED_GAMES[:2] == ("emporia:tesseract:v2", "emporia:spillway:v1")
+    assert FEATURED_GAMES[:2] == ("emporia:tesseract:v2", "emporia:spillway:v2")
     listed = [m["module_type"] for m in list_available_modules()]
     assert listed[:2] == list(FEATURED_GAMES[:2])
     assert len(listed) > 2 and listed[2:] == sorted(listed[2:])
-    assert playbook.SET_PLAYS[0] == "emporia:spillway:v1"
+    assert playbook.SET_PLAYS[0] == "emporia:spillway:v2"
     src = (Path(__file__).parent.parent / "dashboard" / "src" / "gameTypes.ts").read_text()
     ids = re.findall(r'id:\s*"([^"]*)"', src.split("] as const;")[0])
     assert ids[:2] == list(FEATURED_GAMES[:2])

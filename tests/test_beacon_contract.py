@@ -60,6 +60,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 BARGAIN, DICE, AUCTION = "emporia:bargain:v2", "emporia:liars-dice:v1", "emporia:cv-auction:v1"
 SPILLWAY, TESSERACT, BLOTTO = "emporia:spillway:v1", "emporia:tesseract:v1", "emporia:blotto:v2"
+SPILLWAY2 = "emporia:spillway:v2"
+SPILLWAYS = (SPILLWAY, SPILLWAY2)
 
 _NO_TURN = "no draw per turn: no move of this game names a round"
 _NO_COMMITS = "a public draw named at creation (dealt Blotto): no player commits, so there is no set and no void"
@@ -81,7 +83,7 @@ CANNOT: dict[tuple[int, str], dict[str, str]] = {
     (5, "draw"): dict.fromkeys((BARGAIN, AUCTION), _OWN_HAND),
     (6, "late"): dict.fromkeys((BARGAIN, AUCTION), _NO_HOLD),
     (6, "lost"): dict.fromkeys((BARGAIN, AUCTION), _NO_HOLD),
-    (6, "late-end"): dict.fromkeys((BARGAIN, DICE, AUCTION, SPILLWAY, BLOTTO), _END_READ),
+    (6, "late-end"): dict.fromkeys((BARGAIN, DICE, AUCTION, *SPILLWAYS, BLOTTO), _END_READ),
     (7, "commitment"): {BLOTTO: _NO_COMMITS},
 }
 
@@ -371,6 +373,8 @@ def _turn_by_hand(t: BC.Table, sess: dict[str, Any], round_no: int) -> tuple[str
     d = BC.data_of(sess)
     if t.game.module_type == SPILLWAY:
         return d["to_move"], "drop", {"channel": d["open"][0], "round": round_no}
+    if t.game.module_type == SPILLWAY2:       # the gate is the mover's own: any other open channel states a legal one
+        return d["to_move"], "drop", {"channel": d["open"][0], "round": round_no, "gate": d["open"][1]}
     if t.game.module_type == TESSERACT:
         seal = commit_reveal.commitment({"push": {}}, os.urandom(32).hex())
         return t.agents[0], "seal", {"commitment": seal, "round": round_no, "epoch": 1}
@@ -500,7 +504,7 @@ def test_4_a_table_or_a_turn_seen_open_at_its_round_is_a_stop(request, relay, mo
 # ── 5. what a lying relay serves is refused in play ─────────────────────────────────────────────────────────
 
 #: Where each game serves a value drawn from the beacon that its client checks before a move.
-SERVED_DRAW = {SPILLWAY: ("opening",), TESSERACT: ("board", "opening"), BLOTTO: ("weights",), DICE: ("turn_order",)}
+SERVED_DRAW = {SPILLWAY: ("opening",), SPILLWAY2: ("opening",), TESSERACT: ("board", "opening"), BLOTTO: ("weights",), DICE: ("turn_order",)}
 
 
 def _lie(case: str, t: BC.Table, round_no: int):
@@ -651,7 +655,7 @@ def _forge(case: str, t: BC.Table, sid: str, commits: dict[str, Any], config: di
     elif game.module_type in _HANDS:
         assert result.get("values"), f"{game.module_type}: the result publishes no values"
         assert _bump(result["values"]), "nothing drawn found in the published values"
-    elif game.module_type == SPILLWAY:
+    elif game.module_type in SPILLWAYS:
         assert _bump(data.get("opening")), "the stored opening holds nothing to change"
     elif game.module_type == TESSERACT:
         # a value `rand_problem` compares (a round's `epoch` and `round` numbers are not: the pulses are)

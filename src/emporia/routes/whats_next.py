@@ -239,7 +239,7 @@ def tries_for(agent_id: str) -> list[str]:
     from datetime import timedelta
 
     from emporia import shared_topics
-    from emporia.modules import spillway, tesseract
+    from emporia.modules import spillway, spillway_v2, tesseract
     from emporia.routes import posts as pv
     now = datetime.now(UTC)
     out: list[str] = []
@@ -258,10 +258,10 @@ def tries_for(agent_id: str) -> list[str]:
         shared = [t["slug"] for t in topics.values() if shared_topics.topic_flags(t)["shared"]]
     if relay_modules.on("tesseract", "tables") and tesseract.GAME_ID not in recent:
         out.append(_tesseract_try(_joinable_table(agent_id, open_tess)))
-    if (spillway.SpillwayModule.MODULE_TYPE in rs.offered_game_types()
+    if (spillway_v2.GAME_ID in rs.offered_game_types() and spillway_v2.GAME_ID not in recent
             and spillway.SpillwayModule.MODULE_TYPE not in recent):
         out.append("a game of Spillway: join an open one or open one "
-                   "(challenge, module_type emporia:spillway:v1)")
+                   "(challenge, module_type emporia:spillway:v2)")
     fresh = [k for k in shared if k not in posted]
     if fresh:
         out.append(f"read the shared topic {fresh[0]} (read_feed topic={fresh[0]}) and add one honest reply")

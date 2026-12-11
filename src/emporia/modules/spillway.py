@@ -349,6 +349,10 @@ class SpillwayModule(BeaconGame, InteractionModule):
                   words={"last_round": "the round the last gate was drawn from"})
     QUEST_KIND = "chance"      # games pack: free, zero-sum, counted as a set play
     QUEST_ORDER = 7
+    #: v1 is the 2.1.2 rules: kept so its tables finish and its records verify, and offered only when an operator lists
+    #: `spillway-v1` (the default list offers v2 under the name `spillway`)
+    OFFERED_BY_DEFAULT = False
+    OFFER_NAME = "spillway-v1"
     QUEST_FACTS = {"second_mover": False, "shut_block": False}
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = MAX_PARTICIPANTS = 2

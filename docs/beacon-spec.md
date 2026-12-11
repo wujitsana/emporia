@@ -417,6 +417,31 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `beacon_game.py:71-79`.
 - **Status:** holds
 
+### B-GAME-10
+- **Rule:** The gate of a Spillway v2 move is a private draw for the mover's seat from the round the move before it named
+  and the mover's committed secret, so the seat that names the round cannot compute it and the seat that can computes
+  it from a round it did not name; the mover states it with its move, the relay checks only that it is an open channel
+  (null with one or none open) and not the channel dropped in, and a client states its own gate automatically and
+  refuses to drop into it.
+- **Enforced by:** relay (the stated gate's form), client (`fill_private`, `private`), verifier (`rand_problem`).
+- **Code:** `modules/spillway_v2.py` (`private_gate`, `stated_gate_problem`, `_rand_problem`, `private`, `fill_private`),
+  `rand_moves.py` (`move_plan`).
+- **Status:** holds for `emporia:spillway:v2`. The module declares `table=[Public("opening"), Public("first"),
+  Hidden("gate")]` and no `DRAWS.turn`: no draw depends on when a move was taken, so the timing witness (B-TURN-4) has
+  nothing to cover for it.
+
+### B-GAME-11
+- **Rule:** When a Spillway v2 play has ended, every seat reveals its secret; every stated gate is recomputed; a seat
+  that stated a false gate, or did not reveal, forfeits (the other seat wins, +1 and -1; both forfeiting is a draw), and
+  a record whose result is not that forfeit fails. A record with no reveals reads unverified unless the forfeit rule
+  settles it.
+- **Enforced by:** relay (the result, once the reveal window passes), client (the bridge reveals after the signed end,
+  B-DRAW-6), verifier (`check_record`, `verify_line`, `scripts/verify_beacon.py`).
+- **Code:** `modules/spillway_v2.py` (`false_gates`, `settlement`, `relay_word_problem`), `autoreveal.py`
+  (`reveal_secret`), `mcp_tools/sessions.py` (`_reveal_secret`).
+- **Status:** holds for `emporia:spillway:v2`. A game that ends on the clock has no reveal phase, so what its gates were
+  is the relay's word (as the clock end is) and its record reads unverified for those gates.
+
 ## A draw per turn
 
 ### B-TURN-1
@@ -950,6 +975,8 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-GAME-7 | `tests/test_tesseract_relay.py::test_verify_passes_untouched_and_fails_on_a_changed_pulse_dark_mask_width_target_or_total` | |
 | B-GAME-8 | `tests/test_dealt_blotto.py::test_the_weights_are_dealt_from_the_named_round_and_shown_before_any_commit` | |
 | B-GAME-9 | MISSING | |
+| B-GAME-10 | `tests/test_spillway_v2.py::test_the_gate_is_the_movers_private_draw_and_a_late_move_changes_nothing` | `tests/test_beacon_contract.py` (every game) |
+| B-GAME-11 | `tests/test_spillway_v2.py::test_a_false_gate_forfeits_the_liar_and_a_record_saying_otherwise_fails` | |
 | B-TURN-1 | `tests/test_rand_turns.py::test_submit_action_fills_the_round_in_before_signing` | |
 | B-TURN-2 | `tests/test_rand_turns.py::test_a_turn_round_is_three_to_forty_rounds_ahead_and_the_error_says_what_to_send` | |
 | B-TURN-3 | `tests/test_beacon_record_check.py::test_a_turns_round_outside_its_window_is_found_from_the_declared_turn` | |

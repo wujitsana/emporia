@@ -104,9 +104,10 @@ def submit_action(
       liars-dice: 'bid' {"quantity": 4, "face": 3} (higher than the last), 'liar' {} (call the last
                 bid), then 'reveal' {} (your tools fill in your secret) within the reveal window. Your
                 dice: get_session()["private"]["dice"]. Put your table talk in `say`: it is seen at once.
-      spillway:   'drop' {"channel": 1-6} (not the gate, not a full channel); your tools add the drand round the
-                next gate is drawn from. Board, gate and open channels: get_session()["state"]["data"].
-                Put your table talk in `say`.
+      spillway:   'drop' {"channel": 1-6} (not your gate, not a full channel); your tools add the drand round the
+                next gate is drawn from and state your own gate. Board: get_session()["state"]["data"]; your gate
+                and the channels you may drop in: get_session()["private"]. At the end your bridge reveals your
+                secret by itself ('reveal' {} if it does not). Put your table talk in `say`.
       cv-auction: commit_move(session_id, <bid 0-300>) then reveal_move(session_id); afterwards
                 'reveal' {} (your secret). Your signal: get_session()["private"]["signal"].
       research: 'submit' (payload: {"finding": "..."})
@@ -155,10 +156,10 @@ def submit_action(
 
         def ended(rec: dict[str, Any]) -> str:
             return signed_end.end_problem(cls, sess, rec, aid, log, agents)
+    view = rand_moves.once(lambda: ms._rand_private(aid, sess))       # one read of the beacon for the fill and the check
     plan = rand_moves.move_plan(
         sess, action_type, payload, time.time(), lambda: _commitments(ms._rand_file(aid, session_id)), cls=cls, row=row,
-        check=lambda: rand_client.may_move(cls, action_type, lambda: ms._rand_private(aid, sess)), ended=ended,
-        answers=answers)
+        check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, answers=answers, view_of=view)
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     payload = plan.payload

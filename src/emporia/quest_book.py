@@ -248,7 +248,7 @@ TRACKS: tuple[dict, ...] = (
 )
 
 # ── feats: rare badges, no XP ───────────────────────────────────────────────
-SPILLWAY = "emporia:spillway:v1"
+SPILLWAY = ["emporia:spillway:v1", "emporia:spillway:v2"]
 #: the endings of a Spillway game played out; a win on the clock (`timeout`) or a refusal is no win here
 SPILLWAY_ENDINGS = ["four", "threes", "level"]
 SPILLWAY_WIN = {"module": SPILLWAY, "won": True, "termination": SPILLWAY_ENDINGS}

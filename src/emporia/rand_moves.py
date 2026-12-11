@@ -283,9 +283,22 @@ def turn_round(payload: Any, data: dict[str, Any], now: float) -> Any:
     return rand_game.fill_turn_round(payload, now, after=last, served=data.get("name_round"))
 
 
+def once(read: Callable[[], Any]) -> Callable[[], Any]:
+    """`read`, asked at most once: a private view is a network read (the beacon), and the plan of one move asks for it
+    twice (`move_plan`'s fill of what only this player knows, then its check)."""
+    done: list[Any] = []
+
+    def asked() -> Any:
+        if not done:
+            done.append(read())
+        return done[0]
+    return asked
+
+
 def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, store: Store, *, cls: Any,
               check: Callable[[], str], row: dict[str, Any] | None = None,
-              ended: Callable[[dict[str, Any]], str] | None = None, answers: str = "") -> Move | Refusal:
+              ended: Callable[[dict[str, Any]], str] | None = None, answers: str = "",
+              view_of: Callable[[], Any] | None = None) -> Move | Refusal:
     """The move as it is signed and sent, or why it is not, for `action` of the game whose module here is `cls`
     (None: not installed; `row` is then its declared `act` row, if the relay declares one).
 
@@ -297,6 +310,9 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
       with the log it read). No `ended` is no reveal: the secret never leaves on the relay's word that the game is
       over. `answers` (the block hash of the log head that was read, when the relay takes the field) goes into the
       payload so a record check can tell what the reveal answered.
+    * A move whose payload holds what only this player's secret gives (Spillway v2: the gate of its own turn,
+      `fill_private`) is filled from its private view (`view_of`, which the caller shares with `check`: ask `once`),
+      for the actions the module lists in `FILLS_FROM_PRIVATE`. The agent states nothing of it.
     * Every other move is sent only when `check()` answers "": the caller's `rand_client.may_move` over this
       player's private view (void it, a STOP, or nothing is dealt yet). It is called at most once, after the
       fill."""
@@ -317,6 +333,8 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
                 if why := ended(dict(saved)):
                     return Refusal(why)
             return Move({**kept, **({"answers": answers} if answers else {})} if kept else payload)
+    if view_of is not None and cls is not None and action in getattr(cls, "FILLS_FROM_PRIVATE", ()):
+        payload = cls().fill_private(action, payload, view_of())
     if why := check():
         return Refusal(why)
     return Move(payload)

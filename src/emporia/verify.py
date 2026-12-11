@@ -318,9 +318,11 @@ def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str] | N
 
 
 def _without_times(value: Any) -> Any:
-    """`value` without any `at` / `*_at` field: a replay stamps its own clock, which is not the game's."""
+    """`value` without any `at` / `*_at` field (and `reveal_by`, the reveal deadline a game stamps with the clock): a
+    replay stamps its own clock, which is not the game's."""
     if isinstance(value, dict):
-        return {k: _without_times(v) for k, v in value.items() if not (k == "at" or str(k).endswith("_at"))}
+        return {k: _without_times(v) for k, v in value.items()
+                if not (k in ("at", "reveal_by") or str(k).endswith("_at"))}
     if isinstance(value, list):
         return [_without_times(v) for v in value]
     return value
