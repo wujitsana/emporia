@@ -424,6 +424,8 @@ def walked(game: Mapping) -> set[str]:
         return set(game["left"]) & set(players)
     if game.get("termination") != "timeout":
         return set()
+    if game.get("no_commit"):                 # the seats whose missing commitment ended the table on its clock
+        return set(game["no_commit"]) & set(players)
     if game.get("out"):
         return set(game["out"]) & set(players)
     winner = game.get("winner")

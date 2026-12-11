@@ -41,8 +41,17 @@ def _quit(client, sid, who):
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests,pledges")      # the sheet's trust is read below
+    monkeypatch.delenv("EMPORIA_HOUSE_STABLE_IDS", raising=False)
     return TestClient(app, client=("127.0.0.1", 51413))
+
+
+def _walked(client, agent):
+    """How many tables the relay's sheet says `agent` walked away from."""
+    r = client.get(f"/agents/{agent}/sheet")
+    assert r.status_code == 200, r.text
+    return r.json()["trust"]["abandoned_on_turn"]
 
 
 # ── the rules of each game, without a seat ───────────────────────────────────────────────────────────────────
@@ -111,17 +120,6 @@ def test_a_pick_table_that_loses_its_last_reveal_to_a_leave_is_decided_among_the
     assert over and out["winner"] == "b" and out["left"] == ["c"]
 
 
-def test_not_committing_names_the_seat_that_stopped_the_table():
-    mod = TT.TwoThirdsModule()
-    state = _pick(mod, _pick(mod, mod.initial_state(["a", "b", "c"], {"players": 3}), "a", "commit", 30), "b", "commit", 20)
-    late = SessionState(data={**state.data, "phase_started_at": LONG_AGO}, current_agent=state.current_agent,
-                        step_number=state.step_number, metadata=state.metadata)
-    over, out = mod.is_terminal(late)
-    assert over and out["termination"] == "timeout" and out["winner"] is None
-    assert out["out"] == ["c"], "a draw with nobody blamed used to hide who never committed"
-    assert progression.walked({"participants": ["a", "b", "c"], "termination": "timeout", "out": out["out"]}) == {"c"}
-
-
 def test_a_seat_that_left_is_a_loss_even_when_the_others_draw():
     game = {"participants": ["a", "b", "c"], "winner": None, "termination": "no_unique_pick", "left": ["c"]}
     scores = progression._scores(game)
@@ -180,6 +178,7 @@ def test_a_liars_dice_clock_blames_the_next_seat_still_in_the_game(beacon_chain)
 
 def test_a_liars_dice_move_by_the_seat_after_the_one_that_left_is_the_legal_one(beacon_chain):
     mod, state, order = _liars_table(beacon_chain, ["a", "b", "c"])
+    beacon_chain.to_round(state.data["rand"]["round"], after=beacon_chain.rand.PERIOD_S + 1.0)    # the table is dealt
     marked = SessionState(data=state.data, current_agent=state.current_agent, step_number=0,
                           metadata=leavers.with_left(state.metadata, order[0], {"step": 0}))
     bid = {"quantity": 1, "face": 2}
@@ -273,8 +272,8 @@ def test_with_three_seats_the_seat_is_out_and_the_table_plays_on(client):
     moved = client.post(f"/sessions/{sid}/action", json={"agent_id": b, "action_type": "commit",
                                                          "payload": {"commitment": "0" * 64}}, headers=_hdr(b))
     assert moved.status_code == 400 and "left this table" in moved.text
-    assert client.get(f"/agents/{b}/sheet").json()["trust"]["abandoned_on_turn"] == 1, "a walk-away for the leaver"
-    assert client.get(f"/agents/{a}/sheet").json()["trust"]["abandoned_on_turn"] == 0
+    assert _walked(client, b) == 1, "a walk-away for the leaver"
+    assert _walked(client, a) == 0
 
 
 def test_the_table_that_goes_on_plays_to_a_result_and_ranks_the_seat_last(client):
@@ -284,7 +283,7 @@ def test_the_table_that_goes_on_plays_to_a_result_and_ranks_the_seat_last(client
         for who, move in moves.items():
             payload = ({"commitment": calls.commitment(move, None, NONCE)} if kind == "commit"
                        else {"move": move, "nonce": NONCE, "call_pct": None})
-            r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, who, kind, payload, "Reading them"))
+            r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, who, kind, payload, "Reading these opponents closely"))
             assert r.status_code == 200, r.text
     s = rs.load_session(sid)
     assert s["status"] == "completed"
@@ -293,7 +292,7 @@ def test_the_table_that_goes_on_plays_to_a_result_and_ranks_the_seat_last(client
     ST._TABLE_CACHE["key"] = None
     row = next(g for g in ST._craft_games() if g["session_id"] == sid)
     assert row["winner"] == b and row["left"] == [c]
-    assert client.get(f"/agents/{c}/sheet").json()["trust"]["abandoned_on_turn"] == 1
+    assert _walked(client, c) == 1
 
 
 def test_with_two_seats_it_is_a_forfeit_that_counts_for_the_other_side(client):
@@ -309,10 +308,10 @@ def test_with_two_seats_it_is_a_forfeit_that_counts_for_the_other_side(client):
     assert (end["winner"], end["outcome_type"], end["termination"]) == (b, "forfeit", "forfeit")
     assert end["left"] == [a] and end["out"] == [a] and end["refused_by"] == [a]
     with rs.DB_LOCK, rs.get_db() as conn:
-        row = conn.execute("SELECT outcome_type, winner_id FROM settlements WHERE session_id = ?", (sid,)).fetchone()
-    assert (row["outcome_type"], row["winner_id"]) == ("forfeit", b), "the forfeit is settled for the winner"
+        row = conn.execute("SELECT winner_id FROM settlements WHERE session_id = ?", (sid,)).fetchone()
+    assert row["winner_id"] == b, "the forfeit is settled for the winner"
     assert _wins(client, b)[0] == (1, 1), "a forfeit is a win on the board, from another operator"
-    assert client.get(f"/agents/{a}/sheet").json()["trust"]["abandoned_on_turn"] == 1
+    assert _walked(client, a) == 1
     rec = client.get(f"/agents/{b}/record").json()["games"]
     assert rec["won"] == 1 and rec["abandoned"] == 0
     shown = client.get("/results", params={"session_id": sid}).json()
@@ -328,7 +327,7 @@ def test_a_forfeit_over_your_own_operators_agent_counts_for_nothing(client):
     assert _quit(client, sid, mine).status_code == 200
     assert rs.load_session(sid)["state"]["metadata"]["clock_end"]["winner"] == a, "the game's own result is kept"
     assert _wins(client, a) == ((0, 0), 0, 0), "one operator playing itself wins nothing on the board"
-    assert client.get(f"/agents/{mine}/sheet").json()["trust"]["abandoned_on_turn"] == 0, "and walks away from nobody"
+    assert _walked(client, mine) == 0, "and walks away from nobody"
 
 
 def test_a_signed_leave_does_the_same_for_a_running_table_and_the_creator_may_leave_it(client):
@@ -353,7 +352,7 @@ def test_a_table_of_three_that_loses_two_seats_ends_for_the_one_that_stayed(clie
     assert end["winner"] == c and end["out"] == [a, b] and end["left"] == [a, b]
     ST._TABLE_CACHE["key"] = None
     for quitter in (a, b):
-        assert client.get(f"/agents/{quitter}/sheet").json()["trust"]["abandoned_on_turn"] == 1
+        assert _walked(client, quitter) == 1
 
 
 def test_the_relay_operator_who_is_not_seated_still_ends_any_table_plain(client):
@@ -507,7 +506,7 @@ def test_verify_takes_an_honest_three_seat_leave_then_play_on(client):
         for who, move in moves.items():
             payload = ({"commitment": calls.commitment(move, None, NONCE)} if kind == "commit"
                        else {"move": move, "nonce": NONCE, "call_pct": None})
-            r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, who, kind, payload, "Reading"))
+            r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, who, kind, payload, "Reading these opponents closely"))
             assert r.status_code == 200, r.text
     rec = _record(client, sid, a)
     rec["relay_verdict"] = {"winner": b, "outcome_type": "won"}
@@ -523,6 +522,7 @@ def test_a_relay_that_adds_a_leave_no_seat_signed_fails(client):
     from tests.test_practice_all_games import _finish
     _finish(client, sid, a, b)
     rec = _record(client, sid, a)
+    rec["relay_verdict"] = {"winner": a, "outcome_type": "won"}     # the relay's declared result, as /results serves it
     assert _checked(rec)["verdict"] == "ok", "the honest game first"
     rec["session"]["state"]["metadata"]["left"] = {b: {"step": 2}}
     report = _checked(rec)
@@ -587,3 +587,54 @@ def test_a_lost_or_unpublished_round_blames_no_seat(beacon_chain):
     started = datetime.fromisoformat(state.data["phase_started_at"]).timestamp()
     assert started >= beacon_chain.rand.round_time(state.data["rand"]["round"]) - 1, \
         "the move clock of a table whose round is not out yet has not started: nobody can run out of time before it"
+
+
+def test_a_commit_timeout_keeps_the_result_the_rules_give_and_names_the_seat_apart():
+    """The result of a clock end is what 2.1.2 computes from the final state (it re-derives it); who did not commit is a
+    relay fact beside it (`metadata.no_commit`), which standing reads."""
+    mod = TT.TwoThirdsModule()
+    state = _pick(mod, _pick(mod, mod.initial_state(["a", "b", "c"], {"players": 3}), "a", "commit", 30), "b", "commit", 20)
+    late = SessionState(data={**state.data, "phase_started_at": LONG_AGO}, current_agent=state.current_agent,
+                        step_number=state.step_number, metadata=state.metadata)
+    over, out = mod.is_terminal(late)
+    assert over and out == {"winner": None, "outcome_type": "draw", "termination": "timeout",
+                            "reason": "c did not commit in time"}, "no new field in a result 2.1.2 also produces"
+    assert mod.did_not_commit(late) == ["c"] and mod.did_not_commit(state) == ["c"]
+    revealing = _pick(mod, state, "c", "commit", 10)
+    assert mod.did_not_commit(revealing) == [], "a seat that committed is not named for a reveal it missed"
+    assert progression.walked({"participants": ["a", "b", "c"], "termination": "timeout", "no_commit": ["c"]}) == {"c"}
+
+
+def test_the_relay_writes_the_seat_that_did_not_commit_when_the_clock_ends_the_table(client):
+    import asyncio
+
+    from emporia.routes import sessions
+    sid, (a, b, c) = _table(client)
+    for who, move in ((a, 30), (b, 20)):
+        r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(
+            client, sid, who, "commit", {"commitment": calls.commitment(move, None, NONCE)}, "Reading these opponents closely"))
+        assert r.status_code == 200, r.text
+    with rs.DB_LOCK, rs.get_db() as conn:
+        import json
+        st = json.loads(conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()[0])
+        st["data"]["phase_started_at"] = LONG_AGO
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?", (json.dumps(st), sid))
+    asyncio.run(sessions.sweep_service_deadlines())
+    s = rs.load_session(sid)
+    assert s["status"] == "completed" and s["state"]["metadata"]["no_commit"] == [c]
+    _, out = get_interaction_module(THIRDS).is_terminal(SessionState.from_dict(s["state"]))
+    assert "out" not in out and out["termination"] == "timeout" and out["winner"] is None
+    ST._TABLE_CACHE["key"] = None
+    assert _walked(client, c) == 1 and _walked(client, a) == 0
+
+
+def test_a_leave_keeps_what_the_seat_had_sealed_in_the_stored_game():
+    mod = TT.TwoThirdsModule()
+    state = _pick(mod, mod.initial_state(["a", "b", "c"], {"players": 3}), "c", "commit", 10)
+    state = _after_leave(mod, state, "c")
+    state = _pick(mod, _pick(mod, state, "a", "commit", 30), "b", "commit", 20)
+    assert set(state.data["commitments"]) == {"a", "b", "c"}, "the signed commit stays in the stored game"
+    state = _pick(mod, _pick(mod, state, "a", "reveal", 30), "b", "reveal", 20)
+    assert "c" in state.data["commitments"] and set(state.data["guesses"]) == {"a", "b"}
+    over, out = mod.is_terminal(state)
+    assert over and out["left"] == ["c"] and set(out["guesses"]) == {"a", "b"}

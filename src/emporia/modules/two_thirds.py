@@ -106,6 +106,10 @@ class PickGame(InteractionModule):
         return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
                             metadata=state.metadata)
 
+    def did_not_commit(self, state: SessionState) -> list[str]:
+        d = self.in_play(state).data
+        return list(d["pending"]) if d.get("phase") == "commit" else []
+
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
         for key, (lo, hi) in self.BOUNDS.items():
             v = config.get(key, self.DEFAULTS[key])
@@ -162,7 +166,7 @@ class PickGame(InteractionModule):
         return (False, f"Your committed pick is not legal: {why}") if why else (True, "")
 
     def apply_action(self, state: SessionState, action: SessionAction) -> SessionResult:
-        state = self.in_play(state)
+        stored, state = state.data, self.in_play(state)
         participants = leavers.active(state.metadata["participants"], state.metadata)
         data = {**state.data, "commitments": dict(state.data["commitments"]),
                 "guesses": dict(state.data["guesses"]),
@@ -180,10 +184,18 @@ class PickGame(InteractionModule):
             if self.CALLS and action.payload.get("call_pct") is not None:
                 data["calls"][action.agent_id] = action.payload["call_pct"]
         over = data["phase"] == "reveal" and not data["pending"]
+        result = {"result": self.verdict(data["guesses"], data)} if over else None
+        # what a seat that left had sealed or shown stays in the stored game (the signed log and the record tie to it);
+        # the rules skip the seat (`in_play`, `is_terminal`)
+        for gone in leavers.left_of(state.metadata):
+            for key in ("commitments", "guesses", "calls"):
+                if gone in stored.get(key, {}):
+                    data[key][gone] = stored[key][gone]
+            if self.CALLS and gone in stored.get("called", []):
+                data["called"].append(gone)
         new_state = SessionState(data=data, current_agent=(data["pending"] or participants)[0],
                                  step_number=state.step_number + 1, metadata=state.metadata)
-        return SessionResult(success=True, new_state=new_state,
-                             artifacts={"result": self.verdict(data["guesses"], data)} if over else None)
+        return SessionResult(success=True, new_state=new_state, artifacts=result)
 
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
         if ce := state.metadata.get("clock_end"):     # the relay ended it (a seat left a table of two): the stored result
@@ -200,8 +212,7 @@ class PickGame(InteractionModule):
         if clock.time_left(data, "move_time_limit_s", "phase_started_at") >= 0:
             return False, {}
         if data["phase"] == "commit":
-            # a seat that did not commit stops the table: it is the one that walked away (`out`, as a seat that did not reveal)
-            return True, final_outcome(None, "draw", "timeout", out=list(data["pending"]),
+            return True, final_outcome(None, "draw", "timeout",
                                        reason=f"{', '.join(data['pending'])} did not commit in time")
         verdict = self.verdict(data["guesses"], data)
         return True, {**verdict, "termination": "timeout",

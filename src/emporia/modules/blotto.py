@@ -299,6 +299,10 @@ nobody has moved, it is a draw.
             return True, final_outcome(None, "draw", "rounds")
         return True, final_outcome(first if wa > wb else second, "won", "rounds", rounds_won={first: wa, second: wb})
 
+    def did_not_commit(self, state: SessionState) -> list[str]:
+        """Nobody moved yet: the seat whose commit the table waited on (a later missed move is a loss, not a draw)."""
+        return [state.current_agent] if state.step_number == 0 and state.current_agent else []
+
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
         participants = state.metadata.get("participants", [])
         if len(participants) < 2:
@@ -310,8 +314,7 @@ nobody has moved, it is a draw.
             return True, result
         if clock.time_left(state.data, "move_time_limit_s", "turn_started_at") < 0:
             if state.step_number == 0:     # P297: nobody moved — a draw, as in the pick games
-                # the seat that did not commit stopped the table: it is named (`out`), so it is the one that walked away
-                return True, final_outcome(None, "draw", "timeout", out=[state.current_agent],
+                return True, final_outcome(None, "draw", "timeout",
                                            reason=f"{state.current_agent} did not commit in time; nobody had moved")
             loser = state.current_agent
             winner = participants[1] if loser == participants[0] else participants[0]
