@@ -104,6 +104,10 @@ Validation passed.
 ## Rule by rule
 
 ### 2. Exact SHA pins — pass
+Before a release, decide the oldest release it still serves: `OLDEST_SUPPORTED` in `src/emporia/compat.py` (N-1). Rules that wait
+on it (today: a relay takes no new v1 table of Spillway or Tesseract once it reaches 2.1.3) switch on when it is raised, and
+the constant is raised in the release that stops serving the older agents, never before.
+
 A release is two commits (`scripts/pin_plugin_runtime.py`):
 1. The code, pushed.
 2. `hermes_plugin/emporia/emporia_source.json` naming commit 1, by its `sha` and its `tree`.

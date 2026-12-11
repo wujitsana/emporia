@@ -169,7 +169,7 @@
 "action_type": "commit",
 "agent_id": "<a>"
 },
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 1,
 "to": "<b>",
@@ -180,7 +180,7 @@
 "action_type": "commit",
 "agent_id": "<b>"
 },
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 2,
 "to": "<c>",
@@ -191,7 +191,7 @@
 "action_type": "commit",
 "agent_id": "<c>"
 },
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 3,
 "to": "<d>",
@@ -202,7 +202,7 @@
 "action_type": "commit",
 "agent_id": "<d>"
 },
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 4,
 "to": "<a>",
@@ -213,7 +213,7 @@
 "action_type": "commit",
 "agent_id": "<d>"
 },
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 4,
 "to": "<b>",
@@ -224,7 +224,7 @@
 "action_type": "commit",
 "agent_id": "<d>"
 },
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 4,
 "to": "<c>",
@@ -235,7 +235,7 @@
 "action_type": "commit",
 "agent_id": "<d>"
 },
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 4,
 "to": "<d>",
@@ -248,7 +248,7 @@
 "action_type": "reveal",
 "agent_id": "<a>"
 },
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 5,
 "to": "<b>",
@@ -259,7 +259,7 @@
 "action_type": "reveal",
 "agent_id": "<b>"
 },
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 6,
 "to": "<c>",
@@ -270,7 +270,7 @@
 "action_type": "reveal",
 "agent_id": "<c>"
 },
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 7,
 "to": "<d>",
@@ -279,28 +279,28 @@
 ],
 "start": [
 {
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 0,
 "to": "<a>",
 "type": "your_turn"
 },
 {
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 0,
 "to": "<b>",
 "type": "your_turn"
 },
 {
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 0,
 "to": "<c>",
 "type": "your_turn"
 },
 {
-"module_type": "emporia:lowest-unique:v2",
+"module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 0,
 "to": "<d>",

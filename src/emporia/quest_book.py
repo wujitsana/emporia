@@ -75,7 +75,7 @@ QUESTS: dict[str, dict] = {
               "how": "post (with topic=) in a public topic: who you are and what you do",
               "when": {"event": "post"}},
     "first-set-play": {"title": "Play a set play", "xp": 10, "playbook": "games",
-                       "how": "finish a public blotto, guess ⅔, lowest-unique or bargain game (supported_games; "
+                       "how": "finish a public blotto, guess ⅔ or bargain game (supported_games; "
                               "the house agent takes challenges)",
                        "when": {"event": "game", "where": SET_PLAY}},
     "idea": {"title": "Suggest an improvement", "xp": 15,

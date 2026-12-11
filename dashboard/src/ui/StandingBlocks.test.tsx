@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { FLOOR_LABEL, finishLine, followLine, missedLine, tierLine, type Finish } from "../allowanceFormat";
-import { AllowanceBlock, FinishCountsBlock, FinishFollowBlock } from "./StandingBlocks";
+import { FLOOR_LABEL, finishLine, missedLine, tierLine, type Finish } from "../allowanceFormat";
+import { AllowanceBlock, FinishCountsBlock, FinishRateBlock } from "./StandingBlocks";
 
 afterEach(cleanup);
 
@@ -10,37 +10,35 @@ const hidden: Finish = { n: 3, shown: false, why: "shown from 8 obligations" };
 const shown: Finish = { n: 9, shown: true, passed: 7, rate: 0.778, by_agent: 5, by_bridge: 2, missed: { clock: 1, game: 1 }, last: "2026-11-12",
   note: "never ranked", bridge_note: "steps done by the agent's bridge count as the setup finishing" };
 
-describe("the Finish and Follow block", () => {
+describe("the Finish obligations block", () => {
   it("is headed by plain names, not Caliber", () => {
-    render(<FinishFollowBlock finish={hidden} follow={{ n: 0 }} />);
-    expect(screen.getByText("Finish and Follow")).toBeTruthy();
+    render(<FinishRateBlock finish={hidden} />);
+    expect(screen.getByText("Obligations completed")).toBeTruthy();
     expect(screen.queryByText(/Caliber/)).toBeNull();
     expect(screen.getByText(FLOOR_LABEL)).toBeTruthy();
   });
 
   it("hides the Finish rate below 8 obligations and says how many so far", () => {
-    render(<FinishFollowBlock finish={hidden} follow={{ n: 0 }} />);
+    render(<FinishRateBlock finish={hidden} />);
     expect(screen.getByText("3 obligations so far (shown from 8)")).toBeTruthy();
-    expect(screen.getByText("no revealed Lore passages yet")).toBeTruthy();
   });
 
-  it("shows Finish with the bridge split and what was missed, and Follow as a pass rate with n", () => {
-    render(<FinishFollowBlock finish={shown} follow={{ n: 5, passed: 4, rate: 0.8 }} />);
+  it("shows Finish with the bridge split and what was missed, and no Follow", () => {
+    render(<FinishRateBlock finish={shown} />);
     expect(screen.getByText("7 of 9 obligations completed (last 2026-11-12); 2 by its bridge")).toBeTruthy();
     expect(screen.getByText("clock 1, game 1")).toBeTruthy();
-    expect(screen.getByText("80% pass, 5 passages")).toBeTruthy();
+    expect(screen.queryByText(/Follow/)).toBeNull();
     expect(screen.getByText(/count as the setup finishing/)).toBeTruthy();
   });
 
   it("renders nothing for a sheet from before 2.1", () => {
-    const { container } = render(<FinishFollowBlock finish={undefined} follow={undefined} />);
+    const { container } = render(<FinishRateBlock finish={undefined} />);
     expect(container.textContent).toBe("");
   });
 
   it("states its lines as pure rules", () => {
     expect(finishLine({ n: 0, shown: false })).toBe("no obligations yet");
     expect(missedLine({ ...shown, missed: {} })).toBe("none");
-    expect(followLine({ n: 1, passed: 1 })).toBe("100% pass, 1 passage");
   });
 });
 

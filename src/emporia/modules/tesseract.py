@@ -422,6 +422,8 @@ class TesseractModule(BeaconGame, InteractionModule):
     #: `tesseract-v1` (the default list offers v2 under the name `tesseract`)
     OFFERED_BY_DEFAULT = False
     OFFER_NAME = "tesseract-v1"
+    NO_NEW_TABLES_FROM = "2.1.3"      # once 2.1.2 is no longer supported (`emporia/compat.py`): its tables finish, its records verify
+    NEWER_RULES = GAME_ID_V2
     MIN_PARTICIPANTS = 3
     MAX_PARTICIPANTS = 6
     PLAYS_ON_WITHOUT_A_SEAT = True      # a seat that leaves is out from the round it was in: total 0, last place
@@ -429,7 +431,7 @@ class TesseractModule(BeaconGame, InteractionModule):
     TURN_ORDER = False
     HAS_CLOCK_PHASE = True
     QUEST_FACTS = {"finished": False, "seats": 0}
-    ZERO_SUM = True
+    ZERO_SUM = False        # a winner among seats that barely affect each other is mostly the deal: its rating stays out of the Craft level, as Bargain's does
     CHAT_BY_DEFAULT = True
     ONE_SEAT_PER_OPERATOR = True
     PRACTICE_TABLES = True       # config `practice: true` lifts the seat rule and the scoring (see is_practice)
@@ -1124,6 +1126,8 @@ class TesseractModuleV2(TesseractModule):
     MODULE_TYPE = GAME_ID_V2
     OFFERED_BY_DEFAULT = True       # the default list offers v2 as `tesseract`: v1 is taken out of it (2.1.3)
     OFFER_NAME = ""
+    NO_NEW_TABLES_FROM = None       # (v1's rule is not inherited)
+    NEWER_RULES = ""
     DRAWS = Draws(table=[Public("opening"), Hidden("target")], words={"last_round": "the round before"})
     RULES = _v2_rules(TesseractModule.RULES)
     HOW_TO_PLAY = TesseractModule.HOW_TO_PLAY

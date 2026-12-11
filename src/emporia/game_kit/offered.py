@@ -7,7 +7,8 @@ The setting is a comma list of short names (`blotto`, `cv-auction`, `lore`, ...)
 * a list without `default`: exactly those;
 * `-name` in a list takes one out of what the rest gives (an upgrade writes it).
 
-A name no loaded game answers to is a mistake the relay refuses to start on. Services (a deal, research, a review) are
+A name no loaded game answers to is a mistake the relay refuses to start on, except a game a release cut (`CUT`): a setting
+written before still starts the relay, and the name offers nothing. Services (a deal, research, a review) are
 never governed here. A game taken out of the list takes no new session, a table already waiting or running finishes, and
 everything finished stays readable and verifiable: only creating asks whether a game is offered (a waiting table still fills).
 
@@ -28,6 +29,8 @@ LORE = "lore"
 DEFAULT = "default"
 #: The switches of the release before this one, as the games they governed.
 LEGACY = {"EMPORIA_TESSERACT": "tesseract", "EMPORIA_LORE": LORE}
+#: Games a release took out. Read and ignored, so an operator's older setting naming one does not stop the relay.
+CUT = ("lowest-unique",)
 _ON = ("1", "on", "true", "yes")
 _OFF = ("0", "off", "false", "no")
 
@@ -89,7 +92,7 @@ def parse(env: Mapping[str, str] | None = None) -> tuple[set[str], set[str], lis
     base = {n for n, on in known.items() if on} if DEFAULT in listed else set()
     named = {t.lstrip("-") for t in listed if t != DEFAULT}
     offered = (base | {t for t in listed if t != DEFAULT and not t.startswith("-")}) - {t[1:] for t in listed if t.startswith("-")}
-    return offered & set(known), named & offered & set(known), sorted(named - set(known))
+    return offered & set(known), named & offered & set(known), sorted(named - set(known) - set(CUT))
 
 
 def offered(name: str, env: Mapping[str, str] | None = None) -> bool:

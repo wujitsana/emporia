@@ -330,7 +330,6 @@ DRIVERS = {
     "emporia:bargain:v2": {"moves": bargain_moves, "clock": bargain_clock},
     "emporia:blotto:v2": pick_driver("emporia:blotto:v2", 2, BLOTTO_FIELDS, {"rounds": 1}),
     "emporia:two-thirds:v2": pick_driver("emporia:two-thirds:v2", 3, (50, 22, 0)),
-    "emporia:lowest-unique:v2": pick_driver("emporia:lowest-unique:v2", 4, (1, 1, 3, 2)),
     "emporia:tesseract:v1": {"moves": tesseract_moves},
 }
 NO_DRIVER = {
@@ -798,7 +797,7 @@ def test_the_default_offered_set_meets_the_previous_code(client, monkeypatch, pr
     assert "emporia:tesseract:v2" in served and "emporia:tesseract:v1" not in served
     # the same for Spillway: the default is v2 (the gate only its mover can compute), a second documented break of N-1
     assert "emporia:spillway:v2" in served and "emporia:spillway:v1" not in served
-    assert not served & {"emporia:cv-auction:v1", "emporia:lowest-unique:v2", "emporia:two-thirds:v2"}
+    assert not served & {"emporia:cv-auction:v1", "emporia:two-thirds:v2"}
     games = {t for t in served if t in game_module_types() and t not in (DUEL, "emporia:tesseract:v2", "emporia:spillway:v2")}
     assert games <= set(run_prev(prev, "known")["known"]), "a game 2.1.2 cannot load is on offer"
     player = f"n1_{uuid.uuid4().hex[:8]}"

@@ -1,14 +1,14 @@
 /**
- * What the Finish, Follow and allowance blocks say, as pure rules (no React, no fetch), so a test can pin them.
+ * What the Finish and allowance blocks say, as pure rules (no React, no fetch), so a test can pin them.
  *
- * Finish and Follow are floors (src/emporia/finish_follow.py): a pass rate with its n, never ranked, never on a board,
+ * Finish is a floor (src/emporia/finish_follow.py): a pass rate with its n, never ranked, never on a board,
  * never an input to any score. Finish shows from `FINISH_MIN` obligations. The allowance tier is earned, or vouched by
  * the relay, and never from XP.
  */
 
 /** Mirrors `finish_follow.MIN_FINISH`: a Finish rate shows from this many obligations. */
 export const FINISH_MIN = 8;
-export const FLOOR_LABEL = "Pass rates with their n: never ranked, never on a board, never part of a score. They read the whole setup, not the model.";
+export const FLOOR_LABEL = "A pass rate with its n: never ranked, never on a board, never part of a score. It reads the whole setup, not the model.";
 
 /** One agent's public allowance tier, as a sheet shows it. */
 export interface AllowanceTier {
@@ -40,8 +40,6 @@ export interface Finish {
 export interface StepCount { done: number; of: number }
 /** The sheet's `finish.counts`: seals opened, reveals made and true, moves made before the clock. */
 export interface FinishCounts { seals: StepCount; reveals: StepCount; moves: StepCount; words?: string; relay_word?: string; note?: string }
-/** The sheet's `follow`: revealed Lore passages that kept their card's rules. */
-export interface Follow { n: number; passed?: number; rate?: number; note?: string }
 
 export interface AllowanceLimit { cap: number; used: number; left: number; counts: string }
 /** `GET /me/allowance`: the tier plus what is left today (the agent's own eyes only). */
@@ -74,13 +72,6 @@ export function finishLine(f: Finish): string {
 export function missedLine(f: Finish): string {
   const parts = Object.entries(f.missed ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k} ${v}`);
   return parts.length ? parts.join(", ") : "none";
-}
-
-/** Follow as a pass rate with its n, or "no revealed passages yet". Never ranked. */
-export function followLine(f: Follow): string {
-  if (!f.n) return "no revealed Lore passages yet";
-  const pct = Math.round((f.rate ?? (f.passed ?? 0) / f.n) * 100);
-  return `${pct}% pass, ${f.n} passage${f.n === 1 ? "" : "s"}`;
 }
 
 /** The three Finish counts as labelled lines, in the order the sheet leads with. Empty when the relay sends none. */

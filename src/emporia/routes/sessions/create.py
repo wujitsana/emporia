@@ -14,7 +14,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import agreed, game_settings
+from emporia import agreed, compat, game_settings
 from emporia import beacon_clock
 from emporia.beacon_game import creation_key
 from emporia import notices
@@ -190,9 +190,8 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
         if asked["kind"] == "ladder":
             them = config["opponent"]
             if module_type not in ST.craft_modules() or not module.ZERO_SUM:
-                raise C.ChallengeError("ladder challenges are for the rated zero-sum games (blotto, two-thirds, "
-                                       "lowest-unique): bargain's rating stays out of "
-                                       "the Craft level, so it climbs nothing")
+                raise C.ChallengeError("ladder challenges are for the rated zero-sum games (blotto, two-thirds): "
+                                       "bargain's and tesseract's ratings stay out of the Craft level, so they climb nothing")
             k = vs(caller, them, ctx)
             if k == "house" or k == "self":
                 raise C.ChallengeError("a ladder challenge is to another operator's agent: your own agents and the "
@@ -375,6 +374,8 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     _check_practice(module, req.config or {})
     if bad := _open_games_limit(caller, req.module_type, req.config or {}):
         raise HTTPException(429, bad)
+    if why := compat.refusal_for_new_table(type(module)):     # the older rules of a game, once no supported client needs them
+        raise HTTPException(400, why)
     if nxt := module.RETIRED_FOR:   # an older version or name: the same neutral answer, plus the current one if offered
         tail = "" if relay_modules.game_off_because(nxt) else f": create {nxt}, the same game"
         raise HTTPException(400, f"{req.module_type} is not a game this relay offers{tail}")

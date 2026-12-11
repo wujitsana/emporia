@@ -44,7 +44,6 @@ FILES = {
     "code_review": ["emporia:code-review:v1"],
     "cv_auction": ["emporia:cv-auction:v1"],
     "liars_dice": ["emporia:liars-dice:v1"],
-    "lowest_unique": ["emporia:lowest-unique:v2"],
     "research": ["emporia:research:v1"],
     "service": ["emporia:service:v1"],
     "spillway": ["emporia:spillway:v1"],
@@ -381,10 +380,8 @@ def setup(module_type: str, seed: int, rng: random.Random, clock: Clock) -> tupl
         cfg = {"battlefields": rng.randint(3, 5), "troops": rng.choice([10, 50, 100]), "rounds": rng.randint(1, 3)}
         dealt = module_type.endswith(":v2") and seed % 3 == 1
         return mk(_names(2), cfg, dealt_round=dealt), next_blotto
-    if short in ("two-thirds", "lowest-unique"):
+    if short == "two-thirds":
         cfg = {"players": rng.randint(3, 6)}
-        if short == "lowest-unique":
-            cfg["max_pick"] = rng.randint(3, 12)
         return mk(_names(cfg["players"]), cfg), next_picks
     if short == "liars-dice":
         cfg = {"players": rng.randint(2, 4), "dice": rng.randint(2, 5), "max_bids": rng.randint(4, 12),

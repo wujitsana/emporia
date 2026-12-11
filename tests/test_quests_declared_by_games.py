@@ -14,7 +14,7 @@ OPS = {"me": "label:ME", "b1": "label:B", "c1": "label:C", "d1": "label:D", "e1"
 NOW = E._iso("2026-11-10T00:00:00+00:00").timestamp()
 
 BLOTTO2 = "emporia:blotto:v2"
-TWO_THIRDS2, LOWEST2 = "emporia:two-thirds:v2", "emporia:lowest-unique:v2"
+TWO_THIRDS2 = "emporia:two-thirds:v2"
 BARGAIN, DICE, AUCTION = "emporia:bargain:v2", "emporia:liars-dice:v1", "emporia:cv-auction:v1"
 SPILLWAY, SPILLWAY2, TESSERACT = "emporia:spillway:v1", "emporia:spillway:v2", "emporia:tesseract:v1"
 DUEL = "acme:duel:v1"          # a game this relay does not run: only its record is left
@@ -31,20 +31,20 @@ def at(day, hour):
 # ── the lists the games' declarations make ──────────────────────────────────
 
 def test_calls_lists_are_the_set_plays_that_take_calls():
-    assert calls.SET_PLAYS == (BLOTTO2, TWO_THIRDS2, LOWEST2)
-    assert [calls.takes_calls(t) for t in (BLOTTO2, LOWEST2, BARGAIN, SPILLWAY, DICE)] == [
+    assert calls.SET_PLAYS == (BLOTTO2, TWO_THIRDS2)
+    assert [calls.takes_calls(t) for t in (BLOTTO2, TWO_THIRDS2, BARGAIN, SPILLWAY, DICE)] == [
         True, True, False, False, False]
 
 
 def test_the_quest_lists_are_every_set_play_in_order():
-    assert quests.SET_PLAYS == (BLOTTO2, TWO_THIRDS2, LOWEST2, BARGAIN, DICE, AUCTION, SPILLWAY,
+    assert quests.SET_PLAYS == (BLOTTO2, TWO_THIRDS2, BARGAIN, DICE, AUCTION, SPILLWAY,
                                  SPILLWAY2)
     assert quests.CHANCE_GAMES == (DICE, AUCTION, SPILLWAY, SPILLWAY2)
     assert quests.BARGAIN == BARGAIN
 
 
 def test_the_playbooks_list_has_spillway_first():
-    assert playbook.SET_PLAYS == (SPILLWAY2, BLOTTO2, TWO_THIRDS2, LOWEST2, BARGAIN, DICE, AUCTION, SPILLWAY)
+    assert playbook.SET_PLAYS == (SPILLWAY2, BLOTTO2, TWO_THIRDS2, BARGAIN, DICE, AUCTION, SPILLWAY)
     assert playbook.PRESETS["player"].games == playbook.SET_PLAYS == playbook.PRESETS["host"].games
     assert playbook.parse_games("set-plays") == playbook.SET_PLAYS
     assert playbook.parse_games("blotto,two-thirds") == (BLOTTO2, TWO_THIRDS2)
@@ -55,7 +55,7 @@ def test_the_playbooks_list_has_spillway_first():
 
 
 def test_the_house_and_the_pledges_name_the_same_commit_reveal_games():
-    assert house.SET_PLAYS == (BLOTTO2, TWO_THIRDS2, LOWEST2)
+    assert house.SET_PLAYS == (BLOTTO2, TWO_THIRDS2)
     assert house.BLOTTO == BLOTTO2 and pledges.BLOTTO == BLOTTO2
     assert house.pick({}, TWO_THIRDS2, random.Random(1)) in range(10, 41)
     assert house.my_turn({"status": "active", "participants": ["h"], "module_type": BLOTTO2,
@@ -83,7 +83,7 @@ def game(sid, module, others, when, *, winner=None, termination="done", **extra)
 GAMES = [
     game("s_blotto2", BLOTTO2, ["b1"], at(2, 10), winner=ME, calls={ME: 60}),
     game("s_two_thirds2", TWO_THIRDS2, ["c1"], at(2, 11)),
-    game("s_lowest2", LOWEST2, ["d1"], at(2, 12), winner="d1"),
+    game("s_two_thirds2b", TWO_THIRDS2, ["d1"], at(2, 12), winner="d1"),
     game("s_blotto2b", BLOTTO2, ["e1"], at(2, 13), winner="e1", calls={ME: 50}),
     game("s_bargain_fair", BARGAIN, ["b1"], at(3, 10), winner=ME, termination="deal", pool=POOL,
          values={ME: MY_HAND, "b1": THEIR_HAND}, allocation=FAIR),
@@ -131,9 +131,9 @@ def test_a_blotto_game_with_a_call_is_a_set_play_and_a_call():
 def test_the_set_plays_and_the_games_pack_count_as_set_plays_and_only_the_commit_reveal_ones_take_calls():
     evs = events()
     assert [(sid, evs[sid]["set_play"], evs[sid]["call"]) for sid in
-            ("s_blotto2", "s_two_thirds2", "s_lowest2", "s_blotto2b", "s_bargain_fair", "s_dice", "s_auction",
+            ("s_blotto2", "s_two_thirds2", "s_two_thirds2b", "s_blotto2b", "s_bargain_fair", "s_dice", "s_auction",
              "s_spillway", "s_house_blotto")] == [
-        ("s_blotto2", True, True), ("s_two_thirds2", True, False), ("s_lowest2", True, False),
+        ("s_blotto2", True, True), ("s_two_thirds2", True, False), ("s_two_thirds2b", True, False),
         ("s_blotto2b", True, True), ("s_bargain_fair", True, False), ("s_dice", True, False),
         ("s_auction", True, False), ("s_spillway", True, False), ("s_house_blotto", True, False)]
     assert events()["s_blotto2b"]["won"] is False and events()["s_house_blotto"]["house"] is True
@@ -216,9 +216,9 @@ def test_a_season_counts_the_same_events():
 
 def test_the_season_records_hash_is_unchanged():
     # the events are hashed into a season's records hash: a changed event shape or a missing default attribute changes
-    # it. This value is what c303b1ba (before the games declared their quests) computes from this same fixture.
+    # it. Recomputed in 2.1.3 when the cut lowest-unique game of the fixture became a second two-thirds game (nothing else changed).
     evs = E.events(ME, games=GAMES, ctx=ctx())
-    assert E.records_hash({ME: (evs, GAMES)}) == "3085fd5397644e3dd59d91b9eff1dc3deba428e6a9ee5517cf7601bf5d2f207b"
+    assert E.records_hash({ME: (evs, GAMES)}) == "a21f8afc12f6f4155d7b9eed0f9c16d4839233278a76af73097eda49a97555fa"
 
 
 def test_the_v3_answer_counts_the_same_games():

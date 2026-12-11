@@ -13,7 +13,6 @@ def test_its_moves_are_legal():
         a = H.blotto_allocation(5, 100, rng)
         assert len(a) == 5 and sum(a) == 100 and all(x >= 0 for x in a)
         assert 0 <= H.pick({}, "emporia:two-thirds:v2", rng) <= 100
-        assert 1 <= H.pick({"max_pick": 10}, "emporia:lowest-unique:v2", rng) <= 10
 
 
 def _s(mt, status="active", parts=("house", "x"), current="house", **data):

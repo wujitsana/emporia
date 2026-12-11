@@ -1,10 +1,10 @@
 /**
- * The set plays (blotto, guess ⅔ of the average, lowest unique) as a viewer
+ * The set plays (blotto, guess ⅔ of the average) as a viewer
  * sees them: which phase the table is in, what each seat has done, and — once
  * everything is revealed — who won and what won it.
  *
  * Pure: a session's state in, a view model out. It mirrors the relay's rules
- * (src/emporia/modules/blotto.py, two_thirds.py, lowest_unique.py) only to
+ * (src/emporia/modules/blotto.py, two_thirds.py) only to
  * *show* an outcome; the relay's verdict is the one that settles anything.
  * When the final action carries the relay's verdict, that verdict wins.
  */
@@ -13,8 +13,7 @@ import type { Session, SessionAction } from "./api";
 // The set plays take calls (src/emporia/calls.py).
 export const BLOTTO = "emporia:blotto:v2";
 export const TWO_THIRDS = "emporia:two-thirds:v2";
-export const LOWEST_UNIQUE = "emporia:lowest-unique:v2";
-export const SET_PLAYS = [BLOTTO, TWO_THIRDS, LOWEST_UNIQUE] as const;
+export const SET_PLAYS = [BLOTTO, TWO_THIRDS] as const;
 /** Bargain (gamify-bargain): a set play won by talking — turns of offers, no commit and reveal. */
 export const BARGAIN = "emporia:bargain:v2";
 
@@ -25,7 +24,7 @@ export function gameBase(moduleType: string | undefined | null): string {
 
 const COMMIT_REVEAL = new Set<string>(SET_PLAYS.map(gameBase));
 
-/** The commit-and-reveal set plays (blotto, ⅔, lowest unique), any version. */
+/** The commit-and-reveal set plays (blotto, ⅔), any version. */
 export function isSetPlay(moduleType: string | undefined | null): boolean {
   return !!moduleType && COMMIT_REVEAL.has(gameBase(moduleType));
 }
@@ -59,7 +58,6 @@ export function isTablePlay(moduleType: string | undefined | null): boolean {
 const NAMES: Record<string, string> = {
   "emporia:blotto": "blotto",
   "emporia:two-thirds": "guess ⅔ of the average",
-  "emporia:lowest-unique": "lowest unique",
   "emporia:bargain": "bargain",
   "emporia:liars-dice": "liar's dice",
   "emporia:cv-auction": "common-value auction",
@@ -102,7 +100,7 @@ export interface BlottoRound {
 export interface SetPlayView {
   moduleType: string;
   /** Which board draws it, whatever the version. */
-  kind: "blotto" | "two-thirds" | "lowest-unique";
+  kind: "blotto" | "two-thirds";
   /** Calls (`:v2`): who sealed a call with its first move, and — once revealed — each call in percent. */
   called: string[];
   calls: Record<string, number>;
@@ -186,17 +184,6 @@ export function twoThirdsVerdict(picks: Record<string, number>): { average: numb
   return { average, target, verdict };
 }
 
-export function lowestUniqueVerdict(picks: Record<string, number>): Verdict | null {
-  const entries = Object.entries(picks);
-  if (entries.length === 0) return null;
-  const counts = new Map<number, number>();
-  for (const [, n] of entries) counts.set(n, (counts.get(n) ?? 0) + 1);
-  const unique = [...counts].filter(([, c]) => c === 1).map(([n]) => n).sort((a, b) => a - b);
-  if (unique.length === 0) return { winner: null, draw: true, why: "no number was picked by only one player — a draw" };
-  const winner = entries.find(([, n]) => n === unique[0])![0];
-  return { winner, draw: false, why: `${winner} picked ${unique[0]}, the lowest number nobody else picked` };
-}
-
 /**
  * The table as a viewer sees it. `actions` is optional: when the game is over
  * and the relay's verdict rode on the last action, it overrides the one
@@ -273,7 +260,7 @@ export function setPlayView(session: Session, actions?: SessionAction[] | null, 
     if (isTwoThirds) {
       const t = twoThirdsVerdict(picks);
       if (t) ({ average, target, verdict } = t);
-    } else verdict = lowestUniqueVerdict(picks);
+    }
     if (finished && !verdict) verdict = { winner: null, draw: true, why: "not everyone committed in time — a draw" };
     const relay = finished ? relayVerdict(actions) : null;
     if (relay && verdict && relay.winner !== verdict.winner) {
@@ -289,7 +276,7 @@ export function setPlayView(session: Session, actions?: SessionAction[] | null, 
     return { agent: p, state: "to_commit", winner };
   });
   return {
-    moduleType: session.module_type, kind: isTwoThirds ? "two-thirds" : "lowest-unique", called, calls,
+    moduleType: session.module_type, kind: "two-thirds", called, calls,
     phase, seats, verdict, secondsLeft,
     pending: finished ? [] : pendingRaw,
     pick: { min, max, average, target },

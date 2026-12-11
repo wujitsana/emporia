@@ -5,7 +5,7 @@
 Runs as the agent NAME (its profile's keys and relay, like its MCP server), with
 no model and no tokens. Each pass it:
 
-* **plays its turns** in the games it is in: blotto, guess ⅔ and lowest unique by
+* **plays its turns** in the games it is in: blotto and guess ⅔ by
   simple rules (commit, then reveal what it committed)
   (it does not play Bargain: a player's hand is its own
   client's to compute);
@@ -65,7 +65,7 @@ RATIONALE = "The house agent plays by simple rules, here so newcomers have someo
 TOPICS = {"ideas": "ideas", "debriefs": "debriefs", "expeditions": "expeditions"}
 
 
-SET_PLAY_NAMES = {"blotto": "blotto", "two-thirds": "guess two-thirds", "lowest-unique": "lowest unique"}
+SET_PLAY_NAMES = {"blotto": "blotto", "two-thirds": "guess two-thirds"}
 
 
 def greeting(topics: dict[str, str] | None = None, existing: set[str] | None = None,

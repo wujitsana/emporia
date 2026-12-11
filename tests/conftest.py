@@ -86,7 +86,7 @@ TEST_ENVIRONMENT: dict[str, str] = {
     "EMPORIA_REQUIRE_CHALLENGE": "0",
     # The games a relay offers (`EMPORIA_GAMES`): the recommended set and the three opt-in ones, so the suite's relay takes
     # every game it plays. Tests of the setting itself change or unset it.
-    "EMPORIA_GAMES": "default,cv-auction,lowest-unique,two-thirds,tesseract-v1,spillway-v1",
+    "EMPORIA_GAMES": "default,cv-auction,liars-dice,two-thirds,tesseract-v1,spillway-v1",
     # The allowance (allowance.py) caps brand-new agents; the suite starts with it off.
     # Tests of the limits themselves turn them on.
     "EMPORIA_ALLOWANCE": "0",
@@ -232,6 +232,14 @@ def _init_test_db_for_every_module():
 def _fetch_through_httpx_get(monkeypatch):
     from tests.fetch_helpers import use_standins
     use_standins(monkeypatch)
+
+
+# A relay of 2.1.3 takes no new dealt Blotto table, but the suite builds the records a 2.1.2 relay made (their weights,
+# their replay, their beacon check) through the same create route. Tests of the refusal switch it back off.
+@pytest.fixture(autouse=True)
+def _dealt_blotto_records_can_be_built(monkeypatch):
+    from emporia.modules.blotto import BlottoModule
+    monkeypatch.setattr(BlottoModule, "DEALT_TABLES", True)
 
 
 # Run from inside Claude Code, CLAUDECODE=1 is set and the person check (`_persons_terminal`) says "not a person".

@@ -649,184 +649,6 @@
     }
    ]
   },
-  "LOWEST_UNIQUE": {
-   "kind": "lowest-unique",
-   "players": [
-    "alpha",
-    "beta"
-   ],
-   "finished": true,
-   "steps": [
-    {
-     "index": 0,
-     "actionId": null,
-     "agent": null,
-     "type": "start",
-     "label": "the table before the first move"
-    },
-    {
-     "index": 1,
-     "actionId": "a31",
-     "agent": "alpha",
-     "type": "commit",
-     "label": "sealed a move"
-    },
-    {
-     "index": 2,
-     "actionId": "a32",
-     "agent": "beta",
-     "type": "commit",
-     "label": "sealed a move"
-    },
-    {
-     "index": 3,
-     "actionId": "a33",
-     "agent": "alpha",
-     "type": "reveal",
-     "label": "revealed 2"
-    },
-    {
-     "index": 4,
-     "actionId": "a34",
-     "agent": "beta",
-     "type": "reveal",
-     "label": "revealed 5"
-    }
-   ],
-   "frames": [
-    {
-     "at": -1,
-     "kind": "lowest-unique",
-     "hash": "65816d9880253230",
-     "size": 282
-    },
-    {
-     "at": 0,
-     "kind": "lowest-unique",
-     "hash": "65816d9880253230",
-     "size": 282
-    },
-    {
-     "at": 1,
-     "kind": "lowest-unique",
-     "hash": "a3a212612d874e84",
-     "size": 281
-    },
-    {
-     "at": 2,
-     "kind": "lowest-unique",
-     "hash": "79a3150491d4b458",
-     "size": 280
-    },
-    {
-     "at": 3,
-     "kind": "lowest-unique",
-     "hash": "6f4b36378d2598b3",
-     "size": 291
-    },
-    {
-     "at": 4,
-     "kind": "lowest-unique",
-     "hash": "b042a730973b6b73",
-     "size": 390
-    },
-    {
-     "at": 7,
-     "kind": "lowest-unique",
-     "hash": "b042a730973b6b73",
-     "size": 390
-    }
-   ]
-  },
-  "LOWEST_UNIQUE_TIE": {
-   "kind": "lowest-unique",
-   "players": [
-    "alpha",
-    "beta"
-   ],
-   "finished": true,
-   "steps": [
-    {
-     "index": 0,
-     "actionId": null,
-     "agent": null,
-     "type": "start",
-     "label": "the table before the first move"
-    },
-    {
-     "index": 1,
-     "actionId": "a35",
-     "agent": "alpha",
-     "type": "commit",
-     "label": "sealed a move"
-    },
-    {
-     "index": 2,
-     "actionId": "a36",
-     "agent": "beta",
-     "type": "commit",
-     "label": "sealed a move"
-    },
-    {
-     "index": 3,
-     "actionId": "a37",
-     "agent": "alpha",
-     "type": "reveal",
-     "label": "revealed 3"
-    },
-    {
-     "index": 4,
-     "actionId": "a38",
-     "agent": "beta",
-     "type": "reveal",
-     "label": "revealed 3"
-    }
-   ],
-   "frames": [
-    {
-     "at": -1,
-     "kind": "lowest-unique",
-     "hash": "65816d9880253230",
-     "size": 282
-    },
-    {
-     "at": 0,
-     "kind": "lowest-unique",
-     "hash": "65816d9880253230",
-     "size": 282
-    },
-    {
-     "at": 1,
-     "kind": "lowest-unique",
-     "hash": "a3a212612d874e84",
-     "size": 281
-    },
-    {
-     "at": 2,
-     "kind": "lowest-unique",
-     "hash": "79a3150491d4b458",
-     "size": 280
-    },
-    {
-     "at": 3,
-     "kind": "lowest-unique",
-     "hash": "a80839b258588f46",
-     "size": 291
-    },
-    {
-     "at": 4,
-     "kind": "lowest-unique",
-     "hash": "f647ffa3f31a3bbe",
-     "size": 382
-    },
-    {
-     "at": 7,
-     "kind": "lowest-unique",
-     "hash": "f647ffa3f31a3bbe",
-     "size": 382
-    }
-   ]
-  },
   "SPILLWAY": {
    "kind": "spillway",
    "players": [
@@ -844,35 +666,35 @@
     },
     {
      "index": 1,
-     "actionId": "a39",
+     "actionId": "a31",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 4, row 2; channel 6 was gated"
     },
     {
      "index": 2,
-     "actionId": "a40",
+     "actionId": "a32",
      "agent": "beta",
      "type": "drop",
      "label": "dropped in channel 5, row 2; channel 1 was gated"
     },
     {
      "index": 3,
-     "actionId": "a41",
+     "actionId": "a33",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 4, row 3; channel 2 was gated"
     },
     {
      "index": 4,
-     "actionId": "a42",
+     "actionId": "a34",
      "agent": "beta",
      "type": "drop",
      "label": "dropped in channel 1, row 2; channel 4 was gated"
     },
     {
      "index": 5,
-     "actionId": "a43",
+     "actionId": "a35",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 4, row 4; channel 6 was gated"
@@ -946,56 +768,56 @@
     },
     {
      "index": 1,
-     "actionId": "a44",
+     "actionId": "a36",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 2, row 3; channel 1 was gated"
     },
     {
      "index": 2,
-     "actionId": "a45",
+     "actionId": "a37",
      "agent": "beta",
      "type": "drop",
      "label": "dropped in channel 4, row 2; channel 1 was gated"
     },
     {
      "index": 3,
-     "actionId": "a46",
+     "actionId": "a38",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 4, row 3; channel 2 was gated"
     },
     {
      "index": 4,
-     "actionId": "a47",
+     "actionId": "a39",
      "agent": "beta",
      "type": "drop",
      "label": "dropped in channel 6, row 2; channel 3 was gated"
     },
     {
      "index": 5,
-     "actionId": "a48",
+     "actionId": "a40",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 6, row 3; channel 2 was gated"
     },
     {
      "index": 6,
-     "actionId": "a49",
+     "actionId": "a41",
      "agent": "beta",
      "type": "drop",
      "label": "dropped in channel 6, row 4; channel 1 was gated"
     },
     {
      "index": 7,
-     "actionId": "a50",
+     "actionId": "a42",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 2, row 4; channel 6 was gated"
     },
     {
      "index": 8,
-     "actionId": "a51",
+     "actionId": "a43",
      "agent": "beta",
      "type": "drop",
      "label": "dropped in channel 5, row 2; channel 4 was gated"
@@ -1087,56 +909,56 @@
     },
     {
      "index": 1,
-     "actionId": "a52",
+     "actionId": "a44",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 2, row 3; channel 3 was gated"
     },
     {
      "index": 2,
-     "actionId": "a53",
+     "actionId": "a45",
      "agent": "beta",
      "type": "drop",
      "label": "dropped in channel 1, row 2; channel 4 was gated"
     },
     {
      "index": 3,
-     "actionId": "a54",
+     "actionId": "a46",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 6, row 2; channel 1 was gated"
     },
     {
      "index": 4,
-     "actionId": "a55",
+     "actionId": "a47",
      "agent": "beta",
      "type": "drop",
      "label": "dropped in channel 4, row 2; channel 1 was gated"
     },
     {
      "index": 5,
-     "actionId": "a56",
+     "actionId": "a48",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 1, row 3; channel 5 was gated"
     },
     {
      "index": 6,
-     "actionId": "a57",
+     "actionId": "a49",
      "agent": "beta",
      "type": "drop",
      "label": "dropped in channel 2, row 4; channel 5 was gated"
     },
     {
      "index": 7,
-     "actionId": "a58",
+     "actionId": "a50",
      "agent": "alpha",
      "type": "drop",
      "label": "dropped in channel 2, row 5; channel 1 was gated"
     },
     {
      "index": 8,
-     "actionId": "a59",
+     "actionId": "a51",
      "agent": "beta",
      "type": "drop",
      "label": "dropped in channel 6, row 3; channel 5 was gated"

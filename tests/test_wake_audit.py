@@ -38,7 +38,6 @@ import e2e_tesseract as ET
 pytestmark = pytest.mark.wake_audit
 
 DUEL = "emporia:duel:v1"
-LOWEST = "emporia:lowest-unique:v2"
 FOUR_MOVES_TO_A_WIN = [("w", "f2f3"), ("b", "e7e5"), ("w", "g2g4"), ("b", "win")]
 
 
@@ -128,7 +127,7 @@ def _assert_every_hand_over_wakes(audit: WakeAudit, expected_moves: int) -> None
 
 
 def _sealed_game(client, module, picks, config=None):
-    """A commit-reveal game of simultaneous picks (two-thirds, lowest unique): everyone seals, then everyone opens."""
+    """A commit-reveal game of simultaneous picks (two-thirds): everyone seals, then everyone opens."""
     players = [f"wa{i}_{uuid.uuid4().hex[:6]}" for i in range(len(picks))]
     for p in players:
         _register_keyed(client, p)
@@ -178,11 +177,6 @@ def test_blotto_wakes_both_players_for_the_reveal(client, audit):
 def test_two_thirds_wakes_everyone_for_the_reveal(client, audit):
     _sealed_game(client, TT.GAME, (50, 22, 0))
     _assert_every_hand_over_wakes(audit, 6)
-
-
-def test_lowest_unique_wakes_everyone_for_the_reveal(client, audit):
-    _sealed_game(client, LOWEST, (1, 1, 3, 2))
-    _assert_every_hand_over_wakes(audit, 8)
 
 
 def test_liars_dice_wakes_each_bidder_and_then_every_revealer(client, audit):

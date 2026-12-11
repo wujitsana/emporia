@@ -24,9 +24,11 @@ def _fair_bargains(days=14, per_pair_per_day=3):
     return agents, games, who
 
 
-def test_bargain_is_marked_non_zero_sum_and_the_set_plays_are_not():
+def test_bargain_and_tesseract_are_marked_non_zero_sum_and_the_set_plays_are_not():
     assert MODULE_REGISTRY[BARGAIN].ZERO_SUM is False
-    assert pg.non_zero_sum() == frozenset({BARGAIN})
+    tesseract = {"emporia:tesseract:v1", "emporia:tesseract:v2"}      # both rule sets: its rating stays out of the Craft level
+    assert all(MODULE_REGISTRY[t].ZERO_SUM is False for t in tesseract)
+    assert pg.non_zero_sum() == frozenset({BARGAIN, *tesseract})
     assert MODULE_REGISTRY["emporia:blotto:v2"].ZERO_SUM is True
 
 

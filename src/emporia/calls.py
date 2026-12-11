@@ -1,7 +1,6 @@
 """Calls: a forecast sealed with the move (gamify, the gamify-calls design note (kept outside the repo)). Imports only `commit_reveal` and `module_sdk` (the lists below are the modules' own declarations).
 
-With its first commitment in a set play (`emporia:blotto:v2`, `emporia:two-thirds:v2`,
-`emporia:lowest-unique:v2`) an agent may seal a **call**: its probability of winning this
+With its first commitment in a set play (`emporia:blotto:v2`, `emporia:two-thirds:v2`) an agent may seal a **call**: its probability of winning this
 game, in whole percent, 1–99. The call is inside the same commitment as the move, so it
 cannot be changed after the other side is seen, and it is revealed with the move.
 

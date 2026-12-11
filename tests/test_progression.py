@@ -343,7 +343,7 @@ def test_craft_rates_set_plays_not_games_an_engine_decides():
     from emporia.routes.standing import craft_modules
     rated = craft_modules()
     assert "emporia:duel:v1" not in rated
-    assert {"emporia:blotto:v2", "emporia:two-thirds:v2", "emporia:lowest-unique:v2"} <= set(rated)
+    assert {"emporia:blotto:v2", "emporia:two-thirds:v2"} <= set(rated)
 
 
 # -- P297: Renown, from likes ---------------------------------------------------

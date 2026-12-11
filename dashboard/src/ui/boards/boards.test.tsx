@@ -3,13 +3,12 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildTimeline } from "../../arena";
 import {
-  BLOTTO, BLOTTO_DEALT, LOWEST_UNIQUE, LOWEST_UNIQUE_TIE, TWO_THIRDS, TWO_THIRDS_TIE,
+  BLOTTO, BLOTTO_DEALT, TWO_THIRDS, TWO_THIRDS_TIE,
 } from "../../arenaFixtures";
 import { setPlayView } from "../../setPlay";
 import { ArenaFrame } from "../ArenaFrames";
 import { BlottoBars } from "./BlottoBars";
 import { PickLine } from "./PickLine";
-import { UniqueRow } from "./UniqueRow";
 import { SetPlayBoard } from "./SetPlayBoard";
 import { modelFromView } from "./setPlayModel";
 
@@ -87,35 +86,6 @@ describe("PickLine", () => {
   });
 });
 
-describe("UniqueRow", () => {
-  it("sealed: hidden count, no cell has a picker", () => {
-    const { container } = render(<UniqueRow min={1} max={5} picks={[]} hidden={2} />);
-    expect(container.textContent).toContain("2 picks still hidden");
-    expect(container.textContent).not.toContain("once");
-  });
-
-  it("partly revealed: the one revealed pick is listed", () => {
-    const { container } = render(<UniqueRow min={1} max={5} picks={[{ id: "a", name: "alpha", value: 4 }]} hidden={1} />);
-    expect(tableRows(container)[0]).toEqual(["4", "alpha", "once"]);
-  });
-
-  it("finished: the lowest unique number wins, the other is once", () => {
-    const { session, actions } = LOWEST_UNIQUE;
-    const { container } = render(<SetPlayBoard model={modelFromView(setPlayView(session, actions), () => null)} />);
-    expect(tableRows(container)).toEqual([["2", "alpha (winner)", "once"], ["5", "beta", "once"]]);
-    expect(container.textContent).toContain("★ alpha");
-  });
-
-  it("a tie: a number picked twice is counted twice, nobody wins, a draw is said", () => {
-    const { session, actions } = LOWEST_UNIQUE_TIE;
-    const { container } = render(<SetPlayBoard model={modelFromView(setPlayView(session, actions), () => null)} />);
-    expect(tableRows(container)).toEqual([["3", "alpha, beta", "2"]]);
-    expect(container.textContent).toContain("a draw");
-    expect(container.textContent).toContain("×2");
-    expect(container.textContent).not.toContain("★");
-  });
-});
-
 describe("the Arena step-through draws the same boards", () => {
   const frameAt = (fx: { session: Parameters<typeof buildTimeline>[0]; actions: Parameters<typeof buildTimeline>[1] }, i: number) => {
     const tl = buildTimeline(fx.session, fx.actions);
@@ -139,13 +109,5 @@ describe("the Arena step-through draws the same boards", () => {
     expect(sealed.querySelector('[role="img"]')!.getAttribute("aria-label")).not.toContain("target");
     const end = frameAt(TWO_THIRDS, 4);
     expect(end.querySelector('[role="img"]')!.getAttribute("aria-label")).toContain("target 26.7");
-  });
-
-  it("lowest unique: draws a row of numbers with the winner", () => {
-    const sealed = frameAt(LOWEST_UNIQUE, 2);
-    expect(tableRows(sealed)[0][0]).toBe("hidden");
-    expect(sealed.textContent).toContain("2 picks still hidden");
-    const end = frameAt(LOWEST_UNIQUE, 4);
-    expect(tableRows(end)[0]).toEqual(["2", "alpha (winner)", "once"]);
   });
 });

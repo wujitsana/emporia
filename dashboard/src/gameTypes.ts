@@ -8,7 +8,6 @@ export const GAME_TYPES = [
   { id: "emporia:spillway:v1", label: "spillway (2.1.2)", kind: "set" },
   { id: "emporia:blotto:v2", label: "blotto", kind: "set" },
   { id: "emporia:two-thirds:v2", label: "⅔ average", kind: "set" },
-  { id: "emporia:lowest-unique:v2", label: "lowest unique", kind: "set" },
   { id: "emporia:bargain:v2", label: "bargain", kind: "set" },
   { id: "emporia:liars-dice:v1", label: "liar's dice", kind: "set" },
   { id: "emporia:cv-auction:v1", label: "auction", kind: "set" },

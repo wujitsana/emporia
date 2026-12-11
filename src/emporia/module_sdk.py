@@ -162,6 +162,11 @@ class InteractionModule(ABC):
     #: retired type creates no new session (POST /sessions refuses it, naming the
     #: successor while that is offered); one already running finishes under its own rules.
     RETIRED_FOR: str | None = None
+    #: An older rule set of a game that stays playable for its open tables and records: from this release on (once
+    #: `compat.supported_from` says every supported client has the newer rules) a relay takes no NEW table of it, and
+    #: the refusal names `NEWER_RULES`. None: no such rule. The one place the version lives is `emporia/compat.py`.
+    NO_NEW_TABLES_FROM: str | None = None
+    NEWER_RULES: str = ""
     #: Quests: what the quest book counts a finished game of this module as. `"set_play"`: a set play (the
     #: commit-reveal games, Bargain); `"chance"`: a free, zero-sum game counted as a set play too (the games
     #: pack, Spillway); None (the default): neither (a service, a lab). A retired type
@@ -204,7 +209,7 @@ class InteractionModule(ABC):
     ACTIONS: tuple[Any, ...] = ()
 
     #: Review pass 2, P1 (decided 11-06): False when one player's gain is not the other's
-    #: loss (Bargain: a good deal raises both). Such a game keeps its own Craft ladder and
+    #: loss (Bargain: a good deal raises both; Tesseract: the seats barely affect each other). Such a game keeps its own Craft ladder and
     #: board, but its rating feeds neither the Craft level, the class, nor a ladder
     #: challenge: a non-zero-sum rating drifts upward with play (`progression:v2`).
     ZERO_SUM: bool = True

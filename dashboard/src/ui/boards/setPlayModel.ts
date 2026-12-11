@@ -9,7 +9,7 @@ import type { SeatState } from "./boardKit";
  * model: a seat that has not revealed carries no value.
  */
 export interface SetPlayBoardModel {
-  kind: "blotto" | "two-thirds" | "lowest-unique";
+  kind: "blotto" | "two-thirds";
   facts: SetPlayBoardFacts;
   seats: { id: string; name: string; state: SeatState; value?: number | number[]; winner?: boolean; note?: string }[];
   fieldWinners: (string | null)[] | null;

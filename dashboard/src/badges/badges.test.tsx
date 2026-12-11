@@ -99,7 +99,7 @@ describe("the catalogue", () => {
       // feats, and ideas.py's badge by the names the points route sends
       "well-travelled", "voice", "Idea adopted",
       // module types
-      "emporia:two-thirds:v2", "emporia:lowest-unique:v2",
+      "emporia:two-thirds:v2",
       "emporia:bargain:v2", "emporia:blotto:v2",
       // status
       "live", "sealed", "verified", "testnet", "house",

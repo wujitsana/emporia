@@ -17,7 +17,7 @@ import { SET_PLAYS } from "../setPlay";
 import { dropText, isSpillway, spillwayFrameAt, spillwayView, type SpillwayFrame } from "../spillway";
 import { isTesseract, pushText, tesseractFrameAt, type TesseractFrame } from "../tesseract";
 
-export type ArenaKind = "blotto" | "two-thirds" | "lowest-unique" | "dice" | "auction" | "bargain" | "spillway" | "tesseract" | "log";
+export type ArenaKind = "blotto" | "two-thirds" | "dice" | "auction" | "bargain" | "spillway" | "tesseract" | "log";
 
 export interface Step {
   /** 0 is the start; i is after the i-th action. */
@@ -54,7 +54,7 @@ export interface RoundRecord { round: number; moves: Record<string, number | num
 
 export type Frame =
   | {
-      kind: "blotto" | "two-thirds" | "lowest-unique";
+      kind: "blotto" | "two-thirds";
       round: number;
       rounds: number;
       phase: "commit" | "reveal";
@@ -121,7 +121,7 @@ export function effectiveActions(actions: SessionAction[] | null | undefined): S
 export function arenaKind(moduleType: string): ArenaKind {
   const base = gameBase(moduleType);
   if (isSetPlay(moduleType)) {
-    return base === gameBase(SET_PLAYS[0]) ? "blotto" : base === gameBase(SET_PLAYS[1]) ? "two-thirds" : "lowest-unique";
+    return base === gameBase(SET_PLAYS[0]) ? "blotto" : "two-thirds";
   }
   if (isBargain(moduleType)) return "bargain";
   if (isLiarsDice(moduleType)) return "dice";
@@ -164,7 +164,7 @@ function stepLabel(kind: ArenaKind, a: SessionAction): string {
   }
 }
 
-function setPlayFrame(kind: "blotto" | "two-thirds" | "lowest-unique", session: Session, acts: SessionAction[], i: number, players: string[], finalVerdict: Verdict | null): Frame {
+function setPlayFrame(kind: "blotto" | "two-thirds", session: Session, acts: SessionAction[], i: number, players: string[], finalVerdict: Verdict | null): Frame {
   const data = stateData(session);
   const rounds = typeof data.rounds === "number" ? data.rounds : 1;
   let round = 1;
@@ -249,7 +249,7 @@ export function buildTimeline(session: Session, actionLog: SessionAction[] | nul
   const frameAt = (raw: number): Frame => {
     const i = Math.max(0, Math.min(last, raw));
     const atEnd = finished && i === last;
-    if (kind === "blotto" || kind === "two-thirds" || kind === "lowest-unique") {
+    if (kind === "blotto" || kind === "two-thirds") {
       return setPlayFrame(kind, session, acts, i, players, atEnd ? verdictOf() : null);
     }
     if (kind === "dice") {
