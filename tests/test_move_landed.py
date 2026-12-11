@@ -26,7 +26,7 @@ from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
 
 SID = "sess_abc123def456"
 HEAD = "ab" * 32
-SPILLWAY, BARGAIN = "emporia:spillway:v1", "emporia:bargain:v2"
+SPILLWAY, BARGAIN, TWO_THIRDS = "emporia:spillway:v1", "emporia:bargain:v2", "emporia:two-thirds:v2"
 
 
 # ── the frame ────────────────────────────────────────────────────────────────────────────────────────────
@@ -100,11 +100,15 @@ def test_every_other_seat_of_a_table_of_three_is_told(sockets):
     assert sorted(k for k, _ in sent) == ["agent:alice", "agent:carol"]
 
 
-def test_a_game_that_draws_no_round_per_turn_sends_nothing(sockets):
+def test_a_game_that_draws_nothing_from_the_beacon_sends_nothing_and_one_that_does_sends_it(sockets):
+    """Every drawing game's acts carry a witness (Bargain's as much as Spillway's), so every one gets the early sight;
+    a game with no beacon draw has no witness to feed."""
     sent, connect = sockets
     connect("bob", ("move_landed",))
-    tell("alice", BARGAIN)
+    tell("alice", TWO_THIRDS)
     assert sent == []
+    tell("alice", BARGAIN)
+    assert [k for k, _ in sent] == ["agent:bob"]
 
 
 def test_a_failure_to_send_never_touches_the_move(sockets, monkeypatch):

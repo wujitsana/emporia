@@ -218,11 +218,13 @@ def _turn_key(module, s: dict[str, Any]) -> Any:
 
 async def _tell_move_landed(session_id: str, session: dict[str, Any], module: Any, mover: str, step: int,
                             head: str | None) -> None:
-    """A move landed in a game that draws a round per turn: tell every other seat, live, before the round the move
+    """A move landed in a game that draws from the beacon (`turn_witness.wants`: every act there carries a witness,
+    Tesseract v2's seals and opens as much as a per-turn draw): tell every other seat, live, before the round the move
     names is public (the turn notice below goes out only after it). A seat's client reads the game on it and notes
     the log head's first sight (`turn_witness.note`), which is what lets it witness the next move. Only to sockets
     that declared they take the frame; never stored; never a model turn. A failure here never touches the move."""
-    if getattr(getattr(module, "DRAWS", None), "turn", None) is None:
+    from emporia import turn_witness
+    if not turn_witness.wants(module):
         return
     try:
         frame = move_landed(session_id, session, step=step, head=head)
