@@ -35,7 +35,7 @@ from typing import Any
 
 from emporia import commit_reveal, rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, Turn, say_move, tie_log, tie_secrets
-from emporia.game_kit import clock, sealed
+from emporia.game_kit import clock, leavers, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
@@ -109,7 +109,9 @@ def flow(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
     s = max(_ts(data["phase_started_at"]), rand_game.wait_mark(data, last_round))     # a round the relay read late starts its phase when it did
     out: set[str] = set()
     epochs: list[dict[str, Any]] = []
+    gone = leavers.in_data(data)      # seats that left the running table, each marked with the round it was in (`seat_left`)
     for e in range(1, EPOCHS + 1):
+        out = out | {p for p, m in gone.items() if int(m.get("epoch", EPOCHS + 1)) <= e}   # out from that round on
         seals = (data.get("seals") or {}).get(str(e)) or {}
         opens = (data.get("opens") or {}).get(str(e)) or {}
         active = [p for p in seats_ if p not in out]
@@ -144,6 +146,7 @@ def flow(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
         out = out | set(late)
         s = max(open_close, rand.round_time(re_), rand_game.wait_mark(data, re_))
         last_round = re_
+    out = out | set(gone)           # a seat that left in the secrets phase owes no secret
     must = [p for p in seats_ if p not in out]
     revealed = (data.get("rand") or {}).get("reveals") or {}
     return {"epochs": epochs, "phase": "secrets", "epoch": EPOCHS + 1, "deadline": s + int(data["reveal_window_s"]),
@@ -312,6 +315,7 @@ class TesseractModule(BeaconGame, InteractionModule):
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = 3
     MAX_PARTICIPANTS = 6
+    PLAYS_ON_WITHOUT_A_SEAT = True      # a seat that leaves is out from the round it was in: total 0, last place
     TIMED = True
     TURN_ORDER = False
     HAS_CLOCK_PHASE = True
@@ -351,7 +355,9 @@ stop the game.
 A table that is over says so on its board: `ended` (`how`: rounds_played, voided, abandoned or completed; `at`: the
 stored time, or null), `phase` "ended", `ready` false.
 Clock: `move_time_limit_s` (default 600) per phase, `reveal_window_s` (default 600) for the secret. Not sealing: an
-empty push. Sealing and not opening: you are out (total 0, last). Not revealing: total 0, last. Points only.
+empty push. Sealing and not opening: you are out (total 0, last). Not revealing: total 0, last. Leaving a started
+table: you are out from the round you were in (total 0, last), a walk-away, and the others play on; with two seats
+still in, a forfeit: the other side wins. Points only.
 """
 
     HOW_TO_PLAY = """
@@ -375,6 +381,12 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         """This seat played the table to the end, and the table's size."""
         ts = game.get("tesseract") if isinstance(game.get("tesseract"), Mapping) else {}
         return {"finished": agent_id in (ts.get("finished") or ()), "seats": int(ts.get("seats") or 0)}
+
+    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
+        """A seat that leaves is out from the round the table is in (an unopened seal of that round is not opened, an
+        empty push) and owes no secret: `{"epoch": n}`, the round of the phase it left in (the secrets phase: 6)."""
+        fl = flow(rand_game.ruled(state.data, state.metadata), now_ts)
+        return {"epoch": int(fl["epoch"])}
 
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
         if why := rand_game.int_config_problem(config, DEFAULTS, BOUNDS):
@@ -851,7 +863,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             return False, {}
         if fl["pending"] and now_ts < fl["deadline"]:
             return False, {}
-        return True, _outcome(data, pl, _targets(data, pl))
+        return True, leavers.ranked_last(_outcome(data, pl, _targets(data, pl)), state.metadata)
 
 
 def badge_facts(data: dict[str, Any]) -> dict[str, Any]:

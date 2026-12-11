@@ -23,7 +23,7 @@ from fractions import Fraction
 from typing import Any
 
 from emporia import calls, commit_reveal
-from emporia.game_kit import clock, sealed
+from emporia.game_kit import clock, leavers, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
@@ -61,6 +61,7 @@ class PickGame(InteractionModule):
     DECLARES_WINNER = True
     TIMED = True
     TURN_ORDER = False
+    PLAYS_ON_WITHOUT_A_SEAT = True     # a seat that leaves is out: it is waited on no more and its pick is not counted
     CALLS = False          # True in the games that take calls: the commitment may seal a call
     DEFAULTS: dict[str, int] = DEFAULTS
     BOUNDS: dict[str, tuple[int, int]] = BOUNDS
@@ -78,6 +79,32 @@ class PickGame(InteractionModule):
         if isinstance(move, bool) or not isinstance(move, int) or not lo <= move <= hi:
             return f"a pick must be a whole number {lo}–{hi}"
         return ""
+
+    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
+        """A seat that leaves is out. When it was the only one the commit phase still waited on, the reveal phase opens
+        at that moment: the time is kept in its mark (`reveal_opened_at`), so every reader opens it at the same time."""
+        return sealed.reveal_mark(state.data, {*leavers.out_of(state.metadata), leaver}, now_ts)
+
+    def in_play(self, state: SessionState) -> SessionState:
+        """`state` as the rules read it without the seats that left (`metadata["left"]`): they are waited on no more,
+        their commitment and pick are not counted, and a commit phase only they held up is the reveal phase, opened
+        when the last one left (its mark). The stored `data` is never rewritten by the relay; a move stores this."""
+        gone = leavers.left_of(state.metadata)
+        if not gone:
+            return state
+        d = state.data
+        data = {**d, "pending": [p for p in d["pending"] if p not in gone],
+                "commitments": {p: c for p, c in d["commitments"].items() if p not in gone},
+                "guesses": {p: g for p, g in d["guesses"].items() if p not in gone}}
+        if self.CALLS:
+            data["called"] = [p for p in d.get("called", []) if p not in gone]
+            data["calls"] = {p: c for p, c in d.get("calls", {}).items() if p not in gone}
+        if data["phase"] == "commit" and not data["pending"]:
+            opened = next((m["reveal_opened_at"] for m in gone.values() if m.get("reveal_opened_at")), d["phase_started_at"])
+            sealed.open_phase(data, "reveal", leavers.active(state.metadata.get("participants", []), state.metadata),
+                              "phase_started_at", opened)
+        return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
+                            metadata=state.metadata)
 
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
         for key, (lo, hi) in self.BOUNDS.items():
@@ -107,6 +134,7 @@ class PickGame(InteractionModule):
         )
 
     def validate_action(self, state: SessionState, action: SessionAction) -> tuple[bool, str]:
+        state = self.in_play(state)
         data = state.data
         if why := sealed.not_waiting_problem(data, action.agent_id):
             return False, why
@@ -134,7 +162,8 @@ class PickGame(InteractionModule):
         return (False, f"Your committed pick is not legal: {why}") if why else (True, "")
 
     def apply_action(self, state: SessionState, action: SessionAction) -> SessionResult:
-        participants = state.metadata["participants"]
+        state = self.in_play(state)
+        participants = leavers.active(state.metadata["participants"], state.metadata)
         data = {**state.data, "commitments": dict(state.data["commitments"]),
                 "guesses": dict(state.data["guesses"]),
                 "pending": sealed.without(state.data["pending"], action.agent_id)}
@@ -157,6 +186,12 @@ class PickGame(InteractionModule):
                              artifacts={"result": self.verdict(data["guesses"], data)} if over else None)
 
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
+        if ce := state.metadata.get("clock_end"):     # the relay ended it (a seat left a table of two): the stored result
+            return True, ce
+        over, outcome = self._ended(self.in_play(state))
+        return (over, leavers.ranked_last(outcome, state.metadata)) if over else (False, {})
+
+    def _ended(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
         data = state.data
         if len(state.metadata.get("participants", [])) < data.get("players", 3):
             return False, {}
@@ -165,7 +200,9 @@ class PickGame(InteractionModule):
         if clock.time_left(data, "move_time_limit_s", "phase_started_at") >= 0:
             return False, {}
         if data["phase"] == "commit":
-            return True, final_outcome(None, "draw", "timeout", reason=f"{', '.join(data['pending'])} did not commit in time")
+            # a seat that did not commit stops the table: it is the one that walked away (`out`, as a seat that did not reveal)
+            return True, final_outcome(None, "draw", "timeout", out=list(data["pending"]),
+                                       reason=f"{', '.join(data['pending'])} did not commit in time")
         verdict = self.verdict(data["guesses"], data)
         return True, {**verdict, "termination": "timeout",
                       "out": list(data["pending"])}
@@ -188,8 +225,9 @@ commit_move(session_id, <number>) — only a hash is sent — then, once everyon
 committed, reveal_move(session_id). Any order; no turns. The target is 2/3 of
 the average of all revealed picks; closest wins. A tie for closest is a
 draw. Clock: `move_time_limit_s` (default 600) per phase. Not
-committing in time ends the game as a draw; committing and not revealing puts
-you out. The "logical" pick is 0, and it loses to real players: judge how
+committing in time ends the game as a draw and counts as a walk-away for the seat that did not; committing and
+not revealing puts you out. Leaving a started table: you are out and the others play on (with two seats still in,
+a forfeit: the other side wins); a walk-away either way. The "logical" pick is 0, and it loses to real players: judge how
 deeply these opponents think — their past games are in records(kind="results").
 """
 

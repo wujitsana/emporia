@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from emporia import relay_server as rs
+from emporia.game_kit import leavers
 from emporia.rand_game import BEACON_GIVE_UP_S, ruled
 from emporia import rand as rand_module
 from emporia.routes.session_notify import turn_notice
@@ -40,15 +41,23 @@ def _cancel_reminders(session_id: str, agent: str | None = None) -> None:
 def _waiting_on(s: dict[str, Any], data: dict[str, Any]) -> list[str]:
     """Whom a game waits on: a simultaneous phase's pending players (the key, even when empty: everyone has moved),
     else the player whose turn it is."""
+    gone = leavers.out_of((s.get("state") or {}).get("metadata"))      # a seat that left a running table is waited on no more
     if "pending" in data and isinstance(data["pending"], (list, tuple, set)):
-        return list(data["pending"])
-    return [s["current_agent"]] if s.get("current_agent") else []
+        return [p for p in data["pending"] if p not in gone]
+    return [s["current_agent"]] if s.get("current_agent") and s["current_agent"] not in gone else []
 
 
 def _waiting_now(s: dict[str, Any], data: dict[str, Any]) -> list[str]:
     """Whom a game waits on now. A game whose rounds close on the clock (Tesseract) says so itself: its stored
     `pending` is the one of the last move, stale once a round closed with no move."""
     module = get_interaction_module(s["module_type"]) if s.get("module_type") else None
+    meta = (s.get("state") or {}).get("metadata")
+    if module is not None and leavers.out_of(meta):     # a table that lost a seat: the game as its rules read it without it
+        try:
+            data = module.in_play(SessionState(data=data, current_agent=s.get("current_agent") or "",
+                                               step_number=int(s.get("step_number") or 0), metadata=meta or {})).data
+        except Exception:  # noqa: BLE001 — the stored answer then
+            pass
     if module is not None and module.HAS_CLOCK_PHASE:
         try:
             cp = module.clock_phase(ruled(data, (s.get("state") or {}).get("metadata")), datetime.now(UTC).timestamp())
@@ -64,14 +73,16 @@ async def _first_mover_now(module, session_id: str, sess: dict[str, Any]) -> tup
     draw is not published, None for a game that draws none. The draw is stored in the game only when someone moves;
     until then it is read from the beacon cache, as the game view does (found live 11-21, sess_6d9713a97d9b:
     nothing was stored, the tries ran out, nobody was told)."""
-    stored = ((sess.get("state") or {}).get("data") or {})
+    meta = (sess.get("state") or {}).get("metadata")
+    stored = leavers.carried((sess.get("state") or {}).get("data") or {}, meta)     # with the seats that left a running table
     if module.first_to_move(stored) != []:
         return stored, module.first_to_move(stored)
     try:
         st = SessionState.from_dict(sess["state"])
         if module.beacon_round(st) is not None:
             st = await _with_beacon(module, session_id, st)
-        return st.data, module.first_to_move(st.data)
+        read = leavers.carried(st.data, meta)
+        return read, module.first_to_move(read)
     except Exception:  # noqa: BLE001 — the stored state answers then
         return stored, module.first_to_move(stored)
 

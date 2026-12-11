@@ -37,6 +37,7 @@ from typing import Any
 
 from emporia import beacon_game, identity
 from emporia.beacon_game import FAIL, OK, UNCHECKED
+from emporia.game_kit import leavers
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, stored_only_note
 from emporia.session_audit import verify_chain_entries
 from emporia.wire import signed_action_payload
@@ -76,6 +77,9 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
     # its step and rationale, so one without them is not an old entry but a move nobody can check
     signed_era = bool((session.get("creation") or {}).get("joins"))
     for i, e in enumerate(entries):
+        if leavers.is_leave(e):       # a seat's signed leave (MP-D4): checked apart (`leavers.check_leaves`), replayed in place
+            played.append(e)
+            continue
         sender, sig = e.get("sender", ""), e.get("signature", "")
         if sender not in seated:
             who = seats.get(str(e.get("stable_id") or ""))
@@ -123,6 +127,8 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
         move(e, OK if good else FAIL, sender)
 
     coverage, joins_checked, joins_missing = _check_joins(session, public_keys, note)
+    for found in leavers.check_leaves(session, log, public_keys, seats, relay_verdict):
+        note(*found)
 
     by_hash = {e.get("block_hash"): e for e in entries}
     for r in receipts:
@@ -157,9 +163,10 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
         note("verdict", UNCHECKED, stored_only_note(session["module_type"]))
     else:
         module = cls()
-        if drawn := _rand_check(module, session, public_keys, relay_verdict, log):
+        replayer = leavers.replaying.of(module, session, log)     # the module itself when nobody left
+        if drawn := _rand_check(module, session, public_keys, relay_verdict, leavers.moves_only(log)):
             note(*drawn)
-        tied = beacon_game.stored_moves(module, session, log)
+        tied = beacon_game.stored_moves(module, session, leavers.moves_only(log))
         if tied and tied[0] and not any(f["detail"] == tied[0] for f in findings):
             note("stored_moves", FAIL, tied[0])         # a game not over yet: the record check has not run
         # a log with a move whose signature was not checked is not replayed at all: that move is the relay's word, and
@@ -170,9 +177,9 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
                    "not checked")
         if module.USES_RAND:          # its clock-bound end is not replayed
             if module.REPLAY_WITH_RAND:     # a draw per turn: the log is replayed on the stored beacons
-                note(*(("replay", UNCHECKED, partial) if unchecked else _replay_rand(module, session, played)))
+                note(*(("replay", UNCHECKED, partial) if unchecked else _replay_rand(replayer, session, played)))
         else:
-            note(*(("verdict", UNCHECKED, partial) if unchecked else _replay(module, session, played, relay_verdict)))
+            note(*(("verdict", UNCHECKED, partial) if unchecked else _replay(replayer, session, played, relay_verdict)))
 
     failed = [f for f in findings if f["status"] == FAIL]
     result = [f["status"] for f in findings if f["check"] in RESULT_CHECKS

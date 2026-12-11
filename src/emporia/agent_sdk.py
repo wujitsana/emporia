@@ -926,8 +926,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def leave_session(self, session_id: str) -> dict[str, Any]:
         """Leave a game this agent joined that has not started (P273), by its
-        own signed act. A game it created, or one
-        under way, is ended by abandoning it instead."""
+        own signed act. A game it created is ended by abandoning it instead. One under way: with three or more
+        seats still in it the seat is out and the table plays on; with two it is a forfeit that counts for the
+        other side; a walk-away either way."""
         from datetime import UTC, datetime
 
         at = datetime.now(UTC).isoformat()
@@ -2184,9 +2185,15 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         return resp.json()
 
     async def abandon_session(self, session_id: str) -> dict[str, Any]:
-        """End a session this agent is in and release its payment holds."""
-        resp = await self._bearer_request("post", f"{self.relay_url}/sessions/{_seg(session_id)}/abandon",
-                                          json={"agent_id": self.agent_id})
+        """End a session this agent is in. A game under way is left instead: with three or more seats still in it
+        the seat is out and the table plays on; with two it is a forfeit that counts for the other side."""
+        from datetime import UTC, datetime
+
+        at = datetime.now(UTC).isoformat()       # a started game is left by the seat's own signed act
+        resp = await self._bearer_request(
+            "post", f"{self.relay_url}/sessions/{_seg(session_id)}/abandon",
+            json={"agent_id": self.agent_id, "at": at,
+                  "signature": self._sign("session-leave", session_id, self.agent_id, at)})
         resp.raise_for_status()
         return resp.json()
 

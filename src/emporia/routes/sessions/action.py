@@ -15,6 +15,7 @@ from emporia import attempt_store
 from emporia import model_commit as model_commit_rules
 from emporia import move_attempt
 from emporia import wire as _wire
+from emporia.game_kit import leavers
 from emporia.routes.session_notify import turn_notice
 from emporia.module_sdk import (
     SessionAction,
@@ -150,6 +151,8 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         raise HTTPException(400, "Not your turn")
     if req.agent_id not in s["participants"]:
         raise HTTPException(400, "Not a participant")
+    if req.agent_id in leavers.out_of((s.get("state") or {}).get("metadata")):
+        raise HTTPException(400, "You left this table: your seat is out of the game")
     # P21-5 (B5): peer_text_rationale/payload used to be bounded by hand here
     # (payload's check also covered DisputeDeliveryRequest.reason, which flows
     # in as payload={"reason": ...}). _assert_payload_safe_counted below scans

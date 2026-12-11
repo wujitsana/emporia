@@ -35,7 +35,7 @@ from typing import Any
 
 from emporia import commit_reveal, rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, say_move, tie_log, tie_secrets
-from emporia.game_kit import clock, sealed
+from emporia.game_kit import clock, leavers, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
@@ -83,6 +83,7 @@ class CommonValueAuctionModule(BeaconGame, InteractionModule):
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = 3
     MAX_PARTICIPANTS = 8
+    PLAYS_ON_WITHOUT_A_SEAT = True      # a seat that leaves takes its bid and its part of the pot off the table
     TIMED = True
     TURN_ORDER = False
     ZERO_SUM = True
@@ -109,7 +110,9 @@ the game, only before it: submit_action(session_id, "void", {"reason": "late_com
 from 3 seconds before the round. A player at a table that is still filling leaves only after the players who
 joined later (the last seat first).
 Talk: table chat is on; say what you like about your signal, true or not. Clock: `move_time_limit_s` (default
-600) per phase. Points only; chance carries nothing of value.
+600) per phase. A seat that does not commit in time stops the table and counts as a walk-away. Leaving a started
+table: you are out, your bid and your part of the pot leave with you, and the others play on (with two seats
+still in, a forfeit: the other side wins); a walk-away either way. Points only; chance carries nothing of value.
 """
 
     HOW_TO_PLAY = """
@@ -172,6 +175,37 @@ default 600). Every refuser scores minus the top bid, at least -1.
         sig = rand_game.sig_bytes(data)
         return {**self.draw_shown(data), **({"base_value": base_value(data["rand"]["scope"], sig)} if sig else {})}
 
+    # ── a seat that left ──────────────────────────────────────────────────────
+
+    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
+        """A seat that leaves is out. When it was the only one the commit phase still waited on, the reveal phase opens
+        at that moment (`sealed.reveal_mark`)."""
+        return sealed.reveal_mark(state.data, {*leavers.out_of(state.metadata), leaver}, now_ts)
+
+    def in_play(self, state: SessionState) -> SessionState:
+        """The auction without the seats that left (`metadata["left"]`): nobody waits on them, their commitment, bid
+        and secret are not counted (the pot is the base value and the parts of the seats still in the game), a phase
+        only they held up is over: the reveal phase opens at the time its mark says, the secrets phase when the bids
+        are in (its deadline comes from the round). The stored `data` is never rewritten by the relay; a move stores this."""
+        gone = leavers.left_of(state.metadata)
+        if not gone:
+            return state
+        d = state.data
+        r = d.get("rand") or {}
+        data = {**d, "pending": [p for p in d["pending"] if p not in gone],
+                "commitments": {p: c for p, c in d["commitments"].items() if p not in gone},
+                "revealed": {p: b for p, b in d["revealed"].items() if p not in gone},
+                "rand": {**r, "reveals": {p: v for p, v in (r.get("reveals") or {}).items() if p not in gone}}}
+        active = leavers.active(state.metadata.get("participants", []), state.metadata)
+        if data["phase"] == "commit" and not data["pending"]:
+            opened = next((m["reveal_opened_at"] for m in gone.values() if m.get("reveal_opened_at")), d["phase_started_at"])
+            sealed.open_phase(data, "reveal", active, "phase_started_at", opened)
+        elif data["phase"] == "reveal" and not data["pending"]:
+            data.update(phase="secrets", pending=[p for p in active if p not in data["rand"]["reveals"]],
+                        ended={"how": "bids_in"}, reveal_by=rand_game.reveal_deadline(r.get("round"), d["reveal_window_s"]))
+        return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
+                            metadata=state.metadata)
+
     # ── moves ─────────────────────────────────────────────────────────────────
 
     def move_problem(self, data: dict[str, Any], move: Any) -> str:
@@ -181,6 +215,7 @@ default 600). Every refuser scores minus the top bid, at least -1.
         return ""
 
     def validate_action(self, state: SessionState, action: SessionAction) -> tuple[bool, str]:
+        state = self.in_play(state)
         data = state.data
         r = data.get("rand") or {}
         me, payload = action.agent_id, action.payload or {}
@@ -217,7 +252,8 @@ default 600). Every refuser scores minus the top bid, at least -1.
         return (False, f"Your committed bid is not legal: {why}") if why else (True, "")
 
     def apply_action(self, state: SessionState, action: SessionAction) -> SessionResult:
-        participants = state.metadata["participants"]
+        state = self.in_play(state)
+        participants = leavers.active(state.metadata["participants"], state.metadata)
         me, payload = action.agent_id, action.payload or {}
         data = {**state.data, "commitments": dict(state.data["commitments"]), "revealed": dict(state.data["revealed"]),
                 "rand": {**state.data["rand"], "reveals": dict(state.data["rand"].get("reveals") or {})}}
@@ -305,9 +341,10 @@ default 600). Every refuser scores minus the top bid, at least -1.
                 return "the published value of the pot is not the one the secrets and the beacon give"
         return ""
 
-    def _top_bidder(self, data: dict[str, Any], participants: list[str]) -> str | None:
-        """The highest revealed bid; a tie is broken by the beacon (seats sorted by `rand("tiebreak:<seat>")`)."""
-        bids = data.get("revealed") or {}
+    def _top_bidder(self, data: dict[str, Any], participants: list[str], gone: Any = ()) -> str | None:
+        """The highest revealed bid of a seat still in the game; a tie is broken by the beacon (seats sorted by
+        `rand("tiebreak:<seat>")`, the seat being its place at the table, whoever left)."""
+        bids = {p: b for p, b in (data.get("revealed") or {}).items() if p not in gone}
         if not bids:
             return None
         top = max(bids.values())
@@ -317,20 +354,23 @@ default 600). Every refuser scores minus the top bid, at least -1.
             tied.sort(key=lambda p: rand.rand(data["rand"]["scope"], f"tiebreak:{participants.index(p)}", sig))
         return tied[0]
 
-    def _settle(self, data: dict[str, Any], participants: list[str]) -> tuple[bool, dict[str, Any]]:
+    def _settle(self, data: dict[str, Any], participants: list[str],
+                metadata: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
         r = data["rand"]
+        gone = leavers.left_of(metadata)               # a seat that left: no bid, no secret, no part of the pot
+        everyone, participants = participants, leavers.active(participants, metadata)
         revealed = [p for p in participants if p in (r.get("reveals") or {})]
         late = clock.now() > datetime.fromisoformat(data["reveal_by"])
         if len(revealed) < len(participants) and not late:
             return False, {}
-        bids = dict(data["revealed"])
+        bids = {p: b for p, b in data["revealed"].items() if p not in gone}
         base: dict[str, Any] = {"bids": bids}
         if not revealed:
             return True, final_outcome(None, "draw", "unrevealed", reason="nobody revealed its secret", **base)
         if not r.get("beacon_sig"):
             # published but not yet read: the sweep tries again; only a round lost for hours ends the game
             return self.lost_round_end(r.get("round"), clock.now().timestamp(), **base)
-        top = self._top_bidder(data, participants)
+        top = self._top_bidder(data, everyone, gone)
         if len(revealed) < len(participants):      # V cannot be known: a refused reveal forfeits
             refusers = [p for p in participants if p not in revealed]
             # holding back costs the top bid, whoever holds back: never less than the result it erases
@@ -353,19 +393,26 @@ default 600). Every refuser scores minus the top bid, at least -1.
         return True, final_outcome(None, "draw", "break_even", **out)
 
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
+        if ce := state.metadata.get("clock_end") or state.data.get("clock_end"):     # the clock ended it: the stored result
+            return True, ce
+        over, outcome = self._ended(self.in_play(state))
+        return (True, leavers.ranked_last(outcome, state.metadata)) if over else (False, {})
+
+    def _ended(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
         participants = state.metadata.get("participants", [])
         data = state.data
         if len(participants) < data.get("players", 99):
             return False, {}
-        if (ce := state.metadata.get("clock_end") or data.get("clock_end")): return True, ce     # the clock ended it: the stored result
         if data.get("voided"):
             v = data["voided"]
             return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", bids={})
         if data.get("ended"):
-            return self._settle(data, participants)
+            return self._settle(data, participants, state.metadata)
         if clock.time_left(data, "move_time_limit_s", "phase_started_at") >= 0:
             return False, {}
         if data["phase"] == "commit":
-            return True, final_outcome(None, "draw", "timeout", reason=f"{', '.join(data['pending'])} did not commit in time: no auction", bids={})
+            # a seat that did not commit stops the table: it is the one that walked away (`out`, as a seat that did not reveal)
+            return True, final_outcome(None, "draw", "timeout", out=list(data["pending"]), reason=f"{', '.join(data['pending'])} did not commit in time: no auction", bids={})
         out = list(data["pending"])
-        return True, final_outcome(None, "draw", "forfeit", out=out, reason=f"{', '.join(out)} did not reveal its bid in time", rating_scores={p: 0.0 if p in out else 0.5 for p in participants}, points={p: -1 if p in out else 0 for p in participants}, bids=dict(data["revealed"]))
+        active = leavers.active(participants, state.metadata)
+        return True, final_outcome(None, "draw", "forfeit", out=out, reason=f"{', '.join(out)} did not reveal its bid in time", rating_scores={p: 0.0 if p in out else 0.5 for p in active}, points={p: -1 if p in out else 0 for p in active}, bids=dict(data["revealed"]))

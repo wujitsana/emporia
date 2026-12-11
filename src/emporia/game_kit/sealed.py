@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import commit_reveal
+from emporia.game_kit import clock
 
 
 def not_waiting_problem(data: dict[str, Any], agent: str) -> str:
@@ -17,6 +18,15 @@ def not_waiting_problem(data: dict[str, Any], agent: str) -> str:
 def commitment_problem(value: Any, tool: str = "commit_move()") -> str:
     """Why `value` is not a commitment, or ""."""
     return "" if commit_reveal.is_commitment(value) else f"commitment must be a sha256 hex digest (use {tool})"
+
+
+def reveal_mark(data: dict[str, Any], gone: Any, now_ts: float) -> dict[str, Any]:
+    """The mark a seat that leaves a running table keeps (`InteractionModule.seat_left`) when the commit phase waited
+    only on seats that left: the time the reveal phase opened, so every reader opens it at the same moment (a game
+    reads it back in its `_in_play`). Empty when the phase waits on others still."""
+    if data.get("phase") == "commit" and all(p in gone for p in data.get("pending") or []):
+        return {"reveal_opened_at": clock.iso(now_ts)}
+    return {}
 
 
 def without(pending: list[str], agent: str) -> list[str]:

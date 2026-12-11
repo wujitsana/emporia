@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
-from emporia import notices, operators
+from emporia import notices, operators, rand_game
+from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
+from emporia.routes.session_notify import turn_notice
+from emporia.session_audit import log_public_receipt
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia.standing import is_practice_session
 from emporia.module_sdk import (
     PRICE_PURCHASE,
     SessionState,
+    get_interaction_module,
 )
 
 
@@ -64,6 +69,87 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
     for p in s["participants"]:
         await rs.broadcast_to_agent(p, {k: v for k, v in event.items() if k != "cancel_results"})
     return cancel_results
+
+
+#: What `_leave_running` answers when the table cannot take the leave (it changed meanwhile, or the seat is out already).
+LEFT_REFUSED = "refused"
+
+
+async def _leave_running(session_id: str, leaver: str, at: str, signature: str) -> dict[str, Any] | None:
+    """One seat leaves a table that has started (decision MP-D4: one throwaway key can no longer cancel a table).
+    One shared path; the part that differs per game is the module's (`PLAYS_ON_WITHOUT_A_SEAT`, `seat_left`).
+
+    * Three or more seats still in the game and a game that plays on: the seat is out. `state.metadata["left"]` marks
+      it (never `data`), the game's rules read the mark, the others are told and the table goes on (or ends at once
+      when the rules say the game is over without that seat).
+    * Two seats still in the game: a forfeit that counts for the other side (`outcome_type` "forfeit"), stored as the
+      table's `clock_end` like any end the clock decides.
+    * Three or more but a game that does not say it plays on: the same forfeit, the leaver ranked last and the seats in
+      the game drawing, so no seat cancels it for the others by leaving without a result.
+
+    Either way the seat counts as a walk-away (`abandoned_by` is for a table ended with no result; a leaver is in the
+    result's `left`). Returns `{"table": "goes_on" | "ended", "result": "out" | "forfeit", ...}`, None when the table
+    is not active or the seat is not at it, `LEFT_REFUSED` when the seat is out already."""
+    s = rs.load_session(session_id)
+    if not s or s["status"] != "active" or leaver not in s["participants"]:
+        return None
+    module = get_interaction_module(s["module_type"])
+    state = SessionState.from_dict(s["state"])
+    if leaver in leavers.left_of(state.metadata):
+        return {"table": LEFT_REFUSED}
+    in_play = leavers.active(s["participants"], state.metadata)
+    now_ts = rand_game.now().timestamp()
+    step = int(s["step_number"])
+    plays_on = len(in_play) >= 3 and module.PLAYS_ON_WITHOUT_A_SEAT
+    mark = {"step": step, **(module.seat_left(state, leaver, now_ts) if plays_on else {})}
+    marked = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
+                          metadata=leavers.with_left(state.metadata, leaver, mark))
+    over, outcome, result = False, {}, "out"
+    if plays_on:
+        try:     # the rules may end the game at once without this seat (its pick was the only one owed)
+            over, outcome = module.is_terminal(await _with_beacon(module, session_id, marked))
+        except Exception:  # noqa: BLE001 - the table goes on; the sweep looks at it as it does any table
+            rs.logger.exception("leave_running_end_unreadable", extra={"session_id": session_id})
+    else:
+        over, outcome, result = True, leavers.forfeit_outcome(s["participants"], state.metadata, leaver), "forfeit"
+    with rs.DB_LOCK, rs.get_db() as conn:     # the mark, only if no move landed since the load (the move lock is held)
+        cur = conn.execute("UPDATE sessions SET state_json = ?, updated_at = ? WHERE session_id = ? "
+                           "AND status = 'active' AND step_number = ?",
+                           (json.dumps(attempt_store.carried(conn, session_id, marked.to_dict())),
+                            datetime.now(UTC).isoformat(), session_id, step))
+        if cur.rowcount != 1:
+            return None
+    # the seat's own signed leave joins the game's public log, in the hash chain after every entry before it: what a
+    # `verify` reads to know the relay did not put the seat out on its own say (`leavers.check_leaves`)
+    log_public_receipt(session_id, leavers.LEAVE_SENDER, leavers.LEAVE,
+                       leavers.leave_payload(leaver, rs.AGENT_REGISTRY.get_stable_id(leaver) or "", at, step), signature)
+    event = {"type": "participant_left", "session_id": session_id, "agent_id": leaver, "running": True,
+             "table": "ended" if over else "goes_on", "result": result}
+    if over and not rs.claim_session_status(session_id, "active", "completed"):
+        return None          # the sweep or a move ended it first: the mark stays in the record
+    if over:
+        if result == "forfeit" or module.USES_RAND:       # one end: the result, and the rounds it was read on
+            end_state = marked if result == "forfeit" else await _with_beacon(module, session_id, marked)
+            _store_clock_end(session_id, end_state, outcome)
+        s = rs.load_session(session_id) or s
+        await rs.broadcast_to_session(session_id, event)
+        await _finish_session(session_id, s, module, outcome)
+    else:
+        s = rs.load_session(session_id) or s
+        await rs.broadcast_to_session(session_id, event)
+        _cancel_reminders(session_id, leaver)
+        data = (s.get("state") or {}).get("data") or {}
+        gone = leavers.out_of((s.get("state") or {}).get("metadata"))
+        # whom the table waits on now, as its game reads it without the seat (a drawn first mover included); never a seat that left
+        waiting = [a for a in await _waiting_at(session_id, s, data) if a not in gone]
+        for agent in waiting:
+            await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=step, reason="hand_over",
+                                                            extra={"seat_left": leaver}))
+        _remind_later(session_id, waiting, step, data)
+        if module.HAS_CLOCK_PHASE:
+            _watch_clock(session_id)
+    return {"table": "ended" if over else "goes_on", "result": result, "session_id": session_id,
+            "seats_in_play": len(in_play) - 1, **({"outcome": outcome} if over else {})}
 
 
 def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, Any]) -> dict[str, Any]:
@@ -178,6 +264,6 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
 
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.routes.sessions.clocks import _forget_clock
-from emporia.routes.sessions.rand_commits import _persist_beacon, _record_rand_result
-from emporia.routes.sessions.reminders import _cancel_reminders
+from emporia.routes.sessions.clocks import _forget_clock, _watch_clock
+from emporia.routes.sessions.rand_commits import _persist_beacon, _record_rand_result, _with_beacon
+from emporia.routes.sessions.reminders import _cancel_reminders, _remind_later, _waiting_at

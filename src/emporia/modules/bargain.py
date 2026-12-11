@@ -168,7 +168,7 @@ priorities, true or not; an offer may also carry "claim": {your stated values}. 
 while you play. When the game ends, both real hands are published beside the chat and every claim.
 Clock: `move_time_limit_s` (default 600) per move; running out loses (you score 0), the opener too, and the other
 side is rated as a plain win.
-Abandoning once the game has started counts as walking away. Points only.
+Leaving a started game is a forfeit: the other side wins, and it counts as a walk-away for you. Points only.
 """
 
     HOW_TO_PLAY = """

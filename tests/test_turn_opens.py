@@ -18,6 +18,7 @@ from emporia.relay_server import app
 from emporia.routes import sessions
 from tests import test_games_pack as GP
 from tests import test_spillway as SP
+from tests.emporia_helpers import _leave_body
 
 DICE = "emporia:liars-dice:v1"
 
@@ -441,21 +442,25 @@ def test_a_late_draw_tells_nobody_once_someone_has_moved(client):
 # Until the first bid the draw is not stored and the stored current agent is the creator (seat one). Leaving a started
 # table is abandoning it: nothing on that path may read the creator as the player to move.
 
-def test_a_seat_that_abandons_before_the_first_bid_wakes_nobody_and_is_the_one_who_walked_away(client):
+def test_a_seat_that_leaves_before_the_first_bid_is_out_and_never_wakes_the_creator_or_itself(client):
+    """Decision MP-D4: with three seats a seat that leaves a started table is out and the table goes on. Nobody is
+    told the turn is theirs for being the stored current agent (the creator) or for being the seat that left."""
     from emporia.routes.standing import walked_away
     sid, agents, order = _dice_table(client, first_seat=2)
     with patch.object(rs, "broadcast_to_agent", new=AsyncMock()) as bcast:
-        r = client.post(f"/sessions/{sid}/abandon", headers=GP._hdr(agents[1]))
+        r = client.post(f"/sessions/{sid}/abandon", json=_leave_body(sid, agents[1]), headers=GP._hdr(agents[1]))
     assert r.status_code == 200, r.text
+    assert r.json()["table"] == "goes_on" and r.json()["result"] == "out", r.json()
     heard = [(c.args[0], c.args[1]["type"]) for c in bcast.await_args_list]
-    assert {a for a, kind in heard if kind == "session_abandoned"} == set(agents), "every seat hears the end"
-    assert not [h for h in heard if h[1] == "your_turn"], "and nobody a turn"
-    told, remind = _open_table(sid)
-    assert told == [] and not remind.called, "the opening notice of a table that is over tells nobody"
-    assert _remind_table(sid, agents) == []
+    assert not [h for h in heard if h[1] == "session_abandoned"], "the table is not cancelled"
+    assert not [h for h in heard if h[1] == "your_turn" and h[0] in (agents[0], agents[1])], \
+        "never the creator for being seat one, never the seat that left"
     s = rs.load_session(sid)
+    assert s["status"] == "active" and list(s["state"]["metadata"]["left"]) == [agents[1]]
     assert s["current_agent"] == agents[0] and s["step_number"] == 0, "the stored turn is still the first seat"
-    assert walked_away(s) == agents[1], "the seat that left: never the creator for being the stored current agent"
+    assert walked_away(s) is None, "an active table is nobody's abandon: the leave is in `left`"
+    told, _ = _open_table(sid)
+    assert agents[1] not in [a for a, *_ in told], "the opening notice of the table that goes on never names the seat out"
 
 
 def test_a_table_the_idle_sweep_ends_before_the_first_bid_is_nobodys_walk_away(client):

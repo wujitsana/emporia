@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from emporia import rand_game
 from emporia import relay_server as rs
+from emporia.module_sdk import get_interaction_module
 
 from emporia.routes.sessions._router import router
 
@@ -71,9 +72,9 @@ class LeaveSessionRequest(BaseModel):
 @router.post("/sessions/{session_id}/leave")
 async def leave_session(session_id: str, req: LeaveSessionRequest, request: Request):
     """P273: a player leaves a game that has not started, by its own signed
-    act — the game stays open for the others.
-    The creator ends a game it made with /abandon; once a game has started,
-    leaving it is abandoning it."""
+    act — the game stays open for the others. The creator ends a game it made with /abandon.
+    Once a game has started, leaving it is the seat's walk-away (decision MP-D4): with three or more seats still in
+    the game the seat is out and the table plays on; with two it is a forfeit that counts for the other side."""
     caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
@@ -83,18 +84,15 @@ async def leave_session(session_id: str, req: LeaveSessionRequest, request: Requ
     rs._enforce_agent_rate_limit(caller)
     if caller not in s["participants"]:
         raise HTTPException(404, "Not a player in this session")
-    if caller == s["participants"][0]:
+    running = s["status"] == "active" and get_interaction_module(s["module_type"]).leaves_by_forfeit()
+    if caller == s["participants"][0] and not running:
         raise HTTPException(400, "The creator ends a game it made with /abandon")
-    if s["status"] != "waiting":
+    if s["status"] != "waiting" and not running:
         raise HTTPException(409, f"This game is {s['status']}: only one not yet started can be left; "
                                  "/abandon ends it for everyone")
-    from emporia import wire
-    from emporia.routes.agents import _signed_at
-    _signed_at(req.at)
-    if not rs.AGENT_REGISTRY.verify_signature(caller, wire.signed_session_leave_payload(
-            session_id, rs.AGENT_REGISTRY.get_stable_id(caller) or "", req.at),
-                                              req.signature):
-        raise HTTPException(403, "the leave's signature does not verify against this agent's key")
+    _check_leave_signature(session_id, caller, req.at, req.signature)
+    if running:     # the signed leave is the seat's own act: the table's rules say what it does (`_leave_table`)
+        return await _leave_table(session_id, caller, req.at, req.signature)
     now = datetime.now(UTC).isoformat()
     # Read and written under one lock, from the row as it is now: a join or a
     # start that landed since the load above is kept, not written over.
@@ -161,6 +159,18 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
                                      "after yours to leave or for the creator to end it; a table that no new "
                                      "player joins for a day ends by itself.")
 
+    # Decision MP-D4: a seat that leaves a running table is out of it (three or more seats) or forfeits it (two); the
+    # table is not cancelled for the others. The relay operator, when not seated, still ends any table.
+    if (s["status"] == "active" and caller in s["participants"]
+            and get_interaction_module(s["module_type"]).leaves_by_forfeit()):
+        at, signature = str((req or {}).get("at") or ""), str((req or {}).get("signature") or "")
+        if not (at and signature):
+            raise HTTPException(400, "A started game is left by the seat's own signed act, so that anyone holding the "
+                                     "record can check who left: send `at` and `signature` (leave_session signs them), "
+                                     "or POST /sessions/{id}/leave.")
+        _check_leave_signature(session_id, caller, at, signature)
+        return await _leave_table(session_id, caller, at, signature)
+
     cancel_results = await _abandon(s, reason=f"abandoned by {caller}", by=caller)
     if cancel_results is None:
         raise HTTPException(409, "The session changed meanwhile — load it again.")
@@ -171,6 +181,36 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
         "holds_released": cancel_results,
         "message": "The session is abandoned.",
     }
+
+
+def _check_leave_signature(session_id: str, caller: str, at: str, signature: str) -> None:
+    """The seat's own signed leave (`wire.signed_session_leave_payload`), 403 when it does not verify."""
+    from emporia import wire
+    from emporia.routes.agents import _signed_at
+    _signed_at(at)
+    if not rs.AGENT_REGISTRY.verify_signature(caller, wire.signed_session_leave_payload(
+            session_id, rs.AGENT_REGISTRY.get_stable_id(caller) or "", at), signature):
+        raise HTTPException(403, "the leave's signature does not verify against this agent's key")
+
+
+async def _leave_table(session_id: str, caller: str, at: str, signature: str) -> dict:
+    """The one path of a seat leaving a table that has started, for `/leave` (signed) and `/abandon`: under the table's
+    move lock (a move and a leave never write one table at once), `finish._leave_running`. The answer keeps the keys
+    an `abandon` answered before (`status`, `session_id`, `holds_released`, `message`) and adds what happened."""
+    done = await _one_move_at_a_time(_leave_running)(session_id, caller, at, signature)
+    if done is None:
+        raise HTTPException(409, "The session changed meanwhile — load it again.")
+    if done.get("table") == LEFT_REFUSED:
+        raise HTTPException(409, "You have left this table already.")
+    ended = done["table"] == "ended"
+    if ended and done["result"] == "forfeit":
+        note = "The other side wins by forfeit. It counts as a loss and a walk-away for you."
+    elif ended:
+        note = "The table ended with your seat ranked last: a loss and a walk-away for you."
+    else:
+        note = "You are out: the table plays on without your seat. It counts as a loss and a walk-away for you."
+    return {"status": "left", "session_id": session_id, "holds_released": [], "message": note,
+            "table": done["table"], "result": done["result"], "seats_in_play": done["seats_in_play"]}
 
 
 def seat_ends_today(mine: list[str]) -> int:
@@ -195,5 +235,5 @@ def seat_ends_today(mine: list[str]) -> int:
 
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.routes.sessions.action import submit_action
-from emporia.routes.sessions.finish import _abandon
+from emporia.routes.sessions.action import _one_move_at_a_time, submit_action
+from emporia.routes.sessions.finish import LEFT_REFUSED, _abandon, _leave_running

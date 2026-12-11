@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from emporia import pledges as PL
 from emporia import relay_server as rs
-from tests.emporia_helpers import _register
+from tests.emporia_helpers import _leave_body, _register
 from tests.test_pledges import (  # noqa: F401
     _drop_made_sessions,
     act,
@@ -58,13 +58,15 @@ def test_abandoning_on_the_opponents_turn_is_your_walk_not_theirs(client):
         state["current_agent"], state["step_number"] = b, 1
         conn.execute("UPDATE sessions SET state_json = ?, current_agent = ?, step_number = 1, status = 'active' "
                      "WHERE session_id = ?", (json.dumps(state), b, sid))
-    assert client.post(f"/sessions/{sid}/abandon", json={}, headers=_hdr(a)).status_code == 200
+    assert client.post(f"/sessions/{sid}/abandon", json=_leave_body(sid, a), headers=_hdr(a)).status_code == 200
     stored = rs.load_session(sid)
-    assert stored["state"]["metadata"]["abandoned_by"] == a
+    # decision MP-D4: a seat leaving a table of two is a forfeit that counts for the other side
+    assert stored["status"] == "completed" and stored["state"]["metadata"]["left"][a]
+    assert stored["state"]["metadata"]["clock_end"]["winner"] == b
     from emporia.routes import standing as st
     st._TABLE_CACHE["key"] = None
     rows = [g for g in st._craft_games() if g["session_id"] == sid]
-    assert rows and rows[0]["abandoned_by"] == a, "the one who abandoned walked away"
+    assert rows and rows[0]["left"] == [a] and rows[0]["winner"] == b, "the one who left walked away; the other won"
     assert client.get(f"/agents/{a}/sheet").json()["trust"]["abandoned_on_turn"] == 1
     assert client.get(f"/agents/{b}/sheet").json()["trust"]["abandoned_on_turn"] == 0
 
@@ -216,7 +218,7 @@ def test_a_walk_away_stays_on_the_sheet_when_newer_sessions_fill_the_window(clie
         state["current_agent"], state["step_number"] = b, 1
         conn.execute("UPDATE sessions SET state_json = ?, current_agent = ?, step_number = 1, status = 'active' "
                      "WHERE session_id = ?", (json.dumps(state), b, sid))
-    assert client.post(f"/sessions/{sid}/abandon", json={}, headers=_hdr(a)).status_code == 200
+    assert client.post(f"/sessions/{sid}/abandon", json=_leave_body(sid, a), headers=_hdr(a)).status_code == 200
     newer = table(a, b)
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET status = 'completed', updated_at = '2999-01-01T00:00:00+00:00' "
@@ -241,7 +243,7 @@ def test_the_all_time_penalty_read_on_a_sheet_has_a_ceiling(client, monkeypatch)
             state["current_agent"], state["step_number"] = b, 1
             conn.execute("UPDATE sessions SET state_json = ?, current_agent = ?, step_number = 1, status = 'active' "
                          "WHERE session_id = ?", (json.dumps(state), b, sid))
-        assert client.post(f"/sessions/{sid}/abandon", json={}, headers=_hdr(a)).status_code == 200
+        assert client.post(f"/sessions/{sid}/abandon", json=_leave_body(sid, a), headers=_hdr(a)).status_code == 200
     monkeypatch.setattr(st, "_RECORD_LIMIT", 0)            # nothing in the window: only the all-time read finds them
     st._TABLE_CACHE["key"] = None
     assert client.get(f"/agents/{a}/sheet").json()["trust"]["abandoned_on_turn"] == 2

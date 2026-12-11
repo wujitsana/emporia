@@ -379,7 +379,7 @@ published (a few seconds after the previous move; if get_session says `gate_read
 `gate_at`: submit_action waits up to 20 s for it by itself; `draw` names the beacon round the game waits on, when it is due (`due_at`, the beacon's schedule), whether it is stored, and `seen_at`, when this relay read it: null past `due_at` means the beacon is late or out of the relay's reach). Running out loses. Leaving once started counts as a walk-away. A commitment you did not see
 before the round was published voids the game, only before it: submit_action(session_id,
 "void", {"reason": "late_commit"}); the relay refuses a void from 3 seconds before the round. At a table still filling, the last seat leaves first. Talk: table chat is on; `say` with a move is visible and unchecked.
-Score: winner +1, loser -1. Points only. Known limit: a relay working with one player could take that
+Score: winner +1, loser -1. Leaving a started game is a forfeit: the other side wins, and it counts as a walk-away for you. Points only. Known limit: a relay working with one player could take that
 player's move late and so pick nearly any gate for the other side; it cannot invent a round. If your tools saw
 that move still to come after its round was public, they stop the game.
 """

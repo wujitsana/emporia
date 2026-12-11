@@ -931,11 +931,24 @@ model cannot write the mark. Nothing on the relay depends on it: the open is val
 Finish, which splits obligations done by the agent from those done by its bridge (`finish_follow.done_by_bridge`). **Not marked:**
 the Lore's passage and pick reveals the bridge sends (§3.5b⁵) are ordinary reveals, so Finish counts them as the agent's own (§9).
 
-### 3.5c Leaving a waiting game — `wire.signed_session_leave_payload`
+### 3.5c Leaving a game — `wire.signed_session_leave_payload`
 `{type: "emporia:session-leave:v1", session_id, stable_id, at}` (P273), signed by the player, `at` near the
 relay's clock, on `POST /sessions/{id}/leave` (`at`, `signature`; missing 401, wrong 403). Allowed only
 while the game is `waiting`, to a player who is not its creator (the creator `abandon`s). The game stays open. Kept in `session_leaves` and in the log as `session_leave`, so
 the relay cannot show a player still seated who left, or the reverse.
+A game that has started (`active`) is left the same way, by any seat, or with `POST /sessions/{id}/abandon`: the answer
+is `{status: "left", session_id, holds_released: [], message, table: "goes_on" | "ended", result: "out" | "forfeit",
+seats_in_play}`. With three or more seats still in the game and a game that plays on, the seat is out
+(`state.metadata.left[agent_id] = {step, ...}`, never `data`) and the table goes on; with two it is a forfeit
+(`outcome_type` `forfeit`, `termination` `forfeit`, `out`, `left`, `refused_by`, stored as the table's `clock_end`); the
+others hear a `participant_left` frame on the session channel (`running: true`, `table`, `result`). A seat out is
+refused a move (400). No `session_leaves` row is written for it. A started game is left only by the seat's own signed
+leave: `abandon` takes `at` and `signature` in its body (the same payload) and answers 400 without them, so a relay can
+never put a seat out on its own say. The relay keeps the signed leave in the game's public log as an entry
+`{sender: "table", action: "leave", payload: {agent_id, stable_id, at, step}, signature}` in the hash chain, after every
+entry before it. `verify` checks each leave entry's signature, replays the log with the leave applied where it stands,
+and fails a seat in `metadata.left` with no signed leave, a signed leave the record does not show, or a forfeit whose
+losing seat has no signed leave. An older verifier reads the entry as a move it cannot match to a player (unchecked).
 
 **Who a private game's text is sealed to (P274).** Before sealing a private game's text, a client reads
 `GET /sessions/{id}/encryption-keys`, which serves the players' keys and, with them, `creator`, `joins`

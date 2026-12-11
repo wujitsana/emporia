@@ -501,8 +501,9 @@ def _first_mover_not_drawn(module_type: Any, data: dict[str, Any]) -> bool:
 @_relay_aware
 def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     """Leave a session. A waiting one (not started, one you joined): you leave freely, signed by you, so
-    no relay can drop a player on its own say; the game stays open for the others. One you created, or one
-    already started: this ends it for you, and for a started game counts as your walk-away.
+    no relay can drop a player on its own say; the game stays open for the others. One you created: it ends.
+    A started game: with three or more seats still in it you are out and the table plays on without you; with
+    two seats it is a forfeit that counts for the other side. Either way it counts as your walk-away.
     """
     from datetime import UTC, datetime
 
@@ -551,9 +552,10 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
                 json={"at": at, "signature": ms.signing.sign(aid, "session-leave", session_id, aid, at)},
             )
         else:
+            at = datetime.now(UTC).isoformat()     # a started game is left by the seat's own signed act
             r = ms._bearer_request(
-                "post", f"{ms._base()}/sessions/{_seg(session_id)}/abandon", agent_id=aid, json={"agent_id": aid},
-                timeout=_CHAIN_TIMEOUT_S,
+                "post", f"{ms._base()}/sessions/{_seg(session_id)}/abandon", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
+                json={"agent_id": aid, "at": at, "signature": ms.signing.sign(aid, "session-leave", session_id, aid, at)},
             )
         d = r.json()
         return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)

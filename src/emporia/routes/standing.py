@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from emporia import agent_counts, allowance, operators, progression, relay_modules
 from emporia import relay_server as rs
+from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
 from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
@@ -297,7 +298,7 @@ def _craft_entry(sess: dict, games: set[str]) -> dict | None:
     return {"session_id": sess["session_id"], "module_type": sess["module_type"],
             "participants": sess["participants"], "winner": counted_winner(outcome),
             "termination": outcome.get("termination"), "tied": outcome.get("tied"),
-            "out": outcome.get("out"),
+            "out": outcome.get("out"), "left": outcome.get("left"),    # left: seats that left a running table (a walk-away)
             "rating_scores": outcome.get("rating_scores"),     # Bargain: graded, not won
             "ended_at": sess["updated_at"], **_call_fields(sess)}
 
@@ -931,9 +932,9 @@ def _evidence() -> dict:
         live = {r[0] for r in conn.execute("SELECT agent_id FROM authorized_agents WHERE is_active = 1")}
     abandons: dict[str, list[float]] = {}
     for g in games:
-        quitter = g.get("abandoned_by")
-        if quitter and any(not operators.same_operator(p, quitter, who) for p in g.get("participants") or []):
-            abandons.setdefault(quitter, []).append(progression._ts(g["ended_at"]))
+        for quitter in ([g["abandoned_by"]] if g.get("abandoned_by") else []) + list(g.get("left") or []):
+            if any(not operators.same_operator(p, quitter, who) for p in g.get("participants") or []):
+                abandons.setdefault(quitter, []).append(progression._ts(g["ended_at"]))
     skip = _exempt()
     contacts = allowance.contacts(games, deals, who)
     value = {"contacts": contacts, "graph": allowance.operator_graph(contacts, who), "abandons": abandons, "who": who,
@@ -1598,7 +1599,8 @@ def _sheet_body(agent_id: str) -> dict:
         windowed = {r["session_id"] for r in rows}
         rows = list(rows) + [r for r in conn.execute(
             "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ?) "
-            "AND (status = 'abandoned' OR (status = 'completed' AND module_type = 'emporia:service:v1')) "
+            "AND (status = 'abandoned' OR (status = 'completed' AND module_type = 'emporia:service:v1') "
+            "OR (status = 'completed' AND instr(state_json, '\"left\"') > 0)) "
             "ORDER BY updated_at DESC LIMIT ?", (agent_id, _PENALTY_LIMIT)).fetchall() if r["session_id"] not in windowed]
         # Finish reads further back than the window (the same ceiling as the penalty read), and never feeds the
         # scores below: `finish_rows` is only what Finish counts.
@@ -1619,6 +1621,10 @@ def _sheet_body(agent_id: str) -> dict:
             abandoned.append({"participants": sess["participants"], "current_agent": quitter_of(sess),
                               "step_number": 1 if walked_away(sess) else sess["step_number"]})
             used.append(sess["session_id"])
+        elif (sess["module_type"] in game_types and sess["status"] == "completed"
+              and agent_id in leavers.out_of((sess.get("state") or {}).get("metadata"))):
+            # a seat that left a running table walked away from it (decision MP-D4), though the table ended with a result
+            abandoned.append({"participants": sess["participants"], "current_agent": agent_id, "step_number": 1})
         elif sess["module_type"] == "emporia:service:v1" and sess["status"] == "completed":
             try:
                 _, out = get_interaction_module(sess["module_type"]).is_terminal(SessionState.from_dict(sess["state"]))
@@ -1630,6 +1636,12 @@ def _sheet_body(agent_id: str) -> dict:
                           "paid": bool(rs.session_paid_by(sess["session_id"])),
                           "ended_at": sess["updated_at"]})
             used.append(sess["session_id"])
+    for g in games:
+        # a seat that never committed stopped the table (decision MP-D4): the game ended on the clock with no result
+        # and the seat in `out`: that seat walked away from it, as the one who abandoned a started game did
+        if agent_id in (g.get("out") or []) and g.get("termination") == "timeout" and not g.get("winner") \
+                and agent_id in g["participants"]:
+            abandoned.append({"participants": g["participants"], "current_agent": agent_id, "step_number": 1})
     from emporia.routes.likes import all_likes
     with rs.DB_LOCK, rs.get_db() as conn:
         likes = all_likes(conn)
