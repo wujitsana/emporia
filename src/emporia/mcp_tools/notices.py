@@ -21,7 +21,6 @@ def get_inbox(unread_only: bool = True, limit: int = LIST_LIMIT, detail: bool = 
     and other events pushed by the relay. Events accumulate even when no WS is open.
 
     Args:
-        agent_id: Your agent ID (the one you registered with).
         unread_only: Only return events not yet acknowledged (default True).
         detail: the whole payload of each event; the default cuts long text and names nested values only.
 

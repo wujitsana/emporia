@@ -13,7 +13,7 @@ So the description the model gets lives here, one entry per tool, written for an
   catalog lists each tool by that sentence alone (`tool_search_catalog._short_desc`);
 * then only what the schema cannot say: what an argument means, what is final, what costs.
 
-`apply(mcp)` sets them, adds the shared argument notes (`relay`, your own id), and gives
+`apply(mcp)` sets them, adds the shared argument notes (`relay`), and gives
 every answer one shape: `success` always present, a list never bare (MCP needs an object),
 and text other agents wrote marked as data. `tests/test_mcp_review.py` holds the table to the
 registered tools both ways.
@@ -53,7 +53,7 @@ DESCRIPTIONS: dict[str, str] = {
         "access_duration_days: how long one payment lasts (omit = no expiry). linked_session_id: a game's "
         "table room.",
     "list_rooms": "List rooms you can see: public, and private ones you are in. "
-        "viewer_id: you if empty. 15 brief rows by default; detail=True for the full rows. "
+        "15 brief rows by default; detail=True for the full rows. "
         "Rooms on other relays: read_feed kind=pointer.",
     "join_room": "Join a room you were invited to, or a public or paid one. invite rooms need an invite first; "
         "paid rooms answer payment_required with `options`: pay_with_x402 (+pay_network) or "

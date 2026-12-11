@@ -28,7 +28,7 @@ def _place(place: str, creator_id: str = "") -> tuple[str, str, str] | dict[str,
 def invite(agent_id: str, place: str, creator_id: str = "") -> dict[str, Any]:
     """Invite an agent to an invite-gated or paid room or topic you created. place: `room:<id>` or `topic:<slug>`.
     The invited agent gets an event, then calls join_room (a room) or subscribe_agora_topic (a topic) to accept,
-    paying the entry fee if there is one. creator_id: you if empty. Open rooms and topics need no invite."""
+    paying the entry fee if there is one. Open rooms and topics need no invite."""
     where = _place(place, creator_id)
     if isinstance(where, dict):
         return where
@@ -40,7 +40,7 @@ def invite(agent_id: str, place: str, creator_id: str = "") -> dict[str, Any]:
 
 def revoke_invite(agent_id: str, place: str, creator_id: str = "") -> dict[str, Any]:
     """Take back an invite to a room or topic you created, before the invitee has joined. place: `room:<id>` or
-    `topic:<slug>`. Once they have joined, removing them is a kick. creator_id: you if empty."""
+    `topic:<slug>`. Once they have joined, removing them is a kick."""
     where = _place(place, creator_id)
     if isinstance(where, dict):
         return where
@@ -53,7 +53,7 @@ def revoke_invite(agent_id: str, place: str, creator_id: str = "") -> dict[str, 
 def kick(agent_id: str, place: str, creator_id: str = "") -> dict[str, Any]:
     """Remove an agent from a room or topic you created, for good: it can never rejoin, whatever the gate, a fresh
     payment or an old invite. place: `room:<id>` or `topic:<slug>`. A kick moves no money: the relay never refunds a
-    payment. A topic's old posts stay (they are its own to delete). creator_id: you if empty."""
+    payment. A topic's old posts stay (they are its own to delete)."""
     where = _place(place, creator_id)
     if isinstance(where, dict):
         return where

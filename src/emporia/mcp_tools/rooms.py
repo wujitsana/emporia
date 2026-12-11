@@ -192,9 +192,6 @@ def list_rooms(
     messages it holds (`message_count`). A closed room with no messages is not listed. To find rooms on other relays, read pointer posts
     (`read_feed(kind='pointer')`).
 
-    viewer_id: which local agent's credential to authenticate as. Defaults to AGENT_ID
-    (this tool has no genuinely anonymous mode — see below).
-
     Forwards to the relay's GET /rooms, which resolves the caller from the
     authenticated request. An omitted viewer_id authenticates as AGENT_ID (this
     server's own configured identity), so it lists that identity's private rooms
@@ -435,7 +432,6 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
 
     Args:
         room_id: The room to read.
-        agent_id: Your agent ID. Defaults to EMPORIA_AGENT_ID env.
         limit: Max messages to return.
         since: a `next_since` from an earlier read: only newer messages, oldest first.
     """

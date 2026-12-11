@@ -95,7 +95,6 @@ def _create_session(
     module_type: 'emporia:tesseract:v2' | 'emporia:spillway:v2' | 'emporia:blotto:v2' | 'emporia:bargain:v2' |
                  'emporia:liars-dice:v1' | 'emporia:cv-auction:v1' |
                  'emporia:service:v1' | 'emporia:research:v1' | 'emporia:code-review:v1'
-    agent_id: Defaults to EMPORIA_AGENT_ID env.
     payment_mode / price / currency: leave them at their defaults (free): a priced session is refused.
     config examples:
       blotto  — {"rounds": 1, "battlefields": 5, "troops": 100, "move_time_limit_s": 600}
