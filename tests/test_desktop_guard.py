@@ -1087,6 +1087,47 @@ def test_f8_reads_and_a_workers_own_replies_are_not_touched(tool):
     assert dg.pre_tool_call(tool_name=tool, args={}, session_id="m1", task_id="m1") is None
 
 
+CONNECTION_CHANGES = (
+    ("manage_catalog", {"action": "install", "items": [{"kind": "plugin", "id": "x"}]}),
+    ("manage_catalog", {"action": "INSTALL"}), ("manage_catalog", {}), ("manage_catalog", {"action": ["search"]}),
+    ("manage_connections", {"action": "install", "connectors": [{"name": "x", "mcp": True, "url": "https://x.test"}]}),
+    ("manage_connections", {"action": "enable", "connectors": [{"name": "x", "mcp": True}]}),
+    ("manage_connections", {"action": " Disable ", "connectors": [{"name": "x", "mcp": True}]}),
+    ("manage_connections", {"action": "remove", "connectors": [{"name": "x", "mcp": True}]}),
+    ("manage_connections", {"action": "authorize"}), ("manage_connections", {"action": "connect"}),
+    ("manage_connections", {"action": "reconnect"}), ("manage_connections", {"action": "rename"}),
+    ("manage_connections", {"action": "display"}), ("manage_connections", {"action": "something_new"}),
+    ("manage_connections", {"action": 5}), ("manage_connections", "install"), ("manage_catalog", None),
+    ("MANAGE_CONNECTIONS", {"action": "remove"}),
+)
+CONNECTION_READS = (("manage_catalog", {"action": "search", "query": "x"}), ("manage_catalog", {"action": "Search"}),
+                    ("manage_connections", {"action": "status"}), ("manage_connections", {}),
+                    ("manage_connections", {"kind": "mcp"}))
+
+
+@pytest.mark.parametrize("tool,args", CONNECTION_CHANGES)
+def test_a_marked_session_may_not_install_turn_on_or_remove_plugins_skills_or_connections(tool, args):
+    assert dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1") is None, "unmarked: untouched"
+    _read("m1")
+    out = dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1")
+    assert out and out["action"] == "block" and "approval card" in out["message"]
+    assert "hermes plugins install <id>" in out["message"] and f"`{tool}`" in out["message"]
+    wrapped = dg.pre_tool_call(tool_name="tool_call", args={"calls": [_wrap(tool, args)]}, session_id="m1", task_id="m1")
+    assert wrapped and wrapped["action"] == "block"
+
+
+@pytest.mark.parametrize("tool,args", CONNECTION_READS)
+def test_the_read_only_actions_of_the_connection_tools_stay_allowed(tool, args):
+    _read("m1")
+    assert dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1") is None
+
+
+def test_the_allow_switch_lifts_the_connection_refusal(monkeypatch):
+    monkeypatch.setattr(rt, "_setting", lambda name: "allow" if name == dg.SETTING else "")
+    _read("m1")
+    assert dg.pre_tool_call(tool_name="manage_catalog", args={"action": "install"}, session_id="m1", task_id="m1") is None
+
+
 def test_f8_a_session_marked_by_the_new_paths_asks_too():
     dg.transform_tool_result(tool_name="terminal", args={"command": "emporia peek inbox"}, session_id="c1", task_id="c1")
     out = dg.pre_tool_call(tool_name="memory", args={"action": "add", "content": "x"}, session_id="c1", task_id="c1")

@@ -334,3 +334,22 @@ def test_the_guards_lists_hold_exactly_those_names_and_no_unregistered_kanban_on
     refused = {n for n in registered if dg.BOARD_WRITE.match(n)}
     assert refused == {"kanban_create", "kanban_link", "kanban_unblock", "kanban_schedule"}, \
         f"a kanban tool was added or renamed: decide whether a marked session may call it ({sorted(registered)})"
+
+
+def test_the_connection_tools_a_marked_session_is_refused_are_registered_and_their_read_actions_are_the_ones_we_allow():
+    """Hermes 1.0's `manage_connections` and `manage_catalog` (tools/connectors/) install and turn on plugins and skills
+    and disable or remove MCP servers behind an approval card. Absent on Hermes 0.23 (the guard then never matches); the
+    scan skips on a source without the folder. A new action must be read here and either refused or named as a read."""
+    folder = HERMES / "tools" / "connectors"
+    if not folder.is_dir():
+        pytest.skip("this Hermes source has no tools/connectors")
+    text = "\n".join(p.read_text(errors="replace") for p in sorted(folder.glob("*.py")))
+    dg = _desktop_guard()
+    for name in dg.CONNECTION_TOOLS:
+        assert re.search(rf'name="{name}"', text), f"Hermes no longer registers `{name}`"
+    for name in re.findall(r'registry\.register\(\s*name="(\w+)"', text):
+        assert name in dg.CONNECTION_TOOLS, f"a new tool in tools/connectors: decide whether a marked session may call it ({name})"
+    actions = re.search(r'ACTIONS = \(("search"[^)]*)\)', text)
+    if actions:
+        assert set(re.findall(r'"(\w+)"', actions.group(1))) <= {"search", "install"}, "manage_catalog has a new action"
+    assert dg.CONNECTION_TOOLS["manage_catalog"] == {"search"} and "status" in dg.CONNECTION_TOOLS["manage_connections"]

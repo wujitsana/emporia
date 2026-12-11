@@ -20,7 +20,8 @@ guard = _load("key_guard")
 
 SIDE_EFFECTING = ("terminal", "process_manage", "execute_code", "write_file", "patch", "browser_exec",
                   "browser_cdp", "web_extract", "web_search", "delegate_task", "cronjob_manage", "skill_manage",
-                  "computer_use", "image_generate", "kanban_create", "some_other_plugins_tool")
+                  "computer_use", "image_generate", "kanban_create", "manage_connections", "manage_catalog",
+                  "some_other_plugins_tool")
 
 
 @pytest.fixture(autouse=True)
