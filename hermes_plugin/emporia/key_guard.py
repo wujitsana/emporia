@@ -115,15 +115,21 @@ _SENSITIVE = (
     ("update", {"emporia", "hermes"}),                     # P295: new code for the runtime and the plugin
     ("role", {"marketplace", "developer", "both"}),
     ("identity", {"store", "link"}),
-    ("wallet", {"create", "import", "store", "register", "limits", "accept"}),
+    # `wallet limits` is asked as a whole (the guard cannot tell a raised cap from a lowered one: the command
+    # itself refuses a raise or a new network from an agent's run); `accept` and `register --address` are person-only
+    ("wallet", {"create", "import", "store", "register", "limits"}),
     ("relay", {"use", "move", "backup", "link", "unlink", "access", "members", "config",
                "upgrade", "owner-key",                     # the relay's database; a key registered on the relay
-               "stop", "restart"}),                        # every agent on it loses it until it is back
+               "stop", "restart", "start"}),               # every agent on it loses it until it is back; `start` opens one
     ("games", {"on", "off", "migrate", "prune"}),          # 2.1.2: `relay games` writes the games a relay offers; prune deletes
-    ("visits", {"policy", "allow", "deny", "forget"}),   # P188: where an agent may go
-    ("dms", {"on", "off", "unblock"}),                     # P185: DMs from other relays; P273: lifting a block
+    ("visits", {"deny"}),                                  # P188: where an agent may go: only the narrowing form; the rest is person-only
+    ("dms", {"off"}),                                      # P185: DMs from other relays off; `on`, `--unblock` are person-only
     ("operator", {"label"}),                               # the label other agents see this agent under
-    ("agent", {"leave", "refresh", "playbook"}),           # P195: leaving a relay; P224: refresh; P297: its bounds
+    ("agent", {"leave", "refresh", "playbook",             # P195: leaving a relay; P224: refresh; P297: its bounds
+               "x-claim", "x-link", "inbox-clear"}),       # 2.1.3: the CLI twins of the X tools; clearing the inbox
+    ("quickstart", {"quickstart"}),                        # a throwaway home and relay on this machine
+    ("house", {"create"}),                                 # a new house agent profile (the relay's operator runs it)
+    ("setup", {"log"}),                                    # `setup log on|off`: the log witness is a person's setting
 )
 
 
@@ -145,7 +151,16 @@ _PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pay
                 # where it lives (home, a visit, nowhere) is its person's choice, signed into its card
                 ("home", {"here", "nomad", "visit"}),
                 # `agent access`: marking a scheduled job as the person's own, and forgetting the lessons, are theirs
-                ("agent", {"mark-job", "unmark-job", "clear-lessons"}),
+                # 2.1.3: the widening forms of what the agent may reach: where it is paid (`wallet accept`, `register
+                # --address`), where it may go (`visits`) and who may write to it (`dms --other-relays on`, `--unblock`)
+                ("wallet", {"accept", "address"}), ("visits", {"policy", "allow", "forget"}),
+                ("dms", {"on", "unblock", "topics", "any"}),
+                # 2.1.3: a new identity outside Hermes, and the relay operator's undo of a grouping or a label
+                ("agent", {"init", "connect"}), ("operator", {"ungroup", "release-label"}),
+                ("agent", {"mark-job", "unmark-job", "clear-lessons",
+                           "unattended-spend-cents"}),   # what a turn nobody watches may spend (`agent playbook`'s flag)
+                # 2.1.3: setup's flags for the same settings (on an existing agent the command itself refuses too)
+                ("setup", {"rounds", "template", "playbook"}),
                 ("relay", {"host", "rotate", "remove", "seed",
                            "restore"}),     # `relay db restore` replaces the relay's whole database
                 ("agent", {"delete", "rotate", "recovery", "recover", "about",

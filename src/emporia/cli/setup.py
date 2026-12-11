@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from emporia import hermes_layout
 from emporia.cli_hints import localize
-from emporia.cli.common import _TTY, _persons_terminal, _set_tty, ask, ask_setting, choose, choose_many, choose_setting, heading, health, installer, profile_dir, prompt, prompt_cents, relay_url, this_profile, wizard, wizard_commit
+from emporia.cli.common import _TTY, _person_sets, _persons_terminal, _set_tty, ask, ask_setting, choose, choose_many, choose_setting, heading, health, installer, profile_dir, prompt, prompt_cents, relay_url, this_profile, wizard, wizard_commit
 
 
 # The relay's own rule (relay_server._AGENT_ID_RE), checked here before anything is written.
@@ -190,6 +190,18 @@ def _role_for_a_profile_with_tools(name: str, profile: Path, asked: bool) -> str
     return role
 
 
+#: The `setup agent` flags that write a person's setting (wake, rounds, template, playbook, limits, X linking, home).
+#: On an agent that already exists they need the person's terminal, as the verb of the same setting does.
+_PERSON_FLAGS = ("wake", "rounds", "template", "playbook", "x_link", "home", "home_relay", "max_payment_cents",
+                 "max_daily_cents", "approve_above_cents", "pay_networks", "accept_networks", "blessings",
+                 "blessing_amount")
+
+
+def _person_flags_given(args: argparse.Namespace) -> list[str]:
+    """The flags of `_PERSON_FLAGS` this run passed (a flag left at its default is not passed)."""
+    return ["--" + f.replace("_", "-") for f in _PERSON_FLAGS if getattr(args, f, None) not in (None, "")]
+
+
 @wizard
 def cmd_setup_agent(args: argparse.Namespace) -> int:
     saved = _TTY
@@ -220,6 +232,11 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
                        f"Run `emporia setup agent {name}` to update it."))
         return 1
     existing = (profile / "config.yaml").exists() and not getattr(args, "new_profile", False)
+    if existing and _holds_an_agent(profile) and (given := _person_flags_given(args)) and not _person_sets(
+            "setup agent", typed=f"setup agent {name} {' '.join(given)}"):
+        print(f"setup agent: {name} already exists, and {', '.join(given)} change its person's settings. "
+              "Nothing was written.")
+        return 1
     heading(f"{'Update' if existing else 'New'} agent: {name}",
             "Its model and API key, and Emporia: its tools, skill, platform plugin and its own keys.")
     fast = _TTY and _fast_path(args)

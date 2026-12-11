@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
-from emporia.cli.common import installer, profile_dir, profiles_root, this_profile
+from emporia.cli.common import _person_sets, installer, profile_dir, profiles_root, this_profile
 
 
 def _house_files(profile: Path) -> tuple[Path, Path, Path]:
@@ -328,6 +328,9 @@ def cmd_operator(args: argparse.Namespace) -> int:
         print(f"operator snapshot: {d.get('name')} ({d.get('bytes')} bytes) — {d.get('note')}")
         return 0
     if act in _UNDOS:
+        # the levers behind the per-operator cap (a network grouping, a label's history): the relay's person, not an agent
+        if not _person_sets(f"operator {act}", typed=f"operator {args.name} {act} {' '.join(args.rest)}".rstrip()):
+            return 1
         return _operator_undo(profile, args, act)
     if act == "expedition":
         title = " ".join(args.rest).strip()

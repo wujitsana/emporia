@@ -210,9 +210,9 @@ def test_cli_is_refused_during_an_unattended_turn(cli_env, capsys, monkeypatch):
     assert A.cmd_accept(_args(), p, "shop", {}) == 0            # reading is always fine
 
 
-def test_the_key_guard_asks_before_an_agents_terminal_runs_it():
+def test_the_key_guard_refuses_an_agents_terminal_the_accept_list():
     from hermes_plugin.emporia import key_guard as g
-    assert g.pre_tool_call("terminal", {"command": "emporia wallet accept alpha --networks base"})["action"] == "approve"
+    assert g.pre_tool_call("terminal", {"command": "emporia wallet accept alpha --networks base"})["action"] == "block"
 
 
 def test_setup_asks_once_with_all_testnets_it_has_an_address_for_as_the_default(monkeypatch, capsys):

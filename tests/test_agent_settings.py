@@ -23,9 +23,14 @@ def shop(tmp_path, monkeypatch):
     return profile
 
 
-def run(*extra, name="shop"):
+def run(*extra, name="shop", person=None):
+    """Run the command; a `--set` runs as the person's terminal unless `person=False` (an agent's run)."""
+    person = "--set" in extra if person is None else person
     args = cli.build_parser().parse_args(["agent", "settings", name, *extra])
-    return cli.cmd_agent_settings(args.url_or_name, args)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(cli, "_persons_terminal", lambda: person)
+        mp.setattr(cli, "_TTY", False)
+        return cli.cmd_agent_settings(args.url_or_name, args)
 
 
 def env_of(profile):
@@ -235,6 +240,17 @@ def test_an_agent_cannot_run_agent_settings(command):
 def test_an_agent_cannot_write_the_cost_ceilings_either(args):
     out = _guard().pre_tool_call(tool_name="terminal", args=args)
     assert out and out["action"] == "block", args
+
+
+def test_set_is_a_persons_own_terminal_only(shop, capsys):
+    """F2: the table prints for anyone; every `--set` (wake, rounds, caps) needs the person's terminal, like `wake`."""
+    before = (shop / ".env").read_text()
+    for item in ("wake=open", "daily_turns=0", "rounds=4h", "max_payment_cents=900", "playbook=merchant"):
+        assert run("--set", item, person=False) == 1, item
+        assert "a person sets this" in capsys.readouterr().out
+    assert (shop / ".env").read_text() == before, "nothing written"
+    assert run(person=False) == 0 and "Wake mode" in capsys.readouterr().out, "printing stays open"
+    assert run("--set", "daily_turns=7", person=True) == 0
 
 
 def test_set_is_refused_while_an_unattended_turn_is_live(shop, capsys):

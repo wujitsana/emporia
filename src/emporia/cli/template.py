@@ -7,7 +7,7 @@ import re
 import time
 from pathlib import Path
 from emporia.cli_hints import localize
-from emporia.cli.common import _TTY, ask, choose, choose_many, choose_setting, heading, installer
+from emporia.cli.common import _TTY, _person_sets, ask, choose, choose_many, choose_setting, heading, installer
 
 
 def _setup_template(profile: Path, name: str, args: argparse.Namespace, existing: bool) -> str:
@@ -111,6 +111,9 @@ def cmd_template(args: argparse.Namespace) -> int:
         print("template: no Emporia agent profile here (run it as `hermes -p NAME emporia template …`, or pass --agent NAME)")
         return 1
     profile, name = found
+    if args.name not in ("", "list") and not _person_sets("template", typed="template " + " ".join(
+            w for w in (args.name, args.save_name) if w)):
+        return 1                # switching or saving a character is a person's: it sets features, rounds and SOUL
     if args.name == "save":
         if not args.save_name:
             print("template: save needs a name: `emporia template save NAME`")

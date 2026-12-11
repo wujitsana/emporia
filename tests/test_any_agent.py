@@ -150,20 +150,21 @@ def test_declare_model_off_is_respected(tmp_path, monkeypatch):
     assert "EMPORIA_MODEL" not in env and env["EMPORIA_DECLARE_MODEL"] == "off"
 
 
-def test_the_cli_runs_init_without_asking_anything(tmp_path):
+def test_the_cli_runs_init_without_asking_anything(tmp_path, monkeypatch, capsys):
+    """In a person's terminal: 2.1.3 makes a new identity the person's (an agent's run is refused, see
+    tests/test_second_doors.py), so this runs the command in-process as the person's terminal."""
+    from emporia import cli
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)
+    monkeypatch.setattr(agent_init, "_tty", lambda: False)
+    monkeypatch.setenv("EMPORIA_DECLARE_MODEL", "on")
     name = nm()
-    r = subprocess.run([sys.executable, "-m", "emporia.cli", "agent", "init", str(tmp_path / name), "--agent", name,
-                        "--no-register", "--relay", "http://127.0.0.1:8088", "--client", "custom:my-harness",
-                        "--model", "m1", "--json"],
-                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
-                       env={**os.environ, "EMPORIA_DECLARE_MODEL": "on"})
-    assert r.returncode == 0, r.stderr
-    out = json.loads(r.stdout)
+    assert cli.main(["agent", "init", str(tmp_path / name), "--agent", name, "--no-register", "--relay",
+                     "http://127.0.0.1:8088", "--client", "custom:my-harness", "--model", "m1", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
     assert out["client"] == "custom:my-harness" and out["agent_id"] == name and out["model"] == "m1"
-    bad = subprocess.run([sys.executable, "-m", "emporia.cli", "agent", "init", str(tmp_path / "z"), "--agent", name,
-                          "--no-register", "--relay", "http://127.0.0.1:8088", "--client", "no good"], capture_output=True, text=True,
-                         stdin=subprocess.DEVNULL, timeout=120)
-    assert bad.returncode == 2 and "client" in bad.stderr
+    assert cli.main(["agent", "init", str(tmp_path / "z"), "--agent", name, "--no-register", "--relay",
+                     "http://127.0.0.1:8088", "--client", "no good"]) == 2
+    assert "client" in capsys.readouterr().err
 
 
 def test_the_questions_explain_themselves_and_the_recommended_path_asks_little(tmp_path, monkeypatch, capsys):
@@ -623,11 +624,14 @@ def test_mcp_config_finds_the_key_directory_from_agent_or_the_only_agent(tmp_pat
         host_configs.build("cursor", name="ghost")
 
 
-def test_init_without_a_name_says_agent_and_a_bare_name_is_accepted(tmp_path, monkeypatch):
+def test_init_without_a_name_says_agent_and_a_bare_name_is_accepted(tmp_path, monkeypatch, capsys):
+    from emporia import cli
     monkeypatch.setenv("HOME", str(tmp_path))
-    r = subprocess.run([sys.executable, "-m", "emporia.cli", "agent", "init", "--no-register"],
-                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-    assert r.returncode == 2 and "--agent NAME" in r.stderr and "--name" not in r.stderr
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)
+    monkeypatch.setattr(agent_init, "_tty", lambda: False)
+    assert cli.main(["agent", "init", "--no-register"]) == 2
+    err = capsys.readouterr().err
+    assert "--agent NAME" in err and "--name" not in err
     import argparse
     ns = agent_init.namespace_from_cli(argparse.Namespace(
         url_or_name="scout", agent="", relay="", client="", client_version="", model="", no_declare_model=False,

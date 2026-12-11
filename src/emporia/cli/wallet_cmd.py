@@ -6,7 +6,7 @@ from emporia import spend_limits
 import argparse
 import os
 from pathlib import Path
-from emporia.cli.common import _TTY, _persons_terminal, ask, choose, health, installer, profiles_root, prompt, prompt_cents
+from emporia.cli.common import _TTY, _person_sets, _persons_terminal, ask, choose, health, installer, profiles_root, prompt, prompt_cents
 
 
 def cmd_wallet(args: argparse.Namespace) -> int:
@@ -75,6 +75,9 @@ def cmd_wallet(args: argparse.Namespace) -> int:
 
     if args.action == "accept":    # the networks others may pay it on: its person's setting
         from emporia import accept_networks
+        if (args.networks or args.add or args.remove or args.clear) and not _person_sets(
+                "wallet accept", typed=f"wallet accept {args.name} --networks LIST"):
+            return 1               # reading the list stays open
         return accept_networks.cmd_accept(args, profile, agent_id, dotenv)
 
     if args.action == "backup":    # P175: show a stored phrase once, then remove it
@@ -102,7 +105,9 @@ def cmd_wallet(args: argparse.Namespace) -> int:
         return rc
 
     if args.action == "register" and (args.address or args.solana_address):
-        # Paid at a wallet Emporia holds no key for (a hardware wallet, an app).
+        # Paid at a wallet Emporia holds no key for (a hardware wallet, an app): where its pay goes is its person's.
+        if not _person_sets("wallet register --address", typed=f"wallet register {args.name} --address ADDRESS"):
+            return 1
         return _register_addresses(profile, agent_id, args.address, args.solana_address)
     if args.action == "register" and _TTY and ask(
             "Be paid at an address you give (a wallet whose key stays elsewhere)?", False):
@@ -172,6 +177,32 @@ def cmd_wallet(args: argparse.Namespace) -> int:
     return 0
 
 
+def _widening(updates: dict[str, str], dotenv: dict[str, str]) -> list[str]:
+    """What in `updates` LOOSENS the agent's own limits (a cap raised, a network added, "ask me above" raised): those
+    changes are a person's; lowering a cap, dropping a network or asking sooner is the agent's to do for itself."""
+    from emporia.networks import resolve_list
+    wide: list[str] = []
+    for setting, now in ((spend_limits.MAX_PAYMENT_SETTING, spend_limits.max_payment),
+                         (spend_limits.MAX_DAILY_SETTING, spend_limits.max_daily)):
+        if setting in updates:
+            try:
+                if int(updates[setting]) > now(dotenv):
+                    wide.append(setting)
+            except ValueError:               # a current value nobody can read: not a thing to compare against
+                wide.append(setting)
+    if spend_limits.APPROVAL_SETTING in updates:
+        try:
+            before = spend_limits.approval_threshold(dotenv)       # None: it never asks, so any threshold is tighter
+            if before is not None and int(updates[spend_limits.APPROVAL_SETTING]) > before:
+                wide.append(spend_limits.APPROVAL_SETTING)
+        except ValueError:
+            wide.append(spend_limits.APPROVAL_SETTING)
+    if "EMPORIA_X402_PAY_NETWORKS" in updates and set(resolve_list(updates["EMPORIA_X402_PAY_NETWORKS"])) - set(
+            resolve_list(dotenv.get("EMPORIA_X402_PAY_NETWORKS", ""))):
+        wide.append("EMPORIA_X402_PAY_NETWORKS")
+    return wide
+
+
 def _limit_updates(args: argparse.Namespace, dotenv: dict[str, str], name: str, has_wallet) -> dict[str, str] | None:
     """The settings `wallet limits` changes, checked; None (after saying why) when nothing can be saved. One
     reading of the flags for a Hermes profile and for `--dir KEYDIR`. `has_wallet(solana)`: a wallet of that family
@@ -206,6 +237,9 @@ def _limit_updates(args: argparse.Namespace, dotenv: dict[str, str], name: str, 
         print("wallet limits: give --networks, --max-payment-cents, --max-daily-cents and/or "
               "--approve-above-cents")
         return None
+    if (wide := _widening(updates, dotenv)) and not _person_sets(
+            "wallet limits", typed=f"wallet limits {name} (raising {', '.join(wide)})"):
+        return None                  # lowering a cap or dropping a network stays open; loosening is a person's
     return updates
 
 

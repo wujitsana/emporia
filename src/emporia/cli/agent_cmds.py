@@ -307,6 +307,12 @@ def cmd_dms(args: argparse.Namespace) -> int:
     if args.name not in agents:
         print(f"dms: no agent {args.name!r} ({', '.join(agents) or 'none set up'})")
         return 1
+    # who may write to the agent: blocking and `--other-relays off` are the agent's to do for itself; taking DMs from
+    # other relays, from other relays' mentions, or from a sender it blocked is a person's (it widens)
+    widens = [f for f, on in (("--unblock", getattr(args, "unblock", None)), ("--other-relays on", args.other_relays == "on"),
+                              ("--remote-mentions", getattr(args, "remote_mentions", None) in ("topics", "any"))) if on]
+    if widens and not _person_sets("dms", typed=f"dms {args.name} {widens[0]}" + (" SENDER" if widens[0] == "--unblock" else "")):
+        return 1
     for flag, fn, done in (("block", "block_dm_sender", "takes no more DMs from"),
                            ("unblock", "unblock_dm_sender", "takes DMs again from")):
         who = getattr(args, flag, None)
@@ -351,6 +357,10 @@ def cmd_visits(args: argparse.Namespace) -> int:
         print(f"visits: no agent {args.name!r} ({', '.join(agents) or 'none set up'})")
         return 1
     profile = agents[args.name]
+    # where it may go: `--deny` narrows and stays open; allowing, a wider policy and forgetting a denial are a person's
+    widens = [f for f, on in (("--policy", args.policy), ("--allow", args.allow), ("--forget", args.forget)) if on]
+    if widens and not _person_sets("visits", typed=f"visits {args.name} {widens[0]} VALUE"):
+        return 1
     env = installer().harvest_env(profile)
     split = lambda raw: [u.strip().rstrip("/") for u in raw.split(",") if u.strip()]
     allow, deny = split(env.get("EMPORIA_VISIT_RELAYS", "")), split(env.get("EMPORIA_VISIT_DENY", ""))
@@ -442,6 +452,8 @@ def cmd_home(args: argparse.Namespace) -> int:
     setting = identity_card.home_setting(env)
     now = "none (a nomad)" if setting == "none" else (setting or relay or "unknown")
     action = args.action or ""
+    if action and not _person_sets("home", typed=f"home {args.name} {action}" + (f" {args.url}" if args.url else "")):
+        return 1                # where it lives is its person's: it signs a new relay list and registers again
     if not action:
         print(f"{args.name} lives on {now}" + (f" and uses {relay} as a visitor" if setting not in ("", "none") else "")
               + ("" if setting != "none" else f"; it uses {relay} as a nomad") + ".")
