@@ -215,6 +215,13 @@ async def witness_pass(witness: Any, out: TextIO, name: str) -> None:
         out.flush()
 
 
+def live_caps(auto: Any) -> tuple[str, ...]:
+    """The live-only frames this bridge takes (`frame_types.LIVE_CAPS`), declared on connect to every relay it listens
+    to, home or visited: `move_landed` when the bridge reads games for the witness (the auto-reveal helper is on). A
+    relay from before the frame ignores `?caps=` and sends none, so a visited 2.1.2 relay is as it was."""
+    return (MOVE_LANDED,) if auto is not None else ()
+
+
 async def run(relay_url: str, agent_id: str, profile_id: str | None,
               out: TextIO = sys.stdout, poll_seconds: float = 30.0, clock=None, auto: Any = False,
               witness: Any = False, waiting: Any = False) -> None:
@@ -298,6 +305,11 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
             from emporia import playbook
             if auto is not None and not relay and await asyncio.to_thread(auto.frame, frame):
                 return True        # the step it names was done here, with what the agent sealed: no model turn
+            if auto is not None and relay and url and isinstance(frame, dict) and frame.get("type") == MOVE_LANDED:
+                # a visited relay's move_landed (asked for in `live_caps`): a read of that relay's game for the witness,
+                # scoped to it, never a model turn. No other frame of a visited relay is handled here (they stay as they were)
+                await asyncio.to_thread(auto.frame, frame, url)
+                return True
             if not playbook.wakes_for(playbook.current(), frame):      # P297: its person's bounds
                 logger.info("playbook: not waking for a %s", frame.get("type"))
                 return False
@@ -323,16 +335,17 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         return on_frame
 
     home = relay_url.rstrip("/")
+    caps = live_caps(auto)      # the same declaration on every socket: home's and each visited relay's
     tunnels: dict[str, asyncio.Task] = {home: asyncio.create_task(
-        maintain_relay_tunnel(home, agent_id, on_frame_for(""), profile_id=profile_id,
-                              caps=(MOVE_LANDED,) if auto is not None else ()))}
+        maintain_relay_tunnel(home, agent_id, on_frame_for(""), profile_id=profile_id, caps=caps))}
     try:
         while True:
             wanted = {u for u in visiting() if u != home}
             for url in wanted - tunnels.keys():
                 logger.info("watching visited relay %s", url)
                 tunnels[url] = asyncio.create_task(
-                    maintain_relay_tunnel(url, agent_id, on_frame_for(host_of(url), url), profile_id=profile_id))
+                    maintain_relay_tunnel(url, agent_id, on_frame_for(host_of(url), url), profile_id=profile_id,
+                                          caps=caps))
             for url in [u for u in tunnels if u != home and u not in wanted]:
                 logger.info("no longer visiting %s", url)
                 tunnels.pop(url).cancel()

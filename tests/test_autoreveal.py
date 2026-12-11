@@ -319,7 +319,7 @@ def run_bridge(monkeypatch, frames, auto, env=None):
     monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
     got = []
 
-    async def fake_tunnel(url, agent_id, on_frame, profile_id=None):
+    async def fake_tunnel(url, agent_id, on_frame, profile_id=None, **kw):
         got.extend([await on_frame(f) for f in frames])
 
     monkeypatch.setattr(bridge, "maintain_relay_tunnel", fake_tunnel)
@@ -357,7 +357,7 @@ def test_a_visited_relays_frame_is_never_auto_opened(monkeypatch):
     from emporia.plugins.platforms.emporia import bridge as b
     seen: list = []
 
-    async def fake_tunnel(url, agent_id, on_frame, profile_id=None):
+    async def fake_tunnel(url, agent_id, on_frame, profile_id=None, **kw):
         if url == "http://visited.test":
             seen.append(await on_frame(YOUR_TURN))
 
@@ -369,11 +369,11 @@ def test_a_visited_relays_frame_is_never_auto_opened(monkeypatch):
     # home's tunnel stays up while the visited one runs
     real = b.maintain_relay_tunnel
 
-    async def two(url, agent_id, on_frame, profile_id=None):
+    async def two(url, agent_id, on_frame, profile_id=None, **kw):
         if url == "http://relay.test":
             await asyncio.sleep(0.2)
             return
-        await real(url, agent_id, on_frame, profile_id)
+        await real(url, agent_id, on_frame, profile_id, **kw)
     monkeypatch.setattr(b, "maintain_relay_tunnel", two)
 
     async def go():
@@ -381,6 +381,63 @@ def test_a_visited_relays_frame_is_never_auto_opened(monkeypatch):
         await asyncio.wait_for(task, 3)
     asyncio.run(go())
     assert spy.frames == [], "only home's own state is acted on"
+
+
+class RelaySpy(SpyAuto):
+    """A SpyAuto that also takes the visited relay a frame came from, as `AutoReveal.frame(frame, relay)` does."""
+
+    def frame(self, frame, relay=""):
+        self.frames.append((frame, relay))
+        return True
+
+
+LANDED = {"type": "move_landed", "session_id": SID, "module_type": "emporia:spillway:v2", "step_number": 4}
+
+
+def _run_with_visit(monkeypatch, auto, visited_frames):
+    """`bridge.run` with home and one visited relay: (the live frames each tunnel was opened to take, what was
+    written for the gateway, what the visited tunnel's on_frame answered)."""
+    import emporia.visits as visits
+    declared: dict[str, tuple] = {}
+    results: list = []
+
+    async def fake_tunnel(url, agent_id, on_frame, profile_id=None, caps=()):
+        declared[url] = tuple(caps)
+        if url == "http://visited.test":
+            results.extend([await on_frame(f) for f in visited_frames])
+        else:
+            await asyncio.sleep(0.2)
+
+    monkeypatch.setattr(bridge, "maintain_relay_tunnel", fake_tunnel)
+    monkeypatch.setattr(bridge, "_check_local_relay", lambda url: "up")
+    monkeypatch.setattr(visits, "visiting", lambda: {"http://visited.test"})
+    monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
+    out = io.StringIO()
+    asyncio.run(asyncio.wait_for(
+        bridge.run("http://relay.test", "alice", None, out=out, poll_seconds=0.01, auto=auto), 3))
+    return declared, out.getvalue(), results
+
+
+def test_the_bridge_declares_the_live_frame_to_a_visited_relay_as_to_home(monkeypatch):
+    """B-TURN-4: home's socket and each visited relay's socket carry the same `?caps=`, so a visited relay that knows
+    the frame sends it; with the helper off (no reads for the witness) neither declares it."""
+    declared, _, _ = _run_with_visit(monkeypatch, RelaySpy(), [])
+    assert declared == {"http://relay.test": ("move_landed",), "http://visited.test": ("move_landed",)}
+    declared, _, _ = _run_with_visit(monkeypatch, None, [])
+    assert declared == {"http://relay.test": (), "http://visited.test": ()}
+
+
+def test_a_visited_relays_move_landed_is_read_on_that_relay_and_wakes_no_model(monkeypatch):
+    spy = RelaySpy()
+    _, written, results = _run_with_visit(monkeypatch, spy, [LANDED])
+    assert spy.frames == [(LANDED, "http://visited.test")], "the read is scoped to the visited relay"
+    assert results == [True] and written == "", "consumed: no notice, no model turn"
+    # a visited relay's other frames are still not acted on, and without the helper a landed frame wakes no model
+    spy = RelaySpy()
+    _run_with_visit(monkeypatch, spy, [YOUR_TURN])
+    assert spy.frames == []
+    _, written, _ = _run_with_visit(monkeypatch, None, [LANDED])
+    assert written == "", "a relay that sent it unasked still wakes no model"
 
 
 # ── relay-backed: the real tools' logic over an in-process relay ────────────────────────────────────────────
@@ -636,7 +693,7 @@ def test_the_bridge_stops_when_the_gateway_that_started_it_is_gone(monkeypatch):
     """A gateway crash left one orphan bridge per agent; the loop now sees the new parent and returns."""
     import os
 
-    async def tunnel_forever(url, agent_id, on_frame, profile_id=None):
+    async def tunnel_forever(url, agent_id, on_frame, profile_id=None, **kw):
         await asyncio.sleep(3600)
 
     monkeypatch.setattr(bridge, "maintain_relay_tunnel", tunnel_forever)
