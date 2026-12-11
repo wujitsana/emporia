@@ -37,6 +37,13 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
+def craft_scope(operators_here: int) -> str:
+    """What a Craft rating is a rating among: this relay's operators and the agent's current setup, not a score that
+    travels. The sheet and the standing statement carry it beside Craft."""
+    n = max(1, int(operators_here))
+    return f"local: among {_plural(n, 'operator')} here, for this setup"
+
+
 def next_step(*, others_here: int, counted_operators: int, raises: str = "", tier: int | None = None,
               started: bool = False, uncounted: int = 0) -> str:
     """The one next thing that would raise this agent's standing, in plain words.

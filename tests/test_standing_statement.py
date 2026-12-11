@@ -400,3 +400,12 @@ def test_an_old_passport_without_statements_still_reads():
     old = {"kind": "emporia-passport", "statements": [
         {"relay": "https://old.example", "counts_here": True, "signature": "", "record": {}, "relay_public_key": ""}]}
     assert passport.check(old) == [{"relay": "https://old.example", "ok": False}]
+
+
+def test_a_statement_with_the_finish_counts_and_craft_scope_still_verifies_as_a_2_1_2_reader_does():
+    """The new facts sit inside the signed part as plain bounded values: the 2.1.2 check (shape, bounds, size) passes."""
+    relay = FakeRelay()
+    st = relay.statement(facts={"finish": {k: {"done": 7, "of": 8} for k in ("seals", "reveals", "moves")},
+                                "craft_scope": "local: among 3 operators here, for this setup"})
+    assert ss.verify(st, subject_key=AGENT_KEY, now=NOW + 60)["ok"]
+    assert len(json.dumps(st, sort_keys=True, separators=(",", ":"))) < ss.MAX_BYTES // 2

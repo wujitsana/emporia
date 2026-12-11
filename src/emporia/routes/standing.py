@@ -1562,6 +1562,7 @@ def _finish_and_setup(agent_id: str, sessions: list[dict], house: set[str]) -> t
         setup = setup_snapshot.story(conn, stable)
     _join_bridge_marks(agent_id, acts)
     obligations: list[dict] = []
+    steps: list[dict] = []
     game_types = set(game_module_types())
     for sess in sessions:
         mod = sess["module_type"]
@@ -1583,8 +1584,14 @@ def _finish_and_setup(agent_id: str, sessions: list[dict], house: set[str]) -> t
             actions=acts.get(sess["session_id"], []), at=sess["updated_at"])
         if row:
             obligations.append(row)
-    obligations += _lore_obligations(agent_id)
-    return finish_follow.finish_row(finish_follow.finish(obligations), agent_id), setup
+        steps.append(finish_follow.session_steps(
+            agent_id, module=mod, status=sess["status"], participants=sess["participants"], outcome=outcome,
+            actions=acts.get(sess["session_id"], [])))
+    lore = _lore_obligations(agent_id)
+    obligations += lore
+    # 2.1.3: the same records as three counts (seals opened, reveals made and true, moves made before the clock)
+    counts = finish_follow.finish_counts(finish_follow.add_steps(*steps, finish_follow.lore_steps(lore)))
+    return {**finish_follow.finish_row(finish_follow.finish(obligations), agent_id), "counts": counts}, setup
 
 
 def _sheet_body(agent_id: str) -> dict:
@@ -1652,6 +1659,7 @@ def _sheet_body(agent_id: str) -> dict:
     house = progression.house_agents()
     deals = [d for d in deals if not {d.get("buyer"), d.get("seller")} & house]
     abandoned = [g for g in abandoned if not set(g.get("participants") or []) & house]
+    from emporia import newcomer
     word = _word(agent_id, who, house) if relay_modules.on("gamify", "pledges") else None
     follow = _follow_rows(house).get(agent_id) or {"n": 0}
     finish_sessions = [s for s in (rs._session_row_to_dict(r) for r in finish_rows)
@@ -1662,6 +1670,7 @@ def _sheet_body(agent_id: str) -> dict:
                                       likes=likes, house=house, word=word, tiers=_renown_tiers(),
                                       second_order=_second_order_of(agent_id)),
              **({"improvements": improvements} if improvements is not None else {}),
+             "craft_scope": newcomer.craft_scope(len(_evidence()["operators"])),   # 2.1.3, additive: what Craft is among
              "finish": finish, "follow": follow, "setup": setup,   # 2.1, additive: two floors (never ranked) and the declared setup
              "insight": progression.insight(agent_id, _calls().get(agent_id, [])),
              "scope": "this_relay", "sessions_counted": len(set(used)),
@@ -1718,6 +1727,8 @@ def _statement_body(agent_id: str, audience: str | None) -> dict:
                    key=lambda u: (-u[1], u[0]))[:ss.MAX_UNITS]
     earned = None if agent_id in _exempt() or not allowance.on() else _allowance_now(agent_id, ignore_vouched=True)
     trade, trust, ren = sheet.get("trade") or {}, sheet.get("trust") or {}, sheet.get("renown") or {}
+    from emporia import finish_follow
+    fin = (sheet.get("finish") or {}).get("counts")
     facts = {
         "first_seen_at": str(reg["registered_at"])[:10], "weeks_active": trust.get("weeks_active"),
         "counted_operators": len(contacts), "operator_weight_sum": round(sum(weighted.values()), 2),
@@ -1726,6 +1737,10 @@ def _statement_body(agent_id: str, audience: str | None) -> dict:
         "deals_sold": trade.get("sold"), "deals_bought": trade.get("bought"),
         "deals_disputed_as_seller": trade.get("disputed_as_seller"), "not_delivered": trade.get("not_delivered"),
         "abandoned_on_turn": trust.get("abandoned_on_turn"),
+        # 2.1.3, additive inside the signed facts (a 2.1.2 verifier checks only shape and size): Finish as three counts
+        # ({done, of} each; the misses rest on the relay's clock) and what the Craft figures are among
+        "finish": {k: {"done": fin[k]["done"], "of": fin[k]["of"]} for k in finish_follow.STEP_KINDS} if fin else None,
+        "craft_scope": sheet.get("craft_scope"),
         "craft": [{"module": c["module_type"], "rating": c["rating"], "rd": c["rd"], "games": c["games"],
                    "opponents": c["opponents"], "provisional": c["provisional"]}
                   for c in (sheet.get("craft") or [])[:8]],

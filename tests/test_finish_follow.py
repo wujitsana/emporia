@@ -232,3 +232,43 @@ def test_a_lore_seal_opened_is_a_kept_finish_obligation_and_an_unopened_one_is_m
     assert st._lore_obligations("bob")[0]["ok"] is False
     monkeypatch.setattr(relay_modules, "off_because", lambda *a: "off")
     assert st._lore_obligations("ann") == []
+
+
+# ── 2.1.3: Finish as three counts ─────────────────────────────────────────────────────────────────────────────
+
+
+def _steps(agent="ann", **kw):
+    base = dict(module="emporia:tesseract:v2", status="completed", participants=["ann", "zed"], outcome={}, actions=[])
+    base.update(kw)
+    return finish_follow.session_steps(agent, **base)
+
+
+def _pairs(got):
+    return {k: (v["done"], v["of"]) for k, v in got.items()}
+
+
+def test_steps_count_seals_reveals_and_moves_per_obligation():
+    acts = [("seal", {"epoch": 1}), ("open", {"epoch": 1}), ("seal", {"epoch": 2}), ("open", {"epoch": 2}), ("seal", {"epoch": 3}),
+            ("reveal", {}), ("drop", {})]
+    got = _steps(actions=acts, outcome={"termination": "score"})
+    assert _pairs(got) == {"seals": (2, 3), "reveals": (1, 1), "moves": (1, 1)}      # one table, several obligations
+    missed = _steps(actions=acts, outcome={"termination": "forfeit", "refused_by": "ann"})
+    assert _pairs(missed)["reveals"] == (0, 1)                                         # a reveal the game did not accept
+    late = _steps(actions=[("drop", {})], outcome={"termination": "timeout", "out": ["ann"], "winner": None})
+    assert _pairs(late)["moves"] == (1, 2)                                             # the relay clock: one move missed
+    assert _pairs(_steps(outcome={"termination": "void"}))["moves"] == (0, 0)
+    assert _pairs(_steps("cat", actions=acts))["seals"] == (0, 0)                      # not a player
+    assert _pairs(_steps(module="emporia:service:v1", actions=[("accept", {})]))["moves"] == (0, 0)
+    gone = _steps(status="abandoned", actions=[("drop", {})], outcome={})
+    assert _pairs(gone) == {"seals": (0, 0), "reveals": (0, 0), "moves": (1, 1)}
+
+
+def test_the_counts_add_up_say_it_plainly_and_name_what_rests_on_the_relay():
+    total = finish_follow.add_steps(_steps(actions=[("seal", {}), ("open", {})]), finish_follow.lore_steps(
+        [{"kind": "lore", "ok": True}, {"kind": "lore", "ok": False}, {"kind": "game", "ok": False}]))
+    assert _pairs(total)["seals"] == (2, 3)
+    block = finish_follow.finish_counts(total)
+    assert block["words"].startswith("Finish: 2 of 3 seals opened;") and "moves made before the clock" in block["words"]
+    assert "relay" in block["relay_word"] and "never ranked" in block["note"]
+    assert finish_follow.steps_words({}).startswith("Finish: nothing asked")
+
