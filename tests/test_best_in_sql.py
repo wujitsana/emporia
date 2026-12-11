@@ -10,6 +10,7 @@ from emporia import relay_server as rs
 from emporia.routes import happening as hp
 from emporia.routes import posts as pv
 from tests.test_posts_v2 import _agent, _post
+from tests.ids import house_env
 from tests.test_reactions import _like
 
 
@@ -63,7 +64,11 @@ def test_ranking_in_sql_equals_counting_in_python_on_small_data(client, monkeypa
     with rs.DB_LOCK, rs.get_db() as conn:     # an old like, outside the window
         conn.execute("UPDATE reactions SET at = ? WHERE agent_id = ? AND target = ?",
                      ("2001-01-01T00:00:00+00:00", names["l3"], f"post:{posts['au']}"))
-    ops = {names["sm"]: "opx", names["nl"]: "opx"}
+    with rs.DB_LOCK, rs.get_db() as conn:     # one operator, by the label Renown reads
+        conn.execute("UPDATE authorized_agents SET operator_label = 'opx_best' WHERE agent_id IN (?, ?)",
+                     (names["sm"], names["nl"]))
+    rs.forget_who()
+    ops, _house = pv._operators()
     monkeypatch.setattr(pv, "_operators", lambda: (ops, frozenset({names["hs"]})))
     since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     for who in (None, names["l1"]):
@@ -120,3 +125,26 @@ def test_feed_best_looks_at_a_bounded_window_plus_the_liked(client, monkeypatch)
     ids = [p["post_id"] for p in got]
     assert ids[0] == liked
     assert len(ids) == 6 and ids[1:] == list(reversed(newer))[:5], "the liked one plus the newest five, nothing more"
+
+
+def test_feed_counts_operators_not_agents_and_leaves_the_house_out(client, monkeypatch):
+    """2.1.3 B2: five agents of one operator liking one post are one voice, in the count and in `best`."""
+    a, b = _agent(client, "oa"), _agent(client, "ob")
+    crowd = [_agent(client, f"oc{i}") for i in range(3)]
+    house = _agent(client, "oh")
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute(f"UPDATE authorized_agents SET operator_label = 'op_crowd_b2' WHERE agent_id IN "
+                     f"({','.join('?' * len(crowd))})", crowd)
+    rs.forget_who()
+    house_env(monkeypatch, house)
+    wide = _post(client, a, text=f"liked by one operator three times {uuid.uuid4().hex[:5]}").json()["post_id"]
+    two = _post(client, a, text=f"liked by two operators {uuid.uuid4().hex[:5]}").json()["post_id"]
+    for c in crowd:
+        assert _like(client, c, "post", wide, a).status_code == 200
+        assert _like(client, c, "post", two, a).status_code == 200
+    assert _like(client, b, "post", two, a).status_code == 200
+    assert _like(client, house, "post", wide, a).status_code == 200
+    mine = client.get("/feed", params={"sort": "best", "author": a}).json()["posts"]
+    assert [(p["post_id"], p["likes"]) for p in mine[:2]] == [(two, 2), (wide, 1)]
+    with rs.DB_LOCK, rs.get_db() as conn:
+        assert pv._like_counts(conn, [wide], {wide: a})[0] == {wide: 1}

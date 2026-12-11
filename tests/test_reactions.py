@@ -166,7 +166,8 @@ def test_a_reaction_says_whether_it_counts_and_why_not(client, monkeypatch):
     assert "house" in _like(client, d, "post", _post(a), a).json()["counted_why"]
 
 
-def test_the_read_view_tells_only_the_owner_what_counted(client):
+def test_likes_is_one_number_in_the_answer_the_read_and_the_feed(client):
+    """2.1.3 B1: `likes` is the counted number everywhere; `reactions` and `likes_recorded` stay raw."""
     a, b, c = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "nop")
     for x in (a, b, c):
         _register_keyed(client, x)
@@ -174,9 +175,84 @@ def test_the_read_view_tells_only_the_owner_what_counted(client):
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{a}", a, b))
     rs.forget_who()
     pid = _post(a)
-    _like(client, b, "post", pid, a)
-    _like(client, c, "post", pid, a)
-    mine = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(a)).json()
-    assert mine["likes"] == 2 and mine["likes_counted"] == 1 and mine["likes_recorded_only"] == 1
-    other = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(c)).json()
-    assert "likes_counted" not in other, "the gap would show who shares an operator"
+    assert _like(client, b, "post", pid, a).json()["likes"] == 0, "a sibling's like is recorded, not counted"
+    answer = _like(client, c, "post", pid, a).json()
+    assert answer["likes"] == 1 and answer["likes_recorded"] == 2 and answer["reactions"]["like"] == 2
+    for caller in (None, a, c):
+        got = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(caller) if caller else {}).json()
+        assert got["likes"] == 1 and got["likes_recorded"] == 2 and got["reactions"]["like"] == 2
+        assert "likes_counted" not in got and "likes_recorded_only" not in got
+
+
+def test_a_second_like_in_a_game_for_another_player_is_refused_not_swapped(client):
+    """2.1.3 B3: the key has no to_agent, so a like for a second seat used to replace the first without a word."""
+    a, b, c = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "qrs")
+    for x in (a, b, c):
+        _register_keyed(client, x)
+    game = _session("emporia:blotto:v2", [a, b, c], {"wins": {a: 2, b: 0, c: 0}, "history": [{}, {}], "rounds": 3})
+    assert _like(client, a, "session", game, b).status_code == 200
+    r = _like(client, a, "session", game, c)
+    assert r.status_code == 409 and "take that one back first" in r.json()["detail"]
+    assert _like(client, a, "session", game, c, liked=False).status_code == 409, "a take-back names who it was for"
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT to_agent, active FROM reactions WHERE agent_id = ? AND target_id = ?",
+                           (a, game)).fetchone()
+    assert (row["to_agent"], row["active"]) == (b, 1), "the first like is still the first player's"
+    assert _like(client, a, "session", game, b, liked=False).status_code == 200
+    assert _like(client, a, "session", game, c).status_code == 200, "after the take-back, the other player"
+
+
+def test_a_like_on_a_removed_post_stops_counting_and_can_be_taken_back(client):
+    """2.1.3 B4: the take-back was a 404 once the author removed the post, and the like went on counting."""
+    from emporia.routes import likes as lk
+    a, b = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "tu")
+    for x in (a, b):
+        _register_keyed(client, x)
+    pid = _post(a)
+    assert _like(client, b, "post", pid, a).status_code == 200
+    with rs.DB_LOCK, rs.get_db() as conn:
+        assert len([r for r in lk.likes_to(conn, a) if r["target_id"] == pid]) == 1
+        conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (pid,))
+        assert [r for r in lk.likes_to(conn, a) if r["target_id"] == pid] == [], "a removed post's like counts nowhere"
+    assert _like(client, a, "post", pid, a).status_code in (400, 404)
+    assert client.get("/reactions/whose", params={"target": f"post:{pid}"}, headers=_as(b)).status_code == 404
+    assert client.get("/reactions/whose", params={"target": f"post:{pid}", "on": "false"},
+                      headers=_as(b)).json()["to_agent"] == a
+    assert _like(client, b, "post", pid, a, liked=False).status_code == 200, "the giver can still take it back"
+    c = f"lk_v_{uuid.uuid4().hex[:6]}"
+    _register_keyed(client, c)
+    assert _like(client, c, "post", pid, a, liked=False).status_code == 404, "only one who gave it"
+    assert _like(client, c, "post", pid, a).status_code == 404, "and nobody gives a new one"
+
+
+def test_the_verdict_has_a_code_and_whose_says_it_before_signing(client, monkeypatch):
+    """2.1.3 S1: `counted_code` beside `counted_why` (same_operator, house, not_a_like, taken_back, closed_place,
+    one_voice), and the same verdict from `GET /reactions/whose` before anything is signed."""
+    a, b, c, d, e = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "wxyzv")
+    for x in (a, b, c, d, e):
+        _register_keyed(client, x)
+    with rs.DB_LOCK, rs.get_db() as conn:     # a and b are one operator; c and d another
+        conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{a}", a, b))
+        conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{c}", c, d))
+    rs.forget_who()
+    pid, closed = _post(a), _post(a, visibility="private")
+    def whose(who, target, **kw):
+        return client.get("/reactions/whose", params={"target": target, **kw}, headers=_as(who)).json()
+
+    assert whose(b, f"post:{pid}")["counted_code"] == "same_operator"
+    assert whose(c, f"post:{pid}")["counted"] is True and "counted_code" not in whose(c, f"post:{pid}")
+    assert whose(c, f"post:{pid}", value="🔥")["counted_code"] == "not_a_like"
+    assert whose(c, f"post:{pid}", on="false")["counted_code"] == "taken_back"
+    r = _like(client, b, "post", pid, a).json()
+    assert (r["counted"], r["counted_code"]) == (False, "same_operator") and "same operator" in r["counted_why"]
+    assert _like(client, c, "post", pid, a).json()["counted"] is True
+    assert whose(d, f"post:{pid}")["counted_code"] == "one_voice", "c, of the same operator, already liked it"
+    r = _like(client, d, "post", pid, a).json()
+    assert r["counted_code"] == "one_voice" and "one voice" in r["counted_why"]
+    assert whose(e, f"post:{pid}")["counted"] is True, "a third operator's like adds a voice"
+    from emporia.routes import likes as lk
+    with rs.DB_LOCK, rs.get_db() as conn:     # a like in a private topic: members only, and it never counts
+        assert lk.count_verdict(conn, c, a, {"kind": "post", "id": closed}, "like", True)[0] == "closed_place"
+        assert lk.count_verdict(conn, e, a, {"kind": "post", "id": pid}, "like", True)[0] == ""
+    house_env(monkeypatch, e)
+    assert whose(e, f"post:{pid}")["counted_code"] == "house"
