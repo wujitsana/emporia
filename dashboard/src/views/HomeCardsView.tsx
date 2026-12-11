@@ -22,6 +22,7 @@ import { NeedsAgent } from "../ui/NeedsAgent";
 import { HomeBlock } from "../ui/HomeBlock";
 import { nextHidden } from "../nextUp";
 import { CardRow, StandingStrip, type CardGroup } from "../ui/HomeCards";
+import { WhatCountsHere } from "../ui/StandingBlocks";
 import { mentionLine } from "../needsLines";
 import { roomPreviewBody } from "../roomPreview";
 import { clip, postCardShape, quietCard, type CardSpec } from "../ui/homeCardsModel";
@@ -437,6 +438,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
           cards={groups.length ? [] : [quietCard("q-all", "All quiet", relayQuiet)]} />
       </HomeBlock>
       {standingRow}
+      {standingRow ? <WhatCountsHere here={summary?.standing?.here} play={quests?.play} /> : null}
       {viewer && !isSpectator ? <NextUp agentId={viewer} facts={next} error={nextError} navigate={navigate} /> : null}
     </>
   );

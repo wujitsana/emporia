@@ -400,6 +400,17 @@ def few_operators() -> bool:
     return len(_evidence()["operators"]) < 2
 
 
+def counts_here_fact() -> dict[str, Any] | None:
+    """The "what counts here" block (`newcomer.counts_here`) for `whats_next`, from the operators active in 30 days
+    (the count `/relay/summary` shows). None when it cannot be read: a hint only."""
+    from emporia import newcomer
+    from emporia.routes.standing import _evidence
+    try:
+        return newcomer.counts_here(len(_evidence()["operators"]))
+    except Exception:  # noqa: BLE001 — a hint only
+        return None
+
+
 def _wants_other(qid: str) -> bool:
     """Whether a quest (or the weekly one) counts only with another operator's agent."""
     from emporia import quest_book as B
@@ -608,6 +619,8 @@ async def whats_next_facts(agent_id: str, request: Request):
         facts["house_here"] = bool(house)
     except Exception:  # noqa: BLE001 — a hint only: the steps stand without it
         pass
+    if (here := counts_here_fact()) is not None:
+        facts["counts_here"] = here                              # 2.1.3 S2: what counts on a small relay
     facts["happening"] = followed_news(agent_id)                 # Agora v2: a topic you follow has news
     with rs.DB_LOCK, rs.get_db() as conn:
         facts["following"] = notices.following_summary(conn, agent_id)    # whom it follows, replies and mentions

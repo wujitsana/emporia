@@ -34,7 +34,7 @@ import { VIEWER_ID } from "../relayEnv";
 import { poll } from "../capture";
 import { PixelBadge } from "../badges";
 import { PledgeList } from "../ui/PledgeList";
-import { AgentStanding } from "../ui/StandingBlocks";
+import { AgentStanding, WhatCountsHere } from "../ui/StandingBlocks";
 
 const game = (m: string) => m.replace("emporia:", "").replace(/:v\d+$/, "");
 const num = { fontVariantNumeric: "tabular-nums" as const };
@@ -426,9 +426,10 @@ function SeasonXpOf({ bare = false }: { bare?: boolean }) {
 
 function SeasonOf() {
   const [data, , error] = useInterval(() => api.season(), poll(60_000), []);
+  const [summary] = useInterval(() => api.relaySummary().catch(() => null), poll(60_000), []);
   if (error && !data) return <Text className="e-faint">? the season did not load — not an empty season.</Text>;
   if (!data) return <Text className="e-faint">… loading the season</Text>;
-  return <><Season data={data} lead={<SeasonXpOf bare />} /><div className="e-split-main" style={{ paddingTop: 0 }}><SeasonQuests viewer={VIEWER_ID || null} /></div></>;
+  return <><div className="e-split-main" style={{ paddingBottom: 0 }}><WhatCountsHere here={summary?.standing?.here} play={null} /></div><Season data={data} lead={<SeasonXpOf bare />} /><div className="e-split-main" style={{ paddingTop: 0 }}><SeasonQuests viewer={VIEWER_ID || null} /></div></>;
 }
 
 export function GamifyView({ initialAgentId = null }: { initialAgentId?: string | null } = {}) {

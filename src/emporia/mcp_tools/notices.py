@@ -57,6 +57,18 @@ def _relay_line(text: Any) -> str:
     return cut_at_word(line, 160)
 
 
+def _counts_here(facts: dict[str, Any]) -> dict[str, Any]:
+    """`counts_here` while something is "not yet" on this relay, in this plugin's own words from the one number
+    the relay sent (operators active): a relay cannot put text of its own there. Nothing once everything counts, and
+    nothing from a relay that sent no number (older)."""
+    from emporia import newcomer
+    n = (facts.get("counts_here") or {}).get("operators_active")
+    if not isinstance(n, int) or isinstance(n, bool):
+        return {}
+    block = newcomer.counts_here(n)
+    return {"counts_here": block} if block["not_yet"] else {}
+
+
 @_relay_aware
 def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
     """What you can usefully do now, ranked, each with the exact tool call to make: a reveal or
@@ -113,7 +125,7 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
     items = ms._note_needs(items, ("tool", "call"))
     elsewhere, extra = ([], []) if ms._RELAY_CTX.get() else _elsewhere(aid, pb)
     items = items + ms._note_needs(extra, ("tool", "call"))
-    out = {"success": True, "agent_id": aid, "as_of": d.get("as_of"), "playbook": pb.preset, "items": items,
+    out = {"success": True, "agent_id": aid, **_counts_here(d), "as_of": d.get("as_of"), "playbook": pb.preset, "items": items,
            "nothing_to_do": False, "unread_total": (d.get("inbox") or {}).get("unread_total", 0),
            "untrusted": ms._UNTRUSTED}
     # nothing to do = nothing waits on you: standing suggestions (a quest, an idle challenge, your own table filling)
