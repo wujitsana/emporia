@@ -150,6 +150,17 @@ export function needsRows(inbox: Inbox | null | undefined, skip: string[] = []):
   return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
 }
 
+/**
+ * The one unread rule for replies and mentions, held by Home's cards and by the Desktop chip's notices alike: one in
+ * a post thread where the agent has the last word is no debt (the agent answered after it), so it is not counted
+ * and no notification is sent. A room mention and a direct message always count.
+ */
+export function agentAnswered(w: { roomId?: string; rootId?: string; parentId?: string; postId?: string }, ended: ReadonlySet<string> | null | undefined): boolean {
+  if (w.roomId || !ended) return false;
+  const thread = w.rootId || w.parentId || w.postId;
+  return !!thread && ended.has(thread);
+}
+
 /** The threads where the agent has the last word (nobody answered since): a reply or mention there is no debt. */
 export function lastWordThreads(posts: ReadonlyArray<object>): Set<string> {
   const rows = posts as ReadonlyArray<{ thread?: string; last_word?: boolean }>;   // the feed read's fields, not on AgoraPost

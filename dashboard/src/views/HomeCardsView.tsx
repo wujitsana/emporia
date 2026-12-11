@@ -26,7 +26,7 @@ import { mentionLine } from "../needsLines";
 import { roomPreviewBody } from "../roomPreview";
 import { clip, postCardShape, quietCard, type CardSpec } from "../ui/homeCardsModel";
 import { kindLabel, bestRank, seasonRanks } from "../seasonLines";
-import { lastSeen, lastWordThreads, markSeen, needsRows, newAgents, recordLine, relayFactsLine, seasonXpLines, sinceLines } from "../homeModel";
+import { agentAnswered, lastSeen, lastWordThreads, markSeen, needsRows, newAgents, recordLine, relayFactsLine, seasonXpLines, sinceLines } from "../homeModel";
 import { useRelayCtx } from "../relayCtx";
 import { topicLabel, useTopicLabel } from "../topicNames";
 
@@ -162,7 +162,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
   for (const ev of unread?.events ?? []) {
     const w = writing(ev, viewer ?? "");
     if (!w) continue;
-    if (w.kind !== "dm" && !w.roomId && ended?.has(w.rootId || w.parentId || w.postId)) continue;
+    if (w.kind !== "dm" && agentAnswered(w, ended)) continue;
     const sealed = !w.text;
     const word = w.kind === "dm" ? "New message" : w.kind === "reply" ? "Reply" : "Mention";
     written.push({
