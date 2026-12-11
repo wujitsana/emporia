@@ -37,8 +37,9 @@ LONG_AGO = "2000-01-01T00:00:00+00:00"
 
 
 def _quit(client, sid, who):
-    """A seat leaves a started table through /abandon with its own signed leave (the unsigned one is refused), as a 2.1.3
-    client does: the leave signs its place in the log (a witness)."""
+    """A seat leaves a started table through /abandon with its own signed leave, as a 2.1.3 client does: the leave signs its
+    place in the log (a witness). (A 2.1.3 client's unsigned one is refused; a 2.1.2 client's is taken as the relay's
+    word: tests/test_unsigned_leave.py.)"""
     return client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(client, sid, who), headers=_hdr(who))
 
 
@@ -447,9 +448,11 @@ def test_a_leave_signed_for_another_game_is_refused(client):
 
 
 def test_an_unsigned_abandon_of_a_started_table_is_refused_and_the_table_stays_whole(client):
+    """A bare abandon from a seat whose entries carry signed settings (a 2.1.3 client; the shim signs them): the leave is
+    the seat's own act, so 400. A bare abandon from a 2.1.2 client (no signed settings) is taken: tests/test_unsigned_leave.py."""
     sid, (a, b, c) = _table(client)
     r = client.post(f"/sessions/{sid}/abandon", json={"agent_id": b}, headers=_hdr(b))
-    assert r.status_code == 400 and "signed" in r.text, "a 2.1.2 client's bare abandon: the leave is the seat's own act"
+    assert r.status_code == 400 and "signed" in r.text, "a 2.1.3 client's bare abandon: the leave is the seat's own act"
     s = rs.load_session(sid)
     assert s["status"] == "active" and not s["state"]["metadata"].get("left")
     assert client.post(f"/sessions/{sid}/abandon", json={**_leave_body(sid, a), "signature": "00" * 64},

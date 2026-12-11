@@ -857,6 +857,32 @@ def test_a_two_seat_forfeit_by_leave_of_a_pick_game_verifies_under_the_previous_
     assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
 
 
+@pytest.mark.parametrize("module_type", ["emporia:blotto:v2", "emporia:liars-dice:v1"])
+def test_an_unsigned_leave_of_a_2_1_2_client_is_read_by_the_previous_verifier_without_a_failure(client, monkeypatch, prev,
+                                                                                                module_type):
+    """B-BIND-5, B-N1-4: a 2.1.2 client's bare abandon of a running table (`{"agent_id": aid}`, nothing signed) is taken
+    and logged as the relay's word (`leavers.UNSIGNED_LEAVE`). Blotto (a game 2.1.2 replays move by move) keeps it beside
+    the chain, which 2.1.2 never reads; Liar's dice (commitments) has it in the chain as a table entry 2.1.2 cannot match
+    to a player. Under 2.1.2's `verify_game` and export check neither crashes or fails the game."""
+    import conftest
+    monkeypatch.setattr(conftest, "SETTINGS_SIGNING", False)           # the players are 2.1.2 clients: no settings claim
+    sid, agents = _pick_table(client, module_type, 2, {"rounds": 1} if module_type == "emporia:blotto:v2" else {})
+    r = client.post(f"/sessions/{sid}/abandon", json={"agent_id": agents[0]}, headers=_hdr(agents[0]))
+    assert r.status_code == 200, r.text
+    assert rs.load_session(sid)["status"] == "completed"
+    record = _record(client, sid, agents)
+    unsigned = [e for e in record["log"] if e.get("action") == leavers.UNSIGNED_LEAVE]
+    kept = [e["action"] for e in leavers.side_acts(record["session"]["state"]["metadata"])]
+    assert (unsigned == [] and kept == [leavers.UNSIGNED_LEAVE]) if module_type == "emporia:blotto:v2" else \
+        (len(unsigned) == 1 and kept == [])
+    old = run_prev(prev, "game", record=record)
+    assert old["verdict"] != "fail" and not old["failed"], old["failed"]
+    line = _exported_line(client, module_type, sid)
+    if line is not None:
+        checked = run_prev(prev, "line", line=line, relay_key=line["referee"]["relay_public_key"])
+        assert checked["verdict"] != "fail" and not checked["failed"], checked["failed"]
+
+
 def _spillway_witnessed(client):
     """Spillway to its end with a witness (`turn_witness`) in every drop's signed payload, as a 2.1.3 client sends it."""
     import time

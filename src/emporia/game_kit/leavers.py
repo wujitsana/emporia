@@ -98,7 +98,42 @@ LEAVE_SENDER = "table"
 
 
 def is_leave(entry: Any) -> bool:
+    """A seat's SIGNED leave (the seat's own signature is on it). The relay's word for a 2.1.2 client's leave is
+    `is_unsigned_leave`; a check that reads a seat's own act reads this one and never the other."""
     return isinstance(entry, dict) and entry.get("action") == LEAVE and entry.get("sender") == LEAVE_SENDER
+
+
+#: A 2.1.2 client's leave of a running table is a bare `POST /abandon` with no signature of the seat's over the act. The
+#: relay takes it only from a player whose entries carry no signed settings (`game_settings.signed_by`) and logs it as ITS
+#: OWN word: sender `LEAVE_SENDER`, the action below (never `LEAVE`: it is not shaped like a signed leave, and no check of
+#: a seat's signature reads it), `unsigned` true and `by` "relay" in the payload, an empty signature. A verifier reads a game
+#: that holds one as "unverified" (the seat's leave, and the result it caused, are the relay's word), and as FAIL when it
+#: names a player whose entries carry signed settings (a 2.1.3 client always signs its leave). A 2.1.2 verifier reads it
+#: as a table entry it cannot match to a player: "unchecked" in a game it replays by commitments, and not at all in a game
+#: whose table acts are kept beside the chain (`SIDE_KEY`).
+UNSIGNED_LEAVE = "leave_unsigned"
+UNSIGNED_NOTE = ("a 2.1.2 client's leave: no signature of the seat covers it, so that the seat left, and the result "
+                 "that followed, are the relay's word")
+
+
+def is_unsigned_leave(entry: Any) -> bool:
+    return isinstance(entry, dict) and entry.get("action") == UNSIGNED_LEAVE and entry.get("sender") == LEAVE_SENDER \
+        and "step_number" not in entry
+
+
+def is_any_leave(entry: Any) -> bool:
+    """A leave of either kind: the seat is out. For the readers that place a leave in the log or replay it; the ones that
+    trust a seat's own act read `is_leave` alone."""
+    return is_leave(entry) or is_unsigned_leave(entry)
+
+
+def unsigned_payload(agent_id: str, step: int) -> dict[str, Any]:
+    """The logged payload of an unsigned leave: the seat, the step the relay saw the table at, and the marker."""
+    return {"agent_id": agent_id, "step": step, "unsigned": True, "by": "relay", "note": UNSIGNED_NOTE}
+
+
+def unsigned_leave_entries(log: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    return [e for e in log or [] if is_unsigned_leave(e)]
 
 
 #: The action of a seat's closed-table confirmation in the public log (B-COMMIT-6): the player is the sender and the
@@ -127,10 +162,11 @@ def is_round_proof(entry: Any) -> bool:
 
 
 def not_a_move(entry: Any) -> bool:
-    """An entry of the log that is a player's own signed act about the table and not a move: a leave, a round proof,
-    a closed-table confirmation. The ONE predicate: every check that reads moves (`step_problem`, `unsigned_move`,
-    `stored_moves`, the replay, the end of the play) skips by it, and the witness reading counts every entry."""
-    return is_leave(entry) or is_round_proof(entry) or is_confirm(entry)
+    """An entry of the log that is a player's own signed act about the table and not a move (a leave, a round proof, a
+    closed-table confirmation), or the relay's word for a 2.1.2 client's leave (`UNSIGNED_LEAVE`). The ONE predicate:
+    every check that reads moves (`step_problem`, `unsigned_move`, `stored_moves`, the replay, the end of the play) skips
+    by it, and the witness reading counts every entry."""
+    return is_any_leave(entry) or is_round_proof(entry) or is_confirm(entry)
 
 
 def round_proof_entries(log: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -378,7 +414,7 @@ def _mark_findings(session: dict[str, Any], log: list[dict[str, Any]], v2: set[s
     entries = _renamed_log(session, [e for e in log if isinstance(e, dict) and not e.get("genesis")])
     gone: dict[str, dict[str, Any]] = {}
     for i, e in enumerate(entries):
-        if not is_leave(e):
+        if not is_any_leave(e):
             continue
         pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
         who = str(pl.get("agent_id") or "")
@@ -414,6 +450,40 @@ def _mark_findings(session: dict[str, Any], log: list[dict[str, Any]], v2: set[s
             out.append(("leave_mark", "ok", f"{who}'s mark is what the signed log before its leave gives"))
         gone[who] = mark
     return out
+
+
+def unsigned_findings(session: dict[str, Any], log: list[dict[str, Any]] | None) -> list[tuple[str, str, str]]:
+    """The findings `(check, status, detail)` about the leaves the relay took on its own word (`UNSIGNED_LEAVE`, a 2.1.2
+    client's bare abandon): "unchecked" for each (the seat's leave, and the result it caused, are the relay's word: the
+    game reads "unverified", never "ok"), FAIL for one that names a player whose entries carry signed settings (a 2.1.3
+    client always signs its leave, so a leave of such a seat with no signature is the relay's forgery) or a name that is
+    no seat of the table. Nothing is found for a log with none. The ONE place that reads them."""
+    from emporia import game_settings
+    seated = list(session.get("participants") or [])
+    out: list[tuple[str, str, str]] = []
+    for i, e in enumerate(unsigned_leave_entries(log)):
+        pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+        who = str(pl.get("agent_id") or "")
+        if who not in seated:
+            out.append(("leave_unsigned", "fail", f"unsigned leave entry {i}: {who or 'an unnamed seat'} is not a seat "
+                                                   "of this table"))
+        elif game_settings.signed_by(session, who):
+            out.append(("leave_unsigned", "fail", f"unsigned leave entry {i} names {who}, whose entries carry signed "
+                                                   "settings: a 2.1.3 client signs its leave, so a leave of that seat "
+                                                   "with no signature of its own is not one it made"))
+        else:
+            out.append(("leave_unsigned", "unchecked", f"{who}'s leave is {UNSIGNED_NOTE}"))
+    return out
+
+
+def unsigned_status(session: dict[str, Any], log: list[dict[str, Any]] | None) -> tuple[str, str] | None:
+    """`(status, why)` of the worst of `unsigned_findings` (a failure first), or None: the one reading `check_record` takes."""
+    found = unsigned_findings(session, log)
+    for want in ("fail", "unchecked"):
+        for _, status, why in found:
+            if status == want:
+                return status, why
+    return None
 
 
 def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys: dict[str, str],
@@ -464,22 +534,28 @@ def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys
         elif left_at is None or left_at <= joined:
             out.append(("leave_time", "fail", f"{who}'s leave is signed at {at}, not later than the join that seated "
                                               "it: a leave of a table that was still waiting, not of this one"))
+    out.extend(unsigned_findings(session, log))
+    relayed = {str((e.get("payload") or {}).get("agent_id") or "") for e in unsigned_leave_entries(log)
+               if isinstance(e.get("payload"), dict)} & set(session.get("participants") or [])
+    for who in relayed & set(signed):
+        out.append(("leave_signature", "fail", f"the log holds both a signed leave of {who}'s and one the relay took on "
+                                               "its own word"))
     for who in stored:
-        if who not in signed:
+        if who not in signed and who not in relayed:
             out.append(("leave_signature", "fail", f"the record says {who} left the table, and its log holds no leave "
                                                    "signed by that player"))
-    for who in signed:
+    for who in (*signed, *relayed):
         if who not in stored:
-            out.append(("leave_signature", "fail", f"the log holds {who}'s signed leave and the record does not show "
+            out.append(("leave_signature", "fail", f"the log holds {who}'s leave and the record does not show "
                                                    "the seat out"))
     out.extend(_mark_findings(session, log, v2))
     for end in [x for x in (declared, meta.get("clock_end")) if isinstance(x, dict)]:
         loser = end.get("forfeited_by")
         if end.get("outcome_type") != "forfeit" and not loser:
             continue
-        if loser not in signed or loser not in stored:
+        if (loser not in signed and loser not in relayed) or loser not in stored:
             out.append(("leave_signature", "fail", f"the result is a forfeit by {loser or 'a seat it does not name'} "
-                                                   "and the log holds no leave signed by that player"))
+                                                   "and the log holds no leave of that player's"))
             continue
         before = {k: v for k, v in stored.items() if k != loser}
         want = forfeit_outcome(list(session.get("participants") or []), {KEY: before}, loser)
@@ -501,7 +577,7 @@ class replaying:
     @classmethod
     def of(cls, module: Any, session: dict[str, Any], log: list[dict[str, Any]]):
         meta = (session.get("state") or {}).get("metadata") or {}
-        return cls(module, session.get("participants") or []) if (left_of(meta) or leave_entries(log)) else module
+        return cls(module, session.get("participants") or []) if (left_of(meta) or any(is_any_leave(e) for e in log)) else module
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._module, name)
@@ -509,12 +585,12 @@ class replaying:
     @property
     def REPLAY_ACTIONS(self) -> tuple[str, ...]:
         base = getattr(self._module, "REPLAY_ACTIONS", None) or self._module.CHECKED_ACTIONS
-        return (*base, LEAVE)
+        return (*base, LEAVE, UNSIGNED_LEAVE)
 
     def apply_action(self, state: Any, action: Any):
         from emporia.module_sdk import SessionResult, SessionState
         m = self._module
-        if action.action_type != LEAVE:
+        if action.action_type not in (LEAVE, UNSIGNED_LEAVE):
             return m.apply_action(state, action)
         who = str((action.payload or {}).get("agent_id") or "")
         if who not in self._participants or who in left_of(state.metadata):

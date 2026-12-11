@@ -6,7 +6,9 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import notices, operators, rand_game
+from fastapi import HTTPException
+
+from emporia import game_settings, notices, operators, rand_game
 from emporia import wire
 from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
@@ -77,7 +79,7 @@ LEFT_REFUSED = "refused"
 
 
 async def _leave_running(session_id: str, leaver: str, at: str | None, signature: str,
-                         witness: dict[str, Any] | None = None) -> dict[str, Any] | None:
+                         witness: dict[str, Any] | None = None, unsigned: bool = False) -> dict[str, Any] | None:
     """One seat leaves a table that has started (decision MP-D4: one throwaway key can no longer cancel a table).
     One shared path; the part that differs per game is the module's (`PLAYS_ON_WITHOUT_A_SEAT`, `seat_left`).
 
@@ -89,6 +91,11 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
     * Three or more but a game that does not say it plays on: the same forfeit, the leaver ranked last and the seats in
       the game drawing, so no seat cancels it for the others by leaving without a result.
 
+    `unsigned`: a 2.1.2 client's bare abandon, taken on the relay's own word and only from a player whose entries carry no
+    signed settings (a 2.1.3 client signs its leave: 400). The same rules apply (a seat that leaves once its reveal or its
+    sealed bid is owed settles as a refusal, `seat_left`); the leave is logged as `leavers.UNSIGNED_LEAVE`, never shaped like
+    a signed one, and every verifier reads the game as "unverified".
+
     Either way the seat counts as a walk-away (`abandoned_by` is for a table ended with no result; a leaver is in the
     result's `left`). Returns `{"table": "goes_on" | "ended", "result": "out" | "forfeit", ...}`, None when the table
     is not active or the seat is not at it, `LEFT_REFUSED` when the seat is out already."""
@@ -99,6 +106,11 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
     state = SessionState.from_dict(s["state"])
     if leaver in leavers.left_of(state.metadata):
         return {"table": LEFT_REFUSED}
+    if unsigned and game_settings.signed_by(s, leaver):
+        raise HTTPException(400, "You signed this game's settings, so your leave has to be signed too: the leave sent "
+                                 "without a signature is a 2.1.2 client's, and this relay takes none from yours. Update "
+                                 "Emporia (2.1.3 signs it), or sign it yourself: `signature` with the `witness` of the "
+                                 "table (or `at`), as POST /sessions/{id}/leave takes it.")
     in_play = leavers.active(s["participants"], state.metadata)
     step = int(s["step_number"])
     # B-WITNESS-1: the leave's place in the log is its witness's `prev` (strict: 409 when a move landed since the leaver
@@ -111,7 +123,9 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
     marked = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                           metadata=leavers.with_left(state.metadata, leaver, mark))
     stable = rs.AGENT_REGISTRY.get_stable_id(leaver) or ""
-    act = (leavers.leave_payload(leaver, stable, at or "", step) if witness is None else
+    kind = leavers.UNSIGNED_LEAVE if unsigned else leavers.LEAVE
+    act = (leavers.unsigned_payload(leaver, step) if unsigned else
+           leavers.leave_payload(leaver, stable, at or "", step) if witness is None else
            leavers.logged_act(wire.signed_session_leave_v2_payload(session_id, stable, witness), leaver))
     if leavers.replayed_by_previous(module):
         # the seat's signed leave is kept beside the hash chain, in the same write as the mark (a 2.1.2 verifier replays
@@ -119,7 +133,7 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
         from emporia import session_audit
         marked = SessionState(data=marked.data, current_agent=marked.current_agent, step_number=marked.step_number,
                               metadata=leavers.with_side_act(marked.metadata, leavers.side_entry(
-                                  leavers.LEAVE, act, signature, session_audit.head_of(session_id))))
+                                  kind, act, signature, session_audit.head_of(session_id))))
     over, outcome, result = False, {}, "out"
     if plays_on:
         try:     # the rules may end the game at once without this seat (its pick was the only one owed)
@@ -138,7 +152,7 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
     # the seat's own signed leave joins the game's public log, in the hash chain after every entry before it: what a
     # `verify` reads to know the relay did not put the seat out on its own say (`leavers.check_leaves`)
     if not leavers.replayed_by_previous(module):
-        log_public_receipt(session_id, leavers.LEAVE_SENDER, leavers.LEAVE, act, signature)
+        log_public_receipt(session_id, leavers.LEAVE_SENDER, kind, act, signature)
     event = {"type": "participant_left", "session_id": session_id, "agent_id": leaver, "running": True,
              "table": "ended" if over else "goes_on", "result": result}
     if over and not rs.claim_session_status(session_id, "active", "completed"):

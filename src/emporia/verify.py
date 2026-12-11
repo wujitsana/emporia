@@ -96,7 +96,7 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
     for i, e in enumerate(entries):
         if leavers.is_round_proof(e) or leavers.is_confirm(e):  # a round proof (B-LOST-4) or a closed-table confirmation (B-COMMIT-6): checked apart, not a move
             continue
-        if leavers.is_leave(e):       # a seat's signed leave (MP-D4): checked apart (`leavers.check_leaves`), replayed in place
+        if leavers.is_any_leave(e):   # a seat's leave (MP-D4), signed or the relay's word for a 2.1.2 client's: checked apart (`leavers.check_leaves`), replayed in place
             played.append(e)
             continue
         sender = e.get("sender", "")

@@ -43,7 +43,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 | 5 | the stored moves in `state.data` (bids, offers, seals, opens, `rand.reveals`) | the result of Liar's dice, Bargain, the auction and Tesseract | `verify.py:121-125` (no replay) | H3 (closed: each game's `stored_moves_problem` ties them to the signed log, both ways) | B-REPLAY-3 |
 | 6 | an entry of `config.rand.commits` for someone who is not seated | the table's round | `beacon_game.py:457` | P1 | B-COMMIT-3 |
 | 7 | `config` (players, dice, battlefields, limits, `weights_round`, `practice`) | the rules every check runs under, and dealt Blotto's round | `beacon_game.py:504,537` | P3 (closed in 2.1.3: each player's signed settings claim, `game_settings.finding`; none signed reads "unverified") | B-ROUND-4, B-VERIFY-11 |
-| 8 | `state.metadata.clock_end` / `state.data.clock_end` | the declared end (a forfeit, a timeout, a lost-round void) | `verify.py:226-243`, `modules/blotto.py:306` | M2, H3, F3 | B-LOST-2, B-LOST-3, B-LOST-4, B-WITHHOLD-3 |
+| 8 | `state.metadata.clock_end` / `state.data.clock_end` | the declared end (a forfeit, a timeout, a lost-round void; a forfeit that a 2.1.2 client's unsigned leave caused reads "unverified") | `verify.py:226-243`, `modules/blotto.py:306` | M2, H3, F3 | B-LOST-2, B-LOST-3, B-LOST-4, B-WITHHOLD-3, B-BIND-5 |
 | 9 | whether `seen`, `beacon_sig`, `creation.joins` or a participant is present at all | which checks run | `beacon_game.py:428,446,470,523` | M1 (closed: a missing guard reads "unverified", moves with no signature fail; the signed list of guards is B-VERIFY-11) | B-VERIFY-2 |
 | 10 | a move's recorded `at` in a turn log | whether a turn's round reads as named in time | `beacon_game.py:375-389` | M1 (closed where another seat witnessed the move, else read as unverified: B-TURN-4) | B-TURN-4 |
 
@@ -870,7 +870,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Enforced by:** verifier.
 - **Code:** `beacon_game.py:446,485-489`, `rand_game.py:279-286`, `game_settings.py` (`finding`).
 - **Status:** holds (a 2.1.2 client's entry carries no signed settings, no signed set of earlier commitments, and a silent
-  seal round has no stated rule: each reads "unverified"; the 2.1.2 signature stays as it was and the relay takes it; a seat's signed leave or round proof in a game 2.1.2 replays move by move is kept in `state.metadata.table_acts`, not the hash chain, so 2.1.2 reads the record ok: `leavers.with_side_acts`)
+  seal round has no stated rule: each reads "unverified"; the 2.1.2 signature stays as it was and the relay takes it; a seat's signed leave or round proof in a game 2.1.2 replays move by move is kept in `state.metadata.table_acts`, not the hash chain, so 2.1.2 reads the record ok: `leavers.with_side_acts`; a 2.1.2 client's bare abandon of a running table is taken again and logged as the relay's word, which reads "unverified": B-BIND-5)
 
 ## Signed bindings (2.1.3)
 
@@ -914,6 +914,28 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `game_kit/leavers.py` (`_mark_findings`, `_state_before`, `rule_mark`, `stamped`), `routes/sessions/finish.py`,
   `modules/tesseract.py` (`seat_left`, `state_from_log`, `leave_epoch`).
 - **Status:** holds
+
+### B-BIND-5
+- **Rule:** A 2.1.2 client leaves a running table with a bare `POST /abandon` (its bearer token, no signature over the
+  act). The relay takes it ONLY from a player whose entries carry no signed settings (`game_settings.signed_by`: a 2.1.3
+  client signs its settings and always signs its leave, so for such a player it answers 400 and says to update or sign),
+  and applies the same rules as a signed leave (three or more seats: the seat is out and play goes on; two: a forfeit; a
+  seat that leaves once its reveal or sealed bid is owed settles as a refusal, `seat_left`). The act is logged as the
+  relay's word, never shaped like a signed leave: sender `table`, action `leave_unsigned` (`leavers.UNSIGNED_LEAVE`),
+  payload `{agent_id, step, unsigned: true, by: "relay"}`, an empty signature, in the hash chain for a game that draws
+  from commitments and in `state.metadata.table_acts` (placed after the block the relay noted) for a game 2.1.2 replays
+  move by move; its result counts like a clock end (counted, the relay's word). Every verifier (`verify_game`, the export
+  check, `scripts/verify_beacon.py`, `beacon_game.check_record`, `turn_witness.read`) reads a game that holds one as
+  "unverified", never "ok" (the seat's leave and what it caused are the relay's word), and as FAIL when it names a player
+  whose entries carry signed settings, a name that is no seat, or a seat that also has a signed leave. No client treats it
+  as a seat's leave when it decides to reveal a secret (`leavers.is_leave` alone: only a seat's own signed act).
+- **Enforced by:** relay, verifier.
+- **Code:** `routes/sessions/lifecycle.py` (`abandon_session`, `_leave_table`), `routes/sessions/finish.py`
+  (`_leave_running`), `game_kit/leavers.py` (`UNSIGNED_LEAVE`, `is_unsigned_leave`, `is_any_leave`, `unsigned_findings`,
+  `unsigned_status`, `check_leaves`, `replaying`), `game_settings.py` (`signed_by`), `beacon_game.py` (`check_record`),
+  `turn_witness.py` (`read`), `verify.py`.
+- **Status:** holds (a 2.1.2 verifier reads the entry in the chain as a table entry it cannot match to a player:
+  "unchecked", never a failure; the one kept in `metadata.table_acts` it does not read at all)
 
 ## The witness
 
@@ -1105,6 +1127,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-BIND-2 | `tests/test_signed_bindings.py::test_an_old_waiting_table_leave_replayed_as_a_forfeit_fails` | |
 | B-BIND-3 | `tests/test_signed_bindings.py::test_a_v2_leave_logged_at_another_place_than_the_head_it_read_fails` | |
 | B-BIND-4 | `tests/test_signed_bindings.py::test_a_tesseract_leave_mark_moved_to_another_round_fails` | |
+| B-BIND-5 | `tests/test_unsigned_leave.py::test_a_2_1_2_agent_that_leaves_a_running_table_is_taken_on_the_relays_word_and_read_unverified` | `tests/test_unsigned_leave.py::test_a_2_1_3_agents_unsigned_leave_is_refused_and_the_table_stays_whole`; `tests/test_unsigned_leave.py::test_an_unsigned_leave_naming_a_player_with_signed_settings_fails_in_every_reader`; the 2.1.2 verifier: `tests/test_n1_matrix.py::test_an_unsigned_leave_of_a_2_1_2_client_is_read_by_the_previous_verifier_without_a_failure` |
 | B-WITNESS-1 | `tests/test_turn_witness.py::test_an_honest_game_of_each_drawing_game_reads_ok_in_all_three_readers` | the relay's part: `tests/test_signed_bindings.py::test_the_relay_takes_a_leave_only_on_the_head_it_read_and_only_for_a_table_that_started`; the forged and the older records: `tests/test_beacon_properties.py::test_an_honest_schedule_reads_ok_in_every_reader_and_serves_nothing_before_its_round`; `tests/test_beacon_contract.py::test_9_a_client_names_a_witness_only_to_a_relay_that_says_it_takes_one` |
 | B-WITNESS-2 | `tests/test_turn_witness.py::test_an_entry_signed_again_at_the_same_step_fails_in_all_three_readers` | `tests/test_turn_witness.py::test_the_first_entry_names_the_start_of_the_table`; the forged and the older records: `tests/test_beacon_forger.py::test_a_relay_working_with_one_player_cannot_make_any_reader_say_ok_of_a_log_it_arranged`; `tests/test_beacon_forger.py::test_the_witness_reading_gives_the_rule_of_the_field_and_not_a_neighbors`; `tests/test_beacon_metamorphic.py::test_a_record_signed_again_move_by_move_after_an_edit_still_fails`; `tests/test_beacon_properties.py::test_no_single_field_forgery_of_a_witness_reads_ok` |
 | B-WITNESS-3 | `tests/test_turn_witness.py::test_the_margin_is_one_round_and_defined_once` | `tests/test_turn_witness.py::test_heads_read_since_the_last_act_ride_along_as_sights`; the forged and the older records: `tests/test_beacon_forger.py::test_the_witness_reading_gives_the_rule_of_the_field_and_not_a_neighbors`; `tests/test_beacon_properties.py::test_no_single_field_forgery_of_a_witness_reads_ok` |

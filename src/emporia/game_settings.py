@@ -120,6 +120,16 @@ def kept_by(health: Any) -> bool:
     return isinstance(health, Mapping) and health.get(HEALTH_FLAG) is True
 
 
+def signed_by(session: Mapping[str, Any] | None, player: str) -> bool:
+    """Whether `player`'s entry into the game carries a signed settings claim: it is a 2.1.3 client. The ONE predicate that
+    tells a 2.1.3 player from a 2.1.2 one (a 2.1.2 client signs none): the relay reads it where it keeps the claims
+    (`payment_rules.signed_settings`), a verifier where the record serves them (`creation.joins`); either is enough."""
+    s = session or {}
+    served = ((s.get("creation") or {}).get("joins") or {}).get(player)
+    kept = ((s.get("payment_rules") or {}).get("signed_settings") or {}).get(player)
+    return bool((isinstance(served, Mapping) and served.get("settings")) or kept)
+
+
 def rematch_of(config: Mapping[str, Any] | None) -> str:
     """The id of the game a rematch is of ("" for any other game)."""
     ch = (config or {}).get("challenge")

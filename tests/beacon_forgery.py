@@ -962,6 +962,19 @@ def _leave_moved(f: Forge) -> None:
         s.log.append(entry)
 
 
+def _unsigned_leave_of_a_signed_player(f: Forge) -> None:
+    """The relay logs, as its own word (`leavers.UNSIGNED_LEAVE`: what it takes from a 2.1.2 client's bare abandon), a leave
+    of the victim, whose entries carry signed settings: a 2.1.3 client signs every leave it makes, so this is none of its."""
+    for s in f.sides:
+        acts = [e for e in s.log if not e.get("genesis")]
+        entry = {"sender": leavers.LEAVE_SENDER, "action": leavers.UNSIGNED_LEAVE,
+                 "payload": leavers.unsigned_payload(f.victim, len(moves_of(s))), "signature": "",
+                 "timestamp": acts[-1].get("timestamp") if acts else None, "block_hash": ""}
+        if any("parent_block_hash" in e for e in acts):
+            entry["parent_block_hash"] = ""
+        s.log.append(entry)
+
+
 def _unconfirmed_needed(f: Forge) -> str:
     meta = f.sides[0].state.get("metadata")
     return "" if rand_confirm.rule_of(meta) else "the table states no closed-table rule (no commitments, or a window too short)"
@@ -988,6 +1001,12 @@ WITNESS_FIELDS: dict[str, Field] = {fl.name: fl for fl in (
     Field("witness_stripped", _witness_stripped, derive=False, results=False, says=_says_stripped, rule="no witness"),
     Field("witness_leave_moved", _leave_moved, derive=False, results=False, rule="just before it"),
     Field("witness_unconfirmed", _unconfirmed, _unconfirmed_needed, derive=False, results=False),
+)}
+
+
+#: The leave forgeries (B-BIND-5), asked of every game by `tests/test_unsigned_leave.py`: each reader owes a FAIL.
+LEAVE_FIELDS: dict[str, Field] = {fl.name: fl for fl in (
+    Field("unsigned_leave_of_a_signed_player", _unsigned_leave_of_a_signed_player, derive=False, results=False),
 )}
 
 
