@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from emporia import beacon_game, identity, rand, round_gate, turn_witness, wire
+from emporia import beacon_game, rand, round_gate, turn_witness
 from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
 from tests import beacon_forgery as F
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
@@ -332,10 +332,7 @@ def _resigned_without_witness(played: F.Played) -> None:
         if e.get("genesis") or "step_number" not in e:
             continue
         e["payload"] = turn_witness.without(e["payload"])
-        body = wire.signed_action_payload(e.get("stable_id", ""), e["action"], e["payload"], e.get("rationale", ""), sid,
-                                          e["step_number"], say=e.get("say", ""), model_commit=e.get("model_commit", ""),
-                                          say_tags=e.get("say_tags"))
-        e["signature"] = identity.sign(body, e["sender"])
+        F.resign_move(e, sid)
     rec["log"][:] = log
     F.rechain(rec["log"])
 
@@ -375,10 +372,7 @@ def test_an_entry_signed_again_at_the_same_step_fails_in_all_three_readers(relay
         i = next(i for i, e in enumerate(rec_log) if e.get("sender") and "step_number" in e and e.get("step_number") == 0)
         e = rec_log[i]
         e["rationale"] = (e.get("rationale") or "") + " (signed again)"
-        body = wire.signed_action_payload(e.get("stable_id", ""), e["action"], e["payload"], e["rationale"],
-                                          played.sid, e["step_number"], say=e.get("say", ""),
-                                          model_commit=e.get("model_commit", ""), say_tags=e.get("say_tags"))
-        e["signature"] = identity.sign(body, e["sender"])
+        F.resign_move(e, played.sid)
         F.rechain(rec_log)
     played.record["receipts"] = []
     F.resign_referee(played.line)

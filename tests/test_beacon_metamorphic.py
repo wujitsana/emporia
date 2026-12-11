@@ -2,6 +2,10 @@
 
 (a) A change that keeps the record's meaning keeps every reader's verdict: the order of the keys of the JSON, a player
     renamed after the game (its stable id kept), the same game exported to JSON text and read back.
+(c) The witness (B-WITNESS-1 to 7): an honest record whose every move carries one reads ok in all three readers; taking
+    every witness out (each move signed again by its player) turns ok into "unverified", never into a failure (Tesseract
+    v2, which no 2.1.2 client plays: a failure); and a record signed again move by move after an edit, with every
+    signature good, still fails (the follower's `prev` names the block that held the entry before the edit).
 (b) Removing a field never turns a worse verdict into ok (B-VERIFY-2): every key path of a record is a place a field can be
     taken out. A full walk is a thousand reads of a record, so each run takes every guard path of the spec (the signed
     set, the beacon signature, the joins, a participant, each move's step and rationale, a signature) and a fixed
@@ -20,6 +24,7 @@ import random
 
 import pytest
 
+from emporia import turn_witness
 from tests import beacon_forgery as F
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
 from tests.test_record_integrity import _rename
@@ -94,6 +99,47 @@ def test_the_same_game_exported_and_read_back_keeps_its_verdict(relay, monkeypat
         assert F.read_line(json.loads(text)).verdict == base["line"].verdict
     record = json.loads(json.dumps(played.record, sort_keys=True))
     assert F.read_game(record).verdict == base["game"].verdict
+
+
+# ── (c) the witness never moves a verdict up ────────────────────────────────────────────────────────────────
+
+
+def _edited_then_signed_again(f: F.Forge) -> None:
+    """One move's rationale edited, then EVERY move signed again by its own player (all signatures good), the hash chain
+    made again: what a relay does that holds every player's key. The witnesses still name the old blocks."""
+    f.rec["receipts"] = []
+    for s in f.sides:
+        moves = F.moves_of(s)
+        moves[0]["rationale"] = (moves[0].get("rationale") or "") + " (edited)"
+        for e in moves:
+            F.resign_move(e, f.sid)
+
+
+@pytest.mark.parametrize("module_type", F.GAMES)
+def test_taking_every_witness_out_turns_ok_into_unverified_and_never_into_a_failure(relay, monkeypatch, capsys,  # noqa: F811
+                                                                                     module_type):
+    """B-WITNESS-1, B-WITNESS-7: the honest record carries a witness on every move and reads ok; the same game with every
+    witness taken out (what a 2.1.2 client's game is) reads "unverified" in `verify_game`, `verify_line` and
+    `scripts/verify_beacon.py`: never ok, and never a failure (Tesseract v2: a failure, no older client plays it)."""
+    played = F.honest(relay, module_type)
+    assert all(turn_witness.of(e) for e in played.record["log"] if "step_number" in e), "a move without its witness"
+    base = F.read_all(played.record, played.line, played, monkeypatch, capsys)
+    assert base["game"].verdict == F.OK and base["line"].verdict == F.OK, (base["game"].why, base["line"].why)
+    stripped = F.forge(played, relay.chain, F.WITNESS_FIELDS["witness_stripped"])
+    got = _verdicts(F.read_all(stripped.rec, stripped.line, played, monkeypatch, capsys))
+    want = F.FAIL if module_type == F.TESSERACT2 else F.UNVERIFIED
+    assert got == {r: want for r in F.READERS}, got
+
+
+@pytest.mark.parametrize("module_type", F.GAMES)
+def test_a_record_signed_again_move_by_move_after_an_edit_still_fails(relay, monkeypatch, capsys, module_type):  # noqa: F811
+    """B-WITNESS-2: an edit, every move signed again by its player and the chain made again: each later witness still
+    names the block that held the entry before the edit, so every reader says fail."""
+    played = F.honest(relay, module_type)
+    forged = F.forge(played, relay.chain, F.Field("resigned_all", _edited_then_signed_again, derive=False, results=False))
+    assert F.changed(played, forged)
+    got = _verdicts(F.read_all(forged.rec, forged.line, played, monkeypatch, capsys))
+    assert got == {r: F.FAIL for r in F.READERS}, got
 
 
 # ── (b) removing a field never improves a verdict ───────────────────────────────────────────────────────────

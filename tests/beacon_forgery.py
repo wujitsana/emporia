@@ -35,8 +35,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import _stable_of
 
-from emporia import game_export, identity, rand
+from emporia import game_export, identity, rand, rand_confirm, turn_witness, wire
 from emporia.game_kit import leavers
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, SessionState, load_bundled_modules
 from emporia.verify import _without_times, verify_game
@@ -425,6 +426,7 @@ class Forge:
         self.chain = chain
         self.module_type = played.module_type
         self.module = module_of(played.module_type)
+        self.sid = played.sid
         self.agents = list(played.agents)
         self.victim, self.first = self.agents[-1], self.agents[0]
         self.rec = copy.deepcopy(played.record)
@@ -462,6 +464,10 @@ class Field:
     readers: tuple[str, ...] = READERS
     derive: bool = True
     results: bool = True
+    #: the verdict every reader must give a game forged in this field (`FAIL`, or `UNVERIFIED` where the field says so)
+    says: Callable[[str], str] = lambda module_type: FAIL
+    #: the words the witness reading (`beacon_game.witness_finding`) says it in, where the field is its rule's alone
+    rule: str = ""
 
 
 def _commits_needed(f: Forge) -> str:
@@ -851,6 +857,138 @@ def forge(played: Played, chain: BC.BeaconChain, field: Field | None) -> Forge:
 def changed(played: Played, f: Forge) -> bool:
     return json.dumps(f.rec, sort_keys=True) != json.dumps(played.record, sort_keys=True) \
         or json.dumps(f.line, sort_keys=True) != json.dumps(played.line, sort_keys=True)
+
+
+# ── the 2.1.3 witness forgeries (B-WITNESS-1 to 7; the red team's 6a and 6g) ─────────────────────────────────────────
+#
+# What a relay working with ONE player can do to the log: that player signs again (the forger holds its key, never the
+# others'), and the relay puts the result where it likes and makes the hash chain again. Each is one `Field`, forged in
+# the fetched record and the exported line alike, and `says` is the verdict every reader owes it. `rule` names the words
+# the witness reading itself (`beacon_game.witness_finding`) gives, so a test can show the rule that fired is the one
+# the field is about and not a neighbor (the signed step numbers fail most reorderings by themselves).
+
+
+def moves_of(s: Side) -> list[dict[str, Any]]:
+    """The entries of the log that are moves (a player's signed step), in log order."""
+    return [e for e in s.log if not e.get("genesis") and "step_number" in e and not leavers.not_a_move(e)]
+
+
+def resign_move(e: dict[str, Any], sid: str) -> None:
+    """The signature of the entry's own sender over its move as it now reads (the one place a move is signed again)."""
+    body = wire.signed_action_payload(e.get("stable_id", ""), e["action"], e["payload"], e.get("rationale", ""), sid,
+                                      e["step_number"], say=e.get("say", ""), model_commit=e.get("model_commit", ""),
+                                      say_tags=e.get("say_tags"))
+    e["signature"] = identity.sign(body, e["sender"])
+
+
+def _last_witness(f: Forge, change: Callable[[Side, dict[str, Any], dict[str, Any]], None]) -> None:
+    """`change` applied to the witness of the LAST move of the log (nothing follows it, so no other entry's witness names
+    it), the move signed again by its own player."""
+    for s in f.sides:
+        moves = moves_of(s)
+        w = copy.deepcopy(turn_witness.of(moves[-1])) if moves else None
+        if not isinstance(w, dict):
+            raise Cannot("the last move of the log carries no witness")
+        change(s, moves[-1], w)
+        moves[-1]["payload"] = {**moves[-1]["payload"], turn_witness.KEY: w}
+        resign_move(moves[-1], f.sid)
+
+
+def _resigned_same_step(f: Forge) -> None:
+    """6a: the first move signed again by its own player at the same step (only its rationale differs: the stored game is
+    untouched), every signature good and the steps consecutive. The entries after it were signed over the head that held
+    the first one."""
+    f.rec["receipts"] = []
+    for s in f.sides:
+        first = moves_of(s)[0]
+        first["rationale"] = (first.get("rationale") or "") + " (signed again)"
+        resign_move(first, f.sid)
+
+
+def _prev_elsewhere(f: Forge) -> None:
+    """A witness `prev` pointed at another block of the log (the first entry's) than the one just before the act."""
+    def change(s: Side, e: dict[str, Any], w: dict[str, Any]) -> None:
+        first = next(x for x in s.log if not x.get("genesis"))["block_hash"]
+        w["prev"] = first if first != w["prev"] else "5a" * 32
+    _last_witness(f, change)
+
+
+def _sight_ahead(f: Forge) -> None:
+    """A `sights` head that is no block before the act (one the log does not hold)."""
+    _last_witness(f, lambda s, e, w: w.__setitem__("sights", {"5a" * 32: w["seen"]}))
+
+
+def _seal_needed(f: Forge) -> str:
+    return "" if f.module_type in TESS else "only Tesseract has seals and opens in one round"
+
+
+def _first_of_round_1(s: Side, action: str) -> dict[str, Any]:
+    return s.log_entry(action, None, lambda e: str((e.get("payload") or {}).get("epoch")) == "1")
+
+
+def _seal_after_open(f: Forge) -> None:
+    """A seal of round 1 moved to just after the first open of round 1: the seal phase is closed before any open."""
+    for s in f.sides:
+        seal, opened = _first_of_round_1(s, "seal"), _first_of_round_1(s, "open")
+        s.log.remove(seal)
+        s.log.insert(s.log.index(opened) + 1, seal)
+
+
+def _witness_stripped(f: Forge) -> None:
+    """What a record of 2.1.2 clients looks like: every move signed again by its player without a witness, no
+    confirmation (an older client sends none), no relay receipts."""
+    f.rec["receipts"] = []
+    for s in f.sides:
+        s.log[:] = [e for e in s.log if e.get("action") != leavers.CONFIRM]
+        for e in moves_of(s):
+            e["payload"] = turn_witness.without(e["payload"])
+            resign_move(e, f.sid)
+
+
+def _leave_moved(f: Forge) -> None:
+    """A leave of the victim, signed by the victim (v2: its place is its witness), logged last, whose witness `prev` names
+    the entry before the last one: the leave was made, then put where the relay chose."""
+    for s in f.sides:
+        acts = [e for e in s.log if not e.get("genesis")]
+        seen = (turn_witness.of(acts[-1]) or {}).get("seen")
+        if not turn_witness.is_round(seen):
+            raise Cannot("the last act of the log carries no witness to take a reading from")
+        signed = wire.signed_session_leave_v2_payload(f.sid, _stable_of(f.victim),
+                                                      {"prev": acts[-2]["block_hash"], "seen": seen})
+        entry = {"sender": leavers.LEAVE_SENDER, "action": leavers.LEAVE, "payload": leavers.logged_act(signed, f.victim),
+                 "signature": identity.sign(signed, f.victim), "timestamp": acts[-1].get("timestamp"), "block_hash": ""}
+        if "parent_block_hash" in acts[-1]:
+            entry["parent_block_hash"] = ""
+        s.log.append(entry)
+
+
+def _unconfirmed_needed(f: Forge) -> str:
+    meta = f.sides[0].state.get("metadata")
+    return "" if rand_confirm.rule_of(meta) else "the table states no closed-table rule (no commitments, or a window too short)"
+
+
+def _unconfirmed(f: Forge) -> None:
+    """6g: the relay's own note that a seat did not confirm the closed table (it ended the table for that), stamped on a
+    game that was played all the same."""
+    for s in f.sides:
+        s.state["metadata"] = rand_confirm.with_unconfirmed(s.state.get("metadata") or {}, [f.victim])
+
+
+def _says_stripped(module_type: str) -> str:
+    """A record of acts without a witness is unverified; in Tesseract v2, which no 2.1.2 client plays, a failure."""
+    return FAIL if module_type == TESSERACT2 else UNVERIFIED
+
+
+#: The witness forgeries, asked of every game by `tests/test_beacon_forger.py` (each reader owes the field's `says`).
+WITNESS_FIELDS: dict[str, Field] = {fl.name: fl for fl in (
+    Field("witness_resigned_same_step", _resigned_same_step, derive=False, results=False, rule="just before it"),
+    Field("witness_prev_elsewhere", _prev_elsewhere, derive=False, results=False, rule="just before it"),
+    Field("witness_sight_ahead", _sight_ahead, derive=False, results=False, rule="sight of a block"),
+    Field("witness_seal_after_open", _seal_after_open, _seal_needed, derive=False, results=False, rule="after an open"),
+    Field("witness_stripped", _witness_stripped, derive=False, results=False, says=_says_stripped, rule="no witness"),
+    Field("witness_leave_moved", _leave_moved, derive=False, results=False, rule="just before it"),
+    Field("witness_unconfirmed", _unconfirmed, _unconfirmed_needed, derive=False, results=False),
+)}
 
 
 # ── walking a record ────────────────────────────────────────────────────────────────────────────────────────

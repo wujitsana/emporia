@@ -12,19 +12,25 @@ nothing. Every game plays under the real round rules on the test beacon. The inv
 * nothing is served before its round is published (B-ROUND-5): at every step of every schedule, and while a round is
   withheld, what the relay serves holds no signature of an unpublished round and no draw computed from one;
 * the record check never raises on a mutated record (B-VERIFY-5), and no mutation of a field a draw or a result rests on
-  reads ok (a seeded fuzz: deletions, type swaps, wrong lengths, nearby values).
+  reads ok (a seeded fuzz: deletions, type swaps, wrong lengths, nearby values);
+* every act of an honest schedule carries a witness and the schedule's seats read the table when each move lands (the
+  `move_landed` notice, modeled in `tests/beacon_chain.py: Table.notice`, whose first sight `turn_witness.note` keeps), so
+  the honest record reads ok in every drawing game (B-WITNESS-1, B-WITNESS-3); and no single-field forgery of one act's
+  witness, signed again by that act's own player, reads ok (B-WITNESS-2, B-WITNESS-7).
 
 Knobs (the run time follows them): `SCHEDULE_SEEDS` (each seed plays every game once), `FUZZ_N` (mutations per game).
 """
 
 from __future__ import annotations
 
+import copy
 import random
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
-from emporia import beacon_game, rand, rand_game
+from emporia import beacon_game, rand, rand_game, turn_witness
 from tests import beacon_chain as BC
 from tests import beacon_forgery as F
 from tests import test_beacon_contract as C
@@ -35,6 +41,7 @@ pytestmark = pytest.mark.real_beacon
 SCHEDULE_SEEDS = (3, 17)
 FUZZ_N = 40
 FUZZ_SEED = 1211
+WITNESS_FUZZ_N = 10
 
 
 # ── the schedule's moves ────────────────────────────────────────────────────────────────────────────────────
@@ -152,6 +159,8 @@ def test_an_honest_schedule_reads_ok_in_every_reader_and_serves_nothing_before_i
     assert end["status"] == "completed", (module_type, seed, end.get("status"))
     assert not leaks, leaks[:4]
     got = _readings(relay, t, monkeypatch, capsys)
+    assert all(turn_witness.of(e) for e in F.played_from(relay, t).record["log"] if "step_number" in e), \
+        "an act of the schedule carries no witness"
     assert got["game"].verdict == F.OK, (module_type, seed, late, got["game"].why)
     assert got["line"].verdict == F.OK, (module_type, seed, late, got["line"].why)
     assert got["script"].verdict in ((F.OK, F.UNVERIFIED) if module_type == F.BLOTTO else (F.OK,)), got["script"].why
@@ -339,3 +348,56 @@ def test_the_record_check_never_raises_on_a_mutated_record_and_never_reads_ok_fo
             ok.append(f"{path}")
     assert not raised, f"{module_type}: the checker raised on a mutated record: {raised[:5]}"
     assert not ok, f"{module_type}: a mutated field a draw or a result rests on reads ok: {ok[:5]}"
+
+
+# ── a single field of one act's witness, forged by the relay with that act's player ────────────────────────────
+
+_JUNK = (None, "x", [], {}, 0, -1, True, 1.5, "5a" * 32)      # none is a round, and none is the block before an act
+_WITNESS_KINDS = ("prev", "seen", "sights", "extra", "removed", "not_a_dict")
+
+
+def _witness_mutation(rng: random.Random) -> tuple[str, Callable[[F.Forge], None]]:
+    """One seeded change of one field of one move's witness (a wrong `prev`, a `seen` that is no round, a sight of no
+    block, an extra key, no witness, no object), the move signed again by its own player: its label and the field's edit."""
+    kind, at, junk = rng.choice(_WITNESS_KINDS), rng.random(), rng.choice(_JUNK)
+
+    def edit(f: F.Forge) -> None:
+        f.rec["receipts"] = []
+        for s in f.sides:
+            moves = F.moves_of(s)
+            e = moves[min(int(at * len(moves)), len(moves) - 1)]
+            w = copy.deepcopy(turn_witness.of(e))
+            payload = turn_witness.without(e["payload"])
+            if kind == "removed":
+                e["payload"] = payload
+            else:
+                if kind == "prev":
+                    w["prev"] = junk
+                elif kind == "seen":
+                    w["seen"] = junk
+                elif kind == "sights":
+                    w["sights"] = junk if junk != {} else {"5a" * 32: w["seen"]}
+                elif kind == "extra":
+                    w["x"] = junk
+                else:
+                    w = junk
+                e["payload"] = {**payload, turn_witness.KEY: w}
+            F.resign_move(e, f.sid)
+    return f"{kind}={junk!r}@{at:.2f}", edit
+
+
+@pytest.mark.parametrize("module_type", F.GAMES)
+def test_no_single_field_forgery_of_a_witness_reads_ok(relay, module_type):  # noqa: F811
+    """B-WITNESS-2, B-WITNESS-7: `WITNESS_FUZZ_N` seeded forgeries of the honest game, each changing one field of one
+    act's witness (or taking it out) and signing that act again as its own player: `verify_game` and `verify_line` never
+    read ok and never raise (a witness a verifier cannot read is a failure, an act with none is unverified)."""
+    played = F.honest(relay, module_type)
+    rng = random.Random(f"witness-fuzz:{module_type}")
+    bad: list[str] = []
+    for _ in range(WITNESS_FUZZ_N):
+        label, edit = _witness_mutation(rng)
+        forged = F.forge(played, relay.chain, F.Field("witness_fuzz", edit, derive=False, results=False))
+        for what, got in (("game", F.read_game(forged.rec)), ("line", F.read_line(forged.line))):
+            if got.verdict in (F.OK, F.RAISED):
+                bad.append(f"{label}: {what} {got.verdict} {got.why[:120]}")
+    assert not bad, f"{module_type}: {bad[:4]}"

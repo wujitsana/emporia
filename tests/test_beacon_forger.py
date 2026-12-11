@@ -82,8 +82,67 @@ def test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok(r
 def test_every_field_of_the_matrix_is_forged_somewhere_and_the_blind_spots_are_named():
     """The matrix is not silently empty: each field applies to at least one game (the `Cannot` skips are reasons, not a
     way out), and every script blind spot names a real (game, field)."""
-    assert len(F.FIELDS) >= 15 and len(F.GAMES) == 7
+    assert len(F.FIELDS) >= 15 and len(F.GAMES) >= 8 and len(F.WITNESS_FIELDS) >= 7
     for module_type, name in F.SCRIPT_BLIND:
         assert module_type in F.GAMES and name in F.FIELDS
     for module_type, name in F.KNOWN_GAPS:
         assert module_type in F.GAMES and name in F.FIELDS
+
+
+# ── the witness forgeries (2.1.3, B-WITNESS-1 to 7): what a relay working with one player can do to the log ────
+
+def _witness_cases():
+    for module_type in F.GAMES:
+        for name in F.WITNESS_FIELDS:
+            yield pytest.param(module_type, name, id=f"{module_type.split(':')[1]}{module_type.split(':')[2]}-{name}")
+
+
+def _forged_witness(relay, module_type, name):  # noqa: F811
+    """The honest game of `module_type` with the witness forgery `name` made consistent, or the case skipped."""
+    played = F.honest(relay, module_type)
+    try:
+        forged = F.forge(played, relay.chain, F.WITNESS_FIELDS[name])
+    except F.Cannot as why:
+        pytest.skip(str(why))
+    assert F.changed(played, forged), "the forger changed nothing: the case proves nothing"
+    return played, forged
+
+
+@pytest.mark.parametrize(("module_type", "name"), list(_witness_cases()))
+def test_a_relay_working_with_one_player_cannot_make_any_reader_say_ok_of_a_log_it_arranged(
+        relay, monkeypatch, capsys, module_type, name):  # noqa: F811
+    """B-WITNESS-2 (6a: an earlier entry signed again at the same step by its own signer, the relay having let others act;
+    a witness `prev` pointed at another block; a leave moved), B-WITNESS-3 (a `sights` head that is no block before the
+    act), B-WITNESS-4 (a Tesseract seal moved after an open of its round), B-WITNESS-7 (every witness stripped; 6g:
+    `unconfirmed` stamped on a played game): in every game that draws from the beacon, `verify_game`, `verify_line` and
+    `scripts/verify_beacon.py` each give the verdict the field owes: FAIL, except a record whose acts all lost their
+    witness, which reads "unverified" (Tesseract v2, which no 2.1.2 client plays: FAIL), never ok."""
+    field = F.WITNESS_FIELDS[name]
+    played, forged = _forged_witness(relay, module_type, name)
+    readings = F.read_all(forged.rec, forged.line, played, monkeypatch, capsys)
+    want = field.says(module_type)
+    wrong = {r: (readings[r].verdict, readings[r].why) for r in field.readers if readings[r].verdict != want}
+    assert not wrong, f"a forged {name} in {module_type} should read {want}: {wrong}"
+
+
+@pytest.mark.parametrize(("module_type", "name"), [p for p in _witness_cases() if p.values[1] != "witness_unconfirmed"])
+def test_the_witness_reading_gives_the_rule_of_the_field_and_not_a_neighbors(relay, module_type, name):  # noqa: F811
+    """B-WITNESS-2 to 4, B-WITNESS-7: the record's witness reading (`beacon_game.witness_finding`, the one every reader
+    calls) says the field's own rule, so the matrix above does not pass on the signed step numbers or a neighbor rule
+    alone: a witness not naming the entry just before (the re-signed entry's follower, a `prev` pointed elsewhere, a
+    leave put where it was not made), a sight of no block before the act, a seal after an open, an act with no witness."""
+    from emporia import beacon_game
+    field = F.WITNESS_FIELDS[name]
+    _, forged = _forged_witness(relay, module_type, name)
+    status, why = beacon_game.witness_finding(F.module_of(module_type), forged.rec["session"], forged.rec["log"])
+    want = beacon_game.FAIL if field.says(module_type) == F.FAIL else beacon_game.UNCHECKED
+    assert status == want and field.rule in why, (status, why)
+
+
+@pytest.mark.parametrize("module_type", F.GAMES)
+def test_a_played_game_the_relay_marks_unconfirmed_fails_with_the_reason_the_spec_gives(relay, module_type):  # noqa: F811
+    """B-WITNESS-7 (6g), direct: `unconfirmed` stamped on a played game fails the record check with the reason the spec
+    gives (the relay's own note that a seat did not confirm the closed table, beside the moves of a table it ended)."""
+    _, forged = _forged_witness(relay, module_type, "witness_unconfirmed")
+    got = F.read_game(forged.rec)
+    assert got.verdict == F.FAIL and "did not confirm" in got.why, got
