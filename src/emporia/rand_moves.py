@@ -271,7 +271,7 @@ def gate_step(session: dict[str, Any], waited_s: float, now: float, ready: bool 
 
 
 def turn_round(payload: Any, data: dict[str, Any], now: float) -> Any:
-    """The round a drawn move names, for a game known only by its declared actions: five rounds ahead of `now`,
+    """The round a drawn move names, for a game known only by its declared actions: `rand.CLIENT_TURN_LEAD_ROUNDS` ahead of `now`,
     later than the round the last move (or the game) named, and no earlier than a `name_round` the relay serves
     (`rand_game.fill_turn_round`, the one fill every game with a draw per turn uses). A payload that already
     names one, or is not a dict, is left alone."""

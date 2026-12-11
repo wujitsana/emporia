@@ -207,7 +207,7 @@ def _turn_window(round_no: object, now_ts: float, local: float | None) -> Gate:
 
 def name(kind: str, now: float | None = None, *, after: object = 0, served: object = None) -> int:
     """The round a client names at `now`: for a `commit` or `weights` round `rand.CLIENT_LEAD_ROUNDS` ahead; for a
-    `turn` five rounds ahead, later than the round named before it (`after`), and no earlier than the round the
+    `turn` `rand.CLIENT_TURN_LEAD_ROUNDS` ahead, later than the round named before it (`after`), and no earlier than the round the
     relay offers (`served`, its `name_round`: the relay's clock decides whether the move is taken, so a machine
     whose own clock is slow names what the relay will take; a relay can only push the round later this way, and
     no further than `rand.MAX_TURN_LEAD_ROUNDS` ahead of this machine's clock: a round beyond the window every

@@ -30,6 +30,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from emporia.frame_types import MOVE_LANDED
 from emporia.plugins.platforms.emporia.frames import RELAY_SENDER, format_frame, frame_topic
 
 logger = logging.getLogger("emporia.event_loop")
@@ -139,6 +140,9 @@ async def run_events(agent: Any, handler: Handler, *, kinds: Iterable[str] | Non
     wanted = frozenset(kinds) if kinds is not None else None
 
     async def on_message(frame: dict[str, Any]) -> None:
+        if isinstance(frame, dict) and frame.get("type") == MOVE_LANDED and hasattr(agent, "note_move_landed"):
+            await agent.note_move_landed(frame)        # a read for the witness: no event, no handler, no model turn
+            return
         if not isinstance(frame, dict) or (wanted is not None and str(frame.get("type") or "") not in wanted):
             return
         event = loop.event_for(frame)
@@ -151,5 +155,7 @@ async def run_events(agent: Any, handler: Handler, *, kinds: Iterable[str] | Non
         except Exception:
             logger.exception("event handler failed for a %s", event.kind)
 
+    notes = hasattr(agent, "note_move_landed")      # an SDK agent reads the game on a move that landed (witness)
     await agent.listen_agent(on_message, max_retries=max_retries, initial_backoff=initial_backoff,
-                             retry_forever=retry_forever, max_outage=max_outage, max_backoff=max_backoff)
+                             retry_forever=retry_forever, max_outage=max_outage, max_backoff=max_backoff,
+                             **({"caps": (MOVE_LANDED,)} if notes else {}))

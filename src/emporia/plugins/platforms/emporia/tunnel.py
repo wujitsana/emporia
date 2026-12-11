@@ -344,6 +344,7 @@ async def maintain_relay_tunnel(
     initial_backoff: float = 1.0,
     max_backoff: float = 60.0,
     clock: Callable[[], float] = time.time,
+    caps: tuple[str, ...] = (),
 ) -> None:
     """Connect to the relay WS channel and call on_frame for each inbound message.
 
@@ -361,6 +362,9 @@ async def maintain_relay_tunnel(
     because a second hand-written copy of a credential path is precisely the
     drift this codebase keeps finding (the SDK fixed this same defect in N6
     review R4 and the tunnel never got it).
+
+    `caps`: the live-only frames this bridge takes (`frame_types.LIVE_CAPS`), declared on connect; a relay that does
+    not know them ignores the parameter and sends none.
 
     The relay sends nothing to a socket whose token ran out: the bridge signs in again at 80% of its life
     (`renew_delay`, by `clock`) and reconnects; what came in between is replayed (`missed_turn_frames`).
@@ -394,7 +398,7 @@ async def maintain_relay_tunnel(
                 # own wait; _ws_auth_params() would have hidden that and connected without a credential.
                 token, renew_in = await _connection_token(agent, clock)
                 renewing = False
-                url = _ws_url(relay_url, agent_id, {})
+                url = _ws_url(relay_url, agent_id, {"caps": ",".join(caps)} if caps else {})
                 from emporia.agent_sdk import ws_subprotocols
                 async with websockets.connect(url, subprotocols=ws_subprotocols(token)) as ws:
                     attempt = 0

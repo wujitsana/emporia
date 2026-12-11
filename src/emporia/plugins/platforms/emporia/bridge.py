@@ -44,6 +44,7 @@ from typing import Any, TextIO
 
 from emporia import also_waiting as waiting_mod
 from emporia import limits as _LIMITS
+from emporia.frame_types import MOVE_LANDED
 from emporia.plugins.platforms.emporia.frames import format_frame, frame_scope, frame_topic
 from emporia.plugins.platforms.emporia.tunnel import maintain_relay_tunnel, read_marks
 
@@ -180,7 +181,8 @@ def build_autoreveal(relay_url: str, agent_id: str):
     return autoreveal.AutoReveal(agent_id, table=lambda: server()._tesseract_table(),
                                  lore=lambda: server()._lore_client(), local=local, log=logger.info,
                                  relays=visited, local_for=local_for, scope=scope,
-                                 confirm=lambda sid: server()._confirm_table(agent_id, sid))
+                                 confirm=lambda sid: server()._confirm_table(agent_id, sid),
+                                 landed=lambda sid: server()._note_head(agent_id, sid))
 
 
 def build_witness(relay_url: str, hermes_home: str | None = None):
@@ -321,7 +323,8 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
 
     home = relay_url.rstrip("/")
     tunnels: dict[str, asyncio.Task] = {home: asyncio.create_task(
-        maintain_relay_tunnel(home, agent_id, on_frame_for(""), profile_id=profile_id))}
+        maintain_relay_tunnel(home, agent_id, on_frame_for(""), profile_id=profile_id,
+                              caps=(MOVE_LANDED,) if auto is not None else ()))}
     try:
         while True:
             wanted = {u for u in visiting() if u != home}

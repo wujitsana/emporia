@@ -62,6 +62,9 @@ FRAME_TYPES: dict[str, FrameType] = {
     "your_turn": _F("report", line=True, owed_kind="move"),
     "session_completed": _F("report"),
     "session_abandoned": _F("report"),
+    # a move just landed in a game that draws a round per turn: sent live to a socket that declared it (`LIVE_CAPS`),
+    # never stored in the inbox, never a turn: the bridge or the SDK reads the game on it (no model turn)
+    "move_landed": _F("silent", ()),
     # table talk, and the notice of the agent's own just-opened game, wake no one in any mode
     "game_chat": _F("silent", (), line=True),
     "session_created": _F("silent", ()),
@@ -83,6 +86,12 @@ FRAME_TYPES: dict[str, FrameType] = {
     "room_join_unsigned": _F("inbox"),
     "kicked_from_room": _F("inbox"),
 }
+
+
+#: A live-only frame is sent just to a socket that asked for it when it connected (`?caps=move_landed`), so a client
+#: from before it never sees one (it would word it as an unknown notice and wake the model). Never stored.
+MOVE_LANDED = "move_landed"
+LIVE_CAPS = frozenset({MOVE_LANDED})
 
 
 def types_where(**fields) -> tuple[str, ...]:

@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import time
 import json
+import logging
 import urllib.parse
 from collections.abc import Awaitable, Callable, Collection
 from typing import Any
@@ -31,6 +32,9 @@ from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from em
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
 from emporia.sdk_fee import fee_leg; from emporia.spend_limits import DEFAULT_MAX_DAILY_CENTS, DEFAULT_MAX_PAYMENT_CENTS
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg  # L4: every id in a relay path is one segment
+
+
+logger = logging.getLogger("emporia.sdk")
 
 
 def _ws_url(http_url: str, path: str) -> str:
@@ -372,10 +376,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         token = await self._bearer_token_value()
         return {"token": token} if token else {}
 
-    async def _ws_connect_args(self, path: str) -> tuple[str, list[str] | None]:
-        """(URL, subprotocols) to connect to `path` on this relay: the bearer token is in the subprotocols."""
+    async def _ws_connect_args(self, path: str, caps: tuple[str, ...] = ()) -> tuple[str, list[str] | None]:
+        """(URL, subprotocols) to connect to `path` on this relay: the bearer token is in the subprotocols. `caps`: the
+        live-only frames this client takes (`?caps=`; a relay that does not know them ignores it)."""
         token = (await self._ws_auth_params()).get("token", "")
-        return _ws_url(self.relay_url, path), ws_subprotocols(token)
+        url = _ws_url(self.relay_url, path)
+        return (f"{url}?caps={','.join(caps)}" if caps else url), ws_subprotocols(token)
 
     def _invalidate_bearer(self) -> None:
         """Drop the cached token so the next _bearer_headers() call re-authenticates.
@@ -2943,7 +2949,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
     # ------------------------------------------------------------------ #
 
     async def _listen_loop(self, path: str, label: str, on_message: Any, *, max_retries: int, initial_backoff: float,
-                           retry_forever: bool, max_outage: float | None, max_backoff: float) -> None:
+                           retry_forever: bool, max_outage: float | None, max_backoff: float,
+                           caps: tuple[str, ...] = ()) -> None:
         """The reconnecting WebSocket loop behind `listen_session` and `listen_agent`.
 
         Each attempt builds its connect arguments (the bearer token) INSIDE the retry block, so a relay that is down
@@ -2962,7 +2969,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         down_since: float | None = None
         while True:
             try:
-                url, subprotocols = await self._ws_connect_args(path)
+                url, subprotocols = await self._ws_connect_args(path, caps)
                 async with websockets.connect(url, subprotocols=subprotocols) as ws:
                     retries = 0
                     remint_done_this_cycle = False
@@ -3021,8 +3028,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         retry_forever: bool = False,
         max_outage: float | None = None,
         max_backoff: float = 60.0,
+        caps: tuple[str, ...] = (),
     ) -> None:
-        """Listen to the per-agent WS channel. Reconnects with exponential backoff and full jitter.
+        """Listen to the per-agent WS channel. `caps`: live-only frames to ask for (`emporia.frame_types.LIVE_CAPS`;
+        `run_events` asks for `move_landed` and handles it itself). Without it a frame like that is never sent. Reconnects with exponential backoff and full jitter.
 
         Default (documented, unchanged): give up with `RuntimeError("listen_agent: max retries (N) exhausted")` after
         `max_retries` failed attempts in a row (10, about 15 to 60 s of outage with the default 1 s start). The counter
@@ -3037,7 +3046,21 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         sends `token` (a bearer JWT via the Ed25519 dashboard-challenge flow; P261: the relay's only WS credential)."""
         await self._listen_loop(f"/ws/agent/{self.agent_id}", "listen_agent", on_message, max_retries=max_retries,
                                 initial_backoff=initial_backoff, retry_forever=retry_forever,
-                                max_outage=max_outage, max_backoff=max_backoff)
+                                max_outage=max_outage, max_backoff=max_backoff, caps=caps)
+
+    async def note_move_landed(self, frame: dict[str, Any]) -> None:
+        """B-TURN-4: the relay's `move_landed` frame (a move landed before the round it names is public): read the game
+        and note the log head's first sight (`_saw_head`), so the next move this agent makes can be witnessed. No
+        model turn. Never raises: a failed read is made up by the next read of the game."""
+        sid = str(frame.get("session_id") or "")
+        if not sid:
+            return
+        try:
+            session = await self.get_session(sid)
+            if session.get("status") == "active":
+                await self._saw_head(sid, session, "move")
+        except Exception:  # the next read of the game notes the head, a little later
+            logger.debug("note_move_landed failed", exc_info=True)
 
     async def run_events(self, handler: Any, *, kinds: Any = None, thread_limit: int | None = None,
                          max_retries: int = 10, initial_backoff: float = 1.0, retry_forever: bool = False,

@@ -355,6 +355,8 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     if rs._session_visibility(s) == "public":
         await rs.broadcast_global(action_event)
     _cancel_reminders(session_id, req.agent_id)     # it moved: its reminder is moot
+    if not is_over:       # the other seats hear of the move now, before the round it names (B-TURN-4: first sight)
+        await _tell_move_landed(session_id, s, module, req.agent_id, s["step_number"] + 1, block_hash)
 
     settlement_record: dict[str, Any] | None = None
     last_action = {"agent_id": req.agent_id, "action_type": req.action_type,
@@ -486,5 +488,6 @@ from emporia.routes.sessions.reminders import (
     _draw_pending,
     _remind_later,
     _schedule,
+    _tell_move_landed,
     _tell_when_drawn,
 )

@@ -53,9 +53,12 @@ RELAY_CLOCK_CHECK = True
 
 #: A move that names the round its *next* draw comes from (a draw per turn): the relay takes it only when
 #: the round is at least MIN rounds (9 s) and at most MAX rounds (2 min) after its own clock. The client
-#: names `CLIENT_TURN_LEAD_ROUNDS` ahead.
+#: names `CLIENT_TURN_LEAD_ROUNDS` ahead: 20 rounds (60 s), half the limit's floor (`MAX_TURN_LEAD_ROUNDS`, below). The
+#: round must stay in the future long enough for another seat to be told of the move (`move_landed`), read the game
+#: and sign that it did before the round is public (`turn_witness`); the other side needs about that long to think
+#: anyway.
 MIN_TURN_LEAD_ROUNDS = 3
-CLIENT_TURN_LEAD_ROUNDS = 5
+CLIENT_TURN_LEAD_ROUNDS = 20
 
 MAX_TURN_LEAD_ROUNDS = 40
 

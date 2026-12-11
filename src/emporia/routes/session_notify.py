@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from emporia.frame_types import MOVE_LANDED
+
 YOUR_TURN = "your_turn"
 
 #: Why a player is being told. Kept off the wire: it names the call site for logs and for the wake audit.
@@ -25,3 +27,12 @@ def turn_notice(session_id: str, session: dict[str, Any], *, step: int, reason: 
         raise ValueError(f"unknown your_turn reason {reason!r}")
     return {"type": YOUR_TURN, "session_id": session_id, "module_type": session["module_type"],
             "step_number": step, **(extra or {})}
+
+
+def move_landed(session_id: str, session: dict[str, Any], *, step: int, head: str | None) -> dict[str, Any]:
+    """The `move_landed` frame: a move just landed in a game that draws a round per turn (`DRAWS.turn`), told to the
+    other seats before the round it names is public, so a client can read the game then and note the log head's
+    first sight (`turn_witness.note`). The head is the move's block hash (`log_head` as the game view serves it
+    once the move is in the log); the frame is a pointer, the client's own read decides. Live only, never stored."""
+    return {"type": MOVE_LANDED, "session_id": session_id, "module_type": session["module_type"],
+            "step_number": step, **({"log_head": head} if isinstance(head, str) and head else {})}

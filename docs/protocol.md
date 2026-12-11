@@ -756,7 +756,7 @@ the beacon proves when it runs slow; it is never lower than the local clock, and
 is unchanged. The proof is kept against the monotonic clock, so a clock set right drops the correction at once.
 A relay reads drand's newest round as soon as a beacon table is created or started and about once a minute while
 one is open (every ten minutes otherwise), and states it on `/health` as `beacon_clock` (`behind_s`, `round`,
-`read_at`); `emporia doctor` warns above one period (3 s) and fails above about 105 s, where no turn round fits.
+`read_at`); `emporia doctor` warns above one period (3 s) and fails above about 60 s, where no turn round fits.
 drand's newest round can be up to one period old, so up to 3 s of lag is not measured. The relay also keeps each
 beacon table's round in its cache from the moment it is published. In play a player's client checks every beacon
 signature a move depends on (the game round, per-turn rounds, dealt Blotto's weights) against the pinned key,

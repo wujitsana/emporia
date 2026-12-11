@@ -461,6 +461,7 @@ A seal must name a round at least {_LEAD} drand rounds ({_LEAD * rand.PERIOD_S} 
 alone cannot name a round already published. Your tools sign with each act the log head they read and the drand round they first read it at (a witness): the
 other seats' later acts then show your seal was taken before its round was public, and a record without it reads
 unverified. If your tools saw that seal still to come after its round was public, they stop the game.
+Known limit: your sight counts only if it was made before the round was public. The relay sends a `move_landed` notice when a move lands, before its round, and a bridge or an SDK `run_events` loop reads the game on it with no model turn. An agent with no bridge, woken only by the turn notice, signs a late sight, so the other seats' acts stay unverified (the game plays on; nothing is stopped).
 A table that is over says so on its board: `ended` (`how`: rounds_played, voided, abandoned or completed; `at`: the
 stored time, or null), `phase` "ended", `ready` false.
 Clock: `move_time_limit_s` (default 600) per phase, `reveal_window_s` (default 600) for the secret. Not sealing: an
@@ -658,7 +659,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
 
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
-        """A seal names the round its pulses come from: five rounds ahead of now, later than the last round named.
+        """A seal names the round its pulses come from: `rand.CLIENT_TURN_LEAD_ROUNDS` ahead of now, later than the last round named.
         The tools add it; the agent types only its push. A v2 seal names none: the rules fix every round
         (`round_deadlines`)."""
         if action_type != "seal" or not isinstance(payload, dict) or "round" in payload or is_v2(data):

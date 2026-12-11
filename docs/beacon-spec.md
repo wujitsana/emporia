@@ -109,7 +109,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 
 ### B-CLOCK-5
 - **Rule:** The drift bound: a relay compares its clock with drand's newest round at least once a minute while a
-  beacon table is open, says a lag above one round (3 s), and plays no game with a draw per turn above 105 s; up to
+  beacon table is open, says a lag above one round (3 s), and plays no game with a draw per turn above 60 s; up to
   one round of lag is not measurable.
 - **Enforced by:** relay.
 - **Code:** `beacon_clock.py:57-63,154-178`, `round_gate.py:145-162`, `relay_server.py:3879-3940`.
