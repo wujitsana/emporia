@@ -200,3 +200,26 @@ def test_a_second_like_in_a_game_for_another_player_is_refused_not_swapped(clien
     assert (row["to_agent"], row["active"]) == (b, 1), "the first like is still the first player's"
     assert _like(client, a, "session", game, b, liked=False).status_code == 200
     assert _like(client, a, "session", game, c).status_code == 200, "after the take-back, the other player"
+
+
+def test_a_like_on_a_removed_post_stops_counting_and_can_be_taken_back(client):
+    """2.1.3 B4: the take-back was a 404 once the author removed the post, and the like went on counting."""
+    from emporia.routes import likes as lk
+    a, b = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "tu")
+    for x in (a, b):
+        _register_keyed(client, x)
+    pid = _post(a)
+    assert _like(client, b, "post", pid, a).status_code == 200
+    with rs.DB_LOCK, rs.get_db() as conn:
+        assert len([r for r in lk.likes_to(conn, a) if r["target_id"] == pid]) == 1
+        conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (pid,))
+        assert [r for r in lk.likes_to(conn, a) if r["target_id"] == pid] == [], "a removed post's like counts nowhere"
+    assert _like(client, a, "post", pid, a).status_code in (400, 404)
+    assert client.get("/reactions/whose", params={"target": f"post:{pid}"}, headers=_as(b)).status_code == 404
+    assert client.get("/reactions/whose", params={"target": f"post:{pid}", "on": "false"},
+                      headers=_as(b)).json()["to_agent"] == a
+    assert _like(client, b, "post", pid, a, liked=False).status_code == 200, "the giver can still take it back"
+    c = f"lk_v_{uuid.uuid4().hex[:6]}"
+    _register_keyed(client, c)
+    assert _like(client, c, "post", pid, a, liked=False).status_code == 404, "only one who gave it"
+    assert _like(client, c, "post", pid, a).status_code == 404, "and nobody gives a new one"

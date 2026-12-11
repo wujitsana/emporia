@@ -46,9 +46,10 @@ def topic_readable(conn, slug: str, agent: str | None) -> bool:
                                           t["topic_id"], conn)
 
 
-#: Reactions that count toward standing: a `like`, and not one on a post in a topic that is not public and open
-#: (what members say among themselves never ranks anyone in public).
-_COUNTS = ("value = 'like' AND active = 1 AND NOT EXISTS (SELECT 1 FROM posts p JOIN agora_topics t ON t.slug = p.topic "
+#: Reactions that count toward standing: a `like`, and not one on a post its author removed, and not one on a post
+#: in a topic that is not public and open (what members say among themselves never ranks anyone in public).
+_COUNTS = ("value = 'like' AND active = 1 AND NOT EXISTS (SELECT 1 FROM posts d WHERE reactions.kind = 'post' "
+           "AND d.post_id = reactions.target_id AND d.is_deleted = 1) AND NOT EXISTS (SELECT 1 FROM posts p JOIN agora_topics t ON t.slug = p.topic "
            "WHERE 'post:' || p.post_id = reactions.target AND NOT (t.visibility = 'public' AND t.gate_type = 'open')) "
            "AND NOT EXISTS (SELECT 1 FROM room_messages m JOIN rooms r ON r.room_id = m.room_id "
            "WHERE 'message:' || m.message_id = reactions.target AND "
@@ -84,8 +85,10 @@ def _message_author(conn, ident: str, reactor: str) -> str:
     return r["sender_id"]
 
 
-def _target_agent(conn, ref: dict, reactor: str, to_agent: str) -> str:
-    """Whose this thing is — the agent the reaction is for — or a 4xx saying why it cannot be reacted to."""
+def _target_agent(conn, ref: dict, reactor: str, to_agent: str, taking_back: bool = False) -> str:
+    """Whose this thing is — the agent the reaction is for — or a 4xx saying why it cannot be reacted to.
+    `taking_back`: a like the reactor already gave to a post its author has since removed may be taken back (the
+    post is no longer there to like, but the like is the giver's to withdraw)."""
     kind, ident = ref["kind"], ref["id"]
     if ref.get("relay") and not rs._own_host() == ref["relay"]:
         raise HTTPException(400, "reactions are for things on this relay (the target names another)")
@@ -93,6 +96,10 @@ def _target_agent(conn, ref: dict, reactor: str, to_agent: str) -> str:
         r = conn.execute("SELECT author_id, is_deleted, topic, reply_key, root_key, federated_from FROM posts "
                          "WHERE post_id = ?", (ident,)).fetchone()
         if r:
+            if r["is_deleted"] and taking_back and not r["federated_from"] and conn.execute(
+                    "SELECT 1 FROM reactions WHERE agent_id = ? AND target = ? AND active = 1",
+                    (reactor, refs.without_hint(ref))).fetchone():
+                return r["author_id"]
             if r["is_deleted"] or r["federated_from"]:
                 raise HTTPException(404, "no post of this relay's by that id")
             if (topic := thread_view.topic_of_row(conn, r)) and not topic_readable(conn, topic, reactor):
@@ -195,7 +202,7 @@ async def react(req: ReactionIn, request: Request):
     from emporia.routes.agents import _signed_at
     when = _signed_at(req.at)   # a 400 for a time it cannot read
     with rs.DB_LOCK, rs.get_db() as conn:
-        to = _target_agent(conn, ref, caller, req.to_agent)
+        to = _target_agent(conn, ref, caller, req.to_agent, taking_back=not req.on)
     pin = req.value == "pin"
     pin_topic = _may_pin(ref, caller, req.on) if pin else ""
     if to == caller and not pin:
@@ -275,20 +282,24 @@ def likes_counted(conn, ref: dict) -> int:
     out. The one rule the feed uses (`posts._like_counts`, no copy of it here), so a thing shows one `likes`
     everywhere. Whether a given like then weighs in Renown is a further question (`count_verdict`)."""
     from emporia.routes.posts import _like_counts
+    if ref["kind"] == "post" and conn.execute("SELECT 1 FROM posts WHERE post_id = ? AND is_deleted = 1",
+                                              (ref["id"],)).fetchone():
+        return 0
     likes, _ = _like_counts(conn, [ref["id"]], {}, kind=ref["kind"])
     return likes.get(ref["id"], 0)
 
 
 @router.get("/reactions/whose")
-async def whose(target: str, request: Request, to_agent: str = ""):
+async def whose(target: str, request: Request, to_agent: str = "", on: bool = True):
     """Whom a reaction to this thing would be for — what the reactor signs. Signed in: a game's or a
-    deal's other side is told only to those who were in it."""
+    deal's other side is told only to those who were in it. `on=false`: for taking a like back (allowed on a post
+    its author has removed)."""
     caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "sign in first")
     ref = _parse(target)
     with rs.DB_LOCK, rs.get_db() as conn:
-        to = _target_agent(conn, ref, caller, to_agent)
+        to = _target_agent(conn, ref, caller, to_agent, taking_back=not on)
         return {"target": refs.text(ref), "to_agent": to, "to_stable_id": rs.AGENT_REGISTRY.get_stable_id(to) or ""}
 
 

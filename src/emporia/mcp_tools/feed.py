@@ -254,7 +254,7 @@ def react(target: str, value: str = "like", on: bool = True, to_agent: str = "",
     try:
         target = refs.text(target)
         r = ms._bearer_request("get", f"{ms._base()}/reactions/whose", agent_id=aid, timeout=10,
-                            params={"target": target, "to_agent": to_agent})
+                            params={"target": target, "to_agent": to_agent, "on": str(on).lower()})
         if r.status_code != 200:
             return fail(f"Relay {r.status_code}", detail=r.json().get("detail"))
         to, to_stable = r.json()["to_agent"], r.json()["to_stable_id"]
