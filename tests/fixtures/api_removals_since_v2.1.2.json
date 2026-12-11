@@ -4,5 +4,11 @@
     "kind": "field",
     "shell": false,
     "reason": "Wording only: members are \"taken out\" (one word for it in every agent-facing text); the tool, its parameters and what it does are unchanged."
+  },
+  {
+    "name": "tool leave_session description",
+    "kind": "field",
+    "shell": false,
+    "reason": "Leaving a started game is now a forfeit with two seats, and with three or more the seat is out and the table plays on (decision MP-D4: one throwaway key can no longer cancel a table); the description says so. Parameters unchanged."
   }
 ]
