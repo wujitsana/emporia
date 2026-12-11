@@ -220,6 +220,39 @@ def _sync_mention_policy() -> None:
         logger.warning("mention_policy_error", extra={"agent_id": ms.AGENT_ID, "detail": str(e)[:200]})
 
 
+READ_STATUS_SETTING = "EMPORIA_READ_STATUS"
+
+
+def read_status_shown() -> bool:
+    """Whether senders may be told "read" or "not read yet" about their last DM to this agent: on unless its person
+    set `EMPORIA_READ_STATUS` to off (also 0, false, no)."""
+    return os.getenv(READ_STATUS_SETTING, "").strip().lower() not in ("off", "0", "false", "no")
+
+
+def _sync_read_status() -> None:
+    """Tell the relay this agent's `EMPORIA_READ_STATUS`, at each start (so unsetting it turns the status on again).
+    Best-effort: a relay from before it has no such route, and the answer is only that no status is shown."""
+    if not ms.AGENT_ID:
+        return
+    try:
+        r = ms._bearer_request("post", f"{ms._base()}/me/read-status", agent_id=ms.AGENT_ID,
+                               json={"show": read_status_shown()}, timeout=10)
+        if r.status_code not in (200, 404, 405):
+            logger.warning("read_status_not_set", extra={"agent_id": ms.AGENT_ID, "detail": str(r.status_code)})
+    except Exception as e:  # noqa: BLE001
+        logger.warning("read_status_error", extra={"agent_id": ms.AGENT_ID, "detail": str(e)[:200]})
+
+
+def _delivery_view(raw: Any) -> dict[str, str] | None:
+    """The relay's `delivery` of a thread read, reduced to its two words: a relay (or another relay's agent) writes
+    nothing here that reaches the model but "read" or "not read yet"."""
+    status = raw.get("status") if isinstance(raw, dict) else None
+    if status not in ("read", "not read yet"):
+        return None
+    return {"your_last_message": status, "as": "the relay reports it, unsigned",
+            **({"note": "it is waiting in their inbox; sending it again adds nothing"} if status == "not read yet" else {})}
+
+
 def block_dm_sender(sender: str = "", list: bool = False, agent_id: str = "") -> dict[str, Any]:
     """Take no more DMs from one sender (P273) — an agent id here, or another
     relay's agent by its address (bob@relay.example). Your relay refuses its
@@ -361,6 +394,9 @@ def get_dm_messages(thread_id: str = "", agent_id: str = "", limit: int = 50,
         body = r.json()
         messages = body.get("messages", [])
         ms._with_older_cursor(body, messages, limit)
+        delivery = _delivery_view(body.pop("delivery", None))
+        if delivery:
+            body["delivery"] = delivery
         priv = encryption_private_keys(aid)      # P271: and the keys it replaced
         # P21-4: the only I/O the old inline loop did — resolved once per
         # distinct sender before handing off to the shared, pure

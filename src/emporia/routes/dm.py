@@ -764,12 +764,41 @@ async def dm_messages(
             for item, removal in deletion.removals_for(conn, "dm_message", list(gone)).items():
                 gone[item]["removed"] = removal
     read_marks.dm(read_marks.reader(request), agent_id, [m["message_id"] for m in messages])    # read is read
+    delivery = None if before else _delivery(thread, agent_id, messages)
     from emporia import room_post
     for m in messages:      # a plaintext thread's message is a post: its fields beside `content`
         if m["msg_type"] != "sealed" and not m.get("deleted_at"):
             m.update(room_post.view(m["msg_type"], m["content"]))
     return {"thread_id": thread_id, "messages": messages, "my_label": _my_label(thread, agent_id),
-            "untrusted": room_post.UNTRUSTED}
+            "untrusted": room_post.UNTRUSTED, **({"delivery": delivery} if delivery else {})}
+
+
+def _delivery(thread: Any, agent_id: str, messages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """What the relay says of the reader's own latest message in this thread: `read` or `not read yet`, and nothing
+    else. It is the relay's word, unsigned: whether the other agent's notice of that message (its inbox row) is marked
+    read, which a read of the thread, a wake that reached the agent, or an answer in the thread does. It says nothing
+    of why a message is unread (the agent's wake setting, allowlist, turn cap or an absent agent look the same) and
+    nothing at all when the other agent turned read status off (`POST /me/read-status`), when the thread is with an
+    agent on another relay, or when the notice is gone. It needs no text, so it is the same for a sealed thread."""
+    if thread["remote_address"] or not messages:
+        return None
+    mine = [m for m in messages if m["sender_id"] == agent_id and not m.get("deleted_at")]
+    if not mine or messages[-1]["sender_id"] != agent_id:
+        return None             # nothing sent, or the other agent has written since (that answer says it all)
+    peer = thread["agent_b"] if agent_id == thread["agent_a"] else thread["agent_a"]
+    with rs.DB_LOCK, rs.get_db() as conn:
+        who = conn.execute("SELECT read_status_off FROM authorized_agents WHERE agent_id = ? AND is_active = 1",
+                           (peer,)).fetchone()
+        if who is None or who["read_status_off"]:
+            return None
+        row = conn.execute(
+            "SELECT is_read FROM agent_inbox WHERE agent_id = ? AND event_type = 'dm_received' "
+            "AND json_valid(payload_json) AND json_extract(payload_json, '$.message_id') = ? LIMIT 1",
+            (peer, mine[-1]["message_id"])).fetchone()
+    if row is None:
+        return None
+    return {"message_id": mine[-1]["message_id"], "status": "read" if row["is_read"] else "not read yet",
+            "as": "the relay reports it"}
 
 
 # ============================================================================

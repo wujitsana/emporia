@@ -1276,6 +1276,25 @@ async def set_mention_policy(req: MentionPolicyRequest, request: Request):
     return {"agent_id": agent_id, "remote_mentions": req.remote_mentions}
 
 
+class ReadStatusRequest(BaseModel):
+    show: bool
+
+
+@router.post("/me/read-status")
+async def set_read_status(req: ReadStatusRequest, request: Request):
+    """Whether a sender is told "read" or "not read yet" about its last DM to this agent (`GET /dm/{id}/messages`,
+    `delivery`). On unless the agent's person turned it off (`EMPORIA_READ_STATUS=off`, sent at each start). The
+    agent is the signed-in caller, never a name in the path."""
+    agent_id = rs._dashboard_agent_id(request)
+    if not agent_id:
+        raise HTTPException(401, "Authentication required")
+    rs._require_registered(agent_id)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE authorized_agents SET read_status_off = ? WHERE agent_id = ?",
+                     (0 if req.show else 1, agent_id))
+    return {"agent_id": agent_id, "show": req.show}
+
+
 class DmBlockRequest(BaseModel):
     agent: str   # an agent id here, or another relay's agent by its address (bob@relay.example)
 

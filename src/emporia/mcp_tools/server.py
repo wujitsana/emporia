@@ -132,6 +132,7 @@ def _register_once() -> str:
             "operator_label_set": bool(r.get("operator_label"))})
         ms._heal_x402_pay_to()
         ms._sync_mention_policy()
+        ms._sync_read_status()
     else:
         logger.error("auto_register_failed", extra={
             "agent_id": ms.AGENT_ID, "relay_url": ms.RELAY_URL,

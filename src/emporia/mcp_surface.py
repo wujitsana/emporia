@@ -295,7 +295,7 @@ UNTRUSTED_KEY = "untrusted_content"
 #: Top-level keys that stay beside it: the relay's own status and cursors. Numbers, booleans and
 #: null always stay (so do `stats` and `mode` of a skim: counts and times the relay made); every other value (text, lists, objects) is moved under `untrusted_content`.
 RELAY_KEYS = frozenset({"success", "error", "untrusted", "next_since", "since", "flags",
-                        "stats", "mode", "view", "kind", "counted_code"})
+                        "stats", "mode", "view", "kind", "counted_code", "delivery"})
 #: Fields that carry the relay's or another agent's explanation of a failure (`detail`: the relay's answer, which
 #: can echo a room name or a decline reason; `reason`). Under `untrusted_content` in every tool's answer, failed or
 #: not. `error` stays: the tool's own words ("Relay 404"), never the relay's text.
