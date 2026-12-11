@@ -94,7 +94,7 @@ def test_the_2_1_games_come_first_in_the_games_a_relay_lists():
     from emporia import playbook
     from emporia.module_sdk import FEATURED_GAMES
 
-    assert FEATURED_GAMES[:2] == ("emporia:tesseract:v1", "emporia:spillway:v1")
+    assert FEATURED_GAMES[:2] == ("emporia:tesseract:v2", "emporia:spillway:v1")
     listed = [m["module_type"] for m in list_available_modules()]
     assert listed[:2] == list(FEATURED_GAMES[:2])
     assert len(listed) > 2 and listed[2:] == sorted(listed[2:])

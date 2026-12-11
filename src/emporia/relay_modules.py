@@ -352,7 +352,7 @@ def _tesseract_parts(links: list[str]) -> set[str] | None:
 
 def _tesseract_detail(links: list[str], parts: set[str]) -> dict[str, Any]:
     from emporia.modules import tesseract
-    return {"game": tesseract.GAME_ID, "seats": [3, 6], "rounds": tesseract.EPOCHS, "limits": tesseract.LIMITS}
+    return {"game": tesseract.GAME_ID_V2, "seats": [3, 6], "rounds": tesseract.EPOCHS, "limits": tesseract.LIMITS}
 
 
 MODULES: tuple[RelayModule, ...] = (

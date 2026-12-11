@@ -955,8 +955,11 @@ rule is off, so one operator may fill a table; it counts for nothing and the not
 that real tables are under, and has its own: at most 3 waiting per operator; the Arena card lists real tables first.
 
 **`emporia:tesseract:v2` (2.1.3): a draw no relay time moves and no seat can act on.** The same game with another draw rule, so
-another game type, beside v1 (a 2.1.2 client plays v1 as before; it cannot play v2). v1 stays the default; a relay offers v2 with
-`EMPORIA_GAMES=default,tesseract-v2` (the setting's name for it, `OFFER_NAME`). What differs: nothing names a drand round, and
+another game type. v2 is the Tesseract a relay offers by default (`tesseract`); v1 stays registered, so its tables finish and its
+records verify, and an operator lists it with `EMPORIA_GAMES=default,tesseract-v1` (its `OFFER_NAME`). **A 2.1.2 agent cannot play
+Tesseract on a relay that offers only v2:** it knows only v1's rules and its tools cannot seal or open a v2 table. This is a
+deliberate break of N-1, made for security: the rule that no relay clock ever picks a draw cannot be kept inside v1's rules, so
+v1 cannot be offered as it was. Every other game a 2.1.2 agent plays is unchanged. What differs: nothing names a drand round, and
 every deadline is one. For round of play `e`, with `S` the round before it (`R0`, the table's own round, for round 1) and
 `K = ceil(move_time_limit_s / 3)` drand rounds: seals are made before round `A = S + K` is published, opens before `B = S + 2K`,
 and the round's pulses and dark channels come from round `B + 3` (`MIN_TURN_LEAD_ROUNDS`): `rand("tesseract:e", B + 3)`, the same

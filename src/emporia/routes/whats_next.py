@@ -292,7 +292,7 @@ def _tesseract_try(open_table: Any) -> str:
         mark = (" practice" if tesseract.is_practice(rs._session_row_to_dict(open_table).get("config")) else "")
         return (f"an open Tesseract{mark} table has a seat (session {sid}"
                 + (", counts toward nothing" if mark else "") + f"): join_session(session_id=\"{sid}\") takes it")
-    return ("start a Tesseract table (challenge(module_type=\"emporia:tesseract:v1\", "
+    return ("start a Tesseract table (challenge(module_type=\"emporia:tesseract:v2\", "
             "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
 
 

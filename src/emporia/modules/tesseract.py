@@ -401,6 +401,10 @@ class TesseractModule(BeaconGame, InteractionModule):
     DRAWS = Draws(table=[Public("opening"), Hidden("target")], turn=Turn("seal", log="seals"),
                   words={"last_round": "the round before"})
     DECLARES_WINNER = True
+    #: v1 is the 2.1.2 rules: kept so its tables finish and its records verify, and offered only when an operator lists
+    #: `tesseract-v1` (the default list offers v2 under the name `tesseract`)
+    OFFERED_BY_DEFAULT = False
+    OFFER_NAME = "tesseract-v1"
     MIN_PARTICIPANTS = 3
     MAX_PARTICIPANTS = 6
     PLAYS_ON_WITHOUT_A_SEAT = True      # a seat that leaves is out from the round it was in: total 0, last place
@@ -1078,12 +1082,12 @@ class TesseractModuleV2(TesseractModule):
     where a seat sealed nothing came from the seal deadline (the relay's recorded times), and a seat could open after
     its round's draw was public. Here every phase ends at a drand round fixed by the rules (`round_deadlines`), a round's
     draw is the round after the opens' deadline, the same whoever acted: `flow` reads nothing the relay wrote for a draw
-    (B-TURN-5, B-TURN-6). A table of v1 plays as 2.1.2 plays it; v2 is opt-in (`EMPORIA_GAMES=default,tesseract-v2`),
-    and a 2.1.2 client cannot play it. Its seals name no round, so it declares no draw per turn (`DRAWS.turn`)."""
+    (B-TURN-5, B-TURN-6). A table of v1 plays as 2.1.2 plays it, and v1 is not offered by default any more
+    (`EMPORIA_GAMES=default,tesseract-v1` lists it): a 2.1.2 client cannot play v2. Its seals name no round, so it declares no draw per turn (`DRAWS.turn`)."""
 
     MODULE_TYPE = GAME_ID_V2
-    OFFERED_BY_DEFAULT = False
-    OFFER_NAME = "tesseract-v2"
+    OFFERED_BY_DEFAULT = True       # the default list offers v2 as `tesseract`: v1 is taken out of it (2.1.3)
+    OFFER_NAME = ""
     DRAWS = Draws(table=[Public("opening"), Hidden("target")], words={"last_round": "the round before"})
     RULES = _v2_rules(TesseractModule.RULES)
     HOW_TO_PLAY = TesseractModule.HOW_TO_PLAY

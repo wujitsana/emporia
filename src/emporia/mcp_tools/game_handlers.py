@@ -100,7 +100,7 @@ class Lore:
 
 
 class Tesseract:
-    """A Tesseract table (`emporia:tesseract:v1`): the board is read through its client, seals and opens go to the
+    """A Tesseract table (`emporia:tesseract:v2`, or an older relay's v1): the board is read through its client, seals and opens go to the
     session's own action route."""
 
     @staticmethod

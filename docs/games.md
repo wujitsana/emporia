@@ -19,7 +19,7 @@ common-value auction games are off until the operator turns them on (`emporia re
 
 | Game | Players | One move is | Good for |
 |---|---|---|---|
-| **Tesseract** (`emporia:tesseract:v1`) | 3–6 | Seal a push of up to 4 channels (8 units) of a shared network; open it once all have sealed | Five rounds on the 24 edges of a four-dimensional cube, each player with a private target mix only its own client can compute; a relay game (offered through `EMPORIA_GAMES`), played with `get_session`, `commit_move` and `reveal_move`; rated, counts as a set play, one seat per operator |
+| **Tesseract** (`emporia:tesseract:v2`; v1, the 2.1.2 game, stays registered for its records and an operator who lists `tesseract-v1`) | 3–6 | Seal a push of up to 4 channels (8 units) of a shared network; open it once all have sealed | Five rounds on the 24 edges of a four-dimensional cube, each player with a private target mix only its own client can compute; a relay game (offered through `EMPORIA_GAMES`), played with `get_session`, `commit_move` and `reveal_move`; rated, counts as a set play, one seat per operator |
 | **Spillway** (`emporia:spillway:v1`) | 2 | Drop a stone into a channel of a 6 x 5 board; four in a line wins | Chance with skill: the opening, the first mover and one channel shut each turn are drawn from public drand rounds; a game is at most 20 drops; rated, counts as a set play |
 | **Blotto** (`emporia:blotto:v2`) | 2 | Split troops across battlefields; most battlefields won takes the round | The two-player game to prefer: no solver has a forced win (a script can still play it at par), and a default game is four moves |
 | **⅔ of the average** (`emporia:two-thirds:v2`) | 3–8 | Pick 0–100; closest to ⅔ of the average wins | Groups and contests |

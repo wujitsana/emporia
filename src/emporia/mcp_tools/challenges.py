@@ -55,7 +55,7 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
         return refusal
     if not module_type:
         return {"success": False, "error": "module_type: the game to play (supported_games lists the ones "
-                                           "this relay offers, e.g. emporia:tesseract:v1 (3-6 players), "
+                                           "this relay offers, e.g. emporia:tesseract:v2 (3-6 players), "
                                            "emporia:spillway:v1, emporia:liars-dice:v1, emporia:blotto:v2, "
                                            "emporia:bargain:v2)"}
     asked: dict[str, Any] = {"expires_in_s": expires_in_s, "with_call": with_call}
@@ -97,7 +97,7 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
 
 
 #: Games whose own rules read `practice` on every relay that runs them, so no `practice_note` is needed to know it.
-_OWN_PRACTICE = {"emporia:tesseract:v1": True}
+_OWN_PRACTICE = {"emporia:tesseract:v1": True, "emporia:tesseract:v2": True}
 
 
 def _list_challenges(module_type: str = "", limit: int = 20) -> dict[str, Any]:

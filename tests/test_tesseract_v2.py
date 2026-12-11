@@ -195,13 +195,14 @@ def test_the_client_watches_a_v2_phase_for_a_move_made_after_its_deadline_round(
     assert full["named"]["the seals of round 1"] == D_SEAL and full["named"]["the opens of round 1"] == D_OPEN
 
 
-def test_v2_is_registered_beside_v1_and_is_opt_in():
+def test_v2_is_the_default_tesseract_and_v1_is_opt_in():
     load_bundled_modules()
     assert V1 in MODULE_REGISTRY and V2 in MODULE_REGISTRY and not MODULE_REGISTRY[V1].RETIRED_FOR
-    assert offered.short(V1) == "tesseract" and offered.short(V2) == "tesseract-v2"
-    assert "tesseract" in offered.parse({})[0] and "tesseract-v2" not in offered.parse({})[0]
-    assert "tesseract-v2" in offered.parse({"EMPORIA_GAMES": "default,tesseract-v2"})[0]
-    assert offered.module_of("tesseract") == V1 and offered.module_of("tesseract-v2") == V2
+    assert offered.short(V2) == "tesseract" and offered.short(V1) == "tesseract-v1"
+    assert "tesseract" in offered.parse({})[0] and "tesseract-v1" not in offered.parse({})[0]
+    assert "tesseract-v1" in offered.parse({"EMPORIA_GAMES": "default,tesseract-v1"})[0]
+    assert len(offered.parse({})[0]) == 6
+    assert offered.module_of("tesseract") == V2 and offered.module_of("tesseract-v1") == V1
     assert MODULE_REGISTRY[V2].USES_RAND and MODULE_REGISTRY[V2].DRAWS.turn is None
 
 
@@ -253,7 +254,7 @@ def test_an_honest_v2_table_reads_ok_and_the_relays_clock_moved_changes_nothing_
     """B-TURN-5, B-TURN-6, B-ZERO-1: the table (one seat sealing nothing when `silent`) reads ok in `verify_game` and
     `verify_line`, never "unverified" for the relay's clock; with the relay's times moved by an hour (the H1 attack, with
     nothing to rederive) the readings are the same."""
-    monkeypatch.setenv("EMPORIA_GAMES", "default,tesseract-v2")
+    monkeypatch.setenv("EMPORIA_GAMES", "default")
     played = _play_v2(relay, silent)
     got = F.read_all(played.record, played.line, played, monkeypatch, capsys)
     assert got["game"].verdict == F.OK, got["game"].why

@@ -783,9 +783,11 @@ def test_the_default_offered_set_meets_the_previous_code(client, monkeypatch, pr
     a create of an opt-in game is a plain refusal it can show, with no operator command in it."""
     monkeypatch.delenv("EMPORIA_GAMES", raising=False)
     served = {m["module_type"] for m in client.get("/modules").json()["modules"]}
-    assert "emporia:tesseract:v1" in served
+    # 2.1.3: the default Tesseract is v2 (no relay clock picks its draw); a 2.1.2 agent does not know it. That is a
+    # deliberate, documented break of N-1 for security (docs/protocol.md), so it is the one game left out of the check.
+    assert "emporia:tesseract:v2" in served and "emporia:tesseract:v1" not in served
     assert not served & {"emporia:cv-auction:v1", "emporia:lowest-unique:v2", "emporia:two-thirds:v2"}
-    games = {t for t in served if t in game_module_types() and t != DUEL}
+    games = {t for t in served if t in game_module_types() and t not in (DUEL, "emporia:tesseract:v2")}
     assert games <= set(run_prev(prev, "known")["known"]), "a game 2.1.2 cannot load is on offer"
     player = f"n1_{uuid.uuid4().hex[:8]}"
     _register_keyed(client, player)

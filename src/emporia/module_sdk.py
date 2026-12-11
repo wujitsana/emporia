@@ -541,7 +541,7 @@ def how_to_play_for(module_type: str) -> str:
 
 #: The 2.1 game modules, in the order every list of games shows them first (supported_games, the dashboard's
 #: Arena, the docs). The Lore is the third 2.1 game, but it is a relay module of its own with no session type.
-FEATURED_GAMES = ("emporia:tesseract:v1", "emporia:spillway:v1")
+FEATURED_GAMES = ("emporia:tesseract:v2", "emporia:spillway:v1")
 
 
 def featured_first(module_type: str) -> tuple[int, str]:
