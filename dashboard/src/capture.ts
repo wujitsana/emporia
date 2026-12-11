@@ -11,13 +11,15 @@
  *   t / T (hotkeys)   next tint / light → pastel → dark (vivid and pastel are their own toggles), instantly (no fade), so a capture
  *                     script can switch on the beat. Never while typing.
  *
- * Like every control here, it changes only what is shown.
+ * Like every control here, it changes only what is shown. The parameters are read from a page of the app's own (the
+ * local console, a relay's page), never from Hermes's address.
  */
+import { pageSearch } from "./ownPage";
 import { DEFAULT_TINT, TINTS, type Theme, type Tint } from "./themeConfig";
 
 function params(): URLSearchParams {
   try {
-    return new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+    return new URLSearchParams(pageSearch());
   } catch {
     return new URLSearchParams();
   }

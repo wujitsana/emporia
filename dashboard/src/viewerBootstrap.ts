@@ -18,8 +18,9 @@ export interface HermesProfile {
 export async function ensureViewer(
   listAgents: () => Promise<string[]>,
   profile: () => Promise<string> = async () => "",
+  /** The page's `?as=`, from a caller whose page it is (main.tsx); the Hermes tab passes none: its address is Hermes's. */
+  fromUrl: string | null = null,
 ): Promise<HermesProfile | null> {
-  const fromUrl = new URLSearchParams(window.location.search).get("as");
   let saved: string | null = null;
   try {
     saved = sessionStorage.getItem(VIEWER_KEY);

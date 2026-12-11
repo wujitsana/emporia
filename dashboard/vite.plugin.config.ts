@@ -12,12 +12,14 @@
  * with its own React, mounted in a shadow root by src/hermesPlugin.tsx. The CSS
  * is rewritten for that root: `html` and `:root` become `:host`, `body` becomes
  * the app's container (.e-host-body), so the kit's and the themes' global rules
- * apply inside the shadow root and nowhere else.
+ * apply inside the shadow root and nowhere else. The page's address, history and title are Hermes's: the module
+ * that touches them on the console's own page is swapped out (buildMeta.ts HOSTED_PAGE_ALIAS), and the tab's routes
+ * live in memory.
  */
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
-import { SHARED_INPUTS, pluginVersion, writeSourceDigest } from "./buildMeta.ts";
+import { HOSTED_PAGE_ALIAS, SHARED_INPUTS, pluginVersion, writeSourceDigest } from "./buildMeta.ts";
 import { noRemoteFonts } from "./postcss.noRemoteFonts.ts";
 import { scopeToShadowHost } from "./src/shadowScope.ts";
 import { cssModuleName } from "./src/cssModuleName.ts";
@@ -43,6 +45,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: "@kit", replacement: KIT },
+      HOSTED_PAGE_ALIAS,
       // P295: the tab's bundle carries no doc text; its console serves the docs.
       { find: /^\.\/docTexts$/, replacement: path.resolve("src/docTexts.plugin.ts") },
     ],

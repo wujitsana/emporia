@@ -138,7 +138,9 @@ async function mount(host: HTMLElement, sdk: HermesPluginSdk, alive: () => boole
       .then((r) => r.json()).then((d) => d.agents as string[]),
     // P234: never "" inside Hermes — that read as "not in Hermes" and kept the
     // last agent's view, DMs included, in the default profile.
-    async () => HERMES_PROFILE || new URLSearchParams(window.location.search).get("profile")
+    // The profile comes from Hermes (the tag on this script) or from this plugin's own backend, which Hermes
+    // names it to; never from the page's address, which is Hermes's own state.
+    async () => HERMES_PROFILE
       || await sdk.authedFetch("/api/plugins/emporia/_hermes_profile")
         .then((r) => r.json()).then((d) => String(d.profile ?? "")).catch(() => "")
       || "default",

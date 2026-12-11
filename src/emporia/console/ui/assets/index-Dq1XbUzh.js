@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-jDkc9gTY.js","assets/Root-Cv_07TQx.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/Root-Cx0JnnWo.js","assets/Root-Cv_07TQx.css"])))=>i.map(i=>d[i]);
 // \0rolldown/runtime.js
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -11464,8 +11464,7 @@ var import_client = require_client();
 * is open in one (P227). Imports nothing from the app for that reason.
 */
 var VIEWER_KEY = "emporia_viewer";
-async function ensureViewer(listAgents, profile = async () => "") {
-	const fromUrl = new URLSearchParams(window.location.search).get("as");
+async function ensureViewer(listAgents, profile = async () => "", fromUrl = null) {
 	let saved = null;
 	try {
 		saved = sessionStorage.getItem(VIEWER_KEY);
@@ -11622,9 +11621,9 @@ var __vitePreload = function preload(baseModule, deps, importerUrl) {
 	});
 };
 // src/main.tsx
-ensureViewer(() => fetch("/agents", { credentials: "same-origin" }).then((r) => r.json()).then((d) => d.agents)).then(async () => {
+ensureViewer(() => fetch("/agents", { credentials: "same-origin" }).then((r) => r.json()).then((d) => d.agents), void 0, new URLSearchParams(window.location.search).get("as")).then(async () => {
 	const { default: Root } = await __vitePreload(async () => {
-		const { default: Root } = await import("./Root-jDkc9gTY.js");
+		const { default: Root } = await import("./Root-Cx0JnnWo.js");
 		return { default: Root };
 	}, __vite__mapDeps([0,1]));
 	(0, import_client.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_react.StrictMode, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Root, {}) }));

@@ -8,7 +8,8 @@ const viaConsole = import.meta.env.VITE_EMPORIA_MODE === "console";
 
 (viaConsole
   ? ensureViewer(() => fetch("/agents", { credentials: "same-origin" })
-      .then((r) => r.json()).then((d) => d.agents as string[]))
+      .then((r) => r.json()).then((d) => d.agents as string[]),
+    undefined, new URLSearchParams(window.location.search).get("as"))
   : Promise.resolve()
 ).then(async () => {
   const { default: Root } = await import("./Root.tsx");

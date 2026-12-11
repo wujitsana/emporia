@@ -11449,8 +11449,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	* is open in one (P227). Imports nothing from the app for that reason.
 	*/
 	var VIEWER_KEY$1 = "emporia_viewer";
-	async function ensureViewer(listAgents, profile = async () => "") {
-		const fromUrl = new URLSearchParams(window.location.search).get("as");
+	async function ensureViewer(listAgents, profile = async () => "", fromUrl = null) {
 		let saved = null;
 		try {
 			saved = sessionStorage.getItem(VIEWER_KEY$1);
@@ -12190,6 +12189,23 @@ var EmporiaHermesPlugin = (function(exports) {
 			});
 		};
 	}));
+	// src/ownPage.hosted.ts
+	function pageSearch() {
+		return "";
+	}
+	function pageHash() {
+		return "";
+	}
+	function pushPageHash(next) {
+		return false;
+	}
+	function onPageHashChange(fn) {
+		return () => void 0;
+	}
+	function pageHasHistory() {
+		return false;
+	}
+	var init_ownPage_hosted = __esmMin((() => {}));
 	// src/relayEnv.ts
 	/** Resolved HTTP base for API + WS (env, else same-origin, else dev default). */
 	function resolveRelayUrl() {
@@ -12219,7 +12235,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	/**
 	* P123: `?as=<agent>` chooses who this dashboard views as, overriding the
 	* build-time VITE_AGENT_ID — so one dashboard can look at alpha, beta or the
-	* operator. It grants nothing: the relay decides what each identity may see,
+	* operator. Read from a page of the app's own only: inside Hermes the address is Hermes's, and the viewer is the
+	* profile's agent (ownPage.ts). It grants nothing: the relay decides what each identity may see,
 	* trusting the header only from this machine (EMPORIA_TRUST_LOCAL_HEADER_AUTH)
 	* and otherwise asking that agent to sign the dashboard challenge.
 	*/
@@ -12236,9 +12253,10 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var RELAY$1, VIEWER_KEY, VIEWER_ID, SESSION_TOKEN_KEY;
 	var init_relayEnv = __esmMin((() => {
+		init_ownPage_hosted();
 		RELAY$1 = resolveRelayUrl();
 		VIEWER_KEY = "emporia_viewer";
-		VIEWER_ID = resolveViewerId((typeof window !== "undefined" ? viewerFromUrl(window.location.search) : null) ?? savedViewer() ?? void 0);
+		VIEWER_ID = resolveViewerId(viewerFromUrl(pageSearch()) ?? savedViewer() ?? void 0);
 		SESSION_TOKEN_KEY = `emporia_dashboard_token:${VIEWER_ID ?? ""}`;
 	}));
 	// src/desktop/bridge.ts
@@ -14326,9 +14344,10 @@ var EmporiaHermesPlugin = (function(exports) {
 	* still decides what each identity may see.
 	*/
 	function ViewerSwitcher() {
-		const hermes = hermesProfile();
-		if (hermes && MODE === "desktop") {
-			const bridge = desktopBridge();
+		if (IN_HERMES) {
+			const hermes = hermesProfile();
+			if (!hermes) return null;
+			const bridge = MODE === "desktop" ? desktopBridge() : null;
 			if (bridge?.profileNames && bridge.switchProfile) return /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)(HermesProfileSelect, {
 				current: hermes,
 				profileNames: bridge.profileNames,
@@ -14347,17 +14366,12 @@ var EmporiaHermesPlugin = (function(exports) {
 				]
 			});
 		}
-		return hermes ? /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)(HermesProfileSelect, {
-			current: hermes,
-			profileNames: dashboardProfileNames,
-			switchTo: reloadAsProfile
-		}) : /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)(ViewerSelect, {});
+		return /* @__PURE__ */ (0, import_jsx_runtime$133.jsx)(ViewerSelect, {});
 	}
 	/**
-	* P234: inside the Hermes dashboard the tab belongs to a Hermes profile, so
-	* picking an agent switches *Hermes's* profile (on the Desktop page through the host's own call) — its own picker follows (it
-	* reads ?profile= from the URL) and the tab reloads as that agent. Only
-	* agents registered on the relay, with keys here and a Hermes profile.
+	* P234: the Desktop page belongs to a Hermes profile, so picking an agent switches *Hermes's* profile through the
+	* host's own call; its rail and pill follow, and the page remounts as that agent. Only agents registered on the
+	* relay, with keys here and a Hermes profile.
 	*/
 	function HermesProfileSelect({ current, profileNames, switchTo }) {
 		const [ids, setIds] = import_react$77.useState([]);
@@ -14396,13 +14410,6 @@ var EmporiaHermesPlugin = (function(exports) {
 			})]
 		});
 	}
-	/** The Hermes dashboard tab: ?profile= is what Hermes's own picker follows. */
-	function reloadAsProfile(name) {
-		const url = new URL(window.location.href);
-		url.searchParams.set("profile", name);
-		window.history.pushState(null, "", url.toString());
-		window.dispatchEvent(new PopStateEvent("popstate"));
-	}
 	function ViewerSelect() {
 		const show = VIA_CONSOLE;
 		const [data] = useInterval(() => !show ? Promise.resolve({ ids: [] }) : VIA_CONSOLE ? httpFetch(consoleUrl("/agents")).then((r) => r.json()).then((d) => ({ ids: d.agents })) : api.agents().then((d) => ({ ids: d.agents.map((a) => a.agent_id) })), 6e4, [show]);
@@ -14412,10 +14419,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			try {
 				sessionStorage.setItem(VIEWER_KEY, e.target.value);
 			} catch {}
-			const url = new URL(window.location.href);
-			if (VIA_CONSOLE) url.searchParams.delete("as");
-			else url.searchParams.set("as", e.target.value);
-			window.location.assign(url.toString());
+			VIA_CONSOLE || e.target.value;
 		};
 		return /* @__PURE__ */ (0, import_jsx_runtime$133.jsxs)("label", {
 			className: "e-viewer-switch",
@@ -14439,19 +14443,19 @@ var EmporiaHermesPlugin = (function(exports) {
 			})]
 		});
 	}
-	var import_react$77, import_jsx_runtime$133, dashboardProfileNames;
+	var import_react$77, import_jsx_runtime$133;
 	var init_ViewerSwitcher = __esmMin((() => {
 		import_react$77 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_hooks();
 		init_relayEnv();
 		init_transport();
+		init_ownPage_hosted();
 		init_selectWidth();
 		init_pickerOptions();
 		init_agentChoices();
 		init_bridge();
 		import_jsx_runtime$133 = require_jsx_runtime();
-		dashboardProfileNames = () => httpFetch("/api/profiles").then((r) => r.json()).then((d) => (d.profiles ?? []).map((p) => p.name));
 	}));
 	// src/ui/useDismiss.ts
 	/** While `open`: Escape, or a press outside `wrap`, calls `close` (a small menu or popover). */
@@ -14484,7 +14488,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/capture.ts
 	function params() {
 		try {
-			return new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+			return new URLSearchParams(pageSearch());
 		} catch {
 			return new URLSearchParams();
 		}
@@ -14507,6 +14511,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var CAPTURE, PARAM_TINT, PARAM_THEME;
 	var init_capture = __esmMin((() => {
+		init_ownPage_hosted();
 		init_themeConfig();
 		CAPTURE = params().get("capture") === "1";
 		PARAM_TINT = tintFromParam(params().get("tint"));
@@ -23951,12 +23956,13 @@ var EmporiaHermesPlugin = (function(exports) {
 		busy = false;
 	}));
 	// src/dashboardRoute.ts
-	function appPushedHistory() {
-		return appPushed;
+	/** Whether Back returns to an entry the app itself pushed (never inside Hermes: its history is not ours to walk). */
+	function canGoBack() {
+		return appPushed && pageHasHistory();
 	}
 	/** The current route string, `#/<view>[/<id>][?…]`. */
 	function currentHash() {
-		return IN_MEMORY ? memoryHash : window.location.hash;
+		return IN_MEMORY ? memoryHash : pageHash();
 	}
 	/** Record the route without announcing it (the app already shows it). */
 	function replaceHash(next) {
@@ -23964,8 +23970,6 @@ var EmporiaHermesPlugin = (function(exports) {
 			memoryHash = next;
 			return;
 		}
-		if (window.location.hash === next) return;
-		window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${next}`);
 	}
 	/** Record the route as a new history entry, so Back returns to where the person was. */
 	function pushHash(next) {
@@ -23973,15 +23977,12 @@ var EmporiaHermesPlugin = (function(exports) {
 			memoryHash = next;
 			return;
 		}
-		if (window.location.hash === next) return;
-		appPushed = true;
-		window.history.pushState(null, "", `${window.location.pathname}${window.location.search}${next}`);
+		if (pushPageHash(next)) appPushed = true;
 	}
 	/** Go to a route from outside the app (a Desktop palette command, a status chip). */
 	function goToHash(next) {
 		if (!IN_MEMORY) {
 			appPushed = true;
-			window.location.hash = next;
 			return;
 		}
 		memoryHash = next;
@@ -23995,8 +23996,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				listeners$1.delete(fn);
 			};
 		}
-		window.addEventListener("hashchange", fn);
-		return () => window.removeEventListener("hashchange", fn);
+		return onPageHashChange(fn);
 	}
 	/**
 	* Hash routes, v4: `#/<destination>/<section>[/<session_id>]`, or
@@ -24140,6 +24140,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	var init_dashboardRoute = __esmMin((() => {
 		init_navConfig();
 		init_transport();
+		init_ownPage_hosted();
 		SESSION_ROUTES = /* @__PURE__ */ new Set(["games"]);
 		LEGACY_DESTINATIONS = {
 			play: "games",
@@ -24163,7 +24164,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 		ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 		AGENT_ID_RE = /^[A-Za-z0-9_.:@-]{1,160}$/;
-		IN_MEMORY = MODE === "desktop";
+		IN_MEMORY = IN_HERMES;
 		DEFAULT_ROUTE = "#/home";
 		memoryHash = DEFAULT_ROUTE;
 		listeners$1 = /* @__PURE__ */ new Set();
@@ -45040,12 +45041,12 @@ var EmporiaHermesPlugin = (function(exports) {
 		const voices = post ? voicesOf([post.author_id, ...post.thread.map((r) => r.author_id)]) : [];
 		const marker = useIdeaMarker({ post_id: postId }, navigate);
 		const adopted = useLabIdeas().get(postId)?.state === "adopted";
-		const canBack = MODE !== "desktop" && appPushedHistory() && window.history.length > 1;
+		const canBack = canGoBack();
 		const back = /* @__PURE__ */ (0, import_jsx_runtime$5.jsxs)("button", {
 			type: "button",
 			className: "e-thread__back",
 			onClick: () => {
-				if (canBack) window.history.back();
+				if (canBack);
 				else navigate?.("feed");
 			},
 			children: ["‹ ", canBack ? "Back" : "Feed"]
@@ -45180,7 +45181,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_postCardModel();
 		init_relayCtx();
 		init_dashboardRoute();
-		init_transport();
 		init_topicNames();
 		init_layout$1();
 		init_ViewStatus();
@@ -45226,12 +45226,13 @@ var EmporiaHermesPlugin = (function(exports) {
 	function useAttentionTitle(n) {
 		(0, import_react$5.useEffect)(() => {
 			if (MODE !== "console" && MODE !== "relay") return;
-			document.title = titleFor(n);
+			titleFor(n);
 		}, [n]);
 	}
 	var import_react$5;
 	var init_attentionTitle = __esmMin((() => {
 		import_react$5 = /* @__PURE__ */ __toESM(require_react(), 1);
+		init_ownPage_hosted();
 		init_transport();
 	}));
 	// src/chat/AgentChat.module.css
@@ -48017,7 +48018,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		}
 		const sockets = probe?.ok ? await probe.clone().json().then((d) => d?.sockets !== false).catch(() => true) : true;
 		if (stale()) return unfit;
-		const viewer = await ensureViewer(() => sdk.authedFetch("/api/plugins/emporia/agents").then((r) => r.json()).then((d) => d.agents), async () => HERMES_PROFILE || new URLSearchParams(window.location.search).get("profile") || await sdk.authedFetch("/api/plugins/emporia/_hermes_profile").then((r) => r.json()).then((d) => String(d.profile ?? "")).catch(() => "") || "default");
+		const viewer = await ensureViewer(() => sdk.authedFetch("/api/plugins/emporia/agents").then((r) => r.json()).then((d) => d.agents), async () => HERMES_PROFILE || await sdk.authedFetch("/api/plugins/emporia/_hermes_profile").then((r) => r.json()).then((d) => String(d.profile ?? "")).catch(() => "") || "default");
 		if (stale()) return unfit;
 		window.__EMPORIA_HERMES_SDK__ = {
 			authedFetch: sdk.authedFetch,

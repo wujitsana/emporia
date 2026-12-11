@@ -366,6 +366,29 @@ def test_the_desktop_page_imports_only_the_host_modules_and_no_react_dom():
     assert re.search(r"^export \{.*plugin as default.*\};$", js, re.M)
 
 
+def test_neither_hermes_bundle_reads_or_rewrites_the_host_apps_page():
+    """Catalog review of 2.1.2: a plugin goes through the SDK and leaves the page it is mounted in alone. Inside
+    Hermes the address, the history and the title are Hermes's: both bundles are built with the hosted stand-in
+    for dashboard/src/ownPage.ts, so no call that reads or writes them is in either (dashboard/src/ownPage.test.ts
+    holds the same for the source). The Desktop page switches the profile with `host.ensureAgent` and nothing else."""
+    import re
+    desktop = (DESKTOP / "plugin.js").read_text()
+    tab = (PLUGIN / "dist" / "index.js").read_text()
+    writes = ["pushState", "replaceState", "PopStateEvent", "history.back", "history.go(", "location.hash", "location.search",
+              "location.assign", "location.replace", "location.reload", "document.title", "hermesDesktopHost",
+              "data-hermes-desktop-host", "/api/profiles"]
+    for name, js in (("the Desktop page", desktop), ("the tab", tab)):
+        found = [w for w in writes if w in js]
+        assert not found, f"{name} touches the host app's page: {found}"
+        assert not re.search(r"\blocation\.href\s*=[^=]|\blocation\s*=[^=]", js), name
+    # the Desktop page carries no react-dom, so nothing of the kind may be in it at all; the tab's only hits are
+    # react-dom's own event table
+    for word in ("popstate", "hashchange", "documentElement", "history."):
+        assert word not in desktop, word
+    assert "ensureAgent" in desktop
+    assert len(re.findall(r"hashchange|popstate", tab)) == 3, "only react-dom's event names, as in 2.1.2"
+
+
 @pytest.mark.skipif(not HERMES_PYTHON.exists(), reason="Hermes is not installed here")
 def test_hermes_own_desktop_surface_lint_finds_nothing_in_the_page():
     """Catalog rule 8, checked with the lint `hermes plugins validate` runs

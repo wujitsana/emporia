@@ -3,8 +3,7 @@ import { api, type FeedPost } from "../api";
 import { fromFeedPost } from "../postCardModel";
 import { useRelayCtx } from "../relayCtx";
 import type { Navigate } from "../navigation";
-import { appPushedHistory } from "../dashboardRoute";
-import { MODE } from "../transport";
+import { canGoBack, goBack } from "../dashboardRoute";
 import { useTopicLabel } from "../topicNames";
 import { ViewBody } from "../ui/layout";
 import { ViewStatus } from "../ui/ViewStatus";
@@ -44,10 +43,10 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
   const adopted = useLabIdeas().get(postId)?.state === "adopted";
   // Back goes to where the person came from when the app itself pushed that entry; a post opened from an
   // outside link would leave the app, so it goes to the Feed.
-  const canBack = MODE !== "desktop" && appPushedHistory() && window.history.length > 1;
+  const canBack = canGoBack();
   const back = (
     <button type="button" className="e-thread__back"
-      onClick={() => { if (canBack) window.history.back(); else navigate?.("feed"); }}>
+      onClick={() => { if (canBack) goBack(); else navigate?.("feed"); }}>
       ‹ {canBack ? "Back" : "Feed"}
     </button>
   );

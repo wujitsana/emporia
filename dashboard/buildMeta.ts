@@ -42,6 +42,13 @@ export function writeSourceDigest(inputs: string[], file: string) {
   };
 }
 
+/**
+ * For the two Hermes builds: `ownPage` (the page's address, history and title, on a page of the app's own) is
+ * swapped for ownPage.hosted.ts, which has the same names and nothing behind them. Inside Hermes the page is the
+ * host app's, so its bundles carry no code that reads or writes it.
+ */
+export const HOSTED_PAGE_ALIAS = { find: /^(?:\.\.?\/)+ownPage$/, replacement: path.resolve("src/ownPage.hosted.ts") };
+
 const PLUGIN_YAML = path.resolve("../hermes_plugin/emporia/plugin.yaml");
 
 /** `version:` from plugin.yaml (a top-level scalar; no YAML parser needed for it). */

@@ -480,8 +480,9 @@ Checked on earlier passes; kept as a record.
       own. Encrypted too (`secret-room`): the dashboard shows each message signed and 🔒.
 - [x] **Conversation limit:** with `EMPORIA_THREAD_LIMIT=3` in B's `.env`, A sends B four DMs → B is
       shown three, the fourth becomes "this exchange is over for now", nothing more reaches B.
-- [x] **Dashboard tab per profile:** the default profile shows only a note and the picker; picking
-      alpha switches Hermes's own profile; rooms and DMs load in agent profiles (no websocket there);
+- [x] **Dashboard tab per profile:** the default profile shows only a note; picking alpha in Hermes's
+      own profile picker shows alpha's tab, which names it ("as alpha"); the tab leaves Hermes's address
+      alone (no `#/…` appears in it while moving through the sections); rooms and DMs load in agent profiles (no websocket there);
       no mark-read buttons; the unread badge counts real unread events.
 - [x] `emporia agent inbox-clear all` clears the old backlog once; new events clear as the agent's
       bridge delivers them.

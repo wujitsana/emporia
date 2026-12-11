@@ -22,12 +22,15 @@
  * - no shadow root: the CSS is inlined as a string the page renders in a
  *   <style>, every rule scoped under `.e-desktop-root` (src/shadowScope.ts
  *   scopeToContainer), so it reaches nothing of Desktop's;
+ * - nothing of the host page is read or written: the page's address, history and title are Desktop's, so the
+ *   module that touches them on the console's own page is swapped out (buildMeta.ts HOSTED_PAGE_ALIAS) and the
+ *   routes live in memory; the profile is switched with `host.ensureAgent` and nothing else;
  * - not minified, so a reviewer reads what runs.
  */
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
-import { SHARED_INPUTS, pluginVersion, writeSourceDigest } from "./buildMeta.ts";
+import { HOSTED_PAGE_ALIAS, SHARED_INPUTS, pluginVersion, writeSourceDigest } from "./buildMeta.ts";
 import { noRemoteFonts } from "./postcss.noRemoteFonts.ts";
 import { scopeToContainer } from "./src/shadowScope.ts";
 import { cssModuleName } from "./src/cssModuleName.ts";
@@ -93,6 +96,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: "@kit", replacement: KIT },
+      HOSTED_PAGE_ALIAS,
       // The page's bundle carries no doc text either; the console serves it as JSON.
       { find: /^\.\/docTexts$/, replacement: path.resolve("src/docTexts.plugin.ts") },
     ],

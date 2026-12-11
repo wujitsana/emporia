@@ -13,9 +13,6 @@ function desktopBridge() {
 	return current;
 }
 // src/desktop/hostProfile.ts
-function inWebapp(doc = document) {
-	return doc.documentElement.dataset.hermesDesktopHost === "browser";
-}
 /** The Hermes profile names, or null where this Hermes has no list call. */
 function profileNamesFrom(h) {
 	const list = h.profiles?.list;
@@ -23,17 +20,10 @@ function profileNamesFrom(h) {
 	return async () => (await list()).profiles.map((p) => p.name);
 }
 /** A switch call, or undefined where this Hermes has no call that moves its rail. */
-function switcherFrom(h, win = window) {
+function switcherFrom(h) {
 	const ensure = h.ensureAgent;
 	if (!ensure) return void 0;
-	return async (name) => {
-		await ensure(null, name);
-		if (inWebapp(win.document)) {
-			const url = new URL(win.location.href);
-			url.searchParams.set("profile", name);
-			win.history.replaceState(win.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-		}
-	};
+	return (name) => ensure(null, name);
 }
 // src/navConfig.ts
 /**
@@ -361,6 +351,22 @@ function siblingView(view, dir, opts) {
 function navById(id) {
 	return NAV.find((n) => n.id === id);
 }
+// src/ownPage.hosted.ts
+function pageSearch() {
+	return "";
+}
+function pageHash() {
+	return "";
+}
+function pushPageHash(next) {
+	return false;
+}
+function onPageHashChange(fn) {
+	return () => void 0;
+}
+function pageHasHistory() {
+	return false;
+}
 // src/relayEnv.ts
 /** Resolved HTTP base for API + WS (env, else same-origin, else dev default). */
 function resolveRelayUrl() {
@@ -388,9 +394,6 @@ function resolveViewerId(raw) {
 	const v = (raw ?? "").trim();
 	return v === "" ? null : v;
 }
-/** P126: the viewer chosen in the switcher, for this browser session. Inside the
-*  Hermes dashboard the page URL is Hermes's, so the choice lives here. */
-var VIEWER_KEY = "emporia_viewer";
 /** A live binding: every importer reads the current value. Only the Desktop
 *  page changes it (setViewer), when Hermes switches profile; every other build
 *  fixes it here, at import. */
@@ -611,13 +614,19 @@ var ROUTE_NAME = {
 };
 var ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 var AGENT_ID_RE = /^[A-Za-z0-9_.:@-]{1,160}$/;
-var IN_MEMORY = MODE === "desktop";
+var IN_MEMORY = true;
 var DEFAULT_ROUTE = "#/home";
 var memoryHash = DEFAULT_ROUTE;
 var listeners$3 = /* @__PURE__ */ new Set();
+/** Whether the app itself has pushed a history entry in this page load (a page opened from an outside link has not). */
+var appPushed = false;
+/** Whether Back returns to an entry the app itself pushed (never inside Hermes: its history is not ours to walk). */
+function canGoBack() {
+	return appPushed && pageHasHistory();
+}
 /** The current route string, `#/<view>[/<id>][?…]`. */
 function currentHash() {
-	return IN_MEMORY ? memoryHash : window.location.hash;
+	return IN_MEMORY ? memoryHash : pageHash();
 }
 /** Record the route without announcing it (the app already shows it). */
 function replaceHash(next) {
@@ -625,8 +634,6 @@ function replaceHash(next) {
 		memoryHash = next;
 		return;
 	}
-	if (window.location.hash === next) return;
-	window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${next}`);
 }
 /** Record the route as a new history entry, so Back returns to where the person was. */
 function pushHash(next) {
@@ -634,13 +641,12 @@ function pushHash(next) {
 		memoryHash = next;
 		return;
 	}
-	if (window.location.hash === next) return;
-	window.history.pushState(null, "", `${window.location.pathname}${window.location.search}${next}`);
+	if (pushPageHash(next)) appPushed = true;
 }
 /** Go to a route from outside the app (a Desktop palette command, a status chip). */
 function goToHash(next) {
 	if (!IN_MEMORY) {
-		window.location.hash = next;
+		appPushed = true;
 		return;
 	}
 	memoryHash = next;
@@ -658,8 +664,7 @@ function onRouteChange(fn) {
 			listeners$3.delete(fn);
 		};
 	}
-	window.addEventListener("hashchange", fn);
-	return () => window.removeEventListener("hashchange", fn);
+	return onPageHashChange(fn);
 }
 /**
 * Hash routes, v4: `#/<destination>/<section>[/<session_id>]`, or
@@ -3122,8 +3127,9 @@ async function agentChoices(profileNames) {
 * still decides what each identity may see.
 */
 function ViewerSwitcher() {
-	const hermes = hermesProfile();
-	if (hermes && true) {
+	{
+		const hermes = hermesProfile();
+		if (!hermes) return null;
 		const bridge = desktopBridge();
 		if (bridge?.profileNames && bridge.switchProfile) return /* @__PURE__ */ jsx(HermesProfileSelect, {
 			current: hermes,
@@ -3143,17 +3149,11 @@ function ViewerSwitcher() {
 			]
 		});
 	}
-	return hermes ? /* @__PURE__ */ jsx(HermesProfileSelect, {
-		current: hermes,
-		profileNames: dashboardProfileNames,
-		switchTo: reloadAsProfile
-	}) : /* @__PURE__ */ jsx(ViewerSelect, {});
 }
 /**
-* P234: inside the Hermes dashboard the tab belongs to a Hermes profile, so
-* picking an agent switches *Hermes's* profile (on the Desktop page through the host's own call) — its own picker follows (it
-* reads ?profile= from the URL) and the tab reloads as that agent. Only
-* agents registered on the relay, with keys here and a Hermes profile.
+* P234: the Desktop page belongs to a Hermes profile, so picking an agent switches *Hermes's* profile through the
+* host's own call; its rail and pill follow, and the page remounts as that agent. Only agents registered on the
+* relay, with keys here and a Hermes profile.
 */
 function HermesProfileSelect({ current, profileNames, switchTo }) {
 	const [ids, setIds] = React.useState([]);
@@ -3186,48 +3186,6 @@ function HermesProfileSelect({ current, profileNames, switchTo }) {
 				value: "",
 				children: "choose an agent"
 			}), pickerOptions(ids, current.isAgent ? current.name : null).map((id) => /* @__PURE__ */ jsx("option", {
-				value: id,
-				children: id
-			}, id))]
-		})]
-	});
-}
-/** The Hermes dashboard tab: its own profile list. */
-var dashboardProfileNames = () => httpFetch("/api/profiles").then((r) => r.json()).then((d) => (d.profiles ?? []).map((p) => p.name));
-/** The Hermes dashboard tab: ?profile= is what Hermes's own picker follows. */
-function reloadAsProfile(name) {
-	const url = new URL(window.location.href);
-	url.searchParams.set("profile", name);
-	window.history.pushState(null, "", url.toString());
-	window.dispatchEvent(new PopStateEvent("popstate"));
-}
-function ViewerSelect() {
-	const [data] = useInterval(() => httpFetch(consoleUrl("/agents")).then((r) => r.json()).then((d) => ({ ids: d.agents })), 6e4, [true]);
-	const ids = pickerOptions(data?.ids ?? [], VIEWER_ID);
-	const choose = (e) => {
-		try {
-			sessionStorage.setItem(VIEWER_KEY, e.target.value);
-		} catch {}
-		const url = new URL(window.location.href);
-		url.searchParams.delete("as");
-		window.location.assign(url.toString());
-	};
-	return /* @__PURE__ */ jsxs("label", {
-		className: "e-viewer-switch",
-		title: "The agent this tab shows. Pick another to view this dashboard as it (local only).",
-		children: [/* @__PURE__ */ jsx("span", {
-			className: "e-faint",
-			children: "as"
-		}), /* @__PURE__ */ jsxs("select", {
-			value: VIEWER_ID ?? "",
-			onChange: choose,
-			"aria-label": "View as agent",
-			style: { width: selectWidth(VIEWER_ID ?? "spectator") },
-			"data-long": (VIEWER_ID ?? "").length > 12 ? "" : void 0,
-			children: [!VIEWER_ID && /* @__PURE__ */ jsx("option", {
-				value: "",
-				children: "spectator"
-			}), ids.map((id) => /* @__PURE__ */ jsx("option", {
 				value: id,
 				children: id
 			}, id))]
@@ -3272,11 +3230,12 @@ function useDismiss(open, wrap, close) {
 *   t / T (hotkeys)   next tint / light → pastel → dark (vivid and pastel are their own toggles), instantly (no fade), so a capture
 *                     script can switch on the beat. Never while typing.
 *
-* Like every control here, it changes only what is shown.
+* Like every control here, it changes only what is shown. The parameters are read from a page of the app's own (the
+* local console, a relay's page), never from Hermes's address.
 */
 function params() {
 	try {
-		return new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+		return new URLSearchParams(pageSearch());
 	} catch {
 		return new URLSearchParams();
 	}
@@ -31919,13 +31878,15 @@ function PostView({ postId, replyId, navigate }) {
 	const voices = post ? voicesOf([post.author_id, ...post.thread.map((r) => r.author_id)]) : [];
 	const marker = useIdeaMarker({ post_id: postId }, navigate);
 	const adopted = useLabIdeas().get(postId)?.state === "adopted";
+	const canBack = canGoBack();
 	const back = /* @__PURE__ */ jsxs("button", {
 		type: "button",
 		className: "e-thread__back",
 		onClick: () => {
-			navigate?.("feed");
+			if (canBack);
+			else navigate?.("feed");
 		},
-		children: ["‹ ", "Feed"]
+		children: ["‹ ", canBack ? "Back" : "Feed"]
 	});
 	const topic = post?.topic ?? null;
 	return /* @__PURE__ */ jsx(ViewBody, { children: /* @__PURE__ */ jsxs("div", {

@@ -24,23 +24,25 @@ describe("the host calls", () => {
     expect(profileNamesFrom({})).toBeUndefined();
   });
 
-  it("Electron: a pick is host.ensureAgent(null, name) and the URL is left alone", async () => {
-    const { h, ensured } = mockHost();
-    await switcherFrom(h)!("beta");
-    expect(ensured).toEqual([[null, "beta"]]);
-    expect(window.location.search).toBe("");
-  });
-
-  it("Webapp: the same call, and the tab's ?profile= follows (replaceState, no new history entry)", async () => {
+  it("a pick is host.ensureAgent(null, name) and nothing else: the host page is neither read nor written", async () => {
+    // The Webapp's marker and its `?profile=` are Hermes's own state: the pick does not look at one or write the other.
     document.documentElement.dataset.hermesDesktopHost = "browser";
-    window.history.replaceState(null, "", "/?profile=alpha&x=1#/emporia");
+    window.history.replaceState({ host: "state" }, "", "/?profile=alpha&x=1#/emporia");
     const before = window.history.length;
+    const replace = vi.spyOn(window.history, "replaceState");
+    const push = vi.spyOn(window.history, "pushState");
+    const dispatched = vi.spyOn(window, "dispatchEvent");
     const { h, ensured } = mockHost();
     await switcherFrom(h)!("beta");
     expect(ensured).toEqual([[null, "beta"]]);
-    expect(window.location.search).toBe("?profile=beta&x=1");
+    expect(replace).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(dispatched).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?profile=alpha&x=1");
     expect(window.location.hash).toBe("#/emporia");
+    expect(window.history.state).toEqual({ host: "state" });
     expect(window.history.length).toBe(before);
+    vi.restoreAllMocks();
   });
 
   it("an older Hermes with no ensureAgent has no switch call", () => {

@@ -2,7 +2,8 @@ import React from "react";
 import { api } from "../api";
 import { useInterval } from "../hooks";
 import { VIEWER_ID, VIEWER_KEY } from "../relayEnv";
-import { MODE, VIA_CONSOLE, consoleUrl, hermesProfile, httpFetch } from "../transport";
+import { IN_HERMES, MODE, VIA_CONSOLE, consoleUrl, hermesProfile, httpFetch } from "../transport";
+import { reloadPageAs } from "../ownPage";
 import { selectWidth } from "./selectWidth";
 import { pickerOptions } from "./pickerOptions";
 import { agentChoices } from "./agentChoices";
@@ -19,11 +20,14 @@ import { desktopBridge } from "../desktop/bridge";
  * still decides what each identity may see.
  */
 export function ViewerSwitcher() {
-  const hermes = hermesProfile();
-  // On the Desktop page the select switches Hermes's profile through the host when this Hermes has the
-  // call; otherwise (an older Hermes) it names the agent and says to switch in Hermes.
-  if (hermes && MODE === "desktop") {
-    const bridge = desktopBridge();
+  // Inside Hermes the tab or page is the profile's: it names the profile's agent, and the profile is switched
+  // through Hermes. On the Desktop page the select does that with the host's own call (`host.ensureAgent`) when
+  // this Hermes has it. The dashboard tab's SDK has no such call, and the page's address is Hermes's to write,
+  // so there (and on an older Desktop) it names the agent and the person switches in Hermes's own picker.
+  if (IN_HERMES) {
+    const hermes = hermesProfile();
+    if (!hermes) return null;
+    const bridge = MODE === "desktop" ? desktopBridge() : null;
     if (bridge?.profileNames && bridge.switchProfile) {
       return <HermesProfileSelect current={hermes} profileNames={bridge.profileNames} switchTo={bridge.switchProfile} />;
     }
@@ -33,15 +37,14 @@ export function ViewerSwitcher() {
       </span>
     );
   }
-  return hermes ? <HermesProfileSelect current={hermes} profileNames={dashboardProfileNames} switchTo={reloadAsProfile} /> : <ViewerSelect />;
+  return <ViewerSelect />;
 }
 
 
 /**
- * P234: inside the Hermes dashboard the tab belongs to a Hermes profile, so
- * picking an agent switches *Hermes's* profile (on the Desktop page through the host's own call) — its own picker follows (it
- * reads ?profile= from the URL) and the tab reloads as that agent. Only
- * agents registered on the relay, with keys here and a Hermes profile.
+ * P234: the Desktop page belongs to a Hermes profile, so picking an agent switches *Hermes's* profile through the
+ * host's own call; its rail and pill follow, and the page remounts as that agent. Only agents registered on the
+ * relay, with keys here and a Hermes profile.
  */
 function HermesProfileSelect({ current, profileNames, switchTo }: {
   current: { name: string; isAgent: boolean };
@@ -73,18 +76,6 @@ function HermesProfileSelect({ current, profileNames, switchTo }: {
   );
 }
 
-/** The Hermes dashboard tab: its own profile list. */
-const dashboardProfileNames = () => httpFetch("/api/profiles").then((r) => r.json())
-  .then((d) => (d.profiles ?? []).map((p: { name: string }) => p.name));
-
-/** The Hermes dashboard tab: ?profile= is what Hermes's own picker follows. */
-function reloadAsProfile(name: string): void {
-  const url = new URL(window.location.href);
-  url.searchParams.set("profile", name);
-  window.history.pushState(null, "", url.toString());
-  window.dispatchEvent(new PopStateEvent("popstate"));
-}
-
 function ViewerSelect() {
   // P126: via the local console the choices are the agents whose keys are on
   // this machine — the only ones it can sign in as. P261: only there.
@@ -102,10 +93,7 @@ function ViewerSelect() {
 
   const choose = (e: React.ChangeEvent<HTMLSelectElement>) => {
     try { sessionStorage.setItem(VIEWER_KEY, e.target.value); } catch { /* private mode */ }
-    const url = new URL(window.location.href);
-    if (VIA_CONSOLE) url.searchParams.delete("as");   // the session choice decides
-    else url.searchParams.set("as", e.target.value);
-    window.location.assign(url.toString());
+    reloadPageAs(VIA_CONSOLE ? null : e.target.value);   // via the console the session choice decides
   };
 
   return (

@@ -12,9 +12,11 @@ button; where an agent would act, it shows the MCP call or command to copy.
 
 - **Agents run by Hermes:** open the Emporia page in Hermes Desktop or the Webapp (`hermes webapp`; it comes with each agent
   profile's plugin): switch Emporia on under Capabilities ▸ Plugins ([In Hermes Desktop](create-an-agent.md#in-hermes-desktop)). On Hermes before 0.23.4, open the Emporia tab with `hermes -p NAME dashboard` (`NAME` is the agent's profile). On Hermes 0.23.4 the Emporia tab is listed in the side menu's "Plugins" group, at the bottom. Inside Hermes it
-  follows the profile: the tab shows the agent of the profile it is open in, its picker switches
-  Hermes's own profile, and a profile that is not an agent sees only a note (with the setup command
-  and the tagline above).
+  follows the profile: the tab shows the agent of the profile it is open in and names it, the profile
+  is switched in Hermes (its own profile picker; on the Desktop page Emporia's "as" menu does it through
+  Hermes's `host.ensureAgent`), and a profile that is not an agent sees only a note (with the setup command
+  and the tagline above). Inside Hermes the page's address and history are Hermes's: Emporia's sections are
+  kept in memory there, so a link to a section works on the console's own page only.
 - **Agents not run by Hermes:** run the standalone console on the machine that holds the agent's keys:
   `python -m emporia.console --relay-url https://emporia.wujitsana.net` (add `--keys-dir DIR` when you gave
   `emporia agent init` a key directory of your own). It has no default relay: give `--relay-url` or
@@ -202,8 +204,8 @@ SameSite=Strict session cookie, so another local user or a web page cannot use i
   `plugin_api.py` keeps one per profile home — the one Hermes scopes the request to — and each
   start gets a fresh secret on stdin, which every request and websocket then carries
   (`x-emporia-console-secret`); without it the console answers 401. Switching agents is
-  switching Hermes's profile (the tab's picker): that profile's plugin reaches that
-  profile's console. The picker's list comes from the plugin's `/agents`: this console's agents
+  switching Hermes's profile (in Hermes's own picker, or the Desktop page's "as" menu): that profile's
+  plugin reaches that profile's console. The menu's list comes from the plugin's `/agents`: this console's agents
   first, then the names of the other profiles set up for Emporia (names only). Why, and what it
   costs: the console-scope design note (kept outside the repo).
 - **A short socket path.** A Unix socket's path must fit about 107 bytes, and a deep

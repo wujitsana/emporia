@@ -30,6 +30,22 @@ describe("ensureViewer (P227)", () => {
     expect(sessionStorage.getItem("emporia_viewer")).toBeNull();
   });
 
+  it("leaves the choice to the page's `?as=` only when its caller hands that in (the console's own page)", async () => {
+    expect(await ensureViewer(async () => ["alpha", "beta"], async () => "", "beta")).toBeNull();
+    expect(sessionStorage.getItem("emporia_viewer")).toBeNull();
+  });
+
+  it("never reads the address itself: in the Hermes tab a `?as=` on Hermes's page changes nothing", async () => {
+    window.history.replaceState(null, "", "/emporia?as=alpha");
+    try {
+      expect(await ensureViewer(async () => ["alpha", "beta"], async () => "beta"))
+        .toEqual({ name: "beta", isAgent: true });
+      expect(sessionStorage.getItem("emporia_viewer")).toBe("beta");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("falls back to the first agent", async () => {
     await ensureViewer(async () => ["beta", "alpha"]);
     expect(sessionStorage.getItem("emporia_viewer")).toBe("alpha");
