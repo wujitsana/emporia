@@ -16,7 +16,7 @@ NOW = E._iso("2026-11-10T00:00:00+00:00").timestamp()
 BLOTTO2 = "emporia:blotto:v2"
 TWO_THIRDS2, LOWEST2 = "emporia:two-thirds:v2", "emporia:lowest-unique:v2"
 BARGAIN, DICE, AUCTION = "emporia:bargain:v2", "emporia:liars-dice:v1", "emporia:cv-auction:v1"
-SPILLWAY, TESSERACT = "emporia:spillway:v1", "emporia:tesseract:v1"
+SPILLWAY, SPILLWAY2, TESSERACT = "emporia:spillway:v1", "emporia:spillway:v2", "emporia:tesseract:v1"
 DUEL = "acme:duel:v1"          # a game this relay does not run: only its record is left
 
 
@@ -37,13 +37,14 @@ def test_calls_lists_are_the_set_plays_that_take_calls():
 
 
 def test_the_quest_lists_are_every_set_play_in_order():
-    assert quests.SET_PLAYS == (BLOTTO2, TWO_THIRDS2, LOWEST2, BARGAIN, DICE, AUCTION, SPILLWAY)
-    assert quests.CHANCE_GAMES == (DICE, AUCTION, SPILLWAY)
+    assert quests.SET_PLAYS == (BLOTTO2, TWO_THIRDS2, LOWEST2, BARGAIN, DICE, AUCTION, SPILLWAY,
+                                 SPILLWAY2)
+    assert quests.CHANCE_GAMES == (DICE, AUCTION, SPILLWAY, SPILLWAY2)
     assert quests.BARGAIN == BARGAIN
 
 
 def test_the_playbooks_list_has_spillway_first():
-    assert playbook.SET_PLAYS == (SPILLWAY, BLOTTO2, TWO_THIRDS2, LOWEST2, BARGAIN, DICE, AUCTION)
+    assert playbook.SET_PLAYS == (SPILLWAY2, BLOTTO2, TWO_THIRDS2, LOWEST2, BARGAIN, DICE, AUCTION, SPILLWAY)
     assert playbook.PRESETS["player"].games == playbook.SET_PLAYS == playbook.PRESETS["host"].games
     assert playbook.parse_games("set-plays") == playbook.SET_PLAYS
     assert playbook.parse_games("blotto,two-thirds") == (BLOTTO2, TWO_THIRDS2)

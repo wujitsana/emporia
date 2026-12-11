@@ -47,6 +47,8 @@ from tests import test_n1_matrix as n1
 ROOT = Path(__file__).resolve().parents[1]
 BARGAIN, DICE, AUCTION = "emporia:bargain:v2", "emporia:liars-dice:v1", "emporia:cv-auction:v1"
 SPILLWAY, TESSERACT, BLOTTO = "emporia:spillway:v1", "emporia:tesseract:v1", "emporia:blotto:v2"
+SPILLWAY2 = "emporia:spillway:v2"
+SPILLWAYS = (SPILLWAY, SPILLWAY2)
 #: Tesseract v2: seals and opens name no round, the rules fix every deadline and draw (`tesseract.round_deadlines`)
 TESSERACT2 = "emporia:tesseract:v2"
 TESS = (TESSERACT, TESSERACT2)
@@ -311,7 +313,8 @@ class Side:
 
     def derive(self) -> None:
         """What the game stores that is computed from what the field changed, computed again from the forged state."""
-        fn = {TESSERACT: _derive_tesseract, TESSERACT2: _derive_tesseract, SPILLWAY: _derive_spillway, BLOTTO: _derive_blotto}.get(self.f.module_type)
+        fn = {TESSERACT: _derive_tesseract, TESSERACT2: _derive_tesseract, SPILLWAY: _derive_spillway, SPILLWAY2: _derive_spillway,
+          BLOTTO: _derive_blotto}.get(self.f.module_type)
         if fn is None:
             return
         try:
@@ -586,7 +589,7 @@ def _sm_blotto(f: Forge, s: Side) -> None:
 
 def _stored_move(f: Forge) -> None:
     fn = {DICE: _sm_dice, BARGAIN: _sm_bargain, AUCTION: _sm_auction, TESSERACT: _sm_tesseract, TESSERACT2: _sm_tesseract,
-          SPILLWAY: _sm_spillway, BLOTTO: _sm_blotto}[f.module_type]
+          SPILLWAY: _sm_spillway, SPILLWAY2: _sm_spillway, BLOTTO: _sm_blotto}[f.module_type]
     for s in f.sides:
         fn(f, s)
 
@@ -601,7 +604,7 @@ def _beacon_sig(f: Forge) -> None:
 
 
 def _turn_needed(f: Forge) -> str:
-    return "" if f.module_type in (SPILLWAY, TESSERACT) else NO_TURN
+    return "" if f.module_type in (*SPILLWAYS, TESSERACT) else NO_TURN
 
 
 def _turn_at_needed(f: Forge) -> str:
@@ -611,14 +614,14 @@ def _turn_at_needed(f: Forge) -> str:
 
 def _turn_record(f: Forge, s: Side) -> dict[str, Any]:
     """The first move that names a round: a Spillway move, a Tesseract seal of the victim."""
-    return s.data["moves"][0] if f.module_type == SPILLWAY else s.data["seals"]["1"][f.victim]
+    return s.data["moves"][0] if f.module_type in SPILLWAYS else s.data["seals"]["1"][f.victim]
 
 
 def _turn_round(f: Forge) -> None:
     for s in f.sides:
         rec = _turn_record(f, s)
         rec["round"] = new = int(rec["round"]) + 1
-        if f.module_type == SPILLWAY:
+        if f.module_type in SPILLWAYS:
             s.log_entry("drop")["payload"]["round"] = new
         else:
             s.log_entry("seal", f.victim, lambda e: str((e.get("payload") or {}).get("epoch")) == "1")["payload"]["round"] = new
@@ -678,7 +681,7 @@ def _config_practice(f: Forge) -> None:
 
 #: game -> (config key, the other value): a rule of the game the players' signed settings cover.
 RULE_KEYS: dict[str, tuple[str, Any]] = {
-    BARGAIN: ("max_offers", 3), DICE: ("ones_wild", True), AUCTION: ("spread", 20), SPILLWAY: ("drops", 5),
+    BARGAIN: ("max_offers", 3), DICE: ("ones_wild", True), AUCTION: ("spread", 20), SPILLWAY: ("drops", 5), SPILLWAY2: ("drops", 5),
     TESSERACT: ("move_time_limit_s", 777), BLOTTO: ("battlefields", 7),
 }
 
@@ -824,6 +827,8 @@ REVIEW_FIELDS: dict[str, Field] = {fl.name: fl for fl in (
 SCRIPT_BLIND: dict[tuple[str, str], str] = {
     (SPILLWAY, "stored_move"): "Spillway keeps its moves in the state and replays them from the log: the script does not replay",
     (SPILLWAY, "turn_round"): "Spillway keeps its moves in the state and replays them from the log: the script does not replay",
+    (SPILLWAY2, "stored_move"): "Spillway keeps its moves in the state and replays them from the log: the script does not replay",
+    (SPILLWAY2, "turn_round"): "Spillway keeps its moves in the state and replays them from the log: the script does not replay",
     (BLOTTO, "stored_move"): "dealt Blotto's moves are checked by a replay of the log, which the script does not run",
 }
 

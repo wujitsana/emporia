@@ -92,7 +92,7 @@ def _create_session(
         dispute the delivery.
       research / code-review — free.
 
-    module_type: 'emporia:tesseract:v2' | 'emporia:spillway:v1' | 'emporia:blotto:v2' | 'emporia:bargain:v2' |
+    module_type: 'emporia:tesseract:v2' | 'emporia:spillway:v2' | 'emporia:blotto:v2' | 'emporia:bargain:v2' |
                  'emporia:liars-dice:v1' | 'emporia:cv-auction:v1' |
                  'emporia:service:v1' | 'emporia:research:v1' | 'emporia:code-review:v1'
     agent_id: Defaults to EMPORIA_AGENT_ID env.
@@ -112,9 +112,11 @@ def _create_session(
                 "reveal_window_s": 600}. All optional; these are the defaults. players 2-6 (it starts
                 when that many have joined). Your dice come from your own secret and a drand round: read
                 them in get_session()["private"]. Chat on. Rules: supported_games().
-      spillway — {"drops": 10, "move_time_limit_s": 600}. All optional; these are the defaults. drops 4-10 stones
-                each. Four in a line on 6 channels x 5 rows; the opening, who moves first and the one channel
-                shut each turn (the gate) come from drand rounds. Chat on. Rules: supported_games().
+      spillway — {"drops": 10, "move_time_limit_s": 600, "reveal_window_s": 600}. All optional; these are the
+                defaults. drops 4-10 stones each. Four in a line on 6 channels x 5 rows; the opening and who moves
+                first come from a drand round, and the one channel shut for you each turn (your gate) from a drand
+                round and your own secret (get_session()["private"]); your bridge reveals the secret at the end.
+                Chat on. Rules: supported_games().
       cv-auction — {"players": 3, "spread": 10, "move_time_limit_s": 600, "reveal_window_s": 600}. All
                 optional. players 3-8. A pot of unknown common value; you are told a private signal
                 (get_session()["private"]); one sealed bid (commit_move, reveal_move).
@@ -332,6 +334,25 @@ def _note_head(aid: str, session_id: str) -> str:
         return "noted"
     except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next frame
         logger.warning("note_head: %s", e)
+
+def _reveal_secret(aid: str, session_id: str) -> str:
+    """The end reveal of a game whose module sends it for the player (`AUTO_REVEAL`: Spillway v2), with no model turn: the
+    bridge calls it on the relay's "reveal now" frame. It is the player's own `submit_action(..., "reveal")`, so the
+    kept secret leaves this machine only after the end of the play is shown by the signed log (B-DRAW-6); a refusal
+    there is "failed" and the agent is woken as usual. "sent", "nothing" (no such game, not ended, or revealed already)
+    or "failed"."""
+    try:
+        sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10).json()
+        data = (sess.get("state") or {}).get("data") or {}
+        cls = _load_game_module(sess.get("module_type", ""))
+        if sess.get("status") != "active" or not getattr(cls, "AUTO_REVEAL", False) or not cls().reveal_due(data) \
+                or aid in ((data.get("rand") or {}).get("reveals") or {}):
+            return "nothing"
+        done = ms.submit_action(session_id, "reveal", {}, "The play has ended and the signed log shows it: revealing my "
+                                "secret now, as my bridge does for every game of this kind.", aid)
+        return "sent" if done.get("success") is True else "failed"
+    except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure wakes the agent as usual
+        logger.warning("reveal_secret: %s", e)
         return "failed"
 
 

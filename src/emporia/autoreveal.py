@@ -169,12 +169,14 @@ class AutoReveal:
                  local_for: Callable[[str], tuple[list[str], bool]] | None = None,
                  scope: Callable[[str], Any] | None = None, clock: Callable[[], float] = time.time,
                  confirm: Callable[[str], str] | None = None,
-                 landed: Callable[[str], str] | None = None):
+                 landed: Callable[[str], str] | None = None,
+                 reveal: Callable[[str], str] | None = None):
         self.agent_id = agent_id
         self._table, self._lore, self._local = table, lore, local
         self._relays, self._local_for, self._scope = relays, local_for, scope
         self._confirm = confirm        # `confirm(session_id)`: the agent's own tool, `mcp_tools.sessions._confirm_table`
         self._landed = landed          # `landed(session_id)`: the agent's own tool, `mcp_tools.sessions._note_head`
+        self._reveal = reveal          # `reveal(session_id)`: the agent's own tool, `mcp_tools.sessions._reveal_secret`
         self._on, self._sleep, self._log = is_on, sleep, log
         self._clock = clock
         self._lore_rest: dict[str, float] = {}      # per relay: no Lore look before this time (the relay's own windows)
@@ -341,6 +343,35 @@ class AutoReveal:
                 self._log("note-head: table %s could not be read (%s)", session_id, type(e).__name__)
                 return "failed"
 
+    def reveal_secret(self, session_id: str, relay: str = "") -> str:
+        """The end reveal of a game whose module says it needs no thought (`AUTO_REVEAL`: Spillway v2): the agent's own
+        tool sends the kept secret once the signed log shows the play has ended, so a bridge keeps a seat from
+        forfeiting for a reveal nobody was awake for. "done", "nothing" (not ours to do, or nothing due) or "failed" (the
+        tool refused: the agent is woken as usual). Done once per table."""
+        if not self._on() or self._reveal is None or not _ID.fullmatch(session_id or ""):
+            return "nothing"
+        tag = f"{relay}#{session_id}" if relay else session_id
+        with self._lock(tag), self._in(relay):
+            if (tag, "reveal", 0) in self._done:
+                return "done"
+            try:
+                done = self._reveal(session_id)
+            except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the normal wake follows
+                self._log("auto-reveal: table %s could not be revealed (%s)", session_id, type(e).__name__)
+                return "failed"
+            if done == "sent":
+                self._remember(tag, (tag, "reveal", 0), "your secret reveal was done for you")
+                self._log("auto-reveal: table %s secret sent", session_id)
+                return "done"
+            return "failed" if done == "failed" else "nothing"
+
+    @staticmethod
+    def _sends_reveal(module_type: Any) -> bool:
+        """Whether the game of this type has its end reveal sent by the bridge (`AUTO_REVEAL` on its module)."""
+        from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+        load_bundled_modules()
+        return bool(getattr(MODULE_REGISTRY.get(str(module_type or "")), "AUTO_REVEAL", False))
+
     def frame(self, frame: dict[str, Any], relay: str = "") -> bool:
         """True when the relay's frame needs no model turn because the step it names was done here (a `move_landed` is
         always that: its read is the whole step). Otherwise only a `your_turn`
@@ -352,6 +383,9 @@ class AutoReveal:
         if isinstance(frame, dict) and frame.get("type") == "session_started":
             self.confirm_table(str(frame.get("session_id") or ""), relay)      # a step done for the agent; the frame still goes on
             return False
+        if isinstance(frame, dict) and frame.get("type") == "your_turn" and frame.get("reveal") is True \
+                and self._sends_reveal(frame.get("module_type")):       # the game is over and waits on the reveals
+            return self.reveal_secret(str(frame.get("session_id") or ""), relay) == "done"
         if not isinstance(frame, dict) or frame.get("type") != "your_turn" or frame.get("module_type") not in (TESSERACT, "emporia:tesseract:v2"):
             return False
         return self.tesseract(str(frame.get("session_id") or ""), relay) == "done"

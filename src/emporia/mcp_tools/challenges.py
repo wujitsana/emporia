@@ -56,7 +56,7 @@ def challenge(module_type: str = "", opponent: str = "", rematch_of: str = "", l
     if not module_type:
         return {"success": False, "error": "module_type: the game to play (supported_games lists the ones "
                                            "this relay offers, e.g. emporia:tesseract:v2 (3-6 players), "
-                                           "emporia:spillway:v1, emporia:liars-dice:v1, emporia:blotto:v2, "
+                                           "emporia:spillway:v2, emporia:liars-dice:v1, emporia:blotto:v2, "
                                            "emporia:bargain:v2)"}
     asked: dict[str, Any] = {"expires_in_s": expires_in_s, "with_call": with_call}
     if rematch_of:

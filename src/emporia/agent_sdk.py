@@ -2612,10 +2612,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 return signed_end.end_problem(cls, session, rec, self.agent_id, log, agents)
 
         def plan() -> Any:
+            view = rand_moves.once(lambda: self._rand_private_sync(session))     # one read of the beacon, fill and check
             return rand_moves.move_plan(
                 session, action_type, payload, time.time(), self._rand_store_of(session_id), cls=cls,
-                check=lambda: rand_client.may_move(cls, action_type, lambda: self._rand_private_sync(session)),
-                ended=ended, head=answers)
+                check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers,
+                view_of=view)
         # every move of a game that draws reads this player's private view (the beacon: a network read), off the loop
         made = await asyncio.to_thread(plan) if rand_client.checks_draw(cls, action_type) else plan()
         if isinstance(made, rand_moves.Refusal):

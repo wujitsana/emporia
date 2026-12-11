@@ -182,7 +182,8 @@ def build_autoreveal(relay_url: str, agent_id: str):
                                  lore=lambda: server()._lore_client(), local=local, log=logger.info,
                                  relays=visited, local_for=local_for, scope=scope,
                                  confirm=lambda sid: server()._confirm_table(agent_id, sid),
-                                 landed=lambda sid: server()._note_head(agent_id, sid))
+                                 landed=lambda sid: server()._note_head(agent_id, sid),
+                                 reveal=lambda sid: server()._reveal_secret(agent_id, sid))
 
 
 def build_witness(relay_url: str, hermes_home: str | None = None):

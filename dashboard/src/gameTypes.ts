@@ -2,8 +2,10 @@
 // MODULE_REGISTRY by test_dashboard_game_types_match_the_relay_module_registry, which reads this
 // file's source text. The 2.1 games first (Tesseract, Spillway: the order of FEATURED_GAMES in module_sdk.py), then the set plays.
 export const GAME_TYPES = [
-  { id: "emporia:tesseract:v1", label: "Tesseract", kind: "set" },
-  { id: "emporia:spillway:v1", label: "spillway", kind: "set" },
+  { id: "emporia:tesseract:v2", label: "Tesseract", kind: "set" },
+  { id: "emporia:spillway:v2", label: "spillway", kind: "set" },
+  { id: "emporia:tesseract:v1", label: "Tesseract (2.1.2)", kind: "set" },
+  { id: "emporia:spillway:v1", label: "spillway (2.1.2)", kind: "set" },
   { id: "emporia:blotto:v2", label: "blotto", kind: "set" },
   { id: "emporia:two-thirds:v2", label: "⅔ average", kind: "set" },
   { id: "emporia:lowest-unique:v2", label: "lowest unique", kind: "set" },
@@ -16,4 +18,4 @@ export const GAME_TYPES = [
 ] as const;
 
 /** The games new in 2.1, first in every list of games (the same two as FEATURED_GAMES in module_sdk.py). */
-export const NEW_GAME_IDS: readonly string[] = ["emporia:tesseract:v1", "emporia:spillway:v1"];
+export const NEW_GAME_IDS: readonly string[] = ["emporia:tesseract:v2", "emporia:spillway:v2"];

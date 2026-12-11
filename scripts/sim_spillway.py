@@ -22,6 +22,7 @@ import random
 from collections import Counter
 
 from emporia.modules import spillway as S
+from emporia.modules import spillway_v2 as V2
 
 SEATS = ["A", "B"]
 
@@ -74,6 +75,10 @@ def choose(bot: str, grid: S.Grid, me: str, options: list[int], free: list[int],
     return best[0]
 
 
+#: Whose gate: `v1` the public draw, `v2` the mover's own (drawn from its secret: the bots never see the next one either).
+GATE = "v1"
+
+
 def play(bots: dict[str, str], seed: int, drops: int = 7) -> dict:
     """One game. `bots` maps seat A/B to a bot name. Returns who won, how, and who moved first."""
     rng = random.Random(seed)
@@ -91,9 +96,13 @@ def play(bots: dict[str, str], seed: int, drops: int = 7) -> dict:
         free = S.free_channels(grid)
         if not free:
             break
-        g = S.gate(scope, n, sigs[n], free)
-        options = [c for c in free if c != g]
         who = order[(n - 1) % 2]
+        if GATE == "v2":
+            secret = hashlib.sha256(f"{seed}:secret:{who}".encode()).digest()
+            g = V2.private_gate(scope, SEATS.index(who), n, sigs[n], secret, free)
+        else:
+            g = S.gate(scope, n, sigs[n], free)
+        options = [c for c in free if c != g]
         ch = choose(bots[who], grid, who, options, free, rng)
         grid, _ = S.place(grid, ch, who)
         data["moves"].append({"by": who, "channel": ch, "round": n + 1})
@@ -150,10 +159,13 @@ def main() -> None:
     ap.add_argument("--games", type=int, default=2000, help="per seed")
     ap.add_argument("--seeds", default="1,2")
     ap.add_argument("--drops", type=int, default=10)
+    ap.add_argument("--gate", choices=("v1", "v2"), default="v1")
     ap.add_argument("--level", choices=("coin", "second"), default=S.LEVEL_RULE)
     ap.add_argument("--pairs", default="look2:look2,look2:greedy,look1:look1,greedy:greedy,look2:random")
     args = ap.parse_args()
     S.LEVEL_RULE = args.level
+    global GATE
+    GATE = args.gate
     seeds = [int(x) for x in args.seeds.split(",")]
     for pair in args.pairs.split(","):
         a, b = pair.split(":")
