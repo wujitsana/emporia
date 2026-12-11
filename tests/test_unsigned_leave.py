@@ -133,7 +133,9 @@ def test_a_2_1_2_agent_that_leaves_a_drawing_game_is_logged_in_the_chain_and_rea
     """B-BIND-5: a game that draws keeps the relay's word in the hash chain (Liar's dice at two seats: a forfeit; the
     auction at three: the seat is out and the table plays on, its owed bid settled by the game's own `seat_left`)."""
     monkeypatch.setattr(game_settings, "kept_by", lambda health: False)        # a 2.1.2 client: no settings claim
-    t = relay.table(BC.GAMES[module_type]).open().deal()
+    t = relay.table(BC.GAMES[module_type])
+    t.confirms = False                      # a 2.1.2 client sends no closed-table confirmation
+    t.open().deal()
     leaver = t.agents[-1]
     assert not game_settings.signed_by(rs.load_session(t.sid), leaver)
     r = relay.client.post(f"/sessions/{t.sid}/abandon", json={"agent_id": leaver}, headers={"x-emporia-agent-id": leaver})
@@ -209,6 +211,9 @@ def test_a_forged_unsigned_leave_in_a_record_of_signed_settings_fails(client):  
     assert report["verdict"] == "fail", report["findings"]
     assert [f["status"] for f in _unsigned_findings(report)] == ["fail"]
     assert "signed settings" in _unsigned_findings(report)[0]["detail"]
+    for j in rec["session"]["creation"]["joins"].values():      # its claim stripped: nothing shows it a 2.1.2 client but silence
+        j.pop("settings", None)
+    assert _checked(rec)["verdict"] != "ok", "a game with no witnessed act of its own: unverified at best (B-BIND-5 residual)"
 
 
 def test_a_signed_leave_and_the_relays_word_for_one_seat_fail(client):  # noqa: F811
@@ -221,12 +226,13 @@ def test_a_signed_leave_and_the_relays_word_for_one_seat_fail(client):  # noqa: 
     assert _checked(rec)["verdict"] == "fail"
 
 
+@pytest.mark.parametrize("name", sorted(F.LEAVE_FIELDS))
 @pytest.mark.parametrize("module_type", F.GAMES)
-def test_an_unsigned_leave_naming_a_player_with_signed_settings_fails_in_every_reader(relay, monkeypatch, capsys, module_type):  # noqa: F811
+def test_an_unsigned_leave_naming_a_player_with_signed_settings_fails_in_every_reader(relay, monkeypatch, capsys, module_type, name):  # noqa: F811
     """B-BIND-5: in every game that draws, `verify_game`, the exported line's check and `scripts/verify_beacon.py` each
     FAIL an honest record of 2.1.3 clients to which the relay added its word for a leave of one of them."""
     played = F.honest(relay, module_type)
-    field = F.LEAVE_FIELDS["unsigned_leave_of_a_signed_player"]
+    field = F.LEAVE_FIELDS[name]
     try:
         forged = F.forge(played, relay.chain, field)
     except F.Cannot as why:
@@ -249,23 +255,73 @@ def test_a_2_1_3_signed_leave_reads_ok_and_holds_no_unsigned_finding(client):  #
 
 # ── the clients of the other seats go on (no stall to a clock end) ───────────────────────────────────────────
 
-def test_a_client_counts_an_unsigned_leave_only_for_a_seat_that_signed_no_settings():
-    """B-BIND-5: `leavers.counts_as_left` is the one reading a client takes: a seat of the table whose entries carry no
-    signed settings, and never one that signed (a relay-forged leave for it is ignored)."""
-    entry = _unsigned_entry("a")
-    assert leavers.counts_as_left(_session(set()), entry)
-    assert not leavers.counts_as_left(_session({"a"}), entry), "a 2.1.3 seat signs its leaves: the relay's word is none"
-    assert not leavers.counts_as_left(_session(set()), _unsigned_entry("z")), "no seat of this table"
-    assert not leavers.counts_as_left(_session(set()), {**entry, "action": leavers.LEAVE}), "a signed leave is read by its signature"
+def _signed_session(claimed: set[str] = frozenset(), swapped: set[str] = frozenset()):
+    """A two-seat record with each seat's served entry really signed (v1: the create for `a`, the join for `b`), and the keys
+    to check them with. `claimed`: seats that also carry a settings claim (2.1.3 clients); `swapped`: seats whose entry
+    carries another signature than the v1 one (what a relay that dresses a 2.1.3 entry as a 2.1.2 one has to serve)."""
+    from conftest import _stable_of
+
+    from emporia import identity, wire
+    sid, at, players = "sess_proof", "2026-12-11T00:00:00+00:00", ["pa", "pb"]
+    joins = {}
+    for p in players:
+        stable = _stable_of(p)
+        payload = (wire.signed_session_create_payload(sid, stable, "emporia:blotto:v2", at, None) if p == "pa"
+                   else wire.signed_session_join_payload(sid, stable, at))
+        joins[p] = {"at": at, "stable_id": stable, "signature": identity.sign(payload, p) if p not in swapped else "ab" * 32}
+        if p in claimed:
+            joins[p]["settings"] = {"sha256": "0" * 64, "guards": [], "signature": "cd" * 32}
+    session = {"session_id": sid, "module_type": "emporia:blotto:v2", "participants": players,
+               "creation": {"creator": "pa", "joins": joins}, "payment_rules": {}}
+    return session, {p: identity.get_public_key_hex(p) for p in players}
 
 
-def test_signed_entries_take_an_unsigned_leave_of_a_2_1_2_seat_and_ignore_one_of_a_2_1_3_seat():
+def test_a_seat_is_proven_a_2_1_2_client_only_by_what_it_signed_itself():
+    """B-BIND-5: `game_settings.proven_unsigned`. A v1 entry that verifies, no claim and no act only a 2.1.3 client signs:
+    proven. A claim, an entry that is not the seat's signature (the strip attack that serves the v2 signature in the v1
+    place), or a witnessed act or confirmation in the log: refuted. No entry or key to read: unknown."""
+    gs = game_settings
+    session, keys = _signed_session()
+    assert gs.proven_unsigned(session, "pb", keys["pb"], [])[0] == gs.PROVEN
+    assert gs.proven_unsigned(session, "pa", keys["pa"], [])[0] == gs.PROVEN, "the creator's v1 create"
+    assert gs.proven_unsigned(session, "pb", None, [])[0] == gs.UNKNOWN
+    assert gs.proven_unsigned({**session, "creation": {}}, "pb", keys["pb"], [])[0] == gs.UNKNOWN
+    claimed, keys = _signed_session(claimed={"pb"})
+    assert gs.proven_unsigned(claimed, "pb", keys["pb"], [])[0] == gs.REFUTED
+    swapped, keys = _signed_session(swapped={"pb"})
+    assert gs.proven_unsigned(swapped, "pb", keys["pb"], [])[0] == gs.REFUTED, "the relay cannot make the v1 signature"
+    assert gs.proven_unsigned(session, "pb", keys["pb"], [{"sender": "pb", "action": "bid", "payload": {"witness": {}}}])[0] == gs.REFUTED
+    confirm = {"sender": leavers.LEAVE_SENDER, "action": leavers.CONFIRM, "payload": {"agent_id": "pb", "type": "emporia:rand-confirm:v1"}}
+    assert gs.proven_unsigned(session, "pb", keys["pb"], [confirm])[0] == gs.REFUTED
+    assert gs.proven_unsigned(session, "pb", keys["pb"], [{**confirm, "payload": {**confirm["payload"], "agent_id": "pa"}}])[0] == gs.PROVEN
+
+
+def test_a_client_counts_an_unsigned_leave_only_for_a_seat_proven_a_2_1_2_client():
+    """B-BIND-5: `leavers.counts_as_left` is the one reading a client takes."""
+    session, keys = _signed_session()
+    entry = _unsigned_entry("pb")
+    assert leavers.counts_as_left(session, entry, keys, [])
+    assert not leavers.counts_as_left(session, entry, {}, []), "no key to check its entry with: not counted"
+    assert not leavers.counts_as_left(session, _unsigned_entry("z"), keys, []), "no seat of this table"
+    assert not leavers.counts_as_left(session, {**entry, "action": leavers.LEAVE}, keys, []), "a signed leave is read by its signature"
+    for bad in (_signed_session(claimed={"pb"}), _signed_session(swapped={"pb"})):
+        assert not leavers.counts_as_left(bad[0], entry, bad[1], []), "a 2.1.3 seat's leave is never the relay's to claim"
+    witnessed = [{"sender": "pb", "action": "bid", "payload": {"witness": {"prev": "x", "seen": 1}}}]
+    assert not leavers.counts_as_left(session, entry, keys, witnessed), "claim stripped, but it signed a witnessed act"
+
+
+def test_signed_entries_take_an_unsigned_leave_of_a_proven_2_1_2_seat_and_ignore_the_others():
     """B-BIND-5: what a client decides to reveal from (`signed_end.signed_entries`)."""
     from emporia import signed_end
-    log = [{"genesis": True}, _unsigned_entry("a"), _unsigned_entry("b")]
-    got = signed_end.signed_entries("s", {}, {}, log, _session({"b"}))
-    assert [e["payload"]["agent_id"] for e in got] == ["a"]
-    assert signed_end.signed_entries("s", {}, {}, log) == [], "without the session it reads none"
+    session, keys = _signed_session()
+    log = [{"genesis": True}, _unsigned_entry("pb")]
+    got = signed_end.signed_entries("s", {}, keys, log, session)
+    assert [e["payload"]["agent_id"] for e in got] == ["pb"]
+    assert signed_end.signed_entries("s", {}, keys, log) == [], "without the session it reads none"
+    stripped = [*log, {"sender": "pb", "action": "bid", "payload": {"witness": {"prev": "x", "seen": 1}}}]
+    assert signed_end.signed_entries("s", {}, keys, stripped, session) == [], "a witnessed act refutes it"
+    swapped, keys2 = _signed_session(swapped={"pb"})
+    assert signed_end.signed_entries("s", {}, keys2, log, swapped) == []
 
 
 def test_a_mixed_table_of_three_with_a_2_1_2_leaver_finishes_without_a_clock_end_and_reads_unverified(relay, monkeypatch):  # noqa: F811
@@ -276,6 +332,7 @@ def test_a_mixed_table_of_three_with_a_2_1_2_leaver_finishes_without_a_clock_end
     old = tool_sessions._settings_claim
     monkeypatch.setattr(tool_sessions, "_settings_claim",
                         lambda aid, *a, **k: None if aid == t.agents[2] else old(aid, *a, **k))     # the third is a 2.1.2 client
+    t.confirms = False                      # a 2.1.2 client sends no closed-table confirmation (the others' are not needed here)
     t.open().deal()
     leaver = t.agents[2]
     assert game_settings.signed_by(rs.load_session(t.sid), t.agents[0]) and not game_settings.signed_by(rs.load_session(t.sid), leaver)
@@ -290,15 +347,16 @@ def test_a_mixed_table_of_three_with_a_2_1_2_leaver_finishes_without_a_clock_end
     assert all("unsigned leave" in f["detail"] for f in _unsigned_findings(report))
 
 
-def test_a_forged_unsigned_leave_of_a_2_1_3_seat_is_ignored_by_the_others_clients(relay):  # noqa: F811
-    """B-BIND-5: the relay logs its own word for a leave of a seat that signed settings. The other clients do not take the
-    seat as gone (they hold their secrets until the table is really over), and every reader FAILs the record."""
-    from emporia import signed_end
+@pytest.mark.parametrize("name", ["unsigned_leave_after_claim_stripped", "unsigned_leave_after_entry_swapped"])
+def test_a_forged_unsigned_leave_of_a_2_1_3_seat_with_its_claim_stripped_is_ignored_by_the_others_clients(relay, name):  # noqa: F811
+    """B-BIND-5, the strip attack: the relay serves a 2.1.3 player's entry without its settings claim (or dressed as a v1
+    entry with the v2 signature) and logs its own word for that player's leave. The other clients do not count the seat as
+    gone (it signed a confirmation and witnessed acts; its v1 signature is not on a dressed entry), and the reader FAILs."""
+    from emporia import identity
     played = F.honest(relay, F.AUCTION)
-    forged = F.forge(played, relay.chain, F.LEAVE_FIELDS["unsigned_leave_of_a_signed_player"])
+    forged = F.forge(played, relay.chain, F.LEAVE_FIELDS[name])
     session, log = forged.rec["session"], forged.rec["log"]
-    victim = next(e for e in log if leavers.is_unsigned_leave(e))["payload"]["agent_id"]
-    assert not leavers.counts_as_left(session, next(e for e in log if leavers.is_unsigned_leave(e)))
-    assert victim not in {e["payload"]["agent_id"] for e in signed_end.signed_entries(
-        session["session_id"], signed_end.commitments(session), {}, log, session)}
+    entry = next(e for e in log if leavers.is_unsigned_leave(e))
+    keys = {p: identity.get_public_key_hex(p) for p in session["participants"]}
+    assert not leavers.counts_as_left(session, entry, keys, log)
     assert F.read_game(forged.rec).verdict == F.FAIL

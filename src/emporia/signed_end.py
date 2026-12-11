@@ -146,7 +146,7 @@ def signed_entries(session_id: str, commits: dict[str, Any], keys: dict[str, Any
                 if key and named.get(stable) == who and leavers.signed_ok(session_id, e, key)[0]:
                     out.append(e)
                 continue
-            if session is not None and leavers.counts_as_left(session, e):     # a 2.1.2 seat's leave, the relay's word
+            if session is not None and leavers.counts_as_left(session, e, keys, log):     # a 2.1.2 seat's leave, the relay's word
                 out.append(e)
                 continue
             sender = e.get("sender") if e.get("sender") in commits else named.get(str(e.get("stable_id") or ""))

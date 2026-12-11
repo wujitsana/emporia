@@ -728,7 +728,7 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     # a leave the relay took on its own word (a 2.1.2 client's bare abandon): a failure when it names a seat that signs its
     # leaves, else the record is the relay's word for it and never "ok" (`leavers.unsigned_status`, B-LEAVE-6)
     try:
-        unsigned = leavers.unsigned_status(session, log)
+        unsigned = leavers.unsigned_status(session, log, keys)
     except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
         return FAIL, f"the record is malformed and cannot be checked ({type(exc).__name__}: {exc})"
     if unsigned is not None and unsigned[0] == FAIL:

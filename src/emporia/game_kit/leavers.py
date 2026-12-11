@@ -127,19 +127,20 @@ def is_any_leave(entry: Any) -> bool:
     return is_leave(entry) or is_unsigned_leave(entry)
 
 
-def counts_as_left(session: dict[str, Any], entry: Any) -> bool:
+def counts_as_left(session: dict[str, Any], entry: Any, keys: Any, log: list[dict[str, Any]] | None) -> bool:
     """The ONE reading a client takes before it lets an unsigned leave (`UNSIGNED_LEAVE`) release a secret or close a
-    phase: the entry is the relay's word for a 2.1.2 client's leave, and it counts only for a seat of this table whose
-    entries carry NO signed settings (`game_settings.signed_by`: a 2.1.3 client signs every leave it makes, so the relay
-    cannot claim one for it). A player's signed claim is the safe side of that reading: one the relay adds to a 2.1.2
-    player's entry only stops the leave from counting. A claim the relay strips from a 2.1.3 player's entry is the same
-    downgrade a 2.1.2 table already trusts the relay for, and the record reads "unverified" (`unsigned_findings`). A signed
-    leave is `is_leave`: the caller has checked its signature."""
+    phase: the entry is the relay's word for a 2.1.2 client's leave, and it counts only for a seat of this table that
+    `game_settings.proven_unsigned` PROVES a 2.1.2 client from what the seat itself signed (its entry verifies under the
+    key this client already checks its moves with, it carries no settings claim, and it has signed no act only a 2.1.3
+    client signs). A seat that is refuted or unknown never counts: the table waits for its clock instead. A signed leave is
+    `is_leave`: the caller has checked its signature. `keys`: `{seat: key}`, `log`: the log the entries were read from."""
     from emporia import game_settings
     if not is_unsigned_leave(entry) or not isinstance(entry.get("payload"), dict):
         return False
     who = str(entry["payload"].get("agent_id") or "")
-    return who in (session.get("participants") or []) and not game_settings.signed_by(session, who)
+    if who not in (session.get("participants") or []):
+        return False
+    return game_settings.proven_unsigned(session, who, (keys or {}).get(who), log)[0] == game_settings.PROVEN
 
 
 def unsigned_payload(agent_id: str, step: int) -> dict[str, Any]:
@@ -467,12 +468,15 @@ def _mark_findings(session: dict[str, Any], log: list[dict[str, Any]], v2: set[s
     return out
 
 
-def unsigned_findings(session: dict[str, Any], log: list[dict[str, Any]] | None) -> list[tuple[str, str, str]]:
+def unsigned_findings(session: dict[str, Any], log: list[dict[str, Any]] | None,
+                      keys: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
     """The findings `(check, status, detail)` about the leaves the relay took on its own word (`UNSIGNED_LEAVE`, a 2.1.2
     client's bare abandon): "unchecked" for each (the seat's leave, and the result it caused, are the relay's word: the
-    game reads "unverified", never "ok"), FAIL for one that names a player whose entries carry signed settings (a 2.1.3
-    client always signs its leave, so a leave of such a seat with no signature is the relay's forgery) or a name that is
-    no seat of the table. Nothing is found for a log with none. The ONE place that reads them."""
+    game reads "unverified", never "ok"), FAIL for one whose seat `game_settings.proven_unsigned` REFUTES as a 2.1.2 client
+    (a 2.1.3 client always signs its leave: its entries carry signed settings, its served entry is not its signature, or it
+    signed an act only a 2.1.3 client signs) or that is no seat of the table. A seat whose entry or key the record does not
+    give (`keys` None: a reader with no keys) is "unchecked" with the reason. Nothing is found for a log with none. The ONE
+    place that reads them."""
     from emporia import game_settings
     seated = list(session.get("participants") or [])
     out: list[tuple[str, str, str]] = []
@@ -482,18 +486,22 @@ def unsigned_findings(session: dict[str, Any], log: list[dict[str, Any]] | None)
         if who not in seated:
             out.append(("leave_unsigned", "fail", f"unsigned leave entry {i}: {who or 'an unnamed seat'} is not a seat "
                                                    "of this table"))
-        elif game_settings.signed_by(session, who):
-            out.append(("leave_unsigned", "fail", f"unsigned leave entry {i} names {who}, whose entries carry signed "
-                                                   "settings: a 2.1.3 client signs its leave, so a leave of that seat "
-                                                   "with no signature of its own is not one it made"))
+            continue
+        verdict, why = game_settings.proven_unsigned(session, who, (keys or {}).get(who), log)
+        if verdict == game_settings.REFUTED:
+            out.append(("leave_unsigned", "fail", f"unsigned leave entry {i} names {who}, who is not shown to be a 2.1.2 "
+                                                   f"client: {why}. A 2.1.3 client signs its leave, so a leave of that "
+                                                   "seat with no signature of its own is not one it made"))
         else:
-            out.append(("leave_unsigned", "unchecked", f"unsigned leave of {who}: {UNSIGNED_NOTE}"))
+            out.append(("leave_unsigned", "unchecked", f"unsigned leave of {who}: {UNSIGNED_NOTE}"
+                        + (f" ({why})" if why else "")))
     return out
 
 
-def unsigned_status(session: dict[str, Any], log: list[dict[str, Any]] | None) -> tuple[str, str] | None:
+def unsigned_status(session: dict[str, Any], log: list[dict[str, Any]] | None,
+                    keys: dict[str, Any] | None = None) -> tuple[str, str] | None:
     """`(status, why)` of the worst of `unsigned_findings` (a failure first), or None: the one reading `check_record` takes."""
-    found = unsigned_findings(session, log)
+    found = unsigned_findings(session, log, keys)
     for want in ("fail", "unchecked"):
         for _, status, why in found:
             if status == want:
@@ -549,7 +557,7 @@ def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys
         elif left_at is None or left_at <= joined:
             out.append(("leave_time", "fail", f"{who}'s leave is signed at {at}, not later than the join that seated "
                                               "it: a leave of a table that was still waiting, not of this one"))
-    out.extend(unsigned_findings(session, log))
+    out.extend(unsigned_findings(session, log, public_keys))
     relayed = {str((e.get("payload") or {}).get("agent_id") or "") for e in unsigned_leave_entries(log)
                if isinstance(e.get("payload"), dict)} & set(session.get("participants") or [])
     for who in relayed & set(signed):
