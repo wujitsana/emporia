@@ -26,7 +26,7 @@ from emporia.modules import tesseract as TS
 from emporia.modules import two_thirds as TT
 from emporia.relay_server import app
 from emporia.routes import standing as ST
-from tests.emporia_helpers import _leave_body, _signed_action_body
+from tests.emporia_helpers import _leave_body, _leave_body_v2, _signed_action_body
 from tests.test_games_griefing import BLOTTO, THIRDS, _abandon, _agents, _create, _hdr, _join, _leave, _wins
 
 pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
@@ -36,8 +36,10 @@ LONG_AGO = "2000-01-01T00:00:00+00:00"
 
 
 def _quit(client, sid, who):
-    """A seat leaves a started table through /abandon with its own signed leave (the unsigned one is refused)."""
-    return client.post(f"/sessions/{sid}/abandon", json=_leave_body(sid, who), headers=_hdr(who))
+    """A seat leaves a started table through /abandon with its own signed leave (the unsigned one is refused), as a 2.1.3
+    client does: the leave signs the step the table stands at."""
+    step = client.get(f"/sessions/{sid}", headers=_hdr(who)).json()["step_number"]
+    return client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(sid, who, step), headers=_hdr(who))
 
 
 @pytest.fixture

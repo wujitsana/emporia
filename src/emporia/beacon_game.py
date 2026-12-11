@@ -175,6 +175,13 @@ class BeaconGame:
         return SessionState(data={**state.data, "rand": r}, current_agent=state.current_agent,
                             step_number=state.step_number, metadata=state.metadata)
 
+    def binding_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, str]:
+        """`(fail, unbound)` about the answers in a signed log that name what they answer (Bargain's accept and decline,
+        Liar's dice's call): `fail` is why one names something other than what the log holds before it, `unbound` is
+        why one names nothing (a 2.1.2 client's answer: a relay could have swapped what it answers). The default has
+        no such move."""
+        return "", ""
+
     def first_to_move(self, data: dict[str, Any]) -> list[str] | None:
         """A declared `Public("first")`: the drawn mover (`to_move`), `[]` until the draw is stored and once nobody
         is waited on. None for a game that draws no first mover."""
@@ -581,9 +588,27 @@ def stored_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]]
     entries = [{**e, "sender": named[str(e.get("stable_id"))]}      # a player renamed since: the log keeps the old name
                if e.get("sender") not in players and str(e.get("stable_id") or "") in named else e for e in entries]
     try:
-        return hook(renamed(_data(session), moved_names(session)), entries)
+        data = renamed(_data(session), moved_names(session))
+        found = hook(data, entries)
+        if not found[0] and (bound := getattr(module, "binding_problem", None)) is not None and (why := bound(data, entries)[0]):
+            return why, found[1]       # a move that answers another one, and names a different one than the log holds
+        return found
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         return f"the stored moves cannot be read against the signed log ({exc})", 0
+
+
+def unbound_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]] | None) -> str:
+    """Why the answers in the signed log are not shown to answer what the record says they do, or "": an accept,
+    decline or call that names nothing it answers (a client before 2.1.3 signed none), so a relay could have swapped
+    the move it answers. "" for a game with no such move or no log given. Read as "unchecked", never a failure."""
+    bound = getattr(module, "binding_problem", None)
+    if bound is None or log is None:
+        return ""
+    entries = [e for e in log if isinstance(e, dict) and not e.get("genesis")]
+    try:
+        return bound(renamed(_data(session), moved_names(session)), entries)[1]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return ""
 
 
 def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | None,
@@ -781,6 +806,8 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
             return FAIL, why
         if status == UNCHECKED:
             said.append(why)
+    if tied is not None and (why := unbound_moves(module, session, log)):
+        said.append(why)
     if keys is None:
         said.append("the commitments' signatures were not checked (no keys): they are the relay's word")
     if unsigned_set:

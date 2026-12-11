@@ -66,7 +66,8 @@ async def dispute_delivery(session_id: str, req: rs.DisputeDeliveryRequest, requ
 
 class LeaveSessionRequest(BaseModel):
     at: str
-    signature: str   # Ed25519 over wire.signed_session_leave_payload()
+    signature: str   # Ed25519 over wire.signed_session_leave_payload(), or the v2 payload when `step` is given
+    step: int | None = None   # 2.1.3: the table's step the leaver saw, signed with it (a running table only)
 
 
 @router.post("/sessions/{session_id}/leave")
@@ -90,9 +91,12 @@ async def leave_session(session_id: str, req: LeaveSessionRequest, request: Requ
     if s["status"] != "waiting" and not running:
         raise HTTPException(409, f"This game is {s['status']}: only one not yet started can be left; "
                                  "/abandon ends it for everyone")
-    _check_leave_signature(session_id, caller, req.at, req.signature)
+    if req.step is not None and not running:
+        raise HTTPException(400, "A step is signed only with the leave of a table that has started; a table that "
+                                 "waits is left with the plain signed leave")
+    _check_leave_signature(session_id, caller, req.at, req.signature, req.step)
     if running:     # the signed leave is the seat's own act: the table's rules say what it does (`_leave_table`)
-        return await _leave_table(session_id, caller, req.at, req.signature)
+        return await _leave_table(session_id, caller, req.at, req.signature, req.step)
     now = datetime.now(UTC).isoformat()
     # Read and written under one lock, from the row as it is now: a join or a
     # start that landed since the load above is kept, not written over.
@@ -168,8 +172,11 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
             raise HTTPException(400, "A started game is left by the seat's own signed act, so that anyone holding the "
                                      "record can check who left: send `at` and `signature` (leave_session signs them), "
                                      "or POST /sessions/{id}/leave.")
-        _check_leave_signature(session_id, caller, at, signature)
-        return await _leave_table(session_id, caller, at, signature)
+        step = (req or {}).get("step")
+        if step is not None and (isinstance(step, bool) or not isinstance(step, int)):
+            raise HTTPException(400, "step is the whole number of the table's step the leave signs")
+        _check_leave_signature(session_id, caller, at, signature, step)
+        return await _leave_table(session_id, caller, at, signature, step)
 
     cancel_results = await _abandon(s, reason=f"abandoned by {caller}", by=caller)
     if cancel_results is None:
@@ -183,21 +190,25 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
     }
 
 
-def _check_leave_signature(session_id: str, caller: str, at: str, signature: str) -> None:
-    """The seat's own signed leave (`wire.signed_session_leave_payload`), 403 when it does not verify."""
+def _check_leave_signature(session_id: str, caller: str, at: str, signature: str, step: int | None = None) -> None:
+    """The seat's own signed leave (`wire.signed_session_leave_payload`, or with a `step` the v2 payload that signs
+    the step and that the table was running), 403 when it does not verify. A leave without a step is a 2.1.2
+    client's: accepted, and read as less by a verifier."""
     from emporia import wire
     from emporia.routes.agents import _signed_at
     _signed_at(at)
-    if not rs.AGENT_REGISTRY.verify_signature(caller, wire.signed_session_leave_payload(
-            session_id, rs.AGENT_REGISTRY.get_stable_id(caller) or "", at), signature):
+    stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
+    signed = (wire.signed_session_leave_payload(session_id, stable, at) if step is None
+              else wire.signed_session_leave_v2_payload(session_id, stable, at, step))
+    if not rs.AGENT_REGISTRY.verify_signature(caller, signed, signature):
         raise HTTPException(403, "the leave's signature does not verify against this agent's key")
 
 
-async def _leave_table(session_id: str, caller: str, at: str, signature: str) -> dict:
+async def _leave_table(session_id: str, caller: str, at: str, signature: str, step: int | None = None) -> dict:
     """The one path of a seat leaving a table that has started, for `/leave` (signed) and `/abandon`: under the table's
     move lock (a move and a leave never write one table at once), `finish._leave_running`. The answer keeps the keys
     an `abandon` answered before (`status`, `session_id`, `holds_released`, `message`) and adds what happened."""
-    done = await _one_move_at_a_time(_leave_running)(session_id, caller, at, signature)
+    done = await _one_move_at_a_time(_leave_running)(session_id, caller, at, signature, step)
     if done is None:
         raise HTTPException(409, "The session changed meanwhile — load it again.")
     if done.get("table") == LEFT_REFUSED:

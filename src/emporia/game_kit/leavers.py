@@ -106,8 +106,186 @@ def moves_only(log: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
     return None if log is None else [e for e in log if not is_leave(e)]
 
 
-def leave_payload(agent_id: str, stable_id: str, at: str, step: int) -> dict[str, Any]:
-    return {"agent_id": agent_id, "stable_id": stable_id, "at": at, "step": step}
+def leave_payload(agent_id: str, stable_id: str, at: str, step: int, running: bool = False) -> dict[str, Any]:
+    """The logged payload of a leave. `running` (with the step) marks a v2 leave: its signature covers the step and that
+    the table was running (`wire.signed_session_leave_v2_payload`); without it the signature is the 2.1.2 one."""
+    return {"agent_id": agent_id, "stable_id": stable_id, "at": at, "step": step,
+            **({"running": True} if running else {})}
+
+
+#: How far from a leave's signed `at` the relay's own clock may have been when it wrote the mark (a client signs, then
+#: sends): a mark that depends on the time (Tesseract's round) is accepted when it is the one any time within this
+#: many seconds of `at` gives.
+MARK_SKEW_S = 120
+
+
+#: What a relay that takes a leave signed with the table's step says on /health (2.1.3).
+HEALTH_FLAG = "signed_leave_steps"
+
+
+def signs_steps(health: Any) -> bool:
+    """Whether the relay with this /health answer takes a v2 leave. A client signs a v2 leave only for such a relay: a
+    2.1.2 relay verifies the v1 payload alone and would refuse it."""
+    return isinstance(health, dict) and health.get(HEALTH_FLAG) is True
+
+
+def _is_step(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _signed_leave_ok(sid: str, stable: str, at: str, pl: dict[str, Any], signature: Any, key: Any) -> tuple[bool, bool]:
+    """`(good, v2)`: whether `signature` is the player's over this leave's v2 payload (a logged `running` leave: the step
+    is signed) or its v1 one."""
+    from emporia import identity, wire
+    at_key = identity.signing_key_for(key, at)
+    if not at_key:
+        return False, False
+    if pl.get("running") is True and _is_step(pl.get("step")):
+        return identity.verify(wire.signed_session_leave_v2_payload(sid, stable, at, pl["step"]), signature or "",
+                               at_key), True
+    return identity.verify(wire.signed_session_leave_payload(sid, stable, at), signature or "", at_key), False
+
+
+def _place_problem(log: list[dict[str, Any]], entry: dict[str, Any], step: int) -> str:
+    """Why a v2 leave's signed step is not its place in the signed log, or "": the moves before it are signed with
+    their steps (a leave moves no step), so the step is the one after the last move before it and the one the next move
+    after it was signed at."""
+    moves = [e for e in log if isinstance(e, dict) and not e.get("genesis")]
+    at = next((i for i, e in enumerate(moves) if e is entry), None)
+    if at is None:
+        return ""
+    before = next((e for e in reversed(moves[:at]) if not is_leave(e) and _is_step(e.get("step_number"))), None)
+    after = next((e for e in moves[at + 1:] if not is_leave(e) and _is_step(e.get("step_number"))), None)
+    if step != (before["step_number"] + 1 if before else 0):
+        return f"it signs step {step}, and the move before it in the log leaves the table at another step"
+    if after is not None and after["step_number"] != step:
+        return f"it signs step {step}, and the move after it in the log was signed at step {after['step_number']}"
+    return ""
+
+
+def _orderable(value: Any) -> float | None:
+    """A mark's value as a number to place between two others: a whole number or a time, else None."""
+    from emporia import wire
+    if _is_step(value) or isinstance(value, float):
+        return float(value)
+    when = wire.when_of(value) if isinstance(value, str) else None
+    return None if when is None else when.timestamp()
+
+
+def _mark_agrees(mark: dict[str, Any], seen: list[dict[str, Any]]) -> bool:
+    """Whether the stored `mark` is what the game's rules give for the leave, `seen` being what they give at the times
+    around its signed `at` (`MARK_SKEW_S`). A field the same at every time must match exactly; one that moves with the
+    time (the round a seat left in, the time a phase opened) must lie between what the earliest and the latest time
+    give."""
+    same = [m for m in seen if set(m) == set(mark)]
+    if not same:
+        return False
+    for key, value in mark.items():
+        values = [m[key] for m in same]
+        if all(v == values[0] for v in values):
+            if value != values[0]:
+                return False
+            continue
+        placed, mine = [_orderable(v) for v in values], _orderable(value)
+        if mine is None or None in placed or not min(placed) <= mine <= max(placed):  # type: ignore[type-var]
+            return False
+    return True
+
+
+def _renamed_log(session: dict[str, Any], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from emporia import beacon_game
+    players, named = set(session.get("participants") or []), beacon_game.seats_by_stable_id(session)
+    return [{**e, "sender": named[str(e.get("stable_id"))]}
+            if e.get("sender") not in players and str(e.get("stable_id") or "") in named else e for e in entries]
+
+
+def _state_before(module: Any, session: dict[str, Any], prefix: list[dict[str, Any]],
+                  marks: dict[str, dict[str, Any]], step: int) -> Any:
+    """The table's state as the signed log leaves it before a leave: the module's own `state_at_leave` when it has one
+    (a game whose moves carry their own times), else the log replayed through the rules from the start on the stored
+    round. None when it cannot be rebuilt."""
+    from emporia import beacon_game
+    from emporia.module_sdk import SessionAction
+    data = (session.get("state") or {}).get("data") or {}
+    meta = (session.get("state") or {}).get("metadata") or {}
+    if (hook := getattr(module, "state_at_leave", None)) is not None:
+        return hook(data, meta, [e for e in prefix if not is_leave(e)], marks, step)
+    state = beacon_game.replay_start(module, session)
+    final = data.get("rand") or {}
+    if state is not None and not getattr(module, "REPLAY_WITH_RAND", False) and final.get("beacon_sig") \
+            and not (state.data.get("rand") or {}).get("beacon_sig"):
+        state = module.with_beacon(state, final.get("round"), final["beacon_sig"])
+    if state is None:
+        return None
+    player = replaying(module, list(session.get("participants") or []))
+    for e in prefix:
+        try:
+            state = player.apply_action(state, SessionAction(agent_id=e.get("sender", ""),
+                                                             action_type=e.get("action", ""),
+                                                             payload=e.get("payload", {}))).new_state
+        except Exception:  # noqa: BLE001 - a log that cannot be replayed gives no state to recompute a mark on
+            return None
+    return state
+
+
+def _mark_findings(session: dict[str, Any], log: list[dict[str, Any]], signed_v2: dict[str, dict[str, Any]],
+                   v1: set[str]) -> list[tuple[str, str, str]]:
+    """The findings about the marks `metadata.left` holds: each mark is the relay's word until the module's own
+    `seat_left` on the table as the signed log leaves it before the seat's leave, at the step and time the leave signed,
+    gives the same. A stored mark that differs FAILs; a seat of a game that plays on whose leave is not v2 (the step is
+    unsigned, so its place in the log is the relay's word) or whose state cannot be rebuilt is "unchecked": its mark
+    decides the result. A forfeit's mark is the signed step alone."""
+    from datetime import datetime
+
+    from emporia.module_sdk import MODULE_REGISTRY, InteractionModule, load_bundled_modules
+    out: list[tuple[str, str, str]] = []
+    stored = left_of((session.get("state") or {}).get("metadata"))
+    players = list(session.get("participants") or [])
+    load_bundled_modules()
+    cls = MODULE_REGISTRY.get(session.get("module_type"))
+    module = cls() if cls is not None else None
+    entries = _renamed_log(session, [e for e in log if isinstance(e, dict) and not e.get("genesis")])
+    gone: dict[str, dict[str, Any]] = {}
+    for i, e in enumerate(entries):
+        if not is_leave(e):
+            continue
+        pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+        who = str(pl.get("agent_id") or "")
+        mark = stored.get(who)
+        if mark is None or who in gone:
+            continue
+        plays_on = (module is not None and len(active(players, {KEY: gone})) >= 3
+                    and bool(module.PLAYS_ON_WITHOUT_A_SEAT))
+        if who in v1 or who not in signed_v2:
+            if plays_on and (len(mark) > 1 or type(module).seat_left is not InteractionModule.seat_left):
+                out.append(("leave_mark", "unchecked", f"{who}'s leave signs no step (a client before 2.1.3), so the "
+                                                       "mark that puts the seat out of the game is the relay's word"))
+            gone[who] = mark
+            continue
+        step = signed_v2[who]["step"]
+        want = {"step": step}
+        if plays_on:
+            state = _state_before(module, session, entries[:i], gone, step)
+            if state is None:
+                out.append(("leave_mark", "unchecked", f"{who}'s mark cannot be rebuilt from the signed log"))
+                gone[who] = mark
+                continue
+            try:
+                ts = datetime.fromisoformat(str(pl.get("at"))).timestamp()
+                seen = [{"step": step, **module.seat_left(state, who, ts + k * MARK_SKEW_S / 2)}
+                        for k in (-2, -1, 0, 1, 2)]
+            except Exception:  # noqa: BLE001 - a rule that cannot run on the rebuilt state gives no mark to compare
+                out.append(("leave_mark", "unchecked", f"{who}'s mark cannot be recomputed from the signed log"))
+                gone[who] = mark
+                continue
+            want = mark if _mark_agrees(mark, seen) else seen[2]
+        if mark != want:
+            out.append(("leave_mark", "fail", f"the record's mark for {who}'s leave is {mark}, and the signed leave "
+                                              f"and the signed log give {want}"))
+        else:
+            out.append(("leave_mark", "ok", f"{who}'s mark is what its signed leave gives"))
+        gone[who] = mark
+    return out
 
 
 def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys: dict[str, str],
@@ -116,13 +294,19 @@ def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys
     is nobody's word until the seat's own signed leave backs it: every seat in `metadata.left` must have a leave
     entry whose signature is its player's, every leave entry must be shown in `metadata.left`, and a forfeit
     (`outcome_type` "forfeit", or `forfeited_by`) must be one a signed leave of the losing seat caused and must name
-    the winner the rules give. `seats`: stable id -> seat. Nothing is found for a table nobody left."""
-    from emporia import identity, wire
+    the winner the rules give. `seats`: stable id -> seat. A leave must be later than its seat's signed join (a leave
+    signed at a waiting table, then joined again, is not a forfeit of the table that started), a v2 leave's signed step
+    must be its place in the log, and every field of a mark in `metadata.left` is recomputed from the signed leave
+    (`_mark_findings`). Nothing is found for a table nobody left."""
+    from emporia import wire
     sid = session["session_id"]
     meta = (session.get("state") or {}).get("metadata") or {}
     stored = left_of(meta)
+    joins = (session.get("creation") or {}).get("joins") or {}
     out: list[tuple[str, str, str]] = []
     signed: dict[str, int] = {}
+    v2: dict[str, dict[str, Any]] = {}
+    v1: set[str] = set()
     for i, e in enumerate(leave_entries(log)):
         pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
         who, stable, at = str(pl.get("agent_id") or ""), str(pl.get("stable_id") or ""), str(pl.get("at") or "")
@@ -135,14 +319,28 @@ def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys
             out.append(("leave_signature", "unchecked", f"leave entry {i}: no public key for {who}"))
             signed[who] = i
             continue
-        at_key = identity.signing_key_for(key, at)
-        good = bool(at_key) and identity.verify(wire.signed_session_leave_payload(sid, stable, at),
-                                                e.get("signature", ""), at_key)
+        good, is_v2 = _signed_leave_ok(sid, stable, at, pl, e.get("signature", ""), key)
         out.append(("leave_signature", "ok" if good else "fail",
                     f"leave entry {i} ({who}): " + ("signed by its player" if good else
                                                     "signature does not match what was logged")))
-        if good:
-            signed[who] = i
+        if not good:
+            continue
+        signed[who] = i
+        joined = wire.when_of(str((joins.get(who) or {}).get("at") or ""))
+        left_at = wire.when_of(at)
+        if joined is None:
+            out.append(("leave_time", "unchecked", f"{who}'s leave: the record carries no signed join to place it "
+                                                   "after, so it is not shown that it was not signed at a waiting table"))
+        elif left_at is None or left_at <= joined:
+            out.append(("leave_time", "fail", f"{who}'s leave is signed at {at}, not later than the join that seated "
+                                              "it: a leave of a table that was still waiting, not of this one"))
+        if is_v2:
+            if why := _place_problem(log, e, pl["step"]):
+                out.append(("leave_step", "fail", f"{who}'s signed leave: {why}"))
+            else:
+                v2[who] = pl
+        else:
+            v1.add(who)
     for who in stored:
         if who not in signed:
             out.append(("leave_signature", "fail", f"the record says {who} left the table, and its log holds no leave "
@@ -151,6 +349,7 @@ def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys
         if who not in stored:
             out.append(("leave_signature", "fail", f"the log holds {who}'s signed leave and the record does not show "
                                                    "the seat out"))
+    out.extend(_mark_findings(session, log, v2, v1))
     for end in [x for x in (declared, meta.get("clock_end")) if isinstance(x, dict)]:
         loser = end.get("forfeited_by")
         if end.get("outcome_type") != "forfeit" and not loser:

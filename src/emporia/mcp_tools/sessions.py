@@ -498,6 +498,15 @@ def _first_mover_not_drawn(module_type: Any, data: dict[str, Any]) -> bool:
         return False
 
 
+def _relay_signs_steps() -> bool:
+    """Whether this relay takes a leave that signs the table's step (`leavers.signs_steps`, /health)."""
+    from emporia.game_kit import leavers
+    try:
+        return leavers.signs_steps(ms.httpx.get(f"{ms._base()}/health", timeout=10).json())
+    except Exception:  # noqa: BLE001 - a relay that cannot say so is sent the leave as it always took it
+        return False
+
+
 @_relay_aware
 def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     """Leave a session. A waiting one (not started, one you joined): you leave freely, signed by you, so
@@ -553,9 +562,15 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
             )
         else:
             at = datetime.now(UTC).isoformat()     # a started game is left by the seat's own signed act
+            body = {"agent_id": aid, "at": at, "signature": ms.signing.sign(aid, "session-leave", session_id, aid, at)}
+            if s.get("status") == "active" and aid in players and isinstance(s.get("step_number"), int) \
+                    and _relay_signs_steps():       # signs the step it saw (2.1.3), only for a relay that takes it
+                step = s["step_number"]
+                body = {**body, "step": step,
+                        "signature": ms.signing.sign(aid, "session-leave-v2", session_id, aid, at, step)}
             r = ms._bearer_request(
                 "post", f"{ms._base()}/sessions/{_seg(session_id)}/abandon", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
-                json={"agent_id": aid, "at": at, "signature": ms.signing.sign(aid, "session-leave", session_id, aid, at)},
+                json=body,
             )
         d = r.json()
         return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)

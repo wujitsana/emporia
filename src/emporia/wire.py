@@ -472,6 +472,15 @@ def signed_session_leave_payload(session_id: str, stable_id: str, at: str) -> di
     return {"type": "emporia:session-leave:v1", "session_id": session_id, "stable_id": stable_id, "at": at}
 
 
+def signed_session_leave_v2_payload(session_id: str, stable_id: str, at: str, step: int) -> dict[str, Any]:
+    """2.1.3: a player leaving a game that is running, naming the table's step it saw (`step`: the moves made so far)
+    and that the table was running. The v1 leave signs neither, so a leave signed at a waiting table could be
+    replayed as a forfeit of a running one, and nothing signed fixed where in the game a seat left. The relay accepts
+    both (a 2.1.2 client signs v1); a verifier reads a v1 leave of a table with a seat that played on as unverified."""
+    return {"type": "emporia:session-leave:v2", "session_id": session_id, "stable_id": stable_id, "at": at,
+            "running": True, "step": int(step)}
+
+
 def signed_delete_payload(kind: str, item: str, stable_id: str, at: str) -> dict[str, Any]:
     """P192: a request to remove something — signed by whoever asks (its author,
     a moderator, the operator), kept with the gap it leaves, so a removal is

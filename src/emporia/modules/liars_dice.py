@@ -58,6 +58,21 @@ ACTIONS = ("bid", "liar")
 reveal_problem = rand_game.reveal_problem
 
 
+#: What a call of liar signs about the bid it calls (`LiarsDiceModule.fill_move`): the bid's number, quantity and face.
+BID_KEYS = frozenset({"bid", "quantity", "face"})
+
+
+def call_problem(last: dict[str, Any], payload: Any) -> str:
+    """Why a call of liar that names the bid it calls (`bid`, `quantity`, `face`) names another than `last`, the one on
+    the table, or "". A call that names nothing is a 2.1.2 client's: no refusal (the record then reads "unverified")."""
+    if not isinstance(payload, dict) or not (BID_KEYS & set(payload)):
+        return ""
+    if (payload.get("bid"), payload.get("quantity"), payload.get("face")) != (last["n"], last["quantity"], last["face"]):
+        return (f"you called bid {payload.get('bid')}, and the last bid on the table is bid {last['n']} "
+                f"({last['quantity']} x {last['face']}): read the table again and call that one")
+    return ""
+
+
 def draw(scope: str, seat: int, beacon_sig: bytes, s: bytes, n: int = MAX_DICE) -> list[int]:
     """Player `seat`'s first `n` dice, from the game's round and its own secret."""
     return [rand.uint(rand.priv(scope, seat, f"die:{j}", beacon_sig, s)) % FACES + 1 for j in range(n)]
@@ -242,6 +257,39 @@ revealing forfeits (-1).
 
     # ── moves ─────────────────────────────────────────────────────────────────
 
+    def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
+                  now_ts: float) -> dict[str, Any]:
+        """A call of liar names the bid it calls, as this client sees the table: `{"bid": n, "quantity": q, "face": f}`,
+        so a relay cannot swap the bid after the call is signed. The agent types nothing; a payload that already
+        names one is left alone."""
+        payload = super().fill_move(action_type, payload, data, now_ts)
+        bids = data.get("bids") or []
+        if action_type == "liar" and bids and not (BID_KEYS & set(payload)):
+            try:
+                last = bids[-1]
+                return {**payload, "bid": last["n"], "quantity": last["quantity"], "face": last["face"]}
+            except (KeyError, TypeError, AttributeError):
+                return payload
+        return payload
+
+    def binding_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, str]:
+        """`(fail, unbound)`: each logged call of liar names the last bid before it in the log (number, quantity and
+        face), or names none (a 2.1.2 client's)."""
+        bids: list[tuple[int, Any, Any]] = []
+        unbound = ""
+        for e in entries:
+            pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+            if e.get("action") == "bid":
+                bids.append((len(bids) + 1, pl.get("quantity"), pl.get("face")))
+            elif e.get("action") == "liar":
+                if not (BID_KEYS & set(pl)):
+                    unbound = ("the call of liar signed in the log names no bid (a client before 2.1.3), so the bid "
+                               "it calls rests on the relay's word")
+                elif not bids or (pl.get("bid"), pl.get("quantity"), pl.get("face")) != bids[-1]:
+                    return ("the call of liar signed in the log names a bid that is not the last one before it in "
+                            "the log: the bid was swapped after it was called"), unbound
+        return "", unbound
+
     def move_problem(self, data: dict[str, Any], move: Any) -> str:
         """Why `move` (a bid's payload) is not a legal bid now, or "" — asked by the tools before
         anything is signed, and by the relay when it arrives."""
@@ -295,6 +343,8 @@ revealing forfeits (-1).
             return (False, why) if why else (True, "")
         if not data["bids"]:
             return False, "There is no bid to call: the first player bids"
+        if why := call_problem(data["bids"][-1], action.payload):
+            return False, why
         return True, ""
 
     def apply_action(self, state: SessionState, action: SessionAction) -> SessionResult:

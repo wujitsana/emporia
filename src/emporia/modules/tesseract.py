@@ -388,6 +388,20 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         fl = flow(rand_game.ruled(state.data, state.metadata), now_ts)
         return {"epoch": int(fl["epoch"])}
 
+    def state_at_leave(self, data: dict[str, Any], metadata: dict[str, Any], entries: list[dict[str, Any]],
+                       marks: dict[str, dict[str, Any]], step: int) -> SessionState:
+        """The table as the signed log leaves it before a leave (`leavers._mark_findings`): the stored board with only
+        the seals and opens the log holds before it (each carries its own recorded time, which a replay would not
+        reproduce), and the marks of the seats that left earlier. `seat_left` reads the round it was in from this."""
+        kept = {(e.get("action"), str((e.get("payload") or {}).get("epoch")), str(e.get("sender", "")))
+                for e in entries if e.get("action") in ("seal", "open") and isinstance(e.get("payload"), dict)}
+        thin = {**data}
+        for key, action in (("seals", "seal"), ("opens", "open")):
+            thin[key] = {ep: {p: rec for p, rec in (by or {}).items() if (action, str(ep), p) in kept}
+                         for ep, by in (data.get(key) or {}).items()}
+        return SessionState(data=thin, current_agent="", step_number=step,
+                            metadata={**metadata, leavers.KEY: dict(marks)})
+
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
         if why := rand_game.int_config_problem(config, DEFAULTS, BOUNDS):
             return False, why
