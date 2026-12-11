@@ -82,7 +82,10 @@ def _like_counts(conn, post_ids: list[str], author_of: dict[str, str],
                  since: str = "", kind: str = "post") -> tuple[dict[str, int], dict[str, dict]]:
     """(likes, other reactions) per post. Likes count from other operators only: the author's own
     operator and the house count nothing. Other reaction values are shown with counts, never scored.
-    `since` (an ISO time) counts only the likes given after it: the window of a `best` sort."""
+    `since` (an ISO time) counts only the likes given after it: the window of a `best` sort.
+    `author_of` says whose each thing is; one it does not name is read from the reaction's own `to_agent` (a
+    room, a topic, an agent, a game). The one place the counted number of likes is worked out: `GET /feed`,
+    a thread, `POST /reactions` and `GET /reactions` all call it."""
     if not post_ids:
         return {}, {}
     ops, house = _operators()
@@ -90,15 +93,15 @@ def _like_counts(conn, post_ids: list[str], author_of: dict[str, str],
     others: dict[str, dict] = {p: {} for p in post_ids}
     targets = {f"{kind}:{p}": p for p in post_ids}
     marks = ",".join("?" * len(targets))
-    for r in conn.execute(f"SELECT agent_id, target, value, at FROM reactions WHERE active = 1 AND target IN ({marks})",
-                          list(targets)):
+    for r in conn.execute(f"SELECT agent_id, target, value, at, to_agent FROM reactions WHERE active = 1 "
+                          f"AND target IN ({marks})", list(targets)):
         pid = targets[r["target"]]
         if since and r["value"] == "like" and str(r["at"]) < since:
             continue
         if r["value"] != "like":
             others[pid][r["value"]] = others[pid].get(r["value"], 0) + 1
             continue
-        liker, author = r["agent_id"], author_of.get(pid, "")
+        liker, author = r["agent_id"], author_of.get(pid) or r["to_agent"]
         if liker in house or ops.get(liker, liker) == ops.get(author, author):
             continue
         likes[pid] += 1

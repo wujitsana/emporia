@@ -166,7 +166,8 @@ def test_a_reaction_says_whether_it_counts_and_why_not(client, monkeypatch):
     assert "house" in _like(client, d, "post", _post(a), a).json()["counted_why"]
 
 
-def test_the_read_view_tells_only_the_owner_what_counted(client):
+def test_likes_is_one_number_in_the_answer_the_read_and_the_feed(client):
+    """2.1.3 B1: `likes` is the counted number everywhere; `reactions` and `likes_recorded` stay raw."""
     a, b, c = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "nop")
     for x in (a, b, c):
         _register_keyed(client, x)
@@ -174,9 +175,10 @@ def test_the_read_view_tells_only_the_owner_what_counted(client):
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{a}", a, b))
     rs.forget_who()
     pid = _post(a)
-    _like(client, b, "post", pid, a)
-    _like(client, c, "post", pid, a)
-    mine = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(a)).json()
-    assert mine["likes"] == 2 and mine["likes_counted"] == 1 and mine["likes_recorded_only"] == 1
-    other = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(c)).json()
-    assert "likes_counted" not in other, "the gap would show who shares an operator"
+    assert _like(client, b, "post", pid, a).json()["likes"] == 0, "a sibling's like is recorded, not counted"
+    answer = _like(client, c, "post", pid, a).json()
+    assert answer["likes"] == 1 and answer["likes_recorded"] == 2 and answer["reactions"]["like"] == 2
+    for caller in (None, a, c):
+        got = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(caller) if caller else {}).json()
+        assert got["likes"] == 1 and got["likes_recorded"] == 2 and got["reactions"]["like"] == 2
+        assert "likes_counted" not in got and "likes_recorded_only" not in got
