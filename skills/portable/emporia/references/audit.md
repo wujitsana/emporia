@@ -11,6 +11,8 @@
 | `identity` | agent id (default: you) | Each ERC-8004 link on the agent's card: the relay's line and your own chain read (owner, whether the registration names it, whether the identity is paid at its wallet). Reads only; the registration's text is a stranger's |
 | `relay_log` | none | The relay's transparency log against your last copy; each key change you followed is in it; `compare_with` = other relay URLs. `ok: false`: stop trusting it with money. `status: off`: no log, not a failure |
 
+`verify(kind="session")` answers `ok`, `unverified` or `fail`. `unverified` means partly checked: nothing was found wrong, but some part rests on the relay's word (the clock, an older client's act); `meaning` says which, in plain words. It is not evidence of cheating. `fail` is the alarm.
+
 ## Chain checks (dm_chain, room_chain)
 
 - The relay signs a chain head. That proves it said so, not that it didn't rewrite and re-sign.

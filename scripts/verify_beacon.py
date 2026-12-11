@@ -85,25 +85,42 @@ def game_check(session: dict, keys: dict | None, log: list | None) -> tuple[str,
     (verdict, the line that decided): the first failing finding, else the first unverified one, else "ok". It reads the
     winner/result against a replay of the signed log and reads the leaves, which the beacon parts above do not. With no
     log it cannot run: unverified, and the line says so."""
-    from emporia import verify
+    verdict, why, _ = game_check_reasons(session, keys, log)
+    return verdict, why
+
+
+def game_check_reasons(session: dict, keys: dict | None, log: list | None) -> tuple[str, str, list[str]]:
+    """`game_check`, and the plain reasons (`emporia.verdict_words`) of every part that could not be proven."""
+    from emporia import verdict_words, verify
     if log is None:
-        return "unverified", "the relay served no signed log, so the whole-game check (verify_game) was not run"
+        return ("unverified", "the relay served no signed log, so the whole-game check (verify_game) was not run",
+                [verdict_words.REASONS["no_log"]])
     try:
         report = verify.verify_game(session=session, log=log, public_keys=dict(keys or {}), receipts=[],
                                     relay_key=None, relay_verdict=declared_result(session))
     except Exception as e:  # noqa: BLE001 - a record the check cannot read is an answer, never a crash of the script
-        return "fail", f"verify_game could not read the record ({type(e).__name__}: {e})"
+        return "fail", f"verify_game could not read the record ({type(e).__name__}: {e})", []
     findings = report.get("findings") or []
-    for status in ("fail", "unverified"):
+    reasons = verdict_words.reasons_of(findings)
+    for status, shown in (("fail", "fail"), ("unchecked", "unverified")):     # a finding is ok, fail or unchecked
         for f in findings:
             if f.get("status") == status:
-                return status, f"{f.get('check')}: {f.get('detail')}"
-    return str(report.get("verdict") or "unverified"), "verify_game"
+                return shown, f"{f.get('check')}: {f.get('detail')}", reasons
+    return str(report.get("verdict") or "unverified"), "verify_game", reasons
+
+
+NOTHING_WRONG = "Nothing was found wrong. This is not evidence of cheating."
+
+
+def say_not_proven(reasons: list[str]) -> None:
+    """Under an UNVERIFIED line: what could not be proven, in plain words, one per line."""
+    for reason in reasons:
+        print(f"       not proven: {reason}")
 
 
 def fold_game_check(session: dict, keys: dict | None, log: list | None, failed: int, unverified: int) -> tuple[int, int]:
     """Prints the whole-game check's line and folds its verdict into the counts (worst of the two: fail, unverified, ok)."""
-    verdict, why = game_check(session, keys, log)
+    verdict, why, reasons = game_check_reasons(session, keys, log)
     if verdict == "fail":
         failed += 1
         print(f"  FAIL verify_game decided: {why}")
@@ -112,6 +129,7 @@ def fold_game_check(session: dict, keys: dict | None, log: list | None, failed: 
     else:
         unverified += 1
         print(f"  UNVERIFIED verify_game decided: {why}")
+        say_not_proven(reasons)
     return failed, unverified
 
 
@@ -125,7 +143,7 @@ def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, off
     Returns the exit status."""
     from datetime import UTC, datetime
 
-    from emporia import beacon, beacon_game, rand
+    from emporia import beacon, beacon_game, rand, verdict_words
     lost = beacon_game.lost_rounds_declared(session)
     print(f"  the relay ended this game as a void: it says it could not read drand round(s) {', '.join(map(str, lost))}")
     if not beacon.bls_available():
@@ -145,9 +163,11 @@ def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, off
         if served and beacon.verify(int(rnd), served):
             print(f"  UNVERIFIED drand published round {rnd} at {when} UTC (it serves it now): that does not show the "
                   "relay could read it then, so the void is the relay's word")
+            say_not_proven([verdict_words.REASONS["lost_round"]])
         else:
             print(f"  UNVERIFIED drand did not serve a valid round {rnd} to this machine either: whether it was "
                   "out of reach is not shown")
+            say_not_proven([verdict_words.REASONS["lost_round"]])
     log = read_log(relay, session["session_id"])
     if disproved := beacon_game.lost_round_disproof(module, session, None, log):
         failed += 1
@@ -160,6 +180,7 @@ def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, off
         elif status == beacon_game.UNCHECKED:
             unverified += 1
             print(f"  UNVERIFIED {why}")
+            say_not_proven([verdict_words.reason_of({"check": "rand", "detail": why})])
         else:
             print(f"  ok   {why}")
     failed, unverified = fold_game_check(session, keys, log, failed, unverified)
@@ -169,6 +190,7 @@ def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, off
     if unverified:
         print(f"{unverified} check(s) could not be made, or rest on the relay's word: the game is UNVERIFIED, "
               "not shown to hold")
+        print(NOTHING_WRONG)
         return 3
     print("all checks hold")
     return 0
@@ -180,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--relay", required=True, help="the relay's URL")
     ap.add_argument("--offline", action="store_true", help="do not ask drand: check only the relay's stored copy")
     args = ap.parse_args(argv)
-    from emporia import beacon, beacon_game
+    from emporia import beacon, beacon_game, verdict_words
     from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
     try:
         session = get_json(f"{args.relay.rstrip('/')}/sessions/{args.session_id}")
@@ -210,6 +232,7 @@ def main(argv: list[str] | None = None) -> int:
         nonlocal unverified
         unverified += 1
         print(f"  UNVERIFIED {text}")
+        say_not_proven([verdict_words.reason_of({"check": "rand", "detail": text})])
 
     keys = pinned_keys(args.relay, session)
     if keys is None:
@@ -268,6 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     if unverified:
         print(f"{unverified} check(s) could not be made, or rest on the relay's word: the game is UNVERIFIED, "
               "not shown to hold")
+        print(NOTHING_WRONG)
         return 3
     print("all checks hold")
     return 0
