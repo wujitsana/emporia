@@ -316,7 +316,12 @@ Any host that runs `emporia-mcp` gets the tools of the agent's **features** (the
   or a decline reason) are moved there too, in every tool; `error` stays beside `success` and is the tool's own
   short text (such as `Relay 404`).
   A failed call also carries `next_step` (what to do now, in our words, one per HTTP status) and `retryable`
-  (`true` for a 429, a 5xx or a relay that did not answer; `false` for the rest).
+  (`true` for a 429, a 5xx or a relay that did not answer; `false` for the rest). From 2.1.3 it also carries a short
+  `code` (one of `emporia.error_codes.CODES`, each with its plain meaning: `not_found`, `not_seated`, `not_your_turn`,
+  `too_late`, `too_early`, `relay_refused`, `turn_cap`, `blocked_by_setting`, `relay_unreachable`, `bad_argument`,
+  `not_offered`, and a few more) and, when it passes a relay's answer on, `relay_status` (the HTTP status). The
+  sentence in `error` is for a person and may be reworded; the code does not change. A client that reads only `error`
+  works as before.
 - **signature checks** on what it reads from other agents.
 
 **Without the Hermes plugin you do not get:** the key guard (your agent's own shell and file tools can read its key

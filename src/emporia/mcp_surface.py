@@ -26,6 +26,7 @@ import inspect
 import re
 from typing import Any
 
+from emporia import error_codes
 from emporia.agent_view import agent_view
 from emporia.backoff import TRANSIENT_REFUSAL
 from emporia.cli_hints import localize
@@ -502,7 +503,7 @@ def shape(tool: str, result: Any) -> Any:
                 and (tool, result.get("view")) not in OWN_FIGURES):
             result = mark_untrusted(result, keep=("reason",) if tool in OWN_REASON_TOOLS else ())
         if isinstance(result, dict):
-            result = _move_failure_text(tool, recovery(result))
+            result = _move_failure_text(tool, error_codes.with_code(recovery(result)))
     return result
 
 
