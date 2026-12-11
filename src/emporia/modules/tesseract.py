@@ -755,17 +755,27 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
 
     def relay_word_problem(self, data: dict[str, Any], metadata: dict[str, Any]) -> str:
         """Why the record's draw is the relay's word in part (`beacon_game.check_record` then reads "unchecked"): a
-        round that closed with a seat that sealed nothing takes its drand round from the round's deadline, which
-        the relay's clock and the times it recorded decide; nothing a player signed fixes it. A table that
-        states the round rule (`metadata.seal_round`) and one that does not read the same."""
+        round that closed with a seat that sealed nothing (`silent`), or with a seat that sealed and never opened
+        (`late`), takes its drand round and who was out from the round's deadline, which the relay's clock and the
+        times it recorded decide; nothing a player signed fixes it (B-TURN-6, planned 2.1.4: until then such a
+        record reads unverified, so a signed open the relay took out of the log cannot pass as an honest timeout).
+        A table that states the round rule (`metadata.seal_round`) and one that does not read the same."""
         try:
-            silent = [str(e["epoch"]) for e in flow(data, INF)["epochs"] if e["silent"]]
+            epochs = flow(data, INF)["epochs"]
+            silent = [str(e["epoch"]) for e in epochs if e["silent"]]
+            late = [str(e["epoch"]) for e in epochs if e["late"]]
         except (KeyError, ValueError, TypeError, IndexError):
             return ""
-        if not silent:
-            return ""
-        return (f"round {', '.join(silent)} closed with a seat that sealed nothing, so its drand round comes from "
-                "the round's deadline: the relay's clock and recorded times decide it, not anything a player signed")
+        said = []
+        if silent:
+            said.append(f"round {', '.join(silent)} closed with a seat that sealed nothing, so its drand round comes "
+                        "from the round's deadline: the relay's clock and recorded times decide it, not anything a "
+                        "player signed")
+        if late:
+            said.append(f"round {', '.join(late)} closed with a seat that sealed and did not open, so who was out "
+                        "from then on comes from the round's deadline: the relay's clock and recorded times decide "
+                        "it, and an open the relay left out of the log reads the same")
+        return "; ".join(said)
 
     def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: every seal's round is later than the round before it, every open matches its seal and is

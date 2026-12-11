@@ -537,6 +537,27 @@ def move_signed(entry: dict[str, Any], key: Any, session_id: str) -> bool:
     return bool(at_key) and identity.verify(signed, entry.get("signature", ""), at_key)
 
 
+def step_problem(log: list[dict[str, Any]] | None) -> str:
+    """Why the signed step numbers of the log's moves are not exactly 0, 1, 2, ... in log order ("" when they are). Each
+    move signs the step it was made at, and a move is the only thing that advances a game's step: so a gap is a move
+    taken out of the log (the relay re-chains the hash chain after removing one, so the chain shows nothing), a repeat
+    or a swap is a log rearranged. A seat's signed leave is not a move: it has no step of its own (its payload names
+    the step the table was at) and does not advance the game's. A move with no step (before P144) is not read here."""
+    from emporia.game_kit import leavers
+    expected = 0
+    for e in log or []:
+        if not isinstance(e, dict) or e.get("genesis") or leavers.is_leave(e):
+            continue
+        step = e.get("step_number")
+        if step is None:
+            continue
+        if isinstance(step, bool) or not isinstance(step, int) or step != expected:
+            return (f"the log's moves are not consecutive: the move after {expected} earlier one(s) is signed for step "
+                    f"{step!r}, not {expected}: a move was taken out of the log, repeated or moved")
+        expected += 1
+    return ""
+
+
 def unsigned_move(session: dict[str, Any], log: list[dict[str, Any]], keys: Mapping[str, Any]) -> tuple[str, str]:
     """`(status, why)`, `("", "")` when every move in the log is its player's signature: the stored moves are tied to
     the log (`stored_moves`), so a log entry that is not its player's signature leaves them tied to the relay's word.
@@ -546,6 +567,8 @@ def unsigned_move(session: dict[str, Any], log: list[dict[str, Any]], keys: Mapp
     from emporia.game_kit import leavers
     players, named = set(session.get("participants") or []), seats_by_stable_id(session)
     signed_era = bool((session.get("creation") or {}).get("joins"))
+    if why := step_problem(log):
+        return FAIL, why
     for i, e in enumerate(x for x in log if isinstance(x, dict) and not x.get("genesis")):
         if leavers.is_leave(e):
             continue
@@ -614,11 +637,18 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     return found
 
 
+def relay_word_void(declared: dict[str, Any]) -> bool:
+    """A void no player asked for: the relay's own (a round it could not read, or a game an older relay voided and
+    this one settled later). Recomputing cannot tell it from a lie: a round unreadable for hours may be readable later."""
+    return declared.get("termination") == "void" and not declared.get("voided_by")
+
+
 def lost_round_end_declared(session: dict[str, Any], published: dict[str, Any] | None = None) -> bool:
-    """Whether the record ends in a void for a round the relay could not read (`beacon_lost`): in the result given,
-    the session's outcome, or the stored clock end."""
+    """Whether the record ends in a void the relay alone declared (`relay_word_void`: for a round it could not read,
+    marked `beacon_lost` or not: a relay that leaves the key out is not let out of this): in the result given, the
+    session's outcome, or the stored clock end."""
     state = session.get("state") or {}
-    return any(isinstance(x, dict) and x.get("beacon_lost") is not None
+    return any(isinstance(x, dict) and (x.get("beacon_lost") is not None or relay_word_void(x))
                for x in (published, session.get("outcome"), (state.get("metadata") or {}).get("clock_end"),
                          (state.get("data") or {}).get("clock_end")))
 
@@ -674,6 +704,15 @@ def signed_commitments(session: dict[str, Any]) -> tuple[dict[str, dict[str, Any
     return by_player, alias, None
 
 
+def configured_seats(module: Any, session: dict[str, Any]) -> int:
+    """How many seats the game's settings say it waits for (`module.seats(config)`), 0 for a game that names none or
+    settings the module cannot read: a played game with fewer players than that had a seat taken out of its record."""
+    try:
+        return int(module.seats(session.get("config") or {}))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None,
                published: dict[str, Any] | None, log: list[dict[str, Any]] | None = None) -> tuple[str, str]:
     """`emporia:rand:v1`: the draws were what nobody could choose, and the published result follows."""
@@ -684,7 +723,7 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     sid = session["session_id"]
     if session.get("status") not in ("completed", "abandoned"):
         return UNCHECKED, "the game is not over, so its secrets are not revealed yet"
-    if len(players) < module.MIN_PARTICIPANTS:
+    if len(players) < max(module.MIN_PARTICIPANTS, configured_seats(module, session)):
         if moves_recorded(data):
             return FAIL, "moves are recorded for a game with fewer players than it needs: a player was left out"
         return UNCHECKED, "the game ended before it started, so nothing was drawn"
@@ -769,6 +808,8 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     ruled = rand_game.ruled(checked, (session.get("state") or {}).get("metadata"))
     if why := _drawn_problem(module, ruled, players, renamed(published, moved),
                              {**session, "outcome": renamed(session.get("outcome"), moved)}):
+        return FAIL, why
+    if why := step_problem(log):             # a move taken out of the log, with the state, stays in the chain
         return FAIL, why
     tied = stored_moves(module, session, log)
     if tied is not None and tied[0]:

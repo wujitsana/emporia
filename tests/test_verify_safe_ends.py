@@ -70,7 +70,9 @@ def test_a_game_the_sweep_ended_on_the_clock_still_verifies_and_its_data_is_the_
     assert "clock_end" not in s["state"]["data"] and s["state"]["data"]["pending"] == before["pending"]
     assert _replayed_equals_stored(client, sid, agents)
     verdict, bad = _verdict(client, sid, agents)
-    assert verdict == "ok", bad
+    # 2.1.3 (review finding 1): the clock end is the relay's word (nothing a player signed says who ran out of time),
+    # so an honest timeout reads unverified, never ok; nothing fails
+    assert verdict == "unverified" and not bad, bad
 
 
 def test_a_game_that_waited_for_a_round_and_then_ended_on_the_clock_still_verifies(client, monkeypatch):
@@ -92,7 +94,7 @@ def test_a_game_that_waited_for_a_round_and_then_ended_on_the_clock_still_verifi
     _sweep()
     assert rs.load_session(sid)["status"] == "completed"
     verdict, bad = _verdict(client, sid, agents)
-    assert verdict == "ok", bad
+    assert verdict == "unverified" and not bad, bad       # 2.1.3 (review finding 1): a clock end is the relay's word
 
 
 def test_a_game_beacon_resettle_settled_keeps_its_end_in_metadata_and_nothing_in_data(client):
