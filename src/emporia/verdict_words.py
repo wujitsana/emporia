@@ -29,6 +29,7 @@ REASONS: dict[str, str] = {
     "leave_mark": "when a player left the table rests on the relay's word",
     "leave_signature": "a player's leave could not be matched to their key",
     "leave_time": "a player's leave could not be placed in time against their join",
+    "leave_unsigned": "a player using an older client (2.1.2) left a running table without a signed leave; the relay's word that they left",
     "round_proof": "a round proof could not be checked against its player's key",
     # refined causes
     "lost_round": "the relay ended the game because it could not read a random-number round; only the relay saw that",
