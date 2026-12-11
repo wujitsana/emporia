@@ -719,9 +719,18 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   the game is finished, the clock ended it against THIS seat in a game of two, and its own record shows it first read the head the
   table waited on at least `rand.CLIENT_TURN_LEAD_ROUNDS` (20 rounds, 60 s) before the end, counted from the move limit
   (`mcp_tools.sessions.lapse_problem`). A seat that was shown its turn late, or whose machine holds no record of the head, signs
-  nothing: the record stays "unverified", which is the truth. The client sends it only to a relay whose `/health` says `lapses`.
+  nothing: the record stays "unverified", which is the truth. And the seat never TRIED to act: the client keeps, in its own record
+  of the game (the kept-secret file `turn_witness.owes` also reads), every act it ATTEMPTED to send (`{step, kind, at}`,
+  `turn_witness.note_attempt`), written BEFORE the request goes out, whatever the answer; every act path writes it (a move or
+  reveal through the tools or the SDK's `submit_action`, which the bridge's auto-reveal also uses; a leave or abandon; a
+  confirmation; a round proof). It signs no lapse when that record holds an attempt of a move, a reveal or a leave at or after the
+  step the table waited on, when it holds a relay receipt at or after it, or when the record, its `attempts` list or its receipts
+  are missing or cannot be read (`turn_witness.attempt_problem`): a relay that dropped, refused or never answered the seat's act must
+  not be turned into "the miss was its own" (receipts exist to catch exactly that). The list starts at the first read of the table
+  (`note_head`). A confirmation and a round proof are kept but are never the awaited act. The client sends the lapse only to a relay
+  whose `/health` says `lapses`.
 - **Enforced by:** client.
-- **Code:** `mcp_tools/sessions.py` (`lapse_problem`, `_sign_lapse`), `autoreveal.py` (`sign_lapse`, `frame`), `plugins/platforms/emporia/bridge.py`.
+- **Code:** `turn_witness.py` (`note_attempt`, `attempt_problem`), `mcp_tools/sessions.py` (`lapse_problem`, `_sign_lapse`), `mcp_tools/moves.py`, `mcp_tools/turns.py` (`_kept_receipts`), `agent_sdk.py`, `autoreveal.py` (`sign_lapse`, `frame`), `plugins/platforms/emporia/bridge.py`.
 - **Status:** holds (a seat whose own record is missing signs none, so a timeout of an agent that was not running reads "unverified")
 
 ## Withholding and forfeits

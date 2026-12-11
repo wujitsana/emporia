@@ -165,15 +165,63 @@ def test_a_client_signs_a_lapse_only_when_the_miss_was_its_own():
     sess = {"status": "completed", "participants": ["A", "B"],
             "outcome": {"winner": "B", "outcome_type": "won", "termination": "timeout"},
             "state": {"data": {"move_time_limit_s": 600}, "metadata": {}}}
-    now = 10_000
-    assert tools.lapse_problem(sess, "A", now - 200, now) == ""                  # k = 200 rounds, read at the start
-    assert tools.lapse_problem(sess, "A", now - 180, now) == ""                  # 20 rounds of the limit already gone: still its own
-    assert "too late" in tools.lapse_problem(sess, "A", now - 100, now)         # shown its turn with 100 rounds gone
-    assert "no record" in tools.lapse_problem(sess, "A", None, now)
-    assert tools.lapse_problem(sess, "B", now - 200, now)                        # the winner signs none
-    assert tools.lapse_problem({**sess, "status": "active"}, "A", now - 200, now)
-    assert tools.lapse_problem({**sess, "participants": ["A", "B", "C"]}, "A", now - 200, now)
-    assert tools.lapse_problem({**sess, "outcome": {**sess["outcome"], "termination": "forfeit"}}, "A", now - 200, now)
+    now, rec = 10_000, {"attempts": []}
+
+    def problem(s=sess, who="A", seen=now - 200, **kw):
+        return tools.lapse_problem(s, who, seen, now, kw.get("rec", rec), kw.get("step", 2), kw.get("receipts", []))
+    assert problem() == ""                                                       # k = 200 rounds, read at the start
+    assert problem(seen=now - 180) == ""                                         # 20 rounds of the limit gone: still its own
+    assert "too late" in problem(seen=now - 100)                                 # shown its turn with 100 rounds gone
+    assert "no record" in problem(seen=None)
+    assert problem(who="B")                                                      # the winner signs none
+    assert problem({**sess, "status": "active"})
+    assert problem({**sess, "participants": ["A", "B", "C"]})
+    assert problem({**sess, "outcome": {**sess["outcome"], "termination": "forfeit"}})
+
+
+def test_a_seat_that_tried_to_act_or_holds_a_receipt_or_keeps_no_record_signs_no_lapse():
+    """B-DUE-4: the rule that keeps a relay's censorship from reading as "the miss was its own". The client writes every act it
+    ATTEMPTED (`turn_witness.note_attempt`, before the request goes out, whatever the answer). It signs a lapse only when its
+    record holds no attempt of a move, a reveal or a leave at or after the step the table waited on, it holds no receipt at or
+    after it, and its record and receipts are there to be read. A record with no `attempts` list (never kept, or unreadable) and
+    an entry that is not one refuse; earlier attempts, a confirmation and a round proof do not."""
+    from emporia import turn_witness as tw
+    step = 2
+    never = {"attempts": [{"step": 0, "kind": "move", "at": 1.0}, {"step": 1, "kind": "move", "at": 2.0},
+                          {"step": 99, "kind": "confirm", "at": 3.0}, {"step": 99, "kind": "round-proof", "at": 3.0}]}
+    assert tw.attempt_problem(never, step, [{"step_number": 0}, {"step_number": 1}]) == ""       # truly never acted
+    assert tw.attempt_problem({"attempts": []}, step, []) == ""
+    for kind in tw.ACT_KINDS:                                    # an act the relay refused, dropped or never answered
+        assert tw.attempt_problem({"attempts": [{"step": 2, "kind": kind, "at": 1.0}]}, step, [])
+    assert tw.attempt_problem({"attempts": [{"step": 5, "kind": "move", "at": 1.0}]}, step, [])
+    assert tw.attempt_problem(never, step, [{"step_number": 2}])                                 # a receipt at the step
+    assert tw.attempt_problem(never, step, [{"step_number": 7}]) and tw.attempt_problem(never, step, [{"oops": 1}])
+    assert tw.attempt_problem(None, step, []) and tw.attempt_problem({}, step, [])               # no record: no lapse
+    assert tw.attempt_problem({"attempts": ["x"]}, step, []) and tw.attempt_problem({"attempts": "x"}, step, [])
+
+
+def test_every_attempt_is_kept_before_the_request_and_a_first_read_starts_the_record():
+    """B-DUE-4: `note_attempt` appends `{step, kind, at}` to the game's record (an unknown step blocks every lapse), keeps the
+    last 64, and never raises; the first read of the table (`note_head`) starts the list, so a seat that never acted has one."""
+    from emporia import turn_witness as tw
+    saved: dict = {}
+
+    class Store:
+        def __enter__(self):
+            return saved
+
+        def __exit__(self, *a):
+            return False
+    tw.note_attempt(Store, "move", 3, now=5.0)
+    tw.note_attempt(Store, "leave", None, now=6.0)
+    assert saved["attempts"] == [{"step": 3, "kind": "move", "at": 5.0}, {"step": tw.UNKNOWN_STEP, "kind": "leave", "at": 6.0}]
+    for n in range(100):
+        tw.note_attempt(Store, "confirm", n, now=float(n))
+    assert len(saved["attempts"]) == 64
+    tw.note_attempt(lambda: (_ for _ in ()).throw(OSError("unwritable")), "move", 1)       # never raises
+    fresh: dict = {}
+    tw.note_head(fresh, "ab" * 32, lambda: 10)
+    assert fresh["attempts"] == [] and tw.attempt_problem(fresh, 2, []) == ""
 
 
 # ── a real table ended on the clock ──────────────────────────────────────────────────────────────────────────

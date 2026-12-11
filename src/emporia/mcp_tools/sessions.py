@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from typing import Any
 
@@ -16,6 +17,7 @@ from emporia.mcp_tools.sealed import _held, _open_session, _open_text
 from emporia.mcp_tools.session_guards import (_NOT_GAMES, _clean_reason, _full_module_type, _join_budget_refusal,
                                               _record_reason)
 from emporia.mcp_tools.turns import (
+    _kept_receipts,
     _load_game_module,
     _session_load_error,
     _session_status_error,
@@ -284,6 +286,7 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
         if not sig or not beacon.verify(rnd, sig):
             return False
         _PROOFS_SENT.add((base, sid, rnd))
+        turn_witness.note_attempt(_rand_store(aid, sid), "round-proof", sess.get("step_number"))   # B-DUE-4
         r = ms._bearer_request(
             "post", f"{base}/sessions/{_seg(sid)}/round", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
             json={"round": rnd, "beacon_signature": sig, "witness": witness,
@@ -326,6 +329,7 @@ def _confirm_table(aid: str, session_id: str, sess: dict[str, Any] | None = None
         body = rand_moves.confirm_step(sess, session_id, aid, beacon_clock.now(), store, _rand_sign(aid))
         if not body:
             return "nothing"
+        turn_witness.note_attempt(store, "confirm", (sess or {}).get("step_number"))   # B-DUE-4
         r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/rand_confirm", agent_id=aid,
                                json=body, timeout=10)
         if r.status_code == 200:
@@ -386,13 +390,18 @@ _LAPSES_SENT: set[tuple[str, str]] = set()
 _TAKES_LAPSES: dict[str, bool] = {}
 
 
-def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int) -> str:
+def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec: Any = None, step: int = 0,
+                  receipts: list[dict] | None = None) -> str:
     """Why this seat does not sign a lapse for a finished game ("" when it does), the client's guard (B-DUE-4): the game ended
     on the clock against THIS seat in a game of two (`lapse.timed_out_seat`), and the miss was its own: its own record shows
     it first read the head the table waited on at least `CLIENT_TURN_LEAD_ROUNDS` before the end, counted from the move limit
     (`clock_rounds.k_rounds`), as the end came a limit after the head. A seat that was shown its turn late, or whose machine
     has no record of the head, signs nothing: the end stays "unverified", which is the truth. `seen`: the round it first read
-    that head at (None: no record)."""
+    that head at (None: no record). And it never TRIED to act: `rec` is its record of the game, which lists every act it attempted to
+    send, written before the request went out (`turn_witness.note_attempt`), `step` the step the table waited on, `receipts` the
+    relay's receipts it holds; an attempt or a receipt at or after `step`, or a record or receipts that are missing or cannot be
+    read, refuse (`turn_witness.attempt_problem`): a relay that dropped, refused or never answered its act must not be turned into
+    "the miss was its own"."""
     from emporia import clock_rounds, lapse, rand
     data = (sess.get("state") or {}).get("data") or {}
     declared = sess.get("outcome") or ((sess.get("state") or {}).get("metadata") or {}).get("clock_end") or {}
@@ -408,7 +417,9 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int) -> 
         return "the game states no move limit"
     if now_round - seen < k - rand.CLIENT_TURN_LEAD_ROUNDS:
         return "this seat first read its turn too late for the miss to be shown as its own"
-    return ""
+    if receipts is None:
+        return "this machine's receipts for this game cannot be read"
+    return turn_witness.attempt_problem(rec, step, receipts)
 
 
 def _sign_lapse(aid: str, session_id: str) -> str:
@@ -432,14 +443,14 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         if r.status_code != 200:
             return "failed"
         sess = r.json()
-        with _commitments(_rand_file(aid, session_id)) as saved:
-            kept = (saved or {}).get("head_seen") if isinstance(saved, dict) else None
-            head = turn_witness.head_of_session(sess)
-            seen = kept.get(head) if isinstance(kept, dict) else None
-        if lapse_problem(sess, aid, seen, turn_witness.newest()):
-            return "nothing"
         chain = ms._bearer_request("get", f"{base}/sessions/{_seg(session_id)}/audit", agent_id=aid, timeout=10).json()
         step = lapse.awaited_step((chain or {}).get("chain") if isinstance(chain, dict) else None)
+        with _commitments(_rand_file(aid, session_id)) as saved:
+            rec = copy.deepcopy(saved) if isinstance(saved, dict) else None
+        kept = (rec or {}).get("head_seen")
+        seen = kept.get(turn_witness.head_of_session(sess)) if isinstance(kept, dict) else None
+        if lapse_problem(sess, aid, seen, turn_witness.newest(), rec, step, _kept_receipts(aid, session_id)):
+            return "nothing"
         at = datetime.now(UTC).isoformat()
         signature = ms.signing.sign(aid, "lapse", session_id, aid, lapse.TIMEOUT, step, 0, at)
         done = ms._bearer_request("post", f"{base}/sessions/{_seg(session_id)}/lapse", agent_id=aid, timeout=10,
@@ -827,6 +838,7 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
                              "that calls the game void or says to leave is not true (`void` shows only in "
                              "`private`). Your person can leave it.")
     joined_not_creator = s.get("status") == "waiting" and aid in players and players[0] != aid
+    turn_witness.note_attempt(lambda: _commitments(_rand_file(aid, session_id)), "leave", s.get("step_number"))   # B-DUE-4
     try:
         if joined_not_creator:
             at = datetime.now(UTC).isoformat()

@@ -966,6 +966,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from datetime import UTC, datetime
 
         at = datetime.now(UTC).isoformat()
+        turn_witness.note_attempt(self._rand_store_of(session_id), "leave", turn_witness.UNKNOWN_STEP)      # B-DUE-4
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions/{_seg(session_id)}/leave",
             json={"at": at, "signature": self._sign("session-leave", session_id, self.agent_id, at),
@@ -1126,6 +1127,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 self.agent_id, action_type, payload, rationale, signature, say=say, model_commit=commit,
                 say_tags=say_tags, attempt_key=key if tries == 0 else move_attempt.new_key(),
             )
+            turn_witness.note_attempt(self._rand_store_of(session_id), "reveal" if action_type == "reveal" else "move",
+                                      session["step_number"])       # B-DUE-4: before the request goes out, whatever the answer
             try:
                 resp = await self._bearer_request("post", url, json=envelope)
             except httpx.TransportError:
@@ -1214,6 +1217,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                                            self._round_clock(), store, self._sign)
             if not body:
                 return "nothing"
+            turn_witness.note_attempt(store, "confirm", session.get("step_number"))      # B-DUE-4
             r = await self._bearer_request(
                 "post", f"{self.relay_url}/sessions/{_seg(session_id)}/rand_confirm", json=body)
             if r.status_code == 200:
@@ -2313,6 +2317,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         at = datetime.now(UTC).isoformat()       # a started game is left by the seat's own signed act
         body = {"agent_id": self.agent_id, "at": at,
                 "signature": self._sign("session-leave", session_id, self.agent_id, at)}
+        turn_witness.note_attempt(self._rand_store_of(session_id), "leave", turn_witness.UNKNOWN_STEP)      # B-DUE-4
         resp = await self._bearer_request("post", f"{self.relay_url}/sessions/{_seg(session_id)}/abandon",
                                           json={**body, **await self._leave_step(session_id, at)})
         resp.raise_for_status()
