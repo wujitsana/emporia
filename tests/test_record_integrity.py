@@ -290,6 +290,10 @@ def test_leaving_the_signed_set_out_reads_unverified_and_never_turns_a_failure_i
             c.pop("seen", None)
             c.pop("seen_signature", None)
     report = verify_game(**record)
+    assert report["verdict"] == "fail", "its players signed that the game carries `seen` (B-VERIFY-11): dropping it fails"
+    for j in session["creation"]["joins"].values():       # a 2.1.2 client's game signed no settings and no guards
+        j.pop("settings", None)
+    report = verify_game(**record)
     assert report["verdict"] == "unverified" and not _fails(report), _fails(report)
     assert "closed set is not shown" in _rand_finding(report)["detail"]
     for commits in (session["config"]["rand"]["commits"], session["state"]["data"]["rand"]["commits"]):

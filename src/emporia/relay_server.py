@@ -4179,6 +4179,9 @@ class CreateSessionRequest(BaseModel):
     # with it, optional: {seen, signature} over wire.signed_rand_seen_payload(...), the commitments already in (none yet);
     # a set that is not this table's is refused (409 table_changed).
     rand_seen: dict[str, Any] | None = None
+    # 2.1.3: the settings the creator signs the game under, `{sha256, guards}` (`game_settings.claim_of`), signed in
+    # `wire.signed_session_create_settings_payload`; without it the signature is the 2.1.2 one.
+    settings: dict[str, Any] | None = None
     # 2.1: the setup the creator declares it plays with (setup_snapshot.FIELDS). Its own word, never checked.
     setup: dict[str, Any] | None = None
 
@@ -4194,6 +4197,9 @@ class JoinSessionRequest(BaseModel):
     # with it, optional: {seen, signature} over wire.signed_rand_seen_payload(...), the commitments the joiner saw in;
     # a set that is not this table's is refused (409 table_changed: read the table and join again).
     rand_seen: dict[str, Any] | None = None
+    # 2.1.3: the settings the joiner signs the game under, `{sha256, guards}`, signed in
+    # `wire.signed_session_join_settings_payload`; without it the signature is the 2.1.2 one.
+    settings: dict[str, Any] | None = None
     # 2.1: the setup the joiner declares it plays with (setup_snapshot.FIELDS). Its own word, never checked.
     setup: dict[str, Any] | None = None
 
@@ -4374,6 +4380,8 @@ async def health(request: Request):
         # 2.1.3: a leave of a running table may sign the table's step (`wire.signed_session_leave_v2_payload`); a 2.1.2
         # relay verifies only the v1 leave, so a client sends the v2 one only where this is true
         "signed_leave_steps": True,
+        # 2.1.3: a create and a join may carry a signed settings claim (game_settings)
+        "settings_signing": True,
         # P291: what it runs beyond the core, the same field as on its card
         "relay_modules": _relay_modules(),
         # P276: DM content older than this many days is erased here (0: kept) — archive before then.
