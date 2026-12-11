@@ -21,12 +21,12 @@ from emporia.module_sdk import (
 from emporia.routes import beacon as beacon_route
 
 
-async def _round_out(module, state: SessionState) -> int | None:
+async def _round_out(module, state: SessionState, *, relay_only: bool = False) -> int | None:
     """The drand round `state` cannot go on without (`beacon_game.needed_round`: every game's, read from its
     declaration in one place) while this relay cannot read it: not published yet, or published and out of its reach.
     None once it is read, or when the game waits on no round. `state` carries the rounds already read
-    (`_with_beacon`)."""
-    rnd = needed_round(module, state)
+    (`_with_beacon`). `relay_only`: only a round the relay itself needs to go on (`needed_round`)."""
+    rnd = needed_round(module, state, relay_only=relay_only)
     if not rnd or await run_in_threadpool(beacon_route.signature, int(rnd)):
         return None
     return int(rnd)
@@ -91,7 +91,7 @@ async def _end_on_time(module, s: dict) -> str:
         state = SessionState.from_dict(s["state"])
         state = await _with_beacon(module, s["session_id"], state)   # a result on time needs the round
         now_ts = rand_game.now().timestamp()
-        rnd = await _round_out(module, state)
+        rnd = await _round_out(module, state, relay_only=True)    # a hold only for a round the relay needs
         held = bool(rnd) and beacon.available(rnd, rand_game.beacon_now(now_ts))
         if held:
             state = _hold_for_beacon(module, s, state, rnd, now_ts)    # unread: wait, the clocks stand still
@@ -110,6 +110,8 @@ async def _end_on_time(module, s: dict) -> str:
                                  "error": f"{type(e).__name__}: {e}"})
         return SKIPPED
     if not is_over:
+        if rnd and not module.HAS_CLOCK_PHASE and s["session_id"] not in _ROUND_WATCH:
+            _watch_round(s["session_id"])      # a wait a restart lost (B-HOLD-3): the sweep starts it again
         if module.HAS_CLOCK_PHASE:
             # a timer lost to a restart: announce what the clock opened, and watch the next deadline
             await _announce_clock_phase(s["session_id"])
@@ -256,7 +258,7 @@ async def _end_unoffered_games(limit: int) -> int:
 
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.routes.sessions.clocks import _CLOCK_WATCH, _announce_clock_phase, _watch_clock
+from emporia.routes.sessions.clocks import _CLOCK_WATCH, _ROUND_WATCH, _announce_clock_phase, _watch_clock, _watch_round
 from emporia.routes.sessions.constants import SERVICE_MODULE
 from emporia.routes.sessions.finish import _abandon, _finish_session, _store_clock_end
 from emporia.routes.sessions.rand_commits import _with_beacon

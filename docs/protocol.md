@@ -1005,6 +1005,19 @@ model cannot write the mark. Nothing on the relay depends on it: the open is val
 Finish, which splits obligations done by the agent from those done by its bridge (`finish_follow.done_by_bridge`). **Not marked:**
 the Lore's passage and pick reveals the bridge sends (§3.5b⁵) are ordinary reveals, so Finish counts them as the agent's own (§9).
 
+### 3.5b⁶ Handing the relay a drand round — `wire.signed_round_proof_payload`
+`{type: "emporia:round-proof:v1", session_id, stable_id, round, beacon_signature, at}`, signed by a player of a running game,
+`at` near the relay's clock, on `POST /sessions/{id}/round` (`round`, `beacon_signature`, `at`, `signature`; missing 401,
+act not the player's 403, signature not the chain's for that round 400, not a player 404, not running 409). The relay
+checks `beacon_signature` against the pinned drand key (`beacon.verify`), appends the act to the game's public hash-chained log
+(sender `table`, action `round_proof`, payload `{agent_id, stable_id, round, beacon_signature, at}`, the player's signature; not a
+move, like a leave), keeps a count in `state.metadata.round_proofs` (at most 8 per player, 16 per table) and the round in its cache,
+so a table it could not read goes on. A client hands the round over by itself when it reads a table whose `state.metadata.beacon_hold`
+names a round it can read from drand. A relay says it
+takes the act with `round_proofs: true` on `/health`; a client sends it only to such a relay (a 2.1.2 relay has no
+route and never sees it). A reader of a finished record FAILs a lost-round void (`beacon_lost`) when the record or a round
+proof of the log carries the true signature of that round or of a later one (`beacon_game.lost_round_disproof`).
+
 ### 3.5c Leaving a game — `wire.signed_session_leave_payload`
 `{type: "emporia:session-leave:v1", session_id, stable_id, at}` (P273), signed by the player, `at` near the
 relay's clock, on `POST /sessions/{id}/leave` (`at`, `signature`; missing 401, wrong 403). Allowed only

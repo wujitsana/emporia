@@ -228,6 +228,20 @@ def _seat(commit: Any) -> int:
     return seat if isinstance(seat, int) and not isinstance(seat, bool) and seat >= 0 else -1
 
 
+def round_proof_due(sess: dict[str, Any]) -> int | None:
+    """The round the relay says it is holding a running table for (`state.metadata.beacon_hold`, a round it published
+    and cannot read) while the served state stores no signature for it: the round a player that can read it from drand
+    hands the relay (B-LOST-4). None when the table is not held, or the relay holds the round already."""
+    from emporia import rand_game
+    if sess.get("status") != "active":
+        return None
+    hold = ((sess.get("state") or {}).get("metadata") or {}).get("beacon_hold")
+    rnd = hold.get("round") if isinstance(hold, dict) else None
+    if isinstance(rnd, bool) or not isinstance(rnd, int) or rnd < 1:
+        return None
+    return None if rand_game.has_sig(rand_game.session_data(sess), rnd) else rnd
+
+
 def get_beacon(rnd: int, relay_base: str | None = None, get: Callable[[str], dict | None] = beacon.http_get) -> str | None:
     """The verified signature of a round: the relay's cache first, then drand itself. A wrong value is
     simply refused, wherever it came from."""

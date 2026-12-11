@@ -4375,6 +4375,9 @@ async def health(request: Request):
         "schema_version": SCHEMA_VERSION,
         # a move sent with an `attempt_key` is made once here: the same key again reads its receipt (move_attempt)
         "attempt_keys": True,
+        # a player may hand it a drand round's signature (POST /sessions/{id}/round, `emporia:round-proof:v1`): a
+        # client sends that act only to a relay that says so (a 2.1.2 relay has no such route)
+        "round_proofs": True,
         # B-DRAW-6: a secret reveal may carry `answers`, the block hash of the log head its client read before sending it
         "reveal_answers": True,
         # 2.1.3: a leave of a running table may sign the table's step (`wire.signed_session_leave_v2_payload`); a 2.1.2

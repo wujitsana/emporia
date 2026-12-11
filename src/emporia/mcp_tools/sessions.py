@@ -244,11 +244,50 @@ def _rand_commit(aid: str, session_id: str, seat: int) -> dict[str, Any]:
     return rand_moves.commit(session_id, aid, seat, beacon_clock.now(), _rand_store(aid, session_id), _rand_sign(aid))
 
 
+#: Rounds this process handed a relay (relay, session, round), and whether a relay takes them (`/health`): once each.
+_PROOFS_SENT: set[tuple[str, str, int]] = set()
+_TAKES_ROUND_PROOFS: dict[str, bool] = {}
+
+
+def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
+    """B-LOST-4, with no agent step: a table this player plays that the relay holds for a round it cannot read, while
+    this machine reads that round from drand itself (verified), gets the round's signature in a signed act, sent only
+    to a relay whose `/health` says `round_proofs`. True when it was sent. Never raises: a failed hand-over changes
+    nothing about the game."""
+    from datetime import UTC, datetime
+
+    from emporia import beacon, rand_client
+    try:
+        rnd = rand_client.round_proof_due(sess)
+        sid = str(sess.get("session_id") or "")
+        if rnd is None or aid not in (sess.get("participants") or []) or (ms._base(), sid, rnd) in _PROOFS_SENT:
+            return False
+        base = ms._base()
+        if base not in _TAKES_ROUND_PROOFS:
+            health = ms._bearer_request("get", f"{base}/health", agent_id=aid, timeout=10).json() or {}
+            _TAKES_ROUND_PROOFS[base] = health.get("round_proofs") is True
+        if not _TAKES_ROUND_PROOFS[base]:
+            return False
+        sig = beacon.fetch(rnd, beacon.http_get)          # drand's own servers, not the relay that cannot read it
+        if not sig or not beacon.verify(rnd, sig):
+            return False
+        _PROOFS_SENT.add((base, sid, rnd))
+        at = datetime.now(UTC).isoformat()
+        r = ms._bearer_request(
+            "post", f"{base}/sessions/{_seg(sid)}/round", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
+            json={"round": rnd, "beacon_signature": sig, "at": at,
+                  "signature": ms.signing.sign(aid, "round-proof", sid, aid, rnd, sig, at)})
+        return r.status_code == 200
+    except Exception:  # noqa: BLE001 — a hand-over that fails is not a game's failure
+        return False
+
+
 def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
     """A Bargain v2 player's own hand, computed on this machine from its secret and the beacon. What `sess` shows of
     the game's draws (a gate, a board, an opening) is replaced, in place, by what this machine computed from the
     signatures it checked (`rand_client.checked_beacons`): a tool that goes on to read `sess` reads those."""
     from emporia import rand_client
+    _hand_over_round(aid, sess)          # a round the relay cannot read and this machine can (B-LOST-4)
     checked: dict[str, Any] = {}
     with _commitments(_rand_file(aid, sess.get("session_id", ""))) as saved:
         rec = dict(saved) if saved else None

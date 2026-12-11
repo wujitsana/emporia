@@ -285,7 +285,7 @@ class BeaconGame:
 # ── the round a table waits on (the relay's hold, its wakes and its lost-round end) ─────────────────────────────
 
 
-def needed_round(module: Any, state: SessionState) -> int | None:
+def needed_round(module: Any, state: SessionState, *, relay_only: bool = False) -> int | None:
     """The drand round the table cannot go on without right now, by the game's declaration, or None.
 
     * The round the relay must store now (`beacon_round`): a creation round until it is stored (dealt Blotto's field
@@ -296,14 +296,17 @@ def needed_round(module: Any, state: SessionState) -> int | None:
       its hand from it before its first move, though the relay reads it only to settle.
 
     The relay holds the players' clocks while this round is published and it cannot read it, tells the seats it
-    waits on when it lands, and ends the game with the stated void only if it stays out of reach for good. `state`
+    waits on when it lands, and ends the game with the stated void only if it stays out of reach for good. With
+    `relay_only` (the hold and the lost-round end, B-HOLD-5) only a round the relay itself needs to go on counts: the
+    second kind above is the players' to read (every player reads its hand from drand itself) and the relay reads it
+    to settle, so a table being played is neither held nor voided for it. `state`
     carries the rounds the relay could read already filled in (`_with_beacon`). A module that declares no draws keeps
     its own `beacon_round` when it commits (`USES_RAND`), else None."""
     draws = getattr(module, "DRAWS", None)
     if not isinstance(draws, Draws):
         return module.beacon_round(state) if getattr(module, "USES_RAND", False) else None
     rnd = module.beacon_round(state)
-    if rnd is not None or draws.read_at_start or not draws.commits:
+    if rnd is not None or draws.read_at_start or not draws.commits or relay_only:
         return rnd
     d = state.data
     if d.get("ended") or d.get("voided") or len(state.metadata.get("participants", [])) < module.seats(d):
@@ -560,7 +563,7 @@ def step_problem(log: list[dict[str, Any]] | None) -> str:
     from emporia.game_kit import leavers
     expected = 0
     for e in log or []:
-        if not isinstance(e, dict) or e.get("genesis") or leavers.is_leave(e):
+        if not isinstance(e, dict) or e.get("genesis") or leavers.not_a_move(e):
             continue
         step = e.get("step_number")
         if step is None:
@@ -610,14 +613,14 @@ def unsigned_move(session: dict[str, Any], log: list[dict[str, Any]], keys: Mapp
     the log (`stored_moves`), so a log entry that is not its player's signature leaves them tied to the relay's word.
     FAIL for a move whose signature does not hold (or one logged without the step and rationale it covers, in a game
     whose entries are signed); UNCHECKED for a move with no key to check it or from before signed entries. A seat's
-    signed leave is `verify`'s own check (`leavers.check_leaves`)."""
+    signed leave and a round proof are `verify`'s own checks (`leavers.check_leaves`, `check_round_proofs`)."""
     from emporia.game_kit import leavers
     players, named = set(session.get("participants") or []), seats_by_stable_id(session)
     signed_era = bool((session.get("creation") or {}).get("joins"))
     if why := step_problem(log):
         return FAIL, why
     for i, e in enumerate(x for x in log if isinstance(x, dict) and not x.get("genesis")):
-        if leavers.is_leave(e):
+        if leavers.not_a_move(e):
             continue
         sender = e.get("sender", "")
         if sender not in players:
@@ -691,6 +694,8 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
         found = _record_status(module, session, keys, published, log)
     except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
         return FAIL, f"the record is malformed and cannot be checked ({type(exc).__name__}: {exc})"
+    if lost_round_end_declared(session, published) and (why := lost_round_disproof(module, session, published, log)):
+        return FAIL, why
     if found is None:
         return found
     if found[0] != FAIL:      # the settings the record is checked under are signed by its players (game_settings)
@@ -730,6 +735,56 @@ def lost_round_end_declared(session: dict[str, Any], published: dict[str, Any] |
     return any(isinstance(x, dict) and (x.get("beacon_lost") is not None or relay_word_void(x))
                for x in (published, session.get("outcome"), (state.get("metadata") or {}).get("clock_end"),
                          (state.get("data") or {}).get("clock_end")))
+
+
+def lost_rounds_declared(session: dict[str, Any], published: dict[str, Any] | None = None) -> list[int]:
+    """The rounds the record's lost-round voids name (`beacon_lost`): in the result given, the session's outcome, or
+    the stored clock end."""
+    state = session.get("state") or {}
+    found: list[int] = []
+    for x in (published, session.get("outcome"), (state.get("metadata") or {}).get("clock_end"),
+              (state.get("data") or {}).get("clock_end")):
+        r = x.get("beacon_lost") if isinstance(x, dict) else None
+        if isinstance(r, int) and not isinstance(r, bool) and r >= 1 and r not in found:
+            found.append(r)
+    return found
+
+
+def lost_round_disproof(module: Any, session: dict[str, Any], published: dict[str, Any] | None = None,
+                        log: list[dict[str, Any]] | None = None) -> str:
+    """Why a lost-round void is disproved, or "" (B-LOST-3). A relay that ended the game because it "could not read"
+    round R is wrong when the record carries R's signature, or when a player handed the relay a verified signature of
+    R or of a later round, which the signed log keeps as a round proof (`leavers.ROUND_PROOF`, B-LOST-4: the chain was
+    being read while the relay claimed it was out of reach). A signature counts only when it verifies
+    against the chain's pinned key; the relay cannot make one."""
+    from emporia import beacon
+    data = _data(session)
+    lost_rounds = lost_rounds_declared(session, published)
+    held: list[tuple[str, int, str]] = []        # (where it came from, round, signature)
+    for lost in lost_rounds:
+        try:
+            mine = rand_game.stored_sig(data, lost)
+            if not mine and getattr(module, "creation_round", None) and module.creation_round(data) == lost:
+                mine = rand_game.sig_bytes(data)
+        except (ValueError, TypeError, AttributeError):
+            mine = b""          # a signature that is not hex is no proof (the record's own check says so)
+        if mine:
+            held.append(("the record", lost, mine.hex()))
+    from emporia.game_kit import leavers
+    for e in leavers.round_proof_entries(log):
+        pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+        if isinstance(pl.get("round"), int) and isinstance(pl.get("beacon_signature"), str):
+            held.append((f"a round proof of {pl.get('agent_id') or 'a player'} in the signed log", pl["round"],
+                         pl["beacon_signature"]))
+    for lost in lost_rounds:
+        for where, rnd, sig in held:
+            if (where == "the record" and rnd != lost) or (where != "the record" and rnd < lost):
+                continue
+            if beacon.verify(rnd, sig):
+                what = f"drand round {rnd}" if rnd == lost else f"drand round {rnd}, newer than round {lost},"
+                return (f"the relay ended this game as a void because it could not read drand round {lost}, and "
+                        f"{where} carries {what} with its true signature: the round was not out of reach")
+    return ""
 
 
 def _record_status(module: Any, session: dict[str, Any], keys: dict[str, str] | None,

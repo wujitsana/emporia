@@ -101,9 +101,67 @@ def leave_entries(log: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [e for e in log if is_leave(e)]
 
 
+#: A player's round proof (`wire.signed_round_proof_payload`, B-LOST-4) is logged the same way: sender `LEAVE_SENDER`,
+#: action `ROUND_PROOF`, payload `{"agent_id", "stable_id", "round", "beacon_signature", "at"}`, the player's own
+#: signature. Like a leave it is not a move (no step, no rationale), and a 2.1.2 verifier reads it as an entry it cannot
+#: match to a player: "unchecked", never a failure.
+ROUND_PROOF = "round_proof"
+
+
+def is_round_proof(entry: Any) -> bool:
+    return isinstance(entry, dict) and entry.get("action") == ROUND_PROOF and entry.get("sender") == LEAVE_SENDER
+
+
+def not_a_move(entry: Any) -> bool:
+    """An entry of the log that is a player's own signed act about the table and not a move: a leave, a round proof.
+    The one predicate the move checks (`step_problem`, `unsigned_move`, `stored_moves`, the replay) skip by."""
+    return is_leave(entry) or is_round_proof(entry)
+
+
+def round_proof_entries(log: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    return [e for e in log or [] if is_round_proof(e)]
+
+
+def round_proof_payload(agent_id: str, stable_id: str, round_no: int, beacon_signature: str, at: str) -> dict[str, Any]:
+    return {"agent_id": agent_id, "stable_id": stable_id, "round": round_no, "beacon_signature": beacon_signature,
+            "at": at}
+
+
+def check_round_proofs(session: dict[str, Any], log: list[dict[str, Any]], public_keys: dict[str, str],
+                       seats: dict[str, str]) -> list[tuple[str, str, str]]:
+    """The findings `(check, status, detail)` about the round proofs in the log: each must be the signature of the
+    player its payload names (a seat of this table) over `wire.signed_round_proof_payload`, and carry the chain's true
+    signature of its round. Nothing is found for a table with none."""
+    from emporia import beacon, identity, wire
+    sid = session["session_id"]
+    out: list[tuple[str, str, str]] = []
+    for i, e in enumerate(round_proof_entries(log)):
+        pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+        who, stable, at = str(pl.get("agent_id") or ""), str(pl.get("stable_id") or ""), str(pl.get("at") or "")
+        rnd, bsig = pl.get("round"), str(pl.get("beacon_signature") or "")
+        if seats.get(stable) != who or who not in (session.get("participants") or []):
+            out.append(("round_proof", "fail", f"round proof {i}: {who or 'an unnamed seat'} is not the player its "
+                                               "stable id names at this table"))
+            continue
+        key = public_keys.get(who)
+        if not key:
+            out.append(("round_proof", "unchecked", f"round proof {i}: no public key for {who}"))
+            continue
+        at_key = identity.signing_key_for(key, at)
+        good = bool(at_key) and isinstance(rnd, int) and not isinstance(rnd, bool) and identity.verify(
+            wire.signed_round_proof_payload(sid, stable, rnd, bsig, at), e.get("signature", ""), at_key)
+        if not good:
+            out.append(("round_proof", "fail", f"round proof {i} ({who}): its signature does not match what was logged"))
+        elif not beacon.verify(rnd, bsig):
+            out.append(("round_proof", "fail", f"round proof {i} ({who}): round {rnd}'s signature is not drand's"))
+        else:
+            out.append(("round_proof", "ok", f"round proof {i} ({who}): drand round {rnd}, signed by its player"))
+    return out
+
+
 def moves_only(log: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
-    """`log` without its leave entries (what the moves' own checks read)."""
-    return None if log is None else [e for e in log if not is_leave(e)]
+    """`log` without the entries that are not moves (leaves, round proofs): what the moves' own checks read."""
+    return None if log is None else [e for e in log if not not_a_move(e)]
 
 
 def leave_payload(agent_id: str, stable_id: str, at: str, step: int, running: bool = False,

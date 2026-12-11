@@ -38,6 +38,7 @@ _MODULES = (
     "sweeps",
     "finish",
     "lifecycle",
+    "round_proofs",
 )
 
 

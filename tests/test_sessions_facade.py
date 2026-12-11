@@ -22,6 +22,7 @@ ROUTES = [
     ("POST", "/sessions/{session_id}/action"), ("GET", "/sessions/{session_id}/state"),
     ("POST", "/sessions/{session_id}/confirm-delivery"), ("POST", "/sessions/{session_id}/dispute-delivery"),
     ("POST", "/sessions/{session_id}/leave"), ("POST", "/sessions/{session_id}/abandon"),
+    ("POST", "/sessions/{session_id}/round"),
 ]
 
 

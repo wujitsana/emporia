@@ -68,6 +68,9 @@ _OWN_HAND = ("before the end the relay serves nothing drawn that a player plays 
 _END_READ = ("the game's end needs no round its play had not read already: the move that ends the play ends it on "
              "rounds in, or on the table's round the play itself waited on")
 
+_NO_HOLD = ("the table's round is the players' to read and the relay reads it only to settle: until the play has ended "
+            "it holds no clock and voids nothing (B-HOLD-5; tests/test_beacon_hold.py, tests/test_beacon_relay_waits.py)")
+
 #: (item, case) -> {game: why the game cannot reach it}. Read by `_case`; a game not named must pass.
 CANNOT: dict[tuple[int, str], dict[str, str]] = {
     (1, "turn"): dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO), _NO_TURN),
@@ -76,6 +79,8 @@ CANNOT: dict[tuple[int, str], dict[str, str]] = {
     (4, "table"): {BLOTTO: _NO_COMMITS},
     (4, "turn"): dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO), _NO_TURN),
     (5, "draw"): dict.fromkeys((BARGAIN, AUCTION), _OWN_HAND),
+    (6, "late"): dict.fromkeys((BARGAIN, AUCTION), _NO_HOLD),
+    (6, "lost"): dict.fromkeys((BARGAIN, AUCTION), _NO_HOLD),
     (6, "late-end"): dict.fromkeys((BARGAIN, DICE, AUCTION, SPILLWAY, BLOTTO), _END_READ),
     (7, "commitment"): {BLOTTO: _NO_COMMITS},
 }
