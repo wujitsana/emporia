@@ -45,9 +45,13 @@ def scan_relays(
     from emporia.wire import post_verdict as wire_post_verdict
     if len(relays or []) > _MAX_SCAN_RELAYS:   # MCP review: each costs up to five reads
         return fail(f"name at most {_MAX_SCAN_RELAYS} relays per scan")
+    from emporia.mcp_tools.federation import named_relays_refusal
+    named, bad = named_relays_refusal(list(relays or []))
+    if bad:
+        return fail(bad)
     refused: dict[str, int] = {}
     targets = list(dict.fromkeys(u.rstrip("/") for u in
-                                 [ms.RELAY_URL, *ms._linked_relays(), *visits.allowed(), *ms._visits(), *(relays or [])]))
+                                 [ms.RELAY_URL, *ms._linked_relays(), *visits.allowed(), *ms._visits(), *named]))
     found: list[dict[str, Any]] = []
     skipped: dict[str, str] = {}
     for relay in targets:

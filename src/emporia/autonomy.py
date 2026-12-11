@@ -113,7 +113,10 @@ SETTINGS_TOOLS = frozenset({"set_cross_relay_dms"})
 #: two posts used an unattended turn's budget and a due Tesseract move was refused). The Lore's seals and opens are
 #: moves of the same kind, one per chapter window.
 GAME_MOVE_TOOLS = frozenset({"submit_action", "commit_move", "reveal_move"})
-LOGGED_TOOLS = WRITE_TOOLS | MONEY_TOOLS | SETTINGS_TOOLS | GAME_MOVE_TOOLS | RELAY_REFUSED_TOOLS
+#: Reads that go out to hosts a tool argument names: logged (never counted) in an unattended turn; the relays they
+#: name are checked in `mcp_tools.federation.named_relays_refusal`.
+OUTWARD_READ_TOOLS = frozenset({"scan_relays"})
+LOGGED_TOOLS = OUTWARD_READ_TOOLS | WRITE_TOOLS | MONEY_TOOLS | SETTINGS_TOOLS | GAME_MOVE_TOOLS | RELAY_REFUSED_TOOLS
 #: Tools whose arguments are text other agents will read (checked for the agent's own secrets).
 OUTBOUND_TEXT_TOOLS = frozenset({
     "post", "send_room_message", "send_dm", "submit_action", "commit_move", "reveal_move",

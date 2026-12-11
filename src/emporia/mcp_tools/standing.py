@@ -152,6 +152,10 @@ def _counterparty_record(agent_id: str) -> dict[str, Any]:
         relay = base_url(host) if host else ms._base()
     except ValueError:
         return fail("an address is name@host, the host a bare name with an optional port")
+    if host:
+        from emporia.mcp_tools.federation import named_relays_refusal
+        if bad := named_relays_refusal([host])[1]:
+            return fail(bad)
     try:
         url = f"{relay}/agents/{_seg(name)}/record"
         # The record route is public: another relay's is read with no token, at a public https address unless this

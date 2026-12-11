@@ -66,7 +66,11 @@ def check_relay_log(compare_with: str = "") -> dict[str, Any]:
     folder). A relay that keeps no log says so (`status: off`); that is its
     operator's choice, not a failure."""
     from emporia import logcheck
-    others = [u.strip().rstrip("/") for u in compare_with.split(",") if u.strip()] or None
+    from emporia.mcp_tools.federation import named_relays_refusal
+    others, bad = named_relays_refusal(compare_with.split(","))
+    if bad:
+        return fail(bad)
+    others = others or None
     # the operator's visit rules apply; a relay named here or by the relay is read at a public address only
     return logcheck.verify_relay(ms._base(), compare_with=others,
                                  get_for=lambda base: logcheck.fetch_getter(base, getter=ms._relay_get))

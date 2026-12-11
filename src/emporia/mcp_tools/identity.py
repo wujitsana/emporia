@@ -136,6 +136,10 @@ def agent_card(agent: str, passport: bool = False) -> dict[str, Any]:
     except ValueError:
         return fail("an address is name@host, the host a bare name with an optional port: no path, query or "
                          "userinfo")
+    if host:
+        from emporia.mcp_tools.federation import named_relays_refusal
+        if bad := named_relays_refusal([host])[1]:
+            return fail(bad)
     try:
         r = ms._relay_get(f"{relay}/agents/{_seg(agent_id)}/card", timeout=10)
     except Exception as e:  # noqa: BLE001 — an unreachable relay falls through to the backups and visits
