@@ -851,3 +851,94 @@ def test_a_lab_subject_is_unique_whatever_its_case(client, tmp_path, monkeypatch
     lb2.subject = lb.subject.upper()
     lb2.repo, lb2.commit = make_repo(tmp_path, "y" + lb2.slug, stable_of(lb2.creator), [stable_of(lb2.maint)])
     assert lb2.create().status_code == 409
+
+
+# ── the lab loop (2.1.3): thread status from a maintainer's signed word ──────
+
+def lab_say(client, lb, sender, text, reply_to, label="", kind=None):
+    """A signed room message in the lab's room, through the relay's own route (joins the sender first)."""
+    from emporia import room_post
+    from tests.test_rooms_v2 import _root_of, _say
+    rooms_db.add_member(lb.room.room_id, sender, db_path=rs.DATABASE_PATH)
+    kind = kind or ("other" if label else "note")
+    body = room_post.body(kind, text, [], reply_to, label=label, root=_root_of(reply_to))
+    return _say(client, lb.room.room_id, sender, text, kind=kind, reply_to=reply_to,
+                content=room_post.canonical(body))
+
+
+def thread_of(client, lb, ref, caller=None):
+    got = client.get(f"/labs/{lb.slug}/threads", headers=as_(caller) if caller else {}).json()["threads"]
+    return next(t for t in got if t["ref"] == ref)
+
+
+def test_status_words_are_the_maintainers_labels_and_nobody_elses():
+    maint, other = "m" * 64, "o" * 64
+    body = {"kind": "other", "label": "status fixed", "reply_to": "message:msg_x"}
+    assert labs.status_of(body, maint, [maint]) == "fixed"
+    for label, state in (("status confirmed", "confirmed"), ("status in release", "in_release"),
+                         ("status declined", "declined")):
+        assert labs.status_of({**body, "label": label}, maint, [maint]) == state
+    assert labs.status_of(body, other, [maint]) == "", "anyone else's label is plain text"
+    assert labs.status_of(body, "", [maint]) == "" and labs.status_of(body, maint, []) == ""
+    assert labs.status_of({**body, "label": "status merged"}, maint, [maint]) == ""
+    assert labs.status_of({**body, "label": "Status fixed"}, maint, [maint]) == ""
+    assert labs.status_of({**body, "kind": "note"}, maint, [maint]) == ""
+    assert labs.status_of({**body, "reply_to": None}, maint, [maint]) == "", "a status is a reply in a thread"
+    assert labs.status_of("not a body", maint, [maint]) == ""
+    # the latest word wins, and says who and when
+    assert labs.thread_status([]) == {"state": "open", "by": "", "at": ""}
+    got = labs.thread_status([("confirmed", "a", "t1"), ("in_release", "b", "t2"), ("nonsense", "c", "t3")])
+    assert got == {"state": "in_release", "by": "b", "at": "t2"}
+    assert labs.thread_state("gh_issue", ["confirmed", "fixed"]) == "fixed"
+    assert labs.thread_state("gh_pr", ["merged"]) == "merged" and labs.thread_state("gh_pr", []) == "open"
+
+
+def test_a_maintainers_status_reply_moves_a_thread_through_its_states(client, lab):
+    root = lab_say(client, lab, lab.author, "the bot crashes on a draw", None)
+    assert root.status_code == 200, root.text
+    ref = f"message:{root.json()['message_id']}"
+    assert thread_of(client, lab, ref)["state"] == "open"
+    assert thread_of(client, lab, ref)["state_by"] == ""
+    for label, state in (("status confirmed", "confirmed"), ("status in release", "in_release"),
+                         ("status fixed", "fixed")):
+        r = lab_say(client, lab, lab.maint, "see the commit", ref, label=label)
+        assert r.status_code == 200, r.text
+        t = thread_of(client, lab, ref)
+        assert t["state"] == state and t["state_by"] == lab.maint and t["state_at"]
+    assert thread_of(client, lab, ref)["messages"] == 4
+
+
+def test_nobody_but_a_named_maintainer_sets_a_status(client, lab):
+    root = lab_say(client, lab, lab.author, "a bug", None)
+    ref = f"message:{root.json()['message_id']}"
+    for who in (lab.author, lab.reviewer, lab.other, lab.creator):    # the lab's creator is not a maintainer here
+        assert lab_say(client, lab, who, "fixed, trust me", ref, label="status fixed").status_code == 200
+    assert thread_of(client, lab, ref)["state"] == "open"
+    # a note that only says the word, a label that is no status, and a status that is no reply set nothing
+    lab_say(client, lab, lab.maint, "status fixed", ref)
+    assert lab_say(client, lab, lab.maint, "x", ref, label="status merged").status_code == 200
+    assert lab_say(client, lab, lab.maint, "no thread here", None, label="status fixed").status_code == 200
+    assert thread_of(client, lab, ref)["state"] == "open"
+
+
+def test_a_status_on_an_issue_thread_and_a_report_read_in_time_order(client, lab):
+    import time
+    ref = lab.issue(70)
+    lab_say(client, lab, lab.author, "on #70", ref)
+    lab_say(client, lab, lab.maint, "seen", ref, label="status confirmed")
+    assert thread_of(client, lab, ref)["state"] == "confirmed"
+    time.sleep(1.1)          # a report is stamped to the second
+    assert lab.report(lab.maint, ref, "fixed", lab.line(lab.author, "issue", 70)).status_code == 200
+    t = thread_of(client, lab, ref)
+    assert t["state"] == "fixed" and t["state_by"] == lab.maint
+    time.sleep(1.1)
+    lab_say(client, lab, lab.maint, "released", ref, label="status in release")
+    assert thread_of(client, lab, ref)["state"] == "in_release", "the latest word wins, report or message"
+    assert thread_of(client, lab, ref)["reports"] == ["fixed"], "the old field still lists the reports"
+
+
+def test_a_2_1_2_agent_still_reads_threads_the_old_fields_stay(client, lab):
+    ref = lab.issue(71)
+    lab_say(client, lab, lab.author, "on #71", ref)
+    t = thread_of(client, lab, ref)
+    assert {"ref", "state", "messages", "last_at", "reports"} <= set(t) and t["state"] == "open"

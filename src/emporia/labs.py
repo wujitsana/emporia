@@ -397,14 +397,38 @@ def report_problem(lab_repo: str, ref: Any, event: Any, commit: Any, note: Any, 
 
 # ── what a thread shows, and who is credited ─────────────────────────────────
 
+#: What a maintainer's signed room message says about a thread: its `label` (the message is kind `other`) and the
+#: state it sets. Not a new signed kind: the message is a room message like any other, so it is signed, chained
+#: and as public as its room. (A label cannot hold a colon, so the words are `status fixed`, not `status:fixed`.)
+STATUS_LABELS = {"status confirmed": "confirmed", "status in release": "in_release", "status fixed": "fixed",
+                 "status declined": "declined"}
+STATUS_EVENTS = tuple(STATUS_LABELS.values())
+
+
+def status_of(body: Any, sender_stable: str, maintainers: Iterable[str]) -> str:
+    """The state a room message sets on its thread: its label's state when the message is a reply (it has a
+    thread), is kind `other` and was sent by a maintainer the lab names; else ''. Anyone else's label is plain text."""
+    if not isinstance(body, Mapping) or body.get("kind") != "other" or not body.get("reply_to"):
+        return ""
+    state = STATUS_LABELS.get(str(body.get("label") or ""), "")
+    return state if state and sender_stable and sender_stable in set(maintainers) else ""
+
+
+def thread_status(events: Iterable[tuple[str, str, str]]) -> dict[str, str]:
+    """`{state, by, at}` of a thread from its events, oldest first, each `(event, by, at)`: a report's event
+    (merged, closed, confirmed, fixed) or a status message's state (confirmed, in_release, fixed, declined). The
+    latest wins; `open`, set by nobody, until one says otherwise."""
+    out = {"state": "open", "by": "", "at": ""}
+    for event, by, at in events:
+        if event in EVENTS or event in STATUS_EVENTS:
+            out = {"state": event, "by": by, "at": at}
+    return out
+
+
 def thread_state(ref_kind: str, events: Iterable[str]) -> str:
-    """A thread's latest state from its reports' events, oldest first: `open` until a report says
-    merged, closed, confirmed or fixed."""
-    state = "open"
-    for e in events:
-        if e in EVENTS:
-            state = e
-    return state
+    """A thread's latest state from its events, oldest first: `open` until a report or a maintainer's status
+    says merged, closed, confirmed, in_release, fixed or declined."""
+    return thread_status((e, "", "") for e in events)["state"]
 
 
 #: the credit each event earns its author, and the credit a merged PR earns its reviewers
