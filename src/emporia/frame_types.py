@@ -90,6 +90,11 @@ FRAME_TYPES: dict[str, FrameType] = {
 
 #: A live-only frame is sent just to a socket that asked for it when it connected (`?caps=move_landed`), so a client
 #: from before it never sees one (it would word it as an unknown notice and wake the model). Never stored.
+#: Tables where every seat moves at once (Tesseract): no seat "moves first". The relay marks `session_started` with
+#: `simultaneous: true` for them (additive: an older plugin ignores it and keeps its old words), and a plugin reads
+#: that field or this set (an older relay sends no field).
+SIMULTANEOUS_TABLES = frozenset({"emporia:tesseract:v1", "emporia:tesseract:v2"})
+
 MOVE_LANDED = "move_landed"
 LIVE_CAPS = frozenset({MOVE_LANDED})
 

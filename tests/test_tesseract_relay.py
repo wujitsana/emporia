@@ -1209,6 +1209,7 @@ def test_a_table_that_fills_tells_every_seat_once_and_the_round_comes_from_the_p
     rnd = rand_game.game_round(commits, 3)
     assert session_data(rs.load_session(sid))["rand"]["round"] == rnd, "the players' commitments pick the round"
     assert all("current_agent" not in f or f["current_agent"] in names for _, f in started()), "no one is aimed at"
+    assert all(f.get("simultaneous") is True for _, f in started()), "every seat moves at once: the notice says so"
 
 
 def test_a_finished_practice_table_leaves_a_score_and_a_debrief_that_nothing_counts(w, monkeypatch):

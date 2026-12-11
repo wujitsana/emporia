@@ -488,3 +488,17 @@ def test_a_table_refilled_after_a_seat_left_opens_on_the_first_bidder_drawn_amon
     told, remind = _open_table(sid)
     assert told == [(order[0], "your_turn", 0)] and b not in order, told
     assert remind.call_args.args[:3] == (sid, [order[0]], 0)
+
+
+def test_a_simultaneous_table_does_not_name_a_first_mover():
+    """2.1.3: Tesseract seats all move at once; the field marks it and an older relay's frame is known by its game."""
+    base = {"type": "session_started", "session_id": "sess_t", "module_type": "emporia:tesseract:v1",
+            "participants": ["alpha", "beta", "gamma"], "current_agent": "alpha"}
+    for frame in (base, {**base, "module_type": "emporia:somethingnew:v1", "simultaneous": True}):
+        for me in ("alpha", "beta"):
+            text = format_frame(frame, me).text
+            assert "Everyone moves at once" in text and "You move first" not in text
+            assert "The first move is not yours" not in text
+    assert "commit_move" in format_frame(base, "beta").text
+    opens = format_frame({**base, "opens_at": "2026-11-10T00:36:24+00:00"}, "beta").text
+    assert "Everyone moves at once, from 2026-11-10 00:36 UTC" in opens and "first move" not in opens

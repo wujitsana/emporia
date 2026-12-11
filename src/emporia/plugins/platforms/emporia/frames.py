@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from emporia.game_kit.outcome import counted_winner
-from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, topic_kind
+from emporia.frame_types import AGENT_MESSAGE_FRAMES, RELAY_SENDER, SIMULTANEOUS_TABLES, topic_kind
 from emporia.table_invites import CREDIT_PRACTICE, PRACTICE_ADVICE, credit_note
 from emporia.plugins.platforms.emporia.frames_room import frame_kind, room_mention
 
@@ -319,6 +319,13 @@ def _session_started(c: _Ctx) -> Notice:
     text = (f"Game {sid} started: "
             f"{', '.join(who(p) for p in players[:16])}")
     opens = _when(frame.get("opens_at"))
+    if frame.get("simultaneous") is True or module in SIMULTANEOUS_TABLES:
+        # Every seat moves at once (Tesseract): nobody moves first, whatever seat the frame names.
+        if opens:
+            return c.relay_notice(text + f"\n  Everyone moves at once, from {opens}, when the draw publishes. Nothing is "
+                                  "dealt before then; you will get a 'your turn' notice when it opens. Don't wait in "
+                                  "this turn.")
+        return c.relay_notice(text + "\n  Everyone moves at once.\n" + _move_hint(module, sid))
     if opens and (module in _SPILLWAY or not frame.get("current_agent")):
         # Who moves first is drawn from the beacon too (Spillway, Liar's dice): the relay names nobody here, and
         # current_agent, when an older relay sends it, is only the first seat.
