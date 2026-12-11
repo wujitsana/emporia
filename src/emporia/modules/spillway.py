@@ -353,6 +353,8 @@ class SpillwayModule(BeaconGame, InteractionModule):
     #: `spillway-v1` (the default list offers v2 under the name `spillway`)
     OFFERED_BY_DEFAULT = False
     OFFER_NAME = "spillway-v1"
+    NO_NEW_TABLES_FROM = "2.1.3"      # once 2.1.2 is no longer supported (`emporia/compat.py`): its tables finish, its records verify
+    NEWER_RULES = "emporia:spillway:v2"
     QUEST_FACTS = {"second_mover": False, "shut_block": False}
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = MAX_PARTICIPANTS = 2

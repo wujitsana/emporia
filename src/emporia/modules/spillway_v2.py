@@ -264,6 +264,8 @@ class SpillwayModuleV2(S.SpillwayModule):
     #: The only default Spillway (offered as `spillway`); v1 is `spillway-v1` (`SpillwayModule.OFFER_NAME`).
     OFFERED_BY_DEFAULT = True
     OFFER_NAME = ""
+    NO_NEW_TABLES_FROM = None       # (v1's rule is not inherited)
+    NEWER_RULES = ""
     #: The drop's payload is filled from this player's private view (its own gate): the move path (`rand_moves.move_plan`)
     #: calls `fill_private` for these actions.
     FILLS_FROM_PRIVATE = ("drop",)
