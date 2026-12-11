@@ -316,7 +316,23 @@ class Lore:
                 **({"practice": f"counts toward nothing: {d.get('note')}"} if d.get("practice") else {})}
 
     # ── the juror's seal ─────────────────────────────────────────────────────────────────────────────
-    def vote(self, pick: str, reason: str = "", recap: str | None = None) -> dict[str, Any]:
+    @staticmethod
+    def reason_start(reason: str) -> str:
+        """The first five words of a reason, lowercased and stripped of punctuation: what a repeat is judged on."""
+        return " ".join(re.findall(r"[a-z0-9']+", reason.lower())[:5])
+
+    def _repeated_reason(self, chapter: str, reason: str) -> str:
+        """The earlier chapter whose reason this one opens like (its last three, kept on this machine), or ''. Reasons of
+        fewer than four words are never a repeat."""
+        mine = self.reason_start(reason)
+        if len(mine.split()) < 4:
+            return ""
+        for r in self.voice().get("reasons", [])[-3:]:
+            if r.get("first") == mine and r.get("chapter") != chapter:
+                return str(r.get("chapter"))
+        return ""
+
+    def vote(self, pick: str, reason: str = "", recap: str | None = None, confirm: bool = False) -> dict[str, Any]:
         """Pick the passage that best tells what happened, in the relay's voice. Seal a pick: one candidate's post id,
         or `none` (no passage here belongs in the lore). `reason`: at most 140
         characters, shown with your pick once it is opened (untrusted text for readers). Jurors, and an alternate that
@@ -333,10 +349,20 @@ class Lore:
             return {"success": False, "error": f"reason: at most {C.MAX_REASON} characters"}
         if recap not in (None, "up", "down"):
             return {"success": False, "error": "recap: up, down or null"}
+        if (was := self._repeated_reason(d["chapter"], reason)) and not confirm:
+            return {"success": False, "sealed": False,
+                    "flags": [{"rule": "repeated_reason", "why": f"your reason opens with the same five words as the one you "
+                               f"gave in chapter {was}"}],
+                    "note": "nothing was sealed: say what is true of this pick, or call again with confirm=True if it "
+                            "really is the same reason"}
         nonce = commit_reveal.new_nonce()
         status, r = self._seal(d["chapter"], "pick", C.pick_commitment(pick, reason, recap, nonce), d["relay_id"])
         if status != 200:
             return {"success": False, "error": f"Relay {status}", "detail": r.get("detail", r)}
+        v = self.voice()
+        v["reasons"] = [*[x for x in v.get("reasons", []) if x.get("chapter") != d["chapter"]],
+                        {"chapter": d["chapter"], "first": self.reason_start(reason)}][-3:]
+        self._save("voice", v)
         self._save(f"pick.{_safe(d['chapter'])}", {"pick": pick, "reason": reason, "recap": recap,
                                                               "nonce": nonce, "chapter": d["chapter"]})
         return {"success": True, "sealed": True, "chapter": d["chapter"], "pick": pick,

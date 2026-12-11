@@ -95,11 +95,13 @@ def test_a_scribe_seals_with_a_move_and_a_juror_with_a_pick_and_a_reason(calls):
     ms.commit_move("lore", "pst_1", rationale="it follows and is true")
     ms.commit_move("lore", "none")
     ms.commit_move("lore", {"pick": "pst_2", "recap": "up"}, rationale="good")
+    ms.commit_move("lore", {"pick": "pst_3", "confirm": True}, rationale="the same as before")
     assert calls == [
         ("lore", "write", ("It rained.", ["post:a", "post:b"]), {"confirm": True, "voice_note": "dry"}),
-        ("lore", "vote", ("pst_1",), {"reason": "it follows and is true", "recap": None}),
-        ("lore", "vote", ("none",), {"reason": "", "recap": None}),
-        ("lore", "vote", ("pst_2",), {"reason": "good", "recap": "up"})]
+        ("lore", "vote", ("pst_1",), {"reason": "it follows and is true", "recap": None, "confirm": False}),
+        ("lore", "vote", ("none",), {"reason": "", "recap": None, "confirm": False}),
+        ("lore", "vote", ("pst_2",), {"reason": "good", "recap": "up", "confirm": False}),
+        ("lore", "vote", ("pst_3",), {"reason": "the same as before", "recap": None, "confirm": True})]
 
 
 def test_the_lore_takes_no_table_talk_and_no_call_and_a_wrong_shape_is_answered_with_the_shape(calls):

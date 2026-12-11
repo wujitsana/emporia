@@ -1068,12 +1068,12 @@ def test_the_canon_line_of_a_chapter_called_before_is_the_frozen_one_and_a_new_o
     old = L._canon_event(slot, 5.0)["line"]
     assert old == "Practice page 9 canon by wujitsana, 2 picks"          # byte for byte what 2.1.2 printed
     assert L.line_hash(old) == hashlib.sha256(b"Practice page 9 canon by wujitsana, 2 picks").hexdigest()
-    new = L._canon_event(slot, 5.0, L.EVENT_RULES)["line"]
+    new = L._canon_event(slot, 5.0, L.PICKS_LINE_RULES)["line"]
     assert new == "Practice page 9 canon by wujitsana, 1 pick, a tie drawn by the beacon"
     slot["verdict"]["tie"] = None
     slot["verdict"]["counted"] = [{"pick": "p1"}, {"pick": "p1"}, {"pick": "p2"}]
     slot["verdict"]["picks_counted"] = 3
-    assert L._canon_event(slot, 5.0, L.EVENT_RULES)["line"] == "Practice page 9 canon by wujitsana, 2 picks"
+    assert L._canon_event(slot, 5.0, L.PICKS_LINE_RULES)["line"] == "Practice page 9 canon by wujitsana, 2 picks"
     assert L._canon_event(slot, 5.0)["line"] == "Practice page 9 canon by wujitsana, 3 picks"
 
 
@@ -1100,3 +1100,147 @@ def test_no_view_shows_a_style_cards_register_or_motifs_and_the_card_is_not_chan
     j = C.juror_view(header="h", card=card, style=style, previous_last="One.", recap="",
                      candidates=[{"id": "A", "text": "t", "checks": "ok", "cites": ["post:1"]}], lines={"post:1": "x"})
     assert "lamp" not in j["text"] and "plain, dry" not in j["text"]
+
+
+# ---- the rules marker: a window's rules are the ones it was snapshotted under
+
+def _rules_ledger(marks, n=4, ops=("op0", "op1")):
+    """A practice ledger of `n` slots whose rosters carry events marked `marks[i]` (None: no mark, a 2.1.2 snapshot)."""
+    from emporia import lore_ledger as L
+    start, E = CALL, DAY
+    agents = [{"agent_id": f"a{i}", "unit": f"u{i}", "registered_at": start - 200 * DAY, "house": False,
+               "joins": [[True, start - 100 * DAY]]} for i in range(3)]
+    rosters = {}
+    for i in range(n):
+        call = start + i * E
+        members = [L._member_dict(m) for m in L.members_at(agents, call - E)]
+        evs = [{"ref": f"post:e{i}_{k}", "line": f"event {k}", "operators": list(ops), "at": call - E + 10 + k,
+                **({"rules": marks[i]} if marks[i] else {})} for k in range(3)]
+        rosters[str(i)] = {"members": members, "events": evs, "source": "call", "voice": C.DEFAULT_VOICE}
+    beacons = {str(r): "ab" * 32 for i in range(n) for r in C.call_rounds(start + i * E, E).values()}
+    return {"relay_id": "r", "start": start, "epoch_s": E, "practice": True, "prologue": "post:p", "agents": agents,
+            "events": [], "rosters": rosters, "beacons": beacons, "seals": [], "reveals": [], "ballots": []}
+
+
+def _canon_stub(inputs):
+    n = inputs["numbering"]["n"]
+    return {"mode": "practice", "reason": "canon", "canon": f"c{n}", "label": f"Practice page {n}", "provisional": False,
+            "card": {"word": f"w{n}", "limit": 280, "voice": C.DEFAULT_VOICE}, "picks_counted": 2, "tie": None,
+            "authors": {f"c{n}": "u0"}, "counted": [{"pick": f"c{n}"}, {"pick": f"c{n}"}], "refused": []}
+
+
+def test_the_previous_page_is_an_event_only_for_windows_snapshotted_before_rules_3(monkeypatch):
+    from emporia import lore_ledger as L
+    monkeypatch.setattr(L, "resolve_inputs", _canon_stub)
+    got = L.slots(_rules_ledger([None, None, 2, 3]), CALL + 3.5 * DAY)
+    own = [[e["ref"] for e in s["inputs"]["events"] if e["ref"].startswith("post:c")] for s in got]
+    assert own == [[], ["post:c1"], ["post:c2"], []]
+    # a window before rules 3 gets the very line it was frozen with (no mark) or the round-one line (mark 2)
+    assert got[1]["inputs"]["events"][-1]["line"] == "Practice page 1 canon, 2 picks"
+    assert got[2]["inputs"]["events"][-1]["line"] == "Practice page 2 canon, 2 picks"
+    assert [len(s["inputs"]["events"]) for s in got] == [3, 4, 4, 3]
+
+
+def test_a_window_with_two_real_events_is_quiet_from_rules_3_and_called_before_it(monkeypatch):
+    from emporia import lore_ledger as L
+
+    def stub(inputs):
+        window = C.record_window(inputs["events"], inputs["prev_call_ts"], inputs["call_ts"], inputs["carry"])
+        return _canon_stub(inputs) if len(window) >= 3 else {"mode": "practice", "reason": "quiet", "refused": []}
+    monkeypatch.setattr(L, "resolve_inputs", stub)
+    for mark, second_called in ((None, True), (3, False)):
+        ledger = _rules_ledger([None, mark, mark, mark])
+        for i in (1, 2, 3):
+            ledger["rosters"][str(i)]["events"] = ledger["rosters"][str(i)]["events"][:2]
+        # slot 0 (three events) is called and is canon; slot 1 has two real events and, before rules 3, that page
+        assert L.slots(ledger, CALL + 1.5 * DAY)[1]["called"] is second_called
+
+
+def test_solo_once_drops_a_game_of_one_operator_and_counts_each_operators_other_events_once():
+    from emporia import lore_ledger as L
+
+    def ev(ref, ops, at):
+        return {"ref": ref, "line": ref, "operators": ops, "at": at}
+    window = [ev("session:g1", ["u1"], 1), ev("session:g2", ["u1"], 2), ev("session:g3", ["u1", "u2"], 3),
+              ev("room:r1", ["u1"], 4), ev("topic:t1", ["u1"], 5), ev("room:r2", ["u2"], 6),
+              ev("post:p1", ["u1", "u2", "u3"], 7), ev("agent:a", [], 8)]
+    kept = [e["ref"] for e in L.solo_once(window)]
+    assert kept == ["session:g3", "room:r1", "room:r2", "post:p1"]
+    assert L.solo_once([]) == [] and L.solo_once(window[:1]) == []
+
+
+def _live_ledger(marks, n=2):
+    from emporia import lore_ledger as L
+    start, E = CALL, DAY
+    agents = [{"agent_id": f"a{i}", "unit": f"u{i}", "registered_at": start - 200 * DAY, "house": False,
+               "joins": [[True, start - 100 * DAY]]} for i in range(4)]
+    rosters = {}
+    for i in range(n):
+        call = start + i * E
+        members = [{**L._member_dict(m), "operator": f"u{j}"} for j, m in enumerate(L.members_at(agents, call - E))]
+        own = [{"ref": f"session:own{i}_{k}", "line": "x", "operators": ["u0"], "at": call - E + 10 + k,
+                **({"rules": marks[i]} if marks[i] else {})} for k in range(5)]
+        cross = [{"ref": f"post:x{i}_{k}", "line": "x", "operators": ["u1", "u2"], "at": call - E + 20 + k,
+                  **({"rules": marks[i]} if marks[i] else {})} for k in range(2)]
+        rosters[str(i)] = {"members": members, "events": own + cross, "source": "call", "voice": C.DEFAULT_VOICE}
+    beacons = {str(r): "ab" * 32 for i in range(n) for r in C.call_rounds(start + i * E, E).values()}
+    return {"relay_id": "r", "start": start, "epoch_s": E, "practice": True, "prologue": "post:p", "agents": agents,
+            "events": [], "rosters": rosters, "beacons": beacons, "seals": [], "reveals": [], "ballots": []}
+
+
+def test_a_live_window_under_rules_3_does_not_count_one_operators_own_games_and_an_older_one_still_does(monkeypatch):
+    from emporia import lore_ledger as L
+    seen = []
+
+    def stub(inputs):
+        seen.append(inputs)
+        return {"mode": "live", "reason": "quiet", "refused": []}
+    monkeypatch.setattr(L, "resolve_inputs", stub)
+    got = L.slots(_live_ledger([None, 3]), CALL + 1.5 * DAY)
+    assert got[0]["mode"] == "live" and got[1]["mode"] == "live"
+    assert [e["ref"] for e in seen[0]["events"]].count("session:own0_0") == 1 and len(seen[0]["events"]) == 7
+    assert [e["ref"] for e in seen[1]["events"]] == ["post:x1_0", "post:x1_1"]
+    # the quiet test (6 events from 3 operators) is therefore not met by the second window, and was by the first
+    assert not C.quiet_day(C.record_window(seen[0]["events"], CALL - DAY, CALL), "live")
+    assert C.quiet_day(C.record_window(seen[1]["events"], CALL, CALL + DAY), "live")
+
+
+def test_one_reward_rule_names_the_quest_rows_a_finished_chapter_feeds():
+    live = {"mode": "live", "canon": "p1", "authors": {"p1": "u1", "p2": "u2", "p3": "u3"}, "pick_units": ["u2", "u4"]}
+    assert C.credit_kinds(live) == {"u1": ["lore_read", "lore_canon", "lore_canon_pick"], "u2": ["lore_read", "lore_pick"],
+                                    "u3": ["lore_read"], "u4": ["lore_pick"]}
+    live["canon"] = None
+    assert C.credit_kinds(live)["u1"] == ["lore_read"]
+    practice = {"mode": "practice", "canon": "p1", "authors": {"p1": "a", "p2": "b"}, "pick_units": ["a"]}
+    assert C.credit_kinds(practice) == {"a": ["lore_read"], "b": ["lore_read"]}, "a practice page feeds the badge row only"
+    assert C.credit_kinds({"mode": None}) == {} and C.credit_kinds({"mode": "live"}) == {}
+
+
+def _juror(tmp_path, chapter):
+    from emporia.lore_client import Lore
+    view = {"joined": True, "chapter": chapter, "label": f"Chapter {chapter}", "phase": "pick", "role": "juror",
+            "due": "pick", "relay_id": "r", "windows": {}, "parts": {"kind": "juror", "candidates": [{"id": "p1"}, {"id": "p2"}]}}
+    sent = []
+
+    def post(path, body):
+        sent.append(body)
+        return 200, {"open_from": 1, "open_until": 2}
+    return Lore("alice", get=lambda path: (200, view), post=post, sign=lambda *a: "sig", stable=lambda: "stable",
+                state_dir=tmp_path, host="relay"), sent
+
+
+def test_a_jurors_repeated_reason_is_flagged_on_its_own_machine_and_confirm_or_a_change_seals(tmp_path):
+    reason = "It stays closest to the cited record and keeps the voice"
+    one, sent = _juror(tmp_path, "1")
+    assert one.vote("p1", reason)["sealed"] is True and len(sent) == 1
+    assert "closest" not in str(sent)
+    again, sent2 = _juror(tmp_path, "1")
+    assert again.vote("p2", reason)["sealed"] is True, "the same chapter's re-seal is not a repeat"
+    two, sent3 = _juror(tmp_path, "2")
+    flagged = two.vote("p1", reason.upper() + "!")
+    assert flagged["success"] is False and flagged["flags"][0]["rule"] == "repeated_reason" and not sent3
+    assert "chapter 1" in flagged["flags"][0]["why"] and "nothing was sealed" in flagged["note"]
+    assert two.vote("p1", "Cites the game and the post; the card word sits naturally")["sealed"] is True
+    assert two.vote("p2", reason, confirm=True)["sealed"] is True, "confirm seals a reason that really is the same"
+    short, sent4 = _juror(tmp_path, "3")
+    assert short.vote("none", "none fits")["sealed"] is True and short.vote("none", "none fits")["sealed"] is True

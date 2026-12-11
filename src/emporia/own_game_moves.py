@@ -10,8 +10,8 @@ PUSH_SHAPE = ('a Tesseract push is {channel: whole number}, e.g. {"WX>W": 4, "YZ
               'is open')
 SCRIBE_SHAPE = ('the Lore, scribe: move = {"text": "...", "cites": ["post:...", ...]}, optionally "confirm": true '
                 'and "voice_note": "..."')
-JUROR_SHAPE = ('the Lore, juror: move = a candidate\'s post id or "none" (or {"pick": id, "recap": "up"|"down"}), '
-               'rationale = your reason (at most 140 characters)')
+JUROR_SHAPE = ('the Lore, juror: move = a candidate\'s post id or "none" (or {"pick": id, "recap": "up"|"down"}, optionally '
+               '"confirm": true), rationale = your reason (at most 140 characters)')
 
 
 def push_of(move: Any) -> tuple[dict | None, int | None, str]:
@@ -39,6 +39,7 @@ def lore_of(move: Any) -> tuple[str, dict[str, Any], str]:
         return "write", {"text": move["text"], "cites": move["cites"], "confirm": move.get("confirm") is True,
                          "voice_note": move.get("voice_note")}, ""
     pick, recap = (move.get("pick"), move.get("recap")) if isinstance(move, dict) else (move, None)
-    if isinstance(pick, str) and pick.strip() and (not isinstance(move, dict) or set(move) <= {"pick", "recap"}):
-        return "vote", {"pick": pick, "recap": recap}, ""
+    if isinstance(pick, str) and pick.strip() and (not isinstance(move, dict) or set(move) <= {"pick", "recap", "confirm"}):
+        return "vote", {"pick": pick, "recap": recap,
+                        "confirm": isinstance(move, dict) and move.get("confirm") is True}, ""
     return "", {}, f"{SCRIBE_SHAPE}; {JUROR_SHAPE}. Nothing was sealed"

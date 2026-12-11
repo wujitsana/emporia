@@ -810,10 +810,9 @@ def test_jurors_earn_no_xp_a_sealed_valid_pick_only_moves_the_juror_track(mk):
         day(w, names, slot)
         b = chapter(w, str(slot))
         v = b["verdict"]
-        writers = set(b["awards"]) & {u for u in b["awards"] if b["awards"][u]["events"]}
+        assert all(r["xp"] == 0 for r in b["awards"].values()), "the Lore pays no XP of its own: the quest book does"
         pickers = {p["unit"] for p in v["counted"]}
-        for u in pickers - writers:
-            assert b["awards"].get(u, {"xp": 0})["xp"] == 0, "a juror's pick pays nothing"
+        assert pickers <= {u for u, r in b["awards"].items() if "lore_pick" in r["credits"]}
     from emporia import quest_book as B
     assert [t for t in B.TRACKS if t["id"] == "juror"][0]["tiers"] == ((3, "juror-1", 0), (10, "juror-2", 0), (30, "juror-3", 0))
     assert all(x == 0 for t in B.TRACKS if t["id"] in ("juror", "loremaster") for _, _, x in t["tiers"])
@@ -1906,20 +1905,25 @@ def test_a_tie_line_names_the_winners_picks_and_a_chapter_snapshotted_before_kee
     v1 = chapter(w, "1")["verdict"]
     assert v1["tie"] and v1["picks_counted"] == 2
 
-    def canon_line() -> str:
+    def canon_line() -> str | None:
         evs = chapter(w, "2", include="inputs")["inputs"]["events"]
-        return next(e["line"] for e in evs if e["ref"] == "post:" + v1["canon"])
-    new = canon_line()
-    assert new.endswith(", 1 pick, a tie drawn by the beacon"), new
+        return next((e["line"] for e in evs if e["ref"] == "post:" + v1["canon"]), None)
+    assert canon_line() is None, "a chapter called under rules 3 holds no page of the Lore's own"
     verified(w)
-    with rs.DB_LOCK, rs.get_db() as conn:          # the same slots as a 2.1.2 relay snapshotted them: no rules mark
-        for r in conn.execute("SELECT call_ts, events_json FROM lore_rosters").fetchall():
-            evs = [{k: x for k, x in e.items() if k != "rules"} for e in json.loads(r["events_json"])]
-            conn.execute("UPDATE lore_rosters SET events_json = ? WHERE call_ts = ?",
-                         (json.dumps(evs, sort_keys=True), r["call_ts"]))
-        conn.commit()
-    w.route._SEQ.update(key=None, value=None)
-    assert canon_line() == new.replace(", 1 pick, a tie drawn by the beacon", ", 2 picks")
+
+    def snapshots(mark) -> None:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            for r in conn.execute("SELECT call_ts, events_json FROM lore_rosters").fetchall():
+                evs = [{**{k: x for k, x in e.items() if k != "rules"}, **({"rules": mark} if mark else {})}
+                       for e in json.loads(r["events_json"])]
+                conn.execute("UPDATE lore_rosters SET events_json = ? WHERE call_ts = ?",
+                             (json.dumps(evs, sort_keys=True), r["call_ts"]))
+            conn.commit()
+        w.route._SEQ.update(key=None, value=None)
+    snapshots(2)                  # the same slots as a round-one snapshot marked them: the winner's own picks
+    assert canon_line().endswith(", 1 pick, a tie drawn by the beacon"), canon_line()
+    snapshots(None)               # ... and as a 2.1.2 relay snapshotted them: no mark, the line it was frozen with
+    assert canon_line().endswith(", 2 picks")
 
 
 def test_a_quiet_day_says_how_short_it_was_and_when_the_next_call_is(mk):
@@ -1938,3 +1942,13 @@ def test_the_founding_style_card_has_no_register_or_motifs(mk):
     d = _view(w, names[0])
     assert not {"register", "motifs"} & set(d["parts"]["style"]) and "never" in d["parts"]["style"]
     assert "lamp at the gate" not in json.dumps(d)
+
+
+def test_a_practice_relays_digest_line_names_its_latest_practice_page_and_says_so(mk):
+    w, names = mk(1, per_op=3, house=True)
+    day(w, names, 1)
+    day(w, names, 2)
+    h = w.get("/happening", agent=names[0]).json()
+    line = h["lore"]
+    assert line["practice"] is True and line["label"] == "Practice page 2" and line["untrusted"]
+    assert line["ref"] == f"post:{chapter(w, 'pp-2')['verdict']['canon']}" and line["first_sentence"]

@@ -647,8 +647,31 @@ def tier(count: int, tiers: tuple[int, ...]) -> int:
     return sum(count >= t for t in tiers)
 
 
+def credit_kinds(verdict: dict[str, Any]) -> dict[str, list[str]]:
+    """The quest rows a finished chapter feeds, by unit: the one place the Lore says who earned what. The quest engine
+    (`quest_engine`, `quest_book`: the counterparty and vouching rules, once per quest) decides what a row is worth; this
+    only names the rows. `lore_read`: the unit's passage opened and passed the hard checks (every live and practice
+    author). Live only: `lore_canon` and `lore_canon_pick` for the canon author, `lore_pick` for each unit whose pick was
+    sealed, valid and on time. `routes.lore.credits` and the chapter's `awards` both read this, and
+    `scripts/verify_lore.py` checks the served `awards` against it."""
+    authors = verdict.get("authors")
+    if verdict.get("mode") not in ("live", "practice") or authors is None:
+        return {}
+    out: dict[str, list[str]] = {}
+    for u in authors.values():
+        out.setdefault(u, []).append("lore_read")
+    if verdict["mode"] == "live":
+        if (canon := verdict.get("canon")) in authors:
+            out[authors[canon]] += ["lore_canon", "lore_canon_pick"]
+        for u in verdict.get("pick_units") or []:
+            out.setdefault(u, []).append("lore_pick")
+    return out
+
+
 def award(verdict: dict[str, Any], state: dict[str, Any], rules: XpRules = XpRules()) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
-    """What one chapter pays, and the next state. `awards[unit] = {"xp", "events", "badges"}`; `state` as `new_state()`.
+    """The simulator's model of what a chapter pays (`scripts/sim_lore.py`), and the next state. The relay does not
+    use it: what pays is the quest book, through `credit_kinds` and the quest engine, which also holds the anti-farming
+    rules (another operator's vouched readers, once per quest). `awards[unit] = {"xp", "events", "badges"}`; `state` as `new_state()`.
     Pure. Live: First passage (once per unit, any passage that opened and passed the hard checks); In the lore (once
     per unit, canon picked by at least `book_min_operators` distinct operators); canon and juror counts move the
     tracks (a juror's count rises by one for each sealed, valid, on-time pick: no XP, no matching of the winner).
