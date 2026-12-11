@@ -59,10 +59,12 @@ def test_verify_beacon_checks_a_game_against_drands_own_round(monkeypatch, capsy
     game = _game_on_round(R_LATE["round"], R_LATE["signature"])
     monkeypatch.setattr(mod, "get_json", lambda url: game)
     monkeypatch.setattr(beacon, "http_get", recorded_get)             # drand's answer, from a recording
-    assert mod.main(["sess_x", "--relay", "http://relay.example"]) == 0
+    # (B-VERIFY-8) the script has no keys tied to the commitments' stable ids here: it says the commitments are the
+    # relay's word and exits non-zero (3: unverified), never "all checks hold"
+    assert mod.main(["sess_x", "--relay", "http://relay.example"]) == 3
     out = capsys.readouterr().out
     assert "the relay stored exactly the signature drand serves" in out and R_LATE["randomness"] in out
-    assert out.strip().endswith("all checks hold")
+    assert "UNVERIFIED commitment signatures: not checked" in out and "all checks hold" not in out
     # a relay that stored another round's signature, or one that is not drand's, is caught
     from tests.test_rand import R1000
     for bad in (R1000["signature"], "ab" * 48):
@@ -72,7 +74,7 @@ def test_verify_beacon_checks_a_game_against_drands_own_round(monkeypatch, capsy
     # offline: no network is asked, and the output says so
     monkeypatch.setattr(mod, "get_json", lambda url: game)
     monkeypatch.setattr(beacon, "http_get", lambda url: (_ for _ in ()).throw(AssertionError("asked drand")))
-    assert mod.main(["sess_x", "--relay", "http://relay.example", "--offline"]) == 0
+    assert mod.main(["sess_x", "--relay", "http://relay.example", "--offline"]) == 3
     assert "offline: drand itself was not asked" in capsys.readouterr().out
 
 

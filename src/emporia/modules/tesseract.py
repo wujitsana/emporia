@@ -34,7 +34,7 @@ from datetime import datetime
 from typing import Any
 
 from emporia import commit_reveal, rand, rand_game
-from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, Turn
+from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, Turn, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -735,7 +735,25 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         if logged:
             action, ep, p = sorted(logged)[0]
             return f"round {ep}: {p}'s signed {action} is in the log and not in the record", n
-        return "", n
+        stored_s: dict[Any, Any] = {}
+        logged_s: dict[Any, Any] = {}
+        tie_secrets(data, entries, stored_s, logged_s)           # the revealed secrets and a void, as every game's
+        why, m = tie_log(stored_s, logged_s, say_move)
+        return why, n + m
+
+    def relay_word_problem(self, data: dict[str, Any], metadata: dict[str, Any]) -> str:
+        """Why the record's draw is the relay's word in part (`beacon_game.check_record` then reads "unchecked"): a
+        round that closed with a seat that sealed nothing takes its drand round from the round's deadline, which
+        the relay's clock and the times it recorded decide; nothing a player signed fixes it. A table that
+        states the round rule (`metadata.seal_round`) and one that does not read the same."""
+        try:
+            silent = [str(e["epoch"]) for e in flow(data, INF)["epochs"] if e["silent"]]
+        except (KeyError, ValueError, TypeError, IndexError):
+            return ""
+        if not silent:
+            return ""
+        return (f"round {', '.join(silent)} closed with a seat that sealed nothing, so its drand round comes from "
+                "the round's deadline: the relay's clock and recorded times decide it, not anything a player signed")
 
     def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: every seal's round is later than the round before it, every open matches its seal and is

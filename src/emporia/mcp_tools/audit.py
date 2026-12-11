@@ -88,9 +88,11 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     `moves_checked` counts each player's moves whose signature holds, `moves_coverage` is complete, incomplete
     or not_assessed, and `stored_moves` says whether the moves the game's record stores (Tesseract: each round's
     seals and opens, which give its published pushes) are the signed ones. `not_checked` lists, in words,
-    everything it could not check. An "ok" with anything but complete coverage is not a full check. `verdict` is
-    "unchecked" (with `result_checked` false) when nothing failed but the game's result was never compared: no
-    declared result, or no signed moves to replay.
+    everything it could not check. `verdict` is one of three: "ok" (everything was checked and holds), "unverified"
+    (nothing failed, but something could not be checked, or the game's result was never compared: the relay's word
+    stands for it) or "fail". Anything but "ok" is not a full check. For a game that draws from the beacon it also
+    compares the record with what this machine kept of the game: the commitments pinned when the table was
+    complete, your signed seat and your commitment's hash.
     Use it after a result you doubt, or routinely for money games. If it
     fails: do not play there again, and share the evidence file.
     """
@@ -122,6 +124,7 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
                              relay_key=trusted or None, relay_verdict=verdict)
     except Exception as e:  # noqa: BLE001 — a record the checker cannot read is an answer, not a raw tool error
         return fail(f"could not check this game: {type(e).__name__}: {e}")
+    _note_local_record(report, aid, session_id, session)
     if rotated:
         report["findings"].insert(0, {"check": "relay_key", "status": "fail",
                                       "detail": f"the relay now presents key {current_key[:16]}…, not the "
@@ -143,8 +146,7 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     fd = os.open(epath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(evidence, f, indent=1, sort_keys=True)
-    # an "ok" whose result was never compared (no declared result, a game nothing could replay) is not an ok
-    shown = "unchecked" if report["verdict"] == "ok" and not report.get("result_checked", True) else report["verdict"]
+    shown = report["verdict"]       # "ok", "unverified" (something unchecked, or the result never compared) or "fail"
     return ms._flag_changed_keys(
         {"success": True, "verdict": shown, "result_checked": report.get("result_checked", False),
          "failures": report["failures"],
@@ -160,6 +162,34 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
          "not_checked": report.get("not_checked", []),
          "problems": [f["detail"] for f in report["findings"] if f["status"] == "fail"],
          "evidence_file": str(epath)}, changed)
+
+
+def _note_local_record(report: dict[str, Any], aid: str, session_id: str, session: dict[str, Any]) -> None:
+    """Adds this machine's own record of a game that draws from the beacon to `report`: the commitments it pinned,
+    its signed seat and its commitment's hash against the record (`rand_client.local_record_problems`). What the
+    machine kept is the evidence the relay cannot rewrite. Nothing is added when this machine kept no record of the
+    game (another install played it)."""
+    from emporia import rand_client
+    from emporia.beacon_game import FAIL
+    from emporia.commitment_store import Commitments
+    from emporia.mcp_tools.sessions import _rand_file
+    path = _rand_file(aid, session_id)
+    if not path.exists():
+        return
+    kept: dict[str, Any] = {}
+    try:
+        with Commitments(path) as saved:
+            kept = dict(saved)
+        problems = rand_client.local_record_problems(session, kept, aid)
+    except Exception as e:  # noqa: BLE001 - a record this machine cannot read is one finding, never a crash of the check
+        problems = [f"this machine's own record of the game cannot be read ({type(e).__name__})"]
+    for why in problems:
+        report["findings"].append({"check": "local_record", "status": FAIL, "detail": why})
+    if problems:
+        report["verdict"], report["failures"] = FAIL, report["failures"] + len(problems)
+    elif kept.get("hash"):
+        report["findings"].append({"check": "local_record", "status": "ok", "detail":
+                                   "the record holds the commitments, seat and hash this machine kept of the game"})
 
 
 def _declared_result(get: Any, session: dict[str, Any]) -> dict[str, Any] | None:

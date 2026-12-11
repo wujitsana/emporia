@@ -216,8 +216,12 @@ def test_join_undone_puts_the_record_back_and_join_refused_says_when_the_table_c
     kept = Kept({"s": "old"})
     plan = rand_moves.join_plan(table(DICE, {"x": commit_of(0, "ab")}), SID, ME, T, kept, Signs(), with_commit=True)
     assert kept.rec["s"] != "old"
+    made = dict(kept.rec)
     rand_moves.join_undone(plan.before, kept)
-    assert kept.rec == {"s": "old"}
+    # the record is as it was, except that the secret of the commitment the join signed is kept under its hash
+    # (B-WITHHOLD-4): a join whose answer was lost may still have been taken
+    assert {k: v for k, v in kept.rec.items() if k != rand_client.SPARE} == {"s": "old"}
+    assert kept.rec[rand_client.SPARE] == {made["hash"]: made}
     untouched = Kept({"s": "mine"})
     rand_moves.join_undone(None, untouched)
     assert untouched.opened == 0 and untouched.rec == {"s": "mine"}, "nothing was written: nothing to put back"

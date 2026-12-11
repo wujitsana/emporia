@@ -34,7 +34,7 @@ from datetime import datetime
 from typing import Any
 
 from emporia import commit_reveal, rand, rand_game
-from emporia.beacon_game import BeaconGame, Draws, Hidden, Public
+from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -267,6 +267,30 @@ default 600). Every refuser scores minus the top bid, at least -1.
                 "note": "V = base_value + everybody's parts, unknown to all until the secrets are revealed; "
                         "the highest bidder tends to have overestimated it (the winner's curse)",
                 "phase": data.get("phase")}
+
+    def own_published(self, data: dict[str, Any], scope: str, seat: int, sig: bytes, s: bytes) -> Any:
+        """What the result publishes as this player's value (`values[me]`), computed from its own secret: its signal."""
+        return base_value(scope, sig) + part(scope, seat, sig, s, data["spread"])
+
+    def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
+        """`(why, n)`: the sealed bids (each player's commitment and, once opened, its bid), the secrets' reveals and
+        a void the record stores against the signed log (`beacon_game.stored_moves`), both directions. A stored bid
+        is the bid its player opened in the log, a logged bid is stored, and none is stored without a signed one."""
+        stored: dict[Any, Any] = {}
+        logged: dict[Any, Any] = {}
+        for p, h in (data.get("commitments") or {}).items():
+            stored[("commit", str(p))] = h
+        for p, bid in (data.get("revealed") or {}).items():
+            stored[("bid", str(p))] = bid
+        for e in entries:
+            pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+            who = str(e.get("sender", ""))
+            if e.get("action") == "commit":
+                logged[("commit", who)] = pl.get("commitment")
+            elif e.get("action") == "reveal" and "s" not in pl:
+                logged[("bid", who)] = pl.get("move")
+        tie_secrets(data, entries, stored, logged)
+        return tie_log(stored, logged, say_move)
 
     def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: the published signals and value are what the secrets and the beacon give."""

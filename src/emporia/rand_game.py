@@ -195,13 +195,15 @@ def pick(scope: str, purpose: str, sig: bytes, n: int) -> int:
 
 
 def seat_of(data: dict[str, Any], participants: list[str], p: str) -> int:
-    """`p`'s seat: the one in its signed commitment (the list index only for a game that kept none)."""
+    """`p`'s seat: the one in its signed commitment (the list index only for a game that kept none). `data` is the
+    state's, or, when a record is checked, the copy `beacon_game.check_record` builds with only the commitments the
+    players signed: the state's own copy is the relay's and is never what a verifier reads."""
     c = ((data.get("rand") or {}).get("commits") or {}).get(p) or {}
     return int(c["seat"]) if "seat" in c else participants.index(p)
 
 
 def secrets_of(data: dict[str, Any], participants: list[str]) -> dict[str, tuple[int, bytes]]:
-    """(seat, secret) of every player who revealed; the seat is the signed one."""
+    """(seat, secret) of every player who revealed; the seat is the signed one (see `seat_of` for which copy)."""
     revs = (data.get("rand") or {}).get("reveals") or {}
     return {p: (seat_of(data, participants, p), bytes.fromhex(revs[p]["s"])) for p in participants if p in revs}
 

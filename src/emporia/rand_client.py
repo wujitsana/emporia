@@ -126,6 +126,97 @@ def note_kept(rec: dict[str, Any], answer: Any, agent_id: str) -> None:
         rec["kept"] = True
 
 
+#: The key of a secret record that keeps the secrets of commitments this machine signed and the relay did not (yet)
+#: take, by the commitment's hash: a signed commitment's secret is never deleted (a join whose answer was lost may
+#: still have been taken).
+SPARE = "spare"
+_RECORD_KEYS = ("s", "nonce", "seat", "hash", "beacon_round")
+
+
+def shelve(saved: dict[str, Any], before: dict[str, Any] | None) -> None:
+    """Puts `saved` (the secret record of one game, in place) back as `before` was, a join the relay did not take, and
+    keeps the secret of the commitment that join signed under `SPARE`, by its hash, instead of deleting it: an
+    answer that was lost (a timeout, a 502 from a relay that kept the join) leaves this player seated with that
+    commitment. `claim_spare` takes it back when the table shows it."""
+    spare = dict(saved.get(SPARE) or {})
+    spare.update((before or {}).get(SPARE) or {})
+    if saved.get("hash") and saved.get("s"):
+        spare[saved["hash"]] = {k: v for k, v in saved.items() if k != SPARE}
+    saved.clear()
+    saved.update(before or {})
+    if spare:
+        saved[SPARE] = spare
+
+
+def claim_spare(rec: dict[str, Any], mine: Any) -> bool:
+    """When the table lists this player's commitment (`mine`) with a hash the record keeps under `SPARE` and not as
+    its own, that commitment is the one the relay took: its secret becomes the record (the one it replaces goes to
+    `SPARE`, in place). True when the record changed."""
+    h = mine.get("hash") if isinstance(mine, dict) else None
+    spare = rec.get(SPARE) or {}
+    if not h or rec.get("hash") == h or h not in spare:
+        return False
+    old = {k: v for k, v in rec.items() if k != SPARE}
+    new = dict(spare[h])
+    rest = {k: v for k, v in spare.items() if k != h}
+    if old.get("hash") and old.get("s"):
+        rest[old["hash"]] = old
+    rec.clear()
+    rec.update(new)
+    if rest:
+        rec[SPARE] = rest
+    return True
+
+
+def local_record_problems(sess: dict[str, Any], rec: dict[str, Any], agent_id: str) -> list[str]:
+    """Why the record of a finished game (`sess`, as the relay serves it) is not what this machine kept of it (`rec`,
+    its secret record): the commitments it pinned when the table was complete, the set of earlier commitments and
+    the seat it signed, its own commitment's hash, and the hand it computes from its secret against the one the
+    result publishes. [] when they agree, or when this machine kept nothing to compare with. A relay and a
+    last joiner working together can show a record that passes every other check: only what a player saw itself
+    says whether the record is the table it joined."""
+    signed = ((sess.get("config") or {}).get("rand") or {}).get("commits") or {}
+    if not signed or not rec:
+        return []
+    claim_spare(rec, signed.get(agent_id))
+    out: list[str] = []
+    mine = signed.get(agent_id)
+    if isinstance(mine, dict):
+        if rec.get("hash") and mine.get("hash") != rec["hash"]:
+            out.append("the commitment the record holds for you is not the one this machine made")
+        elif rec.get("seen") and "seat" in mine and mine["seat"] != rec.get("seat"):
+            out.append(f"the record seats you at {mine['seat']}, and this machine signed seat {rec.get('seat')}")
+    if rec.get("pinned"):
+        for p, fp in sorted(rec["pinned"].items()):
+            c = signed.get(p)
+            if not isinstance(c, dict) or [c.get("hash"), c.get("beacon_round")] != list(fp):
+                out.append(f"the commitment of {p} is not the one this machine saw when every commitment was in")
+        for p in sorted(set(signed) - set(rec["pinned"]) - {agent_id}):
+            out.append(f"the record holds a commitment from {p}, which this machine did not see when all were in")
+    if isinstance(mine, dict) and (why := bound_problem(rec, signed, agent_id)):
+        out.append(why)
+    if (why := _own_hand_problem(sess, rec, agent_id)):
+        out.append(why)
+    return out
+
+
+def _own_hand_problem(sess: dict[str, Any], rec: dict[str, Any], agent_id: str) -> str:
+    """Why the hand this player computes from its own secret and the beacon (`own_published` of the game's module)
+    is not the one the game's result publishes for it, or ""."""
+    mod = module_of(sess)
+    hook = getattr(mod, "own_published", None)
+    published = ((sess.get("outcome") or {}).get("values") or {}).get(agent_id)
+    sig, secret = rec.get("beacon_sig"), rec.get("s")
+    if hook is None or published is None or not sig or not secret or rec.get("seat") is None:
+        return ""
+    try:
+        own = hook((sess.get("state") or {}).get("data") or {}, r_scope(sess), int(rec["seat"]), bytes.fromhex(sig),
+                   bytes.fromhex(secret))
+    except (KeyError, TypeError, ValueError):
+        return ""
+    return "" if own == published else "the hand the result publishes for you is not the one your own secret and the beacon give"
+
+
 def _seat(commit: Any) -> int:
     """The seat a stored commitment names, -1 when it names none."""
     seat = commit.get("seat") if isinstance(commit, dict) else None
@@ -597,6 +688,7 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     if agent_id not in commits or len(commits) < need:
         rec["open_at"] = now      # the table is still open now: see `opened_late`
         return {"waiting": f"for the other players' commitments ({len(commits)} of {need} in)"}
+    claim_spare(rec, commits.get(agent_id))      # a join whose answer was lost: the table shows which secret is its
     note_other_seen(rec, sess, agent_id, now)
     if why := pin_problem(rec, commits, agent_id):
         return stop_message(why)

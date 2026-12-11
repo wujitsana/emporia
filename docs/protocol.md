@@ -493,6 +493,22 @@ served as `current_keys` on the session body instead (the relay keeps no history
 each signed entry and reports `joins_checked`, `joins_missing` and `joins_coverage`: `complete`, `incomplete` (the players whose
 signed entry is missing are named, each an unchecked finding) or `not_assessed` (no signed joins in the record).
 
+**The verdict of `verify(kind="session")`, of an exported line (`scripts/verify_export.py`) and of `scripts/verify_beacon.py`.**
+Three, never two: `ok` (every check ran and holds, and the game's result was compared), `unverified` (nothing failed, but a check
+could not run, or part of the record is the relay's word: a commitment's signature with no key to check it, a player's signed set
+of earlier commitments that the record leaves out, a Tesseract round that closed with a seat that sealed nothing, a void for a
+drand round the relay says it could not read, a result never compared) and `fail`. A record that holds moves or bids and no
+signature of the game's round fails: "no hands were drawn" is said only of a game in which nothing was played. For a game that
+draws from the beacon the record check reads only the commitments the players signed (`config.rand.commits`, each found by its
+player's stable id, so a player renamed since the game keeps its commitment); a state whose copy differs fails, and for Liar's
+dice, Bargain, the auction and Tesseract every move, reveal and void the state stores must be the one the signed log holds, and
+every one the log holds must be stored (stored moves with an empty log fail). `verify_session` also compares the record with what
+this machine kept of the game: the commitments it pinned when the table was complete, its signed seat, its commitment's hash and
+the hand it computes from its own secret. The report adds nothing a reader of the older fields needs: `verdict`, `failures`,
+`unchecked`, `findings`, `stored_moves` and `result_checked` keep their meaning, and `verdict` has a third value. `scripts/verify_beacon.py`
+exits 0 only when nothing failed and nothing is unverified, 1 when a check failed, 3 when only unverified, 2 when it cannot read
+the game.
+
 **What was agreed (`agreed`, 2.1, schema 63).** The signature covers the id, module, time and money terms, not the other
 settings, so the relay also keeps what the creator *submitted* and what it *accepted* (its additions included) in the nullable
 column `sessions.agreed_json`, and serves `agreed` on `GET /sessions/{id}`, on each `GET /results` row and on each
@@ -586,9 +602,9 @@ still in the future by more than 3 seconds (by its beacon clock, below): once th
 so a later void would be a reroll and is refused. Who voided is kept in the result (`voided_by`) and
 counted in the voider's `GET /agents/{id}/record` (`games.voided`; a void is a finished game for neither side). The relay caches rounds at `GET /beacon/{round}` (`{round, signature, chain, scheme}`; 404
 before the round is published, 502 if it cannot read it) and serves only what it verified; a client checks the
-signature itself and may ask drand directly. With the beacon unreachable a *public* draw may use the players'
-revealed secrets alone; a *private* draw never does (it would be the holder's own choice), so a game that
-needs one voids.
+signature itself and may ask drand directly. There is no other source of randomness: with the round out of reach a
+game waits for it, and ends as a void with no loser if it stays out of reach for six hours. A draw is never made from
+the players' revealed secrets alone, public or private (the last to reveal would choose it).
 
 **Bargain v2's game** (`emporia:bargain:v2`; v1 is refused by name). Each player's hand is
 `HANDS[uint(priv("hand")) mod 8]` over `(0,1,8) (0,3,4) (1,2,3) (1,3,1) (2,0,4) (2,1,2) (2,2,0) (3,0,1)` (silk,

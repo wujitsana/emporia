@@ -29,7 +29,7 @@ from functools import lru_cache
 from typing import Any
 
 from emporia import rand, rand_game
-from emporia.beacon_game import BeaconGame, Draws, Hidden
+from emporia.beacon_game import BeaconGame, Draws, Hidden, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -362,6 +362,40 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             if rev and sig:
                 out[p] = draw(r["scope"], seat, sig, bytes.fromhex(rev["s"]))
         return out
+
+    def own_published(self, data: dict[str, Any], scope: str, seat: int, sig: bytes, s: bytes) -> Any:
+        """What the result publishes as this player's value (`values[me]`), computed from its own secret: its hand."""
+        return _as_dict(draw(scope, seat, sig, s)[0])
+
+    def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
+        """`(why, n)`: the offers, the accept or decline, the reveals and a void the record stores against the signed
+        log (`beacon_game.stored_moves`), both directions. Each stored offer is its player's logged offer, in the same
+        order, with the goods it kept, the rest it left the other, and the claim it made; every logged move is
+        stored."""
+        stored: dict[Any, Any] = {}
+        logged: dict[Any, Any] = {}
+        pool = _as_vec(data.get("pool") or POOL)
+        for k, o in enumerate(data.get("offers") or [], 1):
+            alloc = o.get("allocation") or {}
+            others = sorted(a for a in alloc if a != o.get("by"))
+            stored[("offer", k)] = (o.get("n"), o.get("by"), alloc.get(o.get("by")),
+                                    [alloc.get(a) for a in others], o.get("claim"))
+        if isinstance(data.get("ended"), dict):
+            end = data["ended"]
+            stored[("end",)] = (end.get("how"), end.get("by"), end.get("offer"))
+        offers = 0
+        for e in entries:
+            pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+            if e.get("action") == "offer":
+                offers += 1
+                keep = _as_vec(pl.get("keep") or {})
+                claim = pl.get("claim")
+                logged[("offer", offers)] = (offers, e.get("sender"), _as_dict(keep), [_as_dict(rest(pool, keep))],
+                                             None if claim is None else {g: int(claim.get(g, 0)) for g in GOODS})
+            elif e.get("action") in ("accept", "decline"):
+                logged[("end",)] = ("accepted" if e["action"] == "accept" else "declined", e.get("sender"), offers)
+        tie_secrets(data, entries, stored, logged)
+        return tie_log(stored, logged, say_move)
 
     def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: the published hands and walk-aways are the ones the secrets and the beacon give."""

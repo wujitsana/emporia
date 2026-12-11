@@ -346,7 +346,7 @@ def test_a_move_from_someone_not_seated_or_without_its_signed_step_fails_and_is_
     assert any(f["status"] == "unchecked" and "before P144" in f["detail"] for f in old_era["findings"])
     assert next(f for f in old_era["findings"] if f["check"] == "verdict")["status"] == "unchecked", \
         "a log with a move whose signature was not checked is not replayed"
-    assert old_era["verdict"] == "ok" and old_era["result_checked"] is False
+    assert old_era["verdict"] == "unverified" and old_era["result_checked"] is False
     # a game whose players' entries are signed was made after P144: a move without its signed step is a failure
     r["session"]["creation"] = {"creator": a, "joins": {a: {"at": "2026-12-10T00:00:00+00:00", "signature": "x"}}}
     out = verify_game(**r)
@@ -470,9 +470,9 @@ def test_an_ok_whose_result_was_never_compared_reads_unchecked(monkeypatch):
     monkeypatch.setattr(ms, "_sender_public_key", lambda *a, **k: "key")
     monkeypatch.setattr(ms, "_trusted_relay_keys", lambda *a, **k: (["k"], False))
     monkeypatch.setattr(ms, "AGENT_ID", "a", raising=False)
-    report = {"verdict": "ok", "failures": 0, "unchecked": 1, "findings": [], "result_checked": False}
+    report = {"verdict": "unverified", "failures": 0, "unchecked": 1, "findings": [], "result_checked": False}
     monkeypatch.setattr(verify_mod, "verify_game", lambda **kw: dict(report))
     out = ms.verify_session("sess_lr", agent_id="a")
-    assert out["verdict"] == "unchecked" and out["result_checked"] is False
-    report["result_checked"] = True
+    assert out["verdict"] == "unverified" and out["result_checked"] is False
+    report.update(verdict="ok", result_checked=True)
     assert ms.verify_session("sess_lr", agent_id="a")["verdict"] == "ok"

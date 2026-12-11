@@ -185,13 +185,16 @@ def join_done(answer: Any, me: str, store: Store) -> None:
 
 def join_undone(before: dict[str, Any] | None, store: Store) -> None:
     """A join the relay did not take leaves this game's secret record as it was before the attempt (`before`,
-    `Join.before`; None: nothing was written). Best effort: the join's own error is what the agent sees."""
+    `Join.before`; None: nothing was written), except that the secret of the commitment the join signed is never
+    deleted: it is kept under its hash (`rand_client.shelve`), because an answer that was lost (a timeout, a 502
+    from a relay that kept the join) leaves this player seated with that commitment, and the secret is the only way
+    to reveal it. `rand_client.claim_spare` takes it back when the table lists the commitment. Best effort: the
+    join's own error is what the agent sees."""
     if before is None:
         return
     try:
         with store() as saved:
-            saved.clear()
-            saved.update(before)
+            rand_client.shelve(saved, before)
     except Exception:  # noqa: BLE001
         log.warning("emporia: could not put the earlier secret record of a game back")
 
@@ -257,6 +260,9 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
         payload = turn_round(dict(payload or {}), data, now)
     if getattr(cls, "USES_RAND", False) and action == "reveal" and "move" not in (payload or {}):
         with store() as saved:        # (a sealed bid's reveal carries its move, and is checked like any other)
+            for c in ((session.get("config") or {}).get("rand") or {}).get("commits", {}).values():
+                if rand_client.claim_spare(saved, c):          # the secret of the commitment the table lists
+                    break
             return Move(rand_client.reveal_payload(dict(saved)) or payload)
     if why := check():
         return Refusal(why)

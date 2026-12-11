@@ -12,9 +12,10 @@ same bytes. `beacon_sig` is the raw 48-byte signature of the round. `s_i` is a 3
 player committed to as sha256(s_i || nonce_i) before the round. Only player i can compute
 `priv_i`; everyone can check it once `s_i` is revealed.
 
-With no beacon (unreachable), a public draw falls back to the players' commit-reveal
-contributions alone (`beacon_sig=b""` and `reveals`). A *private* draw never falls back: without
-the beacon it would be chosen by the player who holds `s_i`.
+There is no other source of randomness: with the round out of reach a game waits for it, and ends
+as a void with no loser if it stays out of reach for good (`rand_game.beacon_lost`). A draw is never
+made from the players' revealed secrets alone: the last to reveal would choose it. A *private* draw
+needs the beacon as well, for the same reason.
 """
 
 from __future__ import annotations
@@ -71,7 +72,8 @@ def uint(digest: bytes) -> int:
 
 
 def rand(scope: str, purpose: str, beacon_sig: bytes = b"", reveals: list[str] | tuple[str, ...] = ()) -> bytes:
-    """A public draw: from the beacon, or (no beacon) from the players' revealed secrets alone."""
+    """A public draw from the round's beacon signature. `reveals` is a hashed-in extra that no game passes: a draw is
+    never made from the players' secrets alone (`beacon_sig` empty)."""
     return hashlib.sha256(_f(LABEL_PUBLIC, scope, purpose, beacon_sig, *sorted(reveals))).digest()
 
 

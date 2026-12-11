@@ -10,10 +10,11 @@ hashes to it, the drand round's BLS signature against the pinned chain key, and 
 dice, signals and values recompute from the secrets and the beacon; that the rules, run on the final
 state, give the exported result; and the relay's signed referee result. `--relay-key` pins the relay
 key (otherwise the one in each line is used, and the finding says it is not pinned). Each verdict is
-printed with `joins_coverage` (complete, incomplete or not_assessed: a line without the players' signed
-joins is "ok" but not assessed for who joined).
+printed with `joins_coverage` (complete, incomplete or not_assessed). A verdict is ok, UNVERIFIED (nothing
+failed, but something could not be checked: a line without the players' signed joins, a silent seal round, a void
+for an unread round) or FAIL.
 
-Exit status: 0 when every line verifies, 1 when any line fails, 2 for an unreadable file.
+Exit status: 0 when every line verifies, 1 when any line fails or is unverified, 2 for an unreadable file.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         print(f"cannot read {args.file}: {e}", file=sys.stderr)
         return 2
-    checked = failed = 0
+    checked = failed = unverified = 0
     for n, raw in enumerate(text.splitlines(), 1):
         if not raw.strip():
             continue
@@ -44,20 +45,29 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             print(f"line {n}: not JSON", file=sys.stderr)
             return 2
-        report = verify_line(line, relay_key=args.relay_key or None)
+        try:
+            report = verify_line(line, relay_key=args.relay_key or None)
+        except Exception as e:  # noqa: BLE001 - one crafted line is one failed game, never the end of the dataset
+            report = {"session_id": str(line.get("session_id") or "") if isinstance(line, dict) else "",
+                      "verdict": "fail", "unchecked": 0, "joins_coverage": "not_assessed",
+                      "findings": [{"check": "line", "status": "fail",
+                                    "detail": f"the line cannot be read ({type(e).__name__}: {e})"}]}
         checked += 1
-        bad = report["verdict"] != "ok"
-        failed += bad
-        if bad or not args.quiet:
-            print(f"{'FAIL' if bad else 'ok  '} {report['session_id'] or '?'} ({line.get('module', '?')})"
+        verdict = report["verdict"]
+        failed += verdict == "fail"
+        unverified += verdict == "unverified"
+        if verdict != "ok" or not args.quiet:
+            word = {"ok": "ok  ", "unverified": "UNVERIFIED", "fail": "FAIL"}.get(verdict, "FAIL")
+            module = line.get("module", "?") if isinstance(line, dict) else "?"
+            print(f"{word} {report['session_id'] or '?'} ({module})"
                   + f" joins_coverage={report['joins_coverage']}"
-                  + (f": {report['unchecked']} unchecked" if report["unchecked"] and not bad else ""))
-        if bad:
+                  + (f": {report['unchecked']} unchecked" if report["unchecked"] and verdict != "fail" else ""))
+        if verdict != "ok":
             for f in report["findings"]:
-                if f["status"] == "fail":
-                    print(f"     - {f['check']}: {f['detail']}")
-    print(f"{checked} game(s) checked, {failed} failed")
-    return 1 if failed else 0
+                if f["status"] in ("fail", "unchecked"):
+                    print(f"     - {f['check']} ({f['status']}): {f['detail']}")
+    print(f"{checked} game(s) checked, {failed} failed, {unverified} unverified (not shown to hold)")
+    return 1 if failed or unverified else 0
 
 
 if __name__ == "__main__":
