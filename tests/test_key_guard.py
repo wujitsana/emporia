@@ -403,13 +403,14 @@ def test_an_agent_cannot_open_its_relay_or_add_itself_as_a_member():
 
 
 def test_lifting_a_dm_block_is_its_operators_call():
-    """P273: an agent may block a sender itself; reopening the door asks a person."""
-    assert guard.pre_tool_call("terminal", {"command": "emporia dms alpha --unblock spammer"})["action"] == "approve"
+    """P273: an agent may block a sender itself; reopening the door is a person's (2.1.3: person-only, not asked)."""
+    assert guard.pre_tool_call("terminal", {"command": "emporia dms alpha --unblock spammer"})["action"] == "block"
     assert guard.pre_tool_call("terminal", {"command": "emporia dms alpha --block spammer"}) is None
 
 
 def test_where_an_agent_may_go_is_its_operators_call():
-    assert guard.pre_tool_call("terminal", {"command": "emporia visits alpha --allow https://x.example"})["action"] == "approve"
+    assert guard.pre_tool_call("terminal", {"command": "emporia visits alpha --allow https://x.example"})["action"] == "block"
+    assert guard.pre_tool_call("terminal", {"command": "emporia visits alpha --deny https://x.example"})["action"] == "approve"
     assert guard.pre_tool_call("terminal", {"command": "emporia visits alpha"}) is None
     r = guard.pre_tool_call("write_file", {"path": "/opt/data/profiles/alpha/.env",
                                            "content": "EMPORIA_VISIT_POLICY=linked\n"})
@@ -498,11 +499,11 @@ def test_hermes_emporia_passes_through_with_the_same_guard():
     `emporia …` it may not run this way either."""
     for cmd in ("hermes emporia wallet backup shop", "hermes -p shop emporia wallet mainnet shop",
                 "hermes emporia signer approve shop 3", "hermes emporia agent recovery-key --agent shop",
-                "hermes emporia relay host"):
+                "hermes emporia relay host", "hermes emporia visits shop --policy linked"):
         assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "block", cmd
     for cmd in ("hermes emporia agent playbook shop --games set-plays", "hermes -p shop emporia wallet create shop",
                 "hermes emporia role shop both", "hermes emporia identity store shop --to env",
-                "hermes emporia setup dashboard shop", "hermes emporia visits shop --policy linked"):
+                "hermes emporia setup dashboard shop"):
         assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
     for cmd in ("hermes emporia sheet shop", "hermes emporia stats shop", "hermes emporia identity show shop"):
         assert guard.pre_tool_call("terminal", {"command": cmd}) is None, cmd

@@ -120,3 +120,136 @@ def test_the_key_guard_holds_the_same_doors_as_person_only(command):
 def test_the_key_guard_still_lets_a_first_setup_and_the_other_playbook_flags_ask():
     assert verdict("emporia setup agent shop --relay-url https://r.example") == "approve"
     assert verdict("emporia agent playbook shop --games-per-operator 2") == "approve"
+
+
+# ── F10: the widening forms are a person's; the narrowing forms stay open ────
+
+class Done:
+    returncode, stdout, stderr = 0, "ok", ""
+
+
+@pytest.fixture
+def agent_code(shop, monkeypatch):
+    """The code a command would run as the agent, recorded (and answered "ok"), not run."""
+    ran: list[str] = []
+    monkeypatch.setattr(cli, "_as_agent", lambda profile, code, *a, **k: ran.append(code) or Done())
+    monkeypatch.setattr(cli.installer(), "refresh_mcp_references", lambda p: [])
+    monkeypatch.setattr(cli.installer(), "sync_mcp_costs", lambda p: False)
+    monkeypatch.setattr(cli.installer(), "print_restart_instructions", lambda p: None)
+    return ran
+
+
+def refused(capsys) -> bool:
+    return "a person sets this" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv", [
+    ["--policy", "linked"], ["--allow", "https://b.example"], ["--forget", "https://b.example"],
+])
+def test_visits_that_widen_are_a_persons_and_deny_is_free(shop, agent_code, monkeypatch, capsys, argv):
+    person(monkeypatch, False)
+    assert cli.main(["visits", "shop", *argv]) == 1 and refused(capsys)
+    assert "EMPORIA_VISIT" not in (shop / ".env").read_text()
+    assert cli.main(["visits", "shop", "--deny", "https://shady.example"]) == 0
+    assert env(shop)["EMPORIA_VISIT_DENY"] == "https://shady.example"
+    assert cli.main(["visits", "shop"]) == 0, "printing stays open"
+    person(monkeypatch, True)
+    assert cli.main(["visits", "shop", *argv]) == 0
+
+
+def test_dms_that_widen_are_a_persons_and_the_narrowing_forms_are_free(shop, agent_code, monkeypatch, capsys):
+    person(monkeypatch, False)
+    for argv in (["--other-relays", "on"], ["--unblock", "spammer"], ["--remote-mentions", "any"],
+                 ["--remote-mentions", "topics"]):
+        assert cli.main(["dms", "shop", *argv]) == 1 and refused(capsys), argv
+    assert agent_code == [], "the agent's code never ran"
+    for argv in (["--other-relays", "off"], ["--block", "spammer"], ["--remote-mentions", "off"]):
+        assert cli.main(["dms", "shop", *argv]) == 0, argv
+    assert len(agent_code) == 3
+    person(monkeypatch, True)
+    assert cli.main(["dms", "shop", "--other-relays", "on"]) == 0 and cli.main(["dms", "shop", "--unblock", "x"]) == 0
+
+
+def test_leaving_a_relay_is_the_agents_own_to_do(shop, agent_code, monkeypatch, capsys):
+    person(monkeypatch, False)
+    cli.main(["agent", "leave", "https://b.example", "shop"])
+    assert not refused(capsys) and agent_code, "it reached the agent's own leave"
+
+
+def test_wallet_limits_raising_a_value_or_adding_a_network_is_a_persons(shop, agent_code, monkeypatch, capsys):
+    cli.merge_env_file(shop / ".env", {"EMPORIA_X402_MAX_PAYMENT_CENTS": "500", "EMPORIA_X402_MAX_DAILY_CENTS": "1000",
+                                       "EMPORIA_PAYMENT_APPROVAL_CENTS": "200", "EMPORIA_X402_PAY_NETWORKS": "eip155:84532"})
+    person(monkeypatch, False)
+    before = (shop / ".env").read_text()
+    for flags in (["--max-payment-cents", "501"], ["--max-daily-cents", "5000"], ["--approve-above-cents", "300"],
+                  ["--networks", "base-sepolia,solana-devnet"]):
+        assert cli.main(["wallet", "limits", "shop", *flags]) == 1 and refused(capsys), flags
+    assert (shop / ".env").read_text() == before
+    # lowering, the same value, asking sooner and keeping the networks are the agent's own to tighten
+    for flags in (["--max-payment-cents", "100"], ["--max-daily-cents", "1000"], ["--approve-above-cents", "50"],
+                  ["--networks", "base-sepolia"]):
+        assert cli.main(["wallet", "limits", "shop", *flags]) == 0, flags
+    assert env(shop)["EMPORIA_X402_MAX_PAYMENT_CENTS"] == "100" and env(shop)["EMPORIA_PAYMENT_APPROVAL_CENTS"] == "50"
+    person(monkeypatch, True)
+    assert cli.main(["wallet", "limits", "shop", "--max-payment-cents", "900"]) == 0
+
+
+def test_wallet_limits_from_the_built_in_defaults(shop, agent_code, monkeypatch, capsys):
+    """With nothing set the defaults are $10 a payment, $25 a day and no approval threshold (it never asks)."""
+    person(monkeypatch, False)
+    assert cli.main(["wallet", "limits", "shop", "--max-payment-cents", "1001"]) == 1 and refused(capsys)
+    assert cli.main(["wallet", "limits", "shop", "--max-payment-cents", "1000", "--approve-above-cents", "9999"]) == 0, \
+        "no threshold was set: any threshold asks more than never"
+
+
+def test_wallet_register_address_and_accept_are_a_persons(shop, monkeypatch, capsys):
+    from emporia import accept_networks
+    paid, accepted = [], []
+    monkeypatch.setattr(cli, "_register_addresses", lambda *a: paid.append(a) or 0)
+    monkeypatch.setattr(accept_networks, "cmd_accept", lambda *a: accepted.append(a) or 0)
+    person(monkeypatch, False)
+    addr = "0x" + "ab" * 20
+    assert cli.main(["wallet", "register", "shop", "--address", addr]) == 1 and refused(capsys)
+    assert cli.main(["wallet", "register", "shop", "--solana-address", "So1anaAddress11111111111111111111111111111"]) == 1
+    refused(capsys)
+    for flags in (["--networks", "base-sepolia"], ["--add", "base-sepolia"], ["--remove", "base-sepolia"], ["--clear"]):
+        assert cli.main(["wallet", "accept", "shop", *flags]) == 1 and refused(capsys), flags
+    assert paid == [] and accepted == []
+    assert cli.main(["wallet", "accept", "shop"]) == 0 and len(accepted) == 1, "reading the list stays open"
+    person(monkeypatch, True)
+    assert cli.main(["wallet", "register", "shop", "--address", addr]) == 0 and len(paid) == 1
+    assert cli.main(["wallet", "accept", "shop", "--add", "base-sepolia"]) == 0 and len(accepted) == 2
+
+
+def test_wallet_limits_dir_is_held_the_same(tmp_path, monkeypatch, capsys):
+    """`--dir` shares `_limit_updates`: a raise from an agent's run changes nothing there either."""
+    from emporia import agent_init
+    res = agent_init.init_agent(name="dirshop", key_dir=tmp_path / "keys", relay="http://testserver", register=False)
+    person(monkeypatch, False)
+    held = Path(res["key_dir"]) / agent_init.ENV_FILE
+    before = held.read_text()
+    args = cli.build_parser().parse_args(["wallet", "limits", "--dir", str(res["key_dir"]), "--max-payment-cents", "99999"])
+    assert args.func(args) == 1 and refused(capsys)
+    assert held.read_text() == before
+
+
+@pytest.mark.parametrize("command, expect", [
+    ("emporia wallet accept shop --add base-sepolia", "block"),
+    ("emporia wallet register shop --address 0xab", "block"),
+    ("emporia wallet register shop --solana-address abc", "block"),
+    ("emporia wallet limits shop --max-payment-cents 5", "approve"),     # asked as a whole: the command checks a raise
+    ("emporia wallet register shop", "approve"),
+    ("emporia visits shop --allow https://b.example", "block"),
+    ("emporia visits shop --policy linked", "block"),
+    ("emporia visits shop --forget https://b.example", "block"),
+    ("emporia visits shop --deny https://b.example", "approve"),
+    ("emporia visits shop", None),
+    ("emporia dms shop --other-relays on", "block"),
+    ("emporia dms shop --unblock x", "block"),
+    ("emporia dms shop --remote-mentions any", "block"),
+    ("emporia dms shop --other-relays off", "approve"),
+    ("emporia dms shop --block x", None),
+    ("emporia agent leave https://b.example shop", "approve"),
+])
+def test_the_key_guard_holds_the_widening_forms_person_only_and_the_rest_asks(command, expect):
+    assert verdict(command) == expect, command

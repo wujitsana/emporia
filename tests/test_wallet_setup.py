@@ -118,6 +118,7 @@ def test_wallet_create_never_replaces_a_key_and_limits_take_short_names(profiles
     assert "already there" in capsys.readouterr().out
     assert cli.main(["wallet", "create", "eps", "--solana"]) == 0
     assert (key.parent / "eps.x402.ed25519").exists()
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # a new network is a person's to add
     assert cli.main(["wallet", "limits", "eps", "--networks", "base-sepolia,solana-devnet",
                      "--max-daily-cents", "300"]) == 0
     dotenv = (root / "eps" / ".env").read_text()
@@ -789,7 +790,7 @@ def test_setup_offers_a_solana_only_wallet(profiles, monkeypatch):
     assert "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" in _env_of(root / "phi")["EMPORIA_X402_PAY_NETWORKS"]
 
 
-def test_mainnet_networks_are_refused_while_locked(profiles, capsys):
+def test_mainnet_networks_are_refused_while_locked(profiles, capsys, monkeypatch):
     root, _ = profiles
     with patch.dict(os.environ):
         assert cli.main(["setup", "agent", "chi", "--wallet", "--pay-networks", "base"]) == 1
@@ -799,6 +800,7 @@ def test_mainnet_networks_are_refused_while_locked(profiles, capsys):
         assert cli.main(["wallet", "mainnet", "chi"]) == 1, "only a person's terminal unlocks it"
         assert "own terminal" in capsys.readouterr().out
         cli.merge_env_file(root / "chi" / ".env", {"EMPORIA_X402_MAINNET": "1"})
+        monkeypatch.setattr(cli, "_persons_terminal", lambda: True)
         assert cli.main(["wallet", "limits", "chi", "--networks", "base,base-sepolia"]) == 0
         assert cli.main(["wallet", "mainnet", "chi", "--lock"]) == 0
     env = _env_of(root / "chi")
@@ -1022,10 +1024,11 @@ def test_doctor_warns_when_a2a_reaches_an_agent_with_a_wallet(profiles, tmp_path
     assert "not Hermes's A2A plugin" in out.getvalue()
 
 
-def test_emporia_visits_sets_where_an_agent_may_go(profiles, capsys):
+def test_emporia_visits_sets_where_an_agent_may_go(profiles, capsys, monkeypatch):
     root, _ = profiles
     with patch.dict(os.environ):
         assert cli.main(["setup", "agent", "roamer"]) == 0
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)      # allowing a relay is a person's
     assert cli.main(["visits", "roamer", "--policy", "listed", "--allow", "https://b.example/",
                      "--deny", "https://shady.example"]) == 0
     env = _env_of(root / "roamer")

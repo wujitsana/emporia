@@ -307,6 +307,12 @@ def cmd_dms(args: argparse.Namespace) -> int:
     if args.name not in agents:
         print(f"dms: no agent {args.name!r} ({', '.join(agents) or 'none set up'})")
         return 1
+    # who may write to the agent: blocking and `--other-relays off` are the agent's to do for itself; taking DMs from
+    # other relays, from other relays' mentions, or from a sender it blocked is a person's (it widens)
+    widens = [f for f, on in (("--unblock", getattr(args, "unblock", None)), ("--other-relays on", args.other_relays == "on"),
+                              ("--remote-mentions", getattr(args, "remote_mentions", None) in ("topics", "any"))) if on]
+    if widens and not _person_sets("dms", typed=f"dms {args.name} {widens[0]}" + (" SENDER" if widens[0] == "--unblock" else "")):
+        return 1
     for flag, fn, done in (("block", "block_dm_sender", "takes no more DMs from"),
                            ("unblock", "unblock_dm_sender", "takes DMs again from")):
         who = getattr(args, flag, None)
@@ -351,6 +357,10 @@ def cmd_visits(args: argparse.Namespace) -> int:
         print(f"visits: no agent {args.name!r} ({', '.join(agents) or 'none set up'})")
         return 1
     profile = agents[args.name]
+    # where it may go: `--deny` narrows and stays open; allowing, a wider policy and forgetting a denial are a person's
+    widens = [f for f, on in (("--policy", args.policy), ("--allow", args.allow), ("--forget", args.forget)) if on]
+    if widens and not _person_sets("visits", typed=f"visits {args.name} {widens[0]} VALUE"):
+        return 1
     env = installer().harvest_env(profile)
     split = lambda raw: [u.strip().rstrip("/") for u in raw.split(",") if u.strip()]
     allow, deny = split(env.get("EMPORIA_VISIT_RELAYS", "")), split(env.get("EMPORIA_VISIT_DENY", ""))

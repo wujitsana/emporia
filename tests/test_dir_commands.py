@@ -175,7 +175,8 @@ def test_wallet_dir_create_show_limits_stay_in_the_folder(tmp_path, home, capsys
     assert run("wallet", "create", "--dir", str(key_dir)) == 0
     assert f"(already there): {address}" in capsys.readouterr().out, "a key is never replaced"
     assert run("wallet", "limits", "--dir", str(key_dir), "--networks", "base-sepolia",
-               "--max-payment-cents", "200", "--max-daily-cents", "900", "--approve-above-cents", "100") == 0
+               "--max-payment-cents", "200", "--max-daily-cents", "900", "--approve-above-cents", "100",
+               person=True) == 0
     held = env_of(key_dir)
     assert held["EMPORIA_X402_PAY_NETWORKS"] == "eip155:84532" and held["EMPORIA_X402_MAX_PAYMENT_CENTS"] == "200"
     assert held["EMPORIA_X402_MAX_DAILY_CENTS"] == "900" and held["EMPORIA_PAYMENT_APPROVAL_CENTS"] == "100"

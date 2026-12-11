@@ -115,13 +115,15 @@ _SENSITIVE = (
     ("update", {"emporia", "hermes"}),                     # P295: new code for the runtime and the plugin
     ("role", {"marketplace", "developer", "both"}),
     ("identity", {"store", "link"}),
-    ("wallet", {"create", "import", "store", "register", "limits", "accept"}),
+    # `wallet limits` is asked as a whole (the guard cannot tell a raised cap from a lowered one: the command
+    # itself refuses a raise or a new network from an agent's run); `accept` and `register --address` are person-only
+    ("wallet", {"create", "import", "store", "register", "limits"}),
     ("relay", {"use", "move", "backup", "link", "unlink", "access", "members", "config",
                "upgrade", "owner-key",                     # the relay's database; a key registered on the relay
                "stop", "restart"}),                        # every agent on it loses it until it is back
     ("games", {"on", "off", "migrate", "prune"}),          # 2.1.2: `relay games` writes the games a relay offers; prune deletes
-    ("visits", {"policy", "allow", "deny", "forget"}),   # P188: where an agent may go
-    ("dms", {"on", "off", "unblock"}),                     # P185: DMs from other relays; P273: lifting a block
+    ("visits", {"deny"}),                                  # P188: where an agent may go: only the narrowing form; the rest is person-only
+    ("dms", {"off"}),                                      # P185: DMs from other relays off; `on`, `--unblock` are person-only
     ("operator", {"label"}),                               # the label other agents see this agent under
     ("agent", {"leave", "refresh", "playbook"}),           # P195: leaving a relay; P224: refresh; P297: its bounds
 )
@@ -145,6 +147,10 @@ _PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pay
                 # where it lives (home, a visit, nowhere) is its person's choice, signed into its card
                 ("home", {"here", "nomad", "visit"}),
                 # `agent access`: marking a scheduled job as the person's own, and forgetting the lessons, are theirs
+                # 2.1.3: the widening forms of what the agent may reach: where it is paid (`wallet accept`, `register
+                # --address`), where it may go (`visits`) and who may write to it (`dms --other-relays on`, `--unblock`)
+                ("wallet", {"accept", "address"}), ("visits", {"policy", "allow", "forget"}),
+                ("dms", {"on", "unblock", "topics", "any"}),
                 ("agent", {"mark-job", "unmark-job", "clear-lessons",
                            "unattended-spend-cents"}),   # what a turn nobody watches may spend (`agent playbook`'s flag)
                 # 2.1.3: setup's flags for the same settings (on an existing agent the command itself refuses too)
