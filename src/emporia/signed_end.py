@@ -19,6 +19,39 @@ from __future__ import annotations
 from typing import Any
 
 
+def wants_commits(cls: Any, action: str, payload: Any) -> bool:
+    """Whether this move opens a sealed bid of a game that draws (a `reveal` that carries its `move`): it needs every
+    seat's commit signed first, or a relay that fakes the reveal phase learns the bid before a partner has committed."""
+    return bool(getattr(cls, "USES_RAND", False)) and hasattr(cls, "signed_commits_problem") and action == "reveal" \
+        and "move" in (payload or {})
+
+
+def commits_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agent_id: str,
+                    log: list[dict[str, Any]] | None, agents: dict[str, dict[str, Any]]) -> str:
+    """Why a sealed bid is not opened now, or "": every seat that has not left has a signed commit in the log."""
+    why = end_problem(cls, sess, rec, agent_id, log, agents, "signed_commits_problem")
+    return why.replace("not revealed: the end of this game is not shown", "bid not opened: the reveal phase is not shown") \
+        .replace("Your secret is still on this machine and was not sent", "Your bid is still on this machine and was not sent") \
+        .replace("do not reveal into a game that is still being played", "do not open a bid into a phase that has not begun")
+
+
+def head_of(log: list[dict[str, Any]] | None) -> str:
+    """The block hash of the log's last entry (the head a reveal answers), or ""."""
+    last = next((e for e in reversed(log or []) if isinstance(e, dict) and e.get("block_hash")), None)
+    head = str(last.get("block_hash")) if last else ""
+    return head if len(head) == 64 else ""
+
+
+def answers_for(get: Any, log: list[dict[str, Any]] | None) -> str:
+    """The head to put in a reveal as `answers`, or "": only to a relay whose /health says it takes the field
+    (`reveal_answers`, set from 2.1.3; a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`)."""
+    try:
+        health = get("/health")
+    except Exception:  # noqa: BLE001 - a relay that cannot say so is not sent the field
+        return ""
+    return head_of(log) if isinstance(health, dict) and health.get("reveal_answers") is True else ""
+
+
 def wants_end(cls: Any, action: str, payload: Any) -> bool:
     """Whether this move sends the kept secret (a `reveal` that carries no move of its own, in a game with
     commitments): the one move that needs the end signed first."""
@@ -61,10 +94,13 @@ def read(get: Any, sess: dict[str, Any]) -> tuple[list[dict[str, Any]] | None, d
 
 def pinned_keys(session_id: str, commits: dict[str, Any], agents: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], str]:
     """`(keys, why)`: each player's signing key, tied to the stable id its commitment carries (the hash of its first
-    key, the key log linking the later ones) and shown to be the one that signed that commitment. `why` names the
-    player whose key could not be tied that way: the relay's word for a key is worth nothing here."""
+    key, the key log linking the later ones), and `why` is empty when each is shown to be the one that signed its
+    commitment. A key that cannot be tied that way is `({}, why)`: the relay's word for a key is worth nothing here.
+    A commitment whose signature is not the tied key's leaves `keys` whole and names the first in `why`, so a caller
+    that only reads keys (`scripts/verify_beacon.py`, whose record check says FAIL for it) still has them."""
     from emporia import identity, wire
     keys: dict[str, Any] = {}
+    unsigned = ""
     for p, c in commits.items():
         if not isinstance(c, dict):
             return {}, f"the commitment listed for {p} cannot be read"
@@ -81,10 +117,10 @@ def pinned_keys(session_id: str, commits: dict[str, Any], agents: dict[str, dict
             good = bool(at_key) and identity.verify(signed, c.get("signature", ""), at_key)
         except (KeyError, TypeError, ValueError):
             good = False
-        if not good:
-            return {}, f"the commitment listed for {p} is not signed by the key tied to its stable id"
+        if not good and not unsigned:
+            unsigned = f"the commitment listed for {p} is not signed by the key tied to its stable id"
         keys[p] = key
-    return keys, ""
+    return keys, unsigned
 
 
 def signed_entries(session_id: str, commits: dict[str, Any], keys: dict[str, Any],
@@ -158,12 +194,13 @@ def signed_moves(sess: dict[str, Any], rec: dict[str, Any] | None, agent_id: str
 
 
 def end_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agent_id: str,
-                log: list[dict[str, Any]] | None, agents: dict[str, dict[str, Any]]) -> str:
+                log: list[dict[str, Any]] | None, agents: dict[str, dict[str, Any]],
+                hook_name: str = "signed_end_problem") -> str:
     """Why the secret is not sent now, or "": the game's end is shown by signed moves (`log`, the public log as the
     relay serves it; `agents`, each listed player's record), checked against the commitments this machine pinned.
     `cls` is the game's module class here (None: not installed; a game this install cannot judge is asked nothing,
     as before)."""
-    hook = getattr(cls() if cls is not None else None, "signed_end_problem", None)
+    hook = getattr(cls() if cls is not None else None, hook_name, None)
     if hook is None:
         return ""
     rec = rec or {}

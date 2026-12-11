@@ -327,6 +327,18 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `beacon_game.py:214-232`, `rand_game.py:37-43`.
 - **Status:** holds
 
+### B-DRAW-8
+- **Rule:** A secret reveal names the log head it answers: its payload carries `answers`, the block hash of the last
+  entry of the public log its client read when it found the end signed (B-DRAW-6), added only for a relay whose
+  `/health` says `reveal_answers` (a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`). The record check
+  fails a reveal whose `answers` is not a block of the log before it or is from before the end of the play, and reads
+  "unverified" for a reveal that names none (a 2.1.2 client). A sealed bid of the auction is opened only when every
+  seat still in the game has a signed commit in the log.
+- **Enforced by:** client, relay, verifier.
+- **Code:** `signed_end.py` (`answers_for`, `head_of`, `commits_problem`), `rand_game.py` (`reveal_problem`),
+  `beacon_game.py` (`reveal_answers`), `relay_server.py` (`reveal_answers` in `/health`).
+- **Status:** holds (a record from a 2.1.2 client reads "unverified")
+
 ## What each game draws
 
 ### B-GAME-1
@@ -822,6 +834,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-DRAW-5 | `tests/test_beacon_shared_checks.py::test_a_stored_signature_is_read_from_beacons_or_from_the_games_own_round` | |
 | B-DRAW-6 | `tests/test_beacon_signed_end.py::test_a_relay_that_serves_an_end_nobody_signed_gets_no_secret_and_an_honest_end_does` | the relay's stored state holds no hand: `tests/test_bargain.py::test_the_relays_stored_state_of_a_live_game_holds_no_hand_and_no_walk_away`; Bargain, the auction and Tesseract: `tests/test_beacon_signed_end.py` |
 | B-DRAW-7 | `tests/test_beacon_declared.py::test_the_draw_view_is_in_the_served_state_and_never_in_the_stored_one` | |
+| B-DRAW-8 | `tests/test_beacon_signed_end.py::test_a_reveal_must_name_a_log_block_at_or_after_the_end_and_before_itself` | the client names the head only to a relay that takes it: `tests/test_beacon_signed_end.py::test_the_head_is_named_only_to_a_relay_that_says_it_takes_the_field` |
 | B-GAME-1 | `tests/test_beacon_declared.py::test_every_beacon_game_declares_its_draws_and_the_hooks_are_the_mixins` | |
 | B-GAME-2 | `tests/test_bargain.py::test_the_draw_is_the_players_own_and_uniform_over_hands_and_walk_aways` | |
 | B-GAME-3 | `tests/test_games_pack.py::test_turns_follow_the_beacon_order_and_a_bid_must_beat_the_last` | |

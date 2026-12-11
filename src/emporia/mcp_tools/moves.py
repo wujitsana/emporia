@@ -142,16 +142,19 @@ def submit_action(
     # Every other move of a game that draws is asked about once: void it, STOP, or nothing is dealt yet.
     from emporia import rand_client, rand_moves, signed_end
     row = _declared_row(cls, sess, action_type)
-    ended = None
+    ended, answers = None, ""
     if signed_end.wants_end(cls, action_type, payload):       # B-DRAW-6: no secret leaves before a signed end
-        log, agents = signed_end.read(
-            lambda path: ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json(), sess)
+        def relay_get(path: str) -> Any:
+            return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
+        log, agents = signed_end.read(relay_get, sess)
+        answers = signed_end.answers_for(relay_get, log)
 
         def ended(rec: dict[str, Any]) -> str:
             return signed_end.end_problem(cls, sess, rec, aid, log, agents)
     plan = rand_moves.move_plan(
         sess, action_type, payload, time.time(), lambda: _commitments(ms._rand_file(aid, session_id)), cls=cls, row=row,
-        check=lambda: rand_client.may_move(cls, action_type, lambda: ms._rand_private(aid, sess)), ended=ended)
+        check=lambda: rand_client.may_move(cls, action_type, lambda: ms._rand_private(aid, sess)), ended=ended,
+        answers=answers)
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     payload = plan.payload
@@ -408,6 +411,17 @@ def reveal_move(session_id: str, rationale: str = "", agent_id: str = "", say: s
                 "round": rnd, "success": False}
     payload = {"move": entry["move"], "nonce": entry["nonce"],
                **({"call_pct": entry.get("call_pct")} if entry.get("v") == 2 else {})}
+    from emporia import signed_end
+    cls = _load_game_module(sess.get("module_type", ""))
+    if signed_end.wants_commits(cls, "reveal", payload):          # B-DRAW-6: no bid is opened before every commit is signed
+
+        def relay_get(path: str) -> Any:
+            return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
+        log, agents = signed_end.read(relay_get, sess)
+        with _commitments(ms._rand_file(aid, session_id)) as kept:
+            rec = dict(kept)
+        if why := signed_end.commits_problem(cls, sess, rec, aid, log, agents):
+            return {"success": False, "error": why}
     result = ms._submit_simultaneous(session_id, "reveal", payload, rationale, aid, say=say)
     if result.get("receipt"):
         with _commitments(path) as saved:

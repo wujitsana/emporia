@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from emporia import mcp_server as ms
-from emporia import rand_client, signed_end
+from emporia import beacon_game, rand_client, signed_end
 from emporia.game_kit import leavers
 from emporia.modules import bargain as BG
 from emporia.modules import cv_auction as AU
@@ -24,7 +24,7 @@ from emporia.modules import liars_dice as LD
 from emporia.modules import spillway as SP
 from tests import beacon_chain as BC
 from tests import test_beacon_served_values as SV
-from tests.test_beacon_contract import BARGAIN, DICE, TESSERACT, Relay
+from tests.test_beacon_contract import AUCTION, BARGAIN, DICE, TESSERACT, Relay
 
 pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
@@ -214,6 +214,10 @@ def test_a_relay_that_serves_an_end_nobody_signed_gets_no_secret_and_an_honest_e
     table.play(until=lambda t: bool(BC.data_of(t.state()).get("ended")))
     assert table.tool(me, "submit_action", sid, "reveal", {}, BC.WHY).get("success") is True, "an honest end"
     assert s in "".join(sent), "the secret goes out once the end is signed"
+    log = relay.client.get(f"/sessions/{sid}/audit", headers={"x-emporia-agent-id": me}).json()["chain"]
+    mine = next(e for e in log if e.get("action") == "reveal" and e.get("sender") == me)
+    assert mine["payload"]["answers"] in {e.get("block_hash") for e in log}, "the reveal names the head it answered"
+    assert beacon_game.reveal_answers(log) == ("", ""), "and a record check finds it at or after the end"
 
 
 def test_a_bargain_is_not_revealed_into_before_its_accept_is_signed(relay):
@@ -267,3 +271,61 @@ def test_the_secret_is_asked_of_no_game_without_one():
     assert signed_end.wants_end(LD.LiarsDiceModule, "reveal", {"move": 10}) is False
     assert signed_end.wants_end(LD.LiarsDiceModule, "bid", {}) is False
     assert signed_end.wants_end(None, "reveal", {}) is False
+
+
+def _chain(*actions: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """A log as the relay serves it: a genesis block, then one entry per `(action, payload)` with its own block hash."""
+    log: list[dict[str, Any]] = [{"genesis": True, "block_hash": "GENESIS"}]
+    for i, (action, payload) in enumerate(actions):
+        log.append({"action": action, "sender": f"p{i % 2}", "payload": payload, "block_hash": f"{i + 1:064x}"})
+    return log
+
+
+def test_a_reveal_must_name_a_log_block_at_or_after_the_end_and_before_itself():
+    """B-DRAW-8 (the record check, review finding 5): a secret reveal answers the head its client read when it found
+    the end signed. A block that is not in the log before it, or from before the end, fails; a reveal that names none
+    (a client from before 2.1.3) reads unverified; one that answers the end or later is ok."""
+    block = lambda n: f"{n:064x}"      # the block hash `_chain` gives entry n
+    secret = {"s": "aa" * 32, "nonce": "bb" * 32}
+    ended = [("bid", {}), ("liar", {})]                       # blocks 1 and 2: the end is block 2
+    assert beacon_game.reveal_answers(_chain(*ended, ("reveal", {**secret, "answers": block(2)})))[0] == ""
+    assert beacon_game.reveal_answers(_chain(*ended, ("reveal", {**secret, "answers": block(2)}),
+                                             ("reveal", {**secret, "answers": block(3)})))[0] == ""
+    early = beacon_game.reveal_answers(_chain(*ended, ("reveal", {**secret, "answers": block(1)})))
+    assert early[0] == beacon_game.FAIL and "before the end" in early[1]
+    unknown = beacon_game.reveal_answers(_chain(*ended, ("reveal", {**secret, "answers": block(99)})))
+    assert unknown[0] == beacon_game.FAIL
+    itself = beacon_game.reveal_answers(_chain(*ended, ("reveal", {**secret, "answers": block(3)})))
+    assert itself[0] == beacon_game.FAIL, "a reveal cannot answer a block that holds itself"
+    absent = beacon_game.reveal_answers(_chain(*ended, ("reveal", secret)))
+    assert absent[0] == beacon_game.UNCHECKED and "before 2.1.3" in absent[1]
+    assert beacon_game.reveal_answers(_chain(*ended)) == ("", ""), "no secret revealed, nothing to answer"
+
+
+def test_the_head_is_named_only_to_a_relay_that_says_it_takes_the_field():
+    """B-DRAW-8, N-1: a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`, so the client names the head only
+    when /health says `reveal_answers` (a 2.1.3 relay does)."""
+    log = _chain(("bid", {}), ("liar", {}))
+    assert signed_end.answers_for(lambda path: {"reveal_answers": True}, log) == f"{2:064x}"
+    assert signed_end.answers_for(lambda path: {"attempt_keys": True}, log) == ""
+    assert signed_end.answers_for(lambda path: (_ for _ in ()).throw(ValueError(path)), log) == ""
+    assert signed_end.answers_for(lambda path: {"reveal_answers": True}, None) == ""
+
+
+def test_a_bid_is_not_opened_before_every_seat_has_a_signed_commit(relay):
+    """B-DRAW-6: a relay that serves the auction's reveal phase before the last seat committed gets no bid in any
+    request: the client opens a sealed bid only when every seat still in the game has a signed commit in the log."""
+    table = relay.table(BC.GAMES[AUCTION]).open().deal()
+    me, sid = table.agents[0], table.sid
+    assert table.tool(me, "commit_move", sid, 10, BC.WHY).get("success") is True
+    with ms._commitments(ms._commitments_file(me, sid)) as saved:
+        nonce = next(v["nonce"] for v in saved.values() if isinstance(v, dict) and v.get("move") == 10)
+    sent = _spy(relay)
+
+    def fake_reveal_phase(sess: dict[str, Any]) -> dict[str, Any]:
+        sess["state"]["data"].update(phase="reveal", pending=[me])
+        return sess
+    relay.wire.lie(me, fake_reveal_phase)
+    refused = table.tool(me, "reveal_move", sid, BC.WHY)
+    assert "bid not opened" in json.dumps(refused), refused
+    assert nonce not in "".join(sent), "no request carried the bid or its nonce"

@@ -333,6 +333,16 @@ default 600). Every refuser scores minus the top bid, at least -1.
         return (f"the signed log holds no commit and revealed bid of {', '.join(missing)}: nothing shows the bidding "
                 "ended by the players' own moves") if missing else ""
 
+    def signed_commits_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before it opens its sealed bid (B-DRAW-6): why the reveal phase is not shown to have
+        opened by the players' own moves, or "". Every seat that has not left has a signed commit in the log: a relay
+        that serves the reveal phase before a partner has committed would otherwise learn the bid first."""
+        gone = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_leave(e)}
+        committed = {e["sender"] for e in entries if e.get("action") == "commit"}
+        missing = [p for p in seats if p not in gone and p not in committed]
+        return (f"the signed log holds no commit of {', '.join(missing)}: the reveal phase is not shown to have "
+                "opened") if missing else ""
+
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
         """`(why, n)`: the sealed bids (each player's commitment and, once opened, its bid), the secrets' reveals and
         a void the record stores against the signed log (`beacon_game.stored_moves`), both directions. A stored bid

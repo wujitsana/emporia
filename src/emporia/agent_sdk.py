@@ -2338,6 +2338,28 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if held != entry.get("commitment"):
             raise ValueError(f"the relay holds {'no commitment' if not held else 'another commitment'} from this agent for round {rnd}: commit_move first")
         payload = {"move": entry["move"], "nonce": entry["nonce"], **({"call_pct": entry.get("call_pct")} if entry.get("v") == 2 else {})}
+        from emporia import signed_end
+        session = await self.get_session(session_id)
+        cls = self._game_module(session.get("module_type", ""))
+        if signed_end.wants_commits(cls, "reveal", payload):       # B-DRAW-6: no bid is opened before every commit is signed
+            read: dict[str, Any] = {}
+            for path in signed_end.paths(session):
+                try:
+                    status, body = await self._status_get(path)
+                except Exception:  # noqa: BLE001 - a read that fails is a refusal that says the log could not be read
+                    continue
+                if status == 200:
+                    read[path] = body
+
+            def fetch(path: str) -> Any:
+                if path not in read:
+                    raise ValueError(path)
+                return read[path]
+            log, agents = signed_end.read(fetch, session)
+            with self._rand_store(session_id) as kept:
+                rec = dict(kept)
+            if why := signed_end.commits_problem(cls, session, rec, self.agent_id, log, agents):
+                raise ValueError(why)
         return await self._submit_simultaneous(session_id, "reveal", payload, rationale, say=say)
 
     # ------------------------------------------------------------------ #
@@ -2414,10 +2436,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         that needs the draw waits for it (or refuses a game to be voided). A move that is not sent raises."""
         from emporia import rand_client, rand_moves, signed_end
         cls = self._game_module(session.get("module_type", ""))
-        ended = None
+        ended, answers = None, ""
         if signed_end.wants_end(cls, action_type, payload):       # B-DRAW-6: no secret leaves before a signed end
             read: dict[str, Any] = {}
-            for path in signed_end.paths(session):
+            for path in [*signed_end.paths(session), "/health"]:
                 try:
                     status, body = await self._status_get(path)
                 except Exception:  # noqa: BLE001 - a read that fails is a refusal that says the log could not be read
@@ -2430,6 +2452,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                     raise ValueError(path)
                 return read[path]
             log, agents = signed_end.read(fetch, session)
+            answers = signed_end.answers_for(fetch, log)
 
             def ended(rec: dict[str, Any]) -> str:
                 return signed_end.end_problem(cls, session, rec, self.agent_id, log, agents)
@@ -2438,7 +2461,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return rand_moves.move_plan(
                 session, action_type, payload, time.time(), self._rand_store_of(session_id), cls=cls,
                 check=lambda: rand_client.may_move(cls, action_type, lambda: self._rand_private_sync(session)),
-                ended=ended)
+                ended=ended, answers=answers)
         # every move of a game that draws reads this player's private view (the beacon: a network read), off the loop
         made = await asyncio.to_thread(plan) if rand_client.checks_draw(cls, action_type) else plan()
         if isinstance(made, rand_moves.Refusal):
