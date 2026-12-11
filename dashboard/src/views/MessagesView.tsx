@@ -252,7 +252,7 @@ export function MessagesView({
   );
 
   return (
-    <ViewBody flush>
+    <ViewBody words flush>
       <SidebarLayout sidebar={sidebar} defaultSidebarWidth={30} backLabel="conversations">
         <div className="e-split-main">
           {active ? (

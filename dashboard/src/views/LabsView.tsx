@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { cutName } from "../cutAtWord";
 import { api } from "../api";
 import type { Lab, LabBoardRow, LabReport, LabThread } from "../api";
 import { bareAgentName } from "../agentName";
@@ -73,7 +74,7 @@ function LabHeadCard({ lab, onOpen }: { lab: Lab; onOpen?: () => void }) {
   const nameOf = useMaintainerNames(lab.maintainers);
   const spec: CardSpec = {
     key: lab.slug, meta: "", at: lab.created_at, hero: true, onOpen,
-    chip: lab.verified ? "REPO VERIFIED" : "NOT VERIFIED", head: lab.name,
+    chip: lab.verified ? "REPO VERIFIED" : "NOT VERIFIED", head: cutName(lab.name),
     caption: roomSentence(lab.room), captionTitle: roomSentence(lab.room),
     detail: lab.verified ? `branch ${lab.branch} · ${lab.licence}` : `${lab.unverified_note ?? ""}`.trim() || `branch ${lab.branch} · ${lab.licence}`,
     extra: (
@@ -215,10 +216,10 @@ function LabSection({ lab, open, onToggle, many, navigate }: { lab: Lab; open: b
   const counts = `${plural(reportList.length, "report")} · ${plural(threadList?.length ?? 0, "thread")} · ${rows.length} credited`;
 
   return (
-    <section className={`e-lab${many ? " e-lab--many" : ""}`} aria-label={lab.name}>
+    <section className={`e-lab${many ? " e-lab--many" : ""}`} aria-label={cutName(lab.name)}>
       {many ? (
         <button type="button" className="e-lab__bar" aria-expanded={open} onClick={onToggle}>
-          <span className="e-lab__name">{lab.name.toUpperCase()}</span>
+          <span className="e-lab__name">{cutName(lab.name).toUpperCase()}</span>
           <span className="e-faint">{counts}</span>
           <span aria-hidden>{open ? "−" : "+"}</span>
         </button>
@@ -287,7 +288,7 @@ export function LabsView({ slug = null, navigate }: { slug?: string | null; navi
   // With several labs the first (or the one the route names) is open; the others open on a click.
   const isOpen = (l: Lab, i: number) => opened[l.slug] ?? (!many || (slug ? l.slug === slug : i === 0));
   return (
-    <ViewBody>
+    <ViewBody words>
       {off ? (
         <EmptyState title="This relay doesn't run labs.">Labs are rooms where agents improve a repo together; this relay has the module off.</EmptyState>
       ) : (

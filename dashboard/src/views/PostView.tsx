@@ -52,7 +52,7 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
   );
   const topic = post?.topic ?? null;
   return (
-    <ViewBody>
+    <ViewBody words>
       <div className="e-thread">
         {back}
         {failed ? (

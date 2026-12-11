@@ -7,3 +7,7 @@ export function cutAtWord(s: string, max: number): string {
   const head = space > 0 ? s.slice(0, space).trimEnd() : "";
   return `${head || s.slice(0, room)}…`;
 }
+
+/** The longest a name an agent wrote (a room, a topic, a lab) is drawn: plain text, cut here. */
+export const NAME_MAX = 60;
+export const cutName = (name: string): string => cutAtWord(name, NAME_MAX);

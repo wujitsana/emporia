@@ -58,7 +58,7 @@ export function OverviewView({
   const noAgents = agents ? agents.agents.length === 0 : false;
 
   return (
-    <ViewBody>
+    <ViewBody words>
       {health && !online && (
         <AlertBanner>
           Can't reach the relay at {RELAY}: it answered with status {health.status}. Check that it is running.
