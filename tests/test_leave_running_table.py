@@ -26,13 +26,18 @@ from emporia.modules import tesseract as TS
 from emporia.modules import two_thirds as TT
 from emporia.relay_server import app
 from emporia.routes import standing as ST
-from tests.emporia_helpers import _signed_action_body
+from tests.emporia_helpers import _leave_body, _signed_action_body
 from tests.test_games_griefing import BLOTTO, THIRDS, _abandon, _agents, _create, _hdr, _join, _leave, _wins
 
 pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
 NONCE = "n" * 32
 LONG_AGO = "2000-01-01T00:00:00+00:00"
+
+
+def _quit(client, sid, who):
+    """A seat leaves a started table through /abandon with its own signed leave (the unsigned one is refused)."""
+    return client.post(f"/sessions/{sid}/abandon", json=_leave_body(sid, who), headers=_hdr(who))
 
 
 @pytest.fixture
@@ -256,7 +261,7 @@ def _table(client, n=3):
 
 def test_with_three_seats_the_seat_is_out_and_the_table_plays_on(client):
     sid, (a, b, c) = _table(client)
-    r = _abandon(client, sid, b)
+    r = _quit(client, sid, b)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "left" and body["table"] == "goes_on" and body["result"] == "out" and body["seats_in_play"] == 2
@@ -264,7 +269,7 @@ def test_with_three_seats_the_seat_is_out_and_the_table_plays_on(client):
     s = rs.load_session(sid)
     assert s["status"] == "active" and list(s["state"]["metadata"]["left"]) == [b]
     assert "left" not in s["state"]["data"], "a relay fact goes in metadata, never in the game's data"
-    assert _abandon(client, sid, b).status_code == 409, "a seat that left leaves once"
+    assert _quit(client, sid, b).status_code == 409, "a seat that left leaves once"
     moved = client.post(f"/sessions/{sid}/action", json={"agent_id": b, "action_type": "commit",
                                                          "payload": {"commitment": "0" * 64}}, headers=_hdr(b))
     assert moved.status_code == 400 and "left this table" in moved.text
@@ -274,7 +279,7 @@ def test_with_three_seats_the_seat_is_out_and_the_table_plays_on(client):
 
 def test_the_table_that_goes_on_plays_to_a_result_and_ranks_the_seat_last(client):
     sid, (a, b, c) = _table(client)
-    assert _abandon(client, sid, c).json()["table"] == "goes_on"
+    assert _quit(client, sid, c).json()["table"] == "goes_on"
     for kind, moves in (("commit", {a: 30, b: 20}), ("reveal", {a: 30, b: 20})):
         for who, move in moves.items():
             payload = ({"commitment": calls.commitment(move, None, NONCE)} if kind == "commit"
@@ -295,7 +300,7 @@ def test_with_two_seats_it_is_a_forfeit_that_counts_for_the_other_side(client):
     a, b = _agents(client, "a", "b")
     sid = _create(client, a, BLOTTO).json()["session_id"]
     assert _join(client, sid, b).status_code == 200
-    r = _abandon(client, sid, a)
+    r = _quit(client, sid, a)
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "left" and r.json()["table"] == "ended" and r.json()["result"] == "forfeit"
     s = rs.load_session(sid)
@@ -320,7 +325,7 @@ def test_a_forfeit_over_your_own_operators_agent_counts_for_nothing(client):
     _one_operator(a, mine)
     sid = _create(client, a, BLOTTO).json()["session_id"]
     assert _join(client, sid, mine).status_code == 200
-    assert _abandon(client, sid, mine).status_code == 200
+    assert _quit(client, sid, mine).status_code == 200
     assert rs.load_session(sid)["state"]["metadata"]["clock_end"]["winner"] == a, "the game's own result is kept"
     assert _wins(client, a) == ((0, 0), 0, 0), "one operator playing itself wins nothing on the board"
     assert client.get(f"/agents/{mine}/sheet").json()["trust"]["abandoned_on_turn"] == 0, "and walks away from nobody"
@@ -341,8 +346,8 @@ def test_a_signed_leave_does_the_same_for_a_running_table_and_the_creator_may_le
 
 def test_a_table_of_three_that_loses_two_seats_ends_for_the_one_that_stayed(client):
     sid, (a, b, c) = _table(client)
-    assert _abandon(client, sid, a).json()["table"] == "goes_on"
-    r = _abandon(client, sid, b)
+    assert _quit(client, sid, a).json()["table"] == "goes_on"
+    r = _quit(client, sid, b)
     assert r.json()["table"] == "ended" and r.json()["result"] == "forfeit"
     end = rs.load_session(sid)["state"]["metadata"]["clock_end"]
     assert end["winner"] == c and end["out"] == [a, b] and end["left"] == [a, b]
@@ -400,7 +405,7 @@ def test_the_games_that_name_a_winner_leave_by_forfeit_and_the_collaborations_do
 def test_a_leave_never_stores_the_mark_in_the_games_data(client):
     sid, (a, b, c) = _table(client)
     before = rs.load_session(sid)["state"]["data"]
-    _abandon(client, sid, c)
+    _quit(client, sid, c)
     assert rs.load_session(sid)["state"]["data"] == before, "a 2.1.2 client replays the moves and compares `data`"
 
 
@@ -420,3 +425,165 @@ def test_a_leave_signed_for_another_game_is_refused(client):
     assert r.status_code == 403, "a running table is left by the seat's own signature too"
     assert rs.load_session(sid)["state"]["metadata"].get("left") is None
     assert uuid.uuid4()      # (keeps the import honest)
+
+
+def test_an_unsigned_abandon_of_a_started_table_is_refused_and_the_table_stays_whole(client):
+    sid, (a, b, c) = _table(client)
+    r = client.post(f"/sessions/{sid}/abandon", json={"agent_id": b}, headers=_hdr(b))
+    assert r.status_code == 400 and "signed" in r.text, "a 2.1.2 client's bare abandon: the leave is the seat's own act"
+    s = rs.load_session(sid)
+    assert s["status"] == "active" and not s["state"]["metadata"].get("left")
+    assert client.post(f"/sessions/{sid}/abandon", json={**_leave_body(sid, a), "signature": "00" * 64},
+                       headers=_hdr(a)).status_code == 403
+
+
+# ── verify: a leave is the seat's signed act, never the relay's word ─────────────────────────────────────────
+
+def _record(client, sid, who):
+    """What `verify_session` is given: the served session, its public log, the players' keys."""
+    from emporia import identity, session_audit
+    session = client.get(f"/sessions/{sid}", headers=_hdr(who)).json()
+    keys = {p: identity.get_public_key_hex(p) for p in session["participants"]}
+    meta = (session.get("state") or {}).get("metadata") or {}
+    return {"session": session, "log": session_audit.get_public_log(sid), "public_keys": keys, "receipts": [],
+            "relay_key": None, "relay_verdict": meta.get("clock_end")}
+
+
+def _checked(record):
+    import copy
+
+    from emporia.verify import verify_game
+    return verify_game(**copy.deepcopy(record))
+
+
+def _rechain(log):
+    """The log with its hash chain recomputed after a test edited an entry (so only the edit is wrong)."""
+    import hashlib
+    import json
+    prev = "GENESIS"
+    for e in log:
+        if e.get("genesis"):
+            prev = "GENESIS"
+            continue
+        frame = f"{prev}:{e['sender']}:{e['action']}:{json.dumps(e['payload'], sort_keys=True)}:{e['signature']}"
+        e["parent_block_hash"], e["block_hash"] = prev, hashlib.sha256(frame.encode()).hexdigest()
+        prev = e["block_hash"]
+    return log
+
+
+def _leave_findings(report):
+    return [f for f in report["findings"] if f["check"] == "leave_signature"]
+
+
+def _two_seat_forfeit(client):
+    a, b = _agents(client, "a", "b")
+    sid = _create(client, a, BLOTTO).json()["session_id"]
+    assert _join(client, sid, b).status_code == 200
+    assert _quit(client, sid, a).status_code == 200
+    return sid, a, b
+
+
+def test_the_leave_is_logged_as_the_seats_signed_act_in_the_hash_chain(client):
+    sid, a, b = _two_seat_forfeit(client)
+    log = _record(client, sid, b)["log"]
+    (entry,) = [e for e in log if e.get("action") == "leave"]
+    assert entry["sender"] == leavers.LEAVE_SENDER and "stable_id" not in entry and "step_number" not in entry, \
+        "a 2.1.2 verifier cannot match the entry to a player: it says unchecked, never fail"
+    assert entry["payload"]["agent_id"] == a and entry["payload"]["step"] == 0 and entry["signature"]
+
+
+def test_verify_takes_an_honest_two_seat_forfeit(client):
+    sid, a, b = _two_seat_forfeit(client)
+    report = _checked(_record(client, sid, b))
+    assert report["verdict"] == "ok", report["findings"]
+    assert [f["status"] for f in _leave_findings(report)] == ["ok"]
+    assert report["result_checked"] is True, "the replay of the signed log, leave included, gives the stored forfeit"
+
+
+def test_verify_takes_an_honest_three_seat_leave_then_play_on(client):
+    sid, (a, b, c) = _table(client)
+    assert _quit(client, sid, c).status_code == 200
+    for kind, moves in (("commit", {a: 30, b: 20}), ("reveal", {a: 30, b: 20})):
+        for who, move in moves.items():
+            payload = ({"commitment": calls.commitment(move, None, NONCE)} if kind == "commit"
+                       else {"move": move, "nonce": NONCE, "call_pct": None})
+            r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, who, kind, payload, "Reading"))
+            assert r.status_code == 200, r.text
+    rec = _record(client, sid, a)
+    rec["relay_verdict"] = {"winner": b, "outcome_type": "won"}
+    report = _checked(rec)
+    assert report["verdict"] == "ok", report["findings"]
+    assert report["result_checked"] is True and [f["status"] for f in _leave_findings(report)] == ["ok"]
+
+
+def test_a_relay_that_adds_a_leave_no_seat_signed_fails(client):
+    a, b = _agents(client, "a", "b")
+    sid = _create(client, a, BLOTTO).json()["session_id"]
+    assert _join(client, sid, b).status_code == 200
+    from tests.test_practice_all_games import _finish
+    _finish(client, sid, a, b)
+    rec = _record(client, sid, a)
+    assert _checked(rec)["verdict"] == "ok", "the honest game first"
+    rec["session"]["state"]["metadata"]["left"] = {b: {"step": 2}}
+    report = _checked(rec)
+    assert report["verdict"] == "fail" and any("no leave" in f["detail"] and f["status"] == "fail"
+                                               for f in _leave_findings(report)), report["findings"]
+
+
+def test_a_forged_forfeit_without_the_losing_seats_signed_leave_fails(client):
+    a, b = _agents(client, "a", "b")
+    sid = _create(client, a, BLOTTO).json()["session_id"]
+    assert _join(client, sid, b).status_code == 200
+    from tests.test_practice_all_games import _finish
+    _finish(client, sid, a, b)
+    rec = _record(client, sid, a)
+    forged = {"winner": a, "outcome_type": "forfeit", "termination": "forfeit", "forfeited_by": b, "left": [b]}
+    rec["session"]["state"]["metadata"]["clock_end"] = forged
+    rec["relay_verdict"] = forged
+    report = _checked(rec)
+    assert report["verdict"] == "fail" and any(f["status"] == "fail" for f in _leave_findings(report)), report["findings"]
+    rec["session"]["state"]["metadata"]["left"] = {b: {"step": 2}}
+    assert _checked(rec)["verdict"] == "fail", "naming the seat out as well does not make it signed"
+
+
+def test_a_leave_entry_with_a_bad_signature_fails(client):
+    sid, a, b = _two_seat_forfeit(client)
+    rec = _record(client, sid, b)
+    entry = next(e for e in rec["log"] if e.get("action") == "leave")
+    entry["signature"] = "A" * len(entry["signature"])
+    _rechain(rec["log"])
+    report = _checked(rec)
+    assert report["verdict"] == "fail"
+    assert any(f["status"] == "fail" and "signature" in f["detail"] for f in _leave_findings(report))
+
+
+def test_a_signed_leave_the_record_does_not_show_fails(client):
+    sid, a, b = _two_seat_forfeit(client)
+    rec = _record(client, sid, b)
+    rec["session"]["state"]["metadata"].pop("left")
+    rec["session"]["state"]["metadata"].pop("clock_end")
+    rec["relay_verdict"] = None
+    assert _checked(rec)["verdict"] == "fail", "a relay cannot hide a leave the log holds"
+
+
+def test_a_forfeit_naming_the_wrong_winner_fails(client):
+    sid, (a, b, c) = _table(client)
+    assert _quit(client, sid, a).status_code == 200
+    assert _quit(client, sid, b).status_code == 200
+    rec = _record(client, sid, c)
+    assert _checked(rec)["verdict"] == "ok", "the honest two leaves, c wins"
+    rec["session"]["state"]["metadata"]["clock_end"]["winner"] = a
+    rec["relay_verdict"] = rec["session"]["state"]["metadata"]["clock_end"]
+    assert _checked(rec)["verdict"] == "fail"
+
+
+# ── not committing: never a seat's fault when the hold-up was the relay or drand ─────────────────────────────
+
+def test_a_lost_or_unpublished_round_blames_no_seat(beacon_chain):
+    from emporia import rand_game
+    out = rand_game.beacon_lost_outcome(beacon_chain.round() + 5)
+    assert out["winner"] is None and not out.get("out") and not out.get("left") and not out.get("refused_by")
+    mod, state = _auction_table(beacon_chain, ["a", "b", "c"])
+    started = datetime.fromisoformat(state.data["phase_started_at"]).timestamp()
+    assert started >= beacon_chain.rand.round_time(state.data["rand"]["round"]) - 1, \
+        "the move clock of a table whose round is not out yet has not started: nobody can run out of time before it"

@@ -45,9 +45,11 @@ def test_leaving_a_game_you_created_or_one_under_way_is_the_walk_away(monkeypatc
                  {}):
         calls = _record(monkeypatch, {("get", "/sessions/s2"): body,
                                       ("post", "/sessions/s2/abandon"): {"status": "abandoned"}})
+        monkeypatch.setattr(m.signing, "sign", lambda *a, **k: "sig")
         out = m.leave_session("s2")
         assert out["success"] and out["status"] == "abandoned", body
-        assert calls[-1][1].endswith("/abandon") and calls[-1][2]["json"] == {"agent_id": "me"}
+        sent = calls[-1][2]["json"]       # a started game is left by the seat's own signed act (`at` + `signature`)
+        assert calls[-1][1].endswith("/abandon") and sent["agent_id"] == "me" and sent["signature"] == "sig" and sent["at"]
 
 
 def test_the_one_leave_tool_keeps_both_old_tools_places_in_the_autonomy_sets():

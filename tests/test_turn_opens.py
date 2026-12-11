@@ -18,6 +18,7 @@ from emporia.relay_server import app
 from emporia.routes import sessions
 from tests import test_games_pack as GP
 from tests import test_spillway as SP
+from tests.emporia_helpers import _leave_body
 
 DICE = "emporia:liars-dice:v1"
 
@@ -447,7 +448,7 @@ def test_a_seat_that_leaves_before_the_first_bid_is_out_and_never_wakes_the_crea
     from emporia.routes.standing import walked_away
     sid, agents, order = _dice_table(client, first_seat=2)
     with patch.object(rs, "broadcast_to_agent", new=AsyncMock()) as bcast:
-        r = client.post(f"/sessions/{sid}/abandon", headers=GP._hdr(agents[1]))
+        r = client.post(f"/sessions/{sid}/abandon", json=_leave_body(sid, agents[1]), headers=GP._hdr(agents[1]))
     assert r.status_code == 200, r.text
     assert r.json()["table"] == "goes_on" and r.json()["result"] == "out", r.json()
     heard = [(c.args[0], c.args[1]["type"]) for c in bcast.await_args_list]

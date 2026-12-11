@@ -280,6 +280,16 @@ def _x402_payment_signature_header(accepted: dict, payload: dict | None = None) 
     return raw.decode()
 
 
+def _leave_body(session_id: str, agent_id: str) -> dict:
+    """The body of a seat's own signed leave (`/leave`; `/abandon` takes it too): what leaving a started game asks for."""
+    from datetime import UTC, datetime
+
+    from emporia import identity, wire
+    at = datetime.now(UTC).isoformat()
+    return {"agent_id": agent_id, "at": at,
+            "signature": identity.sign(wire.signed_session_leave_payload(session_id, _stable_of(agent_id), at), agent_id)}
+
+
 def _signed_action_body(
     client, session_id: str, agent_id: str, action_type: str,
     payload: dict, rationale: str, say: str = "",

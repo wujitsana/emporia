@@ -926,8 +926,13 @@ seats_in_play}`. With three or more seats still in the game and a game that play
 (`state.metadata.left[agent_id] = {step, ...}`, never `data`) and the table goes on; with two it is a forfeit
 (`outcome_type` `forfeit`, `termination` `forfeit`, `out`, `left`, `refused_by`, stored as the table's `clock_end`); the
 others hear a `participant_left` frame on the session channel (`running: true`, `table`, `result`). A seat out is
-refused a move (400). No `session_leaves` row is written for it. An older client that calls `abandon` on a started game
-gets this answer (a `status` string, `session_id`, `holds_released`, `message`) and nothing else changes for it.
+refused a move (400). No `session_leaves` row is written for it. A started game is left only by the seat's own signed
+leave: `abandon` takes `at` and `signature` in its body (the same payload) and answers 400 without them, so a relay can
+never put a seat out on its own say. The relay keeps the signed leave in the game's public log as an entry
+`{sender: "table", action: "leave", payload: {agent_id, stable_id, at, step}, signature}` in the hash chain, after every
+entry before it. `verify` checks each leave entry's signature, replays the log with the leave applied where it stands,
+and fails a seat in `metadata.left` with no signed leave, a signed leave the record does not show, or a forfeit whose
+losing seat has no signed leave. An older verifier reads the entry as a move it cannot match to a player (unchecked).
 
 **Who a private game's text is sealed to (P274).** Before sealing a private game's text, a client reads
 `GET /sessions/{id}/encryption-keys`, which serves the players' keys and, with them, `creator`, `joins`

@@ -10,6 +10,7 @@ from emporia import notices, operators, rand_game
 from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
 from emporia.routes.session_notify import turn_notice
+from emporia.session_audit import log_public_receipt
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia.standing import is_practice_session
@@ -74,7 +75,7 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
 LEFT_REFUSED = "refused"
 
 
-async def _leave_running(session_id: str, leaver: str) -> dict[str, Any] | None:
+async def _leave_running(session_id: str, leaver: str, at: str, signature: str) -> dict[str, Any] | None:
     """One seat leaves a table that has started (decision MP-D4: one throwaway key can no longer cancel a table).
     One shared path; the part that differs per game is the module's (`PLAYS_ON_WITHOUT_A_SEAT`, `seat_left`).
 
@@ -118,6 +119,10 @@ async def _leave_running(session_id: str, leaver: str) -> dict[str, Any] | None:
                             datetime.now(UTC).isoformat(), session_id, step))
         if cur.rowcount != 1:
             return None
+    # the seat's own signed leave joins the game's public log, in the hash chain after every entry before it: what a
+    # `verify` reads to know the relay did not put the seat out on its own say (`leavers.check_leaves`)
+    log_public_receipt(session_id, leavers.LEAVE_SENDER, leavers.LEAVE,
+                       leavers.leave_payload(leaver, rs.AGENT_REGISTRY.get_stable_id(leaver) or "", at, step), signature)
     event = {"type": "participant_left", "session_id": session_id, "agent_id": leaver, "running": True,
              "table": "ended" if over else "goes_on", "result": result}
     if over and not rs.claim_session_status(session_id, "active", "completed"):

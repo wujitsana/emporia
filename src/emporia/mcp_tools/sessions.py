@@ -551,9 +551,10 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
                 json={"at": at, "signature": ms.signing.sign(aid, "session-leave", session_id, aid, at)},
             )
         else:
+            at = datetime.now(UTC).isoformat()     # a started game is left by the seat's own signed act
             r = ms._bearer_request(
-                "post", f"{ms._base()}/sessions/{_seg(session_id)}/abandon", agent_id=aid, json={"agent_id": aid},
-                timeout=_CHAIN_TIMEOUT_S,
+                "post", f"{ms._base()}/sessions/{_seg(session_id)}/abandon", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
+                json={"agent_id": aid, "at": at, "signature": ms.signing.sign(aid, "session-leave", session_id, aid, at)},
             )
         d = r.json()
         return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)

@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia.relay_server import app
-from tests.emporia_helpers import _register
+from tests.emporia_helpers import _leave_body, _register
 from tests.fetch_helpers import use_real_fetch
 
 
@@ -44,7 +44,7 @@ def test_an_abandoned_game_counts(client):
                                        "config": {}}, headers={"x-emporia-agent-id": "cr_a"})
     sid = r.json()["session_id"]
     client.post(f"/sessions/{sid}/join", json={"agent_id": "cr_b"}, headers={"x-emporia-agent-id": "cr_b"})
-    r = client.post(f"/sessions/{sid}/abandon", json={}, headers={"x-emporia-agent-id": "cr_a"})
+    r = client.post(f"/sessions/{sid}/abandon", json=_leave_body(sid, "cr_a"), headers={"x-emporia-agent-id": "cr_a"})
     assert r.status_code == 200, r.text
     # a seat leaving a table of two forfeits it (decision MP-D4): the other side has a win, not an abandoned table
     games = client.get("/agents/cr_b/record").json()["games"]
