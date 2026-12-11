@@ -1,0 +1,859 @@
+"""The tools of the beacon test package (2.1.3): a consistent forger, three readers, and the walkers of a record.
+
+Used by `tests/test_beacon_forger.py`, `tests/test_beacon_metamorphic.py` and `tests/test_beacon_properties.py`. Every
+game they play runs under the real round rules on the test beacon (`tests/beacon_chain.py`).
+
+The three readers of a finished game, as a relay's client has them:
+
+* `verify_game` (`emporia.verify`), on the record `verify_session` fetches (the session, its signed log, the players'
+  keys, the relay's verdict);
+* `verify_line` (`emporia.game_export`), on the exported line of the same game;
+* `scripts/verify_beacon.py`, run offline on the same session and log.
+
+Each answers one of `ok`, `unverified`, `fail`; a reader that raised answers `raised` and the script that could not
+read the game `unreadable`.
+
+The consistent forger (`forge`) is the strongest a relay can be without a player's key. It changes one field the red
+team lists (docs/beacon-spec.md, B-ZERO-1) in the record AND in the exported line, then recomputes everything a relay
+can recompute from it: the published result (the game's own `is_terminal` on the forged state), the hands, the
+published rounds of a Tesseract table, the board of a Spillway game, the field weights of dealt Blotto; it copies the
+commitments to every place the record keeps them, re-chains the signed log and signs the referee result with the relay's
+own key. What it cannot do is what only a player can: sign a commitment, a seat, a join or a move.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib.util
+import json
+import random
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from emporia import game_export, identity, rand
+from emporia.module_sdk import MODULE_REGISTRY, SessionAction, SessionState, load_bundled_modules
+from emporia.verify import _without_times, verify_game
+from tests import beacon_chain as BC
+from tests import test_beacon_contract as C
+from tests import test_n1_matrix as n1
+
+ROOT = Path(__file__).resolve().parents[1]
+BARGAIN, DICE, AUCTION = "emporia:bargain:v2", "emporia:liars-dice:v1", "emporia:cv-auction:v1"
+SPILLWAY, TESSERACT, BLOTTO = "emporia:spillway:v1", "emporia:tesseract:v1", "emporia:blotto:v2"
+GAMES = tuple(BC.GAMES)
+HANDS = (DICE, BARGAIN, AUCTION)
+
+OK, UNVERIFIED, FAIL = "ok", "unverified", "fail"
+RAISED, UNREADABLE = "raised", "unreadable"
+READERS = ("game", "line", "script")
+
+
+def jn(value: Any) -> Any:
+    """`value` as JSON gives it back: no tuples, string keys (what a stored state holds)."""
+    return json.loads(json.dumps(value))
+
+
+def module_of(module_type: str):
+    load_bundled_modules()
+    return MODULE_REGISTRY[module_type]()
+
+
+# ── one memory of true answers across tests ─────────────────────────────────────────────────────────────────
+
+#: (round, signature) -> whether it is the test chain's. One pairing check costs 0.2 s; every chain of every test signs
+#: with the same key, so what one test learned another may keep.
+_MEMO: dict[Any, bool] = {}
+
+
+@pytest.fixture
+def warm(beacon_chain):
+    """The test beacon, with the pairing answers earlier tests of this process already learned."""
+    beacon_chain._memo.update(_MEMO)
+    yield beacon_chain
+    _MEMO.update(beacon_chain._memo)
+
+
+@pytest.fixture
+def relay(warm):
+    return C.Relay(warm)
+
+
+# ── a game played once, honestly ────────────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class Played:
+    """One honest finished game, as the three readers are given it."""
+
+    module_type: str
+    sid: str
+    agents: list[str]
+    record: dict[str, Any]            # verify_game(**record)
+    line: dict[str, Any] | None       # the exported line (None: the relay did not export it)
+    docs: dict[str, dict[str, Any]]   # GET /agents/<name>, for the script's keys
+
+    def fresh(self) -> Played:
+        return copy.deepcopy(self)
+
+
+def played_from(relay: C.Relay, t: BC.Table) -> Played:
+    """The record, the exported line and the players' public documents of a table that is over."""
+    hdr = {"x-emporia-agent-id": t.agents[0]}
+    return Played(t.game.module_type, t.sid, list(t.agents), n1._record(relay.client, t.sid, t.agents),
+                  n1._exported_line(relay.client, t.game.module_type, t.sid),
+                  {a: relay.client.get(f"/agents/{a}", headers=hdr).json() for a in t.agents})
+
+
+_CACHE: dict[str, Played] = {}
+
+
+def honest(relay: C.Relay, module_type: str) -> Played:
+    """An honest table of `module_type` played to its end (once per process), as a copy the caller may change."""
+    if module_type not in _CACHE:
+        t = relay.table(BC.GAMES[module_type]).open().deal()
+        assert t.play()["status"] == "completed", f"{module_type}: the honest table did not finish"
+        _CACHE[module_type] = played_from(relay, t)
+        assert _CACHE[module_type].line is not None, f"{module_type}: the finished public game is not exported"
+    return _CACHE[module_type].fresh()
+
+
+# ── the three readers ───────────────────────────────────────────────────────────────────────────────────────
+
+_SCRIPT = None
+
+
+def script_module():
+    global _SCRIPT
+    if _SCRIPT is None:
+        spec = importlib.util.spec_from_file_location("emporia_verify_beacon_forger", ROOT / "scripts" / "verify_beacon.py")
+        _SCRIPT = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_SCRIPT)
+    return _SCRIPT
+
+
+@dataclass
+class Reading:
+    verdict: str
+    why: str = ""
+
+
+def _why(report: dict[str, Any]) -> str:
+    return "; ".join(f"{f['check']}: {f['detail']}" for f in report["findings"] if f["status"] != "ok")[:1800]
+
+
+def read_game(record: dict[str, Any]) -> Reading:
+    try:
+        report = verify_game(**record)
+    except Exception as exc:  # noqa: BLE001 - a record the checker cannot read is a finding of this suite
+        return Reading(RAISED, f"{type(exc).__name__}: {exc}")
+    return Reading(report["verdict"], _why(report))
+
+
+def read_line(line: dict[str, Any] | None) -> Reading:
+    if line is None:
+        return Reading(UNREADABLE, "no exported line")
+    key = (line.get("referee") or {}).get("relay_public_key") if isinstance(line, dict) else None
+    try:
+        report = game_export.verify_line(line, key)
+    except Exception as exc:  # noqa: BLE001
+        return Reading(RAISED, f"{type(exc).__name__}: {exc}")
+    return Reading(report["verdict"], _why(report))
+
+
+_EXIT = {0: OK, 1: FAIL, 3: UNVERIFIED, 2: UNREADABLE}
+
+
+def read_script(sid: str, session: dict[str, Any], log: list[dict[str, Any]], docs: dict[str, dict[str, Any]],
+                monkeypatch, capsys) -> Reading:
+    """`scripts/verify_beacon.py --offline` on `session` and its signed `log`, with the players' documents `docs`."""
+    mod = script_module()
+
+    def get_json(url: str) -> dict[str, Any]:
+        if url.endswith("/audit"):
+            return {"chain": copy.deepcopy(log)}
+        if "/agents/" in url:
+            name = url.rsplit("/", 1)[1]
+            if name not in docs:
+                raise OSError("not served")
+            return copy.deepcopy(docs[name])
+        return copy.deepcopy(session)
+
+    monkeypatch.setattr(mod, "get_json", get_json)
+    capsys.readouterr()
+    try:
+        code = mod.main([sid, "--relay", "http://relay.invalid", "--offline"])
+    except Exception as exc:  # noqa: BLE001
+        capsys.readouterr()
+        return Reading(RAISED, f"{type(exc).__name__}: {exc}")
+    out = capsys.readouterr()
+    return Reading(_EXIT.get(code, f"exit {code}"), (out.out + out.err)[-600:])
+
+
+def read_all(record: dict[str, Any], line: dict[str, Any] | None, played: Played, monkeypatch, capsys) -> dict[str, Reading]:
+    return {"game": read_game(record), "line": read_line(line),
+            "script": read_script(played.sid, record["session"], record["log"], played.docs, monkeypatch, capsys)}
+
+
+# ── the log's hash chain and the referee, which a relay can remake ──────────────────────────────────────────
+
+
+def rechain(entries: list[dict[str, Any]]) -> None:
+    """The hash chain of `entries` recomputed in place (what a relay that rewrote a payload can do)."""
+    prev = "GENESIS"
+    for e in entries:
+        if e.get("genesis"):
+            prev = "GENESIS"
+            continue
+        frame = (f"{prev}:{e.get('sender', '')}:{e.get('action', '')}:"
+                 f"{json.dumps(e.get('payload', {}), sort_keys=True)}:{e.get('signature', '')}")
+        if "parent_block_hash" in e:
+            e["parent_block_hash"] = prev
+        e["block_hash"] = prev = hashlib.sha256(frame.encode("utf-8")).hexdigest()
+
+
+def resign_referee(line: dict[str, Any]) -> None:
+    """The referee result of an exported line, signed again by the relay's own key over the line's own result."""
+    body = game_export.referee_body(line["session_id"], str(line["module"]), line["result"])
+    line["referee"] = {"body": body, "relay_public_key": identity.get_relay_public_key_hex(),
+                       "signature": identity.sign_raw_relay(game_export.referee_bytes(body))}
+
+
+def shifted(at: str, seconds: float) -> str:
+    return datetime.fromtimestamp(rand.to_ts(at) + seconds, UTC).isoformat()
+
+
+# ── the forger ──────────────────────────────────────────────────────────────────────────────────────────────
+
+
+class Cannot(Exception):
+    """The game has no such field: the case is skipped with the reason."""
+
+
+class Side:
+    """One copy of a finished game that a field is forged in: the fetched record, or the exported line. What each has
+    is reached by the same names (`data`, `config`, `results`, `log`, `commits`, `joins`, `players`)."""
+
+    def __init__(self, f: Forge, kind: str) -> None:
+        self.f, self.kind = f, kind
+        if kind == "record":
+            self.session = f.rec["session"]
+            self.state, self.config, self.log = self.session["state"], self.session["config"], f.rec["log"]
+            self.creation = self.session.get("creation") or {}
+            self.results = [(r, full) for r, full in ((self.session.get("outcome"), True), (f.rec["relay_verdict"], False))
+                            if isinstance(r, dict)]
+            self.commits = ((self.config.get("rand") or {}).get("commits"))
+        else:
+            self.session = None
+            self.state, self.config, self.log = f.line["final_state"], f.line["config"], f.line["moves"]
+            self.creation = f.line.get("creation") or {}
+            self.results = [(f.line["result"], True)]
+            self.commits = (self.state["data"].get("rand") or {}).get("commits")
+        self.honest_state = copy.deepcopy(self.state)
+        self.honest_log = copy.deepcopy(self.log)
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return self.state["data"]
+
+    @property
+    def joins(self) -> dict[str, Any]:
+        return self.creation.get("joins") or {}
+
+    def players(self) -> list[str]:
+        if self.kind == "record":
+            return list(self.session["participants"])
+        return [s["agent_id"] for s in sorted(self.f.line["seats"], key=lambda s: s["seat"])]
+
+    def drop_player(self, name: str) -> None:
+        if self.kind == "record":
+            self.session["participants"] = [p for p in self.session["participants"] if p != name]
+        else:
+            self.f.line["seats"] = [s for s in self.f.line["seats"] if s["agent_id"] != name]
+
+    def session_like(self, state: dict[str, Any] | None = None) -> dict[str, Any]:
+        if self.kind == "record":
+            return {**self.session, "state": state or self.state}
+        line = self.f.line
+        return {"session_id": line["session_id"], "module_type": line["module"], "participants": self.players(),
+                "status": line.get("status", "completed"), "config": self.config, "state": state or self.state,
+                "creation": line.get("creation") or {}, "payment_rules": {"signed_terms": line.get("signed_terms")}}
+
+    def log_entry(self, action: str, who: str | None = None, pred: Callable[[dict[str, Any]], bool] | None = None):
+        for e in self.log:
+            if not e.get("genesis") and e.get("action") == action and (who is None or e.get("sender") == who) \
+                    and (pred is None or pred(e)):
+                return e
+        raise Cannot(f"the signed log holds no {action} to change")
+
+    # what a relay does once the field is changed -----------------------------------------------------------
+
+    def sync(self) -> None:
+        """The commitments in every place the record keeps them (the signed copy, the state's copy, the exported rand)."""
+        r = self.data.get("rand")
+        if self.commits is not None and isinstance(r, dict):
+            r["commits"] = copy.deepcopy(self.commits)
+            if self.kind == "line":
+                cfg = self.config.get("rand")
+                if isinstance(cfg, dict) and "commits" in cfg:
+                    cfg["commits"] = copy.deepcopy(self.commits)
+        if self.kind == "line" and self.f.line.get("rand") is not None:
+            self.f.line["rand"] = copy.deepcopy(self.data.get("rand"))
+
+    def derive(self) -> None:
+        """What the game stores that is computed from what the field changed, computed again from the forged state."""
+        fn = {TESSERACT: _derive_tesseract, SPILLWAY: _derive_spillway, BLOTTO: _derive_blotto}.get(self.f.module_type)
+        if fn is None:
+            return
+        try:
+            fn(self)
+        except Exception:  # noqa: BLE001 - a state the game cannot recompute stays as the forger left it (inconsistent)
+            return
+
+    def recompute_results(self) -> None:
+        """The published result: the game's own `is_terminal` on the forged state, where it differs from the honest one."""
+        module = self.f.module
+        try:
+            _, old = module.is_terminal(SessionState.from_dict(copy.deepcopy(self.honest_state)))
+            over, new = module.is_terminal(SessionState.from_dict(copy.deepcopy(self.state)))
+        except Exception:  # noqa: BLE001
+            return
+        if not over:
+            return
+        old, new = jn(old), jn(new)
+        if old == new:
+            return
+        for target, full in self.results:
+            for k in list(old):
+                if k not in new and k in target:
+                    del target[k]
+            for k, v in new.items():
+                if full or k in target:
+                    target[k] = v
+
+
+def _keep_times(new: Any, old: Any) -> Any:
+    """`new` with the recorded times of `old` (a replay stamps its own clock, which is not the game's)."""
+    if isinstance(new, dict) and isinstance(old, dict):
+        return {k: (old[k] if (k == "at" or k.endswith("_at")) and k in old else _keep_times(v, old.get(k)))
+                for k, v in new.items()}
+    if isinstance(new, list) and isinstance(old, list) and len(new) == len(old):
+        return [_keep_times(a, b) for a, b in zip(new, old, strict=True)]
+    return new
+
+
+def _replayed(module, session: dict[str, Any], log: list[dict[str, Any]]) -> dict[str, Any]:
+    state = module.replay_state(session)
+    for e in log:
+        if e.get("genesis") or e.get("action") not in module.REPLAY_ACTIONS:
+            continue
+        state = module.apply_action(state, SessionAction(agent_id=e.get("sender", ""), action_type=e["action"],
+                                                         payload=e.get("payload", {}))).new_state
+    return state.data
+
+
+def _derive_spillway(side: Side) -> None:
+    module = side.f.module
+    old = _replayed(module, side.session_like(side.honest_state), side.honest_log)
+    new = _replayed(module, side.session_like(), side.log)
+    if jn(_without_times(new)) == jn(_without_times(old)):
+        return
+    merged = jn(_keep_times(jn(new), side.data))
+    side.data.clear()
+    side.data.update(merged)
+
+
+_TESS_KEYS = ("pulses", "dark", "widths", "mix", "pushes")
+
+
+def _tess_play(state: dict[str, Any]) -> dict[str, Any] | None:
+    from emporia.modules import tesseract as T
+    data = state["data"]
+    pl = T.play(data, T.INF)
+    if not pl.get("dealt"):
+        return None
+    return {"opening": jn(pl["opening"]),
+            "epochs": {str(e["public"]["epoch"]): jn({k: e["public"][k] for k in _TESS_KEYS}) for e in pl["epochs"]},
+            "targets": jn({p: list(t) for p, t in T._targets(data, pl).items()})}
+
+
+def _derive_tesseract(side: Side) -> None:
+    old, new = _tess_play(side.honest_state), _tess_play(side.state)
+    if old is None or new is None:
+        return
+    published = side.data.get("published")
+    if isinstance(published, dict):
+        if old["opening"] != new["opening"] and "opening" in published:
+            published["opening"] = new["opening"]
+        for ep, rec in new["epochs"].items():
+            if old["epochs"].get(ep) != rec and ep in published:
+                published[ep].update({k: rec[k] for k in _TESS_KEYS if old["epochs"].get(ep, {}).get(k) != rec[k]})
+    if old["targets"] != new["targets"] and "targets" in side.data:
+        side.data["targets"] = new["targets"]
+
+
+def _derive_blotto(side: Side) -> None:
+    from emporia.modules import blotto
+    data = side.data
+    sig = (data.get("rand") or {}).get("beacon_sig")
+    if not (data.get("dealt") and sig):
+        return
+    want = blotto.weights_from(data["rand"].get("scope", ""), data["battlefields"], bytes.fromhex(sig))
+    if data.get("weights"):
+        data["weights"] = want
+    for h in data.get("history") or []:
+        if isinstance(h, dict) and "weights" in h:
+            h["weights"] = list(want)
+
+
+class Forge:
+    """A finished honest game, changed in one field and made consistent again (see the module docstring)."""
+
+    def __init__(self, played: Played, chain: BC.BeaconChain) -> None:
+        self.chain = chain
+        self.module_type = played.module_type
+        self.module = module_of(played.module_type)
+        self.agents = list(played.agents)
+        self.victim, self.first = self.agents[-1], self.agents[0]
+        self.rec = copy.deepcopy(played.record)
+        self.line = copy.deepcopy(played.line)
+        self.sides = [Side(self, "record"), Side(self, "line")]
+
+    def finish(self, derive: bool = True, results: bool = True) -> Forge:
+        for s in self.sides:
+            s.sync()
+        for s in self.sides:
+            if derive:
+                s.derive()
+            if results:
+                s.recompute_results()
+        rechain(self.rec["log"])
+        rechain(self.line["moves"])
+        resign_referee(self.line)
+        return self
+
+
+# ── the fields ──────────────────────────────────────────────────────────────────────────────────────────────
+
+NO_COMMITS = "dealt Blotto's draw is public and named at creation: no player commits, so there is no commitment to forge"
+NO_TURN = "no draw per turn: no move of this game names a round"
+NO_REVEAL = "no secret is revealed in this game's record"
+
+
+@dataclass(frozen=True)
+class Field:
+    """One field of the red team's list: how it is forged, what it needs, which readers must say `fail`."""
+
+    name: str
+    edit: Callable[[Forge], None]
+    needs: Callable[[Forge], str] = lambda f: ""      # the reason this game cannot be forged in it, or ""
+    readers: tuple[str, ...] = READERS
+    derive: bool = True
+    results: bool = True
+
+
+def _commits_needed(f: Forge) -> str:
+    return "" if f.sides[0].commits else NO_COMMITS
+
+
+def _commit_hash(f: Forge) -> None:
+    for s in f.sides:
+        c = s.commits[f.victim]
+        c["hash"] = "5a" * 32 if c["hash"] != "5a" * 32 else "5b" * 32
+
+
+def _commit_seat(f: Forge) -> None:
+    for s in f.sides:
+        s.commits[f.victim]["seat"] += 11
+
+
+def _commit_round(f: Forge) -> None:
+    for s in f.sides:
+        commits = s.commits
+        who = max(commits, key=lambda p: int(commits[p]["beacon_round"]))
+        old = int(commits[who]["beacon_round"])
+        new = old + 1
+        commits[who]["beacon_round"] = new
+        r = s.data["rand"]
+        r["round"], r["beacon_sig"] = new, f.chain.sig(new)
+        if isinstance(r.get("beacons"), dict):
+            r["beacons"].pop(str(old), None)
+            r["beacons"][str(new)] = r["beacon_sig"]
+
+
+def _commit_at(f: Forge) -> None:
+    for s in f.sides:
+        c = s.commits[f.victim]
+        c["at"] = shifted(c["at"], -600)
+
+
+def _commit_seen_needed(f: Forge) -> str:
+    return _commits_needed(f) or ("" if "seen" in f.sides[0].commits[f.victim] else "the commitments carry no signed set")
+
+
+def _commit_seen(f: Forge) -> None:
+    for s in f.sides:
+        c = s.commits[f.victim]
+        c["seen"] = "5a" * 32 if c["seen"] != "5a" * 32 else "5b" * 32
+
+
+def _commit_stable_id(f: Forge) -> None:
+    for s in f.sides:
+        s.commits[f.victim]["stable_id"] = "0" * 64
+
+
+def _join_needed(f: Forge) -> str:
+    return "" if f.sides[0].joins.get(f.victim) else "the record carries no signed joins"
+
+
+def _join_at(f: Forge) -> None:
+    for s in f.sides:
+        j = s.joins[f.victim]
+        j["at"] = shifted(j["at"], -600)
+
+
+def _reveal_needed(f: Forge) -> str:
+    return "" if ((f.sides[0].data.get("rand") or {}).get("reveals") or {}).get(f.victim) else NO_REVEAL
+
+
+def _reveal_secret(f: Forge) -> None:
+    for s in f.sides:
+        rev = s.data["rand"]["reveals"][f.victim]
+        rev["s"] = new = "5a" * 32 if rev["s"] != "5a" * 32 else "5b" * 32
+        s.log_entry("reveal", f.victim, lambda e: "s" in (e.get("payload") or {}))["payload"]["s"] = new
+
+
+def _reveal_dropped(f: Forge) -> None:
+    for s in f.sides:
+        del s.data["rand"]["reveals"][f.victim]
+        if "reveal_by" in s.data:
+            s.data["reveal_by"] = "2000-01-01T00:00:00+00:00"
+
+
+def _sm_dice(f: Forge, s: Side) -> None:
+    bid = s.data["bids"][0]
+    bid["quantity"] += 1
+    s.log_entry("bid")["payload"]["quantity"] = bid["quantity"]
+
+
+def _sm_bargain(f: Forge, s: Side) -> None:
+    from emporia.modules import bargain as B
+    offer = s.data["offers"][0]
+    by = offer["by"]
+    other = next(a for a in offer["allocation"] if a != by)
+    entry = s.log_entry("offer", by)
+    keep = dict(entry["payload"]["keep"])
+    good = next(g for g in sorted(keep) if keep[g] > 0)
+    keep[good] -= 1
+    entry["payload"]["keep"] = keep
+    pool, vec = B._as_vec(s.data.get("pool") or B.POOL), B._as_vec(keep)
+    offer["allocation"] = {by: B._as_dict(vec), other: B._as_dict(B.rest(pool, vec))}
+
+
+def _sm_auction(f: Forge, s: Side) -> None:
+    bid = s.data["revealed"][f.victim]
+    s.data["revealed"][f.victim] = new = bid + 1 if bid < 300 else bid - 1
+    s.log_entry("reveal", f.victim, lambda e: "s" not in (e.get("payload") or {}))["payload"]["move"] = new
+
+
+def _sm_tesseract(f: Forge, s: Side) -> None:
+    from emporia.modules import tesseract_core as core
+    new = {"push": {core.channel_ids()[0]: 1}}
+    s.data["opens"]["1"][f.victim]["move"] = new
+    s.log_entry("open", f.victim, lambda e: str((e.get("payload") or {}).get("epoch")) == "1")["payload"]["move"] = new
+
+
+def _sm_spillway(f: Forge, s: Side) -> None:
+    m = s.data["moves"][0]
+    m["channel"] = new = m["channel"] + 1 if m["channel"] < 6 else m["channel"] - 1
+    s.log_entry("drop")["payload"]["channel"] = new
+
+
+def _sm_blotto(f: Forge, s: Side) -> None:
+    move = s.log_entry("reveal", f.victim)["payload"]["move"]
+    move[0] += 1
+    move[1] -= 1 if move[1] > 0 else -1
+
+
+def _stored_move(f: Forge) -> None:
+    fn = {DICE: _sm_dice, BARGAIN: _sm_bargain, AUCTION: _sm_auction, TESSERACT: _sm_tesseract,
+          SPILLWAY: _sm_spillway, BLOTTO: _sm_blotto}[f.module_type]
+    for s in f.sides:
+        fn(f, s)
+
+
+def _beacon_sig(f: Forge) -> None:
+    for s in f.sides:
+        r = s.data["rand"]
+        rnd = int(r.get("round") or s.data["weights_round"])
+        r["beacon_sig"] = sig = f.chain.sig(rnd + 1)
+        if isinstance(r.get("beacons"), dict) and str(rnd) in r["beacons"]:
+            r["beacons"][str(rnd)] = sig
+
+
+def _turn_needed(f: Forge) -> str:
+    return "" if f.module_type in (SPILLWAY, TESSERACT) else NO_TURN
+
+
+def _turn_record(f: Forge, s: Side) -> dict[str, Any]:
+    """The first move that names a round: a Spillway move, a Tesseract seal of the victim."""
+    return s.data["moves"][0] if f.module_type == SPILLWAY else s.data["seals"]["1"][f.victim]
+
+
+def _turn_round(f: Forge) -> None:
+    for s in f.sides:
+        rec = _turn_record(f, s)
+        rec["round"] = new = int(rec["round"]) + 1
+        if f.module_type == SPILLWAY:
+            s.log_entry("drop")["payload"]["round"] = new
+        else:
+            s.log_entry("seal", f.victim, lambda e: str((e.get("payload") or {}).get("epoch")) == "1")["payload"]["round"] = new
+        s.data["rand"].setdefault("beacons", {})[str(new)] = f.chain.sig(new)
+
+
+def _turn_at(f: Forge) -> None:
+    for s in f.sides:
+        rec = _turn_record(f, s)
+        rec["at"] = shifted(rec["at"], 7200)
+
+
+def _flip(result: dict[str, Any], players: list[str]) -> None:
+    cur = result.get("winner")
+    result["winner"] = next(p for p in players if p != cur)
+    result["outcome_type"] = "won"
+
+
+def _result_winner(f: Forge) -> None:
+    for s in f.sides:
+        for target, _ in s.results:
+            _flip(target, s.players())
+
+
+def _result_key(f: Forge) -> str | None:
+    outcome = f.sides[0].results[0][0] if f.sides[0].results else {}
+    return next((k for k in ("values", "points") if isinstance(outcome.get(k), dict) and outcome[k]), None)
+
+
+def _result_values_needed(f: Forge) -> str:
+    if f.module_type not in (*HANDS, TESSERACT):
+        return "the game's rand_problem compares no published hands or totals"
+    return "" if _result_key(f) else "the game's result publishes no hands and no totals"
+
+
+def _result_values(f: Forge) -> None:
+    key = _result_key(f)
+    for s in f.sides:
+        for target, _ in s.results:
+            if isinstance(target.get(key), dict):
+                assert C._bump(target[key]), f"nothing to change in the published {key}"
+
+
+def _participant_dropped(f: Forge) -> None:
+    for s in f.sides:
+        s.drop_player(f.victim)
+        if s.commits is not None:
+            s.commits.pop(f.victim, None)
+
+
+def _weights_needed(f: Forge) -> str:
+    return "" if f.module_type == BLOTTO else "only dealt Blotto names its round at creation"
+
+
+def _weights_round(f: Forge) -> None:
+    for s in f.sides:
+        new = int(s.config["weights_round"]) + 1
+        s.config["weights_round"] = s.data["weights_round"] = new
+        s.data["rand"]["beacon_sig"] = f.chain.sig(new)
+
+
+_ALL = (
+    Field("commit_hash", _commit_hash, _commits_needed),
+    Field("commit_seat", _commit_seat, _commits_needed),
+    Field("commit_round", _commit_round, _commits_needed),
+    Field("commit_at", _commit_at, _commits_needed),
+    Field("commit_seen", _commit_seen, _commit_seen_needed),
+    Field("commit_stable_id", _commit_stable_id, _commits_needed),
+    Field("join_at", _join_at, _join_needed, readers=("game", "line")),
+    Field("reveal_secret", _reveal_secret, _reveal_needed),
+    Field("reveal_dropped", _reveal_dropped, _reveal_needed),
+    Field("stored_move", _stored_move),
+    Field("beacon_sig", _beacon_sig),
+    Field("turn_round", _turn_round, _turn_needed),
+    Field("turn_at", _turn_at, _turn_needed),
+    Field("result_winner", _result_winner, readers=("game", "line"), derive=False, results=False),
+    Field("result_values", _result_values, _result_values_needed, derive=False, results=False),
+    Field("participant_dropped", _participant_dropped, readers=("game", "line"), derive=False, results=False),
+    Field("weights_round", _weights_round, _weights_needed),
+)
+FIELDS: dict[str, Field] = {f.name: f for f in _ALL}
+
+#: (game, field) -> why `scripts/verify_beacon.py` cannot be asked to fail it: the script reads the draws and ties the
+#: stored moves to the signed log (the games that name a hook for it); it does not replay a log.
+SCRIPT_BLIND: dict[tuple[str, str], str] = {
+    (SPILLWAY, "stored_move"): "Spillway keeps its moves in the state and replays them from the log: the script does not replay",
+    (SPILLWAY, "turn_round"): "Spillway keeps its moves in the state and replays them from the log: the script does not replay",
+    (BLOTTO, "stored_move"): "dealt Blotto's moves are checked by a replay of the log, which the script does not run",
+}
+
+#: (game, field) -> the gap that makes a consistent forgery read ok today (xfail, strict), with the rule that closes it.
+KNOWN_GAPS: dict[tuple[str, str], str] = {
+    (BLOTTO, "weights_round"): ("B-ROUND-4 / B-VERIFY-11 (planned 2.1.4): the round dealt Blotto names at creation sits in "
+                                "the unsigned settings, so any published round inside the creator's window passes; it "
+                                "must read unverified until the signed create payload carries it"),
+}
+
+
+def forge(played: Played, chain: BC.BeaconChain, field: Field | None) -> Forge:
+    """`played` with `field` forged and every derived value made consistent. `field` None: the machinery alone."""
+    f = Forge(played, chain)
+    if field is None:
+        return f.finish()
+    if reason := field.needs(f):
+        raise Cannot(reason)
+    field.edit(f)
+    return f.finish(field.derive, field.results)
+
+
+def changed(played: Played, f: Forge) -> bool:
+    return json.dumps(f.rec, sort_keys=True) != json.dumps(played.record, sort_keys=True) \
+        or json.dumps(f.line, sort_keys=True) != json.dumps(played.line, sort_keys=True)
+
+
+# ── walking a record ────────────────────────────────────────────────────────────────────────────────────────
+
+
+def walk(obj: Any, path: tuple = ()) -> Iterator[tuple]:
+    """The path of every dict key and list index below `obj`."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield (*path, k)
+            yield from walk(v, (*path, k))
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            yield (*path, i)
+            yield from walk(v, (*path, i))
+
+
+def get(obj: Any, path: tuple) -> Any:
+    for k in path:
+        obj = obj[k]
+    return obj
+
+
+def without(obj: Any, path: tuple) -> Any:
+    out = copy.deepcopy(obj)
+    parent = get(out, path[:-1])
+    if isinstance(parent, dict):
+        del parent[path[-1]]
+    else:
+        parent.pop(path[-1])
+    return out
+
+
+def with_value(obj: Any, path: tuple, value: Any) -> Any:
+    out = copy.deepcopy(obj)
+    get(out, path[:-1])[path[-1]] = value
+    return out
+
+
+def diff_paths(a: Any, b: Any, path: tuple = ()) -> list[tuple]:
+    """The paths where `a` and `b` differ (a key in one only, a list of another length: the path of the container)."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        out: list[tuple] = []
+        for k in sorted(set(a) | set(b), key=repr):
+            if k not in a or k not in b:
+                out.append((*path, k))
+            else:
+                out += diff_paths(a[k], b[k], (*path, k))
+        return out
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        return [p for i, (x, y) in enumerate(zip(a, b, strict=True)) for p in diff_paths(x, y, (*path, i))]
+    return [] if a == b else [path]
+
+
+def overlaps(path: tuple, others: list[tuple]) -> bool:
+    """Whether `path` is below, above or on one of `others` (removing it removes or keeps a change itself)."""
+    return any(path[:len(o)] == o or o[:len(path)] == path for o in others)
+
+
+#: What a guard of the record is (docs/beacon-spec.md, B-VERIFY-2): without one the record is never "ok".
+
+
+def is_guard(path: tuple) -> bool:
+    """Whether removing the node at `path` of a record (`verify_game`'s inputs) or an exported line takes a guard away."""
+    root, last = path[0], path[-1]
+    if root in ("relay_verdict", "receipts", "relay_key", "public_keys"):
+        return False          # the relay's own row and the keys: nothing in them is a guard of the draws
+    if last in ("seen", "seen_signature", "beacon_sig", "signature") or "joins" in path:
+        return True
+    if root in ("log", "moves") and last in ("step_number", "rationale"):
+        return True
+    return len(path) >= 2 and path[-2] in ("participants", "seats") and isinstance(last, int)
+
+
+def sample(paths: list[tuple], n: int, seed: int) -> list[tuple]:
+    """Every guard path and `n` others, in a fixed order for a given seed."""
+    rng = random.Random(seed)
+    guards = [p for p in paths if is_guard(p)]
+    rest = [p for p in paths if not is_guard(p)]
+    return guards + rng.sample(rest, min(n, len(rest)))
+
+
+#: The names a leaf sits under when changing it changes a draw or a result (the fuzz of the record check mutates these).
+_DECISIVE_LEAVES = ("quantity", "face", "by", "allocation", "claim", "commitment", "round", "nonce", "move", "channel",
+                    "gate", "row", "s", "hash", "seat", "signature", "seen", "seen_signature", "beacon_round",
+                    "beacon_sig", "values", "winner", "stable_id", "points", "n")
+
+
+def decisive(path: tuple, module_type: str = "") -> bool:
+    """Whether changing the leaf at `path` of a record changes a draw or a result the record check compares, so the record
+    must not read ok. The published hands (`values`) are compared for the games that deal hidden hands, the totals
+    (`points`) for Tesseract; the declared winner by every game's own rules."""
+    keys = [k for k in path if isinstance(k, str)]
+    if any(k == "at" or k.endswith("_at") for k in keys):
+        return False
+    q = path[1:]
+    if path[:1] == ("session",):
+        if q[:3] == ("state", "data", "rand"):
+            ok = len(q) > 3 and q[3] in ("commits", "reveals", "round", "beacon_sig")
+        elif q[:2] == ("config", "rand"):
+            ok = len(q) > 2 and q[2] == "commits"
+        elif q[:1] == ("outcome",):
+            # a hand or a total changed (the container left out or emptied publishes nothing to compare)
+            ok = len(q) > 2 and ((q[1] == "values" and module_type in (DICE, BARGAIN, AUCTION))
+                                 or (q[1] == "points" and module_type == TESSERACT))
+        elif q[:2] == ("state", "data"):
+            ok = len(q) > 2 and q[2] in ("bids", "offers", "revealed", "commitments", "moves", "seals", "opens")
+        else:
+            ok = False
+    elif path[:1] == ("relay_verdict",):
+        ok = len(path) > 1 and path[1] == "winner"
+    else:
+        ok = False
+    return ok and any(k in _DECISIVE_LEAVES for k in keys[1:])
+
+
+def mutate(value: Any, rng: random.Random) -> Any:
+    """Another value in the place of `value`: another type, another length, or a nearby value of its own type."""
+    kinds: list[Callable[[], Any]] = [lambda: None, lambda: "x", lambda: [], lambda: {}, lambda: 0, lambda: -1,
+                                      lambda: 10**30]
+    if isinstance(value, str):
+        kinds += [lambda: value[:-2], lambda: value + "ab", lambda: ("0" if value[:1] != "0" else "1") + value[1:]]
+    elif isinstance(value, bool):
+        kinds += [lambda: not value]
+    elif isinstance(value, int | float):
+        kinds += [lambda: value + 1, lambda: value - 1]
+    elif isinstance(value, list):
+        kinds += [lambda: value[1:], lambda: [*value, 0]]
+    elif isinstance(value, dict):
+        kinds += [lambda: {**value, "extra": 1}]
+    for _ in range(20):
+        new = rng.choice(kinds)()
+        if new != value or type(new) is not type(value):
+            return new
+    return None

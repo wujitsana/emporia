@@ -776,7 +776,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 
 | Rule | Test | Covers part of it today |
 |---|---|---|
-| B-ZERO-1 | MISSING | `tests/test_beacon_contract.py::test_7_the_game_verifies_and_each_forgery_fails_verify_and_the_export_check` (single-field edits; the consistent forger is not written) |
+| B-ZERO-1 | `tests/test_beacon_forger.py::test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok` | 17 fields x 6 games; dealt Blotto's `weights_round` is a strict expected failure until the signed create payload (B-ROUND-4, B-VERIFY-11); the script reads draws and the log tie only (`SCRIPT_BLIND`); a silent Tesseract seat's relay times: `tests/test_beacon_properties.py::test_a_seat_that_seals_nothing_reads_unverified_for_the_relays_clock_and_a_moved_clock_is_never_ok` |
 | B-CHAIN-1 | `tests/test_rand.py::test_the_pinned_chain_is_quicknet` | |
 | B-CHAIN-2 | `tests/test_rand.py::test_real_beacons_verify_in_pure_python_and_a_wrong_round_or_signature_does_not` | |
 | B-CHAIN-3 | `tests/test_rand.py::test_a_cache_that_lies_is_caught_by_the_client_and_bypassed` | |
@@ -791,7 +791,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-ROUND-2 | `tests/test_rand.py::test_a_round_must_be_at_least_ten_rounds_after_the_signing_time` | |
 | B-ROUND-3 | `tests/test_rand_relay_clock.py::test_the_relay_clock_refuses_a_backdated_commitment` | |
 | B-ROUND-4 | MISSING | `tests/test_dealt_blotto_verify.py::test_a_weights_round_not_ten_rounds_after_the_signed_creation_fails` |
-| B-ROUND-5 | `tests/test_bargain.py::test_the_hands_are_not_dealt_before_the_round_is_published` | |
+| B-ROUND-5 | `tests/test_beacon_properties.py::test_a_round_the_beacon_withholds_is_served_nowhere_until_it_is_published` | |
 | B-ROUND-6 | `tests/test_beacon_served_values.py::test_a_served_scope_that_is_not_the_session_id_is_a_stop` | |
 | B-COMMIT-1 | `tests/test_rand.py::test_a_commitment_is_sha256_of_secret_and_nonce` | |
 | B-COMMIT-2 | `tests/test_rand_late_commit.py::test_the_commitment_payload_is_signed_as_before_and_the_set_is_a_payload_of_its_own` | |
@@ -855,10 +855,10 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-CLIENT-6 | MISSING | |
 | B-CLIENT-7 | `tests/test_beacon_may_move.py::test_each_games_verbs_are_checked_as_before` | |
 | B-VERIFY-1 | `tests/test_record_integrity.py::test_the_three_verdicts_are_told_apart_in_one_place` |  |
-| B-VERIFY-2 | `tests/test_record_integrity.py::test_leaving_the_signed_set_out_reads_unverified_and_never_turns_a_failure_into_ok` |  |
+| B-VERIFY-2 | `tests/test_beacon_metamorphic.py::test_taking_a_guard_out_of_an_honest_record_never_leaves_it_ok` | `tests/test_record_integrity.py::test_leaving_the_signed_set_out_reads_unverified_and_never_turns_a_failure_into_ok` |
 | B-VERIFY-3 | `tests/test_record_integrity.py::test_moves_recorded_with_no_beacon_signature_fail_where_a_game_played_nothing_reads_unchecked` |  |
 | B-VERIFY-4 | `tests/test_beacon_record_check.py::test_verify_the_export_check_and_the_script_agree_on_every_case` | |
-| B-VERIFY-5 | `tests/test_record_integrity.py::test_a_malformed_record_is_a_fail_with_a_reason_never_a_crash` |  |
+| B-VERIFY-5 | `tests/test_beacon_properties.py::test_the_record_check_never_raises_on_a_mutated_record_and_never_reads_ok_for_a_changed_draw_or_result` | `tests/test_record_integrity.py::test_a_malformed_record_is_a_fail_with_a_reason_never_a_crash` |
 | B-VERIFY-6 | `tests/test_rand_turns.py::test_a_tampered_beacons_entry_fails_verify_with_the_true_signatures` | |
 | B-VERIFY-7 | `tests/test_beacon_record_check.py::test_the_draws_are_compared_with_the_result_given_and_with_the_sessions_outcome` | |
 | B-VERIFY-8 | `tests/test_record_integrity.py::test_the_script_checks_the_commitment_signatures_or_says_it_takes_the_relays_word` |  |

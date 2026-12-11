@@ -25,12 +25,27 @@ from emporia import mcp_server as ms
 from emporia import tesseract_client as TC
 from emporia.modules import tesseract as T
 from emporia.modules import tesseract_core as core
+from tests import beacon_chain as BC
+from tests import beacon_forgery as F
+from tests import test_beacon_contract as C
+from tests.beacon_forgery import warm  # noqa: F401 - the fixture: the test beacon, with the pairings learned so far
 from tests.test_game_handlers import calls  # noqa: F401 - the fixture
-from tests.test_tesseract_relay import E, agents, finished, verdict_of, w  # noqa: F401 - w is the fixture
 from tests.test_verify import game  # noqa: F401 - the fixture: one honest Blotto game
 
 ME, OTHER = "lr_me", "lr_other"
 IDS = core.channel_ids()
+
+
+@pytest.fixture
+def beacon_relay(warm):  # noqa: F811
+    """This tree's relay, with the test beacon and its real round rules (`tests/beacon_chain.py`): the Tesseract tables
+    below are played through the agents' own tools, as in `tests/test_beacon_contract.py`."""
+    return C.Relay(warm)
+
+
+def _tesseract(rl: C.Relay) -> F.Played:
+    """A finished three-seat Tesseract table (played once per process; a copy), as the checks of a record read it."""
+    return F.honest(rl, F.TESSERACT)
 
 
 # ── 1. a seal names the round it was chosen in ──────────────────────────────────────────────────────────────
@@ -86,46 +101,33 @@ def test_the_sdk_hands_the_named_round_to_its_push(monkeypatch):
     assert spy.calls == [("tesseract_push", ("sess_t", {"WX>W": 4}), {"say": "", "rationale": "", "epoch": 2})]
 
 
-def test_through_the_relay_a_late_push_is_refused_and_the_same_push_for_the_open_round_is_sealed(w):  # noqa: F811
+def test_through_the_relay_a_late_push_is_refused_and_the_same_push_for_the_open_round_is_sealed(beacon_relay):
     """sess_c48beb5602ec as it happened: one turn sealed round 1; the other, still on its round-1 board, sent its
     push after round 1 had closed. Named for round 1, it is refused; read again and named for round 2, it seals."""
-    names = agents(w, 3)
-    sid = w.table(names)
-    w.clock.advance(20)
-    me = names[0]
-    assert w.tools(me).view(sid)["epoch"] == 1
+    t = beacon_relay.table(BC.GAMES[F.TESSERACT]).open().deal()
+    names, sid, me = t.agents, t.sid, t.agents[0]
+    assert t.view(me)["epoch"] == 1
     for n in names:
-        assert w.tools(n).push(sid, {"XY>X": 2}, epoch=1)["success"]
+        assert t.tool(n, "commit_move", sid, {"push": {"XY>X": 2}, "epoch": 1}, BC.WHY)["success"]
+    t.wait()
     for n in names:
-        assert w.tools(n).open(sid)["success"]
-    w.clock.advance(20)
-    late = w.tools(me).push(sid, {"WX>W": 2}, epoch=1)
+        assert t.tool(n, "reveal_move", sid, BC.WHY)["success"]
+    t.wait()
+    late = t.tool(me, "commit_move", sid, {"push": {"WX>W": 2}, "epoch": 1}, BC.WHY)
     assert late["success"] is False and "round 1 has closed" in late["error"], late
-    seals = w.state(sid)["state"]["data"]["seals"]
+    seals = BC.data_of(beacon_relay.raw(sid, me))["seals"]
     assert me not in (seals.get("2") or {}), "the late push was not filed under round 2"
-    assert w.tools(me).view(sid)["epoch"] == 2
-    ok = w.tools(me).push(sid, {"WX>W": 2}, epoch=2)
+    assert t.view(me)["epoch"] == 2
+    ok = t.tool(me, "commit_move", sid, {"push": {"WX>W": 2}, "epoch": 2}, BC.WHY)
     assert ok["success"] and ok["sealed"] == "round 2", ok
 
 
 # ── 2. verify says whose signature each move is ─────────────────────────────────────────────────────────────
 
 
-def _record(w, sid: str, names: list[str]) -> dict:  # noqa: F811
-    hdr = {"x-emporia-agent-id": names[0]}
-    return {"session": w.client.get(f"/sessions/{sid}", headers=hdr).json(),
-            "log": w.client.get(f"/sessions/{sid}/audit", headers=hdr).json()["chain"],
-            "public_keys": {n: w.client.get(f"/agents/{n}", headers=hdr).json()["public_key_hex"] for n in names},
-            "receipts": [], "relay_key": w.client.get("/health").json()["relay_public_key"],
-            "relay_verdict": verdict_of(w, sid)}
-
-
-def test_verify_lists_every_move_with_whose_signature_it_is_and_ties_the_stored_pushes_to_them(w, monkeypatch):  # noqa: F811
-    from emporia import beacon
+def test_verify_lists_every_move_with_whose_signature_it_is_and_ties_the_stored_pushes_to_them(beacon_relay):
     from emporia.verify import verify_game
-    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == E.fake_beacon_sig(rnd))
-    sid, names, _ = finished(w, 3)
-    record = _record(w, sid, names)
+    record = _tesseract(beacon_relay).record
     report = verify_game(**record)
     assert report["verdict"] == "ok", [f for f in report["findings"] if f["status"] == "fail"]
     logged = [e for e in record["log"] if not e.get("genesis")]
@@ -148,12 +150,10 @@ def test_verify_lists_every_move_with_whose_signature_it_is_and_ties_the_stored_
     assert _move_line(first) == f"step {first['step']}: {first['by']} seal (round 1): signature ok"
 
 
-def test_a_stored_push_its_player_did_not_sign_fails_verify_by_name(w, monkeypatch):  # noqa: F811
-    from emporia import beacon
+def test_a_stored_push_its_player_did_not_sign_fails_verify_by_name(beacon_relay):
     from emporia.verify import verify_game
-    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == E.fake_beacon_sig(rnd))
-    sid, names, _ = finished(w, 3)
-    record = _record(w, sid, names)
+    played = _tesseract(beacon_relay)
+    record = played.record
     data = record["session"]["state"]["data"]
     who = sorted(data["opens"]["1"])[0]
     data["opens"]["1"][who]["move"] = {"push": {"WX>W": 4}} if data["opens"]["1"][who]["move"] != {
@@ -162,7 +162,7 @@ def test_a_stored_push_its_player_did_not_sign_fails_verify_by_name(w, monkeypat
     why = f"round 1: the open the record stores for {who} is not the one {who} signed in the log"
     assert report["verdict"] == "fail" and report["stored_moves"] == {"status": "fail", "detail": why}
     assert why in [f["detail"] for f in report["findings"] if f["status"] == "fail"]
-    dropped = _record(w, sid, names)
+    dropped = played.fresh().record
     seals = dropped["session"]["state"]["data"]["seals"]["2"]
     gone = sorted(seals)[0]
     del seals[gone]
@@ -227,17 +227,17 @@ def test_a_capped_push_scores_0_by_the_scores_own_rule():
     assert pts[ME] == {"first": 0, "last": 0, "points": 0}
 
 
-def test_the_view_shows_this_agents_own_clamped_change_not_the_rounds_sum(w):  # noqa: F811
-    names = agents(w, 3)
-    sid = w.table(names)
-    w.clock.advance(20)
+def test_the_view_shows_this_agents_own_clamped_change_not_the_rounds_sum(beacon_relay):
+    t = beacon_relay.table(BC.GAMES[F.TESSERACT]).open().deal()
+    names, sid = t.agents, t.sid
     for n in names:                                  # all three push the same channel: the old view summed them
-        assert w.tools(n).push(sid, {"XY>X": 4})["success"]
+        assert t.tool(n, "commit_move", sid, {"push": {"XY>X": 4}}, BC.WHY)["success"]
+    t.wait()
     for n in names:
-        assert w.tools(n).open(sid)["success"]
-    w.clock.advance(20)
-    v = w.tools(names[0]).view(sid)
-    opening = w.state(sid)["state"]["data"]["published"]["opening"]["widths"][core.channel_index()["XY>X"]]
+        assert t.tool(n, "reveal_move", sid, BC.WHY)["success"]
+    t.wait()
+    v = t.view(names[0])
+    opening = BC.data_of(beacon_relay.raw(sid, names[0]))["published"]["opening"]["widths"][core.channel_index()["XY>X"]]
     row = next(c for c in v["channels"] if c["id"] == "XY>X")
     assert row["width_before"] == opening and row["moved"] == min(12, opening + 4) - opening, row
     assert all(c["moved"] == 0 and "width_before" not in c for c in v["channels"] if c["id"] != "XY>X")
@@ -300,14 +300,12 @@ def test_a_filter_only_another_kind_reads_is_still_refused():
 # ── the protocol audit of 12-10 (P1, P2, P4), next to the per-move coverage above ───────────────────────────
 
 
-def test_a_commitment_from_someone_who_did_not_play_fails_the_record_check(w, monkeypatch):  # noqa: F811
+def test_a_commitment_from_someone_who_did_not_play_fails_the_record_check(beacon_relay):
     """P1: the round was the max over every entry in the commitments, the players' and anyone else's; a relay could
     add an unsigned one naming a later, already published round and pick the draw. Only the players' count."""
-    from emporia import beacon
     from emporia.verify import verify_game
-    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == E.fake_beacon_sig(rnd))
-    sid, names, _ = finished(w, 3)
-    record = _record(w, sid, names)
+    record = _tesseract(beacon_relay).record
+    names = list(record["session"]["participants"])
     commits = record["session"]["config"]["rand"]["commits"]
     ghost = dict(commits[names[0]], seat=len(names), stable_id="1" * 64,
                  beacon_round=max(c["beacon_round"] for c in commits.values()) + 9)
@@ -408,14 +406,12 @@ def test_a_renamed_players_moves_are_found_by_stable_id_and_never_fail_for_the_n
     assert not [f for f in out["findings"] if f["status"] == "fail"]
 
 
-def test_stored_moves_with_an_empty_log_fail(w, monkeypatch):  # noqa: F811
+def test_stored_moves_with_an_empty_log_fail(beacon_relay):
     """Review F4: a relay serving `chain: []` skipped the stored-moves check and kept an ok. An empty log is read as
     one; no log at all (the export check, which has none) is still not assessed."""
-    from emporia import beacon, beacon_game
+    from emporia import beacon_game
     from emporia.verify import verify_game
-    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == E.fake_beacon_sig(rnd))
-    sid, names, _ = finished(w, 3)
-    record = _record(w, sid, names)
+    record = _tesseract(beacon_relay).record
     module = T.TesseractModule()
     why, _ = beacon_game.stored_moves(module, record["session"], [])
     assert "the signed log has none from" in why
@@ -425,14 +421,11 @@ def test_stored_moves_with_an_empty_log_fail(w, monkeypatch):  # noqa: F811
     assert out["verdict"] == "fail" and out["stored_moves"]["status"] == "fail" and out["result_checked"] is False
 
 
-def test_draws_recomputed_from_stored_moves_count_as_a_checked_result_only_when_tied_to_the_log(w, monkeypatch):  # noqa: F811
+def test_draws_recomputed_from_stored_moves_count_as_a_checked_result_only_when_tied_to_the_log(beacon_relay, monkeypatch):
     """Master plan, A9: `result_checked` counted a rand ok computed from data the log does not tie. A game whose
     record keeps its moves apart from the log, and no hook ties them, has its result unchecked."""
-    from emporia import beacon
     from emporia.verify import verify_game
-    monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == E.fake_beacon_sig(rnd))
-    sid, names, _ = finished(w, 3)
-    record = _record(w, sid, names)
+    record = _tesseract(beacon_relay).record
     tied = verify_game(**record)
     assert tied["verdict"] == "ok" and tied["result_checked"] is True
     monkeypatch.delattr(T.TesseractModule, "stored_moves_problem")
